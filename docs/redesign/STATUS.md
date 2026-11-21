@@ -24,6 +24,7 @@ States: waiting, building, checking, fixing, merged, blocked.
 
 ## Log
 
+- 2026-11-21: #289 (T4b) re-review NOT FINISHED: L1/L2/L5/L6 fixed; M1 line filter failed again both ways (Title Case and first-person lines now pass; 'vitamin A', 'type I errors', titles of works, 'U.S.' dropped); new Low: retract_step breaks the client's step count; Low: 390 row height/mark offset. Fix round 2 started (Opus, cards/T4b-fix2.txt): filter redesigned to keep-when-unsure with names from the student's message, linear regexes for the security check. LAST CHANCE: if the filter fails again, T4b stops (stop rule).
 - 2026-11-21: #284 Vercel comments fixed at 8330d34 (Agenda nearest exam; google_sync looks up a missing event by id before marking removed; new slug GOOGLECALENDAR_EVENTS_GET unverified against live Composio, a failed lookup is harmless). Threads replied and resolved. Fresh Opus check of the commit started.
 - 2026-11-21: #289 Vercel Security Review fails at de4e129 (passed at abef07b, so the fix round added it; likely a regex in tutor_status.py). Finding text only on the Vercel dashboard: asked Jude to paste it.
 - 2026-11-21: #289 (T4b) fix round pushed de4e129 (filter case-sensitive first person + small-word Title Case, 1.2s step hold, 120ms swap, diagram step retracted, per-student limits, quiet back-off poll; 60 py / 572 node pass). Fresh Opus re-review started. #284 Vercel-comments fix builder started (cards/F10-r5.txt).
