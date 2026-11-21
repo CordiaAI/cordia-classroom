@@ -24,6 +24,7 @@ States: waiting, building, checking, fixing, merged, blocked.
 
 ## Log
 
+- 2026-11-21: T4b builder reported #289 (draft, abef07b, CI green, needs fly deploy). Opus gatekeeper review of #289 started in cordia-review. #284 (F10) round 4 started (Sonnet, last attempt: upward "N later" menu under Tutor button). H1 fix round on #288 still running.
 Newest first. One entry per hand-off, check, verdict, fix request, merge or block.
 
 - 2026-11-21 #284 round 3 check (Rook, a7d70c3bd765ce4eb) at 3e27439: NOT FINISHED, 1 Medium (at 1440x900 normal text the upward "N later" menu still sits under the Tutor button), 3 Low. Six of seven round-2 items fixed and measured. Round 4 (tiny, Sonnet; the 5th and last attempt) card `cards/F10-r4.txt`, next builder slot.
