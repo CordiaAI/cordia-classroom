@@ -24,6 +24,7 @@ States: waiting, building, checking, fixing, merged, blocked.
 
 ## Log
 
+- 2026-11-21: #288 (H1) re-review NOT FINISHED: M2-M4, L5-L8 pass; new High: word-only class matching now confuses classes sharing a stem ('Biology - Lab' vs 'Biology - Lecture'); Lows: cross-fade cut short, 'Dr. Smith' gives surname, '[' not handled in shortening. Fix round 2 started (Sonnet). If the class-matching failure returns again, H1 stops (stop rule). Out of scope, for T11: Plan pill repeats course code and overflows at 390.
 - 2026-11-21: #284 (F10) round 4 pushed 746032b (Tutor-button overlap fixed per harness); fresh Opus check started. F11 voice mode started (Opus builder, worktree cordia-F11, branch feedback/F11-voice-mode stacked on T4b's branch; draft PR to follow).
 - 2026-11-21: #288 (H1) fix round pushed 390adfd (all findings fixed with tests, 580 node tests, CI green). Fresh Opus re-review started in cordia-review2.
 - 2026-11-21: T4b builder reported #289 (draft, abef07b, CI green, needs fly deploy). Opus gatekeeper review of #289 started in cordia-review. #284 (F10) round 4 started (Sonnet, last attempt: upward "N later" menu under Tutor button). H1 fix round on #288 still running.
