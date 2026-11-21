@@ -24,6 +24,7 @@ States: waiting, building, checking, fixing, merged, blocked.
 
 ## Log
 
+- 2026-11-21: #288 (H1) fix round pushed 390adfd (all findings fixed with tests, 580 node tests, CI green). Fresh Opus re-review started in cordia-review2.
 - 2026-11-21: T4b builder reported #289 (draft, abef07b, CI green, needs fly deploy). Opus gatekeeper review of #289 started in cordia-review. #284 (F10) round 4 started (Sonnet, last attempt: upward "N later" menu under Tutor button). H1 fix round on #288 still running.
 Newest first. One entry per hand-off, check, verdict, fix request, merge or block.
 
