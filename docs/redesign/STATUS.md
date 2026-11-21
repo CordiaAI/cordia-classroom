@@ -24,6 +24,7 @@ States: waiting, building, checking, fixing, merged, blocked.
 
 ## Log
 
+- 2026-11-21: #284 Vercel comments fixed at 8330d34 (Agenda nearest exam; google_sync looks up a missing event by id before marking removed; new slug GOOGLECALENDAR_EVENTS_GET unverified against live Composio, a failed lookup is harmless). Threads replied and resolved. Fresh Opus check of the commit started.
 - 2026-11-21: #289 Vercel Security Review fails at de4e129 (passed at abef07b, so the fix round added it; likely a regex in tutor_status.py). Finding text only on the Vercel dashboard: asked Jude to paste it.
 - 2026-11-21: #289 (T4b) fix round pushed de4e129 (filter case-sensitive first person + small-word Title Case, 1.2s step hold, 120ms swap, diagram step retracted, per-student limits, quiet back-off poll; 60 py / 572 node pass). Fresh Opus re-review started. #284 Vercel-comments fix builder started (cards/F10-r5.txt).
 - 2026-11-21: #288 (H1) round-2 re-review NOT FINISHED: High again, wrong class matches. The course-code strip in web/lib/homeText.mjs:141 treats any 2-5 letter word before a number as a code, so 'Business Law 101' matches 'Business', 'Studio Art 101' matches 'Studio', 'Calculus II 2026' matches 'Calculus' (8 wrong of ~140 probes). Subtitle, term and section cases now pass; Lows fixed. STOP RULE: same failure returned twice after 'fixed'. H1 STOPPED, #288 stays draft, brought to Jude.
