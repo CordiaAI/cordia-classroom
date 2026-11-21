@@ -24,6 +24,7 @@ States: waiting, building, checking, fixing, merged, blocked.
 
 ## Log
 
+- 2026-11-21: #288 (H1) round-2 re-review NOT FINISHED: High again, wrong class matches. The course-code strip in web/lib/homeText.mjs:141 treats any 2-5 letter word before a number as a code, so 'Business Law 101' matches 'Business', 'Studio Art 101' matches 'Studio', 'Calculus II 2026' matches 'Calculus' (8 wrong of ~140 probes). Subtitle, term and section cases now pass; Lows fixed. STOP RULE: same failure returned twice after 'fixed'. H1 STOPPED, #288 stays draft, brought to Jude.
 - 2026-11-21: #284 got 2 Vercel review comments after it passed (Agenda next-exam card skips nearest exam without readiness; google_sync marks a past block moved to the future as removed). Returned #284 to draft (director-review on 746032b won't carry to new commits). Fix card cards/F10-r5.txt queued for the next free builder slot; needs a fresh check after.
 - 2026-11-21: #288 (H1) fix round 2 pushed 0fb23a0 (35-pair class table, cross-fade on animationend, firstName/shortenName fixes; BRACKET_MIN 12 accepted). Fresh Opus re-review started. T4b fix round started (Sonnet, cards/T4b-fix.txt).
 - 2026-11-21: #284 (F10) round 4 check FINISHED (128/128 harness OK, 3 Lows: menu not re-placed on resize/scroll, lifted menu gap, Tutor bubble covers 5px of Sunday 'later' button — for T11). director-review set on 746032b, marked ready. Ready to merge: #284. #289 (T4b) review NOT FINISHED: M1 server line filter not domain-neutral (drops 'World War I', 'US and UK contract law', Title-Case checks); Lows: step bursts <2.2s, cross-fade overlap, diagram step noted before result, status route needs per-student rate limit, noisy poll errors. Fix card cards/T4b-fix.txt queued for the next free builder slot (F11 is stacked on T4b and will need T4b's fixes merged in).
@@ -216,6 +217,7 @@ Findings logged instead of blocking a merge, under fast mode. Clear each one or 
 
 ## Blocked
 
+- H1 home headline (#288, draft, 0fb23a0): class-name matching keeps making wrong matches (the same High in 3 reviews). Read: guessing class identity from free-text names is fragile. Options for Jude: (a) match only on Canvas course id or exact course code, else show the plain class line (safe, fewer smart headlines); (b) one more round with the reviewer's fix (codes only in capitals, not roman numerals); (c) leave H1 parked.
 - **F5** stopped again 2026-11-21 (Jude's rule after the narrow check). App side passes; failures are in the Claude connector paths and the wording route's CPU on new shapes. #287 stays a draft until Jude decides.
 
 
