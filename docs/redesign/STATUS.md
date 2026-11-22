@@ -24,6 +24,7 @@ States: waiting, building, checking, fixing, merged, blocked.
 
 ## Log
 
+- 2026-11-21: #292 (F8) round-3 review FINISHED at ffbf763 (0 px shift in every transition, focus kept; 5 Lows for T11: 7 filters on an empty catalogue, 252px phone filter block, suggestion group order after a failure, 5+2 wrap at 1440, panel ring offset). director-review set, marked ready. Ready to merge: #292 (web only).
 - 2026-11-21: #293 (F2+F7) review NOT FINISHED: High, no search error state (failure reads 'Nothing of yours matches'); Medium: stale public sets across queries, Escape/focus not trapped in the modal, active option 1.01:1, invalid listbox structure. Tour passes (radii and no overlap measured). Fix card cards/F2-fix.txt queued for the next free builder slot.
 - 2026-11-21: T7 class page resumed (Opus, cordia-T7 from snapshot 346e166, merging origin/main first; PR to main; F3's menu/icon/chip parts folded in; F3 bug stays on its own branch).
 - 2026-11-21: #282 (F4) round-3 re-review NOT FINISHED: 4 High, all in the AI short-answer checker (12 of 51 new invented probes kept: limiting words dropped ('fail to', 'lack', 'rarely', 'no longer'), 'Unlike X' subject swaps, sentence halves rejoined, topic words from the stored question used as the subject). Medium: the print sheet doesn't trap focus (also on main). UI fixes all pass. STOP RULE (checker failed review 3 times): F4 STOPPED, #282 stays draft, brought to Jude.
