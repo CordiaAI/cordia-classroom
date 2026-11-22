@@ -24,6 +24,7 @@ States: waiting, building, checking, fixing, merged, blocked.
 
 ## Log
 
+- 2026-11-21: #290 (F11) fix round committed (merged T4b 65ba188 in; transcribe 20/min + monthly cap Free 40 / Pro 600 / Weapon 2000 turns from usage_events; aria-disabled voice button; /tutor/speak per-student 60/min, per-IP ceiling 600; NOT APPLIED index migration 20261201120000). Director pushed c719d7f and updated PR body. Fresh Opus re-review started. F2+F7 (search palette, tour) started (Opus, cordia-F2 from main).
 - 2026-11-21: #291 (V1) review FINISHED (0 High/Medium; Lows for T11: 48px tracking overridden by !important, 'exam today' after exam time passed, ring vs halo 2.4-3.0). director-review set on 71c4ab4, marked ready. Ready to merge: #291 (web only).
 - 2026-11-21: #289 (T4b) round-2 re-review NOT FINISHED: one Medium, the backup filter still lets a first-person 'I' after a noun through ('Outlining the steps I follow'; 19 of 30 verbs). Good lines are now kept widely; Title Case mostly caught. Lows: small-word Title Case, retracted lone step stays on screen (pollSteps drops empty lists), long step ellipsis. Vercel Security Review has no result yet for 65ba188 (last: failure on de4e129). STOP RULE (filter failed review 3 times): T4b STOPPED, #289 stays draft, brought to Jude. F11 (#290) is stacked on it and cannot merge first.
 - 2026-11-21: V1 built: draft #291 (71c4ab4; light focus ring alpha 0.70 to hold 3:1; 'today'/'tomorrow' wording). Opus review started. CC1 waits for F6b. F4 fix round (#282, cards/F4-fix.txt) started (Sonnet).
