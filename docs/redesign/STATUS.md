@@ -24,6 +24,7 @@ States: waiting, building, checking, fixing, merged, blocked.
 
 ## Log
 
+- 2026-11-21: #296 CodeQL alert (incomplete escaping) in web/tests/class-page.test.mjs:152: escape every regex special in the label, not just parentheses (`replace(/[.*+?^${}()|[\]\\]/g, '\\$&')`), then reply on thread 4655999007 and resolve. Goes into T7's first fix round (review running on that checkout).
 - 2026-11-21: T7 finished (merged origin/main, rebuilt Chats tab on T5's chats.js, F3 row menus/icon/chip); director pushed and opened draft #296 (cf4d61b). Opus review started (in cordia-T7, read-only). T6 tool pane started (Opus).
 - 2026-11-21: #293 (F2+F7) fix round committed (error state with retry, query-matched public sets, document Escape + Tab trap, palette-owned active ring 5.15-9.59:1, role=group listbox, tour ring no layout transition); director pushed 9a60005 and updated PR body. Fresh Opus re-review started. V3 fix round started (Opus, cards/V3-fix.txt).
 - 2026-11-21: #294 (V3) review NOT FINISHED: High, Match device flips the whole app light/dark in one frame at 20:00/06:00 (only the veil fades); Medium: night fade ~8 fps (custom properties in 18 gradient layers), /instructors and /copyright get the sky for signed-out visitors. Director's decision for the fix: never switch light/dark mid-session; the night-dark rule applies at page load only. Fix card cards/V3-fix.txt queued for the next free builder slot.
