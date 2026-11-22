@@ -24,6 +24,7 @@ States: waiting, building, checking, fixing, merged, blocked.
 
 ## Log
 
+- 2026-11-21: T7 class page resumed (Opus, cordia-T7 from snapshot 346e166, merging origin/main first; PR to main; F3's menu/icon/chip parts folded in; F3 bug stays on its own branch).
 - 2026-11-21: #282 (F4) round-3 re-review NOT FINISHED: 4 High, all in the AI short-answer checker (12 of 51 new invented probes kept: limiting words dropped ('fail to', 'lack', 'rarely', 'no longer'), 'Unlike X' subject swaps, sentence halves rejoined, topic words from the stored question used as the subject). Medium: the print sheet doesn't trap focus (also on main). UI fixes all pass. STOP RULE (checker failed review 3 times): F4 STOPPED, #282 stays draft, brought to Jude.
 - 2026-11-21: V3 built; director pushed and opened draft #294 (8a2c967; inline boot script sets the sky before paint; light night is pale for contrast). Opus review started (in cordia-V3, read-only). F3 bug part (move/delete doesn't take) started (Sonnet, cordia-F3 from main); F3's menu/chip work waits for T7.
 - 2026-11-21: #292 (F8) fix round 2 committed (filter row always mounted; 36 transitions stable); director pushed ffbf763. Fresh Opus re-review started (in cordia-F8, read-only). The builder ran `pkill -f next-server`, which may have killed other agents' dev servers mid-run (#293 and #282 reviews); added a 'stop only your own server by PID' rule to builder.md and gatekeeper.md.
