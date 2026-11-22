@@ -24,6 +24,7 @@ States: waiting, building, checking, fixing, merged, blocked.
 
 ## Log
 
+- 2026-11-21: V3 built; director pushed and opened draft #294 (8a2c967; inline boot script sets the sky before paint; light night is pale for contrast). Opus review started (in cordia-V3, read-only). F3 bug part (move/delete doesn't take) started (Sonnet, cordia-F3 from main); F3's menu/chip work waits for T7.
 - 2026-11-21: #292 (F8) fix round 2 committed (filter row always mounted; 36 transitions stable); director pushed ffbf763. Fresh Opus re-review started (in cordia-F8, read-only). The builder ran `pkill -f next-server`, which may have killed other agents' dev servers mid-run (#293 and #282 reviews); added a 'stop only your own server by PID' rule to builder.md and gatekeeper.md.
 - 2026-11-21: #282 (F4) fix round 2 committed (checker redesigned: exact word forms, assertion words must be in source, spans of one source sentence; 0/125 invented kept, 40/60 good kept); director pushed f3c3f1d and updated PR body. Fresh Opus re-review started. F8 fix round 2 started (Sonnet).
 - 2026-11-21: #292 (F8) re-review NOT FINISHED: 5 of 6 fixed; the layout jump returned by another path on an empty catalogue (filter row shown while loading, then removed), plus focus to body when the last filter is cleared. Fix round 2 card cards/F8-fix2.txt queued (keep the filter row mounted in every state). LAST CHANCE for the layout jump under the stop rule.
