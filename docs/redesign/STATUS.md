@@ -13,8 +13,8 @@ Pull request: MVP (T1 to T4 and the switch): https://github.com/CordiaAI/cordia-
 | T3 Chat home | merged, in `main` through #269 | 1 | a2d40cea91a1fe98b (Atlas) | MVP review: FINISHED, 0 High; full gate exit 0 at 15d8094 | eaaefc9 |
 | T4 Composer | merged, in `main` through #269; class-page default waits for T7 | 1 | a2d40cea91a1fe98b (Atlas) | MVP review: FINISHED, 0 High; full gate exit 0 at 15d8094 | eaaefc9 |
 | T5 Saved chats | MERGED: backend #271 (b3dd777) and #272; UI #273 (3dd18ab, at 23237e0 after one fix round: account-switch security fix, 4 Medium, Lows, Vercel threads). Backend deploy pending (held for the F6 hotfix #277) | 3 | backend: ad9f8deab6c48573d (Atlas). UI: a010277a44eebc40f, ab81869b2f4c23e31, fix a32a57b39968305c9 (Wren) | UI review: NOT FINISHED, 4 Medium, all addressed in the fix round (not re-reviewed) | on `main` |
-| T6 Tool pane | waiting | 0 | | | |
-| T7 Class page | STOPPED mid-build, waiting for a slot after T5's UI (`../cordia-T7`, `redesign/T7-class-page`, snapshot 346e166, port 3107) | 1 | earlier: a5d08745f58e03e8d (Juno, Opus, cut off) | | not merged, no pull request |
+| T6 Tool pane | building (`../cordia-T6`, `redesign/T6-tool-pane` from main 2f856ba, port 3127) | 1 | | | |
+| T7 Class page | checking: draft #296 (cf4d61b), F3 UI parts folded in | 2 | earlier: a5d08745f58e03e8d (Juno, Opus, cut off) | | not merged, no pull request |
 | T8 Every tool inside the shell | waiting | 0 | | | |
 | T9 Phone layout | waiting | 0 | | | |
 | T10 Make it yours | MERGED by Jude into `main` (#270, 5c5323b, 2026-11-18 18:55Z, head 33d2c9a). Full gate exit 0 at 33d2c9a (926 backend tests, node tests, build, SEO). Opus diff review (Rook, af01ede0e1e2a685e) was still running at merge: its findings become follow-ups. Phone sheet follows T9 | 2 | UI: a9420f88cd62674ce (Sage, Opus); fixes: a411a14e689c1c19b (Juno). Engine: a248b35d0b962c77a, a956f8883407d0999, a73b79a03197da74f (Wren) | gate exit 0 at 33d2c9a | 5c5323b on `main` |
@@ -24,6 +24,7 @@ States: waiting, building, checking, fixing, merged, blocked.
 
 ## Log
 
+- 2026-11-21: T7 finished (merged origin/main, rebuilt Chats tab on T5's chats.js, F3 row menus/icon/chip); director pushed and opened draft #296 (cf4d61b). Opus review started (in cordia-T7, read-only). T6 tool pane started (Opus).
 - 2026-11-21: #293 (F2+F7) fix round committed (error state with retry, query-matched public sets, document Escape + Tab trap, palette-owned active ring 5.15-9.59:1, role=group listbox, tour ring no layout transition); director pushed 9a60005 and updated PR body. Fresh Opus re-review started. V3 fix round started (Opus, cards/V3-fix.txt).
 - 2026-11-21: #294 (V3) review NOT FINISHED: High, Match device flips the whole app light/dark in one frame at 20:00/06:00 (only the veil fades); Medium: night fade ~8 fps (custom properties in 18 gradient layers), /instructors and /copyright get the sky for signed-out visitors. Director's decision for the fix: never switch light/dark mid-session; the night-dark rule applies at page load only. Fix card cards/V3-fix.txt queued for the next free builder slot.
 - 2026-11-21: F3 bug built; director pushed and opened draft #295 (8bb5551; seven causes: Undo row returned, swallowed failures, backend 200 on no-op, late list overwrite, stale chat-store/Tutor caches, share kept on move, class delete ignored answers; needs fly deploy). Opus review started. F2+F7 fix round started (Sonnet, cards/F2-fix.txt).
