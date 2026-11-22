@@ -24,6 +24,7 @@ States: waiting, building, checking, fixing, merged, blocked.
 
 ## Log
 
+- 2026-11-21: #293 (F2+F7) fix round committed (error state with retry, query-matched public sets, document Escape + Tab trap, palette-owned active ring 5.15-9.59:1, role=group listbox, tour ring no layout transition); director pushed 9a60005 and updated PR body. Fresh Opus re-review started. V3 fix round started (Opus, cards/V3-fix.txt).
 - 2026-11-21: #294 (V3) review NOT FINISHED: High, Match device flips the whole app light/dark in one frame at 20:00/06:00 (only the veil fades); Medium: night fade ~8 fps (custom properties in 18 gradient layers), /instructors and /copyright get the sky for signed-out visitors. Director's decision for the fix: never switch light/dark mid-session; the night-dark rule applies at page load only. Fix card cards/V3-fix.txt queued for the next free builder slot.
 - 2026-11-21: F3 bug built; director pushed and opened draft #295 (8bb5551; seven causes: Undo row returned, swallowed failures, backend 200 on no-op, late list overwrite, stale chat-store/Tutor caches, share kept on move, class delete ignored answers; needs fly deploy). Opus review started. F2+F7 fix round started (Sonnet, cards/F2-fix.txt).
 - 2026-11-21: #292 (F8) round-3 review FINISHED at ffbf763 (0 px shift in every transition, focus kept; 5 Lows for T11: 7 filters on an empty catalogue, 252px phone filter block, suggestion group order after a failure, 5+2 wrap at 1440, panel ring offset). director-review set, marked ready. Ready to merge: #292 (web only).
