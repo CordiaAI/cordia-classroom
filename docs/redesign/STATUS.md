@@ -24,6 +24,7 @@ States: waiting, building, checking, fixing, merged, blocked.
 
 ## Log
 
+- 2026-11-21: F3 bug built; director pushed and opened draft #295 (8bb5551; seven causes: Undo row returned, swallowed failures, backend 200 on no-op, late list overwrite, stale chat-store/Tutor caches, share kept on move, class delete ignored answers; needs fly deploy). Opus review started. F2+F7 fix round started (Sonnet, cards/F2-fix.txt).
 - 2026-11-21: #292 (F8) round-3 review FINISHED at ffbf763 (0 px shift in every transition, focus kept; 5 Lows for T11: 7 filters on an empty catalogue, 252px phone filter block, suggestion group order after a failure, 5+2 wrap at 1440, panel ring offset). director-review set, marked ready. Ready to merge: #292 (web only).
 - 2026-11-21: #293 (F2+F7) review NOT FINISHED: High, no search error state (failure reads 'Nothing of yours matches'); Medium: stale public sets across queries, Escape/focus not trapped in the modal, active option 1.01:1, invalid listbox structure. Tour passes (radii and no overlap measured). Fix card cards/F2-fix.txt queued for the next free builder slot.
 - 2026-11-21: T7 class page resumed (Opus, cordia-T7 from snapshot 346e166, merging origin/main first; PR to main; F3's menu/icon/chip parts folded in; F3 bug stays on its own branch).
