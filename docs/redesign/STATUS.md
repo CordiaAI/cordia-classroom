@@ -24,6 +24,7 @@ States: waiting, building, checking, fixing, merged, blocked.
 
 ## Log
 
+- 2026-11-21: #296 (T7) review NOT FINISHED: High, deleted guide/note reappears after Undo (same bug #295 fixes on Library); Medium: focus lost after row actions, in-place class chat has no chat menu or URL; Lows. Criteria 1-6 and F3 parts hold. Overlaps #295 (folder/[id].js conflict, duplicate move/delete code). ORDER: F3 fix round (cards/F3-fix.txt) first; then T7 fix round (cards/T7-fix.txt) merges #295's branch and adopts its guideActions/useUndoDelete; #296 merges after #295. Both queued for free builder slots.
 - 2026-11-21: #295 (F3 bug) review NOT FINISHED: High, every class-page move crashes (local moveGuide shadows the import and calls itself); Medium: info toast hides Undo, Library reloads after its own actions, failure copy not specific, sharing-on-move policy needs Jude's OK (kept, now told to the student). Root causes 1-7 confirmed real; owner checks safe. Fix card cards/F3-fix.txt queued for the next free builder slot.
 - 2026-11-21: #296 CodeQL alert (incomplete escaping) in web/tests/class-page.test.mjs:152: escape every regex special in the label, not just parentheses (`replace(/[.*+?^${}()|[\]\\]/g, '\\$&')`), then reply on thread 4655999007 and resolve. Goes into T7's first fix round (review running on that checkout).
 - 2026-11-21: T7 finished (merged origin/main, rebuilt Chats tab on T5's chats.js, F3 row menus/icon/chip); director pushed and opened draft #296 (cf4d61b). Opus review started (in cordia-T7, read-only). T6 tool pane started (Opus).
