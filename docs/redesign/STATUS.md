@@ -24,6 +24,7 @@ States: waiting, building, checking, fixing, merged, blocked.
 
 ## Log
 
+- 2026-11-21: #290 (F11) re-review FINISHED for F11's own commits at c719d7f (all 8 findings fixed; Lows for later: Free picker hover/press on aria-disabled, cap with no browser recognizer leaves mic listening, stale rate note, in-memory transcribe rate, /speak limit per token). NOT marked ready and no director-review: #290 contains T4b's commits, and T4b (#289) is blocked waiting on Jude. Once Jude decides T4b and #289 passes, #290 merges right after it (re-check the T4b merge if #289 changes).
 - 2026-11-21: #282 (F4) fix round committed (all H1, H2, M3-M10, L11-L14 addressed); director pushed 7530eda and updated PR body. Fresh Opus re-review started. F8 Discover started (Sonnet, cordia-F8 from main).
 - 2026-11-21: #290 (F11) fix round committed (merged T4b 65ba188 in; transcribe 20/min + monthly cap Free 40 / Pro 600 / Weapon 2000 turns from usage_events; aria-disabled voice button; /tutor/speak per-student 60/min, per-IP ceiling 600; NOT APPLIED index migration 20261201120000). Director pushed c719d7f and updated PR body. Fresh Opus re-review started. F2+F7 (search palette, tour) started (Opus, cordia-F2 from main).
 - 2026-11-21: #291 (V1) review FINISHED (0 High/Medium; Lows for T11: 48px tracking overridden by !important, 'exam today' after exam time passed, ring vs halo 2.4-3.0). director-review set on 71c4ab4, marked ready. Ready to merge: #291 (web only).
