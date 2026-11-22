@@ -24,6 +24,7 @@ States: waiting, building, checking, fixing, merged, blocked.
 
 ## Log
 
+- 2026-11-21: #282 (F4) fix round 2 committed (checker redesigned: exact word forms, assertion words must be in source, spans of one source sentence; 0/125 invented kept, 40/60 good kept); director pushed f3c3f1d and updated PR body. Fresh Opus re-review started. F8 fix round 2 started (Sonnet).
 - 2026-11-21: #292 (F8) re-review NOT FINISHED: 5 of 6 fixed; the layout jump returned by another path on an empty catalogue (filter row shown while loading, then removed), plus focus to body when the last filter is cleared. Fix round 2 card cards/F8-fix2.txt queued (keep the filter row mounted in every state). LAST CHANCE for the layout jump under the stop rule.
 - 2026-11-21: #292 (F8) fix round committed; director pushed 3bc0cfe and updated PR body. Fresh Opus re-review started. V3 time-of-day sky started (Opus, cordia-V3 from main): F6b, CC1, CC2 and V2.2 wait on the T4b/F11 decision (same Tutor files / dependency), so V3 goes first.
 - 2026-11-21: F2+F7 built; director pushed and opened draft #293 (1f8b4a3; duplicates were own/forked public sets from /discover/guides, deduped by id on the web side). Opus review started. F8 fix round started (Sonnet, cards/F8-fix.txt).
