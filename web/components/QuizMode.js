@@ -10,6 +10,7 @@ import { FillCard, MatchingCard, McCard, WrittenCard } from './RetainCards';
 import { rememberRetainMisses } from '../lib/userStore';
 import { conceptAnswer } from '../lib/retainEngine.mjs';
 import { walkthroughEvent } from '../lib/walkthrough';
+import { usePaneProgress } from '../lib/toolPaneContext';
 
 // Retain: every idea is asked once in its best-fitting format. A miss must then be answered
 // right two more times, a few questions apart, before it clears. The score is first-try only.
@@ -27,6 +28,8 @@ export default function QuizMode({ questions, cards, types, guideId, onRestart, 
   const [startedAt] = useState(() => resume?.startedAt || Date.now());
   const card = currentCard(session);
   const stats = progress(session);
+  // In the chat's tool pane, its header shows how many are cleared (lib/toolPaneContext.js).
+  usePaneProgress(card ? { label: `${stats.cleared} of ${stats.total} cleared`, done: stats.cleared, total: stats.total } : null);
 
   useEffect(() => {
     onProgress?.(card ? { session, answered, startedAt } : null);

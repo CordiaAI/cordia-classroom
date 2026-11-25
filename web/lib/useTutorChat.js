@@ -8,6 +8,7 @@ import { tutorMode } from './tutorPrefs';
 import { unsupportedFileMessage, useFileDropZone } from './fileDrop';
 import { loadSavedChats, reportTutorSession, tutorChatsChanged } from './tutorChats';
 import useDictation from './useDictation';
+import { paneFromMessage } from './toolPane.mjs';
 
 // The Tutor client: one conversation with the server's Tutor session (GET /tutor/session,
 // POST /chat), its material, attachments, modes, saved chats, voice and limits. The side panel and
@@ -72,7 +73,9 @@ const SKILL_PROGRESS = {
 // questions go with its own guide (or with no guide when it has none), as they did when it was
 // started, until the student picks other material.
 // dropFiles: files dropped on the page attach here (off where another Tutor takes them).
-export function useTutorChat({ guides: providedGuides = null, preferredGuideId = '', preferredNoteId = '', freshOnMount = false, resumeChatId = '', assignment = null, initialPrompt = '', freshOnSend = false, startWith = null, startMessages = null, onSendFailed = null, scopeClassId = '', chatContext = null, dropFiles = true } = {}) {
+// openTool(pane): the chat page's tool pane (components/ToolPane.js). A reply that starts a study tool
+// (lib/toolPane.mjs paneFromMessage) opens there instead of moving to the tool's page.
+export function useTutorChat({ guides: providedGuides = null, preferredGuideId = '', preferredNoteId = '', freshOnMount = false, resumeChatId = '', assignment = null, initialPrompt = '', freshOnSend = false, startWith = null, startMessages = null, onSendFailed = null, scopeClassId = '', chatContext = null, dropFiles = true, openTool = null } = {}) {
   // An assignment being worked on: its instructions and rubric go with every question until cleared.
   const [working, setWorking] = useState(assignment);
   useEffect(() => { setWorking(assignment); }, [assignment?.key]);
@@ -473,8 +476,11 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         setContextKey(`guide:${data.guide.id}`);
       }
     }
-    // The Tutor opened something in the app ("open my BUS 101 class").
-    if (data?.action === 'navigate' && data.link?.href) router.push(data.link.href);
+    // The Tutor opened something in the app ("open my BUS 101 class"). A study tool opens beside the chat
+    // when the page has a pane for it (new practice problems too); anything else is the page itself.
+    const pane = openTool && (data?.action === 'navigate' || data?.pane) ? paneFromMessage(data) : null;
+    if (pane) openTool(pane);
+    else if (data?.action === 'navigate' && data.link?.href) router.push(data.link.href);
     // A renamed guide that is open refreshes like an edited outline does.
     const renamedId = data?.action === 'renamed_guide' && data.link?.href?.match(/^\/guide\/([^/?]+)/)?.[1];
     if (renamedId) window.dispatchEvent(new CustomEvent('cordia:outline-updated', { detail: { guideId: renamedId } }));

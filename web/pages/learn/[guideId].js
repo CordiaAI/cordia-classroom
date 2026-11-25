@@ -28,6 +28,8 @@ import {
 } from '../../lib/learnLadder.mjs';
 import CordiaLoader, { LoadingArea, Reveal, useLoadGate, useWorkingMark } from '../../components/CordiaLoader';
 import Toggle from '../../components/Toggle';
+import PaneLink from '../../components/PaneLink';
+import { keyOutsidePane, usePaneProgress, useToolPane } from '../../lib/toolPaneContext';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 const TYPE_NAMES = { mc: 'Choose', fill: 'Type it', written: 'Type it', cloze: 'Fill the blank', self: 'Flashcard' };
@@ -100,7 +102,7 @@ function FlipCard({ card, question, guideId, onResult, onNext }) {
 
   useEffect(() => {
     function onKey(event) {
-      if (event.target.closest?.('input, textarea, [contenteditable="true"]') || event.metaKey || event.ctrlKey) return;
+      if (event.target.closest?.('input, textarea, [contenteditable="true"]') || event.metaKey || event.ctrlKey || keyOutsidePane(event)) return;
       if (event.key === ' ' && done === null) { event.preventDefault(); flip(); }
       else if (event.key === '1') mark(0);
       else if (event.key === '2') mark(1);
@@ -154,9 +156,14 @@ function LadderBar({ tally }) {
   );
 }
 
+// Also the Learn tool in the chat's tool pane (lib/toolPaneContext.js): the pane's guide and query (the
+// test date and the check-in the Tutor started), its round in the pane's header, and Back to the Tutor
+// closes the pane, since the Tutor is right beside it.
 export default function LearnPage() {
   const router = useRouter();
-  const { guideId } = router.query;
+  const pane = useToolPane();
+  const query = pane ? pane.query : router.query;
+  const guideId = pane ? pane.guideId : router.query.guideId;
   const { ready } = useRequireAuth();
   useSessionTracker('quiz', guideId);
   const [title, setTitle] = useState('');
@@ -265,7 +272,7 @@ export default function LearnPage() {
     const restored = restoreLevels(list, (resumable ? pending.levels : saved.levels) || {});
     savedLevels.current = guide?.flashcard_progress?.learn?.levels || {};
     // An exam's "Study now" passes its date (?test=YYYY-MM-DD) so Learn paces to it.
-    const linked = list.length ? linkedTestDate(router.query.test, saved.test_date || '', today) : '';
+    const linked = list.length ? linkedTestDate(query.test, saved.test_date || '', today) : '';
     setLevels(restored);
     setTestDate(linked || saved.test_date || '');
     let format = 'unsure';
@@ -283,7 +290,7 @@ export default function LearnPage() {
       roundStart.current = Date.now();
     }
     if (linked || resumable) save(restored, linked || saved.test_date || '', list, format);
-    if (router.query.checkin === '1' && list.length && !guide?.viewer && !checkinSeen.current) {
+    if (query.checkin === '1' && list.length && !guide?.viewer && !checkinSeen.current) {
       checkinSeen.current = true;
       // A round resumed after a refresh is the check-in only if it started as one; an ordinary round left
       // mid-way finishes as itself, and the check-in is the next round.
@@ -455,14 +462,20 @@ export default function LearnPage() {
     setCheckin('sending');
     const sent = await apiFetch('/tutor/session/checkin', { method: 'POST', body: JSON.stringify(checkinResult.current) });
     setCheckin(sent?.id ? 'sent' : 'failed');
-    if (sent?.id) {
-      const query = { ...router.query };
-      delete query.checkin; // a refresh doesn't start another check-in
-      router.replace({ pathname: router.pathname, query }, undefined, { shallow: true });
+    if (sent?.id && pane) {
+      // Beside the chat: the score shows in the conversation now, and full screen won't start it again.
+      const { checkin: _sent, ...rest } = pane.query;
+      pane.setQuery(rest);
+      window.dispatchEvent(new Event('cordia:tutor-refresh'));
+    } else if (sent?.id) {
+      const next = { ...router.query };
+      delete next.checkin; // a refresh doesn't start another check-in
+      router.replace({ pathname: router.pathname, query: next }, undefined, { shallow: true });
     }
   }
 
   function backToTutor() {
+    if (pane) { pane.close(); return; }
     try { sessionStorage.setItem('cordiaTutorKeep', '1'); } catch { /* opens on a new chat instead */ }
     router.push('/tutor');
   }
@@ -483,6 +496,14 @@ export default function LearnPage() {
     decide({ ...currentCard(round), type: 'self' }, 'grading_unavailable');
     setRound(current => ({ ...current, queue: current.queue.map((item, index) => (index === current.position ? { ...item, type: 'self' } : item)) }));
   }
+
+  // In the pane, its header shows the round: "Round 3 · question 4 of 7".
+  const paneRoundSize = round ? new Set(round.queue.map(item => item.concept)).size : 0;
+  const paneRoundDone = round ? Object.keys(round.results).length : 0;
+  usePaneProgress(screen === 'round' && round ? {
+    label: `Round ${roundNumber} · question ${Math.min(paneRoundDone + (answered ? 0 : 1), paneRoundSize)} of ${paneRoundSize}`,
+    done: paneRoundDone, total: paneRoundSize,
+  } : null);
 
   if (gate === 'waiting' || gate === 'loader') return <LoadingArea phase={gate} label="Getting Learn ready" />;
   if (gone) return <GuideUnavailable title={gone.title} reason={gone.unavailable} />;
@@ -519,13 +540,16 @@ export default function LearnPage() {
   return (
     <Reveal phase={gate}>
     <div className="c-page learn-page">
+      {/* In the pane its header names the tool and the set; a round keeps its way out. */}
+      {(!pane || inside) && (
       <header className="c-page-head">
         <div className="c-row">
           <button type="button" className="c-icon-btn" onClick={() => (inside ? setScreen('home') : router.push((viewer ? '/sets/' : '/guide/') + guideId))} aria-label={screen === 'round' ? 'Stop this round' : screen === 'timed' ? 'Leave the test' : 'Back to guide'}><ArrowLeft {...ICON} /></button>
-          <h1 className="c-title">Learn</h1>
+          {pane ? <span className="c-section-title">{screen === 'timed' ? 'Timed test' : 'Round'}</span> : <h1 className="c-title">Learn</h1>}
         </div>
       </header>
-      {title && <p className="c-section-title learn-guide">{title}</p>}
+      )}
+      {title && !pane && <p className="c-section-title learn-guide">{title}</p>}
       {viewer && screen === 'home' && <UpdateAvailable guideId={guideId} viewer={viewer} onChanged={load} />}
       {error && (
         <div className="retain-action-error" role="alert">
@@ -595,16 +619,16 @@ export default function LearnPage() {
               </button>
             ) : null}
             {allMastered && (
-              <Link href={finalHref} className="c-btn c-btn--primary c-btn--lg"><Target {...ICON} />Final check</Link>
+              <PaneLink href={finalHref} tool="quiz" query={finalTypes ? { types: finalTypes.join(',') } : {}} className="c-btn c-btn--primary c-btn--lg"><Target {...ICON} />Final check</PaneLink>
             )}
           </div>
 
           <section className="learn-ways" aria-labelledby="learn-test-title">
             <h2 id="learn-test-title" className="c-section-title">Test yourself</h2>
             <div className="learn-way-grid learn-test-grid">
-              <Link href={'/quiz/' + guideId} className="learn-way"><Brain size={26} strokeWidth={1.75} aria-hidden="true" /><span>Quiz</span><small>Every idea, misses repeat</small></Link>
+              <PaneLink href={'/quiz/' + guideId} tool="quiz" className="learn-way"><Brain size={26} strokeWidth={1.75} aria-hidden="true" /><span>Quiz</span><small>Every idea, misses repeat</small></PaneLink>
               <button type="button" className="learn-way" onClick={() => setScreen('timed')}><Timer size={26} strokeWidth={1.75} aria-hidden="true" /><span>Timed test</span><small>A mock exam on the clock</small></button>
-              <Link href={'/quiz/' + guideId + '?mode=match'} className="learn-way"><Shuffle size={26} strokeWidth={1.75} aria-hidden="true" /><span>Match</span><small>Pair them up in 60 seconds</small></Link>
+              <PaneLink href={'/quiz/' + guideId + '?mode=match'} tool="quiz" query={{ mode: 'match' }} className="learn-way"><Shuffle size={26} strokeWidth={1.75} aria-hidden="true" /><span>Match</span><small>Pair them up in 60 seconds</small></PaneLink>
             </div>
           </section>
 
@@ -675,7 +699,7 @@ export default function LearnPage() {
               </button>
             )}
             {allMastered && !tally.fading
-              ? <Link href={finalHref} className={'c-btn c-btn--lg ' + (checkinShown ? 'c-btn--secondary' : 'c-btn--primary')}><Target {...ICON} />Final check</Link>
+              ? <PaneLink href={finalHref} tool="quiz" query={finalTypes ? { types: finalTypes.join(',') } : {}} className={'c-btn c-btn--lg ' + (checkinShown ? 'c-btn--secondary' : 'c-btn--primary')}><Target {...ICON} />Final check</PaneLink>
               : <button type="button" className={'c-btn c-btn--lg ' + (checkinShown ? 'c-btn--secondary' : 'c-btn--primary')} onClick={startRound}>{checkin === 'pending' ? 'Start the check-in quiz' : 'Next round'}<ArrowRight {...ICON} /></button>}
             <button type="button" className={'c-btn c-btn--lg ' + (checkinShown ? 'c-btn--quiet' : 'c-btn--secondary')} onClick={() => setScreen('home')}>Overview</button>
           </div>

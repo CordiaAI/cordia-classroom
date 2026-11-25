@@ -8,6 +8,7 @@ import { useActiveClock } from '../lib/activeClock';
 import { logAnswer } from '../lib/learningEvents';
 import { answerTimer } from '../lib/learningEvents.mjs';
 import { againStep, gotItStep, roundResults } from '../lib/flashcardRound.mjs';
+import { keyOutsidePane, usePaneProgress, useToolPane } from '../lib/toolPaneContext';
 
 const SHUFFLE_KEY = 'cordiaShuffle';
 // Swipe: past this many pixels the card is answered (right = Got it, left = Again).
@@ -41,6 +42,8 @@ export default function FlashcardViewer({
   flashcards, guideId, title, onBack, onFinish, onExit, starred, onToggleStar, onEdit, finishExtra, logMode = '',
 }) {
   const total = flashcards.length;
+  // In the chat's tool pane its header names the set and shows the progress (lib/toolPaneContext.js).
+  const inPane = Boolean(useToolPane());
   // Shuffle is a setting, not a one-off: on, cards come in random order (and stay that way
   // next session); off, they go back to the guide's order.
   const [shuffleOn, setShuffleOn] = useState(() => {
@@ -190,7 +193,7 @@ export default function FlashcardViewer({
 
   useEffect(() => {
     function onKey(event) {
-      if (event.target.closest?.('input, textarea, select, [contenteditable="true"], .tutor-drawer')) return;
+      if (event.target.closest?.('input, textarea, select, [contenteditable="true"], .tutor-drawer') || keyOutsidePane(event)) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (done) return;
       if (event.key === ' ' || event.key === 'Enter') {
@@ -206,6 +209,7 @@ export default function FlashcardViewer({
   });
 
   const position = Math.min(total, known.length + 1);
+  usePaneProgress(done ? null : { label: `Card ${position} of ${total}`, done: known.length, total });
   // Quizlet-style tallies: cards missed and not yet known, and cards known.
   const learning = [...missed].filter(index => !known.includes(index)).length;
   const gotRight = known.filter(index => !missed.has(index));
@@ -217,8 +221,8 @@ export default function FlashcardViewer({
   return (
     <div className="fc">
       <div className="c-glass fc-bar" role="toolbar" aria-label="Flashcards">
-        <button type="button" className="c-icon-btn" onClick={onBack} aria-label="Back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>
-        <span className="fc-name c-truncate">{title}</span>
+        {!inPane && <button type="button" className="c-icon-btn" onClick={onBack} aria-label="Back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>}
+        {inPane ? <span className="fc-name" /> : <span className="fc-name c-truncate">{title}</span>}
         <button type="button" className="c-icon-btn" onClick={toggleShuffle} aria-label="Shuffle" aria-pressed={shuffleOn} title={shuffleOn ? 'Shuffle is on' : 'Shuffle is off'} disabled={done}><Shuffle size={20} strokeWidth={1.75} aria-hidden="true" /></button>
         {onToggleStar && (
           <button type="button" className={'c-icon-btn c-star' + (starred ? ' is-starred' : '')} onClick={onToggleStar} aria-pressed={Boolean(starred)} aria-label={starred ? 'Unstar' : 'Star'}>

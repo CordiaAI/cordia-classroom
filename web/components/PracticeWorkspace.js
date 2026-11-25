@@ -15,6 +15,7 @@ import { readableText } from '../lib/guideText.mjs';
 import { drawLatestSegment, drawStroke, farEnough, finishStroke } from '../lib/airDraw.mjs';
 import AirDraw from './AirDraw';
 import SegmentedControl from './SegmentedControl';
+import { usePaneProgress, useToolPane } from '../lib/toolPaneContext';
 
 // Drawing in the air with the webcam is off on the live site until it tracks well enough.
 const WEBCAM_DRAWING = false;
@@ -35,9 +36,12 @@ const PEN_COLORS = [
 
 // Practice: /practice/{guideId} works from a guide. /practice works from a file picked in
 // Library › Practice (handed over in sessionStorage); without one it goes back to that filter.
+// In the chat's tool pane (lib/toolPaneContext.js) it works from the pane's guide, and the pane's header
+// shows its name, set and progress.
 export default function PracticeWorkspace() {
   const router = useRouter();
-  const guideId = router.query.guideId || null;
+  const pane = useToolPane();
+  const guideId = (pane ? pane.guideId : router.query.guideId) || null;
   const { ready } = useRequireAuth();
   // Practice is retrieval, so its active time is logged with quizzes (the Progress charts' kinds).
   useSessionTracker('quiz', typeof guideId === 'string' ? guideId : null);
@@ -83,7 +87,7 @@ export default function PracticeWorkspace() {
   const hasMaterial = Boolean(guide || upload);
 
   useEffect(() => {
-    if (!ready || !router.isReady || guideId) return;
+    if (!ready || !router.isReady || guideId || pane) return;
     const handed = takeUpload();
     if (handed) setUpload(handed);
     else router.replace('/library?tab=practice');
@@ -497,6 +501,12 @@ export default function PracticeWorkspace() {
     else setError(apiErrorMessage(data?.detail, 'Your report could not be sent. Please try again.'));
   }
 
+  // "Problem 2 of 10" and a segment per problem: checked ones done, the open one current.
+  usePaneProgress(problems.length ? {
+    label: `Problem ${problemIndex + 1} of ${problems.length}`,
+    segments: problems.map((_, index) => (index === problemIndex ? 'current' : evaluations[index] || revealed[index] ? 'done' : 'rest')),
+  } : null);
+
   if (guideId && !guide && !error) {
     return <LoadingArea label="Loading practice" />;
   }
@@ -509,11 +519,16 @@ export default function PracticeWorkspace() {
   return (
     <div className="practice-page">
       <header className="c-page-head practice-head">
+        {pane ? (
+          // The pane's header names the tool and the set; an uploaded file is named here.
+          upload ? <span className="c-section-title c-truncate practice-source-name practice-title-row">{sourceTitle}</span> : <span className="practice-title-row" />
+        ) : (
         <div className="c-row practice-title-row">
           <button type="button" className="c-icon-btn" onClick={() => router.push(guideId ? '/guide/' + guideId : '/library?tab=practice')} aria-label="Back"><ArrowLeft {...ICON} /></button>
           <h1 className="c-title">Practice</h1>
           <span className="c-section-title c-truncate practice-source-name">{sourceTitle}</span>
         </div>
+        )}
         <div className="c-row">
           <input ref={fileRef} type="file" hidden accept={UPLOAD_ACCEPT} onChange={event => useUploadedFile(event.target.files?.[0])} />
           <button type="button" className="c-btn c-btn--quiet" onClick={() => fileRef.current?.click()} disabled={extracting}><Upload {...ICON} />{extracting ? 'Reading…' : 'Upload'}</button>

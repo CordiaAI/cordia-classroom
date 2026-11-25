@@ -27,6 +27,9 @@ import ClassPicker from '../components/ClassPicker';
 import Menu from '../components/Menu';
 import TutorMessages from '../components/TutorMessages';
 import AssignmentSheet from '../components/AssignmentSheet';
+import ToolPaneSlot from '../components/ToolPane';
+import { paneKey, paneWidth, splitFits } from '../lib/toolPane.mjs';
+import { setOpenPaneTool, setPaneHost } from '../lib/toolPaneContext';
 
 const PILL_ICONS = { learn: GraduationCap, cards: Layers, plan: CalendarCheck };
 // Home to chat: the composer moves in place to the bottom (an on-screen move: ease-in-out). The
@@ -39,6 +42,11 @@ const safe = promise => promise.catch(() => null);
 const one = value => (Array.isArray(value) ? value[0] : value);
 
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+// The width the student dragged the tool pane to, kept on this device.
+const PANE_WIDTH_KEY = 'cordiaPaneWidth';
+function savedPaneWidth() {
+  try { return Number(localStorage.getItem(PANE_WIDTH_KEY)) || null; } catch { return null; }
+}
 
 // Where an element sits in the page's layout, ignoring any transform still running on it.
 function layoutTop(element) {
@@ -202,6 +210,34 @@ function ChatScreen({ routeId, goTo, progress }) {
     }
   }, [goTo, report]);
 
+  // The tool pane (DESIGN-SPEC 4.3, components/ToolPane.js): the study tool a reply or a rail button opens,
+  // beside the chat. Only with the new shell showing (768px and up); phones keep opening the tool's page.
+  const shell = useNewShell();
+  const [pane, setPane] = useState(null);
+  const paneNow = useRef(null);
+  paneNow.current = pane;
+  // Where focus goes back to when the pane closes: the card or rail button that opened it.
+  const paneOpener = useRef(null);
+  const closingKey = useRef('');
+  const openPane = useCallback((next, from = null) => {
+    if (!next) return;
+    paneOpener.current = from;
+    // Already open: focus moves to it rather than opening it again.
+    if (paneKey(paneNow.current) === paneKey(next)) { document.getElementById('tool-pane-title')?.focus({ preventScroll: true }); return; }
+    setPane({ ...next });
+  }, []);
+  const closePane = useCallback(() => {
+    closingKey.current = paneKey(paneNow.current);
+    setPane(null);
+  }, []);
+  const paneClosed = useCallback(() => {
+    const opener = paneOpener.current;
+    paneOpener.current = null;
+    const cards = closingKey.current ? [...document.querySelectorAll(`[data-pane-card="${closingKey.current}"]`)] : [];
+    const target = opener?.isConnected ? opener : cards.at(-1) || document.querySelector('.chat-home .composer-box');
+    target?.focus({ preventScroll: true });
+  }, []);
+
   const starting = !chat || notice?.reason === 'gone' ? startNew : !chat.live ? openSaved : null;
   const tutor = useTutorChat({
     freshOnSend: true,
@@ -210,6 +246,8 @@ function ChatScreen({ routeId, goTo, progress }) {
     startWith: starting,
     startMessages: starting === openSaved ? chat?.messages || [] : [],
     onSendFailed,
+    // A reply that starts a tool opens it in the pane the first time, instead of leaving the chat.
+    openTool: shell ? openPane : null,
   });
 
   // A chat at /chat/<id>: load it. Only Tutor calls on this backend: a saved chat opens by moving
@@ -327,10 +365,51 @@ function ChatScreen({ routeId, goTo, progress }) {
   }, [tutor.attachments, classId]);
 
   const chatting = !returned && (Boolean(chat) || Boolean(routeId) || (tutor.sentHere && tutor.messages.length > 0));
+  const paneOn = Boolean(shell) && chatting;
+  useEffect(() => { if (!paneOn && paneNow.current) setPane(null); }, [paneOn]);
+
+  // The split (PLAN T6 criterion 5): from 1100px up, when the space holds the chat's 400px and the pane's
+  // 520px, they sit side by side with a divider; otherwise the pane opens over the chat with a back button.
+  const splitRef = useRef(null);
+  const [space, setSpace] = useState({ available: 0, window: 0 });
+  useLayoutEffect(() => {
+    const element = splitRef.current;
+    if (!element || !paneOn) return undefined;
+    const measure = () => setSpace({ available: element.clientWidth, window: window.innerWidth });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [paneOn]);
+  const [wantedWidth, setWantedWidth] = useState(savedPaneWidth);
+  const paneMode = splitFits(space.available, space.window) ? 'split' : 'over';
+  const resizePane = useCallback(width => {
+    setWantedWidth(width);
+    try { localStorage.setItem(PANE_WIDTH_KEY, String(Math.round(width))); } catch { /* kept for this visit */ }
+  }, []);
+
+  // The rail shows the open pane's tool as current, and while a chat is open its Learn, Flashcards, Quiz and
+  // Practice open here (components/ToolRail.js), on the chat's guide or one picked in the pane, for the
+  // chat's class when it has one.
+  useEffect(() => { setOpenPaneTool(pane?.tool || ''); }, [pane?.tool]);
+  useEffect(() => () => setOpenPaneTool(''), []);
+  const railContext = useRef(null);
+  useEffect(() => {
+    if (!paneOn) return undefined;
+    setPaneHost((tool, from) => {
+      const { material, classId: chatClass } = railContext.current;
+      const guide = material?.kind === 'guide' && (!chatClass || String(material.folder_id || '') === String(chatClass)) ? material : null;
+      openPane(guide
+        ? { tool, guideId: String(guide.id), title: guide.title || '', classId: guide.folder_id ? String(guide.folder_id) : '', query: {} }
+        : { tool, guideId: '', title: '', classId: chatClass ? String(chatClass) : '', query: {} }, from);
+    });
+    return () => setPaneHost(null);
+  }, [paneOn, openPane]);
   const row = chat ? (store.chats || []).find(item => item.id === chat.id) : null;
   const title = row?.title || chat?.title || chatTitle(messages);
   const chipId = chat ? (row && store.editable ? row.class_id : chat.class_id) : classId;
   const chip = classes.find(item => String(item.id) === String(chipId || ''));
+  railContext.current = { material: tutor.material, classId: chipId || '' };
 
   // A chat's class is also the class its next question is asked about, whichever menu moved it: the
   // chat's ⋯ (moveTo below) or its row's in Recent chats (the list changes, and this follows).
@@ -455,14 +534,20 @@ function ChatScreen({ routeId, goTo, progress }) {
     deadline: data?.deadline || null,
   });
   const today = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
-  const shown = { ...tutor, messages, localError: notice ? '' : tutor.localError };
+  // Tool cards in replies open the pane (components/TutorMessages.js); without the pane they stay links.
+  const paneCards = paneOn ? { open: openPane, openKey: paneKey(pane), guides: tutor.guides } : null;
+  const shown = { ...tutor, messages, localError: notice ? '' : tutor.localError, pane: paneCards };
+  const over = Boolean(pane) && paneMode === 'over';
   const pageReady = routeId ? phase !== 'loading' : loaded;
 
   return (
     <div className="chat-home-gate">
     <LoadGate ready={pageReady} label={routeId ? 'Loading this chat' : 'Loading your home'}>
       {chat && <Head><title>{pageTitle(title)}</title></Head>}
-      <div ref={tutor.rootRef} className={'chat-home' + (chatting ? ' is-chat' : '') + (tutor.attachDropActive ? ' is-drop' : '')}>
+      <div ref={splitRef} className={'chat-split' + (pane ? ' has-pane' : '')}>
+      {/* Under a pane that covers it (narrow windows), the chat can't take focus or clicks. */}
+      <div ref={tutor.rootRef} className={'chat-home' + (chatting ? ' is-chat' : '') + (tutor.attachDropActive ? ' is-drop' : '')}
+        inert={over || undefined} aria-hidden={over || undefined}>
         <header className="chat-home-top">
           {chatting ? (
             <>
@@ -556,6 +641,11 @@ function ChatScreen({ routeId, goTo, progress }) {
 
         <p className="chat-home-note">The Tutor answers from your class material. Check anything that matters before you rely on it.</p>
         {planning && <AssignmentSheet item={planning} onClose={() => setPlanning(null)} />}
+      </div>
+      {paneOn && (
+        <ToolPaneSlot pane={pane} mode={paneMode} width={paneWidth(space.available, wantedWidth)} available={space.available}
+          classes={classes} guides={tutor.guides} onClose={closePane} onClosed={paneClosed} onChange={setPane} onResize={resizePane} />
+      )}
       </div>
     </LoadGate>
     </div>
