@@ -1,0 +1,157 @@
+// The tool pane (docs/redesign/PLAN.md T6, DESIGN-SPEC 4.3 and 6.3): which reply opens which tool, the
+// full-screen link with the same state, the split's sizes and its keyboard, the progress bar, and the wiring
+// that keeps the old app (the switch off, phones, the Tutor drawer) as it was.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import {
+  PANE_MOTION, PANE_TOOLS, RAIL_PANE_TOOLS, SPLIT, cardTitle, paneFromLink, paneFromMessage, paneHref, paneKey, paneLine, paneWidth,
+  paneWidthForKey, progressSegments, splitFits,
+} from '../lib/toolPane.mjs';
+
+const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+const GUIDE = '11111111-1111-4111-8111-111111111111';
+const CLASS = '77777777-7777-4777-8777-777777777777';
+
+test('the pane holds Practice, Learn, Flashcards, Quiz, a guide’s Outline and Plan my week, and the rail opens the four study tools there', () => {
+  assert.deepEqual(Object.keys(PANE_TOOLS), ['learn', 'flashcards', 'quiz', 'practice', 'outline', 'week']);
+  assert.deepEqual(RAIL_PANE_TOOLS, ['learn', 'flashcards', 'quiz', 'practice']);
+  assert.equal(PANE_TOOLS.week.guide, false);
+});
+
+test('a reply’s pane comes from the backend’s `pane`, with the link’s query riding along', () => {
+  const message = {
+    action: 'navigate', link: { href: `/learn/${GUIDE}?checkin=1&test=2026-12-03`, label: 'Learn for Pharmacology Unit 2' },
+    pane: { tool: 'learn', guide_id: GUIDE, title: 'Pharmacology Unit 2', class_id: CLASS },
+  };
+  assert.deepEqual(paneFromMessage(message), { tool: 'learn', guideId: GUIDE, title: 'Pharmacology Unit 2', classId: CLASS, query: { test: '2026-12-03', checkin: '1' } });
+  assert.deepEqual(paneFromMessage({ pane: { tool: 'week' }, link: { href: '/week', label: 'Plan my week' } }), { tool: 'week', guideId: '', title: '', classId: '', query: {} });
+  // A guide tool without its guide, or a tool the pane doesn't hold, opens nothing.
+  assert.equal(paneFromMessage({ pane: { tool: 'quiz' } }), null);
+  assert.equal(paneFromMessage({ pane: { tool: 'nclex', guide_id: GUIDE } }), null);
+});
+
+test('against the backend that is live now (a link and no pane) the link still names its tool', () => {
+  assert.deepEqual(paneFromMessage({ action: 'navigate', link: { href: `/quiz/${GUIDE}?mode=match`, label: 'Pharmacology Unit 2' } }),
+    { tool: 'quiz', guideId: GUIDE, query: { mode: 'match' }, title: 'Pharmacology Unit 2', classId: '' });
+  assert.equal(paneFromMessage({ action: 'navigate', link: { href: `/flashcards/study?guideId=${GUIDE}`, label: 'X' } }).tool, 'flashcards');
+  assert.equal(paneFromMessage({ action: 'navigate', link: { href: `/practice/${GUIDE}`, label: 'X' } }).tool, 'practice');
+  assert.equal(paneFromMessage({ action: 'navigate', link: { href: `/guide/${GUIDE}`, label: 'X' } }).tool, 'outline');
+  assert.equal(paneFromMessage({ action: 'navigate', link: { href: `/learn/${GUIDE}`, label: 'Learn for Unit 2' } }).title, 'Unit 2');
+  // Places that aren't tools stay links; a reply with no action is plain text.
+  for (const href of ['/folder/abc', '/calendar', '/progress', '/nclex/abc', '//evil.example/learn/x', 'https://evil.example/quiz/x', '/learn/a/b']) {
+    assert.equal(paneFromLink(href), null, href);
+  }
+  assert.equal(paneFromMessage({ answer: 'The chain rule multiplies the rates.' }), null);
+  assert.equal(paneFromMessage({ link: { href: '/folder/abc', label: 'BUS 101' }, guide: { id: GUIDE, title: 'X' } }), null);
+  // A guide the Tutor made: its Outline, as a card.
+  assert.deepEqual(paneFromMessage({ action: 'created_guide', guide: { id: GUIDE, title: 'Unit 2 practice', folder_id: CLASS } }),
+    { tool: 'outline', guideId: GUIDE, title: 'Unit 2 practice', classId: CLASS, query: {} });
+});
+
+test('open full screen goes to the tool’s own page on the same guide, with the same state', () => {
+  const pane = tool => ({ tool, guideId: GUIDE, query: {} });
+  assert.equal(paneHref({ ...pane('learn'), query: { test: '2026-12-03' } }), `/learn/${GUIDE}?test=2026-12-03`);
+  assert.equal(paneHref({ ...pane('quiz'), query: { types: 'mc,written', mode: '' } }), `/quiz/${GUIDE}?types=mc%2Cwritten`);
+  assert.equal(paneHref(pane('flashcards')), `/flashcards/study?guideId=${GUIDE}`);
+  assert.equal(paneHref(pane('practice')), `/practice/${GUIDE}`);
+  assert.equal(paneHref({ ...pane('outline'), query: { page: '3' } }), `/guide/${GUIDE}?page=3`);
+  assert.equal(paneHref({ tool: 'week', guideId: '', query: {} }), '/week');
+  assert.equal(paneHref({ tool: 'learn', guideId: '', query: {} }), '');
+});
+
+test('the header and the card name the tool, the set and the class', () => {
+  const pane = { tool: 'practice', guideId: GUIDE, title: 'Exam 3 review' };
+  assert.equal(cardTitle(pane), 'Practice · Exam 3 review');
+  assert.equal(paneLine(pane, 'MA 125'), 'Exam 3 review · MA 125');
+  assert.equal(paneLine(pane, ''), 'Exam 3 review');
+  assert.equal(cardTitle({ tool: 'week' }), 'Plan my week');
+  assert.equal(paneLine({ tool: 'week' }, 'MA 125'), '');
+  assert.equal(paneKey(pane), `practice:${GUIDE}`);
+  assert.notEqual(paneKey(pane), paneKey({ ...pane, tool: 'quiz' }));
+});
+
+test('the split: from 1100px, a 400px chat and a 520px pane with the 12px divider; narrower, the pane covers the chat', () => {
+  assert.deepEqual([SPLIT.minChat, SPLIT.minPane, SPLIT.gap, SPLIT.minWindow], [400, 520, 12, 1100]);
+  assert.equal(splitFits(1064, 1440), true);
+  assert.equal(splitFits(932, 1100), true);
+  assert.equal(splitFits(931, 1440), false);
+  assert.equal(splitFits(1064, 1099), false);
+  // At rest the two share the extra space evenly; a dragged width is kept while it fits.
+  assert.equal(paneWidth(1064), 586);
+  assert.equal(paneWidth(1064, 600), 600);
+  assert.equal(paneWidth(1064, 900), 652);
+  assert.equal(paneWidth(1064, 300), 520);
+  assert.equal(paneWidth(0), 520);
+});
+
+test('the divider’s keyboard: arrows move it 24px (Shift 96px), Home and End go to the ends', () => {
+  const at = { width: 586, available: 1064 };
+  assert.equal(paneWidthForKey('ArrowLeft', at), 610);
+  assert.equal(paneWidthForKey('ArrowRight', at), 562);
+  assert.equal(paneWidthForKey('ArrowLeft', { ...at, shift: true }), 652);
+  assert.equal(paneWidthForKey('ArrowRight', { ...at, width: 530 }), 520);
+  assert.equal(paneWidthForKey('Home', at), 652);
+  assert.equal(paneWidthForKey('End', at), 520);
+  assert.equal(paneWidthForKey('Enter', at), null);
+});
+
+test('the progress bar: done, current, then the rest, one segment each; a long set reads as no bar', () => {
+  assert.deepEqual(progressSegments({ done: 1, total: 4 }), ['done', 'current', 'rest', 'rest']);
+  assert.deepEqual(progressSegments({ segments: ['done', 'current', 'rest'] }), ['done', 'current', 'rest']);
+  assert.deepEqual(progressSegments({ done: 4, total: 4 }), ['done', 'done', 'done', 'done']);
+  assert.equal(progressSegments({ done: 0, total: 41 }), null);
+  assert.equal(progressSegments(null), null);
+});
+
+test('motion follows DESIGN-SPEC 6.3, from tokens, and reduced motion has none', () => {
+  assert.deepEqual(PANE_MOTION, { enterMs: 240, exitMs: 180, distancePx: 16, ease: 'cubic-bezier(.32, .72, 0, 1)' });
+  const tokens = read('styles/tokens.css');
+  assert.match(tokens, /--ease-pane: cubic-bezier\(0\.32, 0\.72, 0, 1\);/);
+  assert.match(tokens, /--dur-pane-enter: 240ms;/);
+  assert.match(tokens, /--dur-pane-exit: 180ms;/);
+  assert.match(tokens, /--pane-shift: 16px;/);
+  const css = read('styles/system.css');
+  const pane = css.slice(css.indexOf('/* ---------- The tool pane'), css.indexOf('@media (max-width: 767px) {\n  .chat-home-stage'));
+  assert.ok(pane.length > 1000);
+  assert.doesNotMatch(pane, /transition:\s*all/);
+  assert.doesNotMatch(pane, /#[0-9a-f]{3,8}\b|rgba?\(/i);
+  assert.match(pane, /transform: translateX\(var\(--pane-shift\)\)/);
+  assert.match(pane, /@media \(prefers-reduced-motion: reduce\) \{\n  \.tool-pane-slot, \.tool-pane, \.tool-pane-bar > span \{ transition: none !important; \}/);
+  // Hover changes no colour or weight: only the lift, the inner pane and its shadow.
+  for (const rule of pane.match(/:hover[^{]*\{[^}]*\}/g) || []) assert.doesNotMatch(rule, /\b(color|font-weight|font):/, rule);
+  const component = read('components/ToolPane.js');
+  assert.match(component, /if \(reducedMotion\(\)\) \{ setPhase\('open'\); return; \}/);
+  assert.match(component, /if \(reducedMotion\(\)\) \{ done\(\); return; \}/);
+});
+
+test('the pane is only there in the new shell: phones, the switch off and the Tutor drawer open tools as before', () => {
+  const home = read('pages/home.js');
+  assert.match(home, /const paneOn = Boolean\(shell\) && chatting;/);
+  assert.match(home, /openTool: shell \? openPane : null,/);
+  const chat = read('lib/useTutorChat.js');
+  assert.match(chat, /const pane = openTool && \(data\?\.action === 'navigate' \|\| data\?\.pane\) \? paneFromMessage\(data\) : null;/);
+  assert.match(chat, /else if \(data\?\.action === 'navigate' && data\.link\?\.href\) router\.push\(data\.link\.href\);/);
+  const messages = read('components/TutorMessages.js');
+  assert.match(messages, /const tool = tutor\.pane && message\.role !== 'user' \? paneFromMessage\(message\) : null;/);
+  // Outside the pane every tool reads its guide from the address, as before.
+  assert.match(read('pages/learn/[guideId].js'), /const guideId = pane \? pane\.guideId : router\.query\.guideId;/);
+  assert.match(read('pages/quiz/[guideId].js'), /const guideId = pane \? pane\.guideId : router\.query\.guideId;/);
+  assert.match(read('pages/flashcards/study.js'), /const guideId = pane \? pane\.guideId : router\.query\.guideId;/);
+  assert.match(read('pages/guide/[id].js'), /const id = pane \? pane\.guideId : router\.query\.id;/);
+  assert.match(read('components/PracticeWorkspace.js'), /const guideId = \(pane \? pane\.guideId : router\.query\.guideId\) \|\| null;/);
+  // The split is a plain wrapper anywhere but the new shell from 768px.
+  assert.match(read('styles/system.css'), /\.chat-split \{ display: contents; \}/);
+});
+
+test('keyboard and focus: Escape closes, focus goes to the heading and back to the card, closed means unmounted', () => {
+  const component = read('components/ToolPane.js');
+  assert.match(component, /role="separator" tabIndex=\{0\} aria-orientation="vertical"/);
+  assert.match(component, /if \(event\.key !== 'Escape' \|\| event\.defaultPrevented\) return;/);
+  assert.match(component, /headingRef\.current\?\.focus\(\{ preventScroll: true \}\)/);
+  assert.match(component, /if \(!shown\) return null;/);
+  assert.match(component, /inert=\{phase === 'exit' \|\| undefined\}/);
+  const home = read('pages/home.js');
+  assert.match(home, /document\.querySelectorAll\(`\[data-pane-card="\$\{closingKey\.current\}"\]`\)/);
+  assert.match(home, /inert=\{over \|\| undefined\}/);
+});

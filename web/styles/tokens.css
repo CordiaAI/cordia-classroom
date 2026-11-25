@@ -163,6 +163,11 @@
   --dur: 180ms;                                 /* hover, press, colour */
   --dur-enter: 260ms;                           /* a sheet, toast or panel arriving */
   --dur-exit: 200ms;                            /* the same thing leaving: a quarter shorter */
+  /* The tool pane beside a chat (DESIGN-SPEC 6.3): in from 16px right over 240ms, out over 180ms. */
+  --ease-pane: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-pane-enter: 240ms;
+  --dur-pane-exit: 180ms;
+  --pane-shift: 16px;
 
   /* Layout */
   --bar-h: 64px;
@@ -296,6 +301,13 @@
   /* The readiness ring's track (DESIGN-SPEC 3.3): ink at 12%. */
   --ring-track: rgba(23, 27, 24, 0.12);
   --send-quiet: rgba(23, 27, 24, 0.07);                  /* the composer's Send with nothing to send (DESIGN-SPEC 4.2) */
+  /* The tool pane's progress bar (DESIGN-SPEC 4.3): done olive, current olive at 45%, the rest ink at 8%.
+     Mixed from --olive and --ink, so it follows the theme and every accent with one definition. */
+  --pane-progress-done: var(--olive);
+  --pane-progress-current: color-mix(in srgb, var(--olive) 45%, transparent);
+  --pane-progress-rest: color-mix(in srgb, var(--ink) 8%, transparent);
+  /* The tool card's ring while its pane is open: 1.5px of olive. */
+  --tool-card-ring: 0 0 0 1.5px var(--olive);
   --heat-0: rgba(23, 27, 24, 0.06);
   --heat-1: rgba(var(--accent-rgb), 0.30); --heat-2: rgba(var(--accent-rgb), 0.50); --heat-3: rgba(var(--accent-rgb), 0.75); --heat-4: rgb(var(--accent-rgb));
 

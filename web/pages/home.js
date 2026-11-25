@@ -370,17 +370,17 @@ function ChatScreen({ routeId, goTo, progress }) {
 
   // The split (PLAN T6 criterion 5): from 1100px up, when the space holds the chat's 400px and the pane's
   // 520px, they sit side by side with a divider; otherwise the pane opens over the chat with a back button.
-  const splitRef = useRef(null);
+  // The split's element is a state, not a ref: it first appears once the page's loader lets the chat in.
+  const [splitElement, setSplitElement] = useState(null);
   const [space, setSpace] = useState({ available: 0, window: 0 });
   useLayoutEffect(() => {
-    const element = splitRef.current;
-    if (!element || !paneOn) return undefined;
-    const measure = () => setSpace({ available: element.clientWidth, window: window.innerWidth });
+    if (!splitElement || !paneOn) return undefined;
+    const measure = () => setSpace({ available: splitElement.clientWidth, window: window.innerWidth });
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(element);
+    observer.observe(splitElement);
     return () => observer.disconnect();
-  }, [paneOn]);
+  }, [splitElement, paneOn]);
   const [wantedWidth, setWantedWidth] = useState(savedPaneWidth);
   const paneMode = splitFits(space.available, space.window) ? 'split' : 'over';
   const resizePane = useCallback(width => {
@@ -544,7 +544,7 @@ function ChatScreen({ routeId, goTo, progress }) {
     <div className="chat-home-gate">
     <LoadGate ready={pageReady} label={routeId ? 'Loading this chat' : 'Loading your home'}>
       {chat && <Head><title>{pageTitle(title)}</title></Head>}
-      <div ref={splitRef} className={'chat-split' + (pane ? ' has-pane' : '')}>
+      <div ref={setSplitElement} className={'chat-split' + (pane ? ' has-pane' : '')}>
       {/* Under a pane that covers it (narrow windows), the chat can't take focus or clicks. */}
       <div ref={tutor.rootRef} className={'chat-home' + (chatting ? ' is-chat' : '') + (tutor.attachDropActive ? ' is-drop' : '')}
         inert={over || undefined} aria-hidden={over || undefined}>

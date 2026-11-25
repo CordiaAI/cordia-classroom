@@ -30,14 +30,13 @@ export function ToolIcon({ tool, size = 20 }) {
   return <Icon size={size} strokeWidth={1.75} aria-hidden="true" />;
 }
 
-// The counts on a tool card, from the guide list the Tutor already has (flashcard_count is one per idea).
+// The counts on a tool card, where the guide list the Tutor already has knows them: a practice set is
+// always 10 problems, and Flashcards has the guide's card count. Learn and Quiz count ideas from the guide's
+// text, which the list doesn't carry, so their cards show no count rather than a guess.
 function cardCounts(pane, guide) {
-  const count = Number(guide?.flashcard_count) || 0;
   if (pane.tool === 'practice') return '10 problems';
-  if (!count) return '';
-  if (pane.tool === 'learn') return `${count} ${count === 1 ? 'idea' : 'ideas'}`;
-  if (pane.tool === 'flashcards') return `${count} ${count === 1 ? 'card' : 'cards'}`;
-  if (pane.tool === 'quiz') return `${Math.min(count, 50)} ${count === 1 ? 'question' : 'questions'}`;
+  const cards = Number(guide?.flashcard_count) || 0;
+  if (pane.tool === 'flashcards' && cards) return `${cards} ${cards === 1 ? 'card' : 'cards'}`;
   return '';
 }
 
@@ -158,9 +157,10 @@ export default function ToolPaneSlot({ pane, mode, width, available, classes, gu
   const most = Math.max(SPLIT.minPane, available - SPLIT.gap - SPLIT.minChat);
 
   function onKeyDown(event) {
-    // Escape closes the pane, unless something inside it (a menu, a dialog, a picker) takes it first.
-    if (event.key !== 'Escape' || event.defaultPrevented || !event.currentTarget.contains(event.target)) return;
-    if (event.target.closest?.('[role="dialog"], [role="menu"], [role="listbox"], [aria-expanded="true"]')) return;
+    // Escape in the pane or on its divider closes it, unless something inside (a menu, a dialog, a picker,
+    // a field being renamed) takes it first.
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    if (event.target.closest?.('[role="dialog"], [role="menu"], [role="listbox"], [aria-expanded="true"], input, textarea, [contenteditable="true"]')) return;
     event.preventDefault();
     close();
   }
@@ -200,14 +200,14 @@ export default function ToolPaneSlot({ pane, mode, width, available, classes, gu
 
   const chatShare = Math.round(((available - SPLIT.gap - width) / Math.max(1, available - SPLIT.gap)) * 100);
   return (
-    <div ref={slotRef} className={`tool-pane-slot is-${mode}`} data-phase={phase} data-dragging={dragging || undefined} style={{ '--pane-w': `${width}px` }}>
+    <div ref={slotRef} className={`tool-pane-slot is-${mode}`} data-phase={phase} data-dragging={dragging || undefined} style={{ '--pane-w': `${width}px` }} onKeyDown={onKeyDown}>
       {mode === 'split' && (
         <div className="tool-pane-divider" role="separator" tabIndex={0} aria-orientation="vertical" aria-controls={PANE_ID}
           aria-label="Resize the tool pane" aria-valuemin={SPLIT.minChat} aria-valuemax={Math.max(SPLIT.minChat, available - SPLIT.gap - SPLIT.minPane)}
           aria-valuenow={Math.round(available - SPLIT.gap - width)} aria-valuetext={`Chat ${chatShare}% of the space, ${tool.label} ${100 - chatShare}%`}
           onKeyDown={onDividerKey} onPointerDown={onDividerDown} />
       )}
-      <section ref={paneRef} id={PANE_ID} className="tool-pane" aria-labelledby="tool-pane-title" onKeyDown={onKeyDown} inert={phase === 'exit' || undefined}>
+      <section ref={paneRef} id={PANE_ID} className="tool-pane c-glass" aria-labelledby="tool-pane-title" inert={phase === 'exit' || undefined}>
         <header className="tool-pane-head">
           {mode === 'over' && (
             <button type="button" className="c-icon-btn tool-pane-btn" onClick={close} aria-label="Back to the chat">

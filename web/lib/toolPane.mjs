@@ -24,7 +24,7 @@ export const SPLIT = { minChat: 400, minPane: 520, gap: 12, minWindow: 1100, ste
 // DESIGN-SPEC 6.3.
 export const PANE_MOTION = { enterMs: 240, exitMs: 180, distancePx: 16, ease: 'cubic-bezier(.32, .72, 0, 1)' };
 
-const PARAMS = { learn: ['test', 'checkin'], quiz: ['types', 'check', 'mode'] };
+const PARAMS = { learn: ['test', 'checkin'], quiz: ['types', 'check', 'mode'], outline: ['page', 'find', 'learn'] };
 
 function keep(tool, params) {
   const query = {};
@@ -67,9 +67,16 @@ export function paneFromMessage(message) {
       query: link && link.tool === given.tool && link.guideId === guideId ? link.query : {},
     };
   }
-  if (!link) return null;
-  const label = String(message.link.label || '');
-  return { ...link, title: link.tool === 'week' ? '' : label.replace(/^Learn for /, ''), classId: '' };
+  if (link) {
+    const label = String(message.link.label || '');
+    return { ...link, title: link.tool === 'week' ? '' : label.replace(/^Learn for /, ''), classId: '' };
+  }
+  // A guide the Tutor made (created_guide) and no tool named: its Outline, as a card (it doesn't open on its own).
+  if (!message?.link && message?.guide?.id) {
+    const { id, title, folder_id: folderId } = message.guide;
+    return { tool: 'outline', guideId: String(id), title: String(title || ''), classId: folderId ? String(folderId) : '', query: {} };
+  }
+  return null;
 }
 
 // The same tool and set: one pane, however many cards point at it.
@@ -89,16 +96,15 @@ export function paneHref(pane) {
     case 'quiz': return id ? withQuery(`/quiz/${id}`) : '';
     case 'practice': return id ? `/practice/${id}` : '';
     case 'flashcards': return id ? `/flashcards/study?guideId=${id}` : '';
-    case 'outline': return id ? `/guide/${id}` : '';
+    case 'outline': return id ? withQuery(`/guide/${id}`) : '';
     case 'week': return '/week';
     default: return '';
   }
 }
 
-// The line under the tool's name: "<set> · <class>".
+// The line under the tool's name: "<set> · <class>" (Plan my week has no set).
 export function paneLine(pane, classCode = '') {
-  if (!pane) return '';
-  if (pane.tool === 'week') return 'Due in the next 7 days';
+  if (!pane || pane.tool === 'week') return '';
   return [pane.title, classCode].filter(Boolean).join(' · ');
 }
 
