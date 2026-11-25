@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
-  classExam, classTabs, dueSoon, dueWhen, examWhen, gradeEstimate, guideMeta, isReviewSet, masteredLine, masteryParts,
+  classExam, classTabs, dueSoon, dueWhen, examWhen, gradeEstimate, guideMeta, isReviewSet, loadFailure, masteredLine, masteryParts,
   orderGuides, pickTab, sourceLabel, syncAgo, syncLine,
 } from '../lib/classPage.mjs';
 import { examPlan, guideTally, reviewSetFor } from '../lib/examCountdown.mjs';
@@ -133,7 +133,9 @@ test('the page: one switch picks today\'s page or the project page, with no flas
 test('the class composer starts a saved chat in this class; the Chats tab reads the same saved chats', async () => {
   const project = await source('components/ClassProject.js');
   assert.match(project, /startChat\(\{ session, guideId: material\?\.kind === 'guide' \? material\.id : null, classId: classId \|\| null \}\)/);
-  assert.match(project, /useTutorChat\(\{ freshOnSend: true, scopeClassId: classId, startWith: chat \? null : startNew/);
+  // A new chat for the first message; a saved chat opened here (?chat=<id>) carries on through openChat.
+  assert.match(project, /const starting = !chat \? startNew : !chat\.live && !chat\.here \? openSaved : null;/);
+  assert.match(project, /useTutorChat\(\{\s*freshOnSend: true, scopeClassId: classId, chatContext, startWith: starting,/);
   // The picker defaults to this class (T4 criterion 3).
   assert.match(project, /const \[classId, setClassId\] = useState\(id\);/);
   assert.match(project, /onChatsChanged\(refresh\)/);
@@ -149,11 +151,13 @@ test('every row and card on the class page has its ⋯ (F3): at the end, on hove
   const project = await source('components/ClassProject.js');
   const sets = await source('components/ClassSets.js');
   const exam = await source('components/ClassExamCard.js');
-  for (const label of ['guideMenu(guide)', 'otherMenu(item)', 'chatMenu(row)']) assert.match(project, new RegExp(`items=\\{${label.replace(/[()]/g, '\\$&')}\\} triggerClassName=\\{MORE\\}`));
+  // Every regex special in the label is escaped, not only the parentheses.
+  const escape = label => label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  for (const label of ['guideMenu(guide)', 'otherMenu(item)', 'chatMenu(row)']) assert.match(project, new RegExp(`items=\\{${escape(label)}\\} triggerClassName=\\{MORE\\}`));
   assert.match(project, /const MORE = 'c-icon-btn cls-more';/);
   assert.match(project, /label=\{`More for \$\{deadlineTitle\(item\)\}`\} triggerClassName=\{MORE\}/);
   assert.match(sets, /triggerClassName="c-icon-btn cls-more"[\s\S]*Report/);
-  assert.match(sets, /\{ label: done \? 'Mark not done' : 'Mark done'/);
+  assert.match(sets, /\{ key: 'done', label: done \? 'Mark not done' : 'Mark done'/);
   assert.match(exam, /triggerClassName="c-icon-btn cls-more"/);
   assert.match(exam, /\.cls-exam-head > \.c-menu-wrap \{ position: absolute; top: -8px; right: -8px; \}/);
   assert.match(project, /\.cls-v2 \.cls-more \{ flex: none; opacity: 0;/);
@@ -162,9 +166,51 @@ test('every row and card on the class page has its ⋯ (F3): at the end, on hove
   assert.match(project, /@media \(hover: none\) \{\s+\.cls-v2 \.cls-more \{ position: relative; opacity: 1; \}\s+\.cls-v2 \.cls-more::after \{ content: ''; position: absolute; inset: -2px; \}/);
   // Mark done from Due soon can be undone.
   assert.match(project, /setToast\(\{ text: 'Marked done', undo: /);
-  // Moving and deleting call the same functions as before (the move bug is fixed elsewhere).
-  assert.match(project, /apiFetch\('\/guides\/' \+ guide\.id \+ '\/move', \{ method: 'PATCH'/);
-  assert.match(project, /remove\(\{ id: guide\.id, title: guide\.title, also: note \}\)/);
+  // The no-exam card has its ⋯ too: Build review set and Open Learn.
+  assert.match(exam, /<Menu label="More for No exam coming up" triggerClassName="c-icon-btn cls-more" items=\{\[\s*\{ key: 'build', label: 'Build review set'[\s\S]*?\{ key: 'learn', label: 'Open Learn'/);
+});
+
+test('moving and deleting on the class page go through lib/guideActions.js (#295), and a deleted row stays gone', async () => {
+  const project = await source('components/ClassProject.js');
+  // No local moveGuide shadows the import (that crashed every move from #295's class page).
+  assert.doesNotMatch(project, /function moveGuide\b/);
+  assert.match(project, /import \{ GUIDES_ORGANIZED, carryNotice, createLocalChanges, moveAndReport, moveGuide, removeClass, toastMs \} from '\.\.\/lib\/guideActions';/);
+  assert.match(project, /moveAndReport\(\(guideId, folderId\) => moveGuide\(guideId, folderId, \{ source: 'class' \}\)/);
+  assert.doesNotMatch(project, /\/move', \{ method: 'PATCH'/);
+  assert.doesNotMatch(project, /apiFetch\('\/folders\/' \+ folder\.id, \{ method: 'DELETE' \}\)/);
+  assert.match(project, /const result = await removeClass\(\{ \.\.\.folder, name \}, \{ source: 'class' \}\);[\s\S]*?if \(result\.partial\) \{ carryNotice\(result\.message\); router\.push\('\/library'\); return; \}\s*if \(!result\.ok\) \{ setProblem\(result\.message\); return; \}/);
+  // Hidden while it waits and while the server answers, then out of the page's data for good.
+  assert.match(project, /const \{ pending, hidden, remove, undo \} = useUndoDelete\(\{\s*source: 'class',\s*onDeleted: item => \{/);
+  assert.match(project, /update\(current => \(\{ guides: current\.guides\.filter\(guide => !ids\.includes\(guide\.id\)\), notes: current\.notes\.filter\(note => !ids\.includes\(note\.id\)\) \}\)\)/);
+  assert.match(project, /onFailed: \(_item, message\) => \{ setProblem\(message\); load\(\); \}/);
+  assert.match(project, /data\.guides\.filter\(guide => !hidden\.has\(guide\.id\)\)/);
+  assert.match(project, /data\.notes\.filter\(note => !hidden\.has\(note\.id\)\)/);
+  // Another page's change reads the class again; this page's own does not.
+  assert.match(project, /if \(event\.detail\?\.source !== 'class'\) load\(\);/);
+  // Move to class keeps its key, so Escape from the list of classes lands back on it.
+  assert.match(project, /key: 'move', label: 'Move to class', icon: FolderInput, items: \[/);
+  for (const menu of ['guideMenu', 'otherMenu', 'chatMenu']) {
+    const body = project.slice(project.indexOf(`function ${menu}(`), project.indexOf('\n  }\n', project.indexOf(`function ${menu}(`)));
+    assert.doesNotMatch(body, /\{ label: /, `${menu}: every item has a key`);
+  }
+});
+
+test('the chat opened on the class page has its ⋯ and its own address (?chat=<id>)', async () => {
+  const project = await source('components/ClassProject.js');
+  assert.match(project, /<Menu label="Chat options" triggerRef=\{chatMenuButton\} items=\{\[/);
+  assert.match(project, /\{chat && chatsEditable && \(/);
+  assert.match(project, /pushedChat\.current = true; router\.push\(\{ pathname: router\.pathname, query \}, undefined, \{ shallow: true, scroll: false \}\)/);
+  assert.match(project, /if \(pushedChat\.current\) \{ pushedChat\.current = false; router\.back\(\); return; \}/);
+  assert.match(project, /let result = await getChat\(routeChat\);\s*if \(result\.ok && result\.mustOpen\) result = await openChat\(routeChat, \{\}\);/);
+});
+
+test('a class that did not load says why in plain words, never the server\'s text', () => {
+  assert.equal(loadFailure(null), "This class didn't load. Classroom couldn't be reached. Try again.");
+  assert.equal(loadFailure({ failed: 'network', detail: 'x' }), "This class didn't load. Classroom couldn't be reached. Try again.");
+  assert.equal(loadFailure({ failed: 'timeout' }), "This class didn't load. Classroom took too long to answer. Try again.");
+  assert.equal(loadFailure({ httpStatus: 500, detail: 'Server error' }), "This class didn't load. Classroom ran into a problem. Try again.");
+  assert.equal(loadFailure({ httpStatus: 404, detail: 'Not Found' }), 'This class no longer exists or you do not have access to it.');
+  for (const data of [null, { httpStatus: 500, detail: 'Server error' }, { httpStatus: 502, detail: 'upstream connect error' }]) assert.doesNotMatch(loadFailure(data), /Server error|upstream/);
 });
 
 test('"Yours" is a padded, centred chip; an unread guide shows its page icon, not an empty ring (F3)', async () => {

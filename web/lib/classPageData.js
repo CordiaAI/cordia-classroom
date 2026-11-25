@@ -1,11 +1,11 @@
-import { apiErrorMessage, apiFetch } from './api';
+import { apiFetch } from './api';
 import { loadFolders } from './folders';
 import { listLectures } from './lectures';
 import { canvasStatus } from './canvas';
 import { readCalendarCache, rememberCalendar } from './calendarCache';
 import { dayKey, readiness, testPlan } from './learnEngine.mjs';
 import { guideTally } from './examCountdown.mjs';
-import { classExam } from './classPage.mjs';
+import { classExam, loadFailure } from './classPage.mjs';
 import { classChats } from './chats';
 import { readShareDefault } from './classShare';
 
@@ -44,10 +44,12 @@ function calendarFeed() {
 
 export async function loadClassPage(folderId, today = dayKey()) {
   const [foldersData, guidesData, notesData, lectureData] = await Promise.all([
-    safe(loadFolders()), safe(apiFetch('/guides?fields=summary&folder_id=' + enc(folderId))), safe(apiFetch('/smart_notes')), safe(listLectures()),
+    safe(loadFolders()), safe(apiFetch('/guides?fields=summary&folder_id=' + enc(folderId), { reportFailure: true, withStatus: true })), safe(apiFetch('/smart_notes')), safe(listLectures()),
   ]);
-  const failure = [foldersData, guidesData].find(data => !data || data.detail);
-  if (failure) return { error: apiErrorMessage(failure?.detail, 'This class could not be loaded.') };
+  // The guides answer with their status; the class list is shared (lib/folders.js) and only says it failed.
+  const guidesFailed = !guidesData || guidesData.failed || Number(guidesData.httpStatus) >= 400;
+  if (guidesFailed) return { error: loadFailure(guidesData) };
+  if (!foldersData || foldersData.detail) return { error: loadFailure(foldersData ? { httpStatus: 500 } : null) };
   const folders = foldersData?.folders || [];
   const folder = folders.find(item => item.id === folderId);
   if (!folder) return { error: 'This class no longer exists or you do not have access to it.' };

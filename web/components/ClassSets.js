@@ -96,22 +96,23 @@ export function ClassSets({ classId, onToast, initial }) {
 }
 
 // Your own Canvas deadlines for this class. onOpen (the class page in the new shell): each title
-// opens that deadline's assignment sheet.
-export function ClassDeadlines({ classId, deadlines, onOpen }) {
+// opens that deadline's assignment sheet. when: how a due date reads (the class page passes the one
+// its Due soon uses, so the page reads one way).
+export function ClassDeadlines({ classId, deadlines, onOpen, when = dueLabel }) {
   if (!classId) return null;
   if (!deadlines) return <SectionLoader height={120} label="Loading deadlines" />;
   if (!deadlines.length) return <p className="cp-line">No deadlines</p>;
   return (
     <ul className="c-card cp-list">
       {deadlines.map((item, index) => (
-        <DeadlineRow key={item.id || index} item={item} onOpen={onOpen} />
+        <DeadlineRow key={item.id || index} item={item} onOpen={onOpen} when={when} />
       ))}
       <ClassStyles />
     </ul>
   );
 }
 
-function DeadlineRow({ item, onOpen }) {
+function DeadlineRow({ item, onOpen, when = dueLabel }) {
   const [done, setDone] = useState(Boolean(item.done));
   // The ⋯ (the class page in the new shell): plan it, or mark it done or not done like the box does.
   async function toggle() {
@@ -132,11 +133,11 @@ function DeadlineRow({ item, onOpen }) {
       {onOpen && item.id
         ? <button type="button" className="cp-main cp-open" onClick={() => onOpen({ ...item, done })}>{main}</button>
         : <span className="cp-main">{main}</span>}
-      <span className="c-meta cp-due">{dueLabel(item.due_at)}</span>
+      <span className="c-meta cp-due">{when(item.due_at)}</span>
       {onOpen && item.id && (
         <Menu label={`More for ${item.title}`} triggerClassName="c-icon-btn cls-more" items={[
-          { label: 'Plan it', icon: CalendarCheck, onSelect: () => onOpen({ ...item, done }) },
-          { label: done ? 'Mark not done' : 'Mark done', icon: done ? Undo2 : Check, onSelect: toggle },
+          { key: 'plan', label: 'Plan it', icon: CalendarCheck, onSelect: () => onOpen({ ...item, done }) },
+          { key: 'done', label: done ? 'Mark not done' : 'Mark done', icon: done ? Undo2 : Check, onSelect: toggle },
         ]} />
       )}
     </li>

@@ -17,8 +17,9 @@ const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 // as its assignment sheet does; with no exam coming up, a class with guides can still build a review
 // set from them. A class with neither shows no card.
 // exam: lib/classPage.mjs classExam, plus { percent, plan } from Learn when it has a review set.
-// The card's ⋯ (top right, F3) opens the review set and the exam's assignment sheet (onPlan).
-export default function ClassExamCard({ exam, folderId, className, hasGuides, onPlan }) {
+// The card's ⋯ (top right, F3) opens the review set and the exam's assignment sheet (onPlan); with no
+// exam coming up it builds the review set or opens Learn (openLearn: Learn on this class's first guide).
+export default function ClassExamCard({ exam, folderId, className, hasGuides, onPlan, openLearn = '/library?filter=learn' }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -48,6 +49,10 @@ export default function ClassExamCard({ exam, folderId, className, hasGuides, on
         <div className="cls-exam-head">
           <h2 id="cls-exam-title" className="cls-exam-title">No exam coming up</h2>
           <p className="cls-exam-line">Gather this class’s guides into one review set and learn it before the next test.</p>
+          <Menu label="More for No exam coming up" triggerClassName="c-icon-btn cls-more" items={[
+            { key: 'build', label: 'Build review set', icon: BookOpenCheck, disabled: busy, onSelect: build },
+            { key: 'learn', label: 'Open Learn', icon: GraduationCap, onSelect: () => router.push(openLearn) },
+          ]} />
         </div>
         {buildButton}
         {error && <p className="cls-exam-error" role="alert">{error}</p>}

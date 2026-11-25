@@ -352,6 +352,12 @@ test("a class's page, a guide's page and the Tutor go through the same move and 
   assert.doesNotMatch(folder, /function moveGuide\b/);
   assert.match(folder, /moveAndReport\(moveGuide,/);
   assert.match(folder, /const result = await removeClass\(folder\);[\s\S]*?if \(result\.partial\) \{ carryNotice\(result\.message\); router\.push\('\/library'\); return; \}\s*if \(!result\.ok\) \{ setToast\(result\.message\); return; \}\s*router\.push\('\/library'\)/);
+  // The class page in the new shell (components/ClassProject.js, T7) goes through the same helpers.
+  const project = read('components/ClassProject.js');
+  assert.doesNotMatch(project, /function moveGuide\b/);
+  assert.match(project, /moveAndReport\(\(guideId, folderId\) => moveGuide\(guideId, folderId, \{ source: 'class' \}\)/);
+  assert.match(project, /const result = await removeClass\(\{ \.\.\.folder, name \}, \{ source: 'class' \}\);/);
+  assert.match(project, /useUndoDelete\(\{\s*source: 'class',/);
   const guide = read('pages/guide/[id].js');
   assert.match(guide, /const result = await moveGuide\(id, folderId\)/);
   assert.match(guide, /\} else setToast\(result\.message\);/);
@@ -360,7 +366,7 @@ test("a class's page, a guide's page and the Tutor go through the same move and 
   assert.match(tutor, /const done = await deleteGuide\(confirm\.guide_id\);\s*if \(!done\.ok\)/);
   assert.match(tutor, /if \(data\?\.action === 'organized_material'\) guidesReorganized\(\)/);
   assert.match(tutor, /window\.addEventListener\(GUIDES_ORGANIZED, onOrganized\)/);
-  for (const [name, text] of [['library', read('pages/library.js')], ['folder', folder], ['guide', guide], ['tutor', tutor]]) {
+  for (const [name, text] of [['library', read('pages/library.js')], ['folder', folder], ['class', project], ['guide', guide], ['tutor', tutor]]) {
     assert.doesNotMatch(text, /\/move', \{ method: 'PATCH'/, `${name} sends no move of its own`);
   }
 });

@@ -6,6 +6,7 @@
 import { dayKey } from './learnEngine.mjs';
 import { nearestExam, reviewSetFor } from './examCountdown.mjs';
 import { deadlineTitle } from './formatters.js';
+import { CAUSES } from './guideActions.mjs';
 
 const DAY = 86400000;
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
@@ -174,4 +175,15 @@ export function syncAgo(iso, now = Date.now(), locale) {
 // The header's line for a Canvas class: "MA 125 · synced from Canvas 12 minutes ago".
 export function syncLine(code, ago) {
   return [code, ago ? `synced from Canvas ${ago}` : ''].filter(Boolean).join(' · ');
+}
+
+// Why the class page did not load, in plain words with what to do next (the page shows Retry under
+// it). The server's own text is never shown: it is written for logs ("Server error"), not students.
+// data: the answer that failed (null: no answer; { failed }: no connection or too slow; else its
+// httpStatus or detail). A class that is not there says so: retrying will not bring it back.
+export function loadFailure(data) {
+  const status = Number(data?.httpStatus) || 0;
+  if (status === 404 || status === 403) return 'This class no longer exists or you do not have access to it.';
+  const cause = data?.failed === 'timeout' ? CAUSES.slow : !data || data.failed ? CAUSES.offline : CAUSES.server;
+  return `This class didn't load. ${cause} Try again.`;
 }

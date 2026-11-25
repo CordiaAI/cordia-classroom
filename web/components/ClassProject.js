@@ -14,8 +14,9 @@ import { setDeadlineDone, settleCanvasSync, syncCanvas } from '../lib/canvas';
 import { deleteLecture, updateLecture } from '../lib/lectures';
 import { CLASSROOMS_ON } from '../lib/featureFlags';
 import { useUndoDelete } from '../lib/undoDelete';
+import { GUIDES_ORGANIZED, carryNotice, createLocalChanges, moveAndReport, moveGuide, removeClass, toastMs } from '../lib/guideActions';
 import { useTutorChat } from '../lib/useTutorChat';
-import { chatHref, classChats, deleteChat, keepOpenChat, moveChat, onChatsChanged, renameChat, showChatMessage, startChat } from '../lib/chats';
+import { chatHref, classChats, deleteChat, getChat, keepOpenChat, moveChat, onChatsChanged, openChat, renameChat, showChatMessage, startChat } from '../lib/chats';
 import { chatTitle } from '../lib/shellTools.mjs';
 import { loadClassPage } from '../lib/classPageData';
 import { saveShareDefault } from '../lib/classShare';
@@ -50,47 +51,112 @@ const dot = tone => function ClassDot() {
   return <span className={'c-class-dot' + (tone ? '' : ' is-none')} style={tone ? { '--dot': `var(--cover-ink-${tone})` } : undefined} aria-hidden="true" />;
 };
 
+// Focus after the row that had it leaves or changes (F3): run once React has drawn the change.
+function focusSoon(find) {
+  requestAnimationFrame(() => requestAnimationFrame(() => find()?.focus({ preventScroll: true })));
+}
+const rowEl = key => (key ? document.querySelector(`[data-row="${CSS.escape(key)}"]`) : null);
+// A row's own way in: its ⋯, else its main link or button.
+const rowTarget = row => row?.querySelector('.cls-more') || row?.querySelector('.cls-row-main, .cls-due-row') || null;
+// The row that takes focus when this one goes: the next one, else the one before it.
+function neighbourOf(key) {
+  const row = rowEl(key);
+  const next = [row?.nextElementSibling, row?.previousElementSibling].find(item => item?.dataset?.row);
+  return next?.dataset.row || '';
+}
+// Focus a row by its key, else the list it was in, else the page's panel.
+function focusRow(key, fallback = '#cls-panel') {
+  focusSoon(() => rowTarget(rowEl(key)) || document.querySelector(fallback));
+}
+
 // The class page in the new shell (docs/redesign/PLAN.md T7, DESIGN-SPEC 4.4): a class works like a
 // project. The header (cover, name, code and Canvas sync, sharing, ⋯), a composer scoped to the class,
 // then the tabs and list beside the exam card and Due soon (they stack on narrow windows). Everything
 // today's class page does (components/ClassPageLegacy.js) is reachable from here.
 // A message sent from the class composer starts a saved chat in this class (lib/chats.js startChat,
-// as the home does) and the conversation opens here, in place: the class stays the context and Back
-// returns to it. The chat is then in Recent chats and this class's Chats tab, and opens at /chat/<id>.
+// as the home does) and the conversation opens here, in place, at ?chat=<id>: the class stays the
+// context, browser Back returns to it, and a reload opens the conversation again. The chat is then in
+// Recent chats and this class's Chats tab, and opens at /chat/<id>.
+// Moving and deleting guides go through lib/guideActions.js, as Library and a guide's page do.
 export default function ClassProject() {
   const router = useRouter();
   const id = typeof router.query.id === 'string' ? router.query.id : '';
+  const routeChat = typeof router.query.chat === 'string' ? router.query.chat : '';
   const { ready } = useRequireAuth();
   const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState('');
-  const gate = useLoadGate(Boolean(data) || Boolean(loadError));
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
+  // Moves and deletes made here while the class was loading are newer than that load's answer.
+  const local = useRef(createLocalChanges());
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
     setLoadError('');
+    const mine = ++loadSeq.current;
+    local.current.begin();
     const result = await loadClassPage(id);
-    if (!alive.current) return;
+    if (!alive.current || mine !== loadSeq.current) return;
     if (result.error) { setLoadError(result.error); return; }
-    setData(result);
+    setData({ ...result, guides: local.current.apply(result.guides), notes: local.current.apply(result.notes) });
   }, [id]);
   useEffect(() => { if (ready && id) load(); }, [ready, id, load]);
   const update = change => setData(current => (current ? { ...current, ...change(current) } : current));
 
+  // A guide moved or deleted from the Tutor or another page: read the class again behind the page.
+  // What this page does itself (source 'class') is already on it.
+  useEffect(() => {
+    const reload = event => { if (event.detail?.source !== 'class') load(); };
+    window.addEventListener(GUIDES_ORGANIZED, reload);
+    return () => window.removeEventListener(GUIDES_ORGANIZED, reload);
+  }, [load]);
+
   // The composer: the Tutor, scoped to this class until the student picks another (T4 criterion 3).
   const [classId, setClassId] = useState(id);
   useEffect(() => { setClassId(id); }, [id]);
-  // The chat the composer started here (null until the first message makes one).
+  // The chat open here: one the composer started, or the one at ?chat=<id> (a reload, Forward).
+  // { ...summary, messages } as lib/chats.js gives it; null on the class view.
   const [chat, setChat] = useState(null);
+  const chatRef = useRef(null);
+  chatRef.current = chat;
+  const [chatContext, setChatContext] = useState(null);
+  const [restore, setRestore] = useState(routeChat ? 'loading' : ''); // '' | 'loading' | 'failed'
+  // Whether this page pushed ?chat=<id> (then ← is browser Back, and Back is the class again).
+  const pushedChat = useRef(false);
+  const routeChatRef = useRef(routeChat);
+  routeChatRef.current = routeChat;
   const firstSend = useRef(false);
+
+  function showChatRoute(chatId) {
+    if (routeChatRef.current === chatId) return;
+    const query = { id, chat: chatId };
+    if (routeChatRef.current) router.replace({ pathname: router.pathname, query }, undefined, { shallow: true, scroll: false });
+    else { pushedChat.current = true; router.push({ pathname: router.pathname, query }, undefined, { shallow: true, scroll: false }); }
+  }
+  function leaveChatRoute() {
+    if (!routeChatRef.current) return;
+    if (pushedChat.current) { pushedChat.current = false; router.back(); return; }
+    router.replace({ pathname: router.pathname, query: { id } }, undefined, { shallow: true, scroll: false });
+  }
+
   async function startNew({ session, material, question }) {
     const result = await startChat({ session, guideId: material?.kind === 'guide' ? material.id : null, classId: classId || null });
     if (!alive.current) return { ok: false };
     if (!result.ok) return { ok: false, message: result.reason === 'limit' ? '' : result.message };
     firstSend.current = true;
-    const next = { ...result.chat, class_id: result.chat.class_id || classId || null };
+    const next = { ...result.chat, class_id: result.chat.class_id || classId || null, here: true };
     setChat(next);
     keepOpenChat({ ...next, title: chatTitle([{ role: 'user', text: question }]) });
+    showChatRoute(next.id);
+    return { session: result.session };
+  }
+  // A saved chat opened here carries on: it becomes the Tutor's conversation first (lib/chats.js openChat).
+  async function openSaved({ session }) {
+    const result = await openChat(chatRef.current.id, { session });
+    if (!alive.current) return { ok: false };
+    if (!result.ok) { if (result.reason !== 'limit') showChatMessage(result.message); return { ok: false, message: '' }; }
+    setChat(result.chat);
+    showChatRoute(result.chat.id);
     return { session: result.session };
   }
   // The first message didn't go through (a plan limit, no connection): the class page is back as it
@@ -100,33 +166,110 @@ export default function ClassProject() {
     firstSend.current = false;
     setChat(null);
     keepOpenChat(null);
+    leaveChatRoute();
   }, []);
-  const tutor = useTutorChat({ freshOnSend: true, scopeClassId: classId, startWith: chat ? null : startNew, startMessages: [], onSendFailed });
-  const [showChat, setShowChat] = useState(true);
-  useEffect(() => { if (tutor.loading) setShowChat(true); }, [tutor.loading]);
-  const chatting = showChat && tutor.sentHere && tutor.messages.length > 0;
+  const starting = !chat ? startNew : !chat.live && !chat.here ? openSaved : null;
+  const tutor = useTutorChat({
+    freshOnSend: true, scopeClassId: classId, chatContext, startWith: starting,
+    startMessages: starting === openSaved ? chat?.messages || [] : [], onSendFailed,
+  });
   useEffect(() => { if (tutor.messages.some(message => message.role !== 'user')) firstSend.current = false; }, [tutor.messages]);
+
+  // ?chat=<id> on arrival (a reload): open that chat here, as the chat page does (pages/home.js loadChat).
+  const restoring = useRef('');
+  useEffect(() => {
+    if (!ready || !routeChat || chatRef.current?.id === routeChat || restoring.current === routeChat) return;
+    restoring.current = routeChat;
+    setRestore('loading');
+    (async () => {
+      let result = await getChat(routeChat);
+      if (result.ok && result.mustOpen) result = await openChat(routeChat, {});
+      if (!alive.current) return;
+      restoring.current = '';
+      if (!result.ok) {
+        setRestore('failed');
+        showChatMessage(result.reason === 'gone' ? 'That chat was deleted, so the class shows instead.' : result.message || "That chat didn't open. Try again from the Chats tab.");
+        router.replace({ pathname: router.pathname, query: { id } }, undefined, { shallow: true, scroll: false });
+        return;
+      }
+      setChat(result.chat);
+      setChatContext({ key: result.chat.id, guideId: result.chat.guide_id });
+      setClassId(result.chat.class_id || '');
+      setRestore('');
+      if (result.chat.id !== routeChat) router.replace({ pathname: router.pathname, query: { id, chat: result.chat.id } }, undefined, { shallow: true, scroll: false });
+    })();
+  }, [ready, routeChat]);
+
+  // Back (the browser's, or ←) took ?chat away: the class shows again, and the next message from the
+  // class composer starts a new chat; this one is saved (lib/useTutorChat.js).
+  const [closed, setClosed] = useState(false);
+  useEffect(() => { if (tutor.loading) setClosed(false); }, [tutor.loading]);
+  useEffect(() => {
+    if (routeChat || !chatRef.current) return;
+    setClosed(true);
+    setChat(null);
+    setChatContext(null);
+    setClassId(id);
+    keepOpenChat(null);
+    window.dispatchEvent(new Event('cordia:tutor-new'));
+  }, [routeChat]);
+
+  // What the conversation shows: the Tutor's while this chat is its live conversation, else the chat's
+  // own saved messages until it is carried on.
+  const live = !chat || chat.here || chat.live;
+  const messages = live || tutor.loading ? tutor.messages : chat.messages || [];
+  const chatting = !closed && (Boolean(chat) || (tutor.sentHere && tutor.messages.length > 0));
   // While the chat shows here, Recent chats keeps it as the open one.
-  useEffect(() => { keepOpenChat(chat && chatting ? { ...chat, title: chat.title || chatTitle(tutor.messages) } : null); }, [chat?.id, chatting, tutor.messages[0]?.text]);
+  useEffect(() => { keepOpenChat(chat && chatting ? { ...chat, title: chat.title || chatTitle(messages) } : null); }, [chat?.id, chat?.title, chatting, messages[0]?.text]);
   useEffect(() => () => keepOpenChat(null), []);
+  const gate = useLoadGate((Boolean(data) || Boolean(loadError)) && restore !== 'loading');
 
   const [toast, setToast] = useState('');
   useEffect(() => {
     if (!toast) return undefined;
-    // A toast with Undo stays long enough to use it (lib/undoDelete.js UNDO_MS).
-    const timer = setTimeout(() => setToast(''), toast.undo ? 6000 : 2500);
+    // A toast with Undo stays long enough to use it (lib/undoDelete.js UNDO_MS); a long line longer.
+    const timer = setTimeout(() => setToast(''), toast.undo ? 6000 : toastMs(toast));
     return () => clearTimeout(timer);
   }, [toast]);
+  // Something that did not go through. It shows over the Undo toast (Undo returns after it).
+  const [problem, setProblem] = useState('');
+  useEffect(() => {
+    if (!problem) return undefined;
+    const timer = setTimeout(() => setProblem(''), toastMs(problem));
+    return () => clearTimeout(timer);
+  }, [problem]);
+  // Focus on a toast that times out goes back to the list, not to the page's top.
+  const toastFocus = useRef(false);
   const [confirm, setConfirm] = useState(null);
   const [renaming, setRenaming] = useState(null); // the class name being edited
   const [renamingRow, setRenamingRow] = useState(null); // { kind: 'guide' | 'chat', id, value }
+  const [renamingChat, setRenamingChat] = useState(false); // the open chat's title, in its header
   const [addingCode, setAddingCode] = useState(false);
   const [coverOpen, setCoverOpen] = useState(false);
   const [classroomOpen, setClassroomOpen] = useState(false);
   const [planning, setPlanning] = useState(null); // a deadline whose assignment sheet is open
   const [setsOpen, setSetsOpen] = useState(router.query.tab === 'sets');
   const [syncing, setSyncing] = useState(false);
-  const { pending, remove, undo } = useUndoDelete();
+  const classMenuButton = useRef(null);
+  const chatMenuButton = useRef(null);
+  // Delete with Undo (lib/undoDelete.js): hidden while it waits and while the server answers; then
+  // gone from the page for good, or back with the reason.
+  const { pending, hidden, remove, undo } = useUndoDelete({
+    source: 'class',
+    onDeleted: item => {
+      const ids = [item.id, ...(item.also || []).map(path => path.split('/').pop())];
+      local.current.removed(ids);
+      update(current => ({ guides: current.guides.filter(guide => !ids.includes(guide.id)), notes: current.notes.filter(note => !ids.includes(note.id)) }));
+    },
+    // It did not go through (or only part did): say so, and read the class again so it shows what is there.
+    onFailed: (_item, message) => { setProblem(message); load(); },
+    onUndo: item => { if (item) focusRow(item.row); },
+  });
+  useEffect(() => {
+    if (!toastFocus.current || pending || toast || problem) return;
+    toastFocus.current = false;
+    if (!document.activeElement || document.activeElement === document.body) focusSoon(() => document.querySelector('#cls-panel'));
+  }, [pending, toast, problem]);
 
   // The Chats tab follows the saved chats: a chat started, renamed, moved or deleted anywhere shows here.
   const folderId = data?.folder?.id || '';
@@ -186,8 +329,8 @@ export default function ClassProject() {
   const picked = classes.find(item => String(item.id) === String(classId));
   const meta = course ? syncLine(code, syncAgo(data.lastSynced)) : [code && code !== name ? code : '', cls?.school].filter(Boolean).join(' · ');
   const tab = pickTab(router.query.tab, Boolean(course));
-  const guides = orderGuides(data.guides.filter(guide => guide.id !== pending?.id), exam?.guideId && isReviewSet(data.guides.find(guide => guide.id === exam.guideId)) ? exam.guideId : '');
-  const notes = data.notes.filter(note => note.id !== pending?.id).map(note => ({ kind: 'note', id: note.id, title: note.title || 'Untitled Notes', date: note.updated_at, href: '/smartnotes?id=' + note.id }));
+  const guides = orderGuides(data.guides.filter(guide => !hidden.has(guide.id)), exam?.guideId && isReviewSet(data.guides.find(guide => guide.id === exam.guideId)) ? exam.guideId : '');
+  const notes = data.notes.filter(note => !hidden.has(note.id)).map(note => ({ kind: 'note', id: note.id, title: note.title || 'Untitled Notes', date: note.updated_at, href: '/smartnotes?id=' + note.id }));
   const lectures = data.lectures.map(lecture => ({ kind: 'lecture', id: lecture.id, title: lecture.title || 'Lecture', date: lecture.lecture_date ? `${lecture.lecture_date}T12:00:00` : lecture.created_at, href: '/lecture/' + lecture.id }));
   const others = [...notes, ...lectures].sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
   // The exam on the card isn't repeated under Due soon.
@@ -221,9 +364,13 @@ export default function ClassProject() {
     setConfirm({
       title: `Delete ${name}?`,
       onConfirm: async () => {
-        // Deleting the class also leaves its shared class, so it doesn't come back as a link.
-        await Promise.all([apiFetch('/folders/' + folder.id, { method: 'DELETE' }), folder.class_id && apiFetch('/classes/' + folder.class_id, { method: 'DELETE' })]);
-        invalidateFolders();
+        // Deleting the class also leaves its shared class, so it doesn't come back as a link (lib/guideActions.js).
+        const result = await removeClass({ ...folder, name }, { source: 'class' });
+        setConfirm(null);
+        // Partly done (the class is gone, leaving its shared class failed): this page is for something that
+        // no longer exists, so Library shows what is left, with the reason.
+        if (result.partial) { carryNotice(result.message); router.push('/library'); return; }
+        if (!result.ok) { setProblem(result.message); return; }
         router.push('/library');
       },
     });
@@ -256,48 +403,78 @@ export default function ClassProject() {
   }
 
   // ---- Guides, notes and lectures (the same calls Library makes) ----
-  async function moveGuide(guide, target) {
-    const result = await apiFetch('/guides/' + guide.id + '/move', { method: 'PATCH', body: JSON.stringify({ folder_id: target }) });
-    if (!result?.updated) { setToast(apiErrorMessage(result?.detail, 'Guide not moved.')); return; }
+  const placeName = target => { const found = folders.find(item => item.id === target); return found ? className(found) : 'Miscellaneous'; };
+
+  // Moving a guide goes through lib/guideActions.js (named moveGuideTo: a local moveGuide would shadow
+  // the import and call itself, feedback F3). It leaves this class's list; focus goes to the next row.
+  async function moveGuideTo(guide, target) {
+    const next = neighbourOf('guide:' + guide.id);
+    const result = await moveAndReport((guideId, folderId) => moveGuide(guideId, folderId, { source: 'class' }), { id: guide.id, folderId: target, className: placeName(target) });
+    if (!alive.current) return;
+    if (!result.ok) {
+      setProblem(result.message);
+      // Gone, or into a class that is gone: what this page lists is out of date.
+      if (result.reload) load();
+      return;
+    }
+    local.current.removed([guide.id]);
     update(current => ({ guides: current.guides.filter(item => item.id !== guide.id) }));
-    const found = folders.find(item => item.id === target);
-    setToast('Moved to ' + (found ? className(found) : 'Miscellaneous'));
+    setToast(result.message);
+    focusRow(next);
   }
 
   async function moveNote(note, target) {
+    const next = neighbourOf('note:' + note.id);
     const result = await apiFetch('/smart_notes/' + note.id, { method: 'PUT', body: JSON.stringify({ folder_id: target || '' }) });
-    if (!result?.updated) { setToast(apiErrorMessage(result?.detail, 'Note not moved.')); return; }
+    if (!result?.updated) { setProblem(apiErrorMessage(result?.detail, 'Note not moved.')); return; }
+    local.current.removed([note.id]);
     update(current => ({ notes: current.notes.filter(item => item.id !== note.id) }));
-    const found = folders.find(item => item.id === target);
-    setToast('Moved to ' + (found ? className(found) : 'Miscellaneous'));
+    setToast('Moved to ' + placeName(target));
+    focusRow(next);
   }
 
   async function moveLecture(lecture, target) {
+    const next = neighbourOf('lecture:' + lecture.id);
     const result = await updateLecture({ id: lecture.id, folder_id: target });
-    if (result?.detail) { setToast(apiErrorMessage(result.detail, 'Lecture not moved.')); return; }
+    if (result?.detail) { setProblem(apiErrorMessage(result.detail, 'Lecture not moved.')); return; }
     update(current => ({ lectures: current.lectures.filter(item => item.id !== lecture.id) }));
-    const found = folders.find(item => item.id === target);
-    setToast('Moved to ' + (found ? className(found) : 'Miscellaneous'));
+    setToast('Moved to ' + placeName(target));
+    focusRow(next);
   }
 
   function removeLecture(lecture) {
+    const key = 'lecture:' + lecture.id;
+    const next = neighbourOf(key);
     setConfirm({
       title: `Delete ${lecture.title}?`,
       onConfirm: async () => {
         setConfirm(null);
         const result = await deleteLecture(lecture.id);
-        if (result?.detail) { setToast(apiErrorMessage(result.detail, 'Lecture not deleted.')); return; }
+        if (result?.detail) { setProblem(apiErrorMessage(result.detail, 'Lecture not deleted.')); focusRow(key); return; }
         update(current => ({ lectures: current.lectures.filter(item => item.id !== lecture.id) }));
         setToast('Deleted');
+        focusRow(next);
       },
     });
   }
 
-  async function saveRowName(event) {
+  // Delete with Undo: the row goes at once and focus goes to the toast's Undo.
+  function removeWithUndo(item) {
+    const next = neighbourOf(item.row);
+    setToast('');
+    remove(item);
+    focusSoon(() => document.querySelector('.cls-undo') || rowTarget(rowEl(next)) || document.querySelector('#cls-panel'));
+  }
+
+  // Rename in the row: Enter saves and Escape cancels, and focus goes back to the row's ⋯; leaving the
+  // box (a click elsewhere) saves and lets focus go where it went.
+  async function saveRowName(event, refocus = false) {
     event?.preventDefault();
     const editing = renamingRow;
+    if (!editing) return;
     setRenamingRow(null);
-    const title = editing?.value.trim();
+    if (refocus) focusRow(editing.kind + ':' + editing.id);
+    const title = editing.value.trim();
     if (!title) return;
     if (editing.kind === 'chat') {
       const result = await renameChat(editing.id, title);
@@ -306,7 +483,12 @@ export default function ClassProject() {
     }
     const result = await apiFetch('/guides/' + editing.id + '/rename', { method: 'PATCH', body: JSON.stringify({ title }) });
     if (result?.title) update(current => ({ guides: current.guides.map(item => (item.id === editing.id ? { ...item, title: result.title } : item)) }));
-    else setToast(apiErrorMessage(result?.detail, 'Guide not renamed.'));
+    else setProblem(apiErrorMessage(result?.detail, 'Guide not renamed.'));
+  }
+  function cancelRowName() {
+    const editing = renamingRow;
+    setRenamingRow(null);
+    if (editing) focusRow(editing.kind + ':' + editing.id);
   }
 
   async function toggleStar(guide) {
@@ -318,12 +500,13 @@ export default function ClassProject() {
   function deleteGuide(guide) {
     // A guide moved in from an old note takes that note with it (pages/smartnotes.js).
     const note = String(guide.source_type || '').startsWith('note:') ? ['/smart_notes/' + guide.source_type.slice(5)] : [];
-    remove({ id: guide.id, title: guide.title, also: note });
+    removeWithUndo({ id: guide.id, title: guide.title, also: note, row: 'guide:' + guide.id });
   }
 
-  // Move to class: Miscellaneous, then the student's other classes (as Library lists them).
+  // Move to class: Miscellaneous, then the student's other classes (as Library lists them). Its key
+  // brings Escape from the list of classes back to this item.
   const moveTo = onMove => ({
-    label: 'Move to class', icon: FolderInput, items: [
+    key: 'move', label: 'Move to class', icon: FolderInput, items: [
       { key: 'none', label: 'Miscellaneous', onSelect: () => onMove(null) },
       ...otherClasses.map(item => ({ key: item.id, label: className(item), meta: classLabel(item.name).code || undefined, onSelect: () => onMove(item.id) })),
     ],
@@ -331,73 +514,140 @@ export default function ClassProject() {
 
   function guideMenu(guide) {
     return [
-      { label: 'Open guide', icon: ArrowUpRight, onSelect: () => router.push('/guide/' + guide.id) },
-      { label: 'Rename', icon: Pencil, onSelect: () => setRenamingRow({ kind: 'guide', id: guide.id, value: guide.title || '' }) },
-      moveTo(target => moveGuide(guide, target)),
-      { label: guide.is_bookmarked ? 'Unstar' : 'Star', icon: Star, onSelect: () => toggleStar(guide) },
-      { label: 'Delete', icon: Trash2, danger: true, onSelect: () => deleteGuide(guide) },
+      { key: 'open', label: 'Open guide', icon: ArrowUpRight, onSelect: () => router.push('/guide/' + guide.id) },
+      { key: 'rename', label: 'Rename', icon: Pencil, onSelect: () => setRenamingRow({ kind: 'guide', id: guide.id, value: guide.title || '' }) },
+      moveTo(target => moveGuideTo(guide, target)),
+      { key: 'star', label: guide.is_bookmarked ? 'Unstar' : 'Star', icon: Star, onSelect: () => toggleStar(guide) },
+      { key: 'delete', label: 'Delete', icon: Trash2, danger: true, onSelect: () => deleteGuide(guide) },
     ];
   }
 
   function otherMenu(item) {
     const source = item.kind === 'note' ? data.notes.find(note => note.id === item.id) : data.lectures.find(lecture => lecture.id === item.id);
     if (item.kind === 'note') return [
-      { label: 'Open note', icon: ArrowUpRight, onSelect: () => router.push(item.href) },
+      { key: 'open', label: 'Open note', icon: ArrowUpRight, onSelect: () => router.push(item.href) },
       moveTo(target => moveNote(source, target)),
-      { label: 'Delete note', icon: Trash2, danger: true, onSelect: () => remove({ id: item.id, title: item.title, path: '/smart_notes/' + item.id }) },
+      { key: 'delete', label: 'Delete note', icon: Trash2, danger: true, onSelect: () => removeWithUndo({ id: item.id, title: item.title, path: '/smart_notes/' + item.id, row: 'note:' + item.id }) },
     ];
     return [
-      { label: 'Open lecture', icon: ArrowUpRight, onSelect: () => router.push(item.href) },
+      { key: 'open', label: 'Open lecture', icon: ArrowUpRight, onSelect: () => router.push(item.href) },
       moveTo(target => moveLecture(source, target)),
-      { label: 'Delete lecture', icon: Trash2, danger: true, onSelect: () => removeLecture(source) },
+      { key: 'delete', label: 'Delete lecture', icon: Trash2, danger: true, onSelect: () => removeLecture(source) },
     ];
   }
 
   // ---- Chats ----
+  // ← in the chat: back to the class (browser Back does the same).
   function backToClass() {
-    setShowChat(false);
+    if (routeChat) { leaveChatRoute(); return; }
+    // Before the chat had its address (the first answer still coming): close it here.
+    setClosed(true);
     setChat(null);
     keepOpenChat(null);
-    // The next message from the class composer starts a new chat; this one is saved (lib/useTutorChat.js).
     window.dispatchEvent(new Event('cordia:tutor-new'));
+  }
+
+  // A chat leaves this class's list (deleted, or moved to another class): focus goes to the chat
+  // toast's Undo when it has one, else to the next row.
+  function chatGone(next) {
+    focusSoon(() => document.querySelector('.c-chat-toast button') || rowTarget(rowEl(next)) || document.querySelector('#cls-panel'));
+  }
+  function moveChatRow(row, target) {
+    const next = neighbourOf('chat:' + row.id);
+    moveChat(row.id, target).then(result => {
+      if (!result.ok) { showChatMessage(result.message); return; }
+      if (String(target || '') !== String(folder.id)) focusRow(next);
+    });
+  }
+  function deleteChatRow(row) {
+    const next = neighbourOf('chat:' + row.id);
+    deleteChat(row.id).then(result => {
+      if (!result.ok) { showChatMessage(result.message); return; }
+      chatGone(next);
+    });
   }
 
   // A chat's ⋯: the chat's own actions (Rename, Move to class, Delete with Undo, as in Recent
   // chats), once saved chats can be changed on this backend.
+  const chatMoveItems = (current, onMove) => [
+    { key: 'none', label: 'No class', icon: dot(0), current: current !== undefined && !current, onSelect: () => onMove(null) },
+    ...classes.filter(item => current !== undefined || String(item.id) !== String(folder.id)).map(item => ({ key: String(item.id), label: item.code, meta: item.name !== item.code ? item.name : undefined, icon: dot(item.tone), current: current !== undefined && String(current || '') === String(item.id), onSelect: () => onMove(String(item.id)) })),
+  ];
   function chatMenu(row) {
     return [
       { key: 'open', label: 'Open chat', icon: ArrowUpRight, onSelect: () => router.push(chatHref(row.id)) },
       ...(chatsEditable ? [
         { key: 'rename', label: 'Rename', icon: PenLine, onSelect: () => setRenamingRow({ kind: 'chat', id: row.id, value: row.title || '' }) },
-        {
-          key: 'move', label: 'Move to class', icon: FolderInput, items: [
-            { key: 'none', label: 'No class', icon: dot(0), onSelect: () => moveChat(row.id, null).then(result => { if (!result.ok) showChatMessage(result.message); }) },
-            ...classes.filter(item => String(item.id) !== String(folder.id)).map(item => ({ key: String(item.id), label: item.code, meta: item.name !== item.code ? item.name : undefined, icon: dot(item.tone), onSelect: () => moveChat(row.id, String(item.id)).then(result => { if (!result.ok) showChatMessage(result.message); }) })),
-          ],
-        },
-        { key: 'delete', label: 'Delete', icon: Trash2, danger: true, onSelect: () => deleteChat(row.id).then(result => { if (!result.ok) showChatMessage(result.message); }) },
+        { key: 'move', label: 'Move to class', icon: FolderInput, items: chatMoveItems(undefined, target => moveChatRow(row, target)) },
+        { key: 'delete', label: 'Delete', icon: Trash2, danger: true, onSelect: () => deleteChatRow(row) },
       ] : []),
     ];
   }
 
+  // The open chat's ⋯ in its header (as the chat page has it, pages/home.js): Rename in place, Move to
+  // class (the composer's class follows), Delete with Undo (the class shows again).
+  const renameChatDone = useRef(false);
+  function beginChatRename() { renameChatDone.current = false; setRenamingChat(true); }
+  async function renameOpenChat(value, save = true) {
+    if (renameChatDone.current) return;
+    renameChatDone.current = true;
+    setRenamingChat(false);
+    focusSoon(() => chatMenuButton.current);
+    const next = String(value || '').split(/\s+/).filter(Boolean).join(' ');
+    if (!save || !next || !chat || next === (chat.title || chatTitle(messages))) return;
+    const before = chat.title;
+    setChat(current => (current ? { ...current, title: next } : current));
+    const result = await renameChat(chat.id, next);
+    if (!result.ok && alive.current) { setChat(current => (current ? { ...current, title: before } : current)); showChatMessage(result.message); }
+  }
+  async function moveOpenChat(target) {
+    const before = chat.class_id;
+    const pickedBefore = classId;
+    setChat(current => ({ ...current, class_id: target }));
+    setClassId(target || '');
+    const result = await moveChat(chat.id, target);
+    if (!result.ok && alive.current) {
+      setChat(current => (current ? { ...current, class_id: before } : current));
+      setClassId(pickedBefore);
+      showChatMessage(result.message);
+    }
+  }
+  async function deleteOpenChat() {
+    const result = await deleteChat(chat.id);
+    if (!alive.current) return;
+    if (!result.ok) { showChatMessage(result.message); return; }
+    backToClass();
+    chatGone('');
+  }
+
   // ---- Deadlines ----
   // Done leaves Due soon at once; Undo in the toast puts it back (the Deadlines tab's box does too).
+  // Focus goes to the toast's Undo, and back to the row when it is undone.
   async function markDone(item, done = true) {
+    const key = 'due:' + item.id;
+    const next = done ? neighbourOf(key) : '';
     const mark = value => update(current => ({ deadlines: (current.deadlines || []).map(row => (row.id === item.id ? { ...row, done: value } : row)) }));
     mark(done);
-    if (await setDeadlineDone(item.id, done)) { if (done) setToast({ text: 'Marked done', undo: () => { setToast(''); markDone(item, false); } }); return; }
+    if (await setDeadlineDone(item.id, done)) {
+      if (done) {
+        setToast({ text: 'Marked done', undo: () => { setToast(''); markDone(item, false); } });
+        focusSoon(() => document.querySelector('.cls-undo') || rowTarget(rowEl(next)) || document.querySelector('.cls-due'));
+      } else focusRow(key, '.cls-due');
+      return;
+    }
     mark(!done);
-    setToast('That didn’t save. Try again.');
+    setProblem('That didn’t save. Try again.');
+    focusRow(key, '.cls-due');
   }
 
   // ---- Menus ----
   const classMenu = [
-    { label: 'New in this class', icon: Plus, onSelect: () => openNewSheet('', { folderId: folder.id }) },
-    ...(data.guides.length && UUID.test(folder.id) ? [{ label: 'Study a mix from this class', icon: Play, onSelect: () => router.push('/session?scope=folder&id=' + folder.id) }] : []),
-    { label: 'Rename class', icon: Pencil, onSelect: () => setRenaming(name) },
-    { label: 'Change cover and colour', icon: ImageIcon, onSelect: () => setCoverOpen(true) },
-    ...(folder.class_id ? [] : [{ label: 'Add course code', icon: Hash, onSelect: () => { setTab('deadlines'); setAddingCode(true); } }]),
-    { label: 'Delete class', icon: Trash2, danger: true, onSelect: deleteClass },
+    { key: 'new', label: 'New in this class', icon: Plus, onSelect: () => openNewSheet('', { folderId: folder.id }) },
+    ...(data.guides.length && UUID.test(folder.id) ? [{ key: 'mix', label: 'Study a mix from this class', icon: Play, onSelect: () => router.push('/session?scope=folder&id=' + folder.id) }] : []),
+    { key: 'rename', label: 'Rename class', icon: Pencil, onSelect: () => setRenaming(name) },
+    { key: 'cover', label: 'Change cover and colour', icon: ImageIcon, onSelect: () => setCoverOpen(true) },
+    ...(folder.class_id ? [] : [{ key: 'code', label: 'Add course code', icon: Hash, onSelect: () => { setTab('deadlines'); setAddingCode(true); } }]),
+    { key: 'delete', label: 'Delete class', icon: Trash2, danger: true, onSelect: deleteClass },
   ];
   const shared = Boolean(folder.class_id) && data.shareDefault === true && !cls?.sharing_blocked;
   const shareItems = [
@@ -422,8 +672,8 @@ export default function ClassProject() {
 
   // ---- Rows ----
   const renameField = ariaLabel => (
-    <form className="cls-row-main" onSubmit={saveRowName}>
-      <input className="c-input" value={renamingRow.value} maxLength={200} onChange={event => setRenamingRow({ ...renamingRow, value: event.target.value })} onBlur={saveRowName} onKeyDown={event => { if (event.key === 'Escape') setRenamingRow(null); }} aria-label={ariaLabel} autoFocus />
+    <form className="cls-row-main" onSubmit={event => saveRowName(event, true)}>
+      <input className="c-input" value={renamingRow.value} maxLength={200} onChange={event => setRenamingRow({ ...renamingRow, value: event.target.value })} onBlur={() => saveRowName()} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); cancelRowName(); } }} aria-label={ariaLabel} autoFocus />
     </form>
   );
 
@@ -433,7 +683,7 @@ export default function ClassProject() {
     const parts = masteryParts(tally);
     const learnHref = `/learn/${encodeURIComponent(guide.id)}${lead ? `?test=${exam.date}` : ''}`;
     return (
-      <li key={guide.id} className={'cls-row' + (lead ? ' is-lead' : '')}>
+      <li key={guide.id} data-row={'guide:' + guide.id} className={'cls-row' + (lead ? ' is-lead' : '')}>
         {lead
           ? <span className="cls-row-ring"><ProgressRing value={exam.percent / 100} size={36} stroke={3.5} label={false} title={`${exam.percent}% ready for the next exam`} /></span>
           : <span className="cls-tile"><FileText {...ICON} /></span>}
@@ -462,7 +712,7 @@ export default function ClassProject() {
   function otherRow(item) {
     const Icon = item.kind === 'note' ? NotebookPen : AudioLines;
     return (
-      <li key={item.kind + item.id} className="cls-row">
+      <li key={item.kind + item.id} data-row={item.kind + ':' + item.id} className="cls-row">
         <span className="cls-tile"><Icon {...ICON} /></span>
         <Link href={item.href} className="cls-row-main">
           <span className="cls-row-title">{item.title}</span>
@@ -476,7 +726,7 @@ export default function ClassProject() {
   function chatRow(row) {
     const title = row.title || 'Tutor chat';
     return (
-      <li key={row.id} className="cls-row">
+      <li key={row.id} data-row={'chat:' + row.id} className="cls-row">
         <span className="cls-tile"><MessageCircle {...ICON} /></span>
         {renamingRow?.kind === 'chat' && renamingRow.id === row.id ? renameField('Chat title') : (
           <Link href={chatHref(row.id)} className="cls-row-main">
@@ -547,7 +797,7 @@ export default function ClassProject() {
         <div className="cls-pane cls-files-body"><CourseFiles course={course} /></div>
       </div>
     ) : null,
-    deadlines: !folder.class_id ? needsCode : <ClassDeadlines classId={folder.class_id} deadlines={deadlines} onOpen={setPlanning} />,
+    deadlines: !folder.class_id ? needsCode : <ClassDeadlines classId={folder.class_id} deadlines={deadlines} onOpen={setPlanning} when={dueWhen} />,
     grades: course ? <ClassGrades courseId={course.id} guides={data.guides} onMakeGuide={() => setTab('files')} /> : null,
   };
 
@@ -563,34 +813,59 @@ export default function ClassProject() {
           onClose={() => setClassroomOpen(false)} onAdded={room => { setClassroomOpen(false); setToast(`Shared with ${room?.name || 'the classroom'}`); }} />
       )}
       {planning && <AssignmentSheet item={planning} onClose={() => setPlanning(null)} />}
-      {pending ? (
-        <div className="c-toast" role="status">
-          <span>Deleted</span>
-          <button type="button" className="c-btn c-btn--quiet" onClick={undo}>Undo</button>
-        </div>
-      ) : toast && (
-        <div className="c-toast" role="status">
-          <span>{toast.text || toast}</span>
-          {toast.undo && <button type="button" className="c-btn c-btn--quiet" onClick={toast.undo}>Undo</button>}
+      {/* A message about something that did not go through shows over the Undo toast; Undo returns after it. */}
+      {(problem || pending || toast) && (
+        <div className="c-toast" role="status" onFocus={() => { toastFocus.current = true; }} onBlur={event => { if (event.relatedTarget) toastFocus.current = false; }}>
+          {problem ? <span>{problem}</span> : pending ? (
+            <>
+              <span>Deleted</span>
+              <button type="button" className="c-btn c-btn--quiet cls-undo" onClick={undo}>Undo</button>
+            </>
+          ) : (
+            <>
+              <span>{toast.text || toast}</span>
+              {toast.undo && <button type="button" className="c-btn c-btn--quiet cls-undo" onClick={toast.undo}>Undo</button>}
+            </>
+          )}
         </div>
       )}
     </>
   );
 
-  // ---- A chat started here (DESIGN-SPEC 4.3): the conversation scrolls, the composer sits under it ----
+  // ---- A chat started or opened here (DESIGN-SPEC 4.3): the conversation scrolls, the composer sits under it ----
+  const chatName = chat?.title || chatTitle(messages);
+  const shownTutor = messages === tutor.messages ? tutor : { ...tutor, messages };
   if (chatting) {
     return (
       <div ref={tutor.rootRef} className={'chat-home is-chat cls-chat' + (tutor.attachDropActive ? ' is-drop' : '')}>
         <Head><title>{pageTitle(name)}</title></Head>
         <header className="chat-home-top">
           <button type="button" className="c-icon-btn" onClick={backToClass} aria-label={`Back to ${name}`}><ArrowLeft {...ICON} /></button>
-          <h1 className="chat-home-title c-truncate">{chatTitle(tutor.messages)}</h1>
-          {picked && <span className="chat-home-chip"><span className="c-class-dot" style={{ '--dot': `var(--cover-ink-${picked.tone})` }} aria-hidden="true" />{picked.code}</span>}
+          {renamingChat ? (
+            <input className="chat-home-rename" defaultValue={chatName} aria-label="Chat title" maxLength={120} autoFocus
+              onFocus={event => event.currentTarget.select()}
+              onKeyDown={event => {
+                if (event.key === 'Enter') { event.preventDefault(); renameOpenChat(event.currentTarget.value); }
+                if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); renameOpenChat('', false); }
+              }}
+              onBlur={event => renameOpenChat(event.currentTarget.value)} />
+          ) : <h1 className="chat-home-title c-truncate">{chatName}</h1>}
+          {picked && !renamingChat && <span className="chat-home-chip"><span className="c-class-dot" style={{ '--dot': `var(--cover-ink-${picked.tone})` }} aria-hidden="true" />{picked.code}</span>}
+          {/* The chat's ⋯, as on the chat page (pages/home.js): once the chat exists and chats can be changed here. */}
+          {chat && chatsEditable && (
+            <span className="chat-home-menu">
+              <Menu label="Chat options" triggerRef={chatMenuButton} items={[
+                { key: 'rename', label: 'Rename', icon: PenLine, onSelect: beginChatRename },
+                { key: 'move', label: 'Move to class', icon: FolderInput, items: chatMoveItems(chat.class_id || '', moveOpenChat) },
+                { key: 'delete', label: 'Delete', icon: Trash2, danger: true, onSelect: deleteOpenChat },
+              ]} />
+            </span>
+          )}
         </header>
         <div className="chat-home-stage">
           <div className="cordia-tutor-messages chat-home-thread" aria-live="polite">
             <div className="chat-home-column">
-              <TutorMessages tutor={tutor} avatar />
+              <TutorMessages tutor={shownTutor} avatar />
               <div ref={tutor.endRef} />
             </div>
           </div>
@@ -615,7 +890,7 @@ export default function ClassProject() {
           <div className="cls-head-text">
             {renaming !== null ? (
               <form onSubmit={saveName}>
-                <input className="c-input cls-name-input" value={renaming} maxLength={100} onChange={event => setRenaming(event.target.value)} onBlur={saveName} onKeyDown={event => { if (event.key === 'Escape') setRenaming(null); }} aria-label="Class name" autoFocus />
+                <input className="c-input cls-name-input" value={renaming} maxLength={100} onChange={event => setRenaming(event.target.value)} onBlur={saveName} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); setRenaming(null); focusSoon(() => classMenuButton.current); } }} aria-label="Class name" autoFocus />
               </form>
             ) : <h1 className="cls-name">{name}</h1>}
             {meta && <span className="c-meta cls-head-meta">{meta}</span>}
@@ -627,7 +902,7 @@ export default function ClassProject() {
               triggerClassName="c-btn c-btn--secondary cls-share"
               trigger={<>{shared ? <Users {...SMALL} /> : <Lock {...SMALL} />}<span>{shared ? `Shared with ${code}` : 'Private'}</span></>}
             />
-            <Menu label="Class options" items={classMenu} />
+            <Menu label="Class options" items={classMenu} triggerRef={classMenuButton} />
           </div>
         </header>
 
@@ -640,25 +915,25 @@ export default function ClassProject() {
             <SegmentedControl kind="tabs" label="Class sections" className="cls-tabs" scroller>
               {classTabs(Boolean(course)).map(item => (
                 <button key={item.key} id={'cls-tab-' + item.key} type="button" role="tab" aria-selected={tab === item.key} aria-controls="cls-panel" className={tab === item.key ? 'is-active' : ''} onClick={() => setTab(item.key)}>
-                  {item.label}{item.key === 'guides' && <span className="cls-count">{guides.length}</span>}
+                  {item.label}{item.key === 'guides' && <span className="cls-count">{guides.length + others.length}</span>}
                 </button>
               ))}
             </SegmentedControl>
-            <div id="cls-panel" role="tabpanel" aria-labelledby={'cls-tab-' + tab} className="cls-panel">
+            <div id="cls-panel" role="tabpanel" aria-labelledby={'cls-tab-' + tab} className="cls-panel" tabIndex={-1}>
               {panels[tab]}
             </div>
           </section>
 
           {(showExam || showDue) && (
             <aside className="cls-aside" aria-label="Exam and deadlines">
-              {showExam && <ClassExamCard exam={exam} folderId={folder.id} className={name} hasGuides={data.guides.length > 0} onPlan={setPlanning} />}
+              {showExam && <ClassExamCard exam={exam} folderId={folder.id} className={name} hasGuides={data.guides.length > 0} onPlan={setPlanning} openLearn={guides[0] ? `/learn/${encodeURIComponent(guides[0].id)}` : undefined} />}
               {showDue && (
-                <section className="cls-pane cls-due" aria-labelledby="cls-due-title">
+                <section className="cls-pane cls-due" aria-labelledby="cls-due-title" tabIndex={-1}>
                   <h2 id="cls-due-title" className="cls-due-title">Due soon</h2>
                   {soon.length ? (
                     <ul className="cls-due-list">
                       {soon.map(item => (
-                        <li key={item.id} className="cls-due-item">
+                        <li key={item.id} data-row={'due:' + item.id} className="cls-due-item">
                           <button type="button" className="cls-due-row" onClick={() => setPlanning(item)}>
                             <span className="cls-due-main">
                               <span className="cls-due-name c-truncate">{deadlineTitle(item)}</span>
@@ -666,8 +941,8 @@ export default function ClassProject() {
                             </span>
                           </button>
                           <Menu label={`More for ${deadlineTitle(item)}`} triggerClassName={MORE} items={[
-                            { label: 'Plan it', icon: CalendarCheck, onSelect: () => setPlanning(item) },
-                            { label: 'Mark done', icon: Check, onSelect: () => markDone(item) },
+                            { key: 'plan', label: 'Plan it', icon: CalendarCheck, onSelect: () => setPlanning(item) },
+                            { key: 'done', label: 'Mark done', icon: Check, onSelect: () => markDone(item) },
                           ]} />
                         </li>
                       ))}
@@ -756,8 +1031,8 @@ function ClassProjectStyles() {
       .cls-row-ring { flex: none; display: grid; place-items: center; width: 40px; height: 40px; }
       .cls-row-ring .c-ring-track { stroke: var(--ring-track); }
       .cls-v2 .cls-row-main { flex: 1 1 auto; display: grid; gap: 2px; min-width: 0; color: var(--ink); text-decoration: none; }
+      /* The row's own hover says it opens; the title is not underlined on top of it. */
       .cls-v2 a.cls-row-main:hover { text-decoration: none; }
-      .cls-v2 a.cls-row-main:hover .cls-row-title { text-decoration: underline; text-decoration-color: var(--hairline); text-underline-offset: 4px; }
       .cls-row-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font: 600 1.0625rem/1.3 var(--font-sans); }
       .cls-row-main .c-input { height: 40px; }
       .cls-mastery { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
