@@ -203,7 +203,8 @@ async function shot(page, name) {
     expect(/^MA 125 · synced from Canvas 1[0-3] minutes ago$/.test(meta), 'meta ' + meta);
     expect((await text(page, '.cls-share')) === 'Private', 'sharing button');
     const tabs = await texts(page, '.cls-tabs [role="tab"]');
-    expect(JSON.stringify(tabs) === JSON.stringify(['Chats', 'Guides5', 'Files', 'Deadlines', 'Grades']), 'tabs ' + JSON.stringify(tabs));
+    // The Guides count is what the tab lists: five guides, a note and a lecture.
+    expect(JSON.stringify(tabs) === JSON.stringify(['Chats', 'Guides7', 'Files', 'Deadlines', 'Grades']), 'tabs ' + JSON.stringify(tabs));
     const rows = await texts(page, '.cls-panel .cls-row .cls-row-title');
     expect(rows[0] === 'Exam 3: review', 'review set leads: ' + rows[0]);
     expect(await page.$('.cls-row.is-lead .c-ring'), 'lead ring');
@@ -247,15 +248,16 @@ async function shot(page, name) {
     const { page, context } = await session(browser);
     await open(page, CALC);
     const opacity = selector => page.$eval(selector, element => getComputedStyle(element).opacity);
+    // Waits for the fade to finish rather than a fixed time.
+    const opaque = selector => page.waitForFunction(sel => getComputedStyle(document.querySelector(sel)).opacity === '1', selector, { timeout: 3000 }).then(() => true, () => false);
     const first = '.cls-row:nth-child(2) .cls-more';
     expect((await opacity(first)) === '0', 'hidden at rest');
     await page.hover('.cls-row:nth-child(2)');
-    await page.waitForTimeout(250);
-    expect((await opacity(first)) === '1', 'shown on hover');
+    expect(await opaque(first), 'shown on hover');
     await page.mouse.move(5, 5);
+    await page.waitForFunction(sel => getComputedStyle(document.querySelector(sel)).opacity === '0', first, { timeout: 3000 });
     await page.focus('.cls-row:nth-child(2) .cls-learn');
-    await page.waitForTimeout(250);
-    expect((await opacity(first)) === '1', 'shown on focus');
+    expect(await opaque(first), 'shown on focus');
     await page.click(first);
     await page.waitForSelector('.c-menu.is-floating');
     const items = await texts(page, '.c-menu.is-floating [role="menuitem"]');
@@ -390,6 +392,210 @@ async function shot(page, name) {
     expect((await text(page, '.cls-empty .c-meta')) === 'Ask about this class above to start a chat.', 'empty chats');
     await shot(page, 'empty-chats-1440-light');
     expect(!problems.length, problems.join(' | '));
+    await context.close();
+  });
+
+
+  // ---- Review fixes (PR #296) ----
+  const active = page => page.evaluate(() => {
+    const element = document.activeElement;
+    if (!element || element === document.body) return 'body';
+    return [element.tagName.toLowerCase(), element.className, element.getAttribute('aria-label') || element.textContent.trim().slice(0, 40), element.closest('[data-row]')?.dataset.row || ''].join(' | ');
+  });
+  const rowKeys = (page, selector = '.cls-panel [data-row]') => page.$$eval(selector, rows => rows.map(row => row.dataset.row));
+  async function choose(page, rowKey, ...labels) {
+    await page.focus(`[data-row="${rowKey}"] .cls-more`);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.c-menu.is-floating');
+    for (const label of labels) {
+      await page.locator('.c-menu.is-floating [role="menuitem"]', { hasText: label }).first().click();
+    }
+  }
+  const GUIDE = 'a0000000-0000-4000-8000-0000000000a3';
+
+  await check('a deleted guide stays gone after the Undo toast; focus goes to Undo', async () => {
+    const { page, state, problems, context } = await session(browser);
+    await open(page, CALC);
+    await choose(page, 'guide:' + GUIDE, 'Delete');
+    await page.waitForSelector('.cls-undo');
+    await page.waitForFunction(() => document.activeElement?.classList.contains('cls-undo'), null, { timeout: 3000 }).catch(() => {});
+    const focused = await active(page);
+    expect(/cls-undo/.test(focused), 'focus ' + focused);
+    // Focus leaves the toast (Escape-free: Tab away) so it can time out.
+    await page.mouse.click(5, 5);
+    await page.waitForTimeout(7500);
+    expect(!(await rowKeys(page)).includes('guide:' + GUIDE), 'the row came back');
+    expect(state.calls.includes(`DELETE /guides/${GUIDE}`), 'DELETE sent');
+    expect(!state.guides.some(guide => guide.id === GUIDE), 'still on the server');
+    expect(!problems.length, problems.join(' | '));
+    await context.close();
+  });
+
+  await check('a delete that fails brings the row back with the reason', async () => {
+    const { page, state, context } = await session(browser);
+    state.failRoute = (method, p) => (method === 'DELETE' && p === `/guides/${GUIDE}` ? { status: 503, json: { detail: 'upstream connect error' } } : undefined);
+    await open(page, CALC);
+    await choose(page, 'guide:' + GUIDE, 'Delete');
+    await page.mouse.click(5, 5);
+    await page.waitForFunction(key => document.querySelector(`[data-row="${key}"]`), 'guide:' + GUIDE, { timeout: 12000 });
+    const toast = await text(page, '.cls-v2 .c-toast');
+    expect(toast === "That guide wasn't deleted: Classroom ran into a problem. Try again.", 'toast ' + toast);
+    await context.close();
+  });
+
+  await check('a deleted note stays gone after the Undo toast', async () => {
+    const { page, state, context } = await session(browser);
+    const NOTE = 'n0000000-0000-4000-8000-000000000001';
+    await open(page, CALC);
+    await choose(page, 'note:' + NOTE, 'Delete note');
+    await page.mouse.click(5, 5);
+    await page.waitForTimeout(7500);
+    expect(!(await rowKeys(page)).includes('note:' + NOTE), 'the note came back');
+    expect(!state.notes.some(note => note.id === NOTE), 'note still on the server');
+    await context.close();
+  });
+
+  await check('focus after Move guide goes to the next row\'s ⋯; Escape from Move returns to Move to class', async () => {
+    const { page, state, context } = await session(browser);
+    await open(page, CALC);
+    const before = await rowKeys(page);
+    const at = before.indexOf('guide:' + GUIDE);
+    await page.focus(`[data-row="guide:${GUIDE}"] .cls-more`);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.c-menu.is-floating');
+    await page.locator('.c-menu.is-floating [role="menuitem"]', { hasText: 'Move to class' }).click();
+    await page.waitForSelector('.c-menu.is-floating.is-sub');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('.c-menu.is-sub'));
+    const back = await page.evaluate(() => document.activeElement?.dataset.item || document.activeElement?.textContent.trim());
+    expect(back === 'move', 'Escape lands on ' + back);
+    await page.locator('.c-menu.is-floating [role="menuitem"]', { hasText: 'Move to class' }).click();
+    await page.locator('.c-menu.is-floating [role="menuitem"]', { hasText: 'Composition I' }).click();
+    await page.waitForFunction(key => !document.querySelector(`[data-row="${key}"]`), 'guide:' + GUIDE);
+    await page.waitForTimeout(200);
+    const focused = await active(page);
+    expect(focused.endsWith('| ' + before[at + 1]) && /cls-more/.test(focused), `focus ${focused}, wanted ${before[at + 1]}`);
+    expect(state.guides.find(guide => guide.id === GUIDE).folder_id === EH, 'moved on the server');
+    expect(/Moved to Composition I/.test(await text(page, '.cls-v2 .c-toast')), 'toast');
+    await context.close();
+  });
+
+  await check('focus after Escape from an inline rename goes back to the row\'s ⋯', async () => {
+    const { page, context } = await session(browser);
+    await open(page, CALC);
+    await choose(page, 'guide:' + GUIDE, 'Rename');
+    await page.waitForSelector(`[data-row="guide:${GUIDE}"] input`);
+    await page.keyboard.type(' (draft)');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(200);
+    const focused = await active(page);
+    expect(/cls-more/.test(focused) && focused.endsWith('guide:' + GUIDE), 'focus ' + focused);
+    expect((await text(page, `[data-row="guide:${GUIDE}"] .cls-row-title`)) === '4.1 Maximum and minimum values', 'rename cancelled');
+    await context.close();
+  });
+
+  await check('focus after Mark done goes to the toast\'s Undo; Undo brings the row back and focuses it', async () => {
+    const { page, context } = await session(browser);
+    await open(page, CALC);
+    await choose(page, 'due:canvas-10', 'Mark done');
+    await page.waitForFunction(() => !document.querySelector('[data-row="due:canvas-10"]'));
+    await page.waitForTimeout(200);
+    let focused = await active(page);
+    expect(/cls-undo/.test(focused), 'focus ' + focused);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('[data-row="due:canvas-10"]');
+    await page.waitForTimeout(200);
+    focused = await active(page);
+    expect(/cls-more/.test(focused) && focused.endsWith('due:canvas-10'), 'focus after Undo ' + focused);
+    await context.close();
+  });
+
+  await check('focus after Delete chat goes to the chat toast\'s Undo', async () => {
+    const { page, context } = await session(browser);
+    await open(page, CALC, 'chats');
+    await choose(page, 'chat:d0000000-0000-4000-8000-000000000001', 'Delete');
+    await page.waitForFunction(() => !document.querySelector('[data-row="chat:d0000000-0000-4000-8000-000000000001"]'));
+    await page.waitForTimeout(250);
+    const focused = await active(page);
+    expect(/button/.test(focused) && /Undo/.test(focused) && await page.evaluate(() => Boolean(document.activeElement.closest('.c-chat-toast'))), 'focus ' + focused);
+    await context.close();
+  });
+
+  await check('the chat on the class page has its ⋯, its own address, Back returns to the class and a reload reopens it', async () => {
+    const { page, state, problems, context } = await session(browser);
+    await open(page, CALC);
+    await page.fill('.cls-composer textarea', 'Quiz me on related rates');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.cls-chat .chat-home-thread', { timeout: 20000 });
+    await page.waitForFunction(() => /[?&]chat=/.test(location.search), null, { timeout: 10000 });
+    const chatId = new URL(page.url()).searchParams.get('chat');
+    expect(chatId === state.live?.id || Boolean(chatId), 'chat id ' + chatId);
+    await page.waitForSelector('.cls-chat [aria-label="Chat options"]', { timeout: 10000 });
+    await page.click('.cls-chat [aria-label="Chat options"]');
+    const items = await texts(page, '.c-menu.is-floating [role="menuitem"]');
+    expect(JSON.stringify(items) === JSON.stringify(['Rename', 'Move to class', 'Delete']), 'menu ' + JSON.stringify(items));
+    await page.keyboard.press('Escape');
+    await shot(page, 'calc-chat-menu-1440-light');
+    await page.goBack();
+    await page.waitForSelector('.cls-v2', { timeout: 10000 });
+    expect(!new URL(page.url()).searchParams.get('chat'), 'Back drops ?chat');
+    await page.goForward();
+    await page.waitForSelector('.cls-chat .chat-home-thread', { timeout: 20000 });
+    await page.reload();
+    await page.waitForSelector('.cls-chat .chat-home-thread', { timeout: 60000 });
+    await page.waitForTimeout(800);
+    const thread = await text(page, '.cls-chat .chat-home-thread');
+    expect(/Quiz me on related rates/.test(thread), 'reload shows the conversation: ' + thread.slice(0, 120));
+    expect((await text(page, '.chat-home-title')) === 'Quiz me on related rates', 'title after reload');
+    await page.click('.chat-home-top .c-icon-btn');
+    await page.waitForSelector('.cls-v2', { timeout: 10000 });
+    expect(!new URL(page.url()).searchParams.get('chat'), '← drops ?chat');
+    expect(!problems.length, problems.join(' | '));
+    await context.close();
+  });
+
+  await check('a saved chat opened by its address on the class page shows its messages', async () => {
+    const { page, context } = await session(browser);
+    await page.goto(`${BASE}/folder/${CALC}?chat=d0000000-0000-4000-8000-000000000001`);
+    await page.waitForSelector('.cls-chat .chat-home-thread', { timeout: 60000 });
+    await page.waitForTimeout(800);
+    expect(/The inner function changes the rate/.test(await text(page, '.cls-chat .chat-home-thread')), 'saved messages');
+    await context.close();
+  });
+
+  await check('"No exam coming up" has its ⋯: Build review set and Open Learn', async () => {
+    const { page, context } = await session(browser);
+    await open(page, BUS);
+    await page.click('.cls-exam .cls-more');
+    await page.waitForSelector('.c-menu.is-floating');
+    const items = await texts(page, '.c-menu.is-floating [role="menuitem"]');
+    expect(JSON.stringify(items) === JSON.stringify(['Build review set', 'Open Learn']), 'menu ' + JSON.stringify(items));
+    await shot(page, 'bus-exam-menu-1440-light');
+    await context.close();
+  });
+
+  await check('copy: one date format for Due soon and Deadlines; no underline on a row title; plain load errors with Retry', async () => {
+    const { page, state, context } = await session(browser);
+    await open(page, CALC);
+    const due = await page.$eval('.cls-due-item .c-meta', element => element.textContent.trim());
+    await page.hover('.cls-row:nth-child(2)');
+    const underline = await page.$eval('.cls-row:nth-child(2) .cls-row-title', element => getComputedStyle(element).textDecorationLine);
+    expect(underline === 'none', 'underline ' + underline);
+    await page.click('#cls-tab-deadlines');
+    await page.waitForSelector('.cp-deadline');
+    const tab = await page.$$eval('.cp-deadline', rows => rows.map(row => [row.querySelector('.cp-title').textContent, row.querySelector('.cp-due').textContent]));
+    const homework = tab.find(([title]) => title === 'Homework 10');
+    expect(homework && homework[1] === due, `Deadlines ${homework?.[1]} vs Due soon ${due}`);
+    state.failRoute = (method, p) => (method === 'GET' && p === '/guides' ? { status: 500, json: { detail: 'Server error' } } : undefined);
+    await page.goto(`${BASE}/folder/${CALC}`);
+    await page.waitForSelector('.c-empty[role="alert"]', { timeout: 60000 });
+    const message = await text(page, '.c-empty[role="alert"] p');
+    expect(message === "This class didn't load. Classroom ran into a problem. Try again.", 'message ' + message);
+    expect(!/Server error/.test(await text(page, '.c-empty[role="alert"]')), 'server text shown');
+    await shot(page, 'calc-error-1440-light');
+    state.failRoute = undefined;
+    await page.click('.c-empty[role="alert"] .c-btn--primary');
+    await page.waitForSelector('.cls-v2', { timeout: 30000 });
     await context.close();
   });
 

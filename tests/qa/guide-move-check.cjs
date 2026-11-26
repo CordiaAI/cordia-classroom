@@ -12,6 +12,9 @@ const BASE = process.env.BASE || 'http://localhost:3125';
 const FILM = 'f0000000-0000-4000-8000-000000000002';
 const MGT = 'f0000000-0000-4000-8000-000000000001';
 const SUPPLY = 'a0000000-0000-4000-8000-000000000001';
+// The class page checks here are for today's page (components/ClassPageLegacy.js), which shows under
+// 768px with the new shell on; the new shell's class page is checked in tests/qa/class-page-check.cjs.
+const LEGACY = 760;
 const results = [];
 const expect = (condition, message) => { if (!condition) throw new Error(message); };
 
@@ -58,7 +61,7 @@ async function main() {
   const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ['--headless=new'] });
 
   await check('class page: moving a guide sends the PATCH, says Moved to, and the row is in its new class', async () => {
-    const { context, page, state, problems } = await session(browser);
+    const { context, page, state, problems } = await session(browser, { width: LEGACY });
     await page.goto(BASE + `/folder/${MGT}`);
     await page.waitForSelector('text=Supply chains', { timeout: 60000 });
     await moveFromMenu(page, 'Supply chains', 'FILM 201 Cinema');
@@ -74,7 +77,7 @@ async function main() {
   });
 
   await check('class page: a move that fails says what did not happen and why', async () => {
-    const { context, page, state } = await session(browser, { setup: state => { state.failRoute = (method, p) => (/\/move$/.test(p) ? { status: 503, json: { detail: 'upstream connect error' } } : undefined); } });
+    const { context, page, state } = await session(browser, { width: LEGACY, setup: state => { state.failRoute = (method, p) => (/\/move$/.test(p) ? { status: 503, json: { detail: 'upstream connect error' } } : undefined); } });
     await page.goto(BASE + `/folder/${MGT}`);
     await page.locator('.folder-row-title', { hasText: 'Supply chains' }).waitFor({ timeout: 60000 });
     await moveFromMenu(page, 'Supply chains', 'FILM 201 Cinema');
@@ -88,7 +91,7 @@ async function main() {
   });
 
   await check('class page: a shared guide that is moved says it is no longer shared', async () => {
-    const { context, page, state } = await session(browser, { setup: state => { state.sharedWith = { [SUPPLY]: 'MGT 300' }; } });
+    const { context, page, state } = await session(browser, { width: LEGACY, setup: state => { state.sharedWith = { [SUPPLY]: 'MGT 300' }; } });
     await page.goto(BASE + `/folder/${MGT}`);
     await page.waitForSelector('text=Supply chains', { timeout: 60000 });
     await moveFromMenu(page, 'Supply chains', 'FILM 201 Cinema');
@@ -145,7 +148,7 @@ async function main() {
   });
 
   await check('class page: deleting a class whose shared class could not be left goes to Library and says so', async () => {
-    const { context, page, state } = await session(browser, { setup: state => {
+    const { context, page, state } = await session(browser, { width: LEGACY, setup: state => {
       state.folders[0].class_id = 'c0000000-0000-4000-8000-000000000001';
       state.failRoute = (method, p) => (method === 'DELETE' && p.startsWith('/classes/') ? { status: 503, json: { detail: 'unavailable' } } : undefined);
     } });

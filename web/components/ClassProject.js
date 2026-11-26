@@ -175,6 +175,8 @@ export default function ClassProject() {
   });
   useEffect(() => { if (tutor.messages.some(message => message.role !== 'user')) firstSend.current = false; }, [tutor.messages]);
 
+  // The chat view was closed (Back): it stays closed until a message is sent or a chat is opened again.
+  const [closed, setClosed] = useState(false);
   // ?chat=<id> on arrival (a reload): open that chat here, as the chat page does (pages/home.js loadChat).
   const restoring = useRef('');
   useEffect(() => {
@@ -192,6 +194,7 @@ export default function ClassProject() {
         router.replace({ pathname: router.pathname, query: { id } }, undefined, { shallow: true, scroll: false });
         return;
       }
+      setClosed(false);
       setChat(result.chat);
       setChatContext({ key: result.chat.id, guideId: result.chat.guide_id });
       setClassId(result.chat.class_id || '');
@@ -202,7 +205,6 @@ export default function ClassProject() {
 
   // Back (the browser's, or ←) took ?chat away: the class shows again, and the next message from the
   // class composer starts a new chat; this one is saved (lib/useTutorChat.js).
-  const [closed, setClosed] = useState(false);
   useEffect(() => { if (tutor.loading) setClosed(false); }, [tutor.loading]);
   useEffect(() => {
     if (routeChat || !chatRef.current) return;
@@ -252,6 +254,7 @@ export default function ClassProject() {
   const [syncing, setSyncing] = useState(false);
   const classMenuButton = useRef(null);
   const chatMenuButton = useRef(null);
+  const renameChatDone = useRef(false); // the open chat's rename ends once (Enter, then the box's blur)
   // Delete with Undo (lib/undoDelete.js): hidden while it waits and while the server answers; then
   // gone from the page for good, or back with the reason.
   const { pending, hidden, remove, undo } = useUndoDelete({
@@ -586,7 +589,6 @@ export default function ClassProject() {
 
   // The open chat's ⋯ in its header (as the chat page has it, pages/home.js): Rename in place, Move to
   // class (the composer's class follows), Delete with Undo (the class shows again).
-  const renameChatDone = useRef(false);
   function beginChatRename() { renameChatDone.current = false; setRenamingChat(true); }
   async function renameOpenChat(value, save = true) {
     if (renameChatDone.current) return;
@@ -594,9 +596,9 @@ export default function ClassProject() {
     setRenamingChat(false);
     focusSoon(() => chatMenuButton.current);
     const next = String(value || '').split(/\s+/).filter(Boolean).join(' ');
-    if (!save || !next || !chat || next === (chat.title || chatTitle(messages))) return;
+    if (!save || !next || !chat || next === chatName) return;
     const before = chat.title;
-    setChat(current => (current ? { ...current, title: next } : current));
+    setChat(current => (current ? { ...current, title: next, renamed: true } : current));
     const result = await renameChat(chat.id, next);
     if (!result.ok && alive.current) { setChat(current => (current ? { ...current, title: before } : current)); showChatMessage(result.message); }
   }
@@ -833,7 +835,8 @@ export default function ClassProject() {
   );
 
   // ---- A chat started or opened here (DESIGN-SPEC 4.3): the conversation scrolls, the composer sits under it ----
-  const chatName = chat?.title || chatTitle(messages);
+  // A chat started here is named by its first question until it is renamed (a new chat's own title is a placeholder).
+  const chatName = chat && (!chat.here || chat.renamed) && chat.title ? chat.title : chatTitle(messages);
   const shownTutor = messages === tutor.messages ? tutor : { ...tutor, messages };
   if (chatting) {
     return (
