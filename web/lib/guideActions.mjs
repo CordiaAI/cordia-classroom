@@ -20,6 +20,14 @@ export const CAUSES = {
   server: 'Classroom ran into a problem.',
 };
 
+// What the student does next when a delete went only part of the way. A note that is left is a row in Library,
+// so it can be deleted there. A shared class that is left has no control of its own anywhere in the app (the
+// class's page was its only door and that page is gone), so the notice says where it still shows.
+export const NEXT_STEP = {
+  note: 'Delete the note from Library to finish.',
+  class: 'It still shows under Classes in Library.',
+};
+
 const done = status => status >= 200 && status < 300;
 
 // A server sentence made fit to follow a colon: one sentence, ending in a full stop, no exclamation.
@@ -111,7 +119,8 @@ export async function deleteItem(request, item) {
   if (!left.length) return { ok: true };
   const cause = left[0].cause;
   const subject = `That guide was deleted, but its note wasn't`;
-  return { ok: false, partial: true, message: cause ? `${subject}: ${cause}` : `${subject}.`, failedCount: left.length };
+  const leftPaths = paths.slice(1).filter((_path, index) => !parts[index].ok);
+  return { ok: false, partial: true, message: `${cause ? `${subject}: ${cause}` : `${subject}.`} ${NEXT_STEP.note}`, failedCount: left.length, left: leftPaths };
 }
 
 // Delete a class: its Library folder first, then (when it has a course code) leaving the shared class, so a
@@ -124,7 +133,7 @@ export async function removeClass(request, folder) {
   const left = await deletePath(request, `/classes/${encodeURIComponent(folder.class_id)}`, SUBJECTS.deleteClass, 'ok');
   if (left.ok) return left;
   const subject = `${folder.name || 'That class'} was deleted, but you are still in its shared class`;
-  return { ok: false, partial: true, message: left.cause ? `${subject}: ${left.cause}` : `${subject}.` };
+  return { ok: false, partial: true, message: `${left.cause ? `${subject}: ${left.cause}` : `${subject}.`} ${NEXT_STEP.class}` };
 }
 
 // Delete with a few seconds to Undo. The row is hidden at once and stays hidden until the server has
