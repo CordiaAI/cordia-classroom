@@ -8,7 +8,8 @@ import { firstLine, holdFor, LINE_MS, nextLine, pendingSteps } from '../lib/tuto
 // only until the first answer text, so nothing here is read once there is an answer. Reduced motion: no shimmer, and lines swap without a fade.
 // A screen reader hears only the first line (the live region is set once); the changing lines are for the eyes.
 // avatar: the chat home's thinking row, where the mark sits in the Tutor's avatar place (DESIGN-SPEC 4.3).
-export default function TutorThinking({ steps = [], lines = [], avatar = false }) {
+// mark: false where the page already shows the breathing mark (voice mode, where the line is a caption).
+export default function TutorThinking({ steps = [], lines = [], avatar = false, mark = true }) {
   // sizes: every line shown so far. The row is as tall as the tallest of them, so it never shrinks back as the lines change.
   const [view, setView] = useState(() => {
     const text = firstLine(steps);
@@ -69,9 +70,9 @@ export default function TutorThinking({ steps = [], lines = [], avatar = false }
 
   return (
     <>
-      {avatar
+      {mark && (avatar
         ? <span className="cordia-tutor-avatar"><CordiaLoader size={22} silent /></span>
-        : <span className="tutor-thinking-mark"><CordiaLoader size={20} silent /></span>}
+        : <span className="tutor-thinking-mark"><CordiaLoader size={20} silent /></span>)}
       <span className={`tutor-line-stack${avatar ? ' is-beside-avatar' : ''}`} aria-hidden="true">
         {/* The lines shown so far, unseen and stacked in one place: the row is as tall as the tallest, so it never
             jumps back down when a shorter line follows a long one that wrapped. */}
