@@ -24,6 +24,7 @@ States: waiting, building, checking, fixing, merged, blocked.
 
 ## Log
 
+- 2026-11-30: #282 (F4) focus round 2 committed (shortcuts stand down while a stacked dialog is open; Retry keeps focus; dialogs focus their title, no window ring; error aligned); director pushed 17a3ef5. Review queued for the next review slot.
 - 2026-11-30: #288 (H1) last-round review NOT FINISHED: 48 new probes, one wrong match left: when /canvas/status fails (rare: 5xx, timeout, older backend), a Canvas item with a link to another class's course can match by code (also true before this round). Medium: feed-only students (no Canvas token) never get a deadline headline, since folder 'ENG 101' vs feed 'ENG-101-004' (needs Jude's call or a backend class_id tag). H1 STOPPED per the last-round rule; brought to Jude.
 - 2026-11-30: #282 (F4) focus-fix review NOT FINISHED: the original High is fixed on every path (sheet, upgrade window, deep link, events, Settings, 402); Medium: global shortcut dialogs (Cmd+K, Alt+F, ?) aren't on the dialog stack, so one Escape closes two dialogs; Medium: keyboard Retry drops focus to body. Round card F4-fix-focus2 queued (shortcuts do nothing while a stacked dialog is open). Note: #293 also edits the shortcut handler in Sidebar.js; whichever merges second resolves it.
 - 2026-11-30: #293 (F2) round 3 committed (Cmd+K ignored over Send feedback, draft kept; searching shows a status and no rows, height reserved; focus returns to the taken-over sheet's opener); director pushed 858c715. Review queue: V3 #294, F2 #293 (behind running F4 and H1 reviews).
