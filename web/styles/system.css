@@ -1074,7 +1074,8 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
 .chat-home { box-sizing: border-box; display: flex; flex-direction: column; min-height: calc(100dvh - 160px); }
 .chat-home-top { flex: none; display: flex; align-items: center; gap: 8px; height: 52px; padding: 0 8px; min-width: 0; }
 .chat-home-date { min-width: 0; margin-left: auto; overflow: hidden; color: var(--muted-strong); font: 500 0.8125rem/1.3 var(--font-sans); font-variant-numeric: tabular-nums; white-space: nowrap; text-overflow: ellipsis; }
-.chat-home-top h1.chat-home-title { min-width: 0; margin: 0 0 0 4px; color: var(--ink); font: 600 1.0625rem/1.3 var(--font-sans) !important; letter-spacing: 0 !important; }
+/* One line that ends in an ellipsis: page titles balance-wrap (refine.css), which would undo .c-truncate. */
+.chat-home-top h1.chat-home-title { min-width: 0; margin: 0 0 0 4px; white-space: nowrap; color: var(--ink); font: 600 1.0625rem/1.3 var(--font-sans) !important; letter-spacing: 0 !important; }
 .chat-home-chip { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: var(--r-pill); background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); font: 600 0.8125rem/1 var(--font-sans); }
 .chat-home-stage { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 20px; padding: 0 24px 72px; }
 .chat-home-hero, .chat-home-composer, .chat-home-pills { box-sizing: border-box; width: 100%; max-width: 760px; margin-inline: auto; }
@@ -1241,7 +1242,7 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
 .tool-pane-slot.is-split { width: calc(var(--pane-w) + 12px); transition: width var(--dur-pane-enter) var(--ease-pane); }
 .tool-pane-slot.is-split:is([data-phase='enter'], [data-phase='exit']) { width: 0; }
 .tool-pane-slot.is-split[data-phase='exit'] { transition-duration: var(--dur-pane-exit); transition-timing-function: var(--ease-exit); }
-.tool-pane-slot[data-dragging] { transition: none; }
+.tool-pane-slot:is([data-dragging], [data-instant]) { transition: none; }
 .tool-pane-slot.is-over { position: absolute; inset: 0; z-index: 6; pointer-events: none; }
 .tool-pane {
   position: absolute; top: var(--side-gap); bottom: var(--side-gap); right: 0; width: var(--pane-w);
@@ -1250,6 +1251,9 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
   transition: opacity var(--dur-pane-enter) var(--ease-pane), transform var(--dur-pane-enter) var(--ease-pane);
 }
 .tool-pane-slot.is-over .tool-pane { left: 0; width: auto; }
+/* Over the chat, the chat behind the glass goes once the pane has arrived (240ms), so its words don't read
+   through the frost; it is back the moment the pane starts to leave. */
+.chat-home.is-covered { visibility: hidden; transition: visibility 0s linear var(--dur-pane-enter); }
 /* Strong glass (the recipe is .c-glass in glass.css); anything inside it is glass-inner, never a second frost. */
 .tool-pane.c-glass { background: var(--glass-sheen), var(--glass-fill-strong) !important; }
 .tool-pane-slot:is([data-phase='enter'], [data-phase='exit']) .tool-pane { opacity: 0; transform: translateX(var(--pane-shift)); }
@@ -1276,8 +1280,6 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
 .tool-pane-names { flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .tool-pane h2.tool-pane-title { margin: 0; color: var(--ink); font: 600 1.25rem/1.25 var(--font-sans) !important; letter-spacing: 0 !important; }
 .tool-pane-title:focus { outline: none; }
-/* Beside a pane the chat is narrower: the message box's hint stays on its one line. */
-.chat-split.has-pane .composer .composer-box::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tool-pane-line { color: var(--muted); font: 500 0.8125rem/1.4 var(--font-sans); }
 .tool-pane-progress { flex: none; color: var(--muted); font: 500 0.8125rem/1 var(--font-sans); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tool-pane .tool-pane-btn { color: var(--muted); }
@@ -1340,7 +1342,7 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
 .tool-card-meta { color: var(--muted); font: 500 0.8125rem/1.4 var(--font-sans); font-variant-numeric: tabular-nums; }
 
 @media (prefers-reduced-motion: reduce) {
-  .tool-pane-slot, .tool-pane, .tool-pane-bar > span { transition: none !important; }
+  .tool-pane-slot, .tool-pane, .tool-pane-bar > span, .chat-home.is-covered { transition: none !important; }
   .tool-pane-slot:is([data-phase='enter'], [data-phase='exit']) .tool-pane { transform: none; }
   .tool-card:hover, .tool-card:active, .tool-pane .tool-pane-btn:active { transform: none; }
 }

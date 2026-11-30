@@ -548,7 +548,7 @@ function ChatScreen({ routeId, goTo, progress }) {
       {chat && <Head><title>{pageTitle(title)}</title></Head>}
       <div ref={setSplitElement} className={'chat-split' + (pane ? ' has-pane' : '')}>
       {/* Under a pane that covers it (narrow windows), the chat can't take focus or clicks. */}
-      <div ref={tutor.rootRef} className={'chat-home' + (chatting ? ' is-chat' : '') + (tutor.attachDropActive ? ' is-drop' : '')}
+      <div ref={tutor.rootRef} className={'chat-home' + (chatting ? ' is-chat' : '') + (tutor.attachDropActive ? ' is-drop' : '') + (over ? ' is-covered' : '')}
         inert={over || undefined} aria-hidden={over || undefined}>
         <header className="chat-home-top">
           {chatting ? (
@@ -624,7 +624,8 @@ function ChatScreen({ routeId, goTo, progress }) {
             )}
 
             <div ref={composerRef} className="chat-home-composer">
-              <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} variant={chatting ? 'chat' : 'home'} showError={!chatting} quietBusy={notice?.reason === 'busy'} autoFocus />
+              <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} variant={chatting ? 'chat' : 'home'} showError={!chatting} quietBusy={notice?.reason === 'busy'} autoFocus
+                placeholder={pane ? 'Ask the Tutor' : undefined} />
             </div>
 
             {!chatting && pills.length > 0 && (

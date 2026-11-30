@@ -546,7 +546,8 @@ export default function PracticeWorkspace() {
           <div className="practice-problem-heading">
             <div>
               <div className="c-row">
-                <span className="c-meta">{problems.length ? problemIndex + 1 : 0} / {problems.length || 10}</span>
+                {/* In the pane its header counts the problems ("Problem 2 of 10"). */}
+                {!pane && <span className="c-meta">{problems.length ? problemIndex + 1 : 0} / {problems.length || 10}</span>}
                 {current?.practice_type && <span className="c-meta practice-kind">{current.practice_type.replace('_', ' ')}</span>}
               </div>
               <h2 className="practice-prompt">{current?.prompt || (loading ? 'Creating…' : 'Generate')}</h2>

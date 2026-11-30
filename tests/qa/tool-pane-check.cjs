@@ -150,6 +150,7 @@ const gone = page => page.waitForFunction(() => !document.querySelector('.tool-p
     expect(await page.getAttribute('.tool-pane a[aria-label="Open full screen"]', 'href') === '/practice/a0000000-0000-4000-8000-000000000001', 'full screen is the tool page');
     expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1), 'nothing but the pane body and the messages scroll');
     await shot(page, 'practice-open-1440');
+    expect(await page.evaluate(() => { const h = document.querySelector('.chat-home-title'); return h && h.getBoundingClientRect().height < 30; }), 'the chat title stays on one line');
     expect(!problems.length, 'page errors: ' + problems.join(' | '));
     await context.close();
   });
@@ -162,8 +163,9 @@ const gone = page => page.waitForFunction(() => !document.querySelector('.tool-p
     const start = (await box(page, '.tool-pane')).w;
     await page.focus('.tool-pane-divider');
     await page.keyboard.press('ArrowLeft');
-    await page.waitForTimeout(350);
-    expect(Math.round((await box(page, '.tool-pane')).w) === Math.round(start + 24), 'Left widens the pane 24px');
+    // A key's change shows on the next frame, with no transition (DESIGN-SPEC 6.1).
+    await page.waitForTimeout(60);
+    expect(Math.round((await box(page, '.tool-pane')).w) === Math.round(start + 24), 'Left widens the pane 24px at once');
     await page.keyboard.press('End');
     await page.waitForTimeout(350);
     expect(Math.round((await box(page, '.tool-pane')).w) === 520, 'End: the pane at its 520px');
@@ -277,6 +279,8 @@ const gone = page => page.waitForFunction(() => !document.querySelector('.tool-p
       if (width < 1100) {
         expect(await page.locator('.tool-pane-slot.is-over').count() === 1, 'over the chat');
         expect(await page.evaluate(() => document.querySelector('.chat-home').inert), 'the chat underneath is inert');
+        expect(await page.evaluate(() => getComputedStyle(document.querySelector('.chat-home')).visibility === 'hidden'), 'the chat does not read through the glass');
+        expect(await page.evaluate(() => document.querySelector('.composer-box')?.placeholder === 'Ask the Tutor'), 'the short hint beside a pane');
         await shot(page, `practice-over-${width}x${height}`);
         await page.click('.tool-pane button[aria-label="Back to the chat"]');
         await gone(page);

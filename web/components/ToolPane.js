@@ -97,6 +97,7 @@ export default function ToolPaneSlot({ pane, mode, width, available, classes, gu
   const headingRef = useRef(null);
   const timer = useRef(0);
   const frame = useRef(0);
+  const instantFrame = useRef(0);
   const closedRef = useRef(onClosed);
   closedRef.current = onClosed;
 
@@ -117,7 +118,7 @@ export default function ToolPaneSlot({ pane, mode, width, available, classes, gu
     setPhase('exit');
     timer.current = window.setTimeout(done, PANE_MOTION.exitMs);
   }, [pane]);
-  useEffect(() => () => { window.clearTimeout(timer.current); window.cancelAnimationFrame(frame.current); }, []);
+  useEffect(() => () => { window.clearTimeout(timer.current); window.cancelAnimationFrame(frame.current); window.cancelAnimationFrame(instantFrame.current); }, []);
 
   // Focus moves to the pane's heading when it opens, and when it changes to another tool or set.
   const key = paneKey(shown);
@@ -170,6 +171,13 @@ export default function ToolPaneSlot({ pane, mode, width, available, classes, gu
     const next = paneWidthForKey(event.key, { width, available, shift: event.shiftKey });
     if (next === null) return;
     event.preventDefault();
+    // A key's change shows on the next frame, with no transition (DESIGN-SPEC 6.1).
+    const slot = slotRef.current;
+    if (slot) {
+      slot.dataset.instant = '';
+      window.cancelAnimationFrame(instantFrame.current);
+      instantFrame.current = window.requestAnimationFrame(() => { instantFrame.current = window.requestAnimationFrame(() => { delete slot.dataset.instant; }); });
+    }
     onResize(next);
   }
   function onDividerDown(event) {

@@ -738,7 +738,7 @@ export default function GuidePage() {
         .guide-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin: -8px 0 0 48px; }
         /* In the pane there is no back button to line up with, and the title is the pane's second level. */
         .is-in-pane .guide-meta, .is-in-pane .guide-origin { margin-left: 0; }
-        .is-in-pane .guide-title { font-size: var(--fs-20) !important; }
+        .is-in-pane .guide-title, .is-in-pane :global(:is(.guide-title-btn, .guide-title-input)) { font-size: var(--fs-20) !important; }
         .is-in-pane .guide-notes { padding: 24px 24px; }
         .guide-nclex { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 16px; border-radius: var(--r-row); background: var(--olive-tint); font: 600 0.9375rem/1.4 var(--font-sans); }
         .guide-nclex :global(.lucide) { color: var(--olive-ink); flex: 0 0 auto; }
