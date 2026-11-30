@@ -128,6 +128,23 @@ async function gripContrast(page) {
   }, png);
 }
 
+// The brightness (r + g + b) of each pixel along a short line on screen, from a screenshot.
+async function pixelLine(page, { x, y, dx = 0, dy = 1, length }) {
+  const clip = { x: Math.round(Math.min(x, x + dx * length)), y: Math.round(Math.min(y, y + dy * length)), width: Math.max(1, Math.abs(dx * length)), height: Math.max(1, Math.abs(dy * length)) };
+  const png = (await page.screenshot({ clip })).toString('base64');
+  return page.evaluate(async ([data, horizontal]) => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,' + data;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width; canvas.height = image.height;
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    const count = horizontal ? image.width : image.height;
+    return Array.from({ length: count }, (_, i) => { const d = context.getImageData(horizontal ? i : 0, horizontal ? 0 : i, 1, 1).data; return d[0] + d[1] + d[2]; });
+  }, [png, Boolean(dx)]);
+}
+
 (async () => {
   // Full Chrome headless (channel 'chromium'): the headless shell draws no backdrop blur, so glass reads wrong in shots.
   const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME, args: ['--headless=new'] } : { channel: 'chromium' });
@@ -417,6 +434,155 @@ async function gripContrast(page) {
     await context.close();
   });
 
+  for (const width of [1100, 1110, 1116]) {
+    await check(`${width}x800: the split shows beside the folded sidebar, the chat at 400px or more and the pane at 504px or more`, async () => {
+      const { context, page, problems } = await session(browser, { width, height: 800 });
+      await page.evaluate(() => localStorage.setItem('cordiaSide', 'open'));
+      await openChat(page);
+      await ask(page, 'practice please');
+      await settled(page);
+      expect(await page.locator('.tool-pane-slot.is-split').count() === 1 && await page.locator('.tool-pane-slot.is-over').count() === 0, 'split, not over the chat');
+      expect(await page.evaluate(() => 'paneFold' in document.documentElement.dataset), 'folded for the pane');
+      expect(Math.round((await box(page, '.c-side')).w) === 72, 'the sidebar is 72px');
+      const chat = await box(page, '.chat-home');
+      const pane = await box(page, '.tool-pane');
+      expect(chat.w >= 400 - 0.5 && pane.w >= 504 - 0.5, `chat ${chat.w}px, pane ${pane.w}px`);
+      expect(pane.x + pane.w <= width - 64 - 12 + 0.5, 'the pane ends at the rail’s gap');
+      expect(!problems.length, 'page errors: ' + problems.join(' | '));
+      await context.close();
+    });
+  }
+
+  // Each frame from the reply to the pane settled (and from Close to gone): the chat's width and the sidebar's.
+  const frameLog = page => page.evaluate(() => {
+    window.__frames = [];
+    const t0 = performance.now();
+    const tick = () => {
+      const slot = document.querySelector('.tool-pane-slot');
+      window.__frames.push({ t: Math.round(performance.now() - t0), chat: Math.round(document.querySelector('.chat-home').getBoundingClientRect().width), side: Math.round(document.querySelector('.c-side').getBoundingClientRect().width), slot: slot ? slot.dataset.phase : '' });
+      if (performance.now() - t0 < 3000) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  const frames = async page => { await page.waitForFunction(() => window.__frames.at(-1).t >= 3000 - 40, null, { timeout: 8000 }); return page.evaluate(() => window.__frames); };
+  for (const reduced of [false, true]) {
+    await check(`1280x800${reduced ? ', reduced motion' : ''}: the sidebar folds in step with the pane, so the chat narrows once on open and widens once on close`, async () => {
+      const { context, page } = await session(browser, { width: 1280, height: 800, reduced });
+      await page.evaluate(() => localStorage.setItem('cordiaSide', 'open'));
+      await openChat(page);
+      const start = Math.round((await box(page, '.chat-home')).w);
+      await frameLog(page);
+      await ask(page, 'cards please');
+      const open = (await frames(page)).filter(frame => frame.slot);
+      expect(open.length > 0, 'the pane came');
+      expect(open[0].side === 72, `the sidebar is folded in the pane’s first frame: ${open[0].side}px`);
+      expect(open.every((frame, i) => frame.chat <= (i ? open[i - 1].chat : start) + 1), 'the chat only narrows: ' + [start, ...open.map(frame => frame.chat)].filter((w, i, all) => w !== all[i - 1]).join(' → '));
+      const settledChat = open.at(-1).chat;
+      if (reduced) expect(open[0].chat === settledChat, `reduced motion: at its width at once (${open[0].chat} then ${settledChat})`);
+      else expect(open.filter(frame => frame.chat !== settledChat && frame.chat !== start).length >= 3, 'it moves over the 240ms');
+      await frameLog(page);
+      await page.click('.tool-pane button[aria-label="Close Flashcards"]');
+      const close = await frames(page);
+      const last = close.findIndex(frame => !frame.slot);
+      expect(last > -1, 'the pane went');
+      expect(close.every((frame, i) => !i || frame.chat >= close[i - 1].chat - 1), 'the chat only widens: ' + close.map(frame => frame.chat).filter((w, i, all) => w !== all[i - 1]).join(' → '));
+      expect(close.at(-1).chat === start && close.at(-1).side > 200, `back to the chat’s ${start}px beside the open sidebar: ${close.at(-1).chat}px, sidebar ${close.at(-1).side}px`);
+      if (reduced) expect(last === 0 || close.slice(0, last).every(frame => frame.chat === close[0].chat), 'reduced motion: gone at once');
+      await context.close();
+    });
+  }
+
+  await check('1280x800: Expand sidebar while a pane is open opens the sidebar, the pane covers the chat, and focus stays on the toggle', async () => {
+    const { context, page, problems } = await session(browser, { width: 1280, height: 800 });
+    await page.evaluate(() => localStorage.setItem('cordiaSide', 'collapsed'));
+    await openChat(page);
+    await ask(page, 'practice please');
+    await settled(page);
+    expect(await page.locator('.tool-pane-slot.is-split').count() === 1, 'split beside the sidebar the student folded');
+    await page.click('.c-side-toggle[aria-label="Expand sidebar"]');
+    await page.waitForTimeout(600);
+    expect(Math.round((await box(page, '.c-side')).w) === 264, 'the sidebar is open: ' + (await box(page, '.c-side')).w);
+    expect(!(await page.evaluate(() => 'paneFold' in document.documentElement.dataset)), 'not folded for the pane');
+    expect(await page.locator('.tool-pane-slot.is-over').count() === 1, 'the pane covers the chat');
+    expect(await page.locator('.tool-pane button[aria-label="Back to the chat"]').isVisible(), 'with its back button');
+    expect(await page.evaluate(() => document.activeElement?.matches('.c-side-toggle[aria-label="Collapse sidebar"]')), 'focus stays on the toggle: ' + await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 80)));
+    expect(await page.locator('.c-side-toggle').isVisible(), 'the toggle shows');
+    await shot(page, 'practice-over-1280-sidebar-opened');
+    await page.click('.tool-pane button[aria-label="Back to the chat"]');
+    await gone(page);
+    await page.waitForTimeout(400);
+    expect(Math.round((await box(page, '.c-side')).w) === 264, 'the sidebar stays open');
+    expect(await page.locator('.chat-home.is-covered').count() === 0 && await page.locator('.chat-home').isVisible(), 'the chat is back');
+    // The normal layout: the next pane folds the sidebar for the split again.
+    await page.click('.tool-card');
+    await settled(page);
+    expect(await page.locator('.tool-pane-slot.is-split').count() === 1 && Math.round((await box(page, '.c-side')).w) === 72, 'the next pane folds it for the split again');
+    expect(!problems.length, 'page errors: ' + problems.join(' | '));
+    await context.close();
+  });
+
+  await check('Practice in the pane: no seam left of its old card, the kind chip lines up with the prompt, and closing leaves no hand-off', async () => {
+    for (const theme of ['light', 'dark']) {
+      const { context, page, problems } = await session(browser, { theme });
+      await openChat(page);
+      await ask(page, 'practice please');
+      await settled(page);
+      await page.click('.tool-pane .practice-head .c-btn--primary');
+      await page.waitForSelector('.tool-pane .practice-kind', { timeout: 15000 });
+      await page.waitForTimeout(400);
+      const panel = await page.evaluate(() => { const c = getComputedStyle(document.querySelector('.tool-pane .practice-problem-panel')); return [c.borderTopLeftRadius, c.backgroundColor, c.boxShadow, c.borderTopWidth].join(' | '); });
+      expect(panel === '0px | rgba(0, 0, 0, 0) | none | 0px', `${theme}: the old card has no shape left: ${panel}`);
+      const chip = await box(page, '.tool-pane .practice-kind');
+      const prompt = await box(page, '.tool-pane .practice-prompt');
+      expect(Math.abs(chip.x - prompt.x) < 0.5, `${theme}: chip at ${chip.x}, prompt at ${prompt.x}`);
+      // On screen: no line along the old card's top edge (above the prompt, clear of the chip) or its right edge.
+      const card = await box(page, '.tool-pane .practice-problem-panel');
+      const top = await pixelLine(page, { x: card.x + card.w / 2, y: card.y - 6, dy: 1, length: 12 });
+      const right = await pixelLine(page, { x: card.x + card.w - 6, y: prompt.y + prompt.h + 12, dx: 1, length: 12 });
+      const jump = line => Math.max(...line.slice(1).map((value, i) => Math.abs(value - line[i])));
+      expect(jump(top) < 24 && jump(right) < 24, `${theme}: an edge shows where the old card was (top ${top.join(' ')}; right ${right.join(' ')})`);
+      await shot(page, `practice-pane-${theme}`);
+      await page.click('.tool-pane button[aria-label="Close Practice"]');
+      await gone(page);
+      expect(await page.evaluate(() => Object.keys(sessionStorage).filter(key => key.startsWith('practiceHandoff:')).length === 0), `${theme}: closing the pane writes no hand-off`);
+      expect(!problems.length, 'page errors: ' + problems.join(' | '));
+      await context.close();
+    }
+  });
+
+  await check('visible scrollbars: clicks 3px and 8px inside the chat’s right edge scroll the thread; the divider answers only on the pane’s side', async () => {
+    const shown = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME, args: ['--headless=new'], ignoreDefaultArgs: ['--hide-scrollbars'] } : { channel: 'chromium', ignoreDefaultArgs: ['--hide-scrollbars'] });
+    try {
+      const { context, page, state } = await session(shown, { height: 700 });
+      state.tutor.messages = Array.from({ length: 10 }, (_, i) => [{ role: 'user', text: 'Question ' + i }, { role: 'ai', text: 'The chain rule multiplies the outer rate by the inner rate. '.repeat(4) }]).flat();
+      await openChat(page);
+      await ask(page, 'quiz me');
+      await settled(page);
+      await page.waitForTimeout(400);
+      const edge = await page.evaluate(() => { const t = document.querySelector('.chat-home-thread'); const r = t.getBoundingClientRect(); return { right: r.right, top: r.top, bar: t.offsetWidth - t.clientWidth }; });
+      expect(edge.bar > 0, 'the thread shows a scrollbar: ' + edge.bar + 'px');
+      const top = () => page.evaluate(() => document.querySelector('.chat-home-thread').scrollTop);
+      for (const inset of [3, 8]) {
+        const x = edge.right - inset;
+        const y = edge.top + 30;
+        expect(await page.evaluate(([px, py]) => !document.elementFromPoint(px, py)?.closest('.tool-pane-divider'), [x, y]), `${inset}px: not the divider`);
+        const before = await top();
+        await page.mouse.click(x, y);
+        await page.waitForTimeout(500);
+        const after = await top();
+        expect(after !== before, `${inset}px in from the chat’s edge scrolls the thread (${before} → ${after})`);
+        await page.evaluate(() => { const t = document.querySelector('.chat-home-thread'); t.scrollTop = t.scrollHeight; });
+        await page.waitForTimeout(200);
+      }
+      const d = await box(page, '.tool-pane-divider');
+      const hits = await page.evaluate(({ x, y, w, h }) => [x + 1, x + w + 11].map(px => Boolean(document.elementFromPoint(px, y + h / 2)?.closest('.tool-pane-divider'))), d);
+      expect(hits.every(Boolean), 'the divider answers across its 12px and 12px into the pane: ' + hits);
+      await context.close();
+    } finally {
+      await shown.close();
+    }
+  });
+
   await check('pane details: one counter, 20px header icons, one glass for Practice, cards counted as cards, two stats to a row, an edited Outline named', async () => {
     const { context, page, state, problems } = await session(browser);
     await openChat(page);
@@ -461,7 +627,7 @@ async function gripContrast(page) {
   });
 
   for (const theme of ['light', 'dark']) {
-    await check(`${theme}: the divider's grip reads at 3:1 or better and its target is 24px wide`, async () => {
+    await check(`${theme}: the divider's grip reads at 3:1 or better and its target is 24px wide, on the pane's side`, async () => {
       const { context, page } = await session(browser, { theme });
       await openChat(page);
       await ask(page, 'quiz me');
@@ -469,8 +635,8 @@ async function gripContrast(page) {
       const ratio = await gripContrast(page);
       expect(ratio >= 3, `grip contrast ${ratio.toFixed(2)}:1`);
       const d = await box(page, '.tool-pane-divider');
-      const hits = await page.evaluate(({ x, y, w, h }) => [x - 5, x + w + 5].map(px => document.elementFromPoint(px, y + h / 2)?.classList.contains('tool-pane-divider')), d);
-      expect(hits.every(Boolean), 'the divider answers 6px out on either side: ' + hits);
+      const hits = await page.evaluate(({ x, y, w, h }) => [x - 1, x + w + 11].map(px => document.elementFromPoint(px, y + h / 2)?.classList.contains('tool-pane-divider')), d);
+      expect(!hits[0] && hits[1], 'the divider answers 12px into the pane and not over the chat: ' + hits);
       expect(Math.round(d.w) === 12, 'the gap stays 12px');
       await context.close();
     });

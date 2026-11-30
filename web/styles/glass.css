@@ -29,7 +29,7 @@
   .create-card, .practice-source-panel, .practice-main, .practice-problem-panel, .quiz-card, .quiz-question-card,
   .nclex-card, .completion-card, .guide-reader-window, .sn-viewer-wrap, .sn-diagram-wrap, .extension-install-hero,
   .extension-install-step, .extension-install-footer, .c-sheet, .c-tip, .upgrade-dialog, .feedback-modal,
-  .create-split-settings, .c-search-results, .sn-notes-dropdown, .account-menu-panel) { position: relative; }
+  .practice-toolbar, .create-split-settings, .c-search-results, .sn-notes-dropdown, .account-menu-panel) { position: relative; }
 :is(.c-card, .c-glass, .c-side, .c-rail, .c-topbar, .c-tabbar, .c-sheet, .tutor-drawer, .c-toast, .c-tip, .c-tutor-bubble,
   .card, .folder-card, .stat-card, .dashboard-class-rail, .study-rail-card, .canvas-dashboard, .compact-calendar,
   .continue-card, .recent-material, .overview-snapshot, .settings-section, .create-window, .create-card,

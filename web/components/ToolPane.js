@@ -107,9 +107,15 @@ export default function ToolPaneSlot({ pane, mode, width, available, folded = fa
   // What the tool inside does as "Open full screen" is clicked (Practice hands its place to the page).
   const fullScreenRef = useRef(null);
 
+  // The pane is gone once its move has finished: in the split, the slot's width (so the chat is at its width
+  // when the sidebar opens again, pages/home.js); over the chat, the pane's fade. The timer is a backstop.
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  const stopExit = useRef(() => {});
   useLayoutEffect(() => {
     window.clearTimeout(timer.current);
     window.cancelAnimationFrame(frame.current);
+    stopExit.current();
     if (pane) {
       setShown(pane);
       if (reducedMotion()) { setPhase('open'); return; }
@@ -122,9 +128,17 @@ export default function ToolPaneSlot({ pane, mode, width, available, folded = fa
     const done = () => { setShown(null); setPhase('closed'); closedRef.current?.(); };
     if (reducedMotion()) { done(); return; }
     setPhase('exit');
-    timer.current = window.setTimeout(done, PANE_MOTION.exitMs);
+    const slot = slotRef.current;
+    const ended = event => {
+      const last = modeRef.current === 'split' ? event.target === slot && event.propertyName === 'width' : event.target === paneRef.current && event.propertyName === 'opacity';
+      if (last) finish();
+    };
+    const finish = () => { stopExit.current(); done(); };
+    slot?.addEventListener('transitionend', ended);
+    stopExit.current = () => { slot?.removeEventListener('transitionend', ended); window.clearTimeout(timer.current); stopExit.current = () => {}; };
+    timer.current = window.setTimeout(finish, PANE_MOTION.exitMs + 120);
   }, [pane]);
-  useEffect(() => () => { window.clearTimeout(timer.current); window.cancelAnimationFrame(frame.current); window.cancelAnimationFrame(instantFrame.current); }, []);
+  useEffect(() => () => { stopExit.current(); window.clearTimeout(timer.current); window.cancelAnimationFrame(frame.current); window.cancelAnimationFrame(instantFrame.current); }, []);
 
   // Focus moves to the pane's heading when it opens, and when it changes to another tool or set.
   const key = paneKey(shown);
