@@ -14,13 +14,17 @@ import hashlib
 import random
 import re
 from dataclasses import dataclass
+from itertools import islice
 from typing import Iterable, Optional
 
 MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september",
           "october", "november", "december"]
 _ABBR = {m[:3]: i for i, m in enumerate(MONTHS)}
 _ABBR["sept"] = 8
-_MONTH_WORD = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?"
+# A month's name or abbreviation: at most 12 more letters ("september" is the longest), because the
+# search for a value inside a phrase starts at every "jan", "mar", "may"... and a word that is a long
+# run of letters made it rescan the whole run from each one.
+_MONTH_WORD = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]{0,12}\.?"
 _MONTH = rf"(?P<month>{_MONTH_WORD})"
 
 _YEAR = re.compile(r"^(?P<pre>(?:c\.|ca\.|circa|ad)\s*)?(?P<year>\d{3,4})(?P<decade>s)?(?P<era>\s*(?:bce|bc|ce|ad))?$"
@@ -130,7 +134,7 @@ def shape(text) -> Shape:
         return found
     words = value.split()
     if 1 < len(words) <= TEMPLATE_WORDS:
-        inner = list(_INNER.finditer(value))
+        inner = list(islice(_INNER.finditer(value), 2))  # exactly one value inside; a second one decides it
         if len(inner) == 1:
             inner_shape = _value_shape(inner[0].group(0))
             if inner_shape:
@@ -313,8 +317,13 @@ def coerce(answer, candidate) -> Optional[str]:
     bare = target if target.kind in VALUE_KINDS else target.inner
     if bare is None:
         return None
-    found = [m.group(0) for m in _INNER.finditer(_strip(candidate))]
-    values = [v for v in found if (s := _value_shape(v)) and s.kind == bare.kind and s.style == bare.style]
+    values = []
+    for found in _INNER.finditer(_strip(candidate)):
+        value = found.group(0)
+        if (s := _value_shape(value)) and s.kind == bare.kind and s.style == bare.style:
+            values.append(value)
+            if len(values) > 1:  # it must hold exactly one: a second decides it
+                return None
     if len(values) != 1:
         return None
     if target.kind == "templated":
