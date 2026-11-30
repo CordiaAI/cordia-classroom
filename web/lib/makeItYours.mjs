@@ -15,10 +15,14 @@ export function openMakeItYours(returnTo = null) {
 
 // Closes the sheet when something else takes the top (Search, Send feedback): two dialogs never stand over each other,
 // so Escape and Tab only ever have one to act on. Focus is left to whatever opens next.
+// Returns { wasOpen, returnTo }: whether the sheet was open, and the element that opened it (where focus belongs when
+// the dialog that took its place closes). Its choices were saved as they were picked, so nothing is lost by closing it.
 export const CLOSE_MAKE_IT_YOURS_EVENT = 'cordia:make-it-yours-close';
 export function closeMakeItYours() {
-  if (typeof window === 'undefined') return;
-  window.dispatchEvent(new CustomEvent(CLOSE_MAKE_IT_YOURS_EVENT));
+  const detail = { wasOpen: false, returnTo: null };
+  if (typeof window === 'undefined') return detail;
+  window.dispatchEvent(new CustomEvent(CLOSE_MAKE_IT_YOURS_EVENT, { detail }));
+  return detail;
 }
 
 // Search finds the sheet by what a student would type to change how Cordia looks. Two ways in, compared without

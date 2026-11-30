@@ -66,31 +66,32 @@ test('an answered query lists its own rows', () => {
   assert.equal(actionableRow(list, 1).key, 'cat2');
 });
 
-test('a search still out keeps the last list as a picture only: nothing in it can be opened', () => {
-  const held = { owner: 'cat', rows: catRows };
-  const list = screenList({ q: 'dog', answerQ: 'cat', answered: catRows, recent, held });
+test('a search still out lists no rows at all, and nothing can be opened', () => {
+  const list = screenList({ q: 'dog', answerQ: 'cat', answered: catRows, recent });
   assert.equal(list.state, 'searching');
-  assert.deepEqual(list.rows, catRows);
+  assert.deepEqual(list.rows, []);
   assert.equal(list.belongs, false);
   assert.equal(actionableRow(list, 0), null);
-  // The very first query: the Recent list is the picture, and Enter cannot open a recent item.
-  const first = screenList({ q: 'dog', recent, held: { owner: '', rows: recent } });
-  assert.equal(first.belongs, false);
+  // The very first query: Recent is gone too, and Enter cannot open a recent item.
+  const first = screenList({ q: 'dog', recent });
+  assert.deepEqual(first.rows, []);
   assert.equal(actionableRow(first, 0), null);
 });
 
 test('an answer for another query is the same as no answer', () => {
-  const list = screenList({ q: 'dog', answerQ: 'cat', answered: catRows, held: { owner: 'cat', rows: catRows } });
+  const list = screenList({ q: 'dog', answerQ: 'cat', answered: catRows });
   assert.equal(list.state, 'searching');
+  assert.deepEqual(list.rows, []);
   assert.equal(actionableRow(list, 0), null);
-  const typed = screenList({ q: 'ca', answerQ: 'cat', answered: catRows, held: { owner: 'cat', rows: catRows } });
+  const typed = screenList({ q: 'ca', answerQ: 'cat', answered: catRows });
+  assert.deepEqual(typed.rows, []);
   assert.equal(actionableRow(typed, 0), null);
 });
 
 test('a failed query lists only its own public sets, never the last answer', () => {
   // Failed after a good answer for another query, and failed as the very first query.
-  for (const held of [{ owner: 'cat', rows: catRows }, { owner: '', rows: recent }]) {
-    const list = screenList({ q: 'dog', failedQ: 'dog', answerQ: 'cat', answered: catRows, publicOnly, recent, held });
+  for (const answerQ of ['cat', '']) {
+    const list = screenList({ q: 'dog', failedQ: 'dog', answerQ, answered: catRows, publicOnly, recent });
     assert.equal(list.state, 'unreachable');
     assert.deepEqual(list.rows, publicOnly);
     assert.equal(actionableRow(list, 0).key, 'p1');
@@ -156,7 +157,7 @@ test('a search that cannot be reached says so with a Retry, lists nothing of ano
   assert.match(search, /className="c-btn c-btn--quiet search-retry" onClick=\{retry\}>Retry</);
   // What is listed comes from screenList alone; "Nothing of yours" needs an answer.
   assert.match(search, /const results = list\.rows;/);
-  assert.match(search, /if \(list\.belongs\) heldRef\.current = /);
+  assert.doesNotMatch(search, /heldRef|is-held/, 'no other query\'s rows are kept on screen');
   assert.match(search, /status = unreachable \? .* : q && !ownCount \? \(searching \? 'Searching' : 'Nothing of yours matches'\)/);
   // Retry asks again and hands focus back to the field (its button goes away); from the keyboard the pill keeps its ring.
   assert.match(search, /setRetries\(count => count \+ 1\);/);
@@ -198,11 +199,29 @@ test('the listbox holds labelled groups of options, and the click is on the opti
   assert.match(search, /id=\{optionId\(index\)\}/);
 });
 
-test('recent items stay on screen until the first answer arrives', async () => {
+test('while a search is out the palette says so, lists nothing, and keeps its height', async () => {
   const search = await source('components/SearchModal.js');
-  assert.match(await source('lib/searchResults.mjs'), /return \{ state: 'searching', owner: held\.owner, rows: held\.rows, belongs: false \}/);
-  // Enter does not open one of them while a typed query is still out: it waits for that query's answer.
+  assert.match(await source('lib/searchResults.mjs'), /return \{ state: 'searching', owner: q, rows: \[\], belongs: false \}/);
+  // A polite status line, the listbox busy, the field not expanded; the bubble holds the height it had.
+  assert.match(search, /<span role="status" aria-live="polite">\{status\}<\/span>/);
+  assert.match(search, /aria-busy=\{searching \|\| undefined\}/);
+  assert.match(search, /aria-expanded=\{results\.length > 0\}/);
+  assert.match(search, /style=\{searching && reservedRef\.current \? \{ minHeight: reservedRef\.current \} : undefined\}/);
+  // Enter does not open anything while a typed query is still out: it waits for that query's answer.
   assert.match(search, /enterRef\.current = q/);
+});
+
+test('Cmd/Ctrl+K never opens over Send feedback (a draft and its screenshots), and Search hands focus back after taking over Make it yours', async () => {
+  for (const file of ['components/Sidebar.js', 'components/LegacySidebar.js']) {
+    const bar = await source(file);
+    assert.match(bar, /feedbackOpenRef\.current = showFeedback;/);
+    assert.match(bar, /if \(feedbackOpenRef\.current\) return;\s*(?:\/\/[^\n]*\s*)*const taken = closeMakeItYours\(\);/);
+    assert.doesNotMatch(bar, /closeMakeItYours\(\);\s*setShowFeedback\(false\)/);
+    assert.match(bar, /data-search-button/);
+  }
+  const search = await source('components/SearchModal.js');
+  assert.match(search, /if \(takenOver && !usable\(opener\)\) opener = sidebarSearchButton\(\);/);
+  assert.match(await source('components/MakeItYours.js'), /event\.detail\.returnTo = returnTo\.current/);
 });
 
 test('a hovered row takes the inner glass, only the keys draw the ring, and a new query starts at the top', async () => {

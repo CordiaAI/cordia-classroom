@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import BodyPortal from './BodyPortal';
 import { useRouter } from 'next/router';
 import { ArrowRight, BookOpen, CalendarDays, Compass, Globe, Layers, Library, Mic, NotebookPen, Palette, Search, Settings, X } from 'lucide-react';
@@ -26,11 +26,19 @@ const MAKE_IT_YOURS = { key: 's-make-it-yours', kind: 'setting', icon: Palette, 
 // Public sets asked for: more than the three shown, so the student's own sets can be left out and three still show.
 const PUBLIC_ASK = 6;
 
+// The sidebar's Search button (the desktop rail's, or the phone top bar's: whichever is showing).
+function sidebarSearchButton() {
+  return [...document.querySelectorAll('[data-search-button]')].find(el => el.getClientRects().length) || null;
+}
+
 // ⌘K / Ctrl K: one search over study guides, flashcards, notes and lectures, then the top public
 // sets from everyone (Discover) and a link to see them all on /explore.
 // A glass search pill with the results in their own glass bubble 8px under it.
 // instant: opened from the keyboard, so it shows on the next frame with no fade or rise (DESIGN-SPEC 6.1).
-export default function SearchModal({ onClose, instant = false }) {
+// takenOver: Search took the top from another dialog (Make it yours), so what has focus now is inside a dialog that is
+// going away: `from` is that dialog's own opener (when it is still on the page), else focus goes back to the sidebar's
+// Search button when Search closes.
+export default function SearchModal({ onClose, instant = false, takenOver = false, from = null }) {
   const router = useRouter();
   const [query, setQuery] = useState('');
   // The last answer, with the query it was for: another query's rows are never read as this one's.
@@ -55,7 +63,7 @@ export default function SearchModal({ onClose, instant = false }) {
   const debounceRef = useRef(null);
   const askRef = useRef(0); // the newest search; an older one that answers late is dropped
   // What Search was opened from: focus goes back there when it closes, and a sheet opened from here hands focus back there.
-  const openerRef = useRef(typeof document !== 'undefined' ? document.activeElement : null);
+  const openerRef = useRef(typeof document !== 'undefined' ? (takenOver ? from : document.activeElement) : null);
   const handedOffRef = useRef(false);
   // The field is focused the moment Search opens, so the pill shows the focus ring only when the
   // keyboard brings focus back to it (Shift Tab from the close button); the caret marks it otherwise.
@@ -71,8 +79,11 @@ export default function SearchModal({ onClose, instant = false }) {
       setLibrary(cache);
     });
     return () => {
-      const opener = openerRef.current;
-      if (handedOffRef.current || !opener || opener === document.body || !opener.isConnected || typeof opener.focus !== 'function') return;
+      if (handedOffRef.current) return;
+      let opener = openerRef.current;
+      const usable = el => el && el !== document.body && el.isConnected && typeof el.focus === 'function';
+      if (takenOver && !usable(opener)) opener = sidebarSearchButton();
+      if (!usable(opener)) return;
       // Only when nothing else took focus (a link that navigates moves it on by itself).
       if (!document.activeElement || document.activeElement === document.body || document.activeElement === inputRef.current) opener.focus({ preventScroll: true });
     };
@@ -160,14 +171,15 @@ export default function SearchModal({ onClose, instant = false }) {
     return { recent, answered: uniqueRows([...guides, ...cards, ...notes, ...settings, ...publicFor([...guides, ...cards])]), publicOnly };
   }, [q, answer, library, publicHits]);
 
-  // While a search is out, the last list that belonged to a query stays on screen as a picture (nothing collapses
-  // or shuffles under the pointer); it is inert until the answer replaces it whole.
-  const heldRef = useRef({ owner: '', rows: [] });
-  const list = screenList({ q, answerQ: answer.q, failedQ: failed, recent: lists.recent, answered: lists.answered, publicOnly: lists.publicOnly, held: heldRef.current });
-  if (list.belongs) heldRef.current = { owner: list.owner, rows: list.rows };
+  const list = screenList({ q, answerQ: answer.q, failedQ: failed, recent: lists.recent, answered: lists.answered, publicOnly: lists.publicOnly });
   const results = list.rows;
   const unreachable = list.state === 'unreachable';
   const searching = list.state === 'searching';
+  // While a search is out no row shows (another query's rows never do): the bubble keeps the height it had, so it
+  // does not collapse to the status line and grow again when the answer lands.
+  const bubbleRef = useRef(null);
+  const reservedRef = useRef(0);
+  useLayoutEffect(() => { if (!searching) reservedRef.current = bubbleRef.current?.offsetHeight || 0; });
   const optionId = index => `c-search-option-${index}`;
 
   // A new query, or its answer, starts at the top row.
@@ -263,14 +275,14 @@ export default function SearchModal({ onClose, instant = false }) {
             <X className="search-x" size={20} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
-        <div className="search-bubble" hidden={!results.length && !status}>
+        <div ref={bubbleRef} className="search-bubble" hidden={!results.length && !status} style={searching && reservedRef.current ? { minHeight: reservedRef.current } : undefined}>
           {status && (
             <div className={'c-meta c-search-none' + (unreachable ? ' has-retry' : '')}>
-              <span role="status">{status}</span>
+              <span role="status" aria-live="polite">{status}</span>
               {unreachable && <button type="button" className="c-btn c-btn--quiet search-retry" onClick={retry}>Retry</button>}
             </div>
           )}
-          <div id="c-search-results" className={'search-list' + (list.belongs ? '' : ' is-held')} role="listbox" aria-label="Results" aria-busy={searching || undefined}>
+          <div id="c-search-results" className="search-list" role="listbox" aria-label="Results" aria-busy={searching || undefined}>
             {groups.map((group, groupIndex) => {
               const label = GROUP[group.key];
               const labelId = `c-search-group-${groupIndex}`;
@@ -330,6 +342,7 @@ export default function SearchModal({ onClose, instant = false }) {
         .c-search-scrim.is-instant, .c-search-scrim.is-instant .c-search-palette { animation: none; }
         .search-list { list-style: none; margin: 0; padding: 8px; max-height: min(60vh, 520px); overflow: auto; overscroll-behavior: contain; }
         .search-list:empty { display: none; }
+        .search-list[aria-busy="true"]:empty { display: block; padding: 0; }
         .c-search-group { padding: 10px 12px 4px; }
         .c-search-hit { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 12px; border-radius: var(--r-input); background: transparent; color: var(--ink); font: 600 0.9375rem/1.5 var(--font-sans); text-align: left; cursor: pointer; }
         /* The icon rests muted; a hover only moves the active row and leaves it so, the arrow keys bring it to full ink. */
@@ -339,9 +352,6 @@ export default function SearchModal({ onClose, instant = false }) {
            every look. A row the pointer is on is not focused: it takes the inner glass instead (DESIGN-SPEC 6.1). */
         .c-search-hit.is-active { box-shadow: inset 0 0 0 2px var(--focus-ring); }
         .c-search-hit.is-active.is-pointer { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); }
-        /* The last query's list while a new search is out: a picture only. */
-        .search-list.is-held { pointer-events: none; }
-        .search-list.is-held .c-search-hit { cursor: default; }
         /* The title gives way first; a short meta ("Studied by 7") stays whole. */
         .c-search-hit > :global(.c-truncate:not(.c-meta)) { flex: 0 1 auto; min-width: 0; }
         .c-search-hit :global(.c-meta) { flex: none; margin-left: auto; max-width: 45%; }

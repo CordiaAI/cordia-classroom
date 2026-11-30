@@ -40,15 +40,15 @@ export function ownedGuideIds(guides, rows) {
 //  - empty field: the recent rows, which belong;
 //  - this query failed: only its own public sets (`publicOnly`), which belong, and the status line;
 //  - this query was answered: the answered rows, which belong;
-//  - still out: the last list that belonged to anything stays on screen so nothing collapses, but it is only
-//    a picture (`belongs` false): no row of it is active, clickable or opened by Enter.
+//  - still out: no rows at all (`searching`, `belongs` false): another query's rows are never on screen, so none
+//    can be clicked or opened by Enter; the palette says "Searching" instead and keeps its height.
 // `answerQ` / `failedQ` are the queries the last answer / failure were for; a result for any other query
 // is the same as no result.
-export function screenList({ q, answerQ = '', failedQ = '', recent = [], answered = [], publicOnly = [], held = { owner: '', rows: [] } }) {
+export function screenList({ q, answerQ = '', failedQ = '', recent = [], answered = [], publicOnly = [] }) {
   if (!q) return { state: 'recent', owner: '', rows: recent, belongs: true };
   if (failedQ === q) return { state: 'unreachable', owner: q, rows: publicOnly, belongs: true };
   if (answerQ === q) return { state: 'answered', owner: q, rows: answered, belongs: true };
-  return { state: 'searching', owner: held.owner, rows: held.rows, belongs: false };
+  return { state: 'searching', owner: q, rows: [], belongs: false };
 }
 
 // The row Enter (or a click) may open at `index`: none unless the list belongs to the current query.

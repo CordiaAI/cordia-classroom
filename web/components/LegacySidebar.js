@@ -91,6 +91,10 @@ export default function Sidebar({ timerState, setTimerState }) {
   const [showFeedback, setShowFeedback] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
+  const [searchOver, setSearchOver] = useState({ takenOver: false, from: null }); // set when Search took the top from Make it yours
+  // The effect below runs once, so it reads whether Send feedback is open through this.
+  const feedbackOpenRef = useRef(false);
+  feedbackOpenRef.current = showFeedback;
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [timerOpen, setTimerOpen] = useState(false);
   const [canReviewFeedback, setCanReviewFeedback] = useState(false);
@@ -157,8 +161,11 @@ export default function Sidebar({ timerState, setTimerState }) {
     const onKey = event => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        closeMakeItYours();
-        setShowFeedback(false);
+        // Send feedback holds a draft and uploaded screenshots that closing it would throw away: Search does not
+        // open over it.
+        if (feedbackOpenRef.current) return;
+        const taken = closeMakeItYours();
+        setSearchOver({ takenOver: taken.wasOpen, from: taken.returnTo });
         setShowSearch(true);
       }
       // TEMPORARY (owner request, for testing): Option+F / Alt+F opens Send feedback from anywhere,
@@ -269,7 +276,7 @@ export default function Sidebar({ timerState, setTimerState }) {
         <button type="button" className="c-btn c-btn--primary c-side-new" data-spot="new" onClick={() => openNewSheet()} aria-label="New" title={tip('New')}>
           <Plus size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-side-label">New</span>
         </button>
-        <button type="button" className="c-side-item" onClick={() => setShowSearch(true)} aria-label={`Search (${shortcut})`} title={tip(`Search (${shortcut})`)} aria-keyshortcuts={shortcut === '⌘K' ? 'Meta+K' : 'Control+K'}>
+        <button type="button" className="c-side-item" onClick={() => { setSearchOver({ takenOver: false, from: null }); setShowSearch(true); }} data-search-button aria-label={`Search (${shortcut})`} title={tip(`Search (${shortcut})`)} aria-keyshortcuts={shortcut === '⌘K' ? 'Meta+K' : 'Control+K'}>
           <Search size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-side-label">Search</span><kbd className="c-side-kbd" aria-hidden="true">{shortcut}</kbd>
         </button>
         <NotificationBell variant="side" tip={tip} />
@@ -332,7 +339,7 @@ export default function Sidebar({ timerState, setTimerState }) {
 
         <div className="c-bar-actions">
           {/* Search is an icon: the ⌘K / Ctrl K shortcut shows on hover. */}
-          <button type="button" className="c-btn c-btn--secondary c-searchbtn" onClick={() => setShowSearch(true)} aria-label={`Search (${shortcut})`} title={`Search (${shortcut})`} aria-keyshortcuts={shortcut === '⌘K' ? 'Meta+K' : 'Control+K'}>
+          <button type="button" className="c-btn c-btn--secondary c-searchbtn" onClick={() => { setSearchOver({ takenOver: false, from: null }); setShowSearch(true); }} data-search-button aria-label={`Search (${shortcut})`} title={`Search (${shortcut})`} aria-keyshortcuts={shortcut === '⌘K' ? 'Meta+K' : 'Control+K'}>
             <Search size={20} strokeWidth={1.75} aria-hidden="true" />
           </button>
           <NotificationBell variant="top" />
@@ -369,7 +376,7 @@ export default function Sidebar({ timerState, setTimerState }) {
       </nav>
       <TutorBubble />
 
-      {showSearch && <SearchModal onClose={() => setShowSearch(false)} />}
+      {showSearch && <SearchModal takenOver={searchOver.takenOver} from={searchOver.from || null} onClose={() => setShowSearch(false)} />}
       {showHelp && (
         <HelpSheet
           onClose={() => setShowHelp(false)}

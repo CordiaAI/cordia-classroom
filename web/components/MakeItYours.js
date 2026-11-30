@@ -26,6 +26,8 @@ export default function MakeItYoursHost() {
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState('closed'); // opening | open | closing | closed
   const returnTo = useRef(null);
+  const openRef = useRef(false);
+  openRef.current = open;
   const timer = useRef(null);
   const [undo, setUndo] = useState(null); // { previous, key } while the Undo toast shows
   const undoTimer = useRef(null);
@@ -59,7 +61,11 @@ export default function MakeItYoursHost() {
   }, []);
   // Something else took the top: the sheet goes at once, with no slide, so it never stands under or beside it.
   useEffect(() => {
-    const onTaken = () => { clearTimeout(timer.current); setOpen(false); setPhase('closed'); };
+    const onTaken = event => {
+      // Tells whoever took the top that the sheet was open, and what opened it, so focus can go back there later.
+      if (event.detail && openRef.current) { event.detail.wasOpen = true; event.detail.returnTo = returnTo.current; }
+      clearTimeout(timer.current); setOpen(false); setPhase('closed');
+    };
     window.addEventListener(CLOSE_MAKE_IT_YOURS_EVENT, onTaken);
     return () => window.removeEventListener(CLOSE_MAKE_IT_YOURS_EVENT, onTaken);
   }, []);
