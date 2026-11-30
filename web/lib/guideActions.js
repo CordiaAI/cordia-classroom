@@ -3,7 +3,7 @@ import { guidesChanged } from './chats';
 import { invalidateFolders } from './folders';
 import * as actions from './guideActions.mjs';
 
-export { CAUSES, NO_CLASS, SUBJECTS, UNDO_MIN_MS, createLocalChanges, createUndoQueue, deleteItem, failureMessage, moveAndReport, movedMessage, pathsOf, toastMs, toastStack } from './guideActions.mjs';
+export { CAUSES, MOVE_UNDO_MS, NO_CLASS, SUBJECTS, UNDO_MIN_MS, createLocalChanges, createUndoQueue, deleteItem, failureMessage, moveAndReport, moveUndoOffer, movedMessage, pathsOf, toastMs, toastStack } from './guideActions.mjs';
 
 // Fired after a guide was moved to another class or deleted from any page, so what keeps its own copy
 // of the guides (the Tutor's guide list, a class's Chats tab) can catch up without asking again.
@@ -29,6 +29,14 @@ export async function moveGuide(id, folderId, { source } = {}) {
   const result = await actions.moveGuide(request, id, folderId);
   if (result.ok) announce({ ids: [id], folderId: result.folderId, source });
   // The class list we showed is out of date (the class was deleted somewhere else): look again next time.
+  else if (result.folderMissing) invalidateFolders();
+  return result;
+}
+
+// Undo a move that made a shared guide private: { ok, folderId, message, shareRestored? } or { ok: false, message, ... }.
+export async function undoMoveGuide(offer, { source } = {}) {
+  const result = await actions.undoMove(request, offer);
+  if (result.ok) announce({ ids: [offer.id], folderId: result.folderId, source });
   else if (result.folderMissing) invalidateFolders();
   return result;
 }

@@ -97,14 +97,84 @@ async function main() {
     await context.close();
   });
 
-  await check('class page: a shared guide that is moved says it is no longer shared', async () => {
+  await check('class page: a shared guide that is moved says Now private, with Undo', async () => {
     const { context, page, state } = await session(browser, { setup: state => { state.sharedWith = { [SUPPLY]: 'MGT 300' }; } });
     await page.goto(BASE + `/folder/${MGT}`);
     await page.waitForSelector('text=Supply chains', { timeout: 60000 });
     await moveFromMenu(page, 'Supply chains', 'FILM 201 Cinema');
     await page.waitForFunction(() => document.querySelector('.c-toast'), null, { timeout: 5000 });
     const text = await toastText(page);
-    expect(text === 'Moved to FILM 201 Cinema. No longer shared with MGT 300.', `toast: ${text}`);
+    expect(text === 'Moved to FILM 201 Cinema. Now private.Undo', `toast: ${text}`);
+    expect((await page.locator('.c-toast button', { hasText: 'Undo' }).count()) === 1, 'no Undo button on the toast');
+    expect(!state.sharedWith[SUPPLY], 'the mock still shows it shared');
+    await context.close();
+  });
+
+  // Move a shared guide, then Undo from the toast: it is back in its old class and shared with it again.
+  const undoRestores = async (name, open, moveIt, backIn) => check(`${name}: move a shared guide, see Now private with Undo, Undo restores class and sharing`, async () => {
+    const { context, page, state, problems } = await session(browser, { setup: state => { state.sharedWith = { [SUPPLY]: 'MGT 300' }; } });
+    await open(page);
+    await moveIt(page);
+    await page.waitForFunction(() => document.querySelector('[data-toast="undo-move"], .c-toast button'), null, { timeout: 5000 });
+    expect(/Now private\./.test(await toastText(page)), `toast: ${await toastText(page)}`);
+    expect(state.guides[0].folder_id === FILM && !state.sharedWith[SUPPLY], 'the move did not make it private');
+    await page.locator('.c-toast button', { hasText: 'Undo' }).click();
+    await page.waitForFunction(() => /Moved back\./.test(document.body.innerText), null, { timeout: 5000 });
+    expect(/Moved back\. Shared with MGT 300 again\./.test(await toastText(page)), `toast: ${await toastText(page)}`);
+    expect(state.guides[0].folder_id === MGT, `guide is in ${state.guides[0].folder_id}`);
+    expect(state.sharedWith[SUPPLY] === 'MGT 300', 'the sharing was not restored');
+    expect(state.calls.filter(call => /^PATCH \/guides\/[^/]+\/move$/.test(call)).length === 2, 'expected the move and its Undo');
+    await backIn(page);
+    expect((await page.locator('.c-toast button', { hasText: 'Undo' }).count()) === 0, 'Undo is still on screen after it was used');
+    expect(!problems.length, `page errors: ${problems.join(' | ')}`);
+    await context.close();
+  });
+  await undoRestores('class page',
+    async page => { await page.goto(BASE + `/folder/${MGT}`); await page.waitForSelector('text=Supply chains', { timeout: 60000 }); },
+    page => moveFromMenu(page, 'Supply chains', 'FILM 201 Cinema'),
+    async page => { await page.locator('.folder-row-title', { hasText: 'Supply chains' }).waitFor({ timeout: 5000 }); });
+  await undoRestores('Library',
+    async page => { await page.goto(BASE + '/library'); await page.waitForSelector('text=Supply chains', { timeout: 60000 }); await page.waitForTimeout(1200); },
+    page => moveFromMenu(page, 'Supply chains', 'FILM 201'),
+    async page => { await page.waitForTimeout(300); });
+  await undoRestores('guide page',
+    async page => { await page.goto(BASE + `/guide/${SUPPLY}`); await page.getByRole('button', { name: 'Guide actions' }).waitFor({ timeout: 60000 }); await page.waitForTimeout(800); },
+    async page => {
+      await page.getByRole('button', { name: 'Guide actions' }).click();
+      await page.getByRole('menuitem', { name: /Move to class/ }).click();
+      await page.getByRole('menuitem', { name: /FILM 201/ }).click();
+    },
+    async page => { await page.waitForTimeout(300); });
+
+  await check('Undo after leaving the class: moved back, and it says sharing could not be restored', async () => {
+    const { context, page, state } = await session(browser, { setup: state => { state.sharedWith = { [SUPPLY]: 'MGT 300' }; state.leftClasses = ['MGT 300']; } });
+    await page.goto(BASE + `/folder/${MGT}`);
+    await page.waitForSelector('text=Supply chains', { timeout: 60000 });
+    await moveFromMenu(page, 'Supply chains', 'FILM 201 Cinema');
+    await page.locator('.c-toast button', { hasText: 'Undo' }).click();
+    await page.getByText("Moved back. Sharing couldn't be restored because you're no longer in MGT 300.").waitFor({ timeout: 5000 });
+    expect(state.guides[0].folder_id === MGT && !state.sharedWith[SUPPLY], 'it should be back in the class and still private');
+    await context.close();
+  });
+
+  await check('Undo of a move: visible for 5 seconds, and a later message stacks above it', async () => {
+    const { context, page, state } = await session(browser, { setup: state => { state.sharedWith = { [SUPPLY]: 'MGT 300' }; } });
+    await page.goto(BASE + '/library');
+    await page.waitForSelector('text=Supply chains', { timeout: 60000 });
+    await page.waitForTimeout(1200);
+    await moveFromMenu(page, 'Supply chains', 'FILM 201');
+    const started = Date.now();
+    await page.locator('.c-toast button', { hasText: 'Undo' }).waitFor({ timeout: 3000 });
+    // A second move (a plain one) lands a moment later: its message sits above Undo and never replaces it.
+    await page.waitForTimeout(600);
+    await moveFromMenu(page, state.guides[1].title, 'FILM 201');
+    await page.waitForFunction(() => document.querySelectorAll('.c-toast').length === 2, null, { timeout: 4000 });
+    const order = await page.evaluate(() => [...document.querySelectorAll('.c-toast')].map(element => element.getAttribute('data-toast') || 'page'));
+    expect(order.join() === 'note,undo-move', `stack order: ${order.join()}`);
+    for (let waited = Date.now() - started; waited < 5000; waited = Date.now() - started) {
+      expect((await page.locator('.c-toast button', { hasText: 'Undo' }).count()) === 1, `Undo gone after ${waited}ms`);
+      await page.waitForTimeout(200);
+    }
     await context.close();
   });
 

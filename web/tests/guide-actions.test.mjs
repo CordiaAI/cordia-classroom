@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CAUSES, NEXT_STEP, NO_CLASS, SUBJECTS, UNDO_MIN_MS, createLocalChanges, createUndoQueue, deleteItem, failureMessage, moveAndReport, moveGuide, movedMessage, pathsOf, removeClass, toastMs, toastStack } from '../lib/guideActions.mjs';
+import { CAUSES, MOVE_UNDO_MS, NEXT_STEP, NO_CLASS, SUBJECTS, UNDO_MIN_MS, createLocalChanges, createUndoQueue, deleteItem, failureMessage, moveAndReport, moveGuide, moveUndoOffer, movedMessage, pathsOf, removeClass, toastMs, toastStack, undoMove } from '../lib/guideActions.mjs';
 import { createChatStore } from '../lib/chatStore.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -24,6 +24,8 @@ function server() {
     notes: [{ id: 'n1', folder_id: null }],
     folders: [{ id: MGT, class_id: 'c-mgt' }, { id: FILM, class_id: null }],
     sharedWith: {}, // guide id -> the shared class it is shared with
+    unsharedWas: {}, // guide id -> the class a move made it private from (what Undo puts back)
+    leftClasses: [], // shared classes the student is no longer in
     down: null, // 'network' | 'timeout': no answer at all
     fail: {}, // 'METHOD path' -> [status, detail]
   };
@@ -38,13 +40,21 @@ function server() {
     if ((match = path.match(/^\/guides\/([^/]+)\/move$/))) {
       const guide = state.guides.find(item => item.id === match[1]);
       if (!guide) return status(404, 'Guide not found');
-      const { folder_id: target } = JSON.parse(options.body);
+      const { folder_id: target, restore_share: restore } = JSON.parse(options.body);
       if (target && !state.folders.some(folder => folder.id === target)) return status(404, 'Folder not found');
       const was = guide.folder_id;
       guide.folder_id = target;
+      // routers/guides.py: an Undo (restore_share) shares it with the class again, only if the student is still in it.
+      if (restore) {
+        const lost = state.unsharedWas[guide.id];
+        if (!lost) return ok({ updated: true, folder_id: target, share_restored: false });
+        if (state.leftClasses.includes(lost)) return ok({ updated: true, folder_id: target, share_restored: false, left_class: lost });
+        state.sharedWith[guide.id] = lost; delete state.unsharedWas[guide.id];
+        return ok({ updated: true, folder_id: target, share_restored: true });
+      }
       // routers/guides.py: a guide shared with a class goes private when it leaves that class.
       const unshared = state.sharedWith[guide.id] && was !== target ? state.sharedWith[guide.id] : null;
-      if (unshared) delete state.sharedWith[guide.id];
+      if (unshared) { delete state.sharedWith[guide.id]; state.unsharedWas[guide.id] = unshared; }
       return ok({ updated: true, folder_id: target, ...(unshared ? { unshared_from: unshared } : {}) });
     }
     if ((match = path.match(/^\/guides\/([^/]+)$/)) && method === 'DELETE') {
@@ -123,17 +133,66 @@ test('a class deleted in another tab, or a guide already gone, is told apart', a
   assert.deepEqual([noGuide.ok, noGuide.gone, noGuide.folderMissing, noGuide.message], [false, true, false, "That guide wasn't moved because it no longer exists."]);
 });
 
-test('a guide shared with its old class: the move says it is no longer shared, and says nothing otherwise', async () => {
+test('a guide shared with its old class: the move says it is now private, and says nothing otherwise', async () => {
   const api = server();
   api.sharedWith.g1 = 'MGT 300';
   const moved = await moveGuide(api.request, 'g1', FILM);
   assert.deepEqual(moved, { ok: true, folderId: FILM, unsharedFrom: 'MGT 300' });
-  assert.equal(movedMessage('FILM 201', moved.unsharedFrom), 'Moved to FILM 201. No longer shared with MGT 300.');
+  assert.equal(movedMessage('FILM 201', moved.unsharedFrom), 'Moved to FILM 201. Now private.');
   const plain = await moveGuide(api.request, 'g2', FILM);
   assert.equal(plain.unsharedFrom, '');
   assert.equal(movedMessage('FILM 201', plain.unsharedFrom), 'Moved to FILM 201');
   // The message is long enough to need time to read.
-  assert.ok(toastMs(movedMessage('FILM 201', 'MGT 300')) > toastMs('Moved to FILM 201'));
+  assert.ok(toastMs(movedMessage('FILM 201', 'MGT 300')) < toastMs('x'.repeat(46)));
+});
+
+// Undo of a move that made a guide private (feedback F3): back in its class AND shared with it again.
+test('Undo puts a private-by-move guide back in its class and shares it with the class again', async () => {
+  const api = server();
+  api.sharedWith.g1 = 'MGT 300';
+  const moved = await moveGuide(api.request, 'g1', FILM);
+  const offer = moveUndoOffer({ id: 'g1', from: MGT, unsharedFrom: moved.unsharedFrom, text: movedMessage('FILM 201', moved.unsharedFrom) });
+  assert.deepEqual(api.sharedWith, {});
+  const undone = await undoMove(api.request, offer);
+  assert.deepEqual([undone.ok, undone.folderId, undone.shareRestored, undone.message], [true, MGT, true, 'Moved back. Shared with MGT 300 again.']);
+  assert.equal(api.guides[0].folder_id, MGT);
+  assert.deepEqual(api.sharedWith, { g1: 'MGT 300' });
+  assert.deepEqual(api.calls.at(-1), 'PATCH /guides/g1/move');
+});
+
+test('Undo after the student left the class moves the guide back and says sharing could not be restored', async () => {
+  const api = server();
+  api.sharedWith.g1 = 'MGT 300';
+  const moved = await moveGuide(api.request, 'g1', FILM);
+  api.leftClasses.push('MGT 300');
+  const undone = await undoMove(api.request, moveUndoOffer({ id: 'g1', from: MGT, unsharedFrom: moved.unsharedFrom, text: '' }));
+  assert.deepEqual([undone.ok, undone.shareRestored, undone.message], [true, false, "Moved back. Sharing couldn't be restored because you're no longer in MGT 300."]);
+  assert.equal(api.guides[0].folder_id, MGT);
+  assert.deepEqual(api.sharedWith, {});
+});
+
+test('Undo that cannot happen says why: the guide or the class is gone, or Classroom did not answer', async () => {
+  const api = server();
+  api.sharedWith.g1 = 'MGT 300';
+  const moved = await moveGuide(api.request, 'g1', FILM);
+  const offer = moveUndoOffer({ id: 'g1', from: MGT, unsharedFrom: moved.unsharedFrom, text: '' });
+  api.down = 'network';
+  assert.equal((await undoMove(api.request, offer)).message, "That move wasn't undone: Classroom couldn't be reached. Try again.");
+  api.down = null;
+  api.folders.splice(0, 1);
+  const noClass = await undoMove(api.request, offer);
+  assert.deepEqual([noClass.ok, noClass.folderMissing, noClass.message], [false, true, "That move wasn't undone because that class no longer exists."]);
+  api.guides.splice(0, 1);
+  const noGuide = await undoMove(api.request, { ...offer, from: null });
+  assert.deepEqual([noGuide.ok, noGuide.gone, noGuide.message], [false, true, "That move wasn't undone because it no longer exists."]);
+});
+
+test('an ordinary move never asks for sharing back', async () => {
+  const api = server();
+  const sent = [];
+  const request = (path, options) => { sent.push(JSON.parse(options.body)); return api.request(path, options); };
+  await moveGuide(request, 'g1', FILM);
+  assert.deepEqual(sent, [{ folder_id: FILM }]);
 });
 
 // What a page does with a move: this runs the handler the class page, Library and the guide page share.
@@ -150,7 +209,7 @@ test('the page handler for a move: asks once, says where it went, and reports ev
   const unfiled = await moveAndReport(move, { id: 'g1', folderId: null, className: NO_CLASS });
   assert.equal(unfiled.message, 'Moved to Miscellaneous');
   api.sharedWith.g2 = 'MGT 300';
-  assert.equal((await moveAndReport(move, { id: 'g2', folderId: FILM, className: 'FILM 201' })).message, 'Moved to FILM 201. No longer shared with MGT 300.');
+  assert.equal((await moveAndReport(move, { id: 'g2', folderId: FILM, className: 'FILM 201' })).message, 'Moved to FILM 201. Now private.');
   // Failures: a message, and a reload only when what the page lists is out of date.
   api.down = 'network';
   const offline = await moveAndReport(move, { id: 'g1', folderId: MGT, className: 'MGT 300' });
@@ -298,6 +357,11 @@ test('the Undo rule: a failure message stacks above Undo, and Undo shows for its
         assert.equal(stack.some(item => item.kind === 'undo'), undoPending, 'Undo shows exactly while its window is open');
         if (undoPending) assert.equal(stack.at(-1).kind, 'undo', 'and sits last, so a message appears above it and never moves it');
         assert.ok(stack.length <= 2, 'at most a message and Undo');
+        // The Undo of a move that made a guide private is held to the same rule: it shows, under any message.
+        const withMove = toastStack({ problem, toast, undoPending, moveUndo: 'Moved to FILM 201. Now private.' });
+        assert.equal(withMove.filter(item => item.kind === 'undo-move').length, 1);
+        assert.equal(withMove.at(-1).kind, undoPending ? 'undo' : 'undo-move', 'the delete Undo stays last; the move Undo is never hidden');
+        if (problem) assert.equal(withMove[0].text, problem);
         if (problem) assert.equal(stack[0].text, problem, 'a failure wins the one message slot over a plain confirmation');
       }
     }
@@ -350,6 +414,28 @@ test('the Undo rule: a failure message stacks above Undo, and Undo shows for its
   }
   assert.ok(undoSeconds.filter(([elapsed]) => elapsed < 6000).length >= 10, 'sampled across the window');
   assert.ok(UNDO_MIN_MS >= 5000);
+});
+
+test('the Undo of a move is on screen at least as long as any Undo (5 seconds), and nothing else clears it', () => {
+  assert.ok(MOVE_UNDO_MS >= UNDO_MIN_MS && MOVE_UNDO_MS >= 5000);
+  const hook = read('lib/moveUndo.js');
+  assert.match(hook, /setTimeout\(\(\) => setOffered\(null\), MOVE_UNDO_MS\)/);
+  assert.equal((hook.match(/setOffered\(null\)/g) || []).length, 3, 'cleared only by its own timer, by Undo, or by clear()');
+});
+
+test('Library, the class page and the guide page all offer Undo for a move that made a guide private', () => {
+  for (const [name, page] of [['Library', 'pages/library.js'], ['class page', 'pages/folder/[id].js'], ['guide page', 'pages/guide/[id].js']]) {
+    const source = read(page);
+    assert.match(source, /const moveUndo = useMoveUndo\(\)/, `${name} owns the move Undo`);
+    assert.match(source, /moveUndo\.offer\(moveUndoOffer\(\{ id(: item\.id)?, from/, `${name} offers it when unsharedFrom is set`);
+    assert.match(source, /undoMoveGuide\(offer/, `${name} undoes through the one request`);
+    assert.match(source, /moveUndo: moveUndo\.text/, `${name} draws it through toastStack`);
+    assert.match(source, /onUndoMove=\{undoMove\}/, `${name} has the Undo button`);
+  }
+  // The Tutor keeps its text reply ("No longer shared with Y.", backend/routers/chat.py) and has no Undo in chat.
+  for (const file of ['components/AIChatWidget.js', 'lib/aiChat.js']) {
+    try { assert.doesNotMatch(read(file), /moveUndo|undoMoveGuide/); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  }
 });
 
 test('the Undo window can not be made shorter than 5 seconds', () => {
@@ -455,7 +541,7 @@ test('Library: a failed move shows its message; a deleted row leaves the lists; 
   assert.match(library, /if \(mine !== loadSeq\.current\) return;/);
   assert.match(library, /setGuides\(local\.current\.apply\(guidesData\.guides\)\)/);
   // Every message goes through the one stack rule: it stacks above the Undo toast and never replaces it.
-  assert.match(library, /<ToastStack stack=\{toastStack\(\{ problem, toast, undoPending: Boolean\(pending\) \}\)\} onUndo=\{undo\} \/>/);
+  assert.match(library, /<ToastStack stack=\{toastStack\(\{ problem, toast, undoPending: Boolean\(pending\), moveUndo: moveUndo\.text \}\)\} onUndo=\{undo\} onUndoMove=\{undoMove\} \/>/);
   assert.doesNotMatch(library, /className="c-toast"/, 'Library draws no toast of its own, so nothing can sit where Undo is');
   assert.doesNotMatch(library, /setToast\(''\)\s*;?\s*return queueRemove/);
   assert.doesNotMatch(library, /apiFetch\('\/guides\/' \+ item\.id \+ '\/move'/);

@@ -14,7 +14,8 @@ import { dueCount } from '../lib/studyQueue';
 import { listLectures } from '../lib/lectures';
 import { useUndoDelete } from '../lib/undoDelete';
 import ToastStack from '../components/ToastStack';
-import { GUIDES_ORGANIZED, NO_CLASS, createLocalChanges, movedMessage, moveAndReport, moveGuide, removeClass, takeNotice, toastMs, toastStack } from '../lib/guideActions';
+import { GUIDES_ORGANIZED, NO_CLASS, createLocalChanges, movedMessage, moveAndReport, moveGuide, moveUndoOffer, removeClass, takeNotice, toastMs, toastStack, undoMoveGuide } from '../lib/guideActions';
+import { useMoveUndo } from '../lib/moveUndo';
 import ProgressRing from '../components/ProgressRing';
 import Menu from '../components/Menu';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -114,6 +115,8 @@ export default function LibraryPage() {
   // Moves and deletes made while the list was loading must survive that load's answer (see loadData).
   const local = useRef(createLocalChanges());
   const loadSeq = useRef(0);
+  // A move that made a shared guide private offers Undo; it stacks with the delete's Undo (toastStack).
+  const moveUndo = useMoveUndo();
   const { pending, hidden, remove, undo } = useUndoDelete({
     source: 'library',
     // The server deleted it: it leaves this page's lists too (they are not read again), with its note if it took one.
@@ -310,6 +313,8 @@ export default function LibraryPage() {
       label = result.message;
       local.current.moved(item.id, folderId);
       setGuides(current => current.map(guide => (guide.id === item.id ? { ...guide, folder_id: folderId } : guide)));
+      // Made private: the toast is the Undo toast (one message, not two).
+      if (result.unsharedFrom) { moveUndo.offer(moveUndoOffer({ id: item.id, from: item.folderId, unsharedFrom: result.unsharedFrom, text: label })); return; }
     } else if (item.kind === 'note') {
       const data = await apiFetch('/smart_notes/' + item.id, { method: 'PUT', body: JSON.stringify({ folder_id: folderId || '' }) });
       if (!data?.updated) { setProblem(apiErrorMessage(data?.detail, 'Note not moved.')); return; }
@@ -318,6 +323,21 @@ export default function LibraryPage() {
       label = movedMessage(className);
     } else return;
     setToast(label);
+  }
+
+  // Undo a move that made a guide private: back to its class, shared with it again (when the student is still in it).
+  async function undoMove() {
+    const undone = await moveUndo.run(offer => undoMoveGuide(offer, { source: 'library' }));
+    if (!undone) return;
+    const { offer, result } = undone;
+    if (!result.ok) {
+      setProblem(result.message);
+      if (result.gone || result.folderMissing) loadData({ quiet: true });
+      return;
+    }
+    local.current.moved(offer.id, result.folderId);
+    setGuides(current => current.map(guide => (guide.id === offer.id ? { ...guide, folder_id: result.folderId } : guide)));
+    setToast(result.message);
   }
 
   async function saveRename(event) {
@@ -593,7 +613,7 @@ export default function LibraryPage() {
       )}
 
       {/* A message stacks above the Undo toast and never replaces it (toastStack is the one rule). */}
-      <ToastStack stack={toastStack({ problem, toast, undoPending: Boolean(pending) })} onUndo={undo} />
+      <ToastStack stack={toastStack({ problem, toast, undoPending: Boolean(pending), moveUndo: moveUndo.text })} onUndo={undo} onUndoMove={undoMove} />
       {coverFor && (
         <ClassCoverSheet folder={coverFor} titles={classTitles(coverFor.id)} onClose={() => setCoverFor(null)}
           onSaved={folder => { setFolders(current => current.map(item => (item.id === folder.id ? { ...item, ...folder } : item))); setCoverFor(null); setToast('Cover saved'); }} />

@@ -233,10 +233,21 @@ async function install(context, state) {
       if (m[2] === 'bookmark') { g.is_bookmarked = !g.is_bookmarked; return json({ is_bookmarked: g.is_bookmarked }); }
       if (m[2] === 'rename') { g.title = body.title; return json({ title: g.title }); }
       if (m[2] === 'move') {
+        const was = g.folder_id;
         g.folder_id = body.folder_id;
+        state.sharedWith = state.sharedWith || {};
+        // Undo of that move (restore_share): back in its class, shared with it again unless the student left it
+        // (state.leftClasses = ['MGT 300']). The server's answer is share_restored, and left_class when it was not.
+        if (body.restore_share) {
+          const lost = state.unsharedWas?.[g.id];
+          if (!lost) return json({ updated: true, folder_id: body.folder_id, share_restored: false });
+          if ((state.leftClasses || []).includes(lost)) return json({ updated: true, folder_id: body.folder_id, share_restored: false, left_class: lost });
+          state.sharedWith[g.id] = lost; delete state.unsharedWas[g.id];
+          return json({ updated: true, folder_id: body.folder_id, share_restored: true });
+        }
         // state.sharedWith = { guideId: 'MGT 300' }: a guide shared with a class goes private when moved (backend routers/guides.py).
-        const unshared = state.sharedWith?.[g.id];
-        if (unshared) delete state.sharedWith[g.id];
+        const unshared = state.sharedWith[g.id];
+        if (unshared) { delete state.sharedWith[g.id]; state.unsharedWas = { ...(state.unsharedWas || {}), [g.id]: unshared }; }
         return json({ updated: true, folder_id: body.folder_id, ...(unshared ? { unshared_from: unshared } : {}) });
       }
       if (m[2] === 'flashcard-progress') { g.flashcard_progress = body; return json({ updated: true }); }

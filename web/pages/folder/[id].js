@@ -15,7 +15,9 @@ import AddClass from '../../components/AddClass';
 import { ClassDeadlines, ClassSets } from '../../components/ClassSets';
 import { openNewSheet } from '../../lib/newSheet';
 import { invalidateFolders, loadFolders } from '../../lib/folders';
-import { NO_CLASS, carryNotice, moveAndReport, moveGuide, removeClass, toastMs } from '../../lib/guideActions';
+import { NO_CLASS, carryNotice, moveAndReport, moveGuide, moveUndoOffer, removeClass, toastMs, toastStack, undoMoveGuide } from '../../lib/guideActions';
+import { useMoveUndo } from '../../lib/moveUndo';
+import ToastStack from '../../components/ToastStack';
 import { canvasStatus } from '../../lib/canvas';
 import { CourseFiles } from '../../components/CanvasClasses';
 import ClassGrades from '../../components/ClassGrades';
@@ -56,6 +58,7 @@ export default function ClassPage() {
   const [addingCode, setAddingCode] = useState(false);
   const [confirm, setConfirm] = useState(null);
   const [toast, setToast] = useState('');
+  const moveUndo = useMoveUndo(); // a move that made a guide private offers Undo
   const [sharing, setSharing] = useState(false);
   const [course, setCourse] = useState(null);
   const [renaming, setRenaming] = useState(null);
@@ -126,10 +129,20 @@ export default function ClassPage() {
   async function moveItem(item, folderId) {
     const className = folderId ? folders.find(f => f.id === folderId)?.name : NO_CLASS;
     const result = await moveAndReport(moveGuide, { id: item.id, folderId, className });
-    setToast(result.message);
+    // Made private: the toast is the Undo toast (one message, not two).
+    if (result.ok && result.unsharedFrom) moveUndo.offer(moveUndoOffer({ id: item.id, from: id, unsharedFrom: result.unsharedFrom, text: result.message }));
+    else setToast(result.message);
     // Gone, or into a class that is gone: what this page lists is out of date.
     if (!result.ok) { if (result.reload) loadData(); return; }
     setItems(current => current.filter(row => row.id !== item.id));
+  }
+
+  // Undo that move: the guide comes back to this class, shared with it again when the student is still in it.
+  async function undoMove() {
+    const undone = await moveUndo.run(offer => undoMoveGuide(offer));
+    if (!undone) return;
+    setToast(undone.result.message);
+    if (undone.result.ok || undone.result.gone || undone.result.folderMissing) loadData();
   }
 
   async function saveName(event) {
@@ -266,7 +279,7 @@ export default function ClassPage() {
         <AddToClassroom item={{ type: 'folder', id: folder.id, title: folder.name, mine: true }}
           onClose={() => setSharing(false)} onAdded={room => { setSharing(false); setToast(`Shared with ${room?.name || 'the classroom'}`); }} />
       )}
-      {toast && <div className="c-toast" role="status"><span>{toast}</span></div>}
+      <ToastStack stack={toastStack({ toast, moveUndo: moveUndo.text })} onUndoMove={undoMove} />
       <style jsx>{`
         .cls-title-row { min-width: 0; align-items: flex-start; }
         .cls-title { display: grid; gap: 2px; min-width: 0; }

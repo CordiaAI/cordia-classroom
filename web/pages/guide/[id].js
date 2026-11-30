@@ -34,7 +34,9 @@ import { readUserValue, writeUserValue } from '../../lib/userStore';
 import { exportToDocs, exportToNotion } from '../../lib/studyPlans';
 import SegmentedControl from '../../components/SegmentedControl';
 import MergeSheet from '../../components/MergeSheet';
-import { carryNotice, deleteGuide as deleteGuideRequest, moveGuide, toastMs } from '../../lib/guideActions';
+import { carryNotice, deleteGuide as deleteGuideRequest, moveGuide, moveUndoOffer, toastMs, toastStack, undoMoveGuide } from '../../lib/guideActions';
+import { useMoveUndo } from '../../lib/moveUndo';
+import ToastStack from '../../components/ToastStack';
 import { GUIDES_CHANGED, mergedInto, restoreMerged, useDuplicates } from '../../lib/duplicates';
 
 const NURSING_TERMS = ['nursing', 'nurse', 'nclex', 'patient', 'vital signs', 'medication administration', 'care plan', 'nursing diagnosis', 'iv therapy', 'delegation', 'scope of practice', 'sbar', 'discharge planning', 'wound care', 'fall prevention', 'infection control', 'postoperative', 'preoperative', 'lab values', 'contraindications'];
@@ -156,6 +158,7 @@ export default function GuidePage() {
   const [studySetError, setStudySetError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [toast, setToast] = useState('');
+  const moveUndo = useMoveUndo(); // a move that made this guide private offers Undo
   const [printing, setPrinting] = useState(false);
   // The outline before "Regenerate outline", so the toast can put it back.
   const [undoNotes, setUndoNotes] = useState(null);
@@ -391,15 +394,26 @@ export default function GuidePage() {
   }
 
   async function moveToClass(folderId) {
+    const from = guide?.folder_id || null;
     const result = await moveGuide(id, folderId);
     if (result.ok) {
       setGuide(current => ({ ...current, folder_id: folderId }));
       const name = classLabel(classes.find(item => item.id === folderId)?.name).title;
-      // A shared guide filed in another class stops being shared with the old one (the server says which).
-      const unshared = result.unsharedFrom ? ` No longer shared with ${result.unsharedFrom}.` : '';
-      setToast((folderId ? `Added to ${name || 'class'}` : 'Removed from its class') + (unshared ? '.' : '') + unshared);
+      const message = folderId ? `Added to ${name || 'class'}` : 'Removed from its class';
+      // A shared guide filed in another class goes private (the server says which class it left); the toast offers Undo.
+      if (result.unsharedFrom) moveUndo.offer(moveUndoOffer({ id, from, unsharedFrom: result.unsharedFrom, text: `${message}. Now private.` }));
+      else setToast(message);
       loadSharing();
     } else setToast(result.message);
+  }
+
+  // Undo that move: the guide goes back to its class, shared with it again when the student is still in it.
+  async function undoMove() {
+    const undone = await moveUndo.run(offer => undoMoveGuide(offer));
+    if (!undone) return;
+    const { result } = undone;
+    setToast(result.message);
+    if (result.ok) { setGuide(current => ({ ...current, folder_id: result.folderId })); loadSharing(); }
   }
 
   async function deleteGuide() {
@@ -704,13 +718,14 @@ export default function GuidePage() {
           onAdded={room => { setSharingToRoom(false); setGuide(current => ({ ...current, visibility: current.visibility === 'private' || !current.visibility ? 'classroom' : current.visibility })); setToast(`Added to ${room?.name || 'the classroom'}`); }} />
       )}
       {confirmDelete && <ConfirmDialog title={`Delete ${guide.title}?`} onConfirm={deleteGuide} onCancel={() => setConfirmDelete(false)} />}
-      {toast && (
+      {/* The page's own toast sits above the Undo of a move, never in its place (toastStack is the one rule). */}
+      <ToastStack stack={toastStack({ moveUndo: moveUndo.text })} onUndoMove={undoMove} top={toast ? (
         <div className="c-toast" role="status">
           <span>{toast}</span>
           {undoNotes !== null && <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={undoRegenerate}>Undo</button>}
           {toastAction && <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={toastAction.run}>{toastAction.label}</button>}
         </div>
-      )}
+      ) : null} />
 
       <style jsx>{`
         .guide { gap: 16px; }

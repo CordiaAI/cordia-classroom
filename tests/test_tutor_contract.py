@@ -165,10 +165,13 @@ class TutorContractTests(unittest.TestCase):
         answered = {"updated": True, "folder_id": class_id, "unshared_from": "MGT 300"}
         with patch("routers.chat.get_supabase", return_value=db), \
              patch("routers.chat.plan_app_action", return_value={"action": "move", "guide_id": self.guide_id, "class_id": class_id}), \
-             patch("routers.guides.move_guide", return_value=answered):
+             patch("routers.guides.move_guide", return_value=answered) as move:
             response = self.client.post("/chat", headers={"Authorization": "Bearer test"},
                                         json={"question": "Put Lecture 10/19 in BUS 101", "content": ""})
         self.assertEqual(response.json()["answer"], "Moved Lecture 10/19 to BUS 101. No longer shared with MGT 300.")
+        # A text reply, no Undo button in chat: the Tutor's move never asks for sharing to be restored, and the reply carries no undo.
+        self.assertFalse(move.call_args.args[1].restore_share)
+        self.assertNotIn("undo", {key.lower() for key in response.json()})
         self.assertEqual(response.json()["action"], "organized_material")
         # Taking it out of its class says it too.
         db = self.app_db([{"id": self.guide_id, "title": "Lecture 10/19", "folder_id": class_id}], [{"id": class_id, "name": "BUS 101"}])
