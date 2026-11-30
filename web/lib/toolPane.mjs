@@ -17,9 +17,20 @@ export const PANE_TOOLS = {
 export const RAIL_PANE_TOOLS = ['learn', 'flashcards', 'quiz', 'practice'];
 
 // The split between the chat and the pane (PLAN T6 criterion 5): the chat keeps at least 400px and the pane
-// at least 520px, with the 12px gap between them (the divider). Narrower windows, or a space too small for
-// both, open the pane over the chat.
-export const SPLIT = { minChat: 400, minPane: 520, gap: 12, minWindow: 1100, step: 24, bigStep: 96 };
+// at least 520px, with the 12px gap between them (the divider). While the sidebar is folded to its icons the
+// pane's least is 504px, so the split shows from exactly 1100px (1100 leaves 916px beside the folded sidebar
+// and the rail: 400 + 12 + 504). Narrower windows, or a space too small for both, open the pane over the chat.
+export const SPLIT = { minChat: 400, minPane: 520, minPaneFolded: 504, gap: 12, minWindow: 1100, step: 24, bigStep: 96 };
+
+// The pane's least width: 520px, or 504px beside a folded sidebar.
+export function minPane(folded = false) {
+  return folded ? SPLIT.minPaneFolded : SPLIT.minPane;
+}
+
+// The pane's widest: whatever leaves the chat its 400px (never under its least).
+function mostPane(available, folded) {
+  return Math.max(minPane(folded), available - SPLIT.gap - SPLIT.minChat);
+}
 
 // DESIGN-SPEC 6.3.
 export const PANE_MOTION = { enterMs: 240, exitMs: 180, distancePx: 16, ease: 'cubic-bezier(.32, .72, 0, 1)' };
@@ -117,41 +128,48 @@ export function cardTitle(pane, guide = null) {
   return title && pane.tool !== 'week' ? `${tool} · ${title}` : tool;
 }
 
-// Does the space between the sidebar and the rail hold the chat and the pane side by side?
-export function splitFits(available, windowWidth = Infinity) {
-  return windowWidth >= SPLIT.minWindow && available >= SPLIT.minChat + SPLIT.gap + SPLIT.minPane;
+// Does the space between the sidebar and the rail hold the chat and the pane side by side? `folded`: the
+// sidebar is folded to its icons (for the pane, or by the student), so the pane may be 504px.
+export function splitFits(available, windowWidth = Infinity, { folded = false } = {}) {
+  return windowWidth >= SPLIT.minWindow && available >= SPLIT.minChat + SPLIT.gap + minPane(folded);
 }
 
 // The space the sidebar gives back when it folds: 264px open, 72px folded (--side-w in styles/system.css).
 export const SIDEBAR_FOLD_GAIN = 264 - 72;
 
 // From 1100px the split always fits: while a pane is open on a window whose space can't hold the chat and the
-// pane beside the open sidebar, the sidebar folds to its icons (and opens again once the pane has gone).
-// `available` is the space with the sidebar open; a sidebar the student folded already needs nothing.
+// pane beside the open sidebar, the sidebar folds to its icons (and opens again once the pane has gone). It
+// folds exactly when splitFits says the split doesn't fit beside the open sidebar and does beside the folded
+// one. `available` is the space with the sidebar open; a sidebar the student folded already needs nothing.
 export function foldsSidebar({ open, available, windowWidth, collapsed = false }) {
-  if (!open || collapsed || windowWidth < SPLIT.minWindow) return false;
-  const need = SPLIT.minChat + SPLIT.gap + SPLIT.minPane;
-  return available < need && available + SIDEBAR_FOLD_GAIN >= need;
+  if (!open || collapsed) return false;
+  return !splitFits(available, windowWidth) && splitFits(available + SIDEBAR_FOLD_GAIN, windowWidth, { folded: true });
 }
 
 // The pane's width in the split: the student's own width when it still fits, else the two sharing the extra
 // space evenly (screens/2-chat-with-tool-pane.html), always leaving the chat its 400px.
-export function paneWidth(available, wanted = null) {
-  const most = Math.max(SPLIT.minPane, available - SPLIT.gap - SPLIT.minChat);
-  const even = SPLIT.minPane + Math.max(0, (available - SPLIT.gap - SPLIT.minChat - SPLIT.minPane) / 2);
+export function paneWidth(available, wanted = null, { folded = false } = {}) {
+  const least = minPane(folded);
+  const even = least + Math.max(0, (available - SPLIT.gap - SPLIT.minChat - least) / 2);
   const width = Number.isFinite(wanted) && wanted > 0 ? wanted : even;
-  return Math.round(Math.min(most, Math.max(SPLIT.minPane, width)));
+  return Math.round(Math.min(mostPane(available, folded), Math.max(least, width)));
+}
+
+// The pane's width while the divider is dragged: within the pane's least and the chat's 400px.
+export function paneWidthForDrag(width, { available, folded = false }) {
+  return Math.round(Math.min(mostPane(available, folded), Math.max(minPane(folded), width)));
 }
 
 // The divider's keyboard alternative: arrows move it a step (Shift: a bigger step), Home and End to the ends.
 // The divider's value is the chat's width, so Left makes the chat narrower and the pane wider.
-export function paneWidthForKey(key, { width, available, shift = false }) {
+export function paneWidthForKey(key, { width, available, shift = false, folded = false }) {
   const step = shift ? SPLIT.bigStep : SPLIT.step;
-  const most = Math.max(SPLIT.minPane, available - SPLIT.gap - SPLIT.minChat);
+  const most = mostPane(available, folded);
+  const least = minPane(folded);
   if (key === 'ArrowLeft') return Math.min(most, width + step);
-  if (key === 'ArrowRight') return Math.max(SPLIT.minPane, width - step);
+  if (key === 'ArrowRight') return Math.max(least, width - step);
   if (key === 'Home') return most;
-  if (key === 'End') return SPLIT.minPane;
+  if (key === 'End') return least;
   return null;
 }
 

@@ -6,7 +6,8 @@ import { createContext, useContext, useEffect, useSyncExternalStore } from 'reac
 // leave the address alone, give their progress to the pane's header, and their own back or exit closes
 // the pane. Outside the pane every hook here does nothing.
 
-// { tool, guideId, query, title, close(), open(pane), setQuery(query), setProgress(progress) } or null.
+// { tool, guideId, query, title, close(), open(pane), setQuery(query), setProgress(progress), onFullScreen(handler) }
+// or null. onFullScreen: what to do as "Open full screen" is clicked, before the page opens (null to stop).
 export const ToolPaneContext = createContext(null);
 
 export function useToolPane() {
@@ -74,6 +75,19 @@ export function setPaneFold(on) {
 
 export function usePaneFold() {
   return useSyncExternalStore(subscribe, () => paneFold, () => false);
+}
+
+// The student opened the sidebar while a pane is open (components/Sidebar.js): it stays open, and the pane
+// covers the chat until it closes, when the chat page clears this (pages/home.js).
+let sideKept = false;
+export function keepSideOpen(on) {
+  if (sideKept === Boolean(on)) return;
+  sideKept = Boolean(on);
+  emit();
+}
+
+export function useSideKeptOpen() {
+  return useSyncExternalStore(subscribe, () => sideKept, () => false);
 }
 
 // The open pane's element. A tool's keyboard shortcuts (Space flips a card, 1 and 2 mark it) listen on the

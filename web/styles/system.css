@@ -1245,7 +1245,9 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
 }
 .tool-pane-slot { position: relative; flex: none; box-sizing: border-box; }
 .tool-pane-slot.is-split { width: calc(var(--pane-w) + 12px); transition: width var(--dur-pane-enter) var(--ease-pane); }
-.tool-pane-slot.is-split:is([data-phase='enter'], [data-phase='exit']) { width: 0; }
+/* It comes in from (and goes back to) the room the sidebar gave by folding for it, 0 when it didn't fold, so the
+   chat narrows once from its width and widens once back to it (components/ToolPane.js fromWidth). */
+.tool-pane-slot.is-split:is([data-phase='enter'], [data-phase='exit']) { width: var(--pane-from, 0px); }
 .tool-pane-slot.is-split[data-phase='exit'] { transition-duration: var(--dur-pane-exit); transition-timing-function: var(--ease-exit); }
 .tool-pane-slot:is([data-dragging], [data-instant]) { transition: none; }
 .tool-pane-slot.is-over { position: absolute; inset: 0; z-index: 6; pointer-events: none; }
@@ -1265,12 +1267,13 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
 .tool-pane-slot[data-phase='exit'] .tool-pane { transition-duration: var(--dur-pane-exit); transition-timing-function: var(--ease-exit); }
 
 /* The divider: the 12px between the chat and the pane. Drag it, or focus it and use the arrow keys. Its target
-   reaches 6px into each side, 24px in all, over the chat's edge and the pane's padding. */
+   reaches 12px into the pane's 20px padding, 24px in all; none of it is over the chat, so the chat's scrollbar
+   keeps its full width. */
 .tool-pane-divider {
   position: absolute; z-index: 1; top: var(--side-gap); bottom: var(--side-gap); left: 0; width: 12px; padding: 0; border: 0;
   background: transparent; cursor: col-resize; touch-action: none; border-radius: var(--r-pill);
 }
-.tool-pane-divider::before { content: ''; position: absolute; inset: 0 -6px; }
+.tool-pane-divider::before { content: ''; position: absolute; inset: 0 -12px 0 0; }
 .tool-pane-divider::after {
   content: ''; position: absolute; top: 50%; left: 50%; width: 4px; height: 40px; translate: -50% -50%;
   border-radius: var(--r-pill); background: var(--pane-divider-grip);
@@ -1315,9 +1318,11 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
 }
 /* Practice's board sits on the pane itself: the problem's card steps back, so there is one glass, not two (this
    outweighs glass.css's glass-inside-glass rule, which would give it a second fill). */
-.tool-pane.c-glass .tool-pane-body .practice-problem-panel { min-height: 0; padding: 0; border: 0; background: transparent !important; box-shadow: none !important; overflow: visible; }
+.tool-pane.c-glass .tool-pane-body .practice-problem-panel { min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent !important; box-shadow: none !important; overflow: visible; }
 .tool-pane.c-glass .tool-pane-body .practice-problem-panel::before, .tool-pane.c-glass .tool-pane-body .practice-problem-panel::after { content: none; }
 .tool-pane-body .practice-problem-heading { min-height: 0; }
+/* The pane's header counts the problems, so the kind chip leads its row and lines up with the prompt. */
+.tool-pane-body .practice-problem-heading .practice-kind:first-child { margin-left: 0; }
 
 /* A rail tool opened with no set: pick the guide. */
 .tool-pane-picker { display: grid; gap: 12px; }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
+import { flushSync } from 'react-dom';
 import { CalendarCheck, FolderInput, GraduationCap, Layers, PenLine, Trash2 } from 'lucide-react';
 import { useRequireAuth } from '../lib/auth';
 import { useCachedPage } from '../lib/pageCache';
@@ -30,7 +31,7 @@ import TutorMessages from '../components/TutorMessages';
 import AssignmentSheet from '../components/AssignmentSheet';
 import ToolPaneSlot from '../components/ToolPane';
 import { SIDEBAR_FOLD_GAIN, foldsSidebar, paneKey, paneWidth, splitFits } from '../lib/toolPane.mjs';
-import { setOpenPaneTool, setPaneFold, setPaneHost } from '../lib/toolPaneContext';
+import { keepSideOpen, setOpenPaneTool, setPaneFold, setPaneHost, useSideKeptOpen } from '../lib/toolPaneContext';
 import { useStickToBottom } from '../lib/stickToBottom';
 
 const PILL_ICONS = { learn: GraduationCap, cards: Layers, plan: CalendarCheck };
@@ -237,6 +238,8 @@ function ChatScreen({ routeId, goTo, progress }) {
   useEffect(() => { if (pane) setPaneShown(true); }, [pane]);
   const paneClosed = useCallback(() => {
     setPaneShown(false);
+    // A sidebar the student opened while the pane was open: back to the normal layout now it has gone.
+    keepSideOpen(false);
     const opener = paneOpener.current;
     paneOpener.current = null;
     const cards = closingKey.current ? [...document.querySelectorAll(`[data-pane-card="${closingKey.current}"]`)] : [];
@@ -379,30 +382,37 @@ function ChatScreen({ routeId, goTo, progress }) {
   // The split's element is a state, not a ref: it first appears once the page's loader lets the chat in.
   // From 1100px the split always fits: when the space beside the open sidebar is too small, the sidebar folds
   // to its icons while the pane is there (lib/toolPane.mjs foldsSidebar). `space` is measured with the sidebar
-  // as it was then; `open` is the space it would have with the sidebar open.
+  // as it was then; `open` is the space it would have with the sidebar open. A new size is laid out before the
+  // frame paints (flushSync), so the split and the sidebar never show a frame out of step.
+  // A sidebar the student opens while a pane is open stays open (lib/toolPaneContext.js keepSideOpen): no fold,
+  // and the pane covers the chat if the split doesn't fit beside it, until the pane closes.
   const [splitElement, setSplitElement] = useState(null);
   const [space, setSpace] = useState({ available: 0, window: 0, folded: false, collapsed: false });
   useLayoutEffect(() => {
     if (!splitElement || !paneOn) return undefined;
-    const measure = () => {
+    const read = () => {
       const root = document.documentElement;
-      setSpace({ available: splitElement.clientWidth, window: window.innerWidth, folded: 'paneFold' in root.dataset, collapsed: root.dataset.side === 'collapsed' });
+      return { available: splitElement.clientWidth, window: window.innerWidth, folded: 'paneFold' in root.dataset, collapsed: root.dataset.side === 'collapsed' };
     };
-    measure();
-    const observer = new ResizeObserver(measure);
+    setSpace(read());
+    const observer = new ResizeObserver(() => flushSync(() => setSpace(read())));
     observer.observe(splitElement);
     return () => observer.disconnect();
   }, [splitElement, paneOn]);
+  const sideKept = useSideKeptOpen();
+  useEffect(() => () => keepSideOpen(false), []);
   const openSpace = space.available - (space.folded ? SIDEBAR_FOLD_GAIN : 0);
-  const foldSide = paneOn && foldsSidebar({ open: Boolean(pane) || paneShown, available: openSpace, windowWidth: space.window, collapsed: space.collapsed });
+  const foldSide = paneOn && !sideKept && foldsSidebar({ open: Boolean(pane) || paneShown, available: openSpace, windowWidth: space.window, collapsed: space.collapsed });
   const splitSpace = openSpace + (foldSide ? SIDEBAR_FOLD_GAIN : 0);
+  // Beside a folded sidebar (for the pane, or by the student) the pane may be 504px (lib/toolPane.mjs minPane).
+  const sideFolded = foldSide || space.collapsed;
   useLayoutEffect(() => { setPaneFold(foldSide); }, [foldSide]);
   useEffect(() => () => setPaneFold(false), []);
   const [wantedWidth, setWantedWidth] = useState(savedPaneWidth);
   // The thread keeps its newest reply in view while the pane narrows it (lib/stickToBottom.js).
   const [threadElement, setThreadElement] = useState(null);
   useStickToBottom(threadElement, `${messages.length}:${tutor.loading ? 1 : 0}`);
-  const paneMode = splitFits(splitSpace, space.window) ? 'split' : 'over';
+  const paneMode = splitFits(splitSpace, space.window, { folded: sideFolded }) ? 'split' : 'over';
   const resizePane = useCallback(width => {
     setWantedWidth(width);
     try { localStorage.setItem(PANE_WIDTH_KEY, String(Math.round(width))); } catch { /* kept for this visit */ }
@@ -665,7 +675,8 @@ function ChatScreen({ routeId, goTo, progress }) {
         {planning && <AssignmentSheet item={planning} onClose={() => setPlanning(null)} />}
       </div>
       {paneOn && (
-        <ToolPaneSlot pane={pane} mode={paneMode} width={paneWidth(splitSpace, wantedWidth)} available={splitSpace}
+        <ToolPaneSlot pane={pane} mode={paneMode} width={paneWidth(splitSpace, wantedWidth, { folded: sideFolded })} available={splitSpace}
+          folded={sideFolded} fromWidth={foldSide ? SIDEBAR_FOLD_GAIN : 0}
           classes={classes} guides={tutor.guides} onClose={closePane} onClosed={paneClosed} onChange={setPane} onResize={resizePane} />
       )}
       </div>

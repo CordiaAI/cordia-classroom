@@ -5,8 +5,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  PANE_MOTION, PANE_TOOLS, RAIL_PANE_TOOLS, SIDEBAR_FOLD_GAIN, SPLIT, cardTitle, foldsSidebar, paneFromLink, paneFromMessage, paneHref, paneKey, paneLine, paneWidth,
-  paneWidthForKey, progressSegments, splitFits,
+  PANE_MOTION, PANE_TOOLS, RAIL_PANE_TOOLS, SIDEBAR_FOLD_GAIN, SPLIT, cardTitle, foldsSidebar, minPane, paneFromLink, paneFromMessage, paneHref, paneKey, paneLine, paneWidth,
+  paneWidthForDrag, paneWidthForKey, progressSegments, splitFits,
 } from '../lib/toolPane.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -88,6 +88,24 @@ test('the split: from 1100px, a 400px chat and a 520px pane with the 12px divide
   assert.equal(paneWidth(1064, 900), 652);
   assert.equal(paneWidth(1064, 300), 520);
   assert.equal(paneWidth(0), 520);
+});
+
+test('beside a folded sidebar the pane may be 504px, so the split shows from exactly 1100px', () => {
+  assert.deepEqual([SPLIT.minPaneFolded, minPane(), minPane(true)], [504, 520, 504]);
+  // 1100px leaves 916px beside the folded sidebar and the rail: 400 + 12 + 504.
+  assert.equal(splitFits(916, 1100), false, 'beside an open sidebar the pane keeps its 520px');
+  assert.equal(splitFits(916, 1100, { folded: true }), true);
+  assert.equal(splitFits(915, 1100, { folded: true }), false);
+  assert.equal(splitFits(916, 1099, { folded: true }), false, 'under 1100px the pane covers the chat');
+  assert.equal(paneWidth(916, null, { folded: true }), 504);
+  assert.equal(paneWidth(916, 600, { folded: true }), 504, 'the chat keeps its 400px');
+  assert.equal(paneWidth(932, null, { folded: true }), 512);
+  assert.equal(paneWidthForDrag(300, { available: 916, folded: true }), 504);
+  assert.equal(paneWidthForDrag(300, { available: 1064 }), 520);
+  assert.equal(paneWidthForDrag(900, { available: 1064 }), 652);
+  assert.equal(paneWidthForKey('End', { width: 520, available: 932, folded: true }), 504);
+  assert.equal(paneWidthForKey('ArrowRight', { width: 520, available: 932, folded: true }), 504);
+  assert.equal(paneWidthForKey('Home', { width: 504, available: 932, folded: true }), 520);
 });
 
 test('the divider’s keyboard: arrows move it 24px (Shift 96px), Home and End go to the ends', () => {
@@ -172,18 +190,44 @@ test('from 1100px the split fits: the sidebar folds for an open pane when the sp
   assert.equal(foldsSidebar({ open: true, available: 900, windowWidth: 1280, collapsed: true }), false, 'folded by the student already');
   assert.equal(foldsSidebar({ open: true, available: 740, windowWidth: 1099 }), false, 'under 1100px the pane covers the chat');
   assert.equal(foldsSidebar({ open: true, available: 700, windowWidth: 1100 }), false, 'folding would not make it fit');
-  assert.equal(foldsSidebar({ open: true, available: 932 - SIDEBAR_FOLD_GAIN, windowWidth: 1100 }), true);
+  // 1100px: 724px beside the open sidebar, 916px folded, which holds 400 + 12 + 504. foldsSidebar and
+  // splitFits agree: whenever it folds, the split fits beside the folded sidebar.
+  assert.equal(foldsSidebar({ open: true, available: 724, windowWidth: 1100 }), true);
+  assert.equal(foldsSidebar({ open: true, available: 723, windowWidth: 1100 }), false);
+  for (let windowWidth = 1100; windowWidth <= 1300; windowWidth += 1) {
+    const available = windowWidth - 376;
+    if (foldsSidebar({ open: true, available, windowWidth })) assert.equal(splitFits(available + SIDEBAR_FOLD_GAIN, windowWidth, { folded: true }), true, `${windowWidth}px`);
+    else assert.equal(splitFits(available, windowWidth), true, `${windowWidth}px fits without folding`);
+  }
   const home = read('pages/home.js');
   assert.match(home, /foldsSidebar\(/);
   assert.match(home, /setPaneFold\(foldSide\)/);
   const css = read('styles/system.css');
   assert.match(css, /:root\[data-shell='new'\]\[data-pane-fold\] \{ --side-w: 72px; \}/);
   assert.match(read('components/Sidebar.js'), /usePaneFold\(\)/);
+  // The sidebar folds in the same frame the slot comes in from the room it gave, so the chat narrows once.
+  assert.match(home, /fromWidth=\{foldSide \? SIDEBAR_FOLD_GAIN : 0\}/);
+  assert.match(css, /\.tool-pane-slot\.is-split:is\(\[data-phase='enter'\], \[data-phase='exit'\]\) \{ width: var\(--pane-from, 0px\); \}/);
+  // Opened by the student while a pane is open, the sidebar stays open until the pane closes.
+  assert.match(read('components/Sidebar.js'), /if \(!next && paneTool\) keepSideOpen\(true\);/);
+  assert.match(home, /paneOn && !sideKept && foldsSidebar\(/);
+  assert.match(home, /keepSideOpen\(false\);/);
 });
 
 test('the divider’s grip is a token with 3:1 or better, and its target is 24px wide', () => {
   const css = read('styles/system.css');
-  assert.match(css, /\.tool-pane-divider::before \{ content: ''; position: absolute; inset: 0 -6px; \}/);
+  // All of the extra target is on the pane's side, in its padding: none over the chat's scrollbar.
+  assert.match(css, /\.tool-pane-divider::before \{ content: ''; position: absolute; inset: 0 -12px 0 0; \}/);
   assert.match(css, /background: var\(--pane-divider-grip\)/);
   assert.match(read('styles/tokens.css'), /--pane-divider-grip: var\(--muted\);/);
+});
+
+test('Practice hands its place to the full page only when "Open full screen" is clicked', () => {
+  const pane = read('components/ToolPane.js');
+  assert.match(pane, /onClick=\{\(\) => fullScreenRef\.current\?\.\(\)\}/);
+  assert.match(pane, /onFullScreen: handler => \{ fullScreenRef\.current = handler \|\| null; \}/);
+  const practice = read('components/PracticeWorkspace.js');
+  assert.match(practice, /pane\.onFullScreen\(\(\) => \{ if \(leaving\.current\) giveHandoff\(leaving\.current\); \}\);/);
+  // Closing the pane (an unmount) sends a waiting save and nothing else.
+  assert.equal(practice.match(/giveHandoff\(/g).length, 1 + 1, 'defined once, called once (from the click)');
 });

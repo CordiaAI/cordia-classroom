@@ -3,7 +3,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { ArrowLeft, CalendarCheck, GraduationCap, Layers, ListChecks, Maximize2, NotebookText, PencilLine, X } from 'lucide-react';
 import { LoadingArea } from './CordiaLoader';
-import { PANE_MOTION, PANE_TOOLS, SPLIT, cardTitle, paneHref, paneKey, paneLine, paneWidthForKey, progressSegments } from '../lib/toolPane.mjs';
+import { PANE_MOTION, PANE_TOOLS, SPLIT, cardTitle, minPane, paneHref, paneKey, paneLine, paneWidthForDrag, paneWidthForKey, progressSegments } from '../lib/toolPane.mjs';
 import { ToolPaneContext, setPaneRoot } from '../lib/toolPaneContext';
 
 // The tool pane (DESIGN-SPEC 4.3 and 6.3): the real study tool beside the chat, as its own pane of glass.
@@ -86,7 +86,11 @@ function PanePicker({ tool, guides, classId, className, onPick }) {
 // The pane and the divider before it. `pane` is null when it is closed; the last one stays on screen while
 // it leaves (180ms), and reopening mid-way reverses from where it is (DESIGN-SPEC 6.3).
 // mode: 'split' (beside the chat, the divider resizes it) or 'over' (over the chat, with a back button).
-export default function ToolPaneSlot({ pane, mode, width, available, classes, guides, onClose, onClosed, onChange, onResize }) {
+// folded: the sidebar is folded to its icons, so the pane's least is 504px (lib/toolPane.mjs minPane).
+// fromWidth: the room the sidebar gave by folding for this pane. The slot starts (and ends) at that width
+// instead of 0, so the chat keeps its width as the sidebar folds and narrows once as the pane comes in; on
+// closing it widens once, and the sidebar opens again as the slot goes, with the chat where it was.
+export default function ToolPaneSlot({ pane, mode, width, available, folded = false, fromWidth = 0, classes, guides, onClose, onClosed, onChange, onResize }) {
   const [shown, setShown] = useState(pane);
   const [phase, setPhase] = useState('closed'); // closed | enter | open | exit
   // The tool's progress, kept with the pane it belongs to, so a new tool or set starts with none.
@@ -100,6 +104,8 @@ export default function ToolPaneSlot({ pane, mode, width, available, classes, gu
   const instantFrame = useRef(0);
   const closedRef = useRef(onClosed);
   closedRef.current = onClosed;
+  // What the tool inside does as "Open full screen" is clicked (Practice hands its place to the page).
+  const fullScreenRef = useRef(null);
 
   useLayoutEffect(() => {
     window.clearTimeout(timer.current);
@@ -142,6 +148,7 @@ export default function ToolPaneSlot({ pane, mode, width, available, classes, gu
     open: next => onChange({ ...shown, query: {}, ...next, guideId: next.guideId ?? shown.guideId, title: next.title ?? shown.title }),
     setQuery: query => onChange({ ...shown, query: query || {} }),
     setProgress: value => setProgressFor({ key: paneKey(shown), value }),
+    onFullScreen: handler => { fullScreenRef.current = handler || null; },
   } : null), [shown, close, onChange]);
 
   if (!shown) return null;
@@ -155,7 +162,6 @@ export default function ToolPaneSlot({ pane, mode, width, available, classes, gu
   const segments = progressSegments(progress);
   const href = paneHref(shown);
   const needsGuide = tool.guide && !shown.guideId;
-  const most = Math.max(SPLIT.minPane, available - SPLIT.gap - SPLIT.minChat);
 
   function onKeyDown(event) {
     // Escape in the pane or on its divider closes it, unless something inside (a menu, a dialog, a picker,
@@ -168,7 +174,7 @@ export default function ToolPaneSlot({ pane, mode, width, available, classes, gu
 
   // The divider: drag it, or focus it and use the arrows (Shift for bigger steps), Home and End.
   function onDividerKey(event) {
-    const next = paneWidthForKey(event.key, { width, available, shift: event.shiftKey });
+    const next = paneWidthForKey(event.key, { width, available, shift: event.shiftKey, folded });
     if (next === null) return;
     event.preventDefault();
     // A key's change shows on the next frame, with no transition (DESIGN-SPEC 6.1).
@@ -191,7 +197,7 @@ export default function ToolPaneSlot({ pane, mode, width, available, classes, gu
     setDragging(true);
     // While dragging only the pane's width variable changes; the new width is kept when it is let go.
     const move = moveEvent => {
-      last = Math.round(Math.min(most, Math.max(SPLIT.minPane, startWidth + startX - moveEvent.clientX)));
+      last = paneWidthForDrag(startWidth + startX - moveEvent.clientX, { available, folded });
       slotRef.current?.style.setProperty('--pane-w', `${last}px`);
     };
     const up = () => {
@@ -208,10 +214,10 @@ export default function ToolPaneSlot({ pane, mode, width, available, classes, gu
 
   const chatShare = Math.round(((available - SPLIT.gap - width) / Math.max(1, available - SPLIT.gap)) * 100);
   return (
-    <div ref={slotRef} className={`tool-pane-slot is-${mode}`} data-phase={phase} data-dragging={dragging || undefined} style={{ '--pane-w': `${width}px` }} onKeyDown={onKeyDown}>
+    <div ref={slotRef} className={`tool-pane-slot is-${mode}`} data-phase={phase} data-dragging={dragging || undefined} style={{ '--pane-w': `${width}px`, '--pane-from': `${fromWidth}px` }} onKeyDown={onKeyDown}>
       {mode === 'split' && (
         <div className="tool-pane-divider" role="separator" tabIndex={0} aria-orientation="vertical" aria-controls={PANE_ID}
-          aria-label="Resize the tool pane" aria-valuemin={SPLIT.minChat} aria-valuemax={Math.max(SPLIT.minChat, available - SPLIT.gap - SPLIT.minPane)}
+          aria-label="Resize the tool pane" aria-valuemin={SPLIT.minChat} aria-valuemax={Math.max(SPLIT.minChat, available - SPLIT.gap - minPane(folded))}
           aria-valuenow={Math.round(available - SPLIT.gap - width)} aria-valuetext={`Chat ${chatShare}% of the space, ${tool.label} ${100 - chatShare}%`}
           onKeyDown={onDividerKey} onPointerDown={onDividerDown} />
       )}
@@ -229,7 +235,7 @@ export default function ToolPaneSlot({ pane, mode, width, available, classes, gu
           </div>
           {progress?.label && <span className="tool-pane-progress" aria-live="polite">{progress.label}</span>}
           {href && !needsGuide && (
-            <Link href={href} className="c-icon-btn tool-pane-btn" aria-label="Open full screen" title="Open full screen">
+            <Link href={href} className="c-icon-btn tool-pane-btn" aria-label="Open full screen" title="Open full screen" onClick={() => fullScreenRef.current?.()}>
               <Maximize2 size={20} strokeWidth={1.75} aria-hidden="true" />
             </Link>
           )}

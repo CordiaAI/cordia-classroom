@@ -171,13 +171,18 @@ export default function PracticeWorkspace() {
     }, 1200);
     return () => window.clearTimeout(timer);
   }, [problemIndex, answers, evaluations, revealed, workText, tokens, reported, problems, upload, guideId]);
-  // Leaving (the pane closes, or opens full screen) sends a change still waiting for its moment, and the pane
-  // hands its place to the full page in this tab (takeHandoff), so a save still on its way can't lose it.
+  // Leaving (the pane closes, or opens full screen) sends a change still waiting for its moment.
   useEffect(() => () => {
     if (pendingSave.current) sendSave(pendingSave.current);
     pendingSave.current = null;
-    if (pane && leaving.current) giveHandoff(leaving.current);
   }, []);
+  // "Open full screen" in the pane hands its place to the full page in this tab (takeHandoff), so a save still
+  // on its way can't lose it. Only that click writes it; closing the pane leaves nothing behind.
+  useEffect(() => {
+    if (!pane) return undefined;
+    pane.onFullScreen(() => { if (leaving.current) giveHandoff(leaving.current); });
+    return () => pane.onFullScreen(null);
+  }, [pane]);
 
   // In the pane, "Open full screen" opens the page on the problem showing (components/ToolPane.js paneHref).
   useEffect(() => {
