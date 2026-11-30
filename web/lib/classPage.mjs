@@ -96,19 +96,19 @@ export function classExam(guides, exams, itemIds = [], today = dayKey()) {
   const ids = new Set([...itemIds].map(String));
   const list = (exams || []).filter(exam => exam?.type === 'exam' && !exam.done && exam.due_at);
   const own = list
-    .filter(exam => ids.has(String(exam.id)) || reviewSetFor(guides, exam.title) || reviewSetFor(guides, deadlineTitle(exam)))
+    .filter(exam => ids.has(String(exam.id)) || reviewSetFor(exam.title, guides) || reviewSetFor(deadlineTitle(exam), guides))
     .filter(exam => dayKey(exam.due_at) >= today)
     .sort((a, b) => new Date(a.due_at) - new Date(b.due_at));
   const near = nearestExam(guides, list, today);
   const next = own[0] || null;
   if (near && (!next || near.date <= dayKey(next.due_at))) {
     const sameDay = own.filter(exam => dayKey(exam.due_at) === near.date);
-    const item = sameDay.find(exam => [exam.title, deadlineTitle(exam)].some(title => reviewSetFor(guides, title)?.id === near.guideId)) || sameDay[0] || null;
+    const item = sameDay.find(exam => [exam.title, deadlineTitle(exam)].some(title => reviewSetFor(title, guides)?.id === near.guideId)) || sameDay[0] || null;
     return { title: deadlineTitle({ title: near.title }), date: near.date, dueAt: item?.due_at || '', daysLeft: near.daysLeft, guideId: near.guideId, itemId: item ? String(item.id) : '', item };
   }
   if (!next) return null;
   const date = dayKey(next.due_at);
-  const set = reviewSetFor(guides, next.title) || reviewSetFor(guides, deadlineTitle(next));
+  const set = reviewSetFor(next.title, guides) || reviewSetFor(deadlineTitle(next), guides);
   return { title: deadlineTitle(next), date, dueAt: next.due_at, daysLeft: daysBetween(today, date), guideId: set ? set.id : '', itemId: String(next.id || ''), item: next };
 }
 

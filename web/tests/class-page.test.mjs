@@ -47,7 +47,7 @@ test('the review set for the exam leads the list; the rest stay newest first', (
   assert.deepEqual(orderGuides(guides).map(guide => guide.id), ['c', 'a', 'b']);
   assert.equal(isReviewSet(guides[1]), true);
   assert.equal(isReviewSet(guides[0]), false);
-  assert.equal(reviewSetFor(guides, 'Exam 3')?.id, 'b');
+  assert.equal(reviewSetFor('Exam 3', guides)?.id, 'b');
 });
 
 test('the exam card shows the class\'s next exam: its review set when it has one, its own Canvas exam otherwise', () => {
