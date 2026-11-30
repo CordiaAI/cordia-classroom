@@ -117,7 +117,9 @@ test('motion follows DESIGN-SPEC 6.3, from tokens, and reduced motion has none',
   assert.doesNotMatch(pane, /transition:\s*all/);
   assert.doesNotMatch(pane, /#[0-9a-f]{3,8}\b|rgba?\(/i);
   assert.match(pane, /transform: translateX\(var\(--pane-shift\)\)/);
-  assert.match(pane, /@media \(prefers-reduced-motion: reduce\) \{\n  \.tool-pane-slot, \.tool-pane, \.tool-pane-bar > span \{ transition: none !important; \}/);
+  assert.match(pane, /@media \(prefers-reduced-motion: reduce\) \{\n  \.tool-pane-slot, \.tool-pane, \.tool-pane-bar > span, \.chat-home\.is-covered \{ transition: none !important; \}/);
+  // A key on the divider changes the width on the next frame, with no transition (DESIGN-SPEC 6.1).
+  assert.match(pane, /\.tool-pane-slot:is\(\[data-dragging\], \[data-instant\]\) \{ transition: none; \}/);
   // Hover changes no colour or weight: only the lift, the inner pane and its shadow.
   for (const rule of pane.match(/:hover[^{]*\{[^}]*\}/g) || []) assert.doesNotMatch(rule, /\b(color|font-weight|font):/, rule);
   const component = read('components/ToolPane.js');
