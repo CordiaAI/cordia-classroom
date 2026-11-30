@@ -24,6 +24,7 @@ States: waiting, building, checking, fixing, merged, blocked.
 
 ## Log
 
+- 2026-11-30: F6b built; director pushed and opened draft #299 (fd5490e: TUTOR_TOOLS build_guide/practice with a one-line confirm; claims check on the light tier via POST /tutor/check-claims after the answer; word patterns removed; live-model eval script written but not run, no key here; needs fly deploy). Opus review started.
 - 2026-11-30: #298 (T6) fix round committed (Flashcards and Practice full screen keep state; thread pinned; sidebar folds for the split from 1100px; divider 3:1 and 24px; picker 'cards'; one counter; Practice toolbar to T8); director pushed 4e0cbb7 and updated PR body. Fresh Opus re-review started.
 - 2026-11-30: F6b (Tutor tools for Learn builds; Haiku check for the 'unchecked' line) started (Opus, card F6b, worktree cordia-F6b2 from main 551fc99), now unblocked by T4b merging. Next in Jude's order after F6b: CC1, CC2, T9, V2, CC3, CC4; T8 after T6; T11 last.
 - 2026-11-30: #294 (V3) round-3 review NOT FINISHED: sign-in and clock paths now hold; but the theme still flips mid-session when a Make it yours pick or a device setting removes the sky (dark/night -> light), and when boot and theme.js read different caches. STOP RULE (no-flip rule broken again): V3 STOPPED, brought to Jude. Also noted, outside V3: T10's syncThemeFromAccount flips light->dark after sign-in for saved Dark accounts.
