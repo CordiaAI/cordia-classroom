@@ -21,7 +21,7 @@ from ids import is_uuid
 from rate_limit import limiter, user_rate_limit
 from routers.calendar import calendar_for
 from services import composio
-from services import connector_settings, google_sync, notion_text, sync_state
+from services import connector_settings, google_sync, notion_text, sync_state, tutor_status
 from services import file_extraction as files
 from services.text_processing import OUTLINE_MAX_POINTS
 
@@ -397,10 +397,13 @@ def tutor_material(user_id: str, question: str) -> Optional[dict]:
         return {**found, "problem": f"{name} is switched off for the Tutor. Turn it on in Settings › Connectors › {name}."}
     if connector in {"gcal", "gtasks"}:
         title = "Your next 14 days" if connector == "gcal" else "Your open tasks"
+        tutor_status.note_step(f"Checking {name} for {title[0].lower()}{title[1:]}")
         return {**found, "title": f"{name}: {title}", "text": _upcoming_from_app(account, user_id, connector)}
+    wanted = _search_terms(question, connector)
+    tutor_status.note_step(f"Checking {name} for {wanted[0][:40].strip()}" if wanted else f"Checking {name}")
     if connector == "notion":
-        return _notion_material(account, user_id, name, found, _search_terms(question, connector))
-    for terms in _search_terms(question, connector):
+        return _notion_material(account, user_id, name, found, wanted)
+    for terms in wanted:
         if connector == "gdrive":
             data = composio.run(account, user_id, "GOOGLEDRIVE_FIND_FILE", {
                 "q": _drive_query(terms), "pageSize": 5, "orderBy": "modifiedTime desc", "fields": "files(id,name,mimeType)",
