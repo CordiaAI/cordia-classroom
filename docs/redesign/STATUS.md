@@ -24,6 +24,7 @@ States: waiting, building, checking, fixing, merged, blocked.
 
 ## Log
 
+- 2026-11-30: #295 (F3) round 2 committed (one Undo rule: toastStack + UNDO_MIN_MS 5s in guideActions.mjs, messages stack above Undo; phone toast width; partial delete; Tutor move text; one no-class name 'Miscellaneous'; merged origin/main); director pushed be45f10. Before its review: Jude's 'Now private' toast with Undo (restore class and sharing) added in a small round (card F3-share-undo, Sonnet). Then one review covers both; then T7 merges #295 and gets its re-review.
 - 2026-11-30: #285 (F1b) security fix committed (merged origin/main; _split_long walks by index and stops at the point limit; 20 MB heading 0.02s; old/new outlines identical on 12,000 random inputs); director pushed 87b7bbe and updated PR body. Final Opus review started. H1 final round (option a) started (Sonnet).
 - 2026-11-30: Security hotfix built; director pushed and opened draft #297 (6794f5b: 1,000-char answer clamp, linear parenthesis split, length-difference skip before edit distance, plan titles cut to 200 chars before any pattern; needs fly deploy). Opus review started. F4 final round (option a) started (Sonnet).
 - 2026-11-30: #296 (T7) fix round finished (merged origin/main 86c3c11; items 1-8 incl. CodeQL escaping; 642 node pass; class-page-check 29/29 x3); director pushed, replied on and resolved CodeQL thread 4655999007, updated PR body. T7 re-review WAITS for #295's round 2 to be merged into it (shared move/delete code). F1b security fix started (Sonnet).
