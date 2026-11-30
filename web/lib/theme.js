@@ -1,7 +1,7 @@
 import { getUserId } from './api';
 import { accountCreatedAt, getProgress, progressLoaded, progressRead, updateProgress } from './progress';
 import { DEFAULT_SETTINGS, accountSettings, applySettings, bootCache, defaultAppearance, defaultSettingsFor, resolveAppearance } from './themeSettings.mjs';
-import { KEEPS_SIZE, LIGHT_ONLY, LOOK_KEY, lightWhenSignedOut, lookKeyFor } from './themeBoot.mjs';
+import { KEEPS_SIZE, LOOK_KEY, isLightPath, lookKeyFor } from './themeBoot.mjs';
 import { SKY_FADE_MS, SKY_PERIODS, msUntilNextPeriod, skyFor, skyPeriod } from './skyTime.mjs';
 
 // The look: light/dark and every "Make it yours" setting (lib/themeSettings.mjs). The account is the
@@ -24,8 +24,12 @@ function deviceIsDark() {
 function deviceCanFrost() {
   try { return typeof CSS === 'undefined' || !CSS.supports || CSS.supports('backdrop-filter', 'blur(1px)') || CSS.supports('-webkit-backdrop-filter', 'blur(1px)'); } catch { return true; }
 }
+function signedIn() {
+  try { return Boolean(localStorage.getItem('authToken')); } catch { return false; }
+}
 // The time-of-day sky to draw for these settings now (null when it does not follow the time).
 function skyNow(settings) {
+  if (!signedIn()) return null; // no account, no sky: the first-paint script draws none either
   return skyFor(settings, { period: skyPeriod(new Date()), reducedTransparency: deviceMatches(LESS_TRANSPARENCY), canFrost: deviceCanFrost() });
 }
 
@@ -108,16 +112,11 @@ export function themePreference() {
   return resolveAppearance(lookSettings().appearance, deviceIsDark());
 }
 
-// Public pages stay light; the policy pages follow the account's theme when signed in. Pricing is in
-// LIGHT_ONLY: it is the Cordia default in light for everyone, signed in or not. Both lists live in
-// lib/themeBoot.mjs, so the first-paint script and this agree on every page (the guides too: /guides/[slug] is the
-// route pattern _app.js passes, and it starts with /guides/).
+// Public pages stay light; the policy pages follow the account's theme when signed in. Every path and prefix
+// that is light (pricing, the guides, printed pages, the unknown-address page) is in lib/themeBoot.mjs, which the
+// first-paint script reads too, so the two agree on every page.
 export function isLightOnly(pathname) {
-  if (lightWhenSignedOut(pathname)) {
-    try { return !localStorage.getItem('authToken'); } catch { return true; }
-  }
-  // Printed pages are always paper white.
-  return LIGHT_ONLY.includes(pathname) || pathname.startsWith('/print/');
+  return isLightPath(pathname, signedIn());
 }
 
 let lastPath = '/';
@@ -198,6 +197,9 @@ function watchSky(follows) {
   if (!skyListening) {
     skyListening = true;
     document.addEventListener('visibilitychange', () => (document.hidden ? armSky() : checkSky()));
+    // A tab that was asleep (a laptop lid, a page restored from the back-forward cache) may have missed its timer.
+    window.addEventListener?.('focus', checkSky);
+    window.addEventListener?.('pageshow', checkSky);
   }
   armSky();
 }

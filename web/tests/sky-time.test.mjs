@@ -165,7 +165,7 @@ async function page({ reducedMotion = false, look = DEFAULT_SETTINGS, root = fak
     getItem: key => (store.has(key) ? store.get(key) : null), setItem: (key, value) => store.set(key, String(value)), removeItem: key => store.delete(key),
     get length() { return store.size; }, key: index => [...store.keys()][index] ?? null,
   };
-  globalThis.window = { matchMedia: query => ({ matches: reducedMotion && query.includes('reduced-motion'), addEventListener() {} }), location: { pathname: '/library' } };
+  globalThis.window = { matchMedia: query => ({ matches: reducedMotion && query.includes('reduced-motion'), addEventListener() {} }), location: { pathname: '/library' }, addEventListener: (type, fn) => { listeners[type] = fn; } };
   globalThis.document = { documentElement: root, hidden: false, addEventListener: (type, fn) => { listeners[type] = fn; } };
   globalThis.requestAnimationFrame = callback => callback();
   const theme = await load('theme.js', {
@@ -349,9 +349,89 @@ test('every public page in the shared list gets no sky signed out, at first pain
     assert.equal(shown.getAttribute('data-sky'), null, `theme.js, ${path}`);
     assert.equal(theme.isLightOnly(path), true, path);
   }
-  const { root, theme } = await page({ signedIn: false });
+  const { root, theme } = await page();
   theme.applyTheme('/library');
-  assert.equal(root.getAttribute('data-sky'), 'night', 'an app page still draws it');
+  assert.equal(root.getAttribute('data-sky'), 'night', 'an app page still draws it for a signed-in student');
+});
+
+// A throwaway first-paint run: what <html> gets for this path, signed in or out, at this hour.
+function firstPaint(path, { signedIn, hour = 22 }) {
+  const root = fakeRoot();
+  const realDate = Date;
+  vm.runInNewContext(bootModule.bootScript(), {
+    document: { documentElement: root, head: { appendChild() {} }, createElement: () => ({}) },
+    location: { pathname: path },
+    localStorage: { getItem: key => (key === 'userId' ? 'me' : key === 'authToken' && signedIn ? 'x' : key === bootModule.lookKeyFor('me') ? JSON.stringify(bootCache({ ...DEFAULT_SETTINGS, appearance: 'system' })) : null), length: 0, key: () => null },
+    window: { matchMedia: () => ({ matches: false }) }, matchMedia: () => ({ matches: false }),
+    Date: class extends realDate { constructor(...a) { super(...(a.length ? a : [2026, 10, 18, hour, 0, 0])); } },
+  });
+  return [root.getAttribute('data-sky'), root.getAttribute('data-theme')];
+}
+
+test('every light-only path and prefix is in the shared module, and both the boot script and isLightOnly read only it', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: new Date(2026, 10, 18, 22, 0, 0).getTime() });
+  assert.deepEqual(bootModule.LIGHT_ONLY_PREFIXES, ['/print/']);
+  assert.equal(bootModule.GUIDES_PREFIX, '/guides/');
+  const theme_ = readFileSync(join(web, 'lib', 'theme.js'), 'utf8');
+  assert.doesNotMatch(theme_, /startsWith\('\/print\/'\)|LIGHT_ONLY\b/, 'theme.js names no path of its own');
+  const always = [...bootModule.LIGHT_ONLY, '/print/quiz/abc', '/print/guide/xyz'];
+  for (const path of always) {
+    for (const signedIn of [false, true]) {
+      assert.deepEqual(firstPaint(path, { signedIn }), [null, 'light'], `first paint, ${path}, signedIn ${signedIn}`);
+      const { theme } = await page({ signedIn });
+      assert.equal(theme.isLightOnly(path), true, `isLightOnly ${path} signedIn ${signedIn}`);
+    }
+  }
+  const lightSignedOut = [...bootModule.LIGHT_SIGNED_OUT, '/guides/how-to-study', '/guides/'];
+  for (const path of lightSignedOut) {
+    assert.deepEqual(firstPaint(path, { signedIn: false }), [null, 'light'], `first paint signed out, ${path}`);
+    const out = await page({ signedIn: false });
+    assert.equal(out.theme.isLightOnly(path), true, `isLightOnly signed out ${path}`);
+    const inn = await page({ signedIn: true });
+    assert.equal(inn.theme.isLightOnly(path), false, `isLightOnly signed in ${path}`);
+    assert.deepEqual(firstPaint(path, { signedIn: true }), ['night', 'dark'], `a signed-in student follows their look on ${path}`);
+  }
+  assert.ok(bootModule.LIGHT_SIGNED_OUT.includes('/404'), '/404 is public');
+  assert.equal(bootModule.isLightPath('/print/quiz/abc', true), true);
+  assert.equal(bootModule.isLightPath('/library', false), false);
+});
+
+test('no sky without an account at first paint: an unknown address and the pages that redirect a visitor stay without it', () => {
+  for (const path of ['/does-not-exist', '/explore', '/u/someone', '/library', '/dashboard', '/404']) {
+    assert.deepEqual(firstPaint(path, { signedIn: false }), [null, 'light'], `signed out, ${path}`);
+  }
+  for (const path of ['/does-not-exist', '/explore', '/u/someone', '/library']) {
+    assert.deepEqual(firstPaint(path, { signedIn: true }), ['night', 'dark'], `signed in, ${path}`);
+  }
+  for (const path of ['/print/quiz/abc', '/print/quiz/abc/answers']) {
+    for (const signedIn of [false, true]) assert.deepEqual(firstPaint(path, { signedIn }), [null, 'light'], `print ${path} ${signedIn}`);
+  }
+});
+
+test('theme.js draws no sky without an account either, so hydration never adds one the first paint left out', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: new Date(2026, 10, 18, 22, 0, 0).getTime() });
+  for (const path of ['/explore', '/u/[username]', '/404']) {
+    const { root, theme } = await page({ signedIn: false });
+    theme.applyTheme(path);
+    assert.equal(root.getAttribute('data-sky'), null, path);
+  }
+  const { root, theme } = await page({ signedIn: true });
+  theme.applyTheme('/404');
+  assert.equal(root.getAttribute('data-sky'), 'night', 'a signed-in student gets the sky on /404');
+});
+
+test('the sky is checked when the window gets focus and when a page is shown again, not only on visibilitychange', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: new Date(2026, 10, 18, 10, 0, 0).getTime() });
+  for (const type of ['focus', 'pageshow']) {
+    const { root, theme, listeners } = await page();
+    theme.applyTheme('/library');
+    assert.equal(root.getAttribute('data-sky'), 'morning');
+    t.mock.timers.setTime(new Date(2026, 10, 18, 13, 0, 0).getTime()); // asleep past the timer
+    assert.equal(typeof listeners[type], 'function', `${type} is listened for`);
+    listeners[type]();
+    assert.equal(root.getAttribute('data-sky'), 'day', `${type} catches up`);
+    t.mock.timers.setTime(new Date(2026, 10, 18, 10, 0, 0).getTime());
+  }
 });
 
 // ---------- The CSS ----------
