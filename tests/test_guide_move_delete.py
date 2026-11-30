@@ -155,6 +155,102 @@ class GuideMoveDeleteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.db.rows("shared_sets")[0]["visibility"], "class")
 
+    # Undo of a move that made a shared guide private (feedback F3: "Now private" with Undo) -------------
+    def shared_in_mgt(self, member=True):
+        self.guide()["visibility"] = "classroom"
+        self.db.rows("classes").append({"id": MGT_CLASS, "course_code_normalized": "MGT 300", "display_name": "Operations"})
+        self.db.rows("shared_sets").append({"id": "s1", "guide_id": GUIDE, "owner_id": ANA, "class_id": MGT_CLASS, "visibility": "class",
+                                            "status": "visible", "cluster_id": "cl1", "version": 3, "title": "Supply chains"})
+        if member:
+            self.db.rows("class_terms").append({"id": "t1", "class_id": MGT_CLASS})
+            self.db.rows("class_memberships").append({"user_id": ANA, "class_term_id": "t1"})
+        before = dict(self.db.rows("shared_sets")[0])
+        moved = self.call("patch", "ana", f"/guides/{GUIDE}/move", json={"folder_id": FILM})
+        self.assertEqual(moved.json()["unshared_from"], "MGT 300")
+        return before
+
+    def undo(self, who_="ana", guide_id=GUIDE, folder_id=MGT):
+        return self.call("patch", who_, f"/guides/{guide_id}/move", json={"folder_id": folder_id, "restore_share": True})
+
+    def test_undo_puts_the_guide_back_in_its_class_and_shares_it_again_exactly_as_it_was(self):
+        before = self.shared_in_mgt()
+        self.assertEqual(self.db.rows("shared_sets")[0]["visibility"], "private")
+        response = self.undo()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"updated": True, "folder_id": MGT, "share_restored": True})
+        self.assertEqual(self.guide()["folder_id"], MGT)
+        self.assertEqual(self.guide()["visibility"], "classroom")
+        self.assertEqual(self.db.rows("shared_sets"), [before])   # the same row: visibility, status, cluster, version
+        self.assertEqual(len(self.db.rows("shared_sets")), 1)
+
+    def test_undo_of_someone_elses_guide_is_refused_and_changes_nothing(self):
+        self.shared_in_mgt()
+        response = self.undo("ben")
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(self.guide()["folder_id"], FILM)
+        self.assertEqual(self.db.rows("shared_sets")[0]["visibility"], "private")
+
+    def test_undo_into_someone_elses_class_is_refused_and_shares_nothing(self):
+        self.shared_in_mgt()
+        response = self.undo(folder_id=BEN_FOLDER)
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(self.guide()["folder_id"], FILM)
+        self.assertEqual(self.db.rows("shared_sets")[0]["visibility"], "private")
+
+    def test_undo_of_a_guide_that_is_gone_is_a_404(self):
+        self.shared_in_mgt()
+        self.db.tables["study_guides"] = []
+        response = self.undo()
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(self.db.rows("shared_sets")[0]["visibility"], "private")
+
+    def test_undo_when_the_class_is_gone_is_a_404_and_nothing_moves(self):
+        self.shared_in_mgt()
+        self.db.tables["folders"] = [f for f in self.db.rows("folders") if f["id"] != MGT]
+        self.assertEqual(self.undo().status_code, 404)           # the class folder was deleted
+        self.assertEqual(self.guide()["folder_id"], FILM)
+        self.db.rows("folders").append({"id": MGT, "user_id": ANA, "name": "MGT 300", "class_id": MGT_CLASS})
+        self.db.tables["classes"] = []
+        gone = self.undo()                                        # the shared class itself is gone
+        self.assertEqual(gone.status_code, 404)
+        self.assertEqual(gone.json()["detail"], "Class not found")
+        self.assertEqual(self.guide()["folder_id"], FILM)
+        self.assertEqual(self.db.rows("shared_sets")[0]["visibility"], "private")
+
+    def test_undo_after_leaving_the_class_moves_it_back_but_does_not_share_it(self):
+        self.shared_in_mgt(member=False)
+        response = self.undo()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"updated": True, "folder_id": MGT, "share_restored": False, "left_class": "MGT 300"})
+        self.assertEqual(self.guide()["folder_id"], MGT)
+        self.assertEqual(self.guide()["visibility"], "private")
+        self.assertEqual(self.db.rows("shared_sets")[0]["visibility"], "private")
+
+    def test_undo_does_not_share_a_guide_that_was_not_shared(self):
+        self.db.rows("class_terms").append({"id": "t1", "class_id": MGT_CLASS})
+        self.db.rows("class_memberships").append({"user_id": ANA, "class_term_id": "t1"})
+        self.call("patch", "ana", f"/guides/{GUIDE}/move", json={"folder_id": FILM})
+        response = self.undo()
+        self.assertEqual(response.json(), {"updated": True, "folder_id": MGT, "share_restored": False})
+        self.assertEqual(self.db.rows("shared_sets"), [])
+        self.assertEqual(self.guide()["visibility"], "private")
+
+    def test_undo_leaves_a_share_the_student_made_elsewhere_since_alone(self):
+        self.shared_in_mgt()
+        self.db.rows("shared_sets")[0].update({"class_id": "c0000000-0000-4000-8000-000000000002", "visibility": "class"})
+        response = self.undo()
+        self.assertEqual(response.json()["share_restored"], False)
+        self.assertEqual(self.db.rows("shared_sets")[0]["class_id"], "c0000000-0000-4000-8000-000000000002")
+
+    def test_a_failed_restore_still_moves_the_guide_back(self):
+        from routers import guides
+        self.shared_in_mgt()
+        with patch.object(guides, "_restore_share", side_effect=RuntimeError("sharing table unavailable")):
+            response = self.undo()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"updated": True, "folder_id": MGT, "share_restored": False})
+        self.assertEqual(self.guide()["folder_id"], MGT)
+
     # Delete a guide --------------------------------------------------------------------------------
     def test_delete_removes_the_row(self):
         response = self.call("delete", "ana", f"/guides/{GUIDE}")
