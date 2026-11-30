@@ -33,7 +33,7 @@ const at = (days, hour = 23, minute = 59) => { const date = day(days); date.setH
 function seed() {
   const state = createState(true);
   state.folders = [
-    { id: BIO, name: 'BIO 101: Introduction to Biology' }, { id: BUS, name: 'BUS 210: Business Ethics' },
+    { id: BIO, name: 'BIO 101: Introduction to Biology', class_id: 'cls-bio' }, { id: BUS, name: 'BUS 210: Business Ethics', class_id: 'cls-bus' },
     { id: LIT, name: 'ENG 220: American Literature' }, { id: CHM, name: 'CHM 110: General Chemistry' },
   ];
   const base = state.guides[0];
@@ -52,14 +52,24 @@ function seed() {
   return state;
 }
 
-async function open(browser, { width = 1440, height = 900, theme = 'light', reduced = false, look = '', size = '', name = 'Jane Smith', clock = '' } = {}) {
+// A class's Canvas items are its own by the Canvas course id on their link or the exact course code (and by
+// nothing else): the Canvas courses here are BUS (1, "BUS-210-004") and BIO (2). canvas: false leaves the
+// ids out, so only an exact code can match.
+const CANVAS = { connected: true, status: 'connected', domain: 'school.instructure.com', courses: [
+  { id: 1, name: 'Business Ethics', code: 'BUS-210-004', term: 'Fall', imported: true, class_id: 'cls-bus' },
+  { id: 2, name: 'Introduction to Biology', code: 'BIO-101-002', term: 'Fall', imported: true, class_id: 'cls-bio' },
+] };
+
+async function open(browser, { width = 1440, height = 900, theme = 'light', reduced = false, look = '', size = '', name = 'Jane Smith', clock = '', canvas = true, extra = [] } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme, reducedMotion: reduced ? 'reduce' : 'no-preference', ...(clock ? { timezoneId: 'UTC' } : {}) });
   const state = seed();
   await install(context, state);
   await context.route(/localhost:8000\/calendar\/coursework/, route => route.fulfill({ json: { connected: true, counts: { upcoming: 2, missing: 0, completed: 0 }, missing: [], completed: [], upcoming: [
     { id: 'canvas-1', title: 'Exam 3', course: 'BIO-101-002', due_at: at(2, 10, 0), type: 'exam', done: false },
     { id: 'canvas-2', title: 'A05 Packback Discussion: Seven Ethical Frameworks and the Case for Stakeholder Theory', course: 'BUS-210-004', due_at: at(2), type: 'assignment', done: false, points: 50, url: 'https://school.instructure.com/courses/1/assignments/2' },
+    ...extra,
   ] } }));
+  await context.route(/localhost:8000\/canvas\/status/, route => route.fulfill({ json: canvas ? CANVAS : { connected: false, status: 'none' } }));
   await context.route(/localhost:8000\/calendar\/connection/, route => route.fulfill({ json: { connected: false } }));
   await context.route(/localhost:8000\/auth\/me/, route => route.fulfill({ json: { user_id: USER, email: 'test.student@example.com', name } }));
   const page = await context.newPage();
@@ -222,15 +232,21 @@ async function contrast(page) {
       window.__frames = [];
       const top = () => document.querySelector('.chat-home-composer').getBoundingClientRect().top;
       const start = performance.now();
+      // Frames are taken from before the click until the fade is over and one copy has stood for a while
+      // (the menu opening and the click take as long as the machine is busy, so no fixed window).
+      let settled = 0;
       const tick = now => {
         const copies = [...document.querySelectorAll('.chat-home-copy')].map(node => Number(getComputedStyle(node).opacity));
         window.__frames.push({ t: Math.round(now - start), copies, top: top() });
-        if (now - start < 400) requestAnimationFrame(tick);
+        const faded = window.__frames.some(frame => frame.copies.length === 2);
+        settled = faded && copies.length === 1 ? settled + 1 : 0;
+        if (now - start < 6000 && settled < 12) requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
     });
     await page.getByRole('menuitem', { name: /BIO 101/ }).click();
-    await page.waitForTimeout(500);
+    await page.waitForFunction(() => window.__frames.length > 5 && window.__frames.some(frame => frame.copies.length === 2) && window.__frames.slice(-12).every(frame => frame.copies.length === 1), null, { timeout: 8000 });
+    await page.waitForTimeout(100);
     const frames = await page.evaluate(() => window.__frames);
     const both = frames.filter(frame => frame.copies.length === 2);
     expect(both.length >= 4, 'frames with both copies: ' + both.length);
@@ -239,7 +255,7 @@ async function contrast(page) {
     // The old copy stays until its animation has run to the end: the last frame with two copies is
     // all but finished (the new copy at 0.95 or more, the old at 0.05 or less), not cut at the halfway.
     const lastBoth = both[both.length - 1].copies.slice().sort((a, b) => a - b);
-    expect(lastBoth[0] <= 0.05 && lastBoth[1] >= 0.95, 'the last frame with two copies is ' + lastBoth.map(c => c.toFixed(2)).join('/'));
+    expect(lastBoth[0] <= 0.05 && lastBoth[1] >= 0.95, 'the last frame with two copies is ' + lastBoth.map(c => c.toFixed(2)).join('/') + ' (frames at ms: ' + both.map(f => f.t).join(' ') + '; gaps over 40ms mean the machine was too busy to draw the fade)');
     const span = both[both.length - 1].t - both[0].t;
     expect(span >= 100 && span <= 220, 'the fade lasted ' + span + 'ms');
     expect(new Set(frames.map(frame => Math.round(frame.top))).size === 1, 'the composer moved: ' + [...new Set(frames.map(frame => Math.round(frame.top)))].join(', '));
@@ -337,6 +353,41 @@ async function contrast(page) {
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await page.waitForTimeout(40);
     expect((await hero(page)).title === 'Up late, Jane?', 'after the tab is shown: ' + (await hero(page)).title);
+    await context.close();
+  });
+
+  // Jude's rule: a wrong class in the headline is worse than none. A class gets a deadline by the Canvas course
+  // id on the item's link, or by the exact course code, and by nothing else.
+  const PLAIN = /^(What's next in Business Ethics\?|Picking up Business Ethics\?|Where were we in Business Ethics\?|Let's work on Business Ethics)$/;
+  await check('matching: by Canvas course id the deadline is under its class; without the link, a section code is not the class\'s code', async () => {
+    const withId = await open(browser);
+    await pick(withId.page, 'BUS 210'); await withId.page.waitForTimeout(350);
+    expect(expected.deadline(await hero(withId.page)), 'by id: ' + JSON.stringify(await hero(withId.page)));
+    await pick(withId.page, 'BIO 101'); await withId.page.waitForTimeout(350);
+    expect(expected.exam(await hero(withId.page)), 'the other class keeps its own: ' + JSON.stringify(await hero(withId.page)));
+    await withId.context.close();
+    const without = await open(browser, { canvas: false });
+    await pick(without.page, 'BUS 210'); await without.page.waitForTimeout(350);
+    const words = await hero(without.page);
+    expect(PLAIN.test(words.title) && words.line === '', 'no id, and "BUS-210-004" is not "BUS 210": ' + JSON.stringify(words));
+    await without.context.close();
+  });
+
+  await check('matching: an exact course code (case, spaces and hyphens aside) is the class\'s; a name, a part of a code or another class\'s is not', async () => {
+    const extra = [
+      { id: 'canvas-3', title: 'Case brief', course: 'bus-210', due_at: at(1), type: 'assignment', done: false },
+      { id: 'canvas-4', title: 'Reflection', course: 'Business Ethics', due_at: at(0, 23, 58), type: 'assignment', done: false },
+      { id: 'canvas-5', title: 'Memo', course: 'BUS 2100', due_at: at(0, 23, 57), type: 'assignment', done: false },
+      { id: 'canvas-6', title: 'Problem set', course: 'CHM-110-001', due_at: at(1), type: 'assignment', done: false },
+    ];
+    const { page, context } = await open(browser, { canvas: false, extra });
+    await pick(page, 'BUS 210'); await page.waitForTimeout(350);
+    const bus = await hero(page);
+    expect(/^Case brief for BUS\u00a0210 is due /.test(bus.title), 'by exact code: ' + JSON.stringify(bus));
+    await pick(page, 'CHM 110'); await page.waitForTimeout(350);
+    expect(expected.class(await hero(page)), 'a section code is not the class\'s code: ' + JSON.stringify(await hero(page)));
+    await pick(page, 'ENG 220'); await page.waitForTimeout(350);
+    expect(expected.weak(await hero(page)), 'nothing leaks into a class with none: ' + JSON.stringify(await hero(page)));
     await context.close();
   });
 
