@@ -66,8 +66,8 @@ export default function ClassExamCard({ exam, folderId, className, hasGuides, on
   const pace = ready ? examPace(exam.plan) : '';
   const perDay = exam.plan && !exam.plan.past ? exam.plan.perDay : 0;
   const menu = [
-    ...(exam.guideId ? [{ label: 'Open review set', icon: ArrowUpRight, onSelect: () => router.push('/guide/' + encodeURIComponent(exam.guideId)) }] : []),
-    ...(exam.item && onPlan ? [{ label: 'Plan it', icon: CalendarCheck, onSelect: () => onPlan(exam.item) }] : []),
+    ...(exam.guideId ? [{ key: 'review', label: 'Open review set', icon: ArrowUpRight, onSelect: () => router.push('/guide/' + encodeURIComponent(exam.guideId)) }] : []),
+    ...(exam.item && onPlan ? [{ key: 'plan', label: 'Plan it', icon: CalendarCheck, onSelect: () => onPlan(exam.item) }] : []),
   ];
   return (
     <section className="cls-exam" aria-labelledby="cls-exam-title">
