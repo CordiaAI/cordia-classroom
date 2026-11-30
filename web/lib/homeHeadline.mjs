@@ -138,33 +138,63 @@ function deadlineWords(due, days, allDay) {
 // A guide's topic name: its title without the review-set suffix, cut near NAME_MAX.
 export const topicName = title => shortenName(String(title || '').replace(/\s*:\s*review\s*$/i, ''));
 
-// Which class a Canvas item belongs to (Jude's rule: a wrong class in the headline is worse than no class):
-// the same Canvas course id, or the same exact course code, and nothing else. No words, no subtitles, no
-// part of a code: "BUS-210-004" is not "BUS 210" and "Calculus I" is not "Calculus II".
-// A code is compared as written, with only case, spaces and hyphens set aside: "NUR 220", "nur-220" and
-// "NUR220" are one code.
-export const codeKey = text => String(text || '').toLowerCase().replace(/[\s-]+/g, '');
+// Which class a Canvas item belongs to (Jude's rule: a wrong class in the headline is worse than no class;
+// when in doubt, no match). By the Canvas course id when the item's link names a course Canvas knows on
+// the connected school, and then by that id alone; otherwise by an exact course code that only this one
+// of the student's classes holds. No words, no subtitles, no part of a code: "BUS-210-004" is not
+// "BUS 210" and "Calculus I" is not "Calculus II".
+
+// A code as its parts: lowercase, any run of spaces or hyphens one separator, and letters written
+// straight onto digits split there. "NUR 220", "nur-220" and "NUR220" are one code; a separator between
+// two groups of digits stays, so "CS-101-1" is not "CS 1011" and "MATH-1010-04" is not "MATH-101-004".
+export const codeKey = text => String(text || '').toLowerCase().trim().split(/[\s-]+/).filter(Boolean)
+  .map(part => part.replace(/^([a-z]+)(?=\d)/, '$1 ')).join(' ');
 
 // The Canvas course in a link to its work ("https://x.instructure.com/courses/123/assignments/9" ->
-// { host: 'x.instructure.com', id: '123' }), or null.
+// { host: 'x.instructure.com', id: '123' }), or null. The host is the one the browser would open, so
+// "https://school.instructure.com@other.com/courses/5" is other.com's.
 export function canvasCourse(url) {
-  const found = String(url || '').match(/^https?:\/\/([^/?#]+)\/courses\/(\d+)(?:[/?#]|$)/i);
-  return found ? { host: found[1].toLowerCase(), id: found[2] } : null;
+  let link;
+  try { link = new URL(String(url || '')); } catch { return null; }
+  if (link.protocol !== 'https:' && link.protocol !== 'http:') return null;
+  const found = link.pathname.match(/^\/courses\/(\d+)(?:\/|$)/);
+  return found ? { host: link.hostname.toLowerCase(), id: found[1] } : null;
 }
 
-// What names one class, from its folder { name, class_id } and Canvas's list of courses (GET
-// /canvas/status: { id, code, class_id }, domain): the Canvas courses imported into it, their codes, and
-// every course code written in its name ("MUL 101 MUL-101-102: Introduction to Music" holds two).
-export function classIdentity(folder, courses = [], domain = '') {
-  const own = folder?.class_id ? (courses || []).filter(course => course?.class_id && String(course.class_id) === String(folder.class_id)) : [];
-  const codes = [...courseCodes(folder?.name), ...own.map(course => course.code)].map(codeKey).filter(Boolean);
-  return { ids: own.map(course => String(course.id)), host: String(domain || '').toLowerCase(), codes: [...new Set(codes)] };
+// One class's codes, as codeKey keys: the codes of the Canvas courses imported into it when it has any
+// (never its name then), else the codes its name starts with (lib/homeText.mjs courseCodes).
+function ownCodes(folder, courses) {
+  const own = folder?.class_id ? courses.filter(course => course?.class_id && String(course.class_id) === String(folder.class_id)) : [];
+  const codes = own.length ? own.map(course => course?.code) : courseCodes(folder?.name);
+  return { own, codes: [...new Set(codes.map(codeKey).filter(Boolean))] };
+}
+
+// What names one class, from its folder { id, name, class_id }, Canvas's list of courses (GET
+// /canvas/status: { id, code, class_id }, domain) and all the student's classes (folders):
+//   ids: the Canvas courses imported into it; known: every course Canvas lists; host: the school's Canvas
+//   codes: its codes (ownCodes) that no other class holds: a code two classes share (a lecture and its
+//   lab, a cross-listed or retaken course) names neither, whether the other holds it by its Canvas
+//   courses or by its name.
+export function classIdentity(folder, courses = [], domain = '', classes = []) {
+  const list = Array.isArray(courses) ? courses : [];
+  const { own, codes } = ownCodes(folder, list);
+  const sameFolder = other => other === folder || (other?.id != null && folder?.id != null && String(other.id) === String(folder.id));
+  const elsewhere = new Set();
+  for (const other of Array.isArray(classes) ? classes : []) if (!sameFolder(other)) ownCodes(other, list).codes.forEach(code => elsewhere.add(code));
+  // A course imported into another class holds its code for that class, listed among the folders or not.
+  for (const course of list) if (course?.class_id && String(course.class_id) !== String(folder?.class_id ?? '')) elsewhere.add(codeKey(course.code));
+  return {
+    ids: own.map(course => String(course.id)),
+    known: list.map(course => String(course?.id ?? '')).filter(Boolean),
+    host: String(domain || '').toLowerCase(),
+    codes: codes.filter(code => !elsewhere.has(code)),
+  };
 }
 
 // Is this Canvas item { course, url } in that class (classIdentity)?
 export function sameClass(item, identity) {
   const link = canvasCourse(item?.url);
-  if (link && identity?.ids?.includes(link.id) && (!identity.host || identity.host === link.host)) return true;
+  if (link && identity?.host && link.host === identity.host && identity.known?.includes(link.id)) return Boolean(identity.ids?.includes(link.id));
   const code = codeKey(item?.course);
   return Boolean(code) && Boolean(identity?.codes?.includes(code));
 }

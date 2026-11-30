@@ -16,7 +16,7 @@ import { canvasStatus } from './canvas';
 // work and feed) and the nearest exam of any kind for the context line (lib/homeContext.mjs), and for
 // each class what its headline can say (byClass, lib/homeHeadline.mjs): its exam within a week with
 // Learn's tally for it (Learn's own math, lib/learnEngine.mjs), its next deadlines (a Canvas item is a
-// class's by its Canvas course id or its exact course code, nothing looser), and a weak idea from Learn with that guide's readiness (read from the guide, as the exam's
+// class's by its Canvas course id, or else by an exact course code no other class holds, nothing looser), and a weak idea from Learn with that guide's readiness (read from the guide, as the exam's
 // is, so it is the number Learn shows). All of it in the same load, so picking a class asks for nothing more.
 const CALENDAR_WAIT_MS = 2500;
 const safe = promise => promise.catch(() => null);
@@ -49,7 +49,7 @@ export async function loadHome(today = dayKey()) {
   const entries = await Promise.all(folders.map(async folder => {
     const own = guides.filter(guide => String(guide.folder_id || '') === String(folder.id));
     const classExam = own.length ? nearestExam(own, exams, today) : null;
-    const facts = { exam: classExam, weak: null, deadlines: classDeadlines(classIdentity(folder, canvas?.courses, canvas?.domain), items) };
+    const facts = { exam: classExam, weak: null, deadlines: classDeadlines(classIdentity(folder, canvas?.courses, canvas?.domain, folders), items) };
     if (classExam && classExam.daysLeft <= HEADLINE_DAYS) {
       const full = await safe(apiFetch('/guides/' + encodeURIComponent(classExam.guideId)));
       if (full?.guide) {

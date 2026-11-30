@@ -68,15 +68,26 @@ function* courseNumbers(text) {
       const before = text.slice(0, index).match(/([A-Za-z]+)[\s_-]*$/)?.[1]?.toUpperCase();
       if (parts.some(part => YEAR_WORDS.has(part.toUpperCase())) || TERMS.has(before) || YEAR_WORDS.has(before)) continue;
     }
-    yield { parts, level, code };
+    yield { parts, level, code, index };
   }
 }
 
-// Every course code written in a name, whole and as written ("MUL 101 MUL-101-102: Introduction to Music"
-// -> ["MUL 101", "MUL-101-102"]): no code is cut down to its department and level, so "BUS-210-004" is
-// not "BUS 210". [] for a class named only in words.
+// The course codes a class's name starts with, whole and as written: the leading code and the codes
+// right after it, apart only by spaces, "/", "," or "&" ("MUL 101 MUL-101-102: Introduction to Music"
+// -> ["MUL 101", "MUL-101-102"]; "HIST 210 / WGS 210 Gender History" -> both). A code later in the name
+// is not the class's ("BIO 201 Genetics (prereq BIO 101)" -> ["BIO 201"]), nor is one after a term
+// ("SP26 BIO-101-02 Intro" -> []). No code is cut down to its department and level, so "BUS-210-004"
+// is not "BUS 210". [] for a class named only in words.
 export function courseCodes(text) {
-  return [...courseNumbers(String(text || ''))].map(found => found.code);
+  const name = String(text || '').trim();
+  const codes = [];
+  let end = 0;
+  for (const found of courseNumbers(name)) {
+    if (!/^[\s/,&]*$/.test(name.slice(end, found.index)) || (!codes.length && found.index !== 0)) break;
+    codes.push(found.code);
+    end = found.index + found.code.length;
+  }
+  return codes;
 }
 
 // "EH-102-136" or "MUL 101 MUL-101-102: Introduction to Music" -> "EH 102", "MUL 101"; "Art History
