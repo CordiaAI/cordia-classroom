@@ -851,7 +851,7 @@ def help_me_remember(guide_id: str, body: RememberRequest, authorization: str = 
     from services.adult_content import crude_allowed
     from services.memory_context import related_material
     require(user_id, "light")
-    answer = retain.concept_answer(question)
+    answer = retain.concept_answer(question)[:retain.ANSWER_MAX_CHARS]  # bounded before any search or check on it
     context = related_material(supabase, user_id, guide_id, question.get("question", ""), answer)
     result = memory_hook(question.get("question", ""), answer, styles, interests,
                          (body.previous or "").strip(), crude=crude_allowed(supabase, user_id), context=context)

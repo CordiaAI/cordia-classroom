@@ -60,11 +60,30 @@ def normalize(text: str) -> str:
     return text
 
 
+ANSWER_MAX_CHARS = 1000  # a longer saved answer is cut here before any pattern or typo check runs on it
+
+
+def _parenthesized(raw: str) -> tuple:
+    """(raw without its parenthesized notes, the notes): the same as re.sub / re.findall with
+    \\([^)]*\\), in one pass. That pattern rescans the rest of the text from every "(" that never
+    closes, so a long run of them took quadratic time."""
+    kept, notes, start = [], [], 0
+    while True:
+        open_at = raw.find("(", start)
+        close_at = raw.find(")", open_at + 1) if open_at != -1 else -1
+        if close_at == -1:
+            kept.append(raw[start:])
+            return "".join(kept), notes
+        kept.append(raw[start:open_at])
+        notes.append(raw[open_at + 1:close_at])
+        start = close_at + 1
+
+
 def _accepted(answer: str) -> set:
     """The answer plus its written alternatives: 'X (Y)', 'X or Y', 'X / Y'."""
-    raw = str(answer or "")
-    parts = {raw, re.sub(r"\([^)]*\)", "", raw)}
-    parts |= set(re.findall(r"\(([^)]*)\)", raw))
+    raw = str(answer or "")[:ANSWER_MAX_CHARS]
+    without_notes, notes = _parenthesized(raw)
+    parts = {raw, without_notes} | set(notes)
     for separator in (r"\s+or\s+", r"\s*/\s*", r"\s*;\s*"):
         parts |= set(re.split(separator, raw))
     values = {normalize(part) for part in parts if normalize(part)}
@@ -91,7 +110,8 @@ def fill_matches(response: str, answer: str) -> bool:
         for value in candidates:
             if value == accepted:
                 return True
-            if not re.search(r"\d", accepted) and len(accepted) >= 5 and _distance(value, accepted) <= len(accepted) // 6:
+            if (not re.search(r"\d", accepted) and len(accepted) >= 5 and abs(len(value) - len(accepted)) <= len(accepted) // 6
+                    and _distance(value, accepted) <= len(accepted) // 6):
                 return True
     return False
 
@@ -106,7 +126,9 @@ def _key_words(text: str) -> list:
 def _same_word(a: str, b: str) -> bool:
     if a == b or re.sub(r"s$", "", a) == re.sub(r"s$", "", b):
         return True
-    return len(a) >= 5 and len(b) >= 5 and not re.search(r"\d", a + b) and _distance(a, b) <= max(len(a), len(b)) // 5
+    longest = max(len(a), len(b))  # words whose lengths differ by more than the allowed edits are never close
+    return (len(a) >= 5 and len(b) >= 5 and abs(len(a) - len(b)) <= longest // 5 and not re.search(r"\d", a + b)
+            and _distance(a, b) <= longest // 5)
 
 
 def fill_verdict(response: str, answer: str) -> str:
