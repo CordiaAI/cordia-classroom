@@ -1,4 +1,4 @@
-// The search palette in a real browser against a local dev server and the mock API (F2, fix round 2).
+// The search palette in a real browser against a local dev server and the mock API (F2, fix rounds 2 and 3).
 // The rule under test: the list on screen and Enter only ever act on rows of the CURRENT query (or Recent while
 // the field is empty). Run the app first:
 //   npm run dev --prefix web -- -p 3120
@@ -39,12 +39,13 @@ async function open({ size = { width: 1440, height: 900 }, theme = 'light', disc
   const page = await context.newPage();
   const problems = [];
   page.on('pageerror', error => problems.push(error.message));
-  await page.goto(BASE + '/login');
+  // The first visit compiles the page cold: give it time.
+  await page.goto(BASE + '/login', { timeout: 120000 });
   await page.evaluate(([token, user, mode]) => { localStorage.setItem('authToken', token); localStorage.setItem('userId', user); localStorage.setItem('refreshToken', 'r'); localStorage.setItem('theme', mode); }, [TOKEN, USER, theme]);
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    try { await page.goto(BASE + '/library'); break; } catch (error) { if (attempt === 2) throw error; await page.waitForTimeout(500); }
+    try { await page.goto(BASE + '/library', { timeout: 120000 }); break; } catch (error) { if (attempt === 2) throw error; await page.waitForTimeout(500); }
   }
-  await page.waitForSelector('.c-side-search', { timeout: 60000 });
+  await page.waitForSelector('.c-side-search', { timeout: 120000 });
   return { context, page, ctl, state, problems };
 }
 
@@ -101,6 +102,7 @@ async function main() {
   await check('a failed first query shows only the status and Retry (not Recent), and Enter does nothing', async () => {
     const { context, page, ctl } = await open({ discover: false });
     await openSearch(page);
+    await page.waitForFunction(() => /Pledge Test/.test(document.querySelector('#c-search-results')?.textContent || ''), null, { timeout: 15000 });
     expect((await rows(page)).some(text => /Pledge Test/.test(text)), 'Recent lists before typing');
     ctl.search = () => ({ fail: true });
     await type(page, 'zebra');
@@ -120,13 +122,13 @@ async function main() {
     await page.waitForFunction(() => document.querySelector('.c-search-hit')?.textContent.includes('Cell Biology Basics'));
     await type(page, 'pledge');
     await page.waitForTimeout(500);
-    expect(await page.locator('.search-list.is-held').count() === 1, 'the old list is held as a picture');
-    expect((await page.locator('.c-search-hit.is-active').count()) === 0, 'no row of the held list is active');
+    expect((await rows(page)).length === 0, `no row of the old query while the new one is out, saw ${JSON.stringify(await rows(page))}`);
+    expect((await page.locator('.c-search-hit.is-active').count()) === 0, 'no row is active');
     expect((await activeOption(page)) === '', 'nothing is the active descendant');
     await page.keyboard.press('Enter');
     await page.waitForTimeout(300);
     expect(pathOf(page) === '/library', `Enter opened ${pathOf(page)} before the answer`);
-    await page.waitForURL(/\/guide\/a0000000-0000-4000-8000-000000000001/, { timeout: 8000 });
+    await page.waitForURL(/\/guide\/a0000000-0000-4000-8000-000000000001/, { timeout: 90000, waitUntil: 'commit' }); // the guide page compiles cold
     await context.close();
   });
 
@@ -146,13 +148,13 @@ async function main() {
     const { context, page } = await open();
     await openSearch(page);
     await type(page, 'cell');
-    await page.waitForFunction(() => !document.querySelector('.search-list.is-held') && document.querySelectorAll('.c-search-hit').length >= 3 && /Cell Biology/.test(document.querySelector('.c-search-hit')?.textContent || ''));
+    await page.waitForFunction(() => document.querySelectorAll('.c-search-hit').length >= 3 && /Cell Biology/.test(document.querySelector('.c-search-hit')?.textContent || ''));
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
     expect((await activeOption(page)) === 'c-search-option-2', `arrows moved to ${await activeOption(page)}`);
     await page.keyboard.press('Backspace');
     expect((await activeOption(page)) !== 'c-search-option-2', 'old index survived the new query');
-    await page.waitForFunction(() => document.querySelector('.search-list:not(.is-held)'));
+    await page.waitForFunction(() => document.querySelectorAll('.c-search-hit').length > 0);
     await page.waitForTimeout(300);
     expect((await activeOption(page)) === 'c-search-option-0', `active is ${await activeOption(page)}`);
     expect(await page.locator('.c-search-hit.is-active').count() === 1, 'one active row');
@@ -163,7 +165,7 @@ async function main() {
     const { context, page } = await open();
     await openSearch(page);
     await type(page, 'cell');
-    await page.waitForFunction(() => !document.querySelector('.search-list.is-held') && document.querySelectorAll('.c-search-hit').length >= 3 && /Cell Biology/.test(document.querySelector('.c-search-hit')?.textContent || ''));
+    await page.waitForFunction(() => document.querySelectorAll('.c-search-hit').length >= 3 && /Cell Biology/.test(document.querySelector('.c-search-hit')?.textContent || ''));
     const third = page.locator('.c-search-hit').nth(2);
     await third.hover();
     await page.waitForTimeout(100);
@@ -219,25 +221,81 @@ async function main() {
     await context.close();
   });
 
-  await check('Search opened over the feedback dialog closes it, and the feedback shortcut closes Search', async () => {
+  await check('Cmd/Ctrl+K over Send feedback does nothing: the draft stays, the dialog stays on top, Escape closes it first', async () => {
     const { context, page } = await open({ discover: false });
     await page.keyboard.press('Alt+KeyF');
-    await page.waitForSelector('[role="dialog"]');
+    await page.waitForSelector('[role="dialog"] textarea');
+    await page.fill('[role="dialog"] textarea', 'my draft, still here');
     await page.keyboard.press('Control+k');
-    await page.waitForSelector('.c-search-palette');
+    await page.waitForTimeout(400);
+    expect(await page.locator('.c-search-palette').count() === 0, 'Search must not open over Send feedback');
     expect(await page.locator('[role="dialog"]').count() === 1, `${await page.locator('[role="dialog"]').count()} dialogs open`);
-    for (let i = 0; i < 4; i += 1) {
-      await page.keyboard.press('Tab');
-      expect(await page.evaluate(() => Boolean(document.activeElement?.closest('.c-search-palette'))), `Tab ${i} left the palette`);
-    }
+    expect(await page.locator('[role="dialog"] textarea').inputValue() === 'my draft, still here', 'the draft is kept');
+    await page.keyboard.press('Meta+k');
+    await page.waitForTimeout(200);
+    expect(await page.locator('.c-search-palette').count() === 0, 'Meta+K does nothing either');
     await page.keyboard.press('Escape');
     await page.waitForTimeout(300);
-    expect(await page.locator('[role="dialog"]').count() === 0, 'Escape closed the only dialog');
+    expect(await page.locator('[role="dialog"]').count() === 0, 'Escape closed the feedback dialog');
     await page.keyboard.press('Control+k');
     await page.waitForSelector('.c-search-palette');
     await page.keyboard.press('Alt+KeyF');
     await page.waitForTimeout(300);
-    expect(await page.locator('.c-search-palette').count() === 0 && await page.locator('[role="dialog"]').count() === 1, 'feedback replaced Search');
+    expect(await page.locator('.c-search-palette').count() === 0 && await page.locator('[role="dialog"]').count() === 1, 'the feedback shortcut still replaces Search');
+    await context.close();
+  });
+
+  await check('while a search is out: a polite Searching status, no rows, aria-busy, aria-expanded false, steady height', async () => {
+    const { context, page, ctl } = await open({ discover: false });
+    await openSearch(page);
+    await page.waitForFunction(() => document.querySelectorAll('.c-search-hit').length >= 3, null, { timeout: 15000 });
+    const recentHeight = await page.locator('.search-bubble').evaluate(node => node.getBoundingClientRect().height);
+    ctl.search = () => ({ delay: 1500 });
+    await type(page, 'cell');
+    await page.waitForSelector('.c-search-none [role="status"]');
+    expect((await status(page)).trim() === 'Searching', `status is ${JSON.stringify(await status(page))}`);
+    expect(await page.locator('.c-search-none [role="status"]').getAttribute('aria-live') === 'polite', 'the status is polite');
+    expect((await rows(page)).length === 0, `no rows while searching, saw ${JSON.stringify(await rows(page))}`);
+    expect(await page.locator('#c-search-results').getAttribute('aria-busy') === 'true', 'the listbox is busy');
+    expect(await page.locator('#c-search-input').getAttribute('aria-expanded') === 'false', 'the field is not expanded');
+    const waitingHeight = await page.locator('.search-bubble').evaluate(node => node.getBoundingClientRect().height);
+    expect(Math.abs(waitingHeight - recentHeight) <= 4, `the bubble jumped from ${recentHeight}px to ${waitingHeight}px`);
+    await shot(page, 'search-searching');
+    await page.waitForFunction(() => /Cell Biology/.test(document.querySelector('.c-search-hit')?.textContent || ''));
+    expect(await page.locator('#c-search-results').getAttribute('aria-busy') === null, 'no longer busy');
+    expect(await page.locator('#c-search-input').getAttribute('aria-expanded') === 'true', 'expanded with rows');
+    // Emptied: Recent shows as before.
+    await type(page, '');
+    await page.waitForFunction(() => /Pledge Test/.test(document.querySelector('#c-search-results')?.textContent || ''));
+    expect(await page.locator('.c-search-none').count() === 0, 'no status over Recent');
+    await context.close();
+  });
+
+  await check('closing Search that took over Make it yours returns focus to the sheet\'s opener, else the sidebar Search button', async () => {
+    const { context, page } = await open({ discover: false });
+    // Opened from the account menu row: focus goes back to that element.
+    const opener = await page.evaluate(() => {
+      const row = document.querySelector('.c-side-account, .c-avatar');
+      row.focus();
+      window.dispatchEvent(new CustomEvent('cordia:make-it-yours', { detail: { returnTo: row } }));
+      return row.className;
+    });
+    await page.waitForSelector('.miy-scrim');
+    await page.waitForTimeout(400);
+    await page.keyboard.press('Control+k');
+    await page.waitForSelector('.c-search-palette');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(cls => document.activeElement?.className === cls, opener), `focus is on ${await page.evaluate(() => document.activeElement?.tagName + '.' + document.activeElement?.className)}, not the opener (${opener})`);
+    // Opener unknown (nothing had focus when the sheet opened): the sidebar Search button.
+    await page.evaluate(() => { document.activeElement?.blur(); window.dispatchEvent(new CustomEvent('cordia:make-it-yours', { detail: {} })); });
+    await page.waitForSelector('.miy-scrim');
+    await page.waitForTimeout(400);
+    await page.keyboard.press('Control+k');
+    await page.waitForSelector('.c-search-palette');
+    await page.locator('.search-close').click();
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => document.activeElement?.hasAttribute('data-search-button')), `focus is on ${await page.evaluate(() => document.activeElement?.tagName + '.' + document.activeElement?.className)}, not the Search button`);
     await context.close();
   });
 
