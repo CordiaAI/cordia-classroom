@@ -29,8 +29,9 @@ import Menu from '../components/Menu';
 import TutorMessages from '../components/TutorMessages';
 import AssignmentSheet from '../components/AssignmentSheet';
 import ToolPaneSlot from '../components/ToolPane';
-import { paneKey, paneWidth, splitFits } from '../lib/toolPane.mjs';
-import { setOpenPaneTool, setPaneHost } from '../lib/toolPaneContext';
+import { SIDEBAR_FOLD_GAIN, foldsSidebar, paneKey, paneWidth, splitFits } from '../lib/toolPane.mjs';
+import { setOpenPaneTool, setPaneFold, setPaneHost } from '../lib/toolPaneContext';
+import { useStickToBottom } from '../lib/stickToBottom';
 
 const PILL_ICONS = { learn: GraduationCap, cards: Layers, plan: CalendarCheck };
 // Home to chat: the composer moves in place to the bottom (an on-screen move: ease-in-out). The
@@ -231,7 +232,11 @@ function ChatScreen({ routeId, goTo, progress }) {
     closingKey.current = paneKey(paneNow.current);
     setPane(null);
   }, []);
+  // Shown: from opening until the pane has finished leaving (the sidebar stays folded for it until then).
+  const [paneShown, setPaneShown] = useState(false);
+  useEffect(() => { if (pane) setPaneShown(true); }, [pane]);
   const paneClosed = useCallback(() => {
+    setPaneShown(false);
     const opener = paneOpener.current;
     paneOpener.current = null;
     const cards = closingKey.current ? [...document.querySelectorAll(`[data-pane-card="${closingKey.current}"]`)] : [];
@@ -372,18 +377,32 @@ function ChatScreen({ routeId, goTo, progress }) {
   // The split (PLAN T6 criterion 5): from 1100px up, when the space holds the chat's 400px and the pane's
   // 520px, they sit side by side with a divider; otherwise the pane opens over the chat with a back button.
   // The split's element is a state, not a ref: it first appears once the page's loader lets the chat in.
+  // From 1100px the split always fits: when the space beside the open sidebar is too small, the sidebar folds
+  // to its icons while the pane is there (lib/toolPane.mjs foldsSidebar). `space` is measured with the sidebar
+  // as it was then; `open` is the space it would have with the sidebar open.
   const [splitElement, setSplitElement] = useState(null);
-  const [space, setSpace] = useState({ available: 0, window: 0 });
+  const [space, setSpace] = useState({ available: 0, window: 0, folded: false, collapsed: false });
   useLayoutEffect(() => {
     if (!splitElement || !paneOn) return undefined;
-    const measure = () => setSpace({ available: splitElement.clientWidth, window: window.innerWidth });
+    const measure = () => {
+      const root = document.documentElement;
+      setSpace({ available: splitElement.clientWidth, window: window.innerWidth, folded: 'paneFold' in root.dataset, collapsed: root.dataset.side === 'collapsed' });
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(splitElement);
     return () => observer.disconnect();
   }, [splitElement, paneOn]);
+  const openSpace = space.available - (space.folded ? SIDEBAR_FOLD_GAIN : 0);
+  const foldSide = paneOn && foldsSidebar({ open: Boolean(pane) || paneShown, available: openSpace, windowWidth: space.window, collapsed: space.collapsed });
+  const splitSpace = openSpace + (foldSide ? SIDEBAR_FOLD_GAIN : 0);
+  useLayoutEffect(() => { setPaneFold(foldSide); }, [foldSide]);
+  useEffect(() => () => setPaneFold(false), []);
   const [wantedWidth, setWantedWidth] = useState(savedPaneWidth);
-  const paneMode = splitFits(space.available, space.window) ? 'split' : 'over';
+  // The thread keeps its newest reply in view while the pane narrows it (lib/stickToBottom.js).
+  const [threadElement, setThreadElement] = useState(null);
+  useStickToBottom(threadElement, `${messages.length}:${tutor.loading ? 1 : 0}`);
+  const paneMode = splitFits(splitSpace, space.window) ? 'split' : 'over';
   const resizePane = useCallback(width => {
     setWantedWidth(width);
     try { localStorage.setItem(PANE_WIDTH_KEY, String(Math.round(width))); } catch { /* kept for this visit */ }
@@ -593,7 +612,7 @@ function ChatScreen({ routeId, goTo, progress }) {
         ) : (
           <div className="chat-home-stage">
             {chatting ? (
-              <div key="thread" className="cordia-tutor-messages chat-home-thread" aria-live="polite">
+              <div key="thread" ref={setThreadElement} className="cordia-tutor-messages chat-home-thread" aria-live="polite">
                 <div className="chat-home-column">
                   <TutorMessages tutor={shown} avatar />
                   <div ref={tutor.endRef} />
@@ -646,7 +665,7 @@ function ChatScreen({ routeId, goTo, progress }) {
         {planning && <AssignmentSheet item={planning} onClose={() => setPlanning(null)} />}
       </div>
       {paneOn && (
-        <ToolPaneSlot pane={pane} mode={paneMode} width={paneWidth(space.available, wantedWidth)} available={space.available}
+        <ToolPaneSlot pane={pane} mode={paneMode} width={paneWidth(splitSpace, wantedWidth)} available={splitSpace}
           classes={classes} guides={tutor.guides} onClose={closePane} onClosed={paneClosed} onChange={setPane} onResize={resizePane} />
       )}
       </div>

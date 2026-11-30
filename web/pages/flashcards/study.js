@@ -96,6 +96,7 @@ export default function FlashcardStudy() {
       flashcards={guide.flashcards}
       guideId={guideId}
       logMode="flashcards"
+      resumeId={guideId}
       title={guide.title}
       starred={guide.is_bookmarked}
       onToggleStar={viewer ? undefined : toggleStar}

@@ -22,6 +22,24 @@ const WEBCAM_DRAWING = false;
 
 const SYMBOLS = ['+', '−', '×', '÷', '=', '√', 'π', 'Σ', '→'];
 const drawingsKey = guideId => `practiceDrawings:${guideId}`;
+const one = value => (Array.isArray(value) ? value[0] : value);
+
+// The pane's place in a set, handed to the full page in the same tab ("Open full screen"): taken once, for
+// the same ten problems, within a few minutes.
+const handoffKey = guideId => `practiceHandoff:${guideId}`;
+const HANDOFF_MS = 10 * 60 * 1000;
+function giveHandoff({ guideId, progress, first }) {
+  try { sessionStorage.setItem(handoffKey(guideId), JSON.stringify({ progress, first, at: Date.now() })); } catch { /* the saved copy is enough */ }
+}
+function takeHandoff(guideId, problems) {
+  try {
+    const handed = JSON.parse(sessionStorage.getItem(handoffKey(guideId)) || 'null');
+    sessionStorage.removeItem(handoffKey(guideId));
+    return handed && Date.now() - handed.at < HANDOFF_MS && handed.first === problems[0]?.prompt ? handed.progress : null;
+  } catch {
+    return null;
+  }
+}
 // Pen colours (tokens in styles/tokens.css, light and dark versions).
 const PEN_COLORS = [
   { token: '--draw-ink', label: 'Ink' },
@@ -103,19 +121,23 @@ export default function PracticeWorkspace() {
 
   useEffect(() => {
     if (!ready || !guideId) return;
+    // "Open full screen" from the chat's tool pane (/practice/<id>?problem=3) carries on the same visit: the
+    // same problem, with the work on every problem as the pane left it.
+    const carryOn = pane ? 0 : Number(one(router.query.problem)) || 0;
     apiFetch('/practice/' + guideId + '/state').then(data => {
       const saved = data?.practice;
       if (!Array.isArray(saved?.problems) || saved.problems.length !== 10) return;
-      const progress = saved.progress || {};
+      const handed = carryOn ? takeHandoff(guideId, saved.problems) : null;
+      const progress = handed || saved.progress || {};
       // Each visit starts fresh: only problems already answered right keep their work.
       // Unsolved problems open blank, without the last answer or its "Not quite" result.
       const solved = Object.keys(progress.evaluations || {}).filter(index => progress.evaluations[index]?.status === 'correct');
-      const keep = (map = {}) => Object.fromEntries(Object.entries(map).filter(([index]) => solved.includes(index)));
+      const keep = carryOn ? (map = {}) => map : (map = {}) => Object.fromEntries(Object.entries(map).filter(([index]) => solved.includes(index)));
       const firstOpen = saved.problems.findIndex((_, index) => !solved.includes(String(index)));
       restoring.current = true;
       setProblems(saved.problems);
       setPracticeInfo({ subjectArea: saved.subject_area, domain: saved.domain, truthNote: saved.truth_note });
-      setProblemIndex(firstOpen === -1 ? 0 : firstOpen);
+      setProblemIndex(carryOn ? Math.min(saved.problems.length, carryOn) - 1 : firstOpen === -1 ? 0 : firstOpen);
       setAnswers(keep(progress.answers));
       setEvaluations(keep(progress.evaluations));
       setRevealed(keep(progress.revealed));
@@ -123,24 +145,46 @@ export default function PracticeWorkspace() {
       setTokens(keep(progress.tokens));
       setReported(progress.reported || {});
       try { drawings.current = keep(JSON.parse(localStorage.getItem(drawingsKey(guideId)) || '{}')); } catch { drawings.current = {}; }
+      // The address goes back to the page's own, so a later visit starts fresh as any other.
+      if (carryOn) router.replace({ pathname: router.pathname, query: { guideId } }, undefined, { shallow: true, scroll: false });
     });
   }, [ready, guideId]);
 
   // Save progress for guide-based sets (uploads are temporary) a moment after each change.
+  const pendingSave = useRef(null);
+  const sendSave = ({ guideId: id, progress }) => apiFetch('/practice/' + id + '/state', { method: 'PUT', body: JSON.stringify({ progress }) });
+  const saveable = !upload && Boolean(guideId) && problems.length === 10;
+  const progressNow = { problemIndex, answers, evaluations, revealed, workText, tokens, reported };
+  const leaving = useRef(null);
+  leaving.current = saveable ? { guideId, progress: progressNow, first: problems[0]?.prompt || '' } : null;
   useEffect(() => {
-    if (upload || !guideId || problems.length !== 10) return;
+    if (!saveable) return;
     if (restoring.current) {
       restoring.current = false;
       return;
     }
+    const save = { guideId, progress: progressNow };
+    pendingSave.current = save;
     const timer = window.setTimeout(() => {
-      apiFetch('/practice/' + guideId + '/state', {
-        method: 'PUT',
-        body: JSON.stringify({ progress: { problemIndex, answers, evaluations, revealed, workText, tokens, reported } }),
-      });
+      pendingSave.current = null;
+      sendSave(save);
     }, 1200);
     return () => window.clearTimeout(timer);
   }, [problemIndex, answers, evaluations, revealed, workText, tokens, reported, problems, upload, guideId]);
+  // Leaving (the pane closes, or opens full screen) sends a change still waiting for its moment, and the pane
+  // hands its place to the full page in this tab (takeHandoff), so a save still on its way can't lose it.
+  useEffect(() => () => {
+    if (pendingSave.current) sendSave(pendingSave.current);
+    pendingSave.current = null;
+    if (pane && leaving.current) giveHandoff(leaving.current);
+  }, []);
+
+  // In the pane, "Open full screen" opens the page on the problem showing (components/ToolPane.js paneHref).
+  useEffect(() => {
+    if (!pane || !problems.length) return;
+    const problem = String(problemIndex + 1);
+    if (pane.query.problem !== problem) pane.setQuery({ ...pane.query, problem });
+  }, [pane, problemIndex, problems.length]);
 
   useEffect(() => {
     const canvas = canvasRef.current;

@@ -791,6 +791,9 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
 /* The new shell's widths; today's navigation (the switch off: styles/legacy-shell.css) sets its own. */
 :root[data-shell='new'] { --side-w: 264px; --rail-w: 64px; }
 :root[data-shell='new'][data-side='collapsed'] { --side-w: 72px; }
+/* While the chat's tool pane needs the room (from 1100px; lib/toolPane.mjs foldsSidebar), the sidebar folds the
+   same way, and opens again once the pane has gone. */
+:root[data-shell='new'][data-pane-fold] { --side-w: 72px; }
 @media (min-width: 768px) and (max-width: 1099px) { :root[data-shell='new'], :root[data-shell='new'][data-side] { --side-w: 72px; } }
 @media (min-width: 768px) { :root[data-shell='new']:has(.app-shell) { --bar-h: 0px; } }
 .c-side, .c-rail { display: none; }
@@ -958,15 +961,17 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
      cover pair, 4.5:1 or better in both themes); Recent chats becomes one icon with a menu, the +
      stays for adding a class. */
   @media (min-width: 768px) {
-    &[data-side='collapsed'] .c-side :is(.c-side-label, .c-side-kbd, .c-side-heading, .c-side-all, .c-side-dots, .c-side-ready, .c-side-chats, .c-side-empty) { display: none; }
-    &[data-side='collapsed'] .c-side .c-side-head { flex-direction: column; padding: 0; gap: 6px; }
-    &[data-side='collapsed'] .c-side .c-side-head-tools { flex-direction: column; margin-left: 0; gap: 6px; }
-    &[data-side='collapsed'] .c-side :is(.c-side-item, .c-side-new) { justify-content: center; padding: 0; }
-    &[data-side='collapsed'] .c-side .c-side-heading-row { justify-content: center; padding: 0; }
-    &[data-side='collapsed'] .c-side .c-side-chats-icon { display: flex; flex: none; height: 40px; }
-    &[data-side='collapsed'] .c-side .c-side-account { height: 48px; }
-    &[data-side='collapsed'] .c-side .c-side-dot { width: 32px; height: 32px; margin: 0; display: grid; place-items: center; background: var(--dot-wash, var(--selected-glass)); color: var(--dot, var(--olive-ink)); }
-    &[data-side='collapsed'] .c-side .c-side-initials { display: block; font: 700 0.8125rem/1 var(--font-sans); letter-spacing: 0.02em; }
+    &:is([data-side='collapsed'], [data-pane-fold]) .c-side :is(.c-side-label, .c-side-kbd, .c-side-heading, .c-side-all, .c-side-dots, .c-side-ready, .c-side-chats, .c-side-empty) { display: none; }
+    &:is([data-side='collapsed'], [data-pane-fold]) .c-side .c-side-head { flex-direction: column; padding: 0; gap: 6px; }
+    &:is([data-side='collapsed'], [data-pane-fold]) .c-side .c-side-head-tools { flex-direction: column; margin-left: 0; gap: 6px; }
+    &:is([data-side='collapsed'], [data-pane-fold]) .c-side :is(.c-side-item, .c-side-new) { justify-content: center; padding: 0; }
+    &:is([data-side='collapsed'], [data-pane-fold]) .c-side .c-side-heading-row { justify-content: center; padding: 0; }
+    &:is([data-side='collapsed'], [data-pane-fold]) .c-side .c-side-chats-icon { display: flex; flex: none; height: 40px; }
+    &:is([data-side='collapsed'], [data-pane-fold]) .c-side .c-side-account { height: 48px; }
+    &:is([data-side='collapsed'], [data-pane-fold]) .c-side .c-side-dot { width: 32px; height: 32px; margin: 0; display: grid; place-items: center; background: var(--dot-wash, var(--selected-glass)); color: var(--dot, var(--olive-ink)); }
+    &:is([data-side='collapsed'], [data-pane-fold]) .c-side .c-side-initials { display: block; font: 700 0.8125rem/1 var(--font-sans); letter-spacing: 0.02em; }
+    /* Folded for the pane, it has no toggle (it opens again with the pane's close), as from 768 to 1099px. */
+    &[data-pane-fold] .c-side .c-side-toggle { display: none; }
   }
   @media (min-width: 768px) and (max-width: 1099px) {
     .c-side :is(.c-side-label, .c-side-kbd, .c-side-heading, .c-side-all, .c-side-dots, .c-side-ready, .c-side-chats, .c-side-empty, .c-side-toggle) { display: none; }
@@ -1259,14 +1264,16 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
 .tool-pane-slot:is([data-phase='enter'], [data-phase='exit']) .tool-pane { opacity: 0; transform: translateX(var(--pane-shift)); }
 .tool-pane-slot[data-phase='exit'] .tool-pane { transition-duration: var(--dur-pane-exit); transition-timing-function: var(--ease-exit); }
 
-/* The divider: the 12px between the chat and the pane. Drag it, or focus it and use the arrow keys. */
+/* The divider: the 12px between the chat and the pane. Drag it, or focus it and use the arrow keys. Its target
+   reaches 6px into each side, 24px in all, over the chat's edge and the pane's padding. */
 .tool-pane-divider {
-  position: absolute; top: var(--side-gap); bottom: var(--side-gap); left: 0; width: 12px; padding: 0; border: 0;
+  position: absolute; z-index: 1; top: var(--side-gap); bottom: var(--side-gap); left: 0; width: 12px; padding: 0; border: 0;
   background: transparent; cursor: col-resize; touch-action: none; border-radius: var(--r-pill);
 }
+.tool-pane-divider::before { content: ''; position: absolute; inset: 0 -6px; }
 .tool-pane-divider::after {
   content: ''; position: absolute; top: 50%; left: 50%; width: 4px; height: 40px; translate: -50% -50%;
-  border-radius: var(--r-pill); background: var(--line-strong);
+  border-radius: var(--r-pill); background: var(--pane-divider-grip);
 }
 .tool-pane-divider:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .tool-pane-slot[data-dragging] .tool-pane-divider::after { background: var(--olive); }
@@ -1300,13 +1307,16 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
 @container tool-pane (max-width: 980px) {
   .practice-layout { grid-template-columns: minmax(0, 1fr); min-height: 0; }
   .practice-source-panel { max-height: none; }
+  /* Plan my week's study time and grades: two to a row. */
+  .tool-pane .tool-pane-body .week-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @container tool-pane (max-width: 600px) {
   .practice-problem-heading { flex-direction: column; min-height: 0; }
 }
-/* Practice's board sits on the pane itself: the problem's card steps back, so there is one glass, not two. */
-.tool-pane-body .practice-problem-panel { min-height: 0; padding: 0; border: 0; background: transparent !important; box-shadow: none !important; overflow: visible; }
-.tool-pane-body .practice-problem-panel::before, .tool-pane-body .practice-problem-panel::after { content: none; }
+/* Practice's board sits on the pane itself: the problem's card steps back, so there is one glass, not two (this
+   outweighs glass.css's glass-inside-glass rule, which would give it a second fill). */
+.tool-pane.c-glass .tool-pane-body .practice-problem-panel { min-height: 0; padding: 0; border: 0; background: transparent !important; box-shadow: none !important; overflow: visible; }
+.tool-pane.c-glass .tool-pane-body .practice-problem-panel::before, .tool-pane.c-glass .tool-pane-body .practice-problem-panel::after { content: none; }
 .tool-pane-body .practice-problem-heading { min-height: 0; }
 
 /* A rail tool opened with no set: pick the guide. */

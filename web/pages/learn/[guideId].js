@@ -643,11 +643,12 @@ export default function LearnPage() {
       {screen === 'round' && card && (
         <div className="c-card quiz-question-card learn-card">
           <div className="learn-card-head">
-            <span className="c-meta">Round {roundNumber} · {Math.min(roundDone + (answered ? 0 : 1), roundSize)} of {roundSize}</span>
+            {/* In the chat's tool pane its header counts the round and shows the bar. */}
+            {!pane && <span className="c-meta">Round {roundNumber} · {Math.min(roundDone + (answered ? 0 : 1), roundSize)} of {roundSize}</span>}
             <span className={'learn-chip ' + LEVEL_CLASS[levels[card.concept].l]}>{LEVELS[levels[card.concept].l]}</span>
             <span className="c-meta learn-type">{card.again ? 'Again' : (LEARN_LADDER_V2 ? LADDER_NAMES : TYPE_NAMES)[card.type]}</span>
           </div>
-          <div className="c-bar" role="progressbar" aria-label="Round" aria-valuemin={0} aria-valuemax={round.queue.length} aria-valuenow={round.position}><span style={{ width: Math.round((round.position / round.queue.length) * 100) + '%' }} /></div>
+          {!pane && <div className="c-bar" role="progressbar" aria-label="Round" aria-valuemin={0} aria-valuemax={round.queue.length} aria-valuenow={round.position}><span style={{ width: Math.round((round.position / round.queue.length) * 100) + '%' }} /></div>}
           {recallNoteNow && <p className="learn-recall-note" role="status">{RECALL_NOTE}</p>}
           {checkin === 'running' && <p className="learn-recall-note">Check-in quiz: one short round to see where you stand. Your Tutor plans the rest from your score.</p>}
           <QuietLimits.Provider value={LEARN_LADDER_V2}>

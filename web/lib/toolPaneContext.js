@@ -61,6 +61,21 @@ export function usePaneHost() {
   return useSyncExternalStore(subscribe, () => host, () => null);
 }
 
+// The sidebar folded for a pane (lib/toolPane.mjs foldsSidebar): data-pane-fold on <html> folds it in CSS
+// (styles/system.css), and the sidebar reads it here to act folded (its names as tooltips, no fold toggle).
+let paneFold = false;
+export function setPaneFold(on) {
+  if (paneFold === Boolean(on) || typeof document === 'undefined') return;
+  paneFold = Boolean(on);
+  if (paneFold) document.documentElement.dataset.paneFold = '';
+  else delete document.documentElement.dataset.paneFold;
+  emit();
+}
+
+export function usePaneFold() {
+  return useSyncExternalStore(subscribe, () => paneFold, () => false);
+}
+
 // The open pane's element. A tool's keyboard shortcuts (Space flips a card, 1 and 2 mark it) listen on the
 // window; while it sits beside the chat they answer only to keys pressed inside the pane, so Space on a
 // chat button or Enter on a sidebar link still does what it says.

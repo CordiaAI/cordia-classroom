@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  PANE_MOTION, PANE_TOOLS, RAIL_PANE_TOOLS, SPLIT, cardTitle, paneFromLink, paneFromMessage, paneHref, paneKey, paneLine, paneWidth,
+  PANE_MOTION, PANE_TOOLS, RAIL_PANE_TOOLS, SIDEBAR_FOLD_GAIN, SPLIT, cardTitle, foldsSidebar, paneFromLink, paneFromMessage, paneHref, paneKey, paneLine, paneWidth,
   paneWidthForKey, progressSegments, splitFits,
 } from '../lib/toolPane.mjs';
 
@@ -55,6 +55,8 @@ test('open full screen goes to the tool’s own page on the same guide, with the
   assert.equal(paneHref({ ...pane('quiz'), query: { types: 'mc,written', mode: '' } }), `/quiz/${GUIDE}?types=mc%2Cwritten`);
   assert.equal(paneHref(pane('flashcards')), `/flashcards/study?guideId=${GUIDE}`);
   assert.equal(paneHref(pane('practice')), `/practice/${GUIDE}`);
+  // Practice opens the page on the problem showing in the pane, with its work (components/PracticeWorkspace.js).
+  assert.equal(paneHref({ ...pane('practice'), query: { problem: '3' } }), `/practice/${GUIDE}?problem=3`);
   assert.equal(paneHref({ ...pane('outline'), query: { page: '3' } }), `/guide/${GUIDE}?page=3`);
   assert.equal(paneHref({ tool: 'week', guideId: '', query: {} }), '/week');
   assert.equal(paneHref({ tool: 'learn', guideId: '', query: {} }), '');
@@ -66,6 +68,9 @@ test('the header and the card name the tool, the set and the class', () => {
   assert.equal(paneLine(pane, 'MA 125'), 'Exam 3 review · MA 125');
   assert.equal(paneLine(pane, ''), 'Exam 3 review');
   assert.equal(cardTitle({ tool: 'week' }), 'Plan my week');
+  // A reply that names only its guide (an Outline the Tutor edited) takes the name from the guide list.
+  assert.equal(cardTitle({ tool: 'outline', guideId: GUIDE, title: '' }, { id: GUIDE, title: 'Exam 3 review' }), 'Outline · Exam 3 review');
+  assert.equal(cardTitle({ tool: 'outline', guideId: GUIDE, title: '' }, null), 'Outline');
   assert.equal(paneLine({ tool: 'week' }, 'MA 125'), '');
   assert.equal(paneKey(pane), `practice:${GUIDE}`);
   assert.notEqual(paneKey(pane), paneKey({ ...pane, tool: 'quiz' }));
@@ -156,4 +161,29 @@ test('keyboard and focus: Escape closes, focus goes to the heading and back to t
   const home = read('pages/home.js');
   assert.match(home, /document\.querySelectorAll\(`\[data-pane-card="\$\{closingKey\.current\}"\]`\)/);
   assert.match(home, /inert=\{over \|\| undefined\}/);
+});
+
+test('from 1100px the split fits: the sidebar folds for an open pane when the space beside it is too small', () => {
+  assert.equal(SIDEBAR_FOLD_GAIN, 192);
+  // 1280px with the sidebar open leaves about 900px: folded, 1092px holds the 932px split.
+  assert.equal(foldsSidebar({ open: true, available: 900, windowWidth: 1280 }), true);
+  assert.equal(foldsSidebar({ open: false, available: 900, windowWidth: 1280 }), false, 'no pane, no fold');
+  assert.equal(foldsSidebar({ open: true, available: 1064, windowWidth: 1440 }), false, 'it fits already');
+  assert.equal(foldsSidebar({ open: true, available: 900, windowWidth: 1280, collapsed: true }), false, 'folded by the student already');
+  assert.equal(foldsSidebar({ open: true, available: 740, windowWidth: 1099 }), false, 'under 1100px the pane covers the chat');
+  assert.equal(foldsSidebar({ open: true, available: 700, windowWidth: 1100 }), false, 'folding would not make it fit');
+  assert.equal(foldsSidebar({ open: true, available: 932 - SIDEBAR_FOLD_GAIN, windowWidth: 1100 }), true);
+  const home = read('pages/home.js');
+  assert.match(home, /foldsSidebar\(/);
+  assert.match(home, /setPaneFold\(foldSide\)/);
+  const css = read('styles/system.css');
+  assert.match(css, /:root\[data-shell='new'\]\[data-pane-fold\] \{ --side-w: 72px; \}/);
+  assert.match(read('components/Sidebar.js'), /usePaneFold\(\)/);
+});
+
+test('the divider’s grip is a token with 3:1 or better, and its target is 24px wide', () => {
+  const css = read('styles/system.css');
+  assert.match(css, /\.tool-pane-divider::before \{ content: ''; position: absolute; inset: 0 -6px; \}/);
+  assert.match(css, /background: var\(--pane-divider-grip\)/);
+  assert.match(read('styles/tokens.css'), /--pane-divider-grip: var\(--muted\);/);
 });

@@ -94,7 +94,7 @@ export function paneHref(pane) {
   switch (pane.tool) {
     case 'learn': return id ? withQuery(`/learn/${id}`) : '';
     case 'quiz': return id ? withQuery(`/quiz/${id}`) : '';
-    case 'practice': return id ? `/practice/${id}` : '';
+    case 'practice': return id ? withQuery(`/practice/${id}`) : '';
     case 'flashcards': return id ? `/flashcards/study?guideId=${id}` : '';
     case 'outline': return id ? withQuery(`/guide/${id}`) : '';
     case 'week': return '/week';
@@ -108,16 +108,30 @@ export function paneLine(pane, classCode = '') {
   return [pane.title, classCode].filter(Boolean).join(' · ');
 }
 
-// The tool card's title: "<Tool> · <set>".
-export function cardTitle(pane) {
+// The tool card's title: "<Tool> · <set>". A reply that names only its guide (an Outline the Tutor edited)
+// takes the set's name from the guide list.
+export function cardTitle(pane, guide = null) {
   if (!pane) return '';
   const tool = PANE_TOOLS[pane.tool]?.label || '';
-  return pane.title && pane.tool !== 'week' ? `${tool} · ${pane.title}` : tool;
+  const title = pane.title || guide?.title || '';
+  return title && pane.tool !== 'week' ? `${tool} · ${title}` : tool;
 }
 
 // Does the space between the sidebar and the rail hold the chat and the pane side by side?
 export function splitFits(available, windowWidth = Infinity) {
   return windowWidth >= SPLIT.minWindow && available >= SPLIT.minChat + SPLIT.gap + SPLIT.minPane;
+}
+
+// The space the sidebar gives back when it folds: 264px open, 72px folded (--side-w in styles/system.css).
+export const SIDEBAR_FOLD_GAIN = 264 - 72;
+
+// From 1100px the split always fits: while a pane is open on a window whose space can't hold the chat and the
+// pane beside the open sidebar, the sidebar folds to its icons (and opens again once the pane has gone).
+// `available` is the space with the sidebar open; a sidebar the student folded already needs nothing.
+export function foldsSidebar({ open, available, windowWidth, collapsed = false }) {
+  if (!open || collapsed || windowWidth < SPLIT.minWindow) return false;
+  const need = SPLIT.minChat + SPLIT.gap + SPLIT.minPane;
+  return available < need && available + SIDEBAR_FOLD_GAIN >= need;
 }
 
 // The pane's width in the split: the student's own width when it still fits, else the two sharing the extra

@@ -49,7 +49,7 @@ export function ToolCard({ pane, open, guide, onOpen }) {
       aria-expanded={open} aria-controls={open ? PANE_ID : undefined} onClick={event => onOpen(pane, event.currentTarget)}>
       <span className="tool-card-tile"><ToolIcon tool={pane.tool} /></span>
       <span className="tool-card-text">
-        <span className="tool-card-title c-truncate">{cardTitle(pane)}</span>
+        <span className="tool-card-title c-truncate">{cardTitle(pane, guide)}</span>
         <span className="tool-card-meta">{meta.charAt(0).toUpperCase() + meta.slice(1)}</span>
       </span>
     </button>
@@ -73,7 +73,7 @@ function PanePicker({ tool, guides, classId, className, onPick }) {
             <li key={guide.id}>
               <button type="button" className="tool-pane-picker-row" onClick={() => onPick(guide)}>
                 <span className="c-truncate">{guide.title || 'Untitled guide'}</span>
-                {Number(guide.flashcard_count) > 0 && <span className="tool-pane-picker-meta">{guide.flashcard_count} ideas</span>}
+                {Number(guide.flashcard_count) > 0 && <span className="tool-pane-picker-meta">{guide.flashcard_count} {Number(guide.flashcard_count) === 1 ? 'card' : 'cards'}</span>}
               </button>
             </li>
           ))}
@@ -230,12 +230,12 @@ export default function ToolPaneSlot({ pane, mode, width, available, classes, gu
           {progress?.label && <span className="tool-pane-progress" aria-live="polite">{progress.label}</span>}
           {href && !needsGuide && (
             <Link href={href} className="c-icon-btn tool-pane-btn" aria-label="Open full screen" title="Open full screen">
-              <Maximize2 size={18} strokeWidth={1.75} aria-hidden="true" />
+              <Maximize2 size={20} strokeWidth={1.75} aria-hidden="true" />
             </Link>
           )}
           {mode === 'split' && (
             <button type="button" className="c-icon-btn tool-pane-btn" onClick={close} aria-label={`Close ${tool.label}`}>
-              <X size={18} strokeWidth={1.75} aria-hidden="true" />
+              <X size={20} strokeWidth={1.75} aria-hidden="true" />
             </button>
           )}
         </header>

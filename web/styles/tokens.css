@@ -316,6 +316,9 @@
   --pane-progress-rest: color-mix(in srgb, var(--ink) 8%, transparent);
   /* The tool card's ring while its pane is open: 1.5px of olive. */
   --tool-card-ring: 0 0 0 1.5px var(--olive);
+  /* The grip on the divider between the chat and the pane: the muted ink, 3:1 or better on the bare background
+     between the panes in both themes and every look (it follows --muted). */
+  --pane-divider-grip: var(--muted);
   --heat-0: rgba(23, 27, 24, 0.06);
   --heat-1: rgba(var(--accent-rgb), 0.30); --heat-2: rgba(var(--accent-rgb), 0.50); --heat-3: rgba(var(--accent-rgb), 0.75); --heat-4: rgb(var(--accent-rgb));
 

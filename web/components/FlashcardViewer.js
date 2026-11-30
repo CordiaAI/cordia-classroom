@@ -7,7 +7,8 @@ import { isCardImage } from '../lib/cardImages';
 import { useActiveClock } from '../lib/activeClock';
 import { logAnswer } from '../lib/learningEvents';
 import { answerTimer } from '../lib/learningEvents.mjs';
-import { againStep, gotItStep, roundResults } from '../lib/flashcardRound.mjs';
+import { againStep, gotItStep, roundResults, roundToSave, savedRound } from '../lib/flashcardRound.mjs';
+import { clearResume, readResume, writeResume } from '../lib/resume';
 import { keyOutsidePane, usePaneProgress, useToolPane } from '../lib/toolPaneContext';
 
 const SHUFFLE_KEY = 'cordiaShuffle';
@@ -38,8 +39,10 @@ export function askAboutCard(card, guideId) {
 // cards: [{ front, back, image?, guideId? }]. onFinish({ known: [i], missed: [i], seconds }): every
 // card ends the round known; missed lists the ones missed at least once, which are in known too.
 // logMode: how each Got it / Again is logged ('flashcards', 'study_now'); none logs nothing.
+// resumeId: the guide whose round is kept in this browser after every answer (lib/resume.js), so a refresh,
+// or "Open full screen" from the chat's tool pane, carries on at the same card with the same tallies.
 export default function FlashcardViewer({
-  flashcards, guideId, title, onBack, onFinish, onExit, starred, onToggleStar, onEdit, finishExtra, logMode = '',
+  flashcards, guideId, title, onBack, onFinish, onExit, starred, onToggleStar, onEdit, finishExtra, logMode = '', resumeId = '',
 }) {
   const total = flashcards.length;
   // In the chat's tool pane its header names the set and shows the progress (lib/toolPaneContext.js).
@@ -49,13 +52,15 @@ export default function FlashcardViewer({
   const [shuffleOn, setShuffleOn] = useState(() => {
     try { return localStorage.getItem(SHUFFLE_KEY) === 'on'; } catch { return false; }
   });
+  const [resumed] = useState(() => (resumeId ? savedRound(readResume('cards', resumeId), flashcards) : null));
   const [queue, setQueue] = useState(() => {
+    if (resumed) return resumed.queue;
     const order = flashcards.map((_, index) => index);
     return shuffleOn ? shuffledOrder(order.length).map(index => order[index]) : order;
   });
   const [flipped, setFlipped] = useState(false);
-  const [known, setKnown] = useState([]);
-  const [missed, setMissed] = useState(() => new Set());
+  const [known, setKnown] = useState(() => resumed?.known || []);
+  const [missed, setMissed] = useState(() => resumed?.missed || new Set());
   const [history, setHistory] = useState([]);
   const [done, setDone] = useState(false);
   const [seconds, setSeconds] = useState(0);
@@ -208,6 +213,13 @@ export default function FlashcardViewer({
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  // The round so far, after every answer; a finished round, or one back at its start, keeps nothing.
+  useEffect(() => {
+    if (!resumeId) return;
+    if (done || !queue.length || (!known.length && !missed.size)) clearResume('cards', resumeId);
+    else writeResume('cards', resumeId, roundToSave({ queue, known, missed }, flashcards));
+  }, [resumeId, done, queue, known, missed, flashcards]);
+
   const position = Math.min(total, known.length + 1);
   usePaneProgress(done ? null : { label: `Card ${position} of ${total}`, done: known.length, total });
   // Quizlet-style tallies: cards missed and not yet known, and cards known.
@@ -218,22 +230,35 @@ export default function FlashcardViewer({
     ? { transform: `translateX(${drag.leaving === 'right' ? 130 : -130}%) rotate(${drag.leaving === 'right' ? 18 : -18}deg)`, opacity: 0, transition: `transform ${FLY_MS}ms ease-in, opacity ${FLY_MS}ms ease-in` }
     : drag.active ? { transform: `translate(${drag.dx}px, ${drag.dy}px) rotate(${drag.dx / 18}deg)`, transition: 'none' } : undefined;
 
+  // The set's tools. On the page they sit in a glass bar with Back and the title; in the chat's tool pane, whose
+  // header names the set and counts the cards, they sit between the two tallies instead of a strip of their own.
+  const tools = (
+    <>
+      <button type="button" className="c-icon-btn" onClick={toggleShuffle} aria-label="Shuffle" aria-pressed={shuffleOn} title={shuffleOn ? 'Shuffle is on' : 'Shuffle is off'} disabled={done}><Shuffle size={20} strokeWidth={1.75} aria-hidden="true" /></button>
+      {onToggleStar && (
+        <button type="button" className={'c-icon-btn c-star' + (starred ? ' is-starred' : '')} onClick={onToggleStar} aria-pressed={Boolean(starred)} aria-label={starred ? 'Unstar' : 'Star'}>
+          <Star size={20} strokeWidth={1.75} aria-hidden="true" fill={starred ? 'currentColor' : 'none'} />
+        </button>
+      )}
+      {onEdit && <button type="button" className="c-icon-btn" onClick={onEdit} aria-label="Edit"><Pencil size={20} strokeWidth={1.75} aria-hidden="true" /></button>}
+      <button type="button" className="c-btn c-btn--quiet fc-ask" onClick={() => card && askAboutCard(card, guideId)} disabled={done} aria-label="Ask about this card">
+        <MessageCircle size={20} strokeWidth={1.75} aria-hidden="true" /><span className="fc-ask-label">Ask</span>
+      </button>
+    </>
+  );
+  const learningTally = <span className="fc-count is-learning" title="Still learning"><span className="fc-count-label">Still learning</span><strong key={'l' + bump.learning} className={bump.learning ? 'is-bumped' : ''} aria-label={`Still learning: ${learning}`}>{learning}</strong></span>;
+  const knowTally = <span className="fc-count is-know" title="Know"><strong key={'k' + bump.know} className={bump.know ? 'is-bumped' : ''} aria-label={`Know: ${known.length}`}>{known.length}</strong><span className="fc-count-label">Know</span></span>;
+
   return (
     <div className="fc">
-      <div className="c-glass fc-bar" role="toolbar" aria-label="Flashcards">
-        {!inPane && <button type="button" className="c-icon-btn" onClick={onBack} aria-label="Back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>}
-        {inPane ? <span className="fc-name" /> : <span className="fc-name c-truncate">{title}</span>}
-        <button type="button" className="c-icon-btn" onClick={toggleShuffle} aria-label="Shuffle" aria-pressed={shuffleOn} title={shuffleOn ? 'Shuffle is on' : 'Shuffle is off'} disabled={done}><Shuffle size={20} strokeWidth={1.75} aria-hidden="true" /></button>
-        {onToggleStar && (
-          <button type="button" className={'c-icon-btn c-star' + (starred ? ' is-starred' : '')} onClick={onToggleStar} aria-pressed={Boolean(starred)} aria-label={starred ? 'Unstar' : 'Star'}>
-            <Star size={20} strokeWidth={1.75} aria-hidden="true" fill={starred ? 'currentColor' : 'none'} />
-          </button>
-        )}
-        {onEdit && <button type="button" className="c-icon-btn" onClick={onEdit} aria-label="Edit"><Pencil size={20} strokeWidth={1.75} aria-hidden="true" /></button>}
-        <button type="button" className="c-btn c-btn--quiet fc-ask" onClick={() => card && askAboutCard(card, guideId)} disabled={done} aria-label="Ask about this card">
-          <MessageCircle size={20} strokeWidth={1.75} aria-hidden="true" /><span className="fc-ask-label">Ask</span>
-        </button>
-      </div>
+      {!inPane && (
+        <div className="c-glass fc-bar" role="toolbar" aria-label="Flashcards">
+          <button type="button" className="c-icon-btn" onClick={onBack} aria-label="Back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>
+          <span className="fc-name c-truncate">{title}</span>
+          {tools}
+        </div>
+      )}
+      {inPane && done && <div className="fc-tools" role="toolbar" aria-label="Flashcards">{tools}</div>}
 
       {done ? (
         <SessionFinish
@@ -254,12 +279,20 @@ export default function FlashcardViewer({
         </SessionFinish>
       ) : (
         <>
-          <div className="fc-progress">
-            <span className="fc-count is-learning" title="Still learning"><span className="fc-count-label">Still learning</span><strong key={'l' + bump.learning} className={bump.learning ? 'is-bumped' : ''} aria-label={`Still learning: ${learning}`}>{learning}</strong></span>
-            <div className="c-bar" role="progressbar" aria-label="Progress" aria-valuemin={0} aria-valuemax={total} aria-valuenow={known.length}><span style={{ width: `${(known.length / total) * 100}%` }} /></div>
-            <span className="c-meta">{position} / {total}</span>
-            <span className="fc-count is-know" title="Know"><strong key={'k' + bump.know} className={bump.know ? 'is-bumped' : ''} aria-label={`Know: ${known.length}`}>{known.length}</strong><span className="fc-count-label">Know</span></span>
-          </div>
+          {inPane ? (
+            <div className="fc-progress">
+              {learningTally}
+              <div className="fc-tools" role="toolbar" aria-label="Flashcards">{tools}</div>
+              {knowTally}
+            </div>
+          ) : (
+            <div className="fc-progress">
+              {learningTally}
+              <div className="c-bar" role="progressbar" aria-label="Progress" aria-valuemin={0} aria-valuemax={total} aria-valuenow={known.length}><span style={{ width: `${(known.length / total) * 100}%` }} /></div>
+              <span className="c-meta">{position} / {total}</span>
+              {knowTally}
+            </div>
+          )}
           <div className="fc-deck">
             {/* A new key per card, so a swiped card's position never carries over to the next. */}
             <div key={`${current}-${queue.length}-${known.length}`} className="fc-top" style={cardStyle}>
@@ -311,6 +344,8 @@ export default function FlashcardViewer({
         .fc > * { min-width: 0; }
         .fc-bar { position: sticky; top: calc(var(--bar-h) + 12px); z-index: 20; display: flex; align-items: center; gap: 4px; padding: 6px; border-radius:var(--r-pill); }
         .fc-name { flex: 1; min-width: 0; padding: 0 8px; font:600 1.0625rem/1.15 var(--font-sans); }
+        .fc-tools { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; }
+        .fc > .fc-tools { justify-content: flex-end; }
         .fc-progress { display: flex; align-items: center; gap: 12px; }
         .fc-progress .c-bar { flex: 1; }
         .fc-count { display: inline-flex; align-items: center; gap: 8px; font: 500 var(--fs-13)/1 var(--font-sans); color: var(--muted); }
