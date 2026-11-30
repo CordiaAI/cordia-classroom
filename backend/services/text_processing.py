@@ -7,7 +7,7 @@ import re
 import logging
 from datetime import datetime, timezone
 from html.parser import HTMLParser
-from typing import List, NamedTuple, Tuple
+from typing import Iterator, List, NamedTuple, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -619,6 +619,9 @@ def _looks_like_heading(line: str, following: str) -> bool:
 OUTLINE_MAX_POINTS = 400
 OUTLINE_POINT_CHARS = 600   # one point is about a paragraph; a longer one is split, never cut
 OUTLINE_HEADING_CHARS = 120
+# Most text an outline reads: an outline holds at most OUTLINE_MAX_POINTS points of OUTLINE_POINT_CHARS, so
+# more than this (four times what a source read keeps, file_extraction.MAX_TEXT_CHARS) can only be left out.
+OUTLINE_INPUT_CHARS = 2_000_000
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 
 
@@ -630,40 +633,65 @@ class Outline(NamedTuple):
     dropped: int = 0
 
 
-def _split_long(text: str, limit: int) -> List[str]:
+def _sentence_spans(text: str) -> Iterator[Tuple[int, int]]:
+    """(start, end) of each sentence in `text`, one at a time, so a caller that stops early does no more work."""
+    start = 0
+    for gap in _SENTENCE_END.finditer(text):
+        yield start, gap.start()
+        start = gap.end()
+    yield start, len(text)
+
+
+def _split_long(text: str, limit: int, max_pieces: Optional[int] = None) -> List[str]:
     """`text` as pieces of at most `limit` characters, all of it kept: whole sentences packed
-    together, and a sentence longer than the limit split at a space."""
+    together, and a sentence longer than the limit split at a space. It walks `text` by index and
+    never copies what is left of it, so the work grows with the length of `text` (not with its
+    length times its piece count). `max_pieces` is how many pieces the caller has room for: the walk
+    stops once that many are made, and takes in only as much of `text` as that many pieces can need
+    (a piece is at least about half full, so four times the room is more than enough)."""
     if len(text) <= limit:
         return [text]
+    if max_pieces is not None:
+        text = text[:max(limit * max_pieces * 4, limit)]
     pieces: List[str] = []
     current = ""
-    for sentence in _SENTENCE_END.split(text):
-        while len(sentence) > limit:
-            cut = sentence.rfind(" ", 0, limit + 1)
-            cut = cut if cut > 0 else limit
+    for start, end in _sentence_spans(text):
+        pos = start
+        while end - pos > limit:
+            cut = text.rfind(" ", pos, pos + limit + 1)
+            cut = cut if cut > pos else pos + limit
             if current:
                 pieces.append(current)
                 current = ""
-            pieces.append(sentence[:cut].strip())
-            sentence = sentence[cut:].strip()
+            piece = text[pos:cut].strip()
+            if piece:
+                pieces.append(piece)
+            if max_pieces is not None and len(pieces) >= max_pieces:
+                return pieces
+            pos = cut
+            while pos < end and text[pos].isspace():
+                pos += 1
+        sentence = text[pos:end].strip()
         if current and len(current) + 1 + len(sentence) > limit:
             pieces.append(current)
             current = sentence
+            if max_pieces is not None and len(pieces) >= max_pieces:
+                return pieces
         else:
             current = f"{current} {sentence}" if current else sentence
     if current:
         pieces.append(current)
-    return [piece for piece in pieces if piece]
+    return pieces
 
 
-def _points(text: str) -> List[str]:
-    return [f"- {piece}" for piece in _split_long(text, OUTLINE_POINT_CHARS)]
+def _points(text: str, room: Optional[int] = None) -> List[str]:
+    return [f"- {piece}" for piece in _split_long(text, OUTLINE_POINT_CHARS, room)]
 
 
-def _heading(text: str) -> List[str]:
+def _heading(text: str, room: Optional[int] = None) -> List[str]:
     """"## Heading" for a title; a title past OUTLINE_HEADING_CHARS keeps its first part as the
-    heading and the rest as points under it."""
-    first, *rest = _split_long(text, OUTLINE_HEADING_CHARS)
+    heading and the rest as points under it. `room` is how many points the caller still has space for."""
+    first, *rest = _split_long(text, OUTLINE_HEADING_CHARS, None if room is None else room + 1) or [""]
     return [f"## {first}", *(f"- {piece}" for piece in rest)]
 
 
@@ -682,31 +710,46 @@ def outline_from_text(text: str, max_points: int = OUTLINE_MAX_POINTS) -> tuple[
 
 
 def build_outline(text: str, max_points: int = OUTLINE_MAX_POINTS) -> Outline:
-    text, dropped = clean_text_counted(text or "")
+    text = text or ""
+    too_long = len(text) > OUTLINE_INPUT_CHARS  # an outer bound on the work, whatever the source sent
+    text, dropped = clean_text_counted(text[:OUTLINE_INPUT_CHARS])
     if not text.strip():
         return Outline("", False, dropped)
     lines_out: List[str] = []
+    room = max_points + 1  # points still wanted: one past the limit is enough to know the outline was cut
+
+    def add(new_lines: List[str]) -> None:
+        nonlocal room
+        lines_out.extend(new_lines)
+        room -= sum(1 for line in new_lines if line.startswith("- "))
+
     is_slides, _ = is_slideshow_content(text)
     if is_slides:
         for slide in extract_slideshow_content(text):
-            lines_out.extend(_heading(slide["title"]) if slide["title"] else ["## Slide"])
+            if room <= 0:
+                break
+            add(_heading(slide["title"], room) if slide["title"] else ["## Slide"])
             for line in slide["content"]:
+                if room <= 0:
+                    break
                 if line.strip():
-                    lines_out.extend(_points(line.strip()))
+                    add(_points(line.strip(), room))
     else:
         lines = [line.strip() for line in text.splitlines() if line.strip()]
         for index, line in enumerate(lines):
+            if room <= 0:
+                break
             following = lines[index + 1] if index + 1 < len(lines) else ""
             heading = _MD_HEADING.match(line)
             bullet = _BULLET.match(line)
             if heading:
-                lines_out.extend(_heading(heading.group(1).strip()))
+                add(_heading(heading.group(1).strip(), room))
             elif bullet:
-                lines_out.extend(_points(bullet.group(1).strip()))
+                add(_points(bullet.group(1).strip(), room))
             elif _looks_like_heading(line, following):
-                lines_out.append(f"## {line}")
+                add([f"## {line}"])
             else:
-                lines_out.extend(_points(line))
+                add(_points(line, room))
     points = 0
     cut = False
     kept = []
@@ -720,7 +763,7 @@ def build_outline(text: str, max_points: int = OUTLINE_MAX_POINTS) -> Outline:
     # A heading with nothing under it adds nothing.
     outline = "\n".join(line for index, line in enumerate(kept)
                         if not line.startswith("## ") or (index + 1 < len(kept) and kept[index + 1].startswith("- ")))
-    return Outline(outline, cut, dropped)
+    return Outline(outline, cut or too_long, dropped)
 
 
 _CHANGE_WORDS = re.compile(
