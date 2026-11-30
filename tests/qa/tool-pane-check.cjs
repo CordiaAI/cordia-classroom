@@ -448,6 +448,7 @@ async function pixelLine(page, { x, y, dx = 0, dy = 1, length }) {
       const pane = await box(page, '.tool-pane');
       expect(chat.w >= 400 - 0.5 && pane.w >= 504 - 0.5, `chat ${chat.w}px, pane ${pane.w}px`);
       expect(pane.x + pane.w <= width - 64 - 12 + 0.5, 'the pane ends at the rail’s gap');
+      await shot(page, `practice-open-${width}x800`);
       expect(!problems.length, 'page errors: ' + problems.join(' | '));
       await context.close();
     });
@@ -499,8 +500,16 @@ async function pixelLine(page, { x, y, dx = 0, dy = 1, length }) {
     await ask(page, 'practice please');
     await settled(page);
     expect(await page.locator('.tool-pane-slot.is-split').count() === 1, 'split beside the sidebar the student folded');
+    await page.evaluate(() => {
+      window.__frames = [];
+      const t0 = performance.now();
+      const tick = () => { const slot = document.querySelector('.tool-pane-slot'); window.__frames.push({ side: Math.round(document.querySelector('.c-side').getBoundingClientRect().width), chat: Math.round(document.querySelector('.chat-home').getBoundingClientRect().width), mode: slot?.classList.contains('is-over') ? 'over' : 'split' }); if (performance.now() - t0 < 500) requestAnimationFrame(tick); };
+      requestAnimationFrame(tick);
+    });
     await page.click('.c-side-toggle[aria-label="Expand sidebar"]');
     await page.waitForTimeout(600);
+    const squeezed = (await page.evaluate(() => window.__frames)).filter(frame => frame.side > 200 && frame.mode === 'split');
+    expect(!squeezed.length, 'no frame of the open sidebar beside a squeezed split: ' + JSON.stringify(squeezed[0]));
     expect(Math.round((await box(page, '.c-side')).w) === 264, 'the sidebar is open: ' + (await box(page, '.c-side')).w);
     expect(!(await page.evaluate(() => 'paneFold' in document.documentElement.dataset)), 'not folded for the pane');
     expect(await page.locator('.tool-pane-slot.is-over').count() === 1, 'the pane covers the chat');

@@ -388,19 +388,24 @@ function ChatScreen({ routeId, goTo, progress }) {
   // and the pane covers the chat if the split doesn't fit beside it, until the pane closes.
   const [splitElement, setSplitElement] = useState(null);
   const [space, setSpace] = useState({ available: 0, window: 0, folded: false, collapsed: false });
+  const readSpace = useRef(null);
   useLayoutEffect(() => {
     if (!splitElement || !paneOn) return undefined;
     const read = () => {
       const root = document.documentElement;
       return { available: splitElement.clientWidth, window: window.innerWidth, folded: 'paneFold' in root.dataset, collapsed: root.dataset.side === 'collapsed' };
     };
+    readSpace.current = read;
     setSpace(read());
     const observer = new ResizeObserver(() => flushSync(() => setSpace(read())));
     observer.observe(splitElement);
-    return () => observer.disconnect();
+    return () => { observer.disconnect(); readSpace.current = null; };
   }, [splitElement, paneOn]);
   const sideKept = useSideKeptOpen();
   useEffect(() => () => keepSideOpen(false), []);
+  // The sidebar opened by the student: measured again in the same frame as its click, so the pane covers the
+  // chat as the sidebar opens, with no frame of a squeezed split between.
+  useLayoutEffect(() => { if (sideKept && readSpace.current) setSpace(readSpace.current()); }, [sideKept]);
   const openSpace = space.available - (space.folded ? SIDEBAR_FOLD_GAIN : 0);
   const foldSide = paneOn && !sideKept && foldsSidebar({ open: Boolean(pane) || paneShown, available: openSpace, windowWidth: space.window, collapsed: space.collapsed });
   const splitSpace = openSpace + (foldSide ? SIDEBAR_FOLD_GAIN : 0);
