@@ -49,6 +49,7 @@ function replies(state) {
   const pane = tool => ({ tool, guide_id: guide.id, title: guide.title, class_id: CALC });
   return body => {
     const q = String(body.question || '').toLowerCase();
+    if (q.includes('revise it')) return { answer: 'Done. Your notes are updated.', action: 'outline_updated', guide: { id: guide.id } };
     if (q.includes('practice')) return { answer: 'Here are 10 problems. Work on the board.', action: 'navigate', link: { href: `/practice/${guide.id}`, label: guide.title }, pane: pane('practice') };
     if (q.includes('quiz')) return { answer: `Opening ${guide.title}.`, action: 'navigate', link: { href: `/quiz/${guide.id}`, label: guide.title }, pane: pane('quiz') };
     if (q.includes('cards')) return { answer: `Opening ${guide.title}.`, action: 'navigate', link: { href: `/flashcards/study?guideId=${guide.id}`, label: guide.title }, pane: pane('flashcards') };
@@ -64,11 +65,18 @@ async function session(browser, { width = 1440, height = 900, reduced = false, t
   const state = seed();
   state.chatReply = replies(state);
   await install(context, state);
-  // Practice's ten problems (the mock answers nothing for them).
+  // Practice's ten problems (the mock answers nothing for them): made sets are kept, as the backend keeps them,
+  // and each PUT of progress is recorded.
+  state.practicePuts = [];
   await context.route(/localhost:8000\/practice(\/[^/]+\/state)?$/, route => {
     const method = route.request().method();
-    if (method === 'PUT') return route.fulfill({ json: { ok: true } });
-    if (/\/state$/.test(route.request().url())) return route.fulfill({ json: { practice: null } });
+    if (method === 'PUT') {
+      state.practicePuts.push(JSON.parse(route.request().postData() || '{}'));
+      state.practiceSaved = state.practicePuts.at(-1).progress;
+      return route.fulfill({ json: { ok: true } });
+    }
+    if (/\/state$/.test(route.request().url())) return route.fulfill({ json: { practice: state.practiceMade ? { problems: PROBLEMS, progress: state.practiceSaved || {} } : null } });
+    state.practiceMade = true;
     return route.fulfill({ json: { problems: PROBLEMS, subject_area: 'Calculus', domain: 'math' } });
   });
   const page = await context.newPage();
@@ -98,6 +106,27 @@ const shot = async (page, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursiv
 // Open, and the 240ms move finished.
 const settled = async page => { await page.waitForFunction(() => document.querySelector('.tool-pane-slot')?.dataset.phase === 'open', null, { timeout: 15000 }); await page.waitForTimeout(300); };
 const gone = page => page.waitForFunction(() => !document.querySelector('.tool-pane-slot'), null, { timeout: 5000 });
+// The divider's grip against the background beside it, from the pixels on screen (WCAG contrast ratio).
+async function gripContrast(page) {
+  const d = await box(page, '.tool-pane-divider');
+  const clip = { x: Math.round(d.x), y: Math.round(d.y + d.h / 2 - 10), width: 12, height: 20 };
+  const png = (await page.screenshot({ clip })).toString('base64');
+  return page.evaluate(async data => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,' + data;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width; canvas.height = image.height;
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    const scale = image.width / 12;
+    const pixel = (x, y) => [...context.getImageData(Math.round(x * scale), Math.round(y * scale), 1, 1).data];
+    const lum = ([r, g, b]) => [r, g, b].map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+    const grip = pixel(6, 10);
+    return Math.min(ratio(grip, pixel(1, 10)), ratio(grip, pixel(11, 10)));
+  }, png);
+}
 
 (async () => {
   // Full Chrome headless (channel 'chromium'): the headless shell draws no backdrop blur, so glass reads wrong in shots.
@@ -147,7 +176,7 @@ const gone = page => page.waitForFunction(() => !document.querySelector('.tool-p
     await page.waitForFunction(() => /Problem 1 of 10/.test(document.querySelector('.tool-pane-progress')?.textContent || ''), null, { timeout: 15000 });
     expect(await page.locator('.tool-pane-bar > span').count() === 10, 'ten segments');
     expect(await page.locator('.tool-pane-bar > .is-current').count() === 1, 'one current segment');
-    expect(await page.getAttribute('.tool-pane a[aria-label="Open full screen"]', 'href') === '/practice/a0000000-0000-4000-8000-000000000001', 'full screen is the tool page');
+    expect(await page.getAttribute('.tool-pane a[aria-label="Open full screen"]', 'href') === '/practice/a0000000-0000-4000-8000-000000000001?problem=1', 'full screen is the tool page, on the problem showing');
     expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1), 'nothing but the pane body and the messages scroll');
     await shot(page, 'practice-open-1440');
     expect(await page.evaluate(() => { const h = document.querySelector('.chat-home-title'); return h && h.getBoundingClientRect().height < 30; }), 'the chat title stays on one line');
@@ -291,6 +320,158 @@ const gone = page => page.waitForFunction(() => !document.querySelector('.tool-p
         await shot(page, `practice-open-${width}x${height}`);
       }
       expect(!problems.length, 'page errors: ' + problems.join(' | '));
+      await context.close();
+    });
+  }
+
+  await check('Flashcards: open full screen carries on at the same card, with the same Know count and progress', async () => {
+    const { context, page, problems } = await session(browser);
+    await openChat(page);
+    await ask(page, 'cards please');
+    await settled(page);
+    await page.waitForSelector('.tool-pane .fc', { timeout: 60000 });
+    expect(await page.locator('.tool-pane .fc-bar').count() === 0, 'no toolbar strip in the pane');
+    expect(await page.locator('.tool-pane .fc-progress .fc-tools button[aria-label="Shuffle"]').count() === 1, 'the tools sit between the tallies');
+    await page.focus('#tool-pane-title');
+    for (let i = 0; i < 3; i += 1) {
+      await page.keyboard.press('Space'); await page.waitForTimeout(350);
+      await page.keyboard.press('2'); await page.waitForTimeout(450);
+    }
+    await page.waitForFunction(() => /Card 4 of 8/.test(document.querySelector('.tool-pane-progress')?.textContent || ''), null, { timeout: 5000 });
+    const front = (await page.textContent('.tool-pane .fc-front p')).trim();
+    await page.click('.tool-pane a[aria-label="Open full screen"]');
+    await page.waitForURL(/\/flashcards\/study/, { timeout: 60000 });
+    await page.waitForSelector('.fc .fc-front p', { timeout: 60000 });
+    expect(await page.getAttribute('.fc-count.is-know strong', 'aria-label') === 'Know: 3', 'Know count: ' + await page.getAttribute('.fc-count.is-know strong', 'aria-label'));
+    expect(await page.getAttribute('.fc [role=progressbar]', 'aria-valuenow') === '3', 'progress 3 of 8');
+    expect((await page.textContent('.fc-front p')).trim() === front, 'the same card');
+    expect((await page.textContent('.fc-progress .c-meta')).replace(/\s/g, '') === '4/8', 'card 4 of 8');
+    expect(!problems.length, 'page errors: ' + problems.join(' | '));
+    await context.close();
+  });
+
+  await check('Practice: open full screen sends an edit made just before, and opens on the same problem with its work', async () => {
+    const { context, page, state, problems } = await session(browser);
+    await openChat(page);
+    await ask(page, 'practice please');
+    await settled(page);
+    await page.click('.tool-pane .practice-head .c-btn--primary');
+    await page.waitForFunction(() => /Problem 1 of 10/.test(document.querySelector('.tool-pane-progress')?.textContent || ''), null, { timeout: 15000 });
+    await page.click('.tool-pane button[aria-label="Next problem"]');
+    await page.click('.tool-pane button[aria-label="Next problem"]');
+    await page.waitForFunction(() => /Problem 3 of 10/.test(document.querySelector('.tool-pane-progress')?.textContent || ''));
+    expect((await page.getAttribute('.tool-pane a[aria-label="Open full screen"]', 'href')).endsWith('?problem=3'), 'full screen names the problem');
+    const before = state.practicePuts.length;
+    await page.fill('.tool-pane #practice-answer-input', '1.2/π cm per second');
+    await page.click('.tool-pane a[aria-label="Open full screen"]');
+    await page.waitForURL(/\/practice\//, { timeout: 60000 });
+    await page.waitForFunction(() => /^3 \/ 10$/.test(document.querySelector('.practice-problem-heading .c-meta')?.textContent?.trim() || ''), null, { timeout: 30000 });
+    const sent = state.practicePuts.slice(before).at(-1)?.progress;
+    expect(sent && sent.problemIndex === 2 && sent.answers?.[2] === '1.2/π cm per second', 'the waiting edit was sent: ' + JSON.stringify(sent));
+    expect(await page.inputValue('#practice-answer-input') === '1.2/π cm per second', 'the unsolved work is back');
+    await page.waitForFunction(() => !location.search.includes('problem='), null, { timeout: 5000 });
+    expect(!problems.length, 'page errors: ' + problems.join(' | '));
+    await context.close();
+  });
+
+  await check('1440x640: after the pane opens the thread stays at its end, the new tool card clear of the composer', async () => {
+    const { context, page, problems } = await session(browser, { height: 640 });
+    await openChat(page);
+    await ask(page, 'cards please');
+    await settled(page);
+    await page.waitForTimeout(500);
+    const card = await box(page, '.tool-card');
+    const composer = await box(page, '.chat-home-composer');
+    expect(card.y + card.h <= composer.y + 1, `card bottom ${Math.round(card.y + card.h)}, composer top ${Math.round(composer.y)}`);
+    expect(await page.evaluate(() => { const t = document.querySelector('.chat-home-thread'); return t.scrollHeight - t.scrollTop - t.clientHeight <= 2; }), 'the thread is at its end');
+    // Flashcards in the pane: no toolbar strip, and the keys hint (when it shows) sits under Flip, off the card.
+    expect(await page.locator('.tool-pane .fc-bar').count() === 0, 'no toolbar strip');
+    const tip = await page.waitForSelector('.c-tip', { timeout: 6000 }).then(() => box(page, '.c-tip'), () => null);
+    if (tip) expect(tip.y >= (await box(page, '.tool-pane .fc-actions')).y + 40, 'the keys hint is under Flip');
+    await shot(page, 'flashcards-open-1440x640');
+    expect(!problems.length, 'page errors: ' + problems.join(' | '));
+    await context.close();
+  });
+
+  await check('1280x800: the sidebar folds so the split fits, and opens again when the pane closes', async () => {
+    const { context, page, problems } = await session(browser, { width: 1280, height: 800 });
+    await openChat(page);
+    const sideBefore = (await box(page, '.c-side')).w;
+    expect(sideBefore > 200, 'the sidebar starts open: ' + sideBefore);
+    await ask(page, 'practice please');
+    await page.waitForSelector('.tool-pane-slot.is-split', { timeout: 15000 });
+    await settled(page);
+    expect(await page.locator('.tool-pane-slot.is-over').count() === 0, 'never over the chat');
+    expect(await page.evaluate(() => 'paneFold' in document.documentElement.dataset), 'folded for the pane');
+    expect(Math.round((await box(page, '.c-side')).w) === 72, 'the sidebar is 72px');
+    const chat = await box(page, '.chat-home');
+    const pane = await box(page, '.tool-pane');
+    expect(chat.w >= 400 && pane.w >= 520, `chat ${chat.w}px, pane ${pane.w}px`);
+    expect(await page.locator('.c-side .c-side-toggle:visible').count() === 0, 'no fold toggle while folded for the pane');
+    await shot(page, 'practice-open-1280x800');
+    await page.click('.tool-pane button[aria-label="Close Practice"]');
+    await gone(page);
+    expect(!(await page.evaluate(() => 'paneFold' in document.documentElement.dataset)), 'unfolded');
+    expect(Math.round((await box(page, '.c-side')).w) === Math.round(sideBefore), 'the sidebar is open again');
+    expect(!problems.length, 'page errors: ' + problems.join(' | '));
+    await context.close();
+  });
+
+  await check('pane details: one counter, 20px header icons, one glass for Practice, cards counted as cards, two stats to a row, an edited Outline named', async () => {
+    const { context, page, state, problems } = await session(browser);
+    await openChat(page);
+    await ask(page, 'quiz me');
+    await settled(page);
+    await page.waitForSelector('.tool-pane .quiz-page', { timeout: 60000 });
+    await page.waitForTimeout(800);
+    const start = page.locator('.tool-pane .quiz-page button:has-text("Start")').first();
+    if (await start.count()) await start.click();
+    await page.waitForSelector('.tool-pane .quiz-question-card', { timeout: 60000 });
+    await page.waitForFunction(() => /cleared/.test(document.querySelector('.tool-pane-progress')?.textContent || ''));
+    expect(await page.locator('.tool-pane .quiz-progress .c-bar, .tool-pane .quiz-progress .c-meta:not(.quiz-repeat)').count() === 0, 'Quiz shows no counter of its own');
+    expect(await page.evaluate(() => [...document.querySelectorAll('.tool-pane-head .tool-pane-btn svg')].every(svg => svg.getAttribute('width') === '20')), 'header icons are 20px');
+    await ask(page, 'live learn for my exam');
+    await page.waitForSelector('.tool-pane .learn-card', { timeout: 60000 });
+    await page.waitForFunction(() => /Round 1/.test(document.querySelector('.tool-pane-progress')?.textContent || ''), null, { timeout: 15000 });
+    expect(await page.locator('.tool-pane .learn-card > .c-bar').count() === 0 && !/Round \d/.test(await page.textContent('.tool-pane .learn-card-head')), 'Learn shows no counter of its own');
+    await ask(page, 'practice please');
+    await page.waitForSelector('.tool-pane .practice-problem-panel', { timeout: 60000 });
+    const panel = await page.evaluate(() => { const c = getComputedStyle(document.querySelector('.tool-pane .practice-problem-panel')); return [c.backgroundColor, c.backgroundImage, c.paddingLeft, c.boxShadow].join(' | '); });
+    expect(panel === 'rgba(0, 0, 0, 0) | none | 0px | none', 'Practice’s problem card has no second surface: ' + panel);
+    await ask(page, 'plan my week');
+    await page.waitForSelector('.tool-pane .week-stats', { timeout: 60000 });
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector('.tool-pane .week-stats')).gridTemplateColumns.split(' ').length === 2), 'two stats to a row');
+    await page.click('.tool-pane button[aria-label="Close Plan my week"]');
+    await gone(page);
+    await ask(page, 'revise it to add a summary');
+    await page.waitForFunction(() => /notes are updated/.test(document.querySelector('.chat-home-thread')?.textContent || ''), null, { timeout: 30000 });
+    expect((await page.locator('.tool-card-title').last().textContent()).trim() === 'Outline · Exam 3 review', 'the edited Outline is named: ' + await page.locator('.tool-card-title').last().textContent());
+    state.tutor.active_guide_id = null;
+    await context.close();
+    // The rail's picker counts a guide's cards as cards.
+    const second = await session(browser);
+    second.state.tutor.active_guide_id = null;
+    await openChat(second.page);
+    await second.page.click('.c-rail a[aria-label="Flashcards"]');
+    await settled(second.page);
+    const meta = await second.page.locator('.tool-pane-picker-meta').first().textContent().catch(() => '');
+    expect(/^\d+ cards?$/.test(meta.trim()), 'picker counts cards: ' + meta);
+    expect(!problems.length && !second.problems.length, 'page errors: ' + [...problems, ...second.problems].join(' | '));
+    await second.context.close();
+  });
+
+  for (const theme of ['light', 'dark']) {
+    await check(`${theme}: the divider's grip reads at 3:1 or better and its target is 24px wide`, async () => {
+      const { context, page } = await session(browser, { theme });
+      await openChat(page);
+      await ask(page, 'quiz me');
+      await settled(page);
+      const ratio = await gripContrast(page);
+      expect(ratio >= 3, `grip contrast ${ratio.toFixed(2)}:1`);
+      const d = await box(page, '.tool-pane-divider');
+      const hits = await page.evaluate(({ x, y, w, h }) => [x - 5, x + w + 5].map(px => document.elementFromPoint(px, y + h / 2)?.classList.contains('tool-pane-divider')), d);
+      expect(hits.every(Boolean), 'the divider answers 6px out on either side: ' + hits);
+      expect(Math.round(d.w) === 12, 'the gap stays 12px');
       await context.close();
     });
   }

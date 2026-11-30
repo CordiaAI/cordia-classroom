@@ -230,35 +230,20 @@ export default function FlashcardViewer({
     ? { transform: `translateX(${drag.leaving === 'right' ? 130 : -130}%) rotate(${drag.leaving === 'right' ? 18 : -18}deg)`, opacity: 0, transition: `transform ${FLY_MS}ms ease-in, opacity ${FLY_MS}ms ease-in` }
     : drag.active ? { transform: `translate(${drag.dx}px, ${drag.dy}px) rotate(${drag.dx / 18}deg)`, transition: 'none' } : undefined;
 
-  // The set's tools. On the page they sit in a glass bar with Back and the title; in the chat's tool pane, whose
-  // header names the set and counts the cards, they sit between the two tallies instead of a strip of their own.
-  const tools = (
-    <>
-      <button type="button" className="c-icon-btn" onClick={toggleShuffle} aria-label="Shuffle" aria-pressed={shuffleOn} title={shuffleOn ? 'Shuffle is on' : 'Shuffle is off'} disabled={done}><Shuffle size={20} strokeWidth={1.75} aria-hidden="true" /></button>
-      {onToggleStar && (
-        <button type="button" className={'c-icon-btn c-star' + (starred ? ' is-starred' : '')} onClick={onToggleStar} aria-pressed={Boolean(starred)} aria-label={starred ? 'Unstar' : 'Star'}>
-          <Star size={20} strokeWidth={1.75} aria-hidden="true" fill={starred ? 'currentColor' : 'none'} />
-        </button>
-      )}
-      {onEdit && <button type="button" className="c-icon-btn" onClick={onEdit} aria-label="Edit"><Pencil size={20} strokeWidth={1.75} aria-hidden="true" /></button>}
-      <button type="button" className="c-btn c-btn--quiet fc-ask" onClick={() => card && askAboutCard(card, guideId)} disabled={done} aria-label="Ask about this card">
-        <MessageCircle size={20} strokeWidth={1.75} aria-hidden="true" /><span className="fc-ask-label">Ask</span>
-      </button>
-    </>
-  );
-  const learningTally = <span className="fc-count is-learning" title="Still learning"><span className="fc-count-label">Still learning</span><strong key={'l' + bump.learning} className={bump.learning ? 'is-bumped' : ''} aria-label={`Still learning: ${learning}`}>{learning}</strong></span>;
-  const knowTally = <span className="fc-count is-know" title="Know"><strong key={'k' + bump.know} className={bump.know ? 'is-bumped' : ''} aria-label={`Know: ${known.length}`}>{known.length}</strong><span className="fc-count-label">Know</span></span>;
+  // The set's tools (SetTools below): on the page in a glass bar with Back and the title; in the chat's tool pane,
+  // whose header names the set and counts the cards, between the two tallies instead of a strip of their own.
+  const tools = { shuffleOn, done, starred, onToggleStar, onEdit, onShuffle: toggleShuffle, onAsk: () => card && askAboutCard(card, guideId) };
 
   return (
-    <div className="fc">
+    <div className={'fc' + (inPane ? ' is-in-pane' : '')}>
       {!inPane && (
         <div className="c-glass fc-bar" role="toolbar" aria-label="Flashcards">
           <button type="button" className="c-icon-btn" onClick={onBack} aria-label="Back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>
           <span className="fc-name c-truncate">{title}</span>
-          {tools}
+          <SetTools {...tools} />
         </div>
       )}
-      {inPane && done && <div className="fc-tools" role="toolbar" aria-label="Flashcards">{tools}</div>}
+      {inPane && done && <div className="fc-tools is-end" role="toolbar" aria-label="Flashcards"><SetTools {...tools} /></div>}
 
       {done ? (
         <SessionFinish
@@ -279,20 +264,16 @@ export default function FlashcardViewer({
         </SessionFinish>
       ) : (
         <>
-          {inPane ? (
-            <div className="fc-progress">
-              {learningTally}
-              <div className="fc-tools" role="toolbar" aria-label="Flashcards">{tools}</div>
-              {knowTally}
-            </div>
-          ) : (
-            <div className="fc-progress">
-              {learningTally}
-              <div className="c-bar" role="progressbar" aria-label="Progress" aria-valuemin={0} aria-valuemax={total} aria-valuenow={known.length}><span style={{ width: `${(known.length / total) * 100}%` }} /></div>
-              <span className="c-meta">{position} / {total}</span>
-              {knowTally}
-            </div>
-          )}
+          <div className="fc-progress">
+            <span className="fc-count is-learning" title="Still learning"><span className="fc-count-label">Still learning</span><strong key={'l' + bump.learning} className={bump.learning ? 'is-bumped' : ''} aria-label={`Still learning: ${learning}`}>{learning}</strong></span>
+            {inPane ? <div className="fc-tools" role="toolbar" aria-label="Flashcards"><SetTools {...tools} /></div> : (
+              <>
+                <div className="c-bar" role="progressbar" aria-label="Progress" aria-valuemin={0} aria-valuemax={total} aria-valuenow={known.length}><span style={{ width: `${(known.length / total) * 100}%` }} /></div>
+                <span className="c-meta">{position} / {total}</span>
+              </>
+            )}
+            <span className="fc-count is-know" title="Know"><strong key={'k' + bump.know} className={bump.know ? 'is-bumped' : ''} aria-label={`Know: ${known.length}`}>{known.length}</strong><span className="fc-count-label">Know</span></span>
+          </div>
           <div className="fc-deck">
             {/* A new key per card, so a swiped card's position never carries over to the next. */}
             <div key={`${current}-${queue.length}-${known.length}`} className="fc-top" style={cardStyle}>
@@ -345,7 +326,7 @@ export default function FlashcardViewer({
         .fc-bar { position: sticky; top: calc(var(--bar-h) + 12px); z-index: 20; display: flex; align-items: center; gap: 4px; padding: 6px; border-radius:var(--r-pill); }
         .fc-name { flex: 1; min-width: 0; padding: 0 8px; font:600 1.0625rem/1.15 var(--font-sans); }
         .fc-tools { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; }
-        .fc > .fc-tools { justify-content: flex-end; }
+        .fc-tools.is-end { justify-content: flex-end; }
         .fc-progress { display: flex; align-items: center; gap: 12px; }
         .fc-progress .c-bar { flex: 1; }
         .fc-count { display: inline-flex; align-items: center; gap: 8px; font: 500 var(--fs-13)/1 var(--font-sans); color: var(--muted); }
@@ -359,6 +340,9 @@ export default function FlashcardViewer({
         @keyframes fc-in { from { opacity: 0; } }
         .fc-card { position: relative; min-height: 340px; perspective: 1400px; cursor: grab; border-radius:var(--r-card); user-select: none; -webkit-user-select: none; }
         .fc-card:active { cursor: grabbing; }
+        /* In the chat's tool pane on a short window the card gives up a little height, so Flip and the hint
+           under it stay in view. */
+        .is-in-pane .fc-card { min-height: clamp(260px, calc(100dvh - 320px), 340px); }
         /* A light sheen sweeps across the card as it turns. */
         .fc-face::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: linear-gradient(115deg, transparent 38%, var(--sheen) 50%, transparent 62%) no-repeat; background-size: 260% 100%; background-position: 130% 0; transition: background-position 700ms var(--ease); }
         .is-flipped .fc-face::after { background-position: -40% 0; }
@@ -378,8 +362,6 @@ export default function FlashcardViewer({
         .fc-actions { display: flex; justify-content: center; gap: 12px; }
         .fc-actions :global(.c-btn) { min-width: 150px; }
         @media (max-width: 767px) {
-          .fc-ask { padding: 0 10px; }
-          .fc-ask-label { display: none; }
           .fc-card { min-height: 300px; }
           .fc-actions :global(.c-btn) { flex: 1; min-width: 0; }
           .fc-count-label { display: none; }
@@ -395,6 +377,30 @@ export default function FlashcardViewer({
         }
       `}</style>
     </div>
+  );
+}
+
+// Shuffle, Star, Edit and Ask about this card.
+function SetTools({ shuffleOn, done, starred, onToggleStar, onEdit, onShuffle, onAsk }) {
+  return (
+    <>
+      <button type="button" className="c-icon-btn" onClick={onShuffle} aria-label="Shuffle" aria-pressed={shuffleOn} title={shuffleOn ? 'Shuffle is on' : 'Shuffle is off'} disabled={done}><Shuffle size={20} strokeWidth={1.75} aria-hidden="true" /></button>
+      {onToggleStar && (
+        <button type="button" className={'c-icon-btn c-star' + (starred ? ' is-starred' : '')} onClick={onToggleStar} aria-pressed={Boolean(starred)} aria-label={starred ? 'Unstar' : 'Star'}>
+          <Star size={20} strokeWidth={1.75} aria-hidden="true" fill={starred ? 'currentColor' : 'none'} />
+        </button>
+      )}
+      {onEdit && <button type="button" className="c-icon-btn" onClick={onEdit} aria-label="Edit"><Pencil size={20} strokeWidth={1.75} aria-hidden="true" /></button>}
+      <button type="button" className="c-btn c-btn--quiet fc-ask" onClick={onAsk} disabled={done} aria-label="Ask about this card">
+        <MessageCircle size={20} strokeWidth={1.75} aria-hidden="true" /><span className="fc-ask-label">Ask</span>
+      </button>
+      <style jsx>{`
+        @media (max-width: 767px) {
+          .fc-ask { padding: 0 10px; }
+          .fc-ask-label { display: none; }
+        }
+      `}</style>
+    </>
   );
 }
 
