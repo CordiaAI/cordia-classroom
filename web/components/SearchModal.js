@@ -136,7 +136,7 @@ export default function SearchModal({ onClose, instant = false }) {
     const recentNotes = (library?.notes || []).slice(0, 2).map(note => ({ key: 'n' + note.id, kind: 'recent', icon: NotebookPen, title: note.title || 'Untitled', href: '/smartnotes?id=' + note.id }));
     const recent = uniqueRows([...recentRows, ...recentNotes, ...JUMPS]);
     if (!q) return { recent, answered: [], publicOnly: [] };
-    const settings = matchesMakeItYours(lower) ? [MAKE_IT_YOURS] : [];
+    const settings = matchesMakeItYours(q) ? [MAKE_IT_YOURS] : [];
     const publicGuides = publicHits.q === q ? publicHits.guides : [];
     // Every guide in the library is the student's own, so none of them shows again under Public sets.
     const publicFor = rows => publicSetRows(publicGuides, q, ownedGuideIds(library?.guides, rows));

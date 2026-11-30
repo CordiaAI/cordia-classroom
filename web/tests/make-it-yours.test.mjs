@@ -89,8 +89,8 @@ test('the sheet opens from the account menus, Settings and Search, in both navig
   assert.match(search, /matchesMakeItYours\(q\)/);
   assert.match(search, /openMakeItYours\(openerRef\.current\)/);
   // The student's own matches come first; the sheet follows them, before public sets.
-  assert.match(search, /\[\.\.\.found, \.\.\.settings, \.\.\.more\]/);
-  assert.match(search, /\[\.\.\.guides, \.\.\.cards, \.\.\.notes, \.\.\.settings, \.\.\.more\]/);
+  assert.match(search, /\[\.\.\.answer\.found, \.\.\.settings, \.\.\.publicFor\(answer\.found\)\]/);
+  assert.match(search, /\[\.\.\.guides, \.\.\.cards, \.\.\.notes, \.\.\.settings, \.\.\.publicFor\(\[\.\.\.guides, \.\.\.cards\]\)\]/);
   const settings = await source('pages/settings.js');
   assert.match(settings, /openMakeItYours\(event\.currentTarget\)/);
   // Mounted in the signed-in Layout, outside the new-shell switch, so every student gets it at every width.
