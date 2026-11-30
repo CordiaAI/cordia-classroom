@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
 from main import app
+from services.llm import ToolRequest
 
 
 class TutorContractTests(unittest.TestCase):
@@ -338,8 +339,9 @@ class TutorContractTests(unittest.TestCase):
     @patch("routers.chat.record")
     @patch("routers.chat.require", return_value={"used": 0})
     @patch("routers.chat.generate_practice_guide", return_value="Q1: Apply mitosis.\nA1: Cell division.")
+    @patch("routers.chat.answer_question", return_value=ToolRequest("practice", {"topic": ""}))
     @patch("routers.chat.get_user_id", return_value="student-1")
-    def test_tutor_creates_practice_guide_in_source_class(self, _auth, _generate, _usage, record, _guidance):
+    def test_tutor_creates_practice_guide_in_source_class(self, _auth, model, _generate, _usage, record, _guidance):
         created = {
             "id": "22222222-2222-4222-8222-222222222222",
             "title": "Biology — Practice Problems",
@@ -355,6 +357,9 @@ class TutorContractTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["action"], "created_guide")
+        # The Tutor model decided (its practice tool), and the reply says what it made before anything else.
+        self.assertEqual([tool["function"]["name"] for tool in model.call_args.kwargs["tools"]], ["practice"])
+        self.assertTrue(response.json()["answer"].startswith("Making practice problems on Biology. Starting now.\n\n"))
         payload = table.insert.call_args.args[0]
         self.assertEqual(payload["folder_id"], "folder-1")
         self.assertEqual(payload["source_guide_id"], self.guide_id)
@@ -368,8 +373,9 @@ class TutorContractTests(unittest.TestCase):
     @patch("routers.chat.record")
     @patch("routers.chat.require", return_value={"used": 0})
     @patch("routers.chat.generate_practice_guide", return_value="Q1: Apply recursion.\nA1: Use a base case.")
+    @patch("routers.chat.answer_question", return_value=ToolRequest("practice", {"topic": "recursion"}))
     @patch("routers.chat.get_user_id", return_value="student-1")
-    def test_tutor_creates_practice_guide_from_owned_smartnote(self, _auth, generate, _usage, _record, _guidance):
+    def test_tutor_creates_practice_guide_from_owned_smartnote(self, _auth, _model, generate, _usage, _record, _guidance):
         note_id = "33333333-3333-4333-8333-333333333333"
         note_table = MagicMock()
         note_table.select.return_value = note_table

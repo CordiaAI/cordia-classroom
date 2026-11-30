@@ -112,6 +112,9 @@ class ChatRequest(BaseModel):
     # The web app's voice mode: the reply is written to be heard (routers/chat.py VOICE_REPLY_STYLE).
     # The same endpoint, models, skills and limits; the extension never sends it.
     voice: bool = False
+    # A Tutor tool the student asked for with a button (a study plan's "Build the Learn set"): it runs without
+    # asking the model (routers/chat._run_tool). Typed messages never send it; the extension never does.
+    tool: Optional[Literal["build_guide", "practice"]] = None
 
     @field_validator("mode")
     @classmethod
