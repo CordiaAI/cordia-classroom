@@ -74,6 +74,15 @@ const noSideScroll = page => page.evaluate(() => document.documentElement.scroll
         await ask(page, 'I need practice problems on heart failure, digoxin and diuretics');
         await page.waitForFunction(text => [...document.querySelectorAll('.tutor-thinking .tutor-line:not(.is-out)')].some(item => item.textContent === text), CONFIRM, { timeout: 6000 });
         await page.waitForTimeout(700);  // past the line's own fade in
+        // Shown whole at every width, "Starting now." included (never cut to two lines), and the row stays put.
+        const whole = () => page.$$eval('.tutor-thinking .tutor-line:not(.is-out)', items => items.map(item => ({
+          text: item.textContent, cut: item.scrollHeight > item.clientHeight + 1, row: Math.round(item.parentElement.getBoundingClientRect().height),
+        })).find(item => item.text.endsWith('Starting now.')));
+        const seen = await whole();
+        expect(seen && !seen.cut, `the confirm line is cut off: ${JSON.stringify(seen)}`);
+        await page.waitForTimeout(1200);
+        const later = await whole();
+        expect(!later || later.row === seen.row, `the row moved: ${seen.row}px then ${later && later.row}px`);
         await shot(page, `${theme}-${size}-1-building`);
         await page.waitForSelector('.tutor-thinking', { state: 'detached', timeout: 8000 });
         const first = await page.$$eval('.cordia-tutor-message.ai .cordia-tutor-answer p', items => items[items.length - 2]?.textContent);
