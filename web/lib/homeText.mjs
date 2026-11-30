@@ -55,6 +55,30 @@ const YEAR_WORDS = new Set(['OF', 'IN', 'FY', 'AY', 'CY', 'SY', 'CLASS', 'YEAR',
   'AUG', 'AUGUST', 'SEP', 'SEPT', 'SEPTEMBER', 'OCT', 'OCTOBER', 'NOV', 'NOVEMBER', 'DEC', 'DECEMBER']);
 const LEADING_WORDS = new Set(['TO', 'OF', 'AND', 'THE', 'FOR', 'IN', 'ON', 'AT', 'A', 'AN', 'INTRO', 'INTRODUCTION']);
 
+// The department and level written in text, in order ("MUL 101 MUL-101-102" -> MUL 101, MUL 101), each with
+// the whole code as written (code: "MUL-101-102", section and all) and left out when the words before the
+// number are a term, a section word, a month or a year word (the rules above).
+function* courseNumbers(text) {
+  const pattern = /\b([A-Z]{2,5}[\s_-]+[A-Z]{2,5}|[A-Za-z]{2,5})[\s_-]*(\d{3,4}[A-Za-z]?)((?:-\d{1,3})*)\b/g;
+  for (const { 0: code, 1: dept, 2: level, index } of text.matchAll(pattern)) {
+    const parts = dept.split(/[\s_-]+/);
+    while (parts.length > 1 && LEADING_WORDS.has(parts[0].toUpperCase())) parts.shift();
+    if (parts.some(part => TERMS.has(part.toUpperCase()) || NOT_DEPARTMENTS.has(part.toUpperCase()))) continue;
+    if (/^(19|20)\d\d$/.test(level)) {
+      const before = text.slice(0, index).match(/([A-Za-z]+)[\s_-]*$/)?.[1]?.toUpperCase();
+      if (parts.some(part => YEAR_WORDS.has(part.toUpperCase())) || TERMS.has(before) || YEAR_WORDS.has(before)) continue;
+    }
+    yield { parts, level, code };
+  }
+}
+
+// Every course code written in a name, whole and as written ("MUL 101 MUL-101-102: Introduction to Music"
+// -> ["MUL 101", "MUL-101-102"]): no code is cut down to its department and level, so "BUS-210-004" is
+// not "BUS 210". [] for a class named only in words.
+export function courseCodes(text) {
+  return [...courseNumbers(String(text || ''))].map(found => found.code);
+}
+
 // "EH-102-136" or "MUL 101 MUL-101-102: Introduction to Music" -> "EH 102", "MUL 101"; "Art History
 // 210 (ART HIST 210)" -> "ART HIST 210": the department (one word, or two in capitals) and level, the
 // way students name a class. A class named only in words keeps its name, cut at a dash, a colon, a
@@ -65,25 +89,8 @@ const LEADING_WORDS = new Set(['TO', 'OF', 'AND', 'THE', 'FOR', 'IN', 'ON', 'AT'
 // of 2025", "Spring ECE 2035"): then it is a year and the label says "your".
 export function classShort(course) {
   const text = String(course || '').trim();
-  const pattern = /\b([A-Z]{2,5}[\s_-]+[A-Z]{2,5}|[A-Za-z]{2,5})[\s_-]*(\d{3,4}[A-Za-z]?)\b/g;
-  for (const { 1: dept, 2: level, index } of text.matchAll(pattern)) {
-    const parts = dept.split(/[\s_-]+/);
-    while (parts.length > 1 && LEADING_WORDS.has(parts[0].toUpperCase())) parts.shift();
-    if (parts.some(part => TERMS.has(part.toUpperCase()) || NOT_DEPARTMENTS.has(part.toUpperCase()))) continue;
-    if (/^(19|20)\d\d$/.test(level)) {
-      const before = text.slice(0, index).match(/([A-Za-z]+)[\s_-]*$/)?.[1]?.toUpperCase();
-      if (parts.some(part => YEAR_WORDS.has(part.toUpperCase())) || TERMS.has(before) || YEAR_WORDS.has(before)) continue;
-    }
-    return `${parts.join(' ').toUpperCase()} ${level.toUpperCase()}`;
-  }
-  const { name, named } = wordsName(text);
-  return named ? shorten(name, 28) : '';
-}
-
-// A class named only in words, without its term, section or anything after a dash, colon or bracket
-// ("SP25 Adult Health I: Spring" -> "Adult Health I"); named says whether it reads as a class name.
-function wordsName(value) {
-  const name = String(value || '')
+  for (const { parts, level } of courseNumbers(text)) return `${parts.join(' ').toUpperCase()} ${level.toUpperCase()}`;
+  const name = text
     .replace(/^\s*(?:(?:spring|summer|fall|winter|spr|sum|fal|win|sp|su|fa|wi)\s*['’]?\d{2,4}|(?:19|20)\d\d(?:\d\d)?)\b[\s,.:-]*/i, '')
     .replace(/^\s*(?:sec|section|lab|week|unit|group|cohort)\b\s*\d*[\s,.:–—-]*/i, '')
     .replace(/\s+[–—-]\s+.*$/, '')
@@ -93,56 +100,7 @@ function wordsName(value) {
     .trim();
   const words = name.split(/\s+/).filter(Boolean);
   const named = /[a-z]/.test(name) && !/\b(?:19|20)\d\d\b/.test(name) && !NOT_DEPARTMENTS.has(words[0]?.toUpperCase()) && (words.length > 1 || /^[A-Za-z]{5,}$/.test(name));
-  return { name, named };
-}
-
-// A term or a section, and nothing else: "Fall 2026", "Spring '26", "SP25", "2026FA", "Section 02",
-// "Sec 2", "Section B", or a section number with a leading zero ("02", "001"). A bare year ("2035") or
-// number ("2", "101") is a course level, not a section ("Spanish - 2", "Biology - 101"), and a short
-// code ("L1") could be anything, so none of those is one.
-const TERM_WORD = String.raw`(?:spring|summer|fall|winter|spr|sum|fal|win|sp|su|fa|wi)`;
-const TERM = String.raw`(?:${TERM_WORD}\s*['\u2019]?\s*(?:19|20)?\d{2}|(?:19|20)\d{2}\s*${TERM_WORD})`;
-const SECTION = String.raw`(?:sec|sect|section)\.?\s*#?\s*(?:\d{1,3}[a-z]?|[a-z])`;
-const ONLY_TERM_OR_SECTION = new RegExp(String.raw`^(?:${TERM}|${SECTION}|0\d{1,2})$`, 'i');
-const isTermOrSection = text => text.split(/\s*[,;/&]\s*|\s+and\s+/i).every(part => ONLY_TERM_OR_SECTION.test(part.trim()));
-const LEADING_TERM = new RegExp(String.raw`^(?:${TERM}|${SECTION})\b[\s,.:\u2013\u2014-]*`, 'i');
-// What can end a name, with the part to look at: a bracket, a dash or a colon, or just a space.
-const TAILS = [
-  /\s*[(\[]\s*([^()\[\]]*?)\s*[)\]]\s*$/,
-  /(?:\s[\u2013\u2014-]\s|\s*:\s*)((?:(?!\s[\u2013\u2014-]\s|:)[^()\[\]])*?)\s*$/,
-  new RegExp(String.raw`\s+((?:${SECTION}|${TERM}))$`, 'i'),
-];
-
-// Takes a term or a section off the end of a name, one at a time, and off the front: "Calculus II:
-// Section 2" -> "Calculus II", "Business Ethics (Section 02)" -> "Business Ethics", "SP25 Adult Health
-// II" -> "Adult Health II". Only those: anything else after a dash, colon or bracket ("Biology - Lab",
-// "Art History: Renaissance", "Nursing (Pharmacology)") is part of the name and stays.
-function withoutTerms(text) {
-  let name = text.replace(/\s+/g, ' ').trim();
-  for (let round = 0; round < 8; round += 1) {
-    const before = name;
-    name = name.replace(LEADING_TERM, '').replace(/^[\s:\u2013\u2014,.-]+/, '').replace(/\(\s*\)|\[\s*\]/g, ' ').replace(/\s+/g, ' ').replace(/[\s,;:\u2013\u2014-]+$/, '').trim();
-    for (const pattern of TAILS) {
-      const match = name.match(pattern);
-      if (match && (!match[1] || isTermOrSection(match[1]))) { name = name.slice(0, match.index).replace(/[\s,;:\u2013\u2014-]+$/, ''); break; }
-    }
-    if (name === before) break;
-  }
-  return name;
-}
-
-// A class's name in words alone, whole (not cut for a label), for telling two classes apart: "Calculus
-// I" is not "Calculus II", "Biology - Lab" is not "Biology - Lecture", "Nursing" is not "Nursing -
-// Pharmacology". A course code in the text is left out ("MATH 101 Calculus I" -> "Calculus I"); a
-// term or a section ("Section 02", "SP25", "Fall 2026") is left out and nothing else is; '' when
-// nothing in it reads as a name.
-export function classNameWords(value) {
-  // Only a real course code goes: "Lab 101" and "Week 5" are words of the name, not a department.
-  const bare = String(value || '').replace(/\b([A-Za-z]{2,5})[\s_-]*\d{3,4}[A-Za-z]?(?:[-_]\d{1,3})?\b/g, (code, dept) => (NOT_DEPARTMENTS.has(dept.toUpperCase()) ? code : ' ')).replace(/^[\s:\u2013\u2014,.-]+/, '');
-  const name = withoutTerms(bare);
-  const words = name.split(/\s+/).filter(Boolean);
-  const named = /[a-z]/i.test(name) && !/\b(?:19|20)\d\d\b/.test(name) && !NOT_DEPARTMENTS.has(words[0]?.toUpperCase()) && (words.length > 1 || /^[A-Za-z]{5,}$/.test(name));
-  return named ? name : '';
+  return named ? shorten(name, 28) : '';
 }
 
 // A leading id Canvas puts on an assignment ("A05", "A07AA", "HW3", "PA3"), and a section code

@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  DEADLINE_DAYS, WEAK_DAYS, classDeadlines, classWords, courseCode, dayDiff, dayPart, firstName, greeting, headlineSeed, homeHeadlineFor,
+  DEADLINE_DAYS, WEAK_DAYS, canvasCourse, classDeadlines, classIdentity, classWords, codeKey, courseCode, dayDiff, dayPart, firstName, greeting, headlineSeed, homeHeadlineFor,
   assignmentName, nextHeadlineChange, sameClass, seedOf, shortenName, topicName, weakFromGuide, weakIdea,
 } from '../lib/homeHeadline.mjs';
 import { planTitle } from '../lib/homeText.mjs';
@@ -280,61 +280,80 @@ test('class words: the picker\'s name, or its code when the name is long or miss
   assert.equal(dayDiff('2026-03-07', '2026-03-09'), 2, 'across the clocks changing');
 });
 
-test('Canvas courses are matched to classes by course code, or by name for a class named in words', () => {
-  assert.equal(sameClass('MUL-101-102', 'MUL 101 MUL-101-102: Introduction to Music'), true);
-  assert.equal(sameClass('BUS-210-004', 'Business Ethics'), false);
-  assert.equal(sameClass('BUS 210', 'BUS 210'), true);
-  assert.equal(sameClass('BIO-101-002', 'BIO 1010'), false, 'one number off is another class');
-  assert.equal(sameClass('Introduction to Music', 'Introduction to Music'), true);
-  // Classes named only in words are the same class when the names are, not when one holds the other.
-  for (const [course, name] of [['Calculus I', 'Calculus II'], ['Calculus II', 'Calculus I'], ['Adult Health I', 'Adult Health II'], ['Spanish I', 'Spanish II'],
-    ['History', 'Art History'], ['Art History', 'History'], ['Chemistry', 'Organic Chemistry'], ['Organic Chemistry', 'Chemistry'], ['Ethics', 'Business Ethics'], ['Business Ethics', 'Ethics'],
-    ['Nursing Pharmacology', 'Nursing'], ['Biology Lab', 'Biology'], ['Introduction to Music Theory II', 'Introduction to Music']]) {
-    assert.equal(sameClass(course, name), false, `${course} is not ${name}`);
-  }
-  for (const [course, name] of [['Calculus I', 'Calculus I'], ['calculus i', 'Calculus I'], ['Adult Health II', 'SP25 Adult Health II'], ['Business Ethics', 'Business Ethics (Section 02)']]) {
-    assert.equal(sameClass(course, name), true, `${course} is ${name}`);
-  }
-  // Round 2: what comes after a dash, a colon or a bracket is part of the name unless it is a term or
-  // a section. A wrong match puts one class's deadline under another, so when in doubt: no match.
-  const PAIRS = [
-    // Different classes that share a stem.
-    ['Biology - Lab', 'Biology - Lecture', false], ['Biology (Lab)', 'Biology (Lecture)', false], ['Biology [Lab]', 'Biology [Lecture]', false],
-    ['Art History: Renaissance', 'Art History: Modern', false], ['Art History', 'Art History: Renaissance to Modern', false],
-    ['Nursing - Pharmacology', 'Nursing - Fundamentals', false], ['Nursing', 'Nursing - Pharmacology', false], ['Nursing: Pharmacology', 'Nursing', false],
-    ['Business Law - Contracts', 'Business Law - Torts', false], ['English Literature: Victorian', 'English Literature: Modern', false],
-    ['Computer Science - Data Structures', 'Computer Science - Algorithms', false], ['Chemistry (Organic)', 'Chemistry (Inorganic)', false],
-    ['Spanish - 1', 'Spanish - 2', false], ['Anatomy and Physiology I - Lab', 'Anatomy and Physiology I - Lecture', false],
-    ['Psychology - Section 2: Abnormal', 'Psychology - Section 2: Social', false], ['Calculus I', 'Calculus II', false],
-    ['Nursing - Lab 101', 'Nursing', false], ['Biology Lab 101', 'Biology Lab 102', false], ['Biology - 101', 'Biology - 102', false], ['Biology - 2035', 'Biology - 2036', false], ['Biology - Fall 2026 - Lab', 'Biology - Fall 2026 - Lecture', false],
-    // The same class, with a term or a section the other leaves out.
-    ['Calculus II: Section 2', 'Calculus II', true], ['Business Ethics (Section 02)', 'Business Ethics', true], ['Business Ethics', 'Business Ethics (Sec 2)', true],
-    ['SP25 Adult Health II', 'Adult Health II', true], ['Adult Health II - Fall 2026', 'Adult Health II', true], ['Biology 2026FA', 'Biology', true],
-    ['Biology - Lab (Section 3)', 'Biology - Lab', true], ['Art History: Fall 2026, Section 2', 'Art History', true], ['Nursing Pharmacology - 02', 'Nursing Pharmacology', true],
-    ['Calculus II: Section 2 - Fall 2026', 'Calculus II (SP25)', true], ['Biology - Lab - Section 2', 'Biology - Lab', true],
-    ['Art History: Renaissance', 'Art History: Renaissance (Spring 2026)', true], ['Introduction to Music', 'MUL 101 MUL-101-102: Introduction to Music', true],
-  ];
-  assert.ok(PAIRS.length >= 15);
-  for (const [course, name, same] of PAIRS) {
-    assert.equal(sameClass(course, name), same, `${course} / ${name} should be ${same}`);
-    assert.equal(sameClass(name, course), same, `${name} / ${course} should be ${same}`);
-  }
-  // A code on one side only: the words left once the code is out must be the same.
-  assert.equal(sameClass('Calculus I', 'MATH 101 Calculus I'), true);
-  assert.equal(sameClass('Calculus I', 'MATH 102 Calculus II'), false);
-  assert.equal(sameClass('Introduction to Music', 'MUL 101 MUL-101-102: Introduction to Music'), true);
-  assert.equal(sameClass('BIO-101-002', 'Biology'), false);
-  assert.equal(sameClass('', 'Business Ethics'), false);
+// A Canvas item is a class's by its Canvas course id or its exact course code, and by nothing else
+// (Jude's decision: a wrong class in the headline is worse than none).
+const ITEM_LINK = 'https://school.instructure.com/courses/4411/assignments/9';
+const MUSIC = classIdentity({ name: 'MUL 101 MUL-101-102: Introduction to Music', class_id: 'c-mus' },
+  [{ id: 4411, code: 'MUL-101-102', class_id: 'c-mus' }, { id: 5522, code: 'BUS-210-004', class_id: 'c-bus' }], 'school.instructure.com');
+
+test('a class is told from a Canvas item by the Canvas course id or the exact course code, nothing else', () => {
+  // Canvas course id: the course imported into the class, through the link on the item.
+  assert.equal(sameClass({ url: ITEM_LINK, course: 'something else' }, MUSIC), true);
+  assert.equal(sameClass({ url: 'https://school.instructure.com/courses/5522/assignments/9' }, MUSIC), false, 'another course of the same school');
+  assert.equal(sameClass({ url: 'https://other.instructure.com/courses/4411/assignments/9' }, MUSIC), false, 'the same number at another Canvas');
+  assert.equal(sameClass({ url: 'https://school.instructure.com/courses/44110/assignments/9' }, MUSIC), false, 'one digit more is another course');
+  assert.equal(sameClass({ url: 'https://school.instructure.com/calendar?event=4411' }, MUSIC), false);
+  assert.equal(sameClass({ url: ITEM_LINK }, classIdentity({ name: 'Music', class_id: 'c-other' }, [{ id: 4411, class_id: 'c-mus' }])), false, 'a class with no Canvas course is not that course');
+  assert.equal(sameClass({ url: ITEM_LINK }, classIdentity({ name: 'Music' }, [{ id: 4411, class_id: null }])), false);
+  // Exact course code: only case, spaces and hyphens are set aside.
+  const NUR = classIdentity({ name: 'NUR 220: Adult Health' });
+  for (const course of ['NUR 220', 'nur-220', 'NUR220', 'Nur  220', ' NUR-220 ']) assert.equal(sameClass({ course }, NUR), true, `${course} is NUR 220`);
+  for (const course of ['NUR 2200', 'NUR 22', 'NUR 220L', 'NUR-220-01', 'NUR 210', 'NU 220', 'NUR 220 Adult Health', 'Adult Health', '', undefined]) assert.equal(sameClass({ course }, NUR), false, `${course} is not NUR 220`);
+  // Every code written in the class's name is one of its codes, whole; so is the code Canvas gives its course.
+  assert.deepEqual(MUSIC.codes, ['mul101', 'mul101102']);
+  assert.equal(sameClass({ course: 'MUL-101-102' }, MUSIC), true);
+  assert.equal(sameClass({ course: 'mul 101' }, MUSIC), true);
+  assert.equal(sameClass({ course: 'MUL-101-104' }, MUSIC), false, 'another section is another code');
+  assert.equal(sameClass({ course: 'BUS 210' }, classIdentity({ name: 'Business Ethics', class_id: 'c-bus' }, [{ id: 5522, code: 'BUS 210', class_id: 'c-bus' }])), true, 'the code on Canvas\'s course');
+  assert.deepEqual(classIdentity({ name: 'Fall 2026 Biology: Week 5 Lab 101' }).codes, [], 'a term, a week or a lab number is not a code');
+  assert.equal(sameClass({ course: 'BIO-101-002' }, classIdentity({ name: 'BIO 1010' })), false, 'one number off is another class');
+  assert.equal(sameClass({ course: 'BIO-101-002' }, classIdentity({ name: 'Biology' })), false);
+  assert.equal(sameClass({ course: 'BUS-210-004' }, classIdentity({ name: 'BUS 210' })), false, 'a section code is not its department and level');
   assert.equal(sameClass(undefined, undefined), false);
+  assert.equal(sameClass({}, classIdentity({})), false);
+  // The words are never compared: every pair that used to match by name, and every look-alike, is no match.
+  const PAIRS = [
+    ['Calculus I', 'Calculus II'], ['Calculus II', 'Calculus I'], ['Adult Health I', 'Adult Health II'], ['Spanish I', 'Spanish II'],
+    ['History', 'Art History'], ['Chemistry', 'Organic Chemistry'], ['Ethics', 'Business Ethics'], ['Nursing Pharmacology', 'Nursing'], ['Biology Lab', 'Biology'],
+    ['Biology - Lab', 'Biology - Lecture'], ['Biology (Lab)', 'Biology (Lecture)'], ['Art History: Renaissance', 'Art History: Modern'], ['Nursing - Pharmacology', 'Nursing - Fundamentals'],
+    ['Business Law - Contracts', 'Business Law - Torts'], ['Spanish - 1', 'Spanish - 2'], ['Biology Lab 101', 'Biology Lab 102'], ['Biology - 2035', 'Biology - 2036'],
+    // Once the same class, by its words (a term or a section the other leaves out), now not matched.
+    ['Calculus II: Section 2', 'Calculus II'], ['Business Ethics (Section 02)', 'Business Ethics'], ['SP25 Adult Health II', 'Adult Health II'],
+    ['Adult Health II - Fall 2026', 'Adult Health II'], ['Biology 2026FA', 'Biology'], ['Art History: Fall 2026, Section 2', 'Art History'],
+    ['Calculus I', 'MATH 101 Calculus I'], ['Calculus I', 'MATH 102 Calculus II'], ['Introduction to Music', 'MUL 101 MUL-101-102: Introduction to Music'],
+    ['Calculus I', 'Calculus I'], ['calculus i', 'Calculus I'], ['Introduction to Music', 'Introduction to Music'],
+  ];
+  assert.ok(PAIRS.length >= 25);
+  for (const [course, name] of PAIRS) {
+    assert.equal(sameClass({ course }, classIdentity({ name })), false, `${course} / ${name} is no match`);
+    assert.equal(sameClass({ course: name }, classIdentity({ name: course })), false, `${name} / ${course} is no match`);
+  }
+  assert.equal(sameClass({ course: 'MUL-101-102' }, classIdentity({ name: 'MUL 101 MUL-101-102: Introduction to Music' })), true, 'the code written in the name');
+  assert.equal(sameClass({ course: 'BUS 210' }, classIdentity({ name: 'BUS 210' })), true);
+  assert.equal(canvasCourse('https://School.Instructure.com/courses/77/assignments/3')?.id, '77');
+  assert.equal(canvasCourse('javascript:alert(1)//courses/77/'), null);
+  assert.equal(codeKey('NUR 220'), codeKey('nur-220'));
+  assert.equal(codeKey('NUR220'), codeKey('NUR 220'));
+});
+
+test('a class\'s deadlines are the Canvas items in it, soonest first, and never another class\'s', () => {
   const items = [
     { id: 'a', title: 'Essay', course: 'BUS-210-004', due_at: at(20).toISOString() },
     { id: 'b', title: 'Lab', course: 'BIO-101-002', due_at: at(19).toISOString() },
-    { id: 'c', title: 'Quiz', course: 'BUS-210-004', due_at: at(19).toISOString(), all_day: true },
-    { id: 'd', title: 'Old', course: 'BUS-210-004', due_at: at(10).toISOString() },
+    { id: 'c', title: 'Quiz', course: 'BUS 210', due_at: at(19).toISOString(), all_day: true },
+    { id: 'd', title: 'Old', course: 'BUS-210', due_at: at(10).toISOString() },
+    { id: 'e', title: 'Read', course: 'Business Ethics', due_at: at(19).toISOString(), url: 'https://school.instructure.com/courses/5522/assignments/1' },
+    { id: 'f', title: 'Report', course: 'Introduction to Music', due_at: at(19).toISOString(), url: 'https://school.instructure.com/courses/4411/assignments/2' },
   ];
-  assert.deepEqual(classDeadlines('BUS 210', items, NOW).map(item => item.id), ['c', 'a'], 'soonest first, past ones left out');
-  assert.equal(classDeadlines('BUS 210', items, NOW)[0].all_day, true);
-  assert.deepEqual(classDeadlines('Chemistry', items, NOW), []);
+  const bus = classIdentity({ name: 'BUS 210 Business Ethics', class_id: 'c-bus' }, [{ id: 5522, code: 'BUS-210-004', class_id: 'c-bus' }], 'school.instructure.com');
+  assert.deepEqual(classDeadlines(bus, items, NOW).map(item => item.id), ['c', 'e', 'a'], 'by code or by Canvas id, soonest first, past ones left out');
+  assert.equal(classDeadlines(bus, items, NOW)[0].all_day, true);
+  assert.deepEqual(classDeadlines(classIdentity({ name: 'Chemistry' }), items, NOW), [], 'a class that matches nothing has no deadlines');
+  assert.deepEqual(classDeadlines(classIdentity({ name: 'Business Ethics' }), items, NOW), [], 'its name alone matches nothing');
+  // Nothing matches: the headline is the plain class line, never another class's deadline.
+  const none = homeHeadlineFor({ pick: BUS, info: { deadlines: classDeadlines(classIdentity({ name: 'Business Ethics' }), items, NOW) }, now: NOW });
+  assert.equal(none.kind, 'class');
+  assert.doesNotMatch(none.title + none.line, /due/i);
 });
 
 test('a course code the title already starts with is not said twice', () => {
@@ -479,4 +498,19 @@ test('round 2: the old copy leaves when its animation ends, with a timer only as
   assert.match(hero, /setTimeout\(\(\) => dropPrevious\(previous\.key\), HERO_FALLBACK_MS\)/);
   assert.doesNotMatch(hero, /setTimeout\([^;]*HERO_FADE_MS\)/, 'no timer as short as the fade itself');
   assert.match(hero, /fade = [^;]*!quiet\(\)/, 'reduced motion: no old copy at all');
+});
+
+test('final round: the home matches Canvas items by id or exact code only, and still carries V1\'s context line', () => {
+  const data = read('lib/homeData.js');
+  assert.match(data, /safe\(canvasStatus\(\)\)/, 'which Canvas courses are in which class');
+  assert.match(data, /classDeadlines\(classIdentity\(folder, canvas\?\.courses, canvas\?\.domain\), items\)/);
+  assert.doesNotMatch(data, /classDeadlines\(folder\.name/, 'a class name is never what matches');
+  assert.match(data, /soonestExam\(/, 'V1\'s context line still has its nearest exam');
+  assert.match(data, /\n    nextExam,\n/);
+  assert.match(read('pages/home.js'), /contextLine\(data\?\.nextExam\)/);
+  const headline = read('lib/homeHeadline.mjs');
+  const text = read('lib/homeText.mjs');
+  for (const gone of ['classNameWords', 'withoutTerms', 'wordsName']) {
+    assert.doesNotMatch(headline + text, new RegExp(gone), `${gone} is gone`);
+  }
 });

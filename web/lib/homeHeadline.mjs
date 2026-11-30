@@ -4,7 +4,7 @@
 // seeded, so it can be tested in Node (web/tests/home-headline.test.mjs); pages/home.js uses it, and
 // lib/homeData.js builds the per-class facts it reads from data the home already loads.
 
-import { HEADLINE_DAYS, MINOR_WORDS, classNameWords, classShort, homeHeadline, planTitle } from './homeText.mjs';
+import { HEADLINE_DAYS, MINOR_WORDS, classShort, courseCodes, homeHeadline, planTitle } from './homeText.mjs';
 import { LEARNING, dayKey, restoreLevels, testPlan } from './learnEngine.mjs';
 import { examReadiness, learnQuestions } from './examCountdown.mjs';
 
@@ -138,29 +138,44 @@ function deadlineWords(due, days, allDay) {
 // A guide's topic name: its title without the review-set suffix, cut near NAME_MAX.
 export const topicName = title => shortenName(String(title || '').replace(/\s*:\s*review\s*$/i, ''));
 
-const norm = text => String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+// Which class a Canvas item belongs to (Jude's rule: a wrong class in the headline is worse than no class):
+// the same Canvas course id, or the same exact course code, and nothing else. No words, no subtitles, no
+// part of a code: "BUS-210-004" is not "BUS 210" and "Calculus I" is not "Calculus II".
+// A code is compared as written, with only case, spaces and hyphens set aside: "NUR 220", "nur-220" and
+// "NUR220" are one code.
+export const codeKey = text => String(text || '').toLowerCase().replace(/[\s-]+/g, '');
 
-// Does a Canvas course ("MUL-101-102", "Introduction to Music") belong to a class named
-// "MUL 101 MUL-101-102: Introduction to Music"? Course codes are compared as codes; when a code is on
-// one side only, or neither, the names in words are compared, and they must be the same name: "Calculus
-// I" is not "Calculus II", "History" is not "Art History".
-export function sameClass(course, className) {
-  const a = classShort(course);
-  const b = classShort(className);
-  const looksLikeCode = value => /\d/.test(value);
-  if (a && b && looksLikeCode(a) && looksLikeCode(b)) return a.toLowerCase() === b.toLowerCase();
-  const x = norm(classNameWords(course));
-  const y = norm(classNameWords(className));
-  return x.length >= 3 && x === y;
+// The Canvas course in a link to its work ("https://x.instructure.com/courses/123/assignments/9" ->
+// { host: 'x.instructure.com', id: '123' }), or null.
+export function canvasCourse(url) {
+  const found = String(url || '').match(/^https?:\/\/([^/?#]+)\/courses\/(\d+)(?:[/?#]|$)/i);
+  return found ? { host: found[1].toLowerCase(), id: found[2] } : null;
 }
 
-// The next few deadlines in one class, soonest first. items: Canvas items { title, course, due_at,
+// What names one class, from its folder { name, class_id } and Canvas's list of courses (GET
+// /canvas/status: { id, code, class_id }, domain): the Canvas courses imported into it, their codes, and
+// every course code written in its name ("MUL 101 MUL-101-102: Introduction to Music" holds two).
+export function classIdentity(folder, courses = [], domain = '') {
+  const own = folder?.class_id ? (courses || []).filter(course => course?.class_id && String(course.class_id) === String(folder.class_id)) : [];
+  const codes = [...courseCodes(folder?.name), ...own.map(course => course.code)].map(codeKey).filter(Boolean);
+  return { ids: own.map(course => String(course.id)), host: String(domain || '').toLowerCase(), codes: [...new Set(codes)] };
+}
+
+// Is this Canvas item { course, url } in that class (classIdentity)?
+export function sameClass(item, identity) {
+  const link = canvasCourse(item?.url);
+  if (link && identity?.ids?.includes(link.id) && (!identity.host || identity.host === link.host)) return true;
+  const code = codeKey(item?.course);
+  return Boolean(code) && Boolean(identity?.codes?.includes(code));
+}
+
+// The next few deadlines in one class, soonest first. items: Canvas items { title, course, url, due_at,
 // all_day } that are not exams and not done. Kept raw: the page decides what is "within three days"
 // when it draws, since the saved copy may be a day old.
-export function classDeadlines(className, items, now = new Date(), limit = 3) {
+export function classDeadlines(identity, items, now = new Date(), limit = 3) {
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   return (items || [])
-    .filter(item => item?.due_at && !Number.isNaN(new Date(item.due_at).getTime()) && new Date(item.due_at).getTime() >= start && sameClass(item.course, className))
+    .filter(item => item?.due_at && !Number.isNaN(new Date(item.due_at).getTime()) && new Date(item.due_at).getTime() >= start && sameClass(item, identity))
     .sort((a, b) => new Date(a.due_at) - new Date(b.due_at))
     .slice(0, limit)
     .map(({ id, title, course, due_at, all_day }) => ({ id, title, course, due_at, ...(all_day ? { all_day: true } : {}) }));
