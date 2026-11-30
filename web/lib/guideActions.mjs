@@ -60,8 +60,24 @@ export function movedMessage(className, unsharedFrom) {
   return `Moved to ${className}${unsharedFrom ? `. No longer shared with ${unsharedFrom}.` : ''}`;
 }
 
+// The no-class bucket has one name everywhere (Library's word; the class page's move menu says it too).
+export const NO_CLASS = 'Miscellaneous';
+
 // How long a message stays: a long one (a reason, or a move that also changed sharing) takes longer to read.
 export const toastMs = text => (String(text).length > 45 ? 6000 : 2500);
+
+// THE Undo rule, in one place: Undo is never hidden while its window is open. A message (a failure, or a plain
+// confirmation) goes ABOVE the Undo toast and never in its place, so the stack is [message?, Undo?] from the
+// top. A failure wins over a plain confirmation for the one message slot. And the window itself never runs
+// shorter than UNDO_MIN_MS (createUndoQueue clamps its delay to it), so Undo is on screen at least that long.
+export const UNDO_MIN_MS = 5000;
+export function toastStack({ problem = '', toast = '', undoPending = false, undoText = 'Deleted' } = {}) {
+  const stack = [];
+  const message = problem || toast;
+  if (message) stack.push({ kind: problem ? 'problem' : 'note', text: message });
+  if (undoPending) stack.push({ kind: 'undo', text: undoText });
+  return stack;
+}
 
 // request(path, options) resolves like apiFetch with reportFailure and withStatus: the body and its
 // httpStatus, or { failed, detail } when there was no answer (or null when signed out).
@@ -139,7 +155,8 @@ export async function removeClass(request, folder) {
 // Delete with a few seconds to Undo. The row is hidden at once and stays hidden until the server has
 // answered; then it is gone for good (onDeleted) or it comes back with the reason (onFailed), so the
 // list never shows something the server deleted, or hides something it kept.
-export function createUndoQueue({ send, delay = 6000, onChange = () => {}, onDeleted = () => {}, onFailed = () => {}, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+export function createUndoQueue({ send, delay: asked = 6000, onChange = () => {}, onDeleted = () => {}, onFailed = () => {}, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+  const delay = Math.max(asked, UNDO_MIN_MS);
   let pending = null;
   let timer = null;
   const sending = new Map(); // id -> item whose request is out
@@ -157,7 +174,10 @@ export function createUndoQueue({ send, delay = 6000, onChange = () => {}, onDel
     try { result = await send(item); } catch { result = { ok: false, message: failureMessage(null, SUBJECTS.delete) }; }
     sending.delete(item.id);
     publish();
-    if (result?.ok) onDeleted(item); else onFailed(item, result?.message || failureMessage(null, SUBJECTS.delete));
+    // A partial delete took the guide (its note is what is left): it is gone from the lists as well as reported.
+    if (result?.partial) onDeleted({ ...item, also: (item.also || []).filter(path => !(result.left || []).includes(path)) });
+    else if (result?.ok) onDeleted(item);
+    if (!result?.ok) onFailed(item, result?.message || failureMessage(null, SUBJECTS.delete));
     return result;
   }
 

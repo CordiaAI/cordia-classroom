@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CAUSES, SUBJECTS, createLocalChanges, createUndoQueue, deleteItem, failureMessage, moveAndReport, moveGuide, movedMessage, pathsOf, removeClass, toastMs } from '../lib/guideActions.mjs';
+import { CAUSES, NEXT_STEP, NO_CLASS, SUBJECTS, UNDO_MIN_MS, createLocalChanges, createUndoQueue, deleteItem, failureMessage, moveAndReport, moveGuide, movedMessage, pathsOf, removeClass, toastMs, toastStack } from '../lib/guideActions.mjs';
 import { createChatStore } from '../lib/chatStore.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -147,8 +147,8 @@ test('the page handler for a move: asks once, says where it went, and reports ev
   assert.deepEqual(asked, [`g1->${FILM}`]);
   assert.deepEqual(api.calls, ['PATCH /guides/g1/move']);
   assert.equal(api.guides[0].folder_id, FILM);
-  const unfiled = await moveAndReport(move, { id: 'g1', folderId: null, className: 'Unfiled' });
-  assert.equal(unfiled.message, 'Moved to Unfiled');
+  const unfiled = await moveAndReport(move, { id: 'g1', folderId: null, className: NO_CLASS });
+  assert.equal(unfiled.message, 'Moved to Miscellaneous');
   api.sharedWith.g2 = 'MGT 300';
   assert.equal((await moveAndReport(move, { id: 'g2', folderId: FILM, className: 'FILM 201' })).message, 'Moved to FILM 201. No longer shared with MGT 300.');
   // Failures: a message, and a reload only when what the page lists is out of date.
@@ -173,7 +173,9 @@ test('deleting a guide with its note: done only when every part is gone', async 
   const partial = await deleteItem(api.request, { id: 'g2', also: ['/smart_notes/n9'] });
   // The guide itself went; its note did not: the answer is partial, and says what is left.
   assert.deepEqual([partial.ok, partial.partial], [false, true]);
-  assert.equal(partial.message, "That guide was deleted, but its note wasn't: Classroom ran into a problem.");
+  assert.equal(partial.message, "That guide was deleted, but its note wasn't: Classroom ran into a problem. Delete the note from Library to finish.");
+  assert.equal(partial.message.endsWith(NEXT_STEP.note), true);
+  assert.deepEqual(partial.left, ['/smart_notes/n9']);
   assert.deepEqual(api.guides.map(guide => guide.id), []);
   api.guides.push({ id: 'g3', folder_id: MGT });
   api.down = 'network';
@@ -199,7 +201,7 @@ test('deleting a class whose folder is gone but whose shared class was not left 
   api.fail['DELETE /classes/c-mgt'] = [503, 'unavailable'];
   const result = await removeClass(api.request, { id: MGT, name: 'MGT 300', class_id: 'c-mgt' });
   assert.deepEqual([result.ok, result.partial], [false, true]);
-  assert.equal(result.message, 'MGT 300 was deleted, but you are still in its shared class: Classroom ran into a problem.');
+  assert.equal(result.message, 'MGT 300 was deleted, but you are still in its shared class: Classroom ran into a problem. It still shows under Classes in Library.');
   assert.ok(!api.folders.some(folder => folder.id === MGT), 'the folder really is gone');
 });
 
@@ -284,6 +286,121 @@ test('leaving the page hands over what is waiting, once', () => {
   assert.deepEqual([...queue.snapshot().hidden], []);
 });
 
+// The one Undo rule ----------------------------------------------------------------------------------------
+// Undo is never hidden while its window is open. This runs the real queue on a clock with a failing
+// backend, and at every step asks the real stack rule what the page would draw.
+test('the Undo rule: a failure message stacks above Undo, and Undo shows for its whole window (at least 5s)', async () => {
+  // The rule on its own, for every combination of what can be waiting to show.
+  for (const problem of ['', 'It failed.']) {
+    for (const toast of ['', 'Moved to FILM 201']) {
+      for (const undoPending of [false, true]) {
+        const stack = toastStack({ problem, toast, undoPending });
+        assert.equal(stack.some(item => item.kind === 'undo'), undoPending, 'Undo shows exactly while its window is open');
+        if (undoPending) assert.equal(stack.at(-1).kind, 'undo', 'and sits last, so a message appears above it and never moves it');
+        assert.ok(stack.length <= 2, 'at most a message and Undo');
+        if (problem) assert.equal(stack[0].text, problem, 'a failure wins the one message slot over a plain confirmation');
+      }
+    }
+  }
+
+  // Now the story: a delete fails (problem toast, 6s), and a second delete 0.8s later.
+  let now = 0;
+  const timers = [];
+  const api = server();
+  const log = { failed: [] };
+  const queue = createUndoQueue({
+    send: item => deleteItem(api.request, item),
+    delay: 6000,
+    onFailed: (item, message) => { log.failed.push(message); problemAt = now; problem = message; },
+    setTimer: (fn, ms) => { timers.push({ at: now + ms, fn }); return timers.length; },
+    clearTimer: handle => { if (handle) timers[handle - 1] = { at: Infinity, fn: () => {} }; },
+  });
+  let problem = '';
+  let problemAt = 0;
+  const seen = [];
+  const draw = () => toastStack({ problem: problem && now - problemAt < toastMs(problem) ? problem : '', undoPending: Boolean(queue.snapshot().pending) });
+  const advance = async ms => {
+    const end = now + ms;
+    for (;;) {
+      const next = timers.filter(timer => timer.at <= end).sort((a, b) => a.at - b.at)[0];
+      if (!next) break;
+      now = next.at; timers.splice(timers.indexOf(next), 1, { at: Infinity, fn: () => {} }); next.fn(); await tick(); await tick();
+    }
+    now = end;
+  };
+  api.down = 'network';
+  queue.remove({ id: 'g1', title: 'One' });
+  await advance(6000);               // the first delete is sent, and fails
+  assert.equal(log.failed.length, 1);
+  assert.equal(draw()[0].kind, 'problem');
+  api.down = null;
+  await advance(800);                // the second delete, 0.8s after the failure message appeared
+  queue.remove({ id: 'g2', title: 'Two' });
+  const startedAt = now;
+  const undoSeconds = [];
+  for (let step = 0; step < 14; step += 1) {
+    const stack = draw();
+    undoSeconds.push([now - startedAt, stack.map(item => item.kind)]);
+    await advance(500);
+  }
+  // Undo is drawn at once and at every half second up to the end of its window; the failure sits above it.
+  assert.deepEqual(undoSeconds[0][1], ['problem', 'undo']);
+  for (const [elapsed, kinds] of undoSeconds) {
+    if (elapsed < 6000) assert.ok(kinds.includes('undo'), `Undo is showing ${elapsed}ms after the delete`);
+  }
+  assert.ok(undoSeconds.filter(([elapsed]) => elapsed < 6000).length >= 10, 'sampled across the window');
+  assert.ok(UNDO_MIN_MS >= 5000);
+});
+
+test('the Undo window can not be made shorter than 5 seconds', () => {
+  const { queue, timers } = undoRig(server(), 800);
+  queue.remove({ id: 'g1', title: 'One' });
+  assert.equal(timers[0].ms, UNDO_MIN_MS);
+  assert.ok(UNDO_MIN_MS >= 5000);
+});
+
+test('a delete that took the guide but not its note leaves the lists (onDeleted) and says what is left (onFailed)', async () => {
+  const api = server();
+  api.fail['DELETE /smart_notes/n9'] = [500, 'boom'];
+  const log = { deleted: [], failed: [] };
+  const timers = [];
+  const queue = createUndoQueue({
+    send: item => deleteItem(api.request, item),
+    onDeleted: item => log.deleted.push(item),
+    onFailed: (item, message) => log.failed.push([item.id, message]),
+    setTimer: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
+    clearTimer: () => {},
+  });
+  queue.remove({ id: 'g1', title: 'One', also: ['/smart_notes/n9'] });
+  timers.at(-1).fn();
+  await tick(); await tick();
+  // The guide is gone from the list; the note that is still on the server is not removed from it.
+  assert.deepEqual(log.deleted.map(item => [item.id, item.also]), [['g1', []]]);
+  assert.equal(log.failed.length, 1);
+  assert.match(log.failed[0][1], /Delete the note from Library to finish\.$/);
+  assert.deepEqual([...queue.snapshot().hidden], []);
+});
+
+test('the toasts use the one stack: a message never sits where Undo is, and a phone toast keeps its width', () => {
+  const chip = read('components/ClassChip.js');
+  assert.match(chip, /<ToastStack stack=\{toastStack\(\{ toast: note, undoPending: Boolean\(undoText\), undoText \}\)\} onUndo=\{undo\} \/>/);
+  assert.doesNotMatch(chip, /className="c-toast"/);
+  const glass = read('styles/glass.css');
+  assert.match(glass, /\.c-toast \{[^}]*width: max-content; max-width: min\(560px, calc\(100vw - 32px\)\);/);
+  const system = read('styles/system.css');
+  assert.match(system, /\.c-toast-stack \{[^}]*left: 0; right: 0;/);
+  assert.match(system, /\.c-toast-stack > \.c-toast \{[^}]*position: relative;/);
+});
+
+test('the class page and Library call the no-class place by one name', () => {
+  assert.equal(NO_CLASS, 'Miscellaneous');
+  const folder = read('pages/folder/[id].js');
+  const library = read('pages/library.js');
+  assert.doesNotMatch(folder, /Unfiled/);
+  assert.match(folder, /label: NO_CLASS, onSelect: \(\) => moveItem\(item, null\)/);
+  assert.match(library, /const MISC = NO_CLASS;/);
+});
+
 // A list that loads while the student moves or deletes -------------------------------------------------
 test('a list asked for before a move and answered after it does not undo the move', () => {
   const changes = createLocalChanges();
@@ -337,8 +454,10 @@ test('Library: a failed move shows its message; a deleted row leaves the lists; 
   // An older answer never overwrites a newer one or a change made meanwhile.
   assert.match(library, /if \(mine !== loadSeq\.current\) return;/);
   assert.match(library, /setGuides\(local\.current\.apply\(guidesData\.guides\)\)/);
-  // A failure shows even while an Undo toast is waiting; a plain confirmation never hides it.
-  assert.match(library, /\{problem \? <div className="c-toast" role="status"><span>\{problem\}<\/span><\/div> : pending \? \(/);
+  // Every message goes through the one stack rule: it stacks above the Undo toast and never replaces it.
+  assert.match(library, /<ToastStack stack=\{toastStack\(\{ problem, toast, undoPending: Boolean\(pending\) \}\)\} onUndo=\{undo\} \/>/);
+  assert.doesNotMatch(library, /className="c-toast"/, 'Library draws no toast of its own, so nothing can sit where Undo is');
+  assert.doesNotMatch(library, /setToast\(''\)\s*;?\s*return queueRemove/);
   assert.doesNotMatch(library, /apiFetch\('\/guides\/' \+ item\.id \+ '\/move'/);
   assert.match(library, /const result = await removeClass\(folder, \{ source: 'library' \}\);[\s\S]*?if \(!result\.ok\) setProblem\(result\.message\)/);
 });

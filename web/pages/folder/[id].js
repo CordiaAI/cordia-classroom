@@ -15,7 +15,7 @@ import AddClass from '../../components/AddClass';
 import { ClassDeadlines, ClassSets } from '../../components/ClassSets';
 import { openNewSheet } from '../../lib/newSheet';
 import { invalidateFolders, loadFolders } from '../../lib/folders';
-import { carryNotice, moveAndReport, moveGuide, removeClass, toastMs } from '../../lib/guideActions';
+import { NO_CLASS, carryNotice, moveAndReport, moveGuide, removeClass, toastMs } from '../../lib/guideActions';
 import { canvasStatus } from '../../lib/canvas';
 import { CourseFiles } from '../../components/CanvasClasses';
 import ClassGrades from '../../components/ClassGrades';
@@ -124,7 +124,7 @@ export default function ClassPage() {
 
   // Named moveItem, not moveGuide: a local moveGuide shadows the import and calls itself (feedback F3).
   async function moveItem(item, folderId) {
-    const className = folderId ? folders.find(f => f.id === folderId)?.name : 'Unfiled';
+    const className = folderId ? folders.find(f => f.id === folderId)?.name : NO_CLASS;
     const result = await moveAndReport(moveGuide, { id: item.id, folderId, className });
     setToast(result.message);
     // Gone, or into a class that is gone: what this page lists is out of date.
@@ -247,7 +247,7 @@ export default function ClassPage() {
                   <Menu
                     label={`More for ${item.title}`}
                     items={[{ label: 'Move to class', icon: FolderInput, items: [
-                      { label: 'Unfiled', onSelect: () => moveItem(item, null) },
+                      { label: NO_CLASS, onSelect: () => moveItem(item, null) },
                       ...folders.filter(f => f.id !== id).map(f => ({ label: f.name, onSelect: () => moveItem(item, f.id) })),
                     ] }]}
                   />
