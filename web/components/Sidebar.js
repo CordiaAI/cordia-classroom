@@ -22,7 +22,7 @@ import { classInitials } from '../lib/classInitials.mjs';
 import { coverFor } from '../lib/coverDesign.mjs';
 import { latestFolders, loadFolders, onFoldersChanged } from '../lib/folders';
 import { HELP_EVENT } from '../lib/help';
-import { openMakeItYours } from '../lib/makeItYours.mjs';
+import { closeMakeItYours, openMakeItYours } from '../lib/makeItYours.mjs';
 import { tierName } from '../lib/plans';
 import { loadClassReadiness } from '../lib/classReadiness';
 import { useChats } from '../lib/chats';
@@ -190,12 +190,17 @@ export default function Sidebar() {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         // From the keyboard: Search shows on the next frame, with no rise (DESIGN-SPEC 6.1).
+        // Search takes the top alone: no other dialog stays open under it.
+        closeMakeItYours();
+        setShowFeedback(false);
         setSearch({ instant: true });
       }
       // TEMPORARY (owner request, for testing): Option+F / Alt+F opens Send feedback from anywhere,
       // even while typing. event.code, because Option+F on a Mac types "ƒ". Remove this block later.
       if (event.altKey && !event.metaKey && !event.ctrlKey && event.code === 'KeyF') {
         event.preventDefault();
+        closeMakeItYours();
+        setSearch(null);
         setShowFeedback(true);
         return;
       }

@@ -16,22 +16,44 @@ export function searchRows(hits) {
   return uniqueRows(order.flatMap(kind => rows.filter(row => row.kind === kind).slice(0, 6)));
 }
 
-// The guide ids already on the list: every guide or card row their own search found, and the set each
-// listed guide was copied from (forked_from_guide_id: a saved class set or a copied public set).
-// Discover lists public sets from everyone, the student included, so a guide they own, or the set they
-// copied, shows twice (under Guides, then again under Public sets) unless it is dropped from Public sets.
-// An id is dropped only when its row is really listed: a guide that is in the library but did not match,
-// or was left out of the list, is still a public set the student can open from Public sets.
+// The guide ids that never show again under Public sets (Discover lists public sets from everyone, the
+// student included): every guide in their library, whether or not the search listed it, every guide or card
+// row the search found, and the set each library guide was copied from (forked_from_guide_id: a saved class
+// set or a copied public set) once that copy is on the list.
 // Ids only, never titles: two different sets can share a name.
 export function ownedGuideIds(guides, rows) {
-  const ids = new Set();
+  const listed = new Set();
   for (const row of Array.isArray(rows) ? rows : []) {
-    if ((row?.kind === 'guide' || row?.kind === 'card') && row.id) ids.add(String(row.id));
+    if ((row?.kind === 'guide' || row?.kind === 'card') && row.id) listed.add(String(row.id));
   }
+  const ids = new Set(listed);
   for (const guide of Array.isArray(guides) ? guides : []) {
-    if (guide?.id && guide.forked_from_guide_id && ids.has(String(guide.id))) ids.add(String(guide.forked_from_guide_id));
+    if (!guide?.id) continue;
+    ids.add(String(guide.id));
+    if (guide.forked_from_guide_id && listed.has(String(guide.id))) ids.add(String(guide.forked_from_guide_id));
   }
   return ids;
+}
+
+// THE RULE for what the palette lists and what Enter opens: only rows that belong to the CURRENT query (or to
+// Recent while the field is empty). One function decides it, and the component acts on nothing else.
+//  - empty field: the recent rows, which belong;
+//  - this query failed: only its own public sets (`publicOnly`), which belong, and the status line;
+//  - this query was answered: the answered rows, which belong;
+//  - still out: the last list that belonged to anything stays on screen so nothing collapses, but it is only
+//    a picture (`belongs` false): no row of it is active, clickable or opened by Enter.
+// `answerQ` / `failedQ` are the queries the last answer / failure were for; a result for any other query
+// is the same as no result.
+export function screenList({ q, answerQ = '', failedQ = '', recent = [], answered = [], publicOnly = [], held = { owner: '', rows: [] } }) {
+  if (!q) return { state: 'recent', owner: '', rows: recent, belongs: true };
+  if (failedQ === q) return { state: 'unreachable', owner: q, rows: publicOnly, belongs: true };
+  if (answerQ === q) return { state: 'answered', owner: q, rows: answered, belongs: true };
+  return { state: 'searching', owner: held.owner, rows: held.rows, belongs: false };
+}
+
+// The row Enter (or a click) may open at `index`: none unless the list belongs to the current query.
+export function actionableRow(list, index) {
+  return list?.belongs ? list.rows[index] || null : null;
 }
 
 // Each row once, by its stable key (kind and id, and the card's place for a card), in order.

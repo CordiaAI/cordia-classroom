@@ -5,7 +5,7 @@ import { ArrowRight, BookOpen, CalendarDays, Compass, Globe, Layers, Library, Mi
 import { matchesMakeItYours, openMakeItYours } from '../lib/makeItYours.mjs';
 import { apiFetch } from '../lib/api';
 import { supabaseRest } from '../lib/serverCopies';
-import { ownedGuideIds, searchRows, uniqueRows } from '../lib/searchResults.mjs';
+import { actionableRow, ownedGuideIds, screenList, searchRows, uniqueRows } from '../lib/searchResults.mjs';
 import { discoverGuides, publicSetRows } from '../lib/discover';
 import VerifiedBadge from './VerifiedBadge';
 
@@ -33,21 +33,21 @@ const PUBLIC_ASK = 6;
 export default function SearchModal({ onClose, instant = false }) {
   const router = useRouter();
   const [query, setQuery] = useState('');
-  const [guideHits, setGuideHits] = useState([]);
-  // null until the shared search answers; it stays null (and the older search runs) if the
-  // migration that adds it hasn't been applied yet.
-  const [found, setFound] = useState(null);
+  // The last answer, with the query it was for: another query's rows are never read as this one's.
+  // found is null when the older search answered (the migration behind the shared one is not applied yet).
+  const [answer, setAnswer] = useState({ q: '', found: null, guideHits: [] });
   const [library, setLibrary] = useState(cache);
   // Public sets come with the query they were asked for: another query's sets never show under this one.
   const [publicHits, setPublicHits] = useState({ q: '', guides: [] });
-  // The query whose own results are on screen, so "Nothing of yours matches" waits for the answer.
-  const [settled, setSettled] = useState('');
   // The query whose own search could not be reached. "Nothing of yours matches" is only said after an answer.
   const [failed, setFailed] = useState('');
   const [retries, setRetries] = useState(0);
   const [active, setActive] = useState(0);
-  // The active row came from the arrow keys (it gets the full-strength icon); a hover only moves it.
-  const [viaKeys, setViaKeys] = useState(false);
+  // How the active row was reached: 'auto' (the top row Enter would open), 'keys' (arrows: the focus ring and a
+  // full-strength icon) or 'pointer' (a hover: the inner glass, never the ring, DESIGN-SPEC 6.1).
+  const [how, setHow] = useState('auto');
+  // Enter pressed while the search was still out: the query it waits for.
+  const enterRef = useRef('');
   const inputRef = useRef(null);
   const paletteRef = useRef(null);
   const closeRef = useRef(onClose);
@@ -91,9 +91,10 @@ export default function SearchModal({ onClose, instant = false }) {
       const first = stops[0];
       const last = stops[stops.length - 1];
       const at = document.activeElement;
-      if (!box.contains(at)) { event.preventDefault(); (event.shiftKey ? last : first).focus(); }
-      else if (event.shiftKey && at === first) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && at === last) { event.preventDefault(); first.focus(); }
+      // The palette is the top dialog: no other dialog's Tab trap runs after it.
+      if (!box.contains(at)) { event.preventDefault(); event.stopPropagation(); (event.shiftKey ? last : first).focus(); }
+      else if (event.shiftKey && at === first) { event.preventDefault(); event.stopPropagation(); last.focus(); }
+      else if (!event.shiftKey && at === last) { event.preventDefault(); event.stopPropagation(); first.focus(); }
     }
     const onPointer = () => { tabbedRef.current = false; };
     document.addEventListener('keydown', onKey, true);
@@ -107,7 +108,7 @@ export default function SearchModal({ onClose, instant = false }) {
     const ask = ++askRef.current;
     const current = () => ask === askRef.current;
     setFailed('');
-    if (!q) { setGuideHits([]); setFound(null); setPublicHits({ q: '', guides: [] }); setSettled(''); return; }
+    if (!q) { setAnswer({ q: '', found: null, guideHits: [] }); setPublicHits({ q: '', guides: [] }); return; }
     debounceRef.current = setTimeout(async () => {
       // Public sets are a bonus: if Discover can't be reached they are left out, and nothing else changes.
       if (q.length >= 2) {
@@ -117,64 +118,63 @@ export default function SearchModal({ onClose, instant = false }) {
       } else setPublicHits({ q, guides: [] });
       const shared = await supabaseRest()('/rest/v1/rpc/search_my_materials', { method: 'POST', body: { search: q.slice(0, 500), max_results: 24 } }).catch(() => null);
       if (!current()) return;
-      if (shared?.ok && Array.isArray(shared.data)) { setFound(searchRows(shared.data)); setSettled(q); return; }
+      if (shared?.ok && Array.isArray(shared.data)) { setAnswer({ q, found: searchRows(shared.data), guideHits: [] }); return; }
       const data = await apiFetch('/search?q=' + encodeURIComponent(q)).catch(() => null);
       if (!current()) return;
-      // No answer at all is not "no matches": the last list stays and Search says it could not be reached.
+      // No answer at all is not "no matches": Search says it could not be reached and lists nothing of the last query's.
       if (!Array.isArray(data?.results)) { setFailed(q); return; }
-      setFound(null);
-      setGuideHits(data.results);
-      setSettled(q);
+      setAnswer({ q, found: null, guideHits: data.results });
     }, 200);
   }, [query, retries]);
 
-  const live = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    // Before typing: the newest guides and notes, and the places people jump to most.
-    if (!q) {
-      const recent = (library?.guides || []).slice(0, 5).map(guide => ({ key: 'g' + guide.id, kind: 'recent', id: guide.id, title: guide.title, href: '/guide/' + guide.id }));
-      const notes = (library?.notes || []).slice(0, 2).map(note => ({ key: 'n' + note.id, kind: 'recent', icon: NotebookPen, title: note.title || 'Untitled', href: '/smartnotes?id=' + note.id }));
-      return uniqueRows([...recent, ...notes, ...JUMPS]);
-    }
-    const settings = matchesMakeItYours(q) ? [MAKE_IT_YOURS] : [];
-    const publicGuides = publicHits.q === query.trim() ? publicHits.guides : [];
-    if (found) {
-      const more = publicSetRows(publicGuides, query, ownedGuideIds(library?.guides, found));
-      return uniqueRows([...found, ...settings, ...more]);
-    }
-    const guides = guideHits.slice(0, 6).map(hit => ({ key: 'g' + hit.id, kind: 'guide', id: hit.id, title: hit.title, href: '/guide/' + hit.id }));
+  const q = query.trim();
+  // The rows for each state the query can be in. Which of them the palette shows, and which Enter may open, is
+  // decided in one place: screenList (lib/searchResults.mjs).
+  const lists = useMemo(() => {
+    const lower = q.toLowerCase();
+    const recentRows = (library?.guides || []).slice(0, 5).map(guide => ({ key: 'g' + guide.id, kind: 'recent', id: guide.id, title: guide.title, href: '/guide/' + guide.id }));
+    const recentNotes = (library?.notes || []).slice(0, 2).map(note => ({ key: 'n' + note.id, kind: 'recent', icon: NotebookPen, title: note.title || 'Untitled', href: '/smartnotes?id=' + note.id }));
+    const recent = uniqueRows([...recentRows, ...recentNotes, ...JUMPS]);
+    if (!q) return { recent, answered: [], publicOnly: [] };
+    const settings = matchesMakeItYours(lower) ? [MAKE_IT_YOURS] : [];
+    const publicGuides = publicHits.q === q ? publicHits.guides : [];
+    // Every guide in the library is the student's own, so none of them shows again under Public sets.
+    const publicFor = rows => publicSetRows(publicGuides, q, ownedGuideIds(library?.guides, rows));
+    const publicRows = publicFor([]);
+    const publicOnly = publicRows.some(row => row.kind === 'public') ? publicRows : [];
+    if (answer.q !== q) return { recent, answered: [], publicOnly };
+    if (answer.found) return { recent, answered: uniqueRows([...answer.found, ...settings, ...publicFor(answer.found)]), publicOnly };
+    const guides = answer.guideHits.slice(0, 6).map(hit => ({ key: 'g' + hit.id, kind: 'guide', id: hit.id, title: hit.title, href: '/guide/' + hit.id }));
     const cards = [];
     for (const guide of library?.guides || []) {
       (guide.flashcards || []).forEach((card, index) => {
-        if (cards.length < 6 && `${card.front} ${card.back}`.toLowerCase().includes(q)) {
+        if (cards.length < 6 && `${card.front} ${card.back}`.toLowerCase().includes(lower)) {
           cards.push({ key: `c${guide.id}:${index}`, kind: 'card', id: guide.id, title: card.front, meta: guide.title, href: `/flashcards/study?guideId=${guide.id}` });
         }
       });
     }
     const notes = (library?.notes || [])
-      .filter(note => `${note.title} ${plain(note.content)}`.toLowerCase().includes(q))
+      .filter(note => `${note.title} ${plain(note.content)}`.toLowerCase().includes(lower))
       .slice(0, 6)
       .map(note => ({ key: 'n' + note.id, kind: 'note', title: note.title || 'Untitled', href: '/smartnotes?id=' + note.id }));
-    const more = publicSetRows(publicGuides, query, ownedGuideIds(library?.guides, [...guides, ...cards]));
-    return uniqueRows([...guides, ...cards, ...notes, ...settings, ...more]);
-  }, [query, guideHits, library, found, publicHits]);
+    return { recent, answered: uniqueRows([...guides, ...cards, ...notes, ...settings, ...publicFor([...guides, ...cards])]), publicOnly };
+  }, [q, answer, library, publicHits]);
 
-  // While a search is out, the last answered list stays as it is (nothing shuffles under the pointer or
-  // the arrow keys) and the new one replaces it whole when it lands.
-  const q = query.trim();
-  // Before the first answer that is the recent list, so it does not collapse and regrow. A search that
-  // could not be reached keeps the last list too.
-  const unreachable = Boolean(q) && failed === q;
-  const searching = Boolean(q) && settled !== q && !unreachable;
-  const shownRef = useRef({ query: '', rows: [] });
-  if (!searching && !unreachable) shownRef.current = { query: q, rows: live };
-  const results = searching || unreachable ? shownRef.current.rows : live;
+  // While a search is out, the last list that belonged to a query stays on screen as a picture (nothing collapses
+  // or shuffles under the pointer); it is inert until the answer replaces it whole.
+  const heldRef = useRef({ owner: '', rows: [] });
+  const list = screenList({ q, answerQ: answer.q, failedQ: failed, recent: lists.recent, answered: lists.answered, publicOnly: lists.publicOnly, held: heldRef.current });
+  if (list.belongs) heldRef.current = { owner: list.owner, rows: list.rows };
+  const results = list.rows;
+  const unreachable = list.state === 'unreachable';
+  const searching = list.state === 'searching';
   const optionId = index => `c-search-option-${index}`;
 
-  useEffect(() => setActive(0), [results.length]);
+  // A new query, or its answer, starts at the top row.
+  useEffect(() => setActive(0), [q, list.state, results.length]);
   useEffect(() => {
-    if (viaKeys) document.getElementById(optionId(active))?.scrollIntoView?.({ block: 'nearest' });
-  }, [active, viaKeys]);
+    if (how === 'keys') document.getElementById(optionId(active))?.scrollIntoView?.({ block: 'nearest' });
+  }, [active, how]);
 
   function go(result) {
     if (result.sheet) handedOffRef.current = true;
@@ -183,20 +183,45 @@ export default function SearchModal({ onClose, instant = false }) {
     router.push(result.href);
   }
 
-  function retry() {
+  // Enter pressed while the search was out opens the top row of that query's answer, once it lands.
+  useEffect(() => {
+    if (!enterRef.current) return;
+    if (enterRef.current !== q || unreachable) { enterRef.current = ''; return; }
+    if (list.state !== 'answered') return;
+    enterRef.current = '';
+    const top = actionableRow(list, 0);
+    if (top) go(top);
+  });
+
+  function changeQuery(value) {
+    enterRef.current = '';
+    setHow('auto');
+    setActive(0);
+    setQuery(value);
+  }
+
+  function retry(event) {
     setFailed('');
     setRetries(count => count + 1);
+    // Pressed from the keyboard (a click with no pointer): the pill takes the focus ring, as after Shift Tab.
+    if (event?.detail === 0) tabbedRef.current = true;
     inputRef.current?.focus();
+    if (event?.detail === 0) setRinged(true);
   }
 
   function onKeyDown(event) {
     if (event.nativeEvent?.isComposing) return;
-    if (event.key === 'ArrowDown') { event.preventDefault(); setViaKeys(true); setActive(index => Math.min(results.length - 1, index + 1)); }
-    if (event.key === 'ArrowUp') { event.preventDefault(); setViaKeys(true); setActive(index => Math.max(0, index - 1)); }
-    if (event.key === 'Enter' && results[active]) {
-      // Typed but not answered yet, with the recent list still showing: Enter must not open a recent item.
-      if (searching && !shownRef.current.query) return;
-      go(results[active]);
+    if (!list.belongs) {
+      // The list on screen is another query's: arrows move nothing, and Enter waits for this query's answer.
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') event.preventDefault();
+      if (event.key === 'Enter' && q) { event.preventDefault(); enterRef.current = q; }
+      return;
+    }
+    if (event.key === 'ArrowDown') { event.preventDefault(); setHow('keys'); setActive(index => Math.min(results.length - 1, index + 1)); }
+    if (event.key === 'ArrowUp') { event.preventDefault(); setHow('keys'); setActive(index => Math.max(0, index - 1)); }
+    if (event.key === 'Enter') {
+      const row = actionableRow(list, active);
+      if (row) go(row);
     }
   }
 
@@ -204,7 +229,7 @@ export default function SearchModal({ onClose, instant = false }) {
   const GROUP = { setting: 'Settings', guide: 'Guides', card: 'Cards', note: 'Notes', lecture: 'Lectures', recent: 'Recent', jump: 'Go to', public: 'Public sets', explore: '' };
   // Public sets are other people's: only the student's own rows (and the recent list) mean something was found.
   const ownCount = results.filter(result => !['explore', 'setting', 'public'].includes(result.kind)).length;
-  const status = unreachable ? "Search isn't reachable. Try again." : q && !ownCount ? (searching ? 'Searching' : 'Nothing of yours matches') : '';
+  const status = unreachable ? "Search isn't reachable." : q && !ownCount ? (searching ? 'Searching' : 'Nothing of yours matches') : '';
   // Rows sit in groups by kind; "See all in Discover" belongs with the public sets above it.
   const groups = [];
   results.forEach((result, index) => {
@@ -228,10 +253,10 @@ export default function SearchModal({ onClose, instant = false }) {
           <label className="sr-only" htmlFor="c-search-input">Search</label>
           <input
             id="c-search-input" ref={inputRef} className="search-input" type="search" placeholder="Search guides, cards, notes and lectures"
-            value={query} onChange={event => setQuery(event.target.value)} onKeyDown={onKeyDown}
+            value={query} onChange={event => changeQuery(event.target.value)} onKeyDown={onKeyDown}
             onFocus={() => setRinged(tabbedRef.current)} onBlur={() => setRinged(false)}
             role="combobox" aria-expanded={results.length > 0} aria-controls="c-search-results" aria-autocomplete="list"
-            aria-activedescendant={results[active] ? optionId(active) : undefined} autoComplete="off" spellCheck={false}
+            aria-activedescendant={list.belongs && results[active] ? optionId(active) : undefined} autoComplete="off" spellCheck={false}
           />
           <button type="button" className="search-close" onClick={onClose} aria-label="Close search">
             <kbd className="search-esc">esc</kbd>
@@ -245,7 +270,7 @@ export default function SearchModal({ onClose, instant = false }) {
               {unreachable && <button type="button" className="c-btn c-btn--quiet search-retry" onClick={retry}>Retry</button>}
             </div>
           )}
-          <div id="c-search-results" className="search-list" role="listbox" aria-label="Results">
+          <div id="c-search-results" className={'search-list' + (list.belongs ? '' : ' is-held')} role="listbox" aria-label="Results" aria-busy={searching || undefined}>
             {groups.map((group, groupIndex) => {
               const label = GROUP[group.key];
               const labelId = `c-search-group-${groupIndex}`;
@@ -256,9 +281,10 @@ export default function SearchModal({ onClose, instant = false }) {
                     const Icon = result.icon || ICON[result.kind];
                     return (
                       <div
-                        key={result.key} id={optionId(index)} role="option" aria-selected={index === active}
-                        className={'c-search-hit' + (index === active ? ' is-active' : '') + (index === active && viaKeys ? ' is-keys' : '')}
-                        onClick={() => go(result)} onMouseMove={() => { if (index !== active || viaKeys) { setActive(index); setViaKeys(false); } }}
+                        key={result.key} id={optionId(index)} role="option" aria-selected={list.belongs && index === active}
+                        className={'c-search-hit' + (list.belongs && index === active ? ' is-active' + (how === 'keys' ? ' is-keys' : how === 'pointer' ? ' is-pointer' : '') : '')}
+                        onClick={() => { const row = actionableRow(list, index); if (row) go(row); }}
+                        onMouseMove={() => { if (list.belongs && (index !== active || how !== 'pointer')) { setActive(index); setHow('pointer'); } }}
                       >
                         <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
                         <span className="c-truncate">{result.title}</span>
@@ -310,8 +336,12 @@ export default function SearchModal({ onClose, instant = false }) {
         .c-search-hit > :global(svg) { flex: none; color: var(--muted); }
         .c-search-hit.is-keys > :global(svg) { color: var(--ink); }
         /* The active row (the one Enter opens): the app's focus ring, 2px inside the row, 3:1 or better on the glass in
-           every look. */
+           every look. A row the pointer is on is not focused: it takes the inner glass instead (DESIGN-SPEC 6.1). */
         .c-search-hit.is-active { box-shadow: inset 0 0 0 2px var(--focus-ring); }
+        .c-search-hit.is-active.is-pointer { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); }
+        /* The last query's list while a new search is out: a picture only. */
+        .search-list.is-held { pointer-events: none; }
+        .search-list.is-held .c-search-hit { cursor: default; }
         /* The title gives way first; a short meta ("Studied by 7") stays whole. */
         .c-search-hit > :global(.c-truncate:not(.c-meta)) { flex: 0 1 auto; min-width: 0; }
         .c-search-hit :global(.c-meta) { flex: none; margin-left: auto; max-width: 45%; }

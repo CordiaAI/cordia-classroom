@@ -20,7 +20,7 @@ import { classLabel } from '../lib/classLabel';
 import { coverFor } from '../lib/coverDesign.mjs';
 import { latestFolders, loadFolders, onFoldersChanged } from '../lib/folders';
 import { HELP_EVENT } from '../lib/help';
-import { openMakeItYours } from '../lib/makeItYours.mjs';
+import { closeMakeItYours, openMakeItYours } from '../lib/makeItYours.mjs';
 
 // TODAY'S NAVIGATION, restored as it is on main (git show origin/main:web/components/Sidebar.js).
 // Layout shows it when the new shell's switch is off (lib/newShell.mjs) and on every phone; the
@@ -157,12 +157,16 @@ export default function Sidebar({ timerState, setTimerState }) {
     const onKey = event => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
+        closeMakeItYours();
+        setShowFeedback(false);
         setShowSearch(true);
       }
       // TEMPORARY (owner request, for testing): Option+F / Alt+F opens Send feedback from anywhere,
       // even while typing. event.code, because Option+F on a Mac types "ƒ". Remove this block later.
       if (event.altKey && !event.metaKey && !event.ctrlKey && event.code === 'KeyF') {
         event.preventDefault();
+        closeMakeItYours();
+        setShowSearch(false);
         setShowFeedback(true);
         return;
       }

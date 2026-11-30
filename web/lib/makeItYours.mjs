@@ -13,6 +13,14 @@ export function openMakeItYours(returnTo = null) {
   window.dispatchEvent(new CustomEvent(MAKE_IT_YOURS_EVENT, { detail: { returnTo } }));
 }
 
+// Closes the sheet when something else takes the top (Search, Send feedback): two dialogs never stand over each other,
+// so Escape and Tab only ever have one to act on. Focus is left to whatever opens next.
+export const CLOSE_MAKE_IT_YOURS_EVENT = 'cordia:make-it-yours-close';
+export function closeMakeItYours() {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(CLOSE_MAKE_IT_YOURS_EVENT));
+}
+
 // Search finds the sheet by what a student would type to change how Cordia looks. Two ways in, compared without
 // case, punctuation or extra spaces:
 //  - the query is the start of one of SEARCH_WORDS (three letters or more, so "the" or "dar" already shows it);
