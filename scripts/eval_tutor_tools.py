@@ -1,21 +1,28 @@
-"""Offline eval of the Tutor's tools and its claims check against the REAL model (F6b).
+"""Eval of the Tutor's tools and its unchecked-claims check against the REAL model (F6b). Spends real tokens.
 
-The unit tests mock the model (tests/test_tutor_tools.py, tests/test_tutor_claims_check.py); this runs the same cases
-(tests/tutor_tool_cases.py) through the model the backend is configured for, so a prompt or model change can be
-checked before it ships:
+One command, from the repo root, with the Anthropic key in the environment:
 
-  tools   the 31 natural build commands must call the right tool (build_guide or practice), with the material
-          selected and with nothing selected; the 25 ordinary questions must be answered in text (no tool).
-  claims  general answers in nursing, art history, law, literature and computer science (two-letter names, answers
-          that start with "Usually" or "Tell"): the check must find every listed claim and none of the listed words.
+    ANTHROPIC_API_KEY=sk-ant-... .gate-venv/bin/python scripts/eval_tutor_tools.py
 
-It spends real tokens (Haiku, the light tier), so it runs only when a provider key is already set
-(ANTHROPIC_API_KEY, else GROQ_API_KEY or OPENAI_API_KEY, as the backend reads them), and never writes usage_events.
+(If the key is already exported, or is in backend/.env, the plain `.gate-venv/bin/python scripts/eval_tutor_tools.py`
+is enough. Any Python with backend/requirements.txt installed works in place of .gate-venv.)
 
-    cd backend && ../.venv/bin/python ../scripts/eval_tutor_tools.py            # everything
-    cd backend && ../.venv/bin/python ../scripts/eval_tutor_tools.py tools      # or just: tools | claims
-Exit code 0 when every case passes.
+It prints the plan and a cost estimate first, then one short pass/fail table, then each failure. Exit code 0 when
+every case passes. The cases are tests/tutor_tool_cases.py, the same ones the unit tests run with the model mocked:
+
+  build commands      31 natural ways to ask for a Learn set or practice problems, across nursing, art history,
+                      business law, literature and computer science: the Tutor must call the right tool
+                      (build_guide or practice), once with material selected and once with nothing selected.
+  ordinary questions  25 messages, many with "quiz", "flashcards", "Learn" or "practice" in them: the Tutor must
+                      answer in text (no tool), with material selected and with nothing selected.
+  claim checks        15 general answers: the check must find every listed name, number or date and none of the
+                      listed words (answers starting "Usually" or "Tell", the student's own words, code).
+
+Options:  tools | claims   run only that part        --estimate   print the plan and cost, call nothing
+          --verbose        print every case as it runs
+Nothing is written to usage_events: an eval is not a student.
 """
+import logging
 import os
 import sys
 from pathlib import Path
@@ -24,16 +31,73 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-if not any(os.getenv(key, "").strip() for key in ("ANTHROPIC_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY")):
-    sys.exit("No model key is set (ANTHROPIC_API_KEY, GROQ_API_KEY or OPENAI_API_KEY): this eval calls the real model, so it did not run.")
+# Claude Haiku 5.5 list price (USD per million tokens, prompts under 100K tokens), the Tutor's light tier.
+PRICE_IN, PRICE_OUT = 0.10, 0.50
+# Rough tokens per call, thinking included, rounded up: a Tutor turn sends the Tutor's system prompt and both tools.
+TUTOR_TOKENS, CLAIM_TOKENS = (4_000, 1_500), (1_200, 600)
 
-from services import llm_calls, models  # noqa: E402
-from services.llm import TUTOR_TOOLS, ToolRequest, answer_question, check_unsupported_claims  # noqa: E402
-from services.tutor_sessions import TUTOR_SAFETY_POLICY, tutor_skill_instruction  # noqa: E402
+ARGS = sys.argv[1:]
+ESTIMATE, VERBOSE = "--estimate" in ARGS, "--verbose" in ARGS
+WHICH = next((arg for arg in ARGS if arg in {"tools", "claims"}), "all")
+
+
+def _key_from_backend_env() -> str:
+    """ANTHROPIC_API_KEY from backend/.env, when it isn't in the environment."""
+    path = ROOT / "backend" / ".env"
+    if not path.exists():
+        return ""
+    for line in path.read_text().splitlines():
+        name, _, value = line.strip().partition("=")
+        if name.strip() == "ANTHROPIC_API_KEY":
+            return value.strip().strip("\"'")
+    return ""
+
+
+if not os.getenv("ANTHROPIC_API_KEY", "").strip():
+    found = _key_from_backend_env()
+    if found:
+        os.environ["ANTHROPIC_API_KEY"] = found
+    elif not ESTIMATE:
+        sys.exit("ANTHROPIC_API_KEY is not set. Run it as:\n"
+                 "  ANTHROPIC_API_KEY=sk-ant-... .gate-venv/bin/python scripts/eval_tutor_tools.py\n"
+                 "Nothing was called.")
+
+logging.basicConfig(level=logging.WARNING)
+try:
+    from services import llm_calls, models  # noqa: E402
+    from services.llm import TUTOR_TOOLS, ToolRequest, answer_question, check_unsupported_claims  # noqa: E402
+    from services.tutor_sessions import TUTOR_SAFETY_POLICY, tutor_skill_instruction  # noqa: E402
+except ImportError as error:
+    sys.exit(f"The backend's packages are missing ({error}). Run it with .gate-venv/bin/python, or "
+             "pip install -r backend/requirements.txt first.")
 from tutor_tool_cases import BUILD_COMMANDS, CLAIM_CASES, ORDINARY_QUESTIONS  # noqa: E402
 
-llm_calls._insert_usage = lambda row: None  # an eval is not a student: nothing goes to usage_events
+for name in ("services", "httpx", "httpx2", "anthropic"):
+    logging.getLogger(name).setLevel(logging.ERROR)
 GUIDANCE = "\n".join([tutor_skill_instruction("explain"), TUTOR_SAFETY_POLICY])
+SPENT = {"calls": 0, "in": 0, "out": 0}
+
+
+def _count(response, feature, model, user_id=None):
+    """In place of llm_calls.log_usage: count the tokens here and write nothing to usage_events."""
+    usage = getattr(response, "usage", None)
+    SPENT["calls"] += 1
+    SPENT["in"] += int(getattr(usage, "prompt_tokens", 0) or 0)
+    SPENT["out"] += int(getattr(usage, "completion_tokens", 0) or 0)
+
+
+llm_calls.log_usage = _count
+llm_calls._insert_usage = lambda row: None
+
+
+def cost(tokens_in: int, tokens_out: int) -> float:
+    return tokens_in / 1e6 * PRICE_IN + tokens_out / 1e6 * PRICE_OUT
+
+
+def plan() -> tuple[int, int]:
+    tutor_calls = 2 * (len(BUILD_COMMANDS) + len(ORDINARY_QUESTIONS)) if WHICH in {"all", "tools"} else 0
+    claim_calls = len(CLAIM_CASES) if WHICH in {"all", "claims"} else 0
+    return tutor_calls, claim_calls
 
 
 def tutor(question: str, material: str):
@@ -48,48 +112,108 @@ def material_on(topic: str) -> str:
             "and give worked examples a student is expected to explain on the exam.")
 
 
-def eval_tools() -> list:
-    failures = []
+def say(ok: bool, text: str) -> None:
+    if VERBOSE:
+        print(f"{'ok  ' if ok else 'FAIL'} {text}", flush=True)
+    else:
+        print("." if ok else "F", end="", flush=True)
+
+
+def eval_tools(rows: dict, failures: list) -> None:
     for discipline, question, tool, topic in BUILD_COMMANDS:
         for selected in (True, False):
-            result = tutor(question, material_on(topic) if selected else "")
-            called = result.name if isinstance(result, ToolRequest) else None
+            row = f"Build commands, {'material selected' if selected else 'nothing selected'}"
+            try:
+                result = tutor(question, material_on(topic) if selected else "")
+                called = result.name if isinstance(result, ToolRequest) else None
+                got = f"{called} (topic {result.arguments.get('topic')!r})" if called else "a text answer"
+            except Exception as error:  # a failed call is a failed case, never the end of the run
+                called, got = None, f"an error: {error}"
             ok = called == tool
-            where = "material selected" if selected else "nothing selected"
-            print(f"{'ok  ' if ok else 'FAIL'} build  [{discipline}, {where}] {question!r} -> {called or 'text'}"
-                  + (f" (topic {result.arguments.get('topic')!r})" if called else ""))
+            rows[row][0 if ok else 1] += 1
+            say(ok, f"[{discipline}] {question!r} -> {got}")
             if not ok:
-                failures.append(("build", question, where, called))
+                failures.append(f"{row} [{discipline}]: {question!r} should call {tool}, got {got}")
     for discipline, question in ORDINARY_QUESTIONS:
         for selected in (True, False):
-            result = tutor(question, material_on("") if selected else "")
-            ok = not isinstance(result, ToolRequest)
-            where = "material selected" if selected else "nothing selected"
-            print(f"{'ok  ' if ok else 'FAIL'} answer [{discipline}, {where}] {question!r}" + ("" if ok else f" -> {result.name}"))
+            row = f"Ordinary questions, {'material selected' if selected else 'nothing selected'}"
+            try:
+                result = tutor(question, material_on("") if selected else "")
+                ok = not isinstance(result, ToolRequest)
+                got = "a text answer" if ok else f"{result.name} (topic {result.arguments.get('topic')!r})"
+            except Exception as error:
+                ok, got = False, f"an error: {error}"
+            rows[row][0 if ok else 1] += 1
+            say(ok, f"[{discipline}] {question!r} -> {got}")
             if not ok:
-                failures.append(("answer", question, where, result.name))
-    return failures
+                failures.append(f"{row} [{discipline}]: {question!r} should be answered in text, got {got}")
 
 
-def eval_claims() -> list:
-    failures = []
+def eval_claims(rows: dict, failures: list) -> None:
     for discipline, question, answer, claims, never in CLAIM_CASES:
-        found = check_unsupported_claims(answer, question)
-        lowered = [item.lower() for item in found]
-        missing = [claim for claim in claims if not any(claim.lower() in item or item in claim.lower() for item in lowered)]
-        wrong = [word for word in never if any(word.lower() == item or item.startswith(word.lower() + " ") for item in lowered)]
-        extra = found if not claims and found else []
-        ok = not missing and not wrong and not extra
-        print(f"{'ok  ' if ok else 'FAIL'} claims [{discipline}] {answer[:60]!r} -> {found}"
-              + (f" missing {missing}" if missing else "") + (f" should not list {wrong or extra}" if wrong or extra else ""))
+        try:
+            found = check_unsupported_claims(answer, question)
+        except Exception as error:
+            found, problem = [], f"an error: {error}"
+        else:
+            lowered = [item.lower() for item in found]
+            missing = [claim for claim in claims if not any(claim.lower() in item or item in claim.lower() for item in lowered)]
+            wrong = [word for word in never if any(word.lower() == item or item.startswith(word.lower() + " ") for item in lowered)]
+            extra = found if not claims and found else []
+            problem = "; ".join(filter(None, [f"missing {missing}" if missing else "",
+                                              f"should not list {wrong or extra}" if wrong or extra else ""]))
+        ok = not problem
+        rows["Claim checks"][0 if ok else 1] += 1
+        if any(word in {"Usually", "Tell"} for word in never):
+            rows[USUALLY_ROW][0 if ok else 1] += 1
+        say(ok, f"[{discipline}] {answer[:60]!r} -> {found}")
         if not ok:
-            failures.append(("claims", answer, missing, wrong or extra))
-    return failures
+            failures.append(f"Claim checks [{discipline}]: {answer[:70]!r} -> {found}: {problem}")
+
+
+USUALLY_ROW = '  of which answers with "Usually" / "Tell"'
+
+
+def main() -> int:
+    tutor_calls, claim_calls = plan()
+    estimate = cost(tutor_calls * TUTOR_TOKENS[0] + claim_calls * CLAIM_TOKENS[0],
+                    tutor_calls * TUTOR_TOKENS[1] + claim_calls * CLAIM_TOKENS[1])
+    print("F6b eval: the Tutor's tools and its unchecked-claims check, against the real model")
+    print(f"Model: {models.LIGHT_MODEL} (the Tutor's light tier, effort {models.CLAUDE_EFFORT[models.LIGHT] if models.ANTHROPIC else 'n/a'})")
+    print(f"Calls: {tutor_calls + claim_calls} ({tutor_calls} Tutor turns, {claim_calls} claim checks)")
+    print(f"Estimated cost: about ${estimate:.2f} (under ${3 * estimate:.2f} even at three times the tokens), at Claude "
+          f"Haiku 5.5 list price, ${PRICE_IN:.2f} in and ${PRICE_OUT:.2f} out per million tokens")
+    if ESTIMATE:
+        print("--estimate: nothing was called.")
+        return 0
+    if not models.ANTHROPIC or not models.LIGHT_MODEL.startswith("claude-haiku"):
+        print(f"Note: the light tier is {models.LIGHT_MODEL}, not Claude Haiku, so the estimate does not apply.")
+    print()
+    names = (["Build commands, material selected", "Build commands, nothing selected",
+              "Ordinary questions, material selected", "Ordinary questions, nothing selected"] if tutor_calls else []) \
+        + (["Claim checks", USUALLY_ROW] if claim_calls else [])
+    rows = {name: [0, 0] for name in names}
+    failures: list = []
+    if tutor_calls:
+        eval_tools(rows, failures)
+    if claim_calls:
+        eval_claims(rows, failures)
+    print("\n")
+    width = max(len(name) for name in rows) + 2
+    print(f"{'Check':<{width}}{'Cases':>6}{'Pass':>6}{'Fail':>6}")
+    for name, (passed, failed) in rows.items():
+        print(f"{name:<{width}}{passed + failed:>6}{passed:>6}{failed:>6}")
+    passed, failed = (sum(rows[name][i] for name in rows if name != USUALLY_ROW) for i in (0, 1))
+    print(f"{'Total':<{width}}{passed + failed:>6}{passed:>6}{failed:>6}")
+    if failures:
+        print("\nFailures:")
+        for line in failures:
+            print(f"  {line}")
+    print(f"\nActual cost: about ${cost(SPENT['in'], SPENT['out']):.2f} ({SPENT['calls']} calls, {SPENT['in']:,} input and "
+          f"{SPENT['out']:,} output tokens)")
+    print("PASS" if not failures else f"FAIL: {failed} of {passed + failed} cases")
+    return 0 if not failures else 1
 
 
 if __name__ == "__main__":
-    which = sys.argv[1] if len(sys.argv) > 1 else "all"
-    print(f"Model: {models.LIGHT_MODEL} (light tier, effort {models.CLAUDE_EFFORT[models.LIGHT] if models.ANTHROPIC else 'n/a'})\n")
-    failed = (eval_tools() if which in {"all", "tools"} else []) + (eval_claims() if which in {"all", "claims"} else [])
-    print(f"\n{len(failed)} failed")
-    sys.exit(1 if failed else 0)
+    sys.exit(main())
