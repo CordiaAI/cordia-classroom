@@ -1,6 +1,6 @@
 import { Trash2 } from 'lucide-react';
 import NapkinVisual from './NapkinVisual';
-import CordiaLoader from './CordiaLoader';
+import TutorThinking from './TutorThinking';
 import AcademicInfinityMark from './AcademicInfinityMark';
 import StudyPlanActions from './StudyPlanActions';
 import { ToolCard } from './ToolPane';
@@ -50,7 +50,7 @@ function TutorAnswer({ text }) {
 // (tutor.pane: { open, openKey, guides }), a reply that starts a study tool shows its tool card instead of
 // the plain link.
 export default function TutorMessages({ tutor, avatar = false }) {
-  const { router, messages, canSpeak, speakingIndex, toggleSpeech, openSource, deleteFromTutor, busy, progressLabel, localError } = tutor;
+  const { router, messages, canSpeak, speakingIndex, toggleSpeech, openSource, deleteFromTutor, busy, thinking, localError } = tutor;
   return (
     <>
     {messages.map((message, index) => {
@@ -106,9 +106,7 @@ export default function TutorMessages({ tutor, avatar = false }) {
     })}
     {busy && messages.at(-1)?.role === 'user' && (
       <div className="cordia-tutor-message ai tutor-thinking">
-        {avatar && <span className="cordia-tutor-avatar" aria-hidden="true"><AcademicInfinityMark title="" /></span>}
-        <CordiaLoader size={20} label="Thinking" />
-        <span>{progressLabel}</span>
+        <TutorThinking steps={thinking?.steps} lines={thinking?.lines} avatar={avatar} />
       </div>
     )}
     {localError && <div className="cordia-tutor-message error">{localError}</div>}

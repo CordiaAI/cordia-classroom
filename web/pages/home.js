@@ -7,6 +7,7 @@ import { useRequireAuth } from '../lib/auth';
 import { useCachedPage } from '../lib/pageCache';
 import { loadHome } from '../lib/homeData';
 import { homeHeadline, homeSuggestions } from '../lib/homeText.mjs';
+import { contextLine } from '../lib/homeContext.mjs';
 import { useTutorChat } from '../lib/useTutorChat';
 import { refreshShell, shellActive, shellFlag, useNewShell } from '../lib/useNewShell';
 import { invalidateFolders, latestFolders, loadFolders, onFoldersChanged } from '../lib/folders';
@@ -533,7 +534,8 @@ function ChatScreen({ routeId, goTo, progress }) {
     due: data?.due || 0,
     deadline: data?.deadline || null,
   });
-  const today = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+  // Top right: the day, and the nearest exam when one is within a week (VISUAL-POLISH V1.4).
+  const today = contextLine(data?.nextExam);
   // Tool cards in replies open the pane (components/TutorMessages.js); without the pane they stay links.
   const paneCards = paneOn ? { open: openPane, openKey: paneKey(pane), guides: tutor.guides } : null;
   const shown = { ...tutor, messages, localError: notice ? '' : tutor.localError, pane: paneCards };
