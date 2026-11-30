@@ -117,116 +117,19 @@ class WrittenItemTests(unittest.TestCase):
         self.assertFalse(ready & set(candidates))
         self.assertNotIn(6, candidates)  # "Debussy." has nothing to define
 
-    def test_short_answer_written_keeps_the_stored_answer_as_its_key(self):
-        indexes = P.short_candidates(PAIRS)
-        self.assertNotIn(4, indexes)  # already a ready short-answer question
-        n = indexes.index(3)
-        items = P.short_items(PAIRS, indexes, [
-            {"id": n, "question": "Why did Impressionism begin as a movement in painting?", "key": "The model's own answer"},
-            {"id": indexes.index(0), "question": "Why did Liszt invent the Lied in 1814?"},
-            {"id": indexes.index(1), "question": "What is program music?"},
-        ])
-        self.assertEqual([(item["id"], item["source"]) for item in items], [("as3", 3)])
-        self.assertEqual(items[0]["key"], PAIRS[3]["answer"])
-        self.assertEqual(items[0]["points"], 4)
-
 
 DISCIPLINES = {
     "nursing": ("How does hand hygiene reduce hospital infections?",
-                "Hand hygiene removes the microorganisms on a nurse's hands, so they cannot spread between patients and cause infections.",
-                ["Why does hand hygiene reduce hospital infections?",
-                 "How does hand hygiene remove the microorganisms on a nurse's hands?",
-                 "Explain how hand hygiene reduces hospital infections.",
-                 "Describe how hand hygiene removes the microorganisms on a nurse's hands.",
-                 "Discuss why hand hygiene removes the microorganisms on a nurse's hands.",
-                 "In what ways does hand hygiene reduce hospital infections?",
-                 "Compare hand hygiene with the microorganisms on a nurse's hands."]),
+                "Hand hygiene removes the microorganisms on a nurse's hands, so they cannot spread between patients and cause infections."),
     "art history": ("Why did Impressionist painters work outdoors?",
-                    "They wanted to capture changing light and atmosphere directly, so they painted outdoors in a single sitting rather than in a studio.",
-                    ["Why did Impressionist painters work outdoors?",
-                     "How did Impressionist painters capture changing light and atmosphere?",
-                     "Explain why Impressionist painters wanted to capture changing light.",
-                     "Describe the role of changing light and atmosphere for painters who painted outdoors.",
-                     "Discuss why painters painted outdoors in a single sitting rather than in a studio.",
-                     "In what ways did Impressionist painters capture changing light and atmosphere directly?"]),
+                    "They wanted to capture changing light and atmosphere directly, so they painted outdoors in a single sitting rather than in a studio."),
     "business law": ("What is consideration in a contract?",
-                     "Consideration is something of value that each party exchanges, and without it a promise is generally not an enforceable contract.",
-                     ["Why is consideration something of value?",
-                      "How is consideration something of value that each party exchanges?",
-                      "Explain what consideration is in a contract.",
-                      "Describe consideration in a contract.",
-                      "Discuss why consideration is something of value that each party exchanges.",
-                      "In what ways is consideration something of value that each party exchanges?"]),
+                     "Consideration is something of value that each party exchanges, and without it a promise is generally not an enforceable contract."),
     "literature": ("How does Orwell use Napoleon to show the corruption of power in Animal Farm?",
-                   "Napoleon gradually adopts the habits of the farmers he drove out, which shows how absolute power corrupts those who hold it.",
-                   ["Why does Napoleon gradually adopt the habits of the farmers he drove out?",
-                    "How does Orwell use Napoleon to show the corruption of power?",
-                    "Explain how Napoleon adopts the habits of the farmers in Animal Farm.",
-                    "Describe how Napoleon gradually adopts the habits of the farmers.",
-                    "Discuss how absolute power corrupts those who hold it.",
-                    "In what ways does Napoleon adopt the habits of the farmers he drove out?"]),
+                   "Napoleon gradually adopts the habits of the farmers he drove out, which shows how absolute power corrupts those who hold it."),
     "computer science": ("What is recursion and why does it need a base case?",
-                         "Recursion is when a function calls itself; it needs a base case so the calls eventually stop instead of continuing forever.",
-                         ["How do the calls eventually stop instead of continuing forever?",
-                          "Describe what recursion is.",
-                          "Discuss why the calls eventually stop instead of continuing forever.",
-                          "In what ways does a function call itself?",
-                          "Compare recursion with a function that calls itself."]),
+                         "Recursion is when a function calls itself; it needs a base case so the calls eventually stop instead of continuing forever."),
 }
-
-
-class WrittenShortQuestionTests(unittest.TestCase):
-    def test_every_opening_the_prompt_allows_passes_when_the_source_says_it(self):
-        openings = ("Why", "How", "Explain", "Describe", "Compare", "Discuss", "In what ways")
-        seen = set()
-        for name, (question, answer, written) in DISCIPLINES.items():
-            for text in written:
-                seen.add(next(word for word in openings if text.startswith(word)))
-                self.assertEqual(P.check_short(text, question, answer), text, f"{name}: {text}")
-        self.assertEqual(seen, set(openings))
-
-    def test_plain_question_words_are_not_new_facts(self):
-        q, a = DISCIPLINES["business law"][:2]
-        self.assertIsNotNone(P.check_short("Why is consideration needed in a contract?", q, a))
-        self.assertIsNotNone(P.check_short("Describe the role of consideration in a contract.", q, a))
-        q, a = DISCIPLINES["art history"][:2]
-        self.assertIsNotNone(P.check_short("Explain the role of changing light and atmosphere.", q, a))
-
-    def test_a_name_date_or_term_the_guide_never_gave_is_still_refused(self):
-        refused = [
-            ("literature", "Explain how Napoleon corrupted Snowball."),
-            ("art history", "Why did Monet paint outdoors in 1872?"),
-            ("business law", "Describe the role of the Statute of Frauds in a contract."),
-            ("nursing", "Explain why hand hygiene stops MRSA."),
-            ("computer science", "Discuss how recursion differs from a for loop."),
-        ]
-        for name, text in refused:
-            question, answer, _ = DISCIPLINES[name]
-            self.assertIsNone(P.check_short(text, question, answer), text)
-
-    def test_a_relationship_the_source_never_states_is_refused(self):
-        """Words like affect, change, cause, lead, only, before assert something; they are never question glue."""
-        refused = [
-            ("nursing", "In what ways does hand hygiene affect the spread of infections?"),
-            ("nursing", "Compare the effect of hand hygiene on microorganisms and on infections."),
-            ("art history", "How did the need to capture light affect where painters worked?"),
-            ("art history", "In what ways did painting outdoors affect Impressionist painters?"),
-            ("business law", "Discuss how consideration affects whether a promise is enforceable."),
-            ("business law", "How does consideration make a promise an enforceable contract?"),
-            ("literature", "In what ways does Napoleon affect the habits of the farm?"),
-            ("computer science", "Discuss how the base case affects when the calls stop."),
-            ("computer science", "In what ways does a base case change when a function calls itself?"),
-            ("computer science", "Explain why recursion causes the calls to continue forever."),
-        ]
-        for name, text in refused:
-            question, answer, _ = DISCIPLINES[name]
-            self.assertIsNone(P.check_short(text, question, answer), text)
-
-    def test_a_question_that_does_not_open_with_an_explain_word_is_refused(self):
-        q, a = DISCIPLINES["computer science"][:2]
-        self.assertIsNone(P.check_short("What is recursion?", q, a))
-        self.assertIsNone(P.check_short("Name the base case.", q, a))
-        self.assertIsNone(P.check_short("Why " + "recursion needs a base case " * 12, q, a))
 
 
 class RelatedWordFormTests(unittest.TestCase):
@@ -293,7 +196,7 @@ class LikelyTermTests(unittest.TestCase):
         pairs[0]["hidden"] = True
         pairs[4]["hidden"] = True
         self.assertNotIn("Lied", [item["term"] for item in P.matching(pairs)])
-        self.assertNotIn(4, P.matching_candidates(pairs) + P.short_candidates(pairs) + P.fill_candidates(pairs))
+        self.assertNotIn(4, P.matching_candidates(pairs) + P.fill_candidates(pairs))
         self.assertEqual(P.short_answer(pairs), [])
         self.assertIn(5, [item["source"] for item in P.matching(pairs)])  # later pairs keep the guide's own index
 
@@ -328,9 +231,6 @@ class PrintRouteTests(unittest.TestCase):
         def matching_reply(client, pairs):
             indexes = P.matching_candidates(pairs)
             return P.matching_items(pairs, indexes, [{"id": indexes.index(4), "term": "Impressionist music", "definition": "Unresolved dissonances, blurred harmonies, and shimmering orchestral color"}])
-        def short_reply(client, pairs):
-            indexes = P.short_candidates(pairs)
-            return P.short_items(pairs, indexes, [{"id": indexes.index(3), "question": "Why did Impressionism begin as a movement in painting?"}])
         refuse = LimitReached("ai_quiz", 1, 1, "free")
         with patch.object(quiz, "get_user_id", return_value="student-1"), \
              patch.object(quiz, "get_supabase", return_value=database), \
@@ -338,10 +238,9 @@ class PrintRouteTests(unittest.TestCase):
              patch.object(quiz, "require", side_effect=refuse if limit else None) as require, patch.object(quiz, "record") as record, \
              patch.object(quiz, "get_openai_client", return_value=None), \
              patch.object(quiz, "_print_fill", side_effect=fill_reply) as writer, \
-             patch.object(quiz, "_print_matching", side_effect=matching_reply) as matching_writer, \
-             patch.object(quiz, "_print_short", side_effect=short_reply) as short_writer:
+             patch.object(quiz, "_print_matching", side_effect=matching_reply) as matching_writer:
             result = quiz.printable_items("00000000-0000-4000-8000-000000000001", quiz.PrintRequest(fill=fill, write=list(write)), "Bearer t")
-        return SimpleNamespace(result=result, query=query, record=record, require=require, fill=writer, matching=matching_writer, short=short_writer)
+        return SimpleNamespace(result=result, query=query, record=record, require=require, fill=writer, matching=matching_writer)
 
     def test_free_types_cost_nothing_and_fill_counts_as_one_ai_quiz(self):
         run = self._run(fill=False)
@@ -369,12 +268,11 @@ class PrintRouteTests(unittest.TestCase):
         run = self._run()
         result = run.result
         self.assertEqual([item["term"] for item in result["matching"]], [item["term"] for item in P.matching(self.PAIRS)])
-        self.assertEqual(len(result["short"]), 1)
+        self.assertEqual(result["short"], P.short_answer(self.PAIRS))  # only the guide's own stored questions
         self.assertEqual(result["matching_possible"], len(P.matching_candidates(self.PAIRS)))
-        self.assertEqual(result["short_possible"], len(P.short_candidates(self.PAIRS)))
+        self.assertNotIn("short_possible", result)  # nothing is ever written for short answers
         self.assertTrue(result["can_write"])
         run.matching.assert_not_called()
-        run.short.assert_not_called()
         run.record.assert_not_called()
 
     def test_matching_the_guide_lacks_is_written_and_counts_as_one_ai_quiz(self):
@@ -383,38 +281,31 @@ class PrintRouteTests(unittest.TestCase):
         self.assertIn("Impressionist music", terms)
         self.assertEqual(len(terms), len(P.matching(self.PAIRS)) + 1)
         self.assertEqual(run.result["matching_possible"], 0)
-        run.short.assert_not_called()
         run.record.assert_called_once_with("student-1", "ai_quiz")
         saved = run.query.update.call_args[0][0]["print_items"]
         self.assertEqual([item["id"] for item in saved["ai_matching"]], ["am4"])
 
-    def test_short_answer_the_guide_lacks_is_written_and_counts_as_one_ai_quiz(self):
-        run = self._run(write=["short"])
-        questions = [item["question"] for item in run.result["short"]]
-        self.assertIn("Why did Impressionism begin as a movement in painting?", questions)
-        written = next(item for item in run.result["short"] if item["id"] == "as3")
-        self.assertEqual(written["key"], self.PAIRS[3]["answer"])
-        self.assertEqual(run.result["short_possible"], 0)
-        run.matching.assert_not_called()
-        run.record.assert_called_once_with("student-1", "ai_quiz")
-        self.assertEqual([item["id"] for item in run.query.update.call_args[0][0]["print_items"]["ai_short"]], ["as3"])
+    def test_short_answers_are_only_the_guides_stored_questions_and_never_written(self):
+        run = self._run(fill=True, write=["matching"])
+        self.assertEqual(run.result["short"], P.short_answer(self.PAIRS))
+        self.assertTrue(all(item["key"] == self.PAIRS[item["source"]]["answer"] for item in run.result["short"]))
+        self.assertFalse(hasattr(P, "short_items") or hasattr(P, "short_prompt") or hasattr(P, "check_short"))
+        self.assertFalse(hasattr(quiz, "_print_short"))
 
     def test_everything_written_for_one_printout_is_still_one_ai_quiz(self):
-        run = self._run(fill=True, write=["matching", "short"])
-        self.assertTrue(run.result["fill"] and len(run.result["matching"]) > len(P.matching(self.PAIRS)) and len(run.result["short"]) > 1)
+        run = self._run(fill=True, write=["matching"])
+        self.assertTrue(run.result["fill"] and len(run.result["matching"]) > len(P.matching(self.PAIRS)))
         run.require.assert_called_once_with("student-1", "ai_quiz")
         run.record.assert_called_once_with("student-1", "ai_quiz")
 
-    def test_written_matching_and_short_are_cached_and_reused_for_free(self):
+    def test_written_matching_is_cached_and_reused_for_free(self):
         pairs = self.PAIRS
         cached = {"v": P.VERSION, "source": P.source_hash(pairs), "matching": P.matching(pairs), "short": P.short_answer(pairs),
-                  "ai_matching": [{"id": "am4", "source": 4, "term": "Impressionist music", "definition": "Blurred harmonies and shimmering color"}],
-                  "ai_short": [{"id": "as3", "source": 3, "question": "Why did Impressionism begin as a movement in painting?", "key": pairs[3]["answer"], "points": 4}]}
-        run = self._run(write=["matching", "short"], cached=cached)
+                  "ai_matching": [{"id": "am4", "source": 4, "term": "Impressionist music", "definition": "Blurred harmonies and shimmering color"}]}
+        run = self._run(write=["matching"], cached=cached)
         self.assertIn("Impressionist music", [item["term"] for item in run.result["matching"]])
-        self.assertEqual(len(run.result["short"]), 2)
+        self.assertEqual(len(run.result["short"]), len(P.short_answer(pairs)))
         run.matching.assert_not_called()
-        run.short.assert_not_called()
         run.record.assert_not_called()
         run.require.assert_not_called()
         run.query.update.assert_not_called()
@@ -470,9 +361,6 @@ class PrintRouteTests(unittest.TestCase):
     def test_no_ai_quizzes_left_refuses_matching_with_a_402_and_no_spend(self):
         self._refused(write=["matching"])
 
-    def test_no_ai_quizzes_left_refuses_short_answer_with_a_402_and_no_spend(self):
-        self._refused(write=["short"])
-
     def test_free_request_with_none_left_still_returns_the_ready_items_and_says_it_cannot_write(self):
         run = self._run(remaining_quizzes=0)
         self.assertFalse(run.result["can_write"])
@@ -480,7 +368,7 @@ class PrintRouteTests(unittest.TestCase):
         run.require.assert_not_called()
 
     def test_a_failed_write_is_not_charged_or_cached(self):
-        with patch.object(quiz, "_print_short", return_value=None) as short_writer:
+        with patch.object(quiz, "_print_matching", return_value=None) as matching_writer:
             query = MagicMock()
             for name in ("select", "eq", "update"):
                 getattr(query, name).return_value = query
@@ -490,12 +378,12 @@ class PrintRouteTests(unittest.TestCase):
             with patch.object(quiz, "get_user_id", return_value="student-1"), patch.object(quiz, "get_supabase", return_value=database), \
                  patch.object(quiz, "remaining", return_value=3), patch.object(quiz, "require"), patch.object(quiz, "record") as record, \
                  patch.object(quiz, "get_openai_client", return_value=None):
-                result = quiz.printable_items("00000000-0000-4000-8000-000000000001", quiz.PrintRequest(write=["short"]), "Bearer t")
-            short_writer.assert_called_once()
-        self.assertEqual(result["write_failed"], ["short"])
-        self.assertEqual(len(result["short"]), 1)
+                result = quiz.printable_items("00000000-0000-4000-8000-000000000001", quiz.PrintRequest(write=["matching"]), "Bearer t")
+            matching_writer.assert_called_once()
+        self.assertEqual(result["write_failed"], ["matching"])
+        self.assertEqual(len(result["short"]), len(P.short_answer(self.PAIRS)))
         record.assert_not_called()
-        self.assertNotIn("ai_short", query.update.call_args[0][0]["print_items"])
+        self.assertNotIn("ai_matching", query.update.call_args[0][0]["print_items"])
 
     def _run_with_writers(self, **writers):
         query = MagicMock()
@@ -507,27 +395,27 @@ class PrintRouteTests(unittest.TestCase):
         with patch.object(quiz, "get_user_id", return_value="student-1"), patch.object(quiz, "get_supabase", return_value=database), \
              patch.object(quiz, "remaining", return_value=3), patch.object(quiz, "require"), patch.object(quiz, "record") as record, \
              patch.object(quiz, "get_openai_client", return_value=None), \
-             patch.object(quiz, "_print_matching", return_value=writers.get("matching")), patch.object(quiz, "_print_short", return_value=writers.get("short")):
-            result = quiz.printable_items("00000000-0000-4000-8000-000000000001", quiz.PrintRequest(write=["matching", "short"]), "Bearer t")
+             patch.object(quiz, "_print_matching", return_value=writers.get("matching")), patch.object(quiz, "_print_fill", return_value=writers.get("fill")):
+            result = quiz.printable_items("00000000-0000-4000-8000-000000000001", quiz.PrintRequest(write=["fill", "matching"]), "Bearer t")
         return SimpleNamespace(result=result, query=query, record=record)
 
     def test_writing_that_produces_nothing_is_not_charged_or_saved(self):
-        run = self._run_with_writers(matching=[], short=[])
+        run = self._run_with_writers(matching=[], fill=[])
         run.record.assert_not_called()
-        self.assertEqual(run.result["write_failed"], ["matching", "short"])
+        self.assertEqual(run.result["write_failed"], ["fill", "matching"])
         self.assertEqual(run.result["matching_possible"], len(P.matching_candidates(self.PAIRS)))  # it can be tried again
         if run.query.update.called:
             saved = run.query.update.call_args[0][0]["print_items"]
             self.assertNotIn("ai_matching", saved)
-            self.assertNotIn("ai_short", saved)
+            self.assertNotIn("fill", saved)
 
     def test_one_type_that_returns_items_is_one_charge_and_the_empty_one_is_not_saved(self):
-        item = {"id": "as3", "source": 3, "question": "Why did Impressionism begin as a movement in painting?", "key": "k", "points": 4}
-        run = self._run_with_writers(matching=[], short=[item])
+        item = {"id": "f3", "source": 3, "parts": [{"blank": "Claude Monet"}], "blanks": ["Claude Monet"], "points": 1}
+        run = self._run_with_writers(matching=[], fill=[item])
         run.record.assert_called_once_with("student-1", "ai_quiz")
         self.assertEqual(run.result["write_failed"], ["matching"])
         saved = run.query.update.call_args[0][0]["print_items"]
-        self.assertEqual(saved["ai_short"], [item])
+        self.assertEqual(saved["fill"], [item])
         self.assertNotIn("ai_matching", saved)
 
     def test_an_empty_list_cached_by_an_earlier_version_is_tried_again(self):
@@ -541,9 +429,8 @@ class PrintRouteTests(unittest.TestCase):
         guide = "Q1: Who?\nA1: Debussy.\nQ2: Where?\nA2: Paris."
         rows = [{"title": "Tiny", "folder_id": None, "study_guide": guide, "print_items": None, "quiz_questions": []}]
         with patch.object(quiz, "_load_quiz", return_value=([], True)):
-            run = self._run(write=["matching", "short"], guide_rows=rows)
+            run = self._run(write=["matching"], guide_rows=rows)
         run.matching.assert_not_called()
-        run.short.assert_not_called()
         run.record.assert_not_called()
         run.require.assert_not_called()
 
@@ -557,7 +444,17 @@ class PrintRouteTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             quiz.PrintRequest(write=["essay"])
         with self.assertRaises(ValidationError):
-            quiz.PrintRequest(write=["fill", "matching", "short", "fill"])
+            quiz.PrintRequest(write=["short"])  # short answers are never written
+        with self.assertRaises(ValidationError):
+            quiz.PrintRequest(write=["fill", "matching", "fill"])
+
+    def test_a_short_answer_list_an_earlier_draft_cached_is_not_served_or_kept(self):
+        pairs = self.PAIRS
+        cached = {"v": P.VERSION, "source": P.source_hash(pairs), "matching": P.matching(pairs), "short": P.short_answer(pairs),
+                  "ai_short": [{"id": "as3", "source": 3, "question": "Why did Impressionism begin?", "key": "k", "points": 4}]}
+        run = self._run(cached=cached)
+        self.assertEqual(run.result["short"], P.short_answer(pairs))
+        self.assertNotIn("ai_short", run.query.update.call_args[0][0]["print_items"])
 
 
 if __name__ == "__main__":

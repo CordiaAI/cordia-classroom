@@ -83,9 +83,9 @@ class PrintRequest(BaseModel):
     # The first printable-quiz clients' field: the same as write=["fill"], except that with none left it
     # answers 200 with fill_locked instead of a 402. A request with `write` is always the 402 kind.
     fill: bool = False
-    # Types to write now when they aren't cached: the guide had too few ready matching terms or
-    # short-answer questions, or fill-in sentences are wanted. All of it is one AI quiz.
-    write: List[Literal["fill", "matching", "short"]] = Field(default_factory=list, max_length=3)
+    # Types to write now when they aren't cached: the guide had too few ready matching terms, or
+    # fill-in sentences are wanted. All of it is one AI quiz. Short answers are never written.
+    write: List[Literal["fill", "matching"]] = Field(default_factory=list, max_length=2)
 
 
 class RememberRequest(BaseModel):
@@ -721,16 +721,10 @@ def _print_matching(client, pairs: list) -> Optional[list]:
     return _print_write(client, pairs, indexes, print_items.matching_prompt(pairs, indexes) if indexes else "", print_items.matching_items)
 
 
-def _print_short(client, pairs: list) -> Optional[list]:
-    indexes = print_items.short_candidates(pairs)
-    return _print_write(client, pairs, indexes, print_items.short_prompt(pairs, indexes) if indexes else "", print_items.short_items)
-
-
 # What each writable type is cached under, and what writes it.
 _PRINT_WRITERS = {
     "fill": ("fill", lambda client, pairs: _print_fill(client, pairs)),
     "matching": ("ai_matching", lambda client, pairs: _print_matching(client, pairs)),
-    "short": ("ai_short", lambda client, pairs: _print_short(client, pairs)),
 }
 
 
@@ -758,9 +752,9 @@ def _print_upgrade(user_id: str) -> dict:
 def printable_items(guide_id: str, body: PrintRequest, authorization: str = Header(default="")):
     """Everything a printable quiz can use, per type, from the guide's own questions and answers.
     Multiple choice comes from the saved quiz (built first if the guide has none yet); ready matching
-    terms and short-answer questions are picked without AI. Fill-in sentences, and matching terms and
-    short-answer questions beyond the ready ones, are written by Haiku only when asked for (write) and
-    not cached yet. Everything written in one request counts as one AI quiz, and with none left that
+    terms and short-answer questions are picked without AI, and short answers are only ever the
+    guide's own stored questions. Fill-in sentences, and matching terms beyond the ready ones, are
+    written by Haiku only when asked for (write) and not cached yet. Everything written in one request counts as one AI quiz, and with none left that
     request is a 402 before any AI spend (the free types come from a request without write). Written
     items are cached on the guide, so reprinting or changing the format reuses them."""
     require_uuid(guide_id, "guide ID")
@@ -778,8 +772,7 @@ def printable_items(guide_id: str, body: PrintRequest, authorization: str = Head
         if cache.get(key):  # a cached empty list is no result: the next print may try again
             items[key] = cache[key]
     wanted = set(body.write) | ({"fill"} if body.fill else set())
-    candidates = {"fill": print_items.fill_candidates(pairs), "matching": print_items.matching_candidates(pairs),
-                  "short": print_items.short_candidates(pairs)}
+    candidates = {"fill": print_items.fill_candidates(pairs), "matching": print_items.matching_candidates(pairs)}
     to_write = [kind for kind in _PRINT_WRITERS if kind in wanted and _PRINT_WRITERS[kind][0] not in items and candidates[kind]]
     fill_locked = False
     if body.fill and not body.write and "fill" in to_write and not _can_write(user_id):
@@ -818,12 +811,11 @@ def printable_items(guide_id: str, body: PrintRequest, authorization: str = Head
         "mc": mc,
         "mc_flagged": flagged,
         "matching": [*items["matching"], *items.get("ai_matching", [])],
-        "short": [*items["short"], *items.get("ai_short", [])],
+        "short": items["short"],
         "fill": items.get("fill"),
         "fill_possible": len(candidates["fill"]),
         # How many more the guide could have written, while not yet written: 0 once they are.
         "matching_possible": 0 if "ai_matching" in items else len(candidates["matching"]),
-        "short_possible": 0 if "ai_short" in items else len(candidates["short"]),
         # Whether a write would go ahead, so the sheet can say so before anything is requested.
         "can_write": can_write,
         # When it can't: the date the plan's AI quizzes come back, for the sheet's "Resets Dec 1".
