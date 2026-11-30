@@ -215,7 +215,16 @@ test('Cmd/Ctrl+K never opens over Send feedback (a draft and its screenshots), a
   for (const file of ['components/Sidebar.js', 'components/LegacySidebar.js']) {
     const bar = await source(file);
     assert.match(bar, /feedbackOpenRef\.current = showFeedback;/);
-    assert.match(bar, /if \(feedbackOpenRef\.current\) return;\s*(?:\/\/[^\n]*\s*)*const taken = closeMakeItYours\(\);/);
+    // The guard comes before closeMakeItYours(), and only comment lines sit between them.
+    const guard = 'if (feedbackOpenRef.current) return;';
+    const take = 'const taken = closeMakeItYours();';
+    const i = bar.indexOf(guard);
+    const j = bar.indexOf(take);
+    assert.ok(i >= 0 && j >= 0 && i < j, `${file}: guard and closeMakeItYours() must both exist, guard first`);
+    for (const line of bar.slice(i + guard.length, j).split('\n')) {
+      if (line.trim() === '') continue;
+      assert.ok(line.trim().startsWith('//'), `${file}: only comments may sit between the guard and closeMakeItYours(), found: ${line.trim()}`);
+    }
     assert.doesNotMatch(bar, /closeMakeItYours\(\);\s*setShowFeedback\(false\)/);
     assert.match(bar, /data-search-button/);
   }
