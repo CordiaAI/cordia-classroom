@@ -36,10 +36,17 @@ def key_terms(question: str, answer: str, limit: int = 6) -> list:
     return sorted(terms, key=len, reverse=True)[:limit]
 
 
+_SEARCHED = 20000  # the part of a saved text that is read for a sentence
+_MARKUP_ROOM = 4 * _SEARCHED  # read before markup is removed, so tags and image markers do not eat into _SEARCHED
+# Neither alternative can run past another "<" or "[": a run of "<" or "[IMG:" is one short failed
+# attempt per character. (<[^>]+> and \[IMG:[^\]]*\] rescan the rest of the text from each one.)
+_MARKUP = re.compile(r"<[^<>]+>|\[IMG:[^\]\[]*\]")
+
+
 def _snippet(text: str, terms: list) -> tuple:
     """(hits, the sentence that shares the most key words), from plain text."""
     best, best_hits = "", 0
-    for sentence in re.split(r"(?<=[.!?])\s+|\n+", re.sub(r"<[^>]+>|\[IMG:[^\]]*\]", " ", text or "")[:20000]):
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", _MARKUP.sub(" ", (text or "")[:_MARKUP_ROOM])[:_SEARCHED]):
         low = sentence.lower()
         hits = sum(1 for term in terms if term in low)
         if hits > best_hits:
