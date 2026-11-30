@@ -60,9 +60,10 @@ const CANVAS = { connected: true, status: 'connected', domain: 'school.instructu
   { id: 2, name: 'Introduction to Biology', code: 'BIO-101-002', term: 'Fall', imported: true, class_id: 'cls-bio' },
 ] };
 
-async function open(browser, { width = 1440, height = 900, theme = 'light', reduced = false, look = '', size = '', name = 'Jane Smith', clock = '', canvas = true, extra = [] } = {}) {
+async function open(browser, { width = 1440, height = 900, theme = 'light', reduced = false, look = '', size = '', name = 'Jane Smith', clock = '', canvas = true, extra = [], folders = [] } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme, reducedMotion: reduced ? 'reduce' : 'no-preference', ...(clock ? { timezoneId: 'UTC' } : {}) });
   const state = seed();
+  state.folders.push(...folders);
   await install(context, state);
   await context.route(/localhost:8000\/calendar\/coursework/, route => route.fulfill({ json: { connected: true, counts: { upcoming: 2, missing: 0, completed: 0 }, missing: [], completed: [], upcoming: [
     { id: 'canvas-1', title: 'Exam 3', course: 'BIO-101-002', due_at: at(2, 10, 0), type: 'exam', done: false },
@@ -388,6 +389,26 @@ async function contrast(page) {
     expect(expected.class(await hero(page)), 'a section code is not the class\'s code: ' + JSON.stringify(await hero(page)));
     await pick(page, 'ENG 220'); await page.waitForTimeout(350);
     expect(expected.weak(await hero(page)), 'nothing leaks into a class with none: ' + JSON.stringify(await hero(page)));
+    await context.close();
+  });
+
+  // Round 3: a link to a course Canvas knows decides by that id alone, and a code two classes share names neither.
+  await check('round 3: an item linked to another class\'s Canvas course is never this class\'s, whatever its code', async () => {
+    const extra = [{ id: 'canvas-7', title: 'Lab report', course: 'BUS-210-004', due_at: at(0, 23, 58), type: 'assignment', done: false, url: 'https://school.instructure.com/courses/2/assignments/7' }];
+    const { page, context } = await open(browser, { extra });
+    await pick(page, 'BUS 210'); await page.waitForTimeout(350);
+    expect(expected.deadline(await hero(page)), 'the BIO course\'s item stays out of BUS 210: ' + JSON.stringify(await hero(page)));
+    await context.close();
+  });
+
+  await check('round 3: a course code two classes hold puts neither class\'s deadline in the headline', async () => {
+    const extra = [{ id: 'canvas-3', title: 'Case brief', course: 'bus-210', due_at: at(1), type: 'assignment', done: false }];
+    const { page, context } = await open(browser, { canvas: false, extra, folders: [{ id: 'f0000000-0000-4000-8000-000000000005', name: 'BUS 210 Lab' }] });
+    await pick(page, 'Business Ethics'); await page.waitForTimeout(350);
+    const words = await hero(page);
+    expect(PLAIN.test(words.title) && words.line === '', 'a shared code is no match: ' + JSON.stringify(words));
+    await pick(page, 'BUS 210 Lab'); await page.waitForTimeout(350);
+    expect(!/due/i.test(JSON.stringify(await hero(page))), 'nor for the other class: ' + JSON.stringify(await hero(page)));
     await context.close();
   });
 
