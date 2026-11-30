@@ -91,13 +91,34 @@ def _accepted(answer: str) -> set:
 
 
 def _distance(a: str, b: str) -> int:
-    previous = list(range(len(b) + 1))
-    for i, char_a in enumerate(a, 1):
-        current = [i]
-        for j, char_b in enumerate(b, 1):
-            current.append(min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (char_a != char_b)))
-        previous = current
-    return previous[-1]
+    """Edit distance (insert, delete, change one letter), exactly the table the answer check always
+    filled in, computed with one big-integer bit vector per letter of `a` (Myers / Hyyro): about a
+    thousand integer steps for two 1,000-letter answers, where the full table was a million cells."""
+    if not b:
+        return len(a)
+    if not a:
+        return len(b)
+    width = len(b)
+    mask, high = (1 << width) - 1, 1 << (width - 1)
+    positions = {}
+    for index, char in enumerate(b):
+        positions[char] = positions.get(char, 0) | (1 << index)
+    plus, minus, score = mask, 0, width
+    for char in a:
+        match = positions.get(char, 0)
+        carry = match | minus
+        diagonal = (((match & plus) + plus) ^ plus) | match
+        up = (minus | ~(diagonal | plus)) & mask
+        down = plus & diagonal
+        if up & high:
+            score += 1
+        elif down & high:
+            score -= 1
+        up = ((up << 1) | 1) & mask
+        down = (down << 1) & mask
+        plus = (down | ~(carry | up)) & mask
+        minus = up & carry
+    return score
 
 
 def fill_matches(response: str, answer: str) -> bool:
