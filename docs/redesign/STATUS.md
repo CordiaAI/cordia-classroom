@@ -24,6 +24,7 @@ States: waiting, building, checking, fixing, merged, blocked.
 
 ## Log
 
+- 2026-11-30: #298 (T6) re-review NOT FINISHED: 9 of 12 fixes confirmed (full-screen state, pin, divider contrast, counters); High: split starts at 1116px not 1100 (16px short when folded); Medium: sidebar fold snaps against the chat animation, divider target overlaps the chat scrollbar, Expand sidebar while a pane is open loses focus, Practice's old card still a 1px seam. Director ruling: while folded, pane min may drop to 504px. Round 2 started (Opus, card T6-fix2); last chance on the 1100px split and the Practice surface.
 - 2026-11-30: F6b built; director pushed and opened draft #299 (fd5490e: TUTOR_TOOLS build_guide/practice with a one-line confirm; claims check on the light tier via POST /tutor/check-claims after the answer; word patterns removed; live-model eval script written but not run, no key here; needs fly deploy). Opus review started.
 - 2026-11-30: #298 (T6) fix round committed (Flashcards and Practice full screen keep state; thread pinned; sidebar folds for the split from 1100px; divider 3:1 and 24px; picker 'cards'; one counter; Practice toolbar to T8); director pushed 4e0cbb7 and updated PR body. Fresh Opus re-review started.
 - 2026-11-30: F6b (Tutor tools for Learn builds; Haiku check for the 'unchecked' line) started (Opus, card F6b, worktree cordia-F6b2 from main 551fc99), now unblocked by T4b merging. Next in Jude's order after F6b: CC1, CC2, T9, V2, CC3, CC4; T8 after T6; T11 last.
