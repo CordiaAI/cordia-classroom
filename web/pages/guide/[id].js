@@ -40,6 +40,11 @@ import { GUIDES_CHANGED, mergedInto, restoreMerged, useDuplicates } from '../../
 const NURSING_TERMS = ['nursing', 'nurse', 'nclex', 'patient', 'vital signs', 'medication administration', 'care plan', 'nursing diagnosis', 'iv therapy', 'delegation', 'scope of practice', 'sbar', 'discharge planning', 'wound care', 'fall prevention', 'infection control', 'postoperative', 'preoperative', 'lab values', 'contraindications'];
 
 // NCLEX Mode is offered only for nursing material.
+// A file-name title (Chapter_12_Lecture_Notes) wraps after an underscore, not in the middle of a word.
+function breakAfterUnderscores(title) {
+  return String(title || '').split('_').flatMap((part, i, all) => (i < all.length - 1 ? [`${part}_`, <wbr key={i} />] : [part]));
+}
+
 function isNursing(guide) {
   if (guide?.domain === 'nursing') return true;
   const text = `${guide?.title || ''}\n${guide?.study_guide || ''}`.toLowerCase();
@@ -538,7 +543,7 @@ export default function GuidePage() {
           </form>
         ) : (
           <h1 className="c-title guide-title">
-            <button type="button" ref={titleRef} className="guide-title-btn" onClick={() => setRenaming(guide.title)}>{guide.title}</button>
+            <button type="button" ref={titleRef} className="guide-title-btn" onClick={() => setRenaming(guide.title)}>{breakAfterUnderscores(guide.title)}</button>
             <span className="guide-rename-slot"><button type="button" className="c-icon-btn guide-rename-btn" onClick={() => setRenaming(guide.title)} aria-label="Rename guide"><Pencil size={18} strokeWidth={1.75} aria-hidden="true" /></button></span>
           </h1>
         )}
@@ -740,9 +745,9 @@ export default function GuidePage() {
         .guide-tabs-row .c-pills :global(.c-pill) { flex: 0 0 auto; }
         .guide-tabs-row, .guide-head { min-width: 0; max-width: 100%; }
         :global(.guide-view) { justify-self: start; }
-        /* min-width 0 and overflow-wrap anywhere: a title with no break points (a file name, a URL) breaks
-           inside the row instead of pushing the pencil off a phone screen; normal titles still wrap at spaces. */
-        .guide-title-btn { min-width: 0; overflow-wrap: anywhere; max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing:-0.015em; text-align: left; cursor: text; border-radius:var(--r-input); width: fit-content; text-wrap: balance; }
+        /* min-width 0 and overflow-wrap anywhere: a title with no break points (a URL) breaks
+           inside the row instead of pushing the pencil off a phone screen; normal titles still wrap at spaces, and hyphens: auto hyphenates a word that has to break. */
+        .guide-title-btn { min-width: 0; overflow-wrap: anywhere; hyphens: auto; max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing:-0.015em; text-align: left; cursor: text; border-radius:var(--r-input); width: fit-content; text-wrap: balance; }
         .guide-title-btn:hover { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 6px; }
         .guide-rename { flex: 1 1 auto; min-width: 0; }
         .guide-title-input { font:600 1.75rem/1.15 var(--font-display); height: 52px; }

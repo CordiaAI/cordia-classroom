@@ -84,9 +84,10 @@ export function setCount(format, type, count, max = MAX_COUNT) {
 }
 
 // The most of each type one printout of this guide can hold, so the Print quiz sheet stops at it:
-// ready multiple choice, matching terms and short-answer questions, plus the ones the guide could
-// still have written (an AI quiz, only while the student has one left), and fill-in sentences
-// (written when printed, so every candidate counts until they are). Each is the type's own most:
+// ready multiple choice and matching terms, plus the matching terms the guide could still have written
+// (an AI quiz, only while the student has one left), and fill-in sentences (written when printed, so
+// every candidate counts until they are). Short answers are only the guide's own stored questions:
+// they are never written, so their maximum is exactly what the guide has. Each is the type's own most:
 // an idea is asked once per printout, so a mix of types can still run short, and capNotes says so.
 export function supplyLimits(pools) {
   const canWrite = pools?.can_write !== false;
@@ -98,7 +99,7 @@ export function supplyLimits(pools) {
     mc: Math.min(MAX_COUNT, pools?.mc?.length || 0),
     matching: terms,
     fill: Math.min(MAX_COUNT, pools?.fill ? pools.fill.length : more('fill_possible')),
-    short: Math.min(MAX_COUNT, (pools?.short?.length || 0) + more('short_possible')),
+    short: Math.min(MAX_COUNT, pools?.short?.length || 0),
   };
 }
 
@@ -121,11 +122,10 @@ export function availableFormat(format, limits) {
 }
 
 // Whether the guide has ideas for this type that could still be written (fill-in sentences, extra
-// matching terms, extra short-answer questions), whether or not an AI quiz is left to write them.
+// matching terms; never short answers), whether or not an AI quiz is left to write them.
 export function couldWrite(pools, type) {
   if (type === 'fill') return !pools?.fill && Number(pools?.fill_possible) > 0;
   if (type === 'matching') return Number(pools?.matching_possible) > 0;
-  if (type === 'short') return Number(pools?.short_possible) > 0;
   return false;
 }
 
@@ -153,7 +153,6 @@ export function writeNeeds(pools, format) {
     if (!format.on[type]) return false;
     if (type === 'fill') return !pools.fill && Number(pools.fill_possible) > 0;
     if (type === 'matching') return Number(pools.matching_possible) > 0 && (pools.matching?.length || 0) < format.counts.matching;
-    if (type === 'short') return Number(pools.short_possible) > 0 && (pools.short?.length || 0) < format.counts.short;
     return false;
   });
   return canWrite ? { write: gaps, locked: [] } : { write: [], locked: gaps };
@@ -169,15 +168,23 @@ export function estimatePools(pools) {
     mc: pools.mc,
     matching: [...pools.matching, ...stand('m', more('matching_possible'), id => ({ id, source: id, term: '', definition: '' }))],
     fill: pools.fill || stand('f', more('fill_possible'), id => ({ id, source: id, parts: [], blanks: ['_'], points: 1 })),
-    short: [...pools.short, ...stand('s', more('short_possible'), id => ({ id, source: id, question: '', key: '', points: SHORT_POINTS }))],
+    short: pools.short,
   };
 }
 
-export const WRITE_NAMES = { fill: 'fill-in-the-blank sentences', matching: 'extra matching terms', short: 'extra short-answer questions' };
+export const WRITE_NAMES = { fill: 'fill-in-the-blank sentences', matching: 'extra matching terms' };
+// A type with nothing ready has no "extra": everything it prints would be written.
+const FIRST_NAMES = { ...WRITE_NAMES, matching: 'matching terms' };
 
-// "fill-in-the-blank sentences, extra matching terms and extra short-answer questions"
-export function listTypes(types) {
-  const names = types.map(type => WRITE_NAMES[type]);
+// The writable types the guide has nothing ready for (no matching terms of its own), so notes say "matching
+// terms" there and keep "extra matching terms" for a guide that already has some.
+export function nothingReady(pools) {
+  return pools?.matching?.length ? [] : ['matching'];
+}
+
+// "fill-in-the-blank sentences and extra matching terms"; `fresh` (nothingReady) types drop "extra".
+export function listTypes(types, fresh = []) {
+  const names = types.map(type => (fresh.includes(type) ? FIRST_NAMES : WRITE_NAMES)[type]);
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] || '';
 }
 

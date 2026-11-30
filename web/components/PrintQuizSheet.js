@@ -4,9 +4,10 @@ import BodyPortal from './BodyPortal';
 import Toggle from './Toggle';
 import UsedUpNote from './UsedUpNote';
 import { apiErrorMessage, apiFetch } from '../lib/api';
+import useDialogFocus from '../lib/useDialogFocus';
 import { getPref, setPref } from '../lib/progress';
 import {
-  DEFAULT_FORMAT, PRESETS, TYPES, TYPE_NAMES, aboutTypes, applyPreset, availableFormat, buildPrint, cleanFormat, couldWrite, encodeFormat, estimatePools, listTypes, lockedTypes, matchingPreset, setCount, supplyLimits, toggleType, writeNeeds,
+  DEFAULT_FORMAT, PRESETS, TYPES, TYPE_NAMES, aboutTypes, applyPreset, availableFormat, buildPrint, cleanFormat, couldWrite, encodeFormat, estimatePools, listTypes, lockedTypes, matchingPreset, nothingReady, setCount, supplyLimits, toggleType, writeNeeds,
 } from '../lib/printQuiz.mjs';
 
 // The "Print quiz" button on a finish screen: opens the sheet below.
@@ -28,6 +29,8 @@ export default function PrintQuizSheet({ guideId, onClose }) {
   const [pools, setPools] = useState(null);
   const [error, setError] = useState('');
   const printRef = useRef(null);
+  const dialogRef = useRef(null);
+  useDialogFocus(dialogRef, onClose);
 
   useEffect(() => {
     let alive = true;
@@ -39,15 +42,10 @@ export default function PrintQuizSheet({ guideId, onClose }) {
     return () => { alive = false; };
   }, [guideId]);
 
-  useEffect(() => {
-    const onKey = event => { if (event.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
   useEffect(() => { if (pools) printRef.current?.focus(); }, [pools]);
 
   // What the guide can supply, per type: the count stops there (the most is shown beside it). Fill-in
-  // sentences, and matching terms and short-answer questions beyond the ready ones, are written when the
+  // sentences, and matching terms beyond the ready ones, are written when the
   // quiz is printed; until then each idea the guide could write counts as one, so the totals read "about".
   const limits = useMemo(() => (pools ? supplyLimits(pools) : null), [pools]);
   const about = useMemo(() => (pools ? aboutTypes(pools) : []), [pools]);
@@ -55,6 +53,7 @@ export default function PrintQuizSheet({ guideId, onClose }) {
   // The notes are built from it too, so they only ever talk about what the rows show.
   const shown = useMemo(() => (limits ? availableFormat(format, limits) : format), [format, limits]);
   const needs = useMemo(() => (pools ? writeNeeds(pools, shown) : { write: [], locked: [] }), [pools, shown]);
+  const fresh = useMemo(() => nothingReady(pools), [pools]);
   const locked = useMemo(() => (pools ? lockedTypes(pools, shown, limits) : []), [pools, shown, limits]);
   const preview = useMemo(() => {
     if (!pools) return null;
@@ -72,7 +71,7 @@ export default function PrintQuizSheet({ guideId, onClose }) {
   return (
     <BodyPortal>
       <div className="c-scrim" onClick={onClose}>
-        <section className="c-sheet pqs" role="dialog" aria-modal="true" aria-labelledby="pqs-title" onClick={event => event.stopPropagation()}>
+        <section ref={dialogRef} tabIndex={-1} className="c-sheet pqs" role="dialog" aria-modal="true" aria-labelledby="pqs-title" onClick={event => event.stopPropagation()}>
           <h2 id="pqs-title" className="pqs-title">Print quiz</h2>
           {error && <p className="retain-action-error" role="alert">{error}</p>}
           {!pools && !error && <p className="c-meta" role="status">Getting this guide&rsquo;s questions ready…</p>}
@@ -105,7 +104,7 @@ export default function PrintQuizSheet({ guideId, onClose }) {
                         <button type="button" className="c-icon-btn pqs-step" onClick={() => step(atMin, count - 1)} aria-disabled={!on || atMin} aria-label={`Fewer ${name}`}><Minus size={16} strokeWidth={2} aria-hidden="true" /></button>
                         {none
                           ? <span className="pqs-count pqs-count--none">{noneLabel}</span>
-                          : <span className="pqs-count" aria-live="polite"><b>{count}</b>{' '}<span className="pqs-max">of {about.includes(type) ? 'about ' : ''}{max}</span></span>}
+                          : <span className="pqs-count" aria-live="polite"><b>{count}</b>{' '}<span className="pqs-max">of {about.includes(type) ? 'about ' : ''}{max}{type === 'short' ? ' in guide' : ''}</span></span>}
                         <button type="button" className="c-icon-btn pqs-step" onClick={() => step(atMax, count + 1)} aria-disabled={!on || atMax}
                           aria-label={atMax ? `More ${name}: ${about.includes(type) ? 'about ' : ''}${max} is the most this guide has` : `More ${name}`}><Plus size={16} strokeWidth={2} aria-hidden="true" /></button>
                       </div>
@@ -120,8 +119,8 @@ export default function PrintQuizSheet({ guideId, onClose }) {
               {pools.mc_flagged > 0 && format.on.mc && (
                 <p className="pqs-note">{pools.mc_flagged === 1 ? '1 multiple-choice question is' : `${pools.mc_flagged} multiple-choice questions are`} left out because an answer choice is another question&rsquo;s answer. Refresh answer choices on the guide to include {pools.mc_flagged === 1 ? 'it' : 'them'}.</p>
               )}
-              {needs.write.length > 0 && <p className="pqs-note">{listTypes(needs.write).replace(/^./, letter => letter.toUpperCase())} are written from your guide when you print. The first time counts as one AI quiz.</p>}
-              <UsedUpNote className="pqs-note" types={locked} resetsAt={pools.resets_at} upgradeTier={pools.upgrade_tier} />
+              {needs.write.length > 0 && <p className="pqs-note">{listTypes(needs.write, fresh).replace(/^./, letter => letter.toUpperCase())} are written from your guide when you print. The first time counts as one AI quiz.</p>}
+              <UsedUpNote className="pqs-note" types={locked} fresh={fresh} resetsAt={pools.resets_at} upgradeTier={pools.upgrade_tier} />
               <div className="pqs-options">
                 <Toggle checked={format.shuffleQuestions || format.versions} disabled={format.versions} onChange={value => setFormat(current => ({ ...current, shuffleQuestions: value }))} label="Shuffle questions" />
                 <Toggle checked={format.shuffleOptions || format.versions} disabled={format.versions} onChange={value => setFormat(current => ({ ...current, shuffleOptions: value }))} label="Shuffle answer choices" />
@@ -138,6 +137,7 @@ export default function PrintQuizSheet({ guideId, onClose }) {
       </div>
       <style jsx global>{`
         .pqs { width: min(520px, 100%); display: grid; gap: 14px; max-height: calc(100vh - 48px); overflow-y: auto; }
+        .pqs:focus { outline: none; }
         .pqs-title { margin: 0; font: 500 1.75rem/1.15 var(--font-display); color: var(--ink); }
         .pqs-presets { display: flex; flex-wrap: wrap; gap: 8px; }
         .pqs-chip.is-on { background: var(--olive-tint); border-color: var(--olive); color: var(--olive-ink); }

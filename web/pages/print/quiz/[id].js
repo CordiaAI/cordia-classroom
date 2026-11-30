@@ -6,7 +6,7 @@ import { useRequireAuth } from '../../../lib/auth';
 import { classLabel } from '../../../lib/classLabel';
 import { nextReset } from '../../../lib/plans';
 import UsedUpNote from '../../../components/UsedUpNote';
-import { TYPE_NAMES, buildPrint, decodeFormat, listTypes, writeNeeds } from '../../../lib/printQuiz.mjs';
+import { TYPE_NAMES, buildPrint, decodeFormat, listTypes, nothingReady, writeNeeds } from '../../../lib/printQuiz.mjs';
 
 // A printable quiz: the student's format (?f=, lib/printQuiz.mjs) laid out on Letter paper, then
 // the browser's print dialog. No server-side PDF: "Save as PDF" in that dialog makes one.
@@ -211,14 +211,14 @@ export default function PrintQuizPage() {
           result = written;
           const failed = (written.write_failed || []).filter(type => write.includes(type));
           heldBack.push(...failed);
-          if (failed.length) problems.push(`${listTypes(failed).replace(/^./, letter => letter.toUpperCase())} could not be written just now, so they are left out. Print again in a minute.`);
+          if (failed.length) problems.push(`${listTypes(failed, nothingReady(free)).replace(/^./, letter => letter.toUpperCase())} could not be written just now, so they are left out. Print again in a minute.`);
         } else if (written?.limit_reached || written?.limit) {
           heldBack.push(...write);
           // The 402's own details (responseJson keeps them as `limit`); the next reset if it had none.
           refused = { types: write, resetsAt: written?.limit?.resets_at || free.resets_at || nextReset(), upgradeTier: written?.limit?.upgrade_tier };
         } else {
           heldBack.push(...write);
-          problems.push(`${listTypes(write).replace(/^./, letter => letter.toUpperCase())} could not be written just now, so they are left out.`);
+          problems.push(`${listTypes(write, nothingReady(free)).replace(/^./, letter => letter.toUpperCase())} could not be written just now, so they are left out.`);
         }
       }
       setProblems(problems);
@@ -260,7 +260,7 @@ export default function PrintQuizPage() {
         {print && <button type="button" className="c-btn c-btn--primary" onClick={() => window.print()} disabled={!print.questions}>Print</button>}
         {print && <span>{print.questions} questions · {print.points} points{print.versions.length > 1 ? ' · Versions A and B' : ''}</span>}
         {notes.map(note => <span key={note} className="pq-note" role="status">{note}</span>)}
-        <UsedUpNote className="pq-note" types={[...new Set([...needs.locked, ...usedUp.types])]} resetsAt={usedUp.resetsAt || data?.resets_at}
+        <UsedUpNote className="pq-note" types={[...new Set([...needs.locked, ...usedUp.types])]} fresh={data ? nothingReady(data) : []} resetsAt={usedUp.resetsAt || data?.resets_at}
           upgradeTier={usedUp.upgradeTier !== undefined ? usedUp.upgradeTier : data?.upgrade_tier} />
       </div>
       {print && print.questions > 0 && (

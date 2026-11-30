@@ -17,7 +17,9 @@ export function openUpgrade(detail = {}) {
 
 function announceLimit(resp, data) {
   if (resp.status !== 402 || typeof window === 'undefined') return;
-  const detail = data?.detail && typeof data.detail === 'object' ? data.detail : { message: data?.detail };
+  // apiFetch's data has already turned `detail` into its message: the plan limit's own details (feature, resets_at,
+  // upgrade_tier) are in `limit`, so the upgrade window gets them too.
+  const detail = data?.limit || (data?.detail && typeof data.detail === 'object' ? data.detail : { message: data?.detail });
   window.dispatchEvent(new CustomEvent(LIMIT_EVENT, { detail }));
 }
 
