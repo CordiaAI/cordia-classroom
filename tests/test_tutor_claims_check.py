@@ -68,6 +68,22 @@ class KeptClaimsTests(unittest.TestCase):
         self.assertEqual(llm.kept_claims(['"Hope is the thing with feathers"', "1861"], answer), ['"Hope is the thing with feathers"', "1861"])
 
 
+    def test_a_name_that_is_also_a_common_word_survives_that_word_in_the_question(self):
+        # Review F6b-5: "will", "may" and "us" in the question hid the names "Will", "May" and "US".
+        answer = "Will Durant wrote it. Exams in the US start in May."
+        self.assertEqual(llm.kept_claims(["Will Durant", "US", "May"], answer, "will you tell us what may be on it?"),
+                         ["Will Durant", "US", "May"])
+        # Written with the same capitals in the question, they are the student's own words.
+        self.assertEqual(llm.kept_claims(["US", "May"], answer, "Do US exams start in May?"), [])
+        self.assertEqual(llm.kept_claims(["quicksort"], "Tony Hoare invented quicksort.", "Who made QuickSort?"), [],
+                         "a claim with no capitals still matches in any case")
+
+    def test_markdown_emphasis_is_never_shown_in_a_claim(self):
+        answer = "Rembrandt painted *The Night Watch* in **1642**; see __De Staalmeesters__ and _Danae_, using n_items."
+        self.assertEqual(llm.kept_claims(["*The Night Watch*", "**1642**", "__De Staalmeesters__", "_Danae_", "n_items"], answer),
+                         ["The Night Watch", "1642", "De Staalmeesters", "Danae", "n_items"])
+
+
 class CheckCallTests(unittest.TestCase):
     def test_one_light_call_in_json_with_the_answer_question_and_no_material(self):
         client = _client('{"claims": ["Rembrandt", "1642"]}')

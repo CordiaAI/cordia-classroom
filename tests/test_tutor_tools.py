@@ -230,6 +230,37 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(self.guides(), before)
         self.assertTrue(body["answer"].startswith("Chem notes doesn't cover the Baroque"))
 
+    def test_a_topic_word_inside_another_word_never_makes_the_material_count(self, *_):
+        # Review F6b-1: "art" in "heart", "law" in "flaw", "cycle" in "cardiac cycle". Nothing is built from the
+        # attached file; with no guide on the topic, the student is asked for material instead.
+        for topic, notes in [("art", "The heart pumps blood through four chambers and the heart valves keep it moving."),
+                             ("contract law", "Every argument has a flaw; find the flaw in each premise before you judge it."),
+                             ("the Krebs cycle", "The cardiac cycle has systole and diastole; the cycle repeats with each heartbeat.")]:
+            with self.subTest(topic=topic):
+                before = self.guides()
+                body = self.in_session(f"make flashcards on {topic}", MagicMock(return_value=ToolRequest("build_guide", {"topic": topic})),
+                                       content=notes * 3, context_title="Class notes")
+                self.assertEqual(self.guides(), before)
+                self.assertEqual(body["action"], "needs_material")
+                self.assertTrue(body["answer"].startswith(f"Class notes doesn't cover {topic}"), body["answer"])
+
+    def test_the_extension_says_what_to_do_in_the_side_panel_when_the_topic_is_not_found(self, *_):
+        page = {"history": [], "rich_text": True, "mode": "short", "context_title": "Chem 101 Week 3",
+                "content": "Moles count particles. Avogadro's number relates moles to particles. " * 5}
+        body = self.post("practice problems on the Baroque", MagicMock(return_value=ToolRequest("practice", {"topic": "the Baroque"})), **page)
+        self.assertEqual(body["answer"], "Chem 101 Week 3 doesn't cover the Baroque, and none of your guides does either. "
+                                         "Open a page or file on the Baroque, then ask me here, and I'll make practice problems from it.")
+        self.assertEqual(body["action"], "needs_material")
+        self.assertIsNone(body.get("study_plan"))
+        body = self.post("practice problems from my torts outline",
+                         MagicMock(return_value=ToolRequest("practice", {"topic": "torts", "source_guide": "Torts Outline"})), **page)
+        self.assertEqual(body["answer"], "I couldn't find “Torts Outline” in your guides. Say its name as it shows in your Cordia Library.")
+        self.assertEqual(body["action"], "not_found")
+        for answer in (body["answer"],):
+            self.assertNotIn("above", answer)
+            self.assertNotIn("attach", answer.lower())
+        self.assertEqual(set(body) - {"answer", "action", "guide", "source", "link", "confirm", "visual", "study_plan", "skill", "session"}, set())
+
     def test_the_same_learn_set_asked_for_twice_is_built_once(self, *_):
         model = MagicMock(return_value=ToolRequest("build_guide", {"topic": ""}))
         first = self.in_session("make a learn set for it", model, note_id=NOTE)
@@ -273,11 +304,69 @@ class RouteTests(unittest.TestCase):
 
     def test_the_planner_never_sees_a_request_to_make_something_to_study(self, *_):
         for _discipline, question, _tool, _topic in BUILD_COMMANDS:
-            if chat.APP_ALWAYS.search(question):
-                continue  # "put together a quiz": the planner is asked and its rules say none
             self.assertFalse(chat._asks_for_app_action(question), question)
-        for question in ["make a class called Art History", "create a notes page for week 3", "Open my calendar"]:
+        for question in ["make a class called Art History", "create a notes page for week 3", "Open my calendar",
+                         "create a folder for my practice tests", "Make a class called Quiz Prep", "open my flashcards"]:
             self.assertTrue(chat._asks_for_app_action(question), question)
+
+    def test_asking_for_something_to_study_with_skips_the_planner_and_the_outline_editor(self, *_):
+        # Review F6b-6: a class named in the request, or "rewrite … as", made these an app action or an outline edit.
+        asks = ["Make a Learn set for my Biology class", "Create a quiz for my Art History class",
+                "Rewrite this outline as a Learn set", "Build flashcards for my Business Law course",
+                "Turn my Gatsby notes into a practice set", "Set up a quiz for my Data Structures class"]
+        for question in asks:
+            with self.subTest(question=question):
+                self.assertFalse(chat._asks_for_app_action(question))
+                self.assertFalse(chat._asks_to_edit_outline(question))
+                self.planner.reset_mock()
+                model = MagicMock(return_value=ToolRequest("build_guide", {"topic": ""}))
+                body = self.in_session(question, model, guide_id=CARDIO)
+                self.planner.assert_not_called()
+                self.assertEqual(model.call_count, 1)
+                self.assertEqual(body["link"]["href"], f"/learn/{CARDIO}?checkin=1")
+        # Edits to the outline and app actions still go where they did.
+        for question in ["fix the spelling of GihHub", "add a section on practice problems to my notes", "rewrite the practice section"]:
+            self.assertTrue(chat._asks_to_edit_outline(question), question)
+
+
+class CoversTests(unittest.TestCase):
+    """Whether the selected material is about the topic: whole words, most of them, plain endings aside (review F6b-1)."""
+
+    def covers(self, topic, text, title="Class notes"):
+        return chat._covers(chat.Material(text, {"type": "upload", "title": title}), topic)
+
+    def test_whole_words_only_in_every_discipline(self):
+        for discipline, topic, text in [
+            ("nursing", "art", "The heart has four chambers."),
+            ("nursing", "the Krebs cycle", "The cardiac cycle has systole and diastole."),
+            ("art history", "Renaissance art", "Smart charts get a start in Part 2."),
+            ("business law", "law", "Each argument has a flaw."),
+            ("business law", "contract formation", "The contractor's information sheet."),
+            ("literature", "the Romantic poets", "Romanticism in painting; Poetry by many."),
+            ("computer science", "SQL joins", "Joining tables needs care."),
+        ]:
+            with self.subTest(discipline=discipline, topic=topic):
+                self.assertFalse(self.covers(topic, text))
+
+    def test_most_of_the_topic_with_plain_endings_counts_in_every_discipline(self):
+        for discipline, topic, text in [
+            ("nursing", "heart failure, digoxin and diuretics", "Heart failure: digoxin slows the rate; a diuretic removes fluid."),
+            ("nursing", "IV drip rates", "Drip rate = volume / time."),
+            ("art history", "Renaissance painters", "Renaissance painting in Florence and the painter's workshop."),
+            ("art history", "the Baroque", "Baroque art uses strong contrast."),
+            ("business law", "elements of a contract", "A contract needs offer, acceptance and consideration: its elements."),
+            ("literature", "the Romantic poets", "Romantic poetry: the poet and nature."),
+            ("computer science", "sorting algorithms", "A sorting algorithm puts items in order; quicksort sorts in place."),
+            ("computer science", "recursion", "Recursion: a function that calls itself."),
+        ]:
+            with self.subTest(discipline=discipline, topic=topic):
+                self.assertTrue(self.covers(topic, text))
+
+    def test_unsure_is_not_covered_and_no_topic_is_the_selected_material(self):
+        self.assertFalse(self.covers("heart failure, digoxin and diuretics", "Heart rhythm and digoxin levels."), "two of four words")
+        self.assertTrue(self.covers("", "anything"))
+        self.assertTrue(self.covers("the material", "anything"), "a kind-of-thing word names no topic")
+        self.assertTrue(self.covers("Gatsby", "Chapter 3 notes", title="Gatsby notes"), "the title counts")
 
 
 class ToolPromptTests(unittest.TestCase):
@@ -288,6 +377,13 @@ class ToolPromptTests(unittest.TestCase):
         self.assertIn("when the student says not to or not yet", build["description"])
         self.assertIn("Do not call it for one question you can answer", practice["description"])
         self.assertEqual(build["parameters"]["required"], ["topic"])
+
+    def test_the_longest_confirm_line_is_kept_whole_as_a_step_and_reads_as_one_on_the_web(self):
+        # web/lib/tutorStatus.mjs isConfirmLine shows it unclamped; the step store must not cut "Starting now." off.
+        for kind in ("guide", "practice"):
+            line = chat.confirm_line(kind, "w" * 80)
+            self.assertLessEqual(len(line), tutor_status.MAX_STEP_CHARS)
+            self.assertRegex(line, r"^Making .+\. Starting now\.$")
 
     def test_the_planner_no_longer_builds(self):
         self.assertNotIn('"make"', llm.APP_ACTION_RULES)
@@ -322,6 +418,35 @@ class ModelCallTests(unittest.TestCase):
         client.chat.completions.create.return_value = _openai_tool_response("delete_everything", content="ok")
         with patch("services.llm.get_openai_client", return_value=client), patch.object(llm_calls, "log_usage"):
             self.assertEqual(answer_question("q", "", allow_clarification=True, tools=TUTOR_TOOLS), "ok")
+
+    def test_a_tool_call_the_provider_rejects_is_asked_again_once_without_tools(self):
+        # Review F6b-4: Groq answers 400 tool_use_failed when it can't parse the model's tool call.
+        rejected = Exception("Error code: 400 - {'error': {'code': 'tool_use_failed'}}")
+        rejected.status_code = 400
+        rejected.body = {"error": {"message": "Failed to call a function", "code": "tool_use_failed"}}
+        client = MagicMock()
+        client.chat.completions.create.side_effect = [rejected, _openai_tool_response(content="Osmosis is water moving.")]
+        with patch("services.llm.get_openai_client", return_value=client), patch.object(llm_calls, "log_usage") as logged:
+            self.assertEqual(answer_question("what is osmosis?", "", allow_clarification=True, tools=TUTOR_TOOLS), "Osmosis is water moving.")
+        first, second = (call.kwargs for call in client.chat.completions.create.call_args_list)
+        self.assertEqual(_names(first["tools"]), TOOL_NAMES)
+        self.assertNotIn("tools", second)
+        self.assertNotIn("tool_choice", second)
+        self.assertEqual(second["messages"], first["messages"])
+        self.assertEqual(logged.call_args.args[1], "tutor_general")
+        # Any other refusal, or a second one, fails the turn as before.
+        other = Exception("Error code: 400 - context too long")
+        other.status_code = 400
+        client.chat.completions.create.side_effect = [other]
+        with patch("services.llm.get_openai_client", return_value=client), patch.object(llm_calls, "log_usage"):
+            with self.assertRaises(Exception):
+                answer_question("q", "", allow_clarification=True, tools=TUTOR_TOOLS)
+        client.chat.completions.create.reset_mock()
+        client.chat.completions.create.side_effect = [rejected, rejected]
+        with patch("services.llm.get_openai_client", return_value=client), patch.object(llm_calls, "log_usage"):
+            with self.assertRaises(Exception):
+                answer_question("q", "", allow_clarification=True, tools=TUTOR_TOOLS)
+        self.assertEqual(client.chat.completions.create.call_count, 2)
 
     def test_without_tools_nothing_changes(self):
         client = MagicMock()

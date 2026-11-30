@@ -72,17 +72,29 @@ def chat(client, feature: str, *, model: Optional[str] = None, max_tokens: Optio
         if extra:
             limit += REASONING_HEADROOM
             kwargs["extra_body"] = {**extra, **(kwargs.get("extra_body") or {})}
-        if tools:
-            kwargs["tools"] = tools
-            kwargs.setdefault("tool_choice", "auto")
-        response = client.chat.completions.create(
-            model=model,
-            max_tokens=limit,
-            **kwargs,
-        )
+        offered = {"tools": tools, "tool_choice": kwargs.pop("tool_choice", "auto")} if tools else {}
+        try:
+            response = client.chat.completions.create(model=model, max_tokens=limit, **offered, **kwargs)
+        except Exception as error:
+            # Groq refuses a reply whose tool call it can't parse (400 tool_use_failed). The tools are an offer, not
+            # the answer: ask once more without them, so the student still gets one.
+            if not offered or not _tool_error(error):
+                raise
+            logger.warning("%s: the model's tool call failed (%s); asking again without tools", feature, error)
+            tools = None
+            response = client.chat.completions.create(model=model, max_tokens=limit, **kwargs)
     called = tool_calls(response) if tools else []
     log_usage(response, f"tutor_tool_{called[0].function.name}" if called else feature, model)
     return response
+
+
+def _tool_error(error: Exception) -> bool:
+    """A 400 the provider gave because of the model's tool call (Groq: code tool_use_failed), not the request."""
+    if getattr(error, "status_code", None) != 400:
+        return False
+    body = getattr(error, "body", None)
+    detail = body.get("error", body) if isinstance(body, dict) else None
+    return (isinstance(detail, dict) and detail.get("code") == "tool_use_failed") or "tool_use_failed" in str(error)
 
 
 def tool_calls(response) -> list:

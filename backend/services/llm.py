@@ -1263,10 +1263,19 @@ MAX_CLAIMS = 8
 CLAIM_CHECK_TIMEOUT_SECONDS = 20
 
 
+# Markdown emphasis: every "*", and "_" at the edge of a word ("_Beloved_", "__1987__"), never inside one ("n_items").
+EMPHASIS = re.compile(r"\*+|(?<!\w)_+|_+(?!\w)")
+
+
+def _plain(text: str) -> str:
+    """Text without markdown emphasis, with straight quotes and one space between words; case kept."""
+    text = EMPHASIS.sub("", str(text or "")).replace("\u2018", "'").replace("\u2019", "'").replace("\u201c", '"').replace("\u201d", '"')
+    return " ".join(text.split())
+
+
 def _claim_text(text: str) -> str:
-    """Text as compared: no markdown emphasis, straight quotes, one space between words, any case."""
-    text = str(text or "").replace("*", "").replace("\u2018", "'").replace("\u2019", "'").replace("\u201c", '"').replace("\u201d", '"')
-    return " ".join(text.split()).casefold()
+    """Text as compared: _plain, in any case."""
+    return _plain(text).casefold()
 
 
 def _says(text: str, claim: str) -> bool:
@@ -1275,15 +1284,19 @@ def _says(text: str, claim: str) -> bool:
 
 
 def kept_claims(claims, answer: str, question: str = "") -> list[str]:
-    """The model's claims that really are in the answer and weren't the student's own words, at most MAX_CLAIMS."""
-    said, asked = _claim_text(answer), _claim_text(question)
+    """The model's claims that really are in the answer and weren't the student's own words, at most MAX_CLAIMS,
+    shown without markdown emphasis. A claim with a capital ("Will", "May", "US") is the student's own only when the
+    question has it with the same capitals, so "will", "may" or "us" in the question never hides a name."""
+    said, asked = _claim_text(answer), _plain(question)
     kept, seen = [], set()
     for claim in (claims if isinstance(claims, list) else [])[:40]:
         if not isinstance(claim, str):
             continue
-        text = " ".join(claim.split()).strip(" .,;:")[:120]
+        text = " ".join(EMPHASIS.sub("", claim).split()).strip(" .,;:")[:120]
         key = _claim_text(text).strip("\"'")
-        if not key or key in seen or not _says(said, key) or _says(asked, key):
+        named = _plain(text).strip("\"'")
+        own = _says(asked, named) if named != named.lower() else _says(asked.casefold(), key)
+        if not key or key in seen or not _says(said, key) or own:
             continue
         seen.add(key)
         kept.append(text)

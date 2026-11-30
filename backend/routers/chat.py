@@ -55,10 +55,21 @@ OUTLINE_EDIT_VERB = re.compile(
 OUTLINE_EDIT_TARGET = re.compile(r"\b(?:outline|notes?|sections?|points?|bullets?|headings?|key points|lines?|spelling|typos?|words?|titles?)\b", re.IGNORECASE)
 OUTLINE_EDIT_ALWAYS = re.compile(r"\b(?:fix|correct|change|replace|rename|respell|capitali[sz]e)\b", re.IGNORECASE)
 QUESTION_START = re.compile(r"^\s*(?:what|why|how|who|when|where|which|explain|describe|define|summari[sz]e|tell me|is|are|does|do)\b", re.IGNORECASE)
+# A request for something to study with: "make a Learn set for my Biology class", "create a quiz for my Art History
+# class", "rewrite this outline as a Learn set". The Tutor model decides those (its tools), so neither the app-action
+# planner nor the outline editor takes them first. A class, folder or page named before the set ("create a folder for
+# my practice tests") is an app action, and a part of the outline ("make the practice section shorter") is an edit.
+STUDY_SET = r"(?:learn\s+(?:sets?|sessions?|rounds?)|quiz(?:zes)?|flash\s?cards?|practice|study\s+(?:sets?|guides?))\b(?!\s+(?:sections?|headings?|parts?|bullets?|points?|lines?)\b)"
+NOT_APP_THING = r"(?:(?!\b(?:class(?:es)?|folders?|courses?|page)\b).){0,80}?"
+STUDY_SET_REQUEST = re.compile(
+    rf"\b(?:create|make|generate|build|set\s+up|put\s+together|give\s+me|get\s+me)\b{NOT_APP_THING}\b{STUDY_SET}"
+    rf"|\b(?:turn|rewrite|convert|transform|redo)\b{NOT_APP_THING}\b(?:into|as)\s+(?:(?:an?|some|my)\s+)?{STUDY_SET}",
+    re.IGNORECASE,
+)
 
 
 def _asks_to_edit_outline(question: str) -> bool:
-    if QUESTION_START.search(question) or not OUTLINE_EDIT_VERB.search(question):
+    if QUESTION_START.search(question) or not OUTLINE_EDIT_VERB.search(question) or STUDY_SET_REQUEST.search(question):
         return False
     # A question ("could a Learn session replace my outline?") is not an edit, unless it's a polite request
     # ("can you fix the spelling of GihHub?").
@@ -96,7 +107,7 @@ SAYS_NOT = re.compile(r"^\s*+(?:(?:ok(?:ay)?|so|and|no|please)[,!.]?\s++)*+(?:do
 def _asks_for_app_action(question: str) -> bool:
     # A question ("open Learn for the art history guide?") asks about the app, not for an action in it, unless
     # it's a polite request ("can you open my Biology class?"); neither does a "don't".
-    if QUESTION_START.search(question) or SAYS_NOT.search(question):
+    if QUESTION_START.search(question) or SAYS_NOT.search(question) or STUDY_SET_REQUEST.search(question):
         return False
     if question.rstrip().endswith("?") and not study_helper.POLITE_START.search(question):
         return False
@@ -506,12 +517,35 @@ def _topic_words(text: str) -> set:
     return study_helper.topic_words(text) - GENERIC_WORDS
 
 
+def _word_stem(word: str) -> str:
+    """A word without its plain ending, so "painters", "painting" and "painter" compare as one word."""
+    for ending, keep in (("ies", "y"), ("ing", ""), ("ers", ""), ("er", ""), ("ed", ""), ("es", ""), ("s", "")):
+        stem = word[: len(word) - len(ending)]
+        if not word.endswith(ending) or len(stem) < 3:
+            continue
+        if ending == "es" and not stem.endswith(("s", "x", "z", "ch", "sh")):
+            continue  # "rates" is "rate" + s
+        if ending == "s" and stem[-1] in "su":
+            continue  # "class", "virus"
+        return stem + keep
+    return word
+
+
+def _stems(text: str) -> set:
+    return {_word_stem(word) for word in re.findall(r"[a-z0-9]+", (text or "").lower())}
+
+
 def _covers(material: Material, topic: str) -> bool:
-    """Whether the selected material is about the topic the student named: a word of it in the material's title or
-    text. With no topic named, the selected material is what they mean."""
-    words = _topic_words(topic)
-    text = f"{material.title}\n{material.content}".lower()
-    return not words or any(word in text for word in words)
+    """Whether the selected material is about the topic the student named: most of the topic's words (more than
+    half, stop words and kind-of-thing words left out) appear in the material's title or text as whole words, plain
+    endings aside. "art" is not in "heart", nor "law" in "flaw", and "the Krebs cycle" is not covered by notes on the
+    cardiac cycle. When unsure, it isn't: the caller looks for one of the student's guides on the topic or asks for
+    material. With no topic named, the selected material is what they mean."""
+    words = {_word_stem(word) for word in _topic_words(topic)}
+    if not words:
+        return True
+    found = _stems(f"{material.title}\n{material.content}")
+    return 2 * len(words & found) > len(words)
 
 
 def _guide_on(user_id: str, name: str) -> Optional[dict]:
@@ -551,10 +585,14 @@ def _tool_source(user_id: str, kind: str, topic: str, named: str, material: Mate
     when it's about the topic, else the guide the last study plan was for, else one of their own guides on the topic.
     Never general knowledge: a set is built only from the student's own material."""
     what = TOOL_WHAT[kind]
+    # The extension's side panel (no session) has no picker above and no attach button: its wording points to what
+    # it does have, the page that is open.
+    panel = turn is None
     if named:
         found = _guide_on(user_id, named)
         source = _guide_material(user_id, found["id"]) if found else None
-        return source, ("" if source else f"I couldn't find “{named}” in your guides. Say its name as it shows in Library, or pick it above.")
+        where = "Say its name as it shows in your Cordia Library." if panel else "Say its name as it shows in Library, or pick it above."
+        return source, ("" if source else f"I couldn't find “{named}” in your guides. {where}")
     if material.content.strip() and _covers(material, topic):
         return material, ""
     planned_id = ((_last_plan(turn) or {}).get("guide") or {}).get("id")
@@ -565,6 +603,9 @@ def _tool_source(user_id: str, kind: str, topic: str, named: str, material: Mate
     source = _guide_material(user_id, found["id"]) if found else None
     if source and source.content.strip():
         return source, ""
+    if panel:
+        start = f"{material.title} doesn't cover {topic}, and none of your guides does either. " if material.content.strip() else ""
+        return None, f"{start}Open a page or file on {topic or 'it'}, then ask me here, and I'll make {what} from it."
     if material.content.strip():
         return None, (f"{material.title} doesn't cover {topic}, and none of your guides does either. Pick a guide on it "
                       f"above or attach your notes, and I'll make {what} from them.")
@@ -618,7 +659,7 @@ def _study_helper(body: ChatRequest, user_id: str, question: str, material: Mate
     if not turn or skill not in STUDY_HELPER_SKILLS or body.retain_context or body.assignment_key:
         return None
     # Another thing asked for by name ("make flashcards…", "draw a diagram…") is the Tutor model's to decide.
-    if MAKE_THING.search(question) or VISUAL_REQUEST.search(question):
+    if MAKE_THING.search(question) or STUDY_SET_REQUEST.search(question) or VISUAL_REQUEST.search(question):
         return None
     if study_helper.asks_to_study_for_test(question):
         return _study_plan(body, user_id, question, material)
