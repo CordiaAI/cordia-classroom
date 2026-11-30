@@ -20,6 +20,7 @@ import { classLabel } from '../lib/classLabel';
 import { coverFor } from '../lib/coverDesign.mjs';
 import { latestFolders, loadFolders, onFoldersChanged } from '../lib/folders';
 import { HELP_EVENT } from '../lib/help';
+import { hasOpenDialog } from '../lib/dialogFocus.mjs';
 import { openMakeItYours } from '../lib/makeItYours.mjs';
 
 // TODAY'S NAVIGATION, restored as it is on main (git show origin/main:web/components/Sidebar.js).
@@ -155,6 +156,8 @@ export default function Sidebar({ timerState, setTimerState }) {
       if (alive) setCanReviewFeedback(Boolean(result?.reviewer));
     });
     const onKey = event => {
+      // A dialog is open (the print sheet, the upgrade window): it has the keyboard, so no shortcut opens another over it.
+      if (hasOpenDialog()) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setShowSearch(true);

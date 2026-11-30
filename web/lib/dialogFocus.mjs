@@ -20,6 +20,7 @@ export function tabTarget(items, active, shift, { dialog, inside }) {
 const openDialogs = [];
 export function pushDialog(dialog) { if (dialog && !openDialogs.includes(dialog)) openDialogs.push(dialog); }
 export function removeDialog(dialog) { const at = openDialogs.indexOf(dialog); if (at >= 0) openDialogs.splice(at, 1); }
+export function hasOpenDialog() { return openDialogs.length > 0; }
 export function isTopDialog(dialog) { return Boolean(dialog) && openDialogs[openDialogs.length - 1] === dialog; }
 
 // One key press is handled by one dialog: the first to claim the event keeps it, so a dialog that closes

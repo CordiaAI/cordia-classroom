@@ -300,7 +300,7 @@ test('the upgrade window gets the plan limit\'s feature, resets_at and upgrade_t
   assert.equal(data.limit.upgrade_tier, 'pro');
 });
 
-import { FOCUSABLE, claimKey, isTopDialog, pushDialog, removeDialog, tabTarget } from '../lib/dialogFocus.mjs';
+import { FOCUSABLE, claimKey, hasOpenDialog, isTopDialog, pushDialog, removeDialog, tabTarget } from '../lib/dialogFocus.mjs';
 
 test('Tab and Shift+Tab wrap inside the dialog, and focus outside it is pulled back in', () => {
   const dialog = { name: 'dialog' };
@@ -328,7 +328,9 @@ test('Tab and Shift+Tab wrap inside the dialog, and focus outside it is pulled b
 test('with two dialogs open only the topmost takes the keys, and one Escape closes one dialog', () => {
   const sheet = { name: 'sheet' };
   const upgrade = { name: 'upgrade' };
+  assert.equal(hasOpenDialog(), false);
   pushDialog(sheet);
+  assert.equal(hasOpenDialog(), true); // the global shortcuts (Cmd+K, Alt+F, ?) stand down while any dialog is open
   assert.equal(isTopDialog(sheet), true);
   pushDialog(upgrade); // opened from inside the sheet
   assert.equal(isTopDialog(sheet), false);
@@ -340,9 +342,26 @@ test('with two dialogs open only the topmost takes the keys, and one Escape clos
   assert.equal(isTopDialog(sheet), true); // the sheet is back on top
   removeDialog(sheet);
   assert.equal(isTopDialog(sheet), false);
+  assert.equal(hasOpenDialog(), false);
+  for (const file of ['Sidebar', 'LegacySidebar']) {
+    const bar = readFileSync(new URL(`../components/${file}.js`, import.meta.url), 'utf8');
+    assert.match(bar, /const onKey = event => \{\n[^\n]*\n\s*if \(hasOpenDialog\(\)\) return;/, file);
+  }
   const modal = readFileSync(new URL('../components/UpgradeModal.js', import.meta.url), 'utf8');
   assert.match(modal, /useDialogFocus\(dialogRef, close, open\)/);
   assert.match(modal, /ref=\{dialogRef\} tabIndex=\{-1\} className="upgrade-dialog"/);
+});
+
+test('Retry keeps focus in the dialog, the title takes focus on open, and the error sits left at the normal gap', () => {
+  const sheet = readFileSync(new URL('../components/PrintQuizSheet.js', import.meta.url), 'utf8');
+  assert.match(sheet, /function retry\(\) \{[^}]*titleRef\.current\?\.focus/);
+  assert.match(sheet, /<h2 ref=\{titleRef\} id="pqs-title" className="pqs-title" tabIndex=\{-1\} data-dialog-start>/);
+  assert.match(sheet, /\.pqs \.retain-action-error \{ margin: 0; justify-self: start; \}/);
+  const modal = readFileSync(new URL('../components/UpgradeModal.js', import.meta.url), 'utf8');
+  assert.match(modal, /<h3 id="upgrade-title" tabIndex=\{-1\} data-dialog-start>/);
+  assert.doesNotMatch(modal, /upgrade-dialog:focus/);
+  const hook = readFileSync(new URL('../lib/useDialogFocus.js', import.meta.url), 'utf8');
+  assert.match(hook, /\[data-dialog-start\]/);
 });
 
 test('the sheet\'s error state offers Retry and Cancel', () => {

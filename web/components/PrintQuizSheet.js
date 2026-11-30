@@ -31,6 +31,7 @@ export default function PrintQuizSheet({ guideId, onClose }) {
   const [attempt, setAttempt] = useState(0);
   const printRef = useRef(null);
   const retryRef = useRef(null);
+  const titleRef = useRef(null);
   const dialogRef = useRef(null);
   useDialogFocus(dialogRef, onClose);
 
@@ -48,6 +49,8 @@ export default function PrintQuizSheet({ guideId, onClose }) {
   useEffect(() => { if (error) retryRef.current?.focus(); }, [error]);
 
   function retry() {
+    // Retry unmounts while the request runs; keep the keyboard in the dialog, on its title, until the result lands.
+    titleRef.current?.focus({ preventScroll: true });
     setError('');
     setAttempt(count => count + 1);
   }
@@ -80,7 +83,7 @@ export default function PrintQuizSheet({ guideId, onClose }) {
     <BodyPortal>
       <div className="c-scrim" onClick={onClose}>
         <section ref={dialogRef} tabIndex={-1} className="c-sheet pqs" role="dialog" aria-modal="true" aria-labelledby="pqs-title" onClick={event => event.stopPropagation()}>
-          <h2 id="pqs-title" className="pqs-title">Print quiz</h2>
+          <h2 ref={titleRef} id="pqs-title" className="pqs-title" tabIndex={-1} data-dialog-start>Print quiz</h2>
           {error && (
             <>
               <p className="retain-action-error" role="alert">{error}</p>
@@ -153,7 +156,7 @@ export default function PrintQuizSheet({ guideId, onClose }) {
       </div>
       <style jsx global>{`
         .pqs { width: min(520px, 100%); display: grid; gap: 14px; max-height: calc(100vh - 48px); overflow-y: auto; }
-        .pqs:focus { outline: none; }
+        .pqs .retain-action-error { margin: 0; justify-self: start; }
         .pqs-title { margin: 0; font: 500 1.75rem/1.15 var(--font-display); color: var(--ink); }
         .pqs-presets { display: flex; flex-wrap: wrap; gap: 8px; }
         .pqs-chip.is-on { background: var(--olive-tint); border-color: var(--olive); color: var(--olive-ink); }

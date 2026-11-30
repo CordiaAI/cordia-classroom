@@ -653,11 +653,13 @@ html.is-restyling :not(.miy-sheet, .miy-sheet *), html.is-restyling :not(.miy-sh
 /* Keyboard focus, everywhere: a solid 2px ring in --focus-ring, 2px out (3:1 or better on every
    surface in both themes). !important so no component's own outline, or outline: none, can hide it.
    Two fields draw their box on a wrapper, which takes the ring instead: the Tutor's message box
-   (glass.css) and the search bar (SearchModal). */
-:focus-visible:not(.cordia-tutor-input textarea, .search-input, .composer-box) {
+   (glass.css) and the search bar (SearchModal). A dialog's title (data-dialog-start) and the dialog itself take
+   focus when it opens so they are read first; neither is a control, so neither draws a ring. */
+:focus-visible:not(.cordia-tutor-input textarea, .search-input, .composer-box, [data-dialog-start], [role='dialog']) {
   outline: 2px solid var(--focus-ring) !important;
   outline-offset: 2px !important;
 }
+:is([data-dialog-start], [role='dialog']):focus-visible { outline: none; }
 
 /* Keyboard focus: the same lift as hover; the ring is the rule above. A keyboard change shows on
    the next frame (DESIGN-SPEC 6.1), so the lift doesn't ease in; pointer hover keeps its 180ms. */

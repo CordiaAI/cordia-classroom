@@ -22,6 +22,7 @@ import { classInitials } from '../lib/classInitials.mjs';
 import { coverFor } from '../lib/coverDesign.mjs';
 import { latestFolders, loadFolders, onFoldersChanged } from '../lib/folders';
 import { HELP_EVENT } from '../lib/help';
+import { hasOpenDialog } from '../lib/dialogFocus.mjs';
 import { openMakeItYours } from '../lib/makeItYours.mjs';
 import { tierName } from '../lib/plans';
 import { loadClassReadiness } from '../lib/classReadiness';
@@ -187,6 +188,8 @@ export default function Sidebar() {
       if (alive) setCanReviewFeedback(Boolean(result?.reviewer));
     });
     const onKey = event => {
+      // A dialog is open (the print sheet, the upgrade window): it has the keyboard, so no shortcut opens another over it.
+      if (hasOpenDialog()) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         // From the keyboard: Search shows on the next frame, with no rise (DESIGN-SPEC 6.1).
