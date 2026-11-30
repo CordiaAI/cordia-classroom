@@ -94,30 +94,51 @@ async function main() {
     expect(result.sky === 'night' && result.theme === 'dark', JSON.stringify(result));
   });
 
-  // The sheet's sky hint: Match device on a light device promises the dark for the next time Cordia opens; on a dark
-  // device the Match device line is not shown at all.
-  for (const [colorScheme, wantsLine] of [['light', true], ['dark', false]]) {
-    await check(`sheet hint, ${colorScheme} device, Match device: ${wantsLine ? 'both lines' : 'the clock line only'}`, async () => {
-      const { ctx, page } = await context(browser, { signedIn: true, colorScheme, look: MATCH_DEVICE });
-      await page.goto(BASE + '/library');
-      await page.waitForSelector('.c-sky', { state: 'attached' });
-      await page.waitForTimeout(1500);
-      await page.evaluate(() => window.dispatchEvent(new CustomEvent('cordia:make-it-yours')));
-      await page.waitForSelector('.miy-sky', { timeout: 20000 });
-      const text = (await page.locator('.miy-sky .c-toggle-desc').innerText()).replace(/\s+/g, ' ').trim();
-      expect(/Changes with this device's clock\./.test(text), text);
-      expect(/Turns dark after 8 PM the next time you open Cordia\./.test(text) === wantsLine, text);
-      expect(!/next page you open/.test(text), text);
-      if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `sheet-hint-${colorScheme}.png`) }); }
-      await ctx.close();
-    });
-  }
-  await check('sheet hint at 390px: two balanced lines, no sideways scroll', async () => {
-    const { ctx, page } = await context(browser, { signedIn: true, size: { width: 390, height: 844 }, look: MATCH_DEVICE });
-    await page.goto(BASE + '/library');
+  // The sheet's sky hint: the Match device line ("Turns dark after 8 PM...") shows only while the theme drawn right now is
+  // light. A Match device page that opened at night is dark already (light or dark device), so it has the clock line
+  // only; a Light page where Match device is picked in the sheet (it waits for the next page load) has both.
+  const openSheet = async page => {
+    await page.waitForSelector('.c-sky', { state: 'attached' });
     await page.waitForTimeout(1500);
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('cordia:make-it-yours')));
     await page.waitForSelector('.miy-sky', { timeout: 20000 });
+  };
+  const skyText = async page => (await page.locator('.miy-sky .c-toggle-desc').innerText()).replace(/\s+/g, ' ').trim();
+  for (const colorScheme of ['light', 'dark']) {
+    await check(`sheet hint, ${colorScheme} device, page opened at night on Match device (dark): the clock line only`, async () => {
+      const { ctx, page } = await context(browser, { signedIn: true, colorScheme, look: MATCH_DEVICE });
+      await page.goto(BASE + '/library');
+      await openSheet(page);
+      expect((await attrs(page)).theme === 'dark', 'the page should be dark');
+      const text = await skyText(page);
+      expect(/Changes with this device's clock\./.test(text), text);
+      expect(!/Turns dark after 8 PM/.test(text), text);
+      if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `sheet-hint-${colorScheme}-dark.png`) }); }
+      await ctx.close();
+    });
+  }
+  await check('sheet hint, light device, a Light page where Match device is picked: both lines, and the page stays light', async () => {
+    const LIGHT_LOOK = { ap: 'light', k: 1, s: { appearance: 'light', bg: 'clouds', look: 'none', glass: 'auto', skyTime: true } };
+    const { ctx, page } = await context(browser, { signedIn: true, look: LIGHT_LOOK });
+    await page.goto(BASE + '/library');
+    await openSheet(page);
+    expect(!/Turns dark after 8 PM/.test(await skyText(page)), 'Light: no Match device line');
+    await page.getByRole('radio', { name: 'Match device' }).click();
+    await page.waitForTimeout(600);
+    const text = await skyText(page);
+    expect(/Changes with this device's clock\./.test(text) && /Turns dark after 8 PM the next time you open Cordia\./.test(text), text);
+    expect(!/next page you open/.test(text), text);
+    expect((await attrs(page)).theme === 'light', 'picking Match device at night must not turn the app dark: ' + JSON.stringify(await attrs(page)));
+    if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, 'sheet-hint-light-pick.png') }); }
+    await ctx.close();
+  });
+  await check('sheet hint at 390px: two balanced lines, no sideways scroll', async () => {
+    const { ctx, page } = await context(browser, { signedIn: true, size: { width: 390, height: 844 }, look: { ap: 'light', k: 1, s: { appearance: 'light', bg: 'clouds', look: 'none', glass: 'auto', skyTime: true } } });
+    await page.goto(BASE + '/library');
+    await openSheet(page);
+    await page.getByRole('radio', { name: 'Match device' }).click();
+    await page.waitForTimeout(600);
+    expect(/Turns dark after 8 PM/.test(await skyText(page)), 'both lines at 390px');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'sideways scroll');
     if (SHOTS) { await page.locator('.miy-sky').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(SHOTS, 'sheet-hint-390.png') }); }
     await ctx.close();

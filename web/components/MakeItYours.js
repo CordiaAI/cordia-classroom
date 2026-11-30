@@ -15,7 +15,6 @@ import { skyBlockedBy } from '../lib/skyTime.mjs';
 const OPEN_MS = 260;
 const CLOSE_MS = 200;
 const REDUCED_TRANSPARENCY = '(prefers-reduced-transparency: reduce)';
-const DEVICE_DARK = '(prefers-color-scheme: dark)';
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 function matches(query) {
@@ -132,7 +131,6 @@ function onRadioKeys(event, setKeyed) {
 function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
   const [settings, setSettings] = useState(() => lookSettings());
   const [reduceGlass] = useState(() => matches(REDUCED_TRANSPARENCY));
-  const [deviceDark] = useState(() => matches(DEVICE_DARK));
   const [frosts] = useState(canFrost);
   const [keyed, setKeyed] = useState(false);
   const sheetRef = useRef(null);
@@ -179,6 +177,8 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
   const atDefault = sameSettings(settings, defaultLook());
   const adjusted = customAccentAdjusted(settings);
   const glass = shownGlass(settings, reduceGlass);
+  // The theme drawn right now (not the device's): the line only promises a dark that is not here yet.
+  const drawnDark = document.documentElement.getAttribute('data-theme') === 'dark';
   // "Sky follows the time" works only on Clouds with see-through glass; anywhere else the switch says why it is off.
   const skyBlocked = skyBlockedBy(settings, { reducedTransparency: reduceGlass, canFrost: frosts });
   const swatchAccent = accent => (accent === 'custom' ? settings.customAccent : `var(--swatch-accent-${accent})`);
@@ -294,7 +294,7 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
                 </div>
                 <div className={'miy-sky' + (skyBlocked ? ' is-off' : '')}>
                   <Toggle label="Sky follows the time"
-                    description={!showsMatchDeviceHint(settings, skyBlocked, deviceDark) ? SKY_HINTS[skyBlocked || 'on'] : (
+                    description={!showsMatchDeviceHint(settings, skyBlocked, drawnDark) ? SKY_HINTS[skyBlocked || 'on'] : (
                       <><span className="miy-sky-line">{SKY_HINTS.on}</span> <span className="miy-sky-line">{SKY_HINTS.matchDevice}</span></>
                     )}
                     checked={settings.skyTime && !skyBlocked} disabled={Boolean(skyBlocked)} onChange={on => commit({ ...settings, skyTime: on })} />

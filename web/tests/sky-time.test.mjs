@@ -157,7 +157,10 @@ async function load(file, deps) {
   return new Function('__deps', `${source}\nreturn { ${names.join(', ')} };`)(deps);
 }
 
-async function page({ reducedMotion = false, look = DEFAULT_SETTINGS, root = fakeRoot(), signedIn = true } = {}) {
+// A page load: the first-paint script runs on `path` first (what pages/_document.js does before React), then theme.js
+// comes up on the same <html>. `boot: false` is a root that was drawn by hand. Everything the tests below read of
+// data-sky and data-theme at load is what the script drew, as in the browser.
+async function page({ reducedMotion = false, look = DEFAULT_SETTINGS, root = fakeRoot(), signedIn = true, boot = true, path = '/library' } = {}) {
   const listeners = {};
   const store = new Map([['userId', 'me'], [bootModule.lookKeyFor('me'), JSON.stringify(bootCache(look))]]);
   if (signedIn) store.set('authToken', 'x');
@@ -168,6 +171,12 @@ async function page({ reducedMotion = false, look = DEFAULT_SETTINGS, root = fak
   globalThis.window = { matchMedia: query => ({ matches: reducedMotion && query.includes('reduced-motion'), addEventListener() {} }), location: { pathname: '/library' }, addEventListener: (type, fn) => { listeners[type] = fn; } };
   globalThis.document = { documentElement: root, hidden: false, addEventListener: (type, fn) => { listeners[type] = fn; } };
   globalThis.requestAnimationFrame = callback => callback();
+  if (boot) {
+    vm.runInNewContext(bootModule.bootScript(), {
+      document: { documentElement: root, head: { appendChild() {} }, createElement: () => ({}) }, location: { pathname: path },
+      localStorage: globalThis.localStorage, window: globalThis.window, matchMedia: globalThis.window.matchMedia, Date,
+    });
+  }
   const theme = await load('theme.js', {
     './useCases/index.mjs': { USE_CASES: [], useCasePath: p => `/${p.slug}` },
     './comparisons/index.mjs': { COMPARISONS: [], comparisonPath: p => `/${p.slug}` },
@@ -271,9 +280,106 @@ test('the theme follows the night the first-paint script drew, not a clock read 
   const root = fakeRoot();
   root.setAttribute('data-sky', 'evening'); // drawn at 19:59:59.9, before React ran
   root.setAttribute('data-theme', 'light');
-  const { theme } = await page({ look: { ...DEFAULT_SETTINGS, appearance: 'system' }, root });
+  const { theme } = await page({ look: { ...DEFAULT_SETTINGS, appearance: 'system' }, root, boot: false });
   theme.applyTheme('/library');
   assert.equal(root.getAttribute('data-theme'), 'light', 'no flip between first paint and hydration');
+});
+
+// ---------- The night only counts when the first-paint script drew it ----------
+
+const MATCH = { ...DEFAULT_SETTINGS, appearance: 'system' };
+const writeLook = look => localStorage.setItem(bootModule.lookKeyFor('me'), JSON.stringify(bootCache(look)));
+const attrsOf = root => [root.getAttribute('data-sky'), root.getAttribute('data-theme')];
+
+test('sign-in at night on a light device: a new Match device account stays light, with no sky, until the next page load', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: new Date(2026, 10, 18, 22, 0, 0).getTime() });
+  // /login: signed out, the script drew no sky and a light page.
+  const { root, theme } = await page({ signedIn: false, path: '/login', look: DEFAULT_SETTINGS });
+  theme.applyTheme('/login');
+  assert.deepEqual(attrsOf(root), [null, 'light'], '/login');
+  // The account signs in: its token is here, and Match device (a new account's default) is cached, then /home.
+  localStorage.setItem('authToken', 'x');
+  writeLook(MATCH);
+  theme.applyTheme('/home');
+  assert.deepEqual(attrsOf(root), [null, 'light'], '/home right after sign-in: no sky snaps in, nothing turns dark');
+  t.mock.timers.tick(5000); // and a second later
+  theme.applyTheme('/home');
+  assert.deepEqual(attrsOf(root), [null, 'light'], 'a second later');
+  for (const path of ['/library', '/settings', '/home']) { theme.applyTheme(path); assert.deepEqual(attrsOf(root), [null, 'light'], path); }
+  t.mock.timers.tick(10 * 3600000); // and through the morning
+  theme.applyTheme('/home');
+  assert.deepEqual(attrsOf(root), [null, 'light'], 'the whole session');
+  // The next full page load (that evening): the script reads the cached Match device look and draws the night, dark.
+  t.mock.timers.setTime(new Date(2026, 10, 19, 22, 30, 0).getTime());
+  const reloaded = await page({ look: MATCH, path: '/home', root: fakeRoot() });
+  assert.deepEqual(attrsOf(reloaded.root), ['night', 'dark'], 'first paint after sign-in');
+  reloaded.theme.applyTheme('/home');
+  assert.deepEqual(attrsOf(reloaded.root), ['night', 'dark'], 'and theme.js agrees');
+});
+
+test('a page that loaded with no sky never takes one from the clock: /auth/callback, no token, a look with no sky', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: new Date(2026, 10, 18, 22, 0, 0).getTime() });
+  for (const [path, signedIn, look] of [['/auth/callback', false, DEFAULT_SETTINGS], ['/home', false, DEFAULT_SETTINGS], ['/home', true, { ...MATCH, glass: 'solid' }]]) {
+    const { root, theme } = await page({ signedIn, path, look });
+    theme.applyTheme(path);
+    localStorage.setItem('authToken', 'x');
+    writeLook(MATCH);
+    theme.applyTheme('/home');
+    assert.deepEqual(attrsOf(root), [null, 'light'], `${path} signed ${signedIn ? 'in' : 'out'}`);
+  }
+});
+
+test('a page whose first paint drew the night but had no Match device look yet stays light when one arrives', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: new Date(2026, 10, 18, 22, 0, 0).getTime() });
+  const root = fakeRoot();
+  const { theme } = await page({ path: '/home', look: DEFAULT_SETTINGS, root, boot: false });
+  localStorage.removeItem(bootModule.lookKeyFor('me')); // a new account's first full load: no cache on this device yet
+  vm.runInNewContext(bootModule.bootScript(), {
+    document: { documentElement: root, head: { appendChild() {} }, createElement: () => ({}) }, location: { pathname: '/home' },
+    localStorage: globalThis.localStorage, window: globalThis.window, matchMedia: globalThis.window.matchMedia, Date,
+  });
+  assert.deepEqual(attrsOf(root), ['night', 'light'], 'first paint: the night sky, light (no look cached yet)');
+  theme.applyTheme('/home');
+  writeLook(MATCH); // the account loads: Match device
+  theme.applyTheme('/home');
+  assert.deepEqual(attrsOf(root), ['night', 'light'], 'the theme waits for the next page load');
+});
+
+test('Light and Dark accounts are unchanged by a sign-in, and a Match device page that loaded with its look is dark at night', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: new Date(2026, 10, 18, 22, 0, 0).getTime() });
+  for (const appearance of ['light', 'dark']) {
+    const { root, theme } = await page({ signedIn: false, path: '/login', look: DEFAULT_SETTINGS });
+    theme.applyTheme('/login');
+    localStorage.setItem('authToken', 'x');
+    writeLook({ ...DEFAULT_SETTINGS, appearance });
+    theme.applyTheme('/home');
+    assert.equal(root.getAttribute('data-theme'), appearance, `${appearance} after sign-in`);
+    assert.equal(root.getAttribute('data-sky'), null, `${appearance}: the sky waits for the next page load`);
+    const reloaded = await page({ look: { ...DEFAULT_SETTINGS, appearance }, path: '/home' });
+    reloaded.theme.applyTheme('/home');
+    assert.deepEqual(attrsOf(reloaded.root), ['night', appearance], `${appearance}: a reload draws the night and keeps the theme`);
+  }
+  const match = await page({ look: MATCH, path: '/home' });
+  match.theme.applyTheme('/home');
+  assert.deepEqual(attrsOf(match.root), ['night', 'dark'], 'Match device, loaded with its look at night');
+});
+
+test('a pick that makes the sky available shows it at once, but a pick never turns the theme dark for the night', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: new Date(2026, 10, 18, 22, 0, 0).getTime() });
+  // Loaded at night with the sky off (Dusk background): no sky at first paint.
+  const { root, theme } = await page({ look: { ...DEFAULT_SETTINGS, bg: 'dusk' }, path: '/home' });
+  theme.applyTheme('/home');
+  assert.equal(root.getAttribute('data-sky'), null);
+  theme.saveLook({ ...DEFAULT_SETTINGS, bg: 'dusk', accent: 'ocean' }); // an unrelated pick
+  assert.equal(root.getAttribute('data-sky'), null, 'a pick that leaves the sky off does not add it');
+  theme.saveLook({ ...DEFAULT_SETTINGS, appearance: 'system' }); // back to Clouds, Match device
+  assert.deepEqual(attrsOf(root), ['night', 'light'], 'the sky is there at once; the theme is not moved by the clock');
+  // A page that drew the night with a Light look, then Match device picked: still light until the next load.
+  const lightPage = await page({ look: DEFAULT_SETTINGS, path: '/home' });
+  lightPage.theme.applyTheme('/home');
+  assert.deepEqual(attrsOf(lightPage.root), ['night', 'light']);
+  lightPage.theme.saveLook(MATCH);
+  assert.deepEqual(attrsOf(lightPage.root), ['night', 'light'], 'Match device picked at night waits, as the sheet says');
 });
 
 // ---------- One timer, only when it can change something ----------

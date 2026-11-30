@@ -2,7 +2,7 @@ import { getUserId } from './api';
 import { accountCreatedAt, getProgress, progressLoaded, progressRead, updateProgress } from './progress';
 import { DEFAULT_SETTINGS, accountSettings, applySettings, bootCache, defaultAppearance, defaultSettingsFor, resolveAppearance } from './themeSettings.mjs';
 import { KEEPS_SIZE, LOOK_KEY, isLightPath, lookKeyFor } from './themeBoot.mjs';
-import { SKY_FADE_MS, SKY_PERIODS, msUntilNextPeriod, skyFor, skyPeriod } from './skyTime.mjs';
+import { SKY_FADE_MS, SKY_PERIODS, msUntilNextPeriod, skyAllowed, skyFor, skyPeriod } from './skyTime.mjs';
 
 // The look: light/dark and every "Make it yours" setting (lib/themeSettings.mjs). The account is the
 // one source of truth (progress.look, saved in Supabase user metadata next to the old progress.theme,
@@ -131,26 +131,35 @@ function watchDevice() {
   }
 }
 
-// The period when this page loaded: the one the first-paint script drew (lib/themeBoot.mjs), else the clock at the
-// first applyTheme. Only it can turn a Match device page dark at night (themeSettings.mjs applySettings `loadSky`),
-// so the clock never flips light and dark while the page is open; a later period only changes the sky, and the
-// theme catches up on the next page load.
-let loadSky = null;
-function pageLoadSky() {
-  if (loadSky === null) {
-    const drawn = document.documentElement.getAttribute('data-sky');
-    loadSky = SKY_PERIODS.includes(drawn) ? drawn : skyPeriod(new Date());
+// What the first-paint script drew when this page loaded (lib/themeBoot.mjs), read once at the first applyTheme,
+// before anything here changes <html>. Nothing but a period it actually drew counts: when it drew no sky (a public
+// page such as /login or /auth/callback, no token, a look that has no sky) the clock is never asked afterwards, so
+// the night cannot turn the theme dark later in the session, and the sky itself waits for the next full page load
+// instead of snapping in (a sign-in is the case: /login drew none, and /home must not change a moment after it
+// shows). The night turns a page dark only when the script also read a Match device look from this device's cache,
+// as its own dark rule does: a look that arrives later (a new account's default, a pick in Make it yours) never
+// does. A later period only changes the sky; the theme catches up on the next page load (themeSettings.mjs
+// applySettings `loadSky`).
+let bootSky;
+let nightDarkAtLoad = false;
+function pageLoad() {
+  if (bootSky === undefined) {
+    const drawn = typeof document !== 'undefined' ? document.documentElement.getAttribute('data-sky') : null;
+    bootSky = SKY_PERIODS.includes(drawn) ? drawn : null;
+    nightDarkAtLoad = bootSky !== null && rawCache()?.ap === 'system';
   }
-  return loadSky;
+  return bootSky;
 }
+// A pick that makes the sky available (Make it yours: Clouds, Sky on, Frosted...) shows it at once: the student asked.
+let skyPicked = false;
 
 export function applyTheme(pathname = typeof window !== 'undefined' ? window.location.pathname : '/') {
   if (typeof document === 'undefined') return;
   lastPath = pathname;
   const settings = lookSettings();
-  const loaded = pageLoadSky();
-  const sky = skyNow(settings);
-  applySettings(settings, { deviceIsDark: deviceIsDark(), publicPage: isLightOnly(pathname), keepSize: KEEPS_SIZE.includes(pathname), sky, loadSky: loaded });
+  const drawnAtLoad = pageLoad();
+  const sky = drawnAtLoad || skyPicked ? skyNow(settings) : null;
+  applySettings(settings, { deviceIsDark: deviceIsDark(), publicPage: isLightOnly(pathname), keepSize: KEEPS_SIZE.includes(pathname), sky, loadSky: nightDarkAtLoad ? drawnAtLoad : null });
   watchDevice();
   watchSky(Boolean(sky) && !isLightOnly(pathname));
 }
@@ -223,6 +232,7 @@ function cache(settings) {
 // The account save is the same quiet, delayed one progress uses; if it fails the device copy stays.
 export function saveLook(next) {
   const settings = accountSettings(next, accountCreatedAt());
+  if (!skyAllowed(lookSettings()) && skyAllowed(settings)) skyPicked = true;
   holdTransitions();
   cache(settings);
   const explicit = settings.appearance === 'system' ? null : settings.appearance;
