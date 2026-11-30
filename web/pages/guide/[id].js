@@ -39,12 +39,12 @@ import { GUIDES_CHANGED, mergedInto, restoreMerged, useDuplicates } from '../../
 
 const NURSING_TERMS = ['nursing', 'nurse', 'nclex', 'patient', 'vital signs', 'medication administration', 'care plan', 'nursing diagnosis', 'iv therapy', 'delegation', 'scope of practice', 'sbar', 'discharge planning', 'wound care', 'fall prevention', 'infection control', 'postoperative', 'preoperative', 'lab values', 'contraindications'];
 
-// NCLEX Mode is offered only for nursing material.
 // A file-name title (Chapter_12_Lecture_Notes) wraps after an underscore, not in the middle of a word.
 function breakAfterUnderscores(title) {
   return String(title || '').split('_').flatMap((part, i, all) => (i < all.length - 1 ? [`${part}_`, <wbr key={i} />] : [part]));
 }
 
+// NCLEX Mode is offered only for nursing material.
 function isNursing(guide) {
   if (guide?.domain === 'nursing') return true;
   const text = `${guide?.title || ''}\n${guide?.study_guide || ''}`.toLowerCase();

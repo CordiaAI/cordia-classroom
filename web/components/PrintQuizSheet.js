@@ -28,7 +28,9 @@ export default function PrintQuizSheet({ guideId, onClose }) {
   const [format, setFormat] = useState(() => cleanFormat(getPref('print', DEFAULT_FORMAT)));
   const [pools, setPools] = useState(null);
   const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const printRef = useRef(null);
+  const retryRef = useRef(null);
   const dialogRef = useRef(null);
   useDialogFocus(dialogRef, onClose);
 
@@ -40,9 +42,15 @@ export default function PrintQuizSheet({ guideId, onClose }) {
       else setError(apiErrorMessage(data?.detail, 'This guide could not be prepared for printing.'));
     });
     return () => { alive = false; };
-  }, [guideId]);
+  }, [guideId, attempt]);
 
   useEffect(() => { if (pools) printRef.current?.focus(); }, [pools]);
+  useEffect(() => { if (error) retryRef.current?.focus(); }, [error]);
+
+  function retry() {
+    setError('');
+    setAttempt(count => count + 1);
+  }
 
   // What the guide can supply, per type: the count stops there (the most is shown beside it). Fill-in
   // sentences, and matching terms beyond the ready ones, are written when the
@@ -73,7 +81,15 @@ export default function PrintQuizSheet({ guideId, onClose }) {
       <div className="c-scrim" onClick={onClose}>
         <section ref={dialogRef} tabIndex={-1} className="c-sheet pqs" role="dialog" aria-modal="true" aria-labelledby="pqs-title" onClick={event => event.stopPropagation()}>
           <h2 id="pqs-title" className="pqs-title">Print quiz</h2>
-          {error && <p className="retain-action-error" role="alert">{error}</p>}
+          {error && (
+            <>
+              <p className="retain-action-error" role="alert">{error}</p>
+              <div className="pqs-actions">
+                <button ref={retryRef} type="button" className="c-btn c-btn--primary" onClick={retry}>Retry</button>
+                <button type="button" className="c-btn c-btn--secondary" onClick={onClose}>Cancel</button>
+              </div>
+            </>
+          )}
           {!pools && !error && <p className="c-meta" role="status">Getting this guide&rsquo;s questions ready…</p>}
           {pools && (
             <>

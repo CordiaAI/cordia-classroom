@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
 import { apiErrorMessage, apiFetch, getToken, LIMIT_EVENT, UPGRADE_EVENT } from '../lib/api';
+import useDialogFocus from '../lib/useDialogFocus';
 import { FEATURE_COPY, FREE_SUMMARY, TIERS, isPaid, resetLabel, tierName } from '../lib/plans';
 
 // One upgrade window for the whole app. It opens when:
@@ -27,6 +28,7 @@ export default function UpgradeModal() {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
+  const dialogRef = useRef(null);
 
   const loadStatus = useCallback(async () => {
     const data = await apiFetch('/billing/status');
@@ -93,6 +95,7 @@ export default function UpgradeModal() {
     if (mode === 'trial_ended') apiFetch('/billing/trial-prompt-seen', { method: 'POST' });
     setOpen(false);
   }
+  useDialogFocus(dialogRef, close, open);
 
   async function checkout() {
     setBusy('checkout');
@@ -178,7 +181,7 @@ export default function UpgradeModal() {
       )}
       {open && (
         <div className="upgrade-overlay" onClick={close}>
-          <div className="upgrade-dialog" role="dialog" aria-modal="true" aria-labelledby="upgrade-title" onClick={e => e.stopPropagation()}>
+          <div ref={dialogRef} tabIndex={-1} className="upgrade-dialog" role="dialog" aria-modal="true" aria-labelledby="upgrade-title" onClick={e => e.stopPropagation()}>
             <button className="upgrade-close" aria-label="Close" onClick={close}>×</button>
             <h3 id="upgrade-title">{title}</h3>
             <p className="upgrade-body">{body}</p>
@@ -254,6 +257,7 @@ export default function UpgradeModal() {
       <style jsx>{`
         .upgrade-overlay { position: fixed; inset: 0; background: var(--scrim); display: flex; align-items: center; justify-content: center; z-index: 2000; padding: 16px; }
         .upgrade-dialog { position: relative; width: 100%; max-width: 440px; max-height: 92vh; overflow-y: auto; background: var(--lg-panel); -webkit-backdrop-filter: var(--lg-filter); backdrop-filter: var(--lg-filter); border: 1px solid var(--lg-edge); color: var(--ink); border-radius:20px; padding: 28px 24px 20px; box-shadow: var(--lg-highlight), var(--lg-shadow); }
+        .upgrade-dialog:focus { outline: none; }
         .upgrade-close { position: absolute; top: 10px; right: 14px; border: none; background: none; font-size:1.75rem; line-height:1; cursor: pointer; color: var(--ink); }
         h3 { margin: 0 0 8px; font-size:1.25rem; color: var(--ink); }
         .upgrade-body { margin: 0 0 10px; color: var(--ink); }

@@ -300,7 +300,7 @@ test('the upgrade window gets the plan limit\'s feature, resets_at and upgrade_t
   assert.equal(data.limit.upgrade_tier, 'pro');
 });
 
-import { FOCUSABLE, tabTarget } from '../lib/dialogFocus.mjs';
+import { FOCUSABLE, claimKey, isTopDialog, pushDialog, removeDialog, tabTarget } from '../lib/dialogFocus.mjs';
 
 test('Tab and Shift+Tab wrap inside the dialog, and focus outside it is pulled back in', () => {
   const dialog = { name: 'dialog' };
@@ -323,6 +323,32 @@ test('Tab and Shift+Tab wrap inside the dialog, and focus outside it is pulled b
   const hook = readFileSync(new URL('../lib/useDialogFocus.js', import.meta.url), 'utf8');
   assert.match(hook, /event\.key === 'Escape'/);
   assert.match(hook, /opener\.focus\(\)/);
+});
+
+test('with two dialogs open only the topmost takes the keys, and one Escape closes one dialog', () => {
+  const sheet = { name: 'sheet' };
+  const upgrade = { name: 'upgrade' };
+  pushDialog(sheet);
+  assert.equal(isTopDialog(sheet), true);
+  pushDialog(upgrade); // opened from inside the sheet
+  assert.equal(isTopDialog(sheet), false);
+  assert.equal(isTopDialog(upgrade), true);
+  const escape = {};
+  assert.equal(claimKey(escape), true);
+  assert.equal(claimKey(escape), false); // the same key press is not handed on
+  removeDialog(upgrade);
+  assert.equal(isTopDialog(sheet), true); // the sheet is back on top
+  removeDialog(sheet);
+  assert.equal(isTopDialog(sheet), false);
+  const modal = readFileSync(new URL('../components/UpgradeModal.js', import.meta.url), 'utf8');
+  assert.match(modal, /useDialogFocus\(dialogRef, close, open\)/);
+  assert.match(modal, /ref=\{dialogRef\} tabIndex=\{-1\} className="upgrade-dialog"/);
+});
+
+test('the sheet\'s error state offers Retry and Cancel', () => {
+  const sheet = readFileSync(new URL('../components/PrintQuizSheet.js', import.meta.url), 'utf8');
+  assert.match(sheet, />Retry<\/button>/);
+  assert.match(sheet, /\{error && \([\s\S]*?>Cancel<\/button>/);
 });
 
 test('the guide title wraps after underscores and hyphenates at desktop width', () => {
