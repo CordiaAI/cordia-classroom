@@ -24,6 +24,7 @@ States: waiting, building, checking, fixing, merged, blocked.
 
 ## Log
 
+- 2026-11-30: #293 (F2+F7) round-3 review FINISHED at 5314750 (Cmd+K over feedback keeps the draft; searching shows status and no rows with steady height; focus returns; no stale row in any painted frame; tour passes; Lows: status live region added with its text, Recent grows 3->7 on first open). director-review set, marked ready. Ready to merge: #293 (web only; Sidebar.js shortcut handler also edited by #282, so whichever merges second may need a small conflict fix). T6 #298 review starting.
 - 2026-11-30: T6 finished (merged origin/main 551fc99; reply carries a pane action, tools mount in the pane, split from 1100px, motion per 6.3; 662 node pass; tool-pane-check 12/12, off path 1/1; backend needs fly deploy, web falls back to links). Director pushed and opened the draft PR. Review queued for the next review slot.
 - 2026-11-30: #294 (V3) round-2 review NOT FINISHED: all round-2 fixes hold; Medium: a new Match-device account signing in at night flips light->dark mid-session (pageLoadSky falls back to the clock when boot drew no sky). Round 3 (card V3-fix3, Sonnet) started: trust only a sky the boot script drew. LAST CHANCE on the no-mid-session-flip rule. F4 focus round 2 review started.
 - 2026-11-30: #282 (F4) focus round 2 committed (shortcuts stand down while a stacked dialog is open; Retry keeps focus; dialogs focus their title, no window ring; error aligned); director pushed 17a3ef5. Review queued for the next review slot.
