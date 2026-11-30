@@ -13,7 +13,7 @@ Pull request: MVP (T1 to T4 and the switch): https://github.com/CordiaAI/cordia-
 | T3 Chat home | merged, in `main` through #269 | 1 | a2d40cea91a1fe98b (Atlas) | MVP review: FINISHED, 0 High; full gate exit 0 at 15d8094 | eaaefc9 |
 | T4 Composer | merged, in `main` through #269; class-page default waits for T7 | 1 | a2d40cea91a1fe98b (Atlas) | MVP review: FINISHED, 0 High; full gate exit 0 at 15d8094 | eaaefc9 |
 | T5 Saved chats | MERGED: backend #271 (b3dd777) and #272; UI #273 (3dd18ab, at 23237e0 after one fix round: account-switch security fix, 4 Medium, Lows, Vercel threads). Backend deploy pending (held for the F6 hotfix #277) | 3 | backend: ad9f8deab6c48573d (Atlas). UI: a010277a44eebc40f, ab81869b2f4c23e31, fix a32a57b39968305c9 (Wren) | UI review: NOT FINISHED, 4 Medium, all addressed in the fix round (not re-reviewed) | on `main` |
-| T6 Tool pane | building (`../cordia-T6`, `redesign/T6-tool-pane` from main 2f856ba, port 3127) | 1 | | | |
+| T6 Tool pane | checking: draft PR (3d6575f); needs fly deploy for the pane action | 1 | | | |
 | T7 Class page | checking: draft #296 (cf4d61b), F3 UI parts folded in | 2 | earlier: a5d08745f58e03e8d (Juno, Opus, cut off) | | not merged, no pull request |
 | T8 Every tool inside the shell | waiting | 0 | | | |
 | T9 Phone layout | waiting | 0 | | | |
@@ -24,6 +24,7 @@ States: waiting, building, checking, fixing, merged, blocked.
 
 ## Log
 
+- 2026-11-30: T6 finished (merged origin/main 551fc99; reply carries a pane action, tools mount in the pane, split from 1100px, motion per 6.3; 662 node pass; tool-pane-check 12/12, off path 1/1; backend needs fly deploy, web falls back to links). Director pushed and opened the draft PR. Review queued for the next review slot.
 - 2026-11-30: #294 (V3) round-2 review NOT FINISHED: all round-2 fixes hold; Medium: a new Match-device account signing in at night flips light->dark mid-session (pageLoadSky falls back to the clock when boot drew no sky). Round 3 (card V3-fix3, Sonnet) started: trust only a sky the boot script drew. LAST CHANCE on the no-mid-session-flip rule. F4 focus round 2 review started.
 - 2026-11-30: #282 (F4) focus round 2 committed (shortcuts stand down while a stacked dialog is open; Retry keeps focus; dialogs focus their title, no window ring; error aligned); director pushed 17a3ef5. Review queued for the next review slot.
 - 2026-11-30: #288 (H1) last-round review NOT FINISHED: 48 new probes, one wrong match left: when /canvas/status fails (rare: 5xx, timeout, older backend), a Canvas item with a link to another class's course can match by code (also true before this round). Medium: feed-only students (no Canvas token) never get a deadline headline, since folder 'ENG 101' vs feed 'ENG-101-004' (needs Jude's call or a backend class_id tag). H1 STOPPED per the last-round rule; brought to Jude.
