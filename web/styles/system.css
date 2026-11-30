@@ -425,6 +425,11 @@ body:has(.about) .c-fab { display: none; }
 .cordia-tutor-source, .cordia-tutor-evidence, .cordia-tutor-guide-link, .cordia-tutor-speak { display: inline-flex; align-items: center; min-height: 32px; margin: 0 6px 6px 0; padding: 0 12px; border: 1px solid var(--line); border-radius:var(--r-pill); background: transparent; color: var(--olive-ink); font:600 0.8125rem/1 var(--font-sans); cursor: pointer; }
 /* A general answer (no material selected): a plain label, not a link to material. */
 .cordia-tutor-source.is-general { color: var(--muted-ink); cursor: default; }
+/* Under a general answer: the claims a check after the answer couldn't confirm against the student's material. It
+   lands a moment after the answer, so it fades in rather than popping into place. */
+.cordia-tutor-unchecked { margin: 2px 0 6px; padding-left: 10px; border-left: 2px solid var(--line); color: var(--muted-ink); font: 500 0.8125rem/1.5 var(--font-sans); overflow-wrap: anywhere; animation: c-fade 200ms ease-out; }
+.cordia-tutor-claim { color: var(--ink); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .cordia-tutor-unchecked { animation: none; } }
 .tutor-welcome { display: grid; gap: 14px; padding: 8px 0; }
 .tutor-welcome h2 { margin: 0; font:600 1.25rem/1.15 var(--font-sans); }
 .tutor-starter-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }

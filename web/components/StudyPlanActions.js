@@ -45,7 +45,8 @@ export default function StudyPlanActions({ plan, tutor, latest }) {
   }
 
   function run(action) {
-    if (action.kind === 'build') window.dispatchEvent(new CustomEvent('cordia:tutor-prompt', { detail: { prompt: action.prompt, send: true } }));
+    // The build button names its tool, so it runs without asking the model (and still says what it is making).
+    if (action.kind === 'build') window.dispatchEvent(new CustomEvent('cordia:tutor-prompt', { detail: { prompt: action.prompt, send: true, tool: action.tool } }));
     if (action.kind === 'attach') tutor.fileRef.current?.click();
     if (action.kind === 'canvas_review') buildFromCanvas(action);
   }

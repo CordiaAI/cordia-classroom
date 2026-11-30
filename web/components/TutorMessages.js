@@ -3,7 +3,7 @@ import NapkinVisual from './NapkinVisual';
 import TutorThinking from './TutorThinking';
 import AcademicInfinityMark from './AcademicInfinityMark';
 import StudyPlanActions from './StudyPlanActions';
-import { inlineParts, parseTutorAnswer } from '../lib/tutorFormat.mjs';
+import { inlineParts, parseTutorAnswer, uncheckedLine } from '../lib/tutorFormat.mjs';
 import { speakableText } from '../lib/useTutorChat';
 
 // Tutor replies may include ```mermaid blocks; render them as diagrams and keep the rest as text.
@@ -38,6 +38,22 @@ function TutorAnswer({ text }) {
         </div>
       ) : line(block, index)))}
     </div>
+  );
+}
+
+// Under a general answer: the specific claims the student's material couldn't confirm, once the check after the
+// answer finds any (lib/useTutorChat.js checkClaims). Nothing when there are none or the check failed.
+function UncheckedLine({ claims }) {
+  const line = uncheckedLine(claims);
+  if (!line) return null;
+  return (
+    <p className="cordia-tutor-unchecked">
+      {line.lead}{' '}
+      {line.claims.map((claim, index) => (
+        <span key={index}><span className="cordia-tutor-claim">{claim}</span>{index < line.claims.length - 1 ? ', ' : '. '}</span>
+      ))}
+      {line.offer}
+    </p>
   );
 }
 
@@ -87,6 +103,8 @@ export default function TutorMessages({ tutor, avatar = false }) {
             Open {message.guide.title}
           </button>
         )}
+        {/* Last in the message, so when it lands a moment after the answer nothing above it moves. */}
+        {message.role !== 'user' && <UncheckedLine claims={message.unchecked} />}
         {message.confirm?.kind === 'delete_guide' && index === messages.length - 1 && (
           <button type="button" className="c-btn c-btn--secondary cordia-tutor-confirm is-danger" onClick={() => deleteFromTutor(message.confirm)} disabled={busy}>
             <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />Delete {message.confirm.title}

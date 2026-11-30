@@ -149,6 +149,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   });
   const appliedPreferred = useRef('');
   const pendingSend = useRef('');
+  // A button that names a Tutor tool (a study plan's "Build the Learn set"): sent with its prompt, so it runs
+  // without asking the model (backend routers/chat.py _run_tool). { prompt, tool } or null.
+  const pendingTool = useRef(null);
 
   // The Tutor stays mounted across pages, so guides and notes made elsewhere (Create,
   // SmartNotes, the extension) are reloaded on navigation and when the tab regains focus.
@@ -314,6 +317,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
           return detail.prompt;
         });
         if (detail.send) pendingSend.current = detail.prompt;
+        pendingTool.current = detail.tool ? { prompt: detail.prompt, tool: detail.tool } : null;
       }
     };
     window.addEventListener('cordia:tutor-prompt', prefill);
@@ -414,6 +418,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     stopDictation();
     walkthroughEvent('ask');
     setChatsOpen(false);
+    const tool = pendingTool.current?.prompt === question ? pendingTool.current.tool : '';
+    pendingTool.current = null;
     if (!voice) setInput('');
     setLocalError('');
     sendingRef.current = true;
@@ -486,6 +492,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         // The student's own day, so "tomorrow" and "Friday" in a study plan mean their days.
         local_date: localDay(),
         ...(voice ? { voice: true } : {}),
+        ...(tool ? { tool } : {}),
       }),
     });
     sendingRef.current = false;
@@ -514,6 +521,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         setSavedDraft('');
       }
       setSession(data.session);
+      checkClaims(data.session);
     } else {
       // The Tutor didn't answer. The session goes back to before the question and the question to the
       // box in the same step as the page's own reply (onSendFailed: the home first message goes back
@@ -530,6 +538,32 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     }
     setLoading(false);
     return { ok: true, answer: data.answer || '', action: data.action || '' };
+  }
+
+  // A general answer (no material selected) has its specific claims checked after it lands (POST
+  // /tutor/check-claims: one light model call the server logs and never counts), so the answer never waits.
+  // The line shows under the answer when the check finds any (TutorMessages); a failed or empty check shows
+  // nothing. The server keeps the result on the message, so a reopened chat shows it too.
+  function checkClaims(saved) {
+    const index = (saved?.messages || []).length - 1;
+    const last = saved?.messages?.[index];
+    if (!saved?.id || last?.role === 'user' || last?.source?.type !== 'general' || Array.isArray(last.unchecked)) return;
+    apiFetch('/tutor/check-claims', {
+      method: 'POST',
+      timeoutMs: 30000,
+      quiet: true,
+      body: JSON.stringify({ session_id: saved.id, conversation_version: saved.conversation_version }),
+    }).then(result => {
+      const claims = Array.isArray(result?.claims) ? result.claims : [];
+      if (!claims.length) return;
+      setSession(current => {
+        const message = current?.id === saved.id ? current.messages?.[index] : null;
+        if (!message || message.text !== last.text || message.role !== last.role) return current;
+        const messages = [...current.messages];
+        messages[index] = { ...message, unchecked: claims };
+        return { ...current, messages };
+      });
+    });
   }
 
   // Chats: the live conversation is saved when a new one starts, and saved chats can be reopened.

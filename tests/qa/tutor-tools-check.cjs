@@ -1,0 +1,154 @@
+// The Tutor's tools and grounding (feedback F6b) against a local build, mocked API:
+//  - a build says what it is making in one line, shown while it builds and as the reply's first line;
+//  - a study plan's "Build the Learn set" sends its tool, so it never depends on the model;
+//  - a general answer comes back at once, and the "unchecked" line lands under it after the check, only when the
+//    check found claims; a failed or empty check shows nothing.
+// Light and dark at 1440 x 900 and 390 x 844.   BASE=http://localhost:3128 SHOTS=/tmp/shots node tests/qa/tutor-tools-check.cjs
+const fs = require('fs');
+const path = require('path');
+const { chromium } = require(path.join(__dirname, '../../node_modules/playwright'));
+const { install, createState, TOKEN, USER } = require('./mock-api.cjs');
+
+const BASE = process.env.BASE || 'http://localhost:3128';
+const SHOTS = process.env.SHOTS || '';
+const CONFIRM = 'Making practice problems on heart failure, digoxin and diuretics. Starting now.';
+const GENERAL = { type: 'general', title: 'General knowledge, not your study material' };
+const results = [];
+const expect = (condition, message) => { if (!condition) throw new Error(message); };
+async function check(name, fn) {
+  try { await fn(); results.push(true); console.log(`ok   ${name}`); }
+  catch (error) { results.push(false); console.log(`FAIL ${name}\n     ${String(error.message || error).split('\n').slice(0, 3).join(' | ').slice(0, 500)}`); }
+}
+
+function reply(body) {
+  if (/night watch/i.test(body.question)) return { answer: 'Rembrandt painted it in 1642 for a civic guard company.', source: GENERAL };
+  if (/how do flashcards/i.test(body.question)) return { answer: 'Flashcards make you pull the answer from memory, which strengthens it.', source: GENERAL };
+  if (/practice problems/i.test(body.question)) {
+    return { action: 'created_guide', answer: `${CONFIRM}\n\nCreated Cardiac: Heart Failure — Practice Problems in the same class.`,
+      guide: { id: 'a0000000-0000-4000-8000-000000000009', title: 'Cardiac: Heart Failure — Practice Problems', folder_id: null } };
+  }
+  if (/studying for my/i.test(body.question)) {
+    return { action: 'study_plan', answer: "Let's get you ready for your test. I'll turn Lecture notes into a Learn set first, then you can start a short check-in quiz.",
+      study_plan: { guide: null, test_date: null, exam: null, actions: [{ kind: 'build', label: 'Build the Learn set', prompt: 'Build the Learn set', tool: 'build_guide' }] } };
+  }
+  return { answer: 'Making a Learn set on Lecture notes. Starting now.\n\nCreated Lecture notes — Study Guide in Study Guides.', action: 'created_guide' };
+}
+
+async function session(browser, { width = 1440, height = 900, theme = 'light', setup = () => {} } = {}) {
+  const context = await browser.newContext({ viewport: { width, height } });
+  const state = createState(true);
+  state.statusLines = [];
+  state.chatReply = reply;
+  state.newShell = true;  // the chat-first shell, as a signed-in student sees it (a production build asks the server)
+  setup(state);
+  await install(context, state);
+  const page = await context.newPage();
+  const problems = [];
+  page.on('pageerror', error => problems.push(error.message));
+  await page.goto(BASE + '/login');
+  await page.evaluate(([token, user, mode]) => {
+    localStorage.setItem('authToken', token); localStorage.setItem('userId', user); localStorage.setItem('refreshToken', 'r'); localStorage.setItem('theme', mode);
+  }, [TOKEN, USER, theme]);
+  return { context, page, state, problems };
+}
+
+async function ask(page, text) {
+  await page.goto(BASE + '/home');
+  await page.waitForSelector('.chat-home textarea');
+  await page.waitForTimeout(900);
+  await page.fill('.chat-home textarea', text);
+  await page.keyboard.press('Enter');
+}
+const shot = (page, name) => (SHOTS ? page.screenshot({ path: path.join(SHOTS, `${name}.png`) }) : null);
+const noSideScroll = page => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+
+(async () => {
+  if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
+  const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ['--headless=new'] });
+  const sizes = [['desktop', 1440, 900], ['phone', 390, 844]];
+
+  for (const theme of ['light', 'dark']) {
+    for (const [size, width, height] of sizes) {
+      await check(`${theme} ${size}: the confirm line shows while it builds, then leads the reply`, async () => {
+        const { page, context, problems } = await session(browser, { width, height, theme, setup: s => { s.chatDelay = 5000; s.steps = ms => (ms > 300 ? [CONFIRM] : []); } });
+        await ask(page, 'I need practice problems on heart failure, digoxin and diuretics');
+        await page.waitForFunction(text => [...document.querySelectorAll('.tutor-thinking .tutor-line:not(.is-out)')].some(item => item.textContent === text), CONFIRM, { timeout: 6000 });
+        await page.waitForTimeout(700);  // past the line's own fade in
+        await shot(page, `${theme}-${size}-1-building`);
+        await page.waitForSelector('.tutor-thinking', { state: 'detached', timeout: 8000 });
+        const first = await page.$$eval('.cordia-tutor-message.ai .cordia-tutor-answer p', items => items[items.length - 2]?.textContent);
+        expect(first === CONFIRM, `first line of the reply: ${first}`);
+        expect(await page.locator('.cordia-tutor-guide-link', { hasText: 'Practice Problems' }).count() === 1, 'the set opens from the reply');
+        expect(await noSideScroll(page), 'no sideways scroll');
+        await shot(page, `${theme}-${size}-2-built`);
+        expect(problems.length === 0, `page errors ${problems}`);
+        await context.close();
+      });
+
+      await check(`${theme} ${size}: a general answer lands first and the unchecked line follows it`, async () => {
+        const { page, context, state, problems } = await session(browser, { width, height, theme, setup: s => { s.claims = ['Rembrandt', '1642']; s.claimsDelay = 1500; } });
+        await ask(page, 'Who painted The Night Watch?');
+        await page.waitForSelector('text=Rembrandt painted it in 1642', { timeout: 8000 });
+        expect(await page.locator('.cordia-tutor-unchecked').count() === 0, 'the answer does not wait for the check');
+        await page.waitForSelector('.cordia-tutor-unchecked', { timeout: 6000 });
+        const text = await page.textContent('.cordia-tutor-unchecked');
+        expect(text === 'Unchecked: Rembrandt, 1642. Pick a guide or attach your notes and I’ll check them.', `line: ${text}`);
+        expect(state.claimChecks === 1, `one check (${state.claimChecks})`);
+        expect(await noSideScroll(page), 'no sideways scroll');
+        await page.waitForTimeout(300);
+        await shot(page, `${theme}-${size}-3-unchecked`);
+        expect(problems.length === 0, `page errors ${problems}`);
+        await context.close();
+      });
+    }
+  }
+
+  await check('no claims, a failed check, or an answer from material: no line', async () => {
+    for (const setup of [s => { s.claims = []; }, s => { s.claimsFail = true; s.claims = ['Rembrandt']; }]) {
+      const { page, context, state } = await session(browser, { setup });
+      await ask(page, 'Who painted The Night Watch?');
+      await page.waitForSelector('text=Rembrandt painted it in 1642', { timeout: 8000 });
+      await page.waitForTimeout(1200);
+      expect(state.claimChecks === 1, `checked once (${state.claimChecks})`);
+      expect(await page.locator('.cordia-tutor-unchecked').count() === 0, 'no line');
+      await context.close();
+    }
+    const { page, context, state } = await session(browser, { setup: s => { s.claims = ['Rembrandt']; } });
+    await ask(page, 'I need practice problems on heart failure, digoxin and diuretics');
+    await page.waitForSelector('.cordia-tutor-guide-link', { timeout: 8000 });
+    await page.waitForTimeout(800);
+    expect(!state.claimChecks, 'a reply that is not a general answer is never checked');
+    await context.close();
+  });
+
+  await check('reopening the chat keeps the line (the server keeps it on the message)', async () => {
+    const { page, context } = await session(browser, { setup: s => { s.claims = ['Rembrandt', '1642']; } });
+    await ask(page, 'Who painted The Night Watch?');
+    await page.waitForSelector('.cordia-tutor-unchecked', { timeout: 8000 });
+    // Away and back through the sidebar's Recent chats: the conversation is read again from the server.
+    await page.goto(BASE + '/library');
+    await page.waitForTimeout(800);
+    await page.click('text=Who painted The Night Watch?');
+    await page.waitForSelector('text=Rembrandt painted it in 1642', { timeout: 8000 });
+    await page.waitForTimeout(500);
+    expect(await page.locator('.cordia-tutor-unchecked').count() === 1, 'the line is still there');
+    await context.close();
+  });
+
+  await check('the study plan\'s Build the Learn set sends its tool with the prompt', async () => {
+    const { page, context, state } = await session(browser);
+    await ask(page, "I'm studying for my bio test");
+    await page.waitForSelector('button:has-text("Build the Learn set")', { timeout: 8000 });
+    await page.click('button:has-text("Build the Learn set")');
+    await page.waitForFunction(() => document.body.textContent.includes('Making a Learn set on Lecture notes'), null, { timeout: 8000 });
+    const sent = state.chatBodies.at(-1);
+    expect(sent.question === 'Build the Learn set' && sent.tool === 'build_guide', `sent ${JSON.stringify({ question: sent.question, tool: sent.tool })}`);
+    expect(!state.chatBodies[0].tool, 'a typed message never names a tool');
+    await context.close();
+  });
+
+  await browser.close();
+  const passed = results.filter(Boolean).length;
+  console.log(`\n${passed}/${results.length} passed`);
+  process.exit(passed === results.length ? 0 : 1);
+})();

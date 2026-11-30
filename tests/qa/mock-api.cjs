@@ -395,8 +395,22 @@ async function install(context, state) {
     }
     if (path === '/tutor/steps') state.stepCalls = (state.stepCalls || 0) + 1;
     if (path === '/tutor/steps') return json({ steps: state.steps ? state.steps(Date.now() - (state.chatStartedAt || Date.now())) : [] });
+    // The "unchecked" line's check after a general answer (backend routers/tutor.py tutor_check_claims): state.claims
+    // after state.claimsDelay ms, kept on the latest message as the server does; state.claimsFail answers 500.
+    // state.claimChecks counts the requests.
+    if (path === '/tutor/check-claims') {
+      state.claimChecks = (state.claimChecks || 0) + 1;
+      if (state.claimsDelay) await new Promise(resolve => setTimeout(resolve, state.claimsDelay));
+      if (state.claimsFail) return route.fulfill({ status: 500, json: { detail: 'Unexpected server error' } });
+      const last = state.tutor.messages.at(-1);
+      const general = last?.role === 'ai' && last.source?.type === 'general' && body.conversation_version === state.tutor.conversation_version;
+      const claims = general ? state.claims || [] : [];
+      if (general) last.unchecked = claims;
+      return json({ claims });
+    }
     if (path === '/chat') {
       state.chatStartedAt = Date.now();
+      state.chatBodies = [...(state.chatBodies || []), body];
       // A plan limit (state.tutorLimit), or a conversation that moved on in another tab (the version).
       if (state.chatDelay) await new Promise(resolve => setTimeout(resolve, state.chatDelay));
       if (state.tutorLimit) return route.fulfill({ status: 402, json: { detail: { code: 'limit_reached', feature: 'tutor', message: "You've used all 10 Tutor questions on the Free plan this month." } } });
