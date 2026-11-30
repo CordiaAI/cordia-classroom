@@ -24,6 +24,7 @@ States: waiting, building, checking, fixing, merged, blocked.
 
 ## Log
 
+- 2026-11-30: Jude merged #284 (F10 Calendar) at 7e86838. Backend changes (google_sync.py, plans.py) need `fly deploy` from a main checkout. #296 now conflicts with main. Network steady again: resumed F3 fix round 2 (Sonnet, merges origin/main too) and T7 fix finish (Opus, merges origin/main). Queue: F2 fix2, V3 fix2, T6 resume.
 - 2026-11-25: Network dropped again within minutes and cut off both restarted builders (F3 fix2, T7 fix). Work snapshotted. PAUSED: no new agents until the connection is stable or Jude is back, to avoid burning usage on restarts. Resume order: F3 fix2, T7 fix (finish), F2 fix2, V3 fix2, T6 resume.
 - 2026-11-25: Network drop (ECONNRESET) cut off the T7 fix builder and the T6 builder. Director stopped their servers and snapshotted (T7 95c05d6 after 47d9cb0; T6 at 67166d3, 12/12 browser checks passing at the cut). Started: F3 fix round 2 (Sonnet) and the rest of T7's fix round (Opus). Queue: F2 fix2, V3 fix2, T6 resume.
 - 2026-11-25: #294 (V3) re-review NOT FINISHED: all 6 fixes hold (no mid-session flip, ~60 fps on GPU, one timer, public list); new High: the sheet hint promises dark on the next page, but only a full load applies it (copy fix); Medium: boot script lacks /print/ so print pages flash night/dark. Fix round 2 card cards/V3-fix2.txt queued. Builder queue: F3 fix2, F2 fix2, V3 fix2 (two builders running: T7 fix, T6).
