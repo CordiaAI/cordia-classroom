@@ -568,6 +568,9 @@ async function pixelLine(page, { x, y, dx = 0, dy = 1, length }) {
       await ask(page, 'quiz me');
       await settled(page);
       await page.waitForTimeout(400);
+      // Classic scrollbars whatever the machine's setting (overlay scrollbars take no width; the app's thin setting would ignore ::-webkit-scrollbar), so the check never depends on it.
+      await page.addStyleTag({ content: '.chat-home-thread { scrollbar-width: auto !important; scrollbar-color: auto !important; } .chat-home-thread::-webkit-scrollbar { width: 12px; }' });
+      await page.waitForTimeout(200);
       const edge = await page.evaluate(() => { const t = document.querySelector('.chat-home-thread'); const r = t.getBoundingClientRect(); return { right: r.right, top: r.top, bar: t.offsetWidth - t.clientWidth }; });
       expect(edge.bar > 0, 'the thread shows a scrollbar: ' + edge.bar + 'px');
       const top = () => page.evaluate(() => document.querySelector('.chat-home-thread').scrollTop);

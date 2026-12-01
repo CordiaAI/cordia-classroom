@@ -775,7 +775,12 @@ export default function PracticeWorkspace() {
         .practice-prompt { margin: 8px 0 0; font:600 1.25rem/1.15 var(--font-sans); }
         .practice-kind { text-transform: capitalize; }
         .practice-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-        .practice-toolbar :global(.c-seg) button { display: inline-flex; align-items: center; gap: 6px; }
+        .practice-toolbar :global(.c-seg) button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+        /* Draw / Erase / Type shrink to the toolbar's width on a phone, so "Type" is never cut and the toolbar never scrolls sideways. */
+        .practice-toolbar :global(.c-seg) { min-width: 0; max-width: 100%; }
+        @media (max-width: 480px) {
+          .practice-toolbar :global(.c-seg) button { flex: 1 1 auto; min-width: 0; padding: 0 8px; gap: 4px; }
+        }
         .practice-symbols { display: flex; flex-wrap: wrap; gap: 2px; }
         .practice-symbols :global(.c-icon-btn) { font:600 0.9375rem/1 var(--font-sans); }
         .practice-drawbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex-basis: 100%; }
