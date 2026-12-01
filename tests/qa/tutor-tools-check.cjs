@@ -22,6 +22,9 @@ const NOTES_ONLY = 'a0000000-0000-4000-8000-000000000001';
 const MADE = 'a0000000-0000-4000-8000-000000000011';
 const FLASH_OFFER = 'Make flashcards from Pledge Test';
 const QUIZ_OFFER = 'Make a quiz from Cell Biology Basics';
+const NOTE_PRACTICE = 'Make practice problems from Lecture notes';
+const NOTE_SET = 'a0000000-0000-4000-8000-000000000013';
+const PAIRS = 'a0000000-0000-4000-8000-000000000003';  // Nursing Pharmacology: question-and-answer pairs
 const PRACTICE_OFFER = 'Make practice problems from Cell Biology Basics';
 // A material name long enough to need two lines on a phone (backend cuts it at 60 characters).
 const LONG = 'Week 7 lecture notes on the cardiovascular system, heart…';
@@ -49,6 +52,30 @@ function reply(body) {
         actions: [{ kind: 'build', label: OFFER, prompt: OFFER, tool: 'build_guide', material: { key: 'note', id: 'n1', title: 'Lecture notes', hash: 'h-note-n1' } }] } };
   }
   if (/flashcards on the baroque/i.test(body.question)) return { action: 'needs_material', answer: PICK };
+  // Round 4 part 2: practice from a note (one press: the guide and its board's set together); flashcards from a guide's
+  // pairs (open at once); a notes-only guide's flashcards (one button, built on that guide); an old button's press.
+  if (!body.tool && /practice set from my lecture notes/i.test(body.question)) {
+    return { action: 'offer_tool', answer: 'I can do that. Press the button to start.', source: { type: 'smartnote', id: 'n1', title: 'Lecture notes' },
+      study_plan: { guide: null, test_date: null, exam: null, actions: [{ kind: 'build', label: NOTE_PRACTICE, prompt: NOTE_PRACTICE, tool: 'practice',
+        material: { key: 'note', id: 'n1', title: 'Lecture notes', hash: 'h-note-n1' } }] } };
+  }
+  if (body.tool === 'practice' && body.note_id === 'n1' && body.material_hash === 'h-note-n1') {
+    return { action: 'navigate', answer: 'Making practice problems from Lecture notes. Starting now.\n\nOpening Practice for Lecture notes — Practice Problems.',
+      link: { href: `/practice/${NOTE_SET}`, label: 'Lecture notes — Practice Problems' },
+      pane: { tool: 'practice', guide_id: NOTE_SET, title: 'Lecture notes — Practice Problems', class_id: null },
+      guide: { id: NOTE_SET, title: 'Lecture notes — Practice Problems', folder_id: null } };
+  }
+  if (!body.tool && /flashcards for nursing pharmacology/i.test(body.question)) {
+    return { action: 'navigate', answer: 'Opening Flashcards for Nursing Pharmacology.',
+      link: { href: `/flashcards/study?guideId=${PAIRS}`, label: 'Nursing Pharmacology' },
+      pane: { tool: 'flashcards', guide_id: PAIRS, title: 'Nursing Pharmacology', class_id: null },
+      guide: { id: PAIRS, title: 'Nursing Pharmacology', folder_id: null } };
+  }
+  if (body.tool && !body.material_hash) {
+    return { action: 'offer_tool', answer: "What's selected changed since that button, so I made nothing. I can do that. Press the button to start.",
+      study_plan: { guide: null, test_date: null, exam: null, actions: [{ kind: 'build', label: OFFER, prompt: OFFER, tool: 'build_guide',
+        material: { key: 'note', id: 'n1', title: 'Lecture notes', hash: 'h-note-n1' } }] } };
+  }
   // H1: an offer for an attached file names it exactly (backend routers/chat._picked).
   if (!body.tool && /learn set from this file/i.test(body.question) && body.context_title) {
     const label = `Make a Learn set from ${body.context_title}`;
@@ -253,6 +280,42 @@ const noSideScroll = page => page.evaluate(() => document.documentElement.scroll
             await context.close();
           });
         }
+
+        await check(`${size}: practice from a note: one press, and the board opens with its problems and no Generate button`, async () => {
+          const problemsSet = { title: 'Lecture notes — Practice Problems', subject_area: 'Biology', problems: Array.from({ length: 10 }, (_, i) => ({ prompt: `Practice problem ${i + 1}: explain step ${i + 1}.`, answer: 'x' })), progress: {} };
+          const { page, context, state, problems } = await session(browser, { width, height, setup: s => {
+            s.practiceStates = { [NOTE_SET]: problemsSet };
+            s.guides.push({ id: NOTE_SET, title: 'Lecture notes — Practice Problems', folder_id: null, study_guide: '', notes: 'Mitochondria make energy.', flashcards: [], created_at: new Date().toISOString() });
+          } });
+          await ask(page, 'make a practice set from my lecture notes');
+          const button = page.locator('.plan-btn', { hasText: NOTE_PRACTICE });
+          await button.waitFor({ timeout: 8000 });
+          await button.click();
+          await page.waitForFunction(() => document.body.textContent.includes('Opening Practice for Lecture notes'), null, { timeout: 8000 });
+          expect(state.chatBodies.filter(body => body.tool).length === 1, 'one press');
+          await page.goto(BASE + `/practice/${NOTE_SET}`);
+          await page.waitForSelector('.practice-prompt', { timeout: 8000 });
+          await page.waitForFunction(() => /Practice problem 1/.test(document.querySelector('.practice-prompt')?.textContent || ''), null, { timeout: 8000 });
+          const generate = await page.$$eval('button', items => items.filter(item => item.textContent.trim() === 'Generate').length);
+          expect(generate === 0, 'no Generate button');
+          await shot(page, `${size}-note-practice-board`);
+          expect(problems.length === 0, `page errors ${problems}`);
+          await context.close();
+        });
+
+        await check(`${size}: flashcards on a guide with question-and-answer pairs open at once; a notes-only guide gets one button`, async () => {
+          const { page, context, state, problems } = await session(browser, { width, height });
+          await ask(page, 'make flashcards for Nursing Pharmacology');
+          await page.waitForFunction(([selector, href]) => document.querySelector(selector) || location.pathname + location.search === href,
+            [`[data-pane-card="flashcards:${PAIRS}"]`, `/flashcards/study?guideId=${PAIRS}`], { timeout: 8000 });
+          expect(await page.locator('.cordia-tutor-message.ai .plan-btn').count() === 0, 'no button');
+          expect(state.chatBodies.length === 1 && !state.chatBodies[0].tool, 'nothing pressed or built');
+          await shot(page, `${size}-flashcards-from-pairs`);
+          await ask(page, 'make flashcards for Pledge Test');
+          await page.locator('.plan-btn', { hasText: FLASH_OFFER }).waitFor({ timeout: 8000 });
+          expect(problems.length === 0, `page errors ${problems}`);
+          await context.close();
+        });
       }
 
       await check(`${theme} ${size}: a general answer lands first and the unchecked line follows it`, async () => {
@@ -362,6 +425,29 @@ const noSideScroll = page => page.evaluate(() => document.documentElement.scroll
       await context.close();
     });
   }
+
+  await check('an old build button in a saved chat (no material identity): its press builds nothing and offers again', async () => {
+    const { page, context, state, problems } = await session(browser, { setup: s => {
+      s.tutor.messages = [{ role: 'user', text: "I'm studying for my bio final" },
+        { role: 'ai', text: "Let's get you ready. I'll turn Lecture notes into a Learn set first.", study_plan: { guide: null, test_date: null, exam: null,
+          actions: [{ kind: 'build', label: 'Build the Learn set', prompt: 'Build the Learn set', tool: 'build_guide' }] } }];
+    } });
+    await page.goto(BASE + '/library');
+    await page.waitForTimeout(800);
+    await page.click("text=I'm studying for my bio final");
+    const old = page.locator('.plan-btn', { hasText: 'Build the Learn set' });
+    await old.waitFor({ timeout: 8000 });
+    await old.click();
+    await page.waitForFunction(() => document.body.textContent.includes("What's selected changed since that button"), null, { timeout: 8000 });
+    const sent = state.chatBodies.at(-1);
+    expect(state.chatBodies.length === 1 && sent.tool === 'build_guide' && !sent.material_hash,
+      `sent as a press without a hash: ${JSON.stringify({ tool: sent.tool, hash: sent.material_hash, n: state.chatBodies.length })}`);
+    expect(await old.isDisabled(), 'the old button is no longer live');
+    expect(await page.locator('.plan-btn', { hasText: OFFER }).count() === 1, 'the fresh offer names the material');
+    await shot(page, 'old-button-answered');
+    expect(problems.length === 0, `page errors ${problems}`);
+    await context.close();
+  });
 
   await check('with nothing selected: one line to pick a guide, and no button', async () => {
     const { page, context, state } = await session(browser);

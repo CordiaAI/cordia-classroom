@@ -11,7 +11,7 @@ import useDictation from './useDictation';
 import { classLabel } from './classLabel';
 import { pollSteps, requestStatusLines } from './tutorStatus.mjs';
 import { paneFromMessage } from './toolPane.mjs';
-import { sameMaterial } from './tutorPress.mjs';
+import { pressFields } from './tutorPress.mjs';
 
 // The Tutor client: one conversation with the server's Tutor session (GET /tutor/session,
 // POST /chat), its material, attachments, modes, saved chats, voice (dictation, read aloud and voice
@@ -426,8 +426,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     walkthroughEvent('ask');
     setChatsOpen(false);
     const pressed = pendingTool.current;
-    // The tool goes only with the exact material the button named (lib/tutorPress.mjs); the server checks its hash again.
-    const tool = pressed?.prompt === question && pressed.material && sameMaterial(pressed.material, material) ? pressed.tool : '';
+    // A press always goes to the server as a press; its material's hash only while that exact material is selected
+    // (lib/tutorPress.mjs), and the server checks it again: without it, nothing is built and the Tutor offers again.
+    const press = pressed?.prompt === question ? pressFields(pressed, material) : {};
     pendingTool.current = null;
     if (!voice) setInput('');
     setLocalError('');
@@ -501,7 +502,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         // The student's own day, so "tomorrow" and "Friday" in a study plan mean their days.
         local_date: localDay(),
         ...(voice ? { voice: true } : {}),
-        ...(tool ? { tool, material_hash: pressed.material.hash, ...(pressed.open ? { open_tool: pressed.open } : {}) } : {}),
+        ...press,
       }),
     });
     sendingRef.current = false;

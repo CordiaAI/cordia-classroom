@@ -26,3 +26,13 @@ export function stillOffered(picked, { materials = [], material = null } = {}) {
   if (picked.key === 'guide' || picked.key === 'note') return materials.some(item => item.key === pressKey(picked) && sameMaterial(picked, item));
   return sameMaterial(picked, material);
 }
+
+// What a press adds to its /chat request: always its tool (and the tool it opens), so the server, never the model,
+// answers it; the material's hash only while the material selected is the one the button names. A button saved before
+// round 4 names no material, so it goes without a hash, and the server builds nothing and offers again for what is
+// selected now (backend routers/chat.py _material_changed).
+export function pressFields(pressed, material) {
+  if (!pressed?.tool) return {};
+  const hash = pressed.material && sameMaterial(pressed.material, material) ? pressed.material.hash : '';
+  return { tool: pressed.tool, ...(hash ? { material_hash: hash } : {}), ...(pressed.open ? { open_tool: pressed.open } : {}) };
+}
