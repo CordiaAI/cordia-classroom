@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { getToken } from './api';
-import { createUndoQueue, pathsOf, sendDeleteFrom } from './guideActions';
+import { createUndoQueue, pathsOf, sendDeleteFrom, settledLine, settledMs } from './guideActions';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 export const UNDO_MS = 6000;
@@ -52,4 +52,19 @@ export function useUndoDelete({ onUndo, onDeleted, onFailed, source } = {}) {
       callbacks.current.onUndo?.(item);
     },
   };
+}
+
+// The "became final" line of a page with Undo (lib/guideActions.mjs settledLine): settle(title, verb) when a newer
+// action took an Undo away from something that is now done for good. Entries made while the line shows join it;
+// it stays SETTLED_MS (4s) from the last one, longer for a long line. Returns [line, settle].
+export function useSettledLine() {
+  const [entries, setEntries] = useState([]);
+  const line = settledLine(entries);
+  useEffect(() => {
+    if (!entries.length) return undefined;
+    const timer = setTimeout(() => setEntries([]), settledMs(line));
+    return () => clearTimeout(timer);
+  }, [entries]);
+  const settle = useCallback((title, verb = 'deleted') => setEntries(current => [...current, { title, verb }]), []);
+  return [line, settle];
 }

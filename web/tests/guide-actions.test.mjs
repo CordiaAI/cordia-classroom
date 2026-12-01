@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CAUSES, NEXT_STEP, NO_CLASS, SUBJECTS, UNDO_MIN_MS, createLocalChanges, createUndoQueue, deleteItem, failureMessage, moveAndReport, moveGuide, movedMessage, pathsOf, removeClass, toastMs, toastStack } from '../lib/guideActions.mjs';
+import { CAUSES, NEXT_STEP, NO_CLASS, SETTLED_MS, SUBJECTS, UNDO_MIN_MS, settledLine, settledMs, undoLine, createLocalChanges, createUndoQueue, deleteItem, failureMessage, moveAndReport, moveGuide, movedMessage, pathsOf, removeClass, toastMs, toastStack } from '../lib/guideActions.mjs';
 import { createChatStore } from '../lib/chatStore.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -458,7 +458,11 @@ test('Library: a failed move shows its message; a deleted row leaves the lists; 
   assert.match(library, /if \(mine !== loadSeq\.current\) return;/);
   assert.match(library, /setGuides\(local\.current\.apply\(guidesData\.guides\)\)/);
   // Every message goes through the one stack rule: it stacks above the Undo toast and never replaces it.
-  assert.match(library, /<ToastStack stack=\{toastStack\(\{ problem, toast, undoPending: Boolean\(pending\) \}\)\} onUndo=\{undo\} \/>/);
+  assert.match(library, /<ToastStack stack=\{toastStack\(\{ problem, settled, toast, undoPending: Boolean\(pending\), undoText: pending \? undoLine\(pending\.title\) : '' \}\)\} onUndo=\{undo\} \/>/);
+  // Delete from a row: a waiting delete is sent and named once done; focus goes to Undo, then to the row after.
+  assert.match(library, /const sent = remove\(\{ \.\.\.payload, row: key, next \}\);\s*if \(earlier && sent\) sent\.then\(result => \{ if \(result\?\.ok\) settle\(earlier\.title, 'deleted'\); \}\);\s*focusSoon\(\(\) => document\.querySelector\('\.library \[data-toast="undo"\] button'\)/);
+  assert.match(library, /onUndo: item => \{ if \(!item\) return; undone\.current = true; focusSoon\(\(\) => rowFocus\(item\.row\)\); \}/);
+  assert.doesNotMatch(library, /onSelect: \(\) => remove\(/, 'every row delete goes through deleteRow');
   assert.doesNotMatch(library, /className="c-toast"/, 'Library draws no toast of its own, so nothing can sit where Undo is');
   assert.doesNotMatch(library, /setToast\(''\)\s*;?\s*return queueRemove/);
   assert.doesNotMatch(library, /apiFetch\('\/guides\/' \+ item\.id \+ '\/move'/);
@@ -484,7 +488,7 @@ test("a class's page, a guide's page and the Tutor go through the same move and 
   assert.match(project, /moveAndReport\(\(guideId, folderId\) => moveGuide\(guideId, folderId, \{ source: 'class' \}\)/);
   assert.match(project, /const result = await removeClass\(\{ \.\.\.folder, name \}, \{ source: 'class' \}\);/);
   assert.match(project, /useUndoDelete\(\{\s*source: 'class',/);
-  assert.match(project, /<ToastStack stack=\{toastStack\(\{ problem, toast, undoPending: Boolean\(pending \|\| doneUndo\)/);
+  assert.match(project, /<ToastStack stack=\{toastStack\(\{ problem, settled, toast, undoPending: Boolean\(pending \|\| doneUndo\)/);
   assert.doesNotMatch(project, /className="c-toast"/, 'the class page draws no toast of its own, so nothing can sit where Undo is');
   const guide = read('pages/guide/[id].js');
   assert.match(guide, /const result = await moveGuide\(id, folderId\)/);
@@ -504,4 +508,24 @@ test('the delete and move requests report failures (reportFailure) and their sta
   assert.match(wiring, /apiFetch\(path, \{ \.\.\.options, reportFailure: true, withStatus: true \}\)/);
   assert.match(wiring, /guidesChanged\(\);/);
   assert.match(read('lib/undoDelete.js'), /send: sendDelete/);
+});
+
+test('every Undo names its item, and the line for what a newer action made final names it too', () => {
+  assert.equal(undoLine('3.9 Related rates'), '3.9 Related rates deleted');
+  assert.equal(undoLine('Homework 10', 'marked done'), 'Homework 10 marked done');
+  assert.equal(undoLine(''), 'Untitled deleted');
+  assert.equal(undoLine('x'.repeat(60)), `${'x'.repeat(39)}… deleted`);
+  assert.equal(settledLine([{ title: 'One' }]), 'One deleted');
+  assert.equal(settledLine([{ title: 'One' }, { title: 'Two' }]), 'One and Two deleted');
+  assert.equal(settledLine([{ title: 'One' }, { title: 'Two' }, { title: 'Three' }]), 'One, Two and Three deleted');
+  assert.equal(settledLine([{ title: 'Quiz 8', verb: 'marked done' }, { title: 'One' }]), 'Quiz 8 marked done. One deleted');
+  assert.equal(settledLine([]), '');
+  // It stays at least 4 seconds, longer when it is long to read.
+  assert.ok(SETTLED_MS >= 4000);
+  assert.equal(settledMs('One deleted'), SETTLED_MS);
+  assert.equal(settledMs('x'.repeat(60)), 6000);
+  // In the stack it sits above the Undo, outranks a plain confirmation and gives way to a failure.
+  const kinds = stack => stack.map(item => [item.kind, item.text]);
+  assert.deepEqual(kinds(toastStack({ settled: 'One deleted', toast: 'Moved to FILM 201', undoPending: true, undoText: 'Two deleted' })), [['note', 'One deleted'], ['undo', 'Two deleted']]);
+  assert.deepEqual(kinds(toastStack({ problem: 'It failed.', settled: 'One deleted', undoPending: true, undoText: 'Two deleted' })), [['problem', 'It failed.'], ['undo', 'Two deleted']]);
 });

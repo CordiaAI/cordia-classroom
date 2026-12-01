@@ -165,7 +165,7 @@ test('every row and card on the class page has its ⋯ (F3): at the end, on hove
   assert.match(project, /@media \(hover: hover\) \{ \.cls-v2 :is\(\.cls-row, \.cp-row, \.cls-due-item, \.cls-exam\):hover \.cls-more \{ opacity: 1; \} \}/);
   assert.match(project, /@media \(hover: none\) \{\s+\.cls-v2 \.cls-more \{ position: relative; opacity: 1; \}\s+\.cls-v2 \.cls-more::after \{ content: ''; position: absolute; inset: -2px; \}/);
   // Mark done from Due soon can be undone (its Undo shares the one Undo slot, see the toast stack test).
-  assert.match(project, /setDoneUndo\(\{ text: 'Marked done', run: /);
+  assert.match(project, /const mine = \{ title, text: undoLine\(title, 'marked done'\), run: /);
   // The no-exam card has its ⋯ too: Build review set and Open Learn.
   assert.match(exam, /<Menu label="More for No exam coming up" triggerClassName="c-icon-btn cls-more" items=\{\[\s*\{ key: 'build', label: 'Build review set'[\s\S]*?\{ key: 'learn', label: 'Open Learn'/);
 });
@@ -174,7 +174,7 @@ test('moving and deleting on the class page go through lib/guideActions.js (#295
   const project = await source('components/ClassProject.js');
   // No local moveGuide shadows the import (that crashed every move from #295's class page).
   assert.doesNotMatch(project, /function moveGuide\b/);
-  assert.match(project, /import \{ GUIDES_ORGANIZED, NO_CLASS, carryNotice, createLocalChanges, moveAndReport, moveGuide, removeClass, toastMs, toastStack \} from '\.\.\/lib\/guideActions';/);
+  assert.match(project, /import \{ GUIDES_ORGANIZED, NO_CLASS, carryNotice, createLocalChanges, moveAndReport, moveGuide, removeClass, toastMs, toastStack, undoLine \} from '\.\.\/lib\/guideActions';/);
   assert.match(project, /moveAndReport\(\(guideId, folderId\) => moveGuide\(guideId, folderId, \{ source: 'class' \}\)/);
   assert.doesNotMatch(project, /\/move', \{ method: 'PATCH'/);
   assert.doesNotMatch(project, /apiFetch\('\/folders\/' \+ folder\.id, \{ method: 'DELETE' \}\)/);
@@ -229,15 +229,25 @@ test('the mastery bar follows the accent, in light and dark', async () => {
 
 test('the class page follows the one Undo rule: a message stacks above a live Undo, and a second Undo never drops the first unsaid', async () => {
   const project = await source('components/ClassProject.js');
-  // One stack (lib/guideActions.mjs toastStack): a failure or confirmation above, the Undo toast below.
-  assert.match(project, /<ToastStack stack=\{toastStack\(\{ problem, toast, undoPending: Boolean\(pending \|\| doneUndo\), undoText: pending \? 'Deleted' : doneUndo\?\.text \}\)\}/);
+  // One stack (lib/guideActions.mjs toastStack): a failure, a "became final" line or a confirmation above, the
+  // Undo toast below, and the Undo names its item.
+  assert.match(project, /<ToastStack stack=\{toastStack\(\{ problem, settled, toast, undoPending: Boolean\(pending \|\| doneUndo\), undoText: pending \? undoLine\(pending\.title\) : doneUndo\?\.text \}\)\}/);
   assert.doesNotMatch(project, /className="c-toast"/);
-  // A delete after Mark done keeps Mark done's line (without its Undo); Mark done after a delete sends the delete now.
-  assert.match(project, /if \(doneUndo\) \{ setToast\(doneUndo\.text\); setDoneUndo\(null\); \}\s*remove\(item\);/);
-  assert.match(project, /if \(pending\) flush\(\);\s*setDoneUndo\(/);
+  // A delete after Mark done: Mark done is final and named; an earlier delete is sent and named once it is done.
+  assert.match(project, /if \(earlierDone\) \{ settle\(earlierDone\.title, 'marked done'\); setDoneUndo\(null\); \}\s*const earlier = pendingRef\.current;\s*settleDelete\(earlier, remove\(item\)\);/);
+  // Mark done after a delete sends the delete now; after another Mark done, that one is named as final.
+  assert.match(project, /if \(earlier\) settleDelete\(earlier, flush\(\)\);\s*const earlierDone = doneUndoRef\.current;\s*if \(earlierDone\) settle\(earlierDone\.title, 'marked done'\);/);
+  assert.match(project, /const settleDelete = \(earlier, sent\) => \{ if \(earlier && sent\) sent\.then\(result => \{ if \(result\?\.ok && alive\.current\) settle\(earlier\.title, 'deleted'\); \}\); \};/);
   // Mark done's Undo window is the delete's (6s), never shorter than UNDO_MIN_MS.
   assert.match(project, /setTimeout\(\(\) => setDoneUndo\(null\), UNDO_MS\)/);
   const undo = await source('lib/undoDelete.js');
   assert.match(undo, /export const UNDO_MS = 6000;/);
   assert.match(undo, /flush: queue\.flush,/);
+  assert.match(undo, /export function useSettledLine\(\)/);
+});
+
+test('the exam card keeps a number with the word after it', async () => {
+  const exam = await source('components/ClassExamCard.js');
+  assert.match(exam, /\{pace && <p className="cls-exam-line">\{pace\.replace\(\/\(\\d\+\) \/g, '\$1\\u00a0'\)\}<\/p>\}/);
+  assert.equal('6 ideas left to master. 2 today keeps you on pace.'.replace(/(\d+) /g, '$1 '), '6 ideas left to master. 2 today keeps you on pace.');
 });

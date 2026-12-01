@@ -12,9 +12,9 @@ import { useRequireAuth } from '../lib/auth';
 import useSessionTracker from '../lib/useSessionTracker';
 import { dueCount } from '../lib/studyQueue';
 import { listLectures } from '../lib/lectures';
-import { useUndoDelete } from '../lib/undoDelete';
+import { useSettledLine, useUndoDelete } from '../lib/undoDelete';
 import ToastStack from '../components/ToastStack';
-import { GUIDES_ORGANIZED, NO_CLASS, createLocalChanges, movedMessage, moveAndReport, moveGuide, removeClass, takeNotice, toastMs, toastStack } from '../lib/guideActions';
+import { GUIDES_ORGANIZED, NO_CLASS, createLocalChanges, movedMessage, moveAndReport, moveGuide, removeClass, takeNotice, toastMs, toastStack, undoLine } from '../lib/guideActions';
 import ProgressRing from '../components/ProgressRing';
 import Menu from '../components/Menu';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -114,8 +114,17 @@ export default function LibraryPage() {
   // Moves and deletes made while the list was loading must survive that load's answer (see loadData).
   const local = useRef(createLocalChanges());
   const loadSeq = useRef(0);
+  // A row by its key (kind:id), and its way in for the keyboard: the ⋯, else the row's link.
+  const rowFocus = key => {
+    const row = key ? document.querySelector(`.library [data-row="${CSS.escape(key)}"]`) : null;
+    return row?.querySelector('[aria-haspopup="menu"]') || row?.querySelector('a, button') || null;
+  };
+  const focusSoon = find => requestAnimationFrame(() => requestAnimationFrame(() => find()?.focus({ preventScroll: true })));
+  const undone = useRef(false);
   const { pending, hidden, remove, undo } = useUndoDelete({
     source: 'library',
+    // Undo: focus goes back to the row that came back.
+    onUndo: item => { if (!item) return; undone.current = true; focusSoon(() => rowFocus(item.row)); },
     // The server deleted it: it leaves this page's lists too (they are not read again), with its note if it took one.
     onDeleted: item => {
       const ids = [item.id, ...(item.also || []).map(path => path.split('/').pop())];
@@ -126,6 +135,33 @@ export default function LibraryPage() {
     // It did not go through (or only part did): say so, and read the lists again so they show what is really there.
     onFailed: (_item, message) => { setProblem(message); loadData({ quiet: true }); },
   });
+  // What a newer delete made final (its Undo went away): named in the line above the new Undo.
+  const [settled, settle] = useSettledLine();
+
+  // Delete with Undo, from a row's ⋯: the row goes at once and focus goes to the Undo button, so the keyboard
+  // reaches it inside its window. A delete still waiting is sent now; once the server has it, the line says so.
+  function deleteRow(item, payload) {
+    const key = item.kind + ':' + item.id;
+    const row = document.querySelector(`.library [data-row="${CSS.escape(key)}"]`);
+    const next = [row?.nextElementSibling, row?.previousElementSibling].find(element => element?.dataset?.row)?.dataset.row || '';
+    const earlier = pending;
+    const sent = remove({ ...payload, row: key, next });
+    if (earlier && sent) sent.then(result => { if (result?.ok) settle(earlier.title, 'deleted'); });
+    focusSoon(() => document.querySelector('.library [data-toast="undo"] button') || rowFocus(next));
+  }
+
+  // The Undo window ended (sent, or taken by a newer delete) with focus on the Undo that went away: it goes to
+  // the row after the deleted one, never to the page's top.
+  const lastPending = useRef(null);
+  useEffect(() => {
+    const before = lastPending.current;
+    lastPending.current = pending;
+    if (!before || before === pending) return;
+    if (undone.current) { undone.current = false; return; }
+    const active = document.activeElement;
+    if (!active || active === document.body) focusSoon(() => rowFocus(before.next) || document.querySelector('.library .lib-row [aria-haspopup="menu"], .library .lib-row a'));
+  }, [pending]);
+
   // Practice from a file that isn't in Library: read it here, then open the workspace on it.
   const practiceFileRef = useRef(null);
   const [readingFile, setReadingFile] = useState(false);
@@ -407,6 +443,7 @@ export default function LibraryPage() {
     return (
       <li
         key={item.kind + item.id}
+        data-row={item.kind + ':' + item.id}
         className={'lib-row' + (dragId === item.id ? ' is-dragging' : '')}
         draggable={movable && !editing}
         onDragStart={event => { setDragId(item.id); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', item.id); }}
@@ -442,7 +479,7 @@ export default function LibraryPage() {
               { label: 'Rename', icon: Pencil, onSelect: () => setRenaming({ id: item.id, value: item.title }) },
               moveMenu(item),
               // A guide moved in from an old note takes that note with it (pages/smartnotes.js).
-              { label: 'Delete', icon: Trash2, danger: true, onSelect: () => remove({ id: item.id, title: item.title, also: String(item.guide?.source_type || '').startsWith('note:') ? ['/smart_notes/' + item.guide.source_type.slice(5)] : [] }) },
+              { label: 'Delete', icon: Trash2, danger: true, onSelect: () => deleteRow(item, { id: item.id, title: item.title, also: String(item.guide?.source_type || '').startsWith('note:') ? ['/smart_notes/' + item.guide.source_type.slice(5)] : [] }) },
             ]}
           />
         )}
@@ -451,7 +488,7 @@ export default function LibraryPage() {
             label={`More for ${item.title}`}
             items={[
               moveMenu(item),
-              { label: 'Delete note', icon: Trash2, danger: true, onSelect: () => remove({ id: item.id, title: item.title, path: '/smart_notes/' + item.id }) },
+              { label: 'Delete note', icon: Trash2, danger: true, onSelect: () => deleteRow(item, { id: item.id, title: item.title, path: '/smart_notes/' + item.id }) },
             ]}
           />
         )}
@@ -593,7 +630,7 @@ export default function LibraryPage() {
       )}
 
       {/* A message stacks above the Undo toast and never replaces it (toastStack is the one rule). */}
-      <ToastStack stack={toastStack({ problem, toast, undoPending: Boolean(pending) })} onUndo={undo} />
+      <ToastStack stack={toastStack({ problem, settled, toast, undoPending: Boolean(pending), undoText: pending ? undoLine(pending.title) : '' })} onUndo={undo} />
       {coverFor && (
         <ClassCoverSheet folder={coverFor} titles={classTitles(coverFor.id)} onClose={() => setCoverFor(null)}
           onSaved={folder => { setFolders(current => current.map(item => (item.id === folder.id ? { ...item, ...folder } : item))); setCoverFor(null); setToast('Cover saved'); }} />

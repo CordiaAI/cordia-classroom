@@ -71,12 +71,35 @@ export const toastMs = text => (String(text).length > 45 ? 6000 : 2500);
 // top. A failure wins over a plain confirmation for the one message slot. And the window itself never runs
 // shorter than UNDO_MIN_MS (createUndoQueue clamps its delay to it), so Undo is on screen at least that long.
 export const UNDO_MIN_MS = 5000;
-export function toastStack({ problem = '', toast = '', undoPending = false, undoText = 'Deleted' } = {}) {
+// settled: what a newer action just made final (its Undo is gone), named ("Related rates deleted"). It outranks a
+// plain confirmation, since it explains why an Undo went away; a failure still wins.
+export function toastStack({ problem = '', settled = '', toast = '', undoPending = false, undoText = 'Deleted' } = {}) {
   const stack = [];
-  const message = problem || toast;
+  const message = problem || settled || toast;
   if (message) stack.push({ kind: problem ? 'problem' : 'note', text: message });
   if (undoPending) stack.push({ kind: 'undo', text: undoText });
   return stack;
+}
+
+// Every Undo names what it undoes, and so does the line that says an earlier one became final.
+const named = title => { const plain = String(title || '').replace(/\s+/g, ' ').trim() || 'Untitled'; return plain.length > 40 ? `${plain.slice(0, 39).trimEnd()}…` : plain; };
+export const undoLine = (title, verb = 'deleted') => `${named(title)} ${verb}`;
+
+// A "became final" line stays at least this long (longer when it is long to read, toastMs).
+export const SETTLED_MS = 4000;
+export const settledMs = text => Math.max(SETTLED_MS, toastMs(text));
+
+// The line for what newer actions made final while it was showing: [{ title, verb }] in order. Neighbours with the
+// same verb share it ("One and Two deleted", "One, Two and Three deleted"); a change of verb starts a new sentence.
+export function settledLine(entries = []) {
+  const groups = [];
+  for (const { title, verb = 'deleted' } of entries) {
+    const last = groups.at(-1);
+    if (last && last.verb === verb) last.titles.push(named(title));
+    else groups.push({ verb, titles: [named(title)] });
+  }
+  const list = titles => (titles.length < 2 ? titles[0] : `${titles.slice(0, -1).join(', ')} and ${titles.at(-1)}`);
+  return groups.map(group => `${list(group.titles)} ${group.verb}`).join('. ');
 }
 
 // request(path, options) resolves like apiFetch with reportFailure and withStatus: the body and its

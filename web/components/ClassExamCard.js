@@ -83,7 +83,8 @@ export default function ClassExamCard({ exam, folderId, className, hasGuides, on
               <ProgressRing value={exam.percent / 100} size={112} stroke={8} label={false} title={`${exam.percent}% ready for the next exam`} />
               <span className="cls-exam-pct" aria-hidden="true">{exam.percent}%</span>
             </span>
-            {pace && <p className="cls-exam-line">{pace}</p>}
+            {/* A number keeps the word after it on its line ("2 today", never "2 / today"). */}
+            {pace && <p className="cls-exam-line">{pace.replace(/(\d+) /g, '$1\u00a0')}</p>}
           </div>
           <div className="cls-exam-actions">
             <Link href={learnHref} className="c-btn c-btn--primary cls-exam-btn">
