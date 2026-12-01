@@ -1,13 +1,19 @@
 """POST /chat: every Tutor message, from the web app and the extension side panel.
 
-A message is answered by one of: a browser command (capture / find material),
-organizing a guide or note into a class, building a guide or practice set from
-the selected material, editing the selected guide's outline, an app action (open a guide, class or
-page; move, rename or delete a guide; make a class or notes page), or a grounded Tutor reply. The Tutor
-model decides when the student is asking for a Learn set or practice problems: it calls its build_guide or
-practice tool (services/llm.TUTOR_TOOLS), and the Tutor offers one button that names the tool and the selected
-material (tool_reply). It never builds on its own: only a pressed button (ChatRequest.tool) runs _run_tool, which
-starts with one line naming what it is making and the material it is making it from.
+In the web app's Tutor (a session) one agent decides every message (TU2, services/tutor_agent): a Claude Haiku tool-use
+loop with every action as a tool, at most eight steps a turn. The tools below are thin wrappers over the routers they
+call, each scoped to the caller's own rows: read-only lookups (their results go back to the model), opening a study
+tool, guide, class or page, the visual, outline-edit and study-plan actions, the app actions, a choice question, and
+F6b's build offers. No word pattern routes a message before the model does.
+
+F6b's rules hold: the Tutor model decides when the student is asking for a Learn set or practice problems (its
+build_guide or practice tool), and the Tutor offers one button that names the tool and the selected material
+(tool_reply). It never builds on its own: only a pressed button (ChatRequest.tool) runs _run_tool, without asking the
+model, starting with one line naming what it is making and the material it is making it from.
+
+The extension's side panel (no session) keeps its single grounded answer with the practice tool, so its /chat contract
+is unchanged; a browser command (capture / find material), an explicit Organize, Edit outline or build mode, and a
+Retain explanation run as before.
 """
 import hashlib
 import os
@@ -17,11 +23,12 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Header, HTTPException, Request
 
 from auth_utils import get_user_id
-from ids import require_uuid
+from ids import is_uuid, require_uuid
 from database import get_supabase
 from rate_limit import limiter
 from routers import connectors, folders, guides, practice, quiz, smart_notes
@@ -30,10 +37,10 @@ from schemas import ChatRequest, ChatResponse
 from services.entitlements import record, require
 from services.guidance import learning_guidance, style_instruction
 from services.llm import (
-    TUTOR_TOOLS, ToolRequest, answer_question, edit_outline, explain_retain_answer, generate_practice_guide, generate_study_guide,
-    plan_app_action, write_visual_text, study_guide_is_complete, study_guide_to_flashcards,
+    RICH_TEXT_FORMAT, TUTOR_TOOLS, ToolRequest, answer_question, edit_outline, explain_retain_answer, generate_practice_guide,
+    generate_study_guide, write_visual_text, study_guide_is_complete, study_guide_to_flashcards,
 )
-from services import study_helper, tutor_status
+from services import study_helper, tutor_agent, tutor_snapshot, tutor_status
 from services.text_processing import chunk_text, clean_text, html_to_text, without_import_lines
 from services.tutor_voice import plain_opening
 from services.tutor_sessions import (
@@ -49,68 +56,6 @@ TUTOR_RESERVED_TOKENS = 6_000
 CONTEXT_FULL = "context_window_full"
 # The source on a general answer (no material selected), shown instead of "Based on <material>".
 GENERAL_SOURCE = {"type": "general", "title": "General knowledge, not your study material"}
-# An instruction to change the selected guide's outline: "fix the spelling of GihHub", "change X to Y",
-# "add a section on Z to my notes". Questions ("what does…", "explain…") are never edits.
-OUTLINE_EDIT_VERB = re.compile(
-    r"\b(?:add|remove|delete|rewrite|reword|edit|update|fix|correct|change|replace|rename|respell|spell|"
-    r"capitali[sz]e|bold|shorten|expand|simplify|reorganize|reorder|insert|include|merge|split|move|put)\b",
-    re.IGNORECASE,
-)
-# Verbs that only mean an edit when the request also names a part of the outline.
-OUTLINE_EDIT_TARGET = re.compile(r"\b(?:outline|notes?|sections?|points?|bullets?|headings?|key points|lines?|spelling|typos?|words?|titles?)\b", re.IGNORECASE)
-OUTLINE_EDIT_ALWAYS = re.compile(r"\b(?:fix|correct|change|replace|rename|respell|capitali[sz]e)\b", re.IGNORECASE)
-QUESTION_START = re.compile(r"^\s*(?:what|why|how|who|when|where|which|explain|describe|define|summari[sz]e|tell me|is|are|does|do)\b", re.IGNORECASE)
-# A request for something to study with: "make a Learn set for my Biology class", "create a quiz for my Art History
-# class", "rewrite this outline as a Learn set". The Tutor model decides those (its tools), so neither the app-action
-# planner nor the outline editor takes them first. Not one: a class, folder, course or page named before the set or
-# right after its word ("create a folder for my practice tests", "make a quiz folder"), which is an app action; a part
-# of the outline after the word, one word between allowed ("make the practice questions heading bold"); quiz results;
-# and the outline made over ("make my outline shorter and add flashcards at the end", "rewrite the outline into
-# practice questions format"), which is an edit.
-STUDY_WORD = r"(?:learn\s+(?:sets?|sessions?|rounds?)|quiz(?:zes)?|flash\s?cards?|practice|study\s+(?:sets?|guides?))\b"
-SMALL_WORD = r"(?:on|about|for|of|from|in|with|to|at|by|and|or)\b"
-NOT_A_SET = (rf"(?!\s+(?:(?!{SMALL_WORD})[\w'-]+\s+)?(?:sections?|headings?|parts?|bullets?|points?|lines?|notes|format|"
-             r"results?|scores?|grades?|class(?:es)?|folders?|courses?|pages?)\b)")
-NOT_APP_THING = r"(?:(?!\b(?:class(?:es)?|folders?|courses?|page)\b).){0,80}?"
-# "make my outline shorter", "make the study guide section clearer" (never "make my notes into a quiz").
-MAKE_OUTLINE = (r"\bmake\s+(?:my|the|this|that)\s+(?:outline|notes|study\s+guides?|guides?)\b"
-                r"(?!\s+(?:into|as|an?|some|for|from|on|about|flash\s?cards?|quiz(?:zes)?|practice|learn)\b)")
-# "rewrite this outline as practice notes", "rewrite the outline into practice questions format".
-RESHAPE_OUTLINE = r"\b(?:turn|rewrite|convert|transform|redo|reformat)\b.{0,80}?\b(?:as|into)\s+(?:[\w'-]+\s+){0,3}?(?:notes|format)\b"
-OUTLINE_MADE_OVER = re.compile(rf"{MAKE_OUTLINE}|{RESHAPE_OUTLINE}", re.IGNORECASE | re.DOTALL)
-STUDY_SET_REQUEST = re.compile(
-    rf"^(?!.*(?:{MAKE_OUTLINE}|{RESHAPE_OUTLINE})).*?(?:"
-    rf"\b(?:create|make|generate|build|set\s+up|put\s+together|give\s+me|get\s+me)\b{NOT_APP_THING}(?<!\bfor\s)\b{STUDY_WORD}{NOT_A_SET}"
-    rf"|\b(?:turn|rewrite|convert|transform|redo)\b{NOT_APP_THING}\b(?:into|as)\s+(?:(?:an?|some|my)\s+)?{STUDY_WORD}{NOT_A_SET})",
-    re.IGNORECASE | re.DOTALL,
-)
-
-
-def _asks_to_edit_outline(question: str) -> bool:
-    if QUESTION_START.search(question) or STUDY_SET_REQUEST.search(question):
-        return False
-    # A question ("could a Learn session replace my outline?") is not an edit, unless it's a polite request
-    # ("can you fix the spelling of GihHub?").
-    if question.rstrip().endswith("?") and not study_helper.POLITE_START.search(question):
-        return False
-    if OUTLINE_MADE_OVER.search(question):
-        return True
-    return bool(OUTLINE_EDIT_VERB.search(question) and (OUTLINE_EDIT_ALWAYS.search(question) or OUTLINE_EDIT_TARGET.search(question)))
-
-
-# Requests to do something in the app ("open my BUS 101 class", "put this guide in Biology",
-# "rename it to Week 3", "make a class called Art History"). The planner decides; it can say none.
-APP_ALWAYS = re.compile(r"\b(?:open|go to|take me|bring up|pull up|navigate|move|put|file|rename|delete|trash)\b", re.IGNORECASE)
-APP_VERB = re.compile(r"\bshow me\b", re.IGNORECASE)
-APP_NOUN = re.compile(
-    r"\b(?:class(?:es)?|folders?|courses?|library|calendar|dashboard|progress|settings|canvas|assistant|"
-    r"page|guides?|study ?guides?|notes? page|flashcards|quiz|practice)\b",
-    re.IGNORECASE,
-)
-# Making something in the app is a class or a notes page; making a guide, Learn set, flashcards or practice is the
-# Tutor model's call (its tools), so those never reach the planner.
-APP_MAKE = re.compile(r"\b(?:create|make|start|new|add)\b", re.IGNORECASE)
-APP_MADE = re.compile(r"\b(?:class(?:es)?|folders?|courses?|notes? page|page)\b", re.IGNORECASE)
 PAGES = {
     "dashboard": ("/dashboard", "Dashboard"), "library": ("/library", "Library"), "calendar": ("/calendar", "Calendar"),
     "progress": ("/progress", "Progress"), "settings": ("/settings", "Settings"), "canvas": ("/canvas", "Canvas"),
@@ -129,40 +74,6 @@ def _pane(tool: str, guide: Optional[dict] = None) -> dict:
     if guide:
         pane.update({"guide_id": guide["id"], "title": guide.get("title") or "Untitled guide", "class_id": guide.get("folder_id")})
     return pane
-
-
-# "Don't…", "please don't…", "let's not…": nothing to do in the app.
-SAYS_NOT = re.compile(r"^\s*+(?:(?:ok(?:ay)?|so|and|no|please)[,!.]?\s++)*+(?:don['’]?t|do\s++not|never|let['’]?s\s++not)\b",
-                      re.IGNORECASE)
-
-
-def _is_request(question: str) -> bool:
-    # A question ("open Learn for the art history guide?") asks about the app, not for an action in it, unless
-    # it's a polite request ("can you open my Biology class?"); neither does a "don't".
-    if QUESTION_START.search(question) or SAYS_NOT.search(question) or STUDY_SET_REQUEST.search(question):
-        return False
-    return not question.rstrip().endswith("?") or bool(study_helper.POLITE_START.search(question))
-
-
-def _asks_for_app_action(question: str) -> bool:
-    return _is_request(question) and bool(APP_ALWAYS.search(question) or (APP_VERB.search(question) and APP_NOUN.search(question))
-                                          or (APP_MAKE.search(question) and APP_MADE.search(question)))
-
-
-# "Plan my week", "help me plan out my week", "open plan my week": the Plan my week tool (/week).
-PLAN_WEEK = re.compile(r"\bplan\s+(?:out\s+)?my\s+(?:whole\s+)?week\b", re.IGNORECASE)
-
-
-def _asks_to_plan_week(question: str) -> bool:
-    return _is_request(question) and bool(PLAN_WEEK.search(question))
-
-
-# "Make a diagram of the stages of mitosis", "visualize the water cycle", "can you draw a timeline of…".
-VISUAL_REQUEST = re.compile(
-    r"^\s*visuali[sz]e\b|\b(?:make|create|draw|generate|build|show|give|design|sketch)\b.{0,40}?"
-    r"\b(?:visual|diagram|chart|infographic|graphic|illustration|mind ?map|flow ?chart|timeline|concept map)s?\b",
-    re.IGNORECASE,
-)
 
 
 BROWSER_SKILLS = {
@@ -385,90 +296,8 @@ def _visual(user_id: str, question: str, material: Material) -> Optional[ChatRes
     )
 
 
-def _app_action(user_id: str, question: str, material: Material, authorization: str,
-                turn: Optional[dict] = None) -> Optional[ChatResponse]:
-    """Do what the student asked in the app, using only their own guides and classes; None when it isn't an app action."""
-    supabase = get_supabase()
-    owned_guides = supabase.table("study_guides").select("id,title,folder_id").eq("user_id", user_id) \
-        .order("updated_at", desc=True).limit(300).execute().data or []
-    owned_classes = supabase.table("folders").select("id,name").eq("user_id", user_id).limit(200).execute().data or []
-    plan = plan_app_action(question, material.guide, owned_guides, owned_classes)
-    action = plan.get("action")
-    guide = next((item for item in owned_guides if item["id"] == plan.get("guide_id")), None)
-    folder = next((item for item in owned_classes if item["id"] == plan.get("class_id")), None)
-    title = lambda item: (item or {}).get("title") or "Untitled guide"
-    name = lambda item: (item or {}).get("name") or "Untitled class"
-    guide_link = lambda item: {"href": f"/guide/{item['id']}", "label": title(item)}
-    class_link = lambda item: {"href": f"/folder/{item['id']}", "label": name(item)}
-    needs_guide = action in {"move", "rename_guide", "delete_guide"} or (action == "open" and plan.get("guide_id"))
-    needs_class = action == "rename_class" or (action == "open" and plan.get("class_id")) or (action == "move" and plan.get("class_id"))
-    if action == "missing" or (needs_guide and not guide) or (needs_class and not folder):
-        missing = str(plan.get("name") or "").strip()[:100]
-        return ChatResponse(answer=(
-            f"I couldn't find “{missing}” in your guides or classes." if missing
-            else "I couldn't find that in your guides or classes. Say its name as it shows in Library."
-        ), action="not_found")
+# ---- The Tutor as a study helper (services/study_helper): a test to study for gets a plan with buttons ----
 
-    if action == "open":
-        pane = None
-        if guide:
-            tab = GUIDE_TABS.get(plan.get("tab"))
-            # Jude's rule (review F6b round 4, L6): a tool that would generate on open (no cards, quiz or practice set
-            # yet) never opens from a typed message. The selected guide gets the offer's one button; another guide, a
-            # line to pick it in the picker, and no button.
-            if tab and not guide_opens(user_id, guide["id"], plan["tab"]):
-                if material.guide and material.guide["id"] == guide["id"]:
-                    request = ToolRequest("practice" if plan["tab"] == "practice" else "build_guide", {})
-                    return tool_reply(request, material, turn, user_id, question, tool=plan["tab"])
-                return ChatResponse(answer=f"Pick {title(guide)} in the picker above, and I'll make {OPEN_MAKES[plan['tab']]} from it.",
-                                    action="needs_material")
-            if plan.get("tab") == "flashcards":
-                cards_from_pairs(user_id, guide["id"])
-            link = {"href": tab.format(id=guide["id"]) if tab else f"/guide/{guide['id']}", "label": title(guide)}
-            pane = _pane(plan["tab"] if tab else "outline", guide)
-        elif folder:
-            link = class_link(folder)
-        elif plan.get("page") in PAGES:
-            href, label = PAGES[plan["page"]]
-            link = {"href": href, "label": label}
-        else:
-            return None
-        return ChatResponse(answer=f"Opening {link['label']}.", action="navigate", link=link, pane=pane)
-    if action == "move":
-        guides.move_guide(guide["id"], guides.MoveGuideRequest(folder_id=folder["id"] if folder else None), authorization)
-        if not folder:
-            return ChatResponse(answer=f"Took {title(guide)} out of its class.", action="organized_material", link=guide_link(guide))
-        return ChatResponse(answer=f"Moved {title(guide)} to {name(folder)}.", action="organized_material", link=class_link(folder))
-    if action == "rename_guide" and str(plan.get("title") or "").strip():
-        renamed = guides.rename_guide(guide["id"], guides.RenameGuideRequest(title=str(plan["title"])[:500]), authorization)
-        return ChatResponse(answer=f"Renamed {title(guide)} to {renamed['title']}.", action="renamed_guide",
-                            link={"href": f"/guide/{guide['id']}", "label": renamed["title"]})
-    if action == "create_class" and str(plan.get("name") or "").strip():
-        created = folders.create_folder(folders.FolderNameRequest(name=str(plan["name"])[:100]), authorization)["folder"]
-        return ChatResponse(answer=f"Made the class {name(created)}.", action="created_class", link=class_link(created))
-    if action == "rename_class" and str(plan.get("name") or "").strip():
-        renamed = folders.rename_folder(folder["id"], folders.FolderNameRequest(name=str(plan["name"])[:100]), authorization)["folder"]
-        return ChatResponse(answer=f"Renamed {name(folder)} to {name(renamed)}.", action="renamed_class", link=class_link(renamed))
-    if action == "delete_guide":
-        # Deleting can't be undone, so the student confirms it with a button.
-        return ChatResponse(answer=f"Delete {title(guide)}? This can't be undone.", action="confirm_delete",
-                            confirm={"kind": "delete_guide", "guide_id": guide["id"], "title": title(guide)})
-    if action == "new_note":
-        note_title = str(plan.get("title") or "").strip()[:500] or "Untitled notes"
-        created = guides.save_guide(guides.SaveGuideRequest(
-            title=note_title, notes="", source_type="notes", folder_id=folder["id"] if folder else None,
-        ), authorization)["guide"]
-        return ChatResponse(answer=f"Made a notes page, {title(created)}.", action="navigate", link=guide_link(created))
-    # Making a guide, Learn set or practice set is the Tutor's own tool (_run_tool), never the planner's.
-    return None
-
-
-# ---- The Tutor as a study helper (services/study_helper): a test to study for gets a plan, not a lecture ----
-
-# "Make a study guide for my exam", "make flashcards to review for the test": the student asked for a thing, so the
-# Tutor model gets the message (and decides whether to call a tool), not the study plan.
-MAKE_THING = re.compile(r"\b(?:create|make|generate|build|turn)\b.*\b(?:guides?|flashcards?|practice|notes?|outline|visual|diagram|learn)\b", re.IGNORECASE)
-STUDY_HELPER_SKILLS = {None, "explain", "plan", "retain"}
 BUILD_WINDOW = timedelta(minutes=15)
 
 
@@ -903,26 +732,6 @@ def _material_changed(body: ChatRequest, user_id: str, question: str, material: 
     return fresh.model_copy(update={"answer": f"{why}, so I made nothing. {fresh.answer}"})
 
 
-def _study_helper(body: ChatRequest, user_id: str, question: str, material: Material, class_id: Optional[str],
-                  skill: Optional[str], turn: Optional[dict]) -> Optional[ChatResponse]:
-    """A plan when the student is studying for a test; None for everything else.
-    Only in the web app's Tutor (a session): the plan's buttons and Learn live there. The extension side
-    panel sends no session and shows only the answer text, so it always gets its normal answer."""
-    if not turn or skill not in STUDY_HELPER_SKILLS or body.retain_context or body.assignment_key:
-        return None
-    # Another thing asked for by name ("make flashcards…", "draw a diagram…") is the Tutor model's to decide.
-    if MAKE_THING.search(question) or STUDY_SET_REQUEST.search(question) or VISUAL_REQUEST.search(question):
-        return None
-    if study_helper.asks_to_study_for_test(question):
-        return _study_plan(body, user_id, question, material)
-    # "It's on Friday": the date the last plan asked for.
-    pending = _last_plan(turn)
-    if pending and not pending.get("test_date") and len(question) <= 80 and not QUESTION_START.search(question) \
-            and study_helper.parse_test_date(question, _today(body)):
-        return _study_plan(body, user_id, question, material, carried=pending)
-    return None
-
-
 def _verified_retain_context(body: ChatRequest, content: str):
     """A missed practice question the Tutor explains must still match the guide it came from."""
     retain = body.retain_context
@@ -1037,9 +846,441 @@ def _edit_outline(user_id: str, material: Material, question: str) -> Optional[C
     )
 
 
+# ---- The Tutor as one agent (TU2): every action is a tool, and the model decides ----
+
+NEW_CHAT_LABEL = "Continue in a new chat"
+RECORD_LINK = {"href": "/library", "label": "Record lecture"}
+MISMATCH_QUESTION = "Just to check, what would you like me to do?"
+# The choice offered when the match check finds a mismatch but suggests no options of its own.
+MISMATCH_OPTIONS = {
+    "build_guide": ["Just answer my question", "Make a Learn set"],
+    "practice": ["Just answer my question", "Make practice problems"],
+    "make_visual": ["Just explain it", "Draw a diagram"],
+    "edit_outline": ["Just answer my question", "Change my outline"],
+    "create_class": ["Never mind", "Make a new class"],
+    "new_note": ["Never mind", "Make a notes page"],
+}
+MATERIAL_KINDS = {"study_guide": "a guide", "smartnote": "notes", "file": "an attached file", "browser": "a page from the browser",
+                  "connector": "a connected app", "assignment": "a Canvas assignment"}
+CLASS_GUIDE_TITLES = 30
+LIST_GUIDES = 25
+SCHEDULE_ITEMS = 15
+
+
+def _choice(question: str, options: list) -> ChatResponse:
+    """A question with 2 to 4 options as plain buttons, in the study plan's actions shape (each sends its label)."""
+    actions = [{"kind": "choice", "label": option, "prompt": option} for option in options]
+    return ChatResponse(answer=question, action="ask_choice", study_plan={"guide": None, "test_date": None, "exam": None, "actions": actions})
+
+
+def _new_chat_action(question: str) -> dict:
+    """"Continue in a new chat": the full Tutor page opens on a new general chat with the message in its box."""
+    return {"kind": "link", "label": NEW_CHAT_LABEL, "href": "/tutor?" + urlencode({"ask": question[:500]})}
+
+
+def _text(value, limit: int = 200) -> str:
+    return " ".join(str(value or "").split())[:limit]
+
+
+class TurnTools:
+    """The tools of one turn, each a thin wrapper over the router function it calls, scoped to the caller's own rows.
+    A read-only tool returns small data for the model (ids, titles, short summaries); any other returns the reply
+    that ends the turn. A name the student gave that matches none of their own rows is a 404 for a lookup (the model
+    reads it) and a "couldn't find" reply for an action, never another student's row."""
+
+    def __init__(self, body: ChatRequest, user_id: str, question: str, material: Material, class_id: Optional[str],
+                 turn: Optional[dict], authorization: str, today: date):
+        self.body, self.user_id, self.question, self.material = body, user_id, question, material
+        self.class_id, self.turn, self.authorization, self.today = class_id, turn, authorization, today
+        self._guides: Optional[list] = None
+        self._classes: Optional[list] = None
+        self.sources: list = []
+        self.mismatch = False
+
+    # -- the student's own guides and classes, and finding one by what the student or the model called it --
+
+    def guides(self) -> list:
+        if self._guides is None:
+            self._guides = get_supabase().table("study_guides").select("id,title,folder_id").eq("user_id", self.user_id) \
+                .order("updated_at", desc=True).limit(300).execute().data or []
+        return self._guides
+
+    def classes(self) -> list:
+        if self._classes is None:
+            self._classes = get_supabase().table("folders").select("id,name").eq("user_id", self.user_id).limit(200).execute().data or []
+        return self._classes
+
+    @staticmethod
+    def _find(rows: list, ref, field: str) -> Optional[dict]:
+        wanted = _text(ref).casefold().strip(" .\"'“”")
+        if not wanted:
+            return None
+        exact = next((row for row in rows if row["id"] == _text(ref) or str(row.get(field) or "").strip().casefold() == wanted), None)
+        if exact:
+            return exact
+        loose = [row for row in rows if wanted in str(row.get(field) or "").casefold()
+                 or (len(str(row.get(field) or "")) >= 4 and str(row.get(field) or "").casefold() in wanted)]
+        return loose[0] if loose else None
+
+    def find_guide(self, ref) -> Optional[dict]:
+        if _text(ref).casefold() in {"", "this", "it", "this guide", "the guide", "my guide", "selected"}:
+            return self.material.guide
+        return self._find(self.guides(), ref, "title")
+
+    def find_class(self, ref) -> Optional[dict]:
+        return self._find(self.classes(), ref, "name")
+
+    def _guide_or_404(self, ref) -> dict:
+        guide = self.find_guide(ref)
+        if not guide:
+            raise HTTPException(status_code=404, detail=f"No guide called “{_text(ref, 100)}” in the student's guides.")
+        return guide
+
+    @staticmethod
+    def not_found(name) -> ChatResponse:
+        missing = _text(name, 100)
+        return ChatResponse(answer=(f"I couldn't find “{missing}” in your guides or classes." if missing
+                                    else "I couldn't find that in your guides or classes. Say its name as it shows in Library."),
+                            action="not_found")
+
+    def when(self) -> Optional[date]:
+        planned = (_last_plan(self.turn) or {}).get("test_date")
+        return study_helper.parse_test_date(self.question, self.today) or (date.fromisoformat(planned) if planned else None)
+
+    # -- the match check (item 7): before anything that creates something or costs a generation --
+
+    def checked(self, name: str, arguments: dict) -> Optional[ChatResponse]:
+        """None when the student's message asks for it; otherwise a choice question (logged, never counted)."""
+        verdict = tutor_agent.match_check(self.question, name, arguments)
+        if verdict["match"]:
+            return None
+        self.mismatch = True
+        options = verdict["options"] if len(verdict["options"]) >= 2 else MISMATCH_OPTIONS[name]
+        return _choice(MISMATCH_QUESTION, options)
+
+    # -- the dispatcher the loop calls --
+
+    def execute(self, call, text: str = ""):
+        handler = getattr(self, f"tool_{call.name}", None)
+        if handler is None:
+            raise HTTPException(status_code=400, detail=f"There is no tool called {call.name}.")
+        return handler(call.arguments if isinstance(call.arguments, dict) else {}, text)
+
+    # -- read-only lookups --
+
+    def tool_list_guides(self, args: dict, _text_=""):
+        rows = self.guides()
+        if _text(args.get("class_name")):
+            folder = self.find_class(args["class_name"])
+            if not folder:
+                raise HTTPException(status_code=404, detail=f"No class called “{_text(args['class_name'], 100)}”.")
+            rows = [row for row in rows if row.get("folder_id") == folder["id"]]
+        words = _text(args.get("contains")).casefold().split()
+        if words:
+            rows = [row for row in rows if all(word in str(row.get("title") or "").casefold() for word in words)]
+        names = {row["id"]: row.get("name") for row in self.classes()}
+        return {"guides": [{"id": row["id"], "title": row.get("title") or "Untitled guide", "class": names.get(row.get("folder_id"))}
+                           for row in rows[:LIST_GUIDES]], "total": len(rows)}
+
+    def tool_get_guide_summary(self, args: dict, _text_=""):
+        guide = self._guide_or_404(args.get("guide"))
+        row = _owned_guide(self.user_id, guide["id"], "id,title,folder_id,notes,study_guide,updated_at") or {}
+        names = {item["id"]: item.get("name") for item in self.classes()}
+        excerpt = html_to_text(row.get("notes") or "") or row.get("study_guide") or ""
+        return {"id": guide["id"], "title": row.get("title") or "Untitled guide", "class": names.get(row.get("folder_id")),
+                "updated": str(row.get("updated_at") or "")[:10], "excerpt": _clip(excerpt, 300),
+                "opens_now": [OPEN_NAMES[tool] for tool in OPEN_NAMES if guide_opens(self.user_id, guide["id"], tool)]}
+
+    def tool_get_quiz_results(self, args: dict, _text_=""):
+        guide = self._guide_or_404(args["guide"]) if _text(args.get("guide")) else None
+        scores = tutor_snapshot.quiz_scores(self.user_id, guide["id"] if guide else None)
+        return {"results": [{key: item[key] for key in ("guide", "score", "date")} for item in scores]}
+
+    def tool_get_weak_ideas(self, _args: dict, _text_=""):
+        return {"ideas": [{key: item[key] for key in ("idea", "guide", "missed", "answered")} for item in tutor_snapshot.weak_ideas(self.user_id)]}
+
+    def tool_get_schedule(self, args: dict, _text_=""):
+        try:
+            days = int(args.get("days") or tutor_snapshot.EXAM_DAYS)
+        except (TypeError, ValueError):
+            days = tutor_snapshot.EXAM_DAYS
+        items = tutor_snapshot.upcoming(self.user_id, self.today, max(1, min(60, days)))
+        return {"items": items[:SCHEDULE_ITEMS], "total": len(items)}
+
+    def tool_read_connected_app(self, args: dict, _text_=""):
+        found = connectors.tutor_material(self.user_id, _text(args.get("request"), 500) or self.question)
+        if not found:
+            return {"problem": "No connected app is named in that request, or connected apps are off."}
+        if found.get("problem"):
+            return {"problem": found["problem"]}
+        self.sources.append({"type": "connector", "id": found["connector"], "title": found["title"]})
+        return {"app": found["name"], "title": found["title"], "text": _clip(found.get("text"), 3000), "note": found.get("note") or ""}
+
+    # -- opening something (navigation; never counted as a Tutor prompt) --
+
+    def tool_open_tool(self, args: dict, _text_=""):
+        tool = args.get("tool")
+        if tool not in OPEN_NAMES:
+            return ChatResponse(answer="I can open Learn, Flashcards, Quiz or Practice on a guide.")
+        named = _text(args.get("guide"))
+        guide = self.find_guide(named) if named else self.material.guide
+        if named and not guide:
+            return self.not_found(named)
+        if not guide:
+            return ChatResponse(answer=f"Pick a guide in the picker above, and I'll open {OPEN_NAMES[tool]} on it.", action="needs_material")
+        selected = bool(self.material.guide) and self.material.guide["id"] == guide["id"]
+        # F6b: a tool opens at once only when the guide already has what it uses (nothing is generated on open).
+        if guide_opens(self.user_id, guide["id"], tool):
+            return open_tool(tool, guide, self.when(), self.today, self.material.source if selected else None, self.user_id)
+        if selected:
+            return self.offer(ToolRequest("practice" if tool == "practice" else "build_guide", {}), tool=tool)
+        title = guide.get("title") or "Untitled guide"
+        return ChatResponse(answer=f"Pick {title} in the picker above, and I'll make {OPEN_MAKES[tool]} from it.", action="needs_material")
+
+    def tool_open_guide(self, args: dict, _text_=""):
+        guide = self.find_guide(args.get("guide"))
+        if not guide:
+            return self.not_found(args.get("guide"))
+        title = guide.get("title") or "Untitled guide"
+        return ChatResponse(answer=f"Opening {title}.", action="navigate", link={"href": f"/guide/{guide['id']}", "label": title},
+                            pane=_pane("outline", guide))
+
+    def tool_open_class(self, args: dict, _text_=""):
+        folder = self.find_class(args.get("class_name"))
+        if not folder:
+            return self.not_found(args.get("class_name"))
+        name = folder.get("name") or "Untitled class"
+        return ChatResponse(answer=f"Opening {name}.", action="navigate", link={"href": f"/folder/{folder['id']}", "label": name})
+
+    def tool_open_page(self, args: dict, _text_=""):
+        if args.get("page") not in PAGES:
+            return ChatResponse(answer="I can open your Dashboard, Library, Calendar, Progress, Settings, Canvas or the Assistant.")
+        href, label = PAGES[args["page"]]
+        return ChatResponse(answer=f"Opening {label}.", action="navigate", link={"href": href, "label": label})
+
+    def tool_open_plan_my_week(self, _args: dict, _text_=""):
+        return ChatResponse(answer="Opening Plan my week.", action="navigate", link=WEEK_LINK, pane=_pane("week"))
+
+    def tool_open_record_lecture(self, _args: dict, _text_=""):
+        return ChatResponse(answer="I can't record inside the chat. Opening your Library: press Record lecture there to start.",
+                            action="navigate", link=RECORD_LINK)
+
+    # -- F6b's build offers: one button for the selected material, never a build --
+
+    def offer(self, request: ToolRequest, tool: str = "") -> ChatResponse:
+        reply = tool_reply(request, self.material, self.turn, self.user_id, self.question, self.today, tool=tool)
+        if reply.action == "offer_tool":
+            return self.checked(request.name, request.arguments) or reply
+        return reply
+
+    def tool_build_guide(self, args: dict, _text_=""):
+        return self.offer(ToolRequest("build_guide", args))
+
+    def tool_practice(self, args: dict, _text_=""):
+        return self.offer(ToolRequest("practice", args))
+
+    # -- actions the regex routers used to reach --
+
+    def tool_make_visual(self, args: dict, _text_=""):
+        request = _text(args.get("request"), 1500) or self.question
+        drawn = self.checked("make_visual", {"request": request}) or _visual(self.user_id, request, self.material)
+        return drawn or ChatResponse(answer="I couldn't draw that one. Tell me what the visual should show, step by step.")
+
+    def tool_edit_outline(self, args: dict, _text_=""):
+        if not self.material.guide:
+            return ChatResponse(answer="Pick a guide above, then tell me what to change in its outline.")
+        # The student's own words are the edit; the model's restatement only fills in when they are empty.
+        edited = self.checked("edit_outline", args) or _edit_outline(self.user_id, self.material, self.question or _text(args.get("request"), 2000))
+        return edited or ChatResponse(answer="I couldn't make that change to the outline. Say what to change, like “fix the spelling of GihHub”.")
+
+    def tool_study_plan(self, args: dict, _text_=""):
+        pending = _last_plan(self.turn)
+        carried = pending if pending and not pending.get("test_date") else None
+        return _study_plan(self.body, self.user_id, f"{self.question} {_text(args.get('test'), 300)}".strip(), self.material, carried)
+
+    def tool_move_guide(self, args: dict, _text_=""):
+        guide = self.find_guide(args.get("guide"))
+        if not guide:
+            return self.not_found(args.get("guide"))
+        folder = self.find_class(args["class_name"]) if _text(args.get("class_name")) else None
+        if _text(args.get("class_name")) and not folder:
+            return self.not_found(args["class_name"])
+        title = guide.get("title") or "Untitled guide"
+        guides.move_guide(guide["id"], guides.MoveGuideRequest(folder_id=folder["id"] if folder else None), self.authorization)
+        if not folder:
+            return ChatResponse(answer=f"Took {title} out of its class.", action="organized_material", link={"href": f"/guide/{guide['id']}", "label": title})
+        name = folder.get("name") or "Untitled class"
+        return ChatResponse(answer=f"Moved {title} to {name}.", action="organized_material", link={"href": f"/folder/{folder['id']}", "label": name})
+
+    def tool_rename_guide(self, args: dict, _text_=""):
+        guide = self.find_guide(args.get("guide"))
+        new = _text(args.get("title"), 500)
+        if not guide:
+            return self.not_found(args.get("guide"))
+        if not new:
+            return ChatResponse(answer="What should the new name be?")
+        renamed = guides.rename_guide(guide["id"], guides.RenameGuideRequest(title=new), self.authorization)
+        return ChatResponse(answer=f"Renamed {guide.get('title') or 'Untitled guide'} to {renamed['title']}.", action="renamed_guide",
+                            link={"href": f"/guide/{guide['id']}", "label": renamed["title"]})
+
+    def tool_create_class(self, args: dict, _text_=""):
+        name = _text(args.get("name"), 100)
+        if not name:
+            return ChatResponse(answer="What should the class be called?")
+        checked = self.checked("create_class", {"name": name})
+        if checked:
+            return checked
+        created = folders.create_folder(folders.FolderNameRequest(name=name), self.authorization)["folder"]
+        return ChatResponse(answer=f"Made the class {created.get('name') or name}.", action="created_class",
+                            link={"href": f"/folder/{created['id']}", "label": created.get("name") or name})
+
+    def tool_rename_class(self, args: dict, _text_=""):
+        folder = self.find_class(args.get("class_name"))
+        name = _text(args.get("name"), 100)
+        if not folder:
+            return self.not_found(args.get("class_name"))
+        if not name:
+            return ChatResponse(answer="What should the new name be?")
+        renamed = folders.rename_folder(folder["id"], folders.FolderNameRequest(name=name), self.authorization)["folder"]
+        return ChatResponse(answer=f"Renamed {folder.get('name') or 'Untitled class'} to {renamed.get('name') or name}.", action="renamed_class",
+                            link={"href": f"/folder/{renamed['id']}", "label": renamed.get("name") or name})
+
+    def tool_new_note(self, args: dict, _text_=""):
+        folder = self.find_class(args["class_name"]) if _text(args.get("class_name")) else None
+        if _text(args.get("class_name")) and not folder:
+            return self.not_found(args["class_name"])
+        title = _text(args.get("title"), 500) or "Untitled notes"
+        checked = self.checked("new_note", {"title": title})
+        if checked:
+            return checked
+        created = guides.save_guide(guides.SaveGuideRequest(title=title, notes="", source_type="notes",
+                                                            folder_id=folder["id"] if folder else None), self.authorization)["guide"]
+        return ChatResponse(answer=f"Made a notes page, {created.get('title') or title}.", action="navigate",
+                            link={"href": f"/guide/{created['id']}", "label": created.get("title") or title})
+
+    def tool_delete_guide(self, args: dict, _text_=""):
+        guide = self.find_guide(args.get("guide"))
+        if not guide:
+            return self.not_found(args.get("guide"))
+        title = guide.get("title") or "Untitled guide"
+        # Deleting can't be undone, so the student confirms it with a button.
+        return ChatResponse(answer=f"Delete {title}? This can't be undone.", action="confirm_delete",
+                            confirm={"kind": "delete_guide", "guide_id": guide["id"], "title": title})
+
+    # -- a question back, and the class-chat topic rule --
+
+    def tool_ask_choice(self, args: dict, text: str = ""):
+        options = [_text(option, 60) for option in (args.get("options") or []) if _text(option)]
+        options = list(dict.fromkeys(options))[:4]
+        question = _text(args.get("question"), 500) or plain_opening(text) or "Which do you mean?"
+        return _choice(question, options) if len(options) >= 2 else ChatResponse(answer=question)
+
+    def tool_offer_new_chat(self, _args: dict, text: str = ""):
+        answer = plain_opening(text) or "That one is outside this class."
+        return ChatResponse(answer=answer, action="offer_new_chat", source=GENERAL_SOURCE,
+                            study_plan={"guide": None, "test_date": None, "exam": None, "actions": [_new_chat_action(self.question)]})
+
+
+def _class_scope(user_id: str, class_id: Optional[str]) -> tuple[str, list]:
+    """The class this chat is about (the caller's own only) and its guides' titles; ("", []) for a general chat."""
+    if not class_id or not is_uuid(class_id):
+        return "", []
+    db = get_supabase()
+    rows = db.table("folders").select("id,name").eq("id", class_id).eq("user_id", user_id).limit(1).execute().data or []
+    if not rows:
+        return "", []
+    titles = db.table("study_guides").select("title").eq("user_id", user_id).eq("folder_id", class_id) \
+        .order("updated_at", desc=True).limit(CLASS_GUIDE_TITLES).execute().data or []
+    return rows[0].get("name") or "Untitled class", [_text(row.get("title"), 80) for row in titles if row.get("title")]
+
+
+def agent_system(body: ChatRequest, user_id: str, material: Material, skill: Optional[str], today: date) -> tuple[list, bool]:
+    """The four cached blocks (who the Tutor is, the scope, the snapshot, memory) and whether this is a class chat."""
+    from services.student_memory import list_for
+    class_name, class_guides = _class_scope(user_id, body.class_id)
+    kind = MATERIAL_KINDS.get((material.source or {}).get("type"), "material")
+    content = material.content if material.content.strip() else ""
+    scope = tutor_agent.Scope(
+        today=today, class_name=class_name, class_guides=class_guides,
+        material_title=material.title if material.source else "", material_kind=kind, material=content,
+        instructions=[tutor_skill_instruction(skill), TUTOR_SAFETY_POLICY,
+                      VOICE_REPLY_STYLE if body.voice else (RICH_TEXT_FORMAT.strip() if body.rich_text else "")])
+    if material.source and not content:
+        scope.instructions.append(f"{material.title} is selected but has no readable content yet.")
+    guidance = learning_guidance(user_id)
+    snapshot = tutor_snapshot.snapshot(user_id, today) + (f"\nQuestion style that suits this student: {guidance}" if guidance else "")
+    system = [tutor_agent.PERSONA, tutor_agent.scope_block(scope), tutor_agent.snapshot_block(snapshot),
+              tutor_agent.memory_block(list_for(get_supabase(), user_id, limit=20))]
+    return system, bool(class_name)
+
+
+def _agent_reply(body: ChatRequest, user_id: str, question: str, material: Material, class_id: Optional[str],
+                 skill: Optional[str], turn: dict, authorization: str) -> ChatResponse:
+    """One turn of the web app's Tutor: the agent loop (services/tutor_agent) with this turn's tools. Counted as a
+    Tutor prompt when it answers in text (an answer, its own choice question, or the class chat's short off-topic
+    answer); a turn that only opens something, offers a build or asks because the match check found a mismatch is
+    not. Builds count toward their own limits when pressed, as before."""
+    require(user_id, "tutor")
+    if material.source and material.content.strip():
+        tutor_status.note_step(f"Reading {material.title}")
+    today = _today(body)
+    system, class_chat = agent_system(body, user_id, material, skill, today)
+    tools = tutor_agent.tools_for(class_chat=class_chat, guide_selected=bool(material.guide))
+    if body.assignment_key:  # working on an assignment: nothing is built from it (as before)
+        tools = [tool for tool in tools if tool["function"]["name"] not in TOOL_KINDS]
+    handlers = TurnTools(body, user_id, question, material, class_id, turn, authorization, today)
+    earlier = (turn.get("messages") or [])[:-1]  # the session's last message is this question
+    outcome = tutor_agent.run(system, tutor_agent.history_messages(earlier, question), tools, handlers.execute)
+    if outcome.reply is not None:
+        if outcome.final in {"ask_choice", "offer_new_chat"} and not handlers.mismatch:
+            record(user_id, "tutor")
+        return outcome.reply
+    answer = plain_opening(outcome.text)
+    if not answer.strip():
+        return ChatResponse(answer="I couldn't answer that just now. Try asking again.")
+    record(user_id, "tutor")
+    source = material.source if material.content.strip() else (handlers.sources[-1] if handlers.sources else GENERAL_SOURCE)
+    return ChatResponse(answer=answer, source=source)
+
+
+def _sessionless_reply(body: ChatRequest, user_id: str, question: str, material: Material, class_id: Optional[str],
+                       skill: Optional[str]) -> ChatResponse:
+    """The extension's side panel (no session): its single grounded answer, with the practice tool, as before."""
+    if skill in {None, "explain"} and not body.class_id:
+        app = connectors.tutor_material(user_id, question)
+        if app and app.get("problem"):
+            return ChatResponse(answer=app["problem"])
+        if app:
+            source = {"type": "connector", "id": app["connector"], "title": app["title"]}
+            reply = _tutor_reply(body, user_id, question, Material(content=app["text"], source=source), skill, None)
+            if app.get("note"):
+                reply.answer = f"{reply.answer}\n\n{app['note']}"
+            return reply
+    if skill == "plan" and not material.content.strip():
+        return ChatResponse(
+            answer="Open Canvas calendar reminders on the Dashboard to review what is due today and what is coming next.",
+            action="opened_plan_help",
+        )
+    if not material.content.strip():
+        if material.source:
+            return ChatResponse(answer=(
+                f"{material.source.get('title') or 'The selected material'} is selected, but it does not contain "
+                "readable study material yet. Add content or choose another source."
+            ))
+        if skill != "explain":
+            return ChatResponse(answer="Choose a study guide, note, or uploaded file before asking Cordia.")
+        # A general chat: no material selected, answered from general knowledge. The source says so,
+        # so the reply is never mistaken for one based on the student's material.
+        reply = _tutor_reply(body, user_id, question, material, skill, None, class_id)
+        if reply.action is None:  # an answer, not a tool's reply
+            reply.source = GENERAL_SOURCE
+        return reply
+    return _tutor_reply(body, user_id, question, material, skill, None, class_id)
+
+
 def _reply(body: ChatRequest, user_id: str, question: str, material: Material, class_id: Optional[str],
            skill: Optional[str], turn: Optional[dict], authorization: str) -> ChatResponse:
-    # A button that names a tool (a study plan's "Build the Learn set") runs it without asking the model.
+    # A button that names a tool (an offer's "Make a Learn set from …") runs it without asking the model.
     if body.tool:
         # It builds only from exactly what its button named: the hash the offer issued must match what is selected now
         # (review F6b round 4, H1). Otherwise nothing is built and the Tutor offers again for what is selected now.
@@ -1050,78 +1291,24 @@ def _reply(body: ChatRequest, user_id: str, question: str, material: Material, c
         # opens it (_run_tool checks first). In-process only: see _press_claim.
         with _press_claim(user_id, body.tool, body.open_tool or "", current["hash"]):
             return _run_tool(body, user_id, question, ToolRequest(body.tool, {}), material, class_id, turn)
-    # First: "open my calendar" or "make flashcards for X" also read as the Plan or Retain skill.
-    # Not when the request plainly works on the selected material or the student picked a class above.
-    if skill not in {"edit_outline", "organize"} and VISUAL_REQUEST.search(question):
-        drawn = _visual(user_id, question, material)
-        if drawn:
-            return drawn
-    # "I need to study for my bio test" / "make a Learn for it": a plan with buttons, before any lecture.
-    helped = _study_helper(body, user_id, question, material, class_id, skill, turn)
-    if helped:
-        return helped
-    # "Plan my week": the Plan my week tool, beside the chat in the web app (the extension has no session and
-    # keeps its normal answer).
-    if turn and skill in {None, "explain", "plan"} and _asks_to_plan_week(question):
-        return ChatResponse(answer="Opening Plan my week.", action="navigate", link=WEEK_LINK, pane=_pane("week"))
-    # "What's in my Notion page on X" / "quiz me on my Google Doc": the Tutor reads that app, if it's on for the Tutor.
-    if skill in {None, "explain"} and not body.class_id:
-        app = connectors.tutor_material(user_id, question)
-        if app and app.get("problem"):
-            return ChatResponse(answer=app["problem"])
-        if app:
-            source = {"type": "connector", "id": app["connector"], "title": app["title"]}
-            reply = _tutor_reply(body, user_id, question, Material(content=app["text"], source=source), skill, turn)
-            # Part of the page wasn't read: said after the answer, never inside the material the answer is made from.
-            if app.get("note"):
-                reply.answer = f"{reply.answer}\n\n{app['note']}"
-            return reply
-    if (skill in {None, "explain", "build_guide", "practice", "organize", "plan", "retain"} and not body.class_id
-            and _asks_for_app_action(question)):
-        done = _app_action(user_id, question, material, authorization, turn)
-        if done:
-            return done
-    if skill == "plan" and not material.content.strip():
-        return ChatResponse(
-            answer="Open Canvas calendar reminders on the Dashboard to review what is due today and what is coming next.",
-            action="opened_plan_help",
-        )
-    if skill == "organize" and body.class_id:
+    # A missed Retain answer explained: its own grounded call, as before.
+    if body.retain_context:
+        return _tutor_reply(body, user_id, question, material, skill, turn, class_id)
+    # The modes a student picks (never a word match): Organize into the picked class, Edit outline, and the build modes.
+    if skill == "organize" and (body.skill == "organize" or not turn):
         return _organize(material, body.class_id, authorization)
-    if skill == "organize":
-        return _organize(material, body.class_id, authorization)
-    # Before the empty-material check: a new notes page can be edited while still empty.
-    if material.guide and (skill == "edit_outline" or (skill in {None, "explain"} and _asks_to_edit_outline(question))):
-        edited = _edit_outline(user_id, material, question)
-        if edited:
-            return edited
     if skill == "edit_outline":
-        return ChatResponse(answer=(
+        edited = _edit_outline(user_id, material, question) if material.guide else None
+        return edited or ChatResponse(answer=(
             "I couldn't make that change to the outline. Say what to change, like “fix the spelling of GihHub”."
             if material.guide else "Pick a guide above, then tell me what to change in its outline."
         ))
-    if not material.content.strip():
-        if material.source:
-            return ChatResponse(answer=(
-                f"{material.source.get('title') or 'The selected material'} is selected, but it does not contain "
-                "readable study material yet. Add content or choose another source."
-            ))
-        if skill != "explain":
-            return ChatResponse(answer="Choose a study guide, note, or uploaded file before asking Cordia.")
-        # A general chat: no material selected, answered from general knowledge. The source says so,
-        # so the reply is never mistaken for one based on the student's material (it is saved with it).
-        # Its specific claims are checked after it lands (POST /tutor/check-claims), never before.
-        reply = _tutor_reply(body, user_id, question, material, skill, turn, class_id)
-        if reply.action is None:  # an answer, not a tool's reply
-            reply.source = GENERAL_SOURCE
-        return reply
-    if skill == "practice":
+    if skill in {"build_guide", "practice"} and material.content.strip():
         _check_picked_class(user_id, body)
-        return _create_guide(user_id, material, class_id, "practice")
-    if skill == "build_guide":
-        _check_picked_class(user_id, body)
-        return _create_guide(user_id, material, class_id, "guide")
-    return _tutor_reply(body, user_id, question, material, skill, turn, class_id)
+        return _create_guide(user_id, material, class_id, "guide" if skill == "build_guide" else "practice")
+    if turn:
+        return _agent_reply(body, user_id, question, material, class_id, skill, turn, authorization)
+    return _sessionless_reply(body, user_id, question, material, class_id, skill)
 
 
 @router.post("/chat", response_model=ChatResponse)
