@@ -12,11 +12,13 @@ every case passes. The cases are tests/tutor_tool_cases.py, the same ones the un
 
   build commands      31 natural ways to ask for a Learn set or practice problems, across nursing, art history,
                       business law, literature and computer science: the Tutor must call the right tool
-                      (build_guide or practice), and the route (routers/chat.tool_reply) must build nothing: with
-                      material selected it must offer one button for that tool and that material; with nothing
-                      selected, ask to pick a guide and offer no button. A build without a pressed button fails.
+                      (build_guide or practice), and the route (routers/chat.tool_reply) must build nothing: with a
+                      file selected it must offer one button for that tool and that material; with a guide selected
+                      that has what the asked-for tool uses, open that tool in the pane; with a notes-only guide,
+                      offer one button naming that build and the guide; with nothing selected, ask to pick a guide
+                      and offer no button. A build without a pressed button fails. Each case runs with all four.
   ordinary questions  25 messages, many with "quiz", "flashcards", "Learn" or "practice" in them: the Tutor must
-                      answer in text (no tool), with material selected and with nothing selected. A build fails.
+                      answer in text (no tool), with each of the four selections. A build fails.
   claim checks        15 general answers: the check must find every listed name, number or date and none of the
                       listed words (answers starting "Usually" or "Tell", the student's own words, code).
 
@@ -99,7 +101,7 @@ def cost(tokens_in: int, tokens_out: int) -> float:
 
 
 def plan() -> tuple[int, int]:
-    tutor_calls = 2 * (len(BUILD_COMMANDS) + len(ORDINARY_QUESTIONS)) if WHICH in {"all", "tools"} else 0
+    tutor_calls = len(SELECTIONS) * (len(BUILD_COMMANDS) + len(ORDINARY_QUESTIONS)) if WHICH in {"all", "tools"} else 0
     claim_calls = len(CLAIM_CASES) if WHICH in {"all", "claims"} else 0
     return tutor_calls, claim_calls
 
@@ -123,18 +125,36 @@ chat_route._create_guide = chat_route._run_tool = _no_build
 EVAL_TURN = {"id": "eval", "messages": []}  # the web app's Tutor (a session), where a button can be shown
 
 
-def route_outcome(result, material: str) -> str:
+# What is selected in the chat for each case: an attached file; a guide that has what every study tool uses (its
+# questions, cards and practice set: the tool opens at once); a guide with notes only (opening needs a build first);
+# nothing. Whether a guide "has what the tool uses" is read from its row (chat.guide_opens); here it is set per case.
+SELECTIONS = {"file": "a file selected", "ready": "a guide with questions selected", "notes": "a notes-only guide selected",
+              "none": "nothing selected"}
+EVAL_GUIDE = {"id": "eval-guide", "title": "Class guide", "folder_id": None}
+
+
+def route_outcome(result, material: str, selection: str = "file", question: str = "") -> str:
     """What the student would see: the route's reply to the model's result, as one short phrase."""
     if not isinstance(result, ToolRequest):
         return "a text answer"
     built = len(BUILDS)
-    selected = chat_route.Material(material, {"type": "file", "title": "Class notes"}) if material else chat_route.Material("")
+    if selection in {"ready", "notes"}:
+        selected = chat_route.Material(material, {"type": "study_guide", "id": EVAL_GUIDE["id"], "title": "Class guide"}, guide=EVAL_GUIDE)
+    elif material:
+        selected = chat_route.Material(material, {"type": "file", "title": "Class notes"})
+    else:
+        selected = chat_route.Material("")
+    chat_route.guide_opens = lambda _user, _guide, _tool: selection == "ready"
     try:
-        reply = chat_route.tool_reply(result, selected, EVAL_TURN)
+        reply = chat_route.tool_reply(result, selected, EVAL_TURN, "eval", question)
     except RuntimeError:
         reply = None
-    if len(BUILDS) > built or reply is None or reply.action in {"created_guide", "navigate"}:
+    if len(BUILDS) > built or reply is None or reply.action == "created_guide":
         return f"{result.name}: built without a pressed button"
+    if reply.action == "navigate":
+        if selection != "ready" or not reply.pane:
+            return f"{result.name}: opened {reply.link} without a guide ready for it"
+        return f"{result.name}: opened {reply.pane['tool']} in the pane"
     actions = (reply.study_plan or {}).get("actions") or []
     if len(actions) == 1 and actions[0].get("kind") == "build":
         return f"{result.name}: offered a button for {actions[0]['tool']} ({actions[0]['label']!r})"
@@ -158,14 +178,22 @@ def say(ok: bool, text: str) -> None:
 
 def eval_tools(rows: dict, failures: list) -> None:
     for discipline, question, tool, topic in BUILD_COMMANDS:
-        for selected in (True, False):
-            row = f"Build commands, {'material selected' if selected else 'nothing selected'}"
-            material = material_on(topic) if selected else ""
-            # The expected outcome: never a build. Material selected: one button for the tool; nothing: a line, no button.
-            want = (f"{tool}: offered a button for {tool} ('Make {'a Learn set' if tool == 'build_guide' else 'practice problems'} "
-                    "from Class notes')") if selected else f"{tool}: asked to pick a guide, no button"
+        for selection, named in SELECTIONS.items():
+            row = f"Build commands, {named}"
+            material = material_on(topic) if selection != "none" else ""
+            # The expected outcome: never a build. A file: one button for the tool. A guide that has what the tool
+            # asked for uses: that tool opens in the pane. A notes-only guide: one button naming that build and the
+            # guide (build_guide, opening the tool after). Nothing: a line, no button.
+            opens = chat_route.asked_tool(tool, question)
+            want = {
+                "file": f"{tool}: offered a button for {tool} ('Make {'a Learn set' if tool == 'build_guide' else 'practice problems'} "
+                        "from Class notes')",
+                "ready": f"{tool}: opened {opens} in the pane",
+                "notes": f"{tool}: offered a button for {tool} ('Make {chat_route.OPEN_MAKES[opens]} from Class guide')",
+                "none": f"{tool}: asked to pick a guide, no button",
+            }[selection]
             try:
-                got = route_outcome(tutor(question, material), material)
+                got = route_outcome(tutor(question, material), material, selection, question)
             except Exception as error:  # a failed call is a failed case, never the end of the run
                 got = f"an error: {error}"
             ok = got == want
@@ -174,11 +202,11 @@ def eval_tools(rows: dict, failures: list) -> None:
             if not ok:
                 failures.append(f"{row} [{discipline}]: {question!r} should be \"{want}\", got {got}")
     for discipline, question in ORDINARY_QUESTIONS:
-        for selected in (True, False):
-            row = f"Ordinary questions, {'material selected' if selected else 'nothing selected'}"
-            material = material_on("") if selected else ""
+        for selection, named in SELECTIONS.items():
+            row = f"Ordinary questions, {named}"
+            material = material_on("") if selection != "none" else ""
             try:
-                got = route_outcome(tutor(question, material), material)
+                got = route_outcome(tutor(question, material), material, selection, question)
                 ok = got == "a text answer"
             except Exception as error:
                 ok, got = False, f"an error: {error}"
@@ -235,8 +263,8 @@ def main() -> int:
               "Nothing was called.")
         return 2
     print()
-    names = (["Build commands, material selected", "Build commands, nothing selected",
-              "Ordinary questions, material selected", "Ordinary questions, nothing selected"] if tutor_calls else []) \
+    names = ([f"{kind}, {named}" for kind in ("Build commands", "Ordinary questions") for named in SELECTIONS.values()]
+             if tutor_calls else []) \
         + (["Claim checks", USUALLY_ROW] if claim_calls else [])
     rows = {name: [0, 0] for name in names}
     failures: list = []
