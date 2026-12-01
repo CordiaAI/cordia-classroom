@@ -781,7 +781,7 @@ export default function LearnPage() {
             {allMastered && !tally.fading
               ? <PaneLink href={finalHref} tool="quiz" query={finalTypes ? { types: finalTypes.join(',') } : {}} data-agent-target="learn.final-check" className={'c-btn c-btn--lg ' + (checkinShown ? 'c-btn--secondary' : 'c-btn--primary')}><Target {...ICON} />Final check</PaneLink>
               : <button type="button" className={'c-btn c-btn--lg ' + (checkinShown ? 'c-btn--secondary' : 'c-btn--primary')} onClick={startRound} data-agent-target="learn.next-round">{checkin === 'pending' ? 'Start the check-in quiz' : 'Next round'}<ArrowRight {...ICON} /></button>}
-            <button type="button" className={'c-btn c-btn--lg ' + (checkinShown ? 'c-btn--quiet' : 'c-btn--secondary')} onClick={() => setScreen('home')} data-agent-target="learn.overview">Overview</button>
+            <button type="button" data-agent-target="learn.overview" className={'c-btn c-btn--lg ' + (checkinShown ? 'c-btn--quiet' : 'c-btn--secondary')} onClick={() => setScreen('home')}>Overview</button>
           </div>
         </div>
       )}

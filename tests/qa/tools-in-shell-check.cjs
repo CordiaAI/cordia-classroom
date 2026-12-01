@@ -45,10 +45,19 @@ const OTHER = [
   { name: 'Settings', url: '/settings', rail: '' },
 ];
 
-async function session(browser, { width = 1440, height = 900, theme = 'light', reduced = false } = {}) {
+async function session(browser, { width = 1440, height = 900, theme = 'light', reduced = false, billing = null, chat = false } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme, reducedMotion: reduced ? 'reduce' : 'no-preference' });
   const state = createState(true);
+  if (billing) state.billing = billing;
+  if (chat) seedChat(state);
   await install(context, state);
+  // Practice's ten problems (the mock answers nothing for them), as tests/qa/tool-pane-check.cjs gives them.
+  await context.route(/localhost:8000\/practice(\/[^/]+\/state)?$/, route => {
+    if (route.request().method() === 'PUT') return route.fulfill({ json: { ok: true } });
+    if (/\/state$/.test(route.request().url())) return route.fulfill({ json: { practice: state.practiceMade ? { problems: PROBLEMS, progress: {} } : null } });
+    state.practiceMade = true;
+    return route.fulfill({ json: { problems: PROBLEMS, subject_area: 'Calculus', domain: 'math' } });
+  });
   const page = await context.newPage();
   const problems = [];
   page.on('pageerror', error => problems.push(error.message));
@@ -59,6 +68,57 @@ async function session(browser, { width = 1440, height = 900, theme = 'light', r
   }, [TOKEN, USER, theme]);
   return { context, page, state, problems };
 }
+
+const PROBLEMS = Array.from({ length: 10 }, (_, i) => ({
+  prompt: `A spherical balloon's volume grows at ${100 + i * 10} cm³ per second. How fast is the radius growing when the radius is 5 cm?`,
+  answer: `${(100 + i * 10) / 100}/π cm per second`, worked_solution: 'Differentiate V = 4/3 π r³ with the chain rule.', practice_type: 'math', answer_format: 'short',
+}));
+const LIVE = 'd0000000-0000-4000-8000-000000000090';
+// A chat whose Tutor opens Practice beside it (the pane, T6), as tests/qa/tool-pane-check.cjs seeds it.
+function seedChat(state) {
+  const guide = state.guides[0];
+  state.chatsApi = 'full';
+  state.chats = [];
+  state.tutor.messages = [{ role: 'user', text: 'Can I start my practice?' }, { role: 'ai', text: 'Your Biology 101 guides are ready.' }];
+  state.tutor.updated_at = new Date().toISOString();
+  state.tutor.active_guide_id = guide.id;
+  state.liveId = LIVE;
+  state.live = { class_id: guide.folder_id, created_at: new Date().toISOString() };
+  state.chatReply = body => (String(body.question || '').toLowerCase().includes('practice')
+    ? { answer: 'Here are 10 problems.', action: 'navigate', link: { href: `/practice/${guide.id}`, label: guide.title }, pane: { tool: 'practice', guide_id: guide.id, title: guide.title, class_id: guide.folder_id } }
+    : { answer: 'Sure.' });
+}
+// Generates Practice's problems on the page (so Tidy is enabled) and waits for the board.
+async function practiceReady(page) {
+  const generate = page.locator('[data-agent-target="practice.generate"]').first();
+  if (/Generate/.test(await generate.textContent())) await generate.click();
+  await page.waitForFunction(() => /Regenerate/.test(document.querySelector('[data-agent-target="practice.generate"]')?.textContent || ''), null, { timeout: 15000 });
+  await page.waitForTimeout(400);
+}
+// The Practice board's toolbar in this frame: floating (one row) or today's above the board.
+const toolbarState = (page, scope = 'body') => page.evaluate(sel => {
+  const root = document.querySelector(sel);
+  root.querySelector('.practice-board').scrollIntoView({ block: 'center' });
+  const board = root.querySelector('.practice-board').getBoundingClientRect();
+  const panel = root.querySelector('.practice-problem-panel').getBoundingClientRect();
+  const floating = Boolean(root.querySelector('.practice-stage.is-floating'));
+  const bar = root.querySelector(floating ? '.practice-tools' : '.practice-toolbar').getBoundingClientRect();
+  const tidy = root.querySelector('[data-agent-target="practice.tidy"]').getBoundingClientRect();
+  const x = board.left + 60, y = board.bottom - 60;
+  const hit = document.elementFromPoint(x, y);
+  const overflow = [...root.querySelectorAll('.practice-toolbar, .practice-toolbar *')].filter(el => el.offsetParent && !el.closest('.practice-more-pop'))
+    .some(el => { const r = el.getBoundingClientRect(); return r.right > panel.right + 0.5 || r.left < panel.left - 0.5; });
+  const segOut = [...root.querySelectorAll('.practice-toolbar .c-seg button')].some(b => { const r = b.getBoundingClientRect(); return r.right > bar.right + 0.5 || r.bottom > bar.bottom + 0.5; });
+  return { floating, barH: Math.round(bar.height), barTop: bar.top, boardBottom: board.bottom, tidy: [tidy.left, tidy.right, tidy.top, tidy.bottom], barRight: bar.right,
+    drawable: hit?.tagName === 'CANVAS' && hit.closest('.practice-board') !== null, hitTag: hit?.tagName + '.' + (hit?.className || ''), overflow, segOut };
+}, scope);
+// Every visible, enabled control in the page's main area without an id, by its name.
+const untagged = page => page.evaluate(() => {
+  const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };
+  return [...document.querySelectorAll('#classroom-main :is(button, a[href], [role=tab], [role=button], input:not([type=hidden]), textarea, select)')]
+    .filter(vis).filter(e => !e.disabled).filter(e => !e.closest('[data-agent-target]'))
+    .map(e => (e.getAttribute('aria-label') || e.textContent || e.placeholder || e.type).trim().replace(/\s+/g, ' ').slice(0, 40));
+});
 
 const shot = async (page, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, name + '.png') }); } };
 const slug = name => name.toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '');
@@ -88,6 +148,31 @@ const shellState = page => page.evaluate(() => {
 
 (async () => {
   const browser = await chromium.launch();
+  if (process.env.OFF) {
+    // The new shell switched off (CORDIA_NEW_SHELL=off on the server): Practice's toolbar is today's, in main's order.
+    const MAIN_ORDER = ['Draw', 'Add +', 'Add −', 'Add ×', 'Add ÷', 'Add =', 'Add √', 'Add π', 'Add Σ', 'Add →', 'Add exponent', 'Add text tile', 'Tidy', 'Clear work', 'Ink'];
+    await check('M1 Practice (shell off): tab order through the toolbar equals main\'s (… Add text tile, Tidy, Clear work …)', async () => {
+      const s = await session(browser);
+      await s.page.goto(BASE + `/practice/${GUIDE}`, { waitUntil: 'domcontentloaded' });
+      await s.page.waitForSelector('.practice-toolbar .c-seg button', { timeout: 60000 });
+      await practiceReady(s.page);
+      const shell = await s.page.evaluate(() => ({ attr: document.documentElement.dataset.shell || '', floating: Boolean(document.querySelector('.practice-stage.is-floating')), side: Boolean(document.querySelector('.c-side')?.offsetParent) }));
+      expect(!shell.attr && !shell.floating, `shell is on (${JSON.stringify(shell)})`);
+      await s.page.focus('[data-agent-target="practice.tool.draw"]');
+      const order = [];
+      for (let i = 0; i < MAIN_ORDER.length; i++) {
+        order.push(await s.page.evaluate(() => (document.activeElement?.getAttribute('aria-label') || document.activeElement?.textContent || '').trim()));
+        await s.page.keyboard.press('Tab');
+      }
+      await shot(s.page, 'fix-practice-shell-off-1440');
+      await s.context.close();
+      expect(String(order) === String(MAIN_ORDER), `order: ${order.join(' → ')}`);
+    });
+    await browser.close();
+    const failedOff = results.filter(ok => !ok).length;
+    console.log(`\n${results.length - failedOff} passed, ${failedOff} failed`);
+    process.exit(failedOff ? 1 : 0);
+  }
   const { context, page, problems } = await session(browser);
 
   for (const item of [...STUDY, ...OTHER]) {
@@ -267,6 +352,292 @@ const shellState = page => page.evaluate(() => {
     await mid.context.close();
     expect(before !== 'none', `600px: ::before ${before}`);
   });
+
+  // ---------- Review fixes, round 1 ----------
+  // H1: the Tutor bubble never covers "Ask the Tutor about this"; it is hidden while a round shows.
+  for (const width of [1440, 1100, 1000, 768]) {
+    await check(`H1 Learn at ${width}px: Ask the Tutor overlaps nothing and its whole label shows`, async () => {
+      const s = await session(browser, { width, height: 900 });
+      await open(s.page, `/learn/${GUIDE}`);
+      if (!(await s.page.$('.learn-shell-top'))) await s.page.click('[data-agent-target="learn.start"]');
+      await s.page.waitForSelector('[data-agent-target="learn.ask-tutor"]');
+      await s.page.waitForTimeout(300);
+      const r = await s.page.evaluate(() => {
+        const button = document.querySelector('[data-agent-target="learn.ask-tutor"]');
+        const box = button.getBoundingClientRect();
+        // Inside the pill's rounded ends: its left and right ends, its top and bottom edges, its centre.
+        const mid = box.top + box.height / 2, half = box.height / 2;
+        const points = [[box.left + half, mid], [box.right - half, mid], [box.left + box.width / 2, box.top + 2], [box.left + box.width / 2, box.bottom - 2], [box.left + box.width / 2, mid]];
+        const covered = points.filter(([x, y]) => { const hit = document.elementFromPoint(x, y); return !hit || !(hit === button || button.contains(hit)); }).length;
+        const bubble = document.querySelector('.c-tutor-bubble');
+        const others = [...document.querySelectorAll('.c-tutor-bubble, .c-rail, .c-side, .guide-jobs')].filter(el => el.offsetParent || getComputedStyle(el).position === 'fixed')
+          .filter(el => { const r = el.getBoundingClientRect(); return r.width && r.height && r.left < box.right && r.right > box.left && r.top < box.bottom && r.bottom > box.top; }).map(el => el.className);
+        return { covered, others, cut: button.scrollWidth > button.clientWidth + 1, inView: box.right <= window.innerWidth && box.bottom <= window.innerHeight, bubble: bubble ? getComputedStyle(bubble).display : 'none' };
+      });
+      await shot(s.page, `fix-learn-ask-${width}`);
+      await s.context.close();
+      expect(r.covered === 0 && !r.others.length, `covered at ${r.covered} points; overlaps ${r.others.join(', ')}`);
+      expect(!r.cut, 'label is cut');
+      expect(r.bubble === 'none', `the bubble shows (${r.bubble})`);
+    });
+  }
+
+  // M2: answering doesn't move the card or its question.
+  for (const width of [1440, 1100]) {
+    await check(`M2 Learn at ${width}px: the card and question stay put when the student answers`, async () => {
+      const s = await session(browser, { width, height: 900 });
+      await open(s.page, `/learn/${GUIDE}`);
+      if (!(await s.page.$('.learn-shell-top'))) await s.page.click('[data-agent-target="learn.start"]');
+      await s.page.waitForSelector('[data-agent-target="learn.choice:0"]');
+      await s.page.waitForTimeout(300);
+      const tops = () => s.page.evaluate(() => [document.querySelector('.learn-round.is-shell .learn-card').getBoundingClientRect().top, document.querySelector('.learn-card .quiz-question-text').getBoundingClientRect().top].map(Math.round));
+      const before = await tops();
+      await s.page.click('[data-agent-target="learn.choice:0"]');
+      await s.page.waitForTimeout(250);
+      const picked = await tops();
+      const sure = await s.page.$('[data-agent-target="learn.sure:sure"]');
+      if (sure) { await sure.click(); await s.page.waitForTimeout(400); }
+      const after = await tops();
+      await shot(s.page, `fix-learn-answered-${width}`);
+      await s.context.close();
+      expect(String(before) === String(picked) && String(before) === String(after), `card/question top ${before} → ${picked} → ${after}`);
+    });
+  }
+
+  // H2: the floating bar is one row no taller than 64px, nothing drawable sits under it, nothing spills out;
+  // where one row doesn't fit, today's toolbar shows above the board.
+  for (const width of [1440, 1100, 1000, 768]) {
+    await check(`H2 Practice at ${width}px: drawable 60px in from the board's bottom left, one row ≤64px or today's toolbar, no overflow`, async () => {
+      const s = await session(browser, { width, height: 900 });
+      await open(s.page, `/practice/${GUIDE}`);
+      await practiceReady(s.page);
+      const t = await toolbarState(s.page);
+      await shot(s.page, `fix-practice-${width}`);
+      await s.context.close();
+      expect(t.drawable, `point 60px in is ${t.hitTag}`);
+      expect(!t.overflow && !t.segOut, 'toolbar spills out of the panel');
+      if (t.floating) expect(t.barH <= 64 && t.barTop >= t.boardBottom - 0.5, `floating bar ${t.barH}px tall, top ${t.barTop} vs board bottom ${t.boardBottom}`);
+      else expect(t.barTop < t.boardBottom - 100, "today's toolbar sits above the board");
+    });
+  }
+  await check('H2 Practice in the chat pane at 1100x800: the same rules', async () => {
+    const s = await session(browser, { width: 1100, height: 800, chat: true });
+    await s.page.goto(BASE + '/chat/' + LIVE);
+    await s.page.waitForSelector('.chat-home.is-chat .composer-box', { timeout: 60000 });
+    await s.page.waitForTimeout(800);
+    const composer = s.page.locator('.composer-box');
+    await composer.click(); await composer.fill('practice please'); await composer.press('Enter');
+    await s.page.waitForFunction(() => document.querySelector('.tool-pane-slot')?.dataset.phase === 'open', null, { timeout: 20000 });
+    await s.page.waitForSelector('.tool-pane .practice-board', { timeout: 20000 });
+    const generate = s.page.locator('.tool-pane [data-agent-target="practice.generate"]');
+    if (/Generate/.test(await generate.textContent())) await generate.click();
+    await s.page.waitForFunction(() => /Regenerate/.test(document.querySelector('.tool-pane [data-agent-target="practice.generate"]')?.textContent || ''), null, { timeout: 15000 });
+    await s.page.waitForTimeout(500);
+    const t = await toolbarState(s.page, '.tool-pane');
+    await shot(s.page, 'fix-practice-pane-1100x800');
+    await s.context.close();
+    expect(t.drawable, `point 60px in is ${t.hitTag}`);
+    expect(!t.overflow && !t.segOut, 'toolbar spills out of the panel');
+    if (t.floating) expect(t.barH <= 64 && t.barTop >= t.boardBottom - 0.5, `floating bar ${t.barH}px`);
+  });
+
+  await check('H2 Practice: when one row no longer fits the board, today\'s toolbar shows above it, and the bar comes back with room', async () => {
+    const s = await session(browser);
+    await open(s.page, `/practice/${GUIDE}`);
+    await practiceReady(s.page);
+    expect(await s.page.$('.practice-stage.is-floating'), 'floating at 1440');
+    await s.page.evaluate(() => { document.querySelector('.practice-problem-panel').style.width = '400px'; });
+    await s.page.waitForTimeout(400);
+    const narrow = await toolbarState(s.page);
+    await shot(s.page, 'fix-practice-fallback');
+    await s.page.evaluate(() => { document.querySelector('.practice-problem-panel').style.width = ''; });
+    await s.page.waitForTimeout(400);
+    const back = Boolean(await s.page.$('.practice-stage.is-floating'));
+    await s.context.close();
+    expect(!narrow.floating && narrow.drawable && !narrow.overflow, `narrow: ${JSON.stringify(narrow)}`);
+    expect(back, 'the floating bar comes back');
+  });
+
+  await check('H2 Practice: the bar\'s popover opens from the keyboard, Escape closes it and returns focus', async () => {
+    const s = await session(browser);
+    await open(s.page, `/practice/${GUIDE}`);
+    await practiceReady(s.page);
+    await s.page.focus('[data-agent-target="practice.more"]');
+    await s.page.keyboard.press('Enter');
+    await s.page.waitForSelector('.practice-more-pop');
+    await s.page.keyboard.press('Tab');
+    const inside = await s.page.evaluate(() => Boolean(document.activeElement?.closest('.practice-more-pop')) && document.activeElement.dataset.agentTarget);
+    expect(inside === 'practice.symbol:0', `Tab after More lands on ${inside}`);
+    await s.page.keyboard.press('Escape');
+    await s.page.waitForTimeout(100);
+    const after = await s.page.evaluate(() => ({ open: Boolean(document.querySelector('.practice-more-pop')), focus: document.activeElement?.dataset.agentTarget }));
+    await s.context.close();
+    expect(!after.open && after.focus === 'practice.more', `after Escape: open ${after.open}, focus ${after.focus}`);
+  });
+
+  // M1 (shell on): focus moves through the floating bar in its visual order, left to right.
+  await check('M1 Practice (shell on): focus order through the floating bar follows the visual order', async () => {
+    const s = await session(browser);
+    await open(s.page, `/practice/${GUIDE}`);
+    await practiceReady(s.page);
+    await s.page.focus('[data-agent-target="practice.tool.draw"]');
+    const seen = [];
+    for (let i = 0; i < 6; i++) {
+      seen.push(await s.page.evaluate(() => ({ id: document.activeElement?.dataset.agentTarget || document.activeElement?.getAttribute('aria-label'), x: Math.round(document.activeElement.getBoundingClientRect().left), y: Math.round(document.activeElement.getBoundingClientRect().top) })));
+      await s.page.keyboard.press('Tab');
+    }
+    await s.context.close();
+    const ids = seen.map(item => item.id);
+    const end = ids.indexOf('practice.tidy');
+    expect(end > 0, `Tidy reached: ${ids.join(' → ')}`);
+    for (let i = 1; i <= end; i++) expect(seen[i].x > seen[i - 1].x, `focus goes back left at ${ids[i]} (${ids.join(' → ')})`);
+  });
+
+  // L2: floating Tidy's hover and pressed states work.
+  await check('L2 Practice: floating Tidy lifts on hover and presses to 0.97', async () => {
+    const s = await session(browser);
+    await open(s.page, `/practice/${GUIDE}`);
+    await practiceReady(s.page);
+    const tidy = s.page.locator('[data-agent-target="practice.tidy"]');
+    expect(await tidy.isEnabled(), 'Tidy is enabled');
+    const rest = await tidy.evaluate(el => getComputedStyle(el).backgroundImage);
+    await tidy.hover();
+    await s.page.waitForTimeout(250);
+    const hover = await tidy.evaluate(el => ({ transform: getComputedStyle(el).transform, shadow: getComputedStyle(el).boxShadow, bg: getComputedStyle(el).backgroundImage }));
+    const box = await tidy.boundingBox();
+    await s.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await s.page.mouse.down();
+    await s.page.waitForTimeout(250);
+    const pressed = await tidy.evaluate(el => getComputedStyle(el).transform);
+    await s.page.mouse.move(5, 5);
+    await s.page.mouse.up();
+    await s.context.close();
+    expect(/matrix\(1, 0, 0, 1, 0, -1\)/.test(hover.transform), `hover transform ${hover.transform}`);
+    expect(/gradient/.test(rest), 'Tidy is glass at rest');
+    expect(/matrix\(0\.97, 0, 0, 0\.97/.test(pressed), `pressed transform ${pressed}`);
+  });
+
+  // L1: the current round dot's ring is 3:1 or better against what is around it, light and dark.
+  for (const theme of ['light', 'dark']) {
+    await check(`L1 Learn (${theme}): the current dot's ring is at least 3:1`, async () => {
+      const s = await session(browser, { theme });
+      await open(s.page, `/learn/${GUIDE}`);
+      if (!(await s.page.$('.learn-shell-top'))) await s.page.click('[data-agent-target="learn.start"]');
+      await s.page.waitForSelector('.learn-shell-pip.is-current');
+      await s.page.waitForTimeout(300);
+      const pip = await s.page.locator('.learn-shell-pip.is-current').boundingBox();
+      const png = await s.page.screenshot({ clip: { x: Math.round(pip.x) - 7, y: Math.round(pip.y + pip.height / 2), width: 6, height: 1 }, scale: 'css' });
+      const ratio = await s.page.evaluate(async data => {
+        const img = new Image(); img.src = 'data:image/png;base64,' + data; await img.decode();
+        const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+        const px = i => [...g.getImageData(i, 0, 1, 1).data].slice(0, 3);
+        const lum = ([r, gg, b]) => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(gg) + 0.0722 * f(b); };
+        const outside = px(0), ring = px(c.width - 1);
+        const a = lum(outside), b2 = lum(ring);
+        return (Math.max(a, b2) + 0.05) / (Math.min(a, b2) + 0.05);
+      }, png.toString('base64'));
+      await s.context.close();
+      expect(ratio >= 3, `ring ${ratio.toFixed(2)}:1`);
+    });
+  }
+
+  // M3: on every page touched, each visible enabled control carries an id, except the documented never-click ones.
+  const NEVER = {
+    create: [/^Remove card \d+$/],
+    guide: [/^Who can see this/],
+    settings: [/^Sign out$/, /^Delete account$/],
+  };
+  const PAGES = [
+    ['learn overview', `/learn/${GUIDE}`, 'learn'], ['practice', `/practice/${GUIDE}`, 'practice'], ['quiz', `/quiz/${GUIDE}`, 'quiz'],
+    ['week', '/week', 'week'], ['create', '/create', 'create'], ['library', '/library', 'library'], ['guide', `/guide/${GUIDE}`, 'guide'],
+    ['nclex', `/nclex/${NURSING}`, 'nclex'], ['settings', '/settings', 'settings'],
+  ];
+  {
+    const s = await session(browser);
+    for (const [name, url, key] of PAGES) {
+      await check(`M3 ${name}: every control has an id except the never-click list`, async () => {
+        await open(s.page, url);
+        if (key === 'practice') await practiceReady(s.page);
+        const left = (await untagged(s.page)).filter(label => !(NEVER[key] || []).some(rule => rule.test(label)));
+        expect(!left.length, `no id: ${left.join(' | ')}`);
+      });
+    }
+    await check('M3 learn round: every control has an id', async () => {
+      await open(s.page, `/learn/${GUIDE}`);
+      if (!(await s.page.$('.learn-shell-top'))) await s.page.click('[data-agent-target="learn.start"]');
+      await s.page.waitForSelector('[data-agent-target="learn.choice:0"]');
+      let left = await untagged(s.page);
+      expect(!left.length, `no id: ${left.join(' | ')}`);
+      await s.page.click('[data-agent-target="learn.choice:0"]');
+      await s.page.waitForTimeout(200);
+      left = await untagged(s.page);
+      expect(!left.length, `after a pick, no id: ${left.join(' | ')}`);
+    });
+    await s.context.close();
+  }
+
+  // A: NCLEX with nursing material: in More tools, inside the shell, folded, ids on its controls, nothing covered.
+  await check('A NCLEX: More tools › NCLEX opens it inside the shell, folded, with More tools lit', async () => {
+    const s = await session(browser);
+    await open(s.page, `/guide/${NURSING}`);
+    expect(await s.page.locator('[data-agent-target="guide.tab.nclex"]').count() === 1, 'guide.tab.nclex on the nursing guide');
+    await s.page.click('[data-agent-target="rail.more"]');
+    await s.page.click('[data-agent-target="rail.nclex"]');
+    await s.page.waitForURL(/\/nclex\//);
+    await s.page.waitForSelector('[data-agent-target="nclex.choice:0"]', { timeout: 30000 });
+    const st = await shellState(s.page);
+    expect(st.fold && st.sideW === 72 && st.current === 'rail.more', `fold ${st.fold}, ${st.sideW}px, current ${st.current}`);
+    await s.page.click('[data-agent-target="nclex.choice:0"]');
+    await s.page.waitForSelector('[data-agent-target="nclex.next"]');
+    const left = await untagged(s.page);
+    expect(!left.length, `no id: ${left.join(' | ')}`);
+    await s.page.click('[data-agent-target="nclex.next"]');
+    await s.page.waitForSelector('[data-agent-target="nclex.submit"]');
+    expect(!(await untagged(s.page)).length, 'select-all question: every control has an id');
+    await s.context.close();
+  });
+  for (const width of [390, 1100, 1440]) {
+    await check(`A NCLEX at ${width}px: nothing covered by the bubble, rail or sidebar, no sideways scroll`, async () => {
+      const s = await session(browser, { width, height: width === 390 ? 844 : 900 });
+      await s.page.goto(BASE + `/nclex/${NURSING}`, { waitUntil: 'domcontentloaded' });
+      await s.page.waitForSelector('[data-agent-target="nclex.choice:0"]', { timeout: 60000 });
+      await s.page.click('[data-agent-target="nclex.choice:0"]');
+      await s.page.waitForSelector('[data-agent-target="nclex.next"]');
+      await s.page.waitForTimeout(300);
+      const r = await s.page.evaluate(() => {
+        // Controls that take clicks (answered choices stop taking them: pointer-events none).
+        const covered = [...document.querySelectorAll('#classroom-main [data-agent-target]')].filter(el => el.offsetParent && getComputedStyle(el).pointerEvents !== 'none').filter(el => {
+          el.scrollIntoView({ block: 'center' });
+          const b = el.getBoundingClientRect();
+          const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+          return !hit || !(hit === el || el.contains(hit) || hit.contains(el) && hit.tagName === 'LABEL');
+        }).map(el => el.dataset.agentTarget);
+        return { covered, scrollW: document.documentElement.scrollWidth, width: window.innerWidth };
+      });
+      await shot(s.page, `fix-nclex-${width}`);
+      await s.context.close();
+      expect(!r.covered.length, `covered: ${r.covered.join(', ')}`);
+      expect(r.scrollW <= r.width, `sideways scroll ${r.scrollW}px`);
+    });
+  }
+
+  // B: Settings › Plan & billing keeps settings.tab.plan; nothing inside that pays or changes the plan has an id.
+  for (const [label, billing] of [['free', null], ['paid', { plan: 'classroom_plus', tier: 'pro', source: 'stripe', on_trial: false, period_end: new Date(Date.now() + 20 * 86400000).toISOString(), features: {}, trial_available: false }]]) {
+    await check(`B Settings › Plan & billing (${label} account): the tab has its id, no control inside it does`, async () => {
+      const s = await session(browser, { billing });
+      await open(s.page, '/settings');
+      await s.page.click('[data-agent-target="settings.tab.plan"]');
+      await s.page.waitForSelector('#panel-plan');
+      await s.page.waitForTimeout(800);
+      const controls = await s.page.evaluate(() => [...document.querySelectorAll('#panel-plan :is(button, a[href], [role=button], input, select)')].filter(e => e.offsetParent)
+        .map(e => ({ text: (e.getAttribute('aria-label') || e.textContent || '').trim().replace(/\s+/g, ' '), id: e.closest('[data-agent-target]')?.dataset.agentTarget || null })));
+      console.log(`     ${label} Plan & billing controls: ${controls.map(c => `"${c.text}" ${c.id ? 'id ' + c.id : 'no id'}`).join('; ')}`);
+      await s.context.close();
+      expect(controls.length > 0, 'the panel shows its controls');
+      const tagged = controls.filter(c => c.id);
+      expect(!tagged.length, `ids inside Plan & billing: ${tagged.map(c => c.text + ' ' + c.id).join(', ')}`);
+    });
+  }
 
   await browser.close();
   const failed = results.filter(ok => !ok).length;

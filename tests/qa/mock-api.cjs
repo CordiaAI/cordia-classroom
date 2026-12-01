@@ -452,6 +452,8 @@ async function install(context, state) {
     if (path === '/lectures/finish') return json({ title: 'Cell Energy and ATP', transcript: (body.segments || []).map(s => s.text).join(' ') + ' Mitochondria make ATP through respiration.\nATP stores energy.\nCells use ATP for work.' });
     if (path === '/lectures/transcribe-file') return json({ segments: [{ start_ms: 0, text: 'An uploaded lecture about the Krebs cycle and how cells make energy in plain terms.' }] });
     if ((m = path.match(/^\/guides\/([^/]+)\/test-format$/)) && method === 'PATCH') { state.testFormat = body.test_format; return json({ test_format: body.test_format }); }
+    // state.billing: a status of its own (a paid account in tests/qa/tools-in-shell-check.cjs).
+    if (path === '/billing/status' && state.billing) return json(state.billing);
     if (path === '/billing/status') return json({ plan: 'free', features: { guide: { used: 1, limit: 3 }, tutor: { used: 2, limit: 10 }, learn_my_way: { used: 0, limit: 5 }, retain_types: { remaining: 1 } }, trial_available: true });
     if (path === '/learning-style') return json({ enabled: false, style: null });
     if (path === '/explanation-preference') return json({ text: '' });
