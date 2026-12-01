@@ -129,8 +129,11 @@ EVAL_TURN = {"id": "eval", "messages": []}  # the web app's Tutor (a session), w
 # (its saved quiz, study guide, cards and practice set: the tool opens at once); a guide with notes only (opening needs
 # a build first); nothing. Whether a guide's tool opens without generating is read from its row (chat.guide_opens:
 # Learn and Quiz need the saved quiz_questions, review F6b round 4); here it is set per case.
-SELECTIONS = {"file": "a file selected", "ready": "a guide with questions selected", "notes": "a notes-only guide selected",
-              "none": "nothing selected"}
+SELECTIONS = {"file": "a file selected", "ready": "a guide with questions selected",
+              "pairs": "a guide with only its Q&A pairs selected", "notes": "a notes-only guide selected", "none": "nothing selected"}
+# Which tools open at once on each guide (chat.guide_opens): a guide with only its question-and-answer pairs opens
+# Flashcards (its cards are those pairs, no model call: round 4 part 2), and nothing else.
+OPENS = {"ready": {"learn", "quiz", "flashcards", "practice"}, "pairs": {"flashcards"}, "notes": set()}
 EVAL_GUIDE = {"id": "eval-guide", "title": "Class guide", "folder_id": None}
 
 
@@ -139,13 +142,14 @@ def route_outcome(result, material: str, selection: str = "file", question: str 
     if not isinstance(result, ToolRequest):
         return "a text answer"
     built = len(BUILDS)
-    if selection in {"ready", "notes"}:
+    if selection in OPENS:
         selected = chat_route.Material(material, {"type": "study_guide", "id": EVAL_GUIDE["id"], "title": "Class guide"}, guide=EVAL_GUIDE)
     elif material:
         selected = chat_route.Material(material, {"type": "file", "title": "Class notes"})
     else:
         selected = chat_route.Material("")
-    chat_route.guide_opens = lambda _user, _guide, _tool: selection == "ready"
+    chat_route.guide_opens = lambda _user, _guide, tool: tool in OPENS.get(selection, set())
+    chat_route.cards_from_pairs = lambda _user, _guide: None  # no database here; the route test checks it
     try:
         reply = chat_route.tool_reply(result, selected, EVAL_TURN, "eval", question)
     except RuntimeError:
@@ -153,7 +157,7 @@ def route_outcome(result, material: str, selection: str = "file", question: str 
     if len(BUILDS) > built or reply is None or reply.action == "created_guide":
         return f"{result.name}: built without a pressed button"
     if reply.action == "navigate":
-        if selection != "ready" or not reply.pane:
+        if not reply.pane or reply.pane.get("tool") not in OPENS.get(selection, set()):
             return f"{result.name}: opened {reply.link} without a guide ready for it"
         return f"{result.name}: opened {reply.pane['tool']} in the pane"
     actions = (reply.study_plan or {}).get("actions") or []
@@ -193,6 +197,8 @@ def eval_tools(rows: dict, failures: list) -> None:
                 "file": f"{tool}: offered a button for {tool} ('Make {'a Learn set' if tool == 'build_guide' else 'practice problems'} "
                         "from Class notes')",
                 "ready": f"{tool}: opened {opens} in the pane",
+                "pairs": f"{tool}: opened flashcards in the pane" if opens == "flashcards" else
+                         f"{tool}: offered a button for {tool} ('Make {chat_route.OPEN_MAKES[opens]} from Class guide')",
                 "notes": f"{tool}: offered a button for {tool} ('Make {chat_route.OPEN_MAKES[opens]} from Class guide')",
                 "none": f"{tool}: asked to pick a guide, no button",
             }[selection]
