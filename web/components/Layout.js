@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import Sidebar from './Sidebar';
 import LegacySidebar from './LegacySidebar';
@@ -39,11 +40,18 @@ export default function Layout({ children, timerState, setTimerState }) {
   const activeGuideId = router.query.guideId || (router.pathname === '/guide/[id]' ? router.query.id : '');
   const activeNoteId = router.pathname === '/smartnotes' ? router.query.id : '';
   // Remount the page when the material changes (guide A -> guide B), not on every query tweak.
+  // Study screens in the new shell (docs/redesign/PLAN.md T8): the sidebar folds to icons and the rail stays,
+  // with the current tool lit; the sidebar's toggle brings it back for this visit to the screen. The
+  // class is in the server's HTML, so the folded width holds from the first paint (system.css).
+  const focus = FOCUS.includes(router.pathname);
+  const [sideBack, setSideBack] = useState(false);
+  useEffect(() => { setSideBack(false); }, [router.pathname]);
+  const studyFold = focus && !sideBack;
   const routeKey = CHAT_ROUTES.includes(router.pathname) ? 'chat' : `${router.pathname}:${router.query.id || ''}:${router.query.guideId || ''}`;
 
   return (
-    <div className={'app-shell' + (FOCUS.includes(router.pathname) ? ' is-focus' : '')}>
-      {shell ? <Sidebar timerState={timerState} setTimerState={setTimerState} /> : (
+    <div className={'app-shell' + (focus ? ' is-focus' : '') + (studyFold ? ' is-study-fold' : '')}>
+      {shell ? <Sidebar timerState={timerState} setTimerState={setTimerState} studyFold={studyFold} onStudyFold={focus ? fold => setSideBack(!fold) : null} /> : (
         <div className="c-legacy-nav"><LegacySidebar timerState={timerState} setTimerState={setTimerState} /></div>
       )}
       {shell === null && <>

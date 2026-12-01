@@ -114,7 +114,7 @@
 .c-shell-ghost { display: none; }
 @media (min-width: 768px) {
   :root[data-shell='new'] .c-legacy-nav .c-side { display: none; }
-  :root[data-shell='new'] .app-shell:not(.is-focus) .c-shell-ghost {
+  :root[data-shell='new'] .app-shell .c-shell-ghost {
     display: block; position: fixed; top: var(--side-gap); bottom: var(--side-gap); z-index: 95;
     border-radius: var(--r-pane); pointer-events: none;
   }

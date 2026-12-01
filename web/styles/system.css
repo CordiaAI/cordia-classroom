@@ -794,6 +794,9 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
 /* While the chat's tool pane needs the room (from 1100px; lib/toolPane.mjs foldsSidebar), the sidebar folds the
    same way, and opens again once the pane has gone. */
 :root[data-shell='new'][data-pane-fold] { --side-w: 72px; }
+/* Study screens (Learn, Flashcards, Quiz, NCLEX, Practice, Study now; components/Layout.js) open with the
+   sidebar folded and the rail showing; the sidebar's toggle brings it back (docs/redesign/PLAN.md T8). */
+:root[data-shell='new']:has(.app-shell.is-study-fold) { --side-w: 72px; }
 @media (min-width: 768px) and (max-width: 1099px) { :root[data-shell='new'], :root[data-shell='new'][data-side] { --side-w: 72px; } }
 @media (min-width: 768px) { :root[data-shell='new']:has(.app-shell) { --bar-h: 0px; } }
 .c-side, .c-rail { display: none; }
@@ -805,8 +808,6 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
     /* Folding is instant: the page and the pane change width on the next frame, so nothing animates
        a layout property and no text reflows mid-move. */
     .app-shell { padding-left: calc(var(--side-w) + var(--side-gap)); padding-right: calc(var(--rail-w) + var(--side-gap)); }
-    .app-shell.is-focus { padding-left: 0; padding-right: 0; }
-    .app-shell.is-focus :is(.c-side, .c-rail) { display: none; }
 
     /* The sidebar: brand row, New chat and Search, the scrolling middle, the account row; 14px apart. */
     .c-side {
@@ -951,9 +952,9 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
     .c-rail-btn:active { transform: var(--press); }
 
     /* Things that sat in the bottom-right corner move left of the rail. */
-    .app-shell:not(.is-focus) .c-tutor-bubble { right: calc(var(--rail-w) + var(--side-gap) * 2); }
-    .app-shell:not(.is-focus) .tutor-drawer-shell { right: calc(var(--rail-w) + var(--side-gap) * 2); }
-    .app-shell:not(.is-focus) .guide-jobs { right: calc(var(--rail-w) + var(--side-gap) * 2 + 8px); }
+    .app-shell .c-tutor-bubble { right: calc(var(--rail-w) + var(--side-gap) * 2); }
+    .app-shell .tutor-drawer-shell { right: calc(var(--rail-w) + var(--side-gap) * 2); }
+    .app-shell .guide-jobs { right: calc(var(--rail-w) + var(--side-gap) * 2 + 8px); }
   }
 
   /* Folded: 72px of icons, centred. Each keeps its name as a tooltip and an accessible name; a class's
@@ -961,15 +962,15 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
      cover pair, 4.5:1 or better in both themes); Recent chats becomes one icon with a menu, the +
      stays for adding a class. */
   @media (min-width: 768px) {
-    &:is([data-side='collapsed'], [data-pane-fold]) .c-side :is(.c-side-label, .c-side-kbd, .c-side-heading, .c-side-all, .c-side-dots, .c-side-ready, .c-side-chats, .c-side-empty) { display: none; }
-    &:is([data-side='collapsed'], [data-pane-fold]) .c-side .c-side-head { flex-direction: column; padding: 0; gap: 6px; }
-    &:is([data-side='collapsed'], [data-pane-fold]) .c-side .c-side-head-tools { flex-direction: column; margin-left: 0; gap: 6px; }
-    &:is([data-side='collapsed'], [data-pane-fold]) .c-side :is(.c-side-item, .c-side-new) { justify-content: center; padding: 0; }
-    &:is([data-side='collapsed'], [data-pane-fold]) .c-side .c-side-heading-row { justify-content: center; padding: 0; }
-    &:is([data-side='collapsed'], [data-pane-fold]) .c-side .c-side-chats-icon { display: flex; flex: none; height: 40px; }
-    &:is([data-side='collapsed'], [data-pane-fold]) .c-side .c-side-account { height: 48px; }
-    &:is([data-side='collapsed'], [data-pane-fold]) .c-side .c-side-dot { width: 32px; height: 32px; margin: 0; display: grid; place-items: center; background: var(--dot-wash, var(--selected-glass)); color: var(--dot, var(--olive-ink)); }
-    &:is([data-side='collapsed'], [data-pane-fold]) .c-side .c-side-initials { display: block; font: 700 0.8125rem/1 var(--font-sans); letter-spacing: 0.02em; }
+    &:is([data-side='collapsed'], [data-pane-fold], :has(.app-shell.is-study-fold)) .c-side :is(.c-side-label, .c-side-kbd, .c-side-heading, .c-side-all, .c-side-dots, .c-side-ready, .c-side-chats, .c-side-empty) { display: none; }
+    &:is([data-side='collapsed'], [data-pane-fold], :has(.app-shell.is-study-fold)) .c-side .c-side-head { flex-direction: column; padding: 0; gap: 6px; }
+    &:is([data-side='collapsed'], [data-pane-fold], :has(.app-shell.is-study-fold)) .c-side .c-side-head-tools { flex-direction: column; margin-left: 0; gap: 6px; }
+    &:is([data-side='collapsed'], [data-pane-fold], :has(.app-shell.is-study-fold)) .c-side :is(.c-side-item, .c-side-new) { justify-content: center; padding: 0; }
+    &:is([data-side='collapsed'], [data-pane-fold], :has(.app-shell.is-study-fold)) .c-side .c-side-heading-row { justify-content: center; padding: 0; }
+    &:is([data-side='collapsed'], [data-pane-fold], :has(.app-shell.is-study-fold)) .c-side .c-side-chats-icon { display: flex; flex: none; height: 40px; }
+    &:is([data-side='collapsed'], [data-pane-fold], :has(.app-shell.is-study-fold)) .c-side .c-side-account { height: 48px; }
+    &:is([data-side='collapsed'], [data-pane-fold], :has(.app-shell.is-study-fold)) .c-side .c-side-dot { width: 32px; height: 32px; margin: 0; display: grid; place-items: center; background: var(--dot-wash, var(--selected-glass)); color: var(--dot, var(--olive-ink)); }
+    &:is([data-side='collapsed'], [data-pane-fold], :has(.app-shell.is-study-fold)) .c-side .c-side-initials { display: block; font: 700 0.8125rem/1 var(--font-sans); letter-spacing: 0.02em; }
     /* Folded for the pane, it has no toggle (it opens again with the pane's close), as from 768 to 1099px. */
     &[data-pane-fold] .c-side .c-side-toggle { display: none; }
   }
