@@ -127,7 +127,8 @@ async function main() {
     await moveFromMenu(page, 'Supply chains', 'FILM 201');
     await page.waitForFunction(() => document.querySelector('.c-toast'), null, { timeout: 5000 });
     await page.waitForTimeout(1500);
-    const sent = state.calls.slice(before);
+    // A token refresh (the mock answers its Supabase calls with 401, so the app refreshes) is not a list read.
+    const sent = state.calls.slice(before).filter(call => call !== 'POST /auth/refresh');
     expect(sent.length === 1 && /^PATCH \/guides\/[^/]+\/move$/.test(sent[0]), `requests after the move: ${JSON.stringify(sent)}`);
     expect(/Moved to FILM 201/.test(await toastText(page)), `toast: ${await toastText(page)}`);
     expect(!problems.length, `page errors: ${problems.join(' | ')}`);
@@ -185,14 +186,16 @@ async function main() {
     await page.getByRole('button', { name: 'Undo' }).waitFor({ timeout: 500 });
     const order = await page.evaluate(() => [...document.querySelectorAll('.c-toast-stack > .c-toast')].map(element => ({ kind: element.dataset.toast, top: element.getBoundingClientRect().top })));
     expect(order.length === 2 && order[0].kind === 'problem' && order[1].kind === 'undo' && order[0].top < order[1].top, `stack: ${JSON.stringify(order)}`);
-    // Sample every 200ms for 5 seconds: Undo is on screen every time.
-    let samples = 0;
+    // Sample about every 200ms for 5 seconds: Undo is on screen every time. Coverage is proved by the gaps between
+    // samples and the time of the last one, not by a count that depends on how fast the browser answers.
+    const times = [];
     while (Date.now() - startedAt < 5200) {
       expect(await undoVisible(page), `Undo was not visible ${Date.now() - startedAt}ms after the delete (toasts: ${await toastText(page)})`);
-      samples += 1;
+      times.push(Date.now() - startedAt);
       await page.waitForTimeout(200);
     }
-    expect(samples >= 20, `only ${samples} samples`);
+    const gaps = times.slice(1).map((time, index) => time - times[index]);
+    expect(times[0] <= 600 && times.at(-1) >= 5000 && Math.max(...gaps) <= 600, `samples at ${JSON.stringify(times)}`);
     await context.close();
   });
 

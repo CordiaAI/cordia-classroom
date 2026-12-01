@@ -637,13 +637,15 @@ async function shot(page, name) {
   });
   // Undo on screen and on top every 200ms from `startedAt` to 5s after it.
   async function undoStaysUp(page, startedAt) {
-    let samples = 0;
+    // Coverage is proved by the gaps between samples and the last one's time, not by a count.
+    const times = [];
     while (Date.now() - startedAt < 5000) {
       expect(await undoVisible(page), `Undo was not visible ${Date.now() - startedAt}ms after the delete (stack: ${JSON.stringify(await stackOf(page))})`);
-      samples += 1;
+      times.push(Date.now() - startedAt);
       await page.waitForTimeout(200);
     }
-    expect(samples >= 15, `only ${samples} samples`);
+    const gaps = times.slice(1).map((time, index) => time - times[index]);
+    expect(times.at(-1) >= 4700 && Math.max(...gaps) <= 600, `samples at ${JSON.stringify(times)}`);
   }
   const MOVE_FAILED = "That guide wasn't moved: Classroom ran into a problem. Try again.";
   const DELETE_FAILED = "That guide wasn't deleted: Classroom ran into a problem. Try again.";
