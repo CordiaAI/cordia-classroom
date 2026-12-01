@@ -433,7 +433,7 @@ class ConfirmLineTests(unittest.TestCase):
         line = chat.confirm_line("practice", "Week 7 lecture notes on the cardiovascular system, heart failure and its treatment",
                                  "heart failure, digoxin, diuretics, ACE inhibitors, beta blockers and fluid balance")
         self.assertEqual(line, "Making practice problems from Week 7 lecture notes on the cardiovascular system, heart…, "
-                               "focused on heart failure, digoxin, diuretics, ACE inhibitors, beta…. Starting now.")
+                               "focused on heart failure, digoxin, diuretics, ACE inhibitors, beta… Starting now.")
 
 
 class ToolPromptTests(unittest.TestCase):
@@ -451,8 +451,8 @@ class ToolPromptTests(unittest.TestCase):
             for title, focus in (("w" * 200, "w" * 200), ("word " * 40, "word " * 40)):
                 line = chat.confirm_line(kind, title, focus)
                 self.assertLessEqual(len(line), tutor_status.MAX_STEP_CHARS)
-                self.assertRegex(line, r"^Making .+\. Starting now\.$")
-        self.assertEqual(len(chat.confirm_line("practice", "w" * 200, "w" * 200)), 178)
+                self.assertRegex(line, r"^Making .+[.…] Starting now\.$")
+        self.assertEqual(len(chat.confirm_line("practice", "w" * 200, "w" * 200)), 177)
 
     def test_practice_is_asked_to_be_on_the_topic_from_the_material_and_without_one_nothing_changes(self):
         sent = []

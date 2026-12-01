@@ -13,7 +13,7 @@ const BASE = process.env.BASE || 'http://localhost:3128';
 const SHOTS = process.env.SHOTS || '';
 // The longest line the backend sends (routers/chat.confirm_line: a 60-character material title and focus, cut between words).
 const CONFIRM = 'Making practice problems from Week 7 lecture notes on the cardiovascular system, heart…, '
-  + 'focused on heart failure, digoxin, diuretics, ACE inhibitors, beta…. Starting now.';
+  + 'focused on heart failure, digoxin, diuretics, ACE inhibitors, beta… Starting now.';
 const GENERAL = { type: 'general', title: 'General knowledge, not your study material' };
 const results = [];
 const expect = (condition, message) => { if (!condition) throw new Error(message); };
@@ -151,7 +151,7 @@ const noSideScroll = page => page.evaluate(() => document.documentElement.scroll
     await ask(page, "I'm studying for my bio test");
     await page.waitForSelector('button:has-text("Build the Learn set")', { timeout: 8000 });
     await page.click('button:has-text("Build the Learn set")');
-    await page.waitForFunction(() => document.body.textContent.includes('Making a Learn set on Lecture notes'), null, { timeout: 8000 });
+    await page.waitForFunction(() => document.body.textContent.includes('Making a Learn set from Lecture notes'), null, { timeout: 8000 });
     const sent = state.chatBodies.at(-1);
     expect(sent.question === 'Build the Learn set' && sent.tool === 'build_guide', `sent ${JSON.stringify({ question: sent.question, tool: sent.tool })}`);
     expect(!state.chatBodies[0].tool, 'a typed message never names a tool');

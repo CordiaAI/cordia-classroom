@@ -20,7 +20,7 @@ const cleanLines = list => (Array.isArray(list) ? list : []).filter(line => type
 
 // A build's confirm line ("Making a Learn set from Cardiac notes. Starting now.", backend routers/chat.confirm_line):
 // it says what is being made, so it is shown whole, never cut to two lines.
-const CONFIRM_LINE = /^Making .+\. Starting now\.$/;
+const CONFIRM_LINE = /^Making .+[.…] Starting now\.$/;
 export function isConfirmLine(text) {
   return typeof text === 'string' && CONFIRM_LINE.test(text.trim());
 }

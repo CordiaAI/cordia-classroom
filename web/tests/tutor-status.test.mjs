@@ -287,6 +287,7 @@ test('apiFetch with quiet does not log a failed request; without it, it still do
 test('a build\'s confirm line is shown whole on any width, its size copy too, so "Starting now." is never cut off (review F6b-2)', () => {
   assert.equal(isConfirmLine('Making practice problems from Cardiac notes, focused on heart failure, digoxin and diuretics. Starting now.'), true);
   assert.equal(isConfirmLine('Making a Learn set from Romantic poets lecture. Starting now.'), true);
+  assert.equal(isConfirmLine('Making practice problems from Week 7 notes, focused on heart failure, digoxin, beta… Starting now.'), true, 'a cut focus');
   assert.equal(isConfirmLine('Reading Class notes'), false);
   assert.equal(isConfirmLine('Making sense of the Krebs cycle'), false, 'a question\'s line is still kept to two lines');
   const source = read('components/TutorThinking.js');

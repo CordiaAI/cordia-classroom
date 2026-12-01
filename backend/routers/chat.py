@@ -545,7 +545,9 @@ def confirm_line(kind: str, source_title: str, focus: str = "") -> str:
     built from, never a topic; the focus the set is shaped by, when there is one, follows."""
     line = f"Making {TOOL_WHAT[kind]} from {_clip(source_title, CONFIRM_TITLE_CHARS) or 'your material'}"
     focus = _clip(focus, CONFIRM_FOCUS_CHARS)
-    return f"{line}, focused on {focus}. Starting now." if focus else f"{line}. Starting now."
+    if focus:
+        line += f", focused on {focus}"
+    return f"{line} Starting now." if line.endswith("…") else f"{line}. Starting now."
 
 
 def _topic_words(text: str) -> set:
