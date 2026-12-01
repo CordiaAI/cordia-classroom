@@ -285,8 +285,8 @@ test('apiFetch with quiet does not log a failed request; without it, it still do
 });
 
 test('a build\'s confirm line is shown whole on any width, its size copy too, so "Starting now." is never cut off (review F6b-2)', () => {
-  assert.equal(isConfirmLine('Making practice problems on heart failure, digoxin and diuretics. Starting now.'), true);
-  assert.equal(isConfirmLine('Making a Learn set on the Romantic poets. Starting now.'), true);
+  assert.equal(isConfirmLine('Making practice problems from Cardiac notes, focused on heart failure, digoxin and diuretics. Starting now.'), true);
+  assert.equal(isConfirmLine('Making a Learn set from Romantic poets lecture. Starting now.'), true);
   assert.equal(isConfirmLine('Reading Class notes'), false);
   assert.equal(isConfirmLine('Making sense of the Krebs cycle'), false, 'a question\'s line is still kept to two lines');
   const source = read('components/TutorThinking.js');
@@ -294,6 +294,6 @@ test('a build\'s confirm line is shown whole on any width, its size copy too, so
   for (const kind of ['tutor-line-size', 'tutor-line is-out', 'tutor-line ${view.n']) {
     assert.ok(source.includes(`className={\`${kind}`) && source.split(`className={\`${kind}`)[1].split('}>')[0].includes('whole('), kind);
   }
-  // The backend's step store keeps the whole line (routers/chat.confirm_line: an 80-character topic at most).
-  assert.match(readFileSync(new URL('../../backend/services/tutor_status.py', import.meta.url), 'utf8'), /MAX_STEP_CHARS = 160/);
+  // The backend's step store keeps the whole line (routers/chat.confirm_line: 178 characters at most).
+  assert.match(readFileSync(new URL('../../backend/services/tutor_status.py', import.meta.url), 'utf8'), /MAX_STEP_CHARS = 180/);
 });

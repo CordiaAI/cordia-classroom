@@ -18,7 +18,7 @@ const STATUS_TIMEOUT_MS = 6000;
 
 const cleanLines = list => (Array.isArray(list) ? list : []).filter(line => typeof line === 'string' && line.trim()).map(line => line.trim());
 
-// A build's confirm line ("Making a Learn set on heart failure. Starting now.", backend routers/chat.confirm_line):
+// A build's confirm line ("Making a Learn set from Cardiac notes. Starting now.", backend routers/chat.confirm_line):
 // it says what is being made, so it is shown whole, never cut to two lines.
 const CONFIRM_LINE = /^Making .+\. Starting now\.$/;
 export function isConfirmLine(text) {

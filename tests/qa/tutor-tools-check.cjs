@@ -11,7 +11,9 @@ const { install, createState, TOKEN, USER } = require('./mock-api.cjs');
 
 const BASE = process.env.BASE || 'http://localhost:3128';
 const SHOTS = process.env.SHOTS || '';
-const CONFIRM = 'Making practice problems on heart failure, digoxin and diuretics. Starting now.';
+// The longest line the backend sends (routers/chat.confirm_line: a 60-character material title and focus, cut between words).
+const CONFIRM = 'Making practice problems from Week 7 lecture notes on the cardiovascular system, heart…, '
+  + 'focused on heart failure, digoxin, diuretics, ACE inhibitors, beta…. Starting now.';
 const GENERAL = { type: 'general', title: 'General knowledge, not your study material' };
 const results = [];
 const expect = (condition, message) => { if (!condition) throw new Error(message); };
@@ -31,7 +33,7 @@ function reply(body) {
     return { action: 'study_plan', answer: "Let's get you ready for your test. I'll turn Lecture notes into a Learn set first, then you can start a short check-in quiz.",
       study_plan: { guide: null, test_date: null, exam: null, actions: [{ kind: 'build', label: 'Build the Learn set', prompt: 'Build the Learn set', tool: 'build_guide' }] } };
   }
-  return { answer: 'Making a Learn set on Lecture notes. Starting now.\n\nCreated Lecture notes — Study Guide in Study Guides.', action: 'created_guide' };
+  return { answer: 'Making a Learn set from Lecture notes. Starting now.\n\nCreated Lecture notes — Study Guide in Study Guides.', action: 'created_guide' };
 }
 
 async function session(browser, { width = 1440, height = 900, theme = 'light', setup = () => {} } = {}) {
