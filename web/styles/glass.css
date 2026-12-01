@@ -205,7 +205,8 @@ select.c-select.c-select {
    plain "Saved" looked off-center even inside its own pill. */
 .c-toast {
   min-height: 48px; padding: 8px 24px; justify-content: center; text-align: center; border-radius: var(--r-pane);
-  max-width: min(560px, calc(100vw - 32px));
+  /* max-content: a toast centred with left:50% + translate(-50%) otherwise shrinks to half the width on a phone. */
+  width: max-content; max-width: min(560px, calc(100vw - 32px));
   /* Near-solid and frosted, so text scrolling under it never shows through. */
   background: var(--lg-sheen), var(--surface-raised) !important;
   border: 1px solid var(--lg-edge);
@@ -222,6 +223,10 @@ select.c-select.c-select {
 @media (min-width: 768px) {
   /* Centred between the sidebar and the tool rail. */
   :root:has(.app-shell:not(.is-focus) .c-side) .c-toast { left: calc(50% + (var(--side-w) - var(--rail-w)) / 2); max-width: min(560px, calc(100vw - var(--side-w) - var(--rail-w) - var(--side-gap) * 2 - 48px)); }
+}
+/* The stack is centred on the same spot as a single toast. */
+@media (min-width: 768px) {
+  :root:has(.app-shell:not(.is-focus) .c-side) .c-toast-stack { transform: translateX(calc((var(--side-w) - var(--rail-w)) / 2)); }
 }
 @media (prefers-reduced-motion: reduce) { .c-toast { animation: none; } }
 

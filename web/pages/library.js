@@ -13,7 +13,8 @@ import useSessionTracker from '../lib/useSessionTracker';
 import { dueCount } from '../lib/studyQueue';
 import { listLectures } from '../lib/lectures';
 import { useUndoDelete } from '../lib/undoDelete';
-import { GUIDES_ORGANIZED, createLocalChanges, movedMessage, moveAndReport, moveGuide, removeClass, takeNotice, toastMs } from '../lib/guideActions';
+import ToastStack from '../components/ToastStack';
+import { GUIDES_ORGANIZED, NO_CLASS, createLocalChanges, movedMessage, moveAndReport, moveGuide, removeClass, takeNotice, toastMs, toastStack } from '../lib/guideActions';
 import ProgressRing from '../components/ProgressRing';
 import Menu from '../components/Menu';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -52,8 +53,8 @@ const FILTERS = [
   { key: 'starred', label: 'Starred' },
 ];
 // Notes live in guides now, so old Notes links show them all.
-// Items in no class (was "Unfiled").
-const MISC = 'Miscellaneous';
+// Items in no class (was "Unfiled"): one name on every page.
+const MISC = NO_CLASS;
 const TAB_ALIASES = { cards: 'flashcards', classes: 'all', notes: 'all' };
 const ICONS = { guide: BookOpen, note: NotebookPen, lecture: AudioLines, practice: PencilRuler, learn: Target };
 
@@ -101,7 +102,8 @@ export default function LibraryPage() {
   const [miscOpen, setMiscOpen] = useState(false); // card view: the Miscellaneous card's items showing
   const gate = useLoadGate(!loading || Boolean(loadError));
   const [toast, setToast] = useState('');
-  // A message about something that did not go through. Unlike `toast`, it shows over the Undo toast.
+  // A message about something that did not go through. It wins the one message slot over `toast`; either way it
+  // stacks above the Undo toast (toastStack), never in its place.
   const [problem, setProblem] = useState('');
   const [confirm, setConfirm] = useState(null);
   // Rows (classes that open in place) or cards (a card per class with its cover; items as tiles).
@@ -112,7 +114,7 @@ export default function LibraryPage() {
   // Moves and deletes made while the list was loading must survive that load's answer (see loadData).
   const local = useRef(createLocalChanges());
   const loadSeq = useRef(0);
-  const { pending, hidden, remove: queueRemove, undo } = useUndoDelete({
+  const { pending, hidden, remove, undo } = useUndoDelete({
     source: 'library',
     // The server deleted it: it leaves this page's lists too (they are not read again), with its note if it took one.
     onDeleted: item => {
@@ -124,8 +126,6 @@ export default function LibraryPage() {
     // It did not go through (or only part did): say so, and read the lists again so they show what is really there.
     onFailed: (_item, message) => { setProblem(message); loadData({ quiet: true }); },
   });
-  // A delete shows Undo at once: a message about an earlier move would otherwise hide it.
-  const remove = item => { setToast(''); return queueRemove(item); };
   // Practice from a file that isn't in Library: read it here, then open the workspace on it.
   const practiceFileRef = useRef(null);
   const [readingFile, setReadingFile] = useState(false);
@@ -297,7 +297,7 @@ export default function LibraryPage() {
 
   async function moveItem(item, folderId) {
     if ((item.folderId || null) === folderId) return;
-    const className = folderId ? classLabel(folders.find(folder => folder.id === folderId)?.name).title || 'class' : 'Miscellaneous';
+    const className = folderId ? classLabel(folders.find(folder => folder.id === folderId)?.name).title || 'class' : NO_CLASS;
     let label = '';
     if (item.kind === 'guide') {
       const result = await moveAndReport((id, target) => moveGuide(id, target, { source: 'library' }), { id: item.id, folderId, className });
@@ -394,7 +394,7 @@ export default function LibraryPage() {
       label: 'Move to class',
       icon: FolderInput,
       items: [
-        { label: 'Miscellaneous', current: !item.folderId, onSelect: () => moveItem(item, null) },
+        { label: NO_CLASS, current: !item.folderId, onSelect: () => moveItem(item, null) },
         ...folders.map(folder => ({ key: folder.id, label: classLabel(folder.name).title, meta: classLabel(folder.name).code, current: item.folderId === folder.id, onSelect: () => moveItem(item, folder.id) })),
       ],
     };
@@ -592,14 +592,8 @@ export default function LibraryPage() {
       </div>
       )}
 
-      {/* A message about something that did not go through shows over the Undo toast; Undo returns after it. A plain
-          confirmation (Moved to...) never hides Undo: the list already shows the change. */}
-      {problem ? <div className="c-toast" role="status"><span>{problem}</span></div> : pending ? (
-        <div className="c-toast" role="status">
-          <span>Deleted</span>
-          <button type="button" className="c-btn c-btn--quiet" onClick={undo}>Undo</button>
-        </div>
-      ) : toast && <div className="c-toast" role="status"><span>{toast}</span></div>}
+      {/* A message stacks above the Undo toast and never replaces it (toastStack is the one rule). */}
+      <ToastStack stack={toastStack({ problem, toast, undoPending: Boolean(pending) })} onUndo={undo} />
       {coverFor && (
         <ClassCoverSheet folder={coverFor} titles={classTitles(coverFor.id)} onClose={() => setCoverFor(null)}
           onSaved={folder => { setFolders(current => current.map(item => (item.id === folder.id ? { ...item, ...folder } : item))); setCoverFor(null); setToast('Cover saved'); }} />

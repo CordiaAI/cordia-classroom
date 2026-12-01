@@ -14,7 +14,7 @@ import { setDeadlineDone, settleCanvasSync, syncCanvas } from '../lib/canvas';
 import { deleteLecture, updateLecture } from '../lib/lectures';
 import { CLASSROOMS_ON } from '../lib/featureFlags';
 import { useUndoDelete } from '../lib/undoDelete';
-import { GUIDES_ORGANIZED, carryNotice, createLocalChanges, moveAndReport, moveGuide, removeClass, toastMs } from '../lib/guideActions';
+import { GUIDES_ORGANIZED, NO_CLASS, carryNotice, createLocalChanges, moveAndReport, moveGuide, removeClass, toastMs } from '../lib/guideActions';
 import { useTutorChat } from '../lib/useTutorChat';
 import { chatHref, classChats, deleteChat, getChat, keepOpenChat, moveChat, onChatsChanged, openChat, renameChat, showChatMessage, startChat } from '../lib/chats';
 import { chatTitle } from '../lib/shellTools.mjs';
@@ -406,7 +406,7 @@ export default function ClassProject() {
   }
 
   // ---- Guides, notes and lectures (the same calls Library makes) ----
-  const placeName = target => { const found = folders.find(item => item.id === target); return found ? className(found) : 'Miscellaneous'; };
+  const placeName = target => { const found = folders.find(item => item.id === target); return found ? className(found) : NO_CLASS; };
 
   // Moving a guide goes through lib/guideActions.js (named moveGuideTo: a local moveGuide would shadow
   // the import and call itself, feedback F3). It leaves this class's list; focus goes to the next row.
@@ -510,7 +510,7 @@ export default function ClassProject() {
   // brings Escape from the list of classes back to this item.
   const moveTo = onMove => ({
     key: 'move', label: 'Move to class', icon: FolderInput, items: [
-      { key: 'none', label: 'Miscellaneous', onSelect: () => onMove(null) },
+      { key: 'none', label: NO_CLASS, onSelect: () => onMove(null) },
       ...otherClasses.map(item => ({ key: item.id, label: className(item), meta: classLabel(item.name).code || undefined, onSelect: () => onMove(item.id) })),
     ],
   });

@@ -57,6 +57,16 @@ async function moveFromMenu(page, title, className) {
   await page.getByRole('menuitem', { name: new RegExp(className) }).click();
 }
 
+// Delete a row from its ⋯ menu. The lists are read again behind a failure message, which can close a menu that
+// was just opened, so open it again if Delete does not show.
+async function deleteFromMenu(page, title) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    await page.getByRole('button', { name: `More for ${title}` }).first().click();
+    try { await page.getByRole('menuitem', { name: 'Delete' }).waitFor({ timeout: 1500 }); break; } catch { await page.keyboard.press('Escape'); }
+  }
+  await page.getByRole('menuitem', { name: 'Delete' }).click({ timeout: 3000 });
+}
+
 async function main() {
   const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ['--headless=new'] });
 
@@ -125,16 +135,16 @@ async function main() {
     await page.waitForFunction(() => /Moved to/.test(document.body.innerText), null, { timeout: 5000 });
     await page.getByRole('button', { name: 'More for Cell Biology Basics' }).first().click();
     await page.getByRole('menuitem', { name: 'Delete' }).click();
-    // Undo must be there within a moment, not after the "Moved to" message runs out (2.5 seconds).
+    // Undo must be there within a moment, not after the "Moved to" message runs out (2.5 seconds); the message
+    // may still show, but above Undo.
     await page.getByRole('button', { name: 'Undo' }).waitFor({ timeout: 700 });
-    expect(!/Moved to/.test(await toastText(page)), `toast: ${await toastText(page)}`);
     await page.getByRole('button', { name: 'Undo' }).click();
     await page.waitForSelector('text=Cell Biology Basics');
     expect(!state.calls.some(call => call.startsWith('DELETE /guides/')), 'Undo still sent the delete');
     await context.close();
   });
 
-  await check('Library: a failed delete shows its reason over Undo, and the row comes back', async () => {
+  await check('Library: a failed delete shows its reason, and the row comes back', async () => {
     const { context, page, state } = await session(browser, { setup: state => { state.failRoute = (method, p) => (method === 'DELETE' && p.startsWith('/guides/') ? { status: 500, json: { detail: 'boom' } } : undefined); } });
     await page.goto(BASE + '/library');
     await page.waitForSelector('text=Cell Biology Basics', { timeout: 60000 });
@@ -144,6 +154,104 @@ async function main() {
     await page.getByText("That guide wasn't deleted: Classroom ran into a problem. Try again.").waitFor({ timeout: 9000 });
     await page.waitForSelector('text=Cell Biology Basics');
     expect(state.guides.some(guide => guide.title === 'Cell Biology Basics'), 'the guide is gone from the server');
+    await context.close();
+  });
+
+  // The one Undo rule: Undo is never hidden while its window is open. A message stacks above it.
+  const failDeletes = state => { state.failRoute = (method, p) => (method === 'DELETE' && p.startsWith('/guides/') ? { status: 500, json: { detail: 'boom' } } : undefined); };
+  const undoVisible = page => page.evaluate(() => {
+    const button = [...document.querySelectorAll('.c-toast button')].find(element => /^Undo$/.test(element.textContent.trim()));
+    if (!button) return false;
+    const box = button.getBoundingClientRect();
+    const style = getComputedStyle(button);
+    return box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && style.opacity !== '0' && box.bottom <= innerHeight && box.top >= 0
+      && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === button;
+  });
+
+  await check('Undo rule (1): a failed delete, then a second delete 0.8s later: the second Undo shows at once, with the failure above it, and stays for 5s', async () => {
+    const { context, page } = await session(browser, { setup: failDeletes });
+    await page.goto(BASE + '/library');
+    await page.waitForSelector('text=Cell Biology Basics', { timeout: 60000 });
+    await page.waitForTimeout(1000);
+    await deleteFromMenu(page, 'Cell Biology Basics');
+    await page.getByText("That guide wasn't deleted: Classroom ran into a problem. Try again.").waitFor({ timeout: 10000 });
+    await page.waitForTimeout(800);
+    await deleteFromMenu(page, 'Cell Biology Basics');
+    const startedAt = Date.now();
+    await page.getByRole('button', { name: 'Undo' }).waitFor({ timeout: 500 });
+    const order = await page.evaluate(() => [...document.querySelectorAll('.c-toast-stack > .c-toast')].map(element => ({ kind: element.dataset.toast, top: element.getBoundingClientRect().top })));
+    expect(order.length === 2 && order[0].kind === 'problem' && order[1].kind === 'undo' && order[0].top < order[1].top, `stack: ${JSON.stringify(order)}`);
+    // Sample every 200ms for 5 seconds: Undo is on screen every time.
+    let samples = 0;
+    while (Date.now() - startedAt < 5200) {
+      expect(await undoVisible(page), `Undo was not visible ${Date.now() - startedAt}ms after the delete (toasts: ${await toastText(page)})`);
+      samples += 1;
+      await page.waitForTimeout(200);
+    }
+    expect(samples >= 20, `only ${samples} samples`);
+    await context.close();
+  });
+
+  await check('Undo rule (2): a plain message (a move) stacks above Undo and never replaces it', async () => {
+    const { context, page } = await session(browser);
+    await page.goto(BASE + '/library');
+    await page.waitForSelector('text=Supply chains', { timeout: 60000 });
+    await page.getByRole('button', { name: 'More for Cell Biology Basics' }).first().click();
+    await page.getByRole('menuitem', { name: 'Delete' }).click();
+    await page.getByRole('button', { name: 'Undo' }).waitFor({ timeout: 700 });
+    await moveFromMenu(page, 'Supply chains', 'FILM 201');
+    await page.waitForFunction(() => /Moved to/.test(document.body.innerText), null, { timeout: 5000 });
+    expect(await undoVisible(page), `Undo is hidden by the move message: ${await toastText(page)}`);
+    await context.close();
+  });
+
+  // Toasts at a phone width and a desktop width: stacked, in view, and clear of the composer and the tab bar.
+  for (const [width, height] of [[390, 844], [1440, 900]]) {
+    await check(`stacked toasts fit at ${width}px: full width, in view, not over the tab bar or the composer`, async () => {
+      const { context, page } = await session(browser, { width, height, setup: failDeletes });
+      await page.goto(BASE + '/library');
+      await page.waitForSelector('text=Cell Biology Basics', { timeout: 60000 });
+      await page.waitForTimeout(1000);
+      await deleteFromMenu(page, 'Cell Biology Basics');
+      await page.getByText("That guide wasn't deleted: Classroom ran into a problem. Try again.").waitFor({ timeout: 10000 });
+      await page.waitForTimeout(800); // the lists are read again behind the message
+      await deleteFromMenu(page, 'Cell Biology Basics');
+      await page.getByRole('button', { name: 'Undo' }).waitFor({ timeout: 700 });
+      await page.waitForTimeout(400);
+      const info = await page.evaluate(() => {
+        const rect = element => { const box = element.getBoundingClientRect(); return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width }; };
+        const toasts = [...document.querySelectorAll('.c-toast-stack > .c-toast')].map(rect);
+        const bar = document.querySelector('.c-tabbar');
+        const composer = document.querySelector('.c-composer, .composer, form textarea, [data-composer]');
+        const visible = element => element && element.getBoundingClientRect().height > 0 && getComputedStyle(element).display !== 'none';
+        return { toasts, bar: visible(bar) ? rect(bar) : null, composer: visible(composer) ? rect(composer.closest('form') || composer) : null, vw: innerWidth, scrollW: document.documentElement.scrollWidth };
+      });
+      expect(info.toasts.length === 2, `toasts: ${JSON.stringify(info.toasts)}`);
+      for (const toast of info.toasts) {
+        expect(toast.left >= 0 && toast.right <= info.vw && toast.top >= 0, `a toast is out of view: ${JSON.stringify(toast)}`);
+        if (info.bar) expect(toast.bottom <= info.bar.top + 0.5, `a toast covers the tab bar: ${JSON.stringify([toast, info.bar])}`);
+        if (info.composer) expect(toast.bottom <= info.composer.top + 0.5 || toast.top >= info.composer.bottom - 0.5, `a toast covers the composer: ${JSON.stringify([toast, info.composer])}`);
+      }
+      // The failure message is long: on a phone it uses the width it needs (it was 195px, half of what fits).
+      if (width === 390) expect(info.toasts[0].width > 300, `the phone message toast is only ${info.toasts[0].width}px wide`);
+      expect(info.toasts[0].bottom <= info.toasts[1].top + 0.5, 'the toasts overlap each other');
+      expect(info.scrollW <= info.vw + 1, `the page scrolls sideways (${info.scrollW} > ${info.vw})`);
+      await page.screenshot({ path: path.join(process.env.SHOTS || '/private/tmp/claude-501', `f3-toasts-${width}.png`) });
+      await context.close();
+    });
+  }
+
+  await check('class page: the move menu and the toast call the no-class place Miscellaneous', async () => {
+    const { context, page } = await session(browser);
+    await page.goto(BASE + `/folder/${MGT}`);
+    await page.waitForSelector('text=Supply chains', { timeout: 60000 });
+    await page.getByRole('button', { name: 'More for Supply chains' }).first().click();
+    await page.getByRole('menuitem', { name: /Move to class/ }).click();
+    expect((await page.getByRole('menuitem', { name: 'Miscellaneous' }).count()) === 1, 'no Miscellaneous in the move menu');
+    expect((await page.getByRole('menuitem', { name: 'Unfiled' }).count()) === 0, 'Unfiled is still in the move menu');
+    await page.getByRole('menuitem', { name: 'Miscellaneous' }).click();
+    await page.waitForFunction(() => document.querySelector('.c-toast'), null, { timeout: 5000 });
+    expect((await toastText(page)) === 'Moved to Miscellaneous', `toast: ${await toastText(page)}`);
     await context.close();
   });
 
