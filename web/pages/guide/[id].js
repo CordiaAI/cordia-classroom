@@ -421,11 +421,11 @@ export default function GuidePage() {
     const noteId = String(guide?.source_type || '').startsWith('note:') ? guide.source_type.slice(5) : '';
     const result = await deleteGuideRequest(id, noteId ? ['/smart_notes/' + noteId] : []);
     // Partly done (the guide is gone, its note is not): this page is for something that no longer exists,
-    // so Library shows what is left, with the reason. In the chat's tool pane the pane closes instead.
-    if (result.partial) { carryNotice(result.message); if (pane) pane.close(); else router.push('/library'); return; }
+    // so Library shows what is left, with the reason. Deleted from the chat's tool pane, the pane closes.
+    if (result.ok && pane) { pane.close(); return; }
+    if (result.partial) { carryNotice(result.message); router.push('/library'); return; }
     if (!result.ok) { setToast(result.message); return; }
-    if (pane) pane.close();
-    else router.push('/library');
+    router.push('/library');
   }
 
   async function saveCard(card) {

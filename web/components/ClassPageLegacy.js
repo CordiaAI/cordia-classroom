@@ -15,7 +15,8 @@ import AddClass from './AddClass';
 import { ClassDeadlines, ClassSets } from './ClassSets';
 import { openNewSheet } from '../lib/newSheet';
 import { invalidateFolders, loadFolders } from '../lib/folders';
-import { NO_CLASS, carryNotice, moveAndReport, moveGuide, removeClass, toastMs } from '../lib/guideActions';
+import { NO_CLASS, carryNotice, moveAndReport, moveGuide, removeClass, toastMs, toastStack } from '../lib/guideActions';
+import ToastStack from './ToastStack';
 import { canvasStatus } from '../lib/canvas';
 import { CourseFiles } from './CanvasClasses';
 import ClassGrades from './ClassGrades';
@@ -58,6 +59,9 @@ export default function ClassPageLegacy() {
   const [addingCode, setAddingCode] = useState(false);
   const [confirm, setConfirm] = useState(null);
   const [toast, setToast] = useState('');
+  // Something that did not go through: it wins the one message slot of the toast stack (toastStack, the one
+  // rule Library and the new class page follow), so a failure is never covered by a later confirmation.
+  const [problem, setProblem] = useState('');
   const [sharing, setSharing] = useState(false);
   const [course, setCourse] = useState(null);
   const [renaming, setRenaming] = useState(null);
@@ -80,6 +84,11 @@ export default function ClassPageLegacy() {
     const timer = setTimeout(() => setToast(''), toastMs(toast));
     return () => clearTimeout(timer);
   }, [toast]);
+  useEffect(() => {
+    if (!problem) return undefined;
+    const timer = setTimeout(() => setProblem(''), toastMs(problem));
+    return () => clearTimeout(timer);
+  }, [problem]);
 
   async function loadData() {
     setLoadError('');
@@ -128,9 +137,9 @@ export default function ClassPageLegacy() {
   async function moveItem(item, folderId) {
     const className = folderId ? folders.find(f => f.id === folderId)?.name : NO_CLASS;
     const result = await moveAndReport(moveGuide, { id: item.id, folderId, className });
-    setToast(result.message);
     // Gone, or into a class that is gone: what this page lists is out of date.
-    if (!result.ok) { if (result.reload) loadData(); return; }
+    if (!result.ok) { setProblem(result.message); if (result.reload) loadData(); return; }
+    setToast(result.message);
     setItems(current => current.filter(row => row.id !== item.id));
   }
 
@@ -143,7 +152,7 @@ export default function ClassPageLegacy() {
     setFolder(current => ({ ...current, name }));
     const data = await apiFetch('/folders/' + id, { method: 'PATCH', body: JSON.stringify({ name }) });
     if (data?.folder) { invalidateFolders(); setToast('Renamed'); }
-    else { setFolder(current => ({ ...current, name: previous })); setToast(apiErrorMessage(data?.detail, 'Could not rename this class.')); }
+    else { setFolder(current => ({ ...current, name: previous })); setProblem(apiErrorMessage(data?.detail, 'Could not rename this class.')); }
   }
 
   function deleteClass() {
@@ -156,7 +165,7 @@ export default function ClassPageLegacy() {
         // Partly done (the class is gone, leaving its shared class failed): this page is for something that
         // no longer exists, so Library shows what is left, with the reason.
         if (result.partial) { carryNotice(result.message); router.push('/library'); return; }
-        if (!result.ok) { setToast(result.message); return; }
+        if (!result.ok) { setProblem(result.message); return; }
         router.push('/library');
       },
     });
@@ -269,7 +278,8 @@ export default function ClassPageLegacy() {
         <AddToClassroom item={{ type: 'folder', id: folder.id, title: folder.name, mine: true }}
           onClose={() => setSharing(false)} onAdded={room => { setSharing(false); setToast(`Shared with ${room?.name || 'the classroom'}`); }} />
       )}
-      {toast && <div className="c-toast" role="status"><span>{toast}</span></div>}
+      {/* This page has no Undo of its own; its messages still go through the one stack rule. */}
+      <ToastStack stack={toastStack({ problem, toast })} onUndo={() => {}} />
       <style jsx>{`
         .cls-title-row { min-width: 0; align-items: flex-start; }
         .cls-title { display: grid; gap: 2px; min-width: 0; }

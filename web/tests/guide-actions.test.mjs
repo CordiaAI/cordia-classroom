@@ -394,10 +394,13 @@ test('the toasts use the one stack: a message never sits where Undo is, and a ph
 
 test('the class page and Library call the no-class place by one name', () => {
   assert.equal(NO_CLASS, 'Miscellaneous');
-  const folder = read('pages/folder/[id].js');
+  // The class page lives in components/ClassPageLegacy.js and components/ClassProject.js (pages/folder/[id].js picks one).
+  const folder = read('components/ClassPageLegacy.js');
+  const project = read('components/ClassProject.js');
   const library = read('pages/library.js');
   assert.doesNotMatch(folder, /Unfiled/);
   assert.match(folder, /label: NO_CLASS, onSelect: \(\) => moveItem\(item, null\)/);
+  assert.match(project, /\{ key: 'none', label: NO_CLASS, onSelect: \(\) => onMove\(null\) \}/);
   assert.match(library, /const MISC = NO_CLASS;/);
 });
 
@@ -470,13 +473,19 @@ test("a class's page, a guide's page and the Tutor go through the same move and 
   assert.match(folder, /async function moveItem\(item, folderId\)/);
   assert.doesNotMatch(folder, /function moveGuide\b/);
   assert.match(folder, /moveAndReport\(moveGuide,/);
-  assert.match(folder, /const result = await removeClass\(folder\);[\s\S]*?if \(result\.partial\) \{ carryNotice\(result\.message\); router\.push\('\/library'\); return; \}\s*if \(!result\.ok\) \{ setToast\(result\.message\); return; \}\s*router\.push\('\/library'\)/);
+  assert.match(folder, /const result = await removeClass\(folder\);[\s\S]*?if \(result\.partial\) \{ carryNotice\(result\.message\); router\.push\('\/library'\); return; \}\s*if \(!result\.ok\) \{ setProblem\(result\.message\); return; \}\s*router\.push\('\/library'\)/);
+  // Both class pages draw their toasts through the one stack rule (toastStack), never a toast of their own.
+  assert.match(folder, /<ToastStack stack=\{toastStack\(\{ problem, toast \}\)\}/);
+  assert.match(folder, /if \(!result\.ok\) \{ setProblem\(result\.message\); if \(result\.reload\) loadData\(\); return; \}/);
+  assert.doesNotMatch(folder, /className="c-toast"/);
   // The class page in the new shell (components/ClassProject.js, T7) goes through the same helpers.
   const project = read('components/ClassProject.js');
   assert.doesNotMatch(project, /function moveGuide\b/);
   assert.match(project, /moveAndReport\(\(guideId, folderId\) => moveGuide\(guideId, folderId, \{ source: 'class' \}\)/);
   assert.match(project, /const result = await removeClass\(\{ \.\.\.folder, name \}, \{ source: 'class' \}\);/);
   assert.match(project, /useUndoDelete\(\{\s*source: 'class',/);
+  assert.match(project, /<ToastStack stack=\{toastStack\(\{ problem, toast, undoPending: Boolean\(pending \|\| doneUndo\)/);
+  assert.doesNotMatch(project, /className="c-toast"/, 'the class page draws no toast of its own, so nothing can sit where Undo is');
   const guide = read('pages/guide/[id].js');
   assert.match(guide, /const result = await moveGuide\(id, folderId\)/);
   assert.match(guide, /\} else setToast\(result\.message\);/);

@@ -164,8 +164,8 @@ test('every row and card on the class page has its ⋯ (F3): at the end, on hove
   assert.match(project, /:focus-within \.cls-more, \.cls-v2 \.cls-more\[aria-expanded='true'\] \{ opacity: 1; \}/);
   assert.match(project, /@media \(hover: hover\) \{ \.cls-v2 :is\(\.cls-row, \.cp-row, \.cls-due-item, \.cls-exam\):hover \.cls-more \{ opacity: 1; \} \}/);
   assert.match(project, /@media \(hover: none\) \{\s+\.cls-v2 \.cls-more \{ position: relative; opacity: 1; \}\s+\.cls-v2 \.cls-more::after \{ content: ''; position: absolute; inset: -2px; \}/);
-  // Mark done from Due soon can be undone.
-  assert.match(project, /setToast\(\{ text: 'Marked done', undo: /);
+  // Mark done from Due soon can be undone (its Undo shares the one Undo slot, see the toast stack test).
+  assert.match(project, /setDoneUndo\(\{ text: 'Marked done', run: /);
   // The no-exam card has its ⋯ too: Build review set and Open Learn.
   assert.match(exam, /<Menu label="More for No exam coming up" triggerClassName="c-icon-btn cls-more" items=\{\[\s*\{ key: 'build', label: 'Build review set'[\s\S]*?\{ key: 'learn', label: 'Open Learn'/);
 });
@@ -174,13 +174,13 @@ test('moving and deleting on the class page go through lib/guideActions.js (#295
   const project = await source('components/ClassProject.js');
   // No local moveGuide shadows the import (that crashed every move from #295's class page).
   assert.doesNotMatch(project, /function moveGuide\b/);
-  assert.match(project, /import \{ GUIDES_ORGANIZED, carryNotice, createLocalChanges, moveAndReport, moveGuide, removeClass, toastMs \} from '\.\.\/lib\/guideActions';/);
+  assert.match(project, /import \{ GUIDES_ORGANIZED, NO_CLASS, carryNotice, createLocalChanges, moveAndReport, moveGuide, removeClass, toastMs, toastStack \} from '\.\.\/lib\/guideActions';/);
   assert.match(project, /moveAndReport\(\(guideId, folderId\) => moveGuide\(guideId, folderId, \{ source: 'class' \}\)/);
   assert.doesNotMatch(project, /\/move', \{ method: 'PATCH'/);
   assert.doesNotMatch(project, /apiFetch\('\/folders\/' \+ folder\.id, \{ method: 'DELETE' \}\)/);
   assert.match(project, /const result = await removeClass\(\{ \.\.\.folder, name \}, \{ source: 'class' \}\);[\s\S]*?if \(result\.partial\) \{ carryNotice\(result\.message\); router\.push\('\/library'\); return; \}\s*if \(!result\.ok\) \{ setProblem\(result\.message\); return; \}/);
   // Hidden while it waits and while the server answers, then out of the page's data for good.
-  assert.match(project, /const \{ pending, hidden, remove, undo \} = useUndoDelete\(\{\s*source: 'class',\s*onDeleted: item => \{/);
+  assert.match(project, /const \{ pending, hidden, remove, undo, flush \} = useUndoDelete\(\{\s*source: 'class',\s*onDeleted: item => \{/);
   assert.match(project, /update\(current => \(\{ guides: current\.guides\.filter\(guide => !ids\.includes\(guide\.id\)\), notes: current\.notes\.filter\(note => !ids\.includes\(note\.id\)\) \}\)\)/);
   assert.match(project, /onFailed: \(_item, message\) => \{ setProblem\(message\); load\(\); \}/);
   assert.match(project, /data\.guides\.filter\(guide => !hidden\.has\(guide\.id\)\)/);
@@ -225,4 +225,19 @@ test('the mastery bar follows the accent, in light and dark', async () => {
   const tokens = await source('styles/tokens.css');
   assert.match(tokens, /--mastery-mastered: rgb\(var\(--accent-rgb\)\); --mastery-familiar: rgba\(var\(--accent-rgb\), 0\.45\); --mastery-learning: rgba\(var\(--accent-rgb\), 0\.16\);/);
   assert.match(tokens, /--mastery-mastered: rgb\(var\(--accent-tint-rgb\)\);/);
+});
+
+test('the class page follows the one Undo rule: a message stacks above a live Undo, and a second Undo never drops the first unsaid', async () => {
+  const project = await source('components/ClassProject.js');
+  // One stack (lib/guideActions.mjs toastStack): a failure or confirmation above, the Undo toast below.
+  assert.match(project, /<ToastStack stack=\{toastStack\(\{ problem, toast, undoPending: Boolean\(pending \|\| doneUndo\), undoText: pending \? 'Deleted' : doneUndo\?\.text \}\)\}/);
+  assert.doesNotMatch(project, /className="c-toast"/);
+  // A delete after Mark done keeps Mark done's line (without its Undo); Mark done after a delete sends the delete now.
+  assert.match(project, /if \(doneUndo\) \{ setToast\(doneUndo\.text\); setDoneUndo\(null\); \}\s*remove\(item\);/);
+  assert.match(project, /if \(pending\) flush\(\);\s*setDoneUndo\(/);
+  // Mark done's Undo window is the delete's (6s), never shorter than UNDO_MIN_MS.
+  assert.match(project, /setTimeout\(\(\) => setDoneUndo\(null\), UNDO_MS\)/);
+  const undo = await source('lib/undoDelete.js');
+  assert.match(undo, /export const UNDO_MS = 6000;/);
+  assert.match(undo, /flush: queue\.flush,/);
 });

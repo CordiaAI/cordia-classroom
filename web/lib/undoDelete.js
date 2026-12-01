@@ -45,6 +45,8 @@ export function useUndoDelete({ onUndo, onDeleted, onFailed, source } = {}) {
     pending: state.pending,
     hidden: state.hidden,
     remove: queue.remove,
+    // Send what is waiting now: another Undo is taking its place (the class page's Mark done).
+    flush: queue.flush,
     undo() {
       const item = queue.undo();
       callbacks.current.onUndo?.(item);
