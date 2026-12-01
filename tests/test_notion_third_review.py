@@ -211,16 +211,20 @@ class H2EveryConsumer(Consumers, unittest.TestCase):
         self.assertIn("created_at", GUIDE_COLUMNS)
 
     def test_chat_make_practice(self):
+        # Practice made in the Tutor is built only by a pressed button (ChatRequest.tool, review F6b round 3): the
+        # press's material is the selected guide as _load_material reads it, without the import's own lines.
         from routers import chat
+        from services.llm import ToolRequest
 
         def seen(guide):
             got = {}
             db = self.db_with(guide)
             db.rows("folders").append({"id": "f1", "user_id": USER, "name": "Bio"})
+            body = chat.ChatRequest(question="Make practice problems from Week 3", content="", guide_id=GID, tool="practice")
             with patch.object(chat, "get_supabase", return_value=db), \
-                 patch.object(chat, "plan_app_action", return_value={"action": "make", "kind": "practice", "guide_id": GID}), \
-                 patch.object(chat, "_create_guide", side_effect=lambda user, material, folder, kind: got.setdefault("c", material.content) and chat.ChatResponse(answer="ok", guide={"id": "n"})):
-                chat._app_action(USER, "make practice from Week 3", chat.Material("", {}), "Bearer t")
+                 patch.object(chat, "_create_guide", side_effect=lambda user, material, folder, kind, **_: got.setdefault("c", material.content)
+                              and chat.ChatResponse(answer="ok", guide={"id": "n"})):
+                chat._run_tool(body, USER, body.question, ToolRequest(body.tool, {}), chat._load_material(body, USER), None, None)
             return got["c"]
         self.check(seen)
 
