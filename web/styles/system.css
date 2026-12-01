@@ -435,6 +435,11 @@ body:has(.about) .c-fab { display: none; }
 .cordia-tutor-source, .cordia-tutor-evidence, .cordia-tutor-guide-link, .cordia-tutor-speak { display: inline-flex; align-items: center; min-height: 32px; margin: 0 6px 6px 0; padding: 0 12px; border: 1px solid var(--line); border-radius:var(--r-pill); background: transparent; color: var(--olive-ink); font:600 0.8125rem/1 var(--font-sans); cursor: pointer; }
 /* A general answer (no material selected): a plain label, not a link to material. */
 .cordia-tutor-source.is-general { color: var(--muted-ink); cursor: default; }
+/* Under a general answer: the claims a check after the answer couldn't confirm against the student's material. It
+   lands a moment after the answer, so it fades in rather than popping into place. */
+.cordia-tutor-unchecked { margin: 2px 0 6px; padding-left: 10px; border-left: 2px solid var(--line); color: var(--muted-ink); font: 500 0.8125rem/1.5 var(--font-sans); overflow-wrap: anywhere; animation: c-fade 200ms ease-out; }
+.cordia-tutor-claim { color: var(--ink); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .cordia-tutor-unchecked { animation: none; } }
 .tutor-welcome { display: grid; gap: 14px; padding: 8px 0; }
 .tutor-welcome h2 { margin: 0; font:600 1.25rem/1.15 var(--font-sans); }
 .tutor-starter-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
@@ -804,6 +809,9 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
 /* While the chat's tool pane needs the room (from 1100px; lib/toolPane.mjs foldsSidebar), the sidebar folds the
    same way, and opens again once the pane has gone. */
 :root[data-shell='new'][data-pane-fold] { --side-w: 72px; }
+/* Study screens (Learn, Flashcards, Quiz, NCLEX, Practice, Study now; components/Layout.js) open with the
+   sidebar folded and the rail showing; the sidebar's toggle brings it back (docs/redesign/PLAN.md T8). */
+:root[data-shell='new']:has(.app-shell.is-study-fold) { --side-w: 72px; }
 @media (min-width: 768px) and (max-width: 1099px) { :root[data-shell='new'], :root[data-shell='new'][data-side] { --side-w: 72px; } }
 @media (min-width: 768px) { :root[data-shell='new']:has(.app-shell) { --bar-h: 0px; } }
 .c-side, .c-rail { display: none; }
@@ -815,8 +823,6 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
     /* Folding is instant: the page and the pane change width on the next frame, so nothing animates
        a layout property and no text reflows mid-move. */
     .app-shell { padding-left: calc(var(--side-w) + var(--side-gap)); padding-right: calc(var(--rail-w) + var(--side-gap)); }
-    .app-shell.is-focus { padding-left: 0; padding-right: 0; }
-    .app-shell.is-focus :is(.c-side, .c-rail) { display: none; }
 
     /* The sidebar: brand row, New chat and Search, the scrolling middle, the account row; 14px apart. */
     .c-side {
@@ -961,9 +967,9 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
     .c-rail-btn:active { transform: var(--press); }
 
     /* Things that sat in the bottom-right corner move left of the rail. */
-    .app-shell:not(.is-focus) .c-tutor-bubble { right: calc(var(--rail-w) + var(--side-gap) * 2); }
-    .app-shell:not(.is-focus) .tutor-drawer-shell { right: calc(var(--rail-w) + var(--side-gap) * 2); }
-    .app-shell:not(.is-focus) .guide-jobs { right: calc(var(--rail-w) + var(--side-gap) * 2 + 8px); }
+    .app-shell .c-tutor-bubble { right: calc(var(--rail-w) + var(--side-gap) * 2); }
+    .app-shell .tutor-drawer-shell { right: calc(var(--rail-w) + var(--side-gap) * 2); }
+    .app-shell .guide-jobs { right: calc(var(--rail-w) + var(--side-gap) * 2 + 8px); }
   }
 
   /* Folded: 72px of icons, centred. Each keeps its name as a tooltip and an accessible name; a class's
@@ -971,15 +977,15 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
      cover pair, 4.5:1 or better in both themes); Recent chats becomes one icon with a menu, the +
      stays for adding a class. */
   @media (min-width: 768px) {
-    &:is([data-side='collapsed'], [data-pane-fold]) .c-side :is(.c-side-label, .c-side-kbd, .c-side-heading, .c-side-all, .c-side-dots, .c-side-ready, .c-side-chats, .c-side-empty) { display: none; }
-    &:is([data-side='collapsed'], [data-pane-fold]) .c-side .c-side-head { flex-direction: column; padding: 0; gap: 6px; }
-    &:is([data-side='collapsed'], [data-pane-fold]) .c-side .c-side-head-tools { flex-direction: column; margin-left: 0; gap: 6px; }
-    &:is([data-side='collapsed'], [data-pane-fold]) .c-side :is(.c-side-item, .c-side-new) { justify-content: center; padding: 0; }
-    &:is([data-side='collapsed'], [data-pane-fold]) .c-side .c-side-heading-row { justify-content: center; padding: 0; }
-    &:is([data-side='collapsed'], [data-pane-fold]) .c-side .c-side-chats-icon { display: flex; flex: none; height: 40px; }
-    &:is([data-side='collapsed'], [data-pane-fold]) .c-side .c-side-account { height: 48px; }
-    &:is([data-side='collapsed'], [data-pane-fold]) .c-side .c-side-dot { width: 32px; height: 32px; margin: 0; display: grid; place-items: center; background: var(--dot-wash, var(--selected-glass)); color: var(--dot, var(--olive-ink)); }
-    &:is([data-side='collapsed'], [data-pane-fold]) .c-side .c-side-initials { display: block; font: 700 0.8125rem/1 var(--font-sans); letter-spacing: 0.02em; }
+    &:is([data-side='collapsed'], [data-pane-fold], :has(.app-shell.is-study-fold)) .c-side :is(.c-side-label, .c-side-kbd, .c-side-heading, .c-side-all, .c-side-dots, .c-side-ready, .c-side-chats, .c-side-empty) { display: none; }
+    &:is([data-side='collapsed'], [data-pane-fold], :has(.app-shell.is-study-fold)) .c-side .c-side-head { flex-direction: column; padding: 0; gap: 6px; }
+    &:is([data-side='collapsed'], [data-pane-fold], :has(.app-shell.is-study-fold)) .c-side .c-side-head-tools { flex-direction: column; margin-left: 0; gap: 6px; }
+    &:is([data-side='collapsed'], [data-pane-fold], :has(.app-shell.is-study-fold)) .c-side :is(.c-side-item, .c-side-new) { justify-content: center; padding: 0; }
+    &:is([data-side='collapsed'], [data-pane-fold], :has(.app-shell.is-study-fold)) .c-side .c-side-heading-row { justify-content: center; padding: 0; }
+    &:is([data-side='collapsed'], [data-pane-fold], :has(.app-shell.is-study-fold)) .c-side .c-side-chats-icon { display: flex; flex: none; height: 40px; }
+    &:is([data-side='collapsed'], [data-pane-fold], :has(.app-shell.is-study-fold)) .c-side .c-side-account { height: 48px; }
+    &:is([data-side='collapsed'], [data-pane-fold], :has(.app-shell.is-study-fold)) .c-side .c-side-dot { width: 32px; height: 32px; margin: 0; display: grid; place-items: center; background: var(--dot-wash, var(--selected-glass)); color: var(--dot, var(--olive-ink)); }
+    &:is([data-side='collapsed'], [data-pane-fold], :has(.app-shell.is-study-fold)) .c-side .c-side-initials { display: block; font: 700 0.8125rem/1 var(--font-sans); letter-spacing: 0.02em; }
     /* Folded for the pane, it has no toggle (it opens again with the pane's close), as from 768 to 1099px. */
     &[data-pane-fold] .c-side .c-side-toggle { display: none; }
   }
@@ -1389,4 +1395,65 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
 }
 @media (prefers-reduced-transparency: reduce) {
   .composer { background: var(--surface-raised); }
+}
+
+/* ---------- Practice in the new shell: the floating toolbar (DESIGN-SPEC 4.3, docs/redesign/PLAN.md T8) ----------
+   From 768px up with the new shell, on the Practice page and in the chat's Practice pane, when one row fits the
+   board's width (components/PracticeWorkspace.js decides): the board's tools float in ONE glass row at the bottom
+   left of the board's paper, with Tidy at the bottom right. The paper keeps a strip for them (padding-bottom),
+   so no drawable area sits under the bar. Symbols, colours, size and save open from the bar in a popover. */
+.practice-stage.is-floating {
+  --bar-h: 62px;
+  position: relative; display: block; padding-bottom: calc(var(--bar-h) + 24px);
+  border-radius: 16px; background: var(--lg-card);
+}
+.practice-stage.is-floating > .practice-toolbar {
+  position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 4;
+  display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 0; overflow: visible; isolation: auto;
+  background: none !important; border-color: transparent !important; box-shadow: none !important;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+.practice-stage.is-floating > .practice-toolbar::before,
+.practice-stage.is-floating > .practice-toolbar::after { content: none; }
+.practice-stage.is-floating .practice-tools {
+  position: static; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; width: max-content; height: var(--bar-h);
+  box-sizing: border-box; padding: 8px; border: 1px solid; border-color: var(--glass-rim-border); border-radius: 22px;
+  background: var(--glass-sheen), var(--lg-grain), var(--glass-fill-strong);
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow);
+}
+.practice-stage.is-floating .practice-tools .c-seg button { width: 44px; min-width: 44px; height: 44px; padding: 0; }
+.practice-stage.is-floating .practice-tools > .c-icon-btn,
+.practice-stage.is-floating .practice-more { width: 44px; height: 44px; }
+.practice-stage.is-floating .practice-more-wrap { position: static; display: inline-flex; }
+.practice-stage.is-floating .practice-tidy {
+  flex: none; height: var(--bar-h); padding: 0 18px; border: 1px solid; border-color: var(--glass-rim-border); border-radius: 22px;
+  background: var(--glass-sheen), var(--glass-fill-strong);
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow);
+}
+/* The popover: solid menu glass above the bar. It is placed against the toolbar's frame (the board's width less
+   12px each side), so it never runs past the board, the card or the pane; its rows wrap to fit. */
+.practice-more-pop {
+  position: absolute; left: 0; bottom: calc(100% + 10px); z-index: 6; box-sizing: border-box;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: max-content; max-width: min(440px, 100%); padding: 12px;
+  border: 1px solid; border-color: var(--glass-rim-border); border-radius: 16px;
+  background: var(--glass-sheen), var(--lg-fill-menu); box-shadow: var(--glass-shadow-edge), var(--shadow-float);
+}
+.practice-more-pop .practice-symbols { flex-basis: 100%; }
+@media (hover: hover) {
+  .practice-stage.is-floating .practice-tidy:not(:disabled):hover { transform: var(--lift); box-shadow: var(--glass-shadow-lift); }
+}
+.practice-stage.is-floating .practice-tidy:not(:disabled):active { transform: var(--press); }
+@media (prefers-reduced-transparency: reduce) {
+  .practice-stage.is-floating :is(.practice-tools, .practice-tidy) { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--surface-raised); }
+}
+
+/* NCLEX's results on phones: the buttons and the save form wrap inside the width (docs/redesign/PLAN.md T8). Wider
+   screens keep main's layout exactly. */
+@media (max-width: 767px) {
+  .nclex-result { max-width: 100%; box-sizing: border-box; }
+  .nclex-result .completion-actions { flex-wrap: wrap; }
+  .nclex-save { box-sizing: border-box; max-width: 100%; }
+  .nclex-save :is(input, select) { box-sizing: border-box; max-width: 100%; }
+  .nclex-save > div { flex-wrap: wrap; }
 }

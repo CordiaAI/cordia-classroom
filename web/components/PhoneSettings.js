@@ -63,7 +63,7 @@ export default function PhoneSettings() {
     <div className="c-card settings-card settings-phone">
       <div className="settings-row">
         <span className="setting-text"><Smartphone size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-section-title">Phone</span><span className="c-meta">{current ? `${formatPhone(current)} · sign in with a texted code` : 'Add your number to sign in with a texted code.'}</span></span>
-        {!step && <button type="button" className="c-btn c-btn--secondary" onClick={() => { setStep('number'); setError(''); setNotice(''); }}>{current ? 'Change' : 'Add phone'}</button>}
+        {!step && <button type="button" className="c-btn c-btn--secondary" data-agent-target="settings.phone" onClick={() => { setStep('number'); setError(''); setNotice(''); }}>{current ? 'Change' : 'Add phone'}</button>}
       </div>
       {step === 'number' && (
         <form className="settings-phone-form" onSubmit={sendCode} noValidate>

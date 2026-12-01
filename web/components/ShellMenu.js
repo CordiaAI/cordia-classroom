@@ -88,10 +88,10 @@ export default function ShellMenu({ open, onClose, anchorRef, side = 'left', lab
           const className = item.meta ? 'has-meta' : undefined;
           const current = item.current ? 'page' : undefined;
           return item.href ? (
-            <Link key={item.key} href={item.href} role="menuitem" tabIndex={-1} className={className} aria-current={current}
+            <Link key={item.key} href={item.href} role="menuitem" tabIndex={-1} className={className} aria-current={current} data-agent-target={item.target}
               onClick={() => { onClose(false); item.onSelect?.(); }}>{body}</Link>
           ) : (
-            <button key={item.key} type="button" role="menuitem" tabIndex={-1} className={className} aria-current={current}
+            <button key={item.key} type="button" role="menuitem" tabIndex={-1} className={className} aria-current={current} data-agent-target={item.target}
               onClick={() => { onClose(true); item.onSelect?.(); }}>{body}</button>
           );
         })}

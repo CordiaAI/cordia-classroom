@@ -46,15 +46,23 @@ def create_practice_set(body: PracticeRequest, request: Request, authorization: 
     """Generate ten practice problems from a guide or uploaded text."""
     user_id = get_user_id(authorization)
     if body.guide_id:
-        guide = _owned_guide(body.guide_id, user_id, "id,title,study_guide,notes,external_source_id,created_at")
-        notes = html_to_text(without_import_lines(guide.get("notes") or "", guide))
-        content = "\n\n".join(filter(None, [notes, guide.get("study_guide") or ""]))
-        title = guide.get("title") or "Study Guide"
-        source = {"type": "study_guide", "id": guide["id"], "title": title}
-    else:
-        content = body.content or ""
-        title = (body.title or "").strip() or "Uploaded study material"
-        source = {"type": "upload", "title": title}
+        return practice_set_for_guide(user_id, body.guide_id)
+    return _practice_set(user_id, body.content or "", (body.title or "").strip() or "Uploaded study material", None)
+
+
+def practice_set_for_guide(user_id: str, guide_id: str) -> dict:
+    """The board's set for one of the caller's own guides, built, verified and saved as its practice_state (replacing
+    any earlier set). Also the Tutor's Practice button (routers/chat._run_tool), so the board opens ready."""
+    guide = _owned_guide(guide_id, user_id, "id,title,study_guide,notes,external_source_id,created_at")
+    notes = html_to_text(without_import_lines(guide.get("notes") or "", guide))
+    content = "\n\n".join(filter(None, [notes, guide.get("study_guide") or ""]))
+    title = guide.get("title") or "Study Guide"
+    return _practice_set(user_id, content, title, {"type": "study_guide", "id": guide["id"], "title": title})
+
+
+def _practice_set(user_id: str, content: str, title: str, source) -> dict:
+    guide_id = (source or {}).get("id")
+    source = source or {"type": "upload", "title": title}
     content = content[:MAX_CONTENT_LENGTH]
     if not content.strip():
         raise HTTPException(status_code=400, detail="Add a study guide or upload readable study material first.")
@@ -77,9 +85,9 @@ def create_practice_set(body: PracticeRequest, request: Request, authorization: 
         "truth_note": practice.get("truth_note"),
         "problems": problems,
     }
-    if body.guide_id:
+    if guide_id:
         # A new set replaces the guide's saved set and clears its progress.
-        _save_practice_state(source["id"], user_id, {**practice_set, "progress": {}})
+        _save_practice_state(guide_id, user_id, {**practice_set, "progress": {}})
     return practice_set
 
 

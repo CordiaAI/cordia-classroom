@@ -16,7 +16,7 @@ import useSessionTracker from '../../lib/useSessionTracker';
 import StudyAidPanel from '../../components/StudyAidPanel';
 import StudyDocument from '../../components/StudyDocument';
 import OutlineEditor from '../../components/OutlineEditor';
-import { fileNamesOnly, makesStudySetOnOpen, needsStudySet } from '../../lib/studySet.mjs';
+import { fileNamesOnly, isPracticeSet, makesStudySetOnOpen, needsStudySet } from '../../lib/studySet.mjs';
 import { makeStudySet as makeStudySetFor } from '../../lib/autoStudySet';
 import { classLabel } from '../../lib/classLabel';
 import Menu from '../../components/Menu';
@@ -531,6 +531,8 @@ export default function GuidePage() {
   // Imported notes get their questions on their own (above); their study tabs open straight away
   // and wait on that same request.
   const autoSet = makesStudySetOnOpen(guide);
+  // A practice set the Tutor made: its Practice board opens straight away; nothing is made on open.
+  const practiceOnly = isPracticeSet(guide);
   // In the pane the guide's title sits under the pane's own heading.
   const TitleTag = pane ? 'h3' : 'h1';
   const tabs = [
@@ -539,7 +541,7 @@ export default function GuidePage() {
     { key: 'learn', label: 'Learn', icon: GraduationCap, href: '/learn/' + id, spot: 'learn-pill', needsCards: true },
     { key: 'flashcards', label: 'Flashcards', icon: Layers, href: '/flashcards/study?guideId=' + id, count: hasMaterial ? cardCount : undefined, spot: 'cards-pill', event: 'cards-opened', needsCards: true },
     ...(quizStep ? [{ key: 'quiz', label: 'Quiz', icon: Brain, href: '/quiz/' + id, spot: 'quiz-pill', needsCards: true }] : []),
-    { key: 'practice', label: 'Practice', icon: PencilRuler, href: '/practice/' + id, needsCards: true },
+    { key: 'practice', label: 'Practice', icon: PencilRuler, href: '/practice/' + id, needsCards: !practiceOnly },
     ...(nursing ? [{ key: 'nclex', label: 'NCLEX', icon: Stethoscope, href: '/nclex/' + id }] : []),
   ];
 
@@ -548,22 +550,23 @@ export default function GuidePage() {
     <article className={'c-page guide' + (pane ? ' is-in-pane' : '')}>
       {!pane && <Head><title>{pageTitle(guide.title)}</title></Head>}
       <header className="guide-head">
-        {!pane && <button type="button" className="c-icon-btn" onClick={() => (window.history.length > 1 ? router.back() : router.push('/library'))} aria-label="Back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>}
+        {!pane && <button type="button" className="c-icon-btn" onClick={() => (window.history.length > 1 ? router.back() : router.push('/library'))} aria-label="Back" data-agent-target="guide.back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>}
         {renaming !== null ? (
           <form className="guide-rename" onSubmit={saveTitle}>
             <input className="c-input guide-title-input" value={renaming} onChange={event => setRenaming(event.target.value)} onBlur={saveTitle} onKeyDown={event => { if (event.key === 'Escape') setRenaming(null); }} aria-label="Guide title" autoFocus />
           </form>
         ) : (
           <TitleTag className="c-title guide-title">
-            <button type="button" className="guide-title-btn" onClick={() => setRenaming(guide.title)}>{guide.title}</button>
-            <button type="button" className="c-icon-btn guide-rename-btn" onClick={() => setRenaming(guide.title)} aria-label="Rename guide"><Pencil size={18} strokeWidth={1.75} aria-hidden="true" /></button>
+            <button type="button" className="guide-title-btn" onClick={() => setRenaming(guide.title)} data-agent-target="guide.title">{guide.title}</button>
+            <button type="button" className="c-icon-btn guide-rename-btn" onClick={() => setRenaming(guide.title)} aria-label="Rename guide" data-agent-target="guide.rename"><Pencil size={18} strokeWidth={1.75} aria-hidden="true" /></button>
           </TitleTag>
         )}
-        <button type="button" className={'c-icon-btn c-star' + (guide.is_bookmarked ? ' guide-starred' : '')} onClick={toggleStar} aria-pressed={Boolean(guide.is_bookmarked)} aria-label={guide.is_bookmarked ? 'Unstar' : 'Star'}>
+        <button type="button" className={'c-icon-btn c-star' + (guide.is_bookmarked ? ' guide-starred' : '')} onClick={toggleStar} data-agent-target="guide.star" aria-pressed={Boolean(guide.is_bookmarked)} aria-label={guide.is_bookmarked ? 'Unstar' : 'Star'}>
           <Star size={20} strokeWidth={1.75} aria-hidden="true" fill={guide.is_bookmarked ? 'currentColor' : 'none'} />
         </button>
         <Menu
           label="Guide actions"
+          target="guide.actions"
           items={[
             { label: 'Edit', icon: SquarePen, onSelect: () => router.push('/create?editGuideId=' + id) },
             ...(CLASSROOMS_ON ? [{ label: 'Add to classroom', icon: Layers, onSelect: () => setSharingToRoom(true) }] : []),
@@ -596,10 +599,10 @@ export default function GuidePage() {
                 onSelect: () => restoreSet(backup),
               })),
             }] : []),
-            { label: 'Delete', icon: Trash2, danger: true, onSelect: () => setConfirmDelete(true) },
+            { label: 'Delete', icon: Trash2, danger: true, wait: 'wait.delete', onSelect: () => setConfirmDelete(true) },
           ]}
         />
-        <Link href={'/session?guideId=' + id} className="c-btn c-btn--primary guide-study-now"><Play size={20} strokeWidth={1.75} aria-hidden="true" />Study now</Link>
+        <Link href={'/session?guideId=' + id} className="c-btn c-btn--primary guide-study-now" data-agent-target="guide.study-now"><Play size={20} strokeWidth={1.75} aria-hidden="true" />Study now</Link>
       </header>
       {printing && <PrintQuizSheet guideId={id} onClose={() => setPrinting(false)} />}
       {guide.origin === 'mcp' && <p className="c-meta guide-origin">Added from {guide.origin_client || 'a connected AI app'}</p>}
@@ -644,13 +647,13 @@ export default function GuidePage() {
 
       <div className="guide-tabs-row">
         <nav className="c-pills" aria-label="Study this guide">
-          {tabs.map(tab => {
+          {tabs.filter(tab => !(practiceOnly && !hasMaterial && ['learn', 'flashcards', 'quiz'].includes(tab.key))).map(tab => {
             const content = <><tab.icon size={20} strokeWidth={1.75} aria-hidden="true" />{tab.label}{tab.count !== undefined && <span className="c-meta">{tab.count}</span>}</>;
             if (tab.view) return <span key={tab.key} className="c-pill" aria-current="page">{content}</span>;
             if (tab.needsCards && !hasMaterial && !(autoSet && tab.key !== 'practice')) {
               const busy = opening === tab.key;
               return (
-                <button key={tab.key} type="button" className={'c-pill' + (busy ? ' is-making' : '')} data-spot={tab.spot} disabled={Boolean(making)} aria-busy={busy} title={autoSet ? 'Ready once the questions are made' : 'Makes flashcards and a quiz from your notes first'}
+                <button key={tab.key} type="button" className={'c-pill' + (busy ? ' is-making' : '')} data-spot={tab.spot} data-agent-target={'guide.tab.' + tab.key} disabled={Boolean(making)} aria-busy={busy} title={autoSet ? 'Ready once the questions are made' : 'Makes flashcards and a quiz from your notes first'}
                   onClick={async () => {
                     setOpening(tab.key);
                     const made = await makeStudySet();
@@ -662,11 +665,18 @@ export default function GuidePage() {
               );
             }
             // Beside the chat, Learn, Flashcards, Quiz and Practice open in the pane; NCLEX opens its page.
-            if (pane && PANE_TABS.includes(tab.key)) return <PaneLink key={tab.key} className="c-pill" href={tab.href} tool={tab.key} data-spot={tab.spot} onClick={tab.event ? () => walkthroughEvent(tab.event) : undefined}>{content}</PaneLink>;
-            return <Link key={tab.key} className="c-pill" href={tab.href} data-spot={tab.spot} onClick={tab.event ? () => walkthroughEvent(tab.event) : undefined}>{content}</Link>;
+            if (pane && PANE_TABS.includes(tab.key)) return <PaneLink key={tab.key} className="c-pill" href={tab.href} tool={tab.key} data-spot={tab.spot} data-agent-target={'guide.tab.' + tab.key} onClick={tab.event ? () => walkthroughEvent(tab.event) : undefined}>{content}</PaneLink>;
+            return <Link key={tab.key} className="c-pill" href={tab.href} data-spot={tab.spot} data-agent-target={'guide.tab.' + tab.key} onClick={tab.event ? () => walkthroughEvent(tab.event) : undefined}>{content}</Link>;
           })}
         </nav>
       </div>
+      {practiceOnly && !hasMaterial && (
+        <p className="c-meta guide-practice-only">
+          Practice problems the Tutor made{guide.source_title ? ` from ${guide.source_title}` : ''}.
+          {pane ? <PaneLink className="c-btn c-btn--secondary c-btn--sm" href={'/practice/' + id} tool="practice">Open Practice</PaneLink>
+            : <Link className="c-btn c-btn--secondary c-btn--sm" href={'/practice/' + id}>Open Practice</Link>}
+        </p>
+      )}
       {making === 'cards' && (autoSet
         ? <p className="guide-making guide-auto-set" role="status"><CordiaLoader size={20} label="" />Making questions from your notes… Learn and Flashcards are ready to open; they start when this finishes.</p>
         : <p className="c-meta guide-making" role="status">Making flashcards and a quiz from your notes. This takes about a minute; it opens when it's ready.</p>)}
@@ -678,8 +688,8 @@ export default function GuidePage() {
       )}
 
       {hasMaterial && <SegmentedControl kind="tabs" label="Outline view" className="guide-view">
-        <button type="button" role="tab" aria-selected={view === 'outline'} className={view === 'outline' ? 'is-active' : ''} onClick={() => setView('outline')}>Outline</button>
-        <button type="button" role="tab" aria-selected={view === 'pages'} className={view === 'pages' ? 'is-active' : ''} onClick={() => setView('pages')}>By page</button>
+        <button type="button" role="tab" aria-selected={view === 'outline'} className={view === 'outline' ? 'is-active' : ''} onClick={() => setView('outline')} data-agent-target="guide.view.outline">Outline</button>
+        <button type="button" role="tab" aria-selected={view === 'pages'} className={view === 'pages' ? 'is-active' : ''} onClick={() => setView('pages')} data-agent-target="guide.view.pages">By page</button>
       </SegmentedControl>}
 
       {view === 'outline' || !hasMaterial ? (
@@ -748,6 +758,7 @@ export default function GuidePage() {
         .guide-nclex { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 16px; border-radius: var(--r-row); background: var(--olive-tint); font: 600 0.9375rem/1.4 var(--font-sans); }
         .guide-nclex :global(.lucide) { color: var(--olive-ink); flex: 0 0 auto; }
         .guide-making { margin: -4px 0 0; }
+        .guide-practice-only { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin: -4px 0 0; }
         .guide-auto-set { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font: 600 0.9375rem/1.4 var(--font-sans); color: var(--ink); }
         .guide-auto-set.is-error { color: var(--error); }
         .guide-tabs-row :global(.c-pill.is-making) { opacity: 1; color: var(--ink); }
