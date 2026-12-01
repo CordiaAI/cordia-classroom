@@ -767,11 +767,11 @@ def _run_tool(body: ChatRequest, user_id: str, question: str, request: ToolReque
             quiz._load_quiz(get_supabase(), guide["id"], user_id)
             opened = open_tool(opens, guide, when, today, source.source)
             return opened.model_copy(update={"answer": f"{line}\n\n{opened.answer}"})
-        # Flashcards on a guide with no pairs at all (notes only): its study guide and cards, built once on that same
-        # guide, never a new one (Jude, F6b round 4 part 2).
-        if opens == "flashcards":
+        # Flashcards, Learn or Quiz on a guide with no pairs at all (notes only): its study guide, cards and (for Learn
+        # and Quiz) saved questions, built once on that same guide, never a new one (Jude, F6b round 4 parts 2 and 3).
+        if opens in {"flashcards", "learn", "quiz"}:
             _check_picked_class(user_id, body)
-            return _build_on_guide(user_id, source, guide, line, when, today)
+            return _build_on_guide(user_id, source, guide, line, when, today, opens)
     _check_picked_class(user_id, body)
     # A double send or a second tab: the set made from this material moments ago opens instead (round 4, L4: any tool).
     recent = _recent_build(user_id, source, f"{source.title} — {GUIDE_KINDS[kind][0]}")
@@ -817,17 +817,39 @@ def _practice_from_material(user_id: str, source: Material, class_id: Optional[s
     return opened.model_copy(update={"answer": f"{line}\n\n{opened.answer}"})
 
 
-def _build_on_guide(user_id: str, source: Material, guide: dict, line: str, when: Optional[date], today: date) -> ChatResponse:
-    """A study guide and its cards made from a notes-only guide's own notes and saved on that same guide (counted as one
-    guide build), then Flashcards opens on it."""
+def _build_on_guide(user_id: str, source: Material, guide: dict, line: str, when: Optional[date], today: date,
+                    opens: str = "flashcards") -> ChatResponse:
+    """A study guide and its cards made from a notes-only guide's own notes and saved on that same guide, the caller's
+    own row (counted as one guide build, as a new guide's build was); for Learn and Quiz its questions too
+    (routers/quiz._load_quiz, as a new guide's warmup made them). Its notes are never touched. Then the tool opens on
+    that same guide. A failed build leaves the guide as it was and says why."""
     require(user_id, "guide")
     tutor_status.note_step(line)
-    study_guide, cards = GUIDE_KINDS["guide"][2](user_id, source, "")
-    get_supabase().table("study_guides").update({"study_guide": study_guide, "flashcards": cards}) \
-        .eq("id", guide["id"]).eq("user_id", user_id).execute()
+    rows = get_supabase().table("study_guides")
+    try:
+        study_guide, cards = GUIDE_KINDS["guide"][2](user_id, source, "")
+    except HTTPException as error:
+        if error.status_code in {402, 403, 429}:  # a plan limit: the client shows the upgrade, as for any build
+            raise
+        return ChatResponse(answer=f"I couldn't make {OPEN_MAKES[opens]} from {source.title}: {error.detail}", action="build_failed",
+                            source=source.source)
+    # What is on the row now, to put back if the questions fail; cards the student already has are kept.
+    current = _readiness(user_id, guide["id"])
+    before = {"study_guide": current.get("study_guide") or "", "flashcards": current.get("flashcards") or []}
+    built = {"study_guide": study_guide, **({} if before["flashcards"] else {"flashcards": cards})}
+    rows.update(built).eq("id", guide["id"]).eq("user_id", user_id).execute()
+    if opens in {"learn", "quiz"}:
+        try:
+            quiz._load_quiz(get_supabase(), guide["id"], user_id)
+        except Exception as error:  # the questions failed: the guide goes back to exactly what it was
+            get_supabase().table("study_guides").update(before).eq("id", guide["id"]).eq("user_id", user_id).execute()
+            reason = error.detail if isinstance(error, HTTPException) else "its questions could not be made. Try again."
+            return ChatResponse(answer=f"I couldn't make {OPEN_MAKES[opens]} from {source.title}: {reason}", action="build_failed",
+                                source=source.source)
     record(user_id, "guide")
-    start_quiz_warmup({**guide, "study_guide": study_guide}, user_id)
-    opened = open_tool("flashcards", guide, when, today, source.source)
+    if opens == "flashcards":
+        start_quiz_warmup({**guide, "study_guide": study_guide}, user_id)
+    opened = open_tool(opens, guide, when, today, source.source)
     return opened.model_copy(update={"answer": f"{line}\n\n{opened.answer}"})
 
 

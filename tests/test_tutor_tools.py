@@ -267,13 +267,21 @@ class RouteTests(unittest.TestCase):
 
     def test_a_tool_the_selected_guide_cannot_open_yet_is_one_button_and_the_press_builds_once_and_opens_it(self, *_, guide=PHARM):
         # Side B: opening would need a generation (a notes-only guide): one button naming the build and the guide;
-        # nothing is built until it is pressed; the press builds once and opens the tool in the pane.
-        cases = [("set up Learn for it", "build_guide", "learn", "Make a Learn set from Pharm notes", f"/learn/"),
-                 ("quiz me on this", "build_guide", "quiz", "Make a quiz from Pharm notes", "/quiz/"),
-                 ("give me practice problems on this", "practice", "practice", "Make practice problems from Pharm notes", None),
-                 ("make me flashcards for this", "build_guide", "flashcards", "Make flashcards from Pharm notes", "/flashcards/study?guideId=")]
+        # nothing is built until it is pressed; the press builds once ON THAT SAME GUIDE (never a new one: Jude, round 4
+        # parts 2 and 3) and opens the tool on it in the pane; a second press builds nothing.
+        cases = [("set up Learn for it", "build_guide", "learn", "Make a Learn set from Pharm notes", f"/learn/{guide}"),
+                 ("quiz me on this", "build_guide", "quiz", "Make a quiz from Pharm notes", f"/quiz/{guide}"),
+                 ("give me practice problems on this", "practice", "practice", "Make practice problems from Pharm notes", f"/practice/{guide}"),
+                 ("make me flashcards for this", "build_guide", "flashcards", "Make flashcards from Pharm notes", f"/flashcards/study?guideId={guide}")]
+        notes = self.row(guide)["notes"]
         for question, tool, opened, label, href in cases:
             with self.subTest(tool=opened):
+                row = self.row(guide)
+                for key in ("quiz_questions", "flashcards", "practice_state"):
+                    row.pop(key, None)
+                row["study_guide"] = ""
+                self.quiz_made.clear()
+                self.practice_model.reset_mock()
                 before = self.guides()
                 offer = self.in_session(question, MagicMock(return_value=ToolRequest(tool, {"topic": ""})), guide_id=guide)
                 self.assertEqual(self.guides(), before)
@@ -284,43 +292,88 @@ class RouteTests(unittest.TestCase):
                 if opened != "practice":
                     button["open"] = opened
                 self.assertEqual(offer["study_plan"]["actions"], [button])
-                # The press: the offer's tool, the tool it opens and the same guide.
-                body = self.in_session(label, MagicMock(side_effect=AssertionError("a press never asks the model")), tool=tool,
-                                       guide_id=guide, material_hash=offer["study_plan"]["actions"][0]["material"]["hash"],
-                                       **({"open_tool": opened} if opened != "practice" else {}))
-                if opened == "practice":
-                    # The board's own set of ten, saved on the guide itself; Practice opens on it ready (round 4, M3).
-                    self.assertEqual(self.guides(), before)
-                    self.assertEqual(len(self.row(guide)["practice_state"]["problems"]), 10)
-                    self.assertTrue(chat.guide_opens(ME, guide, "practice"))
-                    self.assertEqual(body["pane"], {"tool": "practice", "guide_id": guide, "title": "Pharm notes", "class_id": "folder-9"})
-                    self.assertTrue(body["answer"].startswith("Making practice problems from Pharm notes. Starting now.\n\nOpening Practice"))
-                    # Pressed again (another chat): it opens, nothing is made twice (L4).
-                    again = self.in_session(label, MagicMock(), tool=tool, guide_id=guide)
-                    self.assertEqual(self.practice_model.call_count, 1)
-                    self.assertEqual(again["pane"], body["pane"])
-                    continue
-                if opened == "flashcards":
-                    # Built on that same guide (its study guide and cards), never a new one (round 4 part 2).
-                    self.assertEqual(self.guides(), before)
-                    self.assertTrue(self.row(guide)["flashcards"])
-                    self.assertEqual(body["pane"], {"tool": "flashcards", "guide_id": guide, "title": "Pharm notes", "class_id": "folder-9"})
-                    self.assertEqual(body["link"]["href"], f"/flashcards/study?guideId={guide}")
-                    with patch.dict(chat.GUIDE_KINDS, {"guide": ("Study Guide", "Study guide", MagicMock(side_effect=AssertionError("built twice")))}):
-                        again = self.in_session(label, MagicMock(), tool=tool, guide_id=guide, open_tool="flashcards")
-                    self.assertEqual((self.guides(), again["pane"]), (before, body["pane"]))
-                    continue
-                self.assertEqual(self.guides(), before + 1)
-                made = self.db.rows("study_guides")[-1]
-                self.assertEqual((made["source_guide_id"], made["user_id"], made["folder_id"]), (guide, ME, "folder-9"))
-                self.assertEqual(body["pane"], {"tool": opened, "guide_id": made["id"], "title": made["title"], "class_id": "folder-9"})
-                if href:
-                    self.assertTrue(body["link"]["href"].startswith(href + made["id"]), body["link"])
+                press = {"tool": tool, "guide_id": guide, "material_hash": offer["study_plan"]["actions"][0]["material"]["hash"],
+                         **({"open_tool": opened} if opened != "practice" else {})}
+                body = self.in_session(label, MagicMock(side_effect=AssertionError("a press never asks the model")), **press)
+                self.assertEqual(self.guides(), before, "built on the guide the button names, never a new one")
+                self.assertEqual(self.row(guide)["notes"], notes, "the student's notes are kept")
+                self.assertTrue(chat.guide_opens(ME, guide, opened))
+                self.assertEqual(body["pane"], {"tool": opened, "guide_id": guide, "title": "Pharm notes", "class_id": "folder-9"})
+                self.assertTrue(body["link"]["href"].startswith(href), body["link"])
                 self.assertTrue(body["answer"].startswith(f"Making {chat.OPEN_MAKES[opened]} from Pharm notes. Starting now.\n\n"))
-                made["created_at"] = "2000-01-01T00:00:00+00:00"  # long ago: the next build is new
+                spent = (self.practice_model.call_count, list(self.quiz_made), self.row(guide).get("study_guide"))
+                # Pressed again (another chat): it opens; nothing more is built or spent.
+                with patch.dict(chat.GUIDE_KINDS, {"guide": ("Study Guide", "Study guide", MagicMock(side_effect=AssertionError("built twice")))}):
+                    again = self.in_session(label, MagicMock(), **press)
+                self.assertEqual(self.guides(), before)
+                self.assertEqual((self.practice_model.call_count, list(self.quiz_made), self.row(guide).get("study_guide")), spent)
+                self.assertEqual(again["pane"], body["pane"])
         # A guide with questions but no quiz or practice set: those are offered (its pairs are its flashcards).
         body = self.in_session("quiz me", MagicMock(return_value=ToolRequest("build_guide", {"topic": ""})), guide_id=CARDIO)
         self.assertEqual(body["study_plan"]["actions"][0]["label"], "Make a quiz from Cardiac: Heart Failure")
+
+    def test_learn_or_quiz_pressed_on_a_notes_only_guide_builds_its_questions_onto_that_same_guide(self, *_):
+        # Jude, round 4 part 3: a press builds on the guide its button names, never a new guide.
+        for opened, label, href in (("learn", "Make a Learn set from Pharm notes", f"/learn/{PHARM}"),
+                                    ("quiz", "Make a quiz from Pharm notes", f"/quiz/{PHARM}")):
+            with self.subTest(tool=opened):
+                row = self.row(PHARM)
+                row.pop("quiz_questions", None)
+                row.pop("flashcards", None)
+                row["study_guide"] = ""
+                self.quiz_made.clear()
+                notes, before = row["notes"], self.guides()
+                button = self.offered("quiz me on this" if opened == "quiz" else "set up Learn for it", guide_id=PHARM)
+                body = self.in_session(label, MagicMock(), tool="build_guide", open_tool=opened, guide_id=PHARM,
+                                       material_hash=button["material"]["hash"])
+                self.assertEqual(self.guides(), before)
+                self.assertEqual(self.quiz_made, [PHARM], "the questions were made on the original guide")
+                self.assertEqual(self.row(PHARM)["notes"], notes)
+                self.assertTrue(self.row(PHARM)["quiz_questions"])
+                self.assertEqual(self.row(PHARM)["study_guide"], BUILT[0])
+                self.assertTrue(body["link"]["href"].startswith(href))
+                self.assertEqual(body["pane"]["guide_id"], PHARM)
+                self.assertTrue(chat.guide_opens(ME, PHARM, opened))
+
+    def test_a_failed_build_on_a_notes_only_guide_changes_nothing_and_says_why(self, *_):
+        for opened, failure in (("learn", "study guide"), ("quiz", "questions")):
+            with self.subTest(tool=opened, failing=failure):
+                row = self.row(PHARM)
+                for key in ("quiz_questions", "flashcards"):
+                    row.pop(key, None)
+                row["study_guide"] = ""
+                kept = dict(row)
+                before = self.guides()
+                button = self.offered("quiz me" if opened == "quiz" else "set up Learn for it", guide_id=PHARM)
+                broken_guide = MagicMock(side_effect=chat.HTTPException(status_code=502, detail="Cordia could not build a complete guide from this material"))
+                broken_quiz = MagicMock(side_effect=chat.HTTPException(status_code=400, detail="No Q&A pairs found in study guide"))
+                with patch.dict(chat.GUIDE_KINDS, {"guide": ("Study Guide", "Study guide", broken_guide if failure == "study guide" else (lambda *_: BUILT))}), \
+                     patch("routers.chat.quiz._load_quiz", broken_quiz if failure == "questions" else self.load_quiz), \
+                     patch("routers.chat.record") as counted:
+                    body = self.in_session("Make it", MagicMock(), tool="build_guide", open_tool=opened, guide_id=PHARM,
+                                           material_hash=button["material"]["hash"])
+                self.assertEqual(body["action"], "build_failed")
+                self.assertIn("could not" if failure == "study guide" else "No Q&A pairs", body["answer"])
+                self.assertEqual({key: self.row(PHARM).get(key) for key in kept}, kept, "the guide is exactly as it was")
+                self.assertNotIn("quiz_questions", self.row(PHARM))
+                self.assertEqual(self.guides(), before)
+                counted.assert_not_called()
+
+    def test_another_students_guide_can_never_be_built_on(self, *_):
+        for opened in ("learn", "quiz", "flashcards"):
+            self.assertEqual(self.press("build_guide", guide_id=THEIRS, open_tool=opened, status=404)["detail"], "Guide not found")
+        self.assertEqual(self.press("practice", guide_id=THEIRS, status=404)["detail"], "Guide not found")
+        self.assertEqual(self.row(THEIRS)["study_guide"], "Q1: Duty?\nA1: Care.")
+        self.assertNotIn("quiz_questions", self.row(THEIRS))
+
+    def test_a_press_on_a_selected_guide_never_changes_the_number_of_guides(self, *_):
+        # Every tool, on every kind of guide (everything, pairs only, notes only): the guide count never moves.
+        for guide in (GUIDE, CARDIO, PHARM):
+            for tool, opened in (("build_guide", "learn"), ("build_guide", "quiz"), ("build_guide", "flashcards"), ("practice", "practice")):
+                with self.subTest(guide=guide, tool=opened):
+                    before = self.guides()
+                    self.press(tool, guide_id=guide, **({"open_tool": opened} if tool == "build_guide" else {}))
+                    self.assertEqual(self.guides(), before)
 
     def test_learn_or_quiz_pressed_on_a_guide_without_its_saved_quiz_makes_that_quiz_on_the_same_guide(self, *_):
         # Review F6b round 4, M2: CARDIO has its questions but no saved quiz. The button names the build and the guide;
