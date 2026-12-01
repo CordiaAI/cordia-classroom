@@ -567,10 +567,10 @@ def _clip(text, limit: int) -> str:
     return (cut.rsplit(" ", 1)[0] if " " in cut else cut).rstrip(" .,;:") + "…"
 
 
-def confirm_line(kind: str, source_title: str) -> str:
+def confirm_line(kind: str, source_title: str, what: str = "") -> str:
     """The one line a build starts with, so nothing is ever built silently. It names the material the set is really
-    built from, never a topic."""
-    line = f"Making {TOOL_WHAT[kind]} from {_clip(source_title, CONFIRM_TITLE_CHARS) or 'your material'}"
+    built from, never a topic; `what`, when given, is what the offer said it makes (flashcards, a quiz)."""
+    line = f"Making {what or TOOL_WHAT[kind]} from {_clip(source_title, CONFIRM_TITLE_CHARS) or 'your material'}"
     return f"{line} Starting now." if line.endswith("…") else f"{line}. Starting now."
 
 
@@ -713,7 +713,7 @@ def _run_tool(body: ChatRequest, user_id: str, question: str, request: ToolReque
     recent = _recent_build(user_id, source, f"{source.title} — {GUIDE_KINDS[kind][0]}") if kind == "guide" else None
     if recent:
         return open_tool(opens, recent, when, today, source.source)
-    line = confirm_line(kind, source.title)
+    line = confirm_line(kind, source.title, OPEN_MAKES[opens])
     made = _create_guide(user_id, source, class_id, kind, step=line)
     if kind == "guide" and turn:
         opened = open_tool(opens, made.guide, when, today, source.source)

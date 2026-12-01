@@ -263,7 +263,7 @@ class RouteTests(unittest.TestCase):
                 self.assertEqual(body["pane"], {"tool": opened, "guide_id": made["id"], "title": made["title"], "class_id": "folder-9"})
                 if href:
                     self.assertTrue(body["link"]["href"].startswith(href + made["id"]), body["link"])
-                self.assertTrue(body["answer"].startswith("Making "))
+                self.assertTrue(body["answer"].startswith(f"Making {chat.OPEN_MAKES[opened]} from Pharm notes. Starting now.\n\n"))
                 made["created_at"] = "2000-01-01T00:00:00+00:00"  # long ago: the next build is new
         # A guide with questions but no cards or practice set: those two are offered, Learn and Quiz open.
         body = self.in_session("make flashcards", MagicMock(return_value=ToolRequest("build_guide", {"topic": ""})), guide_id=CARDIO)

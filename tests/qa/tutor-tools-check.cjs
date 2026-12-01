@@ -1,6 +1,8 @@
 // The Tutor's tools and grounding (feedback F6b) against a local build, mocked API:
 //  - a build says what it is making in one line, shown while it builds and as the reply's first line;
 //  - a study plan's "Build the Learn set" sends its tool, so it never depends on the model;
+//  - the Tutor never builds on its own (review round 3, option b): a request for a set is offered as one button naming
+//    the tool and the material, which sends the tool with that material; with nothing selected, a line and no button;
 //  - a general answer comes back at once, and the "unchecked" line lands under it after the check, only when the
 //    check found claims; a failed or empty check shows nothing.
 // Light and dark at 1440 x 900 and 390 x 844.   BASE=http://localhost:3128 SHOTS=/tmp/shots node tests/qa/tutor-tools-check.cjs
@@ -11,9 +13,17 @@ const { install, createState, TOKEN, USER } = require('./mock-api.cjs');
 
 const BASE = process.env.BASE || 'http://localhost:3128';
 const SHOTS = process.env.SHOTS || '';
-// The longest line the backend sends (routers/chat.confirm_line: a 60-character material title and focus, cut between words).
-const CONFIRM = 'Making practice problems from Week 7 lecture notes on the cardiovascular system, heart…, '
-  + 'focused on heart failure, digoxin, diuretics, ACE inhibitors, beta… Starting now.';
+// The longest line the backend sends (routers/chat.confirm_line: a 60-character material title, cut between words).
+const CONFIRM = 'Making practice problems from Week 7 lecture notes on the cardiovascular system, heart… Starting now.';
+// A guide selected in the chat (Jude, F6b round 3): Cell Biology Basics has its questions, so Learn opens on it at
+// once in T6's pane; Pledge Test is offered as one button that makes flashcards, then opens them after the press.
+const READY = 'a0000000-0000-4000-8000-000000000002';
+const NOTES_ONLY = 'a0000000-0000-4000-8000-000000000001';
+const MADE = 'a0000000-0000-4000-8000-000000000011';
+const FLASH_OFFER = 'Make flashcards from Pledge Test';
+// The Tutor's offer (routers/chat.tool_reply) for the mock's note, and the line when nothing is selected.
+const OFFER = 'Make a Learn set from Lecture notes';
+const PICK = "Pick a guide in the picker above, and I'll make a Learn set from it.";
 const GENERAL = { type: 'general', title: 'General knowledge, not your study material' };
 const results = [];
 const expect = (condition, message) => { if (!condition) throw new Error(message); };
@@ -28,6 +38,34 @@ function reply(body) {
   if (/practice problems/i.test(body.question)) {
     return { action: 'created_guide', answer: `${CONFIRM}\n\nCreated Cardiac: Heart Failure — Practice Problems in the same class.`,
       guide: { id: 'a0000000-0000-4000-8000-000000000009', title: 'Cardiac: Heart Failure — Practice Problems', folder_id: null } };
+  }
+  if (/flashcards on mitochondria/i.test(body.question)) {
+    return { action: 'offer_tool', answer: 'I can do that. Press the button to start.', source: { type: 'smartnote', id: 'n1', title: 'Lecture notes' },
+      study_plan: { guide: null, test_date: null, exam: null,
+        actions: [{ kind: 'build', label: OFFER, prompt: OFFER, tool: 'build_guide', material: { key: 'note', id: 'n1' } }] } };
+  }
+  if (/flashcards on the baroque/i.test(body.question)) return { action: 'needs_material', answer: PICK };
+  if (/set up learn for this/i.test(body.question)) {
+    return { action: 'navigate', answer: 'Opening Learn for Cell Biology Basics. It starts with a short check-in quiz.',
+      link: { href: `/learn/${READY}?checkin=1`, label: 'Learn for Cell Biology Basics' },
+      pane: { tool: 'learn', guide_id: READY, title: 'Cell Biology Basics', class_id: null },
+      guide: { id: READY, title: 'Cell Biology Basics', folder_id: null } };
+  }
+  if (/flashcards for pledge/i.test(body.question)) {
+    return { action: 'offer_tool', answer: 'I can do that. Press the button to start.', source: { type: 'study_guide', id: NOTES_ONLY, title: 'Pledge Test' },
+      study_plan: { guide: null, test_date: null, exam: null, actions: [{ kind: 'build', label: FLASH_OFFER, prompt: FLASH_OFFER, tool: 'build_guide',
+        open: 'flashcards', material: { key: 'guide', id: NOTES_ONLY } }] } };
+  }
+  if (body.tool === 'build_guide' && body.open_tool === 'flashcards') {
+    return { action: 'navigate', answer: 'Making flashcards from Pledge Test. Starting now.\n\nOpening Flashcards for Pledge Test — Study Guide.',
+      link: { href: `/flashcards/study?guideId=${MADE}`, label: 'Pledge Test — Study Guide' },
+      pane: { tool: 'flashcards', guide_id: MADE, title: 'Pledge Test — Study Guide', class_id: null },
+      guide: { id: MADE, title: 'Pledge Test — Study Guide', folder_id: null } };
+  }
+  // The press (routers/chat._run_tool): the confirm line, then the set it made.
+  if (body.tool === 'build_guide' && body.note_id) {
+    return { action: 'created_guide', answer: 'Making a Learn set from Lecture notes. Starting now.\n\nCreated Lecture notes — Study Guide in Study Guides.',
+      guide: { id: 'a0000000-0000-4000-8000-000000000010', title: 'Lecture notes — Study Guide', folder_id: null } };
   }
   if (/studying for my/i.test(body.question)) {
     return { action: 'study_plan', answer: "Let's get you ready for your test. I'll turn Lecture notes into a Learn set first, then you can start a short check-in quiz.",
@@ -89,9 +127,42 @@ const noSideScroll = page => page.evaluate(() => document.documentElement.scroll
         await page.waitForSelector('.tutor-thinking', { state: 'detached', timeout: 8000 });
         const first = await page.$$eval('.cordia-tutor-message.ai .cordia-tutor-answer p', items => items[items.length - 2]?.textContent);
         expect(first === CONFIRM, `first line of the reply: ${first}`);
-        expect(await page.locator('.cordia-tutor-guide-link', { hasText: 'Practice Problems' }).count() === 1, 'the set opens from the reply');
+        // T6: the set made is a tool card in the chat (or, without the pane, the reply's guide link).
+        expect(await page.locator('.tool-card, .cordia-tutor-guide-link', { hasText: 'Practice Problems' }).count() === 1, 'the set opens from the reply');
         expect(await noSideScroll(page), 'no sideways scroll');
         await shot(page, `${theme}-${size}-2-built`);
+        expect(problems.length === 0, `page errors ${problems}`);
+        await context.close();
+      });
+
+      await check(`${theme} ${size}: a request for a set is one button naming the tool and the material; pressing it sends both`, async () => {
+        const { page, context, state, problems } = await session(browser, { width, height, theme });
+        await ask(page, 'make flashcards on mitochondria');
+        const button = page.locator('.plan-btn', { hasText: OFFER });
+        await button.waitFor({ timeout: 8000 });
+        expect(await page.locator('.cordia-tutor-message.ai .plan-btn').count() === 1, 'one button');
+        expect(state.chatBodies.length === 1 && !state.chatBodies[0].tool, 'the typed request named no tool and built nothing');
+        // The existing button style (design tokens), a real button the keyboard reaches, inside the screen at 390px.
+        const look = await button.evaluate(node => {
+          const box = node.getBoundingClientRect();
+          return { tag: node.tagName, cls: node.className, tab: node.tabIndex, right: box.right, height: box.height, width: window.innerWidth };
+        });
+        expect(look.tag === 'BUTTON' && /\bc-btn\b/.test(look.cls) && /c-btn--(primary|secondary)/.test(look.cls) && look.tab >= 0, `button: ${JSON.stringify(look)}`);
+        expect(look.right <= look.width, `the button runs off the screen: ${JSON.stringify(look)}`);
+        if (width < 768) expect(look.height >= 44, `tap target ${look.height}px`);
+        expect(await noSideScroll(page), 'no sideways scroll');
+        await shot(page, `${theme}-${size}-0-offer`);
+        // Pressed from the keyboard; it stays disabled while the build runs.
+        state.chatDelay = 2500;
+        await button.focus();
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => document.querySelector('.tutor-thinking'), null, { timeout: 4000 });
+        expect(await button.isDisabled(), 'the button is disabled while the build runs');
+        await page.waitForFunction(() => document.body.textContent.includes('Making a Learn set from Lecture notes'), null, { timeout: 8000 });
+        const sent = state.chatBodies.at(-1);
+        expect(state.chatBodies.length === 2, `one press, one build request (${state.chatBodies.length})`);
+        expect(sent.question === OFFER && sent.tool === 'build_guide' && sent.note_id === 'n1' && !sent.guide_id,
+          `sent ${JSON.stringify({ question: sent.question, tool: sent.tool, note_id: sent.note_id, guide_id: sent.guide_id })}`);
         expect(problems.length === 0, `page errors ${problems}`);
         await context.close();
       });
@@ -126,7 +197,7 @@ const noSideScroll = page => page.evaluate(() => document.documentElement.scroll
     }
     const { page, context, state } = await session(browser, { setup: s => { s.claims = ['Rembrandt']; } });
     await ask(page, 'I need practice problems on heart failure, digoxin and diuretics');
-    await page.waitForSelector('.cordia-tutor-guide-link', { timeout: 8000 });
+    await page.waitForSelector('.tool-card, .cordia-tutor-guide-link', { timeout: 8000 });
     await page.waitForTimeout(800);
     expect(!state.claimChecks, 'a reply that is not a general answer is never checked');
     await context.close();
@@ -143,6 +214,46 @@ const noSideScroll = page => page.evaluate(() => document.documentElement.scroll
     await page.waitForSelector('text=Rembrandt painted it in 1642', { timeout: 8000 });
     await page.waitForTimeout(500);
     expect(await page.locator('.cordia-tutor-unchecked').count() === 1, 'the line is still there');
+    await context.close();
+  });
+
+  await check('a guide that has its questions: Learn opens at once in the pane, no button, nothing built', async () => {
+    const { page, context, state, problems } = await session(browser);
+    await ask(page, 'set up Learn for this');
+    await page.waitForSelector(`[data-pane-card="learn:${READY}"]`, { timeout: 8000 });
+    expect(await page.locator('.cordia-tutor-message.ai .plan-btn').count() === 0, 'no button');
+    expect(state.chatBodies.length === 1 && !state.chatBodies[0].tool, 'one typed message, no tool named');
+    expect(await page.locator(`#tool-pane`).count() === 1 || page.url().includes(`/learn/${READY}`), `Learn opened (${page.url()})`);
+    await shot(page, 'side-a-learn-opened');
+    expect(problems.length === 0, `page errors ${problems}`);
+    await context.close();
+  });
+
+  await check('a guide without flashcards yet: one button naming the build and the guide; the press builds and opens them', async () => {
+    const { page, context, state, problems } = await session(browser);
+    await ask(page, 'make flashcards for Pledge Test');
+    const button = page.locator('.plan-btn', { hasText: FLASH_OFFER });
+    await button.waitFor({ timeout: 8000 });
+    expect(await page.locator('.cordia-tutor-message.ai .plan-btn').count() === 1, 'one button');
+    expect(state.chatBodies.length === 1 && !state.chatBodies[0].tool, 'typed: nothing named a tool');
+    await shot(page, 'side-b-offer');
+    await button.click();
+    await page.waitForSelector(`[data-pane-card="flashcards:${MADE}"]`, { timeout: 8000 });
+    const sent = state.chatBodies.at(-1);
+    expect(state.chatBodies.length === 2 && sent.tool === 'build_guide' && sent.open_tool === 'flashcards' && sent.guide_id === NOTES_ONLY && !sent.note_id,
+      `sent ${JSON.stringify({ tool: sent.tool, open_tool: sent.open_tool, guide_id: sent.guide_id, note_id: sent.note_id })}`);
+    await shot(page, 'side-b-built');
+    expect(problems.length === 0, `page errors ${problems}`);
+    await context.close();
+  });
+
+  await check('with nothing selected: one line to pick a guide, and no button', async () => {
+    const { page, context, state } = await session(browser);
+    await ask(page, 'make flashcards on the Baroque');
+    await page.waitForSelector(`text=${PICK}`, { timeout: 8000 });
+    await page.waitForTimeout(300);
+    expect(await page.locator('.cordia-tutor-message.ai .plan-btn').count() === 0, 'no button');
+    expect(state.chatBodies.every(body => !body.tool), 'nothing named a tool');
     await context.close();
   });
 
