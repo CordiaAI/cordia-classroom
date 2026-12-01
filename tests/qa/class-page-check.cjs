@@ -777,6 +777,178 @@ async function shot(page, name) {
     await context.close();
   });
 
+  // ---- Final round: a failure, the "became final" line and the Undo show together ----
+  const CURVE = 'a0000000-0000-4000-8000-0000000000a4'; // 4.3 How derivatives affect the shape of a graph
+  // A recorder in the page: every 200ms, the stack and whether Undo is on screen and on top. It runs while the
+  // test clicks through menus, so nothing is missed between steps.
+  const startRecorder = page => page.evaluate(() => {
+    const t0 = performance.now();
+    window.__stackLog = [];
+    window.__stackTimer = setInterval(() => {
+      const button = document.querySelector('.cls-toasts [data-toast="undo"] button, .library [data-toast="undo"] button');
+      let undo = false;
+      if (button) { const box = button.getBoundingClientRect(); const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2); undo = box.width > 0 && box.top >= 0 && box.bottom <= innerHeight && (hit === button || button.contains(hit)); }
+      window.__stackLog.push({ at: Math.round(performance.now() - t0), lines: [...document.querySelectorAll('.c-toast-stack > .c-toast')].map(item => [item.dataset.toast, item.querySelector('span')?.textContent.trim()]), undo });
+    }, 200);
+  });
+  const stopRecorder = page => page.evaluate(() => { clearInterval(window.__stackTimer); return window.__stackLog; });
+  // How long `text` was on screen by the samples: from the first sample with it to the last, with no gap.
+  function shownFor(samples, text) {
+    const first = samples.findIndex(sample => sample.lines.some(([, line]) => line === text));
+    if (first < 0) return 0;
+    let last = first;
+    while (last + 1 < samples.length && samples[last + 1].lines.some(([, line]) => line === text)) last += 1;
+    return samples[last].at - samples[first].at;
+  }
+
+  await check('final: delete A, delete B, a move fails: failure, "A deleted" and B\'s Undo show together; the line stays 3.5s+; Undo is live all along and restores only B', async () => {
+    const { page, state, problems, context } = await session(browser);
+    state.failRoute = (method, p) => (method === 'PATCH' && /\/move$/.test(p) ? { status: 503, json: { detail: 'upstream connect error' } } : undefined);
+    await open(page, CALC);
+    await choose(page, 'guide:' + GUIDE, 'Delete');
+    await stackIs(page, [['undo', `${MAXMIN} deleted`]]);
+    await startRecorder(page);
+    await choose(page, 'guide:' + OTHER, 'Delete');
+    await choose(page, 'guide:' + CURVE, 'Move to class', 'Composition I');
+    await stackIs(page, [['problem', MOVE_FAILED], ['note', `${MAXMIN} deleted`], ['undo', `${RATES} deleted`]]);
+    await page.waitForTimeout(400);
+    await shot(page, 'final-three-lines-1440-light');
+    await page.waitForTimeout(4600);
+    const samples = await stopRecorder(page);
+    const brief = JSON.stringify(samples.map(sample => [sample.at, sample.lines.map(([kind]) => kind).join('+'), sample.undo ? 'U' : '-']));
+    expect(samples.every(sample => sample.undo), 'Undo was hidden: ' + brief);
+    expect(shownFor(samples, `${MAXMIN} deleted`) >= 3500, `the line showed ${shownFor(samples, `${MAXMIN} deleted`)}ms: ` + brief);
+    // Still pressable: Undo brings back B only.
+    await page.click(UNDO);
+    await page.waitForSelector(`[data-row="guide:${OTHER}"]`, { timeout: 3000 });
+    expect(!(await rowKeys(page)).includes('guide:' + GUIDE), 'A came back');
+    expect(state.guides.find(guide => guide.id === CURVE).folder_id === CALC, 'the failed move moved the guide');
+    expect(!problems.length, problems.join(' | '));
+    await context.close();
+  });
+
+  await check('final: a move fails, then two deletes: failure, "A deleted" and B\'s Undo show together', async () => {
+    const { page, state, context } = await session(browser);
+    state.failRoute = (method, p) => (method === 'PATCH' && /\/move$/.test(p) ? { status: 503, json: { detail: 'upstream connect error' } } : undefined);
+    await open(page, CALC);
+    await choose(page, 'guide:' + CURVE, 'Move to class', 'Composition I');
+    await stackIs(page, [['problem', MOVE_FAILED]]);
+    await choose(page, 'guide:' + GUIDE, 'Delete');
+    await choose(page, 'guide:' + OTHER, 'Delete');
+    await stackIs(page, [['problem', MOVE_FAILED], ['note', `${MAXMIN} deleted`], ['undo', `${RATES} deleted`]]);
+    expect(await undoVisible(page), 'Undo hidden');
+    await page.click(UNDO);
+    await page.waitForSelector(`[data-row="guide:${OTHER}"]`, { timeout: 3000 });
+    expect(!(await rowKeys(page)).includes('guide:' + GUIDE), 'A came back');
+    await context.close();
+  });
+
+  // ---- Final round: a row menu and its scrolling list ----
+  const manyChats = Array.from({ length: 30 }, (_, i) => ({ id: `d0000000-0000-4000-8000-0000000001${String(i).padStart(2, '0')}`, guide_id: null, class_id: CALC, title: `Chat number ${i + 1} about limits`, messages: [{ role: 'user', text: `Question ${i + 1}` }], created_at: ago(60 * (i + 1)), updated_at: ago(60 * (i + 1)) }));
+  const menuGeometry = (page, selector) => page.evaluate(sel => {
+    const button = document.querySelector(sel)?.getBoundingClientRect();
+    const menu = document.querySelector('.c-menu.is-floating')?.getBoundingClientRect();
+    return { open: Boolean(menu), buttonTop: button?.top, gap: button && menu ? Math.round(menu.top - button.bottom) : null };
+  }, selector);
+
+  await check('final: a sidebar Recent chats menu stays with a small list scroll and closes when the list hides its button; focus stays on the button', async () => {
+    const { page, state, context } = await session(browser);
+    state.chats = manyChats;
+    await open(page, CALC);
+    const row = '.c-side-chat-list li:nth-child(3)';
+    const button = `${row} .c-side-chat-more`;
+    await page.waitForSelector(button, { state: 'attached', timeout: 20000 });
+    await page.hover(row);
+    await page.click(button);
+    await page.waitForSelector('.c-menu.is-floating [role="menuitem"]');
+    const rest = await menuGeometry(page, button);
+    // A small scroll that keeps the button in view: the menu stays, attached.
+    await page.evaluate(() => document.querySelector('.c-side-chat-list').scrollBy({ top: 16, behavior: 'instant' }));
+    await page.waitForTimeout(200);
+    const small = await menuGeometry(page, button);
+    expect(small.open && Math.abs(small.gap - rest.gap) <= 2 && Math.abs((rest.buttonTop - small.buttonTop) - 16) <= 2, 'after a small scroll ' + JSON.stringify({ rest, small }));
+    // Scroll until the list hides the button (it slides under the list's top edge).
+    const dy = await page.evaluate(sel => { const list = document.querySelector('.c-side-chat-list').getBoundingClientRect(); const box = document.querySelector(sel).getBoundingClientRect(); return Math.ceil(box.bottom - list.top + 12); }, button);
+    await page.evaluate(by => document.querySelector('.c-side-chat-list').scrollBy({ top: by, behavior: 'instant' }), dy);
+    await page.waitForFunction(() => !document.querySelector('.c-menu.is-floating'), null, { timeout: 2000 }).catch(() => {});
+    const clipped = await page.evaluate(sel => ({ open: Boolean(document.querySelector('.c-menu.is-floating')), active: document.activeElement === document.body ? 'BODY' : document.activeElement === document.querySelector(sel) ? 'button' : document.activeElement?.tagName }), button);
+    expect(!clipped.open, 'the menu stayed open over other rows');
+    expect(clipped.active === 'button', 'focus went to ' + clipped.active);
+    await context.close();
+  });
+
+  await check('final: a class-page row menu follows a page scroll and closes when its button leaves the window', async () => {
+    const { page, state, context } = await session(browser, { width: 1440, height: 640 });
+    // Enough rows that the page can scroll a row near the top out of the window.
+    for (let index = 0; index < 12; index += 1) state.guides.push(guide(`a0000000-0000-4000-8000-0000000001${String(index).padStart(2, '0')}`, `Extra guide ${index + 1}`, CALC, { days: 10 + index }));
+    await open(page, CALC);
+    const button = `[data-row="guide:${OTHER}"] .cls-more`;
+    await page.focus(button);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.c-menu.is-floating [role="menuitem"]');
+    const rest = await menuGeometry(page, button);
+    const scroller = await page.evaluate(sel => { let element = document.querySelector(sel).parentElement; while (element && element !== document.body) { const style = getComputedStyle(element); if (/(auto|scroll)/.test(style.overflowY) && element.scrollHeight > element.clientHeight + 2) { element.setAttribute('data-test-scroller', ''); return element.className; } element = element.parentElement; } return 'document'; }, button);
+    const scrollBy = by => page.evaluate(top => (document.querySelector('[data-test-scroller]') || document.scrollingElement).scrollBy({ top, behavior: 'instant' }), by);
+    await scrollBy(60);
+    await page.waitForTimeout(200);
+    const moved = await menuGeometry(page, button);
+    expect(moved.open && Math.abs(moved.gap - rest.gap) <= 2 && moved.buttonTop < rest.buttonTop, `after 60px (${scroller}) ` + JSON.stringify({ rest, moved }));
+    await scrollBy(2000);
+    await page.waitForFunction(() => !document.querySelector('.c-menu.is-floating'), null, { timeout: 2000 }).catch(() => {});
+    expect(!(await menuGeometry(page, button)).open, 'the menu stayed open with its button off screen');
+    expect(await page.evaluate(() => document.activeElement !== document.body), 'focus was lost to the page');
+    await context.close();
+  });
+
+  // ---- Final round: focus when an Undo window ends (keyboard only) ----
+  // Delete (or Mark done) by the keyboard; focus is on Undo; the window runs out; focus is on the next row's ⋯.
+  async function windowEndsOnNext(page, key, label, list = '.cls-panel [data-row]') {
+    const before = await rowKeys(page, list);
+    const at = before.indexOf(key);
+    const next = before[at + 1] || before[at - 1];
+    await choose(page, key, label);
+    await page.waitForFunction(() => Boolean(document.activeElement?.closest('[data-toast="undo"], .c-chat-toast')), null, { timeout: 3000 });
+    await page.waitForFunction(() => !document.activeElement || document.activeElement === document.body || !document.activeElement.closest('[data-toast="undo"], .c-chat-toast'), null, { timeout: 15000 });
+    await page.waitForFunction(() => document.activeElement && document.activeElement !== document.body, null, { timeout: 2000 }).catch(() => {});
+    const focused = await active(page);
+    expect(/cls-more/.test(focused) && focused.endsWith('| ' + next), `focus ${focused}, wanted ${next}'s ⋯`);
+  }
+  await check('final, keyboard: when a guide\'s Undo window ends, focus goes to the next row', async () => {
+    const { page, context } = await session(browser);
+    await open(page, CALC);
+    await windowEndsOnNext(page, 'guide:' + GUIDE, 'Delete');
+    await context.close();
+  });
+  await check('final, keyboard: when a note\'s Undo window ends, focus goes to the next row', async () => {
+    const { page, context } = await session(browser);
+    await open(page, CALC);
+    await windowEndsOnNext(page, 'note:' + NOTE, 'Delete note');
+    await context.close();
+  });
+  // The chat toast (components/ChatToast.js, the sidebar's) holds its window while it has focus, so focus is never
+  // dropped by it: Undo stays focused past its 6s, and Undo by Enter brings the chat back with focus on a row.
+  await check('final, keyboard: a chat\'s Undo holds while focused (no window ends under focus); Undo brings the chat back and focus to a row', async () => {
+    const { page, context } = await session(browser);
+    await open(page, CALC, 'chats');
+    const CHAT = 'chat:d0000000-0000-4000-8000-000000000001';
+    await choose(page, CHAT, 'Delete');
+    await page.waitForFunction(() => Boolean(document.activeElement?.closest('.c-chat-toast')), null, { timeout: 3000 });
+    await page.waitForTimeout(7500);
+    expect(await page.evaluate(() => Boolean(document.activeElement?.closest('.c-chat-toast'))), 'focus left the chat Undo: ' + await active(page));
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(`[data-row="${CHAT}"]`, { timeout: 5000 });
+    await page.waitForFunction(() => document.activeElement && document.activeElement !== document.body, null, { timeout: 2000 }).catch(() => {});
+    const focused = await active(page);
+    expect(focused !== 'body', 'focus was lost to the page after Undo');
+    await context.close();
+  });
+  await check('final, keyboard: when Mark done\'s Undo window ends, focus goes to the next Due soon row', async () => {
+    const { page, context } = await session(browser);
+    await open(page, CALC);
+    await windowEndsOnNext(page, 'due:canvas-10', 'Mark done', '.cls-due [data-row]');
+    await context.close();
+  });
+
   // Today's page (phones, under 768px): it has no Undo of its own, and its messages go through the same stack.
   for (const [width, height] of [[760, 900], [390, 844]]) {
     await check(`legacy class page at ${width}px: a failed move shows its reason in the toast stack`, async () => {
