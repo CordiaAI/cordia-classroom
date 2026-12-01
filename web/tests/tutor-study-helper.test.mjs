@@ -33,10 +33,14 @@ test('the Tutor gets the student\'s own day, so "Friday" means their Friday', ()
 });
 
 test('Learn runs the check-in once, sends the score back, and returns to the same conversation', () => {
-  assert.match(learn, /router\.query\.checkin === '1' && list\.length && !guide\?\.viewer && !checkinSeen\.current/);
+  // `query` is the address's query on Learn's page, and the pane's beside a chat (lib/toolPaneContext.js).
+  assert.match(learn, /const query = pane \? pane\.query : router\.query;/);
+  assert.match(learn, /query\.checkin === '1' && list\.length && !guide\?\.viewer && !checkinSeen\.current/);
   assert.match(learn, /apiFetch\('\/tutor\/session\/checkin'/);
-  assert.match(learn, /delete query\.checkin/);
+  assert.match(learn, /delete next\.checkin/);
   assert.match(learn, /sessionStorage\.setItem\('cordiaTutorKeep', '1'\)/);
+  // Beside the chat the score shows in the conversation and full screen won't start the check-in again.
+  assert.match(learn, /const \{ checkin: _sent, \.\.\.rest \} = pane\.query;/);
 });
 
 // ---- F6 review follow-up (F6b): findings 7, 8, 10, 12, 14 and 16 ----

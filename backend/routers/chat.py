@@ -26,7 +26,7 @@ from services.llm import (
     answer_question, edit_outline, explain_retain_answer, generate_practice_guide, generate_study_guide, plan_app_action, write_visual_text,
     study_guide_is_complete, study_guide_to_flashcards,
 )
-from services import study_helper
+from services import study_helper, tutor_status
 from services.text_processing import chunk_text, clean_text, html_to_text
 from services.tutor_voice import ground_general_answer, plain_opening
 from services.tutor_sessions import (
@@ -76,6 +76,18 @@ PAGES = {
     "assistant": ("/assistant", "Assistant"),
 }
 GUIDE_TABS = {"flashcards": "/flashcards/study?guideId={id}", "quiz": "/quiz/{id}", "practice": "/practice/{id}"}
+WEEK_LINK = {"href": "/week", "label": "Plan my week"}
+
+
+def _pane(tool: str, guide: Optional[dict] = None) -> dict:
+    """The study tool a reply opens, which the web chat shows in a pane beside the conversation
+    (ChatResponse.pane): learn, flashcards, quiz, practice, outline (a guide opened with no tab) or week,
+    with the guide it opens on and that guide's title and class for the pane's header. The reply's link
+    stays as it was, so a client without panes opens the tool's page as before."""
+    pane = {"tool": tool}
+    if guide:
+        pane.update({"guide_id": guide["id"], "title": guide.get("title") or "Untitled guide", "class_id": guide.get("folder_id")})
+    return pane
 
 
 # "Don't…", "please don't…", "let's not…": nothing to do in the app.
@@ -83,14 +95,24 @@ SAYS_NOT = re.compile(r"^\s*+(?:(?:ok(?:ay)?|so|and|no|please)[,!.]?\s++)*+(?:do
                       re.IGNORECASE)
 
 
-def _asks_for_app_action(question: str) -> bool:
+def _is_request(question: str) -> bool:
     # A question ("open Learn for the art history guide?") asks about the app, not for an action in it, unless
     # it's a polite request ("can you open my Biology class?"); neither does a "don't".
     if QUESTION_START.search(question) or SAYS_NOT.search(question):
         return False
-    if question.rstrip().endswith("?") and not study_helper.POLITE_START.search(question):
-        return False
-    return bool(APP_ALWAYS.search(question) or (APP_VERB.search(question) and APP_NOUN.search(question)))
+    return not question.rstrip().endswith("?") or bool(study_helper.POLITE_START.search(question))
+
+
+def _asks_for_app_action(question: str) -> bool:
+    return _is_request(question) and bool(APP_ALWAYS.search(question) or (APP_VERB.search(question) and APP_NOUN.search(question)))
+
+
+# "Plan my week", "help me plan out my week", "open plan my week": the Plan my week tool (/week).
+PLAN_WEEK = re.compile(r"\bplan\s+(?:out\s+)?my\s+(?:whole\s+)?week\b", re.IGNORECASE)
+
+
+def _asks_to_plan_week(question: str) -> bool:
+    return _is_request(question) and bool(PLAN_WEEK.search(question))
 
 
 # "Make a diagram of the stages of mitosis", "visualize the water cycle", "can you draw a timeline of…".
@@ -166,6 +188,7 @@ def _load_material(body: ChatRequest, user_id: str) -> Material:
     material = _load_owned_material(body, user_id)
     if not body.assignment_key:
         return material
+    tutor_status.note_step("Checking Canvas for your assignment")
     text, source = _assignment_text(user_id, body.assignment_key)
     if not text:
         return material
@@ -265,6 +288,7 @@ def _create_guide(user_id: str, material: Material, class_id: Optional[str], fea
     """Build a guide or practice set from the selected material and save it beside its source."""
     require(user_id, feature)
     suffix, saved_name, build = GUIDE_KINDS[feature]
+    tutor_status.note_step("Building your study guide" if feature == "guide" else "Building your practice set")
     study_guide, flashcards = build(user_id, material)
     source = material.source or {}
     payload = {
@@ -291,14 +315,18 @@ def _create_guide(user_id: str, material: Material, class_id: Optional[str], fea
         answer=f"Created {saved['title']}{location}.",
         action="created_guide",
         guide={"id": saved["id"], "title": saved["title"], "folder_id": saved.get("folder_id")},
+        # New practice problems open on the Practice board beside the chat.
+        pane=_pane("practice", saved) if feature == "practice" else None,
         source=material.source,
     )
 
 
 def _visual(user_id: str, question: str, material: Material) -> Optional[ChatResponse]:
     """A visual the student described: the Tutor writes its text and the app draws it (web /api/visual)."""
+    tutor_status.note_step("Drawing a diagram")
     written = write_visual_text(question, material.content)
     if not written:
+        tutor_status.retract_step("Drawing a diagram")  # nothing was drawn: the answer carries on as text
         return None
     record(user_id, "tutor")
     return ChatResponse(
@@ -333,9 +361,11 @@ def _app_action(user_id: str, question: str, material: Material, authorization: 
         ), action="not_found")
 
     if action == "open":
+        pane = None
         if guide:
             tab = GUIDE_TABS.get(plan.get("tab"))
             link = {"href": tab.format(id=guide["id"]) if tab else f"/guide/{guide['id']}", "label": title(guide)}
+            pane = _pane(plan["tab"] if tab else "outline", guide)
         elif folder:
             link = class_link(folder)
         elif plan.get("page") in PAGES:
@@ -343,7 +373,7 @@ def _app_action(user_id: str, question: str, material: Material, authorization: 
             link = {"href": href, "label": label}
         else:
             return None
-        return ChatResponse(answer=f"Opening {link['label']}.", action="navigate", link=link)
+        return ChatResponse(answer=f"Opening {link['label']}.", action="navigate", link=link, pane=pane)
     if action == "move":
         guides.move_guide(guide["id"], guides.MoveGuideRequest(folder_id=folder["id"] if folder else None), authorization)
         if not folder:
@@ -520,6 +550,7 @@ def _make_learn(body: ChatRequest, user_id: str, question: str, material: Materi
         answer=f"Opening Learn for {title}. It starts with a short check-in quiz.",
         action="navigate",
         link={"href": study_helper.learn_href(guide["id"], when, today), "label": f"Learn for {title}"},
+        pane=_pane("learn", guide),
         guide={"id": guide["id"], "title": title, "folder_id": guide.get("folder_id")},
         source=material.source,
     )
@@ -572,6 +603,16 @@ def _verified_retain_context(body: ChatRequest, content: str):
     return retain
 
 
+# Voice mode (the web app's voice view): the reply is spoken sentence by sentence, so it is written to be heard.
+# Presentation only; the facts and grounding rules are the same. The web app leaves links and code out of what
+# it speaks (web/lib/voiceMode.mjs), so the reply keeps them for the chat and says where they are.
+VOICE_REPLY_STYLE = (
+    "This reply is spoken aloud in a voice conversation, so write it to be heard: short, plain sentences; no markdown, "
+    "headings, bullet symbols, numbered lines or tables; say a list or a table as ordinary sentences (first, next, "
+    "finally). Never read out a link or code: keep it in the reply and say \"I've put that in the chat.\""
+)
+
+
 def _estimated_tokens(*texts: str) -> int:
     return int(sum(len(text or "") for text in texts) / 3.5) + 1
 
@@ -579,11 +620,14 @@ def _estimated_tokens(*texts: str) -> int:
 def _tutor_reply(body: ChatRequest, user_id: str, question: str, material: Material,
                  skill: Optional[str], turn: Optional[dict]) -> ChatResponse:
     require(user_id, "tutor")
+    if material.source and material.content.strip():
+        tutor_status.note_step(f"Reading {material.title}")
     guidance = "\n".join(filter(None, [
         learning_guidance(user_id),
         style_instruction(user_id),
         tutor_skill_instruction(skill),
         TUTOR_SAFETY_POLICY,
+        VOICE_REPLY_STYLE if body.voice else "",
     ]))
     # The session's last message is the question being answered now.
     earlier = ((turn or {}).get("messages") or [])[:-1]
@@ -612,7 +656,7 @@ def _tutor_reply(body: ChatRequest, user_id: str, question: str, material: Mater
             learning_guidance=guidance,
             conversation=history or earlier,
             allow_clarification=skill in {"explain", "retain", None},
-            rich_text=body.rich_text,
+            rich_text=body.rich_text and not body.voice,
             full_history=bool(history),
         )
     record(user_id, "tutor")
@@ -650,6 +694,10 @@ def _reply(body: ChatRequest, user_id: str, question: str, material: Material, c
     helped = _study_helper(body, user_id, question, material, class_id, skill, turn)
     if helped:
         return helped
+    # "Plan my week": the Plan my week tool, beside the chat in the web app (the extension has no session and
+    # keeps its normal answer).
+    if turn and skill in {None, "explain", "plan"} and _asks_to_plan_week(question):
+        return ChatResponse(answer="Opening Plan my week.", action="navigate", link=WEEK_LINK, pane=_pane("week"))
     # "What's in my Notion page on X" / "quiz me on my Google Doc": the Tutor reads that app, if it's on for the Tutor.
     if skill in {None, "explain"} and not body.class_id:
         app = connectors.tutor_material(user_id, question)
@@ -712,6 +760,14 @@ def _reply(body: ChatRequest, user_id: str, question: str, material: Material, c
 @limiter.limit("30/minute")
 def chat(body: ChatRequest, request: Request, authorization: str = Header(default="")):
     user_id = get_user_id(authorization)
+    tutor_status.begin(user_id, body.session_id)
+    try:
+        return _chat(body, user_id, authorization)
+    finally:
+        tutor_status.end()
+
+
+def _chat(body: ChatRequest, user_id: str, authorization: str) -> ChatResponse:
     if body.guide_id and body.note_id:
         raise HTTPException(status_code=400, detail="Choose one study source")
     question = body.question

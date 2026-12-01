@@ -109,6 +109,9 @@ class ChatRequest(BaseModel):
     rich_text: bool = False
     # The student's own calendar day, so "tomorrow" and "Friday" mean their days, not the server's.
     local_date: Optional[str] = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    # The web app's voice mode: the reply is written to be heard (routers/chat.py VOICE_REPLY_STYLE).
+    # The same endpoint, models, skills and limits; the extension never sends it.
+    voice: bool = False
 
     @field_validator("mode")
     @classmethod
@@ -126,6 +129,14 @@ class ChatRequest(BaseModel):
         return value
 
 
+class TutorStatusRequest(BaseModel):
+    """What the Tutor shows while it works (services/tutor_status): the student's message and what it is about."""
+    question: str = Field(..., min_length=1, max_length=2_000)
+    # The class and the guide or file the question is about, as the student sees them.
+    class_name: Optional[str] = Field(default=None, max_length=200)
+    title: Optional[str] = Field(default=None, max_length=200)
+
+
 class ChatResponse(BaseModel):
     """Response from chat."""
     answer: str
@@ -134,6 +145,10 @@ class ChatResponse(BaseModel):
     source: Optional[dict] = None
     # An app page the reply opens or points to: {"href", "label"}.
     link: Optional[dict] = None
+    # The study tool behind that link, which the web chat opens in a pane beside the conversation
+    # instead of leaving it: {"tool": "learn|flashcards|quiz|practice|outline|week", "guide_id", "title",
+    # "class_id"} (week has no guide). Clients that don't know it follow `link` as before.
+    pane: Optional[dict] = None
     # An action the student must confirm with a button: {"kind": "delete_guide", "guide_id", "title"}.
     confirm: Optional[dict] = None
     # A visual the student described: {"title", "text"}; the app draws it with Napkin.

@@ -29,7 +29,7 @@
   .create-card, .practice-source-panel, .practice-main, .practice-problem-panel, .quiz-card, .quiz-question-card,
   .nclex-card, .completion-card, .guide-reader-window, .sn-viewer-wrap, .sn-diagram-wrap, .extension-install-hero,
   .extension-install-step, .extension-install-footer, .c-sheet, .c-tip, .upgrade-dialog, .feedback-modal,
-  .create-split-settings, .c-search-results, .sn-notes-dropdown, .account-menu-panel) { position: relative; }
+  .practice-toolbar, .create-split-settings, .c-search-results, .sn-notes-dropdown, .account-menu-panel) { position: relative; }
 :is(.c-card, .c-glass, .c-side, .c-rail, .c-topbar, .c-tabbar, .c-sheet, .tutor-drawer, .c-toast, .c-tip, .c-tutor-bubble,
   .card, .folder-card, .stat-card, .dashboard-class-rail, .study-rail-card, .canvas-dashboard, .compact-calendar,
   .continue-card, .recent-material, .overview-snapshot, .settings-section, .create-window, .create-card,
@@ -55,9 +55,11 @@
 }
 /* Panes that scroll their own content: an absolute layer would scroll away with it, so the rim is
    the pane's own 1px border and the grain a background layer (neither moves when it scrolls). */
-:is(.c-sheet, .c-menu, .c-search-results, .tutor-select-options, .sn-notes-dropdown, .account-menu-panel) { border-color: var(--glass-rim-border) !important; }
-:is(.c-sheet, .c-menu, .c-search-results, .tutor-select-options, .sn-notes-dropdown, .account-menu-panel)::before,
-:is(.c-sheet, .c-menu, .c-search-results, .tutor-select-options, .sn-notes-dropdown, .account-menu-panel)::after { content: none; }
+:is(.c-sheet, .c-menu, .c-search-results, .tutor-select-options, .sn-notes-dropdown, .account-menu-panel, .practice-toolbar) { border-color: var(--glass-rim-border) !important; }
+:is(.c-sheet, .c-menu, .c-search-results, .tutor-select-options, .sn-notes-dropdown, .account-menu-panel, .practice-toolbar)::before,
+:is(.c-sheet, .c-menu, .c-search-results, .tutor-select-options, .sn-notes-dropdown, .account-menu-panel, .practice-toolbar)::after { content: none; }
+/* The Practice toolbar scrolls sideways when a phone is too narrow for its tools; its grain is a background layer. */
+.practice-toolbar { background: var(--glass-sheen), var(--lg-grain), var(--glass-fill) !important; }
 /* Raised panes: sheets, the Tutor, the phone bars (page text scrolls under them) and floating things. */
 :is(.c-topbar, .c-tabbar, .c-sheet, .tutor-drawer, .c-toast, .c-tip, .c-tutor-bubble, .upgrade-dialog, .feedback-modal) {
   background: var(--glass-sheen), var(--glass-fill-strong) !important;
