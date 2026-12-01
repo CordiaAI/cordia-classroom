@@ -16,6 +16,7 @@ is unchanged; a browser command (capture / find material), an explicit Organize,
 Retain explanation run as before.
 """
 import hashlib
+import logging
 import os
 import re
 import threading
@@ -49,6 +50,7 @@ from services.tutor_sessions import (
 )
 
 router = APIRouter(tags=["tutor"])
+logger = logging.getLogger(__name__)
 
 MAX_CONTENT_LENGTH = 500_000
 TUTOR_CONTEXT_TOKENS = int(os.getenv("CLASSROOM_TUTOR_CONTEXT_TOKENS", "128000"))
@@ -863,6 +865,9 @@ MISMATCH_OPTIONS = {
 MATERIAL_KINDS = {"study_guide": "a guide", "smartnote": "notes", "file": "an attached file", "browser": "a page from the browser",
                   "connector": "a connected app", "assignment": "a Canvas assignment"}
 CLASS_GUIDE_TITLES = 30
+# Words a student says around a name ("open the pharm guide in my bio class") that are not part of it.
+FILLER_WORDS = frozenset("the my a an this that these those our your guide guides class classes course notes note page set "
+                         "study for on of in to called named".split())
 LIST_GUIDES = 25
 SCHEDULE_ITEMS = 15
 
@@ -912,15 +917,21 @@ class TurnTools:
 
     @staticmethod
     def _find(rows: list, ref, field: str) -> Optional[dict]:
-        wanted = _text(ref).casefold().strip(" .\"'“”")
+        """The row the student means: its id, its exact name, or the one row whose name has every word they said
+        ("the pharm guide" finds "Pharmacology Unit 2"). Two or more such rows find none: an action never guesses."""
+        said = _text(ref)
+        wanted = said.casefold().strip(" .\"'“”")
         if not wanted:
             return None
-        exact = next((row for row in rows if row["id"] == _text(ref) or str(row.get(field) or "").strip().casefold() == wanted), None)
+        exact = next((row for row in rows if row["id"] == said or str(row.get(field) or "").strip().casefold() == wanted), None)
         if exact:
             return exact
-        loose = [row for row in rows if wanted in str(row.get(field) or "").casefold()
-                 or (len(str(row.get(field) or "")) >= 4 and str(row.get(field) or "").casefold() in wanted)]
-        return loose[0] if loose else None
+        words = [word for word in re.findall(r"[\w']+", wanted) if word not in FILLER_WORDS]
+        if not words:
+            return None
+        named = lambda row: re.findall(r"[\w']+", str(row.get(field) or "").casefold())
+        loose = [row for row in rows if all(any(part.startswith(word) for part in named(row)) for word in words)]
+        return loose[0] if len(loose) == 1 else None
 
     def find_guide(self, ref) -> Optional[dict]:
         if _text(ref).casefold() in {"", "this", "it", "this guide", "the guide", "my guide", "selected"}:
@@ -938,7 +949,7 @@ class TurnTools:
 
     @staticmethod
     def not_found(name) -> ChatResponse:
-        missing = _text(name, 100)
+        missing = "" if is_uuid(_text(name)) else _text(name, 100)  # an id the model passed is never echoed
         return ChatResponse(answer=(f"I couldn't find “{missing}” in your guides or classes." if missing
                                     else "I couldn't find that in your guides or classes. Say its name as it shows in Library."),
                             action="not_found")
@@ -1014,6 +1025,7 @@ class TurnTools:
         if found.get("problem"):
             return {"problem": found["problem"]}
         self.sources.append({"type": "connector", "id": found["connector"], "title": found["title"]})
+        tutor_status.note_step(f"Reading {found['title']}")
         return {"app": found["name"], "title": found["title"], "text": _clip(found.get("text"), 3000), "note": found.get("note") or ""}
 
     # -- opening something (navigation; never counted as a Tutor prompt) --
@@ -1084,14 +1096,15 @@ class TurnTools:
     def tool_make_visual(self, args: dict, _text_=""):
         request = _text(args.get("request"), 1500) or self.question
         drawn = self.checked("make_visual", {"request": request}) or _visual(self.user_id, request, self.material)
-        return drawn or ChatResponse(answer="I couldn't draw that one. Tell me what the visual should show, step by step.")
+        return drawn or tutor_agent.Continue("The visual could not be drawn. Answer in text instead, and don't say it was drawn.")
 
     def tool_edit_outline(self, args: dict, _text_=""):
         if not self.material.guide:
             return ChatResponse(answer="Pick a guide above, then tell me what to change in its outline.")
         # The student's own words are the edit; the model's restatement only fills in when they are empty.
         edited = self.checked("edit_outline", args) or _edit_outline(self.user_id, self.material, self.question or _text(args.get("request"), 2000))
-        return edited or ChatResponse(answer="I couldn't make that change to the outline. Say what to change, like “fix the spelling of GihHub”.")
+        # Nothing changed (it wasn't really an edit): the model answers it as a question instead, as before.
+        return edited or tutor_agent.Continue("The outline was not changed. Answer the message in text instead, and don't say it was changed.")
 
     def tool_study_plan(self, args: dict, _text_=""):
         pending = _last_plan(self.turn)
@@ -1194,9 +1207,18 @@ def _class_scope(user_id: str, class_id: Optional[str]) -> tuple[str, list]:
     return rows[0].get("name") or "Untitled class", [_text(row.get("title"), 80) for row in titles if row.get("title")]
 
 
+def _remembered(user_id: str) -> list:
+    """What the student shared in earlier chats (services/student_memory); [] before its migration or on any error."""
+    from services.student_memory import list_for
+    try:
+        return list_for(get_supabase(), user_id, limit=20)
+    except Exception:
+        logger.warning("Tutor memory unavailable", exc_info=True)
+        return []
+
+
 def agent_system(body: ChatRequest, user_id: str, material: Material, skill: Optional[str], today: date) -> tuple[list, bool]:
     """The four cached blocks (who the Tutor is, the scope, the snapshot, memory) and whether this is a class chat."""
-    from services.student_memory import list_for
     class_name, class_guides = _class_scope(user_id, body.class_id)
     kind = MATERIAL_KINDS.get((material.source or {}).get("type"), "material")
     content = material.content if material.content.strip() else ""
@@ -1210,7 +1232,7 @@ def agent_system(body: ChatRequest, user_id: str, material: Material, skill: Opt
     guidance = learning_guidance(user_id)
     snapshot = tutor_snapshot.snapshot(user_id, today) + (f"\nQuestion style that suits this student: {guidance}" if guidance else "")
     system = [tutor_agent.PERSONA, tutor_agent.scope_block(scope), tutor_agent.snapshot_block(snapshot),
-              tutor_agent.memory_block(list_for(get_supabase(), user_id, limit=20))]
+              tutor_agent.memory_block(_remembered(user_id))]
     return system, bool(class_name)
 
 

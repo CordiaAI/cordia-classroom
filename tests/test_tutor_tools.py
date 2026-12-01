@@ -24,6 +24,7 @@ from services import llm, llm_calls, models, tutor_status  # noqa: E402
 from services.llm import TUTOR_TOOLS, ToolRequest, answer_question  # noqa: E402
 from fake_supabase import FakeDB  # noqa: E402
 from press_helpers import with_material_hash  # noqa: E402
+from agent_helpers import agent, answering  # noqa: E402
 from tutor_tool_cases import BUILD_COMMANDS, ORDINARY_QUESTIONS  # noqa: E402
 
 AUTH = {"Authorization": "Bearer test"}
@@ -37,12 +38,16 @@ PHARM = "55555555-5555-4555-8555-555555555555"
 TEN_PROBLEMS = {"problems": [{"prompt": f"Problem {n}"} for n in range(10)], "progress": {}}
 BUILT = ("Q1: What is a mole?\nA1: A count of particles.", [{"front": "What is a mole?", "back": "A count of particles."}])
 TOOL_NAMES = ["build_guide", "practice"]
-REAL_APP_ACTION = chat._app_action  # RouteTests replaces it with a mock planner
 REAL_LOAD_QUIZ = chat.quiz._load_quiz  # RouteTests replaces it with a fake that saves a quiz
 
 
 def _names(tools):
     return [tool["function"]["name"] for tool in tools or []]
+
+
+def _offers_both(tools):
+    """The web Tutor's agent offers both build tools among its others (TU2)."""
+    return set(TOOL_NAMES) <= set(_names(tools))
 
 
 class CaseTests(unittest.TestCase):
@@ -80,12 +85,10 @@ class RouteTests(unittest.TestCase):
         ])
         self.db.rows("smart_notes").append({"id": NOTE, "user_id": ME, "title": "Chem notes", "folder_id": None,
                                             "content": "<p>Moles count particles.</p>"})
-        self.planner = MagicMock(return_value=None)
         self.quiz_made = []
         self.practice_model.reset_mock()
         self.patches = [patch("routers.chat.get_supabase", return_value=self.db),
                         patch("routers.calendar.calendar_for", return_value={"connected": False, "items": []}),
-                        patch("routers.chat._app_action", self.planner),
                         patch("routers.chat.connectors.tutor_material", return_value=None),
                         patch.dict(chat.GUIDE_KINDS, {"guide": ("Study Guide", "Study guide", lambda *_: BUILT),
                                                       "practice": ("Practice Problems", "Practice guide", lambda *_: BUILT)}),
@@ -120,7 +123,8 @@ class RouteTests(unittest.TestCase):
 
     def post(self, question, model, status=200, **extra):
         limiter.reset()  # 30 a minute per client
-        with patch("routers.chat.answer_question", model):
+        # The web Tutor (a session) asks the agent, whose first step is this mock; the side panel asks answer_question.
+        with patch("routers.chat.answer_question", model), agent(answering(model)):
             payload = with_material_hash(self.db, ME, {"question": question, "content": "", "local_date": "2026-11-18", **extra})
             response = self.client.post("/chat", headers=AUTH, json=payload)
         self.assertEqual(response.status_code, status, response.text)
@@ -164,8 +168,8 @@ class RouteTests(unittest.TestCase):
                         body = self.in_session(question, model, messages=[plan], **extra)
                         self.assertEqual(self.guides(), before)
                         self.assertNotEqual(body.get("action"), "created_guide")
-                        if model.call_count:  # an app action or the outline editor can answer first; neither builds
-                            self.assertIn(body["action"], {"offer_tool", "needs_material", "navigate"})
+                        self.assertEqual(model.call_count, 1)  # TU2: no word match answers before the model
+                        self.assertIn(body["action"], {"offer_tool", "needs_material", "navigate"})
                         if body.get("action") == "navigate":  # a tool opened on a selected guide that has what it uses
                             self.assertIn(extra.get("guide_id"), {GUIDE, CARDIO})
                             self.assertEqual(body["pane"]["guide_id"], extra["guide_id"])
@@ -181,7 +185,7 @@ class RouteTests(unittest.TestCase):
                 model = MagicMock(return_value=ToolRequest(tool, {"topic": topic}))
                 before = self.guides()
                 body = self.in_session(question, model, **self.attached(topic))
-                self.assertEqual(_names(model.call_args.kwargs["tools"]), TOOL_NAMES)
+                self.assertTrue(_offers_both(model.call_args.kwargs["tools"]))
                 self.assertEqual(self.guides(), before)
                 what = "a Learn set" if tool == "build_guide" else "practice problems"
                 self.assertEqual(body["action"], "offer_tool")
@@ -194,9 +198,9 @@ class RouteTests(unittest.TestCase):
                     model = MagicMock(return_value="An answer.")
                     before = self.guides()
                     body = self.in_session(question, model, **extra)
-                    if model.call_count:  # a study plan or an app action can answer first; neither builds
-                        self.assertEqual(_names(model.call_args.kwargs["tools"]), TOOL_NAMES)
-                        self.assertEqual(body["answer"], "An answer.")
+                    self.assertEqual(model.call_count, 1)  # TU2: the model decides every message
+                    self.assertTrue(_offers_both(model.call_args.kwargs["tools"]))
+                    self.assertEqual(body["answer"], "An answer.")
                     self.assertEqual(self.guides(), before)
                     self.assertNotEqual(body.get("action"), "navigate")
                     self.assertNotEqual(body.get("action"), "created_guide")
@@ -209,7 +213,6 @@ class RouteTests(unittest.TestCase):
     def test_no_command_is_caught_by_a_word_match_first(self, *_):
         for _discipline, question, _tool, _topic in BUILD_COMMANDS:
             model = MagicMock(return_value="An answer.")
-            self.planner.reset_mock()
             body = self.in_session(question, model, note_id=NOTE)
             self.assertEqual(model.call_count, 1, question)
             self.assertIsNone(body.get("study_plan"), question)
@@ -650,24 +653,29 @@ class RouteTests(unittest.TestCase):
     # ---- a typed "open <tool> for <guide>" follows the same rule (review F6b round 4, L6) ----
 
     def test_a_typed_open_of_a_tool_that_would_generate_never_opens_it(self, *_):
+        # TU2: the agent's open_tool follows the same rule (review F6b round 4, L6).
         turn = {"id": "session-1", "messages": []}
+        tools = lambda material: chat.TurnTools(chat.ChatRequest(question="q", content=""), ME, "open it", material, None, turn, "Bearer t",
+                                                chat.date(2026, 11, 18))
         selected = lambda guide_id: chat._load_material(chat.ChatRequest(question="q", content="", guide_id=guide_id), ME)
-        for tab in ("flashcards", "quiz", "practice"):
-            with self.subTest(tab=tab), patch("routers.chat.plan_app_action", return_value={"action": "open", "guide_id": PHARM, "tab": tab}):
-                # Not ready and not the selected guide: a line to pick it, no button.
-                body = REAL_APP_ACTION(ME, f"open {tab} for my Pharm notes", chat.Material(""), "Bearer t", turn)
-                self.assertEqual(body.answer, f"Pick Pharm notes in the picker above, and I'll make {chat.OPEN_MAKES[tab]} from it.")
-                self.assertIsNone(body.study_plan)
-                self.assertIsNone(body.link)
-                # Not ready and selected: the offer's one button for that build and that guide.
-                body = REAL_APP_ACTION(ME, f"open {tab} for my Pharm notes", selected(PHARM), "Bearer t", turn)
-                self.assertEqual(body.action, "offer_tool")
-                self.assertEqual(body.study_plan["actions"][0]["label"], f"Make {chat.OPEN_MAKES[tab]} from Pharm notes")
-                self.assertIsNone(body.link)
-            # Ready: it opens as before, with the pane.
-            with patch("routers.chat.plan_app_action", return_value={"action": "open", "guide_id": GUIDE, "tab": tab}):
-                body = REAL_APP_ACTION(ME, f"open {tab} for Biology", chat.Material(""), "Bearer t", turn)
-                self.assertEqual((body.action, body.pane["tool"], body.pane["guide_id"]), ("navigate", tab, GUIDE))
+        with agent(MagicMock()):
+            for tab in ("flashcards", "quiz", "practice"):
+                with self.subTest(tab=tab):
+                    # Not ready and not the selected guide: a line to pick it, no button.
+                    body = tools(chat.Material("")).tool_open_tool({"tool": tab, "guide": "Pharm notes"})
+                    self.assertEqual(body.answer, f"Pick Pharm notes in the picker above, and I'll make {chat.OPEN_MAKES[tab]} from it.")
+                    self.assertIsNone(body.study_plan)
+                    self.assertIsNone(body.link)
+                    # Not ready and selected: the offer's one button for that build and that guide.
+                    body = tools(selected(PHARM)).tool_open_tool({"tool": tab})
+                    self.assertEqual(body.action, "offer_tool")
+                    self.assertEqual(body.study_plan["actions"][0]["label"], f"Make {chat.OPEN_MAKES[tab]} from Pharm notes")
+                    self.assertIsNone(body.link)
+                    # Ready: it opens as before, with the pane.
+                    body = tools(chat.Material("")).tool_open_tool({"tool": tab, "guide": "Biology: Cells"})
+                    self.assertEqual((body.action, body.pane["tool"], body.pane["guide_id"]), ("navigate", tab, GUIDE))
+            # Another student's guide is never found by name.
+            self.assertEqual(tools(chat.Material("")).tool_open_tool({"tool": "quiz", "guide": "Torts Outline"}).action, "not_found")
         self.assertEqual(self.guides(), 4)  # the four guides set up above: nothing added
         self.practice_model.assert_not_called()
 
@@ -815,67 +823,22 @@ class RouteTests(unittest.TestCase):
         self.assertIsNone(chat._tutor_tools(chat.ChatRequest(question="q", content=""), "plan", {"id": "s"}))
         self.assertEqual(_names(chat._tutor_tools(chat.ChatRequest(question="q", content=""), None, {"id": "s"})), TOOL_NAMES)
 
-    def test_the_planner_never_sees_a_request_to_make_something_to_study(self, *_):
-        for _discipline, question, _tool, _topic in BUILD_COMMANDS:
-            self.assertFalse(chat._asks_for_app_action(question), question)
-        for question in ["make a class called Art History", "create a notes page for week 3", "Open my calendar",
-                         "create a folder for my practice tests", "Make a class called Quiz Prep", "open my flashcards"]:
-            self.assertTrue(chat._asks_for_app_action(question), question)
-
-    def test_asking_for_something_to_study_with_skips_the_planner_and_the_outline_editor(self, *_):
-        # Review F6b-6: a class named in the request, or "rewrite … as", made these an app action or an outline edit.
-        asks = ["Make a Learn set for my Biology class", "Create a quiz for my Art History class",
-                "Rewrite this outline as a Learn set", "Build flashcards for my Business Law course",
-                "Turn my Gatsby notes into a practice set", "Set up a quiz for my Data Structures class"]
-        for question in asks:
-            with self.subTest(question=question):
-                self.assertFalse(chat._asks_for_app_action(question))
-                self.assertFalse(chat._asks_to_edit_outline(question))
-                self.planner.reset_mock()
-                model = MagicMock(return_value=ToolRequest("build_guide", {"topic": ""}))
-                body = self.in_session(question, model, guide_id=CARDIO)
-                self.planner.assert_not_called()
-                self.assertEqual(model.call_count, 1)
-                # CARDIO has questions but no saved quiz, cards or practice set: each is one button (round 4, M2).
-                if "flashcards" in question.lower():  # the pairs are its cards: Flashcards opens at once (round 4 part 2)
-                    self.assertEqual(body["pane"]["tool"], "flashcards")
-                    continue
-                what = "a quiz" if "quiz" in question.lower() else "a Learn set"
-                self.assertEqual(body["study_plan"]["actions"][0]["label"], f"Make {what} from Cardiac: Heart Failure")
-        # Edits to the outline and app actions still go where they did.
-        for question in ["fix the spelling of GihHub", "add a section on practice problems to my notes", "rewrite the practice section"]:
-            self.assertTrue(chat._asks_to_edit_outline(question), question)
-
-    def test_folders_and_outline_edits_named_with_a_study_word_are_not_study_set_requests(self, *_):
-        # Review F6b round 2 (and the earlier routing cases): (study set, app action, outline edit).
-        app, edit, study, neither = (False, True, False), (False, False, True), (True, False, False), (False, False, False)
-        cases = {
-            "create a folder called Practice": app, "make a new class for my quizzes": app, "open my practice tests": app,
-            "make a folder for practice problems": app, "Create a new folder named Quiz 3 review": app,
-            "move my practice problems into the Biology folder": app, "delete the practice problems guide": app,
-            "open Learn for the art history guide": app, "create a folder for my practice tests": app,
-            "create a practice folder": app, "make a quiz folder": app, "create a flashcard folder": app,
-            "make flashcards folder for bio": app, "Make a class called Quiz Prep": app,
-            "make the practice questions heading bold": edit, "rewrite this outline as practice notes for the exam": edit,
-            "rewrite the outline into practice questions format": edit, "make my outline shorter and add flashcards at the end": edit,
-            "add a quiz section to my notes": edit, "make my study guide shorter": edit, "make the study guide section clearer": edit,
-            "rewrite the practice section": edit, "fix the spelling of GihHub": edit,
-            "set up a study group for practice": neither, "give me a summary of the quiz results": neither,
-            "make it a practice test": study, "make flashcards for my Contracts folder": study,
-            "make a quiz from my Biology class page": study, "Make a Learn set for my Biology class": study,
-            "Create a quiz for my Art History class": study, "Rewrite this outline as a Learn set": study,
-            "make flashcards on torts": study, "give me practice problems on recursion": study,
-            "Turn my Gatsby notes into a practice set": study, "make my notes into a quiz": study,
-            "make a quiz on parts of speech": study, "make flashcards on bullet points in persuasive writing": study,
-        }
-        for question, (is_study, is_app, is_edit) in cases.items():
-            with self.subTest(question=question):
-                self.assertEqual(bool(chat.STUDY_SET_REQUEST.search(question)), is_study)
-                self.assertEqual(chat._asks_for_app_action(question), is_app)
-                self.assertEqual(chat._asks_to_edit_outline(question), is_edit)
-        # "rename my flashcards to Torts flashcards" is both an app action and an edit, as before; the app action runs first.
-        self.assertFalse(chat.STUDY_SET_REQUEST.search("rename my flashcards to Torts flashcards"))
-        self.assertTrue(chat._asks_for_app_action("rename my flashcards to Torts flashcards"))
+    def test_no_word_pattern_routes_a_message_before_the_model(self, *_):
+        # TU2 item 1: the routing regexes and the helpers they fed are gone; the model decides.
+        for name in ("VISUAL_REQUEST", "_asks_for_app_action", "APP_ALWAYS", "APP_VERB", "APP_NOUN", "APP_MAKE", "APP_MADE",
+                     "_asks_to_edit_outline", "OUTLINE_EDIT_VERB", "OUTLINE_EDIT_TARGET", "OUTLINE_EDIT_ALWAYS", "PRACTICE_REQUEST",
+                     "MAKE_THING", "_about_learn", "SAYS_NOT", "STUDY_SET_REQUEST", "QUESTION_START", "PLAN_WEEK", "_asks_to_plan_week",
+                     "_is_request", "_app_action", "_study_helper", "plan_app_action"):
+            self.assertFalse(hasattr(chat, name), name)
+        self.assertFalse(hasattr(chat.study_helper, "asks_to_study_for_test"))
+        self.assertFalse(hasattr(chat.study_helper, "STUDY_FOR_TEST"))
+        self.assertFalse(hasattr(llm, "plan_app_action"))
+        # Requests the regexes used to send to the planner or the outline editor reach the model, which decides.
+        for question in ["Make a Learn set for my Biology class", "Create a quiz for my Art History class", "create a folder called Practice",
+                         "fix the spelling of GihHub", "open my calendar", "Don't open Learn, just explain it"]:
+            model = MagicMock(return_value="An answer.")
+            body = self.in_session(question, model, guide_id=CARDIO)
+            self.assertEqual((model.call_count, body["answer"]), (1, "An answer."), question)
 
 
 class ConfirmLineTests(unittest.TestCase):
@@ -924,9 +887,10 @@ class ToolPromptTests(unittest.TestCase):
                       "if the material does not cover it, write them from the whole material.", sent[0])
         self.assertNotIn("asked for problems on", sent[1])
 
-    def test_the_planner_no_longer_builds(self):
-        self.assertNotIn('"make"', llm.APP_ACTION_RULES)
-        self.assertIn("which the Tutor does itself", llm.APP_ACTION_RULES)
+    def test_the_app_action_planner_is_gone(self):
+        # TU2: plan_app_action's logic lives on only as the agent's tools (routers/chat.TurnTools).
+        self.assertFalse(hasattr(llm, "APP_ACTION_RULES"))
+        self.assertFalse(hasattr(llm, "plan_app_action"))
 
 
 class EvalScriptTests(unittest.TestCase):

@@ -205,6 +205,10 @@ def history_messages(earlier: list, question: str) -> list:
 
 # ---- the loop ----
 
+class Continue(str):
+    """What a tool returns when it could not do its part (a visual that couldn't be written, an outline edit that
+    changed nothing): the turn goes on, and the model reads this and answers in text instead."""
+
 @dataclass
 class Outcome:
     """A turn's end: the tool reply that ended it (any object the caller made), or the model's text answer."""
@@ -259,12 +263,16 @@ def run(system: list, messages: list, tools: list, execute: Callable, step: Call
             return outcome
         final = next((call for call in calls if call.name in offered and KINDS.get(call.name, READ) != READ), None)
         if final:
-            outcome.final = final.name
-            outcome.reply = execute(final, answer.text)
-            return outcome
-        reads = [(call, copy_context()) for call in calls]
-        with ThreadPoolExecutor(max_workers=min(READ_WORKERS, len(reads))) as pool:
-            results = list(pool.map(lambda pair: pair[1].run(_read, execute, pair[0], offered), reads))
+            reply = execute(final, answer.text)
+            if not isinstance(reply, Continue):
+                outcome.final, outcome.reply = final.name, reply
+                return outcome
+            # It couldn't be done: every call of this step gets a result (the API needs one each), and the model goes on.
+            results = [(str(reply), True) if call is final else ("Not run: one action at a time.", True) for call in calls]
+        else:
+            reads = [(call, copy_context()) for call in calls]
+            with ThreadPoolExecutor(max_workers=min(READ_WORKERS, len(reads))) as pool:
+                results = list(pool.map(lambda pair: pair[1].run(_read, execute, pair[0], offered), reads))
         messages.append({"role": "assistant", "content": answer.text, "_claude": answer.raw,
                          "tool_calls": [{"id": call.id, "name": call.name, "arguments": call.arguments} for call in calls]})
         for call, (content, failed) in zip(calls, results):
