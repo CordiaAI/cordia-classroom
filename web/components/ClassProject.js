@@ -283,6 +283,7 @@ export default function ClassProject() {
   // Delete with Undo (lib/undoDelete.js): hidden while it waits and while the server answers; then
   // gone from the page for good, or back with the reason.
   const pendingRef = useRef(null);
+  const undoing = useRef(false); // the slot was emptied by Undo (focus goes to the restored row instead)
   const { pending, hidden, remove, undo, flush } = useUndoDelete({
     source: 'class',
     onDeleted: item => {
@@ -292,15 +293,29 @@ export default function ClassProject() {
     },
     // It did not go through (or only part did): say so, and read the class again so it shows what is there.
     onFailed: (_item, message) => { setProblem(message); load(); },
-    onUndo: item => { if (item) focusRow(item.row); },
+    onUndo: item => { if (item) { undoing.current = true; focusRow(item.row); } },
   });
   pendingRef.current = pending;
   // A newer action sent a waiting delete at once: once the server has it, the line above the new Undo says so.
   const settleDelete = (earlier, sent) => { if (earlier && sent) sent.then(result => { if (result?.ok && alive.current) settle(earlier.title, 'deleted'); }); };
+  // The Undo window ended (sent, or the slot taken by a newer action) with focus on the Undo that went away:
+  // focus goes to the row after the one that left (else the one before it; the list itself only when it is
+  // empty), as Library does. `next` was kept when the row left (removeWithUndo, markDone).
+  const slotOwner = pending || doneUndo;
+  const lastOwner = useRef(null);
+  useEffect(() => {
+    const before = lastOwner.current;
+    lastOwner.current = slotOwner;
+    if (!before || before === slotOwner) return;
+    if (undoing.current) { undoing.current = false; return; }
+    const active = document.activeElement;
+    if (toastFocus.current && (!active || active === document.body)) focusSoon(() => rowTarget(rowEl(before.next)) || document.querySelector(before.fallback || '#cls-panel'));
+  }, [slotOwner]);
   useEffect(() => {
     if (!toastFocus.current || pending || doneUndo || toast || problem) return;
     toastFocus.current = false;
-    if (!document.activeElement || document.activeElement === document.body) focusSoon(() => document.querySelector('#cls-panel'));
+    // Only if nothing took focus already (the effect above goes to the next row first).
+    focusSoon(() => (!document.activeElement || document.activeElement === document.body ? document.querySelector('#cls-panel') : null));
   }, [pending, doneUndo, toast, problem]);
 
   // The Chats tab follows the saved chats: a chat started, renamed, moved or deleted anywhere shows here.
@@ -498,7 +513,7 @@ export default function ClassProject() {
     const earlierDone = doneUndoRef.current;
     if (earlierDone) { settle(earlierDone.title, 'marked done'); setDoneUndo(null); }
     const earlier = pendingRef.current;
-    settleDelete(earlier, remove(item));
+    settleDelete(earlier, remove({ ...item, next }));
     focusSoon(() => document.querySelector(UNDO_BUTTON) || rowTarget(rowEl(next)) || document.querySelector('#cls-panel'));
   }
 
@@ -585,17 +600,28 @@ export default function ClassProject() {
 
   // A chat leaves this class's list (deleted, or moved to another class): focus goes to the chat
   // toast's Undo when it has one, else to the next row.
-  function chatGone(next) {
+  function chatGone(next, gone = '') {
     // The chat toast is drawn by the chat store a moment after the answer: wait for it a few frames (up to
     // ~400ms) before falling back to the next row, so focus doesn't land on the row while Undo is coming.
     const started = performance.now();
     const attempt = () => {
       const undoButton = document.querySelector('.c-chat-toast button');
-      if (undoButton) { undoButton.focus({ preventScroll: true }); return; }
+      if (undoButton) { undoButton.focus({ preventScroll: true }); watchChatUndo(undoButton, next, gone); return; }
       if (performance.now() - started < 400) { requestAnimationFrame(attempt); return; }
       (rowTarget(rowEl(next)) || document.querySelector('#cls-panel'))?.focus({ preventScroll: true });
     };
     requestAnimationFrame(attempt);
+  }
+  // The chat toast (components/ChatToast.js) is the sidebar's; when it goes with focus on its Undo, focus
+  // comes back to this list: the chat itself when Undo brought it back, else the row after it.
+  function watchChatUndo(button, next, gone) {
+    const timer = setInterval(() => {
+      if (button.isConnected) return;
+      clearInterval(timer);
+      const active = document.activeElement;
+      if (alive.current && (!active || active === document.body)) focusSoon(() => rowTarget(rowEl(gone)) || rowTarget(rowEl(next)) || document.querySelector('#cls-panel'));
+    }, 100);
+    setTimeout(() => clearInterval(timer), 30000);
   }
   function moveChatRow(row, target) {
     const next = neighbourOf('chat:' + row.id);
@@ -608,7 +634,7 @@ export default function ClassProject() {
     const next = neighbourOf('chat:' + row.id);
     deleteChat(row.id).then(result => {
       if (!result.ok) { showChatMessage(result.message); return; }
-      chatGone(next);
+      chatGone(next, 'chat:' + row.id);
     });
   }
 
@@ -681,7 +707,7 @@ export default function ClassProject() {
         const earlierDone = doneUndoRef.current;
         if (earlierDone) settle(earlierDone.title, 'marked done');
         const title = deadlineTitle(item);
-        const mine = { title, text: undoLine(title, 'marked done'), run: () => { setDoneUndo(current => (current === mine ? null : current)); markDone(item, false); } };
+        const mine = { title, next, fallback: '.cls-due', text: undoLine(title, 'marked done'), run: () => { undoing.current = true; setDoneUndo(current => (current === mine ? null : current)); markDone(item, false); } };
         doneUndoRef.current = mine;
         setDoneUndo(mine);
         focusSoon(() => document.querySelector(UNDO_BUTTON) || rowTarget(rowEl(next)) || document.querySelector('.cls-due'));

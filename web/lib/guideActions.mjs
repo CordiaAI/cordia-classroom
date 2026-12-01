@@ -67,16 +67,17 @@ export const NO_CLASS = 'Miscellaneous';
 export const toastMs = text => (String(text).length > 45 ? 6000 : 2500);
 
 // THE Undo rule, in one place: Undo is never hidden while its window is open. A message (a failure, or a plain
-// confirmation) goes ABOVE the Undo toast and never in its place, so the stack is [message?, Undo?] from the
-// top. A failure wins over a plain confirmation for the one message slot. And the window itself never runs
-// shorter than UNDO_MIN_MS (createUndoQueue clamps its delay to it), so Undo is on screen at least that long.
+// confirmation) goes ABOVE the Undo toast and never in its place. A failure wins over a plain confirmation.
+// And the window itself never runs shorter than UNDO_MIN_MS (createUndoQueue clamps its delay to it), so Undo is on screen at least that long.
 export const UNDO_MIN_MS = 5000;
-// settled: what a newer action just made final (its Undo is gone), named ("Related rates deleted"). It outranks a
-// plain confirmation, since it explains why an Undo went away; a failure still wins.
+// settled: what a newer action just made final (its Undo is gone), named ("Related rates deleted"). It is never
+// hidden: with a failure it stacks between the failure and the Undo ([problem, settled, undo]); a plain
+// confirmation gives way to it. So the stack is [problem?, settled-or-toast?, undo?], at most three lines.
 export function toastStack({ problem = '', settled = '', toast = '', undoPending = false, undoText = 'Deleted' } = {}) {
   const stack = [];
-  const message = problem || settled || toast;
-  if (message) stack.push({ kind: problem ? 'problem' : 'note', text: message });
+  if (problem) stack.push({ kind: 'problem', text: problem });
+  const note = settled || (problem ? '' : toast);
+  if (note) stack.push({ kind: 'note', text: note });
   if (undoPending) stack.push({ kind: 'undo', text: undoText });
   return stack;
 }

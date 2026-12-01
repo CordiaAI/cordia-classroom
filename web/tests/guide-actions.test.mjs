@@ -297,7 +297,7 @@ test('the Undo rule: a failure message stacks above Undo, and Undo shows for its
         const stack = toastStack({ problem, toast, undoPending });
         assert.equal(stack.some(item => item.kind === 'undo'), undoPending, 'Undo shows exactly while its window is open');
         if (undoPending) assert.equal(stack.at(-1).kind, 'undo', 'and sits last, so a message appears above it and never moves it');
-        assert.ok(stack.length <= 2, 'at most a message and Undo');
+        assert.ok(stack.length <= 2, 'without a became-final line: at most a message and Undo');
         if (problem) assert.equal(stack[0].text, problem, 'a failure wins the one message slot over a plain confirmation');
       }
     }
@@ -524,8 +524,12 @@ test('every Undo names its item, and the line for what a newer action made final
   assert.ok(SETTLED_MS >= 4000);
   assert.equal(settledMs('One deleted'), SETTLED_MS);
   assert.equal(settledMs('x'.repeat(60)), 6000);
-  // In the stack it sits above the Undo, outranks a plain confirmation and gives way to a failure.
+  // In the stack it sits above the Undo and outranks a plain confirmation.
   const kinds = stack => stack.map(item => [item.kind, item.text]);
   assert.deepEqual(kinds(toastStack({ settled: 'One deleted', toast: 'Moved to FILM 201', undoPending: true, undoText: 'Two deleted' })), [['note', 'One deleted'], ['undo', 'Two deleted']]);
-  assert.deepEqual(kinds(toastStack({ problem: 'It failed.', settled: 'One deleted', undoPending: true, undoText: 'Two deleted' })), [['problem', 'It failed.'], ['undo', 'Two deleted']]);
+  // A failure never hides it: failure, then the line, then the Undo, all at once.
+  assert.deepEqual(kinds(toastStack({ problem: 'It failed.', settled: 'One deleted', undoPending: true, undoText: 'Two deleted' })), [['problem', 'It failed.'], ['note', 'One deleted'], ['undo', 'Two deleted']]);
+  assert.deepEqual(kinds(toastStack({ problem: 'It failed.', settled: 'One deleted' })), [['problem', 'It failed.'], ['note', 'One deleted']]);
+  // A plain confirmation still gives way to a failure.
+  assert.deepEqual(kinds(toastStack({ problem: 'It failed.', toast: 'Moved to FILM 201', undoPending: true, undoText: 'Two deleted' })), [['problem', 'It failed.'], ['undo', 'Two deleted']]);
 });

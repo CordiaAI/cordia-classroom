@@ -165,7 +165,7 @@ test('every row and card on the class page has its ⋯ (F3): at the end, on hove
   assert.match(project, /@media \(hover: hover\) \{ \.cls-v2 :is\(\.cls-row, \.cp-row, \.cls-due-item, \.cls-exam\):hover \.cls-more \{ opacity: 1; \} \}/);
   assert.match(project, /@media \(hover: none\) \{\s+\.cls-v2 \.cls-more \{ position: relative; opacity: 1; \}\s+\.cls-v2 \.cls-more::after \{ content: ''; position: absolute; inset: -2px; \}/);
   // Mark done from Due soon can be undone (its Undo shares the one Undo slot, see the toast stack test).
-  assert.match(project, /const mine = \{ title, text: undoLine\(title, 'marked done'\), run: /);
+  assert.match(project, /const mine = \{ title, next, fallback: '\.cls-due', text: undoLine\(title, 'marked done'\), run: /);
   // The no-exam card has its ⋯ too: Build review set and Open Learn.
   assert.match(exam, /<Menu label="More for No exam coming up" triggerClassName="c-icon-btn cls-more" items=\{\[\s*\{ key: 'build', label: 'Build review set'[\s\S]*?\{ key: 'learn', label: 'Open Learn'/);
 });
@@ -234,7 +234,9 @@ test('the class page follows the one Undo rule: a message stacks above a live Un
   assert.match(project, /<ToastStack stack=\{toastStack\(\{ problem, settled, toast, undoPending: Boolean\(pending \|\| doneUndo\), undoText: pending \? undoLine\(pending\.title\) : doneUndo\?\.text \}\)\}/);
   assert.doesNotMatch(project, /className="c-toast"/);
   // A delete after Mark done: Mark done is final and named; an earlier delete is sent and named once it is done.
-  assert.match(project, /if \(earlierDone\) \{ settle\(earlierDone\.title, 'marked done'\); setDoneUndo\(null\); \}\s*const earlier = pendingRef\.current;\s*settleDelete\(earlier, remove\(item\)\);/);
+  assert.match(project, /if \(earlierDone\) \{ settle\(earlierDone\.title, 'marked done'\); setDoneUndo\(null\); \}\s*const earlier = pendingRef\.current;\s*settleDelete\(earlier, remove\(\{ \.\.\.item, next \}\)\);/);
+  // When the Undo window ends with focus on Undo, focus goes to the next row (kept as `next`), not the panel.
+  assert.match(project, /if \(toastFocus\.current && \(!active \|\| active === document\.body\)\) focusSoon\(\(\) => rowTarget\(rowEl\(before\.next\)\) \|\| document\.querySelector\(before\.fallback \|\| '#cls-panel'\)\);/);
   // Mark done after a delete sends the delete now; after another Mark done, that one is named as final.
   assert.match(project, /if \(earlier\) settleDelete\(earlier, flush\(\)\);\s*const earlierDone = doneUndoRef\.current;\s*if \(earlierDone\) settle\(earlierDone\.title, 'marked done'\);/);
   assert.match(project, /const settleDelete = \(earlier, sent\) => \{ if \(earlier && sent\) sent\.then\(result => \{ if \(result\?\.ok && alive\.current\) settle\(earlier\.title, 'deleted'\); \}\); \};/);
