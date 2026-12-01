@@ -202,3 +202,20 @@ test('point-only: every never-click control carries data-agent-wait and no data-
   for (const file of ['components/Sidebar.js', 'components/LegacySidebar.js']) assert.ok(/key: 'signout'[^}]*wait: 'wait.signout'/.test(read(file)), file);
   assert.ok(read('components/Menu.js').includes('data-agent-wait={item.wait}') && read('components/AccountMenu.js').includes('data-agent-wait={item.wait}'));
 });
+
+// Round 3: the upgrade modal's plan choices are point-only (Not now and close carry neither attribute); Write cards'
+// Remove photo only clears the form, so it is clickable; the Canvas sheet's final Connect is point-only.
+test('point-only, round 3: plan choices, Remove photo, the Canvas sheet', () => {
+  const modal = read('components/UpgradeModal.js');
+  const tags = openingTags(modal);
+  const tier = tags.find(tag => tag.attrs.includes('onClick={() => setTier(key)}'));
+  assert.ok(tier && tier.attrs.includes("data-agent-wait={'wait.upgrade.tier:' + key}") && !tier.attrs.includes('data-agent-target'));
+  for (const tag of tags.filter(item => /upgrade-later|upgrade-close/.test(item.attrs))) assert.ok(!/data-agent-(wait|target)/.test(tag.attrs), tag.attrs.slice(0, 80));
+  const photo = openingTags(read('components/CardPhoto.js')).find(tag => tag.attrs.includes("onClick={() => onChange('')}"));
+  assert.ok(photo && photo.attrs.includes('data-agent-target={removeTarget}') && !photo.attrs.includes('data-agent-wait'), 'Remove photo is clickable');
+  assert.ok(read('pages/create.js').includes('removeTarget={`create.term-photo.clear:${index}`}') && read('pages/create.js').includes('removeTarget={`create.definition-photo.clear:${index}`}'));
+  // Removing only changes the form: CardPhoto calls onChange(''), and create.js keeps it in state until Save.
+  assert.ok(/function updatePair\(index, field, value\) \{\s*setManualPairs/.test(read('pages/create.js')));
+  const canvas = openingTags(read('components/CanvasConnectSheet.js')).find(tag => tag.attrs.includes('type="submit"'));
+  assert.ok(canvas && canvas.attrs.includes('data-agent-wait="wait.connect:canvas"') && !canvas.attrs.includes('data-agent-target'));
+});

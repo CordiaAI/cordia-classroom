@@ -1433,9 +1433,12 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
   .practice-stage.is-floating :is(.practice-tools, .practice-tidy) { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--surface-raised); }
 }
 
-/* NCLEX's results: the buttons and the save form wrap inside a phone's width (docs/redesign/PLAN.md T8). */
-.nclex-result { max-width: 100%; box-sizing: border-box; }
-.nclex-result .completion-actions { flex-wrap: wrap; }
-.nclex-save { box-sizing: border-box; max-width: 100%; }
-.nclex-save :is(input, select) { box-sizing: border-box; max-width: 100%; }
-.nclex-save > div { flex-wrap: wrap; }
+/* NCLEX's results on phones: the buttons and the save form wrap inside the width (docs/redesign/PLAN.md T8). Wider
+   screens keep main's layout exactly. */
+@media (max-width: 767px) {
+  .nclex-result { max-width: 100%; box-sizing: border-box; }
+  .nclex-result .completion-actions { flex-wrap: wrap; }
+  .nclex-save { box-sizing: border-box; max-width: 100%; }
+  .nclex-save :is(input, select) { box-sizing: border-box; max-width: 100%; }
+  .nclex-save > div { flex-wrap: wrap; }
+}

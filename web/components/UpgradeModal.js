@@ -209,6 +209,7 @@ export default function UpgradeModal() {
                       role="radio"
                       aria-checked={tier === key}
                       className={tier === key ? 'active' : ''}
+                      data-agent-wait={'wait.upgrade.tier:' + key}
                       onClick={() => setTier(key)}
                     >
                       <strong>{option.name}</strong>

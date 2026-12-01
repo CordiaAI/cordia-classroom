@@ -153,6 +153,8 @@ export const AGENT_TARGET_PATTERNS = [
   { pattern: 'library.class-more:<id>', file: 'pages/library.js', source: 'library.class-more:${folder.id}', what: "Library: a class's ⋯ menu (its Delete and share items carry no id)" },
   { pattern: 'week.pick:<id>', file: 'pages/week.js', source: 'week.pick:${item.id}', what: 'Plan my week: pick a due item' },
   { pattern: 'week.steps:<id>', file: 'pages/week.js', source: 'week.steps:${item.id}', what: "Plan my week: an item's steps" },
+  { pattern: 'create.term-photo.clear:<n>', file: 'pages/create.js', source: 'create.term-photo.clear:${index}', what: "Write cards: remove a term's photo (form only; nothing saved or deleted until Save)" },
+  { pattern: 'create.definition-photo.clear:<n>', file: 'pages/create.js', source: 'create.definition-photo.clear:${index}', what: "Write cards: remove a definition's photo (form only)" },
   { pattern: 'create.term:<n>', file: 'pages/create.js', source: 'create.term:${index}', what: 'Write cards: a term' },
   { pattern: 'create.definition:<n>', file: 'pages/create.js', source: 'create.definition:${index}', what: 'Write cards: a definition' },
   { pattern: 'create.term-photo:<n>', file: 'pages/create.js', source: 'create.term-photo:${index}', what: 'Write cards: add a photo to a term' },
@@ -181,10 +183,12 @@ export const WAIT_TARGETS = [
   { id: 'wait.record.consent.check', file: 'components/LectureRecorder.js', what: 'Recording consent: I have permission to record this lecture' },
   { id: 'wait.delete', file: 'pages/library.js', what: 'Delete in a guide, note or class menu (Library; the guide page)' },
   { id: 'wait.delete.confirm', file: 'components/ConfirmDialog.js', what: "A confirm dialog's confirm button (Delete, Disconnect, …)" },
+  { id: 'wait.connect:canvas', file: 'components/CanvasConnectSheet.js', what: "Canvas connect sheet: the final Connect (also Settings › Connectors' Canvas Connect and Reconnect)" },
   { id: 'wait.share.publish', file: 'components/PublishSheet.js', what: 'Agree and publish / Agree and share' },
 ];
 export const WAIT_TARGET_PATTERNS = [
   { pattern: 'wait.connect:<connector>', file: 'components/ConnectorsSettings.js', source: "'wait.connect:' + connector.id", what: 'Settings › Connectors: Connect or Subscribe (starts an OAuth consent); wait.connect:canvas for Canvas' },
+  { pattern: 'wait.upgrade.tier:<tier>', file: 'components/UpgradeModal.js', source: "'wait.upgrade.tier:' + key", keys: ['pro', 'weapon'], what: 'Upgrade modal: pick a plan (Pro, Academic Weapon), pointed at when a limit hits' },
   { pattern: 'wait.upgrade:<tier>', file: 'pages/settings.js', source: "'wait.upgrade:' + key", what: 'Plan & billing: Choose <tier> (also /pricing: Get <tier>)' },
   { pattern: 'wait.plan.switch:<tier>', file: 'pages/settings.js', source: "'wait.plan.switch:' + key", what: 'Plan & billing: Switch to <tier>' },
   { pattern: 'wait.upgrade.locked:<type>', file: 'pages/quiz/[guideId].js', source: "'wait.upgrade.locked:' + type", what: 'Quiz: a locked Pro question type (opens the upgrade)' },

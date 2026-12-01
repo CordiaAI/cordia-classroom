@@ -264,6 +264,14 @@ async function install(context, state) {
     // Feature announcements (backend /onboarding/features): the account is nursing when it has nursing material,
     // so NCLEX shows in Rail › More tools (lib/shellTools.mjs moreTools); the rule itself is the app's.
     if (path === '/onboarding/features') return json({ stored: false, features: {}, account: { plan: state.plan || 'free', nursing: state.guides.some(g => g.domain === 'nursing') } });
+    // Who can see a guide (backend PATCH /guides/{id}/visibility): Public or Link asks for the honor code first (the
+    // Agree and publish sheet) until it is agreed; then the change is kept.
+    if ((m = path.match(/^\/guides\/([^/]+)\/visibility$/)) && method === 'PATCH') {
+      const g = state.guides.find(item => item.id === m[1]);
+      if (['public', 'link'].includes(body.visibility) && !body.honor_code && !state.honorAgreed) return route.fulfill({ status: 403, json: { detail: 'honor_code_required' } });
+      if (g) Object.assign(g, { visibility: body.visibility || g.visibility || 'private' });
+      return json({ id: m[1], visibility: g?.visibility || body.visibility || 'private', attribution: body.attribution || 'named', review_status: 'ok' });
+    }
     // NCLEX's score (backend /nclex/{id}/submit): counted from the answers sent.
     if ((m = path.match(/^\/nclex\/([^/]+)\/submit$/))) {
       const answers = Array.isArray(body.answers) ? body.answers : [];

@@ -45,10 +45,14 @@ const OTHER = [
   { name: 'Settings', url: '/settings', rail: '' },
 ];
 
-async function session(browser, { width = 1440, height = 900, theme = 'light', reduced = false, billing = null, chat = false } = {}) {
+async function session(browser, { width = 1440, height = 900, theme = 'light', reduced = false, billing = null, chat = false, canvas = false, lockedPro = false } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme, reducedMotion: reduced ? 'reduce' : 'no-preference' });
   const state = createState(true);
   if (billing) state.billing = billing;
+  // Canvas not connected yet: Settings › Connectors shows its tile and the connect sheet.
+  if (canvas) state.canvas = { connected: false, status: 'not_connected' };
+  // A free account with no Pro question types left this month: Quiz locks them (they open the upgrade).
+  if (lockedPro) state.billing = { plan: 'free', tier: 'free', features: { guide: { used: 1, limit: 3 }, tutor: { used: 2, limit: 10 }, retain_types: { remaining: 0 } }, trial_available: true };
   if (chat) seedChat(state);
   await install(context, state);
   // Practice's ten problems (the mock answers nothing for them), as tests/qa/tool-pane-check.cjs gives them.
@@ -168,6 +172,21 @@ const shellState = page => page.evaluate(() => {
       await shot(s.page, 'fix-practice-shell-off-1440');
       await s.context.close();
       expect(String(order) === String(MAIN_ORDER), `order: ${order.join(' → ')}`);
+    });
+    await check('L1 NCLEX results at 1440px (shell off): main\'s layout (no phone rules)', async () => {
+      const s = await session(browser);
+      await s.page.goto(BASE + `/nclex/${NURSING}`, { waitUntil: 'domcontentloaded' });
+      await s.page.waitForSelector('[data-agent-target="nclex.choice:0"]', { timeout: 60000 });
+      await s.page.click('[data-agent-target="nclex.choice:0"]');
+      await s.page.click('[data-agent-target="nclex.next"]');
+      await s.page.click('[data-agent-target="nclex.choice:0"]');
+      await s.page.click('[data-agent-target="nclex.submit"]');
+      await s.page.waitForSelector('.nclex-result');
+      const r = await s.page.evaluate(() => { const el = document.querySelector('.nclex-result'); const b = el.getBoundingClientRect(); return { maxWidth: getComputedStyle(el).maxWidth, wrap: getComputedStyle(el.querySelector('.completion-actions')).flexWrap, left: Math.round(b.left), width: Math.round(b.width) }; });
+      console.log(`     NCLEX result box at 1440 (shell off): left ${r.left}, width ${r.width}`);
+      await shot(s.page, 'fix3-nclex-results-shell-off-1440');
+      await s.context.close();
+      expect(r.maxWidth === '480px' && r.wrap === 'nowrap', JSON.stringify(r));
     });
     await browser.close();
     const failedOff = results.filter(ok => !ok).length;
@@ -866,7 +885,11 @@ const shellState = page => page.evaluate(() => {
       await open(s.page, '/library');
       await s.page.evaluate(() => window.dispatchEvent(new CustomEvent('cordia:upgrade', { detail: {} })));
       await s.page.waitForSelector('.upgrade-dialog', { timeout: 10000 });
-      expectPointOnly(await pointOnly(s.page, '.upgrade-dialog :is(.btn-upgrade, .btn-outline)'), 'Upgrade modal');
+      expectPointOnly(await pointOnly(s.page, '.upgrade-dialog :is(.btn-upgrade, .btn-outline, .upgrade-tiers [role="radio"])'), 'Upgrade modal');
+      const quiet = await s.page.evaluate(() => [...document.querySelectorAll('.upgrade-dialog :is(.upgrade-later, .upgrade-close)')].map(el => [el.textContent.trim() || el.getAttribute('aria-label'), el.getAttribute('data-agent-wait'), el.getAttribute('data-agent-target')]));
+      expect(quiet.length >= 2 && quiet.every(([, wait, target]) => !wait && !target), `Not now / close: ${JSON.stringify(quiet)}`);
+      const tiers = await s.page.evaluate(() => [...document.querySelectorAll('.upgrade-tiers [role="radio"]')].map(el => el.getAttribute('data-agent-wait')));
+      expect(String(tiers) === 'wait.upgrade.tier:pro,wait.upgrade.tier:weapon', `tier choices: ${tiers}`);
       await s.page.keyboard.press('Escape');
     });
     await check('N5 a delete confirm (guide ⋯ › Delete) is point-only, and so is Delete in the menu', async () => {
@@ -926,6 +949,76 @@ const shellState = page => page.evaluate(() => {
     await s.context.close();
     expectPointOnly(mic, 'Allow the microphone');
     expect(mic.ids[0] === 'wait.record.mic', `Record reads as ${mic.ids[0]}`);
+  });
+
+  // ---------- Review fixes, round 3 ----------
+  await check('P2 Write cards: Remove photo is clickable (form only) and takes the photo off the card until Save', async () => {
+    const s = await session(browser);
+    await s.context.route(/\/api\/card-image$/, route => route.fulfill({ json: { url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' } }));
+    await open(s.page, '/create');
+    const input = s.page.locator('[data-agent-target="create.term-photo:0"] ~ input[type=file], [data-agent-target="create.term-photo:0"] + input[type=file]').first();
+    await input.setInputFiles({ name: 'cell.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') });
+    await s.page.waitForSelector('[data-agent-target="create.term-photo.clear:0"]', { timeout: 10000 });
+    const remove = await s.page.evaluate(() => { const el = document.querySelector('[data-agent-target="create.term-photo.clear:0"]'); return { wait: el.getAttribute('data-agent-wait'), label: el.getAttribute('aria-label') }; });
+    expect(!remove.wait && /Remove photo/.test(remove.label), JSON.stringify(remove));
+    const calls = s.state.calls.length;
+    await s.page.click('[data-agent-target="create.term-photo.clear:0"]');
+    await s.page.waitForSelector('[data-agent-target="create.term-photo:0"]');
+    const after = s.state.calls.slice(calls).map(String);
+    await shot(s.page, 'fix3-create-photo-removed');
+    await s.context.close();
+    expect(!after.some(call => /DELETE|card-image/.test(call)), `removing called the server: ${after.join(', ')}`);
+  });
+
+  for (const width of [1440, 390]) {
+    await check(`L1 NCLEX results at ${width}px: the phone rules apply only below 768px`, async () => {
+      const s = await session(browser, { width, height: 900 });
+      await nclexToSata(s.page);
+      await s.page.click('[data-agent-target="nclex.choice:0"]');
+      await s.page.click('[data-agent-target="nclex.submit"]');
+      await s.page.waitForSelector('.nclex-result');
+      const r = await s.page.evaluate(() => ({ maxWidth: getComputedStyle(document.querySelector('.nclex-result')).maxWidth, wrap: getComputedStyle(document.querySelector('.nclex-result .completion-actions')).flexWrap }));
+      await s.context.close();
+      // Main's result is 480px at most (globals.css .quiz-result) and never wraps its buttons; the phone rules change both.
+      if (width >= 768) expect(r.maxWidth === '480px' && r.wrap === 'nowrap', `desktop keeps main's layout: ${JSON.stringify(r)}`);
+      else expect(r.maxWidth === '100%' && r.wrap === 'wrap', `phone rules: ${JSON.stringify(r)}`);
+    });
+  }
+
+  await check('L2 Settings › Connectors › Canvas: the sheet\'s final Connect is point-only', async () => {
+    const s = await session(browser, { canvas: true });
+    await open(s.page, '/settings');
+    await s.page.click('[data-agent-target="settings.tab.connectors"]');
+    await s.page.waitForSelector('[data-agent-target="settings.connector:canvas"]', { timeout: 15000 });
+    await s.page.click('[data-agent-target="settings.connector:canvas"]');
+    await s.page.waitForSelector('[data-agent-wait="wait.connect:canvas"]');
+    expectPointOnly(await pointOnly(s.page, '[data-agent-wait="wait.connect:canvas"]'), 'Canvas Connect');
+    await s.page.click('[data-agent-wait="wait.connect:canvas"]');
+    await s.page.waitForSelector('.ccs-form button[type="submit"]', { timeout: 10000 });
+    expectPointOnly(await pointOnly(s.page, '.ccs-form button[type="submit"]'), 'Canvas sheet Connect');
+    await shot(s.page, 'fix3-canvas-sheet');
+    await s.context.close();
+  });
+
+  await check('L2 the guide sharing menu › Public: the Agree and publish sheet renders and its button is point-only', async () => {
+    const s = await session(browser);
+    await open(s.page, `/guide/${GUIDE}`);
+    await s.page.click('[data-agent-target="guide.visibility"]');
+    await s.page.click('[role="menuitem"][data-item="public"]');
+    await s.page.waitForSelector('[data-agent-wait="wait.share.publish"]', { timeout: 10000 });
+    expectPointOnly(await pointOnly(s.page, '[data-agent-wait="wait.share.publish"]'), 'Agree and publish');
+    await shot(s.page, 'fix3-publish-sheet');
+    await s.context.close();
+  });
+
+  await check('L2 Quiz on a free account with no Pro types left: the locked types are point-only', async () => {
+    const s = await session(browser, { lockedPro: true });
+    await open(s.page, `/quiz/${GUIDE}`);
+    await s.page.waitForSelector('[data-agent-wait^="wait.upgrade.locked:"]', { timeout: 15000 });
+    expectPointOnly(await pointOnly(s.page, '[data-agent-wait^="wait.upgrade.locked:"]'), 'Locked Pro types');
+    const free = await s.page.evaluate(() => document.querySelectorAll('[data-agent-target^="quiz.type:"]').length);
+    await s.context.close();
+    expect(free >= 1, 'the free types stay clickable');
   });
 
   await browser.close();

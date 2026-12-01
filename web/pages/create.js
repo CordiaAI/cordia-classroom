@@ -217,12 +217,12 @@ export default function CreateGuidePage() {
                 <div className="create-card-body">
                   <div className="create-card-side">
                     <input ref={element => { termInputs.current[index] = element; }} onKeyDown={event => handleCardKey(event, index, 'term')} className="create-card-input create-card-term" value={pair.term} onChange={event => updatePair(index, 'term', event.target.value)} placeholder="Term" aria-label={`Term ${index + 1}`} data-agent-target={`create.term:${index}`} />
-                    <CardPhoto value={pair.frontImage} onChange={url => updatePair(index, 'frontImage', url)} onError={setError} label={`Add photo to term ${index + 1}`} target={`create.term-photo:${index}`} />
+                    <CardPhoto value={pair.frontImage} onChange={url => updatePair(index, 'frontImage', url)} onError={setError} label={`Add photo to term ${index + 1}`} target={`create.term-photo:${index}`} removeTarget={`create.term-photo.clear:${index}`} />
                   </div>
                   <div className="create-card-divider" />
                   <div className="create-card-side">
                     <input ref={element => { answerInputs.current[index] = element; }} onKeyDown={event => handleCardKey(event, index, 'definition')} className="create-card-input create-card-def" value={pair.definition} onChange={event => updatePair(index, 'definition', event.target.value)} placeholder="Definition" aria-label={`Definition ${index + 1}`} data-agent-target={`create.definition:${index}`} />
-                    <CardPhoto value={pair.image} onChange={url => updatePair(index, 'image', url)} onError={setError} label={`Add photo to definition ${index + 1}`} target={`create.definition-photo:${index}`} />
+                    <CardPhoto value={pair.image} onChange={url => updatePair(index, 'image', url)} onError={setError} label={`Add photo to definition ${index + 1}`} target={`create.definition-photo:${index}`} removeTarget={`create.definition-photo.clear:${index}`} />
                   </div>
                 </div>
                 {manualPairs.length > 1 && <button type="button" className="create-card-remove" onClick={() => setManualPairs(pairs => pairs.filter((_, pairIndex) => pairIndex !== index))} aria-label={`Remove card ${index + 1}`} data-agent-wait={`wait.delete.card:${index}`}><X size={18} strokeWidth={1.75} aria-hidden="true" /></button>}
