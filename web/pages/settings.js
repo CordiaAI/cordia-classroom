@@ -307,21 +307,21 @@ export default function SettingsPage() {
                             <>
                               <span className="plan-current-label">Current</span>
                               {status?.source !== 'manual' && (
-                                <button type="button" className="c-btn c-btn--secondary" onClick={handleManageBilling} disabled={managing}>
+                                <button type="button" className="c-btn c-btn--secondary" data-agent-wait="wait.plan.manage" onClick={handleManageBilling} disabled={managing}>
                                   <CreditCard size={20} strokeWidth={1.75} aria-hidden="true" />{managing ? 'Opening…' : 'Manage'}
                                 </button>
                               )}
                             </>
                           ) : paidNow ? (
-                            <button type="button" className="c-btn c-btn--secondary" onClick={() => handleSwitch(key)} disabled={upgrading}>
+                            <button type="button" className="c-btn c-btn--secondary" data-agent-wait={'wait.plan.switch:' + key} onClick={() => handleSwitch(key)} disabled={upgrading}>
                               {upgrading ? 'Switching…' : `Switch to ${tier.name}`}
                             </button>
                           ) : (
                             <>
                               {key === 'weapon' && status?.trial_available && (
-                                <button type="button" className="c-btn c-btn--primary" onClick={() => openUpgrade({ tier_choice: 'weapon' })} disabled={upgrading}>Start free trial</button>
+                                <button type="button" className="c-btn c-btn--primary" data-agent-wait="wait.trial" onClick={() => openUpgrade({ tier_choice: 'weapon' })} disabled={upgrading}>Start free trial</button>
                               )}
-                              <button type="button" className={key === 'weapon' && status?.trial_available ? 'c-btn c-btn--secondary' : 'c-btn c-btn--primary'} onClick={() => handleUpgrade(key)} disabled={upgrading}>
+                              <button type="button" className={key === 'weapon' && status?.trial_available ? 'c-btn c-btn--secondary' : 'c-btn c-btn--primary'} data-agent-wait={'wait.upgrade:' + key} onClick={() => handleUpgrade(key)} disabled={upgrading}>
                                 {upgrading ? 'Opening…' : `Choose ${tier.name}`}
                               </button>
                             </>
@@ -343,7 +343,7 @@ export default function SettingsPage() {
               <span className="setting-text"><Puzzle size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-section-title">Chrome extension</span></span>
               {extensionInstalled
                 ? <span className="c-meta">Installed</span>
-                : <a className="c-btn c-btn--secondary" href={EXTENSION_STORE_URL} target="_blank" rel="noopener noreferrer">Get extension</a>}
+                : <a className="c-btn c-btn--secondary" href={EXTENSION_STORE_URL} target="_blank" rel="noopener noreferrer" data-agent-wait="wait.extension">Get extension</a>}
             </div>
             <ConnectedApps />
             {canvasReady && <SharingSettings />}
@@ -376,7 +376,7 @@ export default function SettingsPage() {
                 <strong>{profileName || 'Your account'}</strong>
                 <span className="c-meta">{email}</span>
               </div>
-              <button type="button" className="c-btn c-btn--secondary" onClick={() => { clearAuth(); router.push('/'); }}><LogOut size={20} strokeWidth={1.75} aria-hidden="true" />Sign out</button>
+              <button type="button" className="c-btn c-btn--secondary" data-agent-wait="wait.signout" onClick={() => { clearAuth(); router.push('/'); }}><LogOut size={20} strokeWidth={1.75} aria-hidden="true" />Sign out</button>
             </div>
             {/* Appearance: light or dark lives in Make it yours now, with the theme, accent, background, font, text size and glass. */}
             <div className="c-card settings-card settings-row">
@@ -398,7 +398,7 @@ export default function SettingsPage() {
             </div>
             <div className="c-card settings-card settings-row">
               <span className="setting-text"><Trash2 size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-section-title">Delete account</span></span>
-              <button type="button" className="c-btn c-btn--secondary settings-danger" onClick={() => setDeleting({ text: '', busy: false, error: '' })}>Delete account</button>
+              <button type="button" className="c-btn c-btn--secondary settings-danger" data-agent-wait="wait.account.delete" onClick={() => setDeleting({ text: '', busy: false, error: '' })}>Delete account</button>
             </div>
             <nav className="settings-links" aria-label="Policies">
               <a href="/privacy" data-agent-target="settings.link.privacy">Privacy</a>
@@ -417,12 +417,12 @@ export default function SettingsPage() {
               <p>This permanently deletes your study guides, notes, flashcards, lectures, classes, progress and Canvas connection, and cancels a paid plan. Sets you shared with a class are removed too. It can’t be undone.</p>
               <label className="c-field">
                 <span>Type DELETE to confirm</span>
-                <input className="c-input" value={deleting.text} onChange={event => setDeleting(current => ({ ...current, text: event.target.value }))} autoComplete="off" autoFocus />
+                <input className="c-input" data-agent-wait="wait.account.delete.type" value={deleting.text} onChange={event => setDeleting(current => ({ ...current, text: event.target.value }))} autoComplete="off" autoFocus />
               </label>
               {deleting.error && <p className="delete-error" role="alert">{deleting.error}</p>}
               <div className="delete-actions">
                 <button type="button" className="c-btn c-btn--secondary" onClick={() => setDeleting(null)} disabled={deleting.busy}>Cancel</button>
-                <button type="submit" className="c-btn c-btn--primary delete-confirm" disabled={deleting.text !== 'DELETE' || deleting.busy}>{deleting.busy ? 'Deleting…' : 'Delete account'}</button>
+                <button type="submit" className="c-btn c-btn--primary delete-confirm" data-agent-wait="wait.account.delete.confirm" disabled={deleting.text !== 'DELETE' || deleting.busy}>{deleting.busy ? 'Deleting…' : 'Delete account'}</button>
               </div>
             </form>
           </div>

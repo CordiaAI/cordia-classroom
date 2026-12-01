@@ -114,6 +114,7 @@ export default function Menu({ label = 'More', items, align = 'right', trigger, 
                 role="menuitem"
                 className={(item.danger ? 'is-danger' : '') + (item.meta ? ' has-meta' : '')}
                 data-item={item.key || undefined}
+                data-agent-wait={item.wait}
                 aria-current={item.current ? 'true' : undefined}
                 aria-disabled={item.disabled ? 'true' : undefined}
                 onClick={() => {

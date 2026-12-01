@@ -592,7 +592,7 @@ export default function GuidePage() {
                 onSelect: () => restoreSet(backup),
               })),
             }] : []),
-            { label: 'Delete', icon: Trash2, danger: true, onSelect: () => setConfirmDelete(true) },
+            { label: 'Delete', icon: Trash2, danger: true, wait: 'wait.delete', onSelect: () => setConfirmDelete(true) },
           ]}
         />
         <Link href={'/session?guideId=' + id} className="c-btn c-btn--primary guide-study-now" data-agent-target="guide.study-now"><Play size={20} strokeWidth={1.75} aria-hidden="true" />Study now</Link>

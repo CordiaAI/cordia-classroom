@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { agentAttrs } from '../lib/agentTargets.mjs';
 import { Mic, Pause, Play, RefreshCw, Square, Upload } from 'lucide-react';
 import { walkthroughEvent } from '../lib/walkthrough';
 import { apiFetch, authHeaders, authOnlyHeaders, getUserId, openUpgrade } from '../lib/api';
@@ -432,12 +433,12 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
         <h3 className="c-section-title">Before you record</h3>
         <p className="rec-note">Many schools require the instructor's permission to record a class.</p>
         <label className="rec-check">
-          <input type="checkbox" checked={consentChecked} onChange={event => setConsentChecked(event.target.checked)} />
+          <input type="checkbox" data-agent-wait="wait.record.consent.check" checked={consentChecked} onChange={event => setConsentChecked(event.target.checked)} />
           <span>I have permission to record this lecture</span>
         </label>
         <div className="rec-row">
           <button type="button" className="c-btn c-btn--secondary" onClick={() => setPhase('start')}>Back</button>
-          <button type="button" className="c-btn c-btn--primary" disabled={!consentChecked} onClick={() => { saveConsent(); begin(); }}><Mic aria-hidden="true" />Continue</button>
+          <button type="button" className="c-btn c-btn--primary" data-agent-wait="wait.record.consent" disabled={!consentChecked} onClick={() => { saveConsent(); begin(); }}><Mic aria-hidden="true" />Continue</button>
         </div>
         <RecorderStyle />
       </div>
@@ -543,7 +544,7 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
   // Start (and "asking" while the browser shows its microphone prompt)
   return (
     <div className="rec">
-      <button type="button" className="rec-start" data-spot="rec-start" data-agent-target={outOfMinutes || phase === 'asking' ? undefined : 'record.start'} onClick={outOfMinutes ? () => openUpgrade({ feature: 'lecture_minute' }) : begin} disabled={phase === 'asking'}>
+      <button type="button" className="rec-start" data-spot="rec-start" {...agentAttrs('record.start', outOfMinutes ? 'wait.upgrade.record' : phase === 'asking' ? 'wait.record.mic' : '')} onClick={outOfMinutes ? () => openUpgrade({ feature: 'lecture_minute' }) : begin} disabled={phase === 'asking'}>
         <Mic aria-hidden="true" />
         <span>{phase === 'asking' ? 'Allow the microphone' : 'Record'}</span>
       </button>

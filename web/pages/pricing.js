@@ -70,7 +70,7 @@ export default function Pricing() {
             <p className="pricing-alt">{tier.pitch}</p>
             <ul>{tier.benefits.map(item => <li key={item}><Check size={18} strokeWidth={2} aria-hidden="true" />{item}</li>)}</ul>
             {signedIn
-              ? (currentTier === key ? current : <button type="button" className="pricing-btn" onClick={() => openUpgrade({ tier_choice: key })}>Get {tier.name}</button>)
+              ? (currentTier === key ? current : <button type="button" className="pricing-btn" data-agent-wait={'wait.upgrade:' + key} onClick={() => openUpgrade({ tier_choice: key })}>Get {tier.name}</button>)
               : <Link href="/signup" className="pricing-btn">Get {tier.name}</Link>}
           </section>
         ))}

@@ -191,7 +191,7 @@ export default function UpgradeModal() {
                 </ul>
                 {error && <div className="upgrade-error">{error}</div>}
                 <div className="upgrade-actions">
-                  <button className="btn-upgrade" onClick={switchTier} disabled={Boolean(busy)}>
+                  <button className="btn-upgrade" data-agent-wait="wait.plan.switch" onClick={switchTier} disabled={Boolean(busy)}>
                     {busy === 'switch' ? 'Switching...' : `Switch to Academic Weapon · ${TIERS.weapon.price}/${TIERS.weapon.per}`}
                   </button>
                   <button className="upgrade-later" onClick={close}>Not now</button>
@@ -229,11 +229,11 @@ export default function UpgradeModal() {
                 )}
                 <div className="upgrade-actions">
                   {canTrial && (
-                    <button className="btn-upgrade" onClick={startTrial} disabled={Boolean(busy)}>
+                    <button className="btn-upgrade" data-agent-wait="wait.trial" onClick={startTrial} disabled={Boolean(busy)}>
                       {busy === 'trial' ? 'Starting...' : 'Start my free 7-day trial'}
                     </button>
                   )}
-                  <button className={canTrial ? 'btn-outline' : 'btn-upgrade'} onClick={checkout} disabled={Boolean(busy)}>
+                  <button className={canTrial ? 'btn-outline' : 'btn-upgrade'} data-agent-wait="wait.upgrade" onClick={checkout} disabled={Boolean(busy)}>
                     {busy === 'checkout' ? 'Opening secure checkout...' : `${canTrial ? 'Or subscribe now' : `Get ${chosen.name}`} · ${chosen.price}/${chosen.per}`}
                   </button>
                   <button className="upgrade-later" onClick={close}>Not now</button>

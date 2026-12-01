@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { agentAttrs } from '../../lib/agentTargets.mjs';
 import CordiaLoader, { LoadingArea, Reveal, useLoadGate } from '../../components/CordiaLoader';
 import { useRouter } from 'next/router';
 import { apiFetch, openUpgrade } from '../../lib/api';
@@ -279,7 +280,7 @@ export default function QuizPage() {
               const locked = PRO_TYPES.includes(type) && plan && !plan.pro && plan.left <= 0;
               const on = types.includes(type);
               return (
-                <button key={type} type="button" className={'quiz-mode' + (on ? ' is-on' : '')} aria-pressed={on} onClick={() => toggle(type)} aria-label={`${mode.label}${locked ? ', Pro' : ''}`} data-agent-target={locked ? undefined : 'quiz.type:' + type}>
+                <button key={type} type="button" className={'quiz-mode' + (on ? ' is-on' : '')} aria-pressed={on} onClick={() => toggle(type)} aria-label={`${mode.label}${locked ? ', Pro' : ''}`} {...agentAttrs('quiz.type:' + type, locked ? 'wait.upgrade.locked:' + type : '')}>
                   <mode.icon size={28} strokeWidth={1.75} aria-hidden="true" />
                   <span>{mode.label}</span>
                   {PRO_TYPES.includes(type) && plan && !plan.pro && <Lock className="quiz-lock" size={16} strokeWidth={1.75} aria-hidden="true" />}

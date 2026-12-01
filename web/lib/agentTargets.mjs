@@ -25,6 +25,7 @@ export const AGENT_TARGETS = [
   { id: 'guide.rename', file: 'pages/guide/[id].js', what: 'Rename guide' },
   { id: 'guide.star', file: 'pages/guide/[id].js', what: 'Star / Unstar' },
   { id: 'guide.actions', file: 'pages/guide/[id].js', what: 'Guide actions menu (its Delete and share items carry no id)' },
+  { id: 'guide.visibility', file: 'components/VisibilityChip.js', what: 'Who can see this (opens the menu; its public and shared choices are point-only)' },
   { id: 'guide.study-now', file: 'pages/guide/[id].js', what: 'Study now' },
   { id: 'guide.edit-outline', file: 'components/OutlineEditor.js', what: 'Outline: Edit' },
   { id: 'learn.back', file: 'pages/learn/[guideId].js', what: 'Back (to the guide, or out of a round)' },
@@ -156,9 +157,71 @@ export const AGENT_TARGET_PATTERNS = [
   { pattern: 'create.definition:<n>', file: 'pages/create.js', source: 'create.definition:${index}', what: 'Write cards: a definition' },
   { pattern: 'create.term-photo:<n>', file: 'pages/create.js', source: 'create.term-photo:${index}', what: 'Write cards: add a photo to a term' },
   { pattern: 'create.definition-photo:<n>', file: 'pages/create.js', source: 'create.definition-photo:${index}', what: 'Write cards: add a photo to a definition' },
+  { pattern: 'settings.connector:<connector>', file: 'components/ConnectorsSettings.js', source: "'settings.connector:' + connector.id", what: 'Settings › Connectors: open a connector (its Connect button inside is point-only: wait.connect:<connector>)' },
   { pattern: 'settings.tab.<section>', file: 'pages/settings.js', source: "'settings.tab.' + section.key", keys: ['account', 'tutor', 'plan', 'connectors'], what: 'Settings: a tab. settings.tab.plan only opens the tab (read-only); nothing inside it that pays or changes the plan has an id' },
   { pattern: 'record.start', file: 'components/LectureRecorder.js', source: "'record.start'", keys: [''], what: 'Record lecture: Record (no id while it would open the upgrade, or while it reads "Allow the microphone"; never the consent or the browser prompt)' },
 ];
+
+// POINT-ONLY targets (AGENT-CURSOR.md item 8): the never-click controls carry data-agent-wait="<id>" instead, so the
+// cursor can FIND one, park beside it and wait ("Your turn: press Connect"), but never click it. An element never
+// carries both attributes (web/tests/agent-targets.test.mjs). Fixed ids, then patterns: { id | pattern, file, source?, what }.
+export const WAIT_TARGETS = [
+  { id: 'wait.signout', file: 'components/Sidebar.js', what: 'Sign out (account menu; also LegacySidebar.js and Settings › Account)' },
+  { id: 'wait.account.delete', file: 'pages/settings.js', what: 'Settings › Account: Delete account (opens the dialog)' },
+  { id: 'wait.account.delete.type', file: 'pages/settings.js', what: 'Delete account dialog: Type DELETE to confirm' },
+  { id: 'wait.account.delete.confirm', file: 'pages/settings.js', what: 'Delete account dialog: Delete account' },
+  { id: 'wait.extension', file: 'pages/settings.js', what: 'Settings › Connectors: Get extension (leaves for the Chrome Web Store)' },
+  { id: 'wait.plan.manage', file: 'pages/settings.js', what: 'Plan & billing: Manage (the billing portal)' },
+  { id: 'wait.trial', file: 'pages/settings.js', what: 'Plan & billing and the upgrade modal: Start free trial' },
+  { id: 'wait.upgrade', file: 'components/UpgradeModal.js', what: 'Upgrade modal: checkout' },
+  { id: 'wait.plan.switch', file: 'components/UpgradeModal.js', what: 'Upgrade modal: switch plan' },
+  { id: 'wait.upgrade.record', file: 'components/LectureRecorder.js', what: 'Record lecture out of minutes: Record opens the upgrade' },
+  { id: 'wait.record.mic', file: 'components/LectureRecorder.js', what: 'Record lecture: "Allow the microphone" while the browser asks' },
+  { id: 'wait.record.consent', file: 'components/LectureRecorder.js', what: 'Recording consent: Continue' },
+  { id: 'wait.record.consent.check', file: 'components/LectureRecorder.js', what: 'Recording consent: I have permission to record this lecture' },
+  { id: 'wait.delete', file: 'pages/library.js', what: 'Delete in a guide, note or class menu (Library; the guide page)' },
+  { id: 'wait.delete.confirm', file: 'components/ConfirmDialog.js', what: "A confirm dialog's confirm button (Delete, Disconnect, …)" },
+  { id: 'wait.share.publish', file: 'components/PublishSheet.js', what: 'Agree and publish / Agree and share' },
+];
+export const WAIT_TARGET_PATTERNS = [
+  { pattern: 'wait.connect:<connector>', file: 'components/ConnectorsSettings.js', source: "'wait.connect:' + connector.id", what: 'Settings › Connectors: Connect or Subscribe (starts an OAuth consent); wait.connect:canvas for Canvas' },
+  { pattern: 'wait.upgrade:<tier>', file: 'pages/settings.js', source: "'wait.upgrade:' + key", what: 'Plan & billing: Choose <tier> (also /pricing: Get <tier>)' },
+  { pattern: 'wait.plan.switch:<tier>', file: 'pages/settings.js', source: "'wait.plan.switch:' + key", what: 'Plan & billing: Switch to <tier>' },
+  { pattern: 'wait.upgrade.locked:<type>', file: 'pages/quiz/[guideId].js', source: "'wait.upgrade.locked:' + type", what: 'Quiz: a locked Pro question type (opens the upgrade)' },
+  { pattern: 'wait.delete.card:<n>', file: 'pages/create.js', source: 'wait.delete.card:${index}', what: 'Write cards: Remove card N' },
+  { pattern: 'wait.share.confirm:<visibility>', file: 'components/VisibilityChip.js', source: "'wait.share.confirm:public'", keys: ['public', 'link', 'classroom'], what: "Who can see this: a choice that makes the guide public or shared" },
+];
+
+// What Cordia's cursor may do with an element (the rule TU4a's executor must use): 'click' only for an element with
+// data-agent-target and no data-agent-wait; 'point' for any element with data-agent-wait (with both, it is never
+// clickable); null for anything else. Works on DOM elements and on plain { getAttribute } stand-ins.
+export function agentAction(element) {
+  if (!element || typeof element.getAttribute !== 'function') return null;
+  if (element.getAttribute('data-agent-wait')) return 'point';
+  if (element.getAttribute('data-agent-target')) return 'click';
+  return null;
+}
+export const canClick = element => agentAction(element) === 'click';
+
+// The props for a control that is clickable in one state and point-only in another (Record, a locked Pro type):
+// exactly one of the two attributes, or none. Spread it: <button {...agentAttrs(click, wait)}>.
+export function agentAttrs(click, wait) {
+  if (wait) return { 'data-agent-wait': wait };
+  if (click) return { 'data-agent-target': click };
+  return {};
+}
+
+// Every point-only id with fixed keys.
+export function allWaitIds() {
+  const ids = WAIT_TARGETS.map(item => item.id);
+  for (const item of WAIT_TARGET_PATTERNS) for (const key of item.keys || []) ids.push(item.pattern.replace(/<[^>]+>$/, '') + key);
+  return ids;
+}
+export function isWaitTarget(id) {
+  const value = String(id || '');
+  if (allWaitIds().includes(value)) return true;
+  return WAIT_TARGET_PATTERNS.some(item => { const stem = item.pattern.split('<')[0]; return value.startsWith(stem) && value.length > stem.length; });
+}
 
 // Words that mark a control the cursor must never click (AGENT-CURSOR.md item 8).
 export const FORBIDDEN_WORDS = ['consent', 'allow', 'permission', 'delete', 'remove', 'share', 'publish', 'pay', 'upgrade', 'billing', 'checkout', 'trial', 'signout', 'sign-out', 'logout'];

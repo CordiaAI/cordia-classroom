@@ -391,7 +391,7 @@ export default function LibraryPage() {
               { label: 'Rename', icon: Pencil, onSelect: () => setRenaming({ id: item.id, value: item.title }) },
               moveMenu(item),
               // A guide moved in from an old note takes that note with it (pages/smartnotes.js).
-              { label: 'Delete', icon: Trash2, danger: true, onSelect: () => remove({ id: item.id, title: item.title, also: String(item.guide?.source_type || '').startsWith('note:') ? ['/smart_notes/' + item.guide.source_type.slice(5)] : [] }) },
+              { label: 'Delete', icon: Trash2, danger: true, wait: 'wait.delete', onSelect: () => remove({ id: item.id, title: item.title, also: String(item.guide?.source_type || '').startsWith('note:') ? ['/smart_notes/' + item.guide.source_type.slice(5)] : [] }) },
             ]}
           />
         )}
@@ -401,7 +401,7 @@ export default function LibraryPage() {
             target={`library.more:${item.id}`}
             items={[
               moveMenu(item),
-              { label: 'Delete note', icon: Trash2, danger: true, onSelect: () => remove({ id: item.id, title: item.title, path: '/smart_notes/' + item.id }) },
+              { label: 'Delete note', icon: Trash2, danger: true, wait: 'wait.delete', onSelect: () => remove({ id: item.id, title: item.title, path: '/smart_notes/' + item.id }) },
             ]}
           />
         )}
@@ -442,7 +442,7 @@ export default function LibraryPage() {
       { label: 'Open class', icon: ArrowUpRight, onSelect: () => router.push('/folder/' + folder.id) },
       { label: 'Change cover', icon: ImageIcon, onSelect: () => setCoverFor(folder) },
       { label: 'Rename class', icon: Pencil, onSelect: () => router.push('/folder/' + folder.id + '?rename=1') },
-      { label: 'Delete class', icon: Trash2, danger: true, onSelect: () => deleteClass(folder) },
+      { label: 'Delete class', icon: Trash2, danger: true, wait: 'wait.delete', onSelect: () => deleteClass(folder) },
     ];
   }
 

@@ -116,7 +116,8 @@ const toolbarState = (page, scope = 'body') => page.evaluate(sel => {
 const untagged = page => page.evaluate(() => {
   const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };
   return [...document.querySelectorAll('#classroom-main :is(button, a[href], [role=tab], [role=button], input:not([type=hidden]), textarea, select)')]
-    .filter(vis).filter(e => !e.disabled).filter(e => !e.closest('[data-agent-target]'))
+    // A control passes with exactly one of the two attributes: data-agent-target (click) or data-agent-wait (point only).
+    .filter(vis).filter(e => !e.disabled).filter(e => { const t = e.closest('[data-agent-target]'), w = e.closest('[data-agent-wait]'); return !(t || w) || Boolean(t && w); })
     .map(e => (e.getAttribute('aria-label') || e.textContent || e.placeholder || e.type).trim().replace(/\s+/g, ' ').slice(0, 40));
 });
 
@@ -542,11 +543,9 @@ const shellState = page => page.evaluate(() => {
   }
 
   // M3: on every page touched, each visible enabled control carries an id, except the documented never-click ones.
-  const NEVER = {
-    create: [/^Remove card \d+$/],
-    guide: [/^Who can see this/],
-    settings: [/^Sign out$/, /^Delete account$/],
-  };
+  // Never-click controls (Remove card N, Sign out, Delete account) now carry data-agent-wait, so none is left out.
+  const NEVER = {};
+
   const PAGES = [
     ['learn overview', `/learn/${GUIDE}`, 'learn'], ['practice', `/practice/${GUIDE}`, 'practice'], ['quiz', `/quiz/${GUIDE}`, 'quiz'],
     ['week', '/week', 'week'], ['create', '/create', 'create'], ['library', '/library', 'library'], ['guide', `/guide/${GUIDE}`, 'guide'],
@@ -630,8 +629,9 @@ const shellState = page => page.evaluate(() => {
       await s.page.waitForSelector('#panel-plan');
       await s.page.waitForTimeout(800);
       const controls = await s.page.evaluate(() => [...document.querySelectorAll('#panel-plan :is(button, a[href], [role=button], input, select)')].filter(e => e.offsetParent)
-        .map(e => ({ text: (e.getAttribute('aria-label') || e.textContent || '').trim().replace(/\s+/g, ' '), id: e.closest('[data-agent-target]')?.dataset.agentTarget || null })));
-      console.log(`     ${label} Plan & billing controls: ${controls.map(c => `"${c.text}" ${c.id ? 'id ' + c.id : 'no id'}`).join('; ')}`);
+        .map(e => ({ text: (e.getAttribute('aria-label') || e.textContent || '').trim().replace(/\s+/g, ' '), id: e.closest('[data-agent-target]')?.dataset.agentTarget || null, wait: e.getAttribute('data-agent-wait') })));
+      console.log(`     ${label} Plan & billing controls: ${controls.map(c => `"${c.text}" ${c.id ? 'id ' + c.id : 'no id'}, ${c.wait ? 'wait ' + c.wait : 'no wait'}`).join('; ')}`);
+      expect(controls.every(c => c.wait), `without data-agent-wait: ${controls.filter(c => !c.wait).map(c => c.text).join(', ')}`);
       await s.context.close();
       expect(controls.length > 0, 'the panel shows its controls');
       const tagged = controls.filter(c => c.id);
@@ -816,6 +816,116 @@ const shellState = page => page.evaluate(() => {
     const count = await s.page.evaluate(() => [...document.querySelectorAll('#panel-connectors :is(button, a)')].filter(el => /Connect|Get extension/.test(el.textContent)).length);
     await s.context.close();
     expect(count > 0 && !tagged.length, `${count} connect controls; tagged: ${tagged.join(', ')}`);
+  });
+
+  // N5: point-only targets. In each never-click state, every never-click control has data-agent-wait, none has
+  // data-agent-target, and no element on the page has both.
+  const pointOnly = (page, selector) => page.evaluate(sel => {
+    const both = [...document.querySelectorAll('[data-agent-target][data-agent-wait]')].map(el => el.outerHTML.slice(0, 80));
+    const found = [...document.querySelectorAll(sel)].filter(el => el.getClientRects().length);
+    return {
+      count: found.length, both,
+      noWait: found.filter(el => !el.getAttribute('data-agent-wait')).map(el => (el.getAttribute('aria-label') || el.textContent).trim().slice(0, 40)),
+      target: found.filter(el => el.closest('[data-agent-target]')).map(el => (el.getAttribute('aria-label') || el.textContent).trim().slice(0, 40)),
+      ids: found.map(el => el.getAttribute('data-agent-wait')),
+    };
+  }, selector);
+  const expectPointOnly = (r, what) => {
+    expect(r.count > 0, `${what}: no never-click control found`);
+    expect(!r.noWait.length, `${what}: no data-agent-wait on ${r.noWait.join(', ')}`);
+    expect(!r.target.length, `${what}: data-agent-target on ${r.target.join(', ')}`);
+    expect(!r.both.length, `${what}: an element has both: ${r.both.join(' | ')}`);
+    console.log(`     ${what}: ${r.ids.join(', ')}`);
+  };
+  {
+    const s = await session(browser);
+    await check('N5 Settings › Connectors: Connect and Get extension are point-only', async () => {
+      await open(s.page, '/settings');
+      await s.page.click('[data-agent-target="settings.tab.connectors"]');
+      await s.page.waitForSelector('#panel-connectors');
+      await s.page.waitForTimeout(800);
+      const mark = () => s.page.evaluate(() => document.querySelectorAll(':is(#panel-connectors, .c-sheet) :is(button, a)').forEach(el => { if (/^(Connect|Subscribe|Reconnect|Add access token|Get extension)$/.test(el.textContent.trim())) el.setAttribute('data-n5', '1'); }));
+      await mark();
+      expectPointOnly(await pointOnly(s.page, '[data-n5]'), 'Connectors: Get extension');
+      // Each connector's own Connect (or Subscribe) is inside its sheet.
+      const tiles = await s.page.evaluate(() => [...document.querySelectorAll('[data-agent-target^="settings.connector:"]')].filter(el => !el.classList.contains('is-soon')).map(el => el.dataset.agentTarget));
+      let sheets = 0;
+      for (const id of tiles) {
+        await s.page.click(`[data-agent-target="${id}"]`);
+        await s.page.waitForTimeout(400);
+        await mark();
+        const r = await pointOnly(s.page, '[data-n5]:not([data-agent-wait="wait.extension"])');
+        if (r.count) { expectPointOnly(r, id); sheets++; }
+        await s.page.click('.cn-close');
+        await s.page.waitForTimeout(300);
+        await s.page.evaluate(() => document.querySelectorAll('[data-n5]').forEach(el => el.removeAttribute('data-n5')));
+      }
+      expect(sheets >= 3, `only ${sheets} connector sheets had a Connect`);
+    });
+    await check('N5 the upgrade modal: checkout, trial and switch are point-only', async () => {
+      await open(s.page, '/library');
+      await s.page.evaluate(() => window.dispatchEvent(new CustomEvent('cordia:upgrade', { detail: {} })));
+      await s.page.waitForSelector('.upgrade-dialog', { timeout: 10000 });
+      expectPointOnly(await pointOnly(s.page, '.upgrade-dialog :is(.btn-upgrade, .btn-outline)'), 'Upgrade modal');
+      await s.page.keyboard.press('Escape');
+    });
+    await check('N5 a delete confirm (guide ⋯ › Delete) is point-only, and so is Delete in the menu', async () => {
+      await open(s.page, `/guide/${GUIDE}`);
+      await s.page.click('[data-agent-target="guide.actions"]');
+      await s.page.waitForSelector('[role="menuitem"].is-danger');
+      expectPointOnly(await pointOnly(s.page, '[role="menuitem"].is-danger'), 'Guide menu Delete');
+      await s.page.click('[role="menuitem"].is-danger');
+      await s.page.waitForSelector('.confirm-danger');
+      expectPointOnly(await pointOnly(s.page, '.confirm-danger'), 'Delete confirm');
+      await s.page.keyboard.press('Escape');
+    });
+    await check('N5 the guide sharing menu: Public, Link and class choices are point-only', async () => {
+      await open(s.page, `/guide/${GUIDE}`);
+      await s.page.click('[data-agent-target="guide.visibility"]');
+      await s.page.waitForSelector('[role="menuitem"][data-item="public"]');
+      expectPointOnly(await pointOnly(s.page, '[role="menuitem"]:is([data-item="public"], [data-item="link"], [data-item="classroom"])'), 'Sharing menu');
+      await s.page.keyboard.press('Escape');
+    });
+    await check('N5 the account menu: Sign out is point-only', async () => {
+      await open(s.page, '/library');
+      await s.page.click('.c-side-account');
+      await s.page.waitForSelector('[role="menuitem"]');
+      await s.page.evaluate(() => document.querySelectorAll('[role="menuitem"]').forEach(el => { if (/Sign out/.test(el.textContent)) el.setAttribute('data-n5', '1'); }));
+      expectPointOnly(await pointOnly(s.page, '[data-n5]'), 'Account menu');
+      await s.page.keyboard.press('Escape');
+    });
+    await check('N5 Settings › Account: Sign out, Delete account and its dialog are point-only', async () => {
+      await open(s.page, '/settings');
+      await s.page.evaluate(() => document.querySelectorAll('#classroom-main button').forEach(el => { if (/^(Sign out|Delete account)$/.test(el.textContent.trim())) el.setAttribute('data-n5', '1'); }));
+      expectPointOnly(await pointOnly(s.page, '[data-n5]'), 'Settings Account');
+      await s.page.click('.settings-danger');
+      await s.page.waitForSelector('.delete-confirm');
+      expectPointOnly(await pointOnly(s.page, ':is(.delete-confirm, input[data-agent-wait="wait.account.delete.type"])'), 'Delete account dialog');
+      await s.page.keyboard.press('Escape');
+    });
+    await s.context.close();
+  }
+  await check('N5 Record lecture: the consent and the "Allow the microphone" phase are point-only', async () => {
+    const s = await session(browser);
+    // The browser's microphone prompt never answers, so the sheet stays on "Allow the microphone".
+    await s.context.addInitScript(() => {
+      if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = () => new Promise(() => {});
+      if (navigator.permissions) { const query = navigator.permissions.query.bind(navigator.permissions); navigator.permissions.query = d => (d && d.name === 'microphone' ? Promise.resolve({ state: 'prompt', addEventListener() {}, removeEventListener() {} }) : query(d)); }
+    });
+    await open(s.page, '/library');
+    await s.page.click('[data-agent-target="rail.more"]');
+    await s.page.click('[data-agent-target="rail.record"]');
+    await s.page.waitForSelector('[data-agent-target="record.start"]');
+    await s.page.click('[data-agent-target="record.start"]');
+    await s.page.waitForSelector('[data-agent-wait="wait.record.consent"]', { timeout: 10000 });
+    expectPointOnly(await pointOnly(s.page, '[data-agent-wait^="wait.record.consent"]'), 'Recording consent');
+    await s.page.click('[data-agent-wait="wait.record.consent.check"]');
+    await s.page.click('[data-agent-wait="wait.record.consent"]');
+    await s.page.waitForSelector('[data-agent-wait="wait.record.mic"]', { timeout: 10000 });
+    const mic = await pointOnly(s.page, '.rec-start');
+    await s.context.close();
+    expectPointOnly(mic, 'Allow the microphone');
+    expect(mic.ids[0] === 'wait.record.mic', `Record reads as ${mic.ids[0]}`);
   });
 
   await browser.close();

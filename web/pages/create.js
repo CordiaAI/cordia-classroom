@@ -225,7 +225,7 @@ export default function CreateGuidePage() {
                     <CardPhoto value={pair.image} onChange={url => updatePair(index, 'image', url)} onError={setError} label={`Add photo to definition ${index + 1}`} target={`create.definition-photo:${index}`} />
                   </div>
                 </div>
-                {manualPairs.length > 1 && <button type="button" className="create-card-remove" onClick={() => setManualPairs(pairs => pairs.filter((_, pairIndex) => pairIndex !== index))} aria-label={`Remove card ${index + 1}`}><X size={18} strokeWidth={1.75} aria-hidden="true" /></button>}
+                {manualPairs.length > 1 && <button type="button" className="create-card-remove" onClick={() => setManualPairs(pairs => pairs.filter((_, pairIndex) => pairIndex !== index))} aria-label={`Remove card ${index + 1}`} data-agent-wait={`wait.delete.card:${index}`}><X size={18} strokeWidth={1.75} aria-hidden="true" /></button>}
               </div>
             ))}
           </div>

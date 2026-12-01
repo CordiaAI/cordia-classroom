@@ -277,7 +277,7 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
     { key: 'connectors', label: 'Connectors', icon: Link2, onSelect: () => router.push('/settings?section=connectors') },
     { key: 'help', label: 'Help', icon: CircleHelp, onSelect: () => setShowHelp(true) },
     { key: 'feedback', label: 'Send feedback', icon: Megaphone, onSelect: () => setShowFeedback(true) },
-    { key: 'signout', label: 'Sign out', icon: LogOut, separated: true, onSelect: () => signOut() },
+    { key: 'signout', label: 'Sign out', icon: LogOut, separated: true, wait: 'wait.signout', onSelect: () => signOut() },
   ];
   // Make it yours holds the light/dark choice now (with the theme, accent, background, font, text size and glass).
   const themeItem = accountItems.find(item => item.key === 'appearance');
