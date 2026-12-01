@@ -817,11 +817,12 @@ async function shot(page, name) {
     await stackIs(page, [['undo', `${MAXMIN} deleted`]]);
     await startRecorder(page);
     await choose(page, 'guide:' + OTHER, 'Delete');
+    const deletedAt = Date.now(); // B's Undo window (6s) starts here
     await choose(page, 'guide:' + CURVE, 'Move to class', 'Composition I');
     await stackIs(page, [['problem', MOVE_FAILED], ['note', `${MAXMIN} deleted`], ['undo', `${RATES} deleted`]]);
-    await page.waitForTimeout(400);
     await shot(page, 'final-three-lines-1440-light');
-    await page.waitForTimeout(4600);
+    // Sample to 5.2s after B's delete, then press Undo inside its window.
+    await page.waitForTimeout(Math.max(0, 5200 - (Date.now() - deletedAt)));
     const samples = await stopRecorder(page);
     const brief = JSON.stringify(samples.map(sample => [sample.at, sample.lines.map(([kind]) => kind).join('+'), sample.undo ? 'U' : '-']));
     expect(samples.every(sample => sample.undo), 'Undo was hidden: ' + brief);

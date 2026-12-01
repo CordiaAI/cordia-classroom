@@ -358,12 +358,13 @@ async function main() {
       await stackIs(page, [['undo', 'Cell Biology Basics deleted']]);
       await startRecorder(page);
       await deleteFromMenu(page, 'Nursing Pharmacology');
+      const deletedAt = Date.now(); // B's Undo window (6s) starts here
       await moveFromMenu(page, 'Supply chains', 'FILM 201');
       await stackIs(page, [['problem', MOVE_FAILED], ['note', 'Cell Biology Basics deleted'], ['undo', 'Nursing Pharmacology deleted']]);
-      await page.waitForTimeout(400);
       await fits(page, width);
       await page.screenshot({ path: path.join(process.env.SHOTS || '/private/tmp/claude-501', `lib-three-lines-${width}.png`) });
-      await page.waitForTimeout(4600);
+      // Sample to 5.2s after B's delete, then press Undo inside its window.
+      await page.waitForTimeout(Math.max(0, 5200 - (Date.now() - deletedAt)));
       const samples = await stopRecorder(page);
       const brief = JSON.stringify(samples.map(sample => [sample.at, sample.lines.map(([kind]) => kind).join('+'), sample.undo ? 'U' : '-']));
       expect(samples.every(sample => sample.undo), 'Undo was hidden: ' + brief);
