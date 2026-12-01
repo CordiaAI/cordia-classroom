@@ -35,6 +35,7 @@ AUTH = {"Authorization": "Bearer test"}
 ME = "student-1"
 GUIDE = "11111111-1111-4111-8111-111111111111"
 NOTE = "33333333-3333-4333-8333-333333333333"
+NOTES_ONLY = "55555555-5555-4555-8555-555555555555"  # a guide with notes and no questions yet
 WEDNESDAY = date(2026, 11, 18)
 
 # ---- Intent ----
@@ -188,6 +189,8 @@ class RouteTests(unittest.TestCase):
         self.db.rows("study_guides").append({"id": GUIDE, "user_id": ME, "title": "Biology: Cells", "folder_id": None,
                                              "study_guide": "Q1: What is a cell?\nA1: A unit.", "notes": "", "updated_at": "2026-11-17",
                                              "flashcard_progress": {}})
+        self.db.rows("study_guides").append({"id": NOTES_ONLY, "user_id": ME, "title": "Pharm notes", "folder_id": None,
+                                             "study_guide": "", "notes": "<p>Beta blockers slow the heart.</p>", "updated_at": "2026-11-16"})
         self.db.rows("smart_notes").append({"id": NOTE, "user_id": ME, "title": "Chem notes", "folder_id": None, "content": "<p>Moles count particles.</p>"})
         self.patches = [patch("routers.chat.get_supabase", return_value=self.db),
                         patch("routers.calendar.calendar_for", return_value={"connected": False, "items": []}),
@@ -239,9 +242,12 @@ class RouteTests(unittest.TestCase):
     def test_a_real_study_request_from_the_web_still_gets_a_plan(self, *_):
         body = self.in_session("my art history final is next week, help")
         self.assertEqual(body["action"], "study_plan")
+        # A typed request for a set from a note is one button; nothing is built (review F6b round 3).
+        before = self.guides()
         with self.model_builds():
             body = self.in_session("Make a Learn for it", note_id=NOTE)
-        self.assertEqual(body["action"], "navigate")
+        self.assertEqual(body["action"], "offer_tool")
+        self.assertEqual(self.guides(), before)
 
     def test_a_question_about_learn_the_model_answers_never_builds_or_opens_anything(self, *_):
         for question in LEARN_QUESTIONS:
@@ -254,21 +260,35 @@ class RouteTests(unittest.TestCase):
                     self.assertEqual(self.guides(), before)
 
     def test_a_request_for_learn_on_a_selected_guide_opens_it(self, *_):
+        # Jude, F6b round 3: the guide has its questions, so Learn opens on it at once, in the pane, with no button and
+        # nothing built. A guide with none yet (notes only) gets one button instead, and still nothing is built.
         for question in LEARN_ASKED:
-            with self.subTest(question=question), self.model_builds() as model:
+            with self.subTest(question=question), self.model_builds() as model, \
+                 patch("routers.chat._create_guide", side_effect=AssertionError("built")):
                 before = self.guides()
                 body = self.in_session(question, guide_id=GUIDE)
                 self.assertEqual(model.call_count, 1, "the model decides, no word match")
                 self.assertEqual(body["action"], "navigate")
                 self.assertTrue(body["link"]["href"].startswith(f"/learn/{GUIDE}"))
+                self.assertEqual(body["pane"], {"tool": "learn", "guide_id": GUIDE, "title": "Biology: Cells", "class_id": None})
+                self.assertIsNone(body.get("study_plan"))
+                self.assertEqual(self.guides(), before)
+                body = self.in_session(question, guide_id=NOTES_ONLY)
+                self.assertEqual(body["action"], "offer_tool")
+                self.assertEqual(body["study_plan"]["actions"][0]["label"], "Make a Learn set from Pharm notes")
+                self.assertIsNone(body.get("pane"))
                 self.assertEqual(self.guides(), before)
 
     def test_make_a_learn_for_it_builds_once(self, *_):
         before = self.guides()
         with self.model_builds():
-            body = self.in_session("Make a Learn for it", note_id=NOTE)
+            offer = self.in_session("Make a Learn for it", note_id=NOTE)
+        self.assertEqual(self.guides(), before, "typed: nothing is built")
+        button = offer["study_plan"]["actions"][0]
+        body = self.in_session(button["prompt"], note_id=NOTE, tool=button["tool"])
         self.assertEqual(self.guides(), before + 1)
         self.assertEqual(body["action"], "navigate")
+        self.assertEqual(body["pane"]["tool"], "learn")
 
     def test_the_extension_gets_its_normal_answer_for_learn_questions_and_requests(self, *_):
         for question in ["Can you make a Learn set from my notes?", "Can you make a Learn set from a PDF?", "Make a Learn for it",

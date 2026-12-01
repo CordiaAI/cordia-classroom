@@ -658,7 +658,10 @@ def tool_reply(request: ToolRequest, material: Material, turn: Optional[dict], u
         tool = asked_tool(request.name, question)
         if guide_opens(user_id, material.guide["id"], tool):
             today = today or datetime.now(timezone.utc).date()
-            return open_tool(tool, material.guide, study_helper.parse_test_date(question, today), today, material.source)
+            # The test date the student gave, else the one this chat's last study plan has (never its guide).
+            planned = (_last_plan(turn) or {}).get("test_date")
+            when = study_helper.parse_test_date(question, today) or (date.fromisoformat(planned) if planned else None)
+            return open_tool(tool, material.guide, when, today, material.source)
         label = f"Make {OPEN_MAKES[tool]} from {title}"
         if tool != "practice":
             button.update({"tool": "build_guide", "open": tool})

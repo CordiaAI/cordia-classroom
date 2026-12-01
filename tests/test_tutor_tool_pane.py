@@ -17,6 +17,7 @@ from rate_limit import limiter  # noqa: E402
 from routers import chat  # noqa: E402
 from services import tutor_sessions  # noqa: E402
 from fake_supabase import FakeDB  # noqa: E402
+from services.llm import ToolRequest  # noqa: E402
 
 AUTH = {"Authorization": "Bearer test"}
 ME = "student-1"
@@ -94,7 +95,11 @@ class ToolPaneReplyTests(unittest.TestCase):
             self.assertIsNone(body.get("pane"))
 
     def test_make_a_learn_opens_learn_on_its_guide(self, *_):
-        body = self.ask("set up Learn for it", guide_id=GUIDE)
+        # The Tutor model calls its build_guide tool; the guide already has its questions, so Learn opens at once in the
+        # pane and nothing is built (Jude, F6b round 3).
+        with patch("routers.chat.answer_question", return_value=ToolRequest("build_guide", {"topic": ""})), \
+             patch("routers.chat._create_guide", side_effect=AssertionError("built")):
+            body = self.ask("set up Learn for it", guide_id=GUIDE)
         self.assertEqual(body["link"]["href"], f"/learn/{GUIDE}?checkin=1")
         self.assertEqual(body["pane"], {"tool": "learn", "guide_id": GUIDE, "title": "Pharmacology Unit 2", "class_id": CLASS})
 
@@ -102,7 +107,12 @@ class ToolPaneReplyTests(unittest.TestCase):
         built = ("Q1: A patient's heart rate drops after a beta blocker. Why?\nA1: Beta blockers slow the heart rate.",
                  [{"front": "Why does heart rate drop?", "back": "Beta blockers slow it."}])
         with patch.dict(chat.GUIDE_KINDS, {"practice": ("Practice Problems", "Practice guide", lambda *_: built)}):
-            body = self.ask("Create practice problems from this", guide_id=GUIDE)
+            # Typed: the guide has no practice set yet, so one button and nothing built; the press builds it.
+            with patch("routers.chat.answer_question", return_value=ToolRequest("practice", {"topic": ""})):
+                offer = self.ask("Create practice problems from this", guide_id=GUIDE)
+            self.assertEqual(offer["action"], "offer_tool")
+            self.assertEqual(len(self.db.rows("study_guides")), 1)
+            body = self.ask(offer["study_plan"]["actions"][0]["prompt"], guide_id=GUIDE, tool="practice")
         self.assertEqual(body["action"], "created_guide")
         made = body["guide"]
         self.assertEqual(body["pane"], {"tool": "practice", "guide_id": made["id"], "title": made["title"], "class_id": CLASS})
