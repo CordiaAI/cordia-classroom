@@ -55,11 +55,15 @@
 }
 /* Panes that scroll their own content: an absolute layer would scroll away with it, so the rim is
    the pane's own 1px border and the grain a background layer (neither moves when it scrolls). */
-:is(.c-sheet, .c-menu, .c-search-results, .tutor-select-options, .sn-notes-dropdown, .account-menu-panel, .practice-toolbar) { border-color: var(--glass-rim-border) !important; }
-:is(.c-sheet, .c-menu, .c-search-results, .tutor-select-options, .sn-notes-dropdown, .account-menu-panel, .practice-toolbar)::before,
-:is(.c-sheet, .c-menu, .c-search-results, .tutor-select-options, .sn-notes-dropdown, .account-menu-panel, .practice-toolbar)::after { content: none; }
-/* The Practice toolbar scrolls sideways when a phone is too narrow for its tools; its grain is a background layer. */
-.practice-toolbar { background: var(--glass-sheen), var(--lg-grain), var(--glass-fill) !important; }
+:is(.c-sheet, .c-menu, .c-search-results, .tutor-select-options, .sn-notes-dropdown, .account-menu-panel) { border-color: var(--glass-rim-border) !important; }
+:is(.c-sheet, .c-menu, .c-search-results, .tutor-select-options, .sn-notes-dropdown, .account-menu-panel)::before,
+:is(.c-sheet, .c-menu, .c-search-results, .tutor-select-options, .sn-notes-dropdown, .account-menu-panel)::after { content: none; }
+/* The Practice toolbar can scroll sideways only on a narrow phone: there (480px and below) it takes the same flat
+   rim and background grain; wider, it is an ordinary pane with its rim and grain layers. */
+@media (max-width: 480px) {
+  .practice-toolbar { border-color: var(--glass-rim-border) !important; background: var(--glass-sheen), var(--lg-grain), var(--glass-fill) !important; }
+  .practice-toolbar::before, .practice-toolbar::after { content: none; }
+}
 /* Raised panes: sheets, the Tutor, the phone bars (page text scrolls under them) and floating things. */
 :is(.c-topbar, .c-tabbar, .c-sheet, .tutor-drawer, .c-toast, .c-tip, .c-tutor-bubble, .upgrade-dialog, .feedback-modal) {
   background: var(--glass-sheen), var(--glass-fill-strong) !important;

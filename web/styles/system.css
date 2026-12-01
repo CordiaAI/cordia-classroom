@@ -1381,3 +1381,36 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
 @media (prefers-reduced-transparency: reduce) {
   .composer { background: var(--surface-raised); }
 }
+
+/* ---------- Practice in the new shell: the floating toolbar (DESIGN-SPEC 4.3, docs/redesign/PLAN.md T8) ----------
+   From 768px up with the new shell, on the Practice page and in the chat's Practice pane, the board's tools
+   float on the board in one glass bar at the bottom left, and Tidy floats at the bottom right. The toolbar
+   itself becomes a clear, click-through frame; components/PracticeWorkspace.js has the wrappers. */
+@media (min-width: 768px) {
+  :root[data-shell='new'] .practice-stage { display: block; position: relative; }
+  :root[data-shell='new'] .practice-stage > .practice-toolbar {
+    position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 4;
+    display: flex; flex-wrap: nowrap; align-items: flex-end; justify-content: space-between; gap: 12px;
+    padding: 0; overflow: visible; pointer-events: none;
+    background: none !important; border-color: transparent !important; box-shadow: none !important;
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  :root[data-shell='new'] .practice-stage > .practice-toolbar::before,
+  :root[data-shell='new'] .practice-stage > .practice-toolbar::after { content: none; }
+  :root[data-shell='new'] .practice-stage .practice-tools {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; max-width: calc(100% - 124px);
+    padding: 8px; border: 1px solid; border-color: var(--glass-rim-border); border-radius: 20px; pointer-events: auto;
+    background: var(--glass-sheen), var(--lg-grain), var(--glass-fill-strong);
+    -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow);
+  }
+  :root[data-shell='new'] .practice-stage .practice-tidy {
+    flex: none; pointer-events: auto; height: 44px; padding: 0 16px; border: 1px solid; border-color: var(--glass-rim-border) !important;
+    background: var(--glass-sheen), var(--glass-fill-strong) !important;
+    -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow) !important;
+  }
+  /* The board leaves room under the bar, so the last lines of work aren't hidden behind it. */
+  :root[data-shell='new'] .practice-stage .practice-board { min-height: 560px; }
+}
+@media (min-width: 768px) and (prefers-reduced-transparency: reduce) {
+  :root[data-shell='new'] .practice-stage :is(.practice-tools, .practice-tidy) { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--surface-raised) !important; }
+}

@@ -581,7 +581,7 @@ export default function PracticeWorkspace() {
         <div className="c-row">
           <input ref={fileRef} type="file" hidden accept={UPLOAD_ACCEPT} onChange={event => useUploadedFile(event.target.files?.[0])} />
           <button type="button" className="c-btn c-btn--quiet" onClick={() => fileRef.current?.click()} disabled={extracting}><Upload {...ICON} />{extracting ? 'Reading…' : 'Upload'}</button>
-          <button type="button" className={'c-btn ' + (problems.length ? 'c-btn--secondary' : 'c-btn--primary')} onClick={generateProblems} disabled={loading || !sourceText}>
+          <button type="button" className={'c-btn ' + (problems.length ? 'c-btn--secondary' : 'c-btn--primary')} onClick={generateProblems} disabled={loading || !sourceText} data-agent-target="practice.generate">
             {problems.length ? <RefreshCw {...ICON} /> : <Sparkles {...ICON} />}
             {loading ? 'Creating…' : problems.length ? 'Regenerate' : 'Generate'}
           </button>
@@ -610,25 +610,29 @@ export default function PracticeWorkspace() {
             </div>
             {problems.length > 0 && (
               <div className="c-row">
-                <button type="button" className="c-icon-btn" onClick={() => changeProblem(problemIndex - 1)} disabled={problemIndex === 0} aria-label="Previous problem"><ChevronLeft {...ICON} /></button>
-                <button type="button" className="c-icon-btn" onClick={() => changeProblem(problemIndex + 1)} disabled={problemIndex === problems.length - 1} aria-label="Next problem"><ChevronRight {...ICON} /></button>
+                <button type="button" className="c-icon-btn" onClick={() => changeProblem(problemIndex - 1)} disabled={problemIndex === 0} aria-label="Previous problem" data-agent-target="practice.prev"><ChevronLeft {...ICON} /></button>
+                <button type="button" className="c-icon-btn" onClick={() => changeProblem(problemIndex + 1)} disabled={problemIndex === problems.length - 1} aria-label="Next problem" data-agent-target="practice.next"><ChevronRight {...ICON} /></button>
               </div>
             )}
           </div>
 
+          {/* The board and its tools. In the new shell the tools float on the board in a glass bar at the
+              bottom left, with Tidy at the bottom right (DESIGN-SPEC 4.3); elsewhere the wrappers step aside
+              (display: contents) and the toolbar sits above the board as before. */}
+          <div className="practice-stage">
           <div className="practice-toolbar" role="toolbar" aria-label="Workspace tools">
+            <div className="practice-tools">
             <SegmentedControl kind="group" label="Tool">
-              <button type="button" className={tool === 'pen' ? 'is-active' : ''} aria-pressed={tool === 'pen'} onClick={() => setTool('pen')}><PenLine {...ICON} /> Draw</button>
-              <button type="button" className={tool === 'eraser' ? 'is-active' : ''} aria-pressed={tool === 'eraser'} onClick={() => setTool('eraser')}><Eraser {...ICON} /> Erase</button>
-              <button type="button" className={tool === 'type' ? 'is-active' : ''} aria-pressed={tool === 'type'} onClick={() => setTool('type')}><Type {...ICON} /> Type</button>
+              <button type="button" className={tool === 'pen' ? 'is-active' : ''} aria-pressed={tool === 'pen'} onClick={() => setTool('pen')} data-agent-target="practice.tool.draw"><PenLine {...ICON} /> Draw</button>
+              <button type="button" className={tool === 'eraser' ? 'is-active' : ''} aria-pressed={tool === 'eraser'} onClick={() => setTool('eraser')} data-agent-target="practice.tool.erase"><Eraser {...ICON} /> Erase</button>
+              <button type="button" className={tool === 'type' ? 'is-active' : ''} aria-pressed={tool === 'type'} onClick={() => setTool('type')} data-agent-target="practice.tool.type"><Type {...ICON} /> Type</button>
             </SegmentedControl>
             <div className="practice-symbols">
               {SYMBOLS.map(symbol => <button type="button" className="c-icon-btn" key={symbol} onClick={() => addSymbol(symbol)} aria-label={`Add ${symbol}`}>{symbol}</button>)}
               <button type="button" className="c-icon-btn" onClick={() => addSymbol('', 'exp')} aria-label="Add exponent">xⁿ</button>
               <button type="button" className="c-icon-btn" onClick={() => addSymbol('', 'text')} aria-label="Add text tile">Aa</button>
             </div>
-            <button type="button" className="c-btn c-btn--quiet" onClick={tidyHandwriting} disabled={tidying || !current}><Wand2 {...ICON} />{tidying ? 'Reading…' : 'Tidy'}</button>
-            <button type="button" className="c-icon-btn" onClick={clearWork} aria-label="Clear work"><Trash2 {...ICON} /></button>
+            <button type="button" className="c-icon-btn practice-clear-work" onClick={clearWork} aria-label="Clear work" data-agent-target="practice.clear"><Trash2 {...ICON} /></button>
             <div className="practice-drawbar" role="group" aria-label="Drawing">
             {WEBCAM_DRAWING && (
             <button type="button" className={'c-btn c-btn--sm practice-webcam ' + (handOn ? 'c-btn--primary' : 'c-btn--secondary')} aria-pressed={handOn} onClick={toggleHand}>
@@ -653,6 +657,8 @@ export default function PracticeWorkspace() {
             <button type="button" className="c-icon-btn" onClick={savePng} aria-label="Save drawing as PNG"><Download {...ICON} /></button>
             {handOn && <span className="c-meta" role="status">{handReady ? 'Pinch to draw' : 'Starting camera…'}</span>}
             </div>
+            </div>
+            <button type="button" className="c-btn c-btn--quiet practice-tidy" onClick={tidyHandwriting} disabled={tidying || !current} data-agent-target="practice.tidy"><Wand2 {...ICON} />{tidying ? 'Reading…' : 'Tidy'}</button>
           </div>
           {handError && <div className="retain-action-error" role="alert">{handError}</div>}
 
@@ -705,6 +711,7 @@ export default function PracticeWorkspace() {
               </div>
             ))}
           </div>
+          </div>
 
           <form className="practice-answer practice-answer-inline" onSubmit={checkAnswer}>
             <label htmlFor="practice-answer-input">Your answer</label>
@@ -717,7 +724,7 @@ export default function PracticeWorkspace() {
               placeholder={current?.answer_format || 'Answer'}
               disabled={!current}
             />
-            <button type="submit" className="c-btn c-btn--primary" disabled={!current || grading || !answers[problemIndex]?.trim()}>
+            <button type="submit" className="c-btn c-btn--primary" data-agent-target="practice.check" disabled={!current || grading || !answers[problemIndex]?.trim()}>
               {grading ? 'Checking…' : 'Check answer'}
             </button>
             {evaluations[problemIndex] && (
@@ -780,6 +787,19 @@ export default function PracticeWorkspace() {
         .practice-toolbar :global(.c-seg) { min-width: 0; max-width: 100%; }
         @media (max-width: 480px) {
           .practice-toolbar :global(.c-seg) button { flex: 1 1 auto; min-width: 0; padding: 0 8px; gap: 4px; }
+        }
+        /* Today's toolbar: the wrappers step aside and the tools keep their order (Tidy after the symbols). */
+        .practice-stage, .practice-tools { display: contents; }
+        .practice-tools > :global(.c-seg) { order: 1; }
+        .practice-symbols { order: 2; }
+        .practice-tidy { order: 3; }
+        .practice-tools > :global(.practice-clear-work) { order: 4; }
+        .practice-drawbar { order: 5; }
+        /* Phones in the new shell: Draw, Erase and Type are 44px tall (DESIGN-SPEC 4.7 tap targets), with 5px of room
+           around them. With the shell off, phones keep today's toolbar. */
+        @media (max-width: 767px) {
+          :global(:root[data-shell='new']) .practice-toolbar :global(.c-seg) { padding: 5px; }
+          :global(:root[data-shell='new']) .practice-toolbar :global(.c-seg) button { min-height: 44px; }
         }
         .practice-symbols { display: flex; flex-wrap: wrap; gap: 2px; }
         .practice-symbols :global(.c-icon-btn) { font:600 0.9375rem/1 var(--font-sans); }
