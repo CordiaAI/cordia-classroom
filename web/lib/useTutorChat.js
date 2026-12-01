@@ -11,6 +11,7 @@ import useDictation from './useDictation';
 import { classLabel } from './classLabel';
 import { pollSteps, requestStatusLines } from './tutorStatus.mjs';
 import { paneFromMessage } from './toolPane.mjs';
+import { sameMaterial } from './tutorPress.mjs';
 
 // The Tutor client: one conversation with the server's Tutor session (GET /tutor/session,
 // POST /chat), its material, attachments, modes, saved chats, voice (dictation, read aloud and voice
@@ -153,7 +154,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   const appliedPreferred = useRef('');
   const pendingSend = useRef('');
   // A button that names a Tutor tool (a study plan's "Build the Learn set"): sent with its prompt, so it runs
-  // without asking the model (backend routers/chat.py _run_tool). { prompt, tool, open, contextKey } or null.
+  // without asking the model (backend routers/chat.py _run_tool). { prompt, tool, open, material } or null.
   const pendingTool = useRef(null);
 
   // The Tutor stays mounted across pages, so guides and notes made elsewhere (Create,
@@ -323,7 +324,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         // An offer's button names the material it was offered for: that material is picked, and the tool is sent
         // only with it (send below), so a press never builds from anything else.
         if (detail.contextKey) setContextKey(detail.contextKey);
-        pendingTool.current = detail.tool ? { prompt: detail.prompt, tool: detail.tool, open: detail.open || '', contextKey: detail.contextKey || '' } : null;
+        pendingTool.current = detail.tool ? { prompt: detail.prompt, tool: detail.tool, open: detail.open || '', material: detail.material || null } : null;
       }
     };
     window.addEventListener('cordia:tutor-prompt', prefill);
@@ -425,7 +426,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     walkthroughEvent('ask');
     setChatsOpen(false);
     const pressed = pendingTool.current;
-    const tool = pressed?.prompt === question && (!pressed.contextKey || pressed.contextKey === contextKey) ? pressed.tool : '';
+    // The tool goes only with the exact material the button named (lib/tutorPress.mjs); the server checks its hash again.
+    const tool = pressed?.prompt === question && pressed.material && sameMaterial(pressed.material, material) ? pressed.tool : '';
     pendingTool.current = null;
     if (!voice) setInput('');
     setLocalError('');
@@ -499,7 +501,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         // The student's own day, so "tomorrow" and "Friday" in a study plan mean their days.
         local_date: localDay(),
         ...(voice ? { voice: true } : {}),
-        ...(tool ? { tool, ...(pressed.open ? { open_tool: pressed.open } : {}) } : {}),
+        ...(tool ? { tool, material_hash: pressed.material.hash, ...(pressed.open ? { open_tool: pressed.open } : {}) } : {}),
       }),
     });
     sendingRef.current = false;
