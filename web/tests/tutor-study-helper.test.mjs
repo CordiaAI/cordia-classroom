@@ -116,3 +116,9 @@ test('the overview start button says it starts the check-in while the check-in i
 test('a plan button ignores clicks while its working mark is still showing', () => {
   assert.match(actions, /onClick=\{\(\) => \{ if \(!working && !marked\) run\(action\); \}\}/);
 });
+
+test('a choice the Tutor asks (TU2) is plain buttons that send their label, and only from the latest reply', () => {
+  assert.match(actions, /choice: MessageCircle/);
+  assert.match(actions, /if \(action\.kind === 'choice'\) window\.dispatchEvent\(new CustomEvent\('cordia:tutor-prompt', \{ detail: \{ prompt: action\.prompt, send: true \} \}\)\);/);
+  assert.match(actions, /!latest && action\.kind !== 'canvas_review'/);
+});

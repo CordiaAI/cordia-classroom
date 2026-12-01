@@ -288,8 +288,12 @@ def _read(execute: Callable, call, offered: set) -> tuple[str, bool]:
         return _result_text(execute(call, "")), False
     except HTTPException as error:
         if error.status_code >= 500:
-            raise
+            logger.warning("Tutor lookup %s failed: %s", call.name, error.detail)
+            return "That lookup failed just now.", True
         return str(error.detail), True
+    except Exception:  # a lookup that breaks never breaks the turn: the model reads that it failed
+        logger.warning("Tutor lookup %s failed", call.name, exc_info=True)
+        return "That lookup failed just now.", True
 
 
 # ---- the match check (item 7) ----

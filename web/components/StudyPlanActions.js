@@ -1,16 +1,17 @@
 import { useRef, useState } from 'react';
 import Link from 'next/link';
-import { Hammer, Link2, Paperclip, Play } from 'lucide-react';
+import { Hammer, Link2, MessageCircle, Paperclip, Play } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import CordiaLoader, { useWorkingMark } from './CordiaLoader';
 import { pressKey, stillOffered } from '../lib/tutorPress.mjs';
 
 // The buttons under a Tutor study plan (backend services/study_helper.plan_reply): start the check-in
 // in Learn, ask the Tutor to build the Learn set, build an exam's review set from Canvas, or attach notes.
-// The Tutor's offer to make a set (backend routers/chat.py tool_reply) is one build button the same way.
+// The Tutor's offer to make a set (backend routers/chat.py tool_reply) is one build button the same way. A choice
+// (backend routers/chat.py _choice: the Tutor asking, TU2) is 2 to 4 buttons that each send their label as the reply.
 // The first button is the next step (primary); the rest are secondary. tutor: lib/useTutorChat.js.
 const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true };
-const ICONS = { checkin: Play, build: Hammer, canvas_review: Hammer, attach: Paperclip, link: Link2 };
+const ICONS = { checkin: Play, build: Hammer, canvas_review: Hammer, attach: Paperclip, link: Link2, choice: MessageCircle };
 const insideApp = href => typeof href === 'string' && href.startsWith('/') && !href.startsWith('//');
 
 export function learnLink(guideId, testDate) {
@@ -53,6 +54,7 @@ export default function StudyPlanActions({ plan, tutor, latest }) {
     // is still the one selected (lib/useTutorChat.js send).
     const contextKey = pressKey(action.material);
     if (action.kind === 'build') window.dispatchEvent(new CustomEvent('cordia:tutor-prompt', { detail: { prompt: action.prompt, send: true, tool: action.tool, ...(action.open ? { open: action.open } : {}), ...(action.material ? { material: action.material } : {}), ...(contextKey ? { contextKey } : {}) } }));
+    if (action.kind === 'choice') window.dispatchEvent(new CustomEvent('cordia:tutor-prompt', { detail: { prompt: action.prompt, send: true } }));
     if (action.kind === 'attach') tutor.fileRef.current?.click();
     if (action.kind === 'canvas_review') buildFromCanvas(action);
   }
