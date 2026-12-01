@@ -413,9 +413,17 @@ async function shot(page, name) {
   });
   const rowKeys = (page, selector = '.cls-panel [data-row]') => page.$$eval(selector, rows => rows.map(row => row.dataset.row));
   async function choose(page, rowKey, ...labels) {
+    // The app moves focus two frames after an action (to Undo, or the next row): let that land first, or it takes
+    // focus from the button this step focuses (a person can't act within two frames).
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
     await page.focus(`[data-row="${rowKey}"] .cls-more`);
     await page.keyboard.press('Enter');
-    await page.waitForSelector('.c-menu.is-floating');
+    // No retry: a menu that doesn't open is a failure, reported with what the page looked like.
+    try { await page.waitForSelector('.c-menu.is-floating', { timeout: 8000 }); }
+    catch {
+      const seen = await page.evaluate(key => { const button = document.querySelector(`[data-row="${key}"] .cls-more`); const box = button?.getBoundingClientRect(); return { button: Boolean(button), expanded: button?.getAttribute('aria-expanded'), active: document.activeElement?.getAttribute('aria-label') || document.activeElement?.tagName, box: box && [Math.round(box.top), Math.round(box.bottom)], vh: innerHeight, menus: document.querySelectorAll('.c-menu').length, busy: document.querySelector('.cls-v2')?.getAttribute('aria-busy') }; }, rowKey);
+      throw new Error(`the menu for ${rowKey} did not open: ${JSON.stringify(seen)}`);
+    }
     for (const label of labels) {
       await page.locator('.c-menu.is-floating [role="menuitem"]', { hasText: label }).first().click();
     }

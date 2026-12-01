@@ -66,8 +66,12 @@ async function openAt(page, url, title) {
 const toastText = page => page.evaluate(() => [...document.querySelectorAll('.c-toast')].map(element => element.textContent.replace(/\s+/g, ' ').trim()).join(' | '));
 const moves = state => state.calls.filter(call => /^PATCH \/guides\/[^/]+\/move$/.test(call));
 
+// The app moves focus two frames after an action (to Undo, or the next row): let that land before the next step.
+const afterFocusMoves = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
+
 // Open a row's ⋯ menu, then Move to class, then pick the class by its name.
 async function moveFromMenu(page, title, className) {
+  await afterFocusMoves(page);
   await page.getByRole('button', { name: `More for ${title}` }).first().click();
   await page.getByRole('menuitem', { name: /Move to class/ }).click();
   await page.getByRole('menuitem', { name: new RegExp(className) }).click();
@@ -75,6 +79,7 @@ async function moveFromMenu(page, title, className) {
 
 // Delete a row from its ⋯ menu. One try: a menu that closes by itself is a defect to see, not to retry past.
 async function deleteFromMenu(page, title) {
+  await afterFocusMoves(page);
   await page.getByRole('button', { name: `More for ${title}` }).first().click();
   await page.getByRole('menuitem', { name: 'Delete' }).click({ timeout: 3000 });
 }
