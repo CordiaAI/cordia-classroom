@@ -257,7 +257,7 @@ export default function OutlineEditor({ guide, version = 0, onSaved, onAction, t
         <div className="oe-tools oe-tools--read">
           <span className="c-spacer" />
           <span className="c-meta oe-status" role="status">{saving}</span>
-          <button type="button" className="c-btn c-btn--secondary c-btn--sm" onClick={() => { setEditing(true); setSaving(''); requestAnimationFrame(() => pageRef.current?.focus()); }}><Pencil size={16} strokeWidth={1.75} aria-hidden="true" />Edit</button>
+          <button type="button" className="c-btn c-btn--secondary c-btn--sm" data-agent-target="guide.edit-outline" onClick={() => { setEditing(true); setSaving(''); requestAnimationFrame(() => pageRef.current?.focus()); }}><Pencil size={16} strokeWidth={1.75} aria-hidden="true" />Edit</button>
         </div>
       )}
       <div className="oe-main">

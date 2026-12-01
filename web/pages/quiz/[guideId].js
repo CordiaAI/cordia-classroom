@@ -209,14 +209,14 @@ export default function QuizPage() {
         {/* In the pane its header names the tool; Check yourself still says what it is. */}
         {pane ? (check ? <p className="c-section-title">Check yourself</p> : <span />) : (
         <div className="c-row">
-          <button type="button" className="c-icon-btn" onClick={toGuide} aria-label="Back to guide"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>
+          <button type="button" className="c-icon-btn" onClick={toGuide} aria-label="Back to guide" data-agent-target="quiz.back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>
           <h1 className="c-title">{check ? 'Check yourself' : 'Quiz'}</h1>
         </div>
         )}
         {check ? (
-          <button type="button" className="c-btn c-btn--quiet" onClick={toGuide}>Skip to reading</button>
+          <button type="button" className="c-btn c-btn--quiet" onClick={toGuide} data-agent-target="quiz.skip">Skip to reading</button>
         ) : viewer ? null : (
-          <button type="button" className="c-btn c-btn--quiet" onClick={regenerate} disabled={regenerating || starting}>
+          <button type="button" className="c-btn c-btn--quiet" onClick={regenerate} disabled={regenerating || starting} data-agent-target="quiz.regenerate">
             <RefreshCw size={20} strokeWidth={1.75} aria-hidden="true" />{regenerating ? 'Regenerating…' : 'Regenerate'}
           </button>
         )}
@@ -279,7 +279,7 @@ export default function QuizPage() {
               const locked = PRO_TYPES.includes(type) && plan && !plan.pro && plan.left <= 0;
               const on = types.includes(type);
               return (
-                <button key={type} type="button" className={'quiz-mode' + (on ? ' is-on' : '')} aria-pressed={on} onClick={() => toggle(type)} aria-label={`${mode.label}${locked ? ', Pro' : ''}`}>
+                <button key={type} type="button" className={'quiz-mode' + (on ? ' is-on' : '')} aria-pressed={on} onClick={() => toggle(type)} aria-label={`${mode.label}${locked ? ', Pro' : ''}`} data-agent-target={locked ? undefined : 'quiz.type:' + type}>
                   <mode.icon size={28} strokeWidth={1.75} aria-hidden="true" />
                   <span>{mode.label}</span>
                   {PRO_TYPES.includes(type) && plan && !plan.pro && <Lock className="quiz-lock" size={16} strokeWidth={1.75} aria-hidden="true" />}
@@ -291,7 +291,7 @@ export default function QuizPage() {
             <div className="quiz-count" role="group" aria-labelledby="quiz-count-label">
               <span id="quiz-count-label" className="quiz-count-label">Questions</span>
               <div className="quiz-count-step">
-                <button type="button" className="c-icon-btn" onClick={() => changeCount(count - 1)} disabled={count <= 1} aria-label="Fewer questions"><Minus size={20} strokeWidth={1.75} aria-hidden="true" /></button>
+                <button type="button" className="c-icon-btn" onClick={() => changeCount(count - 1)} disabled={count <= 1} aria-label="Fewer questions" data-agent-target="quiz.count.fewer"><Minus size={20} strokeWidth={1.75} aria-hidden="true" /></button>
                 <input
                   className="c-input quiz-count-input"
                   type="number"
@@ -303,16 +303,17 @@ export default function QuizPage() {
                   onBlur={() => changeCount(countText)}
                   onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); changeCount(countText); } }}
                   aria-label={`Number of questions, 1 to ${limit}`}
+                  data-agent-target="quiz.count"
                 />
-                <button type="button" className="c-icon-btn" onClick={() => changeCount(count + 1)} disabled={count >= limit} aria-label="More questions"><Plus size={20} strokeWidth={1.75} aria-hidden="true" /></button>
+                <button type="button" className="c-icon-btn" onClick={() => changeCount(count + 1)} disabled={count >= limit} aria-label="More questions" data-agent-target="quiz.count.more"><Plus size={20} strokeWidth={1.75} aria-hidden="true" /></button>
               </div>
               <span className="c-meta">of {limit}{available > limit ? ' (the most a quiz asks)' : ''} · {minutesFor(count)}</span>
               {count === recommended
                 ? <span className="quiz-count-rec">Recommended</span>
-                : <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={() => changeCount(recommended)}>Use recommended ({recommended})</button>}
+                : <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={() => changeCount(recommended)} data-agent-target="quiz.count.recommended">Use recommended ({recommended})</button>}
             </div>
           )}
-          {!race && <FeedbackChoice value={feedback} onChange={setFeedback} id="quiz-feedback" />}
+          {!race && <FeedbackChoice value={feedback} onChange={setFeedback} id="quiz-feedback" target="quiz.feedback" />}
           <p className="quiz-note">{race ? <><Timer size={20} strokeWidth={1.75} aria-hidden="true" />Match questions to answers in 60 seconds</> : <><Repeat size={20} strokeWidth={1.75} aria-hidden="true" />{feedback === 'submit' ? 'Shuffled. Answers show when you submit; then retry your misses.' : 'Shuffled. Misses repeat.'}</>}</p>
           <button type="button" className="c-btn c-btn--primary c-btn--lg quiz-start" data-spot="quiz-start" data-agent-target="quiz.start" onClick={start} disabled={starting || !types.length || !guideId}>
             {starting ? <><CordiaLoader size={20} label="Preparing" />Preparing</> : <><Play size={20} strokeWidth={1.75} aria-hidden="true" />Start</>}

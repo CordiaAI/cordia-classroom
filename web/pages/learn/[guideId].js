@@ -21,7 +21,7 @@ import { loadStudyGuide } from '../../lib/studyGuide';
 import UpdateAvailable, { GuideUnavailable } from '../../components/UpdateAvailable';
 import { clearResume, readResume, writeResume } from '../../lib/resume';
 import TimedTest from '../../components/TimedTest';
-import { ClozeCard, FillCard, McCard, MemoryHook, QuietLimits, RememberButton, WrittenCard } from '../../components/RetainCards';
+import { AgentTargetPrefix, ClozeCard, FillCard, McCard, MemoryHook, QuietLimits, RememberButton, WrittenCard } from '../../components/RetainCards';
 import { LEARN_LADDER_V2 } from '../../lib/featureFlags';
 import {
   LADDER_TYPES, TEST_FORMATS, TEST_FORMAT_LABELS, answerLadder, blankFor, cleanTestFormat, createLadderRound, daysUntil, finalCheckTypes, ladderDecision, ladderTypes, onlyRecognition,
@@ -601,8 +601,8 @@ export default function LearnPage() {
       {viewer && screen === 'home' && <UpdateAvailable guideId={guideId} viewer={viewer} onChanged={load} />}
       {error && (
         <div className="retain-action-error" role="alert">
-          {error} <Link href={(viewer ? '/sets/' : '/guide/') + guideId}>Open the guide</Link>
-          <button type="button" className="c-btn c-btn--secondary c-btn--sm learn-retry" onClick={load}>Try again</button>
+          {error} <Link href={(viewer ? '/sets/' : '/guide/') + guideId} data-agent-target="learn.open-guide">Open the guide</Link>
+          <button type="button" className="c-btn c-btn--secondary c-btn--sm learn-retry" onClick={load} data-agent-target="learn.retry">Try again</button>
         </div>
       )}
 
@@ -620,13 +620,13 @@ export default function LearnPage() {
           <section className="c-card learn-panel learn-test">
             <label className="learn-date" htmlFor="learn-test-date">
               <span><CalendarClock {...ICON} />Test date</span>
-              <input id="learn-test-date" type="date" className="c-input" value={testDate} min={today} onChange={event => changeDate(event.target.value)} />
+              <input id="learn-test-date" type="date" data-agent-target="learn.test-date" className="c-input" value={testDate} min={today} onChange={event => changeDate(event.target.value)} />
             </label>
             <p className="c-meta">{plan ? whenLabel(plan) : 'Add the date and Learn paces you so everything is mastered the day before.'}</p>
             {LEARN_LADDER_V2 && testDate && (
               <label className="learn-date" htmlFor="learn-test-format">
                 <span>What's the test like?</span>
-                <select id="learn-test-format" className="c-select" value={testFormat} onChange={event => changeTestFormat(event.target.value)}>
+                <select id="learn-test-format" data-agent-target="learn.test-format" className="c-select" value={testFormat} onChange={event => changeTestFormat(event.target.value)}>
                   {TEST_FORMATS.map(format => <option key={format} value={format}>{TEST_FORMAT_LABELS[format]}</option>)}
                 </select>
               </label>
@@ -640,7 +640,7 @@ export default function LearnPage() {
                 const way = wayInfo[type];
                 const on = types.includes(type);
                 return (
-                  <button key={type} type="button" className={'learn-way' + (on ? ' is-on' : '')} aria-pressed={on} onClick={() => toggleType(type)}>
+                  <button key={type} type="button" className={'learn-way' + (on ? ' is-on' : '')} aria-pressed={on} onClick={() => toggleType(type)} data-agent-target={'learn.way:' + type}>
                     <way.icon size={26} strokeWidth={1.75} aria-hidden="true" />
                     <span>{way.label}</span>
                     <small>{way.note}</small>
@@ -656,7 +656,7 @@ export default function LearnPage() {
           </section>
 
           <section className="c-card learn-panel learn-sure">
-            <Toggle checked={askSure} onChange={changeAskSure} label="Ask how sure I am" />
+            <Toggle checked={askSure} onChange={changeAskSure} label="Ask how sure I am" target="learn.ask-sure" />
             <p className="c-meta">After each choice: Sure, Think so or Guess. It helps a lot: ideas you already know skip ahead, lucky guesses don't count as learned, and confident misses come back first.</p>
           </section>
 
@@ -667,7 +667,7 @@ export default function LearnPage() {
               </button>
             ) : null}
             {allMastered && (
-              <PaneLink href={finalHref} tool="quiz" query={finalTypes ? { types: finalTypes.join(',') } : {}} className="c-btn c-btn--primary c-btn--lg"><Target {...ICON} />Final check</PaneLink>
+              <PaneLink href={finalHref} tool="quiz" query={finalTypes ? { types: finalTypes.join(',') } : {}} data-agent-target="learn.final-check" className="c-btn c-btn--primary c-btn--lg"><Target {...ICON} />Final check</PaneLink>
             )}
           </div>
 
@@ -676,7 +676,7 @@ export default function LearnPage() {
             <div className="learn-way-grid learn-test-grid">
               <PaneLink href={'/quiz/' + guideId} tool="quiz" className="learn-way" data-agent-target="learn.quiz"><Brain size={26} strokeWidth={1.75} aria-hidden="true" /><span>Quiz</span><small>Every idea, misses repeat</small></PaneLink>
               <button type="button" className="learn-way" onClick={() => setScreen('timed')} data-agent-target="learn.timed"><Timer size={26} strokeWidth={1.75} aria-hidden="true" /><span>Timed test</span><small>A mock exam on the clock</small></button>
-              <PaneLink href={'/quiz/' + guideId + '?mode=match'} tool="quiz" query={{ mode: 'match' }} className="learn-way"><Shuffle size={26} strokeWidth={1.75} aria-hidden="true" /><span>Match</span><small>Pair them up in 60 seconds</small></PaneLink>
+              <PaneLink href={'/quiz/' + guideId + '?mode=match'} tool="quiz" query={{ mode: 'match' }} className="learn-way" data-agent-target="learn.match"><Shuffle size={26} strokeWidth={1.75} aria-hidden="true" /><span>Match</span><small>Pair them up in 60 seconds</small></PaneLink>
             </div>
           </section>
 
@@ -700,6 +700,7 @@ export default function LearnPage() {
           {!pane && !shellRound && <div className="c-bar" role="progressbar" aria-label="Round" aria-valuemin={0} aria-valuemax={round.queue.length} aria-valuenow={round.position}><span style={{ width: Math.round((round.position / round.queue.length) * 100) + '%' }} /></div>}
           {recallNoteNow && <p className="learn-recall-note" role="status">{RECALL_NOTE}</p>}
           {checkin === 'running' && <p className="learn-recall-note">Check-in quiz: one short round to see where you stand. Your Tutor plans the rest from your score.</p>}
+          <AgentTargetPrefix.Provider value="learn">
           <QuietLimits.Provider value={LEARN_LADDER_V2}>
           {card.type === 'mc' && <McCard key={card.id} askSure={askSure} card={retainCard} question={question} guideId={guideId} onResult={onResult} onNext={onNext} />}
           {card.type === 'fill' && <FillCard key={card.id} askSure={askSure} card={retainCard} question={question} guideId={guideId} onResult={onResult} onNext={onNext} />}
@@ -707,6 +708,7 @@ export default function LearnPage() {
           {card.type === 'cloze' && <ClozeCard key={card.id} askSure={askSure} card={retainCard} question={question} guideId={guideId} onResult={onResult} onNext={onNext} blank={LEARN_LADDER_V2 && !blankFor(question)?.whole ? blankFor(question) : null} />}
           {card.type === 'self' && <FlipCard key={card.id + '-self'} card={retainCard} question={question} guideId={guideId} onResult={onResult} onNext={onNext} />}
           </QuietLimits.Provider>
+          </AgentTargetPrefix.Provider>
         </div>
         {shellRound && (
           <>
@@ -764,22 +766,22 @@ export default function LearnPage() {
                 {checkin === 'sending' ? 'Sending your score to the Tutor…'
                   : checkin === 'sent' ? 'Your Tutor has your next steps and when to do them.'
                   : "The Tutor didn't get your score. Your progress is saved here."}
-                {checkin === 'failed' && <button type="button" className="c-btn c-btn--quiet c-btn--sm learn-checkin-again" onClick={sendCheckin}>Send it again</button>}
+                {checkin === 'failed' && <button type="button" className="c-btn c-btn--quiet c-btn--sm learn-checkin-again" onClick={sendCheckin} data-agent-target="learn.checkin-again">Send it again</button>}
               </p>
             )}
           </section>
           <div className="learn-actions">
             {checkinShown && (
               <button type="button" className={'c-btn c-btn--primary c-btn--lg learn-back-tutor' + (checkin === 'sending' ? ' is-busy' : '') + (backMarked ? ' is-marked' : '')}
-                onClick={() => { if (checkin !== 'sending') backToTutor(); }} aria-disabled={checkin === 'sending' || undefined} aria-busy={checkin === 'sending' || undefined}>
+                onClick={() => { if (checkin !== 'sending') backToTutor(); }} data-agent-target="learn.back-tutor" aria-disabled={checkin === 'sending' || undefined} aria-busy={checkin === 'sending' || undefined}>
                 <span className="learn-back-face"><MessageCircle {...ICON} />Back to the Tutor</span>
                 {(checkin === 'sending' || backMarked) && <span className="learn-back-spinner"><CordiaLoader size={22} label="Sending your score" /></span>}
               </button>
             )}
             {allMastered && !tally.fading
-              ? <PaneLink href={finalHref} tool="quiz" query={finalTypes ? { types: finalTypes.join(',') } : {}} className={'c-btn c-btn--lg ' + (checkinShown ? 'c-btn--secondary' : 'c-btn--primary')}><Target {...ICON} />Final check</PaneLink>
+              ? <PaneLink href={finalHref} tool="quiz" query={finalTypes ? { types: finalTypes.join(',') } : {}} data-agent-target="learn.final-check" className={'c-btn c-btn--lg ' + (checkinShown ? 'c-btn--secondary' : 'c-btn--primary')}><Target {...ICON} />Final check</PaneLink>
               : <button type="button" className={'c-btn c-btn--lg ' + (checkinShown ? 'c-btn--secondary' : 'c-btn--primary')} onClick={startRound} data-agent-target="learn.next-round">{checkin === 'pending' ? 'Start the check-in quiz' : 'Next round'}<ArrowRight {...ICON} /></button>}
-            <button type="button" className={'c-btn c-btn--lg ' + (checkinShown ? 'c-btn--quiet' : 'c-btn--secondary')} onClick={() => setScreen('home')}>Overview</button>
+            <button type="button" className={'c-btn c-btn--lg ' + (checkinShown ? 'c-btn--quiet' : 'c-btn--secondary')} onClick={() => setScreen('home')} data-agent-target="learn.overview">Overview</button>
           </div>
         </div>
       )}
@@ -868,12 +870,16 @@ export default function LearnPage() {
         .learn-shell-dots { display: flex; gap: 6px; }
         .learn-shell-pip { width: 10px; height: 10px; border-radius: var(--r-pill); background: var(--ring-track); }
         .learn-shell-pip.is-done { background: var(--olive); }
-        .learn-shell-pip.is-current { background: var(--surface-raised); box-shadow: 0 0 0 2px var(--olive); }
+        .learn-shell-pip.is-current { background: var(--surface-raised); box-shadow: 0 0 0 2px var(--olive-ink); }
         .learn-round { display: grid; gap: 20px; }
         /* In the shell the card and its line sit in the middle of the space, and Ask the Tutor at the bottom right
-           (screens/4-learn-in-shell.html); auto margins share the free space, so nothing moves as answers show. */
+           (screens/4-learn-in-shell.html). */
         .learn-round.is-shell { display: flex; flex-direction: column; min-height: calc(100dvh - 160px); }
-        .learn-round.is-shell > .learn-card { margin-top: auto; }
+        /* Ask the Tutor stands in for the Tutor bubble while a round shows (screens/4-learn-in-shell.html), so the
+           bubble never covers it. */
+        body:has(.learn-round.is-shell) .c-tutor-bubble { display: none; }
+        /* The card's top is fixed by the window's height only, so it grows downward when feedback shows. */
+        .learn-round.is-shell > .learn-card { margin-top: max(12px, calc((100dvh - 760px) / 2)); }
         .learn-round.is-shell > .learn-shell-ask { margin-top: auto; }
         .learn-round.is-shell .quiz-question-text { font: 600 1.375rem/1.35 var(--font-sans); text-wrap: balance; max-width: 60ch; }
         .learn-round.is-shell .learn-card { width: 100%; max-width: none; padding: 28px 28px 24px; border-radius: 28px; background: var(--glass-sheen), var(--glass-fill-strong) !important; }

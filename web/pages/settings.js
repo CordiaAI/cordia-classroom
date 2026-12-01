@@ -381,16 +381,16 @@ export default function SettingsPage() {
             {/* Appearance: light or dark lives in Make it yours now, with the theme, accent, background, font, text size and glass. */}
             <div className="c-card settings-card settings-row">
               <span className="setting-text"><Palette size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-section-title" id="settings-appearance">Appearance</span><span className="c-meta" id="settings-appearance-note">Theme, accent, background, font, text size, light or dark, and glass.</span></span>
-              <button type="button" className="c-btn c-btn--secondary" aria-describedby="settings-appearance-note" onClick={event => openMakeItYours(event.currentTarget)}>Make it yours</button>
+              <button type="button" className="c-btn c-btn--secondary" aria-describedby="settings-appearance-note" data-agent-target="settings.make-it-yours" onClick={event => openMakeItYours(event.currentTarget)}>Make it yours</button>
             </div>
             <div className="c-card settings-card settings-row">
               <span className="setting-text"><UserRound size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-section-title">Profile and privacy</span></span>
-              <Link href="/settings/privacy" className="c-btn c-btn--secondary">Open</Link>
+              <Link href="/settings/privacy" className="c-btn c-btn--secondary" data-agent-target="settings.privacy">Open</Link>
             </div>
             <PhoneSettings />
             <div className="c-card settings-card settings-row">
               <span className="setting-text"><Download size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-section-title">Download my data</span><span className="c-meta">Your profile, guides, notes, lectures, practice history, Tutor chats and what the Tutor remembers, as one JSON file.</span></span>
-              <button type="button" className="c-btn c-btn--secondary" disabled={exporting === 'busy'}
+              <button type="button" className="c-btn c-btn--secondary" disabled={exporting === 'busy'} data-agent-target="settings.download-data"
                 onClick={async () => { setExporting('busy'); setExporting((await downloadMyData()) ? '' : 'failed'); }}>
                 {exporting === 'busy' ? 'Preparing…' : 'Download'}
               </button>
@@ -401,9 +401,9 @@ export default function SettingsPage() {
               <button type="button" className="c-btn c-btn--secondary settings-danger" onClick={() => setDeleting({ text: '', busy: false, error: '' })}>Delete account</button>
             </div>
             <nav className="settings-links" aria-label="Policies">
-              <a href="/privacy">Privacy</a>
-              <a href="/terms">Terms</a>
-              <a href="/honor-code">Honor code</a>
+              <a href="/privacy" data-agent-target="settings.link.privacy">Privacy</a>
+              <a href="/terms" data-agent-target="settings.link.terms">Terms</a>
+              <a href="/honor-code" data-agent-target="settings.link.honor-code">Honor code</a>
             </nav>
           </div>
         )}

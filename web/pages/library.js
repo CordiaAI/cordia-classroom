@@ -379,13 +379,14 @@ export default function LibraryPage() {
         {item.kind === 'practice' && <Link href={item.href} className="c-btn c-btn--secondary" data-agent-target={`library.practice:${item.id}`} onClick={() => walkthroughEvent('practice-guide')}>Practice</Link>}
         {item.kind === 'learn' && <Link href={item.href} className="c-btn c-btn--secondary" data-agent-target={`library.learn:${item.id}`}>Learn</Link>}
         {item.kind === 'guide' && (
-          <button type="button" className={'c-icon-btn c-star lib-star ig-star' + (item.starred ? ' is-on' : '')} onClick={() => toggleStar(item.guide)} aria-pressed={item.starred} aria-label={item.starred ? 'Unstar' : 'Star'}>
+          <button type="button" className={'c-icon-btn c-star lib-star ig-star' + (item.starred ? ' is-on' : '')} onClick={() => toggleStar(item.guide)} data-agent-target={`library.star:${item.id}`} aria-pressed={item.starred} aria-label={item.starred ? 'Unstar' : 'Star'}>
             <Star size={20} strokeWidth={1.75} aria-hidden="true" fill={item.starred ? 'currentColor' : 'none'} />
           </button>
         )}
         {item.kind === 'guide' && (
           <Menu
             label={`More for ${item.title}`}
+            target={`library.more:${item.id}`}
             items={[
               { label: 'Rename', icon: Pencil, onSelect: () => setRenaming({ id: item.id, value: item.title }) },
               moveMenu(item),
@@ -397,6 +398,7 @@ export default function LibraryPage() {
         {item.kind === 'note' && (
           <Menu
             label={`More for ${item.title}`}
+            target={`library.more:${item.id}`}
             items={[
               moveMenu(item),
               { label: 'Delete note', icon: Trash2, danger: true, onSelect: () => remove({ id: item.id, title: item.title, path: '/smart_notes/' + item.id }) },
@@ -412,17 +414,18 @@ export default function LibraryPage() {
     return (
       <section key={id} className={'c-card lib-group' + (dropId === id ? ' is-drop' : '')} {...dropProps(folder ? folder.id : null)} aria-label={name}>
         <div className="lib-group-head">
-          <button type="button" className="c-icon-btn lib-group-toggle" onClick={() => toggleClass(id)} aria-expanded={open} aria-label={open ? `Collapse ${name}` : `Expand ${name}`}>
+          <button type="button" className="c-icon-btn lib-group-toggle" onClick={() => toggleClass(id)} data-agent-target={`library.class-toggle:${id}`} aria-expanded={open} aria-label={open ? `Collapse ${name}` : `Expand ${name}`}>
             <ChevronDown size={20} strokeWidth={1.75} aria-hidden="true" className={open ? '' : 'is-closed'} />
           </button>
           {folder ? (
-            <Link href={'/folder/' + folder.id} className="lib-group-name c-truncate">{name}</Link>
+            <Link href={'/folder/' + folder.id} className="lib-group-name c-truncate" data-agent-target={`library.class:${folder.id}`}>{name}</Link>
           ) : <span className="lib-group-name c-truncate">{name}</span>}
           <span className="c-spacer" />
           <span className={'lib-group-count' + (list.length ? '' : ' is-empty')}>{list.length ? `${list.length} item${list.length === 1 ? '' : 's'}` : 'Empty'}</span>
           {folder && (
             <Menu
               label={`More for ${name}`}
+              target={`library.class-more:${folder.id}`}
               items={[
                 ...classMenu(folder),
               ]}
@@ -452,7 +455,7 @@ export default function LibraryPage() {
             <input ref={practiceFileRef} type="file" hidden accept={UPLOAD_ACCEPT} onChange={event => practiceFromFile(event.target.files?.[0])} />
             <button type="button" className="c-btn c-btn--primary" disabled={readingFile} onClick={() => practiceFileRef.current?.click()}><Upload size={20} strokeWidth={1.75} aria-hidden="true" />{readingFile ? 'Reading…' : 'Practice from a file'}</button>
           </>
-        : <button type="button" className="c-btn c-btn--primary" onClick={() => openNewSheet()}><Plus size={20} strokeWidth={1.75} aria-hidden="true" />New</button>;
+        : <button type="button" className="c-btn c-btn--primary" onClick={() => openNewSheet()} data-agent-target="library.new"><Plus size={20} strokeWidth={1.75} aria-hidden="true" />New</button>;
 
   if (gate === 'waiting' || gate === 'loader') return <LoadingArea phase={gate} label="Loading Library" />;
   return (
@@ -462,7 +465,7 @@ export default function LibraryPage() {
         <h1 className="c-title">Library</h1>
         <div className="c-row lib-head-actions">
           {filter === 'lectures' && <button type="button" className="c-btn c-btn--secondary" onClick={() => setAddingLecture(true)}><NotebookPen size={20} strokeWidth={1.75} aria-hidden="true" />Add notes</button>}
-          <button type="button" className="c-icon-btn lib-add-class-icon" onClick={() => setAddingClass(true)} aria-label="Add a class"><FolderPlus size={20} strokeWidth={1.75} aria-hidden="true" /></button>
+          <button type="button" className="c-icon-btn lib-add-class-icon" onClick={() => setAddingClass(true)} aria-label="Add a class" data-agent-target="library.add-class-phone"><FolderPlus size={20} strokeWidth={1.75} aria-hidden="true" /></button>
           {primary}
         </div>
       </header>
@@ -477,18 +480,19 @@ export default function LibraryPage() {
       <div id="lsec-panel-mine" role="tabpanel" aria-labelledby="lsec-mine" className="c-stack lib-mine">
       <VisibilityNote />
       <DuplicateBanner />
-      {loadError && <div className="lib-error" role="alert"><span>{loadError}</span><button type="button" className="c-btn c-btn--secondary" onClick={loadData}>Retry</button></div>}
+      {loadError && <div className="lib-error" role="alert"><span>{loadError}</span><button type="button" className="c-btn c-btn--secondary" onClick={loadData} data-agent-target="library.retry">Retry</button></div>}
 
       <div className="lib-tools">
         <label className="c-search">
           <Search size={20} strokeWidth={1.75} aria-hidden="true" />
           <span className="sr-only">Search your library</span>
-          <input className="c-input" type="search" value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Escape' && query) { event.preventDefault(); setQuery(''); } }} placeholder="Search" />
-          {query && <button type="button" className="c-search-clear" onClick={() => setQuery('')} aria-label="Clear search"><X size={18} strokeWidth={1.75} aria-hidden="true" /></button>}
+          <input className="c-input" type="search" data-agent-target="library.search" value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Escape' && query) { event.preventDefault(); setQuery(''); } }} placeholder="Search" />
+          {query && <button type="button" className="c-search-clear" onClick={() => setQuery('')} aria-label="Clear search" data-agent-target="library.search-clear"><X size={18} strokeWidth={1.75} aria-hidden="true" /></button>}
         </label>
-        <ViewToggle view={view} onChange={chooseView} />
+        <ViewToggle view={view} onChange={chooseView} target="library.view" />
         <Menu
           label={`Sort: ${SORTS.find(item => item.key === sort).label}`}
+          target="library.sort"
           trigger={<ArrowUpDown size={20} strokeWidth={1.75} aria-hidden="true" />}
           items={SORTS.map(item => ({ label: item.label, current: item.key === sort, onSelect: () => setSort(item.key) }))}
         />
@@ -503,7 +507,7 @@ export default function LibraryPage() {
           ))}
         </SegmentedControl>
         <span className="c-spacer" />
-        <button type="button" className="c-btn c-btn--quiet lib-add-class" onClick={() => setAddingClass(true)}><FolderPlus size={20} strokeWidth={1.75} aria-hidden="true" />Add a class</button>
+        <button type="button" className="c-btn c-btn--quiet lib-add-class" onClick={() => setAddingClass(true)} data-agent-target="library.add-class"><FolderPlus size={20} strokeWidth={1.75} aria-hidden="true" />Add a class</button>
       </div>
 
       {addingClass && <AddClass withName onCancel={() => setAddingClass(false)} onAdded={classAdded} />}

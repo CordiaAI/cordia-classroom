@@ -16,7 +16,7 @@ const EDGE = 8;
 // move focus somewhere else).
 // The menu renders at the end of <body>, placed under its button (above it when there's no room
 // below), so a list row or card never covers it.
-export default function Menu({ label = 'More', items, align = 'right', trigger, triggerClassName = 'c-icon-btn', note = '', triggerRef = null }) {
+export default function Menu({ label = 'More', items, align = 'right', trigger, triggerClassName = 'c-icon-btn', note = '', triggerRef = null, target }) {
   const [open, setOpen] = useState(false);
   const [sub, setSub] = useState(null);
   const [place, setPlace] = useState(null); // { top, left }
@@ -87,7 +87,7 @@ export default function Menu({ label = 'More', items, align = 'right', trigger, 
 
   return (
     <div className="c-menu-wrap" ref={rootRef} onClick={event => event.stopPropagation()}>
-      <button ref={element => { buttonRef.current = element; if (triggerRef) triggerRef.current = element; }} type="button" className={triggerClassName} aria-label={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} onClick={() => (open ? close(false) : setOpen(true))}>
+      <button ref={element => { buttonRef.current = element; if (triggerRef) triggerRef.current = element; }} type="button" className={triggerClassName} aria-label={label} data-agent-target={target} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} onClick={() => (open ? close(false) : setOpen(true))}>
         {trigger || <Ellipsis size={20} strokeWidth={1.75} aria-hidden="true" />}
       </button>
       {open && (

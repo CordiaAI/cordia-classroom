@@ -261,6 +261,14 @@ async function install(context, state) {
     if (path.startsWith('/stats/')) return json({ ok: true });
     if (path === '/onboarding' && method === 'GET') return json(state.onboarding);
     if (path === '/onboarding' && method === 'PUT') { state.onboarding = { step: body.step, completed: body.step === 'done' }; return json(state.onboarding); }
+    // Feature announcements (backend /onboarding/features): the account is nursing when it has nursing material,
+    // so NCLEX shows in Rail › More tools (lib/shellTools.mjs moreTools); the rule itself is the app's.
+    if (path === '/onboarding/features') return json({ stored: false, features: {}, account: { plan: state.plan || 'free', nursing: state.guides.some(g => g.domain === 'nursing') } });
+    // NCLEX questions for a nursing guide (backend /nclex/{id}/generate): one multiple choice, one select-all.
+    if ((m = path.match(/^\/nclex\/([^/]+)\/generate$/))) return json({ questions: [
+      { type: 'mcq', stem: 'A client taking digoxin has a heart rate of 52. What should the nurse do first?', options: ['Hold the dose and notify the provider', 'Give the dose as ordered', 'Give half the dose', 'Recheck in four hours'], correct_indices: [0], rationale: 'A rate under 60 is a reason to hold digoxin and report it.' },
+      { type: 'sata', stem: 'Which findings suggest digoxin toxicity? Select all that apply.', options: ['Nausea', 'Yellow-green vision', 'Bradycardia', 'Hypertension'], correct_indices: [0, 1, 2], rationale: 'GI upset, visual changes and a slow rate are classic signs.' },
+    ] });
     if (path === '/onboarding/checklist') return json({ extension_guide: false, learn_your_way: false, practice: false, smartnote: false });
     if (path === '/smart_notes' && method === 'GET') return json({ notes: state.notes });
     if (path === '/smart_notes' && method === 'POST') { const n = { id: 'n' + Date.now(), title: body.title, content: '' }; state.notes.unshift(n); return json({ note: n }); }

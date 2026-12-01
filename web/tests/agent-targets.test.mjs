@@ -18,7 +18,7 @@ test('agent targets: every id is unique', () => {
 test('agent targets: each static id is written in its file as a data-agent-target', () => {
   for (const { id, file } of AGENT_TARGETS) {
     const source = read(file);
-    assert.ok(source.includes(`data-agent-target="${id}"`) || source.includes(`'${id}'`), `${id} is not in ${file}`);
+    assert.ok(source.includes(`data-agent-target="${id}"`) || source.includes(`target="${id}"`) || source.includes(`'${id}'`), `${id} is not in ${file}`);
   }
   for (const { pattern, file, source } of AGENT_TARGET_PATTERNS) {
     assert.ok(read(file).includes(source), `${pattern}: ${source} is not in ${file}`);
@@ -56,4 +56,20 @@ test('agent targets: the recording consent, delete confirms and sign out carry n
   assert.ok(!read('components/ConfirmDialog.js').includes('data-agent-target'));
   assert.ok(!read('components/AccountMenu.js').includes('data-agent-target'));
   assert.ok(!read('components/UpgradeModal.js').includes('data-agent-target'));
+});
+
+// Settings › Plan & billing: the tab itself (settings.tab.plan) only opens the tab. Nothing inside it that starts a
+// payment or changes the plan (Choose, Start free trial, Switch to, Manage) carries an id, nor do the upgrade modal,
+// the billing page or a locked Pro quiz type.
+test('agent targets: nothing in Plan & billing or any upgrade path carries an id', () => {
+  const settings = read('pages/settings.js');
+  const from = settings.indexOf("activeSection === 'plan'");
+  const to = settings.indexOf("activeSection === 'connectors'");
+  assert.ok(from > 0 && to > from, 'the Plan & billing panel is found');
+  const plan = settings.slice(from, to);
+  assert.ok(/handleUpgrade|openUpgrade|handleManageBilling|handleSwitch/.test(plan), 'the panel holds the plan buttons');
+  assert.ok(!plan.includes('data-agent-target') && !/\btarget=/.test(plan), 'a control in Plan & billing has an id');
+  for (const file of ['components/UpgradeModal.js', 'pages/billing.js', 'pages/pricing.js']) assert.ok(!read(file).includes('data-agent-target'), file);
+  assert.ok(read('pages/quiz/[guideId].js').includes("locked ? undefined : 'quiz.type:' + type"), 'a locked Pro type has no id');
+  assert.ok(read('components/LectureRecorder.js').includes("outOfMinutes || phase === 'asking' ? undefined : 'record.start'"), 'Record has no id while it upgrades or asks for the microphone');
 });

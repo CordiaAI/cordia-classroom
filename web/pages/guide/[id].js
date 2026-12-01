@@ -543,22 +543,23 @@ export default function GuidePage() {
     <article className={'c-page guide' + (pane ? ' is-in-pane' : '')}>
       {!pane && <Head><title>{pageTitle(guide.title)}</title></Head>}
       <header className="guide-head">
-        {!pane && <button type="button" className="c-icon-btn" onClick={() => (window.history.length > 1 ? router.back() : router.push('/library'))} aria-label="Back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>}
+        {!pane && <button type="button" className="c-icon-btn" onClick={() => (window.history.length > 1 ? router.back() : router.push('/library'))} aria-label="Back" data-agent-target="guide.back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>}
         {renaming !== null ? (
           <form className="guide-rename" onSubmit={saveTitle}>
             <input className="c-input guide-title-input" value={renaming} onChange={event => setRenaming(event.target.value)} onBlur={saveTitle} onKeyDown={event => { if (event.key === 'Escape') setRenaming(null); }} aria-label="Guide title" autoFocus />
           </form>
         ) : (
           <TitleTag className="c-title guide-title">
-            <button type="button" className="guide-title-btn" onClick={() => setRenaming(guide.title)}>{guide.title}</button>
-            <button type="button" className="c-icon-btn guide-rename-btn" onClick={() => setRenaming(guide.title)} aria-label="Rename guide"><Pencil size={18} strokeWidth={1.75} aria-hidden="true" /></button>
+            <button type="button" className="guide-title-btn" onClick={() => setRenaming(guide.title)} data-agent-target="guide.title">{guide.title}</button>
+            <button type="button" className="c-icon-btn guide-rename-btn" onClick={() => setRenaming(guide.title)} aria-label="Rename guide" data-agent-target="guide.rename"><Pencil size={18} strokeWidth={1.75} aria-hidden="true" /></button>
           </TitleTag>
         )}
-        <button type="button" className={'c-icon-btn c-star' + (guide.is_bookmarked ? ' guide-starred' : '')} onClick={toggleStar} aria-pressed={Boolean(guide.is_bookmarked)} aria-label={guide.is_bookmarked ? 'Unstar' : 'Star'}>
+        <button type="button" className={'c-icon-btn c-star' + (guide.is_bookmarked ? ' guide-starred' : '')} onClick={toggleStar} data-agent-target="guide.star" aria-pressed={Boolean(guide.is_bookmarked)} aria-label={guide.is_bookmarked ? 'Unstar' : 'Star'}>
           <Star size={20} strokeWidth={1.75} aria-hidden="true" fill={guide.is_bookmarked ? 'currentColor' : 'none'} />
         </button>
         <Menu
           label="Guide actions"
+          target="guide.actions"
           items={[
             { label: 'Edit', icon: SquarePen, onSelect: () => router.push('/create?editGuideId=' + id) },
             ...(CLASSROOMS_ON ? [{ label: 'Add to classroom', icon: Layers, onSelect: () => setSharingToRoom(true) }] : []),
@@ -594,7 +595,7 @@ export default function GuidePage() {
             { label: 'Delete', icon: Trash2, danger: true, onSelect: () => setConfirmDelete(true) },
           ]}
         />
-        <Link href={'/session?guideId=' + id} className="c-btn c-btn--primary guide-study-now"><Play size={20} strokeWidth={1.75} aria-hidden="true" />Study now</Link>
+        <Link href={'/session?guideId=' + id} className="c-btn c-btn--primary guide-study-now" data-agent-target="guide.study-now"><Play size={20} strokeWidth={1.75} aria-hidden="true" />Study now</Link>
       </header>
       {printing && <PrintQuizSheet guideId={id} onClose={() => setPrinting(false)} />}
       {guide.origin === 'mcp' && <p className="c-meta guide-origin">Added from {guide.origin_client || 'a connected AI app'}</p>}

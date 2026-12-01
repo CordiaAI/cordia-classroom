@@ -4,7 +4,7 @@ import { isCardImage, uploadCardImage } from '../lib/cardImages';
 
 // A photo for one side of a flashcard: a small button until one is added, then the photo with a
 // remove button. Phones offer the camera from the same picker.
-export default function CardPhoto({ value, onChange, label = 'Add photo', onError }) {
+export default function CardPhoto({ value, onChange, label = 'Add photo', onError, target }) {
   const inputRef = useRef(null);
   const [busy, setBusy] = useState(false);
 
@@ -28,7 +28,7 @@ export default function CardPhoto({ value, onChange, label = 'Add photo', onErro
           <button type="button" className="card-photo-remove" onClick={() => onChange('')} aria-label={`Remove photo (${label.replace(/^Add photo/i, '').trim() || 'card'})`}><X size={14} strokeWidth={2} aria-hidden="true" /></button>
         </span>
       ) : (
-        <button type="button" className="card-photo-add" onClick={() => inputRef.current?.click()} disabled={busy} aria-label={label} title={label}>
+        <button type="button" className="card-photo-add" onClick={() => inputRef.current?.click()} disabled={busy} aria-label={label} title={label} data-agent-target={target}>
           {busy ? <Loader2 className="card-photo-spin" size={18} strokeWidth={1.75} aria-hidden="true" /> : <ImagePlus size={18} strokeWidth={1.75} aria-hidden="true" />}
         </button>
       )}
