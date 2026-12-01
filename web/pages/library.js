@@ -233,9 +233,10 @@ export default function LibraryPage() {
   // A class deleted from its own page lands here: say what was left undone.
   useEffect(() => { const carried = takeNotice(); if (carried) setProblem(carried); }, []);
 
-  // A merge or restore (from the banner, the bell or a set page) changes the list.
+  // A merge or restore (from the banner, the bell or a set page) changes the list. It is read again behind the
+  // page: the list stays (rows keep their keys), so an open ⋯ menu and focus are not lost to a blank list.
   useEffect(() => {
-    const reload = () => loadData();
+    const reload = () => loadData({ quiet: true });
     window.addEventListener(GUIDES_CHANGED, reload);
     return () => window.removeEventListener(GUIDES_CHANGED, reload);
   }, []);
@@ -248,7 +249,14 @@ export default function LibraryPage() {
     return () => window.removeEventListener(GUIDES_ORGANIZED, reload);
   }, []);
 
-  async function loadData({ quiet = false } = {}) {
+  // How many reads of the lists are out: the page says aria-busy meanwhile (assistive tech and the browser checks
+  // wait on it rather than on a fixed time).
+  const [reading, setReading] = useState(0);
+  async function loadData(options) {
+    setReading(count => count + 1);
+    try { await readLists(options); } finally { setReading(count => count - 1); }
+  }
+  async function readLists({ quiet = false } = {}) {
     // quiet: read again behind the page that is showing (no loader), after something failed or changed.
     if (!quiet) setLoading(true);
     setLoadError('');
@@ -546,7 +554,7 @@ export default function LibraryPage() {
   if (gate === 'waiting' || gate === 'loader') return <LoadingArea phase={gate} label="Loading Library" />;
   return (
     <Reveal phase={gate}>
-    <div className="c-page library">
+    <div className="c-page library" aria-busy={loading || reading > 0 ? 'true' : undefined}>
       <header className="c-page-head">
         <h1 className="c-title">Library</h1>
         <div className="c-row lib-head-actions">

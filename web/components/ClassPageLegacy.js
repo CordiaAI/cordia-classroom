@@ -90,7 +90,13 @@ export default function ClassPageLegacy() {
     return () => clearTimeout(timer);
   }, [problem]);
 
+  // How many reads of the class are out: the page says aria-busy meanwhile (the browser checks wait on it).
+  const [reading, setReading] = useState(0);
   async function loadData() {
+    setReading(count => count + 1);
+    try { await readClass(); } finally { setReading(count => count - 1); }
+  }
+  async function readClass() {
     setLoadError('');
     const [foldersData, guidesData, notesData, lectureData] = await Promise.all([
       loadFolders(), apiFetch('/guides?fields=summary&folder_id=' + encodeURIComponent(id)), apiFetch('/smart_notes'), listLectures().catch(() => null),
@@ -203,7 +209,7 @@ export default function ClassPageLegacy() {
 
   return (
     <Reveal phase={gate}>
-    <div className="c-page cls-page">
+    <div className="c-page cls-page" aria-busy={reading > 0 ? 'true' : undefined}>
       {confirm && <ConfirmDialog title={confirm.title} confirmLabel="Delete" onConfirm={confirm.onConfirm} onCancel={() => setConfirm(null)} />}
       <header className="c-page-head">
         <div className="c-row cls-title-row">

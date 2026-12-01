@@ -95,7 +95,14 @@ export default function ClassProject() {
   // Moves and deletes made here while the class was loading are newer than that load's answer.
   const local = useRef(createLocalChanges());
   const loadSeq = useRef(0);
+  // How many reads of the class are out: the page says aria-busy meanwhile (assistive tech and the browser checks
+  // wait on it rather than on a fixed time). A read behind the page keeps the rows, so an open ⋯ menu stays.
+  const [reading, setReading] = useState(0);
   const load = useCallback(async () => {
+    setReading(count => count + 1);
+    try { await readClass(); } finally { if (alive.current) setReading(count => count - 1); }
+  }, [id]);
+  async function readClass() {
     setLoadError('');
     const mine = ++loadSeq.current;
     local.current.begin();
@@ -103,7 +110,7 @@ export default function ClassProject() {
     if (!alive.current || mine !== loadSeq.current) return;
     if (result.error) { setLoadError(result.error); return; }
     setData({ ...result, guides: local.current.apply(result.guides), notes: local.current.apply(result.notes) });
-  }, [id]);
+  }
   useEffect(() => { if (ready && id) load(); }, [ready, id, load]);
   const update = change => setData(current => (current ? { ...current, ...change(current) } : current));
 
@@ -579,7 +586,16 @@ export default function ClassProject() {
   // A chat leaves this class's list (deleted, or moved to another class): focus goes to the chat
   // toast's Undo when it has one, else to the next row.
   function chatGone(next) {
-    focusSoon(() => document.querySelector('.c-chat-toast button') || rowTarget(rowEl(next)) || document.querySelector('#cls-panel'));
+    // The chat toast is drawn by the chat store a moment after the answer: wait for it a few frames (up to
+    // ~400ms) before falling back to the next row, so focus doesn't land on the row while Undo is coming.
+    const started = performance.now();
+    const attempt = () => {
+      const undoButton = document.querySelector('.c-chat-toast button');
+      if (undoButton) { undoButton.focus({ preventScroll: true }); return; }
+      if (performance.now() - started < 400) { requestAnimationFrame(attempt); return; }
+      (rowTarget(rowEl(next)) || document.querySelector('#cls-panel'))?.focus({ preventScroll: true });
+    };
+    requestAnimationFrame(attempt);
   }
   function moveChatRow(row, target) {
     const next = neighbourOf('chat:' + row.id);
@@ -907,7 +923,7 @@ export default function ClassProject() {
 
   return (
     <Reveal phase={gate}>
-      <div ref={tutor.rootRef} className={'cls-v2' + (tutor.attachDropActive ? ' is-drop' : '')}>
+      <div ref={tutor.rootRef} className={'cls-v2' + (tutor.attachDropActive ? ' is-drop' : '')} aria-busy={reading > 0 ? 'true' : undefined}>
         <Head><title>{pageTitle(name)}</title></Head>
         <header className="cls-head">
           <button type="button" className="cls-cover" style={{ '--cv': `var(--cover-${tone})`, '--cv-ink': `var(--cover-ink-${tone})` }} onClick={() => setCoverOpen(true)} aria-label={`Change cover for ${name}`}>
