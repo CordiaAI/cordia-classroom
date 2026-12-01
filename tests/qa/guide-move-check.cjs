@@ -305,6 +305,121 @@ async function main() {
     });
   }
 
+  // Final round: a failure, the "became final" line and the Undo show together, at 1440 and 390, and fit.
+  const MOVE_FAILED = "That guide wasn't moved: Classroom ran into a problem. Try again.";
+  const failMoves = state => { state.failRoute = (method, p) => (method === 'PATCH' && /\/move$/.test(p) ? { status: 503, json: { detail: 'upstream connect error' } } : undefined); };
+  // A recorder in the page: every 200ms, the stack and whether Undo is on screen and on top.
+  const startRecorder = page => page.evaluate(() => {
+    const t0 = performance.now();
+    window.__stackLog = [];
+    window.__stackTimer = setInterval(() => {
+      const button = document.querySelector('[data-toast="undo"] button');
+      let undo = false;
+      if (button) { const box = button.getBoundingClientRect(); const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2); undo = box.width > 0 && box.top >= 0 && box.bottom <= innerHeight && (hit === button || button.contains(hit)); }
+      window.__stackLog.push({ at: Math.round(performance.now() - t0), lines: [...document.querySelectorAll('.c-toast-stack > .c-toast')].map(item => [item.dataset.toast, item.querySelector('span')?.textContent.trim()]), undo });
+    }, 200);
+  });
+  const stopRecorder = page => page.evaluate(() => { clearInterval(window.__stackTimer); return window.__stackLog; });
+  function shownFor(samples, text) {
+    const first = samples.findIndex(sample => sample.lines.some(([, line]) => line === text));
+    if (first < 0) return 0;
+    let last = first;
+    while (last + 1 < samples.length && samples[last + 1].lines.some(([, line]) => line === text)) last += 1;
+    return samples[last].at - samples[first].at;
+  }
+  async function fits(page, width) {
+    // Measured once every toast's rise has ended (a toast mid-rise sits 12px low).
+    await page.waitForFunction(() => [...document.querySelectorAll('.c-toast-stack > .c-toast')].every(item => !item.getAnimations().some(animation => animation.playState === 'running')), null, { timeout: 3000 });
+    const info = await page.evaluate(() => {
+      const rect = element => { const box = element.getBoundingClientRect(); return { left: box.left, right: box.right, top: box.top, bottom: box.bottom }; };
+      const bar = document.querySelector('.c-tabbar');
+      const composer = document.querySelector('.c-composer, .composer, form textarea, [data-composer]');
+      const visible = element => element && element.getBoundingClientRect().height > 0 && getComputedStyle(element).display !== 'none';
+      return { toasts: [...document.querySelectorAll('.c-toast-stack > .c-toast')].map(rect), bar: visible(bar) ? rect(bar) : null, composer: visible(composer) ? rect(composer.closest('form') || composer) : null, vw: innerWidth, scrollW: document.documentElement.scrollWidth };
+    });
+    for (const [index, toast] of info.toasts.entries()) {
+      expect(toast.left >= 0 && toast.right <= info.vw && toast.top >= 0, `a toast is out of view: ${JSON.stringify(toast)}`);
+      if (info.bar) expect(toast.bottom <= info.bar.top + 0.5, `a toast covers the tab bar: ${JSON.stringify([toast, info.bar])}`);
+      if (info.composer) expect(toast.bottom <= info.composer.top + 0.5 || toast.top >= info.composer.bottom - 0.5, `a toast covers the composer: ${JSON.stringify([toast, info.composer])}`);
+      if (index) expect(info.toasts[index - 1].bottom <= toast.top + 0.5, 'the toasts overlap each other');
+    }
+    expect(info.scrollW <= info.vw + 1, `the page scrolls sideways at ${width}px (${info.scrollW} > ${info.vw})`);
+  }
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    await check(`Library at ${width}px: delete A, delete B, a move fails: failure, "A deleted" and B's Undo together; the line stays 3.5s+; Undo live all along, restores only B; it fits`, async () => {
+      const { context, page, state } = await session(browser, { width, height, setup: failMoves });
+      await openAt(page, '/library', 'Cell Biology Basics');
+      await deleteFromMenu(page, 'Cell Biology Basics');
+      await stackIs(page, [['undo', 'Cell Biology Basics deleted']]);
+      await startRecorder(page);
+      await deleteFromMenu(page, 'Nursing Pharmacology');
+      await moveFromMenu(page, 'Supply chains', 'FILM 201');
+      await stackIs(page, [['problem', MOVE_FAILED], ['note', 'Cell Biology Basics deleted'], ['undo', 'Nursing Pharmacology deleted']]);
+      await page.waitForTimeout(400);
+      await fits(page, width);
+      await page.screenshot({ path: path.join(process.env.SHOTS || '/private/tmp/claude-501', `lib-three-lines-${width}.png`) });
+      await page.waitForTimeout(4600);
+      const samples = await stopRecorder(page);
+      const brief = JSON.stringify(samples.map(sample => [sample.at, sample.lines.map(([kind]) => kind).join('+'), sample.undo ? 'U' : '-']));
+      expect(samples.every(sample => sample.undo), 'Undo was hidden: ' + brief);
+      expect(shownFor(samples, 'Cell Biology Basics deleted') >= 3500, `the line showed ${shownFor(samples, 'Cell Biology Basics deleted')}ms: ` + brief);
+      await page.getByRole('button', { name: 'Undo' }).click();
+      await page.waitForSelector('text=Nursing Pharmacology');
+      expect(!(await titles(page)).includes('Cell Biology Basics'), 'A came back');
+      expect(state.guides[0].folder_id === MGT, 'the failed move moved the guide');
+      await context.close();
+    });
+
+    await check(`Library at ${width}px: a move fails, then two deletes: failure, "A deleted" and B's Undo together, and it fits`, async () => {
+      const { context, page } = await session(browser, { width, height, setup: failMoves });
+      await openAt(page, '/library', 'Cell Biology Basics');
+      await moveFromMenu(page, 'Supply chains', 'FILM 201');
+      await stackIs(page, [['problem', MOVE_FAILED]]);
+      await deleteFromMenu(page, 'Cell Biology Basics');
+      await deleteFromMenu(page, 'Nursing Pharmacology');
+      await stackIs(page, [['problem', MOVE_FAILED], ['note', 'Cell Biology Basics deleted'], ['undo', 'Nursing Pharmacology deleted']]);
+      await fits(page, width);
+      await page.getByRole('button', { name: 'Undo' }).click();
+      await page.waitForSelector('text=Nursing Pharmacology');
+      expect(!(await titles(page)).includes('Cell Biology Basics'), 'A came back');
+      await context.close();
+    });
+  }
+
+  // Final round: a Library row menu on a phone follows a page scroll in the same frame and closes when its button
+  // leaves the window.
+  const extraGuides = state => { for (let index = 0; index < 12; index += 1) state.guides.push({ ...state.guides[1], id: `a0000000-0000-4000-8000-0000000002${String(index).padStart(2, '0')}`, title: `Extra guide ${index + 1}`, folder_id: null, is_bookmarked: false }); };
+  const menuGap = (page, selector) => page.evaluate(sel => { const button = document.querySelector(sel)?.getBoundingClientRect(); const menu = document.querySelector('.c-menu.is-floating')?.getBoundingClientRect(); return { open: Boolean(menu), buttonTop: button?.top, gap: button && menu ? Math.round(menu.top - button.bottom) : null }; }, selector);
+  await check('Library at 390px: a row menu moves with its button during a smooth 200px scroll (within 2px each frame) and closes when the button leaves the window', async () => {
+    const { context, page } = await session(browser, { width: 390, height: 844, setup: extraGuides });
+    await openAt(page, '/library', 'Cell Biology Basics');
+    const button = '[aria-label="More for Cell Biology Basics"]';
+    await page.evaluate(sel => { document.querySelector(sel).scrollIntoView({ block: 'center' }); }, button);
+    await settled(page);
+    await page.click(button);
+    await page.waitForSelector('.c-menu.is-floating [role="menuitem"]');
+    const rest = await menuGap(page, button);
+    for (const by of [200, -200]) {
+      const gaps = await page.evaluate(([sel, top]) => new Promise(resolve => {
+        const gapsSeen = [];
+        let frames = 0;
+        const tick = () => {
+          const b = document.querySelector(sel)?.getBoundingClientRect();
+          const m = document.querySelector('.c-menu.is-floating')?.getBoundingClientRect();
+          gapsSeen.push(b && m ? Math.round(m.top - b.bottom) : null);
+          if (++frames < 45) requestAnimationFrame(tick); else resolve(gapsSeen);
+        };
+        document.scrollingElement.scrollBy({ top, behavior: 'smooth' });
+        requestAnimationFrame(tick);
+      }), [button, by]);
+      expect(gaps.every(gap => gap !== null && Math.abs(gap - rest.gap) <= 2), `per-frame gaps (rest ${rest.gap}) for ${by}px: ${gaps.join(',')}`);
+    }
+    await page.evaluate(() => document.scrollingElement.scrollBy({ top: 2000, behavior: 'instant' }));
+    await page.waitForFunction(() => !document.querySelector('.c-menu.is-floating'), null, { timeout: 2000 }).catch(() => {});
+    expect(!(await menuGap(page, button)).open, 'the menu stayed open with its button off screen');
+    await context.close();
+  });
+
   // Keyboard only (M1): Delete from a row's ⋯ puts focus on Undo; Undo returns it to the row; when the window
   // ends with focus on Undo, it goes to the next row's ⋯, never to the page's top.
   await check('Library, keyboard only: Delete focuses Undo, Undo returns to the row, the end of the window goes to the next row', async () => {
