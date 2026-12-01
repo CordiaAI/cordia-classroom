@@ -20,6 +20,7 @@ every case passes. The cases are tests/tutor_tool_cases.py, the same ones the un
 
 Options:  tools | claims   run only that part        --estimate   print the plan and cost, call nothing
           --verbose        print every case as it runs
+The estimate assumes Claude Haiku 5.5; a live run stops before any call when the light tier is not Claude Haiku.
 Nothing is written to usage_events: an eval is not a student.
 """
 import logging
@@ -178,16 +179,23 @@ def main() -> int:
     tutor_calls, claim_calls = plan()
     estimate = cost(tutor_calls * TUTOR_TOKENS[0] + claim_calls * CLAIM_TOKENS[0],
                     tutor_calls * TUTOR_TOKENS[1] + claim_calls * CLAIM_TOKENS[1])
+    haiku = models.ANTHROPIC and models.LIGHT_MODEL.startswith("claude-haiku")
     print("F6b eval: the Tutor's tools and its unchecked-claims check, against the real model")
-    print(f"Model: {models.LIGHT_MODEL} (the Tutor's light tier, effort {models.CLAUDE_EFFORT[models.LIGHT] if models.ANTHROPIC else 'n/a'})")
+    print(f"Model: {models.LIGHT_MODEL} (the Tutor's light tier" + (f", effort {models.CLAUDE_EFFORT[models.LIGHT]})" if haiku else ")"))
     print(f"Calls: {tutor_calls + claim_calls} ({tutor_calls} Tutor turns, {claim_calls} claim checks)")
-    print(f"Estimated cost: about ${estimate:.2f} (under ${3 * estimate:.2f} even at three times the tokens), at Claude "
-          f"Haiku 5.5 list price, ${PRICE_IN:.2f} in and ${PRICE_OUT:.2f} out per million tokens")
+    print(f"Estimated cost: about ${estimate:.2f} (under ${3 * estimate:.2f} even at three times the tokens). The estimate "
+          f"assumes Claude Haiku 5.5 ({models.CLAUDE_HAIKU}) at list price, ${PRICE_IN:.2f} in and ${PRICE_OUT:.2f} out per "
+          "million tokens.")
+    if not haiku:
+        print(f"The light tier here is {models.LIGHT_MODEL}, not Claude Haiku, so the estimate does not apply to it.")
     if ESTIMATE:
         print("--estimate: nothing was called.")
         return 0
-    if not models.ANTHROPIC or not models.LIGHT_MODEL.startswith("claude-haiku"):
-        print(f"Note: the light tier is {models.LIGHT_MODEL}, not Claude Haiku, so the estimate does not apply.")
+    if not haiku:
+        print(f"Stopped: this eval checks Claude Haiku, the Tutor's light tier with ANTHROPIC_API_KEY set, and the light tier "
+              f"is {models.LIGHT_MODEL}. Unset CLASSROOM_LIGHT_MODEL (or set it to {models.CLAUDE_HAIKU}) and run it again. "
+              "Nothing was called.")
+        return 2
     print()
     names = (["Build commands, material selected", "Build commands, nothing selected",
               "Ordinary questions, material selected", "Ordinary questions, nothing selected"] if tutor_calls else []) \

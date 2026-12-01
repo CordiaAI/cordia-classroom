@@ -474,6 +474,31 @@ class ToolPromptTests(unittest.TestCase):
         self.assertIn("which the Tutor does itself", llm.APP_ACTION_RULES)
 
 
+class EvalScriptTests(unittest.TestCase):
+    """scripts/eval_tutor_tools.py says which model its estimate assumes and never runs off Claude Haiku (review F6b
+    round 2). Neither run here calls a model."""
+
+    def run_eval(self, *args, **env):
+        import os
+        import subprocess
+        clean = {key: value for key, value in os.environ.items() if key not in {"ANTHROPIC_API_KEY", "GROQ_API_KEY", "CLASSROOM_LIGHT_MODEL"}}
+        return subprocess.run([sys.executable, str(ROOT / "scripts" / "eval_tutor_tools.py"), *args], capture_output=True, text=True,
+                              env={**clean, **env}, timeout=60)
+
+    def test_the_estimate_names_the_model_it_assumes(self):
+        done = self.run_eval("--estimate")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("The estimate assumes Claude Haiku 5.5 (claude-haiku-5-5)", done.stdout)
+        self.assertIn("--estimate: nothing was called.", done.stdout)
+
+    def test_a_live_run_stops_when_the_light_tier_is_not_claude_haiku(self):
+        done = self.run_eval(ANTHROPIC_API_KEY="not-a-real-key", CLASSROOM_LIGHT_MODEL="claude-sonnet-5-5")
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        self.assertIn("Stopped: this eval checks Claude Haiku", done.stdout)
+        self.assertIn("Nothing was called.", done.stdout)
+        self.assertNotIn("Actual cost", done.stdout)
+
+
 def _openai_tool_response(name=None, arguments="{}", content=""):
     calls = [SimpleNamespace(id="call-1", type="function", function=SimpleNamespace(name=name, arguments=arguments))] if name else None
     return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content, tool_calls=calls), finish_reason="stop")],
