@@ -47,6 +47,22 @@ async function session(browser, { width = 1440, height = 900, setup } = {}) {
   return { context, page, state, problems };
 }
 
+// The page has its lists: no read of them is out (the page root says aria-busy while one is), no page loader, and
+// the first paint's fade has ended. Menus are opened only after this: a real signal, not a fixed wait.
+async function settled(page) {
+  await page.waitForFunction(() => {
+    const root = document.querySelector('.library, .cls-v2, .cls-page');
+    if (!root || root.getAttribute('aria-busy') === 'true' || document.querySelector('.c-loader-area')) return false;
+    return !document.getAnimations().some(animation => animation.playState === 'running' && animation.animationName === 'c-reveal');
+  }, null, { timeout: 30000 });
+}
+// Open a page and wait for `title` to show and the lists to settle.
+async function openAt(page, url, title) {
+  await page.goto(BASE + url);
+  await page.waitForSelector(`text=${title}`, { timeout: 60000 });
+  await settled(page);
+}
+
 const toastText = page => page.evaluate(() => [...document.querySelectorAll('.c-toast')].map(element => element.textContent.replace(/\s+/g, ' ').trim()).join(' | '));
 const moves = state => state.calls.filter(call => /^PATCH \/guides\/[^/]+\/move$/.test(call));
 
@@ -57,13 +73,9 @@ async function moveFromMenu(page, title, className) {
   await page.getByRole('menuitem', { name: new RegExp(className) }).click();
 }
 
-// Delete a row from its ⋯ menu. The lists are read again behind a failure message, which can close a menu that
-// was just opened, so open it again if Delete does not show.
+// Delete a row from its ⋯ menu. One try: a menu that closes by itself is a defect to see, not to retry past.
 async function deleteFromMenu(page, title) {
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    await page.getByRole('button', { name: `More for ${title}` }).first().click();
-    try { await page.getByRole('menuitem', { name: 'Delete' }).waitFor({ timeout: 1500 }); break; } catch { await page.keyboard.press('Escape'); }
-  }
+  await page.getByRole('button', { name: `More for ${title}` }).first().click();
   await page.getByRole('menuitem', { name: 'Delete' }).click({ timeout: 3000 });
 }
 
@@ -72,8 +84,7 @@ async function main() {
 
   await check('class page: moving a guide sends the PATCH, says Moved to, and the row is in its new class', async () => {
     const { context, page, state, problems } = await session(browser, { width: LEGACY });
-    await page.goto(BASE + `/folder/${MGT}`);
-    await page.waitForSelector('text=Supply chains', { timeout: 60000 });
+    await openAt(page, `/folder/${MGT}`, 'Supply chains');
     await moveFromMenu(page, 'Supply chains', 'FILM 201 Cinema');
     await page.waitForFunction(() => document.querySelector('.c-toast'), null, { timeout: 5000 });
     expect(moves(state).length === 1, `moves sent: ${JSON.stringify(moves(state))}`);
@@ -88,8 +99,7 @@ async function main() {
 
   await check('class page: a move that fails says what did not happen and why', async () => {
     const { context, page, state } = await session(browser, { width: LEGACY, setup: state => { state.failRoute = (method, p) => (/\/move$/.test(p) ? { status: 503, json: { detail: 'upstream connect error' } } : undefined); } });
-    await page.goto(BASE + `/folder/${MGT}`);
-    await page.locator('.folder-row-title', { hasText: 'Supply chains' }).waitFor({ timeout: 60000 });
+    await openAt(page, `/folder/${MGT}`, 'Supply chains');
     await moveFromMenu(page, 'Supply chains', 'FILM 201 Cinema');
     await page.waitForFunction(() => document.querySelector('.c-toast'), null, { timeout: 5000 });
     const text = await toastText(page);
@@ -102,8 +112,7 @@ async function main() {
 
   await check('class page: a shared guide that is moved says it is no longer shared', async () => {
     const { context, page, state } = await session(browser, { width: LEGACY, setup: state => { state.sharedWith = { [SUPPLY]: 'MGT 300' }; } });
-    await page.goto(BASE + `/folder/${MGT}`);
-    await page.waitForSelector('text=Supply chains', { timeout: 60000 });
+    await openAt(page, `/folder/${MGT}`, 'Supply chains');
     await moveFromMenu(page, 'Supply chains', 'FILM 201 Cinema');
     await page.waitForFunction(() => document.querySelector('.c-toast'), null, { timeout: 5000 });
     const text = await toastText(page);
@@ -113,9 +122,7 @@ async function main() {
 
   await check('Library: one move sends only the PATCH (no list is read again)', async () => {
     const { context, page, state, problems } = await session(browser);
-    await page.goto(BASE + '/library');
-    await page.waitForSelector('text=Supply chains', { timeout: 60000 });
-    await page.waitForTimeout(1500);
+    await openAt(page, '/library', 'Supply chains');
     const before = state.calls.length;
     await moveFromMenu(page, 'Supply chains', 'FILM 201');
     await page.waitForFunction(() => document.querySelector('.c-toast'), null, { timeout: 5000 });
@@ -129,8 +136,7 @@ async function main() {
 
   await check('Library: a delete right after a move shows Undo at once, and Undo puts the row back', async () => {
     const { context, page, state } = await session(browser);
-    await page.goto(BASE + '/library');
-    await page.waitForSelector('text=Supply chains', { timeout: 60000 });
+    await openAt(page, '/library', 'Supply chains');
     await moveFromMenu(page, 'Supply chains', 'FILM 201');
     await page.waitForFunction(() => /Moved to/.test(document.body.innerText), null, { timeout: 5000 });
     await page.getByRole('button', { name: 'More for Cell Biology Basics' }).first().click();
@@ -146,8 +152,7 @@ async function main() {
 
   await check('Library: a failed delete shows its reason, and the row comes back', async () => {
     const { context, page, state } = await session(browser, { setup: state => { state.failRoute = (method, p) => (method === 'DELETE' && p.startsWith('/guides/') ? { status: 500, json: { detail: 'boom' } } : undefined); } });
-    await page.goto(BASE + '/library');
-    await page.waitForSelector('text=Cell Biology Basics', { timeout: 60000 });
+    await openAt(page, '/library', 'Cell Biology Basics');
     await page.getByRole('button', { name: 'More for Cell Biology Basics' }).first().click();
     await page.getByRole('menuitem', { name: 'Delete' }).click();
     await page.getByRole('button', { name: 'Undo' }).waitFor({ timeout: 2000 });
@@ -170,12 +175,11 @@ async function main() {
 
   await check('Undo rule (1): a failed delete, then a second delete 0.8s later: the second Undo shows at once, with the failure above it, and stays for 5s', async () => {
     const { context, page } = await session(browser, { setup: failDeletes });
-    await page.goto(BASE + '/library');
-    await page.waitForSelector('text=Cell Biology Basics', { timeout: 60000 });
-    await page.waitForTimeout(1000);
+    await openAt(page, '/library', 'Cell Biology Basics');
     await deleteFromMenu(page, 'Cell Biology Basics');
     await page.getByText("That guide wasn't deleted: Classroom ran into a problem. Try again.").waitFor({ timeout: 10000 });
     await page.waitForTimeout(800);
+    await settled(page);
     await deleteFromMenu(page, 'Cell Biology Basics');
     const startedAt = Date.now();
     await page.getByRole('button', { name: 'Undo' }).waitFor({ timeout: 500 });
@@ -194,8 +198,7 @@ async function main() {
 
   await check('Undo rule (2): a plain message (a move) stacks above Undo and never replaces it', async () => {
     const { context, page } = await session(browser);
-    await page.goto(BASE + '/library');
-    await page.waitForSelector('text=Supply chains', { timeout: 60000 });
+    await openAt(page, '/library', 'Supply chains');
     await page.getByRole('button', { name: 'More for Cell Biology Basics' }).first().click();
     await page.getByRole('menuitem', { name: 'Delete' }).click();
     await page.getByRole('button', { name: 'Undo' }).waitFor({ timeout: 700 });
@@ -209,12 +212,10 @@ async function main() {
   for (const [width, height] of [[390, 844], [1440, 900]]) {
     await check(`stacked toasts fit at ${width}px: full width, in view, not over the tab bar or the composer`, async () => {
       const { context, page } = await session(browser, { width, height, setup: failDeletes });
-      await page.goto(BASE + '/library');
-      await page.waitForSelector('text=Cell Biology Basics', { timeout: 60000 });
-      await page.waitForTimeout(1000);
+      await openAt(page, '/library', 'Cell Biology Basics');
       await deleteFromMenu(page, 'Cell Biology Basics');
       await page.getByText("That guide wasn't deleted: Classroom ran into a problem. Try again.").waitFor({ timeout: 10000 });
-      await page.waitForTimeout(800); // the lists are read again behind the message
+      await settled(page); // the lists are read again behind the message
       await deleteFromMenu(page, 'Cell Biology Basics');
       await page.getByRole('button', { name: 'Undo' }).waitFor({ timeout: 700 });
       await page.waitForTimeout(400);
@@ -241,10 +242,105 @@ async function main() {
     });
   }
 
+
+  // Named Undo and the "became final" line (split round 2): a newer delete makes the waiting one final, and the
+  // line above the new Undo names it. Library at a desktop and a phone width.
+  const CELL = 'a0000000-0000-4000-8000-000000000002';
+  const NURSING = 'a0000000-0000-4000-8000-000000000003';
+  const stackKinds = page => page.evaluate(() => [...document.querySelectorAll('.c-toast-stack > .c-toast')].map(item => [item.dataset.toast, item.querySelector('span')?.textContent.trim()]));
+  async function stackIs(page, want, timeout = 5000) {
+    try { await page.waitForFunction(expected => JSON.stringify([...document.querySelectorAll('.c-toast-stack > .c-toast')].map(item => [item.dataset.toast, item.querySelector('span')?.textContent.trim()])) === expected, JSON.stringify(want), { timeout }); }
+    catch { throw new Error(`stack ${JSON.stringify(await stackKinds(page))}, wanted ${JSON.stringify(want)}`); }
+  }
+  const titles = page => page.$$eval('.lib-row-title', items => items.map(item => item.textContent.trim()));
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    await check(`Library at ${width}px: two deletes: the first is named above as deleted (sent), the Undo names the second and brings back only it`, async () => {
+      const { context, page, state } = await session(browser, { width, height });
+      await openAt(page, '/library', 'Cell Biology Basics');
+      await deleteFromMenu(page, 'Cell Biology Basics');
+      await stackIs(page, [['undo', 'Cell Biology Basics deleted']]);
+      await deleteFromMenu(page, 'Nursing Pharmacology');
+      await stackIs(page, [['note', 'Cell Biology Basics deleted'], ['undo', 'Nursing Pharmacology deleted']]);
+      expect(state.calls.includes(`DELETE /guides/${CELL}`), 'the first delete was not sent');
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: path.join(process.env.SHOTS || '/private/tmp/claude-501', `lib-two-deletes-${width}.png`) });
+      await page.getByRole('button', { name: 'Undo' }).click();
+      await page.waitForSelector('text=Nursing Pharmacology');
+      expect(!(await titles(page)).includes('Cell Biology Basics'), 'the first guide came back');
+      await page.waitForTimeout(800);
+      expect(!state.calls.includes(`DELETE /guides/${NURSING}`), 'Undo still sent the second delete');
+      await context.close();
+    });
+
+    await check(`Library at ${width}px: three deletes fast: the line names both that became final; Undo brings back only the last`, async () => {
+      const { context, page, state } = await session(browser, { width, height });
+      await openAt(page, '/library', 'Cell Biology Basics');
+      await deleteFromMenu(page, 'Cell Biology Basics');
+      await deleteFromMenu(page, 'Nursing Pharmacology');
+      await deleteFromMenu(page, 'Supply chains');
+      await stackIs(page, [['note', 'Cell Biology Basics and Nursing Pharmacology deleted'], ['undo', 'Supply chains deleted']]);
+      await page.getByRole('button', { name: 'Undo' }).click();
+      await page.waitForSelector('text=Supply chains');
+      const shown = await titles(page);
+      expect(!shown.includes('Cell Biology Basics') && !shown.includes('Nursing Pharmacology'), 'a guide made final came back: ' + shown);
+      expect(state.calls.includes(`DELETE /guides/${CELL}`) && state.calls.includes(`DELETE /guides/${NURSING}`), 'the first two were not sent');
+      await context.close();
+    });
+
+    await check(`Library at ${width}px: a failed delete then a delete: the failure (nothing became final) above the second's named Undo`, async () => {
+      const { context, page } = await session(browser, { width, height, setup: state => { state.failRoute = (method, p) => (method === 'DELETE' && p === `/guides/${CELL}` ? { status: 500, json: { detail: 'boom' } } : undefined); } });
+      await openAt(page, '/library', 'Cell Biology Basics');
+      await deleteFromMenu(page, 'Cell Biology Basics');
+      await page.getByText("That guide wasn't deleted: Classroom ran into a problem. Try again.").waitFor({ timeout: 10000 });
+      await settled(page);
+      await deleteFromMenu(page, 'Nursing Pharmacology');
+      await stackIs(page, [['problem', "That guide wasn't deleted: Classroom ran into a problem. Try again."], ['undo', 'Nursing Pharmacology deleted']]);
+      await page.getByRole('button', { name: 'Undo' }).click();
+      await page.waitForSelector('text=Nursing Pharmacology');
+      expect((await titles(page)).includes('Cell Biology Basics'), 'the guide whose delete failed is missing');
+      await context.close();
+    });
+  }
+
+  // Keyboard only (M1): Delete from a row's ⋯ puts focus on Undo; Undo returns it to the row; when the window
+  // ends with focus on Undo, it goes to the next row's ⋯, never to the page's top.
+  await check('Library, keyboard only: Delete focuses Undo, Undo returns to the row, the end of the window goes to the next row', async () => {
+    const { context, page, state } = await session(browser);
+    await openAt(page, '/library', 'Cell Biology Basics');
+    const focused = () => page.evaluate(() => { const element = document.activeElement; return { tag: element?.tagName, label: element?.getAttribute('aria-label') || element?.textContent.trim().slice(0, 40), row: element?.closest('[data-row]')?.dataset.row || '', undo: Boolean(element?.closest('[data-toast="undo"]')) }; });
+    const deleteByKeys = async title => {
+      await page.focus(`[aria-label="More for ${title}"]`);
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.c-menu.is-floating [role="menuitem"]');
+      await page.keyboard.press('End'); // Delete is the last item
+      await page.keyboard.press('Enter');
+    };
+    const rowsBefore = await page.$$eval('.library [data-row]', rows => rows.map(row => row.dataset.row));
+    const at = rowsBefore.indexOf('guide:' + CELL);
+    const next = rowsBefore[at + 1] || rowsBefore[at - 1];
+    await deleteByKeys('Cell Biology Basics');
+    await page.waitForFunction(() => Boolean(document.activeElement?.closest('[data-toast="undo"]')), null, { timeout: 2000 }).catch(() => {});
+    let where = await focused();
+    expect(where.undo, 'focus after Delete ' + JSON.stringify(where));
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(`[data-row="guide:${CELL}"]`);
+    await page.waitForFunction(id => document.activeElement?.closest('[data-row]')?.dataset.row === 'guide:' + id, CELL, { timeout: 2000 }).catch(() => {});
+    where = await focused();
+    expect(where.row === 'guide:' + CELL && where.tag === 'BUTTON', 'focus after Undo ' + JSON.stringify(where));
+    expect(!state.calls.includes(`DELETE /guides/${CELL}`), 'Undo still sent the delete');
+    // Again, and let the window run out with focus on Undo.
+    await deleteByKeys('Cell Biology Basics');
+    await page.waitForFunction(() => Boolean(document.activeElement?.closest('[data-toast="undo"]')), null, { timeout: 2000 });
+    await page.waitForFunction(() => !document.querySelector('[data-toast="undo"]'), null, { timeout: 9000 });
+    await page.waitForFunction(() => document.activeElement && document.activeElement !== document.body, null, { timeout: 2000 }).catch(() => {});
+    where = await focused();
+    expect(where.tag !== 'BODY' && where.row === next, `focus after the window ${JSON.stringify(where)}, wanted ${next}`);
+    await context.close();
+  });
+
   await check('class page: the move menu and the toast call the no-class place Miscellaneous', async () => {
     const { context, page } = await session(browser);
-    await page.goto(BASE + `/folder/${MGT}`);
-    await page.waitForSelector('text=Supply chains', { timeout: 60000 });
+    await openAt(page, `/folder/${MGT}`, 'Supply chains');
     await page.getByRole('button', { name: 'More for Supply chains' }).first().click();
     await page.getByRole('menuitem', { name: /Move to class/ }).click();
     expect((await page.getByRole('menuitem', { name: 'Miscellaneous' }).count()) === 1, 'no Miscellaneous in the move menu');
@@ -260,8 +356,7 @@ async function main() {
       state.folders[0].class_id = 'c0000000-0000-4000-8000-000000000001';
       state.failRoute = (method, p) => (method === 'DELETE' && p.startsWith('/classes/') ? { status: 503, json: { detail: 'unavailable' } } : undefined);
     } });
-    await page.goto(BASE + `/folder/${MGT}`);
-    await page.waitForSelector('text=Supply chains', { timeout: 60000 });
+    await openAt(page, `/folder/${MGT}`, 'Supply chains');
     await page.getByRole('button', { name: 'Class actions' }).click();
     await page.getByRole('menuitem', { name: /Delete class/ }).click();
     await page.getByRole('button', { name: 'Delete', exact: true }).click();
