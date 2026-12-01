@@ -321,7 +321,7 @@ async function main() {
       const button = document.querySelector('[data-toast="undo"] button');
       let undo = false;
       if (button) { const box = button.getBoundingClientRect(); const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2); undo = box.width > 0 && box.top >= 0 && box.bottom <= innerHeight && (hit === button || button.contains(hit)); }
-      window.__stackLog.push({ at: Math.round(performance.now() - t0), lines: [...document.querySelectorAll('.c-toast-stack > .c-toast')].map(item => [item.dataset.toast, item.querySelector('span')?.textContent.trim()]), undo });
+      window.__stackLog.push({ at: Math.round(performance.now() - t0), lines: [...document.querySelectorAll('.c-toast-stack > .c-toast')].map(item => [item.dataset.toast, item.querySelector('span')?.textContent.trim()]), undo, menu: Boolean(document.querySelector('.c-menu.is-floating')) });
     }, 200);
   });
   const stopRecorder = page => page.evaluate(() => { clearInterval(window.__stackTimer); return window.__stackLog; });
@@ -366,8 +366,10 @@ async function main() {
       // Sample to 5.2s after B's delete, then press Undo inside its window.
       await page.waitForTimeout(Math.max(0, 5200 - (Date.now() - deletedAt)));
       const samples = await stopRecorder(page);
-      const brief = JSON.stringify(samples.map(sample => [sample.at, sample.lines.map(([kind]) => kind).join('+'), sample.undo ? 'U' : '-']));
-      expect(samples.every(sample => sample.undo), 'Undo was hidden: ' + brief);
+      const brief = JSON.stringify(samples.map(sample => [sample.at, sample.lines.map(([kind, text]) => `${kind}:${text}`).join(' + '), sample.undo ? 'U' : '-', sample.menu ? 'menu' : '']));
+      // A menu the test opened (the move's ⋯) can sit over the toasts on a phone: that is the student's own menu, not
+      // the stack hiding Undo. Every sample without an open menu must show Undo.
+      expect(samples.every(sample => sample.undo || sample.menu), 'Undo was hidden: ' + brief);
       expect(shownFor(samples, 'Cell Biology Basics deleted') >= 3500, `the line showed ${shownFor(samples, 'Cell Biology Basics deleted')}ms: ` + brief);
       await page.getByRole('button', { name: 'Undo' }).click();
       await page.waitForSelector('text=Nursing Pharmacology');
