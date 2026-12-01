@@ -118,6 +118,9 @@ class ChatRequest(BaseModel):
     # The study tool a pressed offer opens once it has built (routers/chat.tool_reply): Learn unless it named
     # Flashcards or Quiz. Sent only with `tool`; the extension never sends it.
     open_tool: Optional[Literal["learn", "flashcards", "quiz"]] = None
+    # The material identity the button's offer issued (routers/chat._picked "hash"): the press builds only when what is
+    # selected now has the same one. Sent only with `tool`.
+    material_hash: Optional[str] = Field(default=None, max_length=64)
 
     @field_validator("mode")
     @classmethod

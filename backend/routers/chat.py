@@ -9,6 +9,7 @@ practice tool (services/llm.TUTOR_TOOLS), and the Tutor offers one button that n
 material (tool_reply). It never builds on its own: only a pressed button (ChatRequest.tool) runs _run_tool, which
 starts with one line naming what it is making and the material it is making it from.
 """
+import hashlib
 import os
 import re
 from dataclasses import dataclass
@@ -21,7 +22,7 @@ from auth_utils import get_user_id
 from ids import require_uuid
 from database import get_supabase
 from rate_limit import limiter
-from routers import connectors, folders, guides, smart_notes
+from routers import connectors, folders, guides, practice, quiz, smart_notes
 from routers.quiz import _parse_qa_pairs, start_quiz_warmup
 from schemas import ChatRequest, ChatResponse
 from services.entitlements import record, require
@@ -382,7 +383,8 @@ def _visual(user_id: str, question: str, material: Material) -> Optional[ChatRes
     )
 
 
-def _app_action(user_id: str, question: str, material: Material, authorization: str) -> Optional[ChatResponse]:
+def _app_action(user_id: str, question: str, material: Material, authorization: str,
+                turn: Optional[dict] = None) -> Optional[ChatResponse]:
     """Do what the student asked in the app, using only their own guides and classes; None when it isn't an app action."""
     supabase = get_supabase()
     owned_guides = supabase.table("study_guides").select("id,title,folder_id").eq("user_id", user_id) \
@@ -409,6 +411,15 @@ def _app_action(user_id: str, question: str, material: Material, authorization: 
         pane = None
         if guide:
             tab = GUIDE_TABS.get(plan.get("tab"))
+            # Jude's rule (review F6b round 4, L6): a tool that would generate on open (no cards, quiz or practice set
+            # yet) never opens from a typed message. The selected guide gets the offer's one button; another guide, a
+            # line to pick it in the picker, and no button.
+            if tab and not guide_opens(user_id, guide["id"], plan["tab"]):
+                if material.guide and material.guide["id"] == guide["id"]:
+                    request = ToolRequest("practice" if plan["tab"] == "practice" else "build_guide", {})
+                    return tool_reply(request, material, turn, user_id, question, tool=plan["tab"])
+                return ChatResponse(answer=f"Pick {title(guide)} in the picker above, and I'll make {OPEN_MAKES[plan['tab']]} from it.",
+                                    action="needs_material")
             link = {"href": tab.format(id=guide["id"]) if tab else f"/guide/{guide['id']}", "label": title(guide)}
             pane = _pane(plan["tab"] if tab else "outline", guide)
         elif folder:
@@ -530,6 +541,10 @@ def _study_plan(body: ChatRequest, user_id: str, question: str, material: Materi
     answer, plan = study_helper.plan_reply(today=today, when=when, guide=guide, exam=exam,
                                            material_title=from_material, canvas_connected=connected)
     used = from_material or (guide and material.guide and guide["id"] == material.guide["id"])
+    # Its build button names the exact material too, so its press is checked like an offer's (review F6b round 4).
+    for action in plan.get("actions") or []:
+        if action.get("kind") == "build" and _picked(material):
+            action["material"] = _picked(material)
     return ChatResponse(answer=answer, action="study_plan", study_plan=plan, source=material.source if used else None)
 
 
@@ -575,11 +590,16 @@ def confirm_line(kind: str, source_title: str, what: str = "") -> str:
 
 
 def _picked(material: Material) -> Optional[dict]:
-    """The material selected in this chat, as the offer's button names it ({"key", "id"}); None when nothing is."""
+    """The exact material selected in this chat, as an offer's button names it: {"key", "id", "title", "hash"}, the
+    hash a short digest of all four over the content the server read (review F6b round 4). A press sends the hash
+    back (ChatRequest.material_hash) and builds only when what is selected now has the same one. None when nothing is
+    selected."""
     kind = PICKED.get((material.source or {}).get("type"))
     if not kind or not material.content.strip():
         return None
-    return {"key": kind, "id": material.source.get("id")}
+    identity = {"key": kind, "id": material.source.get("id"), "title": material.title}
+    digest = hashlib.sha256("\0".join([kind, str(identity["id"] or ""), material.title, material.content]).encode("utf-8"))
+    return {**identity, "hash": digest.hexdigest()[:16]}
 
 
 # ---- A study tool asked for on the guide selected in this chat (Jude, F6b round 3) ----
@@ -605,18 +625,25 @@ def asked_tool(request_name: str, question: str) -> str:
     return "learn"
 
 
+def _readiness(user_id: str, guide_id: str) -> dict:
+    return _owned_guide(user_id, guide_id, "id,study_guide,flashcards,quiz_questions,practice_state") or {}
+
+
 def guide_opens(user_id: str, guide_id: str, tool: str) -> bool:
-    """Whether the guide already has what the tool opens on, from its own stored row (the caller's only), with no
-    model call: Learn and Quiz ask its saved quiz_questions, or else the Q&A pairs in its study_guide (routers/quiz
-    _load_quiz); Flashcards shows its flashcards; Practice opens its saved practice_state set of ten problems
+    """Whether opening the tool on the guide generates and spends nothing, from the guide's own stored row (the
+    caller's only), with no model call: Quiz needs its saved quiz_questions (without them routers/quiz._load_quiz makes
+    them: a quiz_distractors call and an ai_quiz count); Learn needs those and a study_guide (without one Learn's page
+    makes a study set); Flashcards needs its flashcards; Practice its saved practice_state set of ten problems
     (routers/practice). False means opening would need a generation first."""
-    row = _owned_guide(user_id, guide_id, "id,study_guide,flashcards,quiz_questions,practice_state") or {}
+    row = _readiness(user_id, guide_id)
     if tool == "flashcards":
         return bool(row.get("flashcards"))
     if tool == "practice":
         problems = (row.get("practice_state") or {}).get("problems")
         return isinstance(problems, list) and len(problems) == PROBLEMS_PER_SET
-    return bool(row.get("quiz_questions")) or bool(_parse_qa_pairs(row.get("study_guide") or ""))
+    if tool == "learn" and not str(row.get("study_guide") or "").strip():
+        return False
+    return bool(row.get("quiz_questions"))
 
 
 def open_tool(tool: str, guide: dict, when: Optional[date], today: date, source: Optional[dict]) -> ChatResponse:
@@ -635,7 +662,7 @@ def open_tool(tool: str, guide: dict, when: Optional[date], today: date, source:
 
 
 def tool_reply(request: ToolRequest, material: Material, turn: Optional[dict], user_id: str = "", question: str = "",
-               today: Optional[date] = None) -> ChatResponse:
+               today: Optional[date] = None, tool: str = "") -> ChatResponse:
     """What the Tutor says when its model calls a tool: it never builds. With material selected, a short line and one
     button that names the tool and the material (pressing it sends ChatRequest.tool with that material, and _run_tool
     builds); with nothing selected, one line to pick a guide in the picker, and no button. Nothing is looked up: the
@@ -655,7 +682,7 @@ def tool_reply(request: ToolRequest, material: Material, turn: Optional[dict], u
     button = {"kind": "build", "tool": request.name, "material": picked}
     label = f"Make {what} from {title}"
     if material.guide:
-        tool = asked_tool(request.name, question)
+        tool = tool or asked_tool(request.name, question)
         if guide_opens(user_id, material.guide["id"], tool):
             today = today or datetime.now(timezone.utc).date()
             # The test date the student gave, else the one this chat's last study plan has (never its guide).
@@ -703,22 +730,44 @@ def _run_tool(body: ChatRequest, user_id: str, question: str, request: ToolReque
                             action="needs_material", study_plan=attach if turn else None)
     # The tool the press opens after it builds (Learn unless the offer named Flashcards or Quiz).
     opens = "practice" if kind == "practice" else (body.open_tool or "learn")
-    # A guide that already has what the tool uses opens on it, nothing is built; one that doesn't (notes only, a
-    # Canvas file) is built from, and the tool opens on what was built.
-    if kind == "guide" and source.guide and guide_opens(user_id, source.guide["id"], opens):
-        return open_tool(opens, source.guide, when, today, source.source)
+    line = confirm_line(kind, source.title, OPEN_MAKES[opens])
+    if source.guide:
+        guide = source.guide
+        # Ready (a second press, another chat's press): it opens, nothing is built.
+        if guide_opens(user_id, guide["id"], opens):
+            return open_tool(opens, guide, when, today, source.source)
+        # Practice on a guide: the board's own verified set of ten, saved on that guide (review F6b round 4, M3).
+        if opens == "practice":
+            _check_picked_class(user_id, body)
+            tutor_status.note_step(line)
+            practice.practice_set_for_guide(user_id, guide["id"])
+            opened = open_tool("practice", guide, when, today, source.source)
+            return opened.model_copy(update={"answer": f"{line}\n\n{opened.answer}"})
+        # Learn or Quiz on a guide that has its questions but not its saved quiz: that quiz, made once on the same
+        # guide (routers/quiz._load_quiz, counted as opening it always was), never a new guide (round 4, M2).
+        if opens in {"learn", "quiz"} and _parse_qa_pairs(guide.get("study_guide") or ""):
+            tutor_status.note_step(line)
+            quiz._load_quiz(get_supabase(), guide["id"], user_id)
+            opened = open_tool(opens, guide, when, today, source.source)
+            return opened.model_copy(update={"answer": f"{line}\n\n{opened.answer}"})
     _check_picked_class(user_id, body)
-    # A double send or a second tab: the Learn set made from this material moments ago opens instead. (Practice is
-    # built again, as it always was: a new set of problems is a reasonable thing to ask for twice.)
-    recent = _recent_build(user_id, source, f"{source.title} — {GUIDE_KINDS[kind][0]}") if kind == "guide" else None
+    # A double send or a second tab: the set made from this material moments ago opens instead (round 4, L4: any tool).
+    recent = _recent_build(user_id, source, f"{source.title} — {GUIDE_KINDS[kind][0]}")
     if recent:
         return open_tool(opens, recent, when, today, source.source)
-    line = confirm_line(kind, source.title, OPEN_MAKES[opens])
     made = _create_guide(user_id, source, class_id, kind, step=line)
     if kind == "guide" and turn:
         opened = open_tool(opens, made.guide, when, today, source.source)
         return opened.model_copy(update={"answer": f"{line}\n\n{opened.answer}"})
     return made.model_copy(update={"answer": f"{line}\n\n{made.answer}"})
+
+
+def _material_changed(body: ChatRequest, user_id: str, question: str, material: Material, turn: Optional[dict]) -> ChatResponse:
+    """A press whose material is no longer what is selected: nothing is built; a fresh offer (or the pick-a-guide line,
+    or the tool opened at once on a ready guide) for what is selected now."""
+    tool = "practice" if body.tool == "practice" else (body.open_tool or "learn")
+    fresh = tool_reply(ToolRequest(body.tool, {}), material, turn, user_id, question, _today(body), tool=tool)
+    return fresh.model_copy(update={"answer": f"What's selected changed since that button, so I made nothing. {fresh.answer}"})
 
 
 def _study_helper(body: ChatRequest, user_id: str, question: str, material: Material, class_id: Optional[str],
@@ -859,6 +908,11 @@ def _reply(body: ChatRequest, user_id: str, question: str, material: Material, c
            skill: Optional[str], turn: Optional[dict], authorization: str) -> ChatResponse:
     # A button that names a tool (a study plan's "Build the Learn set") runs it without asking the model.
     if body.tool:
+        # It builds only from exactly what its button named: the hash the offer issued must match what is selected now
+        # (review F6b round 4, H1). Otherwise nothing is built and the Tutor offers again for what is selected now.
+        current = _picked(material)
+        if not current or not body.material_hash or body.material_hash != current["hash"]:
+            return _material_changed(body, user_id, question, material, turn)
         return _run_tool(body, user_id, question, ToolRequest(body.tool, {}), material, class_id, turn)
     # First: "open my calendar" or "make flashcards for X" also read as the Plan or Retain skill.
     # Not when the request plainly works on the selected material or the student picked a class above.
@@ -888,7 +942,7 @@ def _reply(body: ChatRequest, user_id: str, question: str, material: Material, c
             return reply
     if (skill in {None, "explain", "build_guide", "practice", "organize", "plan", "retain"} and not body.class_id
             and _asks_for_app_action(question)):
-        done = _app_action(user_id, question, material, authorization)
+        done = _app_action(user_id, question, material, authorization, turn)
         if done:
             return done
     if skill == "plan" and not material.content.strip():
