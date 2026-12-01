@@ -39,7 +39,21 @@ async function check(name, fn) {
   catch (error) { results.push(false); console.log(`FAIL ${name}\n     ${String(error.message || error).split('\n').slice(0, 3).join(' | ').slice(0, 500)}`); }
 }
 
+// TU2: the Tutor asks a choice question (routers/chat._choice), and an off-topic ask in a class chat gets one short
+// answer and "Continue in a new chat" (TurnTools.tool_offer_new_chat).
+const CHOICES = ['Cell respiration', 'Photosynthesis'];
+const OFF_TOPIC = "what's the best pizza topping?";
 function reply(body) {
+  if (/which unit should we review/i.test(body.question)) {
+    return { action: 'ask_choice', answer: 'Which one should we start with?',
+      study_plan: { guide: null, test_date: null, exam: null, actions: CHOICES.map(label => ({ kind: 'choice', label, prompt: label })) } };
+  }
+  if (CHOICES.includes(body.question)) return { answer: `Let's start with ${body.question}.`, source: GENERAL };
+  if (body.question === OFF_TOPIC) {
+    return { action: 'offer_new_chat', answer: 'Plenty of people swear by pepperoni.', source: GENERAL,
+      study_plan: { guide: null, test_date: null, exam: null,
+        actions: [{ kind: 'link', label: 'Continue in a new chat', href: `/tutor?ask=${encodeURIComponent(OFF_TOPIC).replace(/'/g, '%27')}` }] } };
+  }
   if (/night watch/i.test(body.question)) return { answer: 'Rembrandt painted it in 1642 for a civic guard company.', source: GENERAL };
   if (/how do flashcards/i.test(body.question)) return { answer: 'Flashcards make you pull the answer from memory, which strengthens it.', source: GENERAL };
   if (!body.tool && /practice problems/i.test(body.question)) {
@@ -242,6 +256,40 @@ const noSideScroll = page => page.evaluate(() => document.documentElement.scroll
         expect(state.chatBodies.length === 2, `one press, one build request (${state.chatBodies.length})`);
         expect(sent.question === OFFER && sent.tool === 'build_guide' && sent.note_id === 'n1' && !sent.guide_id && sent.material_hash === 'h-note-n1',
           `sent ${JSON.stringify({ question: sent.question, tool: sent.tool, note_id: sent.note_id, guide_id: sent.guide_id, hash: sent.material_hash })}`);
+        expect(problems.length === 0, `page errors ${problems}`);
+        await context.close();
+      });
+
+      await check(`${theme} ${size}: TU2 a choice question is plain buttons; pressing one sends its label as the reply, with no tool`, async () => {
+        const { page, context, state, problems } = await session(browser, { width, height, theme });
+        await ask(page, 'which unit should we review?');
+        const first = page.locator('.plan-btn', { hasText: CHOICES[1] });
+        await first.waitFor({ timeout: 8000 });
+        expect(await page.locator('.cordia-tutor-message.ai .plan-btn').count() === 2, 'two choices');
+        const look = await first.evaluate(node => ({ tag: node.tagName, cls: node.className, right: node.getBoundingClientRect().right, height: node.getBoundingClientRect().height, width: window.innerWidth }));
+        expect(look.tag === 'BUTTON' && /\bc-btn\b/.test(look.cls) && look.right <= look.width, `button: ${JSON.stringify(look)}`);
+        if (width < 768) expect(look.height >= 44, `tap target ${look.height}px`);
+        await shot(page, `${theme}-${size}-tu2-choice`);
+        await first.click();
+        await page.waitForFunction(text => document.body.textContent.includes(text), `Let's start with ${CHOICES[1]}.`, { timeout: 8000 });
+        const sent = state.chatBodies.at(-1);
+        expect(state.chatBodies.length === 2 && sent.question === CHOICES[1] && !sent.tool && !sent.material_hash,
+          `sent ${JSON.stringify({ count: state.chatBodies.length, question: sent.question, tool: sent.tool })}`);
+        expect(await noSideScroll(page), 'no sideways scroll');
+        expect(problems.length === 0, `page errors ${problems}`);
+        await context.close();
+      });
+
+      await check(`${theme} ${size}: TU2 off topic in a class chat: one short answer, and Continue in a new chat carries the message over`, async () => {
+        const { page, context, problems } = await session(browser, { width, height, theme });
+        await ask(page, OFF_TOPIC);
+        const link = page.locator('.plan-btn', { hasText: 'Continue in a new chat' });
+        await link.waitFor({ timeout: 8000 });
+        expect(await link.evaluate(node => node.tagName) === 'A', 'a link inside the app');
+        await shot(page, `${theme}-${size}-tu2-new-chat`);
+        await link.click();
+        await page.waitForURL(url => url.pathname === '/tutor', { timeout: 8000 });
+        await page.waitForFunction(text => [...document.querySelectorAll('textarea')].some(box => box.value === text), OFF_TOPIC, { timeout: 8000 });
         expect(problems.length === 0, `page errors ${problems}`);
         await context.close();
       });

@@ -553,6 +553,23 @@ class PromptTests(DBTest):
         tutor_snapshot.forget(ME)
         self.assertNotIn("Recent study sessions", tutor_snapshot.snapshot(ME, TODAY))
 
+    def test_two_students_at_once_each_get_their_own_snapshot(self):
+        tutor_snapshot._CACHE.clear()
+        seen = {}
+
+        def read(user):
+            seen[user] = tutor_snapshot.snapshot(user, TODAY)
+
+        threads = [threading.Thread(target=read, args=(user,)) for user in (ME, OTHER) * 3]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(10)
+        self.assertIn("Exam 2", seen[ME])
+        self.assertNotIn("Exam 2", seen[OTHER])
+        self.assertIn("Torts final", seen[OTHER])
+        self.assertNotIn("Torts final", seen[ME])
+
     def test_memory_fails_quietly(self):
         with patch("routers.chat.get_supabase", side_effect=ValueError("Supabase credentials not configured")):
             self.assertEqual(chat._remembered(ME), [])

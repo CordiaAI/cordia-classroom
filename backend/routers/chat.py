@@ -962,6 +962,8 @@ class TurnTools:
 
     def checked(self, name: str, arguments: dict) -> Optional[ChatResponse]:
         """None when the student's message asks for it; otherwise a choice question (logged, never counted)."""
+        if name not in tutor_agent.CREATES:
+            return None
         verdict = tutor_agent.match_check(self.question, name, arguments)
         if verdict["match"]:
             return None
