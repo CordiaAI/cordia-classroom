@@ -870,6 +870,12 @@ export default function LearnPage() {
         .learn-shell-pip.is-done { background: var(--olive); }
         .learn-shell-pip.is-current { background: var(--surface-raised); box-shadow: 0 0 0 2px var(--olive); }
         .learn-round { display: grid; gap: 20px; }
+        /* In the shell the card and its line sit in the middle of the space, and Ask the Tutor at the bottom right
+           (screens/4-learn-in-shell.html); auto margins share the free space, so nothing moves as answers show. */
+        .learn-round.is-shell { display: flex; flex-direction: column; min-height: calc(100dvh - 160px); }
+        .learn-round.is-shell > .learn-card { margin-top: auto; }
+        .learn-round.is-shell > .learn-shell-ask { margin-top: auto; }
+        .learn-round.is-shell .quiz-question-text { font: 600 1.375rem/1.35 var(--font-sans); text-wrap: balance; max-width: 60ch; }
         .learn-round.is-shell .learn-card { width: 100%; max-width: none; padding: 28px 28px 24px; border-radius: 28px; background: var(--glass-sheen), var(--glass-fill-strong) !important; }
         .learn-shell-under { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 0 8px; }
         .learn-shell-ready { display: inline-flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
