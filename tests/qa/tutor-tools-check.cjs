@@ -71,6 +71,21 @@ function reply(body) {
       pane: { tool: 'flashcards', guide_id: PAIRS, title: 'Nursing Pharmacology', class_id: null },
       guide: { id: PAIRS, title: 'Nursing Pharmacology', folder_id: null } };
   }
+  // Round 4 part 3: Learn or Quiz on a notes-only guide: one button; the press builds onto that same guide.
+  if (!body.tool && /(learn|quiz) on pledge test/i.test(body.question)) {
+    const opened = /quiz/i.test(body.question) ? 'quiz' : 'learn';
+    const label = opened === 'quiz' ? 'Make a quiz from Pledge Test' : 'Make a Learn set from Pledge Test';
+    return { action: 'offer_tool', answer: 'I can do that. Press the button to start.', source: { type: 'study_guide', id: NOTES_ONLY, title: 'Pledge Test' },
+      study_plan: { guide: null, test_date: null, exam: null, actions: [{ kind: 'build', label, prompt: label, tool: 'build_guide', open: opened,
+        material: { key: 'guide', id: NOTES_ONLY, title: 'Pledge Test', hash: 'h-guide-pledge' } }] } };
+  }
+  if (body.tool === 'build_guide' && body.guide_id === NOTES_ONLY && ['learn', 'quiz'].includes(body.open_tool)) {
+    const learn = body.open_tool === 'learn';
+    return { action: 'navigate', answer: `Making ${learn ? 'a Learn set' : 'a quiz'} from Pledge Test. Starting now.\n\nOpening ${learn ? 'Learn' : 'Quiz'} for Pledge Test.`,
+      link: { href: learn ? `/learn/${NOTES_ONLY}?checkin=1` : `/quiz/${NOTES_ONLY}`, label: learn ? 'Learn for Pledge Test' : 'Pledge Test' },
+      pane: { tool: body.open_tool, guide_id: NOTES_ONLY, title: 'Pledge Test', class_id: 'f0000000-0000-4000-8000-000000000001' },
+      guide: { id: NOTES_ONLY, title: 'Pledge Test', folder_id: 'f0000000-0000-4000-8000-000000000001' } };
+  }
   if (body.tool && !body.material_hash) {
     return { action: 'offer_tool', answer: "What's selected changed since that button, so I made nothing. I can do that. Press the button to start.",
       study_plan: { guide: null, test_date: null, exam: null, actions: [{ kind: 'build', label: OFFER, prompt: OFFER, tool: 'build_guide',
@@ -276,6 +291,38 @@ const noSideScroll = page => page.evaluate(() => document.documentElement.scroll
               `sent ${JSON.stringify({ tool: sent.tool, open_tool: sent.open_tool, guide_id: sent.guide_id, hash: sent.material_hash })}`);
             expect(await noSideScroll(page), 'no sideways scroll');
             await shot(page, `${size}-${opened}-opened`);
+            expect(problems.length === 0, `page errors ${problems}`);
+            await context.close();
+          });
+        }
+
+        for (const opened of ['learn', 'quiz']) {
+          await check(`${size}: ${opened} on a notes-only guide: the press builds on that same guide, which then opens showing its questions`, async () => {
+            const { page, context, state, problems } = await session(browser, { width, height });
+            const guidesBefore = state.guides.length;
+            await ask(page, `${opened === 'quiz' ? 'quiz' : 'learn'} on Pledge Test please`);
+            const button = page.locator('.plan-btn', { hasText: opened === 'quiz' ? 'Make a quiz from Pledge Test' : 'Make a Learn set from Pledge Test' });
+            await button.waitFor({ timeout: 8000 });
+            await button.click();
+            const tab = opened === 'quiz' ? `/quiz/${NOTES_ONLY}` : `/learn/${NOTES_ONLY}`;
+            await page.waitForFunction(([selector, href]) => document.querySelector(selector) || location.pathname === href,
+              [`[data-pane-card="${opened}:${NOTES_ONLY}"]`, tab], { timeout: 8000 }).catch(async error => {
+              await shot(page, `${size}-${opened}-same-guide-timeout`);
+              console.log('     url', page.url(), JSON.stringify((await page.evaluate(() => document.body.innerText)).slice(-500)));
+              throw error;
+            });
+            const sent = state.chatBodies.at(-1);
+            expect(sent.tool === 'build_guide' && sent.open_tool === opened && sent.guide_id === NOTES_ONLY && sent.material_hash === 'h-guide-pledge',
+              `sent ${JSON.stringify({ tool: sent.tool, open_tool: sent.open_tool, guide_id: sent.guide_id })}`);
+            expect(state.guides.length === guidesBefore, 'no new guide');
+            // The original guide's own page for the tool shows its questions: Learn asks the first; Quiz counts them.
+            if (new URL(page.url()).pathname !== tab) await page.goto(BASE + tab + (opened === 'learn' ? '?checkin=1' : ''));
+            const shown = opened === 'learn' ? 'Question 1\\?' : 'of \\d+ · about';
+            await page.waitForFunction(pattern => new RegExp(pattern).test(document.body.innerText), shown, { timeout: 10000 }).catch(async error => {
+              console.log('     url', page.url(), JSON.stringify((await page.evaluate(() => document.body.innerText)).slice(0, 400)));
+              throw error;
+            });
+            await shot(page, `${size}-${opened}-same-guide`);
             expect(problems.length === 0, `page errors ${problems}`);
             await context.close();
           });
