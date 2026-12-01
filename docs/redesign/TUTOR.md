@@ -165,6 +165,8 @@ Goal: a class chat knows the whole class, like a Claude project.
 
 ## TU4 Agentic actions with a visible cursor (covers CC1's tools and the full catalog)
 
+Cursor, motion and settings: see AGENT-CURSOR.md (TU4a to TU4d).
+
 Goal: when the Tutor does something outside the chat, the student watches it happen: a Cordia cursor moves to the right place and clicks it open.
 
 1. **The agent cursor:**
