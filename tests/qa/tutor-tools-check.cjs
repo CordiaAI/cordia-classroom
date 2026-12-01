@@ -87,7 +87,7 @@ function reply(body) {
       guide: { id: NOTES_ONLY, title: 'Pledge Test', folder_id: 'f0000000-0000-4000-8000-000000000001' } };
   }
   if (body.tool && !body.material_hash) {
-    return { action: 'offer_tool', answer: "What's selected changed since that button, so I made nothing. I can do that. Press the button to start.",
+    return { action: 'offer_tool', answer: 'That button is from an earlier chat, so I made nothing. I can do that. Press the button to start.',
       study_plan: { guide: null, test_date: null, exam: null, actions: [{ kind: 'build', label: OFFER, prompt: OFFER, tool: 'build_guide',
         material: { key: 'note', id: 'n1', title: 'Lecture notes', hash: 'h-note-n1' } }] } };
   }
@@ -485,7 +485,7 @@ const noSideScroll = page => page.evaluate(() => document.documentElement.scroll
     const old = page.locator('.plan-btn', { hasText: 'Build the Learn set' });
     await old.waitFor({ timeout: 8000 });
     await old.click();
-    await page.waitForFunction(() => document.body.textContent.includes("What's selected changed since that button"), null, { timeout: 8000 });
+    await page.waitForFunction(() => document.body.textContent.includes('That button is from an earlier chat, so I made nothing.'), null, { timeout: 8000 });
     const sent = state.chatBodies.at(-1);
     expect(state.chatBodies.length === 1 && sent.tool === 'build_guide' && !sent.material_hash,
       `sent as a press without a hash: ${JSON.stringify({ tool: sent.tool, hash: sent.material_hash, n: state.chatBodies.length })}`);
@@ -495,6 +495,27 @@ const noSideScroll = page => page.evaluate(() => document.documentElement.scroll
     expect(problems.length === 0, `page errors ${problems}`);
     await context.close();
   });
+
+  for (const [size, width, height] of sizes) {
+    await check(`${size}: a practice set the Tutor made opens its guide page with no study set made and no spend (review J1)`, async () => {
+      const id = 'a0000000-0000-4000-8000-000000000014';
+      const { page, context, state, problems } = await session(browser, { width, height, setup: s => {
+        s.guides.push({ id, title: 'Lecture notes — Practice Problems', folder_id: null, study_guide: '', flashcards: [], created_at: new Date().toISOString(),
+          notes: 'Mitochondria make energy for the cell through respiration. '.repeat(6), source_type: 'practice', source_title: 'Lecture notes' });
+      } });
+      const spends = [];
+      page.on('request', request => { if (request.method() === 'POST' && /\/(generate|study-set|quiz\/[^/]+\/session)\b/.test(request.url())) spends.push(request.url()); });
+      await page.goto(BASE + `/guide/${id}`);
+      await page.waitForSelector('.guide-practice-only', { timeout: 10000 });
+      await page.waitForTimeout(2500);
+      expect(spends.length === 0, `nothing was generated: ${spends}`);
+      expect(await page.locator('.guide-practice-only a, .guide-practice-only button', { hasText: 'Open Practice' }).count() === 1, 'Practice opens from it');
+      expect(await noSideScroll(page), 'no sideways scroll');
+      await shot(page, `${size}-practice-guide-page`);
+      expect(problems.length === 0, `page errors ${problems}`);
+      await context.close();
+    });
+  }
 
   await check('with nothing selected: one line to pick a guide, and no button', async () => {
     const { page, context, state } = await session(browser);

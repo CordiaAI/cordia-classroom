@@ -310,6 +310,7 @@ class RouteTests(unittest.TestCase):
                 self.assertEqual(self.guides(), before)
                 self.assertEqual((self.practice_model.call_count, list(self.quiz_made), self.row(guide).get("study_guide")), spent)
                 self.assertEqual(again["pane"], body["pane"])
+                self.assertTrue(again["answer"].startswith("Opening "), again["answer"])  # it just opens (review J3)
         # A guide with questions but no quiz or practice set: those are offered (its pairs are its flashcards).
         body = self.in_session("quiz me", MagicMock(return_value=ToolRequest("build_guide", {"topic": ""})), guide_id=CARDIO)
         self.assertEqual(body["study_plan"]["actions"][0]["label"], "Make a quiz from Cardiac: Heart Failure")
