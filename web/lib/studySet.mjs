@@ -63,9 +63,16 @@ export function isOwnNotes(guide) {
   return type === 'notes' || type.startsWith('note:');
 }
 
+// A practice set the Tutor made from a note, file or page (backend routers/chat.py PRACTICE_SOURCE): its notes are the
+// material its problems came from, not notes waiting for a study set, so nothing is made from them on open.
+export function isPracticeSet(guide) {
+  return String(guide?.source_type || '') === 'practice';
+}
+
 // Notes worth making questions from, and no questions yet.
 export function needsStudySet(guide) {
   return Boolean(guide)
+    && !isPracticeSet(guide)
     && !String(guide.study_guide || '').trim()
     && !fileNamesOnly(guide.notes)
     && studySetSource(guide.notes, guide).length >= MIN_SOURCE_CHARS;

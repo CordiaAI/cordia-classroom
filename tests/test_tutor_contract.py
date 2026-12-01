@@ -358,7 +358,7 @@ class TutorContractTests(unittest.TestCase):
         db, table = self.guide_db()
         from routers import chat
         offered = chat._picked(chat.Material("Q1: What is mitosis?\nA1: Cell division.",
-                                             {"type": "study_guide", "id": self.guide_id, "title": "Biology"}))
+                                             {"type": "study_guide", "id": self.guide_id, "title": "Biology"}, guide={"notes": None}))
         board = {"problems": [{"prompt": str(n)} for n in range(10)]}
         with patch("routers.chat.get_supabase", return_value=db), patch("routers.chat.guide_opens", return_value=False), \
              patch("routers.chat.practice.practice_set_for_guide", return_value=board) as board_set:
@@ -439,7 +439,7 @@ class TutorContractTests(unittest.TestCase):
         self.assertEqual(len(payload["practice_state"]["problems"]), 10)
         self.assertEqual(response.json()["pane"]["tool"], "practice")
         self.assertEqual(payload["folder_id"], "folder-2")
-        self.assertEqual(payload["source_type"], "smartnote")
+        self.assertEqual(payload["source_type"], "practice")  # a practice set, never a study set made on open (review J1)
         self.assertEqual(payload["source_id"], note_id)
         self.assertNotIn("source_guide_id", payload)
 

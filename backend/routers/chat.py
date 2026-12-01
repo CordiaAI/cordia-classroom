@@ -12,6 +12,8 @@ starts with one line naming what it is making and the material it is making it f
 import hashlib
 import os
 import re
+import threading
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
@@ -600,7 +602,10 @@ def _picked(material: Material) -> Optional[dict]:
     if not kind or not material.content.strip():
         return None
     identity = {"key": kind, "id": material.source.get("id"), "title": material.title}
-    digest = hashlib.sha256("\0".join([kind, str(identity["id"] or ""), material.title, material.content]).encode("utf-8"))
+    # A guide is named by its notes, which a press never changes; the study guide and cards a press builds onto it
+    # would otherwise make its second press look like another material (review J3).
+    content = (material.guide.get("notes") or "") if material.guide else material.content
+    digest = hashlib.sha256("\0".join([kind, str(identity["id"] or ""), material.title, content]).encode("utf-8"))
     return {**identity, "hash": digest.hexdigest()[:16]}
 
 
@@ -788,6 +793,9 @@ def _run_tool(body: ChatRequest, user_id: str, question: str, request: ToolReque
     return made.model_copy(update={"answer": f"{line}\n\n{made.answer}"})
 
 
+PRACTICE_SOURCE = "practice"
+
+
 def _practice_from_material(user_id: str, source: Material, class_id: Optional[str], line: str, when: Optional[date],
                             today: date) -> ChatResponse:
     """One press, one spend: the board's verified set of ten (routers/practice._practice_set: require, generate,
@@ -804,8 +812,11 @@ def _practice_from_material(user_id: str, source: Material, class_id: Optional[s
     meta = source.source or {}
     title = f"{source.title} — {GUIDE_KINDS['practice'][0]}"
     payload = {
+        # source_type "practice": a practice set, not notes waiting for a study set, so opening this guide's page, Learn,
+        # Quiz or Flashcards never makes one by itself (web/lib/studySet.mjs isPracticeSet; review J1). Its notes keep
+        # the material, which Practice's own Regenerate reads.
         "user_id": user_id, "folder_id": class_id, "title": title, "notes": source.content, "study_guide": "", "flashcards": [],
-        "source_type": meta.get("type"), "source_title": source.title, "source_id": meta.get("id"),
+        "source_type": PRACTICE_SOURCE, "source_title": source.title, "source_id": meta.get("id"),
         "source_url": meta.get("url") or (source.guide or {}).get("source_url"),
         "practice_state": {**board, "title": title, "progress": {}},
     }
@@ -853,12 +864,43 @@ def _build_on_guide(user_id: str, source: Material, guide: dict, line: str, when
     return opened.model_copy(update={"answer": f"{line}\n\n{opened.answer}"})
 
 
+# One build per student, tool and material at a time (review L4). A claim taken before any model call: a second
+# press of the same build waits here, then _run_tool finds the first one's result (guide_opens or _recent_build) and
+# opens it. It holds within this server process (uvicorn runs one worker, with sync routes on its thread pool); it does
+# not span two machines, which would need a shared claim (a table or an advisory lock), deliberately not added here.
+_CLAIMS: dict = {}
+_CLAIMS_GUARD = threading.Lock()
+CLAIM_WAIT_SECONDS = 180
+
+
+@contextmanager
+def _press_claim(user_id: str, tool: str, opens: str, material_hash: str):
+    key = (user_id, tool, opens, material_hash)
+    with _CLAIMS_GUARD:
+        lock, users = _CLAIMS.get(key, (threading.Lock(), 0))
+        _CLAIMS[key] = (lock, users + 1)
+    held = lock.acquire(timeout=CLAIM_WAIT_SECONDS)
+    try:
+        yield
+    finally:
+        if held:
+            lock.release()
+        with _CLAIMS_GUARD:
+            lock, users = _CLAIMS[key]
+            if users <= 1:
+                _CLAIMS.pop(key, None)
+            else:
+                _CLAIMS[key] = (lock, users - 1)
+
+
 def _material_changed(body: ChatRequest, user_id: str, question: str, material: Material, turn: Optional[dict]) -> ChatResponse:
     """A press whose material is no longer what is selected: nothing is built; a fresh offer (or the pick-a-guide line,
     or the tool opened at once on a ready guide) for what is selected now."""
     tool = "practice" if body.tool == "practice" else (body.open_tool or "learn")
     fresh = tool_reply(ToolRequest(body.tool, {}), material, turn, user_id, question, _today(body), tool=tool)
-    return fresh.model_copy(update={"answer": f"What's selected changed since that button, so I made nothing. {fresh.answer}"})
+    # A press with no hash is a button saved before material identities (an earlier chat), not a changed selection.
+    why = "What's selected changed since that button" if body.material_hash else "That button is from an earlier chat"
+    return fresh.model_copy(update={"answer": f"{why}, so I made nothing. {fresh.answer}"})
 
 
 def _study_helper(body: ChatRequest, user_id: str, question: str, material: Material, class_id: Optional[str],
@@ -1004,7 +1046,10 @@ def _reply(body: ChatRequest, user_id: str, question: str, material: Material, c
         current = _picked(material)
         if not current or not body.material_hash or body.material_hash != current["hash"]:
             return _material_changed(body, user_id, question, material, turn)
-        return _run_tool(body, user_id, question, ToolRequest(body.tool, {}), material, class_id, turn)
+        # Two presses of the same build at once (two chats): the second waits for the first, then finds it built and
+        # opens it (_run_tool checks first). In-process only: see _press_claim.
+        with _press_claim(user_id, body.tool, body.open_tool or "", current["hash"]):
+            return _run_tool(body, user_id, question, ToolRequest(body.tool, {}), material, class_id, turn)
     # First: "open my calendar" or "make flashcards for X" also read as the Plan or Retain skill.
     # Not when the request plainly works on the selected material or the student picked a class above.
     if skill not in {"edit_outline", "organize"} and VISUAL_REQUEST.search(question):

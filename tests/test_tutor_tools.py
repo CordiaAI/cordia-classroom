@@ -4,6 +4,7 @@ the tool and the selected material, or asks to pick a guide; only a pressed butt
 with one line saying what is being made. The model is mocked here; the same 31 commands and 25 questions run against
 the real model in scripts/eval_tutor_tools.py."""
 import json
+from datetime import timedelta
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -37,6 +38,7 @@ TEN_PROBLEMS = {"problems": [{"prompt": f"Problem {n}"} for n in range(10)], "pr
 BUILT = ("Q1: What is a mole?\nA1: A count of particles.", [{"front": "What is a mole?", "back": "A count of particles."}])
 TOOL_NAMES = ["build_guide", "practice"]
 REAL_APP_ACTION = chat._app_action  # RouteTests replaces it with a mock planner
+REAL_LOAD_QUIZ = chat.quiz._load_quiz  # RouteTests replaces it with a fake that saves a quiz
 
 
 def _names(tools):
@@ -433,7 +435,9 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(self.guides(), before)
         self.assertEqual(self.practice_model.call_count, practice_calls)
         self.assertEqual(self.quiz_made, [])
-        self.assertTrue(body["answer"].startswith("What's selected changed since that button, so I made nothing. "), body["answer"])
+        # A sent hash that no longer matches: "changed". No hash at all (a button from before identities): "earlier chat".
+        why = "What's selected changed since that button" if button["material"].get("hash") else "That button is from an earlier chat"
+        self.assertTrue(body["answer"].startswith(f"{why}, so I made nothing. "), body["answer"])
         return body
 
     def test_the_reviewers_swap_an_attachment_removed_and_another_attached_builds_nothing(self, *_):
@@ -550,7 +554,8 @@ class RouteTests(unittest.TestCase):
                 self.assertEqual(self.guides(), before)
                 model.assert_not_called()
                 self.assertEqual(body["action"], expected)
-                self.assertTrue(body["answer"].startswith("What's selected changed since that button, so I made nothing. "))
+                self.assertTrue(body["answer"].startswith("That button is from an earlier chat, so I made nothing. "))
+                self.assertNotIn("changed", body["answer"])
                 if expected == "offer_tool":
                     self.assertEqual(body["study_plan"]["actions"][0]["material"]["key"], "note")
                     self.assertTrue(body["study_plan"]["actions"][0]["material"]["hash"])
@@ -571,6 +576,75 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(self.guides(), before + 1)
         made = self.db.rows("study_guides")[-1]
         self.assertEqual((made["source_title"], made["notes"]), ("Chem 101 Week 3", page["content"]))
+
+    # ---- a guide a press makes or builds on never generates on open (review J1) ----
+
+    def open_everything(self, guide_id):
+        """What opening Learn or Quiz on the guide asks the backend: the quiz they start from (routers/quiz._load_quiz,
+        behind POST /quiz/<id>/session). Its page and Flashcards make nothing on the backend; whether the web makes a
+        study set on open is web/lib/studySet.mjs needsStudySet (web/tests/study-set.test.mjs). Returns the model and
+        usage mocks to assert on."""
+        model, counted = MagicMock(side_effect=AssertionError("a model call")), MagicMock()
+        with patch("routers.quiz.chat", model), patch("routers.quiz.record", counted), patch("routers.quiz.require", counted), \
+             patch("routers.quiz.remaining", return_value=5), patch("services.llm.get_openai_client", model):
+            try:
+                REAL_LOAD_QUIZ(self.db, guide_id, ME)
+            except chat.HTTPException as error:  # nothing to quiz on: said, never generated
+                self.assertLess(error.status_code, 500)
+        return model, counted
+
+    def test_a_practice_guide_made_from_a_note_a_file_or_a_page_never_generates_on_open(self, *_):
+        pages = {"note": {"note_id": NOTE}, "file": {"content": "Chapter A covers mitosis. " * 5, "context_title": "chapter-A.txt"},
+                 "page": {"content": "Moles count particles. " * 5, "context_title": "Chem 101 Week 3", "context_url": "https://lms.example/chem/3"}}
+        for name, selected in pages.items():
+            with self.subTest(material=name):
+                button = self.offered("give me practice problems", tool="practice", **selected)
+                self.in_session(button["prompt"], MagicMock(), tool="practice", material_hash=button["material"]["hash"], **selected)
+                made = self.db.rows("study_guides")[-1]
+                # A practice set, not notes waiting for a study set: web/lib/studySet.mjs needsStudySet is false for it.
+                self.assertEqual((made["source_type"], made["study_guide"]), ("practice", ""))
+                model, counted = self.open_everything(made["id"])
+                model.assert_not_called()
+                counted.assert_not_called()
+                made["created_at"] = "2000-01-01T00:00:00+00:00"
+
+    def test_a_guide_a_press_built_on_never_generates_on_open(self, *_):
+        for opened in ("learn", "quiz", "flashcards"):
+            with self.subTest(tool=opened):
+                row = self.row(PHARM)
+                for key in ("quiz_questions", "flashcards"):
+                    row.pop(key, None)
+                row["study_guide"] = ""
+                self.press("build_guide", guide_id=PHARM, open_tool=opened)
+                self.row(PHARM).setdefault("quiz_questions", [{"question": "Q", "options": ["A", "B", "C", "D"], "correct_index": 0}])  # warmup's
+                self.assertTrue(self.row(PHARM)["study_guide"].strip(), "it has its study guide, so nothing is made on open")
+                model, counted = self.open_everything(PHARM)
+                model.assert_not_called()
+                counted.assert_not_called()
+
+    # ---- two presses of the same build at the same moment (review L4) ----
+
+    def test_two_presses_at_once_build_once(self, *_):
+        import threading
+        import time
+        button = self.offered("give me practice problems", tool="practice", note_id=NOTE)
+        body = chat.ChatRequest(question=button["prompt"], content="", note_id=NOTE, tool="practice", material_hash=button["material"]["hash"])
+        slow = MagicMock(side_effect=lambda *_a, **_k: time.sleep(0.4) or {"problems": [{"prompt": str(n)} for n in range(10)]})
+        replies, before = [], self.guides()
+        with patch("routers.practice.generate_verified_practice_set", slow), patch("routers.practice.record") as counted, \
+             patch.object(chat, "BUILD_WINDOW", timedelta(days=3)):  # the fake database dates new rows yesterday
+            def press():
+                replies.append(chat._reply(body, ME, body.question, chat._load_material(body, ME), None, "explain", None, ""))
+            threads = [threading.Thread(target=press) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(10)
+        self.assertEqual(slow.call_count, 1, "one generation")
+        self.assertEqual(counted.call_count, 1, "one usage record")
+        self.assertEqual(self.guides(), before + 1, "one guide")
+        self.assertEqual({reply.pane["guide_id"] for reply in replies}, {self.db.rows("study_guides")[-1]["id"]})
+        self.assertEqual(chat._CLAIMS, {}, "no claim is left behind")
 
     # ---- a typed "open <tool> for <guide>" follows the same rule (review F6b round 4, L6) ----
 
@@ -696,7 +770,7 @@ class RouteTests(unittest.TestCase):
         body = self.in_session("Make it", MagicMock(side_effect=AssertionError("no model")), messages=[plan], tool="practice")
         self.assertEqual(self.guides(), before)
         self.assertEqual(body["action"], "needs_material")
-        self.assertEqual(body["answer"], "What's selected changed since that button, so I made nothing. "
+        self.assertEqual(body["answer"], "That button is from an earlier chat, so I made nothing. "
                                          "Pick a guide in the picker above, and I'll make practice problems from it.")
 
     def test_the_same_learn_set_pressed_twice_is_built_once(self, *_):
