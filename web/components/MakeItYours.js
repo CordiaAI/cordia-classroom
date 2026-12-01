@@ -7,7 +7,7 @@ import { defaultLook, lookSettings, saveLook } from '../lib/theme';
 import { cssVar } from '../lib/cssVar';
 import { ACCENTS, BACKGROUNDS, FONTS, SIZES, applyPreset, validateSettings, withCustomAccent } from '../lib/themeSettings.mjs';
 import {
-  ACCENT_NAMES, APPEARANCE_NAMES, BACKGROUND_NAMES, FONT_NAMES, GLASS_CHOICES, GLASS_NAMES, MAKE_IT_YOURS_EVENT, SIZE_NAMES, UNDO_MS,
+  ACCENT_NAMES, APPEARANCE_NAMES, BACKGROUND_NAMES, FONT_NAMES, CLOSE_MAKE_IT_YOURS_EVENT, GLASS_CHOICES, GLASS_NAMES, MAKE_IT_YOURS_EVENT, SIZE_NAMES, UNDO_MS,
   SKY_HINTS, customAccentAdjusted, pickGlass, sameSettings, shownGlass, showsMatchDeviceHint, themeTiles,
 } from '../lib/makeItYours.mjs';
 import { skyBlockedBy } from '../lib/skyTime.mjs';
@@ -31,6 +31,8 @@ export default function MakeItYoursHost() {
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState('closed'); // opening | open | closing | closed
   const returnTo = useRef(null);
+  const openRef = useRef(false);
+  openRef.current = open;
   const timer = useRef(null);
   const [undo, setUndo] = useState(null); // { previous, key } while the Undo toast shows
   const undoTimer = useRef(null);
@@ -49,16 +51,28 @@ export default function MakeItYoursHost() {
     return () => { window.removeEventListener(MAKE_IT_YOURS_EVENT, onOpen); clearTimeout(timer.current); };
   }, []);
 
-  const close = useCallback(() => {
+  // refocus is false when another dialog took the top (Search, Send feedback): it has the focus now.
+  const close = useCallback(refocus => {
     clearTimeout(timer.current);
     setPhase('closing');
     timer.current = setTimeout(() => { setOpen(false); setPhase('closed'); }, matches('(prefers-reduced-motion: reduce)') ? 0 : CLOSE_MS);
+    if (refocus === false) return;
     // Focus goes back to whatever opened it: the account row, the Settings row, or what Search was opened from.
     const back = returnTo.current;
     requestAnimationFrame(() => {
       if (back && back.isConnected) back.focus({ preventScroll: true });
       else document.querySelector('.c-side-account, .c-avatar')?.focus({ preventScroll: true });
     });
+  }, []);
+  // Something else took the top: the sheet goes at once, with no slide, so it never stands under or beside it.
+  useEffect(() => {
+    const onTaken = event => {
+      // Tells whoever took the top that the sheet was open, and what opened it, so focus can go back there later.
+      if (event.detail && openRef.current) { event.detail.wasOpen = true; event.detail.returnTo = returnTo.current; }
+      clearTimeout(timer.current); setOpen(false); setPhase('closed');
+    };
+    window.addEventListener(CLOSE_MAKE_IT_YOURS_EVENT, onTaken);
+    return () => window.removeEventListener(CLOSE_MAKE_IT_YOURS_EVENT, onTaken);
   }, []);
 
   // Where the toast sits is decided once, when it appears, and the sheet never moves for it. On a window wide enough

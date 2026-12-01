@@ -6,6 +6,7 @@ import { walkthroughEvent } from '../lib/walkthrough';
 import { noteView, useAnswerTiming } from '../lib/learningEvents';
 import { choiceText, conceptAnswer, fillVerdict, normalize, shuffled } from '../lib/retainEngine.mjs';
 import { makeCloze } from '../lib/learnEngine.mjs';
+import { keyOutsidePane } from '../lib/toolPaneContext';
 
 // Learn's format ladder (LEARN_LADDER_V2) wraps a round in <QuietLimits.Provider value>: a plan limit
 // reached mid-round falls back quietly (Written becomes a self-check) instead of opening the upgrade
@@ -147,7 +148,7 @@ export function ConfidencePrompt({ onPick }) {
   useEffect(() => {
     // Keys 1-3 pick, matching the order shown.
     function onKey(event) {
-      if (event.target.closest?.('input, textarea, [contenteditable="true"]')) return;
+      if (event.target.closest?.('input, textarea, [contenteditable="true"]') || keyOutsidePane(event)) return;
       const level = CONFIDENCE[Number(event.key) - 1];
       if (level) { event.preventDefault(); onPick(level.key); }
     }
@@ -225,7 +226,7 @@ export function McCard({ card, question, guideId, onResult, onNext, askSure = tr
   useEffect(() => {
     if (selected !== null || pending !== null) return undefined;
     function onKey(event) {
-      if (event.target.closest?.('input, textarea, select, [contenteditable="true"]') || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.target.closest?.('input, textarea, select, [contenteditable="true"]') || event.metaKey || event.ctrlKey || event.altKey || keyOutsidePane(event)) return;
       const option = options[Number(event.key) - 1];
       if (option !== undefined && Number(event.key) <= 4) { event.preventDefault(); choose(option); }
     }

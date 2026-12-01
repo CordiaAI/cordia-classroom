@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { againStep, gotItStep, roundResults } from '../lib/flashcardRound.mjs';
+import { readFileSync } from 'node:fs';
+import { againStep, deckPrint, gotItStep, roundResults, roundToSave, savedRound } from '../lib/flashcardRound.mjs';
 import { INTERVALS, addDays, applyResults, scheduleChanges } from '../lib/spacedReview.mjs';
 
 const day = key => new Date(`${key}T10:00:00`);
@@ -42,4 +43,31 @@ test('a round with no misses moves every card up a box (a new card starts in the
   assert.equal(after.schedule[1].box, 0);
   const next = applyResults(after, results, day('2026-10-23'));
   assert.equal(next.schedule[0].box, 1);
+});
+
+test('a round part-way through is saved and picked up at the same card, only for the same cards', () => {
+  const cards = [{ front: 'a', back: '1' }, { front: 'b', back: '2' }, { front: 'c', back: '3' }];
+  let round = { queue: [0, 1, 2], known: [], missed: new Set() };
+  round = againStep(round); // a: Again
+  round = gotItStep(round); // b: Got it
+  const saved = JSON.parse(JSON.stringify(roundToSave(round, cards)));
+  const back = savedRound(saved, cards);
+  assert.deepEqual(back.queue, [2, 0]);
+  assert.deepEqual(back.known, [1]);
+  assert.deepEqual([...back.missed], [0]);
+  // Edited or reordered cards, nothing saved, or a round that doesn't add up: start fresh.
+  assert.equal(savedRound(saved, [...cards, { front: 'd', back: '4' }]), null);
+  assert.equal(savedRound(saved, [cards[1], cards[0], cards[2]]), null);
+  assert.equal(savedRound(null, cards), null);
+  assert.equal(savedRound({ ...saved, queue: [2, 2] }, cards), null);
+  assert.equal(savedRound({ ...saved, queue: [], known: [0, 1, 2] }, cards), null);
+  assert.notEqual(deckPrint(cards), deckPrint([{ front: 'a', back: '9' }, cards[1], cards[2]]));
+});
+
+test('the Flashcards page keeps its round with lib/resume.js, as Quiz and Learn do', () => {
+  const viewer = readFileSync(new URL('../components/FlashcardViewer.js', import.meta.url), 'utf8');
+  const page = readFileSync(new URL('../pages/flashcards/study.js', import.meta.url), 'utf8');
+  assert.match(viewer, /readResume\('cards', resumeId\)/);
+  assert.match(viewer, /writeResume\('cards', resumeId/);
+  assert.match(page, /resumeId=\{guideId\}/);
 });

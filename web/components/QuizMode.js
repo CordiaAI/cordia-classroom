@@ -10,6 +10,7 @@ import { FillCard, MatchingCard, McCard, WrittenCard } from './RetainCards';
 import { rememberRetainMisses } from '../lib/userStore';
 import { conceptAnswer } from '../lib/retainEngine.mjs';
 import { walkthroughEvent } from '../lib/walkthrough';
+import { usePaneProgress, useToolPane } from '../lib/toolPaneContext';
 
 // Retain: every idea is asked once in its best-fitting format. A miss must then be answered
 // right two more times, a few questions apart, before it clears. The score is first-try only.
@@ -27,6 +28,9 @@ export default function QuizMode({ questions, cards, types, guideId, onRestart, 
   const [startedAt] = useState(() => resume?.startedAt || Date.now());
   const card = currentCard(session);
   const stats = progress(session);
+  // In the chat's tool pane, its header shows how many are cleared (lib/toolPaneContext.js).
+  const inPane = Boolean(useToolPane());
+  usePaneProgress(card ? { label: `${stats.cleared} of ${stats.total} cleared`, done: stats.cleared, total: stats.total } : null);
 
   useEffect(() => {
     onProgress?.(card ? { session, answered, startedAt } : null);
@@ -99,11 +103,14 @@ export default function QuizMode({ questions, cards, types, guideId, onRestart, 
   const props = { card, guideId, onResult, onNext };
   return (
     <div className="c-card quiz-question-card">
+      {/* In the chat's tool pane its header counts and shows the bar; the repeats still show here. */}
+      {(!inPane || stats.toClear > 0) && (
       <div className="quiz-progress">
-        <div className="c-bar" role="progressbar" aria-label="Cleared" aria-valuemin={0} aria-valuemax={stats.total} aria-valuenow={stats.cleared}><span style={{ width: Math.round((stats.cleared / Math.max(1, stats.total)) * 100) + '%' }} /></div>
-        <span className="c-meta">{stats.cleared} / {stats.total}</span>
+        {!inPane && <div className="c-bar" role="progressbar" aria-label="Cleared" aria-valuemin={0} aria-valuemax={stats.total} aria-valuenow={stats.cleared}><span style={{ width: Math.round((stats.cleared / Math.max(1, stats.total)) * 100) + '%' }} /></div>}
+        {!inPane && <span className="c-meta">{stats.cleared} / {stats.total}</span>}
         {stats.toClear > 0 && <span className="c-meta quiz-repeat"><Repeat size={16} strokeWidth={1.75} aria-hidden="true" />{stats.toClear}</span>}
       </div>
+      )}
       {card.reask && !answered && (
         <div className="quiz-reask"><Repeat size={20} strokeWidth={1.75} aria-hidden="true" />Repeat · {session.concepts[card.concepts[0]].needs} left</div>
       )}

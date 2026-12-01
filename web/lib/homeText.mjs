@@ -33,6 +33,11 @@ export function homeHeadline(exam, plan, className = '') {
   return { title, line };
 }
 
+// A title or class name from a connected calendar feed can be megabytes long. Only this much of it is
+// ever read: cut before any pattern runs, so the work never grows with what the feed sent.
+const TEXT_MAX_CHARS = 200;
+const cut = text => String(text || '').slice(0, TEXT_MAX_CHARS);
+
 const shorten = (text, max = 40) => {
   const clean = String(text || '').replace(/\s+/g, ' ').trim();
   return clean.length > max ? clean.slice(0, max - 1).trimEnd() + '…' : clean;
@@ -64,7 +69,7 @@ const LEADING_WORDS = new Set(['TO', 'OF', 'AND', 'THE', 'FOR', 'IN', 'ON', 'AT'
 // year word ("Fall 2025", "FY 2025", "May 2025"), or the word before the department is one ("Class
 // of 2025", "Spring ECE 2035"): then it is a year and the label says "your".
 export function classShort(course) {
-  const text = String(course || '').trim();
+  const text = cut(course).trim();
   const pattern = /\b([A-Z]{2,5}[\s_-]+[A-Z]{2,5}|[A-Za-z]{2,5})[\s_-]*(\d{3,4}[A-Za-z]?)\b/g;
   for (const { 1: dept, 2: level, index } of text.matchAll(pattern)) {
     const parts = dept.split(/[\s_-]+/);
@@ -105,13 +110,23 @@ const isTitleCase = title => title.split(/\s+/).every(word => {
   return !letters || MINOR_WORDS.has(letters.toLowerCase().replace(/\.$/, '')) || /^[A-Z]/.test(letters);
 });
 
+// "NUR-210-01 [A05]" -> "NUR-210-01": a trailing [bracket] (and the space before it) goes. One pass:
+// the same text as replacing /\s*\[[^\]]*\]\s*$/, which rescans to the end from every "[" that never
+// closes, so a long run of them took quadratic time. The bracket starts at the first "[" after the
+// last earlier "]".
+export function withoutTrailingBracket(text) {
+  const end = text.trimEnd().length;
+  if (text[end - 1] !== ']') return text;
+  const open = text.indexOf('[', text.lastIndexOf(']', end - 2) + 1);
+  return open === -1 || open >= end - 1 ? text : text.slice(0, open).trimEnd();
+}
+
 // An assignment's title in plain words for the Plan label: the Canvas section code, ids ("A05",
 // "PA3:"), "#12" and "(1 of 2)" go; the meaning stays, numbers included ("Quiz 4", "Lab 3", "Problem
 // Set 4"). The last word is lowercased when it is a work noun and the whole title is in Title Case,
 // since the label reads as a sentence. "" if only codes are left ("NUR-210-01 [A05]").
 export function planTitle(raw) {
-  let title = String(raw || '')
-    .replace(/\s*\[[^\]]*\]\s*$/, '')
+  let title = withoutTrailingBracket(cut(raw))
     .replace(/\s*\(\s*\d+\s*(?:of|\/)\s*\d+\s*\)/gi, '')
     .replace(/\s*#\s*\d+[A-Za-z]?/g, '')
     .trimStart()
