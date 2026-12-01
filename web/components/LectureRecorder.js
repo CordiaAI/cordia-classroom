@@ -543,7 +543,7 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
   // Start (and "asking" while the browser shows its microphone prompt)
   return (
     <div className="rec">
-      <button type="button" className="rec-start" data-spot="rec-start" onClick={outOfMinutes ? () => openUpgrade({ feature: 'lecture_minute' }) : begin} disabled={phase === 'asking'}>
+      <button type="button" className="rec-start" data-spot="rec-start" data-agent-target={outOfMinutes ? undefined : 'record.start'} onClick={outOfMinutes ? () => openUpgrade({ feature: 'lecture_minute' }) : begin} disabled={phase === 'asking'}>
         <Mic aria-hidden="true" />
         <span>{phase === 'asking' ? 'Allow the microphone' : 'Record'}</span>
       </button>

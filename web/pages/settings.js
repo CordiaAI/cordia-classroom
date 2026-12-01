@@ -241,6 +241,7 @@ export default function SettingsPage() {
               aria-controls={`panel-${section.key}`}
               tabIndex={activeSection === section.key ? 0 : -1}
               onClick={() => pickSection(section.key)}
+              data-agent-target={'settings.tab.' + section.key}
             >
               {section.label}
             </button>

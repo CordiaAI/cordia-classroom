@@ -191,7 +191,7 @@ export default function CreateGuidePage() {
           <button type="button" className="c-icon-btn" onClick={() => router.push(isEdit ? '/guide/' + router.query.editGuideId : '/library')} aria-label="Back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>
           <h1 className="c-title">{isEdit ? 'Edit guide' : 'Write cards'}</h1>
         </div>
-        <button type="button" className="c-btn c-btn--primary create-split-submit" onClick={saveManualGuide} disabled={busy}>{createLabel}</button>
+        <button type="button" className="c-btn c-btn--primary create-split-submit" data-agent-target="create.save" onClick={saveManualGuide} disabled={busy}>{createLabel}</button>
       </header>
 
       {error && <div className="create-banner create-banner-error" role="alert">
@@ -204,7 +204,7 @@ export default function CreateGuidePage() {
             <h2 className="c-section-title create-window-title">Cards</h2>
             {!isEdit && (
               <div className="c-row c-row--wrap">
-                <button type="button" className="c-btn c-btn--quiet create-import" onClick={() => setQuizletOpen(true)}><Download size={18} strokeWidth={1.75} aria-hidden="true" />Import from Quizlet</button>
+                <button type="button" className="c-btn c-btn--quiet create-import" data-agent-target="create.import" onClick={() => setQuizletOpen(true)}><Download size={18} strokeWidth={1.75} aria-hidden="true" />Import from Quizlet</button>
                 <button type="button" className="c-btn c-btn--quiet" onClick={() => openNewSheet('upload')}><Upload size={18} strokeWidth={1.75} aria-hidden="true" />Make from a file</button>
               </div>
             )}

@@ -270,8 +270,8 @@ export default function QuizPage() {
       ) : (
         <>
           <SegmentedControl kind="tabs" label="Mode" className="quiz-switch">
-            <button type="button" role="tab" aria-selected={!race} className={!race ? 'is-active' : ''} onClick={() => setRace(false)}>Quiz</button>
-            <button type="button" role="tab" aria-selected={race} className={race ? 'is-active' : ''} data-spot="match-tab" onClick={() => { setRace(true); walkthroughEvent('match-opened'); }}>Match</button>
+            <button type="button" role="tab" aria-selected={!race} className={!race ? 'is-active' : ''} onClick={() => setRace(false)} data-agent-target="quiz.mode.quiz">Quiz</button>
+            <button type="button" role="tab" aria-selected={race} className={race ? 'is-active' : ''} data-spot="match-tab" data-agent-target="quiz.mode.match" onClick={() => { setRace(true); walkthroughEvent('match-opened'); }}>Match</button>
           </SegmentedControl>
           {!race && <div className="quiz-modes" role="group" aria-label="Question types">
             {Object.keys(TYPE_LABELS).map(type => {
@@ -314,7 +314,7 @@ export default function QuizPage() {
           )}
           {!race && <FeedbackChoice value={feedback} onChange={setFeedback} id="quiz-feedback" />}
           <p className="quiz-note">{race ? <><Timer size={20} strokeWidth={1.75} aria-hidden="true" />Match questions to answers in 60 seconds</> : <><Repeat size={20} strokeWidth={1.75} aria-hidden="true" />{feedback === 'submit' ? 'Shuffled. Answers show when you submit; then retry your misses.' : 'Shuffled. Misses repeat.'}</>}</p>
-          <button type="button" className="c-btn c-btn--primary c-btn--lg quiz-start" data-spot="quiz-start" onClick={start} disabled={starting || !types.length || !guideId}>
+          <button type="button" className="c-btn c-btn--primary c-btn--lg quiz-start" data-spot="quiz-start" data-agent-target="quiz.start" onClick={start} disabled={starting || !types.length || !guideId}>
             {starting ? <><CordiaLoader size={20} label="Preparing" />Preparing</> : <><Play size={20} strokeWidth={1.75} aria-hidden="true" />Start</>}
           </button>
           {history.length > 0 && (

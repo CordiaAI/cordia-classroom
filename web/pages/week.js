@@ -88,7 +88,7 @@ export default function WeekPage() {
           ) : <p className="c-meta">Nothing due in the next 7 days.</p>}
           {week?.due?.length > 0 && (
             <div className="week-actions">
-              <button type="button" className="c-btn c-btn--primary" onClick={plan} disabled={busy || !Object.values(picked).some(Boolean)}>{busy ? 'Planning…' : 'Plan my week'}</button>
+              <button type="button" className="c-btn c-btn--primary" onClick={plan} data-agent-target="week.plan" disabled={busy || !Object.values(picked).some(Boolean)}>{busy ? 'Planning…' : 'Plan my week'}</button>
               <span className="c-meta">Breaks each pick into steps and fits study time into your free time.</span>
             </div>
           )}

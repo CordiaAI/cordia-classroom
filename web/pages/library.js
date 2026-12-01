@@ -368,16 +368,16 @@ export default function LibraryPage() {
             <input className="c-input" value={renaming.value} onChange={event => setRenaming({ ...renaming, value: event.target.value })} onBlur={saveRename} onKeyDown={event => { if (event.key === 'Escape') setRenaming(null); }} aria-label="Guide title" autoFocus />
           </form>
         ) : (
-          <Link href={item.href} className="lib-row-link ig-main">
+          <Link href={item.href} className="lib-row-link ig-main" data-agent-target={`library.row:${item.kind}:${item.id}`}>
             <span className="lib-row-title c-truncate ig-title">{item.title}</span>
             <span className="c-meta">
               {item.kind === 'cards' ? (item.due ? `${item.due} due` : `${item.total} cards`) : [item.kind === 'note' ? 'Note' : item.kind === 'lecture' ? 'Lecture' : item.kind === 'practice' ? 'Problems with worked answers' : item.kind === 'learn' ? item.meta : '', shortDate(item.date)].filter(Boolean).join(' · ')}
             </span>
           </Link>
         )}
-        {item.kind === 'cards' && <Link href={item.href} className="c-btn c-btn--secondary">Study</Link>}
-        {item.kind === 'practice' && <Link href={item.href} className="c-btn c-btn--secondary" onClick={() => walkthroughEvent('practice-guide')}>Practice</Link>}
-        {item.kind === 'learn' && <Link href={item.href} className="c-btn c-btn--secondary">Learn</Link>}
+        {item.kind === 'cards' && <Link href={item.href} className="c-btn c-btn--secondary" data-agent-target={`library.study:${item.id}`}>Study</Link>}
+        {item.kind === 'practice' && <Link href={item.href} className="c-btn c-btn--secondary" data-agent-target={`library.practice:${item.id}`} onClick={() => walkthroughEvent('practice-guide')}>Practice</Link>}
+        {item.kind === 'learn' && <Link href={item.href} className="c-btn c-btn--secondary" data-agent-target={`library.learn:${item.id}`}>Learn</Link>}
         {item.kind === 'guide' && (
           <button type="button" className={'c-icon-btn c-star lib-star ig-star' + (item.starred ? ' is-on' : '')} onClick={() => toggleStar(item.guide)} aria-pressed={item.starred} aria-label={item.starred ? 'Unstar' : 'Star'}>
             <Star size={20} strokeWidth={1.75} aria-hidden="true" fill={item.starred ? 'currentColor' : 'none'} />
@@ -497,7 +497,7 @@ export default function LibraryPage() {
         {/* The same segmented tabs as Settings and a class page. */}
         <SegmentedControl kind="tabs" label="Show" className="lib-filters" scroller innerRef={filtersRef}>
           {FILTERS.map(item => (
-            <button key={item.key} type="button" role="tab" aria-selected={filter === item.key} className={filter === item.key ? 'is-active' : ''} onClick={() => setFilter(item.key)}>
+            <button key={item.key} type="button" role="tab" aria-selected={filter === item.key} className={filter === item.key ? 'is-active' : ''} onClick={() => setFilter(item.key)} data-agent-target={'library.filter.' + item.key}>
               {item.key === 'starred' && <Star size={16} strokeWidth={1.75} aria-hidden="true" />}{item.label}
             </button>
           ))}
