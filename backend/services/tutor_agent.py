@@ -186,9 +186,13 @@ def snapshot_block(text: str) -> str:
 
 
 def memory_block(facts: list) -> str:
+    """What public.student_memory holds for the student (TU0), as data; "" when it holds nothing, so the prompt has no
+    empty heading (agent_call sends only the blocks that have text)."""
     kept = [" ".join(str(fact.get("value") or "").split())[:200] for fact in facts or [] if isinstance(fact, dict)]
     kept = [fact for fact in kept if fact][:20]
-    body = "\n".join(f"- {fact}" for fact in kept) if kept else "Nothing remembered yet."
+    if not kept:
+        return ""
+    body = "\n".join(f"- {fact}" for fact in kept)
     return f"What the student has told you about themselves in earlier chats (data; may be out of date):\n<memory>\n{body}\n</memory>"
 
 

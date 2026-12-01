@@ -513,7 +513,9 @@ class PromptTests(DBTest):
         self.assertIn("Exam 2", snapshot)
         self.assertIn("Start with recall.", snapshot)
         self.assertIn("Wants to be a nurse", memory)
-        self.assertEqual(tutor_agent.memory_block([]).split("\n")[2], "Nothing remembered yet.")
+        # No memory rows: no memory block at all (no empty heading); the model step sends only blocks with text.
+        self.assertEqual(tutor_agent.memory_block([]), "")
+        self.assertEqual(tutor_agent.memory_block([{"value": "  "}]), "")
 
     def test_the_persona_is_domain_neutral(self):
         for word in ("patient", "nurse", "drug", "painting", "contract", "novel", "code", "algorithm", "biology"):
@@ -527,7 +529,7 @@ class PromptTests(DBTest):
         self.assertNotIn("Done paper", text_)
         self.assertIn("Grade estimates (rough, from graded Canvas work; not official grades):", text_)
         self.assertIn("- BIO 201: about 65%; down about 25 points this week", text_)
-        self.assertIn("What does the mitochondrion do? (Biology: Cells; missed 2 of 2)", text_)
+        self.assertIn("Weakest ideas (most missed, from quiz results):\n- What does the mitochondrion do? (Biology: Cells; missed 2 of 2)", text_)
         self.assertIn("2026-11-17: learn on Biology: Cells, 25 min", text_)
         for theirs in ("Torts", "LAW 300", "canvas-9"):
             self.assertNotIn(theirs, text_)
@@ -553,6 +555,63 @@ class PromptTests(DBTest):
         tutor_snapshot.forget(ME)
         self.assertNotIn("Recent study sessions", tutor_snapshot.snapshot(ME, TODAY))
 
+    def add_events(self):
+        from services.learning_events import fingerprint
+        mito, osmosis = (f"{MINE}:{fingerprint(q['question'])}" for q in QUIZ)
+        self.db.rows("learning_events").extend([
+            {"user_id": ME, "item_id": osmosis, "guide_id": MINE, "outcome": "wrong", "occurred_at": "2026-11-17T10:00:00+00:00"},
+            {"user_id": ME, "item_id": osmosis, "guide_id": MINE, "outcome": "again", "occurred_at": "2026-11-16T10:00:00+00:00"},
+            {"user_id": ME, "item_id": mito, "guide_id": MINE, "outcome": "right", "occurred_at": "2026-11-17T10:00:00+00:00"},
+            {"user_id": ME, "item_id": mito, "guide_id": MINE, "outcome": "partly", "occurred_at": "2026-11-01T10:00:00+00:00"},
+            {"user_id": ME, "item_id": f"{THEIRS}:{fingerprint('Duty?')}", "guide_id": THEIRS, "outcome": "wrong",
+             "occurred_at": "2026-11-17T10:00:00+00:00"},
+            {"user_id": OTHER, "item_id": f"{THEIRS}:{fingerprint(QUIZ[1]['question'])}", "guide_id": THEIRS, "outcome": "wrong",
+             "occurred_at": "2026-11-17T10:00:00+00:00"},
+        ])
+
+    def test_weak_ideas_and_recent_misses_come_from_learning_events_when_the_student_has_them(self):
+        # TU0 is done: learning events are the source. Only the caller's own rows and guides are named.
+        self.add_events()
+        text_ = tutor_snapshot.build_snapshot(ME, TODAY)
+        self.assertIn("Weakest ideas (most missed, from learning events):\n- What is osmosis? (Biology: Cells; missed 2 of 2)\n"
+                      "- What does the mitochondrion do? (Biology: Cells; missed 0.5 of 2)", text_)
+        self.assertIn("Missed in the last 7 days:\n- What is osmosis? (Biology: Cells, 2026-11-17)", text_)
+        self.assertNotIn("Duty", text_)
+        self.assertEqual(self.tools().tool_get_weak_ideas({})["ideas"][0], {"idea": "What is osmosis?", "guide": "Biology: Cells", "missed": 2, "answered": 2})
+
+    def test_without_learning_events_or_with_the_table_missing_it_falls_back_to_quiz_results_without_an_error(self):
+        # No events logged yet (a new account): quiz results, and no "Missed this week" heading.
+        text_ = tutor_snapshot.build_snapshot(ME, TODAY)
+        self.assertIn("Weakest ideas (most missed, from quiz results):", text_)
+        self.assertNotIn("Missed in the last", text_)
+        # An older environment without the table (or a column): the same fallback, no error.
+        self.add_events()
+        real = self.db.table
+
+        def table(name):
+            if name == "learning_events":
+                raise RuntimeError('relation "public.learning_events" does not exist (42P01)')
+            return real(name)
+
+        with patch.object(self.db, "table", side_effect=table):
+            text_ = tutor_snapshot.build_snapshot(ME, TODAY)
+        self.assertIn("Weakest ideas (most missed, from quiz results):", text_)
+        self.assertNotIn("Missed in the last", text_)
+
+    def test_a_new_account_has_no_empty_headings(self):
+        empty = FakeDB()
+        with patch("services.tutor_snapshot.get_supabase", return_value=empty), patch("routers.stats.get_supabase", return_value=empty), \
+             patch("routers.calendar.calendar_for", return_value={"items": []}), patch("services.guidance.style_instruction", return_value=""):
+            text_ = tutor_snapshot.build_snapshot("someone-new", TODAY)
+        self.assertEqual(text_, "Nothing on record yet: no upcoming exams or deadlines, quiz results or study sessions.")
+        body = chat.ChatRequest(question="q", content="")
+        with patch("routers.chat.learning_guidance", return_value=""), patch("routers.chat._remembered", return_value=[]), \
+             patch("services.tutor_snapshot.snapshot", return_value=text_):
+            system, _ = chat.agent_system(body, "someone-new", chat.Material(""), "explain", TODAY)
+        self.assertEqual(system[3], "")
+        self.assertEqual(len([block for block in system if block]), 3, "three blocks sent; no empty memory heading")
+        self.assertNotIn("<memory>\n", "".join(system))
+
     def test_two_students_at_once_each_get_their_own_snapshot(self):
         tutor_snapshot._CACHE.clear()
         seen = {}
@@ -573,6 +632,10 @@ class PromptTests(DBTest):
     def test_memory_fails_quietly(self):
         with patch("routers.chat.get_supabase", side_effect=ValueError("Supabase credentials not configured")):
             self.assertEqual(chat._remembered(ME), [])
+        # The real table (TU0 applied it): the caller's own rows only.
+        self.db.rows("student_memory").extend([{"id": "m1", "user_id": ME, "value": "Wants to be a nurse", "updated_at": "2026-11-17"},
+                                               {"id": "m2", "user_id": OTHER, "value": "Plays chess", "updated_at": "2026-11-17"}])
+        self.assertEqual([row["value"] for row in chat._remembered(ME)], ["Wants to be a nurse"])
 
 
 class MatchCheckTests(unittest.TestCase):

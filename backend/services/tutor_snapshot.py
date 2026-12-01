@@ -2,10 +2,11 @@
 
 Built server-side from the student's own rows, with no model call: exams and quizzes in the next 14 days with how
 ready Learn says they are, deadlines in the next 7, grade estimates and recent drops (worded as estimates), the 5
-weakest ideas, recent study sessions and the learning-style preference. About 300 words. Every query is filtered to
-the caller's user_id, and every part fails on its own: a missing table or column (learning events and
-student_memory before TU0's migrations), an unreachable calendar or an empty account gives that part no lines, never
-an error.
+weakest ideas and the ideas missed this week (from learning events, which TU0 turned on; quiz results where an
+environment has none), recent study sessions and the learning-style preference. About 300 words. Every query is
+filtered to the caller's user_id, and every part fails on its own: a missing table or column (an environment before
+TU0's migrations), an unreachable calendar or an empty account gives that part no lines and no heading, never an
+error.
 
 The text is kept for SNAPSHOT_SECONDS per student and day, and the Tutor sends it as its own prompt-cache block, so a
 conversation reads it from the cache until the data changes (new text, new cache entry).
@@ -147,9 +148,60 @@ def quiz_scores(user_id: str, guide_id: Optional[str] = None, limit: int = 5) ->
              "score": row.get("score"), "date": str(row.get("completed_at") or "")[:10]} for row in attempts]
 
 
-def weak_ideas(user_id: str, limit: int = WEAKEST) -> list:
-    """The ideas the student misses most in their quizzes (routers/stats._student_results): {idea, guide, missed,
-    answered}, most missed first, each missed at least once."""
+MISSED = {"wrong", "again"}  # learning_events.outcome values that are a miss ("partly" counts half)
+EVENTS_LIMIT = 1000
+RECENT_DAYS = 7
+
+
+def _questions_by_print(user_id: str, guide_ids: list) -> dict:
+    """{(guide_id, fingerprint): question text} for the caller's own guides: Learn's questions, cards and pairs."""
+    from routers.quiz import _parse_qa_pairs
+    from services.learning_events import fingerprint
+    if not guide_ids:
+        return {}
+    rows = get_supabase().table("study_guides").select("id,title,quiz_questions,flashcards,study_guide") \
+        .eq("user_id", user_id).in_("id", guide_ids[:200]).execute().data or []
+    found = {}
+    for row in rows:
+        texts = [q.get("question") for q in row.get("quiz_questions") or [] if isinstance(q, dict)]
+        texts += [c.get("front") for c in row.get("flashcards") or [] if isinstance(c, dict)]
+        texts += [pair["question"] for pair in _parse_qa_pairs(row.get("study_guide") or "")]
+        for text in filter(None, texts):
+            found.setdefault((row["id"], fingerprint(text)), (text, row.get("title") or "Untitled guide"))
+    return found
+
+
+def _event_ideas(user_id: str, since: Optional[str] = None) -> list:
+    """Every idea the student answered in Learn, Flashcards or Quiz (public.learning_events, TU0), with how often it was
+    missed: [{idea, guide, guide_id, missed, answered, last_missed}]. Raises when the table or a column is missing, so
+    the caller falls back to quiz results."""
+    query = get_supabase().table("learning_events").select("item_id,guide_id,outcome,occurred_at").eq("user_id", user_id)
+    if since:
+        query = query.gte("occurred_at", since)
+    events = query.order("occurred_at", desc=True).limit(EVENTS_LIMIT).execute().data or []
+    tally: dict = {}
+    for event in events:
+        guide_id, _, print_ = str(event.get("item_id") or "").partition(":")
+        if not guide_id or not print_:
+            continue
+        row = tally.setdefault((guide_id, print_), {"missed": 0.0, "answered": 0, "last_missed": ""})
+        row["answered"] += 1
+        if event.get("outcome") in MISSED or event.get("outcome") == "partly":
+            row["missed"] += 1.0 if event.get("outcome") in MISSED else 0.5
+            row["last_missed"] = max(row["last_missed"], str(event.get("occurred_at") or ""))
+    texts = _questions_by_print(user_id, sorted({key[0] for key in tally}))
+    ideas = []
+    for key, row in tally.items():
+        if key not in texts:  # another student's guide, or an idea since edited away: not named
+            continue
+        text, title = texts[key]
+        ideas.append({"idea": _clip(text), "guide": title, "guide_id": key[0], "missed": row["missed"], "answered": row["answered"],
+                      "last_missed": row["last_missed"]})
+    return ideas
+
+
+def _quiz_ideas(user_id: str) -> list:
+    """The same, from quiz attempts (routers/stats._student_results): an older environment without learning events."""
     from routers.stats import _student_results
     data = _student_results(user_id)
     tally: dict = {}
@@ -161,15 +213,49 @@ def weak_ideas(user_id: str, limit: int = WEAKEST) -> list:
             index = answer.get("question_index") if isinstance(answer, dict) else None
             if not isinstance(index, int) or not (0 <= index < len(questions)) or not isinstance(questions[index], dict):
                 continue
-            key = (attempt["guide_id"], index)
-            missed, answered = tally.get(key, (0, 0))
-            tally[key] = (missed + (0 if answer.get("is_correct") else 1), answered + 1)
-    ranked = sorted(((m, a, key) for key, (m, a) in tally.items() if m), key=lambda row: (-row[0] / row[1], -row[0]))[:limit]
-    ids = sorted({key[0] for _m, _a, key in ranked})
+            missed, answered = tally.get((attempt["guide_id"], index), (0, 0))
+            tally[(attempt["guide_id"], index)] = (missed + (0 if answer.get("is_correct") else 1), answered + 1)
+    ids = sorted({key[0] for key in tally})
     titles = {row["id"]: row.get("title") for row in (get_supabase().table("study_guides").select("id,title")
                                                      .eq("user_id", user_id).in_("id", ids).execute().data or [])} if ids else {}
     return [{"idea": _clip(data["questions"][key[0]][key[1]].get("question")), "guide": titles.get(key[0]) or "a shared guide",
-             "guide_id": key[0], "missed": missed, "answered": answered} for missed, answered, key in ranked]
+             "guide_id": key[0], "missed": missed, "answered": answered, "last_missed": ""} for key, (missed, answered) in tally.items()]
+
+
+def _answered_ideas(user_id: str) -> tuple[list, str]:
+    """(ideas, where from): learning events when the student has any, else quiz results. A missing table or column
+    (an environment before TU0's migrations) falls back too, without an error."""
+    try:
+        ideas = _event_ideas(user_id)
+        if ideas:
+            return ideas, "learning events"
+    except Exception:
+        logger.info("Tutor snapshot: learning events unavailable; using quiz results", exc_info=True)
+    return _quiz_ideas(user_id), "quiz results"
+
+
+def _number(value) -> str:
+    return str(int(value)) if float(value).is_integer() else f"{value:.1f}"
+
+
+def weak_ideas(user_id: str, limit: int = WEAKEST) -> list:
+    """The ideas the student misses most (learning events, else quiz results): {idea, guide, missed, answered},
+    most missed first, each missed at least once."""
+    ideas, _source = _answered_ideas(user_id)
+    ranked = sorted((idea for idea in ideas if idea["missed"]), key=lambda idea: (-idea["missed"] / idea["answered"], -idea["missed"]))
+    whole = lambda value: int(value) if float(value).is_integer() else round(value, 1)
+    return [{**idea, "missed": whole(idea["missed"])} for idea in ranked[:limit]]
+
+
+def recent_misses(user_id: str, today: date, limit: int = WEAKEST) -> list:
+    """Ideas missed in the last RECENT_DAYS days (learning events only; [] without them), newest first."""
+    since = (today - timedelta(days=RECENT_DAYS)).isoformat()
+    try:
+        ideas = _event_ideas(user_id, since)
+    except Exception:
+        return []
+    missed = sorted((idea for idea in ideas if idea["last_missed"]), key=lambda idea: idea["last_missed"], reverse=True)
+    return missed[:limit]
 
 
 def grade_estimates(user_id: str, today: date) -> list:
@@ -262,11 +348,19 @@ def _grade_lines(user_id: str, today: date) -> list:
 
 
 def _weak_lines(user_id: str) -> list:
-    weak = weak_ideas(user_id)
-    if not weak:
+    ideas, source = _answered_ideas(user_id)
+    ranked = sorted((idea for idea in ideas if idea["missed"]), key=lambda idea: (-idea["missed"] / idea["answered"], -idea["missed"]))
+    if not ranked:
         return []
-    return ["Weakest ideas (most missed in quizzes):"] + [
-        f"- {item['idea']} ({item['guide']}; missed {item['missed']} of {item['answered']})" for item in weak]
+    return [f"Weakest ideas (most missed, from {source}):"] + [
+        f"- {item['idea']} ({item['guide']}; missed {_number(item['missed'])} of {item['answered']})" for item in ranked[:WEAKEST]]
+
+
+def _recent_lines(user_id: str, today: date) -> list:
+    missed = recent_misses(user_id, today)
+    if not missed:
+        return []
+    return [f"Missed in the last {RECENT_DAYS} days:"] + [f"- {item['idea']} ({item['guide']}, {item['last_missed'][:10]})" for item in missed]
 
 
 def _session_lines(user_id: str) -> list:
@@ -284,6 +378,7 @@ def build_snapshot(user_id: str, today: date) -> str:
     _part(lines, "deadlines", lambda: _deadline_lines(user_id, today))
     _part(lines, "grades", lambda: _grade_lines(user_id, today))
     _part(lines, "weak ideas", lambda: _weak_lines(user_id))
+    _part(lines, "recent misses", lambda: _recent_lines(user_id, today))
     _part(lines, "sessions", lambda: _session_lines(user_id))
     _part(lines, "learning style", lambda: [f"Learning-style preference: {style}"] if (style := _style(user_id)) else [])
     return "\n".join(lines) if lines else "Nothing on record yet: no upcoming exams or deadlines, quiz results or study sessions."
