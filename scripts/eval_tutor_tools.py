@@ -125,9 +125,10 @@ chat_route._create_guide = chat_route._run_tool = _no_build
 EVAL_TURN = {"id": "eval", "messages": []}  # the web app's Tutor (a session), where a button can be shown
 
 
-# What is selected in the chat for each case: an attached file; a guide that has what every study tool uses (its
-# questions, cards and practice set: the tool opens at once); a guide with notes only (opening needs a build first);
-# nothing. Whether a guide "has what the tool uses" is read from its row (chat.guide_opens); here it is set per case.
+# What is selected in the chat for each case: an attached file; a guide whose tools open without generating anything
+# (its saved quiz, study guide, cards and practice set: the tool opens at once); a guide with notes only (opening needs
+# a build first); nothing. Whether a guide's tool opens without generating is read from its row (chat.guide_opens:
+# Learn and Quiz need the saved quiz_questions, review F6b round 4); here it is set per case.
 SELECTIONS = {"file": "a file selected", "ready": "a guide with questions selected", "notes": "a notes-only guide selected",
               "none": "nothing selected"}
 EVAL_GUIDE = {"id": "eval-guide", "title": "Class guide", "folder_id": None}
@@ -156,6 +157,9 @@ def route_outcome(result, material: str, selection: str = "file", question: str 
             return f"{result.name}: opened {reply.link} without a guide ready for it"
         return f"{result.name}: opened {reply.pane['tool']} in the pane"
     actions = (reply.study_plan or {}).get("actions") or []
+    # Every button names the exact material it builds from, with the hash its press must send back (round 4, H1).
+    if actions and not all((action.get("material") or {}).get(field) for action in actions for field in ("key", "title", "hash")):
+        return f"{result.name}: offered a button without its material's identity"
     if len(actions) == 1 and actions[0].get("kind") == "build":
         return f"{result.name}: offered a button for {actions[0]['tool']} ({actions[0]['label']!r})"
     if not actions and reply.action == "needs_material":
