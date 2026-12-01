@@ -26,6 +26,7 @@ import { openMakeItYours } from '../lib/makeItYours.mjs';
 import { tierName } from '../lib/plans';
 import { loadClassReadiness } from '../lib/classReadiness';
 import { useChats } from '../lib/chats';
+import { keepSideOpen, useOpenPaneTool, usePaneFold } from '../lib/toolPaneContext';
 import { MAX_LIMIT } from '../lib/chatStore.mjs';
 import { MAX_CLASSES, recentChats, sidebarCurrent } from '../lib/shellTools.mjs';
 import SidebarChats from './SidebarChats';
@@ -116,14 +117,20 @@ export default function Sidebar() {
     media.addEventListener('change', update);
     return () => media.removeEventListener('change', update);
   }, []);
+  // Opened while the chat's tool pane is open: the sidebar stays open (it doesn't fold for the pane) and the
+  // pane covers the chat until it closes (lib/toolPaneContext.js keepSideOpen).
+  const paneTool = useOpenPaneTool();
   function toggleSide() {
     const next = !collapsed;
     hide();
     setCollapsed(next);
     document.documentElement.dataset.side = next ? 'collapsed' : 'open';
     try { localStorage.setItem('cordiaSide', next ? 'collapsed' : 'open'); } catch { /* storage blocked */ }
+    if (!next && paneTool) keepSideOpen(true);
   }
-  const folded = collapsed || narrow;
+  // Folded for the chat's tool pane while it is open (lib/toolPaneContext.js), as if narrow.
+  const paneFold = usePaneFold();
+  const folded = collapsed || narrow || paneFold;
   // Folded, every item shows its name as a tooltip; open, the labels already say it.
   const tipFor = key => (folded ? bind(key) : {});
   const active = activeNavHref(router.pathname);

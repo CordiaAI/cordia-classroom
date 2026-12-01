@@ -653,8 +653,9 @@ html.is-restyling :not(.miy-sheet, .miy-sheet *), html.is-restyling :not(.miy-sh
 /* Keyboard focus, everywhere: a solid 2px ring in --focus-ring, 2px out (3:1 or better on every
    surface in both themes). !important so no component's own outline, or outline: none, can hide it.
    Two fields draw their box on a wrapper, which takes the ring instead: the Tutor's message box
-   (glass.css) and the search bar (SearchModal). */
-:focus-visible:not(.cordia-tutor-input textarea, .search-input, .composer-box) {
+   (glass.css) and the search bar (SearchModal). The tool pane's heading takes focus only so a screen
+   reader starts there when the pane opens; it is not a control, so it has no ring. */
+:focus-visible:not(.cordia-tutor-input textarea, .search-input, .composer-box, .tool-pane-title) {
   outline: 2px solid var(--focus-ring) !important;
   outline-offset: 2px !important;
 }
@@ -790,6 +791,9 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
 /* The new shell's widths; today's navigation (the switch off: styles/legacy-shell.css) sets its own. */
 :root[data-shell='new'] { --side-w: 264px; --rail-w: 64px; }
 :root[data-shell='new'][data-side='collapsed'] { --side-w: 72px; }
+/* While the chat's tool pane needs the room (from 1100px; lib/toolPane.mjs foldsSidebar), the sidebar folds the
+   same way, and opens again once the pane has gone. */
+:root[data-shell='new'][data-pane-fold] { --side-w: 72px; }
 @media (min-width: 768px) and (max-width: 1099px) { :root[data-shell='new'], :root[data-shell='new'][data-side] { --side-w: 72px; } }
 @media (min-width: 768px) { :root[data-shell='new']:has(.app-shell) { --bar-h: 0px; } }
 .c-side, .c-rail { display: none; }
@@ -957,15 +961,17 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
      cover pair, 4.5:1 or better in both themes); Recent chats becomes one icon with a menu, the +
      stays for adding a class. */
   @media (min-width: 768px) {
-    &[data-side='collapsed'] .c-side :is(.c-side-label, .c-side-kbd, .c-side-heading, .c-side-all, .c-side-dots, .c-side-ready, .c-side-chats, .c-side-empty) { display: none; }
-    &[data-side='collapsed'] .c-side .c-side-head { flex-direction: column; padding: 0; gap: 6px; }
-    &[data-side='collapsed'] .c-side .c-side-head-tools { flex-direction: column; margin-left: 0; gap: 6px; }
-    &[data-side='collapsed'] .c-side :is(.c-side-item, .c-side-new) { justify-content: center; padding: 0; }
-    &[data-side='collapsed'] .c-side .c-side-heading-row { justify-content: center; padding: 0; }
-    &[data-side='collapsed'] .c-side .c-side-chats-icon { display: flex; flex: none; height: 40px; }
-    &[data-side='collapsed'] .c-side .c-side-account { height: 48px; }
-    &[data-side='collapsed'] .c-side .c-side-dot { width: 32px; height: 32px; margin: 0; display: grid; place-items: center; background: var(--dot-wash, var(--selected-glass)); color: var(--dot, var(--olive-ink)); }
-    &[data-side='collapsed'] .c-side .c-side-initials { display: block; font: 700 0.8125rem/1 var(--font-sans); letter-spacing: 0.02em; }
+    &:is([data-side='collapsed'], [data-pane-fold]) .c-side :is(.c-side-label, .c-side-kbd, .c-side-heading, .c-side-all, .c-side-dots, .c-side-ready, .c-side-chats, .c-side-empty) { display: none; }
+    &:is([data-side='collapsed'], [data-pane-fold]) .c-side .c-side-head { flex-direction: column; padding: 0; gap: 6px; }
+    &:is([data-side='collapsed'], [data-pane-fold]) .c-side .c-side-head-tools { flex-direction: column; margin-left: 0; gap: 6px; }
+    &:is([data-side='collapsed'], [data-pane-fold]) .c-side :is(.c-side-item, .c-side-new) { justify-content: center; padding: 0; }
+    &:is([data-side='collapsed'], [data-pane-fold]) .c-side .c-side-heading-row { justify-content: center; padding: 0; }
+    &:is([data-side='collapsed'], [data-pane-fold]) .c-side .c-side-chats-icon { display: flex; flex: none; height: 40px; }
+    &:is([data-side='collapsed'], [data-pane-fold]) .c-side .c-side-account { height: 48px; }
+    &:is([data-side='collapsed'], [data-pane-fold]) .c-side .c-side-dot { width: 32px; height: 32px; margin: 0; display: grid; place-items: center; background: var(--dot-wash, var(--selected-glass)); color: var(--dot, var(--olive-ink)); }
+    &:is([data-side='collapsed'], [data-pane-fold]) .c-side .c-side-initials { display: block; font: 700 0.8125rem/1 var(--font-sans); letter-spacing: 0.02em; }
+    /* Folded for the pane, it has no toggle (it opens again with the pane's close), as from 768 to 1099px. */
+    &[data-pane-fold] .c-side .c-side-toggle { display: none; }
   }
   @media (min-width: 768px) and (max-width: 1099px) {
     .c-side :is(.c-side-label, .c-side-kbd, .c-side-heading, .c-side-all, .c-side-dots, .c-side-ready, .c-side-chats, .c-side-empty, .c-side-toggle) { display: none; }
@@ -1073,7 +1079,8 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
 .chat-home { box-sizing: border-box; display: flex; flex-direction: column; min-height: calc(100dvh - 160px); }
 .chat-home-top { flex: none; display: flex; align-items: center; gap: 8px; height: 52px; padding: 0 8px; min-width: 0; }
 .chat-home-date { min-width: 0; margin-left: auto; overflow: hidden; color: var(--muted-strong); font: 500 0.8125rem/1.3 var(--font-sans); font-variant-numeric: tabular-nums; white-space: nowrap; text-overflow: ellipsis; }
-.chat-home-top h1.chat-home-title { min-width: 0; margin: 0 0 0 4px; color: var(--ink); font: 600 1.0625rem/1.3 var(--font-sans) !important; letter-spacing: 0 !important; }
+/* One line that ends in an ellipsis: page titles balance-wrap (refine.css), which would undo .c-truncate. */
+.chat-home-top h1.chat-home-title { min-width: 0; margin: 0 0 0 4px; white-space: nowrap; color: var(--ink); font: 600 1.0625rem/1.3 var(--font-sans) !important; letter-spacing: 0 !important; }
 .chat-home-chip { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: var(--r-pill); background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); font: 600 0.8125rem/1 var(--font-sans); }
 .chat-home-stage { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 20px; padding: 0 24px 72px; }
 .chat-home-hero, .chat-home-composer, .chat-home-pills { box-sizing: border-box; width: 100%; max-width: 760px; margin-inline: auto; }
@@ -1225,6 +1232,135 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
 /* Small controls keep their look and get a 40px target (DESIGN-SPEC 6.1; the same idea as .c-side-add). */
 .c-class-picker.is-sm, .composer-file-remove { position: relative; }
 .c-class-picker.is-sm::after, .composer-file-remove::after { content: ''; position: absolute; top: 50%; left: 50%; width: max(100%, 40px); height: max(100%, 40px); translate: -50% -50%; }
+
+/* ---------- The tool pane (DESIGN-SPEC 4.3 and 6.3; components/ToolPane.js, pages/home.js) ----------
+   A study tool the Tutor (or the rail) opens beside the chat, as its own pane of glass. From 1100px up the
+   chat and the pane share the space between the sidebar and the rail: the slot holds the 12px divider and
+   the pane, and its width is what the chat gives up. Narrower, the pane covers the chat, with a back button.
+   Only in the new shell from 768px; anywhere else the split is not there (display: contents). */
+.chat-split { display: contents; }
+@media (min-width: 768px) {
+  :root[data-shell='new'] .chat-split { position: relative; display: flex; min-width: 0; }
+  :root[data-shell='new'] .chat-split > .chat-home { flex: 1 1 0; min-width: 0; }
+}
+.tool-pane-slot { position: relative; flex: none; box-sizing: border-box; }
+.tool-pane-slot.is-split { width: calc(var(--pane-w) + 12px); transition: width var(--dur-pane-enter) var(--ease-pane); }
+/* It comes in from (and goes back to) the room the sidebar gave by folding for it, 0 when it didn't fold, so the
+   chat narrows once from its width and widens once back to it (components/ToolPane.js fromWidth). */
+.tool-pane-slot.is-split:is([data-phase='enter'], [data-phase='exit']) { width: var(--pane-from, 0px); }
+.tool-pane-slot.is-split[data-phase='exit'] { transition-duration: var(--dur-pane-exit); transition-timing-function: var(--ease-exit); }
+.tool-pane-slot:is([data-dragging], [data-instant]) { transition: none; }
+.tool-pane-slot.is-over { position: absolute; inset: 0; z-index: 6; pointer-events: none; }
+.tool-pane {
+  position: absolute; top: var(--side-gap); bottom: var(--side-gap); right: 0; width: var(--pane-w);
+  box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 16px 20px 0;
+  border-radius: var(--r-panel); color: var(--ink); pointer-events: auto;
+  transition: opacity var(--dur-pane-enter) var(--ease-pane), transform var(--dur-pane-enter) var(--ease-pane);
+}
+.tool-pane-slot.is-over .tool-pane { left: 0; width: auto; }
+/* Over the chat, the chat behind the glass goes once the pane has arrived (240ms), so its words don't read
+   through the frost; it is back the moment the pane starts to leave. */
+.chat-home.is-covered { visibility: hidden; transition: visibility 0s linear var(--dur-pane-enter); }
+/* Strong glass (the recipe is .c-glass in glass.css); anything inside it is glass-inner, never a second frost. */
+.tool-pane.c-glass { background: var(--glass-sheen), var(--glass-fill-strong) !important; }
+.tool-pane-slot:is([data-phase='enter'], [data-phase='exit']) .tool-pane { opacity: 0; transform: translateX(var(--pane-shift)); }
+.tool-pane-slot[data-phase='exit'] .tool-pane { transition-duration: var(--dur-pane-exit); transition-timing-function: var(--ease-exit); }
+
+/* The divider: the 12px between the chat and the pane. Drag it, or focus it and use the arrow keys. Its target
+   reaches 12px into the pane's 20px padding, 24px in all; none of it is over the chat, so the chat's scrollbar
+   keeps its full width. */
+.tool-pane-divider {
+  position: absolute; z-index: 1; top: var(--side-gap); bottom: var(--side-gap); left: 0; width: 12px; padding: 0; border: 0;
+  background: transparent; cursor: col-resize; touch-action: none; border-radius: var(--r-pill);
+}
+.tool-pane-divider::before { content: ''; position: absolute; inset: 0 -12px 0 0; }
+.tool-pane-divider::after {
+  content: ''; position: absolute; top: 50%; left: 50%; width: 4px; height: 40px; translate: -50% -50%;
+  border-radius: var(--r-pill); background: var(--pane-divider-grip);
+}
+.tool-pane-divider:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.tool-pane-slot[data-dragging] .tool-pane-divider::after { background: var(--olive); }
+.tool-pane-slot[data-dragging] .tool-pane { user-select: none; }
+
+.tool-pane-head { flex: none; display: flex; align-items: center; gap: 12px; min-width: 0; }
+.tool-pane-tile, .tool-card-tile {
+  display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: var(--r-input);
+  background: var(--selected-glass); box-shadow: var(--selected-glass-shadow); color: var(--olive-ink);
+}
+.tool-pane-names { flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tool-pane h2.tool-pane-title { margin: 0; color: var(--ink); font: 600 1.25rem/1.25 var(--font-sans) !important; letter-spacing: 0 !important; }
+.tool-pane-title:focus { outline: none; }
+.tool-pane-line { color: var(--muted); font: 500 0.8125rem/1.4 var(--font-sans); }
+.tool-pane-progress { flex: none; color: var(--muted); font: 500 0.8125rem/1 var(--font-sans); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tool-pane .tool-pane-btn { color: var(--muted); }
+@media (hover: hover) { .tool-pane .tool-pane-btn:hover { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); } }
+.tool-pane .tool-pane-btn:active { transform: var(--press); }
+.tool-pane-bar { flex: none; display: flex; gap: 4px; height: 4px; }
+.tool-pane-bar > span { flex: 1 1 0; border-radius: var(--r-pill); background: var(--pane-progress-rest); transition: background-color var(--dur) var(--ease); }
+.tool-pane-bar > .is-done { background: var(--pane-progress-done); }
+.tool-pane-bar > .is-current { background: var(--pane-progress-current); }
+/* Only the pane's body scrolls (DESIGN-SPEC 3.1); the tool inside keeps its own layout, without a page's
+   outer spacing. */
+.tool-pane-body {
+  flex: 1 1 auto; min-height: 0; margin: 0 -20px; padding: 4px 20px 20px; overflow-y: auto; overscroll-behavior: contain;
+  container: tool-pane / inline-size;
+}
+/* The tools lay themselves out for the window; in the pane they follow the pane's width instead (the same
+   steps their own pages take on a narrow window). */
+@container tool-pane (max-width: 980px) {
+  .practice-layout { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .practice-source-panel { max-height: none; }
+  /* Plan my week's study time and grades: two to a row. */
+  .tool-pane .tool-pane-body .week-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container tool-pane (max-width: 600px) {
+  .practice-problem-heading { flex-direction: column; min-height: 0; }
+}
+/* Practice's board sits on the pane itself: the problem's card steps back, so there is one glass, not two (this
+   outweighs glass.css's glass-inside-glass rule, which would give it a second fill). */
+.tool-pane.c-glass .tool-pane-body .practice-problem-panel { min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent !important; box-shadow: none !important; overflow: visible; }
+.tool-pane.c-glass .tool-pane-body .practice-problem-panel::before, .tool-pane.c-glass .tool-pane-body .practice-problem-panel::after { content: none; }
+.tool-pane-body .practice-problem-heading { min-height: 0; }
+/* The pane's header counts the problems, so the kind chip leads its row and lines up with the prompt. */
+.tool-pane-body .practice-problem-heading .practice-kind:first-child { margin-left: 0; }
+
+/* A rail tool opened with no set: pick the guide. */
+.tool-pane-picker { display: grid; gap: 12px; }
+.tool-pane-picker-line { margin: 0; color: var(--muted); font: 500 0.9375rem/1.5 var(--font-sans); }
+.tool-pane-picker-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.tool-pane-picker-row {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 14px; border: 0; border-radius: var(--r-row);
+  background: transparent; color: var(--ink); font: 600 0.9375rem/1.3 var(--font-sans); text-align: left; cursor: pointer;
+  transition: background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+.tool-pane-picker-row > .c-truncate { flex: 1 1 auto; min-width: 0; }
+.tool-pane-picker-meta { flex: none; color: var(--muted); font: 500 0.8125rem/1 var(--font-sans); font-variant-numeric: tabular-nums; }
+@media (hover: hover) { .tool-pane-picker-row:hover { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); } }
+.tool-pane-picker-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
+
+/* A reply's tool card: opens the pane, or moves focus to it; a 1.5px olive ring while its pane is open. */
+.tool-card {
+  display: flex; align-items: center; gap: 14px; box-sizing: border-box; width: 100%; max-width: 520px; margin: 4px 0;
+  padding: 12px 18px 12px 12px; border: 0; border-radius: var(--r-row); background: var(--glass-inner); box-shadow: var(--glass-inner-shadow);
+  color: var(--ink); text-align: left; cursor: pointer; font: inherit;
+  transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+.tool-card.is-open { box-shadow: var(--glass-inner-shadow), var(--tool-card-ring); }
+@media (hover: hover) {
+  .tool-card:hover { transform: var(--lift); box-shadow: var(--glass-inner-shadow), var(--lift-shadow); }
+  .tool-card.is-open:hover { box-shadow: var(--glass-inner-shadow), var(--tool-card-ring), var(--lift-shadow); }
+}
+.tool-card:active { transform: var(--press); }
+.tool-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.tool-card-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tool-card-title { font: 600 1.0625rem/1.3 var(--font-sans); }
+.tool-card-meta { color: var(--muted); font: 500 0.8125rem/1.4 var(--font-sans); font-variant-numeric: tabular-nums; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tool-pane-slot, .tool-pane, .tool-pane-bar > span, .chat-home.is-covered { transition: none !important; }
+  .tool-pane-slot:is([data-phase='enter'], [data-phase='exit']) .tool-pane { transform: none; }
+  .tool-card:hover, .tool-card:active, .tool-pane .tool-pane-btn:active { transform: none; }
+}
 
 /* Wide screens (VISUAL-POLISH V1.3): from 1600px the empty home grows into the space, the headline to 48px
    and its column (headline, composer, suggestions) to 860px. A chat keeps its 760px column. */

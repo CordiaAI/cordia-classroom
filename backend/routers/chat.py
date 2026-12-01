@@ -76,6 +76,18 @@ PAGES = {
     "assistant": ("/assistant", "Assistant"),
 }
 GUIDE_TABS = {"flashcards": "/flashcards/study?guideId={id}", "quiz": "/quiz/{id}", "practice": "/practice/{id}"}
+WEEK_LINK = {"href": "/week", "label": "Plan my week"}
+
+
+def _pane(tool: str, guide: Optional[dict] = None) -> dict:
+    """The study tool a reply opens, which the web chat shows in a pane beside the conversation
+    (ChatResponse.pane): learn, flashcards, quiz, practice, outline (a guide opened with no tab) or week,
+    with the guide it opens on and that guide's title and class for the pane's header. The reply's link
+    stays as it was, so a client without panes opens the tool's page as before."""
+    pane = {"tool": tool}
+    if guide:
+        pane.update({"guide_id": guide["id"], "title": guide.get("title") or "Untitled guide", "class_id": guide.get("folder_id")})
+    return pane
 
 
 # "Don't…", "please don't…", "let's not…": nothing to do in the app.
@@ -83,14 +95,24 @@ SAYS_NOT = re.compile(r"^\s*+(?:(?:ok(?:ay)?|so|and|no|please)[,!.]?\s++)*+(?:do
                       re.IGNORECASE)
 
 
-def _asks_for_app_action(question: str) -> bool:
+def _is_request(question: str) -> bool:
     # A question ("open Learn for the art history guide?") asks about the app, not for an action in it, unless
     # it's a polite request ("can you open my Biology class?"); neither does a "don't".
     if QUESTION_START.search(question) or SAYS_NOT.search(question):
         return False
-    if question.rstrip().endswith("?") and not study_helper.POLITE_START.search(question):
-        return False
-    return bool(APP_ALWAYS.search(question) or (APP_VERB.search(question) and APP_NOUN.search(question)))
+    return not question.rstrip().endswith("?") or bool(study_helper.POLITE_START.search(question))
+
+
+def _asks_for_app_action(question: str) -> bool:
+    return _is_request(question) and bool(APP_ALWAYS.search(question) or (APP_VERB.search(question) and APP_NOUN.search(question)))
+
+
+# "Plan my week", "help me plan out my week", "open plan my week": the Plan my week tool (/week).
+PLAN_WEEK = re.compile(r"\bplan\s+(?:out\s+)?my\s+(?:whole\s+)?week\b", re.IGNORECASE)
+
+
+def _asks_to_plan_week(question: str) -> bool:
+    return _is_request(question) and bool(PLAN_WEEK.search(question))
 
 
 # "Make a diagram of the stages of mitosis", "visualize the water cycle", "can you draw a timeline of…".
@@ -293,6 +315,8 @@ def _create_guide(user_id: str, material: Material, class_id: Optional[str], fea
         answer=f"Created {saved['title']}{location}.",
         action="created_guide",
         guide={"id": saved["id"], "title": saved["title"], "folder_id": saved.get("folder_id")},
+        # New practice problems open on the Practice board beside the chat.
+        pane=_pane("practice", saved) if feature == "practice" else None,
         source=material.source,
     )
 
@@ -337,9 +361,11 @@ def _app_action(user_id: str, question: str, material: Material, authorization: 
         ), action="not_found")
 
     if action == "open":
+        pane = None
         if guide:
             tab = GUIDE_TABS.get(plan.get("tab"))
             link = {"href": tab.format(id=guide["id"]) if tab else f"/guide/{guide['id']}", "label": title(guide)}
+            pane = _pane(plan["tab"] if tab else "outline", guide)
         elif folder:
             link = class_link(folder)
         elif plan.get("page") in PAGES:
@@ -347,7 +373,7 @@ def _app_action(user_id: str, question: str, material: Material, authorization: 
             link = {"href": href, "label": label}
         else:
             return None
-        return ChatResponse(answer=f"Opening {link['label']}.", action="navigate", link=link)
+        return ChatResponse(answer=f"Opening {link['label']}.", action="navigate", link=link, pane=pane)
     if action == "move":
         guides.move_guide(guide["id"], guides.MoveGuideRequest(folder_id=folder["id"] if folder else None), authorization)
         if not folder:
@@ -524,6 +550,7 @@ def _make_learn(body: ChatRequest, user_id: str, question: str, material: Materi
         answer=f"Opening Learn for {title}. It starts with a short check-in quiz.",
         action="navigate",
         link={"href": study_helper.learn_href(guide["id"], when, today), "label": f"Learn for {title}"},
+        pane=_pane("learn", guide),
         guide={"id": guide["id"], "title": title, "folder_id": guide.get("folder_id")},
         source=material.source,
     )
@@ -667,6 +694,10 @@ def _reply(body: ChatRequest, user_id: str, question: str, material: Material, c
     helped = _study_helper(body, user_id, question, material, class_id, skill, turn)
     if helped:
         return helped
+    # "Plan my week": the Plan my week tool, beside the chat in the web app (the extension has no session and
+    # keeps its normal answer).
+    if turn and skill in {None, "explain", "plan"} and _asks_to_plan_week(question):
+        return ChatResponse(answer="Opening Plan my week.", action="navigate", link=WEEK_LINK, pane=_pane("week"))
     # "What's in my Notion page on X" / "quiz me on my Google Doc": the Tutor reads that app, if it's on for the Tutor.
     if skill in {None, "explain"} and not body.class_id:
         app = connectors.tutor_material(user_id, question)

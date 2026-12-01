@@ -7,6 +7,7 @@ import AssignmentSheet from '../components/AssignmentSheet';
 import { acceptWeek, getAnnouncements, getWeek, minutesLabel, scheduleNotice } from '../lib/studyPlans';
 import { deadlineCourse, deadlineTitle } from '../lib/formatters';
 import { walkthroughEvent } from '../lib/walkthrough';
+import { useToolPane } from '../lib/toolPaneContext';
 
 function dueLabel(value) {
   const date = new Date(value || '');
@@ -15,8 +16,11 @@ function dueLabel(value) {
 
 // The weekly review: what's due in the next 7 days and how much of it has study time, grades,
 // last week's planned vs. done, and the announcements digest. "Plan my week" schedules the picks.
+// Also the Plan my week tool in the chat's tool pane (lib/toolPaneContext.js), where the pane's header
+// names it and its close is the way back.
 export default function WeekPage() {
   const { ready } = useRequireAuth();
+  const pane = useToolPane();
   const [week, setWeek] = useState(null);
   const [news, setNews] = useState(null);
   const [picked, setPicked] = useState({});
@@ -54,10 +58,14 @@ export default function WeekPage() {
   return (
     <LoadGate ready={Boolean(week)}>
       <div className="c-page week">
-        <Link href="/dashboard" className="c-btn c-btn--quiet c-btn--sm week-back"><ChevronLeft size={18} strokeWidth={1.75} aria-hidden="true" />Dashboard</Link>
-        <header className="c-page-head">
-          <h1 className="c-title">Your week</h1>
-        </header>
+        {!pane && (
+          <>
+            <Link href="/dashboard" className="c-btn c-btn--quiet c-btn--sm week-back"><ChevronLeft size={18} strokeWidth={1.75} aria-hidden="true" />Dashboard</Link>
+            <header className="c-page-head">
+              <h1 className="c-title">Your week</h1>
+            </header>
+          </>
+        )}
 
         <section className="c-section" aria-labelledby="week-due">
           <h2 id="week-due" className="c-section-title">Due in the next 7 days</h2>
