@@ -269,9 +269,9 @@ class RouteTests(unittest.TestCase):
         # Side B: opening would need a generation (a notes-only guide): one button naming the build and the guide;
         # nothing is built until it is pressed; the press builds once and opens the tool in the pane.
         cases = [("set up Learn for it", "build_guide", "learn", "Make a Learn set from Pharm notes", f"/learn/"),
-                 ("make me flashcards for this", "build_guide", "flashcards", "Make flashcards from Pharm notes", "/flashcards/study?guideId="),
                  ("quiz me on this", "build_guide", "quiz", "Make a quiz from Pharm notes", "/quiz/"),
-                 ("give me practice problems on this", "practice", "practice", "Make practice problems from Pharm notes", None)]
+                 ("give me practice problems on this", "practice", "practice", "Make practice problems from Pharm notes", None),
+                 ("make me flashcards for this", "build_guide", "flashcards", "Make flashcards from Pharm notes", "/flashcards/study?guideId=")]
         for question, tool, opened, label, href in cases:
             with self.subTest(tool=opened):
                 before = self.guides()
@@ -300,6 +300,16 @@ class RouteTests(unittest.TestCase):
                     self.assertEqual(self.practice_model.call_count, 1)
                     self.assertEqual(again["pane"], body["pane"])
                     continue
+                if opened == "flashcards":
+                    # Built on that same guide (its study guide and cards), never a new one (round 4 part 2).
+                    self.assertEqual(self.guides(), before)
+                    self.assertTrue(self.row(guide)["flashcards"])
+                    self.assertEqual(body["pane"], {"tool": "flashcards", "guide_id": guide, "title": "Pharm notes", "class_id": "folder-9"})
+                    self.assertEqual(body["link"]["href"], f"/flashcards/study?guideId={guide}")
+                    with patch.dict(chat.GUIDE_KINDS, {"guide": ("Study Guide", "Study guide", MagicMock(side_effect=AssertionError("built twice")))}):
+                        again = self.in_session(label, MagicMock(), tool=tool, guide_id=guide, open_tool="flashcards")
+                    self.assertEqual((self.guides(), again["pane"]), (before, body["pane"]))
+                    continue
                 self.assertEqual(self.guides(), before + 1)
                 made = self.db.rows("study_guides")[-1]
                 self.assertEqual((made["source_guide_id"], made["user_id"], made["folder_id"]), (guide, ME, "folder-9"))
@@ -308,9 +318,9 @@ class RouteTests(unittest.TestCase):
                     self.assertTrue(body["link"]["href"].startswith(href + made["id"]), body["link"])
                 self.assertTrue(body["answer"].startswith(f"Making {chat.OPEN_MAKES[opened]} from Pharm notes. Starting now.\n\n"))
                 made["created_at"] = "2000-01-01T00:00:00+00:00"  # long ago: the next build is new
-        # A guide with questions but no cards, quiz or practice set: all four are offered.
-        body = self.in_session("make flashcards", MagicMock(return_value=ToolRequest("build_guide", {"topic": ""})), guide_id=CARDIO)
-        self.assertEqual(body["study_plan"]["actions"][0]["label"], "Make flashcards from Cardiac: Heart Failure")
+        # A guide with questions but no quiz or practice set: those are offered (its pairs are its flashcards).
+        body = self.in_session("quiz me", MagicMock(return_value=ToolRequest("build_guide", {"topic": ""})), guide_id=CARDIO)
+        self.assertEqual(body["study_plan"]["actions"][0]["label"], "Make a quiz from Cardiac: Heart Failure")
 
     def test_learn_or_quiz_pressed_on_a_guide_without_its_saved_quiz_makes_that_quiz_on_the_same_guide(self, *_):
         # Review F6b round 4, M2: CARDIO has its questions but no saved quiz. The button names the build and the guide;
@@ -342,8 +352,12 @@ class RouteTests(unittest.TestCase):
         self.assertFalse(chat.guide_opens(ME, PHARM, "learn"))
         for tool in ("learn", "quiz", "flashcards", "practice"):
             self.assertTrue(chat.guide_opens(ME, GUIDE, tool), tool)
-            # Questions without a saved quiz, cards or practice set: every tool would generate on open (round 4, M2).
+        # Questions without a saved quiz or practice set: those would generate on open (round 4, M2). Flashcards are the
+        # pairs themselves, made with no model call (round 4 part 2).
+        for tool in ("learn", "quiz", "practice"):
             self.assertFalse(chat.guide_opens(ME, CARDIO, tool), tool)
+        self.assertTrue(chat.guide_opens(ME, CARDIO, "flashcards"))
+        self.assertFalse(chat.guide_opens(ME, PHARM, "flashcards"))
         # Learn also needs the study guide its page would otherwise make (round 4, Low 5).
         self.row(GUIDE)["study_guide"] = ""
         self.assertFalse(chat.guide_opens(ME, GUIDE, "learn"))
@@ -388,7 +402,11 @@ class RouteTests(unittest.TestCase):
     def test_a_guide_switched_after_the_offer_builds_nothing(self, *_):
         button = self.offered("make me flashcards for this", guide_id=PHARM)
         body = self.refused(button, guide_id=CARDIO)
-        self.assertEqual(body["study_plan"]["actions"][0]["label"], "Make flashcards from Cardiac: Heart Failure")
+        # CARDIO's pairs are its flashcards: they open there at once, and nothing is built.
+        self.assertEqual((body["action"], body["pane"]["tool"], body["pane"]["guide_id"]), ("navigate", "flashcards", CARDIO))
+        button = self.offered("quiz me", guide_id=PHARM)
+        body = self.refused(button, guide_id=CARDIO)
+        self.assertEqual(body["study_plan"]["actions"][0]["label"], "Make a quiz from Cardiac: Heart Failure")
         self.assertEqual(body["study_plan"]["actions"][0]["material"]["id"], CARDIO)
         practice_button = self.offered("practice problems please", tool="practice", guide_id=PHARM)
         self.refused(practice_button, guide_id=CARDIO)
@@ -412,6 +430,94 @@ class RouteTests(unittest.TestCase):
         self.row(self.db.rows("study_guides")[-1]["id"])["created_at"] = "2099-01-01T00:00:00+00:00"  # just now
         self.in_session(button["prompt"], MagicMock(), tool=button["tool"], material_hash=button["material"]["hash"], note_id=NOTE)
         self.assertEqual(self.guides(), before + 1)
+
+    # ---- round 4 part 2 (Jude): practice from a note, file or page; flashcards from a guide's pairs; old buttons ----
+
+    def test_practice_pressed_from_a_note_a_file_or_a_page_opens_its_board_ready_after_one_generation(self, *_):
+        pages = {"note": {"note_id": NOTE},
+                 "file": {"content": "Chapter A covers mitosis. " * 5, "context_title": "chapter-A.txt"},
+                 "page": {"content": "Moles count particles. " * 5, "context_title": "Chem 101 Week 3", "context_url": "https://lms.example/chem/3"}}
+        for name, selected in pages.items():
+            with self.subTest(material=name):
+                self.practice_model.reset_mock()
+                button = self.offered("give me practice problems", tool="practice", **selected)
+                before = self.guides()
+                body = self.in_session(button["prompt"], MagicMock(side_effect=AssertionError("no model")), tool="practice",
+                                       material_hash=button["material"]["hash"], **selected)
+                self.assertEqual(self.guides(), before + 1)
+                made = self.db.rows("study_guides")[-1]
+                self.assertEqual(body["pane"], {"tool": "practice", "guide_id": made["id"], "title": made["title"], "class_id": None})
+                self.assertTrue(chat.guide_opens(ME, made["id"], "practice"), "the board opens ready, with no Generate step")
+                self.assertEqual(self.practice_model.call_count, 1, "one generation")
+                made["created_at"] = "2099-01-01T00:00:00+00:00"  # just now (the database sets it; the fake doesn't)
+                # Pressed again (a second tab): it opens; nothing more is built or spent.
+                again = self.in_session(button["prompt"], MagicMock(), tool="practice", material_hash=button["material"]["hash"], **selected)
+                self.assertEqual((self.guides(), self.practice_model.call_count), (before + 1, 1))
+                self.assertEqual(again["pane"], body["pane"])
+                made["created_at"] = "2000-01-01T00:00:00+00:00"  # long ago: the next case builds anew
+
+    def test_practice_counts_once_and_a_failed_set_leaves_no_guide_behind(self, *_):
+        with patch("routers.practice.record") as counted:
+            button = self.offered("practice please", tool="practice", note_id=NOTE)
+            self.in_session(button["prompt"], MagicMock(), tool="practice", material_hash=button["material"]["hash"], note_id=NOTE)
+        self.assertEqual([call.args[1] for call in counted.call_args_list], ["practice"])
+        self.db.rows("study_guides")[-1]["created_at"] = "2000-01-01T00:00:00+00:00"
+        before = self.guides()
+        failing = {"problems": [{"prompt": "only one"}]}  # not a whole verified set: routers/practice answers 502
+        with patch("routers.practice.generate_verified_practice_set", return_value=failing):
+            body = self.in_session(button["prompt"], MagicMock(), tool="practice", material_hash=button["material"]["hash"], note_id=NOTE)
+            self.assertEqual(self.guides(), before, "no guide without its set")
+            self.assertEqual(body["action"], "build_failed")
+            self.assertIn("could not verify a complete 10-problem set", body["answer"])
+            self.in_session(button["prompt"], MagicMock(), tool="practice", material_hash=button["material"]["hash"], note_id=NOTE)
+            self.assertEqual(self.guides(), before, "a retry that fails again leaves none either")
+        self.in_session(button["prompt"], MagicMock(), tool="practice", material_hash=button["material"]["hash"], note_id=NOTE)
+        self.assertEqual(self.guides(), before + 1, "a retry that works makes exactly one")
+
+    def test_flashcards_on_a_guide_with_pairs_open_at_once_with_no_model_call_and_no_usage(self, _auth, _require, record, *_):
+        self.assertNotIn("flashcards", self.row(CARDIO))
+        with patch("routers.chat._create_guide", side_effect=AssertionError("built")), \
+             patch("services.llm.get_openai_client", side_effect=AssertionError("a model call")), \
+             patch("routers.chat.generate_study_guide", side_effect=AssertionError("a model call")):
+            body = self.in_session("make me flashcards for this", MagicMock(return_value=ToolRequest("build_guide", {"topic": ""})), guide_id=CARDIO)
+        self.assertEqual((body["action"], body["pane"]["tool"], body["pane"]["guide_id"]), ("navigate", "flashcards", CARDIO))
+        self.assertIsNone(body.get("study_plan"))
+        self.assertEqual(record.call_count, 0, "nothing recorded")
+        self.assertEqual(self.row(CARDIO)["flashcards"], [{"front": "What does digoxin do?", "back": "It slows and strengthens the heartbeat."}])
+        self.assertEqual(self.guides(), 4)
+
+    def test_an_old_build_button_with_no_material_identity_builds_nothing_and_offers_again(self, *_):
+        # A button saved before round 4 ({kind, label, prompt, tool}, no material): its press comes with no hash.
+        for selected, expected in (({"note_id": NOTE}, "offer_tool"), ({}, "needs_material")):
+            with self.subTest(selected=list(selected)):
+                before = self.guides()
+                model = MagicMock(side_effect=AssertionError("no model"))
+                with patch("routers.chat._create_guide", side_effect=AssertionError("built")):
+                    body = self.in_session("Build the Learn set", model, tool="build_guide", material_hash=None, **selected)
+                self.assertEqual(self.guides(), before)
+                model.assert_not_called()
+                self.assertEqual(body["action"], expected)
+                self.assertTrue(body["answer"].startswith("What's selected changed since that button, so I made nothing. "))
+                if expected == "offer_tool":
+                    self.assertEqual(body["study_plan"]["actions"][0]["material"]["key"], "note")
+                    self.assertTrue(body["study_plan"]["actions"][0]["material"]["hash"])
+                else:
+                    self.assertIsNone(body.get("study_plan"))
+
+    def test_a_press_shaped_like_the_extensions_requests_builds_only_from_that_exact_page(self, *_):
+        # The side panel never sends a press (tests/test_extension_never_presses.py); if one ever comes shaped like its
+        # requests (no session, the page as content and context_title), it is held to the same rule.
+        page = {"history": [], "rich_text": True, "mode": "short", "context_title": "Chem 101 Week 3",
+                "content": "Moles count particles. " * 5, "context_url": "https://lms.example/chem/3"}
+        before = self.guides()
+        body = self.post("Make practice problems", MagicMock(), tool="practice", material_hash="0000000000000000", **page)
+        self.assertEqual(self.guides(), before)
+        self.assertEqual(body["action"], "needs_material")  # the side panel shows no button: the line alone
+        right = chat._picked(chat.Material(page["content"], {"type": "browser", "title": page["context_title"], "url": page["context_url"]}))
+        body = self.post("Make practice problems", MagicMock(), tool="practice", material_hash=right["hash"], **page)
+        self.assertEqual(self.guides(), before + 1)
+        made = self.db.rows("study_guides")[-1]
+        self.assertEqual((made["source_title"], made["notes"]), ("Chem 101 Week 3", page["content"]))
 
     # ---- a typed "open <tool> for <guide>" follows the same rule (review F6b round 4, L6) ----
 
@@ -446,8 +552,8 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(self.guides(), before + 1)
         made = self.db.rows("study_guides")[-1]
         self.assertEqual((made["source_id"], made["user_id"]), (NOTE, ME))
-        self.assertTrue(body["answer"].startswith("Making practice problems from Chem notes. Starting now.\n\nCreated Chem notes — Practice Problems"))
-        self.assertEqual(body["action"], "created_guide")
+        self.assertTrue(body["answer"].startswith("Making practice problems from Chem notes. Starting now.\n\nOpening Practice for Chem notes — Practice Problems"))
+        self.assertEqual(body["pane"]["guide_id"], made["id"])
 
     def test_with_nothing_selected_the_tutor_says_to_pick_a_guide_and_offers_no_button(self, *_):
         # No lookup: not a guide whose title names the topic, not the guide the model named, not the last plan's guide.
@@ -504,7 +610,8 @@ class RouteTests(unittest.TestCase):
         session = "11111111-1111-4111-8111-111111111111"
         turn = {"id": session, "run_id": "run-1", "active_skill": "explain", "conversation_version": 1,
                 "messages": [{"role": "user", "text": "Make practice problems from Class notes"}]}
-        with patch.dict(chat.GUIDE_KINDS, {"practice": ("Practice Problems", "Practice guide", build)}), \
+        board = {"problems": [{"prompt": str(n)} for n in range(10)]}
+        with patch("routers.practice.generate_verified_practice_set", side_effect=lambda *_a, **_k: build() and board), \
              patch("routers.chat.claim_tutor_turn", return_value=turn), \
              patch("routers.chat.complete_tutor_turn", side_effect=lambda _u, _t, response: {**turn, "messages": [*turn["messages"], response]}), \
              patch("routers.chat.public_tutor_session", side_effect=lambda row: {"id": row["id"], "messages": row["messages"]}):
@@ -512,7 +619,7 @@ class RouteTests(unittest.TestCase):
                              conversation_version=1, tool="practice", **self.attached("heart failure"))
         line = "Making practice problems from Class notes. Starting now."
         self.assertEqual(seen, [[line]])
-        self.assertTrue(body["answer"].startswith(f"{line}\n\nCreated Class notes — Practice Problems"))
+        self.assertTrue(body["answer"].startswith(f"{line}\n\nOpening Practice for Class notes — Practice Problems"))
 
     def test_a_learn_set_pressed_for_a_selected_guide_opens_learn_and_builds_nothing(self, *_):
         before = self.guides()
@@ -602,7 +709,10 @@ class RouteTests(unittest.TestCase):
                 self.planner.assert_not_called()
                 self.assertEqual(model.call_count, 1)
                 # CARDIO has questions but no saved quiz, cards or practice set: each is one button (round 4, M2).
-                what = ("flashcards" if "flashcards" in question.lower() else "a quiz" if "quiz" in question.lower() else "a Learn set")
+                if "flashcards" in question.lower():  # the pairs are its cards: Flashcards opens at once (round 4 part 2)
+                    self.assertEqual(body["pane"]["tool"], "flashcards")
+                    continue
+                what = "a quiz" if "quiz" in question.lower() else "a Learn set"
                 self.assertEqual(body["study_plan"]["actions"][0]["label"], f"Make {what} from Cardiac: Heart Failure")
         # Edits to the outline and app actions still go where they did.
         for question in ["fix the spelling of GihHub", "add a section on practice problems to my notes", "rewrite the practice section"]:

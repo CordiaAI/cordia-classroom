@@ -415,7 +415,12 @@ class TutorContractTests(unittest.TestCase):
         db = MagicMock()
         db.table.side_effect = lambda name: note_table if name == "smart_notes" else guide_table
 
-        with patch("routers.chat.get_supabase", return_value=db):
+        board = {"problems": [{"prompt": str(n)} for n in range(10)], "subject_area": "Computer science"}
+        # One press, one spend (review F6b round 4 part 2): the board's verified set is made from the note's text and
+        # saved with the new practice guide in the same insert.
+        with patch("routers.chat.get_supabase", return_value=db), patch("routers.practice.require"), patch("routers.practice.record"), \
+             patch("routers.practice.learning_guidance", return_value=""), \
+             patch("routers.practice.generate_verified_practice_set", return_value=board) as verified:
             response = self.client.post(
                 "/chat",
                 headers={"Authorization": "Bearer test"},
@@ -428,8 +433,11 @@ class TutorContractTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         model.assert_not_called()  # a press, never the model
         self.assertEqual(response.json()["source"], {"type": "smartnote", "id": note_id, "title": "Recursion Notes"})
-        self.assertNotIn("<h2>", generate.call_args.args[0])
+        self.assertNotIn("<h2>", verified.call_args.args[0])
+        generate.assert_not_called()
         payload = guide_table.insert.call_args.args[0]
+        self.assertEqual(len(payload["practice_state"]["problems"]), 10)
+        self.assertEqual(response.json()["pane"]["tool"], "practice")
         self.assertEqual(payload["folder_id"], "folder-2")
         self.assertEqual(payload["source_type"], "smartnote")
         self.assertEqual(payload["source_id"], note_id)

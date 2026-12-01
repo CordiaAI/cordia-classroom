@@ -420,6 +420,8 @@ def _app_action(user_id: str, question: str, material: Material, authorization: 
                     return tool_reply(request, material, turn, user_id, question, tool=plan["tab"])
                 return ChatResponse(answer=f"Pick {title(guide)} in the picker above, and I'll make {OPEN_MAKES[plan['tab']]} from it.",
                                     action="needs_material")
+            if plan.get("tab") == "flashcards":
+                cards_from_pairs(user_id, guide["id"])
             link = {"href": tab.format(id=guide["id"]) if tab else f"/guide/{guide['id']}", "label": title(guide)}
             pane = _pane(plan["tab"] if tab else "outline", guide)
         elif folder:
@@ -637,7 +639,8 @@ def guide_opens(user_id: str, guide_id: str, tool: str) -> bool:
     (routers/practice). False means opening would need a generation first."""
     row = _readiness(user_id, guide_id)
     if tool == "flashcards":
-        return bool(row.get("flashcards"))
+        # Its cards, or the question-and-answer pairs they are made from with no model call (Jude, F6b round 4 part 2).
+        return bool(row.get("flashcards")) or bool(_parse_qa_pairs(row.get("study_guide") or ""))
     if tool == "practice":
         problems = (row.get("practice_state") or {}).get("problems")
         return isinstance(problems, list) and len(problems) == PROBLEMS_PER_SET
@@ -646,8 +649,22 @@ def guide_opens(user_id: str, guide_id: str, tool: str) -> bool:
     return bool(row.get("quiz_questions"))
 
 
-def open_tool(tool: str, guide: dict, when: Optional[date], today: date, source: Optional[dict]) -> ChatResponse:
-    """Open a study tool on a guide: the reply's link (as before) and T6's pane beside the conversation."""
+def cards_from_pairs(user_id: str, guide_id: str) -> None:
+    """Flashcards opened on a guide that has question-and-answer pairs but no saved cards: the cards are those pairs,
+    saved on the caller's own row with no model call and no usage record, so the Flashcards page has them to show."""
+    row = _readiness(user_id, guide_id)
+    if row.get("flashcards"):
+        return
+    cards = [{"front": pair["question"], "back": pair["answer"]} for pair in _parse_qa_pairs(row.get("study_guide") or "")]
+    if cards:
+        get_supabase().table("study_guides").update({"flashcards": cards}).eq("id", guide_id).eq("user_id", user_id).execute()
+
+
+def open_tool(tool: str, guide: dict, when: Optional[date], today: date, source: Optional[dict], user_id: str = "") -> ChatResponse:
+    """Open a study tool on a guide: the reply's link (as before) and T6's pane beside the conversation. Flashcards
+    on a guide with only its pairs get their cards first (cards_from_pairs)."""
+    if tool == "flashcards" and user_id:
+        cards_from_pairs(user_id, guide["id"])
     if tool == "learn":
         return _open_learn(guide, when, today, source)
     title = guide.get("title") or "your guide"
@@ -688,7 +705,7 @@ def tool_reply(request: ToolRequest, material: Material, turn: Optional[dict], u
             # The test date the student gave, else the one this chat's last study plan has (never its guide).
             planned = (_last_plan(turn) or {}).get("test_date")
             when = study_helper.parse_test_date(question, today) or (date.fromisoformat(planned) if planned else None)
-            return open_tool(tool, material.guide, when, today, material.source)
+            return open_tool(tool, material.guide, when, today, material.source, user_id)
         label = f"Make {OPEN_MAKES[tool]} from {title}"
         if tool != "practice":
             button.update({"tool": "build_guide", "open": tool})
@@ -735,7 +752,7 @@ def _run_tool(body: ChatRequest, user_id: str, question: str, request: ToolReque
         guide = source.guide
         # Ready (a second press, another chat's press): it opens, nothing is built.
         if guide_opens(user_id, guide["id"], opens):
-            return open_tool(opens, guide, when, today, source.source)
+            return open_tool(opens, guide, when, today, source.source, user_id)
         # Practice on a guide: the board's own verified set of ten, saved on that guide (review F6b round 4, M3).
         if opens == "practice":
             _check_picked_class(user_id, body)
@@ -750,16 +767,68 @@ def _run_tool(body: ChatRequest, user_id: str, question: str, request: ToolReque
             quiz._load_quiz(get_supabase(), guide["id"], user_id)
             opened = open_tool(opens, guide, when, today, source.source)
             return opened.model_copy(update={"answer": f"{line}\n\n{opened.answer}"})
+        # Flashcards on a guide with no pairs at all (notes only): its study guide and cards, built once on that same
+        # guide, never a new one (Jude, F6b round 4 part 2).
+        if opens == "flashcards":
+            _check_picked_class(user_id, body)
+            return _build_on_guide(user_id, source, guide, line, when, today)
     _check_picked_class(user_id, body)
     # A double send or a second tab: the set made from this material moments ago opens instead (round 4, L4: any tool).
     recent = _recent_build(user_id, source, f"{source.title} — {GUIDE_KINDS[kind][0]}")
     if recent:
-        return open_tool(opens, recent, when, today, source.source)
+        return open_tool(opens, recent, when, today, source.source, user_id)
+    # Practice from a note, a file or a page: the practice guide and its board's verified set of ten, saved together in
+    # this one press (round 4 part 2).
+    if kind == "practice":
+        return _practice_from_material(user_id, source, class_id, line, when, today)
     made = _create_guide(user_id, source, class_id, kind, step=line)
     if kind == "guide" and turn:
         opened = open_tool(opens, made.guide, when, today, source.source)
         return opened.model_copy(update={"answer": f"{line}\n\n{opened.answer}"})
     return made.model_copy(update={"answer": f"{line}\n\n{made.answer}"})
+
+
+def _practice_from_material(user_id: str, source: Material, class_id: Optional[str], line: str, when: Optional[date],
+                            today: date) -> ChatResponse:
+    """One press, one spend: the board's verified set of ten (routers/practice._practice_set: require, generate,
+    verify, record "practice" once) is made first, then the practice guide is saved with it in one insert, so a failed
+    set leaves no guide behind and Practice opens ready. A failure is said in the reply; a retry builds again."""
+    tutor_status.note_step(line)
+    try:
+        board = practice._practice_set(user_id, source.content, source.title, None)
+    except HTTPException as error:
+        if error.status_code in {402, 403, 429}:  # a plan limit: the client shows the upgrade, as for any build
+            raise
+        return ChatResponse(answer=f"I couldn't make practice problems from {source.title}: {error.detail}", action="build_failed",
+                            source=source.source)
+    meta = source.source or {}
+    title = f"{source.title} — {GUIDE_KINDS['practice'][0]}"
+    payload = {
+        "user_id": user_id, "folder_id": class_id, "title": title, "notes": source.content, "study_guide": "", "flashcards": [],
+        "source_type": meta.get("type"), "source_title": source.title, "source_id": meta.get("id"),
+        "source_url": meta.get("url") or (source.guide or {}).get("source_url"),
+        "practice_state": {**board, "title": title, "progress": {}},
+    }
+    created = get_supabase().table("study_guides").insert(payload).execute()
+    if not created.data:
+        raise HTTPException(status_code=503, detail="Practice guide could not be saved")
+    saved = created.data[0]
+    opened = open_tool("practice", saved, when, today, source.source)
+    return opened.model_copy(update={"answer": f"{line}\n\n{opened.answer}"})
+
+
+def _build_on_guide(user_id: str, source: Material, guide: dict, line: str, when: Optional[date], today: date) -> ChatResponse:
+    """A study guide and its cards made from a notes-only guide's own notes and saved on that same guide (counted as one
+    guide build), then Flashcards opens on it."""
+    require(user_id, "guide")
+    tutor_status.note_step(line)
+    study_guide, cards = GUIDE_KINDS["guide"][2](user_id, source, "")
+    get_supabase().table("study_guides").update({"study_guide": study_guide, "flashcards": cards}) \
+        .eq("id", guide["id"]).eq("user_id", user_id).execute()
+    record(user_id, "guide")
+    start_quiz_warmup({**guide, "study_guide": study_guide}, user_id)
+    opened = open_tool("flashcards", guide, when, today, source.source)
+    return opened.model_copy(update={"answer": f"{line}\n\n{opened.answer}"})
 
 
 def _material_changed(body: ChatRequest, user_id: str, question: str, material: Material, turn: Optional[dict]) -> ChatResponse:
