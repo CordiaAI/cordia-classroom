@@ -851,7 +851,7 @@ def help_me_remember(guide_id: str, body: RememberRequest, authorization: str = 
     from services.adult_content import crude_allowed
     from services.memory_context import related_material
     require(user_id, "light")
-    answer = retain.concept_answer(question)
+    answer = retain.concept_answer(question)[:retain.ANSWER_MAX_CHARS]  # bounded before any search or check on it
     context = related_material(supabase, user_id, guide_id, question.get("question", ""), answer)
     result = memory_hook(question.get("question", ""), answer, styles, interests,
                          (body.previous or "").strip(), crude=crude_allowed(supabase, user_id), context=context)
@@ -879,7 +879,9 @@ def _checked_attempts(supabase, guide_id: str, user_id: str, attempts: list) -> 
     return checked
 
 
-@router.post("/{guide_id}/submit")
+# One request per finished session (a quiz takes minutes, and the app sends it once), so 30 a minute per
+# student is far above real use. It spends no AI, but each call re-checks up to 100 typed answers.
+@router.post("/{guide_id}/submit", dependencies=[Depends(ai_rate_limit(max_calls=30))])
 def submit_quiz(guide_id: str, submission: QuizSubmission, authorization: str = Header(default="")):
     """Save a finished session. The score is first-try credit; practice after a miss never lowers it."""
     require_uuid(guide_id, "guide ID")

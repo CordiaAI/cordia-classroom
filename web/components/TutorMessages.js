@@ -3,6 +3,8 @@ import NapkinVisual from './NapkinVisual';
 import TutorThinking from './TutorThinking';
 import AcademicInfinityMark from './AcademicInfinityMark';
 import StudyPlanActions from './StudyPlanActions';
+import { ToolCard } from './ToolPane';
+import { paneFromMessage, paneKey } from '../lib/toolPane.mjs';
 import { inlineParts, parseTutorAnswer } from '../lib/tutorFormat.mjs';
 import { speakableText } from '../lib/useTutorChat';
 
@@ -44,12 +46,16 @@ function TutorAnswer({ text }) {
 // The conversation: each message with its source, visual, Listen, evidence, the place it opened
 // and a delete to confirm, then "thinking" while the Tutor works and any error. Shared by the Tutor
 // panel (components/AIChatWidget.js) and the chat home (pages/home.js, with `avatar`: the Tutor's
-// mark beside each reply, DESIGN-SPEC 4.3). tutor: lib/useTutorChat.js.
+// mark beside each reply, DESIGN-SPEC 4.3). tutor: lib/useTutorChat.js. In a chat with the tool pane
+// (tutor.pane: { open, openKey, guides }), a reply that starts a study tool shows its tool card instead of
+// the plain link.
 export default function TutorMessages({ tutor, avatar = false }) {
   const { router, messages, canSpeak, speakingIndex, toggleSpeech, openSource, deleteFromTutor, busy, thinking, localError } = tutor;
   return (
     <>
-    {messages.map((message, index) => (
+    {messages.map((message, index) => {
+      const tool = tutor.pane && message.role !== 'user' ? paneFromMessage(message) : null;
+      return (
       <div key={`${index}-${message.role}`} className={`cordia-tutor-message ${message.role}${message.visual?.text ? ' has-visual' : ''}`}>
         {avatar && message.role !== 'user' && <span className="cordia-tutor-avatar" aria-hidden="true"><AcademicInfinityMark title="" /></span>}
         {message.source?.type === 'general' ? (
@@ -78,7 +84,10 @@ export default function TutorMessages({ tutor, avatar = false }) {
             {item.title || item.url}
           </button>
         ))}
-        {message.link ? (
+        {tool ? (
+          <ToolCard pane={tool} open={tutor.pane.openKey === paneKey(tool)} onOpen={tutor.pane.open}
+            guide={tool.guideId ? (tutor.pane.guides || []).find(item => String(item.id) === tool.guideId) : null} />
+        ) : message.link ? (
           <button type="button" className="cordia-tutor-guide-link" onClick={() => router.push(message.link.href)}>
             Open {message.link.label}
           </button>
@@ -93,7 +102,8 @@ export default function TutorMessages({ tutor, avatar = false }) {
           </button>
         )}
       </div>
-    ))}
+      );
+    })}
     {busy && messages.at(-1)?.role === 'user' && (
       <div className="cordia-tutor-message ai tutor-thinking">
         <TutorThinking steps={thinking?.steps} lines={thinking?.lines} avatar={avatar} />
