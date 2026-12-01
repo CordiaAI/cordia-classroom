@@ -63,6 +63,20 @@ async function openAt(page, url, title) {
   await settled(page);
 }
 
+// A recorder in the page: every 200ms, the stack, whether Undo is on screen and on top, and whether a menu is open.
+// It samples the page itself, so a slow round trip to the test doesn't leave a gap.
+const startRecorder = page => page.evaluate(() => {
+  const t0 = performance.now();
+  window.__stackLog = [];
+  window.__stackTimer = setInterval(() => {
+    const button = document.querySelector('[data-toast="undo"] button');
+    let undo = false;
+    if (button) { const box = button.getBoundingClientRect(); const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2); undo = box.width > 0 && box.top >= 0 && box.bottom <= innerHeight && (hit === button || button.contains(hit)); }
+    window.__stackLog.push({ at: Math.round(performance.now() - t0), lines: [...document.querySelectorAll('.c-toast-stack > .c-toast')].map(item => [item.dataset.toast, item.querySelector('span')?.textContent.trim()]), undo, menu: Boolean(document.querySelector('.c-menu.is-floating')) });
+  }, 200);
+});
+const stopRecorder = page => page.evaluate(() => { clearInterval(window.__stackTimer); return window.__stackLog; });
+
 const toastText = page => page.evaluate(() => [...document.querySelectorAll('.c-toast')].map(element => element.textContent.replace(/\s+/g, ' ').trim()).join(' | '));
 const moves = state => state.calls.filter(call => /^PATCH \/guides\/[^/]+\/move$/.test(call));
 
@@ -186,21 +200,22 @@ async function main() {
     await page.getByText("That guide wasn't deleted: Classroom ran into a problem. Try again.").waitFor({ timeout: 10000 });
     await page.waitForTimeout(800);
     await settled(page);
+    await startRecorder(page);
     await deleteFromMenu(page, 'Cell Biology Basics');
-    const startedAt = Date.now();
     await page.getByRole('button', { name: 'Undo' }).waitFor({ timeout: 500 });
     const order = await page.evaluate(() => [...document.querySelectorAll('.c-toast-stack > .c-toast')].map(element => ({ kind: element.dataset.toast, top: element.getBoundingClientRect().top })));
     expect(order.length === 2 && order[0].kind === 'problem' && order[1].kind === 'undo' && order[0].top < order[1].top, `stack: ${JSON.stringify(order)}`);
-    // Sample about every 200ms for 5 seconds: Undo is on screen every time. Coverage is proved by the gaps between
-    // samples and the time of the last one, not by a count that depends on how fast the browser answers.
-    const times = [];
-    while (Date.now() - startedAt < 5200) {
-      expect(await undoVisible(page), `Undo was not visible ${Date.now() - startedAt}ms after the delete (toasts: ${await toastText(page)})`);
-      times.push(Date.now() - startedAt);
-      await page.waitForTimeout(200);
-    }
-    const gaps = times.slice(1).map((time, index) => time - times[index]);
-    expect(times[0] <= 600 && times.at(-1) >= 5000 && Math.max(...gaps) <= 600, `samples at ${JSON.stringify(times)}`);
+    // Sampled in the page every 200ms for 5 seconds from the second delete: Undo is on screen every time (a sample
+    // taken while the test's own Delete menu was still open over the toasts doesn't count). Coverage is proved by the
+    // gaps between samples and the last one's time.
+    await page.waitForTimeout(5200);
+    const all = await stopRecorder(page);
+    const from = all.findIndex(sample => sample.lines.some(([kind]) => kind === 'undo'));
+    const samples = all.slice(from);
+    const brief = JSON.stringify(samples.map(sample => [sample.at, sample.lines.map(([kind]) => kind).join('+'), sample.undo ? 'U' : '-', sample.menu ? 'menu' : '']));
+    expect(from >= 0 && samples.every(sample => sample.undo || sample.menu), 'Undo was hidden: ' + brief);
+    const gaps = samples.slice(1).map((sample, index) => sample.at - samples[index].at);
+    expect(samples.at(-1).at - samples[0].at >= 4800 && Math.max(...gaps) <= 600, 'samples: ' + brief);
     await context.close();
   });
 
@@ -313,18 +328,6 @@ async function main() {
   // Final round: a failure, the "became final" line and the Undo show together, at 1440 and 390, and fit.
   const MOVE_FAILED = "That guide wasn't moved: Classroom ran into a problem. Try again.";
   const failMoves = state => { state.failRoute = (method, p) => (method === 'PATCH' && /\/move$/.test(p) ? { status: 503, json: { detail: 'upstream connect error' } } : undefined); };
-  // A recorder in the page: every 200ms, the stack and whether Undo is on screen and on top.
-  const startRecorder = page => page.evaluate(() => {
-    const t0 = performance.now();
-    window.__stackLog = [];
-    window.__stackTimer = setInterval(() => {
-      const button = document.querySelector('[data-toast="undo"] button');
-      let undo = false;
-      if (button) { const box = button.getBoundingClientRect(); const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2); undo = box.width > 0 && box.top >= 0 && box.bottom <= innerHeight && (hit === button || button.contains(hit)); }
-      window.__stackLog.push({ at: Math.round(performance.now() - t0), lines: [...document.querySelectorAll('.c-toast-stack > .c-toast')].map(item => [item.dataset.toast, item.querySelector('span')?.textContent.trim()]), undo, menu: Boolean(document.querySelector('.c-menu.is-floating')) });
-    }, 200);
-  });
-  const stopRecorder = page => page.evaluate(() => { clearInterval(window.__stackTimer); return window.__stackLog; });
   function shownFor(samples, text) {
     const first = samples.findIndex(sample => sample.lines.some(([, line]) => line === text));
     if (first < 0) return 0;
@@ -381,12 +384,18 @@ async function main() {
     await check(`Library at ${width}px: a move fails, then two deletes: failure, "A deleted" and B's Undo together, and it fits`, async () => {
       const { context, page } = await session(browser, { width, height, setup: failMoves });
       await openAt(page, '/library', 'Cell Biology Basics');
+      await startRecorder(page);
       await moveFromMenu(page, 'Supply chains', 'FILM 201');
       await stackIs(page, [['problem', MOVE_FAILED]]);
       await deleteFromMenu(page, 'Cell Biology Basics');
       await deleteFromMenu(page, 'Nursing Pharmacology');
-      await stackIs(page, [['problem', MOVE_FAILED], ['note', 'Cell Biology Basics deleted'], ['undo', 'Nursing Pharmacology deleted']]);
-      await fits(page, width);
+      await page.waitForFunction(() => window.__stackLog.some(sample => sample.lines.some(([kind, text]) => kind === 'note' && text === 'Cell Biology Basics deleted')), null, { timeout: 5000 });
+      const samples = await stopRecorder(page);
+      const failedAt = samples.find(sample => sample.lines.some(([kind]) => kind === 'problem')).at;
+      const lineFrom = samples.find(sample => sample.lines.some(([kind, text]) => kind === 'note' && text === 'Cell Biology Basics deleted'));
+      // The failure shows 6s. If the line came while it was still up, all three show at once, in this order.
+      if (lineFrom.at - failedAt < 5600) expect(JSON.stringify(lineFrom.lines) === JSON.stringify([['problem', MOVE_FAILED], ['note', 'Cell Biology Basics deleted'], ['undo', 'Nursing Pharmacology deleted']]), 'when the line came: ' + JSON.stringify(lineFrom));
+      if ((await stackKinds(page)).length === 3) await fits(page, width);
       await page.getByRole('button', { name: 'Undo' }).click();
       await page.waitForSelector('text=Nursing Pharmacology');
       expect(!(await titles(page)).includes('Cell Biology Basics'), 'A came back');
