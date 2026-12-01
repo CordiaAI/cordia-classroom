@@ -13,7 +13,7 @@ Pull request: MVP (T1 to T4 and the switch): https://github.com/CordiaAI/cordia-
 | T3 Chat home | merged, in `main` through #269 | 1 | a2d40cea91a1fe98b (Atlas) | MVP review: FINISHED, 0 High; full gate exit 0 at 15d8094 | eaaefc9 |
 | T4 Composer | merged, in `main` through #269; class-page default waits for T7 | 1 | a2d40cea91a1fe98b (Atlas) | MVP review: FINISHED, 0 High; full gate exit 0 at 15d8094 | eaaefc9 |
 | T5 Saved chats | MERGED: backend #271 (b3dd777) and #272; UI #273 (3dd18ab, at 23237e0 after one fix round: account-switch security fix, 4 Medium, Lows, Vercel threads). Backend deploy pending (held for the F6 hotfix #277) | 3 | backend: ad9f8deab6c48573d (Atlas). UI: a010277a44eebc40f, ab81869b2f4c23e31, fix a32a57b39968305c9 (Wren) | UI review: NOT FINISHED, 4 Medium, all addressed in the fix round (not re-reviewed) | on `main` |
-| T6 Tool pane | checking: draft PR (3d6575f); needs fly deploy for the pane action | 1 | | | |
+| T6 Tool pane | review FINISHED, ready to merge #298 (6cdcf388); needs fly deploy for the pane action | 4 | | | |
 | T7 Class page | checking: draft #296 (cf4d61b), F3 UI parts folded in | 2 | earlier: a5d08745f58e03e8d (Juno, Opus, cut off) | | not merged, no pull request |
 | T8 Every tool inside the shell | waiting | 0 | | | |
 | T9 Phone layout | waiting | 0 | | | |
@@ -24,6 +24,7 @@ States: waiting, building, checking, fixing, merged, blocked.
 
 ## Log
 
+- 2026-11-30: #298 (T6) round-3 check FINISHED at 6cdcf388 (toolbar fits at 320-390 with no sideways scroll, rim stays put under forced overflow, pane seam 0px, desktop layout identical; Lows: 5px padding at 320, flat scrolling-pane rim on the toolbar at all widths, test forces classic scrollbars). director-review set, marked ready. Ready to merge: #298 (needs fly deploy for the pane action; the web falls back to links until then). Unblocks T8 (with the floating Practice toolbar moved there).
 - 2026-11-30: #298 (T6) round-2 review NOT FINISHED but both stop-rule items pass (split from exactly 1100px in 16 runs; no Practice seam, 0-pixel diff). One new Medium from round 2: on the full Practice page at 390 the toolbar's rim and grain scroll with its 15px overflow. Small round 3 started (Sonnet, card T6-fix3).
 - 2026-11-30: #299 (F6b) round-2 review NOT FINISHED: every build now names its real source (literal stop-rule check not hit), but the same promise problem is back in a third form: 'focused on <topic>' over material that doesn't cover it, and the fallbacks (_guide_on prefix match, the last plan's guide) build from unrelated guides at once. Also: study-plan requests mentioning a quiz skip the plan, a named guide can resolve to a sibling (Chapter 3 -> 4). Director's call: same failure class a third time -> F6b STOPPED, brought to Jude.
 - 2026-11-30: #299 (F6b) round 2 pushed 0f2a48d (confirm line names the real source; _covers deleted; source order: named guide, selected material, _guide_on, last plan's guide, else ask; routing and claims fixes; eval guard). Fresh Opus re-review started.
@@ -271,6 +272,7 @@ Newest first. One entry per hand-off, check, verdict, fix request, merge or bloc
 
 ## For the final sweep (T11)
 
+- T6 leftovers: Practice segment padding 5px at 320px; toolbar uses the flat scrolling-pane rim on desktop too (could be limited to <=480px); segment buttons 38px tall on phones (<44px); sidebar fold is instant rather than on the pane's curve.
 - Calendar Agenda (from #284 check): at 1440 the next-exam card's date line wraps 'PM' when the readiness button loads (side column 336 vs 342px), pushing 'Needs study time' down 18px (Medium, predates the fix commit); button 'Make a review set' vs sheet 'Build review set'; Tutor pill covers 'Tomorrow' label at scroll top; purged Google event (404) retried every sync.
 Findings logged instead of blocking a merge, under fast mode. Clear each one or carry it into T11's batch.
 
