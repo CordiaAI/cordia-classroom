@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { FALLBACK_LINE, firstLine, LINE_MS, nextLine, pollSteps, requestStatusLines } from '../lib/tutorStatus.mjs';
+import { FALLBACK_LINE, firstLine, isConfirmLine, LINE_MS, nextLine, pollSteps, requestStatusLines } from '../lib/tutorStatus.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -282,4 +282,19 @@ test('apiFetch with quiet does not log a failed request; without it, it still do
     if (realWindow === undefined) delete globalThis.window;
     if (realStorage === undefined) delete globalThis.localStorage;
   }
+});
+
+test('a build\'s confirm line is shown whole on any width, its size copy too, so "Starting now." is never cut off (review F6b-2)', () => {
+  assert.equal(isConfirmLine('Making practice problems from Cardiac notes, focused on heart failure, digoxin and diuretics. Starting now.'), true);
+  assert.equal(isConfirmLine('Making a Learn set from Romantic poets lecture. Starting now.'), true);
+  assert.equal(isConfirmLine('Making practice problems from Week 7 notes, focused on heart failure, digoxin, beta… Starting now.'), true, 'a cut focus');
+  assert.equal(isConfirmLine('Reading Class notes'), false);
+  assert.equal(isConfirmLine('Making sense of the Krebs cycle'), false, 'a question\'s line is still kept to two lines');
+  const source = read('components/TutorThinking.js');
+  assert.match(source, /\.tutor-line-stack > span\.is-whole \{ display: block; -webkit-line-clamp: none; \}/);
+  for (const kind of ['tutor-line-size', 'tutor-line is-out', 'tutor-line ${view.n']) {
+    assert.ok(source.includes(`className={\`${kind}`) && source.split(`className={\`${kind}`)[1].split('}>')[0].includes('whole('), kind);
+  }
+  // The backend's step store keeps the whole line (routers/chat.confirm_line: 178 characters at most).
+  assert.match(readFileSync(new URL('../../backend/services/tutor_status.py', import.meta.url), 'utf8'), /MAX_STEP_CHARS = 180/);
 });

@@ -3,9 +3,11 @@ import Link from 'next/link';
 import { Hammer, Link2, Paperclip, Play } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import CordiaLoader, { useWorkingMark } from './CordiaLoader';
+import { pressKey, stillOffered } from '../lib/tutorPress.mjs';
 
 // The buttons under a Tutor study plan (backend services/study_helper.plan_reply): start the check-in
 // in Learn, ask the Tutor to build the Learn set, build an exam's review set from Canvas, or attach notes.
+// The Tutor's offer to make a set (backend routers/chat.py tool_reply) is one build button the same way.
 // The first button is the next step (primary); the rest are secondary. tutor: lib/useTutorChat.js.
 const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true };
 const ICONS = { checkin: Play, build: Hammer, canvas_review: Hammer, attach: Paperclip, link: Link2 };
@@ -45,10 +47,19 @@ export default function StudyPlanActions({ plan, tutor, latest }) {
   }
 
   function run(action) {
-    if (action.kind === 'build') window.dispatchEvent(new CustomEvent('cordia:tutor-prompt', { detail: { prompt: action.prompt, send: true } }));
+    // The build button names its tool, so it runs without asking the model (and still says what it is making). It
+    // also names the exact material it was offered for (lib/tutorPress.mjs): the press picks that guide or note again
+    // and sends the tool, the tool it opens once built (action.open) and the material's hash only while that material
+    // is still the one selected (lib/useTutorChat.js send).
+    const contextKey = pressKey(action.material);
+    if (action.kind === 'build') window.dispatchEvent(new CustomEvent('cordia:tutor-prompt', { detail: { prompt: action.prompt, send: true, tool: action.tool, ...(action.open ? { open: action.open } : {}), ...(action.material ? { material: action.material } : {}), ...(contextKey ? { contextKey } : {}) } }));
     if (action.kind === 'attach') tutor.fileRef.current?.click();
     if (action.kind === 'canvas_review') buildFromCanvas(action);
   }
+
+  // A build whose material is no longer selected (removed, swapped, renamed) can't be pressed; the line below says so.
+  const gone = action => action.kind === 'build' && !stillOffered(action.material, tutor);
+  const changed = latest && actions.some(gone);
 
   return (
     <div className="plan-actions">
@@ -65,24 +76,36 @@ export default function StudyPlanActions({ plan, tutor, latest }) {
           // The working button keeps its look (aria-disabled, ignored clicks) so its mark stays readable; the rest disable.
           const busy = working === action.kind;
           const showMark = marked && pressed.current === action.kind;
-          const off = !busy && (Boolean(working) || tutor.busy || (!latest && action.kind !== 'canvas_review'));
+          const off = !busy && (gone(action) || Boolean(working) || tutor.busy || (!latest && action.kind !== 'canvas_review'));
           return (
             <button key={action.kind + index} type="button" className={`c-btn c-btn--sm ${tone} plan-btn${busy ? ' is-busy' : ''}${showMark ? ' is-marked' : ''}`}
-              onClick={() => { if (!working && !marked) run(action); }} disabled={off} aria-disabled={busy || undefined} aria-busy={busy || undefined}>
+              onClick={() => { if (!working && !marked) run(action); }} disabled={off} aria-disabled={busy || undefined} aria-busy={busy || undefined} title={action.label}>
               <span className="plan-face">{body}</span>
               {(busy || showMark) && <span className="plan-spinner"><CordiaLoader size={18} label={`${action.label}: working`} /></span>}
             </button>
           );
         })}
       </div>
+      {changed && <p className="plan-changed">What's selected changed since this offer. Ask again to make it from what's selected now.</p>}
       {problem && <p className="plan-problem" role="alert">{problem}</p>}
       <style jsx>{`
         .plan-actions { display: grid; gap: var(--space-2); margin: var(--space-3) 0 0.625rem; }
-        .plan-row { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+        .plan-row { display: flex; flex-wrap: wrap; gap: var(--space-2); min-width: 0; }
         .plan-actions :global(.plan-btn.is-busy) { cursor: progress; }
-        .plan-actions :global(.plan-btn) { position: relative; padding: 0 var(--space-4); font-family: var(--font-sans); font-size: 0.875rem; }
-        /* Phones and touch screens: a 44px tap target. */
+        .plan-actions :global(.plan-btn) { position: relative; max-width: 100%; padding: 0 var(--space-4); font-family: var(--font-sans); font-size: 0.875rem; }
+        /* A long label (an offer names its material) stays on one line and ends in "…" where there is room for most of
+           it; the title attribute keeps the whole of it. */
+        .plan-face { min-width: 0; max-width: 100%; }
+        .plan-face :global(svg) { flex: none; }
+        .plan-face span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        /* Phones and touch screens: a 44px tap target. On a phone the label wraps onto as many lines as it needs (the reply
+           column is under 200px wide at 320px), so the material's whole name stays readable (review F6b round 4, L8). */
         @media (max-width: 767px), (pointer: coarse) { .plan-actions :global(.plan-btn) { height: 2.75rem !important; min-height: 2.75rem !important; } }
+        @media (max-width: 767px) {
+          .plan-actions :global(.plan-btn) { height: auto !important; padding-block: var(--space-2); text-align: start; border-radius: var(--r-input); }
+          .plan-face span { white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
+        }
+        .plan-changed { margin: 0; color: var(--muted); font: 500 0.8125rem/1.45 var(--font-sans); }
         .plan-face { display: inline-flex; align-items: center; gap: var(--space-2); }
         /* Pressed: disabled at once. After 300ms (is-marked) the mark replaces the label, which keeps its
            width, so nothing moves while it works. With reduced motion it shows without the fade. */

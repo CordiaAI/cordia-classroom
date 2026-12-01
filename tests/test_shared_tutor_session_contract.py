@@ -12,12 +12,15 @@ class SharedTutorSessionContractTests(unittest.TestCase):
         sys.path.insert(0, str(ROOT / "backend"))
         from services.tutor_sessions import TUTOR_SKILLS, infer_tutor_skill
 
-        self.assertEqual(infer_tutor_skill("Create practice questions from this guide"), "practice")
-        self.assertEqual(infer_tutor_skill("Build a study guide from this page"), "build_guide")
+        # F6b: asking for a guide, practice or flashcards is no longer a word match. It runs as Explain, and the
+        # Tutor model decides whether to call its build_guide or practice tool (routers/chat.py, services/llm.TUTOR_TOOLS).
+        self.assertEqual(infer_tutor_skill("Create practice questions from this guide"), "explain")
+        self.assertEqual(infer_tutor_skill("Build a study guide from this page"), "explain")
+        self.assertEqual(infer_tutor_skill("Make flashcards for the Baroque"), "explain")
         self.assertEqual(infer_tutor_skill("Find material for Exam 1 in Canvas"), "find_material")
         self.assertEqual(infer_tutor_skill("Explain why this answer is wrong"), "explain")
         self.assertEqual(infer_tutor_skill("Explain this study guide"), "explain")
-        self.assertEqual(infer_tutor_skill("Create a study guide from this"), "build_guide")
+        self.assertEqual(infer_tutor_skill("Create a study guide from this"), "explain")
         self.assertEqual(set(TUTOR_SKILLS), {
             "explain", "capture", "build_guide", "practice", "retain", "plan", "find_material", "edit_outline", "organize"
         })
