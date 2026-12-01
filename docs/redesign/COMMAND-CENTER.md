@@ -1,3 +1,5 @@
+Superseded by TUTOR.md (2026-12-01).
+
 # Tutor as command center (CC1 to CC4)
 
 From the cofounder via Jude, 2026-11-18. Queued after F6b, in this order. Opus for the Tutor logic and UI, Sonnet for data plumbing. Each phase is its own pull request with a preview link and a review (draft until the review passes). Lean rules apply.
