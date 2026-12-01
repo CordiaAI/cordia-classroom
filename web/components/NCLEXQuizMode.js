@@ -155,7 +155,7 @@ export default function NCLEXQuizMode({ questions, guideId, onComplete, resume =
 
   if (done && score) {
     return (
-      <div className="quiz-result">
+      <div className="quiz-result nclex-result">
         <div className="quiz-score">{score.score}%</div>
         <div className="quiz-score-label">NCLEX Practice Score</div>
         <div className="quiz-breakdown">{score.correct} out of {score.total} correct</div>
@@ -170,7 +170,7 @@ export default function NCLEXQuizMode({ questions, guideId, onComplete, resume =
         </div>
 
         {showSave && saveStatus !== 'saved' && (
-          <div style={{
+          <div className="nclex-save" style={{
             marginTop: 16, padding: 16, background: 'var(--bg-secondary)',
             border: '1px solid var(--border-default)', borderRadius: 10
           }}>
@@ -249,7 +249,7 @@ export default function NCLEXQuizMode({ questions, guideId, onComplete, resume =
       {isSata ? (
         <>
           {q.options.map((opt, i) => (
-            <label key={i} className={sataOptionClass(i)} onClick={() => !answered && toggleSata(i)}>
+            <label key={i} className={sataOptionClass(i)}>
               <input
                 type="checkbox"
                 checked={sataSelected.includes(i)}

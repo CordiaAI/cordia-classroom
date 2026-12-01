@@ -1402,7 +1402,7 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
 .practice-stage.is-floating > .practice-toolbar::before,
 .practice-stage.is-floating > .practice-toolbar::after { content: none; }
 .practice-stage.is-floating .practice-tools {
-  position: relative; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; width: max-content; height: var(--bar-h);
+  position: static; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; width: max-content; height: var(--bar-h);
   box-sizing: border-box; padding: 8px; border: 1px solid; border-color: var(--glass-rim-border); border-radius: 22px;
   background: var(--glass-sheen), var(--lg-grain), var(--glass-fill-strong);
   -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow);
@@ -1410,16 +1410,17 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
 .practice-stage.is-floating .practice-tools .c-seg button { width: 44px; min-width: 44px; height: 44px; padding: 0; }
 .practice-stage.is-floating .practice-tools > .c-icon-btn,
 .practice-stage.is-floating .practice-more { width: 44px; height: 44px; }
-.practice-stage.is-floating .practice-more-wrap { position: relative; display: inline-flex; }
+.practice-stage.is-floating .practice-more-wrap { position: static; display: inline-flex; }
 .practice-stage.is-floating .practice-tidy {
   flex: none; height: var(--bar-h); padding: 0 18px; border: 1px solid; border-color: var(--glass-rim-border); border-radius: 22px;
   background: var(--glass-sheen), var(--glass-fill-strong);
   -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow);
 }
-/* The popover: solid menu glass above the bar's More button, never wider than it needs. */
+/* The popover: solid menu glass above the bar. It is placed against the toolbar's frame (the board's width less
+   12px each side), so it never runs past the board, the card or the pane; its rows wrap to fit. */
 .practice-more-pop {
-  position: absolute; left: 0; bottom: calc(100% + 18px); z-index: 6; box-sizing: border-box;
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: max-content; max-width: min(440px, 80vw); padding: 12px;
+  position: absolute; left: 0; bottom: calc(100% + 10px); z-index: 6; box-sizing: border-box;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: max-content; max-width: min(440px, 100%); padding: 12px;
   border: 1px solid; border-color: var(--glass-rim-border); border-radius: 16px;
   background: var(--glass-sheen), var(--lg-fill-menu); box-shadow: var(--glass-shadow-edge), var(--shadow-float);
 }
@@ -1431,3 +1432,10 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
 @media (prefers-reduced-transparency: reduce) {
   .practice-stage.is-floating :is(.practice-tools, .practice-tidy) { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--surface-raised); }
 }
+
+/* NCLEX's results: the buttons and the save form wrap inside a phone's width (docs/redesign/PLAN.md T8). */
+.nclex-result { max-width: 100%; box-sizing: border-box; }
+.nclex-result .completion-actions { flex-wrap: wrap; }
+.nclex-save { box-sizing: border-box; max-width: 100%; }
+.nclex-save :is(input, select) { box-sizing: border-box; max-width: 100%; }
+.nclex-save > div { flex-wrap: wrap; }

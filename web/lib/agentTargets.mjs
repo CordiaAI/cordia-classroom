@@ -6,6 +6,10 @@
 // NEVER registered (item 8; the student's turn, the cursor only points and waits): the browser's permission
 // prompts, the recording consent, a delete confirm, a public share confirm, payment or upgrade, sign out,
 // account deletion. FORBIDDEN_WORDS below keeps such ids out of this list.
+//
+// Also never registered: Settings › Connectors' Connect buttons and "Get extension", which start an OAuth consent
+// or leave for the Chrome Web Store (components/ConnectorsSettings.js, the connectors panel of pages/settings.js);
+// web/tests/agent-targets.test.mjs asserts they carry no id.
 
 import { MORE_TOOLS, RAIL_TOOLS } from './shellTools.mjs';
 
@@ -102,6 +106,9 @@ export const AGENT_TARGETS = [
   { id: 'nclex.save-confirm', file: 'components/NCLEXQuizMode.js', what: 'Save: save' },
   { id: 'nclex.save-cancel', file: 'components/NCLEXQuizMode.js', what: 'Save: cancel' },
   { id: 'nclex.back-to-guide', file: 'components/NCLEXQuizMode.js', what: 'Back to guide after the score' },
+  { id: 'settings.tutor.hear', file: 'components/TutorSettings.js', what: 'Settings › Tutor: hear the chosen voice' },
+  { id: 'settings.explain-style', file: 'components/ExplanationPreference.js', what: 'Settings › Tutor: How should I explain things?' },
+  { id: 'settings.explain-style.save', file: 'components/ExplanationPreference.js', what: 'Settings › Tutor: save the explanation style' },
   { id: 'settings.make-it-yours', file: 'pages/settings.js', what: 'Make it yours' },
   { id: 'settings.privacy', file: 'pages/settings.js', what: 'Privacy settings: Open' },
   { id: 'settings.download-data', file: 'pages/settings.js', what: 'Download my data' },
@@ -121,6 +128,11 @@ export const AGENT_TARGET_PATTERNS = [
   { pattern: 'learn.choice:<n>', file: 'components/RetainCards.js', source: '`${prefix}.choice:${index}`', keys: ['0', '1', '2', '3'], what: 'Learn round: an answer choice (the cards name their controls by AgentTargetPrefix)' },
   { pattern: 'learn.sure:<level>', file: 'components/RetainCards.js', source: '`${prefix}.sure:${level.key}`', keys: ['sure', 'think', 'guess'], what: 'Learn round: how sure (Sure, Think so, Guess)' },
   { pattern: 'learn.next', file: 'components/RetainCards.js', source: "prefix + '.next'", keys: [''], what: 'Learn round: Next' },
+  { pattern: 'quiz.choice:<n>', file: 'components/QuizMode.js', source: '<AgentTargetPrefix.Provider value="quiz">', keys: ['0', '1', '2', '3'], what: 'Quiz in progress: an answer choice (RetainCards, named by the quiz prefix)' },
+  { pattern: 'quiz.sure:<level>', file: 'components/RetainCards.js', source: '`${prefix}.sure:${level.key}`', keys: ['sure', 'think', 'guess'], what: 'Quiz in progress: how sure' },
+  { pattern: 'quiz.next', file: 'components/RetainCards.js', source: "prefix + '.next'", keys: [''], what: 'Quiz in progress: Next' },
+  { pattern: 'settings.tutor.mode:<mode>', file: 'components/TutorSettings.js', source: "'settings.tutor.mode:' + (item.id || 'auto')", keys: ['auto', 'explain', 'practice', 'retain', 'plan'], what: 'Settings › Tutor: a Tutor mode' },
+  { pattern: 'settings.tutor.voice:<voice>', file: 'components/TutorSettings.js', source: "'settings.tutor.voice:' + item.id", keys: ['matilda', 'eric', 'alice', 'george'], what: 'Settings › Tutor: a voice' },
   { pattern: 'practice.symbol:<n>', file: 'components/PracticeWorkspace.js', source: "'practice.symbol:' + index", keys: ['0', '1', '2', '3', '4', '5', '6', '7', '8'], what: 'Practice: add a symbol (+ − × ÷ = √ π Σ →)' },
   { pattern: 'practice.colour:<token>', file: 'components/PracticeWorkspace.js', source: "'practice.colour:' + color.token.replace(/^--/, '')", what: 'Practice: a pen colour (draw-ink, draw-olive, …)' },
   { pattern: 'quiz.type:<type>', file: 'pages/quiz/[guideId].js', source: "'quiz.type:' + type", what: 'Quiz: a question type (no id while a Pro type is locked: that opens the upgrade)' },

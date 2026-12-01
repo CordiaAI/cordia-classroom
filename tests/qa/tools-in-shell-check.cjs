@@ -639,6 +639,185 @@ const shellState = page => page.evaluate(() => {
     });
   }
 
+  // ---------- Review fixes, round 2 ----------
+  // N1: every control in Practice's "More board tools" popover can be hit and clicked, on the page and in the pane.
+  async function popoverReach(s, scope) {
+    const root = scope === 'body' ? s.page : s.page.locator(scope);
+    await s.page.evaluate(sel => document.querySelector(sel).querySelector('.practice-tools').scrollIntoView({ block: 'center' }), scope);
+    await s.page.waitForTimeout(200);
+    await root.locator('[data-agent-target="practice.more"]').click();
+    await s.page.waitForSelector('.practice-more-pop');
+    const controls = await s.page.evaluate(() => [...document.querySelectorAll('.practice-more-pop :is(button, input)')].map(el => el.dataset.agentTarget));
+    const missed = [];
+    for (const id of controls) {
+      if (!(await s.page.$('.practice-more-pop'))) { await root.locator('[data-agent-target="practice.more"]').click(); await s.page.waitForSelector('.practice-more-pop'); }
+      const hit = await s.page.evaluate(target => {
+        const el = document.querySelector(`.practice-more-pop [data-agent-target="${target}"]`);
+        const b = el.getBoundingClientRect();
+        const x = b.left + b.width / 2, y = b.top + b.height / 2;
+        const at = document.elementFromPoint(x, y);
+        return { ok: Boolean(at && (at === el || el.contains(at))), x, y, at: at ? at.tagName + '.' + at.className : 'none' };
+      }, id);
+      if (!hit.ok) { missed.push(`${id} (hit ${hit.at})`); continue; }
+      const before = await s.page.evaluate(() => ({ tokens: document.querySelectorAll('.practice-token').length, pressed: [...document.querySelectorAll('.practice-more-pop [aria-pressed="true"]')].map(el => el.dataset.agentTarget) }));
+      let download = null;
+      if (id === 'practice.save') download = s.page.waitForEvent('download', { timeout: 5000 }).catch(() => null);
+      await s.page.mouse.click(hit.x, hit.y);
+      await s.page.waitForTimeout(150);
+      const after = await s.page.evaluate(() => ({ tokens: document.querySelectorAll('.practice-token').length, pressed: [...document.querySelectorAll('.practice-more-pop [aria-pressed="true"]')].map(el => el.dataset.agentTarget) }));
+      // A token tile takes focus; press Escape-free: click the More button area again only when the popover closed.
+      if (id.startsWith('practice.symbol')) { if (after.tokens !== before.tokens + 1) missed.push(`${id} (no token added)`); }
+      else if (id.startsWith('practice.colour')) { if (!after.pressed.includes(id)) missed.push(`${id} (not chosen)`); }
+      else if (id === 'practice.save') { if (!(await download)) missed.push(`${id} (no download)`); }
+    }
+    return { count: controls.length, missed };
+  }
+  for (const width of [768, 820, 900, 1100, 1180, 1440]) {
+    await check(`N1 Practice at ${width}px: every control in the popover is reachable and works`, async () => {
+      const s = await session(browser, { width, height: 900 });
+      await open(s.page, `/practice/${GUIDE}`);
+      await practiceReady(s.page);
+      expect(await s.page.$('.practice-stage.is-floating'), 'floating bar');
+      const r = await popoverReach(s, 'body');
+      if (!(await s.page.$('.practice-more-pop'))) await s.page.click('[data-agent-target="practice.more"]');
+      await shot(s.page, `fix2-popover-${width}`);
+      await s.context.close();
+      expect(r.count >= 20 && !r.missed.length, `${r.count} controls; missed: ${r.missed.join(', ')}`);
+    });
+  }
+  for (const [width, height] of [[1100, 800], [1280, 800], [1440, 900]]) {
+    await check(`N1 Practice in the pane at ${width}x${height}: every control in the popover is reachable and works`, async () => {
+      const s = await session(browser, { width, height, chat: true });
+      await s.page.goto(BASE + '/chat/' + LIVE);
+      await s.page.waitForSelector('.chat-home.is-chat .composer-box', { timeout: 60000 });
+      await s.page.waitForTimeout(800);
+      const composer = s.page.locator('.composer-box');
+      await composer.click(); await composer.fill('practice please'); await composer.press('Enter');
+      await s.page.waitForFunction(() => document.querySelector('.tool-pane-slot')?.dataset.phase === 'open', null, { timeout: 20000 });
+      await s.page.waitForSelector('.tool-pane .practice-board', { timeout: 20000 });
+      const generate = s.page.locator('.tool-pane [data-agent-target="practice.generate"]');
+      if (/Generate/.test(await generate.textContent())) await generate.click();
+      await s.page.waitForFunction(() => /Regenerate/.test(document.querySelector('.tool-pane [data-agent-target="practice.generate"]')?.textContent || ''), null, { timeout: 15000 });
+      await s.page.waitForTimeout(400);
+      expect(await s.page.$('.tool-pane .practice-stage.is-floating'), 'floating bar in the pane');
+      const r = await popoverReach(s, '.tool-pane');
+      if (!(await s.page.$('.practice-more-pop'))) await s.page.click('.tool-pane [data-agent-target="practice.more"]');
+      await shot(s.page, `fix2-popover-pane-${width}x${height}`);
+      await s.context.close();
+      expect(r.count >= 20 && !r.missed.length, `${r.count} controls; missed: ${r.missed.join(', ')}`);
+    });
+  }
+
+  // N2 and N4: NCLEX select-all toggles once per activation, works from the keyboard, and the results fit a phone.
+  async function nclexToSata(page) {
+    await page.goto(BASE + `/nclex/${NURSING}`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('[data-agent-target="nclex.choice:0"]', { timeout: 60000 });
+    await page.click('[data-agent-target="nclex.choice:0"]');
+    await page.click('[data-agent-target="nclex.next"]');
+    await page.waitForSelector('[data-agent-target="nclex.submit"]');
+  }
+  const sataChecked = page => page.evaluate(() => [...document.querySelectorAll('input[data-agent-target^="nclex.choice"]')].map(el => el.checked));
+  await check('N2 NCLEX select-all: Space, a click on the box, a click on the label text each toggle once', async () => {
+    const s = await session(browser);
+    await nclexToSata(s.page);
+    await s.page.focus('[data-agent-target="nclex.choice:0"]');
+    await s.page.keyboard.press('Space');
+    expect(String(await sataChecked(s.page)) === 'true,false,false,false', `Space: ${await sataChecked(s.page)}`);
+    await s.page.keyboard.press('Space');
+    expect(String(await sataChecked(s.page)) === 'false,false,false,false', `Space again: ${await sataChecked(s.page)}`);
+    await s.page.click('[data-agent-target="nclex.choice:1"]');
+    expect(String(await sataChecked(s.page)) === 'false,true,false,false', `click on the box: ${await sataChecked(s.page)}`);
+    const label = await s.page.locator('label.nclex-sata-checkbox').nth(2).boundingBox();
+    await s.page.mouse.click(label.x + label.width - 40, label.y + label.height / 2);
+    expect(String(await sataChecked(s.page)) === 'false,true,true,false', `click on the label text: ${await sataChecked(s.page)}`);
+    await s.context.close();
+  });
+  await check('N2 NCLEX: the whole quiz, select-all included, answers and submits with the keyboard alone', async () => {
+    const s = await session(browser);
+    await s.page.goto(BASE + `/nclex/${NURSING}`, { waitUntil: 'domcontentloaded' });
+    await s.page.waitForSelector('[data-agent-target="nclex.choice:0"]', { timeout: 60000 });
+    await s.page.focus('[data-agent-target="nclex.back"]');
+    const tabTo = async target => {
+      for (let i = 0; i < 30; i++) {
+        await s.page.keyboard.press('Tab');
+        if (await s.page.evaluate(t => document.activeElement?.dataset.agentTarget === t, target)) return;
+      }
+      throw new Error(`Tab never reached ${target}`);
+    };
+    await tabTo('nclex.choice:0'); await s.page.keyboard.press('Enter');
+    await tabTo('nclex.next'); await s.page.keyboard.press('Enter');
+    await s.page.waitForSelector('[data-agent-target="nclex.submit"]');
+    await s.page.focus('[data-agent-target="nclex.back"]');
+    for (const n of [0, 1, 2]) { await tabTo(`nclex.choice:${n}`); await s.page.keyboard.press('Space'); }
+    expect(String(await sataChecked(s.page)) === 'true,true,true,false', `picked ${await sataChecked(s.page)}`);
+    await tabTo('nclex.submit'); await s.page.keyboard.press('Enter');
+    await s.page.waitForSelector('.nclex-result', { timeout: 10000 });
+    const score = await s.page.textContent('.nclex-result .quiz-score');
+    await s.context.close();
+    expect(score.trim() === '100%', `score ${score}`);
+  });
+  for (const width of [390, 320]) {
+    await check(`N4 NCLEX results at ${width}px: no sideways scroll, every control inside the screen, with the save form open too`, async () => {
+      const s = await session(browser, { width, height: 844 });
+      await nclexToSata(s.page);
+      await s.page.click('[data-agent-target="nclex.choice:0"]');
+      await s.page.click('[data-agent-target="nclex.submit"]');
+      await s.page.waitForSelector('.nclex-result');
+      const fits = () => s.page.evaluate(() => ({
+        scrollW: document.documentElement.scrollWidth, width: window.innerWidth,
+        out: [...document.querySelectorAll('.nclex-result :is(button, input, select, a)')].filter(el => el.offsetParent).filter(el => { const b = el.getBoundingClientRect(); return b.left < 0 || b.right > window.innerWidth + 0.5; }).map(el => el.dataset.agentTarget || el.textContent.trim()),
+        score: document.querySelector('.nclex-result .quiz-score')?.textContent.trim(),
+      }));
+      const result = await fits();
+      await s.page.click('[data-agent-target="nclex.save-guide"]');
+      await s.page.waitForSelector('[data-agent-target="nclex.save-title"]');
+      const form = await fits();
+      await shot(s.page, `fix2-nclex-results-${width}`);
+      await s.context.close();
+      expect(result.score === '50%', `score ${result.score}`);
+      expect(result.scrollW <= result.width && !result.out.length, `results: ${result.scrollW}px wide, out: ${result.out.join(', ')}`);
+      expect(form.scrollW <= form.width && !form.out.length, `save form: ${form.scrollW}px wide, out: ${form.out.join(', ')}`);
+    });
+  }
+
+  // N3: Quiz in progress and Settings › Tutor: every control has an id; Connectors' Connect and Get extension have none.
+  await check('N3 Quiz in progress: every control has an id', async () => {
+    const s = await session(browser);
+    await open(s.page, `/quiz/${GUIDE}`);
+    await s.page.click('[data-agent-target="quiz.start"]');
+    await s.page.waitForSelector('[data-agent-target="quiz.choice:0"]', { timeout: 15000 });
+    let left = await untagged(s.page);
+    expect(!left.length, `no id: ${left.join(' | ')}`);
+    await s.page.click('[data-agent-target="quiz.choice:0"]');
+    await s.page.waitForTimeout(200);
+    left = await untagged(s.page);
+    await s.context.close();
+    expect(!left.length, `after a pick, no id: ${left.join(' | ')}`);
+  });
+  await check('N3 Settings › Tutor: every control has an id (modes, voices, the explanation style)', async () => {
+    const s = await session(browser);
+    await open(s.page, '/settings');
+    await s.page.click('[data-agent-target="settings.tab.tutor"]');
+    await s.page.waitForSelector('[data-agent-target="settings.explain-style"]');
+    await s.page.waitForTimeout(400);
+    const left = await untagged(s.page);
+    const ids = await s.page.evaluate(() => [...document.querySelectorAll('[data-agent-target^="settings.tutor."]')].map(el => el.dataset.agentTarget));
+    await s.context.close();
+    expect(!left.length, `no id: ${left.join(' | ')}`);
+    for (const id of ['settings.tutor.mode:auto', 'settings.tutor.mode:explain', 'settings.tutor.mode:practice', 'settings.tutor.mode:retain', 'settings.tutor.mode:plan', 'settings.tutor.voice:matilda', 'settings.tutor.voice:eric', 'settings.tutor.voice:alice', 'settings.tutor.voice:george']) expect(ids.includes(id), `${id} missing`);
+  });
+  await check('N3 Settings › Connectors: Connect and Get extension carry no id', async () => {
+    const s = await session(browser);
+    await open(s.page, '/settings');
+    await s.page.click('[data-agent-target="settings.tab.connectors"]');
+    await s.page.waitForSelector('#panel-connectors');
+    await s.page.waitForTimeout(800);
+    const tagged = await s.page.evaluate(() => [...document.querySelectorAll('#panel-connectors :is(button, a)')].filter(el => /^(Connect|Get extension|Add access token)$/.test(el.textContent.trim()) || /Connect/.test(el.textContent)).filter(el => el.closest('[data-agent-target]')).map(el => el.textContent.trim()));
+    const count = await s.page.evaluate(() => [...document.querySelectorAll('#panel-connectors :is(button, a)')].filter(el => /Connect|Get extension/.test(el.textContent)).length);
+    await s.context.close();
+    expect(count > 0 && !tagged.length, `${count} connect controls; tagged: ${tagged.join(', ')}`);
+  });
+
   await browser.close();
   const failed = results.filter(ok => !ok).length;
   console.log(`\n${results.length - failed} passed, ${failed} failed`);

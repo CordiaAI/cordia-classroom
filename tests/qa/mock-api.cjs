@@ -264,6 +264,12 @@ async function install(context, state) {
     // Feature announcements (backend /onboarding/features): the account is nursing when it has nursing material,
     // so NCLEX shows in Rail › More tools (lib/shellTools.mjs moreTools); the rule itself is the app's.
     if (path === '/onboarding/features') return json({ stored: false, features: {}, account: { plan: state.plan || 'free', nursing: state.guides.some(g => g.domain === 'nursing') } });
+    // NCLEX's score (backend /nclex/{id}/submit): counted from the answers sent.
+    if ((m = path.match(/^\/nclex\/([^/]+)\/submit$/))) {
+      const answers = Array.isArray(body.answers) ? body.answers : [];
+      const correct = answers.filter(item => item && item.is_correct).length;
+      return json({ score: answers.length ? Math.round((correct / answers.length) * 100) : 0, correct, total: answers.length });
+    }
     // NCLEX questions for a nursing guide (backend /nclex/{id}/generate): one multiple choice, one select-all.
     if ((m = path.match(/^\/nclex\/([^/]+)\/generate$/))) return json({ questions: [
       { type: 'mcq', stem: 'A client taking digoxin has a heart rate of 52. What should the nurse do first?', options: ['Hold the dose and notify the provider', 'Give the dose as ordered', 'Give half the dose', 'Recheck in four hours'], correct_indices: [0], rationale: 'A rate under 60 is a reason to hold digoxin and report it.' },

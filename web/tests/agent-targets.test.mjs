@@ -73,3 +73,11 @@ test('agent targets: nothing in Plan & billing or any upgrade path carries an id
   assert.ok(read('pages/quiz/[guideId].js').includes("locked ? undefined : 'quiz.type:' + type"), 'a locked Pro type has no id');
   assert.ok(read('components/LectureRecorder.js').includes("outOfMinutes || phase === 'asking' ? undefined : 'record.start'"), 'Record has no id while it upgrades or asks for the microphone');
 });
+
+// Settings › Connectors: Connect and Get extension start an OAuth consent or leave the app; they carry no id.
+test('agent targets: Connectors\' Connect buttons and Get extension carry no id', () => {
+  assert.ok(!read('components/ConnectorsSettings.js').includes('data-agent-target'));
+  const settings = read('pages/settings.js');
+  const panel = settings.slice(settings.indexOf("activeSection === 'connectors'"), settings.indexOf("activeSection === 'connectors'") + 2500);
+  assert.ok(panel.includes('Get extension') && !panel.includes('data-agent-target'));
+});
