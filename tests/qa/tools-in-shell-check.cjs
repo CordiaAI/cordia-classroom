@@ -150,7 +150,7 @@ const shellState = page => page.evaluate(() => {
   const browser = await chromium.launch();
   if (process.env.OFF) {
     // The new shell switched off (CORDIA_NEW_SHELL=off on the server): Practice's toolbar is today's, in main's order.
-    const MAIN_ORDER = ['Draw', 'Add +', 'Add −', 'Add ×', 'Add ÷', 'Add =', 'Add √', 'Add π', 'Add Σ', 'Add →', 'Add exponent', 'Add text tile', 'Tidy', 'Clear work', 'Ink'];
+    const MAIN_ORDER = ['Draw', 'Erase', 'Type', 'Add +', 'Add −', 'Add ×', 'Add ÷', 'Add =', 'Add √', 'Add π', 'Add Σ', 'Add →', 'Add exponent', 'Add text tile', 'Tidy', 'Clear work', 'Ink'];
     await check('M1 Practice (shell off): tab order through the toolbar equals main\'s (… Add text tile, Tidy, Clear work …)', async () => {
       const s = await session(browser);
       await s.page.goto(BASE + `/practice/${GUIDE}`, { waitUntil: 'domcontentloaded' });
@@ -283,15 +283,15 @@ const shellState = page => page.evaluate(() => {
     expect(!/^none none$/.test(ring), 'focused control shows a focus ring');
   });
 
-  await check('Practice: the tools float on the board, bottom left, with Tidy bottom right', async () => {
+  await check('Practice: the tools float in one row under the drawing area, bottom left, with Tidy bottom right', async () => {
     await open(page, `/practice/${GUIDE}`);
     const r = await page.evaluate(() => {
       const box = sel => document.querySelector(sel).getBoundingClientRect();
-      const board = box('.practice-board'), tools = box('.practice-tools'), tidy = box('[data-agent-target="practice.tidy"]');
-      return { board: [board.left, board.right, board.bottom], tools: [tools.left, tools.right, tools.bottom], tidy: [tidy.left, tidy.right, tidy.bottom, tidy.height] };
+      const board = box('.practice-board'), stage = box('.practice-stage'), tools = box('.practice-tools'), tidy = box('[data-agent-target="practice.tidy"]');
+      return { board: [board.left, board.right, board.bottom], stage: [stage.left, stage.right, stage.bottom], tools: [tools.left, tools.right, tools.top, tools.bottom, tools.height], tidy: [tidy.left, tidy.right, tidy.bottom, tidy.height] };
     });
-    expect(Math.abs(r.tools[0] - r.board[0] - 12) <= 2 && Math.abs(r.board[2] - r.tools[2] - 12) <= 2, `tools at ${r.tools} on board ${r.board}`);
-    expect(Math.abs(r.board[1] - r.tidy[1] - 12) <= 2 && Math.abs(r.board[2] - r.tidy[2] - 12) <= 2 && r.tidy[3] >= 44, `Tidy at ${r.tidy}`);
+    expect(Math.abs(r.tools[0] - r.stage[0] - 12) <= 2 && Math.abs(r.stage[2] - r.tools[3] - 12) <= 2 && r.tools[2] >= r.board[2] - 0.5 && r.tools[4] <= 64, `tools at ${r.tools} on ${r.stage}, board bottom ${r.board[2]}`);
+    expect(Math.abs(r.stage[1] - r.tidy[1] - 12) <= 2 && Math.abs(r.stage[2] - r.tidy[2] - 12) <= 2 && r.tidy[3] >= 44, `Tidy at ${r.tidy}`);
     expect(r.tools[1] < r.tidy[0], 'tools and Tidy do not overlap');
     await shot(page, 'practice-toolbar-1440');
   });
