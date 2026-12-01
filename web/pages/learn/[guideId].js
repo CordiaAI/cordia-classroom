@@ -662,7 +662,7 @@ export default function LearnPage() {
 
           <div className="learn-actions">
             {!allMastered || tally.fading > 0 ? (
-              <button type="button" className="c-btn c-btn--primary c-btn--lg" onClick={startRound} data-agent-target="learn.start">
+              <button type="button" className="c-btn c-btn--primary c-btn--lg" data-agent-target="learn.start" onClick={startRound}>
                 <Play {...ICON} />{checkin === 'pending' ? 'Start the check-in quiz' : tally.new === tally.total ? 'Start learning' : 'Next round'}
               </button>
             ) : null}
