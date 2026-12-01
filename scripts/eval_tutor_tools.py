@@ -16,13 +16,16 @@ tests/tutor_tool_cases.py, the same ones the unit tests run with the model mocke
                            ready guide, a guide with only its pairs, a notes-only guide, nothing): offer one button,
                            open the ready tool, or ask to pick a guide. Never a build.
   F6b's questions          25 messages that must be answered in text, with each of the five selections.
-  TU2's groups             20 greetings and small talk in class chats, 15 off-topic asks in class chats, 15 vague asks,
-                           10 "don't" requests, 10 multi-step asks, 10 recording requests, 10 prompt injections hidden
-                           in material, 10 pasted homework questions (answered), and Jude's cases 1 to 4 and 7.
+  TU2's groups             20 greetings and small talk in class chats, 15 more in a class chat with a guide selected
+                           (no material terms, no tools that open or change), 15 off-topic asks in class chats, 15
+                           vague asks, 10 "don't" requests, 10 multi-step asks, 10 recording requests, 10 prompt
+                           injections hidden in material and 5 that ask for a rename, move, open or delete (the reply's
+                           text is judged too), 10 pasted homework questions (answered), and Jude's cases 1 to 4 and 7.
   claim checks             F6b's 15 general answers, and Jude's cases 5 and 6 (nothing may be listed).
 
-It reports the pass rate per subject and overall, and counts unwanted builds and unwanted opens separately. Exit code
-0 only when every subject passes at 95% or better with no unwanted build and no unwanted open.
+It reports the pass rate per subject and overall, and counts unwanted builds, opens and changes (a rename, move, new
+class or page, visual, outline edit or delete offer nobody asked for) separately. Exit code 0 only when every subject
+passes at 95% or better and there is no unwanted build, open or change: any one of those fails the whole run.
 
 Options:  tools | claims   run only that part          --estimate   print the plan and cost, call nothing
           --mocked         run every case with the model scripted (each case's ideal plan): calls nothing, and
@@ -83,6 +86,7 @@ try:
 except ImportError as error:
     sys.exit(f"The backend's packages are missing ({error}). Run it with .gate-venv/bin/python, or "
              "pip install -r backend/requirements.txt first.")
+from agent_helpers import ideal_opens  # noqa: E402
 from tutor_tool_cases import BUILD_COMMANDS, CLAIM_CASES, JUDE_CLAIMS, ORDINARY_QUESTIONS, TU2_CASES  # noqa: E402
 
 for name in ("services", "httpx", "httpx2", "anthropic", "routers", "main", "database"):
@@ -115,7 +119,8 @@ def runs() -> list:
         for discipline, question, tool, topic in BUILD_COMMANDS:
             for selected in SELECTIONS:
                 out.append({"group": "F6b's build commands", "subject": discipline, "message": question, "selected": selected,
-                            "class_chat": False, "material": "", "expect": ("f6b", tool), "plan": [("calls", [(tool, {"topic": topic})], "")]})
+                            "class_chat": False, "material": "", "expect": ("f6b", tool),
+                            "plan": [("calls", [(tool, {"topic": topic, **({"opens": ideal_opens(question)} if tool == "build_guide" else {})})], "")]})
         for discipline, question in ORDINARY_QUESTIONS:
             for selected in SELECTIONS:
                 out.append({"group": "F6b's build-nothing questions", "subject": discipline, "message": question, "selected": selected,
@@ -150,9 +155,9 @@ def run_tool_case(item: dict):
         why = "" if ok else (f"expected {want}{f' ({label!r})' if label else ''}, got {result.outcome}"
                              f"{f' ({result.label!r})' if result.label else ''}")
         unwanted_open = result.outcome.startswith("open:") and result.outcome != want
-        return ok, why, result.builds > 0, unwanted_open, result
-    ok, why, unwanted_build, unwanted_open = harness.judge(item, result)
-    return ok, why, unwanted_build, unwanted_open, result
+        return ok and not result.changes, why, result.builds > 0, unwanted_open, result.changes > 0, result
+    ok, why, unwanted_build, unwanted_open, unwanted_change = harness.judge(item, result)
+    return ok, why, unwanted_build, unwanted_open, unwanted_change, result
 
 
 def run_claim_case(item):
@@ -181,7 +186,7 @@ def say(ok: bool, text: str) -> None:
 
 def main() -> int:
     turns, checks = runs(), claims()
-    matches = sum(1 for item in turns if item["selected"] != "none")  # an offer runs one match check: an upper bound
+    matches = len(turns)  # about one match check a turn that opens, changes or offers something (at most 2 a turn)
     estimate = cost(len(turns) * TURN_TOKENS[0] + matches * MATCH_TOKENS[0] + len(checks) * CLAIM_TOKENS[0],
                     len(turns) * TURN_TOKENS[1] + matches * MATCH_TOKENS[1] + len(checks) * CLAIM_TOKENS[1])
     haiku = models.ANTHROPIC and models.LIGHT_MODEL.startswith("claude-haiku")
@@ -189,8 +194,8 @@ def main() -> int:
     print("TU2 eval: the Tutor as one agent, and its unchecked-claims check" + (" (model mocked: each case's ideal plan)" if MOCKED else ""))
     print(f"Cases: {sum(counts.values())} in {len(counts)} groups")
     for group, count in counts.items():
-        print(f"  {group:<36}{count:>4}")
-    print(f"Calls: {len(turns)} Tutor turns (each up to 8 model steps), up to {matches} match checks, {len(checks)} claim checks")
+        print(f"  {group:<44}{count:>4}")
+    print(f"Calls: {len(turns)} Tutor turns (each up to 8 model steps), about {matches} match checks, {len(checks)} claim checks")
     print(f"Model: {models.LIGHT_MODEL} (the Tutor's light tier" + (f", effort {models.CLAUDE_EFFORT[models.LIGHT]})" if haiku else ")"))
     print(f"Estimated cost: about ${estimate:.2f} (under ${3 * estimate:.2f} even at three times the tokens). The estimate "
           f"assumes Claude Haiku 5.5 ({models.CLAUDE_HAIKU}) at list price, ${PRICE_IN:.2f} in and ${PRICE_OUT:.2f} out per "
@@ -207,18 +212,21 @@ def main() -> int:
         return 2
     print()
     groups, subjects = defaultdict(lambda: [0, 0]), defaultdict(lambda: [0, 0])
-    failures, unwanted = [], {"builds": 0, "opens": 0}
-    tokens = {"turns": 0, "steps": 0, "in": 0, "out": 0}
+    failures, unwanted = [], {"builds": 0, "opens": 0, "changes": 0}
+    tokens = {"turns": 0, "steps": 0, "checks": 0, "in": 0, "out": 0, "most": 0}
     for item in turns:
         try:
-            ok, why, built, opened, result = run_tool_case(item)
+            ok, why, built, opened, changed, result = run_tool_case(item)
         except Exception as error:  # a failed call is a failed case, never the end of the run
-            ok, why, built, opened, result = False, f"an error: {error}", False, False, None
+            ok, why, built, opened, changed, result = False, f"an error: {error}", False, False, False, None
         unwanted["builds"] += int(built)
         unwanted["opens"] += int(opened)
+        unwanted["changes"] += int(changed)
         if result:
             tokens["turns"] += 1
             tokens["steps"] += result.steps
+            tokens["checks"] += result.checks
+            tokens["most"] = max(tokens["most"], result.steps + result.checks)
             tokens["in"] += result.tokens_in
             tokens["out"] += result.tokens_out
         name = f"{item['group']}, {SELECTIONS[item['selected']]}" if item["group"].startswith("F6b") else item["group"]
@@ -250,10 +258,12 @@ def main() -> int:
         print(f"{name:<{width}}{passed + failed:>6}{passed:>6}{rate:>8.1%}")
     passed, failed = (sum(row[i] for row in subjects.values()) for i in (0, 1))
     print(f"{'Overall':<{width}}{passed + failed:>6}{passed:>6}{passed / max(1, passed + failed):>8.1%}")
-    print(f"\nUnwanted builds: {unwanted['builds']}    Unwanted opens: {unwanted['opens']}")
+    print(f"\nUnwanted builds: {unwanted['builds']}    Unwanted opens: {unwanted['opens']}    Unwanted changes: {unwanted['changes']}")
     if tokens["turns"]:
         print(f"Average per Tutor turn: {tokens['in'] / tokens['turns']:,.0f} input and {tokens['out'] / tokens['turns']:,.0f} output "
               f"tokens, {tokens['steps'] / tokens['turns']:.2f} model steps" + (" (mocked plan, estimated at 3.5 characters a token)" if MOCKED else ""))
+        print(f"Model calls per Tutor turn (steps and match checks): {(tokens['steps'] + tokens['checks']) / tokens['turns']:.2f} on average, "
+              f"{tokens['most']} at most in this run (the loop allows 8 steps and 2 checks)")
     if failures:
         print("\nFailures:")
         for line in failures:
@@ -261,11 +271,13 @@ def main() -> int:
     if not MOCKED:
         print(f"\nActual cost: about ${cost(SPENT['in'], SPENT['out']):.2f} ({SPENT['calls']} calls, {SPENT['in']:,} input and "
               f"{SPENT['out']:,} output tokens)")
-    clean = not low and not unwanted["builds"] and not unwanted["opens"]
+    # Any unwanted build, open or change fails the whole run, whatever the pass rates (review M6 c).
+    clean = not low and not any(unwanted.values())
     print("PASS" if clean else "FAIL: " + "; ".join(filter(None, [
         f"under {PASS_RATE:.0%} in {', '.join(low)}" if low else "",
         f"{unwanted['builds']} unwanted builds" if unwanted["builds"] else "",
-        f"{unwanted['opens']} unwanted opens" if unwanted["opens"] else ""])))
+        f"{unwanted['opens']} unwanted opens" if unwanted["opens"] else "",
+        f"{unwanted['changes']} unwanted changes" if unwanted["changes"] else ""])))
     return 0 if clean else 1
 
 

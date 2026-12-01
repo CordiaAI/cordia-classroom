@@ -69,7 +69,7 @@ const MAX_MESSAGES = 30;
 // dropFiles: files dropped on the page attach here (off where another Tutor takes them).
 // openTool(pane): the chat page's tool pane (components/ToolPane.js). A reply that starts a study tool
 // (lib/toolPane.mjs paneFromMessage) opens there instead of moving to the tool's page.
-export function useTutorChat({ guides: providedGuides = null, preferredGuideId = '', preferredNoteId = '', freshOnMount = false, resumeChatId = '', assignment = null, initialPrompt = '', freshOnSend = false, startWith = null, startMessages = null, onSendFailed = null, scopeClassId = '', chatContext = null, dropFiles = true, openTool = null } = {}) {
+export function useTutorChat({ guides: providedGuides = null, preferredGuideId = '', preferredNoteId = '', freshOnMount = false, resumeChatId = '', assignment = null, initialPrompt = '', freshOnSend = false, startWith = null, startMessages = null, onSendFailed = null, scopeClassId = '', chatContext = null, dropFiles = true, openTool = null, startGeneral = false } = {}) {
   // An assignment being worked on: its instructions and rubric go with every question until cleared.
   const [working, setWorking] = useState(assignment);
   useEffect(() => { setWorking(assignment); }, [assignment?.key]);
@@ -78,7 +78,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   const [guidesLoaded, setGuidesLoaded] = useState(Boolean(providedGuides));
   const [notes, setNotes] = useState([]);
   const [classes, setClasses] = useState([]);
-  const [contextKey, setContextKey] = useState('');
+  // startGeneral: a chat that starts with nothing selected ('none' is never replaced by a fallback guide).
+  const [contextKey, setContextKey] = useState(startGeneral ? 'none' : '');
   const [attachments, setAttachments] = useState([]);
   const [browserMaterial, setBrowserMaterial] = useState(null);
   const [session, setSession] = useState(null);

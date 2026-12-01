@@ -262,12 +262,15 @@ def _openai_agent_messages(system: list, messages: list) -> list:
 
 
 def agent_call(client, feature: str, *, system: list, messages: list, tools: list, model: Optional[str] = None,
-               max_tokens: Optional[int] = None, tool_choice: str = "auto") -> AgentStep:
+               max_tokens: Optional[int] = None, tool_choice: str = "auto", timeout: Optional[float] = None) -> AgentStep:
     """One step of a tool-use loop: the model answers in text, or calls tools (any number at once). system: up to
     four blocks, each cached on Claude (prompt caching), so a conversation's later steps and turns read them from the
     cache. tool_choice "none" keeps the tools in the request (earlier steps used them) but asks for text. Logged to
-    usage_events as `feature`, or tutor_tool_<name> when the step calls a tool."""
+    usage_events as `feature`, or tutor_tool_<name> when the step calls a tool. timeout: seconds for this call, which
+    is then tried at most twice (one retry), so a slow provider can't hold a turn for the client's default ten minutes."""
     model = model or models.model_for(feature)
+    if timeout:
+        client = client.with_options(max_retries=1)
     limit = max_tokens or models.FEATURES[feature].max_tokens
     if models.ANTHROPIC:
         role = models.FEATURES[feature].role
@@ -280,6 +283,7 @@ def agent_call(client, feature: str, *, system: list, messages: list, tools: lis
             **({"system": blocks} if blocks else {}),
             messages=claude_agent_turns(messages),
             **({"tools": claude_tools(tools), "tool_choice": {"type": tool_choice}} if tools else {}),
+            **({"timeout": timeout} if timeout else {}),
         ) as stream:
             message = stream.get_final_message()
         if message.stop_reason == "refusal":
@@ -300,7 +304,7 @@ def agent_call(client, feature: str, *, system: list, messages: list, tools: lis
         options = {"extra_body": extra} if extra else {}
         response = client.chat.completions.create(
             model=model, max_tokens=limit + (REASONING_HEADROOM if extra else 0), messages=_openai_agent_messages(system, messages),
-            **({"tools": tools, "tool_choice": tool_choice} if tools else {}), **options)
+            **({"tools": tools, "tool_choice": tool_choice} if tools else {}), **({"timeout": timeout} if timeout else {}), **options)
         reply = response.choices[0].message
         calls = [ToolCall(getattr(call, "id", "") or f"call-{index}", call.function.name, _json_arguments(call.function.arguments))
                  for index, call in enumerate(getattr(reply, "tool_calls", None) or [])]

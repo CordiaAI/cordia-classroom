@@ -50,6 +50,19 @@ class Scripted:
         return len(self.sent)
 
 
+def ideal_opens(question: str) -> str:
+    """What a model that reads the student well puts in build_guide's `opens` for these tests' plain requests (no
+    negations): flashcards or quiz when named and Learn isn't, else learn. Test data only: the server decides nothing
+    from words (review M2); tests that check negations ("no flashcards, quiz me") pass `opens` themselves."""
+    said = (question or "").lower()
+    if "learn" not in said:
+        if "flashcard" in said or "flash card" in said:
+            return "flashcards"
+        if "quiz" in said:
+            return "quiz"
+    return "learn"
+
+
 def answering(model):
     """An F6b-style model mock (returns an answer string or a ToolRequest) as the agent's model: its first step calls
     model(question=..., context=..., tools=...) and answers or calls that tool; any later step answers in text."""
@@ -59,7 +72,10 @@ def answering(model):
         question = next(m["content"] for m in reversed(messages) if m.get("role") == "user")
         result = model(question=question, context=system[1] if len(system) > 1 else "", tools=tools)
         if isinstance(result, ToolRequest):
-            return AgentStep("", [ToolCall(f"call-{result.name}", result.name, dict(result.arguments or {}))])
+            arguments = dict(result.arguments or {})
+            if result.name == "build_guide" and "opens" not in arguments:
+                arguments["opens"] = ideal_opens(question)
+            return AgentStep("", [ToolCall(f"call-{result.name}", result.name, arguments)])
         return text(str(result))
     return step
 

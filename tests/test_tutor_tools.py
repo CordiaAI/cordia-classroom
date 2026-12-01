@@ -421,9 +421,12 @@ class RouteTests(unittest.TestCase):
         self.row(GUIDE)["study_guide"] = ""
         self.assertFalse(chat.guide_opens(ME, GUIDE, "learn"))
         self.assertTrue(chat.guide_opens(ME, GUIDE, "quiz"))
-        self.assertEqual([chat.asked_tool("build_guide", text) for text in ("quiz me", "make flashcards", "a learn set with flashcards", "study set")],
-                         ["quiz", "flashcards", "learn", "learn"])
-        self.assertEqual(chat.asked_tool("practice", "quiz me"), "practice")
+        # Review M2: the model's `opens` decides, never the words: an unknown or missing value is Learn.
+        self.assertEqual([chat.asked_tool("build_guide", opens) for opens in ("quiz", "flashcards", "learn", None, "settings", ["quiz"])],
+                         ["quiz", "flashcards", "learn", "learn", "learn", "learn"])
+        self.assertEqual(chat.asked_tool("practice", "quiz"), "practice")
+        for name in ("FLASHCARD_WORD", "QUIZ_WORD", "LEARN_WORD"):
+            self.assertFalse(hasattr(chat, name), name)
 
     # ---- a press builds only from exactly what its button names (review F6b round 4, H1) ----
 

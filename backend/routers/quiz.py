@@ -909,6 +909,8 @@ def submit_quiz(guide_id: str, submission: QuizSubmission, authorization: str = 
         "metadata": {"feedback": submission.feedback},
     }).execute()
     attempt_id = (saved.data or [{}])[0].get("id")
+    from services.tutor_snapshot import forget
+    forget(user_id)  # the Tutor's snapshot reads quiz results (TU2 review L4)
 
     # Log study session
     supabase.table("study_sessions").insert({

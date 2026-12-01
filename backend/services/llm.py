@@ -1517,9 +1517,20 @@ OUTLINE_EDIT_RULES = (
 )
 
 
+# The Tutor's tools that call a model (TU2 review M3): a per-call timeout and one retry. An outline edit rewrites the
+# whole outline on the build tier, so it gets longer than the Tutor's 20-second steps.
+TUTOR_TOOL_TIMEOUT = 20
+OUTLINE_EDIT_TIMEOUT = 40
+
+
+def _tool_client():
+    client = get_openai_client()
+    return client.with_options(max_retries=1) if hasattr(client, "with_options") else client
+
+
 def edit_outline(outline: str, request: str, material: str = "") -> dict:
     """The guide's outline with the student's requested change: {"notes", "summary"}, or {}."""
-    client = get_openai_client()
+    client = _tool_client()
     response = chat(client, "outline_edit",
         messages=[
             {"role": "system", "content": OUTLINE_EDIT_RULES},
@@ -1529,6 +1540,7 @@ def edit_outline(outline: str, request: str, material: str = "") -> dict:
             )},
         ],
         response_format={"type": "json_object"},
+        timeout=OUTLINE_EDIT_TIMEOUT,
     )
     try:
         parsed = _loads_model_json(response.choices[0].message.content or "{}")
@@ -1556,12 +1568,13 @@ VISUAL_RULES = (
 
 def write_visual_text(request: str, material: str = "") -> dict:
     """{"title", "text"} for a visual the student described to the Tutor, or {} when none could be written."""
-    response = chat(get_openai_client(), "tutor_visual",
+    response = chat(_tool_client(), "tutor_visual",
         messages=[
             {"role": "system", "content": VISUAL_RULES},
             {"role": "user", "content": f"REQUEST:\n{request[:1500]}\n\nMATERIAL:\n{(material or '(none)')[:20000]}"},
         ],
         response_format={"type": "json_object"},
+        timeout=TUTOR_TOOL_TIMEOUT,
     )
     try:
         parsed = _loads_model_json(response.choices[0].message.content or "{}")

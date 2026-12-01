@@ -31,6 +31,7 @@ DROP_POINTS = 3.0  # a grade estimate that fell this many points over the last w
 SNAPSHOT_SECONDS = 120
 CALENDAR_SECONDS = 300  # a calendar link is a download: read it at most every 5 minutes per student
 CLIP = 140
+MAX_WORDS = 300
 
 _CACHE: dict = {}
 _CACHE_GUARD = threading.Lock()
@@ -381,6 +382,11 @@ def build_snapshot(user_id: str, today: date) -> str:
     _part(lines, "recent misses", lambda: _recent_lines(user_id, today))
     _part(lines, "sessions", lambda: _session_lines(user_id))
     _part(lines, "learning style", lambda: [f"Learning-style preference: {style}"] if (style := _style(user_id)) else [])
+    # About 300 words at most (review L4): the least urgent parts (the end) go first, never leaving a bare heading.
+    while lines and len(" ".join(lines).split()) > MAX_WORDS:
+        lines.pop()
+        while lines and lines[-1].endswith(":"):
+            lines.pop()
     return "\n".join(lines) if lines else "Nothing on record yet: no upcoming exams or deadlines, quiz results or study sessions."
 
 

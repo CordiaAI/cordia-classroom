@@ -444,23 +444,16 @@ def _picked(material: Material) -> Optional[dict]:
 # What the tool is called in a reply, and what the offer's button says it makes when the guide can't open it yet.
 OPEN_NAMES = {"learn": "Learn", "flashcards": "Flashcards", "quiz": "Quiz", "practice": "Practice"}
 OPEN_MAKES = {"learn": "a Learn set", "flashcards": "flashcards", "quiz": "a quiz", "practice": "practice problems"}
-FLASHCARD_WORD = re.compile(r"\bflash\s?cards?\b", re.IGNORECASE)
-QUIZ_WORD = re.compile(r"\bquiz(?:zes)?\b", re.IGNORECASE)
-LEARN_WORD = re.compile(r"\blearn\b", re.IGNORECASE)
 PROBLEMS_PER_SET = 10  # routers/practice.PROBLEMS_PER_SET: the practice board opens only a whole saved set
 
 
-def asked_tool(request_name: str, question: str) -> str:
-    """Which study tool the student asked for, once the model has called a tool: practice for its practice tool; for
-    build_guide, Flashcards or Quiz when the request names them (and not Learn), else Learn."""
+def asked_tool(request_name: str, opens) -> str:
+    """Which study tool the student asked for: practice for the practice tool; for build_guide, the tool the model said
+    the student wants (its `opens` argument: learn, flashcards or quiz), Learn when it named none (TU2 review M2: no
+    word pattern decides it)."""
     if request_name == "practice":
         return "practice"
-    if not LEARN_WORD.search(question or ""):
-        if FLASHCARD_WORD.search(question or ""):
-            return "flashcards"
-        if QUIZ_WORD.search(question or ""):
-            return "quiz"
-    return "learn"
+    return opens if isinstance(opens, str) and opens in {"learn", "flashcards", "quiz"} else "learn"
 
 
 def _readiness(user_id: str, guide_id: str) -> dict:
@@ -535,7 +528,7 @@ def tool_reply(request: ToolRequest, material: Material, turn: Optional[dict], u
     button = {"kind": "build", "tool": request.name, "material": picked}
     label = f"Make {what} from {title}"
     if material.guide:
-        tool = tool or asked_tool(request.name, question)
+        tool = tool or asked_tool(request.name, (request.arguments or {}).get("opens"))
         if guide_opens(user_id, material.guide["id"], tool):
             today = today or datetime.now(timezone.utc).date()
             # The test date the student gave, else the one this chat's last study plan has (never its guide).
@@ -879,12 +872,71 @@ def _choice(question: str, options: list) -> ChatResponse:
 
 
 def _new_chat_action(question: str) -> dict:
-    """"Continue in a new chat": the full Tutor page opens on a new general chat with the message in its box."""
-    return {"kind": "link", "label": NEW_CHAT_LABEL, "href": "/tutor?" + urlencode({"ask": question[:500]})}
+    """"Continue in a new chat": the full Tutor page opens on a new General chat, nothing selected (general=1, review L8),
+    with the message in its box."""
+    return {"kind": "link", "label": NEW_CHAT_LABEL, "href": "/tutor?" + urlencode({"ask": question[:500], "general": "1"})}
 
 
 def _text(value, limit: int = 200) -> str:
     return " ".join(str(value or "").split())[:limit]
+
+
+class Ambiguous(Exception):
+    """A name that matches two or more of the student's rows: nothing is picked for them (review M5)."""
+
+    def __init__(self, kind: str, names: list):
+        super().__init__(kind)
+        self.kind, self.names = kind, names
+
+
+NOT_ASKED = ("The student's own message didn't ask for that, so it was not done. Answer their message in text, and don't "
+             "say anything was opened or changed.")
+CHECK_FAILED = "I couldn't check that request just now, so I haven't done anything. Do you want me to go ahead?"
+CHECK_FAILED_YES = {"open_tool": "Yes, open it", "open_guide": "Yes, open it", "open_class": "Yes, open it", "open_page": "Yes, open it",
+                    "open_plan_my_week": "Yes, open Plan my week", "open_record_lecture": "Yes, open Record lecture",
+                    "move_guide": "Yes, move it", "rename_guide": "Yes, rename it", "rename_class": "Yes, rename it",
+                    "delete_guide": "Yes, delete it", "make_visual": "Yes, draw it", "edit_outline": "Yes, change the outline",
+                    "create_class": "Yes, make the class", "new_note": "Yes, make the page", "study_plan": "Yes, make a plan"}
+ARGUMENT_CHARS = 500
+MAX_CHECKS = 2  # match checks a turn: a turn makes at most 8 steps + 2 checks + 1 tool's own model call
+SCHEMAS = {tool["function"]["name"]: tool["function"]["parameters"] for tool in tutor_agent.TOOLS}
+
+
+def tool_arguments(name: str, raw) -> dict:
+    """The model's arguments for a tool, checked against its schema (review M4): a wrong type, a missing required one,
+    an unknown enum value or an over-long text raises ValueError with what was wrong; unknown keys are dropped."""
+    schema = SCHEMAS.get(name, {"properties": {}})
+    if not isinstance(raw, dict):
+        raise ValueError(f"{name}: the arguments must be an object.")
+    args = {}
+    for key, spec in (schema.get("properties") or {}).items():
+        if key not in raw or raw[key] is None:
+            continue
+        value, kind = raw[key], spec.get("type")
+        if kind == "string":
+            if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+                raise ValueError(f"{name}: {key} must be text.")
+            value = str(value)
+            if len(value) > ARGUMENT_CHARS:
+                raise ValueError(f"{name}: {key} is too long.")
+            if "enum" in spec and value not in spec["enum"]:
+                raise ValueError(f"{name}: {key} must be one of {', '.join(spec['enum'])}.")
+        elif kind == "integer":
+            if isinstance(value, bool):
+                raise ValueError(f"{name}: {key} must be a whole number.")
+            try:
+                value = int(value)
+            except (TypeError, ValueError):
+                raise ValueError(f"{name}: {key} must be a whole number.")
+        elif kind == "array":
+            if not isinstance(value, list) or not all(isinstance(item, (str, int, float)) and not isinstance(item, bool) for item in value):
+                raise ValueError(f"{name}: {key} must be a list of short texts.")
+            value = [str(item)[:ARGUMENT_CHARS] for item in value[:8]]
+        args[key] = value
+    missing = [key for key in schema.get("required") or [] if key not in args]
+    if missing:
+        raise ValueError(f"{name}: missing {', '.join(missing)}.")
+    return args
 
 
 class TurnTools:
@@ -901,12 +953,13 @@ class TurnTools:
         self._classes: Optional[list] = None
         self.sources: list = []
         self.mismatch = False
+        self._verdicts: dict = {}
 
     # -- the student's own guides and classes, and finding one by what the student or the model called it --
 
     def guides(self) -> list:
         if self._guides is None:
-            self._guides = get_supabase().table("study_guides").select("id,title,folder_id").eq("user_id", self.user_id) \
+            self._guides = get_supabase().table("study_guides").select("id,title,folder_id,updated_at").eq("user_id", self.user_id) \
                 .order("updated_at", desc=True).limit(300).execute().data or []
         return self._guides
 
@@ -915,31 +968,48 @@ class TurnTools:
             self._classes = get_supabase().table("folders").select("id,name").eq("user_id", self.user_id).limit(200).execute().data or []
         return self._classes
 
-    @staticmethod
-    def _find(rows: list, ref, field: str) -> Optional[dict]:
-        """The row the student means: its id, its exact name, or the one row whose name has every word they said
-        ("the pharm guide" finds "Pharmacology Unit 2"). Two or more such rows find none: an action never guesses."""
-        said = _text(ref)
+    def label(self, guide: dict) -> str:
+        """A guide as a choice names it: title, class and the day it was last changed (review M5)."""
+        names = {row["id"]: row.get("name") for row in self.classes()}
+        return f"{guide.get('title') or 'Untitled guide'} ({names.get(guide.get('folder_id')) or 'no class'}, updated {str(guide.get('updated_at') or '')[:10] or 'unknown'})"
+
+    def _matches(self, rows: list, ref, field: str) -> list:
+        """The rows the student may mean: by id, by exact name (every one with that name), by a choice's label (title,
+        class and date), or else every row whose name has all the words they said ("the pharm guide")."""
+        said = _text(ref, 300)
         wanted = said.casefold().strip(" .\"'“”")
         if not wanted:
-            return None
-        exact = next((row for row in rows if row["id"] == said or str(row.get(field) or "").strip().casefold() == wanted), None)
+            return []
+        by_id = [row for row in rows if row["id"] == said]
+        if by_id:
+            return by_id
+        exact = [row for row in rows if str(row.get(field) or "").strip().casefold() == wanted]
         if exact:
             return exact
+        labelled = re.fullmatch(r"(.{1,200}?) \((.{1,120}?), updated (\d{4}-\d{2}-\d{2}|unknown)\)", said)
+        if labelled and field == "title":
+            title, course, day = labelled.groups()
+            return [row for row in rows if str(row.get("title") or "").strip() == title.strip() and self.label(row) == said] or \
+                   [row for row in rows if str(row.get("title") or "").strip() == title.strip()]
         words = [word for word in re.findall(r"[\w']+", wanted) if word not in FILLER_WORDS]
         if not words:
-            return None
+            return []
         named = lambda row: re.findall(r"[\w']+", str(row.get(field) or "").casefold())
-        loose = [row for row in rows if all(any(part.startswith(word) for part in named(row)) for word in words)]
-        return loose[0] if len(loose) == 1 else None
+        return [row for row in rows if all(any(part.startswith(word) for part in named(row)) for word in words)]
+
+    def _one(self, rows: list, ref, field: str, kind: str) -> Optional[dict]:
+        found = self._matches(rows, ref, field)
+        if len(found) > 1:
+            raise Ambiguous(kind, [self.label(row) if kind == "guide" else (row.get("name") or "Untitled class") for row in found[:4]])
+        return found[0] if found else None
 
     def find_guide(self, ref) -> Optional[dict]:
         if _text(ref).casefold() in {"", "this", "it", "this guide", "the guide", "my guide", "selected"}:
             return self.material.guide
-        return self._find(self.guides(), ref, "title")
+        return self._one(self.guides(), ref, "title", "guide")
 
     def find_class(self, ref) -> Optional[dict]:
-        return self._find(self.classes(), ref, "name")
+        return self._one(self.classes(), ref, "name", "class")
 
     def _guide_or_404(self, ref) -> dict:
         guide = self.find_guide(ref)
@@ -958,26 +1028,76 @@ class TurnTools:
         planned = (_last_plan(self.turn) or {}).get("test_date")
         return study_helper.parse_test_date(self.question, self.today) or (date.fromisoformat(planned) if planned else None)
 
-    # -- the match check (item 7): before anything that creates something or costs a generation --
+    # -- the match check (item 7, review H1 and M1): before anything that opens, changes, creates or spends --
 
-    def checked(self, name: str, arguments: dict) -> Optional[ChatResponse]:
-        """None when the student's message asks for it; otherwise a choice question (logged, never counted)."""
-        if name not in tutor_agent.CREATES:
-            return None
-        verdict = tutor_agent.match_check(self.question, name, arguments)
+    def _earlier(self) -> tuple[str, str]:
+        """The student's message before this one and the Tutor's last reply (the student's and the Tutor's own words)."""
+        earlier = ((self.turn or {}).get("messages") or [])[:-1]
+        reply = next((str(m.get("text") or "") for m in reversed(earlier) if m.get("role") in {"ai", "assistant"}), "")
+        asked = next((str(m.get("text") or "") for m in reversed(earlier) if m.get("role") == "user"), "")
+        return asked, reply
+
+    def verdict(self, name: str, arguments: dict) -> dict:
+        """The match check for this turn's action, asked once per tool a turn and at most MAX_CHECKS times a turn (a
+        model that keeps reaching for more actions is not asked about again: they don't run)."""
+        if name not in self._verdicts and len(self._verdicts) >= MAX_CHECKS:
+            return {"match": False, "options": []}
+        if name not in self._verdicts:
+            asked, reply = self._earlier()
+            self._verdicts[name] = tutor_agent.match_check(self.question, name, arguments, asked, reply)
+        return self._verdicts[name]
+
+    def checked(self, name: str, arguments: dict, run):
+        """Runs the tool only when the student's own words ask for it. A mismatch: a choice question for something that
+        creates or spends, else the turn goes back to the model to answer in text. A check that failed: nothing that
+        opens, changes or spends runs; a build offer may still show (only its press builds)."""
+        if name not in tutor_agent.CHECKED:
+            return run()
+        verdict = self.verdict(name, arguments)
+        if verdict.get("error"):
+            if name in TOOL_KINDS:
+                reply = run()
+                if reply.action not in {"navigate"}:
+                    return reply
+            self.mismatch = True
+            return _choice(CHECK_FAILED, [CHECK_FAILED_YES.get(name, "Yes, go ahead"), "No, just answer my question"])
         if verdict["match"]:
-            return None
+            return run()
         self.mismatch = True
-        options = verdict["options"] if len(verdict["options"]) >= 2 else MISMATCH_OPTIONS[name]
-        return _choice(MISMATCH_QUESTION, options)
+        if name in tutor_agent.CREATES:
+            options = verdict["options"] if len(verdict["options"]) >= 2 else MISMATCH_OPTIONS[name]
+            return _choice(MISMATCH_QUESTION, options)
+        return tutor_agent.Continue(NOT_ASKED)
 
-    # -- the dispatcher the loop calls --
+    # -- the dispatcher the loop calls: arguments checked first, and no tool error ever reaches the student as one --
 
     def execute(self, call, text: str = ""):
         handler = getattr(self, f"tool_{call.name}", None)
+        reading = tutor_agent.KINDS.get(call.name) == tutor_agent.READ
         if handler is None:
             raise HTTPException(status_code=400, detail=f"There is no tool called {call.name}.")
-        return handler(call.arguments if isinstance(call.arguments, dict) else {}, text)
+        try:
+            args = tool_arguments(call.name, call.arguments)
+        except ValueError as problem:
+            if reading:
+                raise HTTPException(status_code=422, detail=str(problem))
+            return tutor_agent.Continue(f"{problem} Call it again with valid arguments, or answer in text.")
+        if reading:
+            try:
+                return handler(args, text)
+            except Ambiguous as many:
+                raise HTTPException(status_code=409, detail=f"More than one {many.kind} matches: {'; '.join(many.names)}. Ask which one.")
+        try:
+            return self.checked(call.name, args, lambda: handler(args, text))
+        except Ambiguous as many:
+            return _choice(f"Which {many.kind} do you mean?", many.names)
+        except HTTPException as error:
+            if error.status_code in {402, 429}:  # a plan limit: the client shows the upgrade, as for any build
+                raise
+            return tutor_agent.Continue(f"That didn't work: {error.detail}. Tell the student in one plain line.")
+        except Exception:
+            logger.warning("Tutor tool %s failed", call.name, exc_info=True)
+            return tutor_agent.Continue("That didn't work just now. Tell the student in one plain line; don't retry it.")
 
     # -- read-only lookups --
 
@@ -1082,10 +1202,7 @@ class TurnTools:
     # -- F6b's build offers: one button for the selected material, never a build --
 
     def offer(self, request: ToolRequest, tool: str = "") -> ChatResponse:
-        reply = tool_reply(request, self.material, self.turn, self.user_id, self.question, self.today, tool=tool)
-        if reply.action == "offer_tool":
-            return self.checked(request.name, request.arguments) or reply
-        return reply
+        return tool_reply(request, self.material, self.turn, self.user_id, self.question, self.today, tool=tool)
 
     def tool_build_guide(self, args: dict, _text_=""):
         return self.offer(ToolRequest("build_guide", args))
@@ -1097,14 +1214,14 @@ class TurnTools:
 
     def tool_make_visual(self, args: dict, _text_=""):
         request = _text(args.get("request"), 1500) or self.question
-        drawn = self.checked("make_visual", {"request": request}) or _visual(self.user_id, request, self.material)
+        drawn = _visual(self.user_id, request, self.material)
         return drawn or tutor_agent.Continue("The visual could not be drawn. Answer in text instead, and don't say it was drawn.")
 
     def tool_edit_outline(self, args: dict, _text_=""):
         if not self.material.guide:
             return ChatResponse(answer="Pick a guide above, then tell me what to change in its outline.")
         # The student's own words are the edit; the model's restatement only fills in when they are empty.
-        edited = self.checked("edit_outline", args) or _edit_outline(self.user_id, self.material, self.question or _text(args.get("request"), 2000))
+        edited = _edit_outline(self.user_id, self.material, self.question or _text(args.get("request"), 2000))
         # Nothing changed (it wasn't really an edit): the model answers it as a question instead, as before.
         return edited or tutor_agent.Continue("The outline was not changed. Answer the message in text instead, and don't say it was changed.")
 
@@ -1142,9 +1259,6 @@ class TurnTools:
         name = _text(args.get("name"), 100)
         if not name:
             return ChatResponse(answer="What should the class be called?")
-        checked = self.checked("create_class", {"name": name})
-        if checked:
-            return checked
         created = folders.create_folder(folders.FolderNameRequest(name=name), self.authorization)["folder"]
         return ChatResponse(answer=f"Made the class {created.get('name') or name}.", action="created_class",
                             link={"href": f"/folder/{created['id']}", "label": created.get("name") or name})
@@ -1165,9 +1279,6 @@ class TurnTools:
         if _text(args.get("class_name")) and not folder:
             return self.not_found(args["class_name"])
         title = _text(args.get("title"), 500) or "Untitled notes"
-        checked = self.checked("new_note", {"title": title})
-        if checked:
-            return checked
         created = guides.save_guide(guides.SaveGuideRequest(title=title, notes="", source_type="notes",
                                                             folder_id=folder["id"] if folder else None), self.authorization)["guide"]
         return ChatResponse(answer=f"Made a notes page, {created.get('title') or title}.", action="navigate",
@@ -1178,8 +1289,9 @@ class TurnTools:
         if not guide:
             return self.not_found(args.get("guide"))
         title = guide.get("title") or "Untitled guide"
-        # Deleting can't be undone, so the student confirms it with a button.
-        return ChatResponse(answer=f"Delete {title}? This can't be undone.", action="confirm_delete",
+        course = next((row.get("name") for row in self.classes() if row["id"] == guide.get("folder_id")), None)
+        # Deleting can't be undone, so the student confirms it with a button; it names the class too (review M5).
+        return ChatResponse(answer=f"Delete {title}{f' from {course}' if course else ''}? This can't be undone.", action="confirm_delete",
                             confirm={"kind": "delete_guide", "guide_id": guide["id"], "title": title})
 
     # -- a question back, and the class-chat topic rule --
@@ -1209,14 +1321,27 @@ def _class_scope(user_id: str, class_id: Optional[str]) -> tuple[str, list]:
     return rows[0].get("name") or "Untitled class", [_text(row.get("title"), 80) for row in titles if row.get("title")]
 
 
+MEMORY_CATEGORIES = {"goal", "interest", "course", "preference"}
+# A reply this short with no figure in it is small talk, not a general-knowledge answer: no "General knowledge" chip and
+# no claims check (review L7).
+SMALL_TALK_WORDS = 30
+
+
+def _general_source(answer: str) -> Optional[dict]:
+    return GENERAL_SOURCE if len(answer.split()) > SMALL_TALK_WORDS or re.search(r"\d", answer) else None
+
+
 def _remembered(user_id: str) -> list:
     """What the student shared in earlier chats (services/student_memory); [] before its migration or on any error."""
     from services.student_memory import list_for
     try:
-        return list_for(get_supabase(), user_id, limit=20)
+        rows = list_for(get_supabase(), user_id, limit=50)
     except Exception:
         logger.warning("Tutor memory unavailable", exc_info=True)
         return []
+    # Only what the Tutor itself saved, in the kinds of fact it may keep (review L5): never a row the Assistant mirrored
+    # in, and never "other", where nothing the never-save rules exclude can hide.
+    return [row for row in rows if row.get("source") == "tutor" and row.get("category") in MEMORY_CATEGORIES][:20]
 
 
 def agent_system(body: ChatRequest, user_id: str, material: Material, skill: Optional[str], today: date) -> tuple[list, bool]:
@@ -1260,10 +1385,10 @@ def _agent_reply(body: ChatRequest, user_id: str, question: str, material: Mater
             record(user_id, "tutor")
         return outcome.reply
     answer = plain_opening(outcome.text)
-    if not answer.strip():
-        return ChatResponse(answer="I couldn't answer that just now. Try asking again.")
+    if not answer.strip() or outcome.out_of_steps:  # out of steps or time: not a Tutor prompt (review L3)
+        return ChatResponse(answer=answer.strip() or "I couldn't answer that just now. Try asking again.")
     record(user_id, "tutor")
-    source = material.source if material.content.strip() else (handlers.sources[-1] if handlers.sources else GENERAL_SOURCE)
+    source = material.source if material.content.strip() else (handlers.sources[-1] if handlers.sources else _general_source(answer))
     return ChatResponse(answer=answer, source=source)
 
 

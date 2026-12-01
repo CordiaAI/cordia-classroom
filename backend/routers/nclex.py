@@ -101,6 +101,8 @@ def submit_nclex(guide_id: str, submission: NCLEXSubmission, authorization: str 
         "correct_answers": correct,
         "answers": [a.model_dump() for a in submission.answers]
     }).execute()
+    from services.tutor_snapshot import forget
+    forget(user_id)  # the Tutor's snapshot reads quiz results (TU2 review L4)
 
     supabase.table("study_sessions").insert({
         "user_id": user_id,

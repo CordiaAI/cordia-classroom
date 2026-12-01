@@ -81,6 +81,8 @@ def remember(db, user_id: str, facts: list, source: str = "tutor", ref: str | No
     except Exception:
         logger.warning("Student memory not saved", exc_info=True)
         return 0
+    from services.tutor_snapshot import forget
+    forget(user_id)  # the Tutor reads memory with its snapshot (TU2 review L4)
     return len(rows)
 
 

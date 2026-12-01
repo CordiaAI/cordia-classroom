@@ -110,6 +110,10 @@ class DBTest(unittest.TestCase):
         return chat.TurnTools(body, ME, question, material or chat.Material(""), class_id, turn or {"id": "s", "messages": []},
                               "Bearer t", TODAY)
 
+    def run_tool(self, name, args, tools=None, text_=""):
+        """A tool as the loop runs it (TurnTools.execute): arguments checked, the match check, errors handled."""
+        return (tools or self.tools()).execute(ToolCall(f"c-{name}", name, args), text_)
+
     def selected(self, guide_id):
         return chat._load_material(chat.ChatRequest(question="q", content="", guide_id=guide_id), ME)
 
@@ -314,11 +318,18 @@ class NavigationToolTests(DBTest):
         self.assertEqual((record.action, record.link["label"]), ("navigate", "Record lecture"))
         self.assertIn("can't record inside the chat", record.answer)
 
-    def test_two_guides_matching_the_same_words_find_neither(self):
+    def test_two_guides_matching_the_same_words_are_asked_about_and_nothing_opens(self):
         self.db.rows("study_guides").append({"id": "99999999-9999-4999-8999-999999999999", "user_id": ME, "title": "Biology: Tissues",
                                              "folder_id": BIO, "updated_at": "2026-11-10"})
-        self.assertEqual(self.tools().tool_open_guide({"guide": "biology"}).action, "not_found")
-        self.assertEqual(self.tools().tool_open_guide({"guide": "biology tissues"}).link["href"], "/guide/99999999-9999-4999-8999-999999999999")
+        with patch("services.tutor_agent.match_check", return_value={"match": True, "options": []}):
+            asked = self.run_tool("open_guide", {"guide": "biology"})
+            self.assertEqual(asked.action, "ask_choice")
+            self.assertEqual([a["label"] for a in asked.study_plan["actions"]],
+                             ["Biology: Cells (BIO 201, updated 2026-11-17)", "Biology: Tissues (BIO 201, updated 2026-11-10)"])
+            self.assertEqual(self.run_tool("open_guide", {"guide": "biology tissues"}).link["href"], "/guide/99999999-9999-4999-8999-999999999999")
+            # The student's pick (a choice's label) names exactly one.
+            self.assertEqual(self.run_tool("open_guide", {"guide": "Biology: Tissues (BIO 201, updated 2026-11-10)"}).link["href"],
+                             "/guide/99999999-9999-4999-8999-999999999999")
 
 
 class ActionToolTests(DBTest):
@@ -339,18 +350,18 @@ class ActionToolTests(DBTest):
              patch("routers.guides.save_guide", return_value={"guide": {"id": "n1", "title": "Week 3"}}) as save, \
              patch("routers.folders.rename_folder") as rename:
             with patch("services.tutor_agent.match_check", return_value={"match": False, "options": ["Explain it", "Make a class"]}):
-                asked = self.tools(question="what is a class in Python?").tool_create_class({"name": "Python"})
+                asked = self.run_tool("create_class", {"name": "Python"}, self.tools(question="what is a class in Python?"))
                 self.assertEqual((asked.action, [a["label"] for a in asked.study_plan["actions"]]), ("ask_choice", ["Explain it", "Make a class"]))
-                self.assertEqual(self.tools().tool_new_note({"title": "Week 3"}).action, "ask_choice")
+                self.assertEqual(self.run_tool("new_note", {"title": "Week 3"}).action, "ask_choice")
             create.assert_not_called()
             save.assert_not_called()
             with patch("services.tutor_agent.match_check", return_value={"match": True, "options": []}):
-                self.assertEqual(self.tools().tool_create_class({"name": "Art History"}).action, "created_class")
-                self.assertEqual(self.tools().tool_new_note({"title": "Week 3", "class_name": "LAW 300"}).action, "not_found")
-                self.assertEqual(self.tools().tool_new_note({"title": "Week 3", "class_name": "BIO 201"}).link["href"], "/guide/n1")
-                self.assertIsNone(self.tools().tool_create_class({"name": ""}).action)
+                self.assertEqual(self.run_tool("create_class", {"name": "Art History"}).action, "created_class")
+                self.assertEqual(self.run_tool("new_note", {"title": "Week 3", "class_name": "LAW 300"}).action, "not_found")
+                self.assertEqual(self.run_tool("new_note", {"title": "Week 3", "class_name": "BIO 201"}).link["href"], "/guide/n1")
+                self.assertIsNone(self.run_tool("create_class", {"name": ""}).action)
+                self.assertEqual(self.run_tool("rename_class", {"class_name": "LAW 300", "name": "Mine"}).action, "not_found")
             self.assertEqual(save.call_args.args[0].folder_id, BIO)
-            self.assertEqual(self.tools().tool_rename_class({"class_name": "LAW 300", "name": "Mine"}).action, "not_found")
             rename.assert_not_called()
 
     def test_delete_only_ever_asks_to_confirm_and_only_for_the_callers_guide(self):
@@ -363,11 +374,12 @@ class ActionToolTests(DBTest):
     def test_visual_and_outline_edits_check_the_match_first_and_need_their_guide(self):
         with patch("services.tutor_agent.match_check", return_value={"match": False, "options": []}), \
              patch("routers.chat.write_visual_text") as write, patch("routers.chat.edit_outline") as edit:
-            self.assertEqual(self.tools().tool_make_visual({"request": "a timeline"}).action, "ask_choice")
-            self.assertEqual(self.tools(self.selected(MINE)).tool_edit_outline({"request": "fix it"}).action, "ask_choice")
+            self.assertEqual(self.run_tool("make_visual", {"request": "a timeline"}).action, "ask_choice")
+            self.assertEqual(self.run_tool("edit_outline", {"request": "fix it"}, self.tools(self.selected(MINE))).action, "ask_choice")
         write.assert_not_called()
         edit.assert_not_called()
-        self.assertEqual(self.tools().tool_edit_outline({"request": "fix it"}).answer, "Pick a guide above, then tell me what to change in its outline.")
+        with patch("services.tutor_agent.match_check", return_value={"match": True, "options": []}):
+            self.assertEqual(self.run_tool("edit_outline", {"request": "fix it"}).answer, "Pick a guide above, then tell me what to change in its outline.")
 
     def test_a_choice_has_two_to_four_options_and_new_chat_carries_the_message(self):
         choice = self.tools().tool_ask_choice({"question": "Which unit?", "options": ["Unit 1", "Unit 2", "Unit 2", "Unit 3", "Unit 4", "Unit 5"]})
@@ -377,7 +389,7 @@ class ActionToolTests(DBTest):
         offered = self.tools(question="what's a good pasta recipe?").tool_offer_new_chat({}, "Try cacio e pepe.")
         self.assertEqual(offered.answer, "Try cacio e pepe.")
         self.assertEqual(offered.study_plan["actions"], [{"kind": "link", "label": "Continue in a new chat",
-                                                          "href": "/tutor?ask=what%27s+a+good+pasta+recipe%3F"}])
+                                                          "href": "/tutor?ask=what%27s+a+good+pasta+recipe%3F&general=1"}])
 
 
 # ---- how it talks, through the route, with the model mocked ----
@@ -436,7 +448,7 @@ class RouteTalkTests(DBTest):
         body = self.say("what's the capital of France?", model, class_id=BIO)
         self.assertEqual(body["answer"], "Paris is the capital of France.")
         self.assertEqual(body["study_plan"]["actions"], [{"kind": "link", "label": "Continue in a new chat",
-                                                          "href": "/tutor?ask=what%27s+the+capital+of+France%3F"}])
+                                                          "href": "/tutor?ask=what%27s+the+capital+of+France%3F&general=1"}])
         self.assertIn("offer_new_chat", model.sent[0]["tools"])
         self.assertIn("Class-chat topic rule", model.sent[0]["system"][1])
         self.assertEqual(self.counted(), ["tutor"])
@@ -472,7 +484,9 @@ class RouteTalkTests(DBTest):
         self.assertEqual(self.counted(), ["tutor"])
 
     def test_a_recommendation_names_its_source_and_a_general_answer_is_marked_general(self):
-        model = Scripted(call("get_weak_ideas"), text("From your quiz results on Biology: Cells, review what the mitochondrion does."))
+        model = Scripted(call("get_weak_ideas"), text("From your quiz results on Biology: Cells, review what the mitochondrion does: "
+                                                      "it makes most of the cell's ATP through respiration, so start there, then test "
+                                                      "yourself on how that energy is used across the cell."))
         body = self.say("what should I study?", model)
         self.assertEqual(body["source"], chat.GENERAL_SOURCE, "no material: the claims check runs on it (F6b)")
         result = json.loads([m for m in model.sent[1]["messages"] if m["role"] == "tool"][0]["content"])
@@ -633,8 +647,12 @@ class PromptTests(DBTest):
         with patch("routers.chat.get_supabase", side_effect=ValueError("Supabase credentials not configured")):
             self.assertEqual(chat._remembered(ME), [])
         # The real table (TU0 applied it): the caller's own rows only.
-        self.db.rows("student_memory").extend([{"id": "m1", "user_id": ME, "value": "Wants to be a nurse", "updated_at": "2026-11-17"},
-                                               {"id": "m2", "user_id": OTHER, "value": "Plays chess", "updated_at": "2026-11-17"}])
+        self.db.rows("student_memory").extend([
+            {"id": "m1", "user_id": ME, "source": "tutor", "category": "goal", "value": "Wants to be a nurse", "updated_at": "2026-11-17"},
+            {"id": "m2", "user_id": OTHER, "source": "tutor", "category": "goal", "value": "Plays chess", "updated_at": "2026-11-17"},
+            # Review L5: a row the Assistant mirrored in, and an "other" fact, are never read into the Tutor's prompt.
+            {"id": "m3", "user_id": ME, "source": "assistant", "category": "goal", "value": "Assistant note", "updated_at": "2026-11-17"},
+            {"id": "m4", "user_id": ME, "source": "tutor", "category": "other", "value": "Something else", "updated_at": "2026-11-17"}])
         self.assertEqual([row["value"] for row in chat._remembered(ME)], ["Wants to be a nurse"])
 
 
@@ -651,10 +669,18 @@ class MatchCheckTests(unittest.TestCase):
         self.assertIn("MESSAGE:\nwhat is osmosis?", sent.call_args.kwargs["messages"][1]["content"])
         self.assertEqual(models.FEATURES["tutor_match_check"].role, models.LIGHT)
 
-    def test_a_failed_check_lets_the_offer_go_ahead(self):
-        for broken in (RuntimeError("timeout"), None):
-            with patch("services.llm.chat", side_effect=broken, return_value=self.reply("not json")), patch("services.llm.get_openai_client"):
-                self.assertEqual(tutor_agent.match_check("make flashcards", "build_guide", {}), {"match": True, "options": []})
+    def test_a_failed_or_unreadable_check_is_never_a_yes(self):
+        # Review M1: an error, a timeout, unreadable JSON or no clear answer all come back as an error, never a match.
+        for broken, content in ((RuntimeError("timeout"), ""), (None, "not json"), (None, '{"options": []}'), (None, '{"match": "yes"}')):
+            with patch("services.llm.chat", side_effect=broken, return_value=self.reply(content)), patch("services.llm.get_openai_client"):
+                self.assertEqual(tutor_agent.match_check("make flashcards", "build_guide", {}), tutor_agent.MATCH_ERROR)
+        with patch("services.llm.chat", return_value=self.reply('{"match": true}')) as sent, patch("services.llm.get_openai_client"):
+            self.assertEqual(tutor_agent.match_check("yes please", "open_page", {"page": "calendar"}, "can you open my calendar?",
+                                                     "Want me to open your calendar?")["match"], True)
+        content = sent.call_args.kwargs["messages"][1]["content"]
+        self.assertIn("THE STUDENT'S MESSAGE BEFORE IT:\ncan you open my calendar?", content)
+        self.assertIn("THE TUTOR'S LAST REPLY:\nWant me to open your calendar?", content)
+        self.assertEqual(sent.call_args.kwargs["timeout"], tutor_agent.STEP_TIMEOUT_SECONDS)
 
 
 if __name__ == "__main__":
