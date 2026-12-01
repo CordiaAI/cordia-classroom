@@ -569,7 +569,7 @@ class RealStepTests(unittest.TestCase):
 
     def test_a_connected_app_shows_checking_it_then_reading_what_was_found(self, *_):
         from routers import connectors
-        account, found = {"notion": "acct"}, SimpleNamespace(readable=True, sub_pages=[], reason="", text_within=lambda n: ("Notes text", False))
+        account, found = {"notion": "acct"}, connectors.notion_text.PageRead(body="Notes text")
         with patch.object(connectors, "named_app", return_value="notion"), patch.object(connectors.composio, "configured", return_value=True), \
                 patch.object(connectors.composio, "active_accounts", return_value=account), \
                 patch.object(connectors.connector_settings, "uses", return_value={"tutor": True}), \
