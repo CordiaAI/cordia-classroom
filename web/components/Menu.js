@@ -15,7 +15,8 @@ const EDGE = 8;
 // and carries on from the button; choosing an item also returns focus to the button (the item may then
 // move focus somewhere else).
 // The menu renders at the end of <body>, placed under its button (above it when there's no room
-// below), so a list row or card never covers it.
+// below), so a list row or card never covers it. It follows its button when the page scrolls and closes
+// once the button is off screen.
 export default function Menu({ label = 'More', items, align = 'right', trigger, triggerClassName = 'c-icon-btn', note = '', triggerRef = null }) {
   const [open, setOpen] = useState(false);
   const [sub, setSub] = useState(null);
@@ -48,10 +49,22 @@ export default function Menu({ label = 'More', items, align = 'right', trigger, 
     const menu = menuRef.current;
     const back = !sub && opener.current ? [...menu.querySelectorAll('[role="menuitem"]')].find(item => item.dataset.item === opener.current) : null;
     opener.current = '';
-    (back || menu?.querySelector('[role="menuitem"][aria-current="true"]') || menu?.querySelector(sub ? '[role="menuitem"]:not(.c-menu-back)' : '[role="menuitem"]'))?.focus();
+    // preventScroll: this can run before the menu is placed (it waits at -9999 until position() lands), and a
+    // focus that scrolled the page to it fired the scroll below and closed the menu as it opened.
+    (back || menu?.querySelector('[role="menuitem"][aria-current="true"]') || menu?.querySelector(sub ? '[role="menuitem"]:not(.c-menu-back)' : '[role="menuitem"]'))?.focus({ preventScroll: true });
     const inside = target => rootRef.current?.contains(target) || menuRef.current?.contains(target);
     const onDown = event => { if (!inside(event.target)) close(false); };
-    const onScroll = event => { if (!menuRef.current?.contains(event.target)) close(false); };
+    // A scroll that moves the button (the page, or a list the button is in) carries the menu with it; the menu
+    // closes only when its button has left the screen. A scroll the student didn't make (the page settling as a
+    // list reloads behind it, scroll anchoring, a scroll still easing out) used to close a menu just opened.
+    const onScroll = event => {
+      const target = event.target;
+      if (menuRef.current?.contains(target)) return;
+      if (!(target === document || target === document.documentElement || target === document.body || (target instanceof Node && target.contains(buttonRef.current)))) return;
+      const box = buttonRef.current?.getBoundingClientRect();
+      if (!box || !buttonRef.current.isConnected || box.bottom < 0 || box.top > window.innerHeight) close(false);
+      else position();
+    };
     document.addEventListener('mousedown', onDown);
     window.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', position);
