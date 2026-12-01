@@ -30,6 +30,7 @@ from services import study_helper, tutor_sessions  # noqa: E402
 from services.llm import ToolRequest  # noqa: E402
 from services.tutor_voice import plain_opening  # noqa: E402
 from fake_supabase import FakeDB  # noqa: E402
+from press_helpers import with_material_hash  # noqa: E402
 
 AUTH = {"Authorization": "Bearer test"}
 ME = "student-1"
@@ -188,7 +189,7 @@ class RouteTests(unittest.TestCase):
         self.db = FakeDB()
         self.db.rows("study_guides").append({"id": GUIDE, "user_id": ME, "title": "Biology: Cells", "folder_id": None,
                                              "study_guide": "Q1: What is a cell?\nA1: A unit.", "notes": "", "updated_at": "2026-11-17",
-                                             "flashcard_progress": {}})
+                                             "flashcard_progress": {}, "quiz_questions": [{"question": "What is a cell?", "options": ["A unit", "A gas", "A rock", "A wave"], "correct_index": 0}]})
         self.db.rows("study_guides").append({"id": NOTES_ONLY, "user_id": ME, "title": "Pharm notes", "folder_id": None,
                                              "study_guide": "", "notes": "<p>Beta blockers slow the heart.</p>", "updated_at": "2026-11-16"})
         self.db.rows("smart_notes").append({"id": NOTE, "user_id": ME, "title": "Chem notes", "folder_id": None, "content": "<p>Moles count particles.</p>"})
@@ -215,8 +216,8 @@ class RouteTests(unittest.TestCase):
         with patch("routers.chat.claim_tutor_turn", return_value=turn), \
              patch("routers.chat.complete_tutor_turn", side_effect=lambda _u, _t, response: {**turn, "messages": [*turn["messages"], response]}), \
              patch("routers.chat.public_tutor_session", side_effect=lambda row: {"id": row["id"], "messages": row["messages"]}):
-            response = self.client.post("/chat", headers=AUTH, json={"question": question, "content": "", "local_date": "2026-11-18",
-                                                                     "session_id": "session-1", "conversation_version": 1, **extra})
+            response = self.client.post("/chat", headers=AUTH, json=with_material_hash(self.db, ME, {
+                "question": question, "content": "", "local_date": "2026-11-18", "session_id": "session-1", "conversation_version": 1, **extra}))
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 

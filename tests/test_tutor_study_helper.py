@@ -5,7 +5,7 @@ import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
 import unittest
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 from fastapi.testclient import TestClient
 
@@ -19,6 +19,7 @@ from routers import chat  # noqa: E402
 from services import study_helper  # noqa: E402
 from services.llm import ToolRequest  # noqa: E402
 from fake_supabase import FakeDB  # noqa: E402
+from press_helpers import with_material_hash  # noqa: E402
 
 AUTH = {"Authorization": "Bearer test"}
 ME, OTHER = "student-1", "student-2"
@@ -114,7 +115,8 @@ class ChatRouteTests(unittest.TestCase):
         self.db = FakeDB()
         self.db.rows("study_guides").extend([
             {"id": GUIDE, "user_id": ME, "title": "Biology: Cells", "folder_id": None, "study_guide": "Q1: What is a cell?\nA1: A unit.",
-             "notes": "", "updated_at": "2026-11-17", "flashcard_progress": {}},
+             "notes": "", "updated_at": "2026-11-17", "flashcard_progress": {},
+             "quiz_questions": [{"question": "What is a cell?", "options": ["A unit", "A gas", "A rock", "A wave"], "correct_index": 0}]},
             {"id": THEIRS, "user_id": OTHER, "title": "Chemistry Final Review", "folder_id": None, "study_guide": "", "notes": "", "updated_at": "2026-11-18"},
         ])
         self.db.rows("smart_notes").append({"id": NOTE, "user_id": ME, "title": "Chem notes", "folder_id": None, "content": "<p>Moles count particles.</p>"})
@@ -130,7 +132,8 @@ class ChatRouteTests(unittest.TestCase):
             item.stop()
 
     def post(self, question, **extra):
-        response = self.client.post("/chat", headers=AUTH, json={"question": question, "content": "", "local_date": "2026-11-18", **extra})
+        payload = with_material_hash(self.db, ME, {"question": question, "content": "", "local_date": "2026-11-18", **extra})
+        response = self.client.post("/chat", headers=AUTH, json=payload)
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
@@ -157,8 +160,10 @@ class ChatRouteTests(unittest.TestCase):
 
     def test_a_selected_note_is_offered_as_the_learn_set(self, *_):
         body = self.ask("I need to study for my chem test", note_id=NOTE)
+        # Its build button names the exact note it builds from, so its press is checked like an offer's (review F6b round 4).
         self.assertEqual(body["study_plan"]["actions"], [{"kind": "build", "label": "Build the Learn set", "prompt": "Build the Learn set",
-                                                          "tool": "build_guide"}])
+                                                          "tool": "build_guide",
+                                                          "material": {"key": "note", "id": NOTE, "title": "Chem notes", "hash": ANY}}])
         self.assertIn("Chem notes", body["answer"])
 
     def test_a_selected_guide_for_another_class_is_not_assumed(self, *_):

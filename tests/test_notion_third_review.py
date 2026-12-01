@@ -211,19 +211,20 @@ class H2EveryConsumer(Consumers, unittest.TestCase):
         self.assertIn("created_at", GUIDE_COLUMNS)
 
     def test_chat_make_practice(self):
-        # Practice made in the Tutor is built only by a pressed button (ChatRequest.tool, review F6b round 3): the
-        # press's material is the selected guide as _load_material reads it, without the import's own lines.
+        # Practice made in the Tutor is built only by a pressed button (ChatRequest.tool, review F6b round 3); on a guide
+        # it is the board's own set (routers/practice.practice_set_for_guide, round 4): the model is given the guide
+        # without the import's own lines.
         from routers import chat
         from services.llm import ToolRequest
 
         def seen(guide):
             got = {}
             db = self.db_with(guide)
-            db.rows("folders").append({"id": "f1", "user_id": USER, "name": "Bio"})
             body = chat.ChatRequest(question="Make practice problems from Week 3", content="", guide_id=GID, tool="practice")
-            with patch.object(chat, "get_supabase", return_value=db), \
-                 patch.object(chat, "_create_guide", side_effect=lambda user, material, folder, kind, **_: got.setdefault("c", material.content)
-                              and chat.ChatResponse(answer="ok", guide={"id": "n"})):
+            with patch.object(chat, "get_supabase", return_value=db), patch("routers.practice.get_supabase", return_value=db), \
+                 patch("routers.practice.require"), patch("routers.practice.record"), patch("routers.practice.learning_guidance", return_value=""), \
+                 patch("routers.practice.generate_verified_practice_set",
+                       side_effect=lambda content, guidance="": got.setdefault("c", content) and {"problems": [{"prompt": "p"}] * 10}):
                 chat._run_tool(body, USER, body.question, ToolRequest(body.tool, {}), chat._load_material(body, USER), None, None)
             return got["c"]
         self.check(seen)

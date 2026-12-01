@@ -342,11 +342,6 @@ class TutorContractTests(unittest.TestCase):
     @patch("routers.chat.answer_question", return_value=ToolRequest("practice", {"topic": ""}))
     @patch("routers.chat.get_user_id", return_value="student-1")
     def test_tutor_creates_practice_guide_in_source_class(self, _auth, model, _generate, _usage, record, _guidance):
-        created = {
-            "id": "22222222-2222-4222-8222-222222222222",
-            "title": "Biology — Practice Problems",
-            "folder_id": "folder-1",
-        }
         typed_db, typed_table = self.guide_db()
         with patch("routers.chat.get_supabase", return_value=typed_db):
             # Typed, the Tutor model calls its practice tool, and nothing is built (review F6b round 3, option b).
@@ -360,27 +355,31 @@ class TutorContractTests(unittest.TestCase):
             self.assertEqual(typed.json()["action"], "needs_material")
             typed_table.insert.assert_not_called()
         model.reset_mock()
-        db, table = self.guide_db(created)
-        with patch("routers.chat.get_supabase", return_value=db):
-            # Pressed (ChatRequest.tool): built without asking the model, the confirm line first.
+        db, table = self.guide_db()
+        from routers import chat
+        offered = chat._picked(chat.Material("Q1: What is mitosis?\nA1: Cell division.",
+                                             {"type": "study_guide", "id": self.guide_id, "title": "Biology"}))
+        board = {"problems": [{"prompt": str(n)} for n in range(10)]}
+        with patch("routers.chat.get_supabase", return_value=db), patch("routers.chat.guide_opens", return_value=False), \
+             patch("routers.chat.practice.practice_set_for_guide", return_value=board) as board_set:
+            # Pressed (ChatRequest.tool, with the material identity its offer issued): built without asking the model,
+            # the confirm line first. A guide's practice is the board's own set, saved on that guide, and Practice opens
+            # on it in its class (review F6b round 4, M3): no new guide.
             response = self.client.post(
                 "/chat",
                 headers={"Authorization": "Bearer test"},
-                json={"question": "Make practice problems from Biology", "content": "", "guide_id": self.guide_id, "tool": "practice"},
+                json={"question": "Make practice problems from Biology", "content": "", "guide_id": self.guide_id, "tool": "practice",
+                      "material_hash": offered["hash"]},
             )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["action"], "created_guide")
         model.assert_not_called()
-        self.assertTrue(response.json()["answer"].startswith("Making practice problems from Biology. Starting now.\n\n"))
-        payload = table.insert.call_args.args[0]
-        self.assertEqual(payload["folder_id"], "folder-1")
-        self.assertEqual(payload["source_guide_id"], self.guide_id)
-        self.assertEqual(payload["source_type"], "study_guide")
-        self.assertEqual(payload["source_title"], "Biology")
-        self.assertEqual(payload["source_id"], self.guide_id)
-        self.assertEqual(payload["flashcards"], [{"front": "Apply mitosis.", "back": "Cell division."}])
-        record.assert_called_once()
+        board_set.assert_called_once_with("student-1", self.guide_id)
+        body = response.json()
+        self.assertEqual(body["action"], "navigate")
+        self.assertTrue(body["answer"].startswith("Making practice problems from Biology. Starting now.\n\nOpening Practice for Biology."))
+        self.assertEqual(body["pane"], {"tool": "practice", "guide_id": self.guide_id, "title": "Biology", "class_id": "folder-1"})
+        table.insert.assert_not_called()
 
     @patch("routers.chat.learning_guidance", return_value="")
     @patch("routers.chat.record")
@@ -389,6 +388,7 @@ class TutorContractTests(unittest.TestCase):
     @patch("routers.chat.answer_question", return_value=ToolRequest("practice", {"topic": "recursion"}))
     @patch("routers.chat.get_user_id", return_value="student-1")
     def test_tutor_creates_practice_guide_from_owned_smartnote(self, _auth, model, generate, _usage, _record, _guidance):
+        from routers import chat
         note_id = "33333333-3333-4333-8333-333333333333"
         note_table = MagicMock()
         note_table.select.return_value = note_table
@@ -406,6 +406,12 @@ class TutorContractTests(unittest.TestCase):
             "title": "Recursion Notes — Practice Problems",
             "folder_id": "folder-2",
         }])
+        # No set made from this note moments ago (routers/chat._recent_build, every tool since review F6b round 4).
+        recent = MagicMock()
+        for step in ("eq", "gte", "order", "limit"):
+            getattr(recent, step).return_value = recent
+        recent.execute.return_value = MagicMock(data=[])
+        guide_table.select.return_value = recent
         db = MagicMock()
         db.table.side_effect = lambda name: note_table if name == "smart_notes" else guide_table
 
@@ -414,7 +420,9 @@ class TutorContractTests(unittest.TestCase):
                 "/chat",
                 headers={"Authorization": "Bearer test"},
                 json={"question": "Make practice problems from Recursion Notes", "content": "untrusted", "note_id": note_id,
-                      "tool": "practice"},
+                      "tool": "practice", "material_hash": chat._picked(chat.Material(
+                          chat.html_to_text("<h2>Recursion</h2><p>Every recursive function needs a base case.</p>"),
+                          {"type": "smartnote", "id": note_id, "title": "Recursion Notes"}))["hash"]},
             )
 
         self.assertEqual(response.status_code, 200)

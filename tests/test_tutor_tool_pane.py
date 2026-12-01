@@ -17,6 +17,7 @@ from rate_limit import limiter  # noqa: E402
 from routers import chat  # noqa: E402
 from services import tutor_sessions  # noqa: E402
 from fake_supabase import FakeDB  # noqa: E402
+from press_helpers import with_material_hash  # noqa: E402
 from services.llm import ToolRequest  # noqa: E402
 
 AUTH = {"Authorization": "Bearer test"}
@@ -47,7 +48,7 @@ class ToolPaneReplyTests(unittest.TestCase):
         self.db.rows("study_guides").append(
             {"id": GUIDE, "user_id": ME, "title": "Pharmacology Unit 2", "folder_id": CLASS,
              "study_guide": "Q1: What does a beta blocker do?\nA1: It slows the heart rate.", "notes": "",
-             "updated_at": "2026-11-17", "flashcard_progress": {}})
+             "updated_at": "2026-11-17", "flashcard_progress": {}, "quiz_questions": [{"question": "What is a cell?", "options": ["A unit", "A gas", "A rock", "A wave"], "correct_index": 0}]})
         self.db.rows("folders").append({"id": CLASS, "user_id": ME, "name": "NUR 210"})
         self.patches = [patch("routers.chat.get_supabase", return_value=self.db),
                         patch("routers.calendar.calendar_for", return_value={"connected": False, "items": []}),
@@ -61,7 +62,8 @@ class ToolPaneReplyTests(unittest.TestCase):
             item.stop()
 
     def post(self, question, **extra):
-        response = self.client.post("/chat", headers=AUTH, json={"question": question, "content": "", "local_date": "2026-11-18", **extra})
+        payload = with_material_hash(self.db, ME, {"question": question, "content": "", "local_date": "2026-11-18", **extra})
+        response = self.client.post("/chat", headers=AUTH, json=payload)
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
@@ -75,6 +77,9 @@ class ToolPaneReplyTests(unittest.TestCase):
             return self.post(question, session_id="session-1", conversation_version=1, **extra)
 
     def test_opening_a_guide_tool_names_the_tool_and_its_guide(self, *_):
+        # A guide whose tools open without generating anything: cards and a saved practice set too (Jude's rule, F6b).
+        self.db.rows("study_guides")[0].update({"flashcards": [{"front": "Beta blocker?", "back": "Slows the heart."}],
+                                                "practice_state": {"problems": [{"prompt": str(n)} for n in range(10)]}})
         expected = {"flashcards": f"/flashcards/study?guideId={GUIDE}", "quiz": f"/quiz/{GUIDE}", "practice": f"/practice/{GUIDE}",
                     "outline": f"/guide/{GUIDE}", None: f"/guide/{GUIDE}"}
         for tab, href in expected.items():
@@ -106,16 +111,23 @@ class ToolPaneReplyTests(unittest.TestCase):
     def test_new_practice_problems_open_on_the_practice_board(self, *_):
         built = ("Q1: A patient's heart rate drops after a beta blocker. Why?\nA1: Beta blockers slow the heart rate.",
                  [{"front": "Why does heart rate drop?", "back": "Beta blockers slow it."}])
-        with patch.dict(chat.GUIDE_KINDS, {"practice": ("Practice Problems", "Practice guide", lambda *_: built)}):
-            # Typed: the guide has no practice set yet, so one button and nothing built; the press builds it.
+        board = {"problems": [{"prompt": str(n)} for n in range(10)], "subject_area": "Nursing"}
+        with patch.dict(chat.GUIDE_KINDS, {"practice": ("Practice Problems", "Practice guide", lambda *_: built)}), \
+             patch("routers.practice.get_supabase", return_value=self.db), patch("routers.practice.require"), patch("routers.practice.record"), \
+             patch("routers.practice.learning_guidance", return_value=""), \
+             patch("routers.practice.generate_verified_practice_set", return_value=board):
+            # Typed: the guide has no practice set yet, so one button and nothing built; the press builds the board's set
+            # of ten on the guide itself (review F6b round 4, M3).
             with patch("routers.chat.answer_question", return_value=ToolRequest("practice", {"topic": ""})):
                 offer = self.ask("Create practice problems from this", guide_id=GUIDE)
             self.assertEqual(offer["action"], "offer_tool")
             self.assertEqual(len(self.db.rows("study_guides")), 1)
-            body = self.ask(offer["study_plan"]["actions"][0]["prompt"], guide_id=GUIDE, tool="practice")
-        self.assertEqual(body["action"], "created_guide")
-        made = body["guide"]
-        self.assertEqual(body["pane"], {"tool": "practice", "guide_id": made["id"], "title": made["title"], "class_id": CLASS})
+            button = offer["study_plan"]["actions"][0]
+            body = self.ask(button["prompt"], guide_id=GUIDE, tool="practice", material_hash=button["material"]["hash"])
+        self.assertEqual(body["action"], "navigate")
+        self.assertEqual(len(self.db.rows("study_guides")), 1)
+        self.assertEqual(len(self.db.rows("study_guides")[0]["practice_state"]["problems"]), 10)
+        self.assertEqual(body["pane"], {"tool": "practice", "guide_id": GUIDE, "title": "Pharmacology Unit 2", "class_id": CLASS})
 
     def test_plan_my_week_opens_the_week_tool_in_the_web_app(self, *_):
         body = self.ask("Plan my week")
