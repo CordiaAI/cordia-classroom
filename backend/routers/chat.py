@@ -22,7 +22,7 @@ from ids import require_uuid
 from database import get_supabase
 from rate_limit import limiter
 from routers import connectors, folders, guides, smart_notes
-from routers.quiz import start_quiz_warmup
+from routers.quiz import _parse_qa_pairs, start_quiz_warmup
 from schemas import ChatRequest, ChatResponse
 from services.entitlements import record, require
 from services.guidance import learning_guidance, style_instruction
@@ -582,12 +582,68 @@ def _picked(material: Material) -> Optional[dict]:
     return {"key": kind, "id": material.source.get("id")}
 
 
-def tool_reply(request: ToolRequest, material: Material, turn: Optional[dict]) -> ChatResponse:
+# ---- A study tool asked for on the guide selected in this chat (Jude, F6b round 3) ----
+# What the tool is called in a reply, and what the offer's button says it makes when the guide can't open it yet.
+OPEN_NAMES = {"learn": "Learn", "flashcards": "Flashcards", "quiz": "Quiz", "practice": "Practice"}
+OPEN_MAKES = {"learn": "a Learn set", "flashcards": "flashcards", "quiz": "a quiz", "practice": "practice problems"}
+FLASHCARD_WORD = re.compile(r"\bflash\s?cards?\b", re.IGNORECASE)
+QUIZ_WORD = re.compile(r"\bquiz(?:zes)?\b", re.IGNORECASE)
+LEARN_WORD = re.compile(r"\blearn\b", re.IGNORECASE)
+PROBLEMS_PER_SET = 10  # routers/practice.PROBLEMS_PER_SET: the practice board opens only a whole saved set
+
+
+def asked_tool(request_name: str, question: str) -> str:
+    """Which study tool the student asked for, once the model has called a tool: practice for its practice tool; for
+    build_guide, Flashcards or Quiz when the request names them (and not Learn), else Learn."""
+    if request_name == "practice":
+        return "practice"
+    if not LEARN_WORD.search(question or ""):
+        if FLASHCARD_WORD.search(question or ""):
+            return "flashcards"
+        if QUIZ_WORD.search(question or ""):
+            return "quiz"
+    return "learn"
+
+
+def guide_opens(user_id: str, guide_id: str, tool: str) -> bool:
+    """Whether the guide already has what the tool opens on, from its own stored row (the caller's only), with no
+    model call: Learn and Quiz ask its saved quiz_questions, or else the Q&A pairs in its study_guide (routers/quiz
+    _load_quiz); Flashcards shows its flashcards; Practice opens its saved practice_state set of ten problems
+    (routers/practice). False means opening would need a generation first."""
+    row = _owned_guide(user_id, guide_id, "id,study_guide,flashcards,quiz_questions,practice_state") or {}
+    if tool == "flashcards":
+        return bool(row.get("flashcards"))
+    if tool == "practice":
+        problems = (row.get("practice_state") or {}).get("problems")
+        return isinstance(problems, list) and len(problems) == PROBLEMS_PER_SET
+    return bool(row.get("quiz_questions")) or bool(_parse_qa_pairs(row.get("study_guide") or ""))
+
+
+def open_tool(tool: str, guide: dict, when: Optional[date], today: date, source: Optional[dict]) -> ChatResponse:
+    """Open a study tool on a guide: the reply's link (as before) and T6's pane beside the conversation."""
+    if tool == "learn":
+        return _open_learn(guide, when, today, source)
+    title = guide.get("title") or "your guide"
+    return ChatResponse(
+        answer=f"Opening {OPEN_NAMES[tool]} for {title}.",
+        action="navigate",
+        link={"href": GUIDE_TABS[tool].format(id=guide["id"]), "label": title},
+        pane=_pane(tool, guide),
+        guide={"id": guide["id"], "title": title, "folder_id": guide.get("folder_id")},
+        source=source,
+    )
+
+
+def tool_reply(request: ToolRequest, material: Material, turn: Optional[dict], user_id: str = "", question: str = "",
+               today: Optional[date] = None) -> ChatResponse:
     """What the Tutor says when its model calls a tool: it never builds. With material selected, a short line and one
     button that names the tool and the material (pressing it sends ChatRequest.tool with that material, and _run_tool
     builds); with nothing selected, one line to pick a guide in the picker, and no button. Nothing is looked up: the
     topic and any guide the model named are never used to pick a source. The extension's side panel (no session) can't
-    show a button, so it gets the line alone."""
+    show a button, so it gets the line alone.
+    A guide selected in the chat: the tool asked for (Learn, Flashcards, Quiz or Practice) opens on it at once, in the
+    pane, when the guide already has what that tool uses (guide_opens); otherwise the button names that build and the
+    guide, and the press opens the tool after it builds."""
     what = TOOL_WHAT[TOOL_KINDS[request.name]]
     picked = _picked(material)
     if not turn:
@@ -595,8 +651,18 @@ def tool_reply(request: ToolRequest, material: Material, turn: Optional[dict]) -
                             action="needs_material")
     if not picked:
         return ChatResponse(answer=f"Pick a guide in the picker above, and I'll make {what} from it.", action="needs_material")
-    label = f"Make {what} from {_clip(material.title, CONFIRM_TITLE_CHARS) or 'your material'}"
-    button = {"kind": "build", "label": label, "prompt": label, "tool": request.name, "material": picked}
+    title = _clip(material.title, CONFIRM_TITLE_CHARS) or "your material"
+    button = {"kind": "build", "tool": request.name, "material": picked}
+    label = f"Make {what} from {title}"
+    if material.guide:
+        tool = asked_tool(request.name, question)
+        if guide_opens(user_id, material.guide["id"], tool):
+            today = today or datetime.now(timezone.utc).date()
+            return open_tool(tool, material.guide, study_helper.parse_test_date(question, today), today, material.source)
+        label = f"Make {OPEN_MAKES[tool]} from {title}"
+        if tool != "practice":
+            button.update({"tool": "build_guide", "open": tool})
+    button.update({"label": label, "prompt": label})
     return ChatResponse(answer="I can do that. Press the button to start.", action="offer_tool",
                         study_plan={"guide": None, "test_date": None, "exam": None, "actions": [button]}, source=material.source)
 
@@ -632,19 +698,22 @@ def _run_tool(body: ChatRequest, user_id: str, question: str, request: ToolReque
                   "actions": [{"kind": "attach", "label": "Attach notes"}]}
         return ChatResponse(answer=f"Pick a guide above or attach your notes, and I'll make {TOOL_WHAT[kind]} from them.",
                             action="needs_material", study_plan=attach if turn else None)
-    # A guide already is a Learn set: Learn opens on it, nothing is built.
-    if kind == "guide" and source.guide:
-        return _open_learn(source.guide, when, today, source.source)
+    # The tool the press opens after it builds (Learn unless the offer named Flashcards or Quiz).
+    opens = "practice" if kind == "practice" else (body.open_tool or "learn")
+    # A guide that already has what the tool uses opens on it, nothing is built; one that doesn't (notes only, a
+    # Canvas file) is built from, and the tool opens on what was built.
+    if kind == "guide" and source.guide and guide_opens(user_id, source.guide["id"], opens):
+        return open_tool(opens, source.guide, when, today, source.source)
     _check_picked_class(user_id, body)
     # A double send or a second tab: the Learn set made from this material moments ago opens instead. (Practice is
     # built again, as it always was: a new set of problems is a reasonable thing to ask for twice.)
     recent = _recent_build(user_id, source, f"{source.title} — {GUIDE_KINDS[kind][0]}") if kind == "guide" else None
     if recent:
-        return _open_learn(recent, when, today, source.source)
+        return open_tool(opens, recent, when, today, source.source)
     line = confirm_line(kind, source.title)
     made = _create_guide(user_id, source, class_id, kind, step=line)
     if kind == "guide" and turn:
-        opened = _open_learn(made.guide, when, today, source.source)
+        opened = open_tool(opens, made.guide, when, today, source.source)
         return opened.model_copy(update={"answer": f"{line}\n\n{opened.answer}"})
     return made.model_copy(update={"answer": f"{line}\n\n{made.answer}"})
 
@@ -759,7 +828,7 @@ def _tutor_reply(body: ChatRequest, user_id: str, question: str, material: Mater
         if isinstance(answer, ToolRequest):
             # The student asked for a set to study with: a button to make it (never a build), not an answer. Not
             # counted as a Tutor use.
-            return tool_reply(answer, material, turn)
+            return tool_reply(answer, material, turn, user_id, question, _today(body))
     record(user_id, "tutor")
     return ChatResponse(answer=plain_opening(answer), source=material.source)
 

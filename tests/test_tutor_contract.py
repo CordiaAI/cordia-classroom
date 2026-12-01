@@ -347,18 +347,31 @@ class TutorContractTests(unittest.TestCase):
             "title": "Biology — Practice Problems",
             "folder_id": "folder-1",
         }
-        db, table = self.guide_db(created)
-        with patch("routers.chat.get_supabase", return_value=db):
-            response = self.client.post(
+        typed_db, typed_table = self.guide_db()
+        with patch("routers.chat.get_supabase", return_value=typed_db):
+            # Typed, the Tutor model calls its practice tool, and nothing is built (review F6b round 3, option b).
+            typed = self.client.post(
                 "/chat",
                 headers={"Authorization": "Bearer test"},
                 json={"question": "Create practice problems from this guide", "content": "", "guide_id": self.guide_id},
             )
+            self.assertEqual(typed.status_code, 200)
+            self.assertEqual([tool["function"]["name"] for tool in model.call_args.kwargs["tools"]], ["practice"])
+            self.assertEqual(typed.json()["action"], "needs_material")
+            typed_table.insert.assert_not_called()
+        model.reset_mock()
+        db, table = self.guide_db(created)
+        with patch("routers.chat.get_supabase", return_value=db):
+            # Pressed (ChatRequest.tool): built without asking the model, the confirm line first.
+            response = self.client.post(
+                "/chat",
+                headers={"Authorization": "Bearer test"},
+                json={"question": "Make practice problems from Biology", "content": "", "guide_id": self.guide_id, "tool": "practice"},
+            )
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["action"], "created_guide")
-        # The Tutor model decided (its practice tool), and the reply says what it made before anything else.
-        self.assertEqual([tool["function"]["name"] for tool in model.call_args.kwargs["tools"]], ["practice"])
+        model.assert_not_called()
         self.assertTrue(response.json()["answer"].startswith("Making practice problems from Biology. Starting now.\n\n"))
         payload = table.insert.call_args.args[0]
         self.assertEqual(payload["folder_id"], "folder-1")
@@ -375,7 +388,7 @@ class TutorContractTests(unittest.TestCase):
     @patch("routers.chat.generate_practice_guide", return_value="Q1: Apply recursion.\nA1: Use a base case.")
     @patch("routers.chat.answer_question", return_value=ToolRequest("practice", {"topic": "recursion"}))
     @patch("routers.chat.get_user_id", return_value="student-1")
-    def test_tutor_creates_practice_guide_from_owned_smartnote(self, _auth, _model, generate, _usage, _record, _guidance):
+    def test_tutor_creates_practice_guide_from_owned_smartnote(self, _auth, model, generate, _usage, _record, _guidance):
         note_id = "33333333-3333-4333-8333-333333333333"
         note_table = MagicMock()
         note_table.select.return_value = note_table
@@ -400,10 +413,12 @@ class TutorContractTests(unittest.TestCase):
             response = self.client.post(
                 "/chat",
                 headers={"Authorization": "Bearer test"},
-                json={"question": "Create practice problems from these notes", "content": "untrusted", "note_id": note_id},
+                json={"question": "Make practice problems from Recursion Notes", "content": "untrusted", "note_id": note_id,
+                      "tool": "practice"},
             )
 
         self.assertEqual(response.status_code, 200)
+        model.assert_not_called()  # a press, never the model
         self.assertEqual(response.json()["source"], {"type": "smartnote", "id": note_id, "title": "Recursion Notes"})
         self.assertNotIn("<h2>", generate.call_args.args[0])
         payload = guide_table.insert.call_args.args[0]

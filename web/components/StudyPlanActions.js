@@ -48,10 +48,11 @@ export default function StudyPlanActions({ plan, tutor, latest }) {
   function run(action) {
     // The build button names its tool, so it runs without asking the model (and still says what it is making). The
     // Tutor's offer (backend routers/chat.py tool_reply) also names the material it was offered for, so the press
-    // sends that same material: { key: 'guide' | 'note' | 'attachment' | 'browser', id }.
+    // sends that same material: { key: 'guide' | 'note' | 'attachment' | 'browser', id }, and the tool it opens once
+    // built (action.open: Learn, Flashcards or Quiz).
     const picked = action.material?.key;
     const contextKey = picked && (['guide', 'note'].includes(picked) ? (action.material.id ? `${picked}:${action.material.id}` : '') : picked);
-    if (action.kind === 'build') window.dispatchEvent(new CustomEvent('cordia:tutor-prompt', { detail: { prompt: action.prompt, send: true, tool: action.tool, ...(contextKey ? { contextKey } : {}) } }));
+    if (action.kind === 'build') window.dispatchEvent(new CustomEvent('cordia:tutor-prompt', { detail: { prompt: action.prompt, send: true, tool: action.tool, ...(action.open ? { open: action.open } : {}), ...(contextKey ? { contextKey } : {}) } }));
     if (action.kind === 'attach') tutor.fileRef.current?.click();
     if (action.kind === 'canvas_review') buildFromCanvas(action);
   }
@@ -74,7 +75,7 @@ export default function StudyPlanActions({ plan, tutor, latest }) {
           const off = !busy && (Boolean(working) || tutor.busy || (!latest && action.kind !== 'canvas_review'));
           return (
             <button key={action.kind + index} type="button" className={`c-btn c-btn--sm ${tone} plan-btn${busy ? ' is-busy' : ''}${showMark ? ' is-marked' : ''}`}
-              onClick={() => { if (!working && !marked) run(action); }} disabled={off} aria-disabled={busy || undefined} aria-busy={busy || undefined}>
+              onClick={() => { if (!working && !marked) run(action); }} disabled={off} aria-disabled={busy || undefined} aria-busy={busy || undefined} title={action.label}>
               <span className="plan-face">{body}</span>
               {(busy || showMark) && <span className="plan-spinner"><CordiaLoader size={18} label={`${action.label}: working`} /></span>}
             </button>
@@ -84,9 +85,14 @@ export default function StudyPlanActions({ plan, tutor, latest }) {
       {problem && <p className="plan-problem" role="alert">{problem}</p>}
       <style jsx>{`
         .plan-actions { display: grid; gap: var(--space-2); margin: var(--space-3) 0 0.625rem; }
-        .plan-row { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+        .plan-row { display: flex; flex-wrap: wrap; gap: var(--space-2); min-width: 0; }
         .plan-actions :global(.plan-btn.is-busy) { cursor: progress; }
-        .plan-actions :global(.plan-btn) { position: relative; padding: 0 var(--space-4); font-family: var(--font-sans); font-size: 0.875rem; }
+        .plan-actions :global(.plan-btn) { position: relative; max-width: 100%; padding: 0 var(--space-4); font-family: var(--font-sans); font-size: 0.875rem; }
+        /* A long label (an offer names its material) stays on one line and ends in "…" on a narrow screen; the title
+           attribute keeps the whole of it. */
+        .plan-face { min-width: 0; max-width: 100%; }
+        .plan-face :global(svg) { flex: none; }
+        .plan-face span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         /* Phones and touch screens: a 44px tap target. */
         @media (max-width: 767px), (pointer: coarse) { .plan-actions :global(.plan-btn) { height: 2.75rem !important; min-height: 2.75rem !important; } }
         .plan-face { display: inline-flex; align-items: center; gap: var(--space-2); }

@@ -153,7 +153,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   const appliedPreferred = useRef('');
   const pendingSend = useRef('');
   // A button that names a Tutor tool (a study plan's "Build the Learn set"): sent with its prompt, so it runs
-  // without asking the model (backend routers/chat.py _run_tool). { prompt, tool, contextKey } or null.
+  // without asking the model (backend routers/chat.py _run_tool). { prompt, tool, open, contextKey } or null.
   const pendingTool = useRef(null);
 
   // The Tutor stays mounted across pages, so guides and notes made elsewhere (Create,
@@ -323,7 +323,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         // An offer's button names the material it was offered for: that material is picked, and the tool is sent
         // only with it (send below), so a press never builds from anything else.
         if (detail.contextKey) setContextKey(detail.contextKey);
-        pendingTool.current = detail.tool ? { prompt: detail.prompt, tool: detail.tool, contextKey: detail.contextKey || '' } : null;
+        pendingTool.current = detail.tool ? { prompt: detail.prompt, tool: detail.tool, open: detail.open || '', contextKey: detail.contextKey || '' } : null;
       }
     };
     window.addEventListener('cordia:tutor-prompt', prefill);
@@ -499,7 +499,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         // The student's own day, so "tomorrow" and "Friday" in a study plan mean their days.
         local_date: localDay(),
         ...(voice ? { voice: true } : {}),
-        ...(tool ? { tool } : {}),
+        ...(tool ? { tool, ...(pressed.open ? { open_tool: pressed.open } : {}) } : {}),
       }),
     });
     sendingRef.current = false;

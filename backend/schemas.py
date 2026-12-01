@@ -115,6 +115,9 @@ class ChatRequest(BaseModel):
     # A Tutor tool the student asked for with a button (a study plan's "Build the Learn set"): it runs without
     # asking the model (routers/chat._run_tool). Typed messages never send it; the extension never does.
     tool: Optional[Literal["build_guide", "practice"]] = None
+    # The study tool a pressed offer opens once it has built (routers/chat.tool_reply): Learn unless it named
+    # Flashcards or Quiz. Sent only with `tool`; the extension never sends it.
+    open_tool: Optional[Literal["learn", "flashcards", "quiz"]] = None
 
     @field_validator("mode")
     @classmethod
