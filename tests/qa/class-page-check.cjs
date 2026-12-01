@@ -412,15 +412,18 @@ async function shot(page, name) {
     }
   }
   const GUIDE = 'a0000000-0000-4000-8000-0000000000a3';
+  // The Undo toast is the last one in the class page's toast stack (lib/guideActions.mjs toastStack).
+  const UNDO = '.cls-toasts [data-toast="undo"] button';
+  const onUndo = page => page.evaluate(() => Boolean(document.activeElement?.closest('.cls-toasts [data-toast="undo"]')));
 
   await check('a deleted guide stays gone after the Undo toast; focus goes to Undo', async () => {
     const { page, state, problems, context } = await session(browser);
     await open(page, CALC);
     await choose(page, 'guide:' + GUIDE, 'Delete');
-    await page.waitForSelector('.cls-undo');
-    await page.waitForFunction(() => document.activeElement?.classList.contains('cls-undo'), null, { timeout: 3000 }).catch(() => {});
+    await page.waitForSelector(UNDO);
+    await page.waitForFunction(() => Boolean(document.activeElement?.closest('.cls-toasts [data-toast="undo"]')), null, { timeout: 3000 }).catch(() => {});
     const focused = await active(page);
-    expect(/cls-undo/.test(focused), 'focus ' + focused);
+    expect(await onUndo(page), 'focus ' + focused);
     // Focus leaves the toast (Escape-free: Tab away) so it can time out.
     await page.mouse.click(5, 5);
     await page.waitForTimeout(7500);
@@ -501,7 +504,7 @@ async function shot(page, name) {
     await page.waitForFunction(() => !document.querySelector('[data-row="due:canvas-10"]'));
     await page.waitForTimeout(200);
     let focused = await active(page);
-    expect(/cls-undo/.test(focused), 'focus ' + focused);
+    expect(await onUndo(page), 'focus ' + focused);
     await page.keyboard.press('Enter');
     await page.waitForSelector('[data-row="due:canvas-10"]');
     await page.waitForTimeout(200);
@@ -598,6 +601,150 @@ async function shot(page, name) {
     await page.waitForSelector('.cls-v2', { timeout: 30000 });
     await context.close();
   });
+
+
+  // ---- The one Undo rule (lib/guideActions.mjs toastStack, F3 round 2) on the class page ----
+  // A message (a failure or a confirmation) stacks above the Undo toast and never hides it; Undo stays
+  // pressable for its whole window (at least UNDO_MIN_MS, 5s); a second action's Undo never drops the first unsaid.
+  const OTHER = 'a0000000-0000-4000-8000-0000000000a2'; // 3.9 Related rates
+  const stackOf = page => page.$$eval('.cls-toasts .c-toast-stack > .c-toast', items => items.map(item => ({ kind: item.dataset.toast, text: item.querySelector('span')?.textContent.trim(), top: item.getBoundingClientRect().top })));
+  const undoVisible = page => page.evaluate(() => {
+    const button = document.querySelector('.cls-toasts [data-toast="undo"] button');
+    if (!button) return false;
+    const box = button.getBoundingClientRect();
+    const style = getComputedStyle(button);
+    return box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && style.opacity !== '0' && box.bottom <= innerHeight && box.top >= 0
+      && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === button;
+  });
+  // Undo on screen and on top every 200ms from `startedAt` to 5s after it.
+  async function undoStaysUp(page, startedAt) {
+    let samples = 0;
+    while (Date.now() - startedAt < 5000) {
+      expect(await undoVisible(page), `Undo was not visible ${Date.now() - startedAt}ms after the delete (stack: ${JSON.stringify(await stackOf(page))})`);
+      samples += 1;
+      await page.waitForTimeout(200);
+    }
+    expect(samples >= 15, `only ${samples} samples`);
+  }
+  const MOVE_FAILED = "That guide wasn't moved: Classroom ran into a problem. Try again.";
+  const DELETE_FAILED = "That guide wasn't deleted: Classroom ran into a problem. Try again.";
+
+  await check('Undo rule: a move that fails while a delete waits shows its reason above a live Undo, for the whole window, and Undo still works', async () => {
+    const { page, state, problems, context } = await session(browser);
+    state.failRoute = (method, p) => (method === 'PATCH' && /\/move$/.test(p) ? { status: 503, json: { detail: 'upstream connect error' } } : undefined);
+    await open(page, CALC);
+    await choose(page, 'guide:' + GUIDE, 'Delete');
+    const startedAt = Date.now();
+    await page.waitForSelector(UNDO);
+    await choose(page, 'guide:' + OTHER, 'Move to class', 'Composition I');
+    await page.getByText(MOVE_FAILED).waitFor({ timeout: 4000 });
+    const stack = await stackOf(page);
+    expect(stack.length === 2 && stack[0].kind === 'problem' && stack[0].text === MOVE_FAILED && stack[1].kind === 'undo' && stack[1].text === 'Deleted' && stack[0].top < stack[1].top, 'stack ' + JSON.stringify(stack));
+    await page.waitForTimeout(600); // the toasts' rise ends before the shot
+    await shot(page, 'undo-rule-move-failed-1440-light');
+    await undoStaysUp(page, startedAt);
+    // Still pressable at the end of the window: Undo puts the row back and nothing is deleted.
+    await page.click(UNDO);
+    await page.waitForSelector(`[data-row="guide:${GUIDE}"]`, { timeout: 3000 });
+    await page.waitForTimeout(1500);
+    expect(!state.calls.includes(`DELETE /guides/${GUIDE}`), 'Undo still sent the delete');
+    expect(state.guides.find(guide => guide.id === OTHER).folder_id === CALC, 'the failed move moved the guide');
+    expect(!problems.length, problems.join(' | '));
+    await context.close();
+  });
+
+  await check('Undo rule: a failed delete shows its reason above the next delete\'s Undo, which is live at once and for 5s', async () => {
+    const { page, state, context } = await session(browser);
+    state.failRoute = (method, p) => (method === 'DELETE' && p === `/guides/${GUIDE}` ? { status: 503, json: { detail: 'upstream connect error' } } : undefined);
+    await open(page, CALC);
+    await choose(page, 'guide:' + GUIDE, 'Delete');
+    await page.mouse.click(5, 5);
+    await page.getByText(DELETE_FAILED).waitFor({ timeout: 12000 });
+    await page.waitForSelector(`[data-row="guide:${GUIDE}"]`, { timeout: 5000 });
+    await page.waitForTimeout(800);
+    await choose(page, 'guide:' + OTHER, 'Delete');
+    const startedAt = Date.now();
+    await page.waitForSelector(UNDO, { timeout: 500 });
+    const stack = await stackOf(page);
+    expect(stack.length === 2 && stack[0].kind === 'problem' && stack[0].text === DELETE_FAILED && stack[1].kind === 'undo' && stack[0].top < stack[1].top, 'stack ' + JSON.stringify(stack));
+    await page.waitForTimeout(600); // the toasts' rise ends before the shot
+    await shot(page, 'undo-rule-delete-failed-1440-light');
+    await undoStaysUp(page, startedAt);
+    await context.close();
+  });
+
+  await check('Undo rule: two deletes in a row: the first is sent at once, the second has the Undo, and Undo brings back only the second', async () => {
+    const { page, state, context } = await session(browser);
+    await open(page, CALC);
+    await choose(page, 'guide:' + GUIDE, 'Delete');
+    await page.waitForSelector(UNDO);
+    await choose(page, 'guide:' + OTHER, 'Delete');
+    await page.waitForTimeout(600);
+    expect(state.calls.includes(`DELETE /guides/${GUIDE}`), 'the first delete was not sent when the second took the Undo');
+    const stack = await stackOf(page);
+    expect(stack.length === 1 && stack[0].kind === 'undo' && stack[0].text === 'Deleted', 'stack ' + JSON.stringify(stack));
+    await page.click(UNDO);
+    await page.waitForSelector(`[data-row="guide:${OTHER}"]`, { timeout: 3000 });
+    await page.waitForTimeout(1500);
+    expect(!(await rowKeys(page)).includes('guide:' + GUIDE), 'the first guide came back');
+    expect(!state.calls.includes(`DELETE /guides/${OTHER}`), 'Undo still sent the second delete');
+    await context.close();
+  });
+
+  await check('Undo rule: Mark done then Delete keeps "Marked done" above the delete\'s Undo; Delete then Mark done sends the delete and Undo is Mark done\'s', async () => {
+    const { page, state, context } = await session(browser);
+    await open(page, CALC);
+    await choose(page, 'due:canvas-10', 'Mark done');
+    await page.waitForSelector(UNDO);
+    expect(JSON.stringify((await stackOf(page)).map(item => [item.kind, item.text])) === '[["undo","Marked done"]]', 'after Mark done ' + JSON.stringify(await stackOf(page)));
+    await choose(page, 'guide:' + GUIDE, 'Delete');
+    await page.waitForTimeout(300);
+    let stack = await stackOf(page);
+    expect(JSON.stringify(stack.map(item => [item.kind, item.text])) === '[["note","Marked done"],["undo","Deleted"]]', 'after Delete ' + JSON.stringify(stack));
+    expect(state.marks?.['canvas-10'] === true, 'Mark done was not saved');
+    await page.waitForTimeout(600); // the toasts' rise ends before the shot
+    await shot(page, 'undo-rule-two-actions-1440-light');
+    await page.click(UNDO);
+    await page.waitForSelector(`[data-row="guide:${GUIDE}"]`, { timeout: 3000 });
+    expect(state.marks?.['canvas-10'] === true, 'the delete\'s Undo undid Mark done');
+    // Now the other order.
+    await choose(page, 'guide:' + GUIDE, 'Delete');
+    await page.waitForSelector(UNDO);
+    await choose(page, 'due:canvas-11', 'Mark done');
+    await page.waitForFunction(() => document.querySelector('.cls-toasts [data-toast="undo"] span')?.textContent === 'Marked done', null, { timeout: 3000 });
+    await page.waitForTimeout(600);
+    expect(state.calls.includes(`DELETE /guides/${GUIDE}`), 'the waiting delete was not sent when Mark done took the Undo');
+    stack = await stackOf(page);
+    expect(stack.at(-1).kind === 'undo' && stack.at(-1).text === 'Marked done', 'stack ' + JSON.stringify(stack));
+    await page.click(UNDO);
+    await page.waitForSelector('[data-row="due:canvas-11"]', { timeout: 3000 });
+    expect(state.marks?.['canvas-11'] === false, 'Undo did not mark it not done');
+    await context.close();
+  });
+
+  // Today's page (phones, under 768px): it has no Undo of its own, and its messages go through the same stack.
+  for (const [width, height] of [[760, 900], [390, 844]]) {
+    await check(`legacy class page at ${width}px: a failed move shows its reason in the toast stack`, async () => {
+      const { page, state, problems, context } = await session(browser, { width, height });
+      state.failRoute = (method, p) => (method === 'PATCH' && /\/move$/.test(p) ? { status: 503, json: { detail: 'upstream connect error' } } : undefined);
+      await page.goto(`${BASE}/folder/${CALC}`);
+      await page.waitForSelector('.cls-page', { timeout: 60000 });
+      await page.waitForTimeout(700);
+      await page.getByRole('button', { name: `More for ${'3.9 Related rates'}` }).first().click();
+      await page.getByRole('menuitem', { name: /Move to class/ }).click();
+      expect((await page.getByRole('menuitem', { name: 'Miscellaneous' }).count()) === 1, 'no Miscellaneous in the move menu');
+      await page.getByRole('menuitem', { name: 'Composition I' }).click();
+      await page.getByText(MOVE_FAILED).waitFor({ timeout: 4000 });
+      const stack = await page.$$eval('.c-toast-stack > .c-toast', items => items.map(item => [item.dataset.toast, item.textContent.trim()]));
+      expect(JSON.stringify(stack) === JSON.stringify([['problem', MOVE_FAILED]]), 'stack ' + JSON.stringify(stack));
+      const box = await page.$eval('.c-toast-stack > .c-toast', item => { const r = item.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; });
+      expect(box.left >= 0 && box.right <= width && box.top >= 0 && box.bottom <= height, 'toast out of view ' + JSON.stringify(box));
+      await page.waitForTimeout(600); // the toasts' rise ends before the shot
+      await shot(page, `legacy-move-failed-${width}-light`);
+      expect(!problems.length, problems.join(' | '));
+      await context.close();
+    });
+  }
 
   // Screens for the finish gate: light and dark, 1440 × 900, 1024 (sidebar folded), 880 (stacked), 1440 × 640.
   for (const theme of ['light', 'dark']) {
