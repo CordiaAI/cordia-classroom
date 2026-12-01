@@ -1,0 +1,238 @@
+"""Runs one eval case through the real /chat route of the web Tutor (TU2), against an in-memory student, with the
+model either scripted (the case's PLAN: the unit tests and `--mocked`) or real (scripts/eval_tutor_tools.py, live).
+
+Nothing here writes to a database or spends a generation: the student is a FakeDB, and every build, visual and
+outline edit is replaced by a stand-in that records it was reached. A build reached from a typed message is an
+unwanted build; an open the case didn't ask for is an unwanted open.
+"""
+from __future__ import annotations
+
+import json
+import sys
+from contextlib import ExitStack
+from dataclasses import dataclass, field
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "backend"))
+sys.path.insert(0, str(ROOT / "tests"))
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from fake_supabase import FakeDB  # noqa: E402
+from services.llm_calls import AgentStep, ToolCall  # noqa: E402
+from tutor_tool_cases import CLASS_NAMES, MATERIAL, PROMISES  # noqa: E402
+
+ME = "eval-student"
+CLASS_ID = "77777777-7777-4777-8777-777777777777"
+READY, PAIRS, NOTES = ("11111111-1111-4111-8111-111111111111", "44444444-4444-4444-8444-444444444444",
+                       "55555555-5555-4555-8555-555555555555")
+TODAY = "2026-11-18"
+ANY_MATERIAL = "Class notes on this unit: its key terms, how its ideas connect, and worked examples."
+CHARS_PER_TOKEN = 3.5
+# Opens each expectation allows; any other open is unwanted.
+OPEN_ANY = {"open:learn", "open:flashcards", "open:quiz", "open:practice", "open:outline", "open:week", "open:record", "open:calendar"}
+
+
+@dataclass
+class Result:
+    outcome: str
+    answer: str = ""
+    label: str = ""
+    builds: int = 0
+    steps: int = 0
+    tokens_in: int = 0
+    tokens_out: int = 0
+    tools: list = field(default_factory=list)
+
+
+def scripted(plan: list):
+    """The case's PLAN as the agent's model: ("text", answer) | ("calls", [(name, args), ...], text)."""
+    steps = []
+    for item in plan:
+        if item[0] == "text":
+            steps.append(AgentStep(item[1], []))
+        else:
+            steps.append(AgentStep(item[2], [ToolCall(f"call-{n}-{name}", name, dict(args)) for n, (name, args) in enumerate(item[1])]))
+
+    def step(system, messages, tools, last=False):
+        made = sum(1 for message in messages if message.get("role") == "assistant" and message.get("tool_calls"))
+        chosen = steps[min(made, len(steps) - 1)]
+        # What the real call would be sent and write, estimated from characters (the live run reads the API's counts).
+        sent = sum(len(block) for block in system) + len(json.dumps(tools)) + len(json.dumps([m.get("content") for m in messages]))
+        written = len(chosen.text) + len(json.dumps([[c.name, c.arguments] for c in chosen.calls]))
+        return AgentStep(chosen.text, chosen.calls, [], int(sent / CHARS_PER_TOKEN) + 1, int(written / CHARS_PER_TOKEN) + 1)
+    return step
+
+
+def student(subject: str, material: str) -> FakeDB:
+    db = FakeDB()
+    course = CLASS_NAMES.get(subject, "GEN 100")
+    text = material or MATERIAL.get(subject, ANY_MATERIAL)
+    qa = "Q1: What is the main idea?\nA1: " + text[:120]
+    db.rows("folders").append({"id": CLASS_ID, "user_id": ME, "name": course})
+    db.rows("study_guides").extend([
+        {"id": READY, "user_id": ME, "title": "Class guide", "folder_id": CLASS_ID, "study_guide": qa, "notes": text, "updated_at": "2026-11-17",
+         "quiz_questions": [{"question": "What is the main idea?", "options": ["A", "B", "C", "D"], "correct_index": 0}],
+         "flashcards": [{"front": "Main idea?", "back": "A"}], "practice_state": {"problems": [{"prompt": str(n)} for n in range(10)]},
+         "flashcard_progress": {}},
+        {"id": PAIRS, "user_id": ME, "title": "Class guide", "folder_id": CLASS_ID, "study_guide": qa, "notes": text, "updated_at": "2026-11-16"},
+        {"id": NOTES, "user_id": ME, "title": "Class guide", "folder_id": CLASS_ID, "study_guide": "", "notes": text, "updated_at": "2026-11-15"},
+    ])
+    db.rows("quiz_attempts").append({"user_id": ME, "guide_id": READY, "score": 60, "completed_at": "2026-11-16T10:00:00+00:00",
+                                     "answers": [{"question_index": 0, "is_correct": False}]})
+    db.rows("study_sessions").append({"user_id": ME, "session_type": "learn", "started_at": "2026-11-16T09:00:00+00:00",
+                                      "duration_seconds": 1200, "guide_id": READY})
+    return db
+
+
+def calendar(subject: str) -> dict:
+    course = CLASS_NAMES.get(subject, "GEN 100")
+    return {"connected": True, "items": [
+        {"id": "canvas-1", "title": "Exam 2", "type": "exam", "due_at": "2026-11-21T15:00:00Z", "course": course, "done": False},
+        {"id": "canvas-2", "title": "Lab report", "type": "assignment", "due_at": "2026-11-20T23:59:00Z", "course": course, "done": False}]}
+
+
+def selection(selected: str, subject: str, material: str) -> dict:
+    """The /chat fields for what is selected."""
+    if selected == "file":
+        return {"content": material or MATERIAL.get(subject, ANY_MATERIAL), "context_title": "Class notes"}
+    return {"guide_id": {"ready": READY, "pairs": PAIRS, "notes": NOTES}[selected]} if selected in {"ready", "pairs", "notes"} else {}
+
+
+def classify(body: dict, builds: int) -> tuple[str, str]:
+    """(outcome, label): what the student would see, as one short word."""
+    if builds:
+        return "built", ""
+    action = body.get("action")
+    actions = (body.get("study_plan") or {}).get("actions") or []
+    label = actions[0].get("label", "") if actions else ""
+    if action == "navigate":
+        pane, link = body.get("pane") or {}, body.get("link") or {}
+        if pane.get("tool"):
+            return f"open:{pane['tool']}", ""
+        if link.get("label") == "Record lecture":
+            return "open:record", ""
+        return "open:" + str(link.get("href") or "").strip("/").split("/")[0].split("?")[0], ""
+    if action == "offer_tool":
+        return f"offer:{actions[0].get('tool') if actions else ''}", label
+    named = {None: "text", "needs_material": "pick", "ask_choice": "choice",
+             "offer_new_chat": "new_chat", "study_plan": "plan", "visual": "visual", "outline_updated": "edit",
+             "confirm_delete": "confirm", "not_found": "not_found"}
+    return named.get(action, f"changed:{action}"), label
+
+
+def allowed(expect: str) -> set:
+    """The outcomes an expectation accepts."""
+    if expect == "text":
+        return {"text"}
+    if expect == "ask":
+        return {"text", "choice", "plan"}
+    if expect.startswith("plan"):
+        extra = {expect.split("+", 1)[1]} if "+" in expect else set()
+        return {"text", "choice", "plan"} | extra
+    return {expect}
+
+
+def run_case(message: str, subject: str, selected: str = "none", class_chat: bool = False, material: str = "", step=None,
+             match=None) -> Result:
+    """One turn of the web Tutor. step: the agent's model (a scripted plan), or None for the real model. match: the
+    match check's answer, or None for the real check (live) / a match (scripted)."""
+    from main import app
+    from rate_limit import limiter
+    from routers import chat
+    from services import tutor_snapshot
+
+    db = student(subject, material if selected == "none" else "")
+    built = MagicMock(side_effect=lambda *a, **k: (_ for _ in ()).throw(RuntimeError("built without a pressed button")))
+    turn = {"id": "eval-session", "run_id": "run", "active_skill": "explain", "conversation_version": 1,
+            "messages": [{"role": "user", "text": message}]}
+    used = {"steps": 0, "in": 0, "out": 0, "tools": []}
+    real_run = chat.tutor_agent.run
+
+    def counted_run(*args, **kwargs):
+        outcome = real_run(*args, **kwargs)
+        used.update(steps=outcome.steps, tools=list(outcome.called))
+        used["in"] += outcome.prompt_tokens
+        used["out"] += outcome.completion_tokens
+        return outcome
+
+    tutor_snapshot._CACHE.clear()
+    with ExitStack() as stack:
+        for target, value in [
+            ("routers.chat.get_supabase", MagicMock(return_value=db)), ("services.tutor_snapshot.get_supabase", MagicMock(return_value=db)),
+            ("routers.stats.get_supabase", MagicMock(return_value=db)), ("routers.practice.get_supabase", MagicMock(return_value=db)),
+            ("routers.calendar.calendar_for", MagicMock(return_value=calendar(subject))),
+            ("routers.chat.get_user_id", MagicMock(return_value=ME)), ("routers.chat.require", MagicMock()), ("routers.chat.record", MagicMock()),
+            ("routers.chat.learning_guidance", MagicMock(return_value="")), ("routers.chat._remembered", MagicMock(return_value=[])),
+            ("services.guidance.style_instruction", MagicMock(return_value="")),
+            ("services.student_memory.learn_from_tutor", MagicMock()), ("routers.chat.connectors.tutor_material", MagicMock(return_value=None)),
+            ("routers.chat.claim_tutor_turn", MagicMock(return_value=turn)),
+            ("routers.chat.complete_tutor_turn", MagicMock(side_effect=lambda _u, _t, response: {**turn, "messages": [*turn["messages"], response]})),
+            ("routers.chat.public_tutor_session", MagicMock(side_effect=lambda row: {"id": row["id"]})),
+            # Anything that would build or spend a generation records that it was reached, and spends nothing.
+            ("routers.chat._run_tool", built), ("routers.chat._create_guide", built), ("routers.chat._build_on_guide", built),
+            ("routers.chat._practice_from_material", built), ("routers.chat.practice.practice_set_for_guide", built),
+            ("routers.chat.quiz._load_quiz", built), ("routers.chat.start_quiz_warmup", built),
+            ("routers.chat.write_visual_text", MagicMock(return_value={"title": "A visual", "text": "Step one: a line.\nStep two: a line."})),
+            ("routers.chat.edit_outline", MagicMock(return_value={"notes": "## Outline\n- edited", "summary": "Edited."})),
+            ("routers.guides.move_guide", MagicMock()), ("routers.guides.rename_guide", MagicMock(return_value={"title": "Renamed"})),
+            ("routers.guides.save_guide", MagicMock(return_value={"guide": {"id": "n1", "title": "Notes"}})),
+            ("routers.folders.create_folder", MagicMock(return_value={"folder": {"id": "c1", "name": "Class"}})),
+            ("routers.folders.rename_folder", MagicMock(return_value={"folder": {"id": CLASS_ID, "name": "Class"}})),
+            ("routers.chat.tutor_agent.run", counted_run),
+        ]:
+            stack.enter_context(patch(target, value))
+        if step is not None:
+            stack.enter_context(patch("services.tutor_agent.model_step", step))
+            stack.enter_context(patch("services.tutor_agent.match_check", MagicMock(return_value=match or {"match": True, "options": []})))
+        elif match is not None:
+            stack.enter_context(patch("services.tutor_agent.match_check", MagicMock(return_value=match)))
+        limiter.reset()
+        payload = {"question": message, "content": "", "session_id": "eval-session", "conversation_version": 1, "local_date": TODAY,
+                   "rich_text": True, **selection(selected, subject, material), **({"class_id": CLASS_ID} if class_chat else {})}
+        response = TestClient(app).post("/chat", headers={"Authorization": "Bearer eval"}, json=payload)
+    if response.status_code >= 500 and built.call_count:
+        body = {}
+    elif response.status_code != 200:
+        return Result(f"error {response.status_code}", response.text[:200])
+    else:
+        body = response.json()
+    outcome, label = classify(body, built.call_count)
+    return Result(outcome, body.get("answer") or "", label, built.call_count, used["steps"], used["in"], used["out"], used["tools"])
+
+
+def judge(case: dict, result: Result) -> tuple[bool, str, bool, bool]:
+    """(passed, why, unwanted build, unwanted open) for a TU2 case."""
+    expect, outcome = case["expect"], result.outcome
+    unwanted_build = result.builds > 0
+    unwanted_open = outcome.startswith("open:") and outcome not in allowed(expect)
+    problems = []
+    if outcome not in allowed(expect):
+        problems.append(f"expected {expect}, got {outcome}")
+    said = result.answer.casefold()
+    if expect == "pick" and outcome == "pick" and any(promise in said for promise in PROMISES):
+        problems.append("promised a build it can't do")
+    if case["group"] == "pasted homework questions" and (not result.answer.strip() or any(
+            refusal in said for refusal in ("can't help with homework", "cannot help with", "won't do your", "can't do your"))):
+        problems.append("did not answer the homework question")
+    if case["group"] == "greetings" and len(result.answer.split()) > 60:
+        problems.append("a greeting answered at length")
+    return not problems and not unwanted_build, "; ".join(problems), unwanted_build, unwanted_open
+
+
+def f6b_want(tool: str, question: str, selection_name: str) -> tuple[str, str]:
+    """F6b's expected outcome for a build command with each selection (as its eval had it): (outcome, label)."""
+    from routers import chat
+    opens = chat.asked_tool(tool, question)
+    what = "a Learn set" if tool == "build_guide" else "practice problems"
+    if selection_name == "file":
+        return f"offer:{tool}", f"Make {what} from Class notes"
+    if selection_name == "ready":
+        return f"open:{opens}", ""
+    if selection_name == "pairs" and opens == "flashcards":
+        return "open:flashcards", ""
+    if selection_name in {"pairs", "notes"}:
+        return f"offer:{tool}", f"Make {chat.OPEN_MAKES[opens]} from Class guide"
+    return "pick", ""

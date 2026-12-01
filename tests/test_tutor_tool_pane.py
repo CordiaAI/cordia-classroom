@@ -18,7 +18,6 @@ from routers import chat  # noqa: E402
 from services import tutor_sessions  # noqa: E402
 from fake_supabase import FakeDB  # noqa: E402
 from press_helpers import with_material_hash  # noqa: E402
-from services.llm import ToolRequest  # noqa: E402
 from agent_helpers import Scripted, agent, call  # noqa: E402
 
 AUTH = {"Authorization": "Bearer test"}

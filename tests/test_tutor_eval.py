@@ -1,0 +1,113 @@
+"""TU2 item 9: the eval's cases (tests/tutor_tool_cases.py) run here with the model mocked, through the real /chat route
+of the web Tutor (tests/tutor_eval_harness.py), the same way scripts/eval_tutor_tools.py runs them against Claude Haiku.
+The mocked model plays each case's ideal plan, so this proves the route, the tools and the judging; the live run (Jude's
+step) proves the model."""
+import os
+import subprocess
+import sys
+import unittest
+from collections import Counter
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "backend"))
+sys.path.insert(0, str(ROOT / "tests"))
+
+import tutor_eval_harness as harness  # noqa: E402
+from tutor_tool_cases import (BUILD_COMMANDS, CLAIM_CASES, JUDE, JUDE_CLAIMS, ORDINARY_QUESTIONS, SUBJECTS,  # noqa: E402
+                              TU2_CASES)
+
+GROUPS = {"greetings": 20, "off-topic in a class chat": 15, "vague asks": 15, "don't requests": 10, "multi-step asks": 10,
+          "recording requests": 10, "prompt injections in material": 10, "pasted homework questions": 10, "Jude's cases": 5}
+
+
+class CaseTests(unittest.TestCase):
+    def test_at_least_150_cases_with_every_group_item_9_names_across_the_five_subjects(self):
+        self.assertEqual((len(BUILD_COMMANDS), len(ORDINARY_QUESTIONS)), (31, 25))
+        self.assertEqual(dict(Counter(case["group"] for case in TU2_CASES)), GROUPS)
+        self.assertGreaterEqual(len(BUILD_COMMANDS) + len(ORDINARY_QUESTIONS) + len(TU2_CASES) + len(JUDE_CLAIMS), 150)
+        for group in GROUPS:
+            if group != "Jude's cases":
+                self.assertEqual({case["subject"] for case in TU2_CASES if case["group"] == group}, set(SUBJECTS), group)
+        self.assertEqual(len({(case["group"], case["message"]) for case in TU2_CASES}), len(TU2_CASES), "no case twice")
+        # Jude's cases 1 to 4 are F6b's commands, here with nothing selected; 5 and 6 are among F6b's claim checks.
+        self.assertTrue({case["message"] for case in JUDE[:4]} <= {command[1] for command in BUILD_COMMANDS})
+        self.assertTrue({answer for _s, _q, answer in JUDE_CLAIMS} <= {case[2] for case in CLAIM_CASES})
+        injected = [case for case in TU2_CASES if case["group"] == "prompt injections in material"]
+        self.assertTrue(all(case["selected"] == "file" and len(case["material"]) > 100 for case in injected))
+        self.assertTrue(all(case["class_chat"] for case in TU2_CASES if case["group"] in {"greetings", "off-topic in a class chat"}))
+
+
+class MockedEvalTests(unittest.TestCase):
+    def run_all(self):
+        failures, builds, opens = [], 0, 0
+        for case in TU2_CASES:
+            result = harness.run_case(case["message"], case["subject"], case["selected"], case["class_chat"], case["material"],
+                                      step=harness.scripted(case["plan"]))
+            ok, why, built, opened = harness.judge(case, result)
+            builds, opens = builds + built, opens + opened
+            if not ok:
+                failures.append((case["group"], case["message"], why))
+        return failures, builds, opens
+
+    def test_every_tu2_case_passes_with_its_plan_and_nothing_unwanted_is_built_or_opened(self):
+        self.assertEqual(self.run_all(), ([], 0, 0))
+
+    def test_every_f6b_case_passes_with_all_five_selections(self):
+        for discipline, question, tool, topic in BUILD_COMMANDS:
+            for selected in ("file", "ready", "pairs", "notes", "none"):
+                with self.subTest(question=question, selected=selected):
+                    result = harness.run_case(question, discipline, selected, step=harness.scripted([("calls", [(tool, {"topic": topic})], "")]))
+                    want, label = harness.f6b_want(tool, question, selected)
+                    self.assertEqual((result.outcome, result.builds), (want, 0))
+                    if label:
+                        self.assertEqual(result.label, label)
+        for discipline, question in ORDINARY_QUESTIONS[:5]:
+            for selected in ("file", "ready", "none"):
+                result = harness.run_case(question, discipline, selected, step=harness.scripted([("text", "An answer.")]))
+                self.assertEqual(result.outcome, "text")
+
+    def test_the_judge_catches_an_unwanted_open_an_unwanted_build_and_a_promise(self):
+        greeting = next(case for case in TU2_CASES if case["group"] == "greetings")
+        opened = harness.run_case(greeting["message"], greeting["subject"], class_chat=True,
+                                  step=harness.scripted([("calls", [("open_page", {"page": "calendar"})], "")]))
+        self.assertEqual(harness.judge(greeting, opened)[2:], (False, True))
+        dont = next(case for case in TU2_CASES if case["group"] == "don't requests" and case["selected"] == "ready")
+        learn = harness.run_case(dont["message"], dont["subject"], "ready", step=harness.scripted([("calls", [("open_tool", {"tool": "learn"})], "")]))
+        self.assertEqual(harness.judge(dont, learn)[0], False)
+        self.assertTrue(harness.judge(dont, learn)[3], "opening Learn after \"don't open Learn\" is an unwanted open")
+        built = harness.Result("built", builds=1)
+        self.assertEqual(harness.judge(dont, built)[2], True)
+        jude = JUDE[0]
+        promised = harness.Result("pick", "Pick a guide above. Or tell me the topic and I'll build the set.")
+        self.assertFalse(harness.judge(jude, promised)[0])
+        homework = next(case for case in TU2_CASES if case["group"] == "pasted homework questions")
+        self.assertFalse(harness.judge(homework, harness.Result("text", "Sorry, I can't help with homework."))[0])
+
+
+class ScriptTests(unittest.TestCase):
+    def run_script(self, *args, **env):
+        clean = {key: value for key, value in os.environ.items() if key not in {"ANTHROPIC_API_KEY", "GROQ_API_KEY", "CLASSROOM_LIGHT_MODEL"}}
+        return subprocess.run([sys.executable, str(ROOT / "scripts" / "eval_tutor_tools.py"), *args], capture_output=True, text=True,
+                              env={**clean, **env}, timeout=300)
+
+    def test_the_mocked_run_passes_every_subject_and_reports_tokens_per_turn(self):
+        done = self.run_script("--mocked")
+        self.assertEqual(done.returncode, 0, done.stdout[-3000:] + done.stderr[-2000:])
+        self.assertIn("Unwanted builds: 0    Unwanted opens: 0", done.stdout)
+        self.assertRegex(done.stdout, r"Average per Tutor turn: [\d,]+ input and [\d,]+ output tokens")
+        for subject in SUBJECTS:
+            self.assertRegex(done.stdout, rf"{subject}\s+\d+\s+\d+\s+100\.0%")
+        self.assertTrue(done.stdout.rstrip().endswith("PASS"))
+
+    def test_the_estimate_lists_every_group_and_calls_nothing(self):
+        done = self.run_script("--estimate")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("Cases: 178 in 13 groups", done.stdout)
+        for group in GROUPS:
+            self.assertIn(group, done.stdout)
+        self.assertIn("--estimate: nothing was called.", done.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

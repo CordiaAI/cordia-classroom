@@ -19,7 +19,8 @@ from routers import chat
 from services import tutor_status
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from agent_helpers import agent, call, text  # noqa: E402
+from agent_helpers import agent, call  # noqa: E402
+from agent_helpers import text as answer_text  # noqa: E402
 
 AUTH = {"Authorization": "Bearer test"}
 SESSION = "11111111-1111-4111-8111-111111111111"
@@ -494,7 +495,7 @@ class RealStepTests(unittest.TestCase):
         if self.script:
             return self.script.pop(0)
         self.snapshot()
-        return text("**Answer.**")
+        return answer_text("**Answer.**")
 
     def post(self, **fields):
         body = {"question": "Explain the Krebs cycle", "content": "The Krebs cycle makes ATP.", "session_id": SESSION, **fields}
