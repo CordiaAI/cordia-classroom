@@ -21,6 +21,10 @@ const READY = 'a0000000-0000-4000-8000-000000000002';
 const NOTES_ONLY = 'a0000000-0000-4000-8000-000000000001';
 const MADE = 'a0000000-0000-4000-8000-000000000011';
 const FLASH_OFFER = 'Make flashcards from Pledge Test';
+const QUIZ_OFFER = 'Make a quiz from Cell Biology Basics';
+const PRACTICE_OFFER = 'Make practice problems from Cell Biology Basics';
+// A material name long enough to need two lines on a phone (backend cuts it at 60 characters).
+const LONG = 'Week 7 lecture notes on the cardiovascular system, heart…';
 // The Tutor's offer (routers/chat.tool_reply) for the mock's note, and the line when nothing is selected.
 const OFFER = 'Make a Learn set from Lecture notes';
 const PICK = "Pick a guide in the picker above, and I'll make a Learn set from it.";
@@ -35,16 +39,43 @@ async function check(name, fn) {
 function reply(body) {
   if (/night watch/i.test(body.question)) return { answer: 'Rembrandt painted it in 1642 for a civic guard company.', source: GENERAL };
   if (/how do flashcards/i.test(body.question)) return { answer: 'Flashcards make you pull the answer from memory, which strengthens it.', source: GENERAL };
-  if (/practice problems/i.test(body.question)) {
+  if (!body.tool && /practice problems/i.test(body.question)) {
     return { action: 'created_guide', answer: `${CONFIRM}\n\nCreated Cardiac: Heart Failure — Practice Problems in the same class.`,
       guide: { id: 'a0000000-0000-4000-8000-000000000009', title: 'Cardiac: Heart Failure — Practice Problems', folder_id: null } };
   }
   if (/flashcards on mitochondria/i.test(body.question)) {
     return { action: 'offer_tool', answer: 'I can do that. Press the button to start.', source: { type: 'smartnote', id: 'n1', title: 'Lecture notes' },
       study_plan: { guide: null, test_date: null, exam: null,
-        actions: [{ kind: 'build', label: OFFER, prompt: OFFER, tool: 'build_guide', material: { key: 'note', id: 'n1' } }] } };
+        actions: [{ kind: 'build', label: OFFER, prompt: OFFER, tool: 'build_guide', material: { key: 'note', id: 'n1', title: 'Lecture notes', hash: 'h-note-n1' } }] } };
   }
   if (/flashcards on the baroque/i.test(body.question)) return { action: 'needs_material', answer: PICK };
+  // H1: an offer for an attached file names it exactly (backend routers/chat._picked).
+  if (!body.tool && /learn set from this file/i.test(body.question) && body.context_title) {
+    const label = `Make a Learn set from ${body.context_title}`;
+    return { action: 'offer_tool', answer: 'I can do that. Press the button to start.', source: { type: 'file', title: body.context_title },
+      study_plan: { guide: null, test_date: null, exam: null, actions: [{ kind: 'build', label, prompt: label, tool: 'build_guide',
+        material: { key: 'attachment', id: null, title: body.context_title, hash: `h-file-${body.context_title}` } }] } };
+  }
+  // M2 and M3: a guide with its questions but no saved quiz, and no practice set: one button; the press makes them on
+  // that same guide and opens the tool on it.
+  if (!body.tool && /quiz me on cell biology|practice set on cell biology/i.test(body.question)) {
+    const quiz = /quiz/i.test(body.question);
+    const label = quiz ? QUIZ_OFFER : PRACTICE_OFFER;
+    return { action: 'offer_tool', answer: 'I can do that. Press the button to start.', source: { type: 'study_guide', id: READY, title: 'Cell Biology Basics' },
+      study_plan: { guide: null, test_date: null, exam: null, actions: [{ kind: 'build', label, prompt: label, tool: quiz ? 'build_guide' : 'practice',
+        ...(quiz ? { open: 'quiz' } : {}), material: { key: 'guide', id: READY, title: 'Cell Biology Basics', hash: 'h-guide-cells' } }] } };
+  }
+  if (body.tool && body.guide_id === READY) {
+    const tool = body.tool === 'practice' ? 'practice' : body.open_tool;
+    const name = tool === 'practice' ? 'Practice' : 'Quiz';
+    return { action: 'navigate', answer: `Making ${tool === 'practice' ? 'practice problems' : 'a quiz'} from Cell Biology Basics. Starting now.\n\nOpening ${name} for Cell Biology Basics.`,
+      link: { href: tool === 'practice' ? `/practice/${READY}` : `/quiz/${READY}`, label: 'Cell Biology Basics' },
+      pane: { tool, guide_id: READY, title: 'Cell Biology Basics', class_id: null }, guide: { id: READY, title: 'Cell Biology Basics', folder_id: null } };
+  }
+  if (body.tool && body.context_title) {
+    return { action: 'created_guide', answer: `Making a Learn set from ${body.context_title}. Starting now.\n\nCreated.`,
+      guide: { id: 'a0000000-0000-4000-8000-000000000012', title: `${body.context_title} — Study Guide`, folder_id: null } };
+  }
   if (/set up learn for this/i.test(body.question)) {
     return { action: 'navigate', answer: 'Opening Learn for Cell Biology Basics. It starts with a short check-in quiz.',
       link: { href: `/learn/${READY}?checkin=1`, label: 'Learn for Cell Biology Basics' },
@@ -54,7 +85,7 @@ function reply(body) {
   if (/flashcards for pledge/i.test(body.question)) {
     return { action: 'offer_tool', answer: 'I can do that. Press the button to start.', source: { type: 'study_guide', id: NOTES_ONLY, title: 'Pledge Test' },
       study_plan: { guide: null, test_date: null, exam: null, actions: [{ kind: 'build', label: FLASH_OFFER, prompt: FLASH_OFFER, tool: 'build_guide',
-        open: 'flashcards', material: { key: 'guide', id: NOTES_ONLY } }] } };
+        open: 'flashcards', material: { key: 'guide', id: NOTES_ONLY, title: 'Pledge Test', hash: 'h-guide-pledge' } }] } };
   }
   if (body.tool === 'build_guide' && body.open_tool === 'flashcards') {
     return { action: 'navigate', answer: 'Making flashcards from Pledge Test. Starting now.\n\nOpening Flashcards for Pledge Test — Study Guide.',
@@ -69,7 +100,8 @@ function reply(body) {
   }
   if (/studying for my/i.test(body.question)) {
     return { action: 'study_plan', answer: "Let's get you ready for your test. I'll turn Lecture notes into a Learn set first, then you can start a short check-in quiz.",
-      study_plan: { guide: null, test_date: null, exam: null, actions: [{ kind: 'build', label: 'Build the Learn set', prompt: 'Build the Learn set', tool: 'build_guide' }] } };
+      study_plan: { guide: null, test_date: null, exam: null, actions: [{ kind: 'build', label: 'Build the Learn set', prompt: 'Build the Learn set', tool: 'build_guide',
+        material: { key: 'note', id: 'n1', title: 'Lecture notes', hash: 'h-note-n1' } }] } };
   }
   return { answer: 'Making a Learn set from Lecture notes. Starting now.\n\nCreated Lecture notes — Study Guide in Study Guides.', action: 'created_guide' };
 }
@@ -82,6 +114,11 @@ async function session(browser, { width = 1440, height = 900, theme = 'light', s
   state.newShell = true;  // the chat-first shell, as a signed-in student sees it (a production build asks the server)
   setup(state);
   await install(context, state);
+  // An attached file is read by the backend (/extract-file-text): here its text names the file.
+  await context.route(/\/extract-file-text$/, route => {
+    const name = ((route.request().postDataBuffer()?.toString() || '').match(/filename="([^"]+)"/) || [])[1] || 'file';
+    route.fulfill({ json: { text: `Contents of ${name}. `.repeat(10) } });
+  });
   const page = await context.newPage();
   const problems = [];
   page.on('pageerror', error => problems.push(error.message));
@@ -161,11 +198,62 @@ const noSideScroll = page => page.evaluate(() => document.documentElement.scroll
         await page.waitForFunction(() => document.body.textContent.includes('Making a Learn set from Lecture notes'), null, { timeout: 8000 });
         const sent = state.chatBodies.at(-1);
         expect(state.chatBodies.length === 2, `one press, one build request (${state.chatBodies.length})`);
-        expect(sent.question === OFFER && sent.tool === 'build_guide' && sent.note_id === 'n1' && !sent.guide_id,
-          `sent ${JSON.stringify({ question: sent.question, tool: sent.tool, note_id: sent.note_id, guide_id: sent.guide_id })}`);
+        expect(sent.question === OFFER && sent.tool === 'build_guide' && sent.note_id === 'n1' && !sent.guide_id && sent.material_hash === 'h-note-n1',
+          `sent ${JSON.stringify({ question: sent.question, tool: sent.tool, note_id: sent.note_id, guide_id: sent.guide_id, hash: sent.material_hash })}`);
         expect(problems.length === 0, `page errors ${problems}`);
         await context.close();
       });
+
+      if (theme === 'light') {
+        await check(`${size}: H1 an attachment swapped after the offer: the button is disabled and nothing is sent as a build`, async () => {
+          const { page, context, state, problems } = await session(browser, { width, height });
+          await page.goto(BASE + '/home');
+          await page.waitForSelector('.chat-home textarea');
+          await page.waitForTimeout(900);
+          await page.setInputFiles('input[type=file]', { name: 'chapter-A.txt', mimeType: 'text/plain', buffer: Buffer.from('A '.repeat(100)) });
+          await page.waitForSelector('text=chapter-A.txt', { timeout: 8000 });
+          await page.fill('.chat-home textarea', 'make a Learn set from this file');
+          await page.keyboard.press('Enter');
+          const button = page.locator('.plan-btn', { hasText: 'Make a Learn set from chapter-A.txt' });
+          await button.waitFor({ timeout: 8000 });
+          expect(!(await button.isDisabled()), 'enabled while chapter-A.txt is attached');
+          await page.click('button[aria-label="Remove chapter-A.txt"]');
+          await page.setInputFiles('input[type=file]', { name: 'chapter-B.txt', mimeType: 'text/plain', buffer: Buffer.from('B '.repeat(100)) });
+          await page.waitForSelector('text=chapter-B.txt', { timeout: 8000 });
+          await page.waitForTimeout(300);
+          expect(await button.isDisabled(), 'the button is disabled once its file is gone');
+          expect(await page.locator('.plan-changed').count() === 1, 'it says what changed');
+          await button.click({ force: true }).catch(() => {});
+          await page.waitForTimeout(1200);
+          expect(state.chatBodies.length === 1, `nothing more was sent (${state.chatBodies.length})`);
+          expect(state.chatBodies.every(body => !body.tool), 'no build was sent');
+          await shot(page, `${size}-h1-swapped`);
+          expect(problems.length === 0, `page errors ${problems}`);
+          await context.close();
+        });
+
+        for (const [ask_, label, tool, opened] of [['quiz me on Cell Biology', QUIZ_OFFER, 'build_guide', 'quiz'],
+                                                   ['give me a practice set on Cell Biology', PRACTICE_OFFER, 'practice', 'practice']]) {
+          await check(`${size}: ${opened === 'quiz' ? 'M2' : 'M3'} ${opened} on a guide that lacks it: one button, then the press opens it on that same guide`, async () => {
+            const { page, context, state, problems } = await session(browser, { width, height });
+            await ask(page, ask_);
+            const button = page.locator('.plan-btn', { hasText: label });
+            await button.waitFor({ timeout: 8000 });
+            expect(state.chatBodies.length === 1 && !state.chatBodies[0].tool, 'typed: nothing named a tool');
+            await button.click();
+            // Wide: T6's card for the tool on that same guide; a phone has no pane, so the tool's own page opens.
+            await page.waitForFunction(([selector, href]) => document.querySelector(selector) || location.pathname === href,
+              [`[data-pane-card="${opened}:${READY}"]`, `/${opened}/${READY}`], { timeout: 8000 });
+            const sent = state.chatBodies.at(-1);
+            expect(sent.tool === tool && sent.guide_id === READY && sent.material_hash === 'h-guide-cells' && (opened === 'practice' || sent.open_tool === 'quiz'),
+              `sent ${JSON.stringify({ tool: sent.tool, open_tool: sent.open_tool, guide_id: sent.guide_id, hash: sent.material_hash })}`);
+            expect(await noSideScroll(page), 'no sideways scroll');
+            await shot(page, `${size}-${opened}-opened`);
+            expect(problems.length === 0, `page errors ${problems}`);
+            await context.close();
+          });
+        }
+      }
 
       await check(`${theme} ${size}: a general answer lands first and the unchecked line follows it`, async () => {
         const { page, context, state, problems } = await session(browser, { width, height, theme, setup: s => { s.claims = ['Rembrandt', '1642']; s.claimsDelay = 1500; } });
@@ -240,12 +328,40 @@ const noSideScroll = page => page.evaluate(() => document.documentElement.scroll
     await button.click();
     await page.waitForSelector(`[data-pane-card="flashcards:${MADE}"]`, { timeout: 8000 });
     const sent = state.chatBodies.at(-1);
-    expect(state.chatBodies.length === 2 && sent.tool === 'build_guide' && sent.open_tool === 'flashcards' && sent.guide_id === NOTES_ONLY && !sent.note_id,
+    expect(state.chatBodies.length === 2 && sent.tool === 'build_guide' && sent.open_tool === 'flashcards' && sent.guide_id === NOTES_ONLY && !sent.note_id
+      && sent.material_hash === 'h-guide-pledge',
       `sent ${JSON.stringify({ tool: sent.tool, open_tool: sent.open_tool, guide_id: sent.guide_id, note_id: sent.note_id })}`);
     await shot(page, 'side-b-built');
     expect(problems.length === 0, `page errors ${problems}`);
     await context.close();
   });
+
+  for (const width of [320, 390]) {
+    await check(`L8 ${width}px: a long offer label wraps so the material's whole name stays readable`, async () => {
+      const label = `Make flashcards from ${LONG}`;
+      const { page, context } = await session(browser, { width, height: 800, setup: s => {
+        s.chatReply = () => ({ action: 'offer_tool', answer: 'I can do that. Press the button to start.',
+          study_plan: { guide: null, test_date: null, exam: null, actions: [{ kind: 'build', label, prompt: label, tool: 'build_guide', open: 'flashcards',
+            material: { key: 'guide', id: NOTES_ONLY, title: 'Pledge Test', hash: 'h' } }] } });
+      } });
+      await ask(page, 'make flashcards for this');
+      const button = page.locator('.plan-btn').first();
+      await button.waitFor({ timeout: 8000 });
+      await page.waitForTimeout(800);  // past the reply's own entrance
+      const look = await button.evaluate(node => {
+        const box = node.getBoundingClientRect(); const span = node.querySelector('.plan-face span');
+        return { right: box.right, width: window.innerWidth, height: box.height, sh: span.scrollHeight, ch: span.clientHeight, sw: span.scrollWidth, cw: span.clientWidth,
+          cut: span.scrollHeight > span.clientHeight + 1 || span.scrollWidth > span.clientWidth + 1, text: span.textContent,
+          lines: Math.round(span.getBoundingClientRect().height / parseFloat(getComputedStyle(span).lineHeight)) };
+      });
+      await shot(page, `l8-${width}`);
+      expect(look.right <= look.width && look.height >= 44, `fits: ${JSON.stringify(look)}`);
+      expect(!look.cut && look.text === label, `the whole label shows, wrapped, the material's name included: ${JSON.stringify(look)}`);
+      // At 320px the composer's send button runs past the edge (known, not this check's), so the page check is at 390.
+      if (width >= 390) expect(await noSideScroll(page), 'no sideways scroll');
+      await context.close();
+    });
+  }
 
   await check('with nothing selected: one line to pick a guide, and no button', async () => {
     const { page, context, state } = await session(browser);

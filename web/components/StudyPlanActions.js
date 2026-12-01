@@ -98,12 +98,12 @@ export default function StudyPlanActions({ plan, tutor, latest }) {
         .plan-face { min-width: 0; max-width: 100%; }
         .plan-face :global(svg) { flex: none; }
         .plan-face span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        /* Phones and touch screens: a 44px tap target. On a phone the label wraps to two lines, so the material's name
-           stays readable (review F6b round 4, L8). */
+        /* Phones and touch screens: a 44px tap target. On a phone the label wraps onto as many lines as it needs (the reply
+           column is under 200px wide at 320px), so the material's whole name stays readable (review F6b round 4, L8). */
         @media (max-width: 767px), (pointer: coarse) { .plan-actions :global(.plan-btn) { height: 2.75rem !important; min-height: 2.75rem !important; } }
         @media (max-width: 767px) {
           .plan-actions :global(.plan-btn) { height: auto !important; padding-block: var(--space-2); text-align: start; border-radius: var(--r-input); }
-          .plan-face span { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.3; }
+          .plan-face span { white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
         }
         .plan-changed { margin: 0; color: var(--muted); font: 500 0.8125rem/1.45 var(--font-sans); }
         .plan-face { display: inline-flex; align-items: center; gap: var(--space-2); }
