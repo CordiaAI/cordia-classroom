@@ -80,7 +80,7 @@ function isMac() {
 // toggle; New chat and Search; Classes (up to five, with a readiness ring when an exam is coming);
 // Recent chats, which fill the rest and scroll; the account row. No tools: those are in the rail
 // (components/ToolRail.js, after the page in Layout so the keyboard reaches the page first). Folded, it is 72px of icons, each with a tooltip and a name.
-export default function Sidebar() {
+export default function Sidebar({ studyFold = false, onStudyFold = null }) {
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
@@ -124,6 +124,21 @@ export default function Sidebar() {
   // pane covers the chat until it closes (lib/toolPaneContext.js keepSideOpen).
   const paneTool = useOpenPaneTool();
   function toggleSide() {
+    // A study screen (Learn, Flashcards, Quiz, NCLEX, Practice, Study now) opens folded (components/Layout.js):
+    // the toggle brings the sidebar back for this visit, and folds it again, without changing the saved choice
+    // (unless the saved choice was folded and the student opens it here).
+    if (onStudyFold) {
+      hide();
+      if (studyFold) {
+        onStudyFold(false);
+        if (collapsed) {
+          setCollapsed(false);
+          document.documentElement.dataset.side = 'open';
+          try { localStorage.setItem('cordiaSide', 'open'); } catch { /* storage blocked */ }
+        }
+      } else onStudyFold(true);
+      return;
+    }
     const next = !collapsed;
     hide();
     setCollapsed(next);
@@ -133,7 +148,9 @@ export default function Sidebar() {
   }
   // Folded for the chat's tool pane while it is open (lib/toolPaneContext.js), as if narrow.
   const paneFold = usePaneFold();
-  const folded = collapsed || narrow || paneFold;
+  const folded = collapsed || narrow || paneFold || studyFold;
+  // Folded by its own toggle or for a study screen: the toggle says Expand.
+  const shut = collapsed || studyFold;
   // Folded, every item shows its name as a tooltip; open, the labels already say it.
   const tipFor = key => (folded ? bind(key) : {});
   const active = activeNavHref(router.pathname);
@@ -260,7 +277,7 @@ export default function Sidebar() {
     { key: 'connectors', label: 'Connectors', icon: Link2, onSelect: () => router.push('/settings?section=connectors') },
     { key: 'help', label: 'Help', icon: CircleHelp, onSelect: () => setShowHelp(true) },
     { key: 'feedback', label: 'Send feedback', icon: Megaphone, onSelect: () => setShowFeedback(true) },
-    { key: 'signout', label: 'Sign out', icon: LogOut, separated: true, onSelect: () => signOut() },
+    { key: 'signout', label: 'Sign out', icon: LogOut, separated: true, wait: 'wait.signout', onSelect: () => signOut() },
   ];
   // Make it yours holds the light/dark choice now (with the theme, accent, background, font, text size and glass).
   const themeItem = accountItems.find(item => item.key === 'appearance');
@@ -297,7 +314,7 @@ export default function Sidebar() {
   }
   const sideTips = [
     { key: 'home', title: 'Home' },
-    { key: 'toggle', title: collapsed ? 'Expand sidebar' : 'Collapse sidebar' },
+    { key: 'toggle', title: shut ? 'Expand sidebar' : 'Collapse sidebar' },
     { key: 'bell', title: 'Notifications' },
     { key: 'new', title: 'New chat' },
     { key: 'search', title: `Search (${shortcut})` },
@@ -314,7 +331,7 @@ export default function Sidebar() {
   return (
     <>
       <a className="workspace-skip-link" href="#classroom-main">Skip to content</a>
-      <aside className={'c-side' + (collapsed ? ' is-collapsed' : '')} aria-label="Sidebar">
+      <aside className={'c-side' + (shut ? ' is-collapsed' : '')} aria-label="Sidebar">
         <div className="c-side-head">
           <Link className="c-side-brand" href={HOME_ROUTE} aria-label="Cordia Classroom, home" {...tipFor('home')}>
             <AcademicInfinityMark className="top-navigation-mark" title="" />
@@ -322,8 +339,8 @@ export default function Sidebar() {
           </Link>
           <span className="c-side-head-tools">
             <NotificationBell variant="side" buttonProps={bind('bell')} />
-            <button type="button" className="c-side-icon c-side-toggle" onClick={toggleSide} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!collapsed} {...bind('toggle')}>
-              {collapsed ? <PanelLeftOpen size={20} strokeWidth={1.75} aria-hidden="true" /> : <PanelLeftClose size={20} strokeWidth={1.75} aria-hidden="true" />}
+            <button type="button" className="c-side-icon c-side-toggle" onClick={toggleSide} aria-label={shut ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!shut} data-agent-target="sidebar.toggle" {...bind('toggle')}>
+              {shut ? <PanelLeftOpen size={20} strokeWidth={1.75} aria-hidden="true" /> : <PanelLeftClose size={20} strokeWidth={1.75} aria-hidden="true" />}
             </button>
           </span>
         </div>

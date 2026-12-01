@@ -261,6 +261,28 @@ async function install(context, state) {
     if (path.startsWith('/stats/')) return json({ ok: true });
     if (path === '/onboarding' && method === 'GET') return json(state.onboarding);
     if (path === '/onboarding' && method === 'PUT') { state.onboarding = { step: body.step, completed: body.step === 'done' }; return json(state.onboarding); }
+    // Feature announcements (backend /onboarding/features): the account is nursing when it has nursing material,
+    // so NCLEX shows in Rail › More tools (lib/shellTools.mjs moreTools); the rule itself is the app's.
+    if (path === '/onboarding/features') return json({ stored: false, features: {}, account: { plan: state.plan || 'free', nursing: state.guides.some(g => g.domain === 'nursing') } });
+    // Who can see a guide (backend PATCH /guides/{id}/visibility): Public or Link asks for the honor code first (the
+    // Agree and publish sheet) until it is agreed; then the change is kept.
+    if ((m = path.match(/^\/guides\/([^/]+)\/visibility$/)) && method === 'PATCH') {
+      const g = state.guides.find(item => item.id === m[1]);
+      if (['public', 'link'].includes(body.visibility) && !body.honor_code && !state.honorAgreed) return route.fulfill({ status: 403, json: { detail: 'honor_code_required' } });
+      if (g) Object.assign(g, { visibility: body.visibility || g.visibility || 'private' });
+      return json({ id: m[1], visibility: g?.visibility || body.visibility || 'private', attribution: body.attribution || 'named', review_status: 'ok' });
+    }
+    // NCLEX's score (backend /nclex/{id}/submit): counted from the answers sent.
+    if ((m = path.match(/^\/nclex\/([^/]+)\/submit$/))) {
+      const answers = Array.isArray(body.answers) ? body.answers : [];
+      const correct = answers.filter(item => item && item.is_correct).length;
+      return json({ score: answers.length ? Math.round((correct / answers.length) * 100) : 0, correct, total: answers.length });
+    }
+    // NCLEX questions for a nursing guide (backend /nclex/{id}/generate): one multiple choice, one select-all.
+    if ((m = path.match(/^\/nclex\/([^/]+)\/generate$/))) return json({ questions: [
+      { type: 'mcq', stem: 'A client taking digoxin has a heart rate of 52. What should the nurse do first?', options: ['Hold the dose and notify the provider', 'Give the dose as ordered', 'Give half the dose', 'Recheck in four hours'], correct_indices: [0], rationale: 'A rate under 60 is a reason to hold digoxin and report it.' },
+      { type: 'sata', stem: 'Which findings suggest digoxin toxicity? Select all that apply.', options: ['Nausea', 'Yellow-green vision', 'Bradycardia', 'Hypertension'], correct_indices: [0, 1, 2], rationale: 'GI upset, visual changes and a slow rate are classic signs.' },
+    ] });
     if (path === '/onboarding/checklist') return json({ extension_guide: false, learn_your_way: false, practice: false, smartnote: false });
     if (path === '/smart_notes' && method === 'GET') return json({ notes: state.notes });
     if (path === '/smart_notes' && method === 'POST') { const n = { id: 'n' + Date.now(), title: body.title, content: '' }; state.notes.unshift(n); return json({ note: n }); }
@@ -444,6 +466,8 @@ async function install(context, state) {
     if (path === '/lectures/finish') return json({ title: 'Cell Energy and ATP', transcript: (body.segments || []).map(s => s.text).join(' ') + ' Mitochondria make ATP through respiration.\nATP stores energy.\nCells use ATP for work.' });
     if (path === '/lectures/transcribe-file') return json({ segments: [{ start_ms: 0, text: 'An uploaded lecture about the Krebs cycle and how cells make energy in plain terms.' }] });
     if ((m = path.match(/^\/guides\/([^/]+)\/test-format$/)) && method === 'PATCH') { state.testFormat = body.test_format; return json({ test_format: body.test_format }); }
+    // state.billing: a status of its own (a paid account in tests/qa/tools-in-shell-check.cjs).
+    if (path === '/billing/status' && state.billing) return json(state.billing);
     if (path === '/billing/status') return json({ plan: 'free', features: { guide: { used: 1, limit: 3 }, tutor: { used: 2, limit: 10 }, learn_my_way: { used: 0, limit: 5 }, retain_types: { remaining: 1 } }, trial_available: true });
     if (path === '/learning-style') return json({ enabled: false, style: null });
     if (path === '/explanation-preference') return json({ text: '' });

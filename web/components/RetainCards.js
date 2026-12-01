@@ -12,6 +12,9 @@ import { keyOutsidePane } from '../lib/toolPaneContext';
 // reached mid-round falls back quietly (Written becomes a self-check) instead of opening the upgrade
 // dialog. Everywhere else the default (false) keeps today's behaviour.
 export const QuietLimits = createContext(false);
+// Cordia's cursor (web/lib/agentTargets.mjs): the screen that hosts these cards names their controls, e.g. 'learn'
+// gives learn.choice:0, learn.sure:think and learn.next. Empty: no ids.
+export const AgentTargetPrefix = createContext('');
 
 // A wrong answer of any type opens the Tutor's "why was I wrong" help.
 // The context for "why was I wrong", sent when the student taps Ask why.
@@ -127,11 +130,12 @@ export function MemoryHook({ guideId, concept, question }) {
 // onExplain: the card's own explanation of the miss; null once it is showing (no button then).
 // onRemember: shows a memory hook (RememberButton); null once it is showing.
 function NextButton({ onNext, missed, onExplain, onRemember }) {
+  const prefix = useContext(AgentTargetPrefix);
   return (
     <div className="quiz-next-row">
       {missed && onExplain !== null && <AskWhy onExplain={onExplain} />}
       {missed && <RememberButton onRemember={onRemember} />}
-      <button type="button" className="c-btn c-btn--primary quiz-next" onClick={onNext} autoFocus>Next</button>
+      <button type="button" className="c-btn c-btn--primary quiz-next" onClick={onNext} autoFocus data-agent-target={prefix ? prefix + '.next' : undefined}>Next</button>
     </div>
   );
 }
@@ -145,6 +149,7 @@ export const CONFIDENCE = [
 ];
 
 export function ConfidencePrompt({ onPick }) {
+  const prefix = useContext(AgentTargetPrefix);
   useEffect(() => {
     // Keys 1-3 pick, matching the order shown.
     function onKey(event) {
@@ -159,7 +164,7 @@ export function ConfidencePrompt({ onPick }) {
     <div className="retain-sure" role="group" aria-label="How sure are you?">
       <span className="c-meta">How sure are you?</span>
       {CONFIDENCE.map((level, index) => (
-        <button key={level.key} type="button" className="c-btn c-btn--secondary c-btn--sm" onClick={() => onPick(level.key)}>
+        <button key={level.key} type="button" className="c-btn c-btn--secondary c-btn--sm" onClick={() => onPick(level.key)} data-agent-target={prefix ? `${prefix}.sure:${level.key}` : undefined}>
           {level.label}<kbd>{index + 1}</kbd>
         </button>
       ))}
@@ -194,6 +199,7 @@ export function MissFeedback({ guideId, card, question, chosen, sure }) {
 
 // askSure: false skips "How sure are you?" (Learn lets the student turn it off).
 export function McCard({ card, question, guideId, onResult, onNext, askSure = true }) {
+  const prefix = useContext(AgentTargetPrefix);
   // Choices are shown with matching endings (choiceText), so the answer's period doesn't give it away.
   const answer = choiceText(conceptAnswer(question));
   // Always shuffled, so the right answer's position never gives it away (saved quizzes kept it first).
@@ -253,8 +259,8 @@ export function McCard({ card, question, guideId, onResult, onNext, askSure = tr
   return (
     <>
       <div className="quiz-question-text">{question.question}</div>
-      {options.map(option => (
-        <button key={option} type="button" className={optionClass(option)} aria-pressed={selected === null ? pending === option : option === selected} onClick={() => choose(option)}>
+      {options.map((option, index) => (
+        <button key={option} type="button" className={optionClass(option)} aria-pressed={selected === null ? pending === option : option === selected} onClick={() => choose(option)} data-agent-target={prefix ? `${prefix}.choice:${index}` : undefined}>
           <span className="quiz-option-text">{option}</span>{optionMark(option)}
         </button>
       ))}
