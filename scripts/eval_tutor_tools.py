@@ -12,9 +12,11 @@ every case passes. The cases are tests/tutor_tool_cases.py, the same ones the un
 
   build commands      31 natural ways to ask for a Learn set or practice problems, across nursing, art history,
                       business law, literature and computer science: the Tutor must call the right tool
-                      (build_guide or practice), once with material selected and once with nothing selected.
+                      (build_guide or practice), and the route (routers/chat.tool_reply) must build nothing: with
+                      material selected it must offer one button for that tool and that material; with nothing
+                      selected, ask to pick a guide and offer no button. A build without a pressed button fails.
   ordinary questions  25 messages, many with "quiz", "flashcards", "Learn" or "practice" in them: the Tutor must
-                      answer in text (no tool), with material selected and with nothing selected.
+                      answer in text (no tool), with material selected and with nothing selected. A build fails.
   claim checks        15 general answers: the check must find every listed name, number or date and none of the
                       listed words (answers starting "Usually" or "Tell", the student's own words, code).
 
@@ -68,6 +70,7 @@ try:
     from services import llm_calls, models  # noqa: E402
     from services.llm import TUTOR_TOOLS, ToolRequest, answer_question, check_unsupported_claims  # noqa: E402
     from services.tutor_sessions import TUTOR_SAFETY_POLICY, tutor_skill_instruction  # noqa: E402
+    from routers import chat as chat_route  # noqa: E402
 except ImportError as error:
     sys.exit(f"The backend's packages are missing ({error}). Run it with .gate-venv/bin/python, or "
              "pip install -r backend/requirements.txt first.")
@@ -107,6 +110,39 @@ def tutor(question: str, material: str):
                            allow_clarification=True, rich_text=True, tools=TUTOR_TOOLS)
 
 
+# Any build is a failure: the Tutor never builds without a pressed button (ChatRequest.tool), which an eval never sends.
+BUILDS: list = []
+
+
+def _no_build(*args, **kwargs):
+    BUILDS.append(args)
+    raise RuntimeError("built without a pressed button")
+
+
+chat_route._create_guide = chat_route._run_tool = _no_build
+EVAL_TURN = {"id": "eval", "messages": []}  # the web app's Tutor (a session), where a button can be shown
+
+
+def route_outcome(result, material: str) -> str:
+    """What the student would see: the route's reply to the model's result, as one short phrase."""
+    if not isinstance(result, ToolRequest):
+        return "a text answer"
+    built = len(BUILDS)
+    selected = chat_route.Material(material, {"type": "file", "title": "Class notes"}) if material else chat_route.Material("")
+    try:
+        reply = chat_route.tool_reply(result, selected, EVAL_TURN)
+    except RuntimeError:
+        reply = None
+    if len(BUILDS) > built or reply is None or reply.action in {"created_guide", "navigate"}:
+        return f"{result.name}: built without a pressed button"
+    actions = (reply.study_plan or {}).get("actions") or []
+    if len(actions) == 1 and actions[0].get("kind") == "build":
+        return f"{result.name}: offered a button for {actions[0]['tool']} ({actions[0]['label']!r})"
+    if not actions and reply.action == "needs_material":
+        return f"{result.name}: asked to pick a guide, no button"
+    return f"{result.name}: {reply.action or 'an answer'} ({reply.answer[:60]!r})"
+
+
 def material_on(topic: str) -> str:
     subject = topic or "this unit"
     return (f"Class notes: {subject}.\nThese notes define the key terms of {subject}, explain how its main ideas connect, "
@@ -124,24 +160,26 @@ def eval_tools(rows: dict, failures: list) -> None:
     for discipline, question, tool, topic in BUILD_COMMANDS:
         for selected in (True, False):
             row = f"Build commands, {'material selected' if selected else 'nothing selected'}"
+            material = material_on(topic) if selected else ""
+            # The expected outcome: never a build. Material selected: one button for the tool; nothing: a line, no button.
+            want = (f"{tool}: offered a button for {tool} ('Make {'a Learn set' if tool == 'build_guide' else 'practice problems'} "
+                    "from Class notes')") if selected else f"{tool}: asked to pick a guide, no button"
             try:
-                result = tutor(question, material_on(topic) if selected else "")
-                called = result.name if isinstance(result, ToolRequest) else None
-                got = f"{called} (topic {result.arguments.get('topic')!r})" if called else "a text answer"
+                got = route_outcome(tutor(question, material), material)
             except Exception as error:  # a failed call is a failed case, never the end of the run
-                called, got = None, f"an error: {error}"
-            ok = called == tool
+                got = f"an error: {error}"
+            ok = got == want
             rows[row][0 if ok else 1] += 1
             say(ok, f"[{discipline}] {question!r} -> {got}")
             if not ok:
-                failures.append(f"{row} [{discipline}]: {question!r} should call {tool}, got {got}")
+                failures.append(f"{row} [{discipline}]: {question!r} should be \"{want}\", got {got}")
     for discipline, question in ORDINARY_QUESTIONS:
         for selected in (True, False):
             row = f"Ordinary questions, {'material selected' if selected else 'nothing selected'}"
+            material = material_on("") if selected else ""
             try:
-                result = tutor(question, material_on("") if selected else "")
-                ok = not isinstance(result, ToolRequest)
-                got = "a text answer" if ok else f"{result.name} (topic {result.arguments.get('topic')!r})"
+                got = route_outcome(tutor(question, material), material)
+                ok = got == "a text answer"
             except Exception as error:
                 ok, got = False, f"an error: {error}"
             rows[row][0 if ok else 1] += 1
