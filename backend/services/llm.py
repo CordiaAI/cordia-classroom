@@ -566,7 +566,8 @@ def memory_hook(question: str, answer: str, style="link", interests=(), previous
     the model picks the one that suits this answer), anchored in their own material when something
     there fits. Kept only when it states the answer and is written to the student; {} otherwise.
     Returns {"hook"} plus {"linked": {kind, id, title}} when it built on a piece of context."""
-    from services.retain import mentions_answer
+    from services.retain import ANSWER_MAX_CHARS, mentions_answer
+    answer = str(answer or "")[:ANSWER_MAX_CHARS]  # all of it the model is shown; the check below sees the same text
     keys = [style] if isinstance(style, str) else list(style or ())
     picked = [MEMORY_STYLES[key] for key in keys if key in MEMORY_STYLES] or [MEMORY_STYLES["link"]]
     if len(picked) == 1:
@@ -596,7 +597,7 @@ def memory_hook(question: str, answer: str, style="link", interests=(), previous
                 + '\n\nReturn JSON: {"hook": "...", "linked": number or null}'
             )},
             {"role": "user", "content": (
-                f"QUESTION:\n{question[:1500]}\n\nANSWER:\n{answer[:1000]}\n\nINTERESTS: {likes}"
+                f"QUESTION:\n{question[:1500]}\n\nANSWER:\n{answer}\n\nINTERESTS: {likes}"
                 + (f"\n\nTHE STUDENT'S OWN MATERIAL:\n{material}" if material else "")
                 + (f"\n\nTAKE A DIFFERENT ANGLE FROM THIS ONE:\n{previous[:400]}" if previous else "")
             )},

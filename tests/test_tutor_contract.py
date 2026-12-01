@@ -531,12 +531,13 @@ class TutorContractTests(unittest.TestCase):
 
     @patch("routers.chat.get_user_id", return_value="student-1")
     def test_plan_without_selected_material_points_to_calendar_dashboard(self, _auth):
+        # "Plan my week" itself opens the Plan my week tool (tests/test_tutor_tool_pane.py).
         turn = {
             "id": "session-1",
             "run_id": "run-3",
             "active_skill": "plan",
             "conversation_version": 9,
-            "messages": [{"role": "user", "text": "Plan my week"}],
+            "messages": [{"role": "user", "text": "Help me schedule my study time"}],
         }
         with patch("routers.chat.claim_tutor_turn", return_value=turn), \
              patch("routers.chat.complete_tutor_turn", return_value={**turn, "status": "idle", "conversation_version": 10}), \
@@ -545,7 +546,7 @@ class TutorContractTests(unittest.TestCase):
                 "/chat",
                 headers={"Authorization": "Bearer test"},
                 json={
-                    "question": "Plan my week",
+                    "question": "Help me schedule my study time",
                     "content": "",
                     "session_id": "session-1",
                     "conversation_version": 9,

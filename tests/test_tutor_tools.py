@@ -253,7 +253,7 @@ class RouteTests(unittest.TestCase):
             self.assertEqual(self.guides(), before)
             self.assertEqual(body["answer"], "To make practice problems, open the Tutor in the Cordia web app and pick a guide in the picker.")
             self.assertIsNone(body.get("study_plan"))
-            self.assertEqual(set(body) - {"answer", "action", "guide", "source", "link", "confirm", "visual", "study_plan", "skill", "session"}, set())
+            self.assertEqual(set(body) - {"answer", "action", "guide", "source", "link", "confirm", "visual", "study_plan", "skill", "session", "pane"}, set())
 
     # ---- the press path (ChatRequest.tool), as before ----
 
@@ -331,7 +331,7 @@ class RouteTests(unittest.TestCase):
         body = self.post("make a learn set for this", model, **extension)
         self.assertEqual(_names(model.call_args.kwargs["tools"]), ["practice"])
         self.assertEqual(body["answer"], "An answer.")
-        self.assertEqual(set(body) - {"answer", "action", "guide", "source", "link", "confirm", "visual", "study_plan", "skill", "session"}, set())
+        self.assertEqual(set(body) - {"answer", "action", "guide", "source", "link", "confirm", "visual", "study_plan", "skill", "session", "pane"}, set())
         body = self.post("I need practice problems on moles", MagicMock(return_value=ToolRequest("practice", {"topic": "moles"})), **extension)
         self.assertEqual(body["action"], "needs_material")
 

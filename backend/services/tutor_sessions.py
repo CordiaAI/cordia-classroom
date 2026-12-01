@@ -510,7 +510,7 @@ def complete_tutor_turn(user_id: str, turn: dict, response: dict):
     assistant_message = {"role": "ai", "text": response.get("answer") or ""}
     if response.get("source"):
         assistant_message["source"] = response["source"]
-    for key in ("guide", "link", "confirm", "visual", "study_plan"):
+    for key in ("guide", "link", "pane", "confirm", "visual", "study_plan"):
         if response.get(key):
             assistant_message[key] = response[key]
     next_version = (turn.get("conversation_version") or 0) + 1
