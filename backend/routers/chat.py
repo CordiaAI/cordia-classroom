@@ -5,8 +5,9 @@ organizing a guide or note into a class, building a guide or practice set from
 the selected material, editing the selected guide's outline, an app action (open a guide, class or
 page; move, rename or delete a guide; make a class or notes page), or a grounded Tutor reply. The Tutor
 model decides when the student is asking for a Learn set or practice problems: it calls its build_guide or
-practice tool (services/llm.TUTOR_TOOLS), and _run_tool builds it after one line naming what it is making and the
-material it is making it from.
+practice tool (services/llm.TUTOR_TOOLS), and the Tutor offers one button that names the tool and the selected
+material (tool_reply). It never builds on its own: only a pressed button (ChatRequest.tool) runs _run_tool, which
+starts with one line naming what it is making and the material it is making it from.
 """
 import os
 import re
@@ -517,18 +518,14 @@ def _recent_build(user_id: str, material: Material, title: str) -> Optional[dict
 
 TOOL_KINDS = {"build_guide": "guide", "practice": "practice"}
 TOOL_WHAT = {"guide": "a Learn set", "practice": "practice problems"}
-# Words that name the kind of thing, not what it's on ("my Biology guide", "flashcards on torts").
-GENERIC_WORDS = {"guide", "guides", "notes", "note", "flashcards", "flashcard", "problems", "problem", "outline", "material",
-                 "materials", "sets", "unit", "chapter"}
+# What the student picked in this chat (the guide in view, a note, an attached file, the side panel's open page), as the
+# button names it so the press sends the same material: the web app's picker key for each.
+PICKED = {"study_guide": "guide", "smartnote": "note", "file": "attachment", "browser": "browser"}
 
 
-# The confirm line names the material and the focus at most this long each, so the whole line is one Tutor step
+# The confirm line names the material at most this long, so the whole line is one Tutor step
 # (services/tutor_status.MAX_STEP_CHARS) and "Starting now." is never cut off.
-CONFIRM_TITLE_CHARS = CONFIRM_FOCUS_CHARS = 60
-
-
-def _one_line(text, limit: int) -> str:
-    return " ".join(str(text or "").split())[:limit].strip(" .,;:")
+CONFIRM_TITLE_CHARS = 60
 
 
 def _clip(text, limit: int) -> str:
@@ -540,38 +537,38 @@ def _clip(text, limit: int) -> str:
     return (cut.rsplit(" ", 1)[0] if " " in cut else cut).rstrip(" .,;:") + "…"
 
 
-def confirm_line(kind: str, source_title: str, focus: str = "") -> str:
+def confirm_line(kind: str, source_title: str) -> str:
     """The one line a build starts with, so nothing is ever built silently. It names the material the set is really
-    built from, never a topic; the focus the set is shaped by, when there is one, follows."""
+    built from, never a topic."""
     line = f"Making {TOOL_WHAT[kind]} from {_clip(source_title, CONFIRM_TITLE_CHARS) or 'your material'}"
-    focus = _clip(focus, CONFIRM_FOCUS_CHARS)
-    if focus:
-        line += f", focused on {focus}"
     return f"{line} Starting now." if line.endswith("…") else f"{line}. Starting now."
 
 
-def _topic_words(text: str) -> set:
-    return study_helper.topic_words(text) - GENERIC_WORDS
-
-
-def _guide_on(user_id: str, name: str) -> Optional[dict]:
-    """The student's own guide whose title names what they said ("Biology" for "my Biology guide"): at least two of
-    its words, or the only one given."""
-    asked = _topic_words(name)
-    if not asked:
+def _picked(material: Material) -> Optional[dict]:
+    """The material selected in this chat, as the offer's button names it ({"key", "id"}); None when nothing is."""
+    kind = PICKED.get((material.source or {}).get("type"))
+    if not kind or not material.content.strip():
         return None
-    owned = get_supabase().table("study_guides").select("id,title,folder_id,updated_at").eq("user_id", user_id) \
-        .order("updated_at", desc=True).limit(300).execute().data or []
-    found = study_helper.match_guide(" ".join(sorted(asked)), owned)
-    return found if found and study_helper.shared_topics(asked, found.get("title") or "") >= min(len(asked), 2) else None
+    return {"key": kind, "id": material.source.get("id")}
 
 
-def _guide_material(user_id: str, guide_id: str) -> Optional[Material]:
-    loaded = _owned_guide(user_id, guide_id, "id,title,folder_id,study_guide,notes,source_url")
-    if not loaded:
-        return None
-    content = (loaded.get("study_guide") or loaded.get("notes") or "")[:MAX_CONTENT_LENGTH]
-    return Material(content, {"type": "study_guide", "id": loaded["id"], "title": loaded.get("title") or "Untitled guide"}, guide=loaded)
+def tool_reply(request: ToolRequest, material: Material, turn: Optional[dict]) -> ChatResponse:
+    """What the Tutor says when its model calls a tool: it never builds. With material selected, a short line and one
+    button that names the tool and the material (pressing it sends ChatRequest.tool with that material, and _run_tool
+    builds); with nothing selected, one line to pick a guide in the picker, and no button. Nothing is looked up: the
+    topic and any guide the model named are never used to pick a source. The extension's side panel (no session) can't
+    show a button, so it gets the line alone."""
+    what = TOOL_WHAT[TOOL_KINDS[request.name]]
+    picked = _picked(material)
+    if not turn:
+        return ChatResponse(answer=f"To make {what}, open the Tutor in the Cordia web app and pick a guide in the picker.",
+                            action="needs_material")
+    if not picked:
+        return ChatResponse(answer=f"Pick a guide in the picker above, and I'll make {what} from it.", action="needs_material")
+    label = f"Make {what} from {_clip(material.title, CONFIRM_TITLE_CHARS) or 'your material'}"
+    button = {"kind": "build", "label": label, "prompt": label, "tool": request.name, "material": picked}
+    return ChatResponse(answer="I can do that. Press the button to start.", action="offer_tool",
+                        study_plan={"guide": None, "test_date": None, "exam": None, "actions": [button]}, source=material.source)
 
 
 def _open_learn(guide: dict, when: Optional[date], today: date, source: Optional[dict]) -> ChatResponse:
@@ -585,45 +582,15 @@ def _open_learn(guide: dict, when: Optional[date], today: date, source: Optional
     )
 
 
-def _tool_source(user_id: str, kind: str, topic: str, named: str, material: Material,
-                 turn: Optional[dict]) -> tuple[Optional[Material], str]:
-    """What to build from, and why not when there's nothing. The source is never picked by matching the topic against
-    the material: it is the guide the student named; else the material selected or open in this chat (the guide in
-    view, a note, an attached file, the page open in the side panel); else, with nothing selected, the student's own
-    guide whose title names the topic, else the guide this chat's last study plan was for. The confirm line names it,
-    so the student always sees what the set is built from. Never general knowledge."""
-    what = TOOL_WHAT[kind]
-    # The extension's side panel (no session) has no picker above and no attach button: its wording points to what
-    # it does have, the page that is open.
-    panel = turn is None
-    if named:
-        found = _guide_on(user_id, named)
-        source = _guide_material(user_id, found["id"]) if found else None
-        where = "Say its name as it shows in your Cordia Library." if panel else "Say its name as it shows in Library, or pick it above."
-        return source, ("" if source else f"I couldn't find “{named}” in your guides. {where}")
-    if material.content.strip():
-        return material, ""
-    planned_id = ((_last_plan(turn) or {}).get("guide") or {}).get("id")
-    found = (_guide_on(user_id, topic) if topic else None) or (_owned_guide(user_id, planned_id) if planned_id else None)
-    source = _guide_material(user_id, found["id"]) if found else None
-    if source and source.content.strip():
-        return source, ""
-    if panel:
-        return None, f"Open a page or file on {topic or 'it'}, then ask me here, and I'll make {what} from it."
-    return None, f"Pick a guide above or attach your notes, and I'll make {what} from them."
-
-
 def _run_tool(body: ChatRequest, user_id: str, question: str, request: ToolRequest, material: Material,
               class_id: Optional[str], turn: Optional[dict]) -> ChatResponse:
-    """Run the Tutor tool the model called (or a button named): build a Learn set (build_guide) or practice problems
-    (practice) from the student's own material, starting with one line that names what is being made and the material
-    it is made from (and, for practice, the topic the problems are on). A Learn set for
-    a guide opens Learn on it (a guide already is one), and the same set built from the same material moments ago is
-    opened instead of built twice. The build counts as a guide or practice set, as it always has; deciding to call
-    the tool counts toward nothing (it is logged to usage_events as tutor_tool_<name>)."""
+    """Run the Tutor tool a pressed button named (ChatRequest.tool; never the model on its own): build a Learn set
+    (build_guide) or practice problems (practice) from the material selected in this chat, starting with one line that
+    names what is being made and the material it is made from. Nothing selected: nothing is looked up or guessed. A
+    Learn set for a guide opens Learn on it (a guide already is one), and the same set built from the same material
+    moments ago is opened instead of built twice. The build counts as a guide or practice set, as it always has."""
     kind = TOOL_KINDS[request.name]
-    topic = _one_line(request.arguments.get("topic"), 80)
-    source, missing = _tool_source(user_id, kind, topic, _one_line(request.arguments.get("source_guide"), 120), material, turn)
+    source = material if material.content.strip() else None
     today = _today(body)
     plan = _last_plan(turn) or {}
     when = study_helper.parse_test_date(question, today)
@@ -632,24 +599,19 @@ def _run_tool(body: ChatRequest, user_id: str, question: str, request: ToolReque
     if not source:
         attach = {"guide": None, "test_date": when.isoformat() if when else None, "exam": plan.get("exam"),
                   "actions": [{"kind": "attach", "label": "Attach notes"}]}
-        if missing.startswith("I couldn't"):
-            return ChatResponse(answer=missing, action="not_found")
-        return ChatResponse(answer=missing, action="needs_material", study_plan=attach if turn else None)
+        return ChatResponse(answer=f"Pick a guide above or attach your notes, and I'll make {TOOL_WHAT[kind]} from them.",
+                            action="needs_material", study_plan=attach if turn else None)
     # A guide already is a Learn set: Learn opens on it, nothing is built.
     if kind == "guide" and source.guide:
         return _open_learn(source.guide, when, today, source.source)
     _check_picked_class(user_id, body)
-    target = class_id if source is material else (source.guide or {}).get("folder_id")
     # A double send or a second tab: the Learn set made from this material moments ago opens instead. (Practice is
     # built again, as it always was: a new set of problems is a reasonable thing to ask for twice.)
     recent = _recent_build(user_id, source, f"{source.title} — {GUIDE_KINDS[kind][0]}") if kind == "guide" else None
     if recent:
         return _open_learn(recent, when, today, source.source)
-    # The topic shapes practice problems (which parts of the material they work on); a Learn set covers its whole
-    # material, so it names none. The topic never picks the source.
-    focus = topic if kind == "practice" else ""
-    line = confirm_line(kind, source.title, focus)
-    made = _create_guide(user_id, source, target, kind, step=line, focus=focus)
+    line = confirm_line(kind, source.title)
+    made = _create_guide(user_id, source, class_id, kind, step=line)
     if kind == "guide" and turn:
         opened = _open_learn(made.guide, when, today, source.source)
         return opened.model_copy(update={"answer": f"{line}\n\n{opened.answer}"})
@@ -764,8 +726,9 @@ def _tutor_reply(body: ChatRequest, user_id: str, question: str, material: Mater
             tools=_tutor_tools(body, skill, turn),
         )
         if isinstance(answer, ToolRequest):
-            # The student asked for a set to study with: the tool's own reply, not an answer. Not counted as a Tutor use.
-            return _run_tool(body, user_id, question, answer, material, class_id, turn)
+            # The student asked for a set to study with: a button to make it (never a build), not an answer. Not
+            # counted as a Tutor use.
+            return tool_reply(answer, material, turn)
     record(user_id, "tutor")
     return ChatResponse(answer=plain_opening(answer), source=material.source)
 

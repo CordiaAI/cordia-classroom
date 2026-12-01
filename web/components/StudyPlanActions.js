@@ -6,6 +6,7 @@ import CordiaLoader, { useWorkingMark } from './CordiaLoader';
 
 // The buttons under a Tutor study plan (backend services/study_helper.plan_reply): start the check-in
 // in Learn, ask the Tutor to build the Learn set, build an exam's review set from Canvas, or attach notes.
+// The Tutor's offer to make a set (backend routers/chat.py tool_reply) is one build button the same way.
 // The first button is the next step (primary); the rest are secondary. tutor: lib/useTutorChat.js.
 const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true };
 const ICONS = { checkin: Play, build: Hammer, canvas_review: Hammer, attach: Paperclip, link: Link2 };
@@ -45,8 +46,12 @@ export default function StudyPlanActions({ plan, tutor, latest }) {
   }
 
   function run(action) {
-    // The build button names its tool, so it runs without asking the model (and still says what it is making).
-    if (action.kind === 'build') window.dispatchEvent(new CustomEvent('cordia:tutor-prompt', { detail: { prompt: action.prompt, send: true, tool: action.tool } }));
+    // The build button names its tool, so it runs without asking the model (and still says what it is making). The
+    // Tutor's offer (backend routers/chat.py tool_reply) also names the material it was offered for, so the press
+    // sends that same material: { key: 'guide' | 'note' | 'attachment' | 'browser', id }.
+    const picked = action.material?.key;
+    const contextKey = picked && (['guide', 'note'].includes(picked) ? (action.material.id ? `${picked}:${action.material.id}` : '') : picked);
+    if (action.kind === 'build') window.dispatchEvent(new CustomEvent('cordia:tutor-prompt', { detail: { prompt: action.prompt, send: true, tool: action.tool, ...(contextKey ? { contextKey } : {}) } }));
     if (action.kind === 'attach') tutor.fileRef.current?.click();
     if (action.kind === 'canvas_review') buildFromCanvas(action);
   }

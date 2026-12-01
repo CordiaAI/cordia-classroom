@@ -150,7 +150,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   const appliedPreferred = useRef('');
   const pendingSend = useRef('');
   // A button that names a Tutor tool (a study plan's "Build the Learn set"): sent with its prompt, so it runs
-  // without asking the model (backend routers/chat.py _run_tool). { prompt, tool } or null.
+  // without asking the model (backend routers/chat.py _run_tool). { prompt, tool, contextKey } or null.
   const pendingTool = useRef(null);
 
   // The Tutor stays mounted across pages, so guides and notes made elsewhere (Create,
@@ -317,7 +317,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
           return detail.prompt;
         });
         if (detail.send) pendingSend.current = detail.prompt;
-        pendingTool.current = detail.tool ? { prompt: detail.prompt, tool: detail.tool } : null;
+        // An offer's button names the material it was offered for: that material is picked, and the tool is sent
+        // only with it (send below), so a press never builds from anything else.
+        if (detail.contextKey) setContextKey(detail.contextKey);
+        pendingTool.current = detail.tool ? { prompt: detail.prompt, tool: detail.tool, contextKey: detail.contextKey || '' } : null;
       }
     };
     window.addEventListener('cordia:tutor-prompt', prefill);
@@ -418,7 +421,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     stopDictation();
     walkthroughEvent('ask');
     setChatsOpen(false);
-    const tool = pendingTool.current?.prompt === question ? pendingTool.current.tool : '';
+    const pressed = pendingTool.current;
+    const tool = pressed?.prompt === question && (!pressed.contextKey || pressed.contextKey === contextKey) ? pressed.tool : '';
     pendingTool.current = null;
     if (!voice) setInput('');
     setLocalError('');
