@@ -359,7 +359,7 @@ class TutorContractTests(unittest.TestCase):
         self.assertEqual(response.json()["action"], "created_guide")
         # The Tutor model decided (its practice tool), and the reply says what it made before anything else.
         self.assertEqual([tool["function"]["name"] for tool in model.call_args.kwargs["tools"]], ["practice"])
-        self.assertTrue(response.json()["answer"].startswith("Making practice problems on Biology. Starting now.\n\n"))
+        self.assertTrue(response.json()["answer"].startswith("Making practice problems from Biology. Starting now.\n\n"))
         payload = table.insert.call_args.args[0]
         self.assertEqual(payload["folder_id"], "folder-1")
         self.assertEqual(payload["source_guide_id"], self.guide_id)

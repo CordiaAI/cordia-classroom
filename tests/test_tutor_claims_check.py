@@ -77,6 +77,14 @@ class KeptClaimsTests(unittest.TestCase):
         self.assertEqual(llm.kept_claims(["US", "May"], answer, "Do US exams start in May?"), [])
         self.assertEqual(llm.kept_claims(["quicksort"], "Tony Hoare invented quicksort.", "Who made QuickSort?"), [],
                          "a claim with no capitals still matches in any case")
+        self.assertEqual(llm.kept_claims(["Art", "Bill"], "The Art Bill passed.", "what did the art bill do?"), ["Art", "Bill"])
+
+    def test_a_name_the_student_typed_in_lower_case_is_still_their_own(self):
+        # Review F6b round 2: only a short common word keeps its capitals; names, multi-word claims and other
+        # abbreviations compare in any case.
+        answer = "Florence Nightingale used statistics; Rembrandt painted it; SQL joins tables; Will Durant wrote it."
+        question = "tell me about florence nightingale, rembrandt and sql. will you?"
+        self.assertEqual(llm.kept_claims(["Florence Nightingale", "Rembrandt", "SQL", "Will Durant"], answer, question), ["Will Durant"])
 
     def test_markdown_emphasis_is_never_shown_in_a_claim(self):
         answer = "Rembrandt painted *The Night Watch* in **1642**; see __De Staalmeesters__ and _Danae_, using n_items."
@@ -170,7 +178,7 @@ class RouteTests(unittest.TestCase):
     def test_an_answer_from_material_or_a_tool_reply_is_never_checked(self, _):
         for source in ({"type": "study_guide", "id": "g", "title": "Biology"}, None):
             with self.subTest(source=source):
-                message = {"role": "ai", "text": "Making a Learn set on cells. Starting now."}
+                message = {"role": "ai", "text": "Making a Learn set from Biology: Cells. Starting now."}
                 self.row["messages"][-1] = {**message, **({"source": source} if source else {})}
                 body, model = self.check(["cells"])
                 model.assert_not_called()

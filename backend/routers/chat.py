@@ -5,7 +5,8 @@ organizing a guide or note into a class, building a guide or practice set from
 the selected material, editing the selected guide's outline, an app action (open a guide, class or
 page; move, rename or delete a guide; make a class or notes page), or a grounded Tutor reply. The Tutor
 model decides when the student is asking for a Learn set or practice problems: it calls its build_guide or
-practice tool (services/llm.TUTOR_TOOLS), and _run_tool builds it after one line saying what it is making.
+practice tool (services/llm.TUTOR_TOOLS), and _run_tool builds it after one line naming what it is making and the
+material it is making it from.
 """
 import os
 import re
@@ -57,25 +58,40 @@ OUTLINE_EDIT_ALWAYS = re.compile(r"\b(?:fix|correct|change|replace|rename|respel
 QUESTION_START = re.compile(r"^\s*(?:what|why|how|who|when|where|which|explain|describe|define|summari[sz]e|tell me|is|are|does|do)\b", re.IGNORECASE)
 # A request for something to study with: "make a Learn set for my Biology class", "create a quiz for my Art History
 # class", "rewrite this outline as a Learn set". The Tutor model decides those (its tools), so neither the app-action
-# planner nor the outline editor takes them first. A class, folder or page named before the set ("create a folder for
-# my practice tests") is an app action, and a part of the outline ("make the practice section shorter") is an edit.
-STUDY_SET = r"(?:learn\s+(?:sets?|sessions?|rounds?)|quiz(?:zes)?|flash\s?cards?|practice|study\s+(?:sets?|guides?))\b(?!\s+(?:sections?|headings?|parts?|bullets?|points?|lines?)\b)"
+# planner nor the outline editor takes them first. Not one: a class, folder, course or page named before the set or
+# right after its word ("create a folder for my practice tests", "make a quiz folder"), which is an app action; a part
+# of the outline after the word, one word between allowed ("make the practice questions heading bold"); quiz results;
+# and the outline made over ("make my outline shorter and add flashcards at the end", "rewrite the outline into
+# practice questions format"), which is an edit.
+STUDY_WORD = r"(?:learn\s+(?:sets?|sessions?|rounds?)|quiz(?:zes)?|flash\s?cards?|practice|study\s+(?:sets?|guides?))\b"
+SMALL_WORD = r"(?:on|about|for|of|from|in|with|to|at|by|and|or)\b"
+NOT_A_SET = (rf"(?!\s+(?:(?!{SMALL_WORD})[\w'-]+\s+)?(?:sections?|headings?|parts?|bullets?|points?|lines?|notes|format|"
+             r"results?|scores?|grades?|class(?:es)?|folders?|courses?|pages?)\b)")
 NOT_APP_THING = r"(?:(?!\b(?:class(?:es)?|folders?|courses?|page)\b).){0,80}?"
+# "make my outline shorter", "make the study guide section clearer" (never "make my notes into a quiz").
+MAKE_OUTLINE = (r"\bmake\s+(?:my|the|this|that)\s+(?:outline|notes|study\s+guides?|guides?)\b"
+                r"(?!\s+(?:into|as|an?|some|for|from|on|about|flash\s?cards?|quiz(?:zes)?|practice|learn)\b)")
+# "rewrite this outline as practice notes", "rewrite the outline into practice questions format".
+RESHAPE_OUTLINE = r"\b(?:turn|rewrite|convert|transform|redo|reformat)\b.{0,80}?\b(?:as|into)\s+(?:[\w'-]+\s+){0,3}?(?:notes|format)\b"
+OUTLINE_MADE_OVER = re.compile(rf"{MAKE_OUTLINE}|{RESHAPE_OUTLINE}", re.IGNORECASE | re.DOTALL)
 STUDY_SET_REQUEST = re.compile(
-    rf"\b(?:create|make|generate|build|set\s+up|put\s+together|give\s+me|get\s+me)\b{NOT_APP_THING}\b{STUDY_SET}"
-    rf"|\b(?:turn|rewrite|convert|transform|redo)\b{NOT_APP_THING}\b(?:into|as)\s+(?:(?:an?|some|my)\s+)?{STUDY_SET}",
-    re.IGNORECASE,
+    rf"^(?!.*(?:{MAKE_OUTLINE}|{RESHAPE_OUTLINE})).*?(?:"
+    rf"\b(?:create|make|generate|build|set\s+up|put\s+together|give\s+me|get\s+me)\b{NOT_APP_THING}(?<!\bfor\s)\b{STUDY_WORD}{NOT_A_SET}"
+    rf"|\b(?:turn|rewrite|convert|transform|redo)\b{NOT_APP_THING}\b(?:into|as)\s+(?:(?:an?|some|my)\s+)?{STUDY_WORD}{NOT_A_SET})",
+    re.IGNORECASE | re.DOTALL,
 )
 
 
 def _asks_to_edit_outline(question: str) -> bool:
-    if QUESTION_START.search(question) or not OUTLINE_EDIT_VERB.search(question) or STUDY_SET_REQUEST.search(question):
+    if QUESTION_START.search(question) or STUDY_SET_REQUEST.search(question):
         return False
     # A question ("could a Learn session replace my outline?") is not an edit, unless it's a polite request
     # ("can you fix the spelling of GihHub?").
     if question.rstrip().endswith("?") and not study_helper.POLITE_START.search(question):
         return False
-    return bool(OUTLINE_EDIT_ALWAYS.search(question) or OUTLINE_EDIT_TARGET.search(question))
+    if OUTLINE_MADE_OVER.search(question):
+        return True
+    return bool(OUTLINE_EDIT_VERB.search(question) and (OUTLINE_EDIT_ALWAYS.search(question) or OUTLINE_EDIT_TARGET.search(question)))
 
 
 # Requests to do something in the app ("open my BUS 101 class", "put this guide in Biology",
@@ -252,8 +268,8 @@ def _organize(material: Material, class_id: Optional[str], authorization: str) -
     )
 
 
-def _build_practice(user_id: str, material: Material) -> tuple:
-    practice = generate_practice_guide(material.content, learning_guidance(user_id))
+def _build_practice(user_id: str, material: Material, focus: str = "") -> tuple:
+    practice = generate_practice_guide(material.content, learning_guidance(user_id), focus=focus)
     if not practice:
         raise HTTPException(status_code=502, detail="Cordia could not create practice problems from this material")
     cards = study_guide_to_flashcards(practice)
@@ -262,7 +278,8 @@ def _build_practice(user_id: str, material: Material) -> tuple:
     return practice, cards
 
 
-def _build_guide(user_id: str, material: Material) -> tuple:
+def _build_guide(user_id: str, material: Material, focus: str = "") -> tuple:
+    """A guide asks about everything its material teaches (one question per concept), so a focus never narrows it."""
     guide = generate_study_guide(chunk_text(clean_text(material.content)), learning_guidance=learning_guidance(user_id))
     cards = study_guide_to_flashcards(guide or "")
     if not guide or not cards or not study_guide_is_complete(guide):
@@ -283,13 +300,14 @@ def _check_picked_class(user_id: str, body: ChatRequest) -> None:
         guides.require_own_folder(get_supabase(), user_id, body.class_id)
 
 
-def _create_guide(user_id: str, material: Material, class_id: Optional[str], feature: str, step: str = "") -> ChatResponse:
+def _create_guide(user_id: str, material: Material, class_id: Optional[str], feature: str, step: str = "",
+                  focus: str = "") -> ChatResponse:
     """Build a guide or practice set from the selected material and save it beside its source.
-    step: what the student is shown while it builds (a tool's confirm line)."""
+    step: what the student is shown while it builds (a tool's confirm line). focus: the topic practice is on."""
     require(user_id, feature)
     suffix, saved_name, build = GUIDE_KINDS[feature]
     tutor_status.note_step(step or ("Building your study guide" if feature == "guide" else "Building your practice set"))
-    study_guide, flashcards = build(user_id, material)
+    study_guide, flashcards = build(user_id, material, focus)
     source = material.source or {}
     payload = {
         "user_id": user_id,
@@ -504,48 +522,34 @@ GENERIC_WORDS = {"guide", "guides", "notes", "note", "flashcards", "flashcard", 
                  "materials", "sets", "unit", "chapter"}
 
 
+# The confirm line names the material and the focus at most this long each, so the whole line is one Tutor step
+# (services/tutor_status.MAX_STEP_CHARS) and "Starting now." is never cut off.
+CONFIRM_TITLE_CHARS = CONFIRM_FOCUS_CHARS = 60
+
+
 def _one_line(text, limit: int) -> str:
     return " ".join(str(text or "").split())[:limit].strip(" .,;:")
 
 
-def confirm_line(kind: str, topic: str) -> str:
-    """The one line a build starts with, so nothing is ever built silently."""
-    return f"Making {TOOL_WHAT[kind]} on {topic}. Starting now."
+def _clip(text, limit: int) -> str:
+    """One line of at most `limit` characters, cut between words with "…" when it is longer."""
+    text = " ".join(str(text or "").split()).strip(" .,;:")
+    if len(text) <= limit:
+        return text
+    cut = text[: limit - 1]
+    return (cut.rsplit(" ", 1)[0] if " " in cut else cut).rstrip(" .,;:") + "…"
+
+
+def confirm_line(kind: str, source_title: str, focus: str = "") -> str:
+    """The one line a build starts with, so nothing is ever built silently. It names the material the set is really
+    built from, never a topic; the focus the set is shaped by, when there is one, follows."""
+    line = f"Making {TOOL_WHAT[kind]} from {_clip(source_title, CONFIRM_TITLE_CHARS) or 'your material'}"
+    focus = _clip(focus, CONFIRM_FOCUS_CHARS)
+    return f"{line}, focused on {focus}. Starting now." if focus else f"{line}. Starting now."
 
 
 def _topic_words(text: str) -> set:
     return study_helper.topic_words(text) - GENERIC_WORDS
-
-
-def _word_stem(word: str) -> str:
-    """A word without its plain ending, so "painters", "painting" and "painter" compare as one word."""
-    for ending, keep in (("ies", "y"), ("ing", ""), ("ers", ""), ("er", ""), ("ed", ""), ("es", ""), ("s", "")):
-        stem = word[: len(word) - len(ending)]
-        if not word.endswith(ending) or len(stem) < 3:
-            continue
-        if ending == "es" and not stem.endswith(("s", "x", "z", "ch", "sh")):
-            continue  # "rates" is "rate" + s
-        if ending == "s" and stem[-1] in "su":
-            continue  # "class", "virus"
-        return stem + keep
-    return word
-
-
-def _stems(text: str) -> set:
-    return {_word_stem(word) for word in re.findall(r"[a-z0-9]+", (text or "").lower())}
-
-
-def _covers(material: Material, topic: str) -> bool:
-    """Whether the selected material is about the topic the student named: most of the topic's words (more than
-    half, stop words and kind-of-thing words left out) appear in the material's title or text as whole words, plain
-    endings aside. "art" is not in "heart", nor "law" in "flaw", and "the Krebs cycle" is not covered by notes on the
-    cardiac cycle. When unsure, it isn't: the caller looks for one of the student's guides on the topic or asks for
-    material. With no topic named, the selected material is what they mean."""
-    words = {_word_stem(word) for word in _topic_words(topic)}
-    if not words:
-        return True
-    found = _stems(f"{material.title}\n{material.content}")
-    return 2 * len(words & found) > len(words)
 
 
 def _guide_on(user_id: str, name: str) -> Optional[dict]:
@@ -581,9 +585,11 @@ def _open_learn(guide: dict, when: Optional[date], today: date, source: Optional
 
 def _tool_source(user_id: str, kind: str, topic: str, named: str, material: Material,
                  turn: Optional[dict]) -> tuple[Optional[Material], str]:
-    """What to build from, and why not when there's nothing: the guide the student named, else the selected material
-    when it's about the topic, else the guide the last study plan was for, else one of their own guides on the topic.
-    Never general knowledge: a set is built only from the student's own material."""
+    """What to build from, and why not when there's nothing. The source is never picked by matching the topic against
+    the material: it is the guide the student named; else the material selected or open in this chat (the guide in
+    view, a note, an attached file, the page open in the side panel); else, with nothing selected, the student's own
+    guide whose title names the topic, else the guide this chat's last study plan was for. The confirm line names it,
+    so the student always sees what the set is built from. Never general knowledge."""
     what = TOOL_WHAT[kind]
     # The extension's side panel (no session) has no picker above and no attach button: its wording points to what
     # it does have, the page that is open.
@@ -593,29 +599,23 @@ def _tool_source(user_id: str, kind: str, topic: str, named: str, material: Mate
         source = _guide_material(user_id, found["id"]) if found else None
         where = "Say its name as it shows in your Cordia Library." if panel else "Say its name as it shows in Library, or pick it above."
         return source, ("" if source else f"I couldn't find “{named}” in your guides. {where}")
-    if material.content.strip() and _covers(material, topic):
+    if material.content.strip():
         return material, ""
     planned_id = ((_last_plan(turn) or {}).get("guide") or {}).get("id")
-    planned = _owned_guide(user_id, planned_id) if planned_id else None
-    if planned and topic and not study_helper.shared_topics(_topic_words(topic), planned.get("title") or ""):
-        planned = None
-    found = planned or (_guide_on(user_id, topic) if topic else None)
+    found = (_guide_on(user_id, topic) if topic else None) or (_owned_guide(user_id, planned_id) if planned_id else None)
     source = _guide_material(user_id, found["id"]) if found else None
     if source and source.content.strip():
         return source, ""
     if panel:
-        start = f"{material.title} doesn't cover {topic}, and none of your guides does either. " if material.content.strip() else ""
-        return None, f"{start}Open a page or file on {topic or 'it'}, then ask me here, and I'll make {what} from it."
-    if material.content.strip():
-        return None, (f"{material.title} doesn't cover {topic}, and none of your guides does either. Pick a guide on it "
-                      f"above or attach your notes, and I'll make {what} from them.")
+        return None, f"Open a page or file on {topic or 'it'}, then ask me here, and I'll make {what} from it."
     return None, f"Pick a guide above or attach your notes, and I'll make {what} from them."
 
 
 def _run_tool(body: ChatRequest, user_id: str, question: str, request: ToolRequest, material: Material,
               class_id: Optional[str], turn: Optional[dict]) -> ChatResponse:
     """Run the Tutor tool the model called (or a button named): build a Learn set (build_guide) or practice problems
-    (practice) from the student's own material, starting with one line that says what is being made. A Learn set for
+    (practice) from the student's own material, starting with one line that names what is being made and the material
+    it is made from (and, for practice, the topic the problems are on). A Learn set for
     a guide opens Learn on it (a guide already is one), and the same set built from the same material moments ago is
     opened instead of built twice. The build counts as a guide or practice set, as it always has; deciding to call
     the tool counts toward nothing (it is logged to usage_events as tutor_tool_<name>)."""
@@ -643,8 +643,11 @@ def _run_tool(body: ChatRequest, user_id: str, question: str, request: ToolReque
     recent = _recent_build(user_id, source, f"{source.title} — {GUIDE_KINDS[kind][0]}") if kind == "guide" else None
     if recent:
         return _open_learn(recent, when, today, source.source)
-    line = confirm_line(kind, topic or source.title)
-    made = _create_guide(user_id, source, target, kind, step=line)
+    # The topic shapes practice problems (which parts of the material they work on); a Learn set covers its whole
+    # material, so it names none. The topic never picks the source.
+    focus = topic if kind == "practice" else ""
+    line = confirm_line(kind, source.title, focus)
+    made = _create_guide(user_id, source, target, kind, step=line, focus=focus)
     if kind == "guide" and turn:
         opened = _open_learn(made.guide, when, today, source.source)
         return opened.model_copy(update={"answer": f"{line}\n\n{opened.answer}"})

@@ -705,13 +705,17 @@ def classify_practice_area(context: str) -> dict:
     }
 
 
-def generate_verified_practice_set(context: str, learning_guidance: str = "") -> dict:
-    """Classify the area of study, then generate 10 problems with that area's system prompt."""
+def generate_verified_practice_set(context: str, learning_guidance: str = "", focus: str = "") -> dict:
+    """Classify the area of study, then generate 10 problems with that area's system prompt.
+    focus: what the student asked the problems to be on (the Tutor's practice tool), else the whole material."""
     client = get_openai_client()
 
     classified = classify_practice_area(context)
     area = PRACTICE_AREAS[classified["area"]]
     guidance = f"\nAdapt the presentation to this learner: {learning_guidance}" if learning_guidance else ""
+    if focus:
+        guidance += (f"\nThe student asked for problems on: {focus}. Write them on the parts of the material about that; "
+                     "if the material does not cover it, write them from the whole material.")
     prompt = f"""Write exactly 10 practice problems from this {classified['subject_area'] or area['label']} material.{guidance}
 
 MATERIAL:
@@ -755,9 +759,9 @@ Return one JSON object:
     return result
 
 
-def generate_practice_guide(context: str, learning_guidance: str = "") -> str:
+def generate_practice_guide(context: str, learning_guidance: str = "", focus: str = "") -> str:
     """Compatibility wrapper for Tutor-created practice guides."""
-    practice = generate_verified_practice_set(context, learning_guidance)
+    practice = generate_verified_practice_set(context, learning_guidance, focus)
     if not practice.get("problems"):
         return ""
     lines = []
@@ -1283,10 +1287,27 @@ def _says(text: str, claim: str) -> bool:
     return bool(re.search(rf"(?<!\w){re.escape(claim)}(?!\w)", text))
 
 
+# Short words that are ordinary words in lower case and a name or abbreviation with capitals ("Will", "May", "US",
+# "Art", "Bill"). Only these, as a claim of one word, must have the same capitals in the question to count as the
+# student's own; every other claim ("florence nightingale", "rembrandt", "sql") compares in any case.
+CASED_WORDS = frozenset("""
+a am an and april are art as at be bill bob bush but by can case cash cook dawn do faith ford frank gene grace gray
+green hall he her hi him his hope i if in is it its jack joy june king lane law long may me mark miles moon my no not
+of oh ok on or our pat page pearl price ray rich rob rose ruby so star sue the to up us we who will wood young
+""".split())
+CASED_WORD_CHARS = 5
+
+
+def _cased(claim: str) -> bool:
+    """A one-word claim that is also a common word, written with a capital: "Will", "May", "US", "Art"."""
+    return len(claim) <= CASED_WORD_CHARS and claim.casefold() in CASED_WORDS and claim != claim.lower()
+
+
 def kept_claims(claims, answer: str, question: str = "") -> list[str]:
     """The model's claims that really are in the answer and weren't the student's own words, at most MAX_CLAIMS,
-    shown without markdown emphasis. A claim with a capital ("Will", "May", "US") is the student's own only when the
-    question has it with the same capitals, so "will", "may" or "us" in the question never hides a name."""
+    shown without markdown emphasis. A short common word with a capital ("Will", "May", "US") is the student's own
+    only when the question has it with the same capitals, so "will", "may" or "us" in the question never hides a
+    name; any other claim is theirs when the question has it in any case."""
     said, asked = _claim_text(answer), _plain(question)
     kept, seen = [], set()
     for claim in (claims if isinstance(claims, list) else [])[:40]:
@@ -1295,7 +1316,7 @@ def kept_claims(claims, answer: str, question: str = "") -> list[str]:
         text = " ".join(EMPHASIS.sub("", claim).split()).strip(" .,;:")[:120]
         key = _claim_text(text).strip("\"'")
         named = _plain(text).strip("\"'")
-        own = _says(asked, named) if named != named.lower() else _says(asked.casefold(), key)
+        own = _says(asked, named) if _cased(named) else _says(asked.casefold(), key)
         if not key or key in seen or not _says(said, key) or own:
             continue
         seen.add(key)

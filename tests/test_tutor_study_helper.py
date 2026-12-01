@@ -182,7 +182,7 @@ class ChatRouteTests(unittest.TestCase):
             made[0]["created_at"] = datetime.now(timezone.utc).isoformat()  # built just now
             second = self.ask("make a learn for it", note_id=NOTE)
         self.assertEqual(first["action"], "navigate")
-        self.assertTrue(first["answer"].startswith("Making a Learn set on Chem notes. Starting now.\n\n"))
+        self.assertTrue(first["answer"].startswith("Making a Learn set from Chem notes. Starting now.\n\n"))
         self.assertEqual(first["link"]["href"], f"/learn/{made[0]['id']}?checkin=1")
         self.assertEqual(second["link"], first["link"])
         self.assertEqual(len([row for row in self.db.rows("study_guides") if row.get("source_id") == NOTE]), 1)

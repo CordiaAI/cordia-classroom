@@ -113,8 +113,10 @@ class RouteTests(unittest.TestCase):
                 body = self.in_session(question, model, **self.attached(topic))
                 self.assertEqual(_names(model.call_args.kwargs["tools"]), TOOL_NAMES)
                 self.assertEqual(self.guides(), before + 1)
+                # The line names the attached file it is built from; practice also names the topic it is on.
                 what = "a Learn set" if tool == "build_guide" else "practice problems"
-                line = f"Making {what} on {topic or 'Class notes'}. Starting now."
+                focus = f", focused on {topic}" if tool == "practice" and topic else ""
+                line = f"Making {what} from Class notes{focus}. Starting now."
                 self.assertEqual(body["answer"].split("\n\n")[0], line)
                 if tool == "build_guide":
                     self.assertEqual(body["action"], "navigate")
@@ -161,17 +163,18 @@ class RouteTests(unittest.TestCase):
 
         session = "11111111-1111-4111-8111-111111111111"
         turn = {"id": session, "run_id": "run-1", "active_skill": "explain", "conversation_version": 1,
-                "messages": [{"role": "user", "text": "Make a Learn set on heart failure, digoxin and diuretics"}]}
-        model = MagicMock(return_value=ToolRequest("build_guide", {"topic": "heart failure, digoxin and diuretics"}))
-        with patch.dict(chat.GUIDE_KINDS, {"guide": ("Study Guide", "Study guide", build)}), \
+                "messages": [{"role": "user", "text": "Make practice problems on heart failure, digoxin and diuretics"}]}
+        model = MagicMock(return_value=ToolRequest("practice", {"topic": "heart failure, digoxin and diuretics"}))
+        with patch.dict(chat.GUIDE_KINDS, {"practice": ("Practice Problems", "Practice guide", build)}), \
              patch("routers.chat.claim_tutor_turn", return_value=turn), \
              patch("routers.chat.complete_tutor_turn", side_effect=lambda _u, _t, response: {**turn, "messages": [*turn["messages"], response]}), \
              patch("routers.chat.public_tutor_session", side_effect=lambda row: {"id": row["id"], "messages": row["messages"]}):
-            body = self.post("Make a Learn set on heart failure, digoxin and diuretics", model, session_id=session, conversation_version=1,
+            body = self.post("Make practice problems on heart failure, digoxin and diuretics", model, session_id=session, conversation_version=1,
                              **self.attached("heart failure, digoxin and diuretics"))
         # Reading the file (the model's turn), then the confirm line while the set is built.
-        self.assertEqual(seen, [["Reading Class notes", "Making a Learn set on heart failure, digoxin and diuretics. Starting now."]])
-        self.assertTrue(body["answer"].startswith("Making a Learn set on heart failure, digoxin and diuretics. Starting now.\n\nOpening Learn for"))
+        line = "Making practice problems from Class notes, focused on heart failure, digoxin and diuretics. Starting now."
+        self.assertEqual(seen, [["Reading Class notes", line]])
+        self.assertTrue(body["answer"].startswith(f"{line}\n\nCreated Class notes — Practice Problems"))
 
     def test_a_learn_set_for_a_selected_guide_opens_learn_and_builds_nothing(self, *_):
         before = self.guides()
@@ -221,36 +224,93 @@ class RouteTests(unittest.TestCase):
                                MagicMock(return_value=ToolRequest("practice", {"topic": "heart failure", "source_guide": "Cardiac guide"})),
                                note_id=NOTE)
         self.assertEqual(self.db.rows("study_guides")[-1]["source_guide_id"], CARDIO)
-        self.assertTrue(body["answer"].startswith("Making practice problems on heart failure. Starting now."))
+        self.assertTrue(body["answer"].startswith("Making practice problems from Cardiac: Heart Failure, focused on heart failure. Starting now."))
 
-    def test_selected_material_on_another_topic_is_not_built_from(self, *_):
-        before = self.guides()
+    def test_the_selected_material_is_built_from_and_named_whatever_topic_the_model_passes(self, *_):
+        # Review F6b round 2: matching the topic's words against the material kept failing (short words, other
+        # scripts, stems, two shared words), so the topic never picks the source. The material in this chat is what
+        # the set is built from, and the confirm line names it; a topic is never named as the source.
+        hf = ("Heart failure: the ventricle contracts less forcefully. By the Frank-Starling law, more stretch raises "
+              "output. Living with heart failure means daily weights and low salt. ")
+        krebs = "The Krebs cycle runs in the mitochondria. Acetyl-CoA enters and NADH and FADH2 are made. "
+        cases = [("contract law", hf, "Cardiac notes"), ("liver failure", hf, "Cardiac notes"), ("AI", krebs, "Krebs notes"),
+                 ("IP law", hf, "Cardiac notes"), ("Big O notation", krebs + "Scientific notation. ", "Krebs notes"),
+                 ("the EU", krebs, "Krebs notes"), ("the United States Constitution", hf, "Cardiac notes"),
+                 ("Hard Times", hf, "Cardiac notes"), ("the Final Solution", hf, "Cardiac notes"), ("光合作用", krebs, "Krebs notes"),
+                 ("Пушкин", krebs, "Krebs notes"), ("Gödel's incompleteness theorems", hf, "Cardiac notes"),
+                 ("chapter 12", krebs, "Krebs notes"), ("art", hf, "Cardiac notes"), ("the Krebs cycle", hf, "Cardiac notes"),
+                 ("Post-Impressionism", "Postimpressionism: Cezanne and Seurat. ", "Art notes"),
+                 ("Brontë sisters", "The Brontë sisters wrote novels. ", "Literature notes"), ("torts", "Tort law: negligence. ", "Law notes"),
+                 ("Renaissance paintings", "Renaissance painting in Florence. ", "Art notes"),
+                 ("strings", "A string is a sequence of characters. ", "CS notes"), ("ECG", "Reading an ECG: P wave, QRS. ", "Cardiac notes"),
+                 ("anti-inflammatory drugs", "Anti-inflammatory drug classes: NSAIDs. ", "Pharm notes"),
+                 ("movies", "The movie industry. ", "Film notes"), ("bleeding", "How to stop a bleed. ", "First aid notes")]
+        for topic, notes, title in cases:
+            for tool, start in (("build_guide", f"Making a Learn set from {title}. Starting now."),
+                                ("practice", f"Making practice problems from {title}, focused on {topic}. Starting now.")):
+                with self.subTest(topic=topic, tool=tool):
+                    before = self.guides()
+                    body = self.in_session(f"make flashcards on {topic}", MagicMock(return_value=ToolRequest(tool, {"topic": topic})),
+                                           content=notes * 3, context_title=title)
+                    self.assertEqual(self.guides(), before + 1)
+                    made = self.db.rows("study_guides")[-1]
+                    self.assertEqual(made["source_title"], title)
+                    self.assertEqual(body["answer"].split("\n\n")[0], start)
+                    for claim in (f"set on {topic}", f"problems on {topic}", f"from {topic}", "doesn't cover"):
+                        self.assertNotIn(claim, body["answer"])
+                    made["created_at"] = "2000-01-01T00:00:00+00:00"  # long ago: the next build is new
+
+    def test_a_selected_guide_or_note_on_another_topic_is_what_is_used_and_named(self, *_):
         body = self.in_session("make flashcards for the Baroque",
                                MagicMock(return_value=ToolRequest("build_guide", {"topic": "the Baroque"})), note_id=NOTE)
-        self.assertEqual(self.guides(), before)
-        self.assertTrue(body["answer"].startswith("Chem notes doesn't cover the Baroque"))
+        self.assertTrue(body["answer"].startswith("Making a Learn set from Chem notes. Starting now."))
+        self.assertEqual(self.db.rows("study_guides")[-1]["source_id"], NOTE)
+        body = self.in_session("make flashcards for the Baroque",
+                               MagicMock(return_value=ToolRequest("build_guide", {"topic": "the Baroque"})), guide_id=GUIDE)
+        self.assertEqual(body["answer"], "Opening Learn for Biology: Cells. It starts with a short check-in quiz.")
 
-    def test_a_topic_word_inside_another_word_never_makes_the_material_count(self, *_):
-        # Review F6b-1: "art" in "heart", "law" in "flaw", "cycle" in "cardiac cycle". Nothing is built from the
-        # attached file; with no guide on the topic, the student is asked for material instead.
-        for topic, notes in [("art", "The heart pumps blood through four chambers and the heart valves keep it moving."),
-                             ("contract law", "Every argument has a flaw; find the flaw in each premise before you judge it."),
-                             ("the Krebs cycle", "The cardiac cycle has systole and diastole; the cycle repeats with each heartbeat.")]:
-            with self.subTest(topic=topic):
-                before = self.guides()
-                body = self.in_session(f"make flashcards on {topic}", MagicMock(return_value=ToolRequest("build_guide", {"topic": topic})),
-                                       content=notes * 3, context_title="Class notes")
-                self.assertEqual(self.guides(), before)
-                self.assertEqual(body["action"], "needs_material")
-                self.assertTrue(body["answer"].startswith(f"Class notes doesn't cover {topic}"), body["answer"])
+    def test_the_topic_shapes_practice_but_never_a_learn_set(self, *_):
+        sent = []
 
-    def test_the_extension_says_what_to_do_in_the_side_panel_when_the_topic_is_not_found(self, *_):
+        def generate(context, guidance="", focus=""):
+            sent.append(focus)
+            return BUILT[0]
+
+        with patch.dict(chat.GUIDE_KINDS, {"practice": ("Practice Problems", "Practice guide", chat._build_practice)}), \
+             patch("routers.chat.generate_practice_guide", side_effect=generate):
+            self.in_session("practice problems on moles", MagicMock(return_value=ToolRequest("practice", {"topic": "moles"})), note_id=NOTE)
+        self.assertEqual(sent, ["moles"])
+        guides = []
+        with patch.dict(chat.GUIDE_KINDS, {"guide": ("Study Guide", "Study guide", chat._build_guide)}), \
+             patch("routers.chat.generate_study_guide", side_effect=lambda chunks, **kw: guides.append(kw) or BUILT[0]):
+            body = self.in_session("a learn set on moles", MagicMock(return_value=ToolRequest("build_guide", {"topic": "moles"})), note_id=NOTE)
+        self.assertEqual(len(guides), 1)
+        self.assertNotIn("moles", json.dumps(guides))
+        self.assertTrue(body["answer"].startswith("Making a Learn set from Chem notes. Starting now."))
+
+    def test_with_nothing_selected_the_guide_found_by_its_title_is_named(self, *_):
+        body = self.in_session("practice problems on heart failure", MagicMock(return_value=ToolRequest("practice", {"topic": "heart failure"})))
+        self.assertTrue(body["answer"].startswith("Making practice problems from Cardiac: Heart Failure, focused on heart failure. Starting now."))
+        self.assertEqual(self.db.rows("study_guides")[-1]["source_guide_id"], CARDIO)
+        # Nothing found by the topic: the guide this chat's last study plan was for, named the same way.
+        plan = {"role": "ai", "text": "Plan", "study_plan": {"guide": {"id": GUIDE, "title": "Biology: Cells"}, "test_date": None,
+                                                              "exam": None, "actions": []}}
+        body = self.in_session("practice problems on contract law", MagicMock(return_value=ToolRequest("practice", {"topic": "contract law"})),
+                               messages=[plan])
+        self.assertTrue(body["answer"].startswith("Making practice problems from Biology: Cells, focused on contract law. Starting now."))
+
+    def test_nothing_about_topic_coverage_is_left(self, *_):
+        for name in ("_covers", "_word_stem", "_stems"):
+            self.assertFalse(hasattr(chat, name), name)
+
+    def test_the_extension_builds_from_the_open_page_and_says_what_to_do_in_the_side_panel_without_one(self, *_):
         page = {"history": [], "rich_text": True, "mode": "short", "context_title": "Chem 101 Week 3",
                 "content": "Moles count particles. Avogadro's number relates moles to particles. " * 5}
         body = self.post("practice problems on the Baroque", MagicMock(return_value=ToolRequest("practice", {"topic": "the Baroque"})), **page)
-        self.assertEqual(body["answer"], "Chem 101 Week 3 doesn't cover the Baroque, and none of your guides does either. "
-                                         "Open a page or file on the Baroque, then ask me here, and I'll make practice problems from it.")
-        self.assertEqual(body["action"], "needs_material")
+        self.assertTrue(body["answer"].startswith("Making practice problems from Chem 101 Week 3, focused on the Baroque. Starting now.\n\nCreated "))
+        # No page open and no guide on it (the panel always sends its page; this is the fallback's wording).
+        self.assertEqual(chat._tool_source(ME, "practice", "the Baroque", "", chat.Material(""), None),
+                         (None, "Open a page or file on the Baroque, then ask me here, and I'll make practice problems from it."))
         self.assertIsNone(body.get("study_plan"))
         body = self.post("practice problems from my torts outline",
                          MagicMock(return_value=ToolRequest("practice", {"topic": "torts", "source_guide": "Torts Outline"})), **page)
@@ -273,7 +333,7 @@ class RouteTests(unittest.TestCase):
         model = MagicMock(return_value="An answer.")
         body = self.in_session("Build the Learn set", model, note_id=NOTE, tool="build_guide")
         model.assert_not_called()
-        self.assertTrue(body["answer"].startswith("Making a Learn set on Chem notes. Starting now."))
+        self.assertTrue(body["answer"].startswith("Making a Learn set from Chem notes. Starting now."))
 
     # ---- what counts and what is offered ----
 
@@ -294,7 +354,7 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(set(body) - {"answer", "action", "guide", "source", "link", "confirm", "visual", "study_plan", "skill", "session"}, set())
         body = self.post("I need practice problems on moles", MagicMock(return_value=ToolRequest("practice", {"topic": "moles"})), **extension)
         self.assertEqual(body["action"], "created_guide")
-        self.assertTrue(body["answer"].startswith("Making practice problems on moles. Starting now.\n\nCreated "))
+        self.assertTrue(body["answer"].startswith("Making practice problems from Chem 101 Week 3, focused on moles. Starting now.\n\nCreated "))
 
     def test_no_tools_while_explaining_a_retain_miss_or_working_on_an_assignment(self, *_):
         body = chat.ChatRequest(question="q", content="", assignment_key="canvas-1")
@@ -328,45 +388,52 @@ class RouteTests(unittest.TestCase):
         for question in ["fix the spelling of GihHub", "add a section on practice problems to my notes", "rewrite the practice section"]:
             self.assertTrue(chat._asks_to_edit_outline(question), question)
 
+    def test_folders_and_outline_edits_named_with_a_study_word_are_not_study_set_requests(self, *_):
+        # Review F6b round 2 (and the earlier routing cases): (study set, app action, outline edit).
+        app, edit, study, neither = (False, True, False), (False, False, True), (True, False, False), (False, False, False)
+        cases = {
+            "create a folder called Practice": app, "make a new class for my quizzes": app, "open my practice tests": app,
+            "make a folder for practice problems": app, "Create a new folder named Quiz 3 review": app,
+            "move my practice problems into the Biology folder": app, "delete the practice problems guide": app,
+            "open Learn for the art history guide": app, "create a folder for my practice tests": app,
+            "create a practice folder": app, "make a quiz folder": app, "create a flashcard folder": app,
+            "make flashcards folder for bio": app, "Make a class called Quiz Prep": app,
+            "make the practice questions heading bold": edit, "rewrite this outline as practice notes for the exam": edit,
+            "rewrite the outline into practice questions format": edit, "make my outline shorter and add flashcards at the end": edit,
+            "add a quiz section to my notes": edit, "make my study guide shorter": edit, "make the study guide section clearer": edit,
+            "rewrite the practice section": edit, "fix the spelling of GihHub": edit,
+            "set up a study group for practice": neither, "give me a summary of the quiz results": neither,
+            "make it a practice test": study, "make flashcards for my Contracts folder": study,
+            "make a quiz from my Biology class page": study, "Make a Learn set for my Biology class": study,
+            "Create a quiz for my Art History class": study, "Rewrite this outline as a Learn set": study,
+            "make flashcards on torts": study, "give me practice problems on recursion": study,
+            "Turn my Gatsby notes into a practice set": study, "make my notes into a quiz": study,
+            "make a quiz on parts of speech": study, "make flashcards on bullet points in persuasive writing": study,
+        }
+        for question, (is_study, is_app, is_edit) in cases.items():
+            with self.subTest(question=question):
+                self.assertEqual(bool(chat.STUDY_SET_REQUEST.search(question)), is_study)
+                self.assertEqual(chat._asks_for_app_action(question), is_app)
+                self.assertEqual(chat._asks_to_edit_outline(question), is_edit)
+        # "rename my flashcards to Torts flashcards" is both an app action and an edit, as before; the app action runs first.
+        self.assertFalse(chat.STUDY_SET_REQUEST.search("rename my flashcards to Torts flashcards"))
+        self.assertTrue(chat._asks_for_app_action("rename my flashcards to Torts flashcards"))
 
-class CoversTests(unittest.TestCase):
-    """Whether the selected material is about the topic: whole words, most of them, plain endings aside (review F6b-1)."""
 
-    def covers(self, topic, text, title="Class notes"):
-        return chat._covers(chat.Material(text, {"type": "upload", "title": title}), topic)
+class ConfirmLineTests(unittest.TestCase):
+    """The confirm line names the material a set is built from, never a topic (review F6b round 2)."""
 
-    def test_whole_words_only_in_every_discipline(self):
-        for discipline, topic, text in [
-            ("nursing", "art", "The heart has four chambers."),
-            ("nursing", "the Krebs cycle", "The cardiac cycle has systole and diastole."),
-            ("art history", "Renaissance art", "Smart charts get a start in Part 2."),
-            ("business law", "law", "Each argument has a flaw."),
-            ("business law", "contract formation", "The contractor's information sheet."),
-            ("literature", "the Romantic poets", "Romanticism in painting; Poetry by many."),
-            ("computer science", "SQL joins", "Joining tables needs care."),
-        ]:
-            with self.subTest(discipline=discipline, topic=topic):
-                self.assertFalse(self.covers(topic, text))
+    def test_it_names_the_source_and_practice_names_its_focus(self):
+        self.assertEqual(chat.confirm_line("guide", "Cardiac notes"), "Making a Learn set from Cardiac notes. Starting now.")
+        self.assertEqual(chat.confirm_line("practice", "Cardiac notes", "contract law"),
+                         "Making practice problems from Cardiac notes, focused on contract law. Starting now.")
+        self.assertEqual(chat.confirm_line("practice", ""), "Making practice problems from your material. Starting now.")
 
-    def test_most_of_the_topic_with_plain_endings_counts_in_every_discipline(self):
-        for discipline, topic, text in [
-            ("nursing", "heart failure, digoxin and diuretics", "Heart failure: digoxin slows the rate; a diuretic removes fluid."),
-            ("nursing", "IV drip rates", "Drip rate = volume / time."),
-            ("art history", "Renaissance painters", "Renaissance painting in Florence and the painter's workshop."),
-            ("art history", "the Baroque", "Baroque art uses strong contrast."),
-            ("business law", "elements of a contract", "A contract needs offer, acceptance and consideration: its elements."),
-            ("literature", "the Romantic poets", "Romantic poetry: the poet and nature."),
-            ("computer science", "sorting algorithms", "A sorting algorithm puts items in order; quicksort sorts in place."),
-            ("computer science", "recursion", "Recursion: a function that calls itself."),
-        ]:
-            with self.subTest(discipline=discipline, topic=topic):
-                self.assertTrue(self.covers(topic, text))
-
-    def test_unsure_is_not_covered_and_no_topic_is_the_selected_material(self):
-        self.assertFalse(self.covers("heart failure, digoxin and diuretics", "Heart rhythm and digoxin levels."), "two of four words")
-        self.assertTrue(self.covers("", "anything"))
-        self.assertTrue(self.covers("the material", "anything"), "a kind-of-thing word names no topic")
-        self.assertTrue(self.covers("Gatsby", "Chapter 3 notes", title="Gatsby notes"), "the title counts")
+    def test_a_long_title_or_focus_is_cut_between_words(self):
+        line = chat.confirm_line("practice", "Week 7 lecture notes on the cardiovascular system, heart failure and its treatment",
+                                 "heart failure, digoxin, diuretics, ACE inhibitors, beta blockers and fluid balance")
+        self.assertEqual(line, "Making practice problems from Week 7 lecture notes on the cardiovascular system, heart…, "
+                               "focused on heart failure, digoxin, diuretics, ACE inhibitors, beta…. Starting now.")
 
 
 class ToolPromptTests(unittest.TestCase):
@@ -381,9 +448,26 @@ class ToolPromptTests(unittest.TestCase):
     def test_the_longest_confirm_line_is_kept_whole_as_a_step_and_reads_as_one_on_the_web(self):
         # web/lib/tutorStatus.mjs isConfirmLine shows it unclamped; the step store must not cut "Starting now." off.
         for kind in ("guide", "practice"):
-            line = chat.confirm_line(kind, "w" * 80)
-            self.assertLessEqual(len(line), tutor_status.MAX_STEP_CHARS)
-            self.assertRegex(line, r"^Making .+\. Starting now\.$")
+            for title, focus in (("w" * 200, "w" * 200), ("word " * 40, "word " * 40)):
+                line = chat.confirm_line(kind, title, focus)
+                self.assertLessEqual(len(line), tutor_status.MAX_STEP_CHARS)
+                self.assertRegex(line, r"^Making .+\. Starting now\.$")
+        self.assertEqual(len(chat.confirm_line("practice", "w" * 200, "w" * 200)), 178)
+
+    def test_practice_is_asked_to_be_on_the_topic_from_the_material_and_without_one_nothing_changes(self):
+        sent = []
+
+        def reply(_client, _feature, messages, **_):
+            sent.append(messages[-1]["content"])
+            return _openai_tool_response(content='{"problems": []}')
+
+        with patch("services.llm.classify_practice_area", return_value={"area": "general", "subject_area": ""}), \
+             patch("services.llm.chat", side_effect=reply), patch("services.llm.get_openai_client"):
+            llm.generate_practice_guide("Notes.", "", focus="recursion")
+            llm.generate_practice_guide("Notes.", "")
+        self.assertIn("The student asked for problems on: recursion. Write them on the parts of the material about that; "
+                      "if the material does not cover it, write them from the whole material.", sent[0])
+        self.assertNotIn("asked for problems on", sent[1])
 
     def test_the_planner_no_longer_builds(self):
         self.assertNotIn('"make"', llm.APP_ACTION_RULES)
