@@ -216,12 +216,21 @@ export function deriveAccent(input) {
   };
 }
 
+// Tinted glass (V5 Part D): a filled button is a translucent wash of a deep accent over whatever is behind it, with a
+// white label. The worst backdrop for a white label is white, so the wash must be at least this opaque where the label
+// sits: the smallest alpha (in hundredths) at which white reads 4.5:1 on `rgb` laid over white. tokens.css thins the
+// wash toward the edges (more so toward Clear) and adds a shade under the label that keeps the middle at this alpha.
+export function tintAlpha(rgb, need = TEXT_CONTRAST) {
+  for (let a = 0; a <= 100; a += 1) if (contrast(WHITE, over(rgb, a / 100, WHITE)) >= need) return a / 100;
+  return 1;
+}
+
 // The runtime custom properties styles/tokens.css maps onto the olive tokens when
 // <html data-accent="custom"> is set (and the same seeds every curated accent sets in the file).
 export const ACCENT_VARIABLES = [
   '--ca-l-fill', '--ca-l-press', '--ca-l-ink', '--ca-l-on', '--ca-l-edge', '--ca-l-wash',
   '--ca-d-fill', '--ca-d-ink', '--ca-d-on', '--ca-d-glass-press', '--ca-d-tint',
-  '--ca-l-clear-ink', '--ca-d-clear-ink',
+  '--ca-l-clear-ink', '--ca-d-clear-ink', '--ca-l-tint-a',
 ];
 
 export function accentVariables(derived) {
@@ -241,5 +250,6 @@ export function accentVariables(derived) {
     '--ca-d-tint': rgbText(dark.tint),
     '--ca-l-clear-ink': rgbText(light.clearInk),
     '--ca-d-clear-ink': rgbText(dark.clearInk),
+    '--ca-l-tint-a': String(tintAlpha(light.press)),
   };
 }

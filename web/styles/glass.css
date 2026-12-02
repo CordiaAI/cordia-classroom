@@ -745,3 +745,83 @@ textarea:not(.c-input) {
    the glass sees the backdrop. (Frosted and Clearer have the same problem on these pages; left as it is so they stay
    pixel-identical to before. See the V5 report.) */
 :root:is([data-glass='clear'], [data-glass='level']) .c-reveal { animation-fill-mode: backwards; }
+
+/* ---------- Filled buttons are tinted glass (V5 Part D) ----------
+   One recipe for every control that was a solid block of the accent: a translucent wash of the deep accent over the
+   page (tokens.css --tint-glass-*), the glass sheen on its top half, a soft rim and a white label. The wash thins toward
+   the edges (more toward Clear) and a soft shade under the label keeps the middle at the alpha the label needs, so the
+   page shows through around it and the label still reads 4.5:1 with white behind the glass
+   (tests/tinted-glass.test.mjs). It stays THE action beside quiet glass buttons: a stronger tint than anything else on
+   glass and a deeper lift. Hover brightens the sheen and adds the accent halo; press deepens the wash and settles to
+   0.97; keyboard focus keeps the ring (system.css); disabled is flat (the rule above). At Solid, with a look, with
+   reduced transparency or without a frost it is the solid accent fill (the olive glass above). Destructive buttons
+   take the same recipe in red. */
+:root:not([data-glass='solid']):not([data-look]) :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .cordia-tutor-send, .c-tab-new-dot,
+  .pricing-btn:not(.is-secondary):not(.is-current), .composer-send.is-ready, .voice-retry, .guide-job-open, .auth-submit,
+  .public-nav nav a.public-signin, .feedback-review-heading button, .rail-create, .overview-primary, .create-submit-btn, .sn-save-btn,
+  .sn-open-btn, .login-cta-btn, .wk-exam, .cal-chip.is-exam, .bd-exam,
+  .confirm-danger, .delete-confirm, .asst-delete-confirm):not(:disabled) {
+  --tg-deepen: 0;
+  --tg-a: calc(var(--tint-glass-a) + var(--tg-deepen));
+  --tg-edge: calc(var(--tg-a) - var(--tint-glass-thin));
+  --tg-shade: calc(1 - (1 - var(--tg-a)) / (1 - var(--tg-edge)));
+  background: var(--tint-glass-sheen),
+    radial-gradient(farthest-side, rgba(var(--tint-glass-rgb), var(--tg-shade)) 90%, rgba(var(--tint-glass-rgb), 0)),
+    linear-gradient(rgba(var(--tint-glass-rgb), var(--tg-edge)), rgba(var(--tint-glass-rgb), var(--tg-edge))) !important;
+  border-color: transparent !important;
+  box-shadow: var(--tint-glass-shadow) !important;
+  color: var(--tint-glass-on) !important;
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+:root:not([data-glass='solid']):not([data-look]) :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .cordia-tutor-send, .c-tab-new-dot,
+  .pricing-btn:not(.is-secondary):not(.is-current), .composer-send.is-ready, .voice-retry, .guide-job-open, .auth-submit,
+  .public-nav nav a.public-signin, .feedback-review-heading button, .rail-create, .overview-primary, .create-submit-btn, .sn-save-btn,
+  .sn-open-btn, .login-cta-btn, .wk-exam, .cal-chip.is-exam, .bd-exam,
+  .confirm-danger, .delete-confirm, .asst-delete-confirm):not(:disabled) :is(svg.lucide, .lucide) { color: inherit !important; }
+/* Destructive: the same glass in red. */
+:root:not([data-glass='solid']):not([data-look]) :is(.confirm-danger, .delete-confirm, .asst-delete-confirm):not(:disabled) {
+  --tint-glass-rgb: var(--tint-danger-rgb); --tint-glass-a: var(--tint-danger-a); --tint-glass-shadow: var(--tint-danger-shadow);
+  --tint-glass-shadow-hover: var(--tint-danger-shadow);
+  filter: none !important;
+}
+@media (hover: hover) {
+  :root:not([data-glass='solid']):not([data-look]) :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .cordia-tutor-send,
+    .pricing-btn:not(.is-secondary):not(.is-current), .composer-send.is-ready, .voice-retry, .guide-job-open, .auth-submit,
+    .feedback-review-heading button, .rail-create, .overview-primary, .create-submit-btn, .sn-save-btn, .sn-open-btn, .login-cta-btn,
+    .confirm-danger, .delete-confirm, .asst-delete-confirm):not(:disabled):hover {
+    --tint-glass-sheen: var(--tint-glass-sheen-hover);
+    box-shadow: var(--tint-glass-shadow-hover) !important;
+    transform: var(--lift);
+  }
+}
+:root:not([data-glass='solid']):not([data-look]) :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .cordia-tutor-send,
+  .pricing-btn:not(.is-secondary):not(.is-current), .composer-send.is-ready, .voice-retry, .guide-job-open, .auth-submit,
+  .feedback-review-heading button, .rail-create, .overview-primary, .create-submit-btn, .sn-save-btn, .sn-open-btn, .login-cta-btn,
+  .confirm-danger, .delete-confirm, .asst-delete-confirm):not(:disabled):active {
+  --tg-deepen: var(--tint-glass-deepen);
+  transform: var(--press);
+}
+/* Reduced transparency, or no frost to be had: the solid accent fill. */
+@media (prefers-reduced-transparency: reduce) {
+  :root:root:root:root:root :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .cordia-tutor-send, .c-tab-new-dot,
+    .pricing-btn:not(.is-secondary):not(.is-current), .composer-send.is-ready, .voice-retry, .guide-job-open, .auth-submit,
+    .public-nav nav a.public-signin, .feedback-review-heading button, .rail-create, .overview-primary, .create-submit-btn, .sn-save-btn,
+    .sn-open-btn, .login-cta-btn, .wk-exam, .cal-chip.is-exam, .bd-exam):not(:disabled) {
+    background: var(--olive-glass-sheen), var(--olive) !important; color: var(--on-olive) !important; box-shadow: var(--olive-glass-shadow) !important;
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  :root:root:root:root:root :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .cordia-tutor-send, .composer-send.is-ready, .auth-submit):not(:disabled):active { background: var(--olive-glass-sheen), var(--olive-glass-press) !important; }
+  :root:root:root:root:root :is(.confirm-danger, .delete-confirm, .asst-delete-confirm):not(:disabled) { background: var(--error-solid) !important; color: var(--on-error) !important; box-shadow: none !important; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root:root:root:root:root :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .cordia-tutor-send, .c-tab-new-dot,
+    .pricing-btn:not(.is-secondary):not(.is-current), .composer-send.is-ready, .voice-retry, .guide-job-open, .auth-submit,
+    .public-nav nav a.public-signin, .feedback-review-heading button, .rail-create, .overview-primary, .create-submit-btn, .sn-save-btn,
+    .sn-open-btn, .login-cta-btn, .wk-exam, .cal-chip.is-exam, .bd-exam):not(:disabled) {
+    background: var(--olive-glass-sheen), var(--olive) !important; color: var(--on-olive) !important; box-shadow: var(--olive-glass-shadow) !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:root:root:root:root :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .cordia-tutor-send, .composer-send.is-ready, .confirm-danger, .delete-confirm, .asst-delete-confirm):is(:hover, :active) { transform: none !important; }
+}
