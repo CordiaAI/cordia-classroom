@@ -41,6 +41,7 @@ from fastapi import HTTPException
 from postgrest.types import CountMethod, ReturnMethod
 
 from database import get_supabase
+from services import chat_titles
 from services import tutor_sessions as sessions
 from services.tutor_sessions import _chat_title, _run_is_stale
 
@@ -238,9 +239,19 @@ def _is_live(row: dict, session) -> bool:
 
 def _title(row: dict, messages, live: bool) -> str:
     """The student's title, else a saved title, else the first message."""
-    if row.get("title") and (row.get("renamed") or not live):
-        return row["title"]
+    stored = row.get("title")
+    # The live chat's title is its first message until the model names it (services/chat_titles.py): a stored
+    # title that is not the first message's text is that name (or the student's, which `renamed` marks).
+    if stored and (row.get("renamed") or not live or not chat_titles.is_provisional(stored, messages)):
+        return stored
     return _chat_title(messages or [])
+
+
+def _name_live(user_id: str, row, session) -> None:
+    """The live chat's first exchange is stored (its reply is in the session and no turn is running): have it
+    named. A call in its own thread; never raises, never waits."""
+    if row and session and _is_live(row, session):
+        chat_titles.consider(user_id, row, session.get("messages") or [], busy=_busy(session))
 
 
 def _summary(row: dict, session=None) -> dict:
@@ -317,10 +328,15 @@ def list_chats(user_id: str, limit: int = DEFAULT_LIMIT, class_id=None) -> dict:
     chats = [_summary(row) for row in rows]
     if live and session and (session.get("messages") or []):
         chats.append(_summary(live, session))
+        _name_live(user_id, live, session)
     if class_id:
         chats = [chat for chat in chats if chat["class_id"] == class_id]
     chats.sort(key=lambda chat: _when(chat["updated_at"]), reverse=True)
-    return {"chats": chats[:limit], "editable": editable}
+    # naming: a title is being written for the live chat; the web asks again in a moment (lib/chatStore.mjs).
+    answer = {"chats": chats[:limit], "editable": editable}
+    if live and chat_titles.pending(live.get("id")):
+        answer["naming"] = True  # only while it is true: the answer is otherwise exactly what it was
+    return answer
 
 
 def _legacy_resolve(user_id: str, chat_id: str):
@@ -366,6 +382,7 @@ def get_chat(user_id: str, chat_id: str) -> dict:
         raise _gone()
     chat = _summary(row, session)
     if chat["live"] and session:
+        _name_live(user_id, row, session)
         chat.update({"messages": session.get("messages") or [], "session_id": session["id"],
                      "conversation_version": session.get("conversation_version") or 0})
     else:
