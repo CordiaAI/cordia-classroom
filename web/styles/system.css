@@ -667,8 +667,8 @@ html.is-restyling :not(.miy-sheet, .miy-sheet *), html.is-restyling :not(.miy-sh
 
 /* Keyboard focus, everywhere: a solid 2px ring in --focus-ring, 2px out (3:1 or better on every
    surface in both themes). !important so no component's own outline, or outline: none, can hide it.
-   Two fields draw their box on a wrapper, which takes the ring instead: the Tutor's message box
-   (glass.css) and the search bar (SearchModal). The tool pane's heading takes focus only so a screen
+   The search bar draws its box on a wrapper, which takes the ring instead (SearchModal). The composer
+   and the Tutor's message box show no ring at all: the caret shows focus (feedback V4). The tool pane's heading takes focus only so a screen
    reader starts there when the pane opens; it is not a control, so it has no ring. */
 :focus-visible:not(.cordia-tutor-input textarea, .search-input, .composer-box, .tool-pane-title) {
   outline: 2px solid var(--focus-ring) !important;
@@ -1171,9 +1171,9 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
 @media (prefers-reduced-motion: reduce) { :root[data-shell='new'] .app-shell:has(.chat-home, .chat-home-gate) .c-chat-toast, .c-chat-toast[data-leaving] { animation: none; } }
 .chat-home-missing .chat-home-line { color: var(--ink); }
 
-/* The composer: strong glass, 28px corners; focus rings the whole composer, not the box: a 2px ring of the
-   focus colour softened to --composer-focus-alpha (3:1 on its glass in every theme) with a 4px accent-tint
-   halo outside it (VISUAL-POLISH V1.2). From the keyboard, so it shows on the next frame, no transition. */
+/* The composer: strong glass, 28px corners. No outline, ring or edge change around it in any state (feedback
+   V4): focusing it changes nothing at its edge, and the caret shows where typing goes. Its buttons keep their
+   own focus rings (the keyboard focus rule above). Dropping files still shows the dashed drop ring. */
 .composer {
   position: relative; isolation: isolate; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px;
   padding: 12px 12px 10px; border-radius: var(--r-panel); background: var(--glass-sheen), var(--glass-fill-strong);
@@ -1181,7 +1181,6 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
 }
 .composer::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; background: var(--glass-grain) repeat; background-size: 180px 180px; opacity: var(--glass-grain-opacity); }
 .composer::after { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none; background: var(--glass-rim); -webkit-mask: var(--glass-rim-mask-webkit); -webkit-mask-composite: xor; mask: var(--glass-rim-mask); }
-.composer:has(.composer-box:focus-visible) { outline: 2px solid var(--composer-focus-ring); outline-offset: 0; box-shadow: var(--shadow-composer), 0 0 0 6px var(--composer-focus-halo); }
 .composer.is-drop { outline: 2px dashed var(--focus-ring); outline-offset: 2px; }
 .composer .composer-box {
   display: block; box-sizing: border-box; width: 100%; margin: 0; padding: 10px 8px 4px; resize: none; overflow-y: hidden;

@@ -22,11 +22,12 @@ async function check(name, fn) {
   catch (error) { results.push(false); console.log(`FAIL ${name}\n     ${String(error.message || error).split('\n').slice(0, 4).join(' | ').slice(0, 700)}`); }
 }
 
-async function session(browser, { width, theme }) {
+async function session(browser, { width, theme, chat = true }) {
   const height = width < 768 ? 844 : 900;
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme });
   const state = createState(true);
   const guide = state.guides[0];
+  if (chat) {
   state.chatsApi = 'full';
   state.chats = [];
   state.tutor.messages = [{ role: 'user', text: 'What is osmosis?' }, { role: 'ai', text: 'Water moving across a membrane.' }];
@@ -34,6 +35,7 @@ async function session(browser, { width, theme }) {
   state.tutor.active_guide_id = guide.id;
   state.liveId = LIVE;
   state.live = { class_id: guide.folder_id, created_at: new Date().toISOString() };
+  }
   await install(context, state);
   const page = await context.newPage();
   await page.goto(BASE + '/login');
@@ -41,10 +43,6 @@ async function session(browser, { width, theme }) {
     localStorage.setItem('authToken', token); localStorage.setItem('userId', user); localStorage.setItem('refreshToken', 'r');
     localStorage.setItem('theme', look);
   }, [TOKEN, USER, theme]);
-  await page.addInitScript(() => {
-    const style = () => { const s = document.createElement('style'); s.textContent = 'nextjs-portal { display: none !important; }'; document.head.appendChild(s); };
-    if (document.head) style(); else document.addEventListener('DOMContentLoaded', style);
-  });
   return { context, page };
 }
 
@@ -85,14 +83,26 @@ async function samePixels(page, a, b) {
   const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'composer-outline-'));
   for (const spot of PLACES) for (const theme of ['light', 'dark']) for (const width of [1440, 390]) {
     if (spot.wide && width < 768) continue;
-    // Phones show the chat and the class page's chat with the Tutor's own message box.
+    // Phones show the chat with the Tutor's own message box (/chat opens /tutor), and the class page has no
+    // composer there: its Tutor opens from the bubble, with the same box.
     const TUTOR = { box: '.cordia-tutor-input', field: '.cordia-tutor-input textarea', attach: '.cordia-tutor-input .cordia-tutor-clip' };
-    const place = width < 768 && ['chat', 'class'].includes(spot.name) ? { ...spot, ...TUTOR } : spot;
+    const place = width < 768 && spot.name === 'chat' ? { ...spot, ...TUTOR }
+      : width < 768 && spot.name === 'class' ? { ...spot, ...TUTOR, open: '.c-tutor-bubble' } : spot;
     await check(`${place.name} ${theme} ${width}: no outline around the composer`, async () => {
-      const { context, page } = await session(browser, { width, theme });
+      const { context, page } = await session(browser, { width, theme, chat: place.name === 'chat' });
       await page.goto(BASE + place.url, { waitUntil: 'domcontentloaded' });
-      if (place.open) { await page.waitForSelector(place.open, { timeout: 60000 }); await page.waitForTimeout(800); await page.click(place.open); }
-      await page.waitForSelector(place.field, { state: 'visible', timeout: 60000 });
+      if (place.open) {
+        await page.waitForSelector(place.open, { timeout: 60000 });
+        // Click the bubble until the drawer takes it (a click before hydration does nothing).
+        for (let i = 0; i < 6; i++) {
+          await page.waitForTimeout(2000);
+          if (await page.locator(`${place.field} >> visible=true`).count()) break;
+          const bubble = page.locator(`${place.open} >> visible=true`);
+          if (await bubble.count()) await bubble.first().click();
+        }
+      }
+      await page.waitForSelector(`${place.field} >> visible=true`, { timeout: 60000 });
+      await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' }); // the dev server's badge
       await page.waitForTimeout(1500);
       await page.mouse.move(2, 2);
       await page.evaluate(() => { document.activeElement?.blur(); document.querySelectorAll('.c-chat-toast, .c-toast').forEach(el => el.remove()); });

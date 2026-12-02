@@ -296,8 +296,8 @@ select.c-select.c-select {
 /* The title row is as tall as the expand and close buttons beside it, so the material picker
    below starts under them instead of running beneath them. */
 .tutor-drawer .cordia-tutor-title-row { padding-right: 104px; min-height: 46px; }
-/* The Tutor's message box: one frosted field. The textarea inside draws no outline or ring of
-   its own; the field shows focus once, as a soft olive glow (it had two hard olive boxes). */
+/* The Tutor's message box: one frosted field. Like the composer (system.css), neither it nor the
+   textarea inside draws an outline, ring or edge change on focus (feedback V4): the caret shows it. */
 .cordia-tutor-input {
   background: var(--lg-sheen), var(--lg-fill-field);
   border-color: var(--field-edge);
@@ -306,10 +306,8 @@ select.c-select.c-select {
   box-shadow: var(--lg-highlight);
   transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
 }
-.cordia-tutor-input:focus-within { border-color: var(--olive); box-shadow: var(--lg-highlight), 0 0 0 3px var(--olive-tint); }
-/* The field's box is this wrapper, so the keyboard focus ring goes on it (system.css). */
-.cordia-tutor-input:has(textarea:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.cordia-tutor-input textarea:is(:focus, :focus-visible) { outline: none !important; box-shadow: none !important; }
+/* The text box inside keeps its field edge (textarea:not(.c-input), below) when focused: no outline, no change. */
+.cordia-tutor-input textarea:is(:focus, :focus-visible) { outline: none !important; }
 .cordia-tutor-input textarea { min-width: 0; }
 .cordia-tutor-input button { min-height: 38px; align-self: end; }
 @media (max-width: 767px) {
