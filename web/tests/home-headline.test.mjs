@@ -1,17 +1,18 @@
-// The home headline by class picker (FEEDBACK-BATCH-1 H1): the greeting for All classes, and for a
-// picked class the exam, the deadline, the weak idea or a plain line, in that order; the same line
-// for a student, class and day; the motion and the words' rules.
+// The home headline by class picker (FEEDBACK-BATCH-1 H1): for All classes main's exam headline, or
+// the greeting when there is no exam this week; for a picked class its exam, its deadline or a plain
+// line, in that order, from items linked to the class by id only; the same line for a student, class
+// and day; the motion and the words' rules.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  DEADLINE_DAYS, WEAK_DAYS, canvasCourse, classDeadlines, classIdentity, classWords, codeKey, courseCode, dayDiff, dayPart, firstName, greeting, headlineSeed, homeHeadlineFor,
-  assignmentName, nextHeadlineChange, sameClass, seedOf, shortenName, topicName, weakFromGuide, weakIdea,
+  DEADLINE_DAYS, canvasCourse, classDeadlines, classFacts, classIdentity, classWords, courseCode, dayDiff, dayPart, firstName, greeting, headlineSeed, homeHeadlineFor,
+  assignmentName, linkedTo, nextHeadlineChange, seedOf, shortenName,
 } from '../lib/homeHeadline.mjs';
-import { courseCodes, planTitle } from '../lib/homeText.mjs';
-import { examPlan, examReadiness } from '../lib/examCountdown.mjs';
+import { EMPTY_HEADLINE, homeHeadline, planTitle } from '../lib/homeText.mjs';
+import { examPlan, nearestExam } from '../lib/examCountdown.mjs';
 import { classLabel } from '../lib/classLabel.js';
-import { fingerprint, testPlan } from '../lib/learnEngine.mjs';
+import { testPlan } from '../lib/learnEngine.mjs';
 
 // A course code is kept on one line: "BIO 101" has a no-break space.
 const nb = text => text.replace(/\b([A-Z]{2,5}) (\d{3,4}[A-Z]?)\b/g, '$1\u00a0$2');
@@ -79,8 +80,8 @@ test('a picked class with an exam in a week or less and a review set keeps the e
   assert.equal(homeHeadlineFor({ pick: BIO, info: { ...info, exam: { ...info.exam, date: '2026-11-18' } }, now: NOW }).title, 'Today is your Introduction to Biology exam.');
   assert.equal(homeHeadlineFor({ pick: BIO, info: { ...info, exam: { ...info.exam, date: '2026-11-25' } }, now: NOW }).title, 'Wednesday is your Introduction to Biology exam.', 'seven days out still counts');
   assert.equal(homeHeadlineFor({ pick: BIO, info: { ...info, plan: undefined }, now: NOW }).line, '', 'no plan, no pace line');
-  // The exam wins over a deadline and a weak idea.
-  const busy = { ...info, deadlines: [{ title: 'Lab report', due_at: at(19).toISOString() }], weak: { title: 'Cell membranes', percent: 40, at: '2026-11-17' } };
+  // The exam wins over a deadline.
+  const busy = { ...info, deadlines: [{ title: 'Lab report', due_at: at(19).toISOString() }] };
   assert.equal(homeHeadlineFor({ pick: BIO, info: busy, now: NOW }).kind, 'exam');
 });
 
@@ -136,85 +137,11 @@ test('assignment names are cut near 40 characters, at a word, and read as plain 
   assert.equal(homeHeadlineFor({ pick: BUS, info: { deadlines: [{ title: 'quiz 4', due_at: at(20).toISOString() }] }, now: NOW }).title, nb('Quiz 4 for BUS 210 is due Friday.'));
 });
 
-// A guide whose Learn questions are `quizN` real questions; levels are { index: level } with a saved fingerprint.
-const quizOf = count => Array.from({ length: count }, (_, index) => ({ question: `What is idea number ${index} in the reading`, options: [`answer ${index}`, 'b', 'c', 'd'], correct_index: 0 }));
-function guideWith({ quiz, cards, levelsAt, stale = 0, title = 'Cardiac Pharmacology: review', day = '2026-11-17' }) {
-  const questions = quizOf(quiz);
-  const levels = {};
-  levelsAt.forEach((level, index) => { levels[index] = { l: level, at: day, q: fingerprint(questions[index]) }; });
-  for (let n = 0; n < stale; n += 1) levels[100 + n] = { l: 3, at: day, q: 'a question since edited out ' + n };
-  return { id: 'g-cardiac', title, folder_id: 'f-nur', flashcard_count: cards, quiz_questions: questions, flashcard_progress: { learn: { levels } } };
-}
-
-test('a weak idea from Learn: the guide\'s topic name, never a raw question', () => {
-  const levels = {
-    0: { l: 1, at: '2026-11-17', q: 'what is the role of the cell membrane' },
-    1: { l: 3, at: '2026-11-16', q: 'what organelle makes atp' },
-    2: { l: 2, at: '2026-11-12', q: 'what is osmosis' },
-    3: { l: 1, at: '2026-11-16', q: 'what does the nucleus store' },
-  };
-  const guide = { id: 'g-cells', title: 'Cell Structure and Transport: review', folder_id: 'f-bio', flashcard_count: 10, flashcard_progress: { learn: { levels } } };
-  const found = weakIdea([guide], '2026-11-18');
-  assert.deepEqual(found, { guideId: 'g-cells', title: 'Cell Structure and Transport', at: '2026-11-17' }, 'the list summary names the guide; its readiness is read from the guide itself');
-  const result = homeHeadlineFor({ pick: BIO, info: { weak: { ...found, percent: 18 } }, now: NOW });
-  assert.deepEqual(result, { title: 'Want another look at Cell Structure and Transport?', line: nb('18% ready in BIO 101'), kind: 'weak' });
-  assert.ok(!Object.values(levels).some(entry => result.title.includes(entry.q)), 'no raw question');
-  // No readiness (the guide could not be read): the headline stands without a number.
-  assert.deepEqual(homeHeadlineFor({ pick: BIO, info: { weak: found }, now: NOW }), { title: 'Want another look at Cell Structure and Transport?', line: '', kind: 'weak' });
-});
-
-test('the weak idea\'s "% ready" is Learn\'s own number: only ideas that are current questions count', () => {
-  const today = '2026-11-18';
-  // The reviewer's four cases: the same counts, fewer questions than cards, more questions than cards, and
-  // saved levels for questions since edited out. The home must say what Learn says.
-  const cases = [
-    guideWith({ quiz: 20, cards: 20, levelsAt: [1, 1, 3, 3, 3, 3, 2, 2] }),
-    guideWith({ quiz: 12, cards: 20, levelsAt: [1, 1, 3, 3, 3, 3, 2, 2] }),
-    guideWith({ quiz: 20, cards: 12, levelsAt: [1, 1, 3, 3, 3, 3, 2, 2, 3, 3, 3, 3, 3] }),
-    guideWith({ quiz: 20, cards: 20, levelsAt: [1, 1, 2, 2], stale: 6 }),
-  ];
-  for (const guide of cases) {
-    const learn = examReadiness(guide.quiz_questions, guide.flashcard_progress.learn, today);
-    assert.equal(weakFromGuide(guide, today).percent, learn, `${guide.quiz_questions.length} questions, ${guide.flashcard_count} cards`);
-  }
-  assert.deepEqual(cases.map(guide => weakFromGuide(guide, today).percent), [27, 44, 52, 7], 'Learn\'s numbers, not the card count\'s');
-  // The recent miss must be a current question: a stale entry at Learning is not a weak idea.
-  const stale = guideWith({ quiz: 6, cards: 6, levelsAt: [3, 3], stale: 0 });
-  stale.flashcard_progress.learn.levels[50] = { l: 1, at: '2026-11-17', q: 'edited out' };
-  assert.equal(weakFromGuide(stale, today), null);
-  assert.equal(weakFromGuide({ title: 'No questions', flashcard_progress: { learn: { levels: {} } } }, today), null);
-  assert.equal(weakFromGuide(null, today), null);
-  // A mastered idea left five days or more fades back to Familiar, as in Learn.
-  const fading = guideWith({ quiz: 10, cards: 10, levelsAt: [1, 3, 2, 1] });
-  fading.flashcard_progress.learn.levels[1].at = '2026-11-10';
-  assert.equal(weakFromGuide(fading, today).percent, examReadiness(fading.quiz_questions, fading.flashcard_progress.learn, today));
-  assert.equal(weakFromGuide(fading, today).at, '2026-11-17');
-  // The home reads the weak guide in its own load, as it does the exam's; Learn's questions and numbers decide.
-  const data = read('lib/homeData.js');
-  assert.match(data, /weakFromGuide\(/);
-  assert.match(data, /apiFetch\('\/guides\/' \+ encodeURIComponent\(candidate\.guideId\)\)/);
-});
-
-test('a weak idea needs a recent miss: older than a week, or nothing at Learning, is not one', () => {
-  const guide = levels => ({ id: 'g', title: 'Photosynthesis', flashcard_count: 8, flashcard_progress: { learn: { levels } } });
-  assert.equal(weakIdea([guide({ 0: { l: 1, at: '2026-11-10', q: 'a' } })], '2026-11-18'), null, 'eight days ago');
-  assert.ok(weakIdea([guide({ 0: { l: 1, at: '2026-11-11', q: 'a' } })], '2026-11-18'), 'seven days ago');
-  assert.equal(weakIdea([guide({ 0: { l: 3, at: '2026-11-17', q: 'a' }, 1: { l: 2, at: '2026-11-17', q: 'b' } })], '2026-11-18'), null, 'nothing at Learning');
-  assert.equal(weakIdea([{ id: 'g', title: 'No Learn yet', flashcard_count: 5, flashcard_progress: { known: [0] } }], '2026-11-18'), null);
-  assert.equal(weakIdea([], '2026-11-18'), null);
-  assert.equal(WEAK_DAYS, 7);
-  // Of two guides, the one missed most recently.
-  const older = { ...guide({ 0: { l: 1, at: '2026-11-14', q: 'a' } }), id: 'older', title: 'Older topic' };
-  const newer = { ...guide({ 0: { l: 1, at: '2026-11-17', q: 'a' } }), id: 'newer', title: 'Newer topic' };
-  assert.equal(weakIdea([older, newer], '2026-11-18').guideId, 'newer');
-  // A saved copy from yesterday is checked again when drawn: a miss from nine days ago is not shown.
-  assert.notEqual(homeHeadlineFor({ pick: BIO, info: { weak: { title: 'Old', percent: 10, at: '2026-11-09' } }, now: NOW }).kind, 'weak');
-});
-
-test('deadline beats weak idea; with neither (or an exam out of range) one of four class lines, no line under it', () => {
-  const info = { deadlines: [{ title: 'Lab report', due_at: at(19).toISOString() }], weak: { title: 'Cell membranes', percent: 40, at: '2026-11-17' } };
+test('with no exam or deadline (or an exam out of range) one of four class lines, no line under it; there is no weak-idea line', () => {
+  const info = { deadlines: [{ title: 'Lab report', due_at: at(19).toISOString() }] };
   assert.equal(homeHeadlineFor({ pick: BIO, info, now: NOW }).kind, 'deadline');
-  assert.equal(homeHeadlineFor({ pick: BIO, info: { weak: info.weak }, now: NOW }).kind, 'weak');
+  // A saved copy from before this change may still carry a weak idea: it is not a headline any more.
+  assert.equal(homeHeadlineFor({ pick: BIO, info: { weak: { title: 'Cell membranes', percent: 40, at: '2026-11-17' } }, now: NOW }).kind, 'class');
   const lines = new Set();
   for (const key of SAMPLE) {
     const result = homeHeadlineFor({ pick: BIO, info: null, now: NOW, studentKey: key });
@@ -254,7 +181,6 @@ test('the words follow the rules: sentence case, no exclamation marks, no emoji,
     for (const hour of [2, 8, 14, 19]) all.push(homeHeadlineFor({ now: new Date(2026, 10, 18, hour), name: 'Jane', studentKey: key }));
     all.push(homeHeadlineFor({ pick: BIO, now: NOW, studentKey: key }));
     all.push(homeHeadlineFor({ pick: BUS, info: { deadlines: [{ title: 'Packback Discussion', due_at: at(20).toISOString() }] }, now: NOW, studentKey: key }));
-    all.push(homeHeadlineFor({ pick: BIO, info: { weak: { title: 'Cell structure', percent: 31, at: '2026-11-17' } }, now: NOW, studentKey: key }));
     all.push(homeHeadlineFor({ pick: BIO, info: { exam: { title: 'Exam 3', date: '2026-11-20' }, plan: testPlan({ total: 9, new: 9, learning: 0, familiar: 0, mastered: 0, fading: 0 }, '2026-11-20', '2026-11-18') }, now: NOW, studentKey: key }));
   }
   for (const { title, line } of all) {
@@ -276,90 +202,8 @@ test('class words: the picker\'s name, or its code when the name is long or miss
   assert.equal(courseCode({ code: 'EH-102-136' }), 'EH 102');
   assert.equal(courseCode({ code: 'BUS 210' }), 'BUS 210');
   assert.equal(courseCode({ code: 'Calculus I' }), 'Calculus I');
-  assert.equal(topicName('Midterm: Review'), 'Midterm');
   assert.equal(dayDiff('2026-11-18', '2026-11-21'), 3);
   assert.equal(dayDiff('2026-03-07', '2026-03-09'), 2, 'across the clocks changing');
-});
-
-// A Canvas item is a class's by its Canvas course id or its exact course code, and by nothing else
-// (Jude's decision: a wrong class in the headline is worse than none).
-const ITEM_LINK = 'https://school.instructure.com/courses/4411/assignments/9';
-const MUSIC = classIdentity({ name: 'MUL 101 MUL-101-102: Introduction to Music', class_id: 'c-mus' },
-  [{ id: 4411, code: 'MUL-101-102', class_id: 'c-mus' }, { id: 5522, code: 'BUS-210-004', class_id: 'c-bus' }], 'school.instructure.com');
-
-test('a class is told from a Canvas item by the Canvas course id or the exact course code, nothing else', () => {
-  // Canvas course id: the course imported into the class, through the link on the item.
-  assert.equal(sameClass({ url: ITEM_LINK, course: 'something else' }, MUSIC), true);
-  assert.equal(sameClass({ url: 'https://school.instructure.com/courses/5522/assignments/9' }, MUSIC), false, 'another course of the same school');
-  assert.equal(sameClass({ url: 'https://other.instructure.com/courses/4411/assignments/9' }, MUSIC), false, 'the same number at another Canvas');
-  assert.equal(sameClass({ url: 'https://school.instructure.com/courses/44110/assignments/9' }, MUSIC), false, 'one digit more is another course');
-  assert.equal(sameClass({ url: 'https://school.instructure.com/calendar?event=4411' }, MUSIC), false);
-  assert.equal(sameClass({ url: ITEM_LINK }, classIdentity({ name: 'Music', class_id: 'c-other' }, [{ id: 4411, class_id: 'c-mus' }])), false, 'a class with no Canvas course is not that course');
-  assert.equal(sameClass({ url: ITEM_LINK }, classIdentity({ name: 'Music' }, [{ id: 4411, class_id: null }])), false);
-  // Exact course code: only case, spaces and hyphens are set aside.
-  const NUR = classIdentity({ name: 'NUR 220: Adult Health' });
-  for (const course of ['NUR 220', 'nur-220', 'NUR220', 'Nur  220', ' NUR-220 ']) assert.equal(sameClass({ course }, NUR), true, `${course} is NUR 220`);
-  for (const course of ['NUR 2200', 'NUR 22', 'NUR 220L', 'NUR-220-01', 'NUR 210', 'NU 220', 'NUR 220 Adult Health', 'Adult Health', '', undefined]) assert.equal(sameClass({ course }, NUR), false, `${course} is not NUR 220`);
-  // A class with Canvas courses has their codes and never its name's; a class without them has the codes its name starts with.
-  assert.deepEqual(MUSIC.codes, ['mul 101 102']);
-  assert.equal(sameClass({ course: 'MUL-101-102' }, MUSIC), true);
-  assert.equal(sameClass({ course: 'mul 101' }, MUSIC), false, 'the name\'s code does not count once Canvas courses are in the class');
-  assert.deepEqual(classIdentity({ name: 'MUL 101 MUL-101-102: Introduction to Music' }).codes, ['mul 101', 'mul 101 102']);
-  assert.equal(sameClass({ course: 'mul 101' }, classIdentity({ name: 'MUL 101 MUL-101-102: Introduction to Music' })), true);
-  assert.equal(sameClass({ course: 'MUL-101-104' }, MUSIC), false, 'another section is another code');
-  assert.equal(sameClass({ course: 'BUS 210' }, classIdentity({ name: 'Business Ethics', class_id: 'c-bus' }, [{ id: 5522, code: 'BUS 210', class_id: 'c-bus' }])), true, 'the code on Canvas\'s course');
-  assert.deepEqual(classIdentity({ name: 'Fall 2026 Biology: Week 5 Lab 101' }).codes, [], 'a term, a week or a lab number is not a code');
-  assert.equal(sameClass({ course: 'BIO-101-002' }, classIdentity({ name: 'BIO 1010' })), false, 'one number off is another class');
-  assert.equal(sameClass({ course: 'BIO-101-002' }, classIdentity({ name: 'Biology' })), false);
-  assert.equal(sameClass({ course: 'BUS-210-004' }, classIdentity({ name: 'BUS 210' })), false, 'a section code is not its department and level');
-  assert.equal(sameClass(undefined, undefined), false);
-  assert.equal(sameClass({}, classIdentity({})), false);
-  // The words are never compared: every pair that used to match by name, and every look-alike, is no match.
-  const PAIRS = [
-    ['Calculus I', 'Calculus II'], ['Calculus II', 'Calculus I'], ['Adult Health I', 'Adult Health II'], ['Spanish I', 'Spanish II'],
-    ['History', 'Art History'], ['Chemistry', 'Organic Chemistry'], ['Ethics', 'Business Ethics'], ['Nursing Pharmacology', 'Nursing'], ['Biology Lab', 'Biology'],
-    ['Biology - Lab', 'Biology - Lecture'], ['Biology (Lab)', 'Biology (Lecture)'], ['Art History: Renaissance', 'Art History: Modern'], ['Nursing - Pharmacology', 'Nursing - Fundamentals'],
-    ['Business Law - Contracts', 'Business Law - Torts'], ['Spanish - 1', 'Spanish - 2'], ['Biology Lab 101', 'Biology Lab 102'], ['Biology - 2035', 'Biology - 2036'],
-    // Once the same class, by its words (a term or a section the other leaves out), now not matched.
-    ['Calculus II: Section 2', 'Calculus II'], ['Business Ethics (Section 02)', 'Business Ethics'], ['SP25 Adult Health II', 'Adult Health II'],
-    ['Adult Health II - Fall 2026', 'Adult Health II'], ['Biology 2026FA', 'Biology'], ['Art History: Fall 2026, Section 2', 'Art History'],
-    ['Calculus I', 'MATH 101 Calculus I'], ['Calculus I', 'MATH 102 Calculus II'], ['Introduction to Music', 'MUL 101 MUL-101-102: Introduction to Music'],
-    ['Calculus I', 'Calculus I'], ['calculus i', 'Calculus I'], ['Introduction to Music', 'Introduction to Music'],
-  ];
-  assert.ok(PAIRS.length >= 25);
-  for (const [course, name] of PAIRS) {
-    assert.equal(sameClass({ course }, classIdentity({ name })), false, `${course} / ${name} is no match`);
-    assert.equal(sameClass({ course: name }, classIdentity({ name: course })), false, `${name} / ${course} is no match`);
-  }
-  assert.equal(sameClass({ course: 'MUL-101-102' }, classIdentity({ name: 'MUL 101 MUL-101-102: Introduction to Music' })), true, 'the code written in the name');
-  assert.equal(sameClass({ course: 'BUS 210' }, classIdentity({ name: 'BUS 210' })), true);
-  assert.equal(canvasCourse('https://School.Instructure.com/courses/77/assignments/3')?.id, '77');
-  assert.equal(canvasCourse('javascript:alert(1)//courses/77/'), null);
-  assert.equal(codeKey('NUR 220'), codeKey('nur-220'));
-  assert.equal(codeKey('NUR220'), codeKey('NUR 220'));
-  assert.notEqual(codeKey('CS-101-1'), codeKey('CS 1011'));
-});
-
-test('a class\'s deadlines are the Canvas items in it, soonest first, and never another class\'s', () => {
-  const items = [
-    { id: 'a', title: 'Essay', course: 'BUS-210-004', due_at: at(20).toISOString() },
-    { id: 'b', title: 'Lab', course: 'BIO-101-002', due_at: at(19).toISOString() },
-    { id: 'c', title: 'Quiz', course: 'BUS 210', due_at: at(19).toISOString(), all_day: true },
-    { id: 'd', title: 'Old', course: 'BUS-210', due_at: at(10).toISOString() },
-    { id: 'e', title: 'Read', course: 'Business Ethics', due_at: at(19).toISOString(), url: 'https://school.instructure.com/courses/5522/assignments/1' },
-    { id: 'f', title: 'Report', course: 'Introduction to Music', due_at: at(19).toISOString(), url: 'https://school.instructure.com/courses/4411/assignments/2' },
-  ];
-  const bus = classIdentity({ name: 'BUS 210 Business Ethics', class_id: 'c-bus' }, [{ id: 5522, code: 'BUS-210-004', class_id: 'c-bus' }], 'school.instructure.com');
-  assert.deepEqual(classDeadlines(bus, items, NOW).map(item => item.id), ['e', 'a'], 'by Canvas id or its Canvas course\'s code, soonest first, past ones left out');
-  const byName = classIdentity({ name: 'BUS 210 Business Ethics' });
-  assert.deepEqual(classDeadlines(byName, items, NOW).map(item => item.id), ['c'], 'without Canvas courses, the code the name starts with');
-  assert.equal(classDeadlines(byName, items, NOW)[0].all_day, true);
-  assert.deepEqual(classDeadlines(classIdentity({ name: 'Chemistry' }), items, NOW), [], 'a class that matches nothing has no deadlines');
-  assert.deepEqual(classDeadlines(classIdentity({ name: 'Business Ethics' }), items, NOW), [], 'its name alone matches nothing');
-  // Nothing matches: the headline is the plain class line, never another class's deadline.
-  const none = homeHeadlineFor({ pick: BUS, info: { deadlines: classDeadlines(classIdentity({ name: 'Business Ethics' }), items, NOW) }, now: NOW });
-  assert.equal(none.kind, 'class');
-  assert.doesNotMatch(none.title + none.line, /due/i);
 });
 
 test('a course code the title already starts with is not said twice', () => {
@@ -391,8 +235,6 @@ test('a course code stays on one line: a no-break space between its department a
   const result = homeHeadlineFor({ pick: BUS, info: { deadlines: [{ title: 'Packback Discussion', due_at: at(20).toISOString() }] }, now: NOW });
   assert.ok(result.title.includes(`BUS${nbsp}210`), JSON.stringify(result.title));
   assert.doesNotMatch(result.title, /BUS 210/);
-  const weak = homeHeadlineFor({ pick: BIO, info: { weak: { title: 'Cells', percent: 20, at: '2026-11-17' } }, now: NOW });
-  assert.equal(weak.line, `20% ready in BIO${nbsp}101`);
   const exam = homeHeadlineFor({ pick: { id: 'f', name: 'Introduction to Comparative Government and Politics', code: 'POLS 201' }, info: { exam: { title: 'Midterm', date: '2026-11-20' } }, now: NOW });
   assert.equal(exam.title, `Friday is your POLS${nbsp}201 exam.`);
   assert.equal(homeHeadlineFor({ pick: { id: 'f', name: 'Class', code: 'ENG 220' }, now: NOW, studentKey: 'a' }).title.includes('ENG 220'), false, 'a class line too');
@@ -506,190 +348,207 @@ test('round 2: the old copy leaves when its animation ends, with a timer only as
   assert.match(hero, /fade = [^;]*!quiet\(\)/, 'reduced motion: no old copy at all');
 });
 
-test('final round: the home matches Canvas items by id or exact code only, and still carries V1\'s context line', () => {
-  const data = read('lib/homeData.js');
-  assert.match(data, /safe\(canvasStatus\(\)\)/, 'which Canvas courses are in which class');
-  assert.match(data, /classDeadlines\(classIdentity\(folder, canvas && Array\.isArray\(canvas\.courses\) \? canvas\.courses : null, canvas\?\.domain, folders\), items\)/, 'every class, so a shared code names none');
-  assert.doesNotMatch(data, /classDeadlines\(folder\.name/, 'a class name is never what matches');
-  assert.match(data, /soonestExam\(/, 'V1\'s context line still has its nearest exam');
-  assert.match(data, /\n    nextExam,\n/);
-  assert.match(read('pages/home.js'), /contextLine\(data\?\.nextExam\)/);
-  const headline = read('lib/homeHeadline.mjs');
-  const text = read('lib/homeText.mjs');
-  for (const gone of ['classNameWords', 'withoutTerms', 'wordsName']) {
-    assert.doesNotMatch(headline + text, new RegExp(gone), `${gone} is gone`);
-  }
-});
-
-// Round 3 (the final review's probes, cards/rook-h1final/probe.mjs): when in doubt, no match.
+// Final round (Jude: "A class's headline uses only items linked to that class by id"). Everything below
+// runs the home's own per-class build (lib/homeHeadline.mjs classFacts, which lib/homeData.js calls with
+// what it loaded) and draws the headline from it.
 const HOST = 'school.instructure.com';
-const matches = (folder, courses, item, classes = []) => sameClass(item, classIdentity(folder, courses, HOST, classes));
+const LINK = (id, host = HOST) => `https://${host}/courses/${id}/assignments/9`;
+const TODAY = '2026-11-18';
+const F_BIO = { id: 'f-bio', name: 'BIO 101: Introduction to Biology', class_id: 'cls-bio' };
+const F_CHM = { id: 'f-chm', name: 'CHM 110: General Chemistry', class_id: 'cls-chm' };
+const F_ENG = { id: 'f-eng', name: 'ENG 220: American Literature', class_id: 'cls-eng' };
+const FOLDERS = [F_BIO, F_CHM, F_ENG];
+const CANVAS = { connected: true, domain: HOST, courses: [
+  { id: 2, code: 'BIO-101-002', class_id: 'cls-bio' }, { id: 3, code: 'CHM-110-001', class_id: 'cls-chm' }, { id: 4, code: 'ENG-220-001', class_id: 'cls-eng' }] };
+const PICK = { BIO: { id: 'f-bio', name: 'Introduction to Biology', code: 'BIO 101' }, CHM: { id: 'f-chm', name: 'General Chemistry', code: 'CHM 110' }, ENG: { id: 'f-eng', name: 'American Literature', code: 'ENG 220' } };
+const PLAIN = new RegExp(`^(?:What's next in|Picking up|Where were we in|Let's work on) `);
+// The BIO review set, read in full by main's load (the one /guides/<id> read the home makes).
+const REVIEW = { id: 'g-bio', title: 'Exam 3: review', folder_id: 'f-bio', flashcard_progress: { learn: { levels: {} } } };
+const FULL_REVIEW = { ...REVIEW, quiz_questions: Array.from({ length: 12 }, (_, index) => ({ question: `What does step ${index} of mitosis do?`, options: ['a'], correct_index: 0 })) };
+const CHM_EXAM = { id: 'canvas-9', title: 'Exam 3', course: 'CHM 110', type: 'exam', due_at: at(19, 10, 0).toISOString(), url: LINK(3) };
+const BIO_EXAM = { id: 'canvas-1', title: 'Exam 3', course: 'BIO-101-002', type: 'exam', due_at: at(20, 10, 0).toISOString(), url: LINK(2) };
 
-test('round 3: a link to a course Canvas knows decides by that id alone, and a code two classes share names neither', () => {
-  const lecture = { id: 'f-a', name: 'CHEM 101 Lecture', class_id: 'A' };
-  const lab = { id: 'f-b', name: 'CHEM 101 Lab', class_id: 'B' };
-  const courses = [{ id: 11, code: 'CHEM 101', class_id: 'A' }, { id: 22, code: 'CHEM 101', class_id: 'B' }];
-  const labItem = { course: 'CHEM 101', url: `https://${HOST}/courses/22/assignments/5` };
-  assert.equal(matches(lecture, courses, labItem), false, 'the lab course\'s link is not the lecture\'s, whatever its code');
-  assert.equal(matches(lab, courses, labItem), true);
-  assert.equal(matches(lecture, courses, { course: 'CHEM 101' }), false, 'a code two classes hold, without a link, names neither');
-  assert.equal(matches(lab, courses, { course: 'CHEM 101' }), false);
-  assert.equal(matches({ name: 'NUR 220 Adult Health', class_id: 'A' }, [{ id: 7, code: 'NUR 220', class_id: 'B' }], { course: 'NUR 220', url: `https://${HOST}/courses/7/assignments/1` }), false, 'the link names another class\'s course');
-  assert.equal(matches({ name: 'NUR 220 Adult Health', class_id: 'A' }, [{ id: 7, code: 'NUR 220', class_id: null }], { course: 'NUR 220', url: `https://${HOST}/courses/7/assignments/1` }), false, 'a course in no class is no class\'s');
-  // Shared by the names of two classes with no Canvas courses (two folders, both "BIO 101 ...").
-  const one = { id: 'f-1', name: 'BIO 101 Lecture' }, two = { id: 'f-2', name: 'BIO 101 Lab' };
-  assert.equal(matches(one, [], { course: 'BIO 101' }, [one, two]), false);
-  assert.equal(matches(two, [], { course: 'BIO 101' }, [one, two]), false);
-  assert.equal(matches(one, [], { course: 'BIO 101' }, [one, { id: 'f-3', name: 'BIO 102' }]), true, 'a code only this class holds');
-  assert.equal(matches(one, [], { course: 'BIO 101' }, [{ ...one }, { id: 'f-3', name: 'BIO 102' }]), true, 'the same folder as a copy is not another class');
-  // Shared between one class's name and another's Canvas course.
-  assert.equal(matches({ id: 'f-1', name: 'HIST 210 Modern Europe' }, [{ id: 8, code: 'HIST 210', class_id: 'B' }], { course: 'HIST 210' }), false);
-  // A link elsewhere, or to a course Canvas does not list, falls back to the code.
-  assert.equal(matches({ name: 'Biology', class_id: 'A' }, [{ id: 5, code: 'BIO 101', class_id: 'A' }], { course: '', url: 'https://other.instructure.com/courses/5/assignments/1' }), false);
-  assert.equal(matches({ name: 'Biology', class_id: 'A' }, [{ id: 5, code: 'BIO 101', class_id: 'A' }], { course: 'BIO 101', url: 'https://other.instructure.com/courses/5/assignments/1' }), true);
-  assert.equal(matches({ name: 'Biology', class_id: 'A' }, [{ id: 5, code: 'BIO 101', class_id: 'A' }], { course: 'X', url: `https://${HOST}@evil.com/courses/5` }), false, 'the host the browser would open');
-  assert.equal(matches({ name: 'X' }, [{ id: 9, code: 'X 100', class_id: null }], { course: 'X 100', url: `https://${HOST}/courses/9` }), false);
-  assert.equal(matches({ name: 'X', class_id: 3 }, [{ id: 9, code: 'ZZ 100', class_id: '3' }], { course: '', url: `https://${HOST}/courses/9/x` }), true, 'a class id as a number or a string');
-  assert.equal(matches({ name: 'X', class_id: 'A' }, [{ id: 12, code: 'Q', class_id: 'A' }], { course: '', url: `https://${HOST}/courses/123` }), false);
-  // The end to end: the lab's deadline never reaches the lecture's headline.
-  const items = [{ id: 'x', title: 'Lab report 3', course: 'CHEM 101', url: `https://${HOST}/courses/22/assignments/5`, due_at: at(19).toISOString() }];
-  const folders = [lecture, lab];
-  assert.deepEqual(classDeadlines(classIdentity(lecture, courses, HOST, folders), items, NOW), []);
-  assert.deepEqual(classDeadlines(classIdentity(lab, courses, HOST, folders), items, NOW).map(item => item.id), ['x']);
-  const head = homeHeadlineFor({ pick: { id: 'f-a', name: 'CHEM 101 Lecture', code: 'CHEM 101' }, info: { deadlines: classDeadlines(classIdentity(lecture, courses, HOST, folders), items, NOW) }, now: NOW });
-  assert.equal(head.kind, 'class');
+// The home as lib/homeData.js builds it from these lists: main's exam, plan and class name, and byClass.
+function home({ guides = [REVIEW], exams = [], items = [], canvas = CANVAS, folders = FOLDERS } = {}) {
+  const exam = nearestExam(guides, exams, TODAY);
+  const examGuide = exam ? FULL_REVIEW : null;
+  const plan = examGuide ? examPlan(examGuide, exam.date, TODAY) : null;
+  const folderId = exam && guides.find(guide => guide.id === exam.guideId)?.folder_id;
+  const folder = folderId && folders.find(item => item.id === folderId);
+  const className = folder ? classLabel(folder.name).title || classLabel(folder.name).code || folder.name : '';
+  return { exam, plan, className, byClass: classFacts({ folders, guides, exams, items, canvas, exam, examGuide, today: TODAY, now: NOW }) };
+}
+const draw = (data, pick) => homeHeadlineFor({ pick, info: pick ? data.byClass[pick.id] : null, home: data, now: NOW, name: 'Jane', studentKey: 'u1' });
+
+test('BIO 101 with "Exam 3: review" and CHM 110\'s "Exam 3" tomorrow: BIO never shows CHM\'s exam or pace', () => {
+  // With BIO's own "Exam 3" (Friday, linked to BIO's Canvas course): BIO shows its own date and its own pace.
+  const both = home({ exams: [CHM_EXAM, BIO_EXAM] });
+  assert.equal(both.exam.date, '2026-11-19', 'main\'s exam is still main\'s (the title match), for All classes');
+  const bio = draw(both, PICK.BIO);
+  assert.equal(bio.kind, 'exam');
+  assert.equal(bio.title, 'Friday is your Introduction to Biology exam.');
+  assert.equal(both.byClass['f-bio'].exam.date, '2026-11-20');
+  const ownPace = homeHeadline({ title: 'Exam 3', date: '2026-11-20', daysLeft: 2 }, examPlan(FULL_REVIEW, '2026-11-20', TODAY), 'x').line;
+  const chmPace = homeHeadline({ title: 'Exam 3', date: '2026-11-19', daysLeft: 1 }, both.plan, 'x').line;
+  assert.notEqual(ownPace, chmPace);
+  assert.equal(bio.line, ownPace, 'the pace to BIO\'s own date');
+  assert.doesNotMatch(bio.title + bio.line, /Tomorrow/);
+  // Without BIO's own exam: the plain class line, never CHM's exam or pace.
+  const chmOnly = home({ exams: [CHM_EXAM] });
+  const plain = draw(chmOnly, PICK.BIO);
+  assert.equal(plain.kind, 'class');
+  assert.match(plain.title, PLAIN);
+  assert.equal(plain.line, '');
+  assert.equal(chmOnly.byClass['f-bio'], undefined);
+  // CHM has the exam, but no guide of its own for it: CHM's headline is its plain line too.
+  assert.equal(draw(chmOnly, PICK.CHM).kind, 'class');
+  // BIO's "Exam 3" with no id link (no Canvas link, only its course text): the plain class line.
+  const unlinked = home({ exams: [CHM_EXAM, { ...BIO_EXAM, url: null }] });
+  assert.equal(draw(unlinked, PICK.BIO).kind, 'class');
+  assert.equal(draw(home({ exams: [{ ...BIO_EXAM, url: null, course: 'BIO 101' }] }), PICK.BIO).kind, 'class', 'a matching code alone links nothing');
 });
 
-test('round 3: a class\'s codes come only from the start of its name, or only from its Canvas courses', () => {
-  assert.equal(matches({ name: 'BIO 201 Genetics (prereq BIO 101)' }, [], { course: 'BIO 101' }), false);
-  assert.equal(matches({ name: 'BIO 201 Genetics (prereq BIO 101)' }, [], { course: 'BIO 201' }), true);
-  assert.equal(matches({ name: 'NUR 310 Pharmacology (was NUR 210)' }, [], { course: 'NUR 210' }), false);
-  assert.equal(matches({ name: 'HIST 210 / WGS 210 Gender History' }, [], { course: 'WGS 210' }), true, 'cross-listed codes at the start');
-  assert.equal(matches({ name: 'MATH 1010 and MATH 1020 combined' }, [], { course: 'MATH 1020' }), false);
-  assert.equal(matches({ name: 'SP26 BIO-101-02 Intro' }, [], { course: 'BIO-101-02' }), false, 'not at the start');
-  assert.equal(matches({ name: 'Intro to CS 101' }, [], { course: 'CS 101' }), false);
-  assert.equal(matches({ name: 'Intro to CS 101' }, [], { course: 'TO CS 101' }), false);
-  assert.equal(matches({ name: 'ART HIST 210' }, [], { course: 'ART 210' }), false);
-  assert.equal(matches({ name: 'NUR 220 Adult Health', class_id: 'A' }, [{ id: 3, code: 'NUR-220-01', class_id: 'A' }], { course: 'NUR 220' }), false, 'with Canvas courses, never the name');
-  assert.equal(matches({ name: 'NUR 220 Adult Health', class_id: 'A' }, [{ id: 3, code: 'NUR-220-01', class_id: 'A' }], { course: 'nur-220-01' }), true);
-  assert.deepEqual(courseCodes('MUL 101 MUL-101-102: Introduction to Music'), ['MUL 101', 'MUL-101-102']);
-  assert.deepEqual(courseCodes('BIO 201 Genetics (prereq BIO 101)'), ['BIO 201']);
-  assert.deepEqual(courseCodes('NUR 220 Adult Health 2025'), ['NUR 220']);
-  for (const name of ['SP26 BIO-101-02 Intro', 'Intro to CS 101', 'Chem 2 after Chem 101', 'Fall 2026 Biology', '']) assert.deepEqual(courseCodes(name), [], name);
-  // Words never match, a name's own code inside other text never matches.
-  assert.equal(matches({ name: 'Calculus I' }, [], { course: 'Calculus II' }), false);
-  assert.equal(matches({ name: 'Calculus I' }, [], { course: 'Calculus I' }), false);
-  assert.equal(matches({ name: 'NUR 220' }, [], { course: 'NUR 220 Adult Health' }), false);
-  assert.equal(matches({ name: 'ENG 101 Comp' }, [], { course: 'ENG-101-004' }), false);
-  assert.equal(matches({ name: 'ENG 101 Comp' }, [], { course: 'eng-101' }), true);
-  assert.equal(matches({ name: 'ENG 101' }, [], { course: '' }), false);
-});
-
-test('round 3: a code is compared by its parts, so a level and a section never run together', () => {
-  for (const [a, b] of [['NUR 220', 'nur-220'], ['NUR 220', 'NUR220'], ['NUR 220', ' Nur  -  220 '], ['MUL-101-102', 'mul 101 102']]) assert.equal(codeKey(a), codeKey(b), `${a} = ${b}`);
-  for (const [a, b] of [['CS-101-1', 'CS 1011'], ['MATH-1010-04', 'MATH-101-004'], ['BIO 101L', 'BIO 101'], ['NUR_220', 'NUR 220'], ['NUR.220', 'NUR 220'], ['NUR–220', 'NUR 220'], ['NUR 2201', 'NUR 220 1']]) assert.notEqual(codeKey(a), codeKey(b), `${a} != ${b}`);
-  assert.equal(matches({ name: 'CS 1011 Data Structures' }, [], { course: 'CS-101-1' }), false);
-  assert.equal(matches({ name: 'MATH-1010-04 College Algebra' }, [], { course: 'MATH-101-004' }), false);
-  assert.equal(matches({ name: 'BUS 210 Ethics' }, [], { course: 'BUS-210-004' }), false);
-  assert.equal(matches({ name: 'BUS-210-004 Ethics' }, [], { course: 'BUS 210' }), false);
-  assert.equal(matches({ name: 'BIO 101 Lecture' }, [], { course: 'BIO 101L' }), false);
-  assert.equal(matches({ name: 'NUR_220 Adult' }, [], { course: 'NUR 220' }), false);
-  assert.equal(matches({ name: 'NUR 220' }, [], { course: 'NUR.220' }), false);
-  assert.equal(matches({ name: 'NUR 220' }, [], { course: 'NUR–220' }), false);
-});
-
-// Round 4 (Jude's decision (a)): an item is a class's only by its Canvas course id, or by an exact course code
-// only that class holds. When Canvas's status is unknown (null: the call failed or timed out), an item with a
-// Canvas /courses/ link is no class's, and its code is not tried.
-// The exact rule: codeKey (lib/homeHeadline.mjs): case ignored, any run of spaces or hyphens one separator,
-// letters written straight onto digits split there ("NUR220" = "NUR 220"). Nothing else is set aside.
-const LINK = id => `https://${HOST}/courses/${id}/assignments/9`;
-const BIOLOGY = { id: 'f-bio', name: 'Biology', class_id: 'A' };
-const BIO_COURSES = [{ id: 5, code: 'BIO 101', class_id: 'A' }, { id: 6, code: 'CHM 110', class_id: 'B' }];
-
-test('round 4: by Canvas course id, or by an exact code, and nothing else', () => {
-  assert.equal(matches(BIOLOGY, BIO_COURSES, { course: 'whatever', url: LINK(5) }), true, 'the id of a course imported into this class');
-  assert.equal(matches(BIOLOGY, BIO_COURSES, { course: 'BIO 101', url: LINK(6) }), false, 'the id of another class\'s course, whatever the code');
-  assert.equal(matches(BIOLOGY, BIO_COURSES, { course: 'bio-101' }), true, 'an exact code, no link');
-  assert.equal(matches(BIOLOGY, BIO_COURSES, { course: 'Biology' }), false, 'a name is not a code');
-});
-
-test('round 4: Canvas status unknown and a /courses/ link: no class, and no fallback to the code', () => {
-  for (const unknown of [null, undefined]) {
-    const id = classIdentity({ id: 'f-nur', name: 'NUR 220 Adult Health', class_id: 'A' }, unknown, HOST);
-    assert.equal(sameClass({ course: 'NUR 220', url: LINK(5) }, id), false, 'the code matches, the link says Canvas: still no');
-    assert.equal(sameClass({ course: 'NUR 220', url: `https://${HOST}/courses/5` }, id), false);
-    assert.equal(sameClass({ course: 'NUR 220', url: 'https://other.instructure.com/courses/5/assignments/1' }, id), false, 'any host');
-    // Without a link, only an exact code.
-    assert.equal(sameClass({ course: 'NUR 220' }, id), true);
-    assert.equal(sameClass({ course: 'nur-220', url: `https://${HOST}/calendar?event=1` }, id), true, 'a link that names no course is no Canvas course');
-    assert.equal(sameClass({ course: 'NUR 2200' }, id), false);
-    assert.equal(sameClass({ course: 'Adult Health' }, id), false);
+test('a calendar event "Study session [CHM-110-01]" held in room "ENG 220": ENG 220 shows the plain class line, status working or failing', () => {
+  const event = { id: 'ev-1', title: 'Study session', course: 'ENG 220', type: 'event', url: `https://${HOST}/calendar?event_id=5&include_contexts=course_3`, due_at: at(19, 18, 0).toISOString() };
+  for (const canvas of [CANVAS, null, { connected: false, status: 'none' }]) {
+    const data = home({ items: [event], canvas });
+    const eng = draw(data, PICK.ENG);
+    assert.equal(eng.kind, 'class', JSON.stringify(canvas));
+    assert.match(eng.title, PLAIN);
+    assert.deepEqual(data.byClass, {}, 'nobody\'s deadline');
+    assert.equal(draw(data, PICK.CHM).kind, 'class');
   }
-  // End to end: the headline is the plain class line, with no deadline from any class.
-  const items = [{ id: 'x', title: 'Case study', course: 'NUR 220', url: LINK(5), due_at: at(19).toISOString() }];
-  const folder = { id: 'f-nur', name: 'NUR 220 Adult Health', class_id: 'A' };
-  const deadlines = classDeadlines(classIdentity(folder, null, HOST, [folder]), items, NOW);
-  assert.deepEqual(deadlines, []);
-  assert.equal(homeHeadlineFor({ pick: { id: 'f-nur', name: 'Adult Health', code: 'NUR 220' }, info: { deadlines }, now: NOW }).kind, 'class');
-  // The same item once the status is known and the course is imported into the class.
-  const known = classDeadlines(classIdentity(folder, [{ id: 5, code: 'NUR-220-01', class_id: 'A' }], HOST, [folder]), items, NOW);
-  assert.deepEqual(known.map(item => item.id), ['x']);
-  // An empty list from a good status is a known status, not an unknown one.
-  assert.equal(classIdentity(folder, [], HOST).unknown, false);
-  assert.equal(classIdentity(folder, null, HOST).unknown, true);
+});
+
+test('an assignment on another school\'s Canvas, or in a course Canvas does not list, whose code is the class\'s: the plain class line', () => {
+  const cases = [
+    { id: 'cc-1', title: 'Essay 2', course: 'ENG 220', type: 'assignment', url: LINK(4, 'cc.instructure.com'), due_at: at(19).toISOString() },
+    { id: 'cc-2', title: 'Essay 2', course: 'ENG-220-001', type: 'assignment', url: LINK(77, 'cc.instructure.com'), due_at: at(19).toISOString() },
+    { id: 'un-1', title: 'Essay 2', course: 'ENG 220', type: 'assignment', url: LINK(555), due_at: at(19).toISOString() },
+    { id: 'un-2', title: 'Essay 2', course: 'ENG 220', type: 'assignment', url: `https://${HOST}@evil.com/courses/4/a`, due_at: at(19).toISOString() },
+    { id: 'no-1', title: 'Essay 2 for ENG 220', course: 'ENG 220', type: 'assignment', url: null, due_at: at(19).toISOString() },
+  ];
+  for (const item of cases) {
+    const data = home({ items: [item] });
+    assert.equal(draw(data, PICK.ENG).kind, 'class', item.id);
+    assert.match(draw(data, PICK.ENG).title, PLAIN);
+    assert.deepEqual(data.byClass, {}, item.id);
+  }
+  // An empty course list from a good status: every Canvas link is unlisted.
+  assert.deepEqual(home({ items: [{ ...cases[0], url: LINK(4) }], canvas: { ...CANVAS, courses: [] } }).byClass, {});
+});
+
+test('linked by id: by Canvas course id, by folder id; status unknown; an event linked by id is still not a deadline', () => {
+  const essay = { id: 'a-1', title: 'Essay 2 [ENG-220-001]', course: 'whatever text', type: 'assignment', url: LINK(4), due_at: at(19).toISOString() };
+  // By Canvas course id: a course on the connected school that Canvas lists, imported into this class.
+  const data = home({ items: [essay] });
+  assert.deepEqual(Object.keys(data.byClass), ['f-eng']);
+  assert.equal(draw(data, PICK.ENG).title, nb('Essay 2 for ENG 220 is due tomorrow.'));
+  assert.equal(linkedTo({ url: LINK(4) }, classIdentity(F_ENG, CANVAS.courses, 'SCHOOL.instructure.com')), true, 'the domain in any case');
+  assert.equal(linkedTo({ url: 'https://SCHOOL.instructure.com:443/courses/4/x' }, classIdentity(F_ENG, CANVAS.courses, HOST)), true);
+  assert.equal(linkedTo({ url: LINK(4) }, classIdentity(F_BIO, CANVAS.courses, HOST)), false, 'another class\'s course');
+  assert.equal(linkedTo({ url: LINK(44) }, classIdentity(F_ENG, CANVAS.courses, HOST)), false, 'one digit more is another course');
+  assert.equal(linkedTo({ url: LINK(4) }, classIdentity(F_ENG, CANVAS.courses, '')), false, 'no connected school');
+  assert.equal(linkedTo({ url: LINK(2) }, classIdentity({ id: 'f-x', name: 'Genetics notes', class_id: 'cls-bio' }, CANVAS.courses, HOST)), true, 'two folders of one class both have its course');
+  // By folder id (or class id) on the item itself.
+  assert.equal(linkedTo({ folder_id: 'f-eng' }, classIdentity(F_ENG, null, '')), true);
+  assert.equal(linkedTo({ class_id: 'cls-eng' }, classIdentity(F_ENG, null, '')), true);
+  assert.equal(linkedTo({ folder_id: 'f-bio' }, classIdentity(F_ENG, CANVAS.courses, HOST)), false);
+  assert.deepEqual(Object.keys(home({ items: [{ id: 'f-1', title: 'Reading log', type: 'assignment', folder_id: 'f-eng', due_at: at(19).toISOString() }], canvas: null }).byClass), ['f-eng']);
+  // An exam's guide with Learn's own test date, sitting in the class's folder, is linked by folder id.
+  const dated = { ...REVIEW, id: 'g-dated', title: 'Cell cycle', flashcard_progress: { learn: { test_date: '2026-11-21' } } };
+  assert.equal(home({ guides: [dated], exams: [CHM_EXAM] }).byClass['f-bio'].exam.date, '2026-11-21');
+  // Status unknown (the call failed, or sent no course list): a Canvas-linked item is no class's.
+  for (const canvas of [null, { connected: false, status: 'none' }, { connected: true, domain: HOST, courses: 'x' }]) {
+    assert.deepEqual(home({ items: [essay], exams: [BIO_EXAM], canvas }).byClass, {}, JSON.stringify(canvas));
+    assert.equal(classIdentity(F_ENG, canvas && Array.isArray(canvas.courses) ? canvas.courses : null, HOST).unknown, true);
+  }
+  // A calendar event linked by id (its own folder, or a Canvas course link) is still not a deadline.
+  const events = [
+    { id: 'e-1', title: 'Office hours', type: 'event', folder_id: 'f-eng', due_at: at(19, 15, 0).toISOString() },
+    { id: 'e-2', title: 'Review session', type: 'event', url: LINK(4), due_at: at(19, 16, 0).toISOString() },
+  ];
+  assert.deepEqual(classDeadlines(classIdentity(F_ENG, CANVAS.courses, HOST), events, NOW), []);
+  assert.equal(draw(home({ items: events }), PICK.ENG).kind, 'class');
+});
+
+test('the per-class path matches nothing by code, title, room or event text', () => {
+  const source = read('lib/homeHeadline.mjs');
+  const code = text => text.split('\n').filter(line => !line.trim().startsWith('//')).join('\n');
+  const body = name => { const start = source.indexOf(`export function ${name}(`); assert.ok(start >= 0, name); return code(source.slice(start, source.indexOf('\n}\n', start))); };
+  // Which class an item is in: ids, hosts and Canvas's list, and nothing else.
+  for (const name of ['classIdentity', 'linkedTo']) {
+    assert.doesNotMatch(body(name), /\.course\b|\bcode|title|\.name\b|location|room|codeKey|courseCodes|classShort|reviewSetFor|toLowerCase\(\)\.(?:includes|startsWith)/i, name);
+  }
+  const filter = body('classDeadlines').split('\n').find(line => line.includes('.filter('));
+  assert.match(filter, /item\?\.type !== 'event'/);
+  assert.match(filter, /linkedTo\(item, identity\)/);
+  assert.doesNotMatch(filter, /title|course|code|name/);
+  // The class's exams are its linked ones first; only then main's own exam logic (with the class's guides).
+  assert.match(body('classFacts'), /nearestExam\(own, \(exams \|\| \[\]\)\.filter\(item => linkedTo\(item, identity\)\), today\)/);
+  assert.doesNotMatch(body('classFacts'), /reviewSetFor|\.course\b|codeKey|courseCodes|classShort/);
+  // The old text matchers are gone, from every file.
+  const all = source + read('lib/homeData.js') + read('lib/homeText.mjs');
+  for (const gone of ['codeKey', 'courseCodes', 'courseNumbers', 'sameClass', 'ownCodes', 'weakFromGuide', 'weakIdeas', 'weakIdea', 'WEAK_DAYS', 'classNameWords', 'withoutTerms', 'wordsName']) {
+    assert.doesNotMatch(all, new RegExp(`\\b${gone}\\b`), `${gone} is gone`);
+  }
   // The home hands null for a failed status or one with no courses array.
-  assert.match(read('lib/homeData.js'), /canvas && Array\.isArray\(canvas\.courses\) \? canvas\.courses : null/);
+  assert.match(source, /canvas && Array\.isArray\(canvas\.courses\) \? canvas\.courses : null/);
 });
 
-test('round 4: a code two classes hold matches neither, with or without a link', () => {
-  const lecture = { id: 'f-a', name: 'CHEM 101 Lecture', class_id: 'A' }, lab = { id: 'f-b', name: 'CHEM 101 Lab', class_id: 'B' };
-  const courses = [{ id: 11, code: 'CHEM 101', class_id: 'A' }, { id: 22, code: 'CHEM 101', class_id: 'B' }];
-  for (const folder of [lecture, lab]) assert.equal(matches(folder, courses, { course: 'chem-101' }, [lecture, lab]), false);
-  // Without Canvas courses, held by two names.
-  const a = { id: 'f-1', name: 'BIO 101 Lecture' }, b = { id: 'f-2', name: 'BIO 101 Lab' };
-  for (const folder of [a, b]) assert.equal(matches(folder, [], { course: 'BIO 101' }, [a, b]), false);
-  // Status unknown: two names still share the code.
-  for (const folder of [a, b]) assert.equal(sameClass({ course: 'BIO 101' }, classIdentity(folder, null, HOST, [a, b])), false);
+test('All classes is main\'s headline: its exam headline when there is an exam this week, the greeting only when there is none', () => {
+  // Main's fixture: "Exam 3: review" and an "Exam 3" on Friday.
+  const data = home({ exams: [BIO_EXAM] });
+  const main = homeHeadline(data.exam, data.plan, data.className);
+  assert.equal(main.title, 'Friday is your Introduction to Biology exam.');
+  assert.ok(main.line.length > 0);
+  const all = draw(data, null);
+  assert.deepEqual({ title: all.title, line: all.line }, main, 'the same text as main for the same data');
+  assert.equal(all.kind, 'exam');
+  // The reviewer's CHM/BIO fixture: main's own headline for All classes, whatever it says.
+  const both = home({ exams: [CHM_EXAM, BIO_EXAM] });
+  assert.deepEqual({ title: draw(both, null).title, line: draw(both, null).line }, homeHeadline(both.exam, both.plan, both.className));
+  // No exam this week (none, or eight days out): the greeting.
+  for (const exams of [[], [{ ...BIO_EXAM, due_at: at(26, 10, 0).toISOString() }]]) {
+    const quiet = home({ exams });
+    assert.equal(homeHeadline(quiet.exam, quiet.plan, quiet.className).title, EMPTY_HEADLINE);
+    const greet = draw(quiet, null);
+    assert.equal(greet.kind, 'greeting');
+    assert.match(greet.title, /Jane/);
+  }
+  // The load keeps main's top-level fields, and the page hands them over.
+  const source = read('lib/homeData.js');
+  assert.match(source, /\n    exam,\n    plan,\n    className,\n/);
+  assert.match(read('pages/home.js'), /homeHeadlineFor\(\{ pick: picked, info: pickedInfo, home: data,/);
 });
 
-test('round 4: near-miss codes are different codes; only case, spaces and hyphens are set aside', () => {
-  const same = (name, course) => sameClass({ course }, classIdentity({ name }));
-  for (const [name, course] of [['MA 125', 'ma 125'], ['MA 125', 'MA-125'], ['MA 125', 'MA125'], ['MA 125', ' MA   125 '], ['BIO 201', 'bio--201'], ['MA 125', 'Ma 125']]) assert.equal(same(name, course), true, `${name} = ${course}`);
-  for (const [name, course] of [['MA 125', 'MA 1250'], ['MA 1250', 'MA 125'], ['BIO 201', 'BIO 201L'], ['BIO 201L', 'BIO 201'], ['BIO 201', 'BIO 201 L'], ['BIO 201', 'BIO-201-01'],
-    ['MA 125', 'MA 12'], ['MA 125', 'MTH 125'], ['MA 125', 'MA_125'], ['MA 125', 'MA.125'], ['BIO 201', 'BIO 20'], ['MATH 101', 'MATH 101 Calculus']]) assert.equal(same(name, course), false, `${name} != ${course}`);
+test('request counts: the home asks for what main asks for, and picking a class asks for nothing', () => {
+  const source = read('lib/homeData.js');
+  const fetched = [...source.matchAll(/apiFetch\(('[^']*'(?: \+ encodeURIComponent\([^)]*\))?)\)/g)].map(match => match[1]);
+  assert.deepEqual(fetched, ["'/calendar/connection'", "'/guides?fields=summary&limit=500'", "'/calendar/coursework'", "'/guides/' + encodeURIComponent(exam.guideId)"], 'main\'s four, and one guide read: main\'s exam');
+  assert.equal((source.match(/'\/guides\/' \+/g) || []).length, 1, 'no per-class guide read');
+  assert.doesNotMatch(source, /for \(const candidate|Promise\.all\(folders\.map\(async/);
+  // Canvas's status is the sidebar's own call, shared and kept for a minute (lib/canvas.js).
+  assert.match(source, /safe\(canvasStatus\(\)\)/);
+  assert.match(read('lib/canvas.js'), /statusCache\.promise/);
+  // The page works it out from the loaded data.
+  assert.doesNotMatch(read('pages/home.js'), /apiFetch|loadHome\([^)]*classId/);
+  // The browser check (tests/qa/home-headline-check.cjs) counts the real calls against main's.
 });
 
-test('round 4: a class with no code has none to match, and no name, word, number or numeral is compared', () => {
-  const words = classIdentity({ id: 'f-c', name: 'Calculus I' }, [], HOST);
-  assert.deepEqual(words.codes, []);
-  for (const course of ['Calculus I', 'Calculus II', 'I', 'MATH 101', '', undefined]) assert.equal(sameClass({ course }, words), false, String(course));
-  assert.equal(sameClass({ course: 'Calculus I', url: LINK(5) }, words), false);
-  // No name, title word, number in a name or roman numeral anywhere in the matching code.
-  const source = read('lib/homeHeadline.mjs').split('\n').filter(line => !line.trim().startsWith('//')).join('\n');
-  assert.doesNotMatch(source, /roman|numeral|classNameWords|nameWords|withoutTerms|wordsName/i);
-  assert.doesNotMatch(read('lib/homeData.js'), /folder\.name\.(?:includes|toLowerCase|split)|\.name\)\.(?:includes|toLowerCase)/);
-});
-
-test('round 4: the merged headline reads examPlan\'s pace and classLabel\'s name', () => {
-  const questions = Array.from({ length: 12 }, (_, index) => ({ question: `What does x^${index + 2} do?`, options: [`${index + 2}`], correct_index: 0 }));
-  const guide = { quiz_questions: questions, flashcard_progress: { learn: { levels: {} } } };
-  const plan = examPlan(guide, '2026-11-20', '2026-11-18');
-  const label = classLabel('MUL 101 MUL-101-102: Introduction to Music');
-  assert.equal(label.title, 'Introduction to Music');
-  const info = { exam: { title: 'Exam 3', date: '2026-11-20', guideId: 'g1' }, plan, className: label.title || label.code };
-  const head = homeHeadlineFor({ pick: { id: 'f-mus', name: 'Introduction to Music', code: 'MUL 101' }, info, now: NOW });
-  assert.equal(head.kind, 'exam');
-  assert.equal(head.title, nb('Friday is your Introduction to Music exam.'));
-  assert.equal(head.line, `${plan.remaining} ideas left to master. ${plan.perDay} today keeps you on pace.`);
-  assert.ok(plan.remaining > 0);
-  // The name is classLabel's even when the picker's own is a long one.
-  assert.equal(homeHeadlineFor({ pick: { id: 'f-mus', name: 'Class', code: 'MUL 101' }, info, now: NOW }).title, nb('Friday is your Introduction to Music exam.'));
-  // The load builds it that way.
-  const data = read('lib/homeData.js');
-  assert.match(data, /facts\.plan = examPlan\(full\.guide, classExam\.date, today\)/);
-  assert.match(data, /className: label\.title \|\| label\.code \|\| folder\.name/);
-  assert.match(data, /const label = classLabel\(folder\.name\)/);
-  assert.match(data, /byClass/);
+test('a class\'s exam reads examPlan\'s pace and classLabel\'s name, only for the guide main\'s load read', () => {
+  const data = home({ exams: [BIO_EXAM] });
+  const info = data.byClass['f-bio'];
+  assert.equal(info.className, 'Introduction to Biology');
+  assert.deepEqual(info.plan, examPlan(FULL_REVIEW, '2026-11-20', TODAY));
+  assert.equal(draw(data, { ...PICK.BIO, name: 'Class' }).title, 'Friday is your Introduction to Biology exam.', 'classLabel\'s name');
+  // A class exam on a guide the load did not read in full: the date line, without a pace.
+  const other = { id: 'g-chm', title: 'Exam 3: review', folder_id: 'f-chm' };
+  const two = home({ guides: [REVIEW, other], exams: [BIO_EXAM, { ...CHM_EXAM, due_at: at(22, 10, 0).toISOString() }] });
+  assert.equal(two.exam.guideId, 'g-bio');
+  assert.equal(two.byClass['f-chm'].plan, undefined);
+  const chm = draw(two, PICK.CHM);
+  assert.deepEqual([chm.kind, chm.title, chm.line], ['exam', 'Sunday is your General Chemistry exam.', '']);
   assert.match(read('lib/homeText.mjs'), /const cut = text => String\(text \|\| ''\)\.slice\(0, TEXT_MAX_CHARS\)/, 'main\'s feed-text length cap is kept');
+  assert.match(read('lib/homeText.mjs'), /export function withoutTrailingBracket/);
 });

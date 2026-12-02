@@ -1,9 +1,12 @@
-// The home headline by class picker (FEEDBACK-BATCH-1 H1) in a real browser against a local dev
-// server and the mock API: each branch, the 150ms cross-fade (instant with reduced motion), the
-// column's place, fit at 1440, 1024 and 390 and at Larger text, the greeting following the clock with
-// the page open (a fake clock), and contrast in light, dark and Paper & Clay. Run the app on the port first:
-//   npm run dev --prefix web -- -p 3117
-//   BASE=http://localhost:3117 node tests/qa/home-headline-check.cjs   (OUT=dir keeps screenshots; ONLY=regex runs some checks)
+// The home headline by class picker (FEEDBACK-BATCH-1 H1) in a real browser against the app and the
+// mock API: All classes is main's headline (its exam, else the greeting), a class's exam and deadline
+// only when linked to it by id, the 150ms cross-fade (instant with reduced motion), the column's place,
+// fit at 1440, 1024 and 390 and at Larger text, the greeting following the clock with the page open (a
+// fake clock), contrast in light, dark and Paper & Clay, and the requests made against a build of main.
+// Run the app on the port first (next start: the mock answers /api/new-shell):
+//   npm run build --prefix web && npm run start --prefix web -- -p 3104
+//   BASE=http://localhost:3104 [MAIN_BASE=http://localhost:3105] node tests/qa/home-headline-check.cjs
+//   (OUT=dir keeps screenshots; ONLY=regex runs some checks; MAIN_BASE, a build of origin/main, for the request counts)
 const path = require('path');
 const fs = require('fs');
 const { chromium } = require(path.join(__dirname, '../../node_modules/playwright'));
@@ -15,7 +18,7 @@ const BIO = 'f0000000-0000-4000-8000-000000000001';
 const BUS = 'f0000000-0000-4000-8000-000000000002';
 const LIT = 'f0000000-0000-4000-8000-000000000003';
 const CHM = 'f0000000-0000-4000-8000-000000000004';
-const CLASSES = [['BIO 101', 'exam'], ['BUS 210', 'deadline'], ['ENG 220', 'weak'], ['CHM 110', 'class']];
+const CLASSES = [['BIO 101', 'exam'], ['BUS 210', 'deadline'], ['ENG 220', 'eng'], ['CHM 110', 'class']];
 const fingerprint = text => String(text).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 48);
 const results = [];
 const expect = (condition, message) => { if (!condition) throw new Error(message); };
@@ -32,6 +35,8 @@ const at = (days, hour = 23, minute = 59) => { const date = day(days); date.setH
 
 function seed() {
   const state = createState(true);
+  // next start's /api/new-shell asks the real API: the mock answers it.
+  state.newShell = true;
   state.folders = [
     { id: BIO, name: 'BIO 101: Introduction to Biology', class_id: 'cls-bio' }, { id: BUS, name: 'BUS 210: Business Ethics', class_id: 'cls-bus' },
     { id: LIT, name: 'ENG 220: American Literature' }, { id: CHM, name: 'CHM 110: General Chemistry' },
@@ -40,9 +45,9 @@ function seed() {
   const make = (id, title, folder, extra = {}) => ({ ...base, id: 'a0000000-0000-4000-8000-0000000001' + id, title, folder_id: folder, flashcard_progress: { known: [] }, ...extra });
   // Learn's saved levels are for the guide's own questions, which the mock makes from the base guide (a level
   // for a question since edited out does not count).
+  // ENG 220's guide was missed recently in Learn: there is no weak-idea headline any more, so it shows its plain line.
   const title = 'The Great Gatsby: Themes and Symbols';
   const levels = Object.fromEntries([1, 2, 3, 4, 5, 6].map((number, index) => [index, { l: index < 3 ? 1 : index === 3 ? 2 : 3, at: key(day(index < 2 ? -1 : -3)), q: fingerprint(`What is concept ${number} in ${base.title}?`) }]));
-  levels[40] = { l: 1, at: key(day(-1)), q: 'a question since edited out' };
   state.guides = [
     make('01', 'Exam 3: review', BIO),
     make('02', 'Packback prep', BUS),
@@ -52,39 +57,41 @@ function seed() {
   return state;
 }
 
-// A class's Canvas items are its own by the Canvas course id on their link or the exact course code (and by
-// nothing else): the Canvas courses here are BUS (1, "BUS-210-004") and BIO (2). canvas: false leaves the
-// ids out, so only an exact code can match.
+// A class's items are its own only by id: the Canvas course id on their link (a course on the connected
+// school that Canvas lists, imported into the class). The Canvas courses here are BUS (1, "BUS-210-004")
+// and BIO (2). canvas: false is a status with no courses, 'fail' a 503: then no Canvas-linked item is any
+// class's.
 const CANVAS = { connected: true, status: 'connected', domain: 'school.instructure.com', courses: [
   { id: 1, name: 'Business Ethics', code: 'BUS-210-004', term: 'Fall', imported: true, class_id: 'cls-bus' },
   { id: 2, name: 'Introduction to Biology', code: 'BIO-101-002', term: 'Fall', imported: true, class_id: 'cls-bio' },
 ] };
 
-async function open(browser, { width = 1440, height = 900, theme = 'light', reduced = false, look = '', size = '', name = 'Jane Smith', clock = '', canvas = true, extra = [], folders = [] } = {}) {
+async function open(browser, { width = 1440, height = 900, theme = 'light', reduced = false, look = '', size = '', name = 'Jane Smith', clock = '', canvas = true, exam = true, extra = [], feed = null, folders = [], base = BASE } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme, reducedMotion: reduced ? 'reduce' : 'no-preference', ...(clock ? { timezoneId: 'UTC' } : {}) });
   const state = seed();
   state.folders.push(...folders);
   await install(context, state);
   await context.route(/localhost:8000\/calendar\/coursework/, route => route.fulfill({ json: { connected: true, counts: { upcoming: 2, missing: 0, completed: 0 }, missing: [], completed: [], upcoming: [
-    { id: 'canvas-1', title: 'Exam 3', course: 'BIO-101-002', due_at: at(2, 10, 0), type: 'exam', done: false },
+    ...(exam ? [{ id: 'canvas-1', title: 'Exam 3', course: 'BIO-101-002', due_at: at(2, 10, 0), type: 'exam', done: false, url: 'https://school.instructure.com/courses/2/assignments/1' }] : []),
     { id: 'canvas-2', title: 'A05 Packback Discussion: Seven Ethical Frameworks and the Case for Stakeholder Theory', course: 'BUS-210-004', due_at: at(2), type: 'assignment', done: false, points: 50, url: 'https://school.instructure.com/courses/1/assignments/2' },
     ...extra,
   ] } }));
-  await context.route(/localhost:8000\/canvas\/status/, route => (canvas === 'fail' ? route.fulfill({ status: 503, json: { detail: 'unavailable' } }) : route.fulfill({ json: canvas ? CANVAS : { connected: false, status: 'none' } })));
-  await context.route(/localhost:8000\/calendar\/connection/, route => route.fulfill({ json: { connected: false } }));
+  await context.route(/localhost:8000\/canvas\/status/, route => { state.calls.push('GET /canvas/status'); return canvas === 'fail' ? route.fulfill({ status: 503, json: { detail: 'unavailable' } }) : route.fulfill({ json: canvas ? CANVAS : { connected: false, status: 'none' } }); });
+  await context.route(/localhost:8000\/calendar\/connection/, route => { state.calls.push('GET /calendar/connection'); return route.fulfill({ json: feed ? { connected: true, items: feed } : { connected: false } }); });
   await context.route(/localhost:8000\/auth\/me/, route => route.fulfill({ json: { user_id: USER, email: 'test.student@example.com', name } }));
   const page = await context.newPage();
   if (clock) await page.clock.install({ time: new Date(clock) });
   const problems = [];
   page.on('pageerror', error => problems.push(error.message));
-  await page.goto(BASE + '/login');
+  await page.goto(base + '/login');
   await page.evaluate(([token, user, mode, userName]) => { localStorage.setItem('authToken', token); localStorage.setItem('userId', user); localStorage.setItem('refreshToken', 'r'); localStorage.setItem('theme', mode); localStorage.setItem('userName', userName); }, [TOKEN, USER, theme, name]);
-  await page.goto(BASE + '/home');
+  const callsBefore = state.calls.length;
+  await page.goto(base + '/home');
   await page.waitForSelector('.chat-home-headline', { timeout: 60000 });
   await page.waitForTimeout(900);
   if (look || size) await page.evaluate(([lookName, sizeName]) => { const root = document.documentElement; if (lookName) { root.setAttribute('data-look', lookName); root.setAttribute('data-glass', 'solid'); } if (sizeName) root.setAttribute('data-size', sizeName); }, [look, size]);
   await page.waitForTimeout(200);
-  return { context, page, state, problems };
+  return { context, page, state, problems, callsBefore };
 }
 
 const hero = page => page.evaluate(() => {
@@ -146,8 +153,16 @@ async function contrast(page) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ['--headless=new'] });
 
-  await check('All classes: a greeting with the first name, nothing under it', async () => {
+  await check('All classes with an exam this week: main\'s exam headline and pace', async () => {
     const { page, problems, context } = await open(browser);
+    const words = await hero(page);
+    expect(/^(Today|Tomorrow|Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday) is your Introduction to Biology exam\.$/.test(words.title) && /ideas? left to master\. \d+ today keeps you on pace\.$/.test(words.line), JSON.stringify(words));
+    expect(problems.length === 0, problems.join(' | '));
+    await context.close();
+  });
+
+  await check('All classes with no exam this week: a greeting with the first name, nothing under it', async () => {
+    const { page, problems, context } = await open(browser, { exam: false });
     const { title, line } = await hero(page);
     expect(/^(Good (morning|afternoon|evening), Jane|Up late, Jane\?|What's on your mind, Jane\?|Ready when you are, Jane)$/.test(title), `greeting: ${title}`);
     expect(line === '', `line: ${line}`);
@@ -161,7 +176,7 @@ async function contrast(page) {
   const expected = {
     exam: ({ title, line }) => /^(Today|Tomorrow|Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday) is your Introduction to Biology exam\.$/.test(title) && /ideas? left to master\. \d+ today keeps you on pace\.$/.test(line),
     deadline: ({ title, line }) => /^Packback Discussion for BUS\u00a0210 is due (Friday|Saturday|Sunday|Monday|Tuesday|Wednesday|Thursday)\.$/.test(title) && /^Due \w+ at 11:59 PM$/.test(line),
-    weak: ({ title, line }) => title === 'Want another look at The Great Gatsby: Themes and Symbols?' && /^\d+% ready in ENG\u00a0220$/.test(line),
+    eng: ({ title, line }) => /^(What's next in American Literature\?|Picking up American Literature\?|Where were we in American Literature\?|Let's work on American Literature)$/.test(title) && line === '',
     class: ({ title, line }) => /^(What's next in General Chemistry\?|Picking up General Chemistry\?|Where were we in General Chemistry\?|Let's work on General Chemistry)$/.test(title) && line === '',
   };
   for (const [width, label] of [[1440, '1440'], [1024, '1024'], [390, '390']]) {
@@ -214,7 +229,7 @@ async function contrast(page) {
     const { page, context } = await open(browser);
     await page.locator('.chat-home-top .c-class-picker').click();
     await page.evaluate(() => { window.__during = null; new MutationObserver(() => { const all = [...document.querySelectorAll('.chat-home-headline')]; if (all.length === 2 && !window.__during) window.__during = all.map(node => [node.textContent, Boolean(node.closest('[aria-hidden="true"]')), node.closest('.chat-home-copy').className]); }).observe(document.body, { childList: true, subtree: true }); });
-    await page.getByRole('menuitem', { name: /BIO 101/ }).click();
+    await page.getByRole('menuitem', { name: /BUS 210/ }).click();
     await page.waitForTimeout(60);
     const during = await page.evaluate(() => window.__during);
     expect(during && during.length === 2, 'two copies during the fade: ' + JSON.stringify(during));
@@ -245,7 +260,7 @@ async function contrast(page) {
       };
       requestAnimationFrame(tick);
     });
-    await page.getByRole('menuitem', { name: /BIO 101/ }).click();
+    await page.getByRole('menuitem', { name: /BUS 210/ }).click();
     await page.waitForFunction(() => window.__frames.length > 5 && window.__frames.some(frame => frame.copies.length === 2) && window.__frames.slice(-12).every(frame => frame.copies.length === 1), null, { timeout: 8000 });
     await page.waitForTimeout(100);
     const frames = await page.evaluate(() => window.__frames);
@@ -277,7 +292,7 @@ async function contrast(page) {
     await page.waitForTimeout(40);
     const words = await hero(page);
     expect(words.copies === 1, 'copies ' + words.copies + ' ' + JSON.stringify(words) + ' items ' + items);
-    expect(expected.weak(words) || expected.exam(words) || expected.deadline(words) || expected.class(words), JSON.stringify(words));
+    expect(expected.eng(words) || expected.exam(words) || expected.deadline(words) || expected.class(words), JSON.stringify(words));
     await context.close();
   });
 
@@ -287,7 +302,7 @@ async function contrast(page) {
     await page.getByRole('menuitem', { name: /ENG 220/ }).click();
     await page.waitForTimeout(40);
     const words = await hero(page);
-    expect(words.copies === 1 && expected.weak(words), JSON.stringify(words));
+    expect(words.copies === 1 && expected.eng(words), JSON.stringify(words));
     const animation = await page.evaluate(() => getComputedStyle(document.querySelector('.chat-home-copy')).animationName);
     expect(animation === 'none', 'animation ' + animation);
     await context.close();
@@ -295,23 +310,11 @@ async function contrast(page) {
 
   await check('a placeholder profile name ("Test Student", a username) gives a greeting with no name', async () => {
     for (const name of ['Test Student', 'jane.doe']) {
-      const { page, context } = await open(browser, { name });
+      const { page, context } = await open(browser, { name, exam: false });
       const { title } = await hero(page);
       expect(/^(Good (morning|afternoon|evening)|Up late\?|What's on your mind\?|Ready when you are)$/.test(title), `${name}: ${title}`);
       await context.close();
     }
-  });
-
-  await check('the weak idea\'s "% ready" is the number Learn shows for that guide', async () => {
-    const { page, state, context } = await open(browser);
-    const { examReadiness, learnQuestions } = await import(path.join(__dirname, '../../web/lib/examCountdown.mjs'));
-    const guide = state.guides.find(item => item.folder_id === LIT);
-    const learn = examReadiness(learnQuestions(guide), guide.flashcard_progress.learn);
-    await pick(page, 'ENG 220');
-    await page.waitForTimeout(350);
-    const words = await hero(page);
-    expect(words.line === `${learn}% ready in ENG 220`, `home says ${JSON.stringify(words.line)}, Learn says ${learn}%`);
-    await context.close();
   });
 
   // The headline follows the clock with the page open: a fake clock (UTC), the page loaded, then time moves.
@@ -322,7 +325,7 @@ async function contrast(page) {
     const today = days.find((value, index) => headlineSeed(USER, '', value) % 4 < 2 && headlineSeed(USER, '', days[index + 1]) % 4 >= 2);
     expect(today, 'a day with a time-of-day line followed by a neutral one');
     const next = new Date(Date.parse(today + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
-    const { page, context } = await open(browser, { clock: `${today}T22:58:00Z` });
+    const { page, context } = await open(browser, { clock: `${today}T22:58:00Z`, exam: false });
     const copies = () => page.evaluate(() => document.querySelectorAll('.chat-home-headline').length);
     expect(/^Good evening, Jane$/.test((await hero(page)).title), '22:58 ' + (await hero(page)).title);
     await page.clock.fastForward(4 * 60000);
@@ -342,7 +345,7 @@ async function contrast(page) {
   await check('with the page open, 5:00, noon and 5 PM change the greeting; coming back to the tab checks the clock too', async () => {
     const { headlineSeed } = await import(path.join(__dirname, '../../web/lib/homeHeadline.mjs'));
     const day = Array.from({ length: 30 }, (_, index) => new Date(Date.UTC(2026, 10, 1 + index)).toISOString().slice(0, 10)).find(value => headlineSeed(USER, '', value) % 4 === 0 || headlineSeed(USER, '', value) % 4 === 1);
-    const { page, context } = await open(browser, { clock: `${day}T11:58:00Z` });
+    const { page, context } = await open(browser, { clock: `${day}T11:58:00Z`, exam: false });
     expect((await hero(page)).title === 'Good morning, Jane', '11:58 ' + (await hero(page)).title);
     await page.clock.fastForward(4 * 60000); await page.waitForTimeout(40);
     expect((await hero(page)).title === 'Good afternoon, Jane', '12:02 ' + (await hero(page)).title);
@@ -357,10 +360,11 @@ async function contrast(page) {
     await context.close();
   });
 
-  // Jude's rule: a wrong class in the headline is worse than none. A class gets a deadline by the Canvas course
-  // id on the item's link, or by the exact course code, and by nothing else.
+  // Jude's rule: a class's headline uses only items linked to it by id. Anything else is left out, and the class
+  // shows its plain line.
   const PLAIN = /^(What's next in Business Ethics\?|Picking up Business Ethics\?|Where were we in Business Ethics\?|Let's work on Business Ethics)$/;
-  await check('matching: by Canvas course id the deadline is under its class; without the link, a section code is not the class\'s code', async () => {
+  const BIO_PLAIN = /^(What's next in Introduction to Biology\?|Picking up Introduction to Biology\?|Where were we in Introduction to Biology\?|Let's work on Introduction to Biology)$/;
+  await check('by Canvas course id the deadline is under its class; with no Canvas course list, the plain class line', async () => {
     const withId = await open(browser);
     await pick(withId.page, 'BUS 210'); await withId.page.waitForTimeout(350);
     expect(expected.deadline(await hero(withId.page)), 'by id: ' + JSON.stringify(await hero(withId.page)));
@@ -370,30 +374,25 @@ async function contrast(page) {
     const without = await open(browser, { canvas: false });
     await pick(without.page, 'BUS 210'); await without.page.waitForTimeout(350);
     const words = await hero(without.page);
-    expect(PLAIN.test(words.title) && words.line === '', 'no id, and "BUS-210-004" is not "BUS 210": ' + JSON.stringify(words));
+    expect(PLAIN.test(words.title) && words.line === '', 'no course list, no id link: ' + JSON.stringify(words));
     await without.context.close();
   });
 
-  await check('matching: an exact course code (case, spaces and hyphens aside) is the class\'s; a name, a part of a code or another class\'s is not', async () => {
+  await check('a course code, a name or a section code in the item\'s text links nothing: the plain class line', async () => {
     const extra = [
       { id: 'canvas-3', title: 'Case brief', course: 'bus-210', due_at: at(1), type: 'assignment', done: false },
       { id: 'canvas-4', title: 'Reflection', course: 'Business Ethics', due_at: at(0, 23, 58), type: 'assignment', done: false },
-      { id: 'canvas-5', title: 'Memo', course: 'BUS 2100', due_at: at(0, 23, 57), type: 'assignment', done: false },
       { id: 'canvas-6', title: 'Problem set', course: 'CHM-110-001', due_at: at(1), type: 'assignment', done: false },
     ];
     const { page, context } = await open(browser, { canvas: false, extra });
     await pick(page, 'BUS 210'); await page.waitForTimeout(350);
-    const bus = await hero(page);
-    expect(/^Case brief for BUS\u00a0210 is due /.test(bus.title), 'by exact code: ' + JSON.stringify(bus));
+    expect(PLAIN.test((await hero(page)).title), 'an exact code is not an id: ' + JSON.stringify(await hero(page)));
     await pick(page, 'CHM 110'); await page.waitForTimeout(350);
-    expect(expected.class(await hero(page)), 'a section code is not the class\'s code: ' + JSON.stringify(await hero(page)));
-    await pick(page, 'ENG 220'); await page.waitForTimeout(350);
-    expect(expected.weak(await hero(page)), 'nothing leaks into a class with none: ' + JSON.stringify(await hero(page)));
+    expect(expected.class(await hero(page)), JSON.stringify(await hero(page)));
     await context.close();
   });
 
-  // Round 3: a link to a course Canvas knows decides by that id alone, and a code two classes share names neither.
-  await check('round 3: an item linked to another class\'s Canvas course is never this class\'s, whatever its code', async () => {
+  await check('an item linked to another class\'s Canvas course is never this class\'s, whatever its code', async () => {
     const extra = [{ id: 'canvas-7', title: 'Lab report', course: 'BUS-210-004', due_at: at(0, 23, 58), type: 'assignment', done: false, url: 'https://school.instructure.com/courses/2/assignments/7' }];
     const { page, context } = await open(browser, { extra });
     await pick(page, 'BUS 210'); await page.waitForTimeout(350);
@@ -401,34 +400,82 @@ async function contrast(page) {
     await context.close();
   });
 
-  await check('round 3: a course code two classes hold puts neither class\'s deadline in the headline', async () => {
-    const extra = [{ id: 'canvas-3', title: 'Case brief', course: 'bus-210', due_at: at(1), type: 'assignment', done: false }];
-    const { page, context } = await open(browser, { canvas: false, extra, folders: [{ id: 'f0000000-0000-4000-8000-000000000005', name: 'BUS 210 Lab' }] });
-    await pick(page, 'Business Ethics'); await page.waitForTimeout(350);
-    const words = await hero(page);
-    expect(PLAIN.test(words.title) && words.line === '', 'a shared code is no match: ' + JSON.stringify(words));
-    await pick(page, 'BUS 210 Lab'); await page.waitForTimeout(350);
-    expect(!/due/i.test(JSON.stringify(await hero(page))), 'nor for the other class: ' + JSON.stringify(await hero(page)));
-    await context.close();
-  });
-
-  // Round 4: /canvas/status fails (a 5xx): an item with a Canvas /courses/ link is no class's, and its code is not tried.
-  await check('round 4: /canvas/status failing leaves every Canvas-linked item out of every headline; a plain class line shows', async () => {
+  await check('/canvas/status failing leaves every Canvas-linked item out of every class\'s headline; a plain class line shows', async () => {
     const extra = [{ id: 'canvas-8', title: 'Case brief', course: 'BUS 210', due_at: at(1), type: 'assignment', done: false, url: 'https://school.instructure.com/courses/1/assignments/8' }];
-    const { page, context, problems } = await open(browser, { canvas: 'fail', extra });
+    const { page, context } = await open(browser, { canvas: 'fail', extra });
     await pick(page, 'BUS 210'); await page.waitForTimeout(350);
     const words = await hero(page);
     expect(PLAIN.test(words.title) && words.line === '', 'status unknown, a /courses/ link, a matching code: still the plain class line: ' + JSON.stringify(words));
     for (const code of ['BIO 101', 'ENG 220', 'CHM 110']) {
       await pick(page, code); await page.waitForTimeout(350);
-      expect(!/Packback|Case brief|Discussion/.test(JSON.stringify(await hero(page))), `no deadline from another class in ${code}: ` + JSON.stringify(await hero(page)));
+      expect(!/Packback|Case brief|Discussion|exam/.test(JSON.stringify(await hero(page))), `nothing in ${code}: ` + JSON.stringify(await hero(page)));
     }
     await context.close();
-    // Status unknown, an item with no link: only its exact code matches.
-    const unlinked = await open(browser, { canvas: 'fail', extra: [{ id: 'canvas-9', title: 'Case brief', course: 'bus-210', due_at: at(1), type: 'assignment', done: false }] });
-    await pick(unlinked.page, 'BUS 210'); await unlinked.page.waitForTimeout(350);
-    expect(/^Case brief for BUS\u00a0210 is due /.test((await hero(unlinked.page)).title), 'an exact code without a link: ' + JSON.stringify(await hero(unlinked.page)));
-    await unlinked.context.close();
+  });
+
+  // The reviewer's three failing cases (cards/rook-h1r4/browser-cases.txt): each must show the plain class line.
+  await check('case: BIO 101 with "Exam 3: review", CHM 110\'s "Exam 3" tomorrow: BIO never shows CHM\'s exam or pace', async () => {
+    const chm = { id: 'canvas-9', title: 'Exam 3', course: 'CHM 110', due_at: at(1, 10, 0), type: 'exam', done: false, url: 'https://school.instructure.com/courses/3/assignments/9' };
+    // With BIO's own "Exam 3" (in two days, linked to BIO's course): BIO shows its own day, never "Tomorrow".
+    const own = await open(browser, { extra: [chm] });
+    await pick(own.page, 'BIO 101'); await own.page.waitForTimeout(350);
+    const mine = await hero(own.page);
+    expect(expected.exam(mine) && !/^Tomorrow/.test(mine.title), 'BIO\'s own exam: ' + JSON.stringify(mine));
+    await own.context.close();
+    // Without it: the plain class line.
+    const none = await open(browser, { exam: false, extra: [chm] });
+    await pick(none.page, 'BIO 101'); await none.page.waitForTimeout(350);
+    const words = await hero(none.page);
+    expect(BIO_PLAIN.test(words.title) && words.line === '', 'CHM\'s exam is not BIO\'s: ' + JSON.stringify(words));
+    await pick(none.page, 'CHM 110'); await none.page.waitForTimeout(350);
+    expect(expected.class(await hero(none.page)), 'CHM has no review set of its own: ' + JSON.stringify(await hero(none.page)));
+    await none.context.close();
+  });
+
+  for (const canvas of [true, 'fail']) {
+    await check(`case: a calendar event "Study session [CHM-110-01]" in room "ENG 220" (status ${canvas === true ? 'working' : 'failing'}): ENG 220 shows the plain class line`, async () => {
+      const feed = [{ id: 'ev-1', title: 'Study session [CHM-110-01]', course: 'ENG 220', type: 'event', url: 'https://school.instructure.com/calendar?event_id=5&include_contexts=course_9', due_at: at(1, 18, 0), all_day: false }];
+      const { page, context } = await open(browser, { canvas, feed });
+      await pick(page, 'ENG 220'); await page.waitForTimeout(350);
+      expect(expected.eng(await hero(page)), JSON.stringify(await hero(page)));
+      await context.close();
+    });
+  }
+
+  await check('case: an assignment on another school\'s Canvas, or in a course Canvas does not list, with the class\'s code: the plain class line', async () => {
+    for (const url of ['https://cc.instructure.com/courses/77/assignments/1', 'https://cc.instructure.com/courses/1/assignments/1', 'https://school.instructure.com/courses/555/assignments/1']) {
+      const feed = [{ id: 'cc-1', title: 'Essay 2 [ENG 220]', course: null, type: 'assignment', url, due_at: at(1), all_day: false }];
+      const { page, context } = await open(browser, { feed });
+      await pick(page, 'ENG 220'); await page.waitForTimeout(350);
+      expect(expected.eng(await hero(page)), url + ' ' + JSON.stringify(await hero(page)));
+      await context.close();
+    }
+  });
+
+  // The home load asks for exactly what main's asks for (MAIN_BASE: a build of origin/main, same mock).
+  const homeCalls = calls => calls.filter(call => !/\/auth\/refresh/.test(call)).map(call => call.replace(/\?.*$/, ''));
+  const tally = calls => calls.reduce((map, call) => ({ ...map, [call]: (map[call] || 0) + 1 }), {});
+  await check('request counts: the home load makes main\'s calls, and picking a class makes none', async () => {
+    const mine = await open(browser);
+    const load = homeCalls(mine.state.calls.slice(mine.callsBefore));
+    const before = mine.state.calls.length;
+    for (const [code] of CLASSES) { await pick(mine.page, code); await mine.page.waitForTimeout(250); }
+    await pick(mine.page, 'All classes'); await mine.page.waitForTimeout(400);
+    const picks = mine.state.calls.slice(before).filter(call => !/\/auth\/me|\/auth\/refresh/.test(call));
+    await mine.context.close();
+    console.log(`     this branch: ${load.length} calls ${JSON.stringify(tally(load))}; after 5 picks: ${JSON.stringify(picks)}`);
+    expect(picks.length === 0, 'requests after picking: ' + picks.join(', '));
+    expect(load.filter(call => /^GET \/guides\/[^/]+$/.test(call) && !/duplicates/.test(call)).length <= 2, 'one guide read (twice at most, as main): ' + load.join(', '));
+    if (!process.env.MAIN_BASE) { console.log('     (MAIN_BASE not set: main\'s list not compared)'); return; }
+    const main = await open(browser, { base: process.env.MAIN_BASE });
+    const mainLoad = homeCalls(main.state.calls.slice(main.callsBefore));
+    await main.context.close();
+    console.log(`     main:        ${mainLoad.length} calls ${JSON.stringify(tally(mainLoad))}`);
+    const distinct = list => [...new Set(list)].sort();
+    expect(JSON.stringify(distinct(load)) === JSON.stringify(distinct(mainLoad)), `different calls: only here ${JSON.stringify(distinct(load).filter(call => !mainLoad.includes(call)))}, only on main ${JSON.stringify(distinct(mainLoad).filter(call => !load.includes(call)))}`);
+    const homeOwn = /^GET \/(?:guides(?:\/(?!duplicates)[^/]+)?|calendar\/coursework|calendar\/connection|canvas\/status|folders)$/;
+    const own = list => JSON.stringify(tally(list.filter(call => homeOwn.test(call))));
+    expect(own(load) === own(mainLoad), `the home's own calls differ: here ${own(load)}, main ${own(mainLoad)}`);
   });
 
   await check('a class change asks the server for nothing', async () => {
