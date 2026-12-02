@@ -24,6 +24,13 @@ export function canvasStatus() {
   return entry.promise;
 }
 
+// The status this account's screens already asked for, without asking again: the shared request's
+// promise (settled or still on its way), whatever its age, or null when none was made. It never
+// fetches and never touches the cache. A failed or empty status reads as null.
+export function latestCanvasStatus() {
+  return statusCache && statusCache.token === getToken() ? statusCache.promise : null;
+}
+
 // After anything that changes the connection or its classes (which become Library classes).
 export function invalidateCanvasStatus() {
   statusCache = null;

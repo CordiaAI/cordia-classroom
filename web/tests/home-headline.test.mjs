@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  DEADLINE_DAYS, canvasCourse, classDeadlines, classFacts, classIdentity, classWords, courseCode, dayDiff, dayPart, firstName, greeting, headlineSeed, homeHeadlineFor,
+  CALENDAR_EVENT_ID, DEADLINE_DAYS, canvasCourse, classDeadlines, classFacts, classIdentity, classWords, courseCode, dayDiff, dayPart, firstName, greeting, headlineSeed, homeHeadlineFor,
   assignmentName, linkedTo, nextHeadlineChange, seedOf, shortenName,
 } from '../lib/homeHeadline.mjs';
 import { EMPTY_HEADLINE, homeHeadline, planTitle } from '../lib/homeText.mjs';
@@ -528,9 +528,14 @@ test('request counts: the home asks for what main asks for, and picking a class 
   assert.deepEqual(fetched, ["'/calendar/connection'", "'/guides?fields=summary&limit=500'", "'/calendar/coursework'", "'/guides/' + encodeURIComponent(exam.guideId)"], 'main\'s four, and one guide read: main\'s exam');
   assert.equal((source.match(/'\/guides\/' \+/g) || []).length, 1, 'no per-class guide read');
   assert.doesNotMatch(source, /for \(const candidate|Promise\.all\(folders\.map\(async/);
-  // Canvas's status is the sidebar's own call, shared and kept for a minute (lib/canvas.js).
-  assert.match(source, /safe\(canvasStatus\(\)\)/);
-  assert.match(read('lib/canvas.js'), /statusCache\.promise/);
+  // Canvas's status is the one the app already holds (lib/canvas.js latestCanvasStatus): read, never fetched,
+  // and no cache expiry touched. The home makes no /canvas/status request of its own.
+  assert.match(source, /safe\(Promise\.resolve\(latestCanvasStatus\(\)\)\)/);
+  assert.doesNotMatch(source, /canvasStatus\(\)|\/canvas\/status/);
+  const canvas = read('lib/canvas.js');
+  const peek = canvas.slice(canvas.indexOf('export function latestCanvasStatus('), canvas.indexOf('\n}\n', canvas.indexOf('export function latestCanvasStatus(')));
+  assert.match(peek, /statusCache && statusCache\.token === getToken\(\) \? statusCache\.promise : null/);
+  assert.doesNotMatch(peek, /apiFetch|Date\.now|STATUS_TTL_MS|statusCache =/, 'no request, no expiry, no cache change');
   // The page works it out from the loaded data.
   assert.doesNotMatch(read('pages/home.js'), /apiFetch|loadHome\([^)]*classId/);
   // The browser check (tests/qa/home-headline-check.cjs) counts the real calls against main's.
@@ -551,4 +556,19 @@ test('a class\'s exam reads examPlan\'s pace and classLabel\'s name, only for th
   assert.deepEqual([chm.kind, chm.title, chm.line], ['exam', 'Sunday is your General Chemistry exam.', '']);
   assert.match(read('lib/homeText.mjs'), /const cut = text => String\(text \|\| ''\)\.slice\(0, TEXT_MAX_CHARS\)/, 'main\'s feed-text length cap is kept');
   assert.match(read('lib/homeText.mjs'), /export function withoutTrailingBracket/);
+});
+
+test('a calendar event is never a deadline by its id, even typed \'assignment\' and linked to the class\'s own Canvas course', () => {
+  assert.equal(CALENDAR_EVENT_ID, 'event-calendar-event');
+  const talk = { id: 'event-calendar-event-8812', title: 'Lab safety talk', type: 'assignment', url: LINK(4), due_at: at(19, 14, 0).toISOString() };
+  const identity = classIdentity(F_ENG, CANVAS.courses, HOST);
+  assert.equal(linkedTo(talk, identity), true, 'linked to ENG\'s own course');
+  assert.deepEqual(classDeadlines(identity, [talk], NOW), []);
+  const data = home({ items: [talk] });
+  assert.deepEqual(data.byClass, {});
+  assert.match(draw(data, PICK.ENG).title, PLAIN);
+  // A Canvas assignment in the feed ("event-assignment-…") still is one.
+  assert.deepEqual(classDeadlines(identity, [{ ...talk, id: 'event-assignment-55', title: 'Essay 2' }], NOW).map(item => item.id), ['event-assignment-55']);
+  // And with the status unknown (nothing held yet), the plain line as before.
+  assert.match(draw(home({ items: [{ ...talk, id: 'event-assignment-55' }], canvas: null }), PICK.ENG).title, PLAIN);
 });

@@ -178,14 +178,19 @@ export function linkedTo(item, identity) {
   return identity.ids.includes(link.id);
 }
 
+// A Canvas calendar feed's event, by its id (its UID, "event-calendar-event-123"): the backend may type
+// one 'assignment' from words in its title.
+export const CALENDAR_EVENT_ID = 'event-calendar-event';
+
 // The next few deadlines in one class, soonest first. items: Canvas and calendar items { id, title, url,
-// type, due_at, all_day } that are not exams and not done. A calendar event (type 'event') is never a
-// deadline. Kept raw: the page decides what is "within three days" when it draws, since the saved copy
-// may be a day old.
+// type, due_at, all_day } that are not exams and not done. A calendar event (type 'event', or an id that
+// starts with CALENDAR_EVENT_ID) is never a deadline. Kept raw: the page decides what is "within three
+// days" when it draws, since the saved copy may be a day old.
+
 export function classDeadlines(identity, items, now = new Date(), limit = 3) {
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   return (items || [])
-    .filter(item => item?.type !== 'event' && item?.due_at && !Number.isNaN(new Date(item.due_at).getTime()) && new Date(item.due_at).getTime() >= start && linkedTo(item, identity))
+    .filter(item => item?.type !== 'event' && !String(item?.id || '').startsWith(CALENDAR_EVENT_ID) && item?.due_at && !Number.isNaN(new Date(item.due_at).getTime()) && new Date(item.due_at).getTime() >= start && linkedTo(item, identity))
     .sort((a, b) => new Date(a.due_at) - new Date(b.due_at))
     .slice(0, limit)
     .map(({ id, title, due_at, all_day }) => ({ id, title, due_at, ...(all_day ? { all_day: true } : {}) }));

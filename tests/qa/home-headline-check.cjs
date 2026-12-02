@@ -478,6 +478,33 @@ async function contrast(page) {
     expect(own(load) === own(mainLoad), `the home's own calls differ: here ${own(load)}, main ${own(mainLoad)}`);
   });
 
+  // Home, a client-side move to the Library, past the status cache's minute (a fake clock), back to the home:
+  // the home reads the status the app holds and asks for none of its own, as main.
+  const revisit = async base => {
+    const { page, state, context } = await open(browser, { base, clock: new Date().toISOString() });
+    const count = () => state.calls.filter(call => /canvas\/status/.test(call)).length;
+    const first = count();
+    await page.evaluate(() => window.next.router.push('/library')); await page.waitForTimeout(2000);
+    await page.clock.fastForward(65000); await page.waitForTimeout(300);
+    const before = count();
+    await page.evaluate(() => window.next.router.push('/home'));
+    await page.waitForSelector('.chat-home-headline'); await page.waitForTimeout(2500);
+    const back = count() - before;
+    const words = await hero(page);
+    await context.close();
+    return { first, back, words };
+  };
+  await check('revisit: back on the home after the status cache expires, no /canvas/status call (main: none)', async () => {
+    const mine = await revisit(BASE);
+    console.log(`     this branch: first load ${mine.first}, on return ${mine.back}; headline ${JSON.stringify(mine.words)}`);
+    expect(mine.back === 0, 'the home asked for the status again: ' + mine.back);
+    if (process.env.MAIN_BASE) {
+      const main = await revisit(process.env.MAIN_BASE);
+      console.log(`     main:        first load ${main.first}, on return ${main.back}`);
+      expect(main.first === mine.first && main.back === mine.back, `main ${main.first}/${main.back}, here ${mine.first}/${mine.back}`);
+    }
+  });
+
   await check('a class change asks the server for nothing', async () => {
     const { page, state, context } = await open(browser);
     const before = state.calls.length;
