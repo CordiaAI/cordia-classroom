@@ -225,7 +225,7 @@ async function tipsBeside(page, label) {
 async function shot(page, name) {
   if (!SHOTS) return;
   fs.mkdirSync(SHOTS, { recursive: true });
-  await page.evaluate(() => document.querySelectorAll('nextjs-portal').forEach(el => el.remove()));
+  await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
   const box = await page.evaluate(() => { const r = document.querySelector('.c-side').getBoundingClientRect(); return { x: r.left - 12, y: 0, width: r.width + 24, height: innerHeight }; });
   await page.screenshot({ path: path.join(SHOTS, name + '.png'), clip: box });
 }
