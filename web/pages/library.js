@@ -12,10 +12,9 @@ import { useRequireAuth } from '../lib/auth';
 import useSessionTracker from '../lib/useSessionTracker';
 import { dueCount } from '../lib/studyQueue';
 import { listLectures } from '../lib/lectures';
-import { useUndoDelete } from '../lib/undoDelete';
+import { useSettledLine, useUndoDelete } from '../lib/undoDelete';
 import ToastStack from '../components/ToastStack';
-import { GUIDES_ORGANIZED, NO_CLASS, createLocalChanges, movedMessage, moveAndReport, moveGuide, moveUndoOffer, removeClass, takeNotice, toastMs, toastStack, undoMoveGuide } from '../lib/guideActions';
-import { useMoveUndo } from '../lib/moveUndo';
+import { GUIDES_ORGANIZED, NO_CLASS, createLocalChanges, movedMessage, moveAndReport, moveGuide, removeClass, takeNotice, toastMs, toastStack, undoLine } from '../lib/guideActions';
 import ProgressRing from '../components/ProgressRing';
 import Menu from '../components/Menu';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -115,10 +114,17 @@ export default function LibraryPage() {
   // Moves and deletes made while the list was loading must survive that load's answer (see loadData).
   const local = useRef(createLocalChanges());
   const loadSeq = useRef(0);
-  // A move that made a shared guide private offers Undo; it stacks with the delete's Undo (toastStack).
-  const moveUndo = useMoveUndo();
+  // A row by its key (kind:id), and its way in for the keyboard: the ⋯, else the row's link.
+  const rowFocus = key => {
+    const row = key ? document.querySelector(`.library [data-row="${CSS.escape(key)}"]`) : null;
+    return row?.querySelector('[aria-haspopup="menu"]') || row?.querySelector('a, button') || null;
+  };
+  const focusSoon = find => requestAnimationFrame(() => requestAnimationFrame(() => find()?.focus({ preventScroll: true })));
+  const undone = useRef(false);
   const { pending, hidden, remove, undo } = useUndoDelete({
     source: 'library',
+    // Undo: focus goes back to the row that came back.
+    onUndo: item => { if (!item) return; undone.current = true; focusSoon(() => rowFocus(item.row)); },
     // The server deleted it: it leaves this page's lists too (they are not read again), with its note if it took one.
     onDeleted: item => {
       const ids = [item.id, ...(item.also || []).map(path => path.split('/').pop())];
@@ -129,6 +135,33 @@ export default function LibraryPage() {
     // It did not go through (or only part did): say so, and read the lists again so they show what is really there.
     onFailed: (_item, message) => { setProblem(message); loadData({ quiet: true }); },
   });
+  // What a newer delete made final (its Undo went away): named in the line above the new Undo.
+  const [settled, settle] = useSettledLine();
+
+  // Delete with Undo, from a row's ⋯: the row goes at once and focus goes to the Undo button, so the keyboard
+  // reaches it inside its window. A delete still waiting is sent now; once the server has it, the line says so.
+  function deleteRow(item, payload) {
+    const key = item.kind + ':' + item.id;
+    const row = document.querySelector(`.library [data-row="${CSS.escape(key)}"]`);
+    const next = [row?.nextElementSibling, row?.previousElementSibling].find(element => element?.dataset?.row)?.dataset.row || '';
+    const earlier = pending;
+    const sent = remove({ ...payload, row: key, next });
+    if (earlier && sent) sent.then(result => { if (result?.ok) settle(earlier.title, 'deleted'); });
+    focusSoon(() => document.querySelector('.library [data-toast="undo"] button') || rowFocus(next));
+  }
+
+  // The Undo window ended (sent, or taken by a newer delete) with focus on the Undo that went away: it goes to
+  // the row after the deleted one, never to the page's top.
+  const lastPending = useRef(null);
+  useEffect(() => {
+    const before = lastPending.current;
+    lastPending.current = pending;
+    if (!before || before === pending) return;
+    if (undone.current) { undone.current = false; return; }
+    const active = document.activeElement;
+    if (!active || active === document.body) focusSoon(() => rowFocus(before.next) || document.querySelector('.library .lib-row [aria-haspopup="menu"], .library .lib-row a'));
+  }, [pending]);
+
   // Practice from a file that isn't in Library: read it here, then open the workspace on it.
   const practiceFileRef = useRef(null);
   const [readingFile, setReadingFile] = useState(false);
@@ -200,9 +233,10 @@ export default function LibraryPage() {
   // A class deleted from its own page lands here: say what was left undone.
   useEffect(() => { const carried = takeNotice(); if (carried) setProblem(carried); }, []);
 
-  // A merge or restore (from the banner, the bell or a set page) changes the list.
+  // A merge or restore (from the banner, the bell or a set page) changes the list. It is read again behind the
+  // page: the list stays (rows keep their keys), so an open ⋯ menu and focus are not lost to a blank list.
   useEffect(() => {
-    const reload = () => loadData();
+    const reload = () => loadData({ quiet: true });
     window.addEventListener(GUIDES_CHANGED, reload);
     return () => window.removeEventListener(GUIDES_CHANGED, reload);
   }, []);
@@ -215,7 +249,14 @@ export default function LibraryPage() {
     return () => window.removeEventListener(GUIDES_ORGANIZED, reload);
   }, []);
 
-  async function loadData({ quiet = false } = {}) {
+  // How many reads of the lists are out: the page says aria-busy meanwhile (assistive tech and the browser checks
+  // wait on it rather than on a fixed time).
+  const [reading, setReading] = useState(0);
+  async function loadData(options) {
+    setReading(count => count + 1);
+    try { await readLists(options); } finally { setReading(count => count - 1); }
+  }
+  async function readLists({ quiet = false } = {}) {
     // quiet: read again behind the page that is showing (no loader), after something failed or changed.
     if (!quiet) setLoading(true);
     setLoadError('');
@@ -313,8 +354,6 @@ export default function LibraryPage() {
       label = result.message;
       local.current.moved(item.id, folderId);
       setGuides(current => current.map(guide => (guide.id === item.id ? { ...guide, folder_id: folderId } : guide)));
-      // Made private: the toast is the Undo toast (one message, not two).
-      if (result.unsharedFrom) { moveUndo.offer(moveUndoOffer({ id: item.id, from: item.folderId, unsharedFrom: result.unsharedFrom, text: label })); return; }
     } else if (item.kind === 'note') {
       const data = await apiFetch('/smart_notes/' + item.id, { method: 'PUT', body: JSON.stringify({ folder_id: folderId || '' }) });
       if (!data?.updated) { setProblem(apiErrorMessage(data?.detail, 'Note not moved.')); return; }
@@ -323,21 +362,6 @@ export default function LibraryPage() {
       label = movedMessage(className);
     } else return;
     setToast(label);
-  }
-
-  // Undo a move that made a guide private: back to its class, shared with it again (when the student is still in it).
-  async function undoMove() {
-    const undone = await moveUndo.run(offer => undoMoveGuide(offer, { source: 'library' }));
-    if (!undone) return;
-    const { offer, result } = undone;
-    if (!result.ok) {
-      setProblem(result.message);
-      if (result.gone || result.folderMissing) loadData({ quiet: true });
-      return;
-    }
-    local.current.moved(offer.id, result.folderId);
-    setGuides(current => current.map(guide => (guide.id === offer.id ? { ...guide, folder_id: result.folderId } : guide)));
-    setToast(result.message);
   }
 
   async function saveRename(event) {
@@ -427,6 +451,7 @@ export default function LibraryPage() {
     return (
       <li
         key={item.kind + item.id}
+        data-row={item.kind + ':' + item.id}
         className={'lib-row' + (dragId === item.id ? ' is-dragging' : '')}
         draggable={movable && !editing}
         onDragStart={event => { setDragId(item.id); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', item.id); }}
@@ -440,38 +465,40 @@ export default function LibraryPage() {
             <input className="c-input" value={renaming.value} onChange={event => setRenaming({ ...renaming, value: event.target.value })} onBlur={saveRename} onKeyDown={event => { if (event.key === 'Escape') setRenaming(null); }} aria-label="Guide title" autoFocus />
           </form>
         ) : (
-          <Link href={item.href} className="lib-row-link ig-main">
+          <Link href={item.href} className="lib-row-link ig-main" data-agent-target={`library.row:${item.kind}:${item.id}`}>
             <span className="lib-row-title c-truncate ig-title">{item.title}</span>
             <span className="c-meta">
               {item.kind === 'cards' ? (item.due ? `${item.due} due` : `${item.total} cards`) : [item.kind === 'note' ? 'Note' : item.kind === 'lecture' ? 'Lecture' : item.kind === 'practice' ? 'Problems with worked answers' : item.kind === 'learn' ? item.meta : '', shortDate(item.date)].filter(Boolean).join(' · ')}
             </span>
           </Link>
         )}
-        {item.kind === 'cards' && <Link href={item.href} className="c-btn c-btn--secondary">Study</Link>}
-        {item.kind === 'practice' && <Link href={item.href} className="c-btn c-btn--secondary" onClick={() => walkthroughEvent('practice-guide')}>Practice</Link>}
-        {item.kind === 'learn' && <Link href={item.href} className="c-btn c-btn--secondary">Learn</Link>}
+        {item.kind === 'cards' && <Link href={item.href} className="c-btn c-btn--secondary" data-agent-target={`library.study:${item.id}`}>Study</Link>}
+        {item.kind === 'practice' && <Link href={item.href} className="c-btn c-btn--secondary" data-agent-target={`library.practice:${item.id}`} onClick={() => walkthroughEvent('practice-guide')}>Practice</Link>}
+        {item.kind === 'learn' && <Link href={item.href} className="c-btn c-btn--secondary" data-agent-target={`library.learn:${item.id}`}>Learn</Link>}
         {item.kind === 'guide' && (
-          <button type="button" className={'c-icon-btn c-star lib-star ig-star' + (item.starred ? ' is-on' : '')} onClick={() => toggleStar(item.guide)} aria-pressed={item.starred} aria-label={item.starred ? 'Unstar' : 'Star'}>
+          <button type="button" className={'c-icon-btn c-star lib-star ig-star' + (item.starred ? ' is-on' : '')} onClick={() => toggleStar(item.guide)} data-agent-target={`library.star:${item.id}`} aria-pressed={item.starred} aria-label={item.starred ? 'Unstar' : 'Star'}>
             <Star size={20} strokeWidth={1.75} aria-hidden="true" fill={item.starred ? 'currentColor' : 'none'} />
           </button>
         )}
         {item.kind === 'guide' && (
           <Menu
             label={`More for ${item.title}`}
+            target={`library.more:${item.id}`}
             items={[
               { label: 'Rename', icon: Pencil, onSelect: () => setRenaming({ id: item.id, value: item.title }) },
               moveMenu(item),
               // A guide moved in from an old note takes that note with it (pages/smartnotes.js).
-              { label: 'Delete', icon: Trash2, danger: true, onSelect: () => remove({ id: item.id, title: item.title, also: String(item.guide?.source_type || '').startsWith('note:') ? ['/smart_notes/' + item.guide.source_type.slice(5)] : [] }) },
+              { label: 'Delete', icon: Trash2, danger: true, wait: 'wait.delete', onSelect: () => deleteRow(item, { id: item.id, title: item.title, also: String(item.guide?.source_type || '').startsWith('note:') ? ['/smart_notes/' + item.guide.source_type.slice(5)] : [] }) },
             ]}
           />
         )}
         {item.kind === 'note' && (
           <Menu
             label={`More for ${item.title}`}
+            target={`library.more:${item.id}`}
             items={[
               moveMenu(item),
-              { label: 'Delete note', icon: Trash2, danger: true, onSelect: () => remove({ id: item.id, title: item.title, path: '/smart_notes/' + item.id }) },
+              { label: 'Delete note', icon: Trash2, danger: true, wait: 'wait.delete', onSelect: () => deleteRow(item, { id: item.id, title: item.title, path: '/smart_notes/' + item.id }) },
             ]}
           />
         )}
@@ -484,17 +511,18 @@ export default function LibraryPage() {
     return (
       <section key={id} className={'c-card lib-group' + (dropId === id ? ' is-drop' : '')} {...dropProps(folder ? folder.id : null)} aria-label={name}>
         <div className="lib-group-head">
-          <button type="button" className="c-icon-btn lib-group-toggle" onClick={() => toggleClass(id)} aria-expanded={open} aria-label={open ? `Collapse ${name}` : `Expand ${name}`}>
+          <button type="button" className="c-icon-btn lib-group-toggle" onClick={() => toggleClass(id)} data-agent-target={`library.class-toggle:${id}`} aria-expanded={open} aria-label={open ? `Collapse ${name}` : `Expand ${name}`}>
             <ChevronDown size={20} strokeWidth={1.75} aria-hidden="true" className={open ? '' : 'is-closed'} />
           </button>
           {folder ? (
-            <Link href={'/folder/' + folder.id} className="lib-group-name c-truncate">{name}</Link>
+            <Link href={'/folder/' + folder.id} className="lib-group-name c-truncate" data-agent-target={`library.class:${folder.id}`}>{name}</Link>
           ) : <span className="lib-group-name c-truncate">{name}</span>}
           <span className="c-spacer" />
           <span className={'lib-group-count' + (list.length ? '' : ' is-empty')}>{list.length ? `${list.length} item${list.length === 1 ? '' : 's'}` : 'Empty'}</span>
           {folder && (
             <Menu
               label={`More for ${name}`}
+              target={`library.class-more:${folder.id}`}
               items={[
                 ...classMenu(folder),
               ]}
@@ -511,7 +539,7 @@ export default function LibraryPage() {
       { label: 'Open class', icon: ArrowUpRight, onSelect: () => router.push('/folder/' + folder.id) },
       { label: 'Change cover', icon: ImageIcon, onSelect: () => setCoverFor(folder) },
       { label: 'Rename class', icon: Pencil, onSelect: () => router.push('/folder/' + folder.id + '?rename=1') },
-      { label: 'Delete class', icon: Trash2, danger: true, onSelect: () => deleteClass(folder) },
+      { label: 'Delete class', icon: Trash2, danger: true, wait: 'wait.delete', onSelect: () => deleteClass(folder) },
     ];
   }
 
@@ -524,17 +552,17 @@ export default function LibraryPage() {
             <input ref={practiceFileRef} type="file" hidden accept={UPLOAD_ACCEPT} onChange={event => practiceFromFile(event.target.files?.[0])} />
             <button type="button" className="c-btn c-btn--primary" disabled={readingFile} onClick={() => practiceFileRef.current?.click()}><Upload size={20} strokeWidth={1.75} aria-hidden="true" />{readingFile ? 'Reading…' : 'Practice from a file'}</button>
           </>
-        : <button type="button" className="c-btn c-btn--primary" onClick={() => openNewSheet()}><Plus size={20} strokeWidth={1.75} aria-hidden="true" />New</button>;
+        : <button type="button" className="c-btn c-btn--primary" onClick={() => openNewSheet()} data-agent-target="library.new"><Plus size={20} strokeWidth={1.75} aria-hidden="true" />New</button>;
 
   if (gate === 'waiting' || gate === 'loader') return <LoadingArea phase={gate} label="Loading Library" />;
   return (
     <Reveal phase={gate}>
-    <div className="c-page library">
+    <div className="c-page library" aria-busy={loading || reading > 0 ? 'true' : undefined}>
       <header className="c-page-head">
         <h1 className="c-title">Library</h1>
         <div className="c-row lib-head-actions">
           {filter === 'lectures' && <button type="button" className="c-btn c-btn--secondary" onClick={() => setAddingLecture(true)}><NotebookPen size={20} strokeWidth={1.75} aria-hidden="true" />Add notes</button>}
-          <button type="button" className="c-icon-btn lib-add-class-icon" onClick={() => setAddingClass(true)} aria-label="Add a class"><FolderPlus size={20} strokeWidth={1.75} aria-hidden="true" /></button>
+          <button type="button" className="c-icon-btn lib-add-class-icon" onClick={() => setAddingClass(true)} aria-label="Add a class" data-agent-target="library.add-class-phone"><FolderPlus size={20} strokeWidth={1.75} aria-hidden="true" /></button>
           {primary}
         </div>
       </header>
@@ -549,18 +577,19 @@ export default function LibraryPage() {
       <div id="lsec-panel-mine" role="tabpanel" aria-labelledby="lsec-mine" className="c-stack lib-mine">
       <VisibilityNote />
       <DuplicateBanner />
-      {loadError && <div className="lib-error" role="alert"><span>{loadError}</span><button type="button" className="c-btn c-btn--secondary" onClick={loadData}>Retry</button></div>}
+      {loadError && <div className="lib-error" role="alert"><span>{loadError}</span><button type="button" className="c-btn c-btn--secondary" onClick={loadData} data-agent-target="library.retry">Retry</button></div>}
 
       <div className="lib-tools">
         <label className="c-search">
           <Search size={20} strokeWidth={1.75} aria-hidden="true" />
           <span className="sr-only">Search your library</span>
-          <input className="c-input" type="search" value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Escape' && query) { event.preventDefault(); setQuery(''); } }} placeholder="Search" />
-          {query && <button type="button" className="c-search-clear" onClick={() => setQuery('')} aria-label="Clear search"><X size={18} strokeWidth={1.75} aria-hidden="true" /></button>}
+          <input className="c-input" type="search" data-agent-target="library.search" value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Escape' && query) { event.preventDefault(); setQuery(''); } }} placeholder="Search" />
+          {query && <button type="button" className="c-search-clear" onClick={() => setQuery('')} aria-label="Clear search" data-agent-target="library.search-clear"><X size={18} strokeWidth={1.75} aria-hidden="true" /></button>}
         </label>
-        <ViewToggle view={view} onChange={chooseView} />
+        <ViewToggle view={view} onChange={chooseView} target="library.view" />
         <Menu
           label={`Sort: ${SORTS.find(item => item.key === sort).label}`}
+          target="library.sort"
           trigger={<ArrowUpDown size={20} strokeWidth={1.75} aria-hidden="true" />}
           items={SORTS.map(item => ({ label: item.label, current: item.key === sort, onSelect: () => setSort(item.key) }))}
         />
@@ -569,13 +598,13 @@ export default function LibraryPage() {
         {/* The same segmented tabs as Settings and a class page. */}
         <SegmentedControl kind="tabs" label="Show" className="lib-filters" scroller innerRef={filtersRef}>
           {FILTERS.map(item => (
-            <button key={item.key} type="button" role="tab" aria-selected={filter === item.key} className={filter === item.key ? 'is-active' : ''} onClick={() => setFilter(item.key)}>
+            <button key={item.key} type="button" role="tab" aria-selected={filter === item.key} className={filter === item.key ? 'is-active' : ''} onClick={() => setFilter(item.key)} data-agent-target={'library.filter.' + item.key}>
               {item.key === 'starred' && <Star size={16} strokeWidth={1.75} aria-hidden="true" />}{item.label}
             </button>
           ))}
         </SegmentedControl>
         <span className="c-spacer" />
-        <button type="button" className="c-btn c-btn--quiet lib-add-class" onClick={() => setAddingClass(true)}><FolderPlus size={20} strokeWidth={1.75} aria-hidden="true" />Add a class</button>
+        <button type="button" className="c-btn c-btn--quiet lib-add-class" onClick={() => setAddingClass(true)} data-agent-target="library.add-class"><FolderPlus size={20} strokeWidth={1.75} aria-hidden="true" />Add a class</button>
       </div>
 
       {addingClass && <AddClass withName onCancel={() => setAddingClass(false)} onAdded={classAdded} />}
@@ -613,7 +642,7 @@ export default function LibraryPage() {
       )}
 
       {/* A message stacks above the Undo toast and never replaces it (toastStack is the one rule). */}
-      <ToastStack stack={toastStack({ problem, toast, undoPending: Boolean(pending), moveUndo: moveUndo.text })} onUndo={undo} onUndoMove={undoMove} />
+      <ToastStack stack={toastStack({ problem, settled, toast, undoPending: Boolean(pending), undoText: pending ? undoLine(pending.title) : '' })} onUndo={undo} />
       {coverFor && (
         <ClassCoverSheet folder={coverFor} titles={classTitles(coverFor.id)} onClose={() => setCoverFor(null)}
           onSaved={folder => { setFolders(current => current.map(item => (item.id === folder.id ? { ...item, ...folder } : item))); setCoverFor(null); setToast('Cover saved'); }} />

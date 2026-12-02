@@ -1,11 +1,13 @@
 """Shared Tutor session endpoints used by Classroom and the Chrome side panel."""
 
+import logging
 import re
 from datetime import date, datetime, timezone
 from typing import Optional
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 import access
@@ -13,20 +15,27 @@ from access import Ctx
 from auth_utils import get_user_id
 from database import get_supabase
 from ids import require_uuid
-from rate_limit import limiter
+from rate_limit import ai_rate_limit, limiter
 from services.saved_chats import start_chat
+from schemas import TutorStatusRequest
+from services import tutor_speech, tutor_status
+from services.entitlements import record, require
+from services.llm import check_unsupported_claims
 from services.study_helper import checkin_reply, learn_href
 from services.tutor_sessions import (
     append_tutor_message,
     delete_tutor_chat,
+    general_answer_to_check,
     get_or_create_tutor_session,
     list_tutor_chats,
     public_tutor_session,
+    save_unchecked,
     update_browser_context,
     tutor_browser_content,
 )
 
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/tutor", tags=["tutor"])
 
 
@@ -177,3 +186,116 @@ def tutor_checkin(body: CheckinResult, request: Request, authorization: str = He
     if not row:
         raise HTTPException(status_code=409, detail="The Tutor was busy. Your check-in is saved in Learn; try again.")
     return public_tutor_session(row)
+
+
+# ---- What the Tutor shows while it works (services/tutor_status.py) ----
+
+# Per student (the Authorization header), beside the per-address limit: each status call spends model tokens, and a
+# student behind a shared address (a campus, a phone network) must not use up everyone else's.
+@router.post("/status", dependencies=[Depends(ai_rate_limit(20, 60))])
+@limiter.limit("30/minute")
+def tutor_status_lines(body: TutorStatusRequest, request: Request, authorization: str = Header(default="")):
+    """Lines about the question for the web app to show while the Tutor works (one light-tier call, run beside
+    /chat by the browser, so the answer never waits for it). Not counted toward any limit: no require() or
+    record(). The call is logged to usage_events as `tutor_status` by services.llm_calls. [] when it fails or is slow."""
+    get_user_id(authorization)
+    return {"lines": tutor_status.status_lines(body.question, body.title or "", body.class_name or "")}
+
+
+# ---- The "unchecked" line under a general answer (services/llm.check_unsupported_claims) ----
+
+class ClaimsCheckRequest(BaseModel):
+    session_id: str = Field(..., max_length=36)
+    conversation_version: Optional[int] = Field(default=None, ge=0)
+
+
+# Per student, like /status: one call per general answer, and students sharing an address mustn't block each other.
+@router.post("/check-claims", dependencies=[Depends(ai_rate_limit(20, 60))])
+@limiter.limit("30/minute")
+def tutor_check_claims(body: ClaimsCheckRequest, request: Request, authorization: str = Header(default="")):
+    """The specific claims (names, numbers, dates, quotes) in the session's latest reply that the student's material
+    doesn't support, when that reply is a general answer (no material selected). The web app asks after the answer
+    has landed, so the answer never waits, and shows the line only when there are claims. One light-tier call
+    (Haiku, low effort), logged to usage_events as `tutor_claims_check` by services.llm_calls; not counted toward
+    any limit (no require() or record()). The reply is read from the stored session, never from the request. Fails
+    safe: {"claims": []} (no line) when the call fails or the conversation has moved on."""
+    user_id = get_user_id(authorization)
+    require_uuid(body.session_id, "session ID")
+    found = general_answer_to_check(user_id, body.session_id, body.conversation_version)
+    if not found:
+        return {"claims": []}
+    if found["checked"] is not None:
+        return {"claims": found["checked"]}
+    try:
+        claims = check_unsupported_claims(found["answer"], found["question"])
+    except Exception:
+        logger.info("Tutor claims check unavailable", exc_info=True)
+        return {"claims": []}
+    try:
+        save_unchecked(user_id, found["row"], claims)
+    except Exception:
+        logger.warning("Tutor claims check could not be saved", exc_info=True)
+    return {"claims": claims}
+
+
+# Per student: the browser polls about once a second while an answer is pending, and students sharing an address
+# must not run each other out of polls. The per-address ceiling is far above that (twenty students polling at once)
+# and only stops one address from sending without end, for example with a made-up token on every request.
+@router.get("/steps", dependencies=[Depends(ai_rate_limit(240, 60))])
+@limiter.limit("1200/minute")
+def tutor_steps(request: Request, session_id: str, authorization: str = Header(default="")):
+    """What the student's running Tutor request is really doing, step by step, oldest first (read by the web
+    app about once a second while /chat is open)."""
+    user_id = get_user_id(authorization)
+    require_uuid(session_id, "session ID")
+    return {"steps": tutor_status.steps_for(user_id, session_id)}
+
+
+# ---- Voice mode's cloud voice (services/tutor_speech.py) ----
+
+VOICE_UNAVAILABLE = {"code": "voice_unavailable", "message": "The Tutor's voice isn't available right now."}
+
+
+class SpeakRequest(BaseModel):
+    """One sentence of the Tutor's latest reply to speak, or the fixed sample for Settings › Tutor."""
+    session_id: Optional[str] = Field(default=None, max_length=36)
+    text: str = Field(default="", max_length=tutor_speech.MAX_CHARS * 2)
+    voice: Optional[str] = Field(default=None, max_length=40)
+    sample: bool = False
+
+
+# Per student, beside a per-address ceiling: each call can spend ElevenLabs characters, and a student behind a shared
+# address (a campus, a phone network) must not use up everyone else's. A reply is a sentence a call, about one every
+# few seconds, so 60 a minute is well above real talking; the ceiling lets a dozen students talk at once from one address.
+@router.post("/speak", dependencies=[Depends(ai_rate_limit(60, 60))])
+@limiter.limit("600/minute")
+def tutor_speak(body: SpeakRequest, request: Request, authorization: str = Header(default="")):
+    """Speak one sentence in the student's chosen voice (ElevenLabs, streamed as mp3). Only words from the latest
+    replies in the student's own Tutor session, or the fixed sample. Charged to the monthly `voice_characters`
+    limit (Free 0: the web app uses the browser's voice) and logged to usage_events as `tutor_voice`.
+    503 voice_unavailable when ElevenLabs isn't set up or can't speak; the web app then uses the browser's voice."""
+    user_id = get_user_id(authorization)
+    if not tutor_speech.api_key():
+        raise HTTPException(status_code=503, detail=VOICE_UNAVAILABLE)
+    text = tutor_speech.SAMPLE_TEXT if body.sample else tutor_speech.spoken_text(body.text)
+    if not text:
+        raise HTTPException(status_code=400, detail="Nothing to say.")
+    if not body.sample:
+        require_uuid(body.session_id or "", "session ID")
+        rows = get_supabase().table("tutor_sessions").select("messages").eq("id", body.session_id) \
+            .eq("user_id", user_id).limit(1).execute().data
+        if not rows:
+            raise HTTPException(status_code=404, detail="Tutor session not found")
+        if not tutor_speech.spoken_from_replies(text, rows[0].get("messages") or []):
+            raise HTTPException(status_code=403, detail="Only the Tutor's own replies can be spoken.")
+    require(user_id, "voice_characters", amount=len(text))
+    try:
+        audio = tutor_speech.open_stream(text, body.voice)
+    except tutor_speech.SpeechUnavailable:
+        raise HTTPException(status_code=503, detail=VOICE_UNAVAILABLE) from None
+    try:
+        record(user_id, "voice_characters", amount=len(text), model=tutor_speech.MODEL)
+    except Exception:
+        audio.close()
+        raise
+    return StreamingResponse(iter(audio), media_type="audio/mpeg", headers={"Cache-Control": "no-store"})

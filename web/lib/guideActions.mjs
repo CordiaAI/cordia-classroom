@@ -13,7 +13,6 @@ export const SUBJECTS = {
   delete: "That guide wasn't deleted",
   deleteNote: "That note wasn't deleted",
   deleteClass: "That class wasn't deleted",
-  undoMove: "That move wasn't undone",
 };
 export const CAUSES = {
   offline: "Classroom couldn't be reached.",
@@ -56,10 +55,9 @@ export function failureMessage(data, subject, { retry = true } = {}) {
 }
 
 // The toast after a move. unsharedFrom: the shared class a shared guide stopped being shared with (the
-// answer's unshared_from). Decided by the owner: the share is tied to the class's course code, so a guide that
-// leaves its class goes private (the new class's share default is not applied), and the toast offers Undo.
+// answer's unshared_from). Policy to confirm: it goes private, the new class's share default is not applied.
 export function movedMessage(className, unsharedFrom) {
-  return `Moved to ${className}${unsharedFrom ? '. Now private.' : ''}`;
+  return `Moved to ${className}${unsharedFrom ? `. No longer shared with ${unsharedFrom}.` : ''}`;
 }
 
 // The no-class bucket has one name everywhere (Library's word; the class page's move menu says it too).
@@ -69,40 +67,57 @@ export const NO_CLASS = 'Miscellaneous';
 export const toastMs = text => (String(text).length > 45 ? 6000 : 2500);
 
 // THE Undo rule, in one place: Undo is never hidden while its window is open. A message (a failure, or a plain
-// confirmation) goes ABOVE the Undo toast and never in its place, so the stack is [message?, Undo?] from the
-// top. A failure wins over a plain confirmation for the one message slot. And the window itself never runs
-// shorter than UNDO_MIN_MS (createUndoQueue clamps its delay to it), so Undo is on screen at least that long.
+// confirmation) goes ABOVE the Undo toast and never in its place. A failure wins over a plain confirmation.
+// And the window itself never runs shorter than UNDO_MIN_MS (createUndoQueue clamps its delay to it), so Undo is on screen at least that long.
 export const UNDO_MIN_MS = 5000;
-// A move that made a guide private has its own Undo (moveUndo: the toast's text); a delete's Undo stays last.
-export function toastStack({ problem = '', toast = '', undoPending = false, undoText = 'Deleted', moveUndo = '' } = {}) {
+// settled: what a newer action just made final (its Undo is gone), named ("Related rates deleted"). It is never
+// hidden: with a failure it stacks between the failure and the Undo ([problem, settled, undo]); a plain
+// confirmation gives way to it. So the stack is [problem?, settled-or-toast?, undo?], at most three lines.
+export function toastStack({ problem = '', settled = '', toast = '', undoPending = false, undoText = 'Deleted' } = {}) {
   const stack = [];
-  const message = problem || toast;
-  if (message) stack.push({ kind: problem ? 'problem' : 'note', text: message });
-  if (moveUndo) stack.push({ kind: 'undo-move', text: moveUndo });
+  if (problem) stack.push({ kind: 'problem', text: problem });
+  const note = settled || (problem ? '' : toast);
+  if (note) stack.push({ kind: 'note', text: note });
   if (undoPending) stack.push({ kind: 'undo', text: undoText });
   return stack;
 }
 
-// How long the Undo of a move stays (never under UNDO_MIN_MS; the text is a sentence, so a little longer).
-export const MOVE_UNDO_MS = Math.max(6000, UNDO_MIN_MS);
+// Every Undo names what it undoes, and so does the line that says an earlier one became final.
+const named = title => { const plain = String(title || '').replace(/\s+/g, ' ').trim() || 'Untitled'; return plain.length > 40 ? `${plain.slice(0, 39).trimEnd()}…` : plain; };
+export const undoLine = (title, verb = 'deleted') => `${named(title)} ${verb}`;
+
+// A "became final" line stays at least this long (longer when it is long to read, toastMs).
+export const SETTLED_MS = 4000;
+export const settledMs = text => Math.max(SETTLED_MS, toastMs(text));
+
+// The line for what newer actions made final while it was showing: [{ title, verb }] in order. Neighbours with the
+// same verb share it ("One and Two deleted", "One, Two and Three deleted"); a change of verb starts a new sentence.
+export function settledLine(entries = []) {
+  const groups = [];
+  for (const { title, verb = 'deleted' } of entries) {
+    const last = groups.at(-1);
+    if (last && last.verb === verb) last.titles.push(named(title));
+    else groups.push({ verb, titles: [named(title)] });
+  }
+  const list = titles => (titles.length < 2 ? titles[0] : `${titles.slice(0, -1).join(', ')} and ${titles.at(-1)}`);
+  return groups.map(group => `${list(group.titles)} ${group.verb}`).join('. ');
+}
 
 // request(path, options) resolves like apiFetch with reportFailure and withStatus: the body and its
 // httpStatus, or { failed, detail } when there was no answer (or null when signed out).
-export async function moveGuide(request, id, folderId, { restoreShare = false, subject = SUBJECTS.move } = {}) {
+export async function moveGuide(request, id, folderId) {
   const target = folderId || null;
-  const data = await request(`/guides/${encodeURIComponent(id)}/move`, { method: 'PATCH', body: JSON.stringify({ folder_id: target, ...(restoreShare ? { restore_share: true } : {}) }) });
+  const data = await request(`/guides/${encodeURIComponent(id)}/move`, { method: 'PATCH', body: JSON.stringify({ folder_id: target }) });
   const status = Number(data?.httpStatus) || 0;
   // Only the server's own "updated, and to here" counts: an empty or odd body is not a move.
   if (done(status) && data?.updated === true && (data.folder_id || null) === target) {
-    const moved = { ok: true, folderId: target, unsharedFrom: typeof data.unshared_from === 'string' ? data.unshared_from : '' };
-    if (!restoreShare) return moved;
-    return { ...moved, shareRestored: data.share_restored === true, leftClass: typeof data.left_class === 'string' ? data.left_class : '' };
+    return { ok: true, folderId: target, unsharedFrom: typeof data.unshared_from === 'string' ? data.unshared_from : '' };
   }
   const folderMissing = status === 404 && /folder|class/i.test(String(data?.detail || ''));
   const gone = status === 404 && !folderMissing;
   return {
     ok: false, gone, folderMissing,
-    message: folderMissing ? `${subject} because that class no longer exists.` : gone ? `${subject} because it no longer exists.` : failureMessage(data, subject),
+    message: folderMissing ? `${SUBJECTS.move} because that class no longer exists.` : gone ? `${SUBJECTS.move} because it no longer exists.` : failureMessage(data, SUBJECTS.move),
   };
 }
 
@@ -113,22 +128,6 @@ export async function moveAndReport(move, { id, folderId, className }) {
   const result = await move(id, folderId);
   if (!result.ok) return { ok: false, message: result.message, reload: Boolean(result.gone || result.folderMissing) };
   return { ok: true, folderId: result.folderId, message: movedMessage(className, result.unsharedFrom), unsharedFrom: result.unsharedFrom };
-}
-
-// What a page offers after a move made a guide private: the toast's text, and what Undo needs to put it back.
-// from: the class (folder id, or null) the guide was in; unsharedFrom: the class it was shared with.
-export const moveUndoOffer = ({ id, from, unsharedFrom, text }) => ({ id, from: from || null, unsharedFrom, text });
-
-// Undo that move: the guide goes back to its class and is shared with it again, exactly as before. The server
-// only shares it if the student is still in the class; the message says which of the two happened.
-export async function undoMove(request, offer) {
-  const result = await moveGuide(request, offer.id, offer.from, { restoreShare: true, subject: SUBJECTS.undoMove });
-  if (!result.ok) return result;
-  const label = offer.unsharedFrom;
-  const message = result.shareRestored ? `Moved back. Shared with ${label} again.`
-    : result.leftClass ? `Moved back. Sharing couldn't be restored because you're no longer in ${result.leftClass}.`
-      : "Moved back. Sharing couldn't be restored.";
-  return { ...result, message };
 }
 
 // One delete. A 404 means it is already gone (another tab, a second try after the first answer was

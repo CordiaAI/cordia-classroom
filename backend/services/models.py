@@ -104,6 +104,11 @@ FEATURES = {
     "retain_why": CallSpec(LIGHT, 250),
     "retain_remember": CallSpec(LIGHT, 200),
     "tutor_memory": CallSpec(LIGHT, 300),  # durable study facts a student shared in a Tutor chat
+    "tutor_status": CallSpec(LIGHT, 80),  # 3 or 4 lines shown while the Tutor works (never counted toward limits)
+    # After a general answer (no material selected): the specific claims in it that the student's material doesn't
+    # support, for the "unchecked" line (never counted toward limits). A Tutor reply that calls one of its tools
+    # (build_guide, practice) is logged as tutor_tool_<name> instead of its own feature (services.llm_calls.chat).
+    "tutor_claims_check": CallSpec(LIGHT, 400),
     "practice_classify": CallSpec(LIGHT, 100),
     "quiz_distractors": CallSpec(LIGHT, 4096),
     "quiz_distractors_fix": CallSpec(LIGHT, 2048),

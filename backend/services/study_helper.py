@@ -62,42 +62,11 @@ ASKS_FOR_HELP = re.compile(
     r"(?:can|could|will|would)\s++(?:we|you)\s++(?:please\s++)?(?:study|prep|prepare|review|revise|cram|get\s++ready))\b",
     re.IGNORECASE,
 )
-# "Learn" as the product, asked for in so many words. A closed grammar the whole sentence has to match:
-# "make a Learn for it", "set up Learn for my exam", "can you build a learn set?", "start a Learn round on
-# chapter 4", "Learn for this". Anything it doesn't list ("how do I make a Learn set?", "make a Learn set
-# or a quiz, which is better?", "things to learn for the quiz", "don't make a Learn set yet") is a question
-# for the Tutor to answer.
-# Linear time (security review): each space run is taken whole (\s++), since every part after one starts with
-# a word; the lead words are taken whole too (*+: none of them starts the request itself, and "please" works
-# from either side); the material is at most 60 characters, so it is the only part that can try more than
-# one length, and the trailers and the end anchor never give anything back. split_learn_request also
-# collapses whitespace and skips sentences longer than MAX_REQUEST_LENGTH before matching.
+# A polite request ("can you open my Biology class?"), which routers/chat.py still treats as a request, not a question.
+# Linear time (security review): each space run is taken whole (\s++) and the lead words too (*+).
 _LEAD = r"(?:(?:ok(?:ay)?|alright|great|cool|sure|yes|yeah|yep|so|and|now|then|please|thanks|hey|hi)[,!.]?\s++)*+"
 _POLITE = r"(?:can|could|would|will)\s++(?:you|we)\s++(?:please\s++)?"
-_ASK = (rf"(?:please\s++|{_POLITE}|let'?s\s++|i\s++(?:want|need)\s++(?:you\s++)?to\s++|i'?d\s++like\s++(?:you\s++)?to\s++|"
-        r"go\s++ahead\s++and\s++)?")
-_SET = r"(?:(?:a|an|the|my|that|this)\s++(?:new\s++|quick\s++|short\s++)?learn(?:\s++(?:set|session|round|mode))?|learn\s++(?:set|session|round|mode))"
-_THING = (rf"(?:(?:make|create|build|generate|set\s*+up|start|open|run|do|launch|begin)\s++(?:me\s++|us\s++)?{_SET}|"
-          r"(?:open|start|run|set\s*+up|launch)\s++learn(?=\s++(?:for|on|from|with)\b))")
-# What the set is for: up to 60 characters without "or", and never "…and make flashcards": another tool
-# asked for by name in the same sentence makes it not a Learn request, so that tool gets the turn.
-_MATERIAL = r"(?:(?!\bor\b|\band\s++(?:make|create|build|generate|draw|give)\b)[^?!.;,]){1,60}?"
-_TAIL = (rf"(?:\s++(?:for|on|from|with|about|of|out\s++of|using)\s++{_MATERIAL})?"
-         r"(?:,?\s++(?:now|please|for\s++me|thanks|then))*+")
-LEARN_REQUEST = re.compile(
-    rf"^\s*+{_LEAD}(?:(?:{_ASK}{_THING}|i\s++(?:want|need)\s++{_SET}|i'?d\s++like\s++{_SET}){_TAIL}"
-    r"|learn\s++for\s++(?:it|this|that)(?:,?\s++please)?)\s*+[.!?]*+\s*+$",
-    re.IGNORECASE,
-)
 POLITE_START = re.compile(rf"^\s*+{_LEAD}{_POLITE}", re.IGNORECASE)
-MAX_REQUEST_LENGTH = 300  # a sentence longer than this is never a request for Learn; the Tutor answers it
-# Learn named as the product: "Learn" capitalized, "a learn set/session/round", or "open/start/make … learn".
-# Text that names it without asking for it in the grammar above is a question about Learn, for the Tutor.
-NAMES_LEARN = re.compile(r"(?<![\w-])Learn(?![\w-])|(?i:\blearn\s++(?:sets?|sessions?|rounds?|mode)\b"
-                         r"|\b(?:open|start|launch|run|set\s*+up|make|build|create|generate|begin|do)\s++"
-                         r"(?:(?:a|an|the|my|me|us|this|that|new|quick|short)\s++){0,3}learn\b)")
-# A second tool asked for after the Learn request ("…and make flashcards too"): that tool gets the turn.
-ANOTHER_TOOL = re.compile(r"\band\s++(?:also\s++)?(?:make|create|build|generate|draw|give)\b", re.IGNORECASE)
 
 
 # Someone else getting ready ("help a patient prepare for a pelvic exam", "the client studies for the
@@ -136,35 +105,6 @@ def asks_to_study_for_test(text: str) -> bool:
             continue
         return True
     return False
-
-
-def split_learn_request(text: str) -> tuple[Optional[str], str]:
-    """(form, rest): form is "do" for an imperative ("make a Learn for it"), "ask" for a polite question
-    ("can you make a Learn set?"), None when the student didn't ask for Learn; rest is the other sentences.
-    A bare question ("Make a Learn set?") isn't a request, and neither is one followed by a question
-    ("Can you make a Learn set? Or is that only for guides?")."""
-    sentences = [sentence for sentence in re.split(r"(?<=[.?!;]) ", _one_line(text)) if sentence]
-    asked = [len(sentence) <= MAX_REQUEST_LENGTH and bool(LEARN_REQUEST.match(sentence))
-             and (not sentence.endswith("?") or bool(POLITE_START.match(sentence)))
-             for sentence in sentences]
-    if not any(asked):
-        return None, text or ""
-    last = max(index for index, hit in enumerate(asked) if hit)
-    if any(sentence.rstrip().endswith("?") for sentence in sentences[last + 1:]):
-        return None, text or ""
-    matched = [sentence for sentence, hit in zip(sentences, asked) if hit]
-    form = "ask" if any(POLITE_START.match(sentence) or sentence.rstrip().endswith("?") for sentence in matched) else "do"
-    return form, " ".join(sentence for sentence, hit in zip(sentences, asked) if not hit)
-
-
-def asks_for_learn(text: str) -> bool:
-    return split_learn_request(text)[0] is not None
-
-
-def asks_about_learn(text: str) -> bool:
-    """Learn named but not asked for ("can a Learn set include my flashcards?", "please don't open Learn yet",
-    "make a Learn set or a quiz, which is better?"): a question the Tutor answers itself."""
-    return bool(NAMES_LEARN.search(_one_line(text))) and not asks_for_learn(text)
 
 
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
@@ -299,10 +239,10 @@ def learn_href(guide_id: str, when: Optional[date] = None, today: Optional[date]
 
 
 def build_offer(material_title: str) -> tuple[str, dict]:
-    """The offer to build a Learn set from the selected material, and its button. The button's prompt is an
-    imperative, so pressing it builds; a question alone never does (routers/chat._make_learn)."""
+    """The offer to build a Learn set from the selected material, and its button. The button sends its prompt with
+    the build_guide tool named (ChatRequest.tool), so pressing it runs the tool without asking the model."""
     return (f"I'll turn {material_title} into a Learn set first, then you can start a short check-in quiz.",
-            {"kind": "build", "label": "Build the Learn set", "prompt": "Make a Learn for it"})
+            {"kind": "build", "label": "Build the Learn set", "prompt": "Build the Learn set", "tool": "build_guide"})
 
 
 def plan_reply(*, today: date, when: Optional[date], guide: Optional[dict], exam: Optional[dict],

@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CAUSES, MOVE_UNDO_MS, NEXT_STEP, NO_CLASS, SUBJECTS, UNDO_MIN_MS, createLocalChanges, createUndoQueue, deleteItem, failureMessage, moveAndReport, moveGuide, moveUndoOffer, movedMessage, pathsOf, removeClass, toastMs, toastStack, undoMove } from '../lib/guideActions.mjs';
+import { CAUSES, NEXT_STEP, NO_CLASS, SETTLED_MS, SUBJECTS, UNDO_MIN_MS, settledLine, settledMs, undoLine, createLocalChanges, createUndoQueue, deleteItem, failureMessage, moveAndReport, moveGuide, movedMessage, pathsOf, removeClass, toastMs, toastStack } from '../lib/guideActions.mjs';
 import { createChatStore } from '../lib/chatStore.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -24,8 +24,6 @@ function server() {
     notes: [{ id: 'n1', folder_id: null }],
     folders: [{ id: MGT, class_id: 'c-mgt' }, { id: FILM, class_id: null }],
     sharedWith: {}, // guide id -> the shared class it is shared with
-    unsharedWas: {}, // guide id -> the class a move made it private from (what Undo puts back)
-    leftClasses: [], // shared classes the student is no longer in
     down: null, // 'network' | 'timeout': no answer at all
     fail: {}, // 'METHOD path' -> [status, detail]
   };
@@ -40,21 +38,13 @@ function server() {
     if ((match = path.match(/^\/guides\/([^/]+)\/move$/))) {
       const guide = state.guides.find(item => item.id === match[1]);
       if (!guide) return status(404, 'Guide not found');
-      const { folder_id: target, restore_share: restore } = JSON.parse(options.body);
+      const { folder_id: target } = JSON.parse(options.body);
       if (target && !state.folders.some(folder => folder.id === target)) return status(404, 'Folder not found');
       const was = guide.folder_id;
       guide.folder_id = target;
-      // routers/guides.py: an Undo (restore_share) shares it with the class again, only if the student is still in it.
-      if (restore) {
-        const lost = state.unsharedWas[guide.id];
-        if (!lost) return ok({ updated: true, folder_id: target, share_restored: false });
-        if (state.leftClasses.includes(lost)) return ok({ updated: true, folder_id: target, share_restored: false, left_class: lost });
-        state.sharedWith[guide.id] = lost; delete state.unsharedWas[guide.id];
-        return ok({ updated: true, folder_id: target, share_restored: true });
-      }
       // routers/guides.py: a guide shared with a class goes private when it leaves that class.
       const unshared = state.sharedWith[guide.id] && was !== target ? state.sharedWith[guide.id] : null;
-      if (unshared) { delete state.sharedWith[guide.id]; state.unsharedWas[guide.id] = unshared; }
+      if (unshared) delete state.sharedWith[guide.id];
       return ok({ updated: true, folder_id: target, ...(unshared ? { unshared_from: unshared } : {}) });
     }
     if ((match = path.match(/^\/guides\/([^/]+)$/)) && method === 'DELETE') {
@@ -133,66 +123,17 @@ test('a class deleted in another tab, or a guide already gone, is told apart', a
   assert.deepEqual([noGuide.ok, noGuide.gone, noGuide.folderMissing, noGuide.message], [false, true, false, "That guide wasn't moved because it no longer exists."]);
 });
 
-test('a guide shared with its old class: the move says it is now private, and says nothing otherwise', async () => {
+test('a guide shared with its old class: the move says it is no longer shared, and says nothing otherwise', async () => {
   const api = server();
   api.sharedWith.g1 = 'MGT 300';
   const moved = await moveGuide(api.request, 'g1', FILM);
   assert.deepEqual(moved, { ok: true, folderId: FILM, unsharedFrom: 'MGT 300' });
-  assert.equal(movedMessage('FILM 201', moved.unsharedFrom), 'Moved to FILM 201. Now private.');
+  assert.equal(movedMessage('FILM 201', moved.unsharedFrom), 'Moved to FILM 201. No longer shared with MGT 300.');
   const plain = await moveGuide(api.request, 'g2', FILM);
   assert.equal(plain.unsharedFrom, '');
   assert.equal(movedMessage('FILM 201', plain.unsharedFrom), 'Moved to FILM 201');
   // The message is long enough to need time to read.
-  assert.ok(toastMs(movedMessage('FILM 201', 'MGT 300')) < toastMs('x'.repeat(46)));
-});
-
-// Undo of a move that made a guide private (feedback F3): back in its class AND shared with it again.
-test('Undo puts a private-by-move guide back in its class and shares it with the class again', async () => {
-  const api = server();
-  api.sharedWith.g1 = 'MGT 300';
-  const moved = await moveGuide(api.request, 'g1', FILM);
-  const offer = moveUndoOffer({ id: 'g1', from: MGT, unsharedFrom: moved.unsharedFrom, text: movedMessage('FILM 201', moved.unsharedFrom) });
-  assert.deepEqual(api.sharedWith, {});
-  const undone = await undoMove(api.request, offer);
-  assert.deepEqual([undone.ok, undone.folderId, undone.shareRestored, undone.message], [true, MGT, true, 'Moved back. Shared with MGT 300 again.']);
-  assert.equal(api.guides[0].folder_id, MGT);
-  assert.deepEqual(api.sharedWith, { g1: 'MGT 300' });
-  assert.deepEqual(api.calls.at(-1), 'PATCH /guides/g1/move');
-});
-
-test('Undo after the student left the class moves the guide back and says sharing could not be restored', async () => {
-  const api = server();
-  api.sharedWith.g1 = 'MGT 300';
-  const moved = await moveGuide(api.request, 'g1', FILM);
-  api.leftClasses.push('MGT 300');
-  const undone = await undoMove(api.request, moveUndoOffer({ id: 'g1', from: MGT, unsharedFrom: moved.unsharedFrom, text: '' }));
-  assert.deepEqual([undone.ok, undone.shareRestored, undone.message], [true, false, "Moved back. Sharing couldn't be restored because you're no longer in MGT 300."]);
-  assert.equal(api.guides[0].folder_id, MGT);
-  assert.deepEqual(api.sharedWith, {});
-});
-
-test('Undo that cannot happen says why: the guide or the class is gone, or Classroom did not answer', async () => {
-  const api = server();
-  api.sharedWith.g1 = 'MGT 300';
-  const moved = await moveGuide(api.request, 'g1', FILM);
-  const offer = moveUndoOffer({ id: 'g1', from: MGT, unsharedFrom: moved.unsharedFrom, text: '' });
-  api.down = 'network';
-  assert.equal((await undoMove(api.request, offer)).message, "That move wasn't undone: Classroom couldn't be reached. Try again.");
-  api.down = null;
-  api.folders.splice(0, 1);
-  const noClass = await undoMove(api.request, offer);
-  assert.deepEqual([noClass.ok, noClass.folderMissing, noClass.message], [false, true, "That move wasn't undone because that class no longer exists."]);
-  api.guides.splice(0, 1);
-  const noGuide = await undoMove(api.request, { ...offer, from: null });
-  assert.deepEqual([noGuide.ok, noGuide.gone, noGuide.message], [false, true, "That move wasn't undone because it no longer exists."]);
-});
-
-test('an ordinary move never asks for sharing back', async () => {
-  const api = server();
-  const sent = [];
-  const request = (path, options) => { sent.push(JSON.parse(options.body)); return api.request(path, options); };
-  await moveGuide(request, 'g1', FILM);
-  assert.deepEqual(sent, [{ folder_id: FILM }]);
+  assert.ok(toastMs(movedMessage('FILM 201', 'MGT 300')) > toastMs('Moved to FILM 201'));
 });
 
 // What a page does with a move: this runs the handler the class page, Library and the guide page share.
@@ -209,7 +150,7 @@ test('the page handler for a move: asks once, says where it went, and reports ev
   const unfiled = await moveAndReport(move, { id: 'g1', folderId: null, className: NO_CLASS });
   assert.equal(unfiled.message, 'Moved to Miscellaneous');
   api.sharedWith.g2 = 'MGT 300';
-  assert.equal((await moveAndReport(move, { id: 'g2', folderId: FILM, className: 'FILM 201' })).message, 'Moved to FILM 201. Now private.');
+  assert.equal((await moveAndReport(move, { id: 'g2', folderId: FILM, className: 'FILM 201' })).message, 'Moved to FILM 201. No longer shared with MGT 300.');
   // Failures: a message, and a reload only when what the page lists is out of date.
   api.down = 'network';
   const offline = await moveAndReport(move, { id: 'g1', folderId: MGT, className: 'MGT 300' });
@@ -356,12 +297,7 @@ test('the Undo rule: a failure message stacks above Undo, and Undo shows for its
         const stack = toastStack({ problem, toast, undoPending });
         assert.equal(stack.some(item => item.kind === 'undo'), undoPending, 'Undo shows exactly while its window is open');
         if (undoPending) assert.equal(stack.at(-1).kind, 'undo', 'and sits last, so a message appears above it and never moves it');
-        assert.ok(stack.length <= 2, 'at most a message and Undo');
-        // The Undo of a move that made a guide private is held to the same rule: it shows, under any message.
-        const withMove = toastStack({ problem, toast, undoPending, moveUndo: 'Moved to FILM 201. Now private.' });
-        assert.equal(withMove.filter(item => item.kind === 'undo-move').length, 1);
-        assert.equal(withMove.at(-1).kind, undoPending ? 'undo' : 'undo-move', 'the delete Undo stays last; the move Undo is never hidden');
-        if (problem) assert.equal(withMove[0].text, problem);
+        assert.ok(stack.length <= 2, 'without a became-final line: at most a message and Undo');
         if (problem) assert.equal(stack[0].text, problem, 'a failure wins the one message slot over a plain confirmation');
       }
     }
@@ -416,28 +352,6 @@ test('the Undo rule: a failure message stacks above Undo, and Undo shows for its
   assert.ok(UNDO_MIN_MS >= 5000);
 });
 
-test('the Undo of a move is on screen at least as long as any Undo (5 seconds), and nothing else clears it', () => {
-  assert.ok(MOVE_UNDO_MS >= UNDO_MIN_MS && MOVE_UNDO_MS >= 5000);
-  const hook = read('lib/moveUndo.js');
-  assert.match(hook, /setTimeout\(\(\) => setOffered\(null\), MOVE_UNDO_MS\)/);
-  assert.equal((hook.match(/setOffered\(null\)/g) || []).length, 3, 'cleared only by its own timer, by Undo, or by clear()');
-});
-
-test('Library, the class page and the guide page all offer Undo for a move that made a guide private', () => {
-  for (const [name, page] of [['Library', 'pages/library.js'], ['class page', 'pages/folder/[id].js'], ['guide page', 'pages/guide/[id].js']]) {
-    const source = read(page);
-    assert.match(source, /const moveUndo = useMoveUndo\(\)/, `${name} owns the move Undo`);
-    assert.match(source, /moveUndo\.offer\(moveUndoOffer\(\{ id(: item\.id)?, from/, `${name} offers it when unsharedFrom is set`);
-    assert.match(source, /undoMoveGuide\(offer/, `${name} undoes through the one request`);
-    assert.match(source, /moveUndo: moveUndo\.text/, `${name} draws it through toastStack`);
-    assert.match(source, /onUndoMove=\{undoMove\}/, `${name} has the Undo button`);
-  }
-  // The Tutor keeps its text reply ("No longer shared with Y.", backend/routers/chat.py) and has no Undo in chat.
-  for (const file of ['components/AIChatWidget.js', 'lib/aiChat.js']) {
-    try { assert.doesNotMatch(read(file), /moveUndo|undoMoveGuide/); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-  }
-});
-
 test('the Undo window can not be made shorter than 5 seconds', () => {
   const { queue, timers } = undoRig(server(), 800);
   queue.remove({ id: 'g1', title: 'One' });
@@ -480,10 +394,13 @@ test('the toasts use the one stack: a message never sits where Undo is, and a ph
 
 test('the class page and Library call the no-class place by one name', () => {
   assert.equal(NO_CLASS, 'Miscellaneous');
-  const folder = read('pages/folder/[id].js');
+  // The class page lives in components/ClassPageLegacy.js and components/ClassProject.js (pages/folder/[id].js picks one).
+  const folder = read('components/ClassPageLegacy.js');
+  const project = read('components/ClassProject.js');
   const library = read('pages/library.js');
   assert.doesNotMatch(folder, /Unfiled/);
   assert.match(folder, /label: NO_CLASS, onSelect: \(\) => moveItem\(item, null\)/);
+  assert.match(project, /\{ key: 'none', label: NO_CLASS, onSelect: \(\) => onMove\(null\) \}/);
   assert.match(library, /const MISC = NO_CLASS;/);
 });
 
@@ -541,7 +458,11 @@ test('Library: a failed move shows its message; a deleted row leaves the lists; 
   assert.match(library, /if \(mine !== loadSeq\.current\) return;/);
   assert.match(library, /setGuides\(local\.current\.apply\(guidesData\.guides\)\)/);
   // Every message goes through the one stack rule: it stacks above the Undo toast and never replaces it.
-  assert.match(library, /<ToastStack stack=\{toastStack\(\{ problem, toast, undoPending: Boolean\(pending\), moveUndo: moveUndo\.text \}\)\} onUndo=\{undo\} onUndoMove=\{undoMove\} \/>/);
+  assert.match(library, /<ToastStack stack=\{toastStack\(\{ problem, settled, toast, undoPending: Boolean\(pending\), undoText: pending \? undoLine\(pending\.title\) : '' \}\)\} onUndo=\{undo\} \/>/);
+  // Delete from a row: a waiting delete is sent and named once done; focus goes to Undo, then to the row after.
+  assert.match(library, /const sent = remove\(\{ \.\.\.payload, row: key, next \}\);\s*if \(earlier && sent\) sent\.then\(result => \{ if \(result\?\.ok\) settle\(earlier\.title, 'deleted'\); \}\);\s*focusSoon\(\(\) => document\.querySelector\('\.library \[data-toast="undo"\] button'\)/);
+  assert.match(library, /onUndo: item => \{ if \(!item\) return; undone\.current = true; focusSoon\(\(\) => rowFocus\(item\.row\)\); \}/);
+  assert.doesNotMatch(library, /onSelect: \(\) => remove\(/, 'every row delete goes through deleteRow');
   assert.doesNotMatch(library, /className="c-toast"/, 'Library draws no toast of its own, so nothing can sit where Undo is');
   assert.doesNotMatch(library, /setToast\(''\)\s*;?\s*return queueRemove/);
   assert.doesNotMatch(library, /apiFetch\('\/guides\/' \+ item\.id \+ '\/move'/);
@@ -549,12 +470,26 @@ test('Library: a failed move shows its message; a deleted row leaves the lists; 
 });
 
 test("a class's page, a guide's page and the Tutor go through the same move and delete", () => {
-  const folder = read('pages/folder/[id].js');
+  // The class page today (components/ClassPageLegacy.js, shown with the new shell off and on phones;
+  // pages/folder/[id].js picks it or components/ClassProject.js).
+  const folder = read('components/ClassPageLegacy.js');
   // The handler must not share a name with the import it calls (it crashed every move from this page).
   assert.match(folder, /async function moveItem\(item, folderId\)/);
   assert.doesNotMatch(folder, /function moveGuide\b/);
   assert.match(folder, /moveAndReport\(moveGuide,/);
-  assert.match(folder, /const result = await removeClass\(folder\);[\s\S]*?if \(result\.partial\) \{ carryNotice\(result\.message\); router\.push\('\/library'\); return; \}\s*if \(!result\.ok\) \{ setToast\(result\.message\); return; \}\s*router\.push\('\/library'\)/);
+  assert.match(folder, /const result = await removeClass\(folder\);[\s\S]*?if \(result\.partial\) \{ carryNotice\(result\.message\); router\.push\('\/library'\); return; \}\s*if \(!result\.ok\) \{ setProblem\(result\.message\); return; \}\s*router\.push\('\/library'\)/);
+  // Both class pages draw their toasts through the one stack rule (toastStack), never a toast of their own.
+  assert.match(folder, /<ToastStack stack=\{toastStack\(\{ problem, toast \}\)\}/);
+  assert.match(folder, /if \(!result\.ok\) \{ setProblem\(result\.message\); if \(result\.reload\) loadData\(\); return; \}/);
+  assert.doesNotMatch(folder, /className="c-toast"/);
+  // The class page in the new shell (components/ClassProject.js, T7) goes through the same helpers.
+  const project = read('components/ClassProject.js');
+  assert.doesNotMatch(project, /function moveGuide\b/);
+  assert.match(project, /moveAndReport\(\(guideId, folderId\) => moveGuide\(guideId, folderId, \{ source: 'class' \}\)/);
+  assert.match(project, /const result = await removeClass\(\{ \.\.\.folder, name \}, \{ source: 'class' \}\);/);
+  assert.match(project, /useUndoDelete\(\{\s*source: 'class',/);
+  assert.match(project, /<ToastStack stack=\{toastStack\(\{ problem, settled, toast, undoPending: Boolean\(pending \|\| doneUndo\)/);
+  assert.doesNotMatch(project, /className="c-toast"/, 'the class page draws no toast of its own, so nothing can sit where Undo is');
   const guide = read('pages/guide/[id].js');
   assert.match(guide, /const result = await moveGuide\(id, folderId\)/);
   assert.match(guide, /\} else setToast\(result\.message\);/);
@@ -563,7 +498,7 @@ test("a class's page, a guide's page and the Tutor go through the same move and 
   assert.match(tutor, /const done = await deleteGuide\(confirm\.guide_id\);\s*if \(!done\.ok\)/);
   assert.match(tutor, /if \(data\?\.action === 'organized_material'\) guidesReorganized\(\)/);
   assert.match(tutor, /window\.addEventListener\(GUIDES_ORGANIZED, onOrganized\)/);
-  for (const [name, text] of [['library', read('pages/library.js')], ['folder', folder], ['guide', guide], ['tutor', tutor]]) {
+  for (const [name, text] of [['library', read('pages/library.js')], ['folder', folder], ['class', project], ['guide', guide], ['tutor', tutor]]) {
     assert.doesNotMatch(text, /\/move', \{ method: 'PATCH'/, `${name} sends no move of its own`);
   }
 });
@@ -573,4 +508,28 @@ test('the delete and move requests report failures (reportFailure) and their sta
   assert.match(wiring, /apiFetch\(path, \{ \.\.\.options, reportFailure: true, withStatus: true \}\)/);
   assert.match(wiring, /guidesChanged\(\);/);
   assert.match(read('lib/undoDelete.js'), /send: sendDelete/);
+});
+
+test('every Undo names its item, and the line for what a newer action made final names it too', () => {
+  assert.equal(undoLine('3.9 Related rates'), '3.9 Related rates deleted');
+  assert.equal(undoLine('Homework 10', 'marked done'), 'Homework 10 marked done');
+  assert.equal(undoLine(''), 'Untitled deleted');
+  assert.equal(undoLine('x'.repeat(60)), `${'x'.repeat(39)}… deleted`);
+  assert.equal(settledLine([{ title: 'One' }]), 'One deleted');
+  assert.equal(settledLine([{ title: 'One' }, { title: 'Two' }]), 'One and Two deleted');
+  assert.equal(settledLine([{ title: 'One' }, { title: 'Two' }, { title: 'Three' }]), 'One, Two and Three deleted');
+  assert.equal(settledLine([{ title: 'Quiz 8', verb: 'marked done' }, { title: 'One' }]), 'Quiz 8 marked done. One deleted');
+  assert.equal(settledLine([]), '');
+  // It stays at least 4 seconds, longer when it is long to read.
+  assert.ok(SETTLED_MS >= 4000);
+  assert.equal(settledMs('One deleted'), SETTLED_MS);
+  assert.equal(settledMs('x'.repeat(60)), 6000);
+  // In the stack it sits above the Undo and outranks a plain confirmation.
+  const kinds = stack => stack.map(item => [item.kind, item.text]);
+  assert.deepEqual(kinds(toastStack({ settled: 'One deleted', toast: 'Moved to FILM 201', undoPending: true, undoText: 'Two deleted' })), [['note', 'One deleted'], ['undo', 'Two deleted']]);
+  // A failure never hides it: failure, then the line, then the Undo, all at once.
+  assert.deepEqual(kinds(toastStack({ problem: 'It failed.', settled: 'One deleted', undoPending: true, undoText: 'Two deleted' })), [['problem', 'It failed.'], ['note', 'One deleted'], ['undo', 'Two deleted']]);
+  assert.deepEqual(kinds(toastStack({ problem: 'It failed.', settled: 'One deleted' })), [['problem', 'It failed.'], ['note', 'One deleted']]);
+  // A plain confirmation still gives way to a failure.
+  assert.deepEqual(kinds(toastStack({ problem: 'It failed.', toast: 'Moved to FILM 201', undoPending: true, undoText: 'Two deleted' })), [['problem', 'It failed.'], ['undo', 'Two deleted']]);
 });

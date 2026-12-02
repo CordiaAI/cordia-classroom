@@ -283,6 +283,28 @@ async function install(context, state) {
     if (path.startsWith('/stats/')) return json({ ok: true });
     if (path === '/onboarding' && method === 'GET') return json(state.onboarding);
     if (path === '/onboarding' && method === 'PUT') { state.onboarding = { step: body.step, completed: body.step === 'done' }; return json(state.onboarding); }
+    // Feature announcements (backend /onboarding/features): the account is nursing when it has nursing material,
+    // so NCLEX shows in Rail › More tools (lib/shellTools.mjs moreTools); the rule itself is the app's.
+    if (path === '/onboarding/features') return json({ stored: false, features: {}, account: { plan: state.plan || 'free', nursing: state.guides.some(g => g.domain === 'nursing') } });
+    // Who can see a guide (backend PATCH /guides/{id}/visibility): Public or Link asks for the honor code first (the
+    // Agree and publish sheet) until it is agreed; then the change is kept.
+    if ((m = path.match(/^\/guides\/([^/]+)\/visibility$/)) && method === 'PATCH') {
+      const g = state.guides.find(item => item.id === m[1]);
+      if (['public', 'link'].includes(body.visibility) && !body.honor_code && !state.honorAgreed) return route.fulfill({ status: 403, json: { detail: 'honor_code_required' } });
+      if (g) Object.assign(g, { visibility: body.visibility || g.visibility || 'private' });
+      return json({ id: m[1], visibility: g?.visibility || body.visibility || 'private', attribution: body.attribution || 'named', review_status: 'ok' });
+    }
+    // NCLEX's score (backend /nclex/{id}/submit): counted from the answers sent.
+    if ((m = path.match(/^\/nclex\/([^/]+)\/submit$/))) {
+      const answers = Array.isArray(body.answers) ? body.answers : [];
+      const correct = answers.filter(item => item && item.is_correct).length;
+      return json({ score: answers.length ? Math.round((correct / answers.length) * 100) : 0, correct, total: answers.length });
+    }
+    // NCLEX questions for a nursing guide (backend /nclex/{id}/generate): one multiple choice, one select-all.
+    if ((m = path.match(/^\/nclex\/([^/]+)\/generate$/))) return json({ questions: [
+      { type: 'mcq', stem: 'A client taking digoxin has a heart rate of 52. What should the nurse do first?', options: ['Hold the dose and notify the provider', 'Give the dose as ordered', 'Give half the dose', 'Recheck in four hours'], correct_indices: [0], rationale: 'A rate under 60 is a reason to hold digoxin and report it.' },
+      { type: 'sata', stem: 'Which findings suggest digoxin toxicity? Select all that apply.', options: ['Nausea', 'Yellow-green vision', 'Bradycardia', 'Hypertension'], correct_indices: [0, 1, 2], rationale: 'GI upset, visual changes and a slow rate are classic signs.' },
+    ] });
     if (path === '/onboarding/checklist') return json({ extension_guide: false, learn_your_way: false, practice: false, smartnote: false });
     if (path === '/smart_notes' && method === 'GET') return json({ notes: state.notes });
     if (path === '/smart_notes' && method === 'POST') { const n = { id: 'n' + Date.now(), title: body.title, content: '' }; state.notes.unshift(n); return json({ note: n }); }
@@ -402,7 +424,37 @@ async function install(context, state) {
       state.tutor = { ...state.tutor, messages: resumed ? resumed.messages : [], active_guide_id: resumed ? resumed.guide_id : body.guide_id, conversation_version: state.tutor.conversation_version + 1, updated_at: new Date().toISOString() };
       return json(state.tutor);
     }
+    // The Tutor's thinking lines (backend routers/chat.py, T4b). state.statusLines: the lines about the question
+    // ([] = the call failed); state.statusDelay: how long that call takes (ms); state.steps(now): the real steps so
+    // far, by milliseconds since the question was sent. state.statusCalls counts the status requests.
+    // state.limited: both answer 429 "Too many requests" (the per-student limit); state.stepCalls counts the polls.
+    if (state.limited && (path === '/tutor/status' || path === '/tutor/steps')) {
+      state[path === '/tutor/status' ? 'statusCalls' : 'stepCalls'] = (state[path === '/tutor/status' ? 'statusCalls' : 'stepCalls'] || 0) + 1;
+      return route.fulfill({ status: 429, json: { detail: 'Too many requests. Wait a moment and try again.' } });
+    }
+    if (path === '/tutor/status') {
+      state.statusCalls = (state.statusCalls || 0) + 1;
+      if (state.statusDelay) await new Promise(resolve => setTimeout(resolve, state.statusDelay));
+      return json({ lines: state.statusLines || [] });
+    }
+    if (path === '/tutor/steps') state.stepCalls = (state.stepCalls || 0) + 1;
+    if (path === '/tutor/steps') return json({ steps: state.steps ? state.steps(Date.now() - (state.chatStartedAt || Date.now())) : [] });
+    // The "unchecked" line's check after a general answer (backend routers/tutor.py tutor_check_claims): state.claims
+    // after state.claimsDelay ms, kept on the latest message as the server does; state.claimsFail answers 500.
+    // state.claimChecks counts the requests.
+    if (path === '/tutor/check-claims') {
+      state.claimChecks = (state.claimChecks || 0) + 1;
+      if (state.claimsDelay) await new Promise(resolve => setTimeout(resolve, state.claimsDelay));
+      if (state.claimsFail) return route.fulfill({ status: 500, json: { detail: 'Unexpected server error' } });
+      const last = state.tutor.messages.at(-1);
+      const general = last?.role === 'ai' && last.source?.type === 'general' && body.conversation_version === state.tutor.conversation_version;
+      const claims = general ? state.claims || [] : [];
+      if (general) last.unchecked = claims;
+      return json({ claims });
+    }
     if (path === '/chat') {
+      state.chatStartedAt = Date.now();
+      state.chatBodies = [...(state.chatBodies || []), body];
       // A plan limit (state.tutorLimit), or a conversation that moved on in another tab (the version).
       if (state.chatDelay) await new Promise(resolve => setTimeout(resolve, state.chatDelay));
       if (state.tutorLimit) return route.fulfill({ status: 402, json: { detail: { code: 'limit_reached', feature: 'tutor', message: "You've used all 10 Tutor questions on the Free plan this month." } } });
@@ -437,7 +489,8 @@ async function install(context, state) {
     if ((m = path.match(/^\/quiz\/([^/]+)\/submit$/))) return json({ score: 67 });
     if ((m = path.match(/^\/quiz\/([^/]+)\/why$/))) return json({ why_right: 'The guide defines it this way.', why_wrong: 'That option describes a different idea.' });
     if ((m = path.match(/^\/guides\/([^/]+)\/learn-progress$/)) && method === 'PATCH') { state.learn = body; return json({ updated: true }); }
-    if ((m = path.match(/^\/practice\/([^/]+)\/state$/))) return json({ practice: null });
+    // state.practiceStates[guideId]: a guide's saved practice set (backend routers/practice practice_state), else none.
+    if ((m = path.match(/^\/practice\/([^/]+)\/state$/))) return json({ practice: (state.practiceStates || {})[m[1]] || null });
     if (path === '/generate') return json({ study_guide: 'Q1: Where is ATP made?\nA1: In the mitochondria, through cellular respiration.', notes: '- ATP stores energy', flashcards: [{ front: 'ATP', back: 'Energy carrier' }] });
     if (path === '/lectures/usage') return json({ minutes_used: 36, minutes_limit: 120, minutes_left: 84, plan: 'free' });
     if (path === '/lectures/terms') return json({ terms: ['mitochondria', 'ATP'] });
@@ -450,6 +503,8 @@ async function install(context, state) {
     if (path === '/lectures/finish') return json({ title: 'Cell Energy and ATP', transcript: (body.segments || []).map(s => s.text).join(' ') + ' Mitochondria make ATP through respiration.\nATP stores energy.\nCells use ATP for work.' });
     if (path === '/lectures/transcribe-file') return json({ segments: [{ start_ms: 0, text: 'An uploaded lecture about the Krebs cycle and how cells make energy in plain terms.' }] });
     if ((m = path.match(/^\/guides\/([^/]+)\/test-format$/)) && method === 'PATCH') { state.testFormat = body.test_format; return json({ test_format: body.test_format }); }
+    // state.billing: a status of its own (a paid account in tests/qa/tools-in-shell-check.cjs).
+    if (path === '/billing/status' && state.billing) return json(state.billing);
     if (path === '/billing/status') return json({ plan: 'free', features: { guide: { used: 1, limit: 3 }, tutor: { used: 2, limit: 10 }, learn_my_way: { used: 0, limit: 5 }, retain_types: { remaining: 1 } }, trial_available: true });
     if (path === '/learning-style') return json({ enabled: false, style: null });
     if (path === '/explanation-preference') return json({ text: '' });

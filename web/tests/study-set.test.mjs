@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fileNamesOnly, firstGuideClasses, makesStudySetOnOpen, needsStudySet, studySetRequestId, studySetSource } from '../lib/studySet.mjs';
+import { fileNamesOnly, firstGuideClasses, isPracticeSet, makesStudySetOnOpen, needsStudySet, studySetRequestId, studySetSource } from '../lib/studySet.mjs';
 import { examReadiness, nearestExam } from '../lib/examCountdown.mjs';
 import { MASTERED, fingerprint } from '../lib/learnEngine.mjs';
 
@@ -53,4 +53,18 @@ test('first study set: the class with the soonest work is offered first', () => 
   const upcoming = [{ course: 'NUR 300', due_at: '2026-11-04T12:00:00Z' }, { course: 'Renaissance Art', due_at: '2026-11-01T12:00:00Z' }];
   assert.deepEqual(firstGuideClasses(courses, upcoming).map(course => course.id), [1, 3, 2]);
   assert.deepEqual(firstGuideClasses(courses, []).map(course => course.id), [2, 1, 3]);
+});
+
+test('a practice set the Tutor made from a note, file or page never makes a study set on open (review J1)', () => {
+  const notes = 'Mitochondria make energy for the cell through respiration. '.repeat(5);
+  for (const type of ['smartnote', 'file', 'browser']) {
+    // Before the fix its source_type was the material's, so opening it made a study set (a spend) by itself.
+    assert.ok(makesStudySetOnOpen({ id: 'g', study_guide: '', notes, source_type: type }), type);
+  }
+  const practice = { id: 'g', study_guide: '', notes, source_type: 'practice', practice_state: { problems: [] } };
+  assert.equal(isPracticeSet(practice), true);
+  assert.equal(needsStudySet(practice), false);
+  assert.equal(makesStudySetOnOpen(practice), false);
+  // A guide a press built on has its study guide: nothing to make either.
+  assert.equal(needsStudySet({ id: 'p', study_guide: 'Q1: What?\nA1: That.', notes, source_type: 'file' }), false);
 });

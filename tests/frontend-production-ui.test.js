@@ -30,7 +30,8 @@ const authCard = read('web', 'components', 'AuthCard.js');
 const publicPage = read('web', 'components', 'PublicPage.js');
 const guideCreate = read('web', 'lib', 'guideCreate.js');
 const guidePage = read('web', 'pages', 'guide', '[id].js');
-const folderPage = read('web', 'pages', 'folder', '[id].js');
+// The class page: today's page (the switch off, phones) and the redesigned one (pages/folder/[id].js picks).
+const folderPages = [read('web', 'components', 'ClassPageLegacy.js'), read('web', 'components', 'ClassProject.js')];
 const nextConfig = read('web', 'next.config.js');
 const retainPage = read('web', 'pages', 'quiz', '[guideId].js');
 const practicePage = read('web', 'components', 'PracticeWorkspace.js');
@@ -97,17 +98,18 @@ assert.match(tutor, /appliedPreferred\.current = ''; \}, \[router\.asPath, prefe
 // Send shows only when there is text.
 assert.match(tutor, /\{input\.trim\(\) && \(\n\s*<button type="button" className="cordia-tutor-send"/);
 // Web Tutor: readable answers, the student's message stays visible, and a live loader bubble.
-assert.match(tutor, /rich_text: true/);
+// (Voice mode's spoken turns, F11, ask for a reply written to be heard instead: rich_text is off for them.)
+assert.match(tutor, /rich_text: !voice/);
 assert.match(tutor, /parseTutorAnswer\(text\)/);
 assert.match(tutor, /next\?\.id && !sendingRef\.current/);
 assert.match(tutor, /tutor-thinking/);
-assert.match(tutor, /<CordiaLoader size=\{20\} label="Thinking" \/>/);
+assert.match(tutor, /<TutorThinking /);
+assert.match(read('web', 'components', 'TutorThinking.js'), /<CordiaLoader size=\{20\} silent \/>/);
 assert.match(tutor, /apiFetch\('\/smart_notes'\)/);
 assert.match(tutor, /guide_id: material\.id/);
 assert.match(tutor, /note_id: material\.id/);
 assert.match(tutor, /context_title: material\.title/);
 assert.match(tutor, /\/extract-file-text/);
-assert.match(tutor, /find_material: 'Finding related material…'/);
 assert.match(tutor, /Browser unavailable\. Open the Chrome side panel/);
 assert.match(tutor, /choose an existing guide or note, or attach a file/);
 assert.match(tutor, /Based on \{message\.source\.title\}/);
@@ -142,7 +144,8 @@ assert.match(retain, /correct_answer: conceptAnswer\(question\)/);
 assert.match(retainPage, /'Regenerating…' : 'Regenerate'/);
 assert.match(retainPage, /\/quiz\/.*\/regenerate/);
 assert.match(retainPage, /method: 'POST'/);
-assert.match(guidePage, /\{ key: 'practice', label: 'Practice', icon: PencilRuler, href: '\/practice\/' \+ id, needsCards: true \}/);
+// A guide's Practice waits for its cards, except a practice set the Tutor made, whose board is ready (review F6b J1).
+assert.match(guidePage, /\{ key: 'practice', label: 'Practice', icon: PencilRuler, href: '\/practice\/' \+ id, needsCards: !practiceOnly \}/);
 assert.match(practicePage, /'Regenerate' : 'Generate'/);
 assert.match(practicePage, /Drawing workspace/);
 assert.match(practicePage, /Source material/);
@@ -153,10 +156,10 @@ assert.match(flashcards, /Got it <kbd>2<\/kbd>/);
 assert.doesNotMatch(retain, /Chatbot being created|requestExplanation/);
 assert.doesNotMatch([dashboard, calendarDashboard, createPage, library].join('\n'), /editorial-kicker|dashboard-rail-kicker/);
 assert.match(guidePage, /Study guide unavailable/);
-assert.match(folderPage, /Class unavailable/);
+for (const folderPage of folderPages) assert.match(folderPage, /Class unavailable/);
 assert.match(guidePage, /role="alert"/);
-assert.match(folderPage, /role="alert"/);
-assert.doesNotMatch(folderPage, /Unknown Folder/);
+for (const folderPage of folderPages) assert.match(folderPage, /role="alert"/);
+for (const folderPage of folderPages) assert.doesNotMatch(folderPage, /Unknown Folder/);
 assert.match(layout, /!pageOwnsTutor && <TutorDrawer preferredGuideId=\{activeGuideId\} preferredNoteId=\{activeNoteId\} \/>/);
 assert.match(layout, /<Walkthrough \/>/);
 assert.match(tutorDrawer, /tutor-drawer-shell/);
