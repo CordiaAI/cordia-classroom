@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ACCENTS } from '../lib/themeSettings.mjs';
-import { SURFACES, contrast, deriveAccent, over, parseHex, tintAlpha } from '../lib/accentMath.mjs';
+import { SURFACES, TINT_SHEEN, contrast, deriveAccent, over, tintAlpha } from '../lib/accentMath.mjs';
 
 const web = join(fileURLToPath(import.meta.url), '..', '..');
 const css = readFileSync(join(web, 'styles', 'tokens.css'), 'utf8');
@@ -20,6 +20,8 @@ function block(selector) {
 const token = (text, name) => { const m = text.match(new RegExp(`${name}:\\s*([^;]+);`)); assert.ok(m, name); return m[1].trim(); };
 const triple = (text, name) => token(text, name).split(',').map(Number);
 const WHITE = [255, 255, 255];
+// The sheen left at the label's top edge is counted in (lib/accentMath.mjs TINT_SHEEN).
+const lit = rgb => over(WHITE, TINT_SHEEN, rgb);
 const BLACK = [0, 0, 0];
 const LIGHT = block(':root');
 const DARK = block("[data-theme='dark']");
@@ -49,14 +51,14 @@ for (const accent of [...ACCENTS, 'paperclay']) {
     const { deep, a } = lightSeeds(accent);
     assert.equal(a, tintAlpha(deep), `${accent}: the tint alpha is what the maths gives`);
     for (const [name, under] of [['white', WHITE], ['clear-end darkest', SURFACES.clearLight], ['black', BLACK]]) {
-      const ratio = contrast(WHITE, over(deep, a, under));
+      const ratio = contrast(WHITE, lit(over(deep, a, under)));
       report[`${accent} light over ${name}`] = ratio;
       assert.ok(ratio >= 4.5, `${accent} light over ${name}: ${ratio.toFixed(2)}`);
     }
     const fill = accent === 'olive' ? [83, 97, 73] : accent === 'paperclay' ? triple(block(":root[data-look='paper-clay']:not([data-accent])"), '--ca-l-fill') : lightSeeds(accent).fill;
     const darkA = Number(token(DARK, '--tint-glass-a'));
     for (const [name, under] of [['lightest dark pane at Clear', SURFACES.clearDark], ['lightest dark pane', SURFACES.dark], ['black', BLACK]]) {
-      const ratio = contrast(WHITE, over(fill, darkA, under));
+      const ratio = contrast(WHITE, lit(over(fill, darkA, under)));
       report[`${accent} dark over ${name}`] = ratio;
       assert.ok(ratio >= 4.5, `${accent} dark over ${name}: ${ratio.toFixed(2)}`);
     }
@@ -68,7 +70,7 @@ test('custom accents, hard colours included, get a tint alpha that holds 4.5:1 w
     const d = deriveAccent(hex);
     const a = tintAlpha(d.light.press);
     assert.ok(a > 0 && a <= 1);
-    assert.ok(contrast(WHITE, over(d.light.press, a, WHITE)) >= 4.5, `${hex} light`);
+    assert.ok(contrast(WHITE, lit(over(d.light.press, a, WHITE))) >= 4.5, `${hex} light`);
     assert.ok(contrast(WHITE, over(d.light.fill, Number(token(DARK, '--tint-glass-a')), SURFACES.clearDark)) >= 4.5, `${hex} dark`);
   }
 });
@@ -76,7 +78,7 @@ test('custom accents, hard colours included, get a tint alpha that holds 4.5:1 w
 test('destructive buttons: the same glass in red holds 4.5:1, light and dark', () => {
   const lightRed = triple(LIGHT, '--tint-danger-rgb');
   const lightA = Number(token(LIGHT, '--tint-danger-a'));
-  assert.ok(contrast(WHITE, over(lightRed, lightA, WHITE)) >= 4.5, 'light over white');
+  assert.ok(contrast(WHITE, lit(over(lightRed, lightA, WHITE))) >= 4.5, 'light over white');
   const darkRed = triple(DARK, '--tint-danger-rgb');
   const darkA = Number(token(DARK, '--tint-danger-a'));
   assert.ok(contrast(WHITE, over(darkRed, darkA, SURFACES.clearDark)) >= 4.5, 'dark over the lightest pane');

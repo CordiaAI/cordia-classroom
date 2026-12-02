@@ -262,16 +262,16 @@
      --tint-glass-a, so the page shows through around it. Pressed adds --tint-glass-deepen. At Solid and with reduced
      transparency it is the solid accent fill again. Destructive buttons use the same recipe in red. */
   --tint-glass-rgb: var(--accent-deep-rgb);
-  --tint-glass-a: var(--ca-l-tint-a, 0.74);
+  --tint-glass-a: var(--ca-l-tint-a, 0.76);
   --tint-glass-thin: calc(0.12 * var(--gl-a, 1) + 0.16 * var(--gl-c, 0));
   --tint-glass-deepen: 0.08;
   --tint-glass-on: #FFFFFF;
-  --tint-glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0.08) 46%, rgba(255, 255, 255, 0) 54%);
-  --tint-glass-sheen-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.12) 46%, rgba(255, 255, 255, 0) 54%);
+  --tint-glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0) 24%);
+  --tint-glass-sheen-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0) 24%);
   --tint-glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.50), inset 0 -1px 0 rgba(0, 0, 0, 0.14), inset 0 0 0 0.5px rgba(255, 255, 255, 0.16), 0 0 0 0.5px rgba(var(--accent-edge-rgb), 0.38), 0 8px 20px -8px rgba(var(--accent-deep-rgb), 0.60);
   --tint-glass-shadow-hover: var(--tint-glass-shadow), 0 0 0 4px rgba(var(--accent-rgb), 0.14), 0 12px 26px -8px rgba(var(--accent-deep-rgb), 0.62);
   --tint-danger-rgb: 140, 25, 18;
-  --tint-danger-a: 0.70;
+  --tint-danger-a: 0.72;
   --tint-danger-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 -1px 0 rgba(0, 0, 0, 0.14), inset 0 0 0 0.5px rgba(255, 255, 255, 0.14), 0 0 0 0.5px rgba(90, 12, 8, 0.40), 0 8px 20px -8px rgba(140, 25, 18, 0.55);
   /* Press darkens primary buttons to olive-press (dark mode below keeps its dark label at 4.5:1). */
   --olive-glass-press: var(--olive-press);
@@ -591,8 +591,8 @@
      glass would need), dense enough to stand out as the action on dark glass. */
   --tint-glass-rgb: var(--accent-rgb);
   --tint-glass-a: 0.80;
-  --tint-glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.20), rgba(255, 255, 255, 0.05) 46%, rgba(255, 255, 255, 0) 54%);
-  --tint-glass-sheen-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0.08) 46%, rgba(255, 255, 255, 0) 54%);
+  --tint-glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.20), rgba(255, 255, 255, 0) 24%);
+  --tint-glass-sheen-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0) 24%);
   --tint-glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30), inset 0 -1px 0 rgba(0, 0, 0, 0.25), inset 0 0 0 0.5px rgba(255, 255, 255, 0.10), 0 0 0 0.5px rgba(0, 0, 0, 0.45), 0 8px 20px -8px rgba(0, 0, 0, 0.60);
   --tint-glass-shadow-hover: var(--tint-glass-shadow), 0 0 0 4px rgba(var(--accent-tint-rgb), 0.16), 0 12px 26px -8px rgba(0, 0, 0, 0.65);
   --tint-danger-rgb: 180, 35, 24;
@@ -797,37 +797,37 @@ html[data-size='larger'] { font-size: 125%; --text-scale: 1.25; }
 :root[data-accent='ocean'] {  /* #2F5F86 */
   --ca-l-fill: 47, 95, 134; --ca-l-press: 23, 72, 110; --ca-l-ink: 47, 95, 134; --ca-l-on: 255, 255, 255; --ca-l-edge: 2, 48, 80; --ca-l-wash: 108, 158, 200;
   --ca-d-fill: 108, 158, 200; --ca-d-ink: 194, 219, 242; --ca-d-on: 18, 22, 15; --ca-d-glass-press: 95, 144, 186; --ca-d-tint: 179, 206, 231;
-  --ca-l-clear-ink: 40, 88, 127; --ca-d-clear-ink: 200, 226, 249; --ca-l-tint-a: 0.73;
+  --ca-l-clear-ink: 40, 88, 127; --ca-d-clear-ink: 200, 226, 249; --ca-l-tint-a: 0.75;
 }
 :root[data-accent='indigo'] {  /* #4A55A2 */
   --ca-l-fill: 74, 85, 162; --ca-l-press: 54, 62, 137; --ca-l-ink: 74, 85, 162; --ca-l-on: 255, 255, 255; --ca-l-edge: 34, 39, 103; --ca-l-wash: 130, 145, 228;
   --ca-d-fill: 130, 145, 228; --ca-d-ink: 203, 213, 255; --ca-d-on: 18, 22, 15; --ca-d-glass-press: 117, 131, 213; --ca-d-tint: 189, 200, 248;
-  --ca-l-clear-ink: 68, 78, 154; --ca-d-clear-ink: 213, 221, 255; --ca-l-tint-a: 0.73;
+  --ca-l-clear-ink: 68, 78, 154; --ca-d-clear-ink: 213, 221, 255; --ca-l-tint-a: 0.75;
 }
 :root[data-accent='clay'] {  /* #865122 */
   --ca-l-fill: 134, 81, 34; --ca-l-press: 110, 59, 4; --ca-l-ink: 134, 81, 34; --ca-l-on: 255, 255, 255; --ca-l-edge: 78, 38, 0; --ca-l-wash: 195, 138, 92;
   --ca-d-fill: 195, 138, 92; --ca-d-ink: 240, 209, 185; --ca-d-on: 18, 22, 15; --ca-d-glass-press: 181, 124, 78; --ca-d-tint: 229, 195, 170;
-  --ca-l-clear-ink: 124, 72, 24; --ca-d-clear-ink: 247, 216, 191; --ca-l-tint-a: 0.74;
+  --ca-l-clear-ink: 124, 72, 24; --ca-d-clear-ink: 247, 216, 191; --ca-l-tint-a: 0.76;
 }
 :root[data-accent='rose'] {  /* #8E3E62 */
   --ca-l-fill: 142, 62, 98; --ca-l-press: 117, 39, 76; --ca-l-ink: 142, 62, 98; --ca-l-on: 255, 255, 255; --ca-l-edge: 85, 18, 52; --ca-l-wash: 208, 121, 157;
   --ca-d-fill: 208, 121, 157; --ca-d-ink: 248, 200, 218; --ca-d-on: 18, 22, 15; --ca-d-glass-press: 192, 107, 143; --ca-d-tint: 237, 186, 205;
-  --ca-l-clear-ink: 137, 57, 93; --ca-d-clear-ink: 255, 210, 227; --ca-l-tint-a: 0.71;
+  --ca-l-clear-ink: 137, 57, 93; --ca-d-clear-ink: 255, 210, 227; --ca-l-tint-a: 0.73;
 }
 :root[data-accent='plum'] {  /* #6A4A7E */
   --ca-l-fill: 106, 74, 126; --ca-l-press: 83, 52, 102; --ca-l-ink: 106, 74, 126; --ca-l-on: 255, 255, 255; --ca-l-edge: 58, 31, 74; --ca-l-wash: 171, 136, 193;
   --ca-d-fill: 171, 136, 193; --ca-d-ink: 225, 208, 238; --ca-d-on: 18, 22, 15; --ca-d-glass-press: 157, 123, 179; --ca-d-tint: 213, 194, 227;
-  --ca-l-clear-ink: 104, 72, 124; --ca-d-clear-ink: 233, 216, 246; --ca-l-tint-a: 0.72;
+  --ca-l-clear-ink: 104, 72, 124; --ca-d-clear-ink: 233, 216, 246; --ca-l-tint-a: 0.74;
 }
 :root[data-accent='graphite'] {  /* #3F4650 */
   --ca-l-fill: 63, 70, 80; --ca-l-press: 43, 49, 59; --ca-l-ink: 63, 70, 80; --ca-l-on: 255, 255, 255; --ca-l-edge: 22, 27, 35; --ca-l-wash: 145, 153, 164;
   --ca-d-fill: 145, 153, 164; --ca-d-ink: 211, 216, 222; --ca-d-on: 18, 22, 15; --ca-d-glass-press: 131, 139, 151; --ca-d-tint: 198, 203, 210;
-  --ca-l-clear-ink: 63, 70, 80; --ca-d-clear-ink: 218, 223, 229; --ca-l-tint-a: 0.67;
+  --ca-l-clear-ink: 63, 70, 80; --ca-d-clear-ink: 218, 223, 229; --ca-l-tint-a: 0.69;
 }
 :root[data-accent='teal'] {  /* #2A685B */
   --ca-l-fill: 42, 104, 91; --ca-l-press: 13, 81, 69; --ca-l-ink: 42, 104, 91; --ca-l-on: 255, 255, 255; --ca-l-edge: 0, 56, 46; --ca-l-wash: 105, 166, 152;
   --ca-d-fill: 105, 166, 152; --ca-d-ink: 193, 223, 215; --ca-d-on: 18, 22, 15; --ca-d-glass-press: 91, 152, 138; --ca-d-tint: 178, 211, 202;
-  --ca-l-clear-ink: 30, 94, 81; --ca-d-clear-ink: 198, 228, 220; --ca-l-tint-a: 0.74;
+  --ca-l-clear-ink: 30, 94, 81; --ca-d-clear-ink: 198, 228, 220; --ca-l-tint-a: 0.76;
 }
 /* An accent without its seeds (a custom accent whose variables are missing) is just olive: the
    olive tokens fall back to the file's own values through these var() fallbacks. */
@@ -939,7 +939,7 @@ html[data-size='larger'] { font-size: 125%; --text-scale: 1.25; }
 :root[data-look='paper-clay']:not([data-accent]) {  /* the clay accent: #AE5630 on paper, #D97757 on dark (not one of the eight swatches) */
   --ca-l-fill: 174, 86, 48; --ca-l-press: 156, 74, 39; --ca-l-ink: 162, 74, 41; --ca-l-on: 255, 255, 255; --ca-l-edge: 112, 50, 24; --ca-l-wash: 217, 119, 87;
   --ca-d-fill: 217, 119, 87; --ca-d-ink: 232, 145, 111; --ca-d-on: 26, 25, 24; --ca-d-glass-press: 227, 138, 107; --ca-d-tint: 232, 145, 111;
-  --ca-l-clear-ink: 144, 57, 23; --ca-d-clear-ink: 255, 214, 198; --ca-l-tint-a: 0.86;
+  --ca-l-clear-ink: 144, 57, 23; --ca-d-clear-ink: 255, 214, 198; --ca-l-tint-a: 0.88;
 }
 :root[data-look='paper-clay'] {
   --ink: #141413; --text-secondary: #3D3D3A; --muted: #6B6A64; --muted-strong: #55544E; --text-disabled: #9C9A92;

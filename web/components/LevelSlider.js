@@ -26,13 +26,17 @@ export default function LevelSlider({
   const [glide, setGlide] = useState(false); // a click (not a drag or a key): the thumb eases to its place
   const [active, setActive] = useState(false); // pressed or dragging: the lens grows a little
   const latest = useRef(value);
-  latest.current = value;
+  const sentAt = useRef(0);
+  // The last value this slider sent; props catch up a frame later (the caller applies once per frame), so a render in
+  // between must not pull it back while the pointer is down or just after a key.
+  if (!dragging.current && (value === latest.current || Date.now() - sentAt.current > 200)) latest.current = value;
 
   const clamp = useCallback(v => Math.min(max, Math.max(min, v)), [min, max]);
+  // The pointer is continuous (whole numbers) unless the slider has steps; the keyboard moves by `step`.
   const snap = useCallback(v => {
     if (steps && steps.length) return steps.reduce((best, s) => (Math.abs(s - v) < Math.abs(best - v) ? s : best), steps[0]);
-    return clamp(Math.round(v / step) * step);
-  }, [steps, step, clamp]);
+    return clamp(Math.round(v));
+  }, [steps, clamp]);
 
   const fromPointer = useCallback(event => {
     const box = trackRef.current.getBoundingClientRect();
@@ -43,6 +47,7 @@ export default function LevelSlider({
   function emit(next, commit) {
     if (next === latest.current && !commit) return;
     latest.current = next;
+    sentAt.current = Date.now();
     onChange?.(next);
     if (commit) onCommit?.(next);
   }
@@ -71,7 +76,7 @@ export default function LevelSlider({
     if (!dragging.current) return;
     dragging.current = false;
     setActive(false);
-    emit(latest.current, true);
+    onCommit?.(latest.current);
   }
 
   function onKeyDown(event) {

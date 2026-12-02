@@ -220,8 +220,11 @@ export function deriveAccent(input) {
 // white label. The worst backdrop for a white label is white, so the wash must be at least this opaque where the label
 // sits: the smallest alpha (in hundredths) at which white reads 4.5:1 on `rgb` laid over white. tokens.css thins the
 // wash toward the edges (more so toward Clear) and adds a shade under the label that keeps the middle at this alpha.
+// The glass sheen fades out above the label; TINT_SHEEN is what is left of it at the label's top edge on the smallest
+// button, counted in.
+export const TINT_SHEEN = 0.03;
 export function tintAlpha(rgb, need = TEXT_CONTRAST) {
-  for (let a = 0; a <= 100; a += 1) if (contrast(WHITE, over(rgb, a / 100, WHITE)) >= need) return a / 100;
+  for (let a = 0; a <= 100; a += 1) if (contrast(WHITE, over(WHITE, TINT_SHEEN, over(rgb, a / 100, WHITE))) >= need) return a / 100;
   return 1;
 }
 
