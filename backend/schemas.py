@@ -121,6 +121,9 @@ class ChatRequest(BaseModel):
     # The material identity the button's offer issued (routers/chat._picked "hash"): the press builds only when what is
     # selected now has the same one. Sent only with `tool`.
     material_hash: Optional[str] = Field(default=None, max_length=64)
+    # A pressed button that names an action (TU2 round 2: the Tutor's named Yes, or one row of "Which one?"): its token.
+    # The server runs only what it saved with that reply under this token. Sent only by such a press.
+    confirm: Optional[str] = Field(default=None, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
 
     @field_validator("mode")
     @classmethod

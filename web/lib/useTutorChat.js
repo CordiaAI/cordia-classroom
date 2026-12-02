@@ -157,6 +157,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   // A button that names a Tutor tool (a study plan's "Build the Learn set"): sent with its prompt, so it runs
   // without asking the model (backend routers/chat.py _run_tool). { prompt, tool, open, material } or null.
   const pendingTool = useRef(null);
+  const pendingConfirm = useRef(null); // a named action's token (TU2 round 2), sent only with its own prompt
 
   // The Tutor stays mounted across pages, so guides and notes made elsewhere (Create,
   // SmartNotes, the extension) are reloaded on navigation and when the tab regains focus.
@@ -326,6 +327,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         // only with it (send below), so a press never builds from anything else.
         if (detail.contextKey) setContextKey(detail.contextKey);
         pendingTool.current = detail.tool ? { prompt: detail.prompt, tool: detail.tool, open: detail.open || '', material: detail.material || null } : null;
+        // A named action's button (TU2): its token goes with that exact prompt only.
+        pendingConfirm.current = detail.confirm ? { prompt: detail.prompt, token: String(detail.confirm) } : null;
       }
     };
     window.addEventListener('cordia:tutor-prompt', prefill);
@@ -431,6 +434,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     // (lib/tutorPress.mjs), and the server checks it again: without it, nothing is built and the Tutor offers again.
     const press = pressed?.prompt === question ? pressFields(pressed, material) : {};
     pendingTool.current = null;
+    const named = pendingConfirm.current?.prompt === question ? { confirm: pendingConfirm.current.token } : {};
+    pendingConfirm.current = null;
     if (!voice) setInput('');
     setLocalError('');
     sendingRef.current = true;
@@ -504,6 +509,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         local_date: localDay(),
         ...(voice ? { voice: true } : {}),
         ...press,
+        ...named,
       }),
     });
     sendingRef.current = false;

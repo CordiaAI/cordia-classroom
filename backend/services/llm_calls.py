@@ -262,15 +262,16 @@ def _openai_agent_messages(system: list, messages: list) -> list:
 
 
 def agent_call(client, feature: str, *, system: list, messages: list, tools: list, model: Optional[str] = None,
-               max_tokens: Optional[int] = None, tool_choice: str = "auto", timeout: Optional[float] = None) -> AgentStep:
+               max_tokens: Optional[int] = None, tool_choice: str = "auto", timeout: Optional[float] = None,
+               max_retries: int = 1) -> AgentStep:
     """One step of a tool-use loop: the model answers in text, or calls tools (any number at once). system: up to
     four blocks, each cached on Claude (prompt caching), so a conversation's later steps and turns read them from the
     cache. tool_choice "none" keeps the tools in the request (earlier steps used them) but asks for text. Logged to
     usage_events as `feature`, or tutor_tool_<name> when the step calls a tool. timeout: seconds for this call, which
-    is then tried at most twice (one retry), so a slow provider can't hold a turn for the client's default ten minutes."""
+    is tried at most 1 + max_retries times, so a slow provider can't hold a turn for the client's default ten minutes."""
     model = model or models.model_for(feature)
     if timeout:
-        client = client.with_options(max_retries=1)
+        client = client.with_options(max_retries=max_retries)
     limit = max_tokens or models.FEATURES[feature].max_tokens
     if models.ANTHROPIC:
         role = models.FEATURES[feature].role

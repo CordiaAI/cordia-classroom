@@ -1114,8 +1114,8 @@ TUTOR_TOOLS = [
         "description": (
             "Make the student a Learn set: a study guide with flashcards and quizzes built from their own material, "
             "which opens in Learn. Call it only when the student asks you to make, build, set up or start something "
-            "for them to study with: a Learn set, a study guide, flashcards, or a quiz (for example \"quiz me on the "
-            "Krebs cycle\", \"can you make flashcards for the Baroque\"). Do not call it for a question about a "
+            "for them to study with: a Learn set, a study guide, flashcards, or a quiz (for example \"quiz me on "
+            "this unit\", \"can you make flashcards for chapter 2\"). Do not call it for a question about a "
             "topic, a question about how Learn, flashcards or quizzes work, a request to explain or summarize, or "
             "when the student says not to or not yet."),
         "parameters": _TOOL_PARAMETERS,
@@ -1523,14 +1523,15 @@ TUTOR_TOOL_TIMEOUT = 20
 OUTLINE_EDIT_TIMEOUT = 40
 
 
-def _tool_client():
+def _tool_client(retries: int = 1):
     client = get_openai_client()
-    return client.with_options(max_retries=1) if hasattr(client, "with_options") else client
+    return client.with_options(max_retries=retries) if hasattr(client, "with_options") else client
 
 
-def edit_outline(outline: str, request: str, material: str = "") -> dict:
-    """The guide's outline with the student's requested change: {"notes", "summary"}, or {}."""
-    client = _tool_client()
+def edit_outline(outline: str, request: str, material: str = "", timeout: float = OUTLINE_EDIT_TIMEOUT, retries: int = 1) -> dict:
+    """The guide's outline with the student's requested change: {"notes", "summary"}, or {}. timeout and retries: the
+    Tutor's turn passes what is left of it (routers/chat.py)."""
+    client = _tool_client(retries)
     response = chat(client, "outline_edit",
         messages=[
             {"role": "system", "content": OUTLINE_EDIT_RULES},
@@ -1540,7 +1541,7 @@ def edit_outline(outline: str, request: str, material: str = "") -> dict:
             )},
         ],
         response_format={"type": "json_object"},
-        timeout=OUTLINE_EDIT_TIMEOUT,
+        timeout=timeout,
     )
     try:
         parsed = _loads_model_json(response.choices[0].message.content or "{}")
@@ -1566,15 +1567,15 @@ VISUAL_RULES = (
 )
 
 
-def write_visual_text(request: str, material: str = "") -> dict:
+def write_visual_text(request: str, material: str = "", timeout: float = TUTOR_TOOL_TIMEOUT, retries: int = 1) -> dict:
     """{"title", "text"} for a visual the student described to the Tutor, or {} when none could be written."""
-    response = chat(_tool_client(), "tutor_visual",
+    response = chat(_tool_client(retries), "tutor_visual",
         messages=[
             {"role": "system", "content": VISUAL_RULES},
             {"role": "user", "content": f"REQUEST:\n{request[:1500]}\n\nMATERIAL:\n{(material or '(none)')[:20000]}"},
         ],
         response_format={"type": "json_object"},
-        timeout=TUTOR_TOOL_TIMEOUT,
+        timeout=timeout,
     )
     try:
         parsed = _loads_model_json(response.choices[0].message.content or "{}")
