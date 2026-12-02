@@ -10,7 +10,6 @@ from pydantic import BaseModel, Field, field_validator
 from typing import Literal, Optional
 from database import get_supabase
 from services.llm import guide_title
-from services.class_db import is_member
 from services.sharing import on_guide_changed, sync_guide_visibility
 from routers.quiz import start_quiz_warmup
 from services import guide_versions, ideas
@@ -631,7 +630,8 @@ def update_test_format(guide_id: str, request: TestFormatRequest, authorization:
 class MoveGuideRequest(BaseModel):
     folder_id: Optional[str] = None
     # Undo of a move that made a shared guide private: folder_id is the class it came from, and its sharing
-    # with that class comes back too (only if the student is still in the class).
+    # with that class comes back too (only if the student is still in the class). Handled by
+    # routers/guide_moves.py, which owns the route; the Tutor's move never sets it.
     restore_share: bool = False
 
     @field_validator("folder_id")
@@ -661,36 +661,6 @@ def _stop_sharing_with_old_class(supabase, user_id: str, guide_id: str, folder_i
     return _old_class_label(supabase, user_id, shared.get("class_id"))
 
 
-def _share_to_restore(supabase, user_id: str, guide_id: str, folder_id: Optional[str]) -> Optional[dict]:
-    """Checked BEFORE an Undo moves anything: the shared_sets row that the move made private, which is the
-    one still pointing at the class of the folder the guide goes back to. None when there is nothing to
-    restore (no such row, the guide goes to no class, or the student shared it elsewhere since).
-    404 when that class is gone: the Undo must not half-happen."""
-    if not folder_id:
-        return None
-    folder = (supabase.table("folders").select("class_id").eq("id", folder_id).eq("user_id", user_id).limit(1).execute().data or [None])[0]
-    class_id = (folder or {}).get("class_id")
-    if not class_id:
-        return None
-    shared = (supabase.table("shared_sets").select("id,class_id,visibility").eq("guide_id", guide_id).eq("owner_id", user_id).limit(1).execute().data or [None])[0]
-    if not shared or shared.get("class_id") != class_id or shared.get("visibility") != "private":
-        return None
-    if not (supabase.table("classes").select("id").eq("id", class_id).limit(1).execute().data or []):
-        raise HTTPException(status_code=404, detail="Class not found")
-    return shared
-
-
-def _restore_share(supabase, user_id: str, guide_id: str, shared: dict) -> dict:
-    """Put the share back as it was: the same shared_sets row goes back to class visibility (so its snapshot,
-    status and cluster are as they were), and the guide's own visibility follows. Never shares with a class
-    the student is no longer in: then it reports which one (`left_class`) and changes nothing."""
-    if not is_member(supabase, user_id, shared["class_id"]):
-        return {"share_restored": False, "left_class": _old_class_label(supabase, user_id, shared["class_id"])}
-    supabase.table("shared_sets").update({"visibility": "class"}).eq("id", shared["id"]).eq("owner_id", user_id).execute()
-    sync_guide_visibility(supabase, user_id, guide_id, "class")
-    return {"share_restored": True}
-
-
 def _old_class_label(supabase, user_id: str, class_id: Optional[str]) -> str:
     """What the student calls the class a guide stopped being shared with: its course code, else their own
     class name for it. Never raises: the share is already private, a missing name only shortens the toast."""
@@ -705,47 +675,35 @@ def _old_class_label(supabase, user_id: str, class_id: Optional[str]) -> str:
         return "its old class"
 
 
-@router.patch("/{guide_id}/move")
-def move_guide(guide_id: str, request: MoveGuideRequest, authorization: str = Header(default="")):
-    """Move a guide to a different folder (or remove from folder if folder_id is None)."""
+def start_move(guide_id: str, folder_id: Optional[str], authorization: str):
+    """The checks before any move: the guide is the caller's (404 otherwise, also for one that is gone) and so
+    is the folder it goes to. Returns (user_id, supabase)."""
     require_uuid(guide_id, "guide ID")
     user_id = get_user_id(authorization)
     supabase = get_supabase()
-
-    # Verify guide belongs to user
-    current = supabase.table("study_guides") \
-        .select("id") \
-        .eq("id", guide_id) \
-        .eq("user_id", user_id) \
-        .execute()
-
+    current = supabase.table("study_guides").select("id").eq("id", guide_id).eq("user_id", user_id).execute()
     if not current.data:
         raise HTTPException(status_code=404, detail="Guide not found")
+    require_own_folder(supabase, user_id, folder_id)
+    return user_id, supabase
 
-    require_own_folder(supabase, user_id, request.folder_id)
-    to_restore = _share_to_restore(supabase, user_id, guide_id, request.folder_id) if request.restore_share else None
 
-    result = supabase.table("study_guides") \
-        .update({"folder_id": request.folder_id}) \
-        .eq("id", guide_id) \
-        .eq("user_id", user_id) \
-        .execute()
-
-    # Deleted in another tab between the check and the update: nothing moved.
+def set_folder(supabase, user_id: str, guide_id: str, folder_id: Optional[str]) -> dict:
+    """File the caller's guide in folder_id (None: no class). 404 when no row changed (deleted in another tab
+    between the check and the update): nothing moved."""
+    result = supabase.table("study_guides").update({"folder_id": folder_id}).eq("id", guide_id).eq("user_id", user_id).execute()
     if not result.data:
         raise HTTPException(status_code=404, detail="Guide not found")
+    return {"updated": True, "folder_id": folder_id}
 
+
+# The route is PATCH /guides/{guide_id}/move in routers/guide_moves.py (it also takes the Undo, restore_share);
+# this is the move itself, which the Tutor calls too.
+def move_guide(guide_id: str, request: MoveGuideRequest, authorization: str):
+    """Move a guide to a different folder (or remove from folder if folder_id is None)."""
+    user_id, supabase = start_move(guide_id, request.folder_id, authorization)
+    answer = set_folder(supabase, user_id, guide_id, request.folder_id)
     # The move is done; a sharing hiccup must not turn it into an error (the guide stays shared, as before).
-    answer = {"updated": True, "folder_id": request.folder_id}
-    if request.restore_share:
-        # An Undo: the guide is back in its class; its sharing comes back with it when it can.
-        restored = {"share_restored": False}
-        if to_restore:
-            try:
-                restored = _restore_share(supabase, user_id, guide_id, to_restore)
-            except Exception:
-                logger.warning("Restoring a share after an undone move failed for guide %s", guide_id, exc_info=True)
-        return {**answer, **restored}
     unshared_from = None
     try:
         unshared_from = _stop_sharing_with_old_class(supabase, user_id, guide_id, request.folder_id)

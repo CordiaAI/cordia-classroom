@@ -243,13 +243,34 @@ class GuideMoveDeleteTests(unittest.TestCase):
         self.assertEqual(self.db.rows("shared_sets")[0]["class_id"], "c0000000-0000-4000-8000-000000000002")
 
     def test_a_failed_restore_still_moves_the_guide_back(self):
-        from routers import guides
+        from routers import guide_moves
         self.shared_in_mgt()
-        with patch.object(guides, "_restore_share", side_effect=RuntimeError("sharing table unavailable")):
+        with patch.object(guide_moves, "_restore_share", side_effect=RuntimeError("sharing table unavailable")):
             response = self.undo()
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"updated": True, "folder_id": MGT, "share_restored": False})
         self.assertEqual(self.guide()["folder_id"], MGT)
+
+    def test_two_undos_at_once_bring_back_one_share(self):
+        before = self.shared_in_mgt()
+        first, second = self.undo(), self.undo()
+        self.assertEqual(first.json()["share_restored"], True)
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(second.json()["share_restored"], False)   # already shared again: nothing to restore
+        self.assertEqual(self.db.rows("shared_sets"), [before])
+
+    def test_undo_never_touches_someone_elses_share_of_the_same_class(self):
+        self.shared_in_mgt()
+        self.db.rows("shared_sets").append({"id": "s2", "guide_id": BEN_GUIDE, "owner_id": BEN, "class_id": MGT_CLASS, "visibility": "private"})
+        self.undo()
+        self.assertEqual(self.db.rows("shared_sets")[1]["visibility"], "private")
+
+    def test_a_bad_undo_is_a_4xx_never_a_500(self):
+        self.shared_in_mgt()
+        for response in (self.call("patch", "ana", f"/guides/{GUIDE}/move", json={"folder_id": "not-a-uuid", "restore_share": True}),
+                         self.call("patch", "ana", "/guides/not-a-uuid/move", json={"folder_id": MGT, "restore_share": True}),
+                         self.call("patch", "nobody", f"/guides/{GUIDE}/move", json={"folder_id": MGT, "restore_share": True})):
+            self.assertTrue(400 <= response.status_code < 500, response.status_code)
 
     # Delete a guide --------------------------------------------------------------------------------
     def test_delete_removes_the_row(self):
