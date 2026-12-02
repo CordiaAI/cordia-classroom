@@ -395,7 +395,8 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
           box-shadow: var(--glass-inner-shadow); cursor: pointer; text-align: center;
           transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
         }
-        .miy-tile[aria-checked='true'] { box-shadow: var(--tile-ring); cursor: default; }
+        /* The chosen tile is lit, not ringed (styles/glass.css, "Where you are, on glass"); the accent dots keep their gap ring. */
+        .miy-tile[aria-checked='true'] { cursor: default; }
         .miy-small { width: 92px; }
         .miy-art { position: relative; display: block; height: 44px; border-radius: var(--r-input); overflow: hidden; box-shadow: var(--swatch-dot-edge); }
         .miy-art-bg { height: 52px; }

@@ -124,7 +124,7 @@ export default function StudyDocument({ guide, page: controlledPage, onPageChang
         .reader:not(:has(.reader-pages)) { grid-template-columns: minmax(0, 1fr); }
         .reader-pages { position: sticky; top: calc(var(--bar-h) + 16px); display: grid; gap: 8px; max-height: calc(100vh - var(--bar-h) - 40px); overflow: auto; padding: 2px; }
         .reader-thumb { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--line); border-radius:var(--r-input); background: var(--card); color: var(--ink); text-align: left; cursor: pointer; }
-        .reader-thumb.is-active { border-color: var(--olive); box-shadow: 0 0 0 1px var(--olive); }
+        /* The current page is lit, not outlined (styles/glass.css, "Where you are, on glass"). */
         .reader-thumb-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font:600 0.8125rem/1.5 var(--font-sans); }
         .reader-paper { padding: 40px 48px; min-width: 0; display: grid; justify-items: center; scroll-margin-top: calc(var(--bar-h) + 16px); }
         .reader-block { width: 100%; max-width: 68ch; padding: 8px 0 28px; }

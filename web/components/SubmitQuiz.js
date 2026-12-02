@@ -187,7 +187,7 @@ export default function SubmitQuiz({ questions, items, deadline = null, resume =
         .sq-cell.is-answered { background: var(--olive-tint); border-color: transparent; color: var(--olive-ink); }
         .sq-cell.is-flagged { box-shadow: inset 0 0 0 2px var(--warning); }
         .sq-cell.is-flagged .lucide { color: var(--warning); }
-        .sq-cell.is-current { outline: 2px solid var(--olive); outline-offset: 2px; }
+        /* The current question is lit, with its bar under the number (styles/glass.css, "Where you are, on glass"). */
         .sq-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; padding: 0; list-style: none; color: var(--muted); font: 500 var(--fs-13)/1.3 var(--font-sans); }
         .sq-legend li { display: inline-flex; align-items: center; gap: 6px; }
         .sq-dot { width: 12px; height: 12px; border-radius: 4px; border: 1px solid var(--line); background: var(--card); }

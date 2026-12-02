@@ -165,7 +165,6 @@
   box-shadow: var(--selected-glass-shadow) !important;
   color: var(--ink) !important;
 }
-.c-chip.c-chip[aria-pressed='true'] { box-shadow: var(--selected-glass-shadow), var(--selected-glass-ring) !important; }
 /* The current view pill sits among glass controls; its own token keeps it apart from them in dark
    (tokens.css --pill-current-bg). */
 .c-pill.c-pill:is([aria-current='page'], [aria-selected='true']) { background: var(--pill-current-bg) !important; box-shadow: var(--pill-current-shadow) !important; }
@@ -487,16 +486,10 @@ body { touch-action: manipulation; }
    is pressed (pointerdown, :active) and while it is picked, green for right, red for wrong. No
    outline rings. The glass recipe above outranks system.css, so the states are restated here,
    last and stronger. Each state also carries an icon or word in the markup, never colour alone. */
-.quiz-option.quiz-option.quiz-option.quiz-option.selected,
-.quiz-option.quiz-option.quiz-option.quiz-option:not(.disabled):active,
-.retain-chip.retain-chip.picked,
-.race-tile.race-tile.is-picked,
-.learning-style-option.learning-style-option.selected,
-.quiz-mode.quiz-mode.is-on,
-.learn-way.learn-way.is-on,
-.upgrade-intervals.upgrade-intervals button:is(.active, [aria-checked='true']) {
+/* A choice being pressed (pointerdown) gets the neutral fill at once; once it is picked it is LIT like every other
+   current item (the "where you are" recipe below), with no edge of its own. */
+.quiz-option.quiz-option.quiz-option.quiz-option:not(.disabled):not(.selected):active {
   background: var(--lg-sheen), linear-gradient(var(--state-select-fill), var(--state-select-fill)), var(--lg-fill-strong) !important;
-  border-color: var(--state-select-edge) !important;
   box-shadow: var(--lg-highlight), var(--lg-shadow) !important;
   color: var(--ink);
 }
@@ -637,4 +630,64 @@ textarea:not(.c-input) {
     .rec-start, .pricing-btn, .upgrade-intervals button, .upgrade-later, .study-aid-tab, .tutor-select-trigger):is(:hover, :active, :focus-visible, :focus-within) {
     transform: none !important;
   }
+}
+
+/* ---------- Where you are, on glass (V5 Part A) ----------
+   One recipe for the current or selected item on every glass surface, in place of the outlines, borders and rings
+   that marked it before. The item is LIT: one layer under its content (::after at z-index -1 in the isolated item)
+   holds the selected-glass fill, the stronger sheen, the bright top edge and the lift shadow, plus a short accent
+   bar on the leading edge (tokens.css --current-*). The layer fades in and out over --dur, so moving from one item
+   to the next animates on the glass; the item rises 1px (transform: nothing moves in the layout); its label takes
+   the accent ink at a heavier weight. Selection never changes a border colour and draws no outline or ring, so
+   keyboard focus (the 2px ring, system.css) always looks different from it, and a focused current item shows both.
+   aria-current / aria-selected / aria-checked are untouched. Each surface sets where its bar sits:
+   --current-mark-at / --current-mark-size (default: the leading edge, 3 x 16px), --current-inset (to cover a 1px
+   border). */
+:is(.c-chip, .tool-card, .reader-thumb, .sq-cell, .bg-tray-piece, .tutor-select-option, .document-thumbnails > button, .upgrade-tiers button,
+  .miy-tile, .quiz-option, .retain-chip, .race-tile, .learning-style-option, .quiz-mode, .learn-way,
+  .upgrade-intervals button, .feedback-review-list button, .create-upload-button) {
+  position: relative; isolation: isolate;
+  transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+:is(.c-chip, .tool-card, .reader-thumb, .sq-cell, .bg-tray-piece, .tutor-select-option, .document-thumbnails > button, .upgrade-tiers button,
+  .miy-tile, .quiz-option, .retain-chip, .race-tile, .learning-style-option, .quiz-mode, .learn-way,
+  .upgrade-intervals button, .feedback-review-list button, .create-upload-button)::after {
+  content: ''; position: absolute; inset: var(--current-inset, 0); z-index: -1; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(var(--current-mark), var(--current-mark)) var(--current-mark-at) / var(--current-mark-size) no-repeat,
+    var(--current-sheen), var(--current-fill);
+  box-shadow: var(--current-shadow);
+  opacity: 0;
+  transition: opacity var(--dur) var(--ease);
+}
+:is(.c-chip:is([aria-pressed='true'], [aria-checked='true']), .tool-card.is-open, .reader-thumb.is-active, .sq-cell.is-current, .bg-tray-piece.is-selected, .tutor-select-option[aria-selected='true'],
+  .document-thumbnails > button.active, .upgrade-tiers button.active, .miy-tile[aria-checked='true'],
+  .quiz-option.selected:not(.correct, .correct-shine, .correct-glow, .wrong, .wrong-shake), .retain-chip.picked, .race-tile.is-picked,
+  .learning-style-option.selected, .quiz-mode.is-on, .learn-way.is-on, .upgrade-intervals button:is(.active, [aria-checked='true']),
+  .feedback-review-list button.selected, .create-upload-button.selected) {
+  transform: var(--current-lift);
+}
+:is(.c-chip:is([aria-pressed='true'], [aria-checked='true']), .tool-card.is-open, .reader-thumb.is-active, .sq-cell.is-current, .bg-tray-piece.is-selected, .tutor-select-option[aria-selected='true'],
+  .document-thumbnails > button.active, .upgrade-tiers button.active, .miy-tile[aria-checked='true'],
+  .quiz-option.selected:not(.correct, .correct-shine, .correct-glow, .wrong, .wrong-shake), .retain-chip.picked, .race-tile.is-picked,
+  .learning-style-option.selected, .quiz-mode.is-on, .learn-way.is-on, .upgrade-intervals button:is(.active, [aria-checked='true']),
+  .feedback-review-list button.selected, .create-upload-button.selected)::after {
+  opacity: 1;
+}
+/* The label or number that names the current item: accent ink, heavier. */
+:is(.reader-thumb.is-active .c-meta, .sq-cell.is-current, .tutor-select-option[aria-selected='true'] > span:first-child,
+  .miy-tile[aria-checked='true'] :is(.miy-name, .miy-font-name), .upgrade-tiers button.active, .document-thumbnails > button.active,
+  .quiz-mode.is-on, .learn-way.is-on, .upgrade-intervals button:is(.active, [aria-checked='true'])) {
+  color: var(--current-ink) !important; font-weight: var(--current-weight) !important;
+}
+/* Where the bar sits: under the label on small square cells and on tiles; at the leading edge everywhere else. */
+:is(.sq-cell, .miy-tile, .bg-tray-piece) { --current-mark-at: center bottom 4px; --current-mark-size: 14px 3px; }
+:is(.reader-thumb, .tutor-select-option, .sq-cell, .document-thumbnails > button, .feedback-review-list button, .create-upload-button) { --current-inset: -1px; }
+.miy-tile { --current-mark-at: center bottom 3px; }
+/* Chips keep their own selected-glass fill (above); the layer adds the bar and the lift. */
+.c-chip { --current-fill: linear-gradient(transparent, transparent); --current-sheen: linear-gradient(transparent, transparent); --current-mark-at: left 7px center; --current-mark-size: 3px 14px; }
+.miy-sheet.is-keyed .miy-tile::after { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  :is(.c-chip, .tool-card, .reader-thumb, .sq-cell, .bg-tray-piece, .tutor-select-option, .document-thumbnails > button, .upgrade-tiers button,
+    .miy-tile, .quiz-option, .retain-chip, .race-tile, .learning-style-option, .quiz-mode, .learn-way,
+    .upgrade-intervals button, .feedback-review-list button, .create-upload-button)::after { transition: none; }
 }

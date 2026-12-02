@@ -225,7 +225,22 @@
   /* Selected items (the current place, a pressed chip, the chosen segment): olive tint over raised glass. */
   --selected-glass: linear-gradient(rgba(var(--accent-rgb), 0.13), rgba(var(--accent-rgb), 0.13)), rgba(250, 251, 249, 0.74);
   --selected-glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 0 0 0.5px rgba(23, 27, 24, 0.07), 0 4px 12px -6px rgba(34, 48, 30, 0.25);
-  --selected-glass-ring: 0 0 0 0.5px rgba(var(--accent-rgb), 0.35);
+  /* Selection draws no ring (V5 Part A): kept as a name so the shadows that list it resolve, but it paints nothing. */
+  --selected-glass-ring: 0 0 0 0 rgba(0, 0, 0, 0);
+  /* Where you are, on glass (V5 Part A): the current item is LIT, never outlined. It rises toward the light:
+     the selected-glass fill with a stronger top sheen and a bright top edge, a soft lift in its shadow and 1px up;
+     its label goes to the accent ink at a heavier weight; one short accent bar on its leading edge carries the
+     state for anyone who can't see the tint (3:1 or better on the lit fill, tests/accent-contrast.test.mjs).
+     Drawn by one layer (glass.css) that fades in, so the change from one item to the next animates. */
+  --current-fill: linear-gradient(rgba(var(--accent-rgb), 0.08), rgba(var(--accent-rgb), 0.08)), rgba(255, 255, 255, 0.90);  /* brighter than any resting pane */
+  --current-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0) 58%);
+  --current-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 0 0 0.5px rgba(23, 27, 24, 0.06), 0 8px 18px -10px rgba(34, 48, 30, 0.42), 0 1px 2px rgba(16, 24, 16, 0.06);
+  --current-mark: var(--olive-ink);
+  --current-ink: var(--olive-ink);
+  --current-weight: 700;
+  --current-lift: translateY(-1px);
+  --current-mark-at: left 5px center;      /* the bar on the leading edge; small square cells put it under the label */
+  --current-mark-size: 3px 16px;
   /* Press darkens primary buttons to olive-press (dark mode below keeps its dark label at 4.5:1). */
   --olive-glass-press: var(--olive-press);
   /* The rim's mask: only the 1px padding ring of the ::after layer shows (alpha only, no colour). */
@@ -317,8 +332,6 @@
   --pane-progress-done: var(--olive);
   --pane-progress-current: color-mix(in srgb, var(--olive) 45%, transparent);
   --pane-progress-rest: color-mix(in srgb, var(--ink) 8%, transparent);
-  /* The tool card's ring while its pane is open: 1.5px of olive. */
-  --tool-card-ring: 0 0 0 1.5px var(--olive);
   /* The grip on the divider between the chat and the pane: the muted ink, 3:1 or better on the bare background
      between the panes in both themes and every look (it follows --muted). */
   --pane-divider-grip: var(--muted);
@@ -527,8 +540,10 @@
   --olive-glass-shadow-hover: var(--olive-glass-shadow), 0 0 0 4px rgba(var(--accent-tint-rgb), 0.14), 0 12px 26px -8px rgba(0, 0, 0, 0.65);
   --selected-glass: linear-gradient(rgba(var(--accent-tint-rgb), 0.12), rgba(var(--accent-tint-rgb), 0.12)), rgba(42, 46, 51, 0.84);
   --selected-glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 0.5px rgba(0, 0, 0, 0.35), 0 4px 12px -6px rgba(0, 0, 0, 0.45);
-  --selected-glass-ring: 0 0 0 0.5px rgba(var(--accent-tint-rgb), 0.35);
-  --olive-glass-press: #73846A;            /* darker than olive, dark label still 4.5:1 */
+  --current-fill: linear-gradient(rgba(var(--accent-tint-rgb), 0.12), rgba(var(--accent-tint-rgb), 0.12)), rgba(74, 79, 87, 0.92);
+  --current-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 58%);
+  --current-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 0 0 0.5px rgba(0, 0, 0, 0.40), 0 8px 18px -10px rgba(0, 0, 0, 0.70), 0 1px 2px rgba(0, 0, 0, 0.30);
+  --olive-glass-press: #73846A;           /* darker than olive, dark label still 4.5:1 */
   --glass-rim-border: rgba(255, 255, 255, 0.22) rgba(255, 255, 255, 0.06) rgba(255, 255, 255, 0.12) rgba(255, 255, 255, 0.18);
   --backdrop-sky-opacity: 0.18;
   --swatch-bg-clouds: linear-gradient(170deg, #26303A 0%, #1F2A26 60%, #232B22 100%);
@@ -610,6 +625,7 @@
   --surface-raised: var(--glass-solid); --lg-fill-field: var(--glass-solid);
   --glass-inner: var(--glass-inner-solid); --seg-track: var(--seg-track-solid); --seg-pill-base: var(--seg-pill-base-solid);
   --selected-glass: linear-gradient(var(--olive-tint), var(--olive-tint)), var(--glass-solid);
+  --current-fill: linear-gradient(var(--olive-tint), var(--olive-tint)), var(--glass-inner-solid);
   --glass-blur: none;
 }
 
@@ -805,6 +821,7 @@ html[data-size='larger'] { font-size: 125%; --text-scale: 1.25; }
   --selected-glass: linear-gradient(#F0EEE6, #F0EEE6);
   --state-select-fill: #F0EEE6; --state-select-edge: var(--control-edge);  /* chosen tiles: neutral, never a clay wash */
   --selected-glass-shadow: 0 0 0 1px var(--hairline); --selected-glass-ring: 0 0 0 0 rgba(0, 0, 0, 0);
+  --current-fill: var(--selected-glass); --current-sheen: none; --current-shadow: 0 0 0 1px var(--line-strong);  /* lit on paper: the pressed fill and the stronger hairline, no shadow */
   /* Solid, flat glass: no frost, no sheen, no grain. The rim becomes the 1px hairline border. */
   --glass-blur: none;
   --glass-sheen: none; --olive-glass-sheen: none;
@@ -862,6 +879,7 @@ html[data-size='larger'] { font-size: 125%; --text-scale: 1.25; }
   --selected-glass: linear-gradient(#3A3936, #3A3936);
   --state-select-fill: #3A3936; --state-select-edge: var(--control-edge);
   --selected-glass-shadow: 0 0 0 1px var(--hairline); --selected-glass-ring: 0 0 0 0 rgba(0, 0, 0, 0);
+  --current-fill: var(--selected-glass); --current-sheen: none; --current-shadow: 0 0 0 1px var(--line-strong);  /* lit on paper: the pressed fill and the stronger hairline, no shadow */
   --glass-blur: none;
   --glass-sheen: none; --olive-glass-sheen: none;
   --glass-grain: none; --lg-grain: none; --glass-grain-opacity: 0;
@@ -909,7 +927,7 @@ html[data-size='larger'] { font-size: 125%; --text-scale: 1.25; }
 
 /* Less motion: nothing lifts or scales. */
 @media (prefers-reduced-motion: reduce) {
-  :root { --lift: none; --lift-card: none; --press: none; }
+  :root { --lift: none; --lift-card: none; --press: none; --current-lift: none; }
 }
 
 /* Backdrop behind the app (DESIGN-SPEC 2.1), three fixed layers that never move or take input:
