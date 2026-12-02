@@ -5,7 +5,7 @@ import AcademicInfinityMark from './AcademicInfinityMark';
 import StudyPlanActions from './StudyPlanActions';
 import { ToolCard } from './ToolPane';
 import { paneFromMessage, paneKey } from '../lib/toolPane.mjs';
-import { inlineParts, parseTutorAnswer, uncheckedLine } from '../lib/tutorFormat.mjs';
+import { inlineParts, parseTutorAnswer, sourceChip, uncheckedLine } from '../lib/tutorFormat.mjs';
 import { speakableText } from '../lib/useTutorChat';
 
 // Tutor replies may include ```mermaid blocks; render them as diagrams and keep the rest as text.
@@ -79,9 +79,9 @@ export default function TutorMessages({ tutor, avatar = false }) {
         {avatar && message.role !== 'user' && <span className="cordia-tutor-avatar" aria-hidden="true"><AcademicInfinityMark title="" /></span>}
         {/* A general answer's chip shows only once F6b's claims check found something to flag (TU2 final round): nothing
             shows when the check finds nothing. */}
-        {message.source?.type === 'general' ? (
-          Array.isArray(message.unchecked) && message.unchecked.length > 0 && <span className="cordia-tutor-source is-general">{message.source.title}</span>
-        ) : message.source && (
+        {sourceChip(message) === 'general' ? (
+          <span className="cordia-tutor-source is-general">{message.source.title}</span>
+        ) : sourceChip(message) === 'material' && (
           <button type="button" className="cordia-tutor-source" onClick={() => openSource(message.source)} disabled={message.source.type === 'file'}>
             Based on {message.source.title}
           </button>

@@ -376,3 +376,140 @@ class LowTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FinalRoundTests(unittest.TestCase):
+    """The final round (TU2-fix3): N3, the loop's reply_info, the failing-tool retry, the outline edit's time, the
+    delete confirm's #n and the streaming call's whole-call cap."""
+    # The reviewer's six: not small talk, whatever the model calls them; F6b's claim cases likewise.
+    SIX = ["define osmosis", "capital of Peru", "Who painted Night Watch", "when did ww2 end", "tell me about Napoleon's exile",
+           "ok cool, Marie Curie facts"]
+
+    def said(self, message, info=None, selected="none", subject="art history"):
+        step = plan(("text", "An answer.", info) if info is not None else ("text", "An answer."))
+        return run(message, step, selected=selected, subject=subject)
+
+    def test_n3_the_claims_check_runs_on_every_reply_but_small_talk(self):
+        from tutor_tool_cases import CLAIM_CASES
+        for message in self.SIX + [case[1] for case in CLAIM_CASES]:
+            for info in (None, {"kind": "small_talk", "used_material": False}, {"kind": "about_tutor", "used_material": False},
+                         {"kind": "answer", "used_material": False}, {"kind": "chitchat"}):
+                for selected in ("none", "ready"):
+                    with self.subTest(message=message, info=info, selected=selected):
+                        self.assertEqual(self.said(message, info, selected).source.get("type"), "general",
+                                         "a general source: the web runs F6b's claims check on it")
+
+    def test_n3_small_talk_and_questions_about_the_tutor_carry_no_source_and_no_check(self):
+        for message, kind in [("hey", "small_talk"), ("thanks so much!", "small_talk"), ("good morning", "small_talk"),
+                              ("lol that's wild", "small_talk"), ("what can you do?", "about_tutor"), ("who are you?", "about_tutor"),
+                              ("how does this work?", "about_tutor"), ("help", "about_tutor")]:
+            for selected in ("none", "ready"):
+                with self.subTest(message=message, selected=selected):
+                    self.assertEqual(self.said(message, {"kind": kind, "used_material": False}, selected).source, {})
+        # The model's word alone never skips the check: "hey" it calls an answer is checked (the chip shows only if
+        # the check finds a claim).
+        self.assertEqual(self.said("hey", {"kind": "answer", "used_material": False}).source.get("type"), "general")
+
+    def test_based_on_the_material_only_when_the_answer_used_it(self):
+        used = self.said("what does my guide say about chiaroscuro?", {"kind": "answer", "used_material": True}, "ready")
+        self.assertNotIn(used.source.get("type"), (None, "general"))
+        self.assertEqual(used.source.get("title"), "Baroque Masters")
+        for info in (None, {"kind": "answer", "used_material": False}, {"kind": "answer", "used_material": "yes"}):
+            with self.subTest(info=info):
+                self.assertEqual(self.said("capital of Peru", info, "ready").source.get("type"), "general")
+        # Nothing selected: a claim to have used material gives no material chip.
+        self.assertEqual(self.said("define osmosis", {"kind": "answer", "used_material": True}).source.get("type"), "general")
+        self.assertIn("only when it used it", tutor_agent.PERSONA)
+
+    def test_reply_info_alone_never_ends_a_turn_and_is_never_an_action(self):
+        from agent_helpers import answer
+        from services.llm_calls import AgentStep, ToolCall
+        steps = iter([AgentStep("", [ToolCall("i1", "reply_info", {"kind": "answer", "used_material": True})]), AgentStep("Lima.", [])])
+        seen = []
+        outcome = tutor_agent.run(["p"], [{"role": "user", "content": "capital of Peru"}], tutor_agent.TOOLS,
+                                  lambda call, text: seen.append(call.name), step=lambda *a: next(steps))
+        self.assertEqual((outcome.text, outcome.info, outcome.called, seen, outcome.steps),
+                         ("Lima.", {"kind": "answer", "used_material": True}, [], [], 2))
+        outcome = tutor_agent.run(["p"], [{"role": "user", "content": "hey"}], tutor_agent.TOOLS, lambda call, text: None,
+                                  step=lambda *a: answer("Hey!", kind="small_talk"))
+        self.assertEqual((outcome.text, outcome.info["kind"], outcome.final), ("Hey!", "small_talk", ""))
+        self.assertEqual(tutor_agent.KINDS["reply_info"], "info")
+
+    def test_a_failing_action_leaves_the_tool_list_after_it_fails(self):
+        # The reviewer's probe: a visual that keeps failing was tried 7 times in one turn.
+        tries = [("calls", [("make_visual", {"request": "the stages"})], "")] * 7 + [("text", "Here it is in words.")]
+        result, keep = kept("draw the stages", plan(*tries), selected="ready", raising={"visual": RuntimeError("down")})
+        self.assertLessEqual(keep["changes"]["visual"].call_count, 1)
+        self.assertEqual(result.outcome, "text")
+        offered = []
+
+        def step(system, messages, tools, last):
+            offered.append({tool["function"]["name"] for tool in tools})
+            return harness.scripted(tries)(system, messages, tools, last)
+        tutor_agent.run(["p"], [{"role": "user", "content": "draw"}], tutor_agent.TOOLS,
+                        lambda call, text: tutor_agent.Continue("could not draw"), step=step)
+        self.assertIn("make_visual", offered[0])
+        self.assertTrue(all("make_visual" not in names for names in offered[1:]))
+
+    def test_the_outline_edit_starts_with_the_time_left_once_about_20_seconds_are_left(self):
+        from routers import chat
+        self.assertEqual((chat.OUTLINE_EDIT_MIN_SECONDS, chat.OUTLINE_EDIT_TIMEOUT), (20, 40))
+        for left, want in [(45, (40, 0)), (30, (30, 0)), (20, (20, 0)), (19, None)]:
+            with patch.object(tutor_agent, "time_left", return_value=left):
+                self.assertEqual(tutor_agent.budget(chat.OUTLINE_EDIT_TIMEOUT, minimum=chat.OUTLINE_EDIT_MIN_SECONDS), want, left)
+        with patch.object(tutor_agent, "TURN_SECONDS", 30):
+            result, keep = kept("shorten the outline", calling("edit_outline", {"request": "shorten it"}), selected="ready")
+        keep["changes"]["outline"].assert_called_once()
+        self.assertNotEqual(result.answer, chat.OUT_OF_TURN)
+        with patch.object(tutor_agent, "TURN_SECONDS", 15):
+            result, keep = kept("shorten the outline", calling("edit_outline", {"request": "shorten it"}), selected="ready")
+        keep["changes"]["outline"].assert_not_called()
+        self.assertEqual(result.answer, chat.OUT_OF_TURN)
+        source = (ROOT / "backend" / "routers" / "chat.py").read_text()
+        self.assertNotIn("do it first", source)
+        self.assertNotIn("I'll do it first", chat.OUT_OF_TURN)
+
+    def test_the_delete_confirm_keeps_the_pick_number_of_identical_guides(self):
+        result, keep = kept("delete Baroque Masters", calling("delete_guide", {"guide": "Baroque Masters"}), extra=same_guides(2))
+        buttons = [a for a in keep["body"]["study_plan"]["actions"] if a["kind"] == "do"]
+        history = [{"role": "user", "text": "delete Baroque Masters"}, {"role": "ai", "text": keep["body"]["answer"], "study_plan": keep["body"]["study_plan"]}]
+        for button in buttons:
+            pressed, after = kept(button["prompt"], MagicMock(side_effect=AssertionError("a press never asks the model")),
+                                  extra=same_guides(2), history=history, confirm=button["token"])
+            with self.subTest(label=button["label"]):
+                self.assertEqual(pressed.outcome, "confirm")
+                self.assertIn("#", pressed.answer)
+                self.assertIn(button["label"], pressed.answer)
+
+    def test_a_streaming_call_is_capped_as_a_whole_even_when_it_stalls(self):
+        import threading
+
+        class Stalled:
+            """A stream that sends one event, then stalls until it is closed."""
+            def __init__(self):
+                self.closed = threading.Event()
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def __iter__(self):
+                yield SimpleNamespace(type="message_start")
+                self.closed.wait(10)
+                raise RuntimeError("the connection was closed")
+
+            def close(self):
+                self.closed.set()
+
+        client = MagicMock()
+        client.with_options.return_value = client
+        client.beta.messages.stream.return_value = Stalled()
+        with patch.object(models, "ANTHROPIC", True), patch.object(llm_calls, "log_usage"):
+            began = time.monotonic()
+            with self.assertRaises(TimeoutError):
+                llm_calls.agent_call(client, "tutor_agent", system=["p"], messages=[{"role": "user", "content": "q"}],
+                                     tools=[], timeout=0.4, max_retries=0)
+            self.assertLess(time.monotonic() - began, 0.9)
+        self.assertTrue(issubclass(TimeoutError, tutor_agent.provider_errors()[3]))

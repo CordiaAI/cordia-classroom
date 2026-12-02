@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_SHOWN_CLAIMS, inlineParts, parseTutorAnswer, readableMath, uncheckedLine } from '../lib/tutorFormat.mjs';
+import { MAX_SHOWN_CLAIMS, inlineParts, parseTutorAnswer, readableMath, sourceChip, uncheckedLine } from '../lib/tutorFormat.mjs';
 
 test('LaTeX math becomes symbols a student can read', () => {
   assert.equal(readableMath('\\(x^2 \\times 3 \\leq \\frac{a}{b}\\)'), 'x² × 3 ≤ (a)/(b)');
@@ -56,4 +56,15 @@ test('italics (TU2 final round): *x* and _x_ render as emphasis, and bold, lists
   // A list item keeps its marker for the block parser; its italic word is emphasis.
   assert.deepEqual(parseTutorAnswer('- the *allegro* movement').map(block => block.type), ['bullet']);
   assert.deepEqual(parts('the *allegro* movement').map(([text, , italic]) => [text, italic]), [['the ', false], ['allegro', true], [' movement', false]]);
+});
+
+test('the general-knowledge chip shows only once the claims check found something (TU2 final round)', () => {
+  const general = { type: 'general', title: 'General knowledge, not your study material' };
+  assert.equal(sourceChip({ source: general }), null, 'before the check answers');
+  assert.equal(sourceChip({ source: general, unchecked: [] }), null, 'the check found nothing');
+  assert.equal(sourceChip({ source: general, unchecked: ['', ' '] }), null);
+  assert.equal(sourceChip({ source: general, unchecked: ['1642'] }), 'general');
+  assert.equal(sourceChip({ source: { type: 'guide', title: 'Cardiac Pharmacology' } }), 'material');
+  assert.equal(sourceChip({ text: 'Hey!' }), null, 'small talk carries no source');
+  assert.equal(sourceChip({ source: null }), null);
 });

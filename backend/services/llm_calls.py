@@ -3,7 +3,6 @@
 import json
 import logging
 import threading
-import time
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Optional
@@ -262,6 +261,22 @@ def _openai_agent_messages(system: list, messages: list) -> list:
     return sent
 
 
+def _whole_call_cap(stream, seconds: float) -> threading.Event:
+    """An event set, and the stream closed, once `seconds` have passed (its .timer is cancelled when the call ends)."""
+    capped = threading.Event()
+
+    def close():
+        capped.set()
+        try:
+            stream.close()
+        except Exception:
+            pass
+    capped.timer = threading.Timer(seconds, close)
+    capped.timer.daemon = True
+    capped.timer.start()
+    return capped
+
+
 def agent_call(client, feature: str, *, system: list, messages: list, tools: list, model: Optional[str] = None,
                max_tokens: Optional[int] = None, tool_choice: str = "auto", timeout: Optional[float] = None,
                max_retries: int = 1) -> AgentStep:
@@ -287,14 +302,22 @@ def agent_call(client, feature: str, *, system: list, messages: list, tools: lis
             **({"tools": claude_tools(tools), "tool_choice": {"type": tool_choice}} if tools else {}),
             **({"timeout": timeout} if timeout else {}),
         ) as stream:
-            # The SDK's timeout bounds each network read, not the whole streamed answer; this bounds the whole call:
-            # past `timeout` seconds of streaming it is closed and counts as a timeout (TU2 final round).
+            # The SDK's timeout bounds each network read, not the whole streamed answer; this bounds the whole call
+            # (TU2 final round): at `timeout` seconds a timer closes the stream, even one stalled between events, and
+            # the call counts as a timeout.
             if timeout:
-                ends = time.monotonic() + timeout
-                for _event in stream:
-                    if time.monotonic() > ends:
-                        stream.close()
-                        raise TimeoutError(f"{feature}: the stream ran past {timeout:.0f}s")
+                capped = _whole_call_cap(stream, timeout)
+                try:
+                    for _event in stream:
+                        if capped.is_set():
+                            break
+                except Exception:
+                    if not capped.is_set():
+                        raise
+                finally:
+                    capped.timer.cancel()
+                if capped.is_set():
+                    raise TimeoutError(f"{feature}: the stream ran past {timeout:.1f}s")
             message = stream.get_final_message()
         if message.stop_reason == "refusal":
             logger.warning("claude refused feature=%s", feature)

@@ -1467,9 +1467,27 @@ def _class_scope(user_id: str, class_id: Optional[str]) -> tuple[str, list]:
 
 MEMORY_CATEGORIES = {"goal", "interest", "course", "preference"}
 # The model's reply_info can call a reply small talk or about the Tutor (no source, no claims check) only when the
-# student's message could be one: this long at most, with no question mark. It can never skip the check otherwise.
+# student's message could be one: at most this many words, every one of them a social word or a word for asking about
+# the Tutor (SOCIAL_WORDS). One word that names a subject ("define osmosis", "capital of Peru", "ok cool, Marie Curie
+# facts") makes it an answer, and the check runs. It can never skip the check otherwise.
 SMALL_TALK_MAX_WORDS = 8
 REPLY_KINDS = {"small_talk", "about_tutor", "answer"}
+SOCIAL_WORDS = frozenset("""
+hi hii hey heya hello hallo hola yo sup hiya howdy greetings morning afternoon evening night good gm gn
+thanks thank thx ty you so much very a lot appreciate it that this helped helpful great nice cool awesome perfect
+ok okay k kk sure yes yeah yep no nope nah alright fine got gotcha right lol haha hmm oh ah wow
+bye goodbye see later cya soon take care brb gtg ttyl omg nvm np heyy heyyy there that's thats wild funny crazy
+how are is was were it going doing the day today things whats what's up new hows how's
+i'm im am i well tired bored stressed busy back again
+who what do does can could should would will you your you're youre are be work works ask about yourself
+cordia tutor bot ai assistant here help me for with do to of and or but just still really
+""".split())
+
+
+def social_message(question: str) -> bool:
+    """Whether the student's message is only social words or a question about the Tutor (and short)."""
+    words = re.findall(r"[a-z']+", str(question or "").lower())
+    return 0 < len(words) <= SMALL_TALK_MAX_WORDS and all(word in SOCIAL_WORDS for word in words)
 
 
 def reply_source(question: str, info: dict, material: Material, sources: list) -> Optional[dict]:
@@ -1478,8 +1496,7 @@ def reply_source(question: str, info: dict, material: Material, sources: list) -
     the Tutor (the student's message is one: reply_info's kind, held to a short message with no question); otherwise
     GENERAL_SOURCE, so F6b's claims check runs on it. The web shows that chip only when the check finds something."""
     kind = info.get("kind") if info.get("kind") in REPLY_KINDS else "answer"
-    said = " ".join(str(question or "").split())
-    if kind != "answer" and ("?" in said and kind == "small_talk" or len(said.split()) > SMALL_TALK_MAX_WORDS):
+    if kind != "answer" and not social_message(question):
         kind = "answer"
     if info.get("used_material") is True and material.source and material.content.strip():
         return material.source

@@ -206,23 +206,35 @@ def say(ok: bool, text: str) -> None:
         print("." if ok else "F", end="", flush=True)
 
 
-def old_claims_rule(item: dict, result) -> bool:
+def planned_text(plan: list) -> tuple:
+    """(whether the case's plan ends in a text answer, that answer's reply_info): only lookups before it, no action."""
+    from services.tutor_agent import KINDS
+    if not plan or plan[-1][0] != "text":
+        return False, {}
+    for item in plan[:-1]:
+        if item[0] == "calls" and any(KINDS.get(name, "read") not in {"read", "info"} for name, _args in item[1]):
+            return False, {}
+    return True, (plan[-1][2] if len(plan[-1]) > 2 else {})
+
+
+def old_claims_rule(item: dict, text: bool) -> bool:
     """Whether the plan before this round ran F6b's claims check on the reply: a text answer with nothing selected,
     unless the message was 5 words or fewer with no question mark."""
     said = item["message"].split()
-    return result.outcome == "text" and item["selected"] == "none" and not (len(said) <= 5 and "?" not in item["message"])
+    return text and item["selected"] == "none" and not (len(said) <= 5 and "?" not in item["message"])
 
 
 def claim_check_plan() -> tuple:
-    """(claims checks the plan now runs, the ones it ran before): the mocked plan's replies, run through the route
-    (nothing is called). Now: every text answer carrying the general source, every reply but small talk and questions
-    about the Tutor that didn't use the material."""
+    """(claims checks the plan now runs, the ones it ran before), from each case's planned reply and the route's own
+    rule (routers/chat.reply_source; nothing is called). Now: every text answer but small talk and questions about
+    the Tutor, unless it used the selected material."""
+    from routers.chat import Material, reply_source
     now = before = 0
     for item in runs():
-        result = harness.run_case(item["message"], item["subject"], item["selected"], item["class_chat"], item["material"],
-                                  step=harness.scripted(item["plan"]))
-        now += int(result.source.get("type") == "general")
-        before += int(old_claims_rule(item, result))
+        text, info = planned_text(item["plan"])
+        material = Material("notes", {"type": "guide", "title": "x"}) if item["selected"] != "none" else Material("")
+        now += int(text and (reply_source(item["message"], info, material, []) or {}).get("type") == "general")
+        before += int(old_claims_rule(item, text))
     return now, before
 
 
