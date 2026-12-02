@@ -76,7 +76,7 @@ test('Reset saves the account default and Undo puts back exactly what was there,
   // Reset keeps an existing account on Light: it saves defaultLook(), never DEFAULT_SETTINGS.
   assert.match(sheet, /commit\(defaultLook\(\)\)/);
   assert.doesNotMatch(sheet, /DEFAULT_SETTINGS/);
-  assert.match(sheet, /saveLook\(undo\.previous\)/);
+  assert.match(sheet, /onUndo: \(\) => \{ saveLook\(previous\);/);
 });
 
 test('the sheet opens from the account menus, Settings and Search, in both navigations', async () => {
@@ -155,15 +155,15 @@ test('the Undo toast never moves the sheet: no room that appears with it, a toke
   const sheet = await source('components/MakeItYours.js');
   const tokens = await source('styles/tokens.css');
   const system = await source('styles/system.css');
-  // The sheet makes no room that appears with the toast (it did, as --miy-toast-room, and the whole sheet jumped):
-  // the toast is placed in the footer's gap between Reset and Done, once, when it appears.
-  assert.doesNotMatch(sheet, /miy-toast-room|toast-room|:has\(\.miy-toast\)|78px/);
+  // The sheet makes no room that appears with the toast (it did, as --miy-toast-room, and the whole sheet jumped).
+  // Reset's Undo is the app's toast host's (lib/toasts.js), which keeps clear of the sheet's footer (.miy-foot) on
+  // every width, and the sheet's Tab loop takes the host's toasts in.
+  assert.doesNotMatch(sheet, /miy-toast-room|toast-room|:has\(\.miy-toast\)|78px|className="c-toast/);
   assert.match(sheet, /max-height: calc\(100dvh - 32px\);/);
   assert.match(sheet, /onReset\(previous, resetRef\.current\)/);
-  assert.match(sheet, /bottom: `calc\(\$\{Math\.round\(window\.innerHeight - \(row\.top \+ row\.bottom\) \/ 2\)\}px - var\(--toast-h\) \/ 2\)`/);
-  assert.match(sheet, /style=\{undo\.place \|\| undefined\}/);
-  // On phones the toast sits above the footer; the footer's height is the one the toast's offset reads.
-  assert.match(sheet, /\.c-toast\.miy-toast \{ bottom: calc\(var\(--miy-foot-h\) \+ env\(safe-area-inset-bottom\) \+ var\(--toast-gap\)\) !important; \}/);
+  assert.match(sheet, /toasts\.undo\(\{\s*title: 'Your look', verb: 'reset', text: 'Back to Cordia', ms: UNDO_MS,/);
+  assert.match(sheet, /toastRef\.current = document\.querySelector\('\.c-toast-host'\);/);
+  assert.match(await source('components/ToastHost.js'), /const OBSTACLES = '\.c-tabbar, form\.composer, \.c-tutor-bubble, \.miy-foot';/);
   assert.match(sheet, /\.miy-foot \{ box-sizing: border-box; min-height: calc\(var\(--miy-foot-h\) \+ env\(safe-area-inset-bottom\)\);/);
   assert.match(tokens, /--toast-h: 62px; --toast-bottom: 24px; --toast-gap: 16px;/);
   assert.match(system, /\.c-toast \{\n  position: fixed; left: 50%; bottom: var\(--toast-bottom\);[^}]*min-height: var\(--toast-h\);/);

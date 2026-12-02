@@ -164,8 +164,8 @@ test('every row and card on the class page has its ⋯ (F3): at the end, on hove
   assert.match(project, /:focus-within \.cls-more, \.cls-v2 \.cls-more\[aria-expanded='true'\] \{ opacity: 1; \}/);
   assert.match(project, /@media \(hover: hover\) \{ \.cls-v2 :is\(\.cls-row, \.cp-row, \.cls-due-item, \.cls-exam\):hover \.cls-more \{ opacity: 1; \} \}/);
   assert.match(project, /@media \(hover: none\) \{\s+\.cls-v2 \.cls-more \{ position: relative; opacity: 1; \}\s+\.cls-v2 \.cls-more::after \{ content: ''; position: absolute; inset: -2px; \}/);
-  // Mark done from Due soon can be undone (its Undo shares the one Undo slot, see the toast stack test).
-  assert.match(project, /const mine = \{ title, next, fallback: '\.cls-due', text: undoLine\(title, 'marked done'\), run: /);
+  // Mark done from Due soon can be undone (its Undo is the host's one Undo slot, see the toast host test).
+  assert.match(project, /toasts\.undo\(\{\s*title, verb: 'marked done', text: undoLine\(title, 'marked done'\), focus: true,\s*onUndo: \(\) => markDone\(item, false\),/);
   // The no-exam card has its ⋯ too: Build review set and Open Learn.
   assert.match(exam, /<Menu label="More for No exam coming up" triggerClassName="c-icon-btn cls-more" items=\{\[\s*\{ key: 'build', label: 'Build review set'[\s\S]*?\{ key: 'learn', label: 'Open Learn'/);
 });
@@ -174,15 +174,16 @@ test('moving and deleting on the class page go through lib/guideActions.js (#295
   const project = await source('components/ClassProject.js');
   // No local moveGuide shadows the import (that crashed every move from #295's class page).
   assert.doesNotMatch(project, /function moveGuide\b/);
-  assert.match(project, /import \{ GUIDES_ORGANIZED, NO_CLASS, carryNotice, createLocalChanges, moveAndReport, moveGuide, removeClass, toastMs, toastStack, undoLine \} from '\.\.\/lib\/guideActions';/);
+  assert.match(project, /import \{ GUIDES_ORGANIZED, NO_CLASS, carryNotice, createLocalChanges, moveAndReport, moveGuide, offerMoveUndo, removeClass, undoLine \} from '\.\.\/lib\/guideActions';/);
   assert.match(project, /moveAndReport\(\(guideId, folderId\) => moveGuide\(guideId, folderId, \{ source: 'class' \}\)/);
   assert.doesNotMatch(project, /\/move', \{ method: 'PATCH'/);
   assert.doesNotMatch(project, /apiFetch\('\/folders\/' \+ folder\.id, \{ method: 'DELETE' \}\)/);
-  assert.match(project, /const result = await removeClass\(\{ \.\.\.folder, name \}, \{ source: 'class' \}\);[\s\S]*?if \(result\.partial\) \{ carryNotice\(result\.message\); router\.push\('\/library'\); return; \}\s*if \(!result\.ok\) \{ setProblem\(result\.message\); return; \}/);
+  assert.match(project, /const result = await removeClass\(\{ \.\.\.folder, name \}, \{ source: 'class' \}\);[\s\S]*?if \(result\.partial\) \{ carryNotice\(result\.message\); router\.push\('\/library'\); return; \}\s*if \(!result\.ok\) \{ toasts\.problem\(result\.message\); return; \}/);
   // Hidden while it waits and while the server answers, then out of the page's data for good.
-  assert.match(project, /const \{ pending, hidden, remove, undo, flush \} = useUndoDelete\(\{\s*source: 'class',\s*onDeleted: item => \{/);
+  assert.match(project, /const \{ hidden, remove \} = useUndoDelete\(\{\s*source: 'class',\s*onDeleted: item => \{/);
   assert.match(project, /update\(current => \(\{ guides: current\.guides\.filter\(guide => !ids\.includes\(guide\.id\)\), notes: current\.notes\.filter\(note => !ids\.includes\(note\.id\)\) \}\)\)/);
-  assert.match(project, /onFailed: \(_item, message\) => \{ setProblem\(message\); load\(\); \}/);
+  // The host says why; the page reads the class again.
+  assert.match(project, /onFailed: \(\) => \{ if \(alive\.current\) load\(\); \}/);
   assert.match(project, /data\.guides\.filter\(guide => !hidden\.has\(guide\.id\)\)/);
   assert.match(project, /data\.notes\.filter\(note => !hidden\.has\(note\.id\)\)/);
   // Another page's change reads the class again; this page's own does not.
@@ -227,25 +228,21 @@ test('the mastery bar follows the accent, in light and dark', async () => {
   assert.match(tokens, /--mastery-mastered: rgb\(var\(--accent-tint-rgb\)\);/);
 });
 
-test('the class page follows the one Undo rule: a message stacks above a live Undo, and a second Undo never drops the first unsaid', async () => {
+test('the class page follows the one Undo rule through the app\'s toast host: no toast of its own, a second Undo never drops the first unsaid', async () => {
   const project = await source('components/ClassProject.js');
-  // One stack (lib/guideActions.mjs toastStack): a failure, a "became final" line or a confirmation above, the
-  // Undo toast below, and the Undo names its item.
-  assert.match(project, /<ToastStack stack=\{toastStack\(\{ problem, settled, toast, undoPending: Boolean\(pending \|\| doneUndo\), undoText: pending \? undoLine\(pending\.title\) : doneUndo\?\.text \}\)\}/);
-  assert.doesNotMatch(project, /className="c-toast"/);
-  // A delete after Mark done: Mark done is final and named; an earlier delete is sent and named once it is done.
-  assert.match(project, /if \(earlierDone\) \{ settle\(earlierDone\.title, 'marked done'\); setDoneUndo\(null\); \}\s*const earlier = pendingRef\.current;\s*settleDelete\(earlier, remove\(\{ \.\.\.item, next \}\)\);/);
-  // When the Undo window ends with focus on Undo, focus goes to the next row (kept as `next`), not the panel.
-  assert.match(project, /if \(toastFocus\.current && \(!active \|\| active === document\.body\)\) focusSoon\(\(\) => rowTarget\(rowEl\(before\.next\)\) \|\| document\.querySelector\(before\.fallback \|\| '#cls-panel'\)\);/);
-  // Mark done after a delete sends the delete now; after another Mark done, that one is named as final.
-  assert.match(project, /if \(earlier\) settleDelete\(earlier, flush\(\)\);\s*const earlierDone = doneUndoRef\.current;\s*if \(earlierDone\) settle\(earlierDone\.title, 'marked done'\);/);
-  assert.match(project, /const settleDelete = \(earlier, sent\) => \{ if \(earlier && sent\) sent\.then\(result => \{ if \(result\?\.ok && alive\.current\) settle\(earlier\.title, 'deleted'\); \}\); \};/);
-  // Mark done's Undo window is the delete's (6s), never shorter than UNDO_MIN_MS.
-  assert.match(project, /setTimeout\(\(\) => setDoneUndo\(null\), UNDO_MS\)/);
+  // Every toast goes through the host (lib/toasts.js): the page keeps no toast state and draws none.
+  assert.doesNotMatch(project, /className="c-toast"|ToastStack|toastStack|useState\(''\);\s*\/\/.*toast|setToast\(|setProblem\(/);
+  assert.match(project, /import \{ toasts \} from '\.\.\/lib\/toasts';/);
+  // A delete takes the host's one Undo slot; the host makes Mark done or an earlier delete final and names it.
+  assert.match(project, /remove\(\{ \.\.\.item, next \}, \{ focusAfter: why => \(why === 'undone' \? rowTarget\(rowEl\(item\.row\)\) : rowTarget\(rowEl\(next\)\)\) \|\| document\.querySelector\('#cls-panel'\) \}\);/);
+  // When Mark done's Undo window ends with focus on it, focus goes to the next row; Undo goes back to its own row.
+  assert.match(project, /focusAfter: why => \(why === 'undone' \? rowTarget\(rowEl\(key\)\) : rowTarget\(rowEl\(next\)\)\) \|\| document\.querySelector\('\.cls-due'\),/);
+  // A shared guide moved out of this class: the host's named Undo restores the class and the share.
+  assert.match(project, /if \(result\.unsharedFrom\) \{\s*offerMoveUndo\(\{ id: guide\.id, title: guide\.title \|\| 'Untitled guide', from: folder\.id,/);
   const undo = await source('lib/undoDelete.js');
-  assert.match(undo, /export const UNDO_MS = 6000;/);
-  assert.match(undo, /flush: queue\.flush,/);
-  assert.match(undo, /export function useSettledLine\(\)/);
+  assert.match(undo, /toasts\.undo\(\{\s*title: mine\.title, verb: 'deleted', text: undoLine\(mine\.title\), ms: UNDO_MS, focus: true, focusAfter,\s*onFinal: \(\) => q\.flush\(\),/);
+  const host = await source('lib/toastHost.mjs');
+  assert.match(host, /export const UNDO_MS = 6000;/);
 });
 
 test('the exam card keeps a number with the word after it', async () => {

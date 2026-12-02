@@ -423,7 +423,7 @@ export default function GuidePage() {
     // so Library shows what is left, with the reason. Deleted from the chat's tool pane, the pane closes.
     if (result.ok && pane) { pane.close(); return; }
     if (result.partial) { carryNotice(result.message); router.push('/library'); return; }
-    if (!result.ok) { toasts.say(result.message); return; }
+    if (!result.ok) { toasts.problem(result.message); return; }
     router.push('/library');
   }
 
