@@ -102,7 +102,7 @@ async function samePixels(page, a, b) {
         }
       }
       await page.waitForSelector(`${place.field} >> visible=true`, { timeout: 60000 });
-      await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' }); // the dev server's badge
+      await page.evaluate(() => { const st = document.createElement('style'); st.textContent = 'nextjs-portal { display: none !important; }'; document.head.appendChild(st); }).catch(() => {}); // the dev server's badge
       await page.waitForTimeout(1500);
       await page.mouse.move(2, 2);
       await page.evaluate(() => { document.activeElement?.blur(); document.querySelectorAll('.c-chat-toast, .c-toast').forEach(el => el.remove()); });
