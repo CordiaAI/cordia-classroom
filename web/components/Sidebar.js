@@ -215,7 +215,8 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
       if (alive) setCanReviewFeedback(Boolean(result?.reviewer));
     });
     const onKey = event => {
-      // A dialog is open (the print sheet, the upgrade window): it has the keyboard, so no shortcut opens another over it.
+      // A dialog on the stack is open (the print sheet, the upgrade window, Make it yours, Send feedback, the shortcuts
+      // sheet): it has the keyboard, so no shortcut opens another over it.
       if (hasOpenDialog()) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();

@@ -322,7 +322,7 @@ test('Tab and Shift+Tab wrap inside the dialog, and focus outside it is pulled b
   assert.match(sheet, /ref=\{dialogRef\} tabIndex=\{-1\}/);
   const hook = readFileSync(new URL('../lib/useDialogFocus.js', import.meta.url), 'utf8');
   assert.match(hook, /event\.key === 'Escape'/);
-  assert.match(hook, /opener\.focus\(\)/);
+  assert.match(hook, /returnTarget\(opener/);
 });
 
 test('with two dialogs open only the topmost takes the keys, and one Escape closes one dialog', () => {
@@ -345,7 +345,7 @@ test('with two dialogs open only the topmost takes the keys, and one Escape clos
   assert.equal(hasOpenDialog(), false);
   for (const file of ['Sidebar', 'LegacySidebar']) {
     const bar = readFileSync(new URL(`../components/${file}.js`, import.meta.url), 'utf8');
-    assert.match(bar, /const onKey = event => \{\n[^\n]*\n\s*if \(hasOpenDialog\(\)\) return;/, file);
+    assert.match(bar, /const onKey = event => \{\n(\s*\/\/[^\n]*\n)+\s*if \(hasOpenDialog\(\)\) return;/, file);
   }
   const modal = readFileSync(new URL('../components/UpgradeModal.js', import.meta.url), 'utf8');
   assert.match(modal, /useDialogFocus\(dialogRef, close, open\)/);
