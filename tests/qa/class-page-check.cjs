@@ -801,11 +801,13 @@ async function shot(page, name) {
   });
   const stopRecorder = page => page.evaluate(() => { clearInterval(window.__stackTimer); return window.__stackLog; });
   // How long `text` was on screen by the samples: from the first sample with it to the last, with no gap.
+  // How long the became-final line (a note) showed. Only the note counts: A's own Undo has the same words, and a
+  // sample taken before B's delete landed would otherwise start the count on it.
   function shownFor(samples, text) {
-    const first = samples.findIndex(sample => sample.lines.some(([, line]) => line === text));
+    const first = samples.findIndex(sample => sample.lines.some(([kind, line]) => kind === 'note' && line === text));
     if (first < 0) return 0;
     let last = first;
-    while (last + 1 < samples.length && samples[last + 1].lines.some(([, line]) => line === text)) last += 1;
+    while (last + 1 < samples.length && samples[last + 1].lines.some(([kind, line]) => kind === 'note' && line === text)) last += 1;
     return samples[last].at - samples[first].at;
   }
 
@@ -824,7 +826,7 @@ async function shot(page, name) {
     // Sample to 5.2s after B's delete, then press Undo inside its window.
     await page.waitForTimeout(Math.max(0, 5200 - (Date.now() - deletedAt)));
     const samples = await stopRecorder(page);
-    const brief = JSON.stringify(samples.map(sample => [sample.at, sample.lines.map(([kind]) => kind).join('+'), sample.undo ? 'U' : '-']));
+    const brief = JSON.stringify(samples.map(sample => [sample.at, sample.lines.map(([kind, text]) => `${kind}:${text}`).join(' + '), sample.undo ? 'U' : '-']));
     expect(samples.every(sample => sample.undo), 'Undo was hidden: ' + brief);
     expect(shownFor(samples, `${MAXMIN} deleted`) >= 3500, `the line showed ${shownFor(samples, `${MAXMIN} deleted`)}ms: ` + brief);
     // Still pressable: Undo brings back B only.
