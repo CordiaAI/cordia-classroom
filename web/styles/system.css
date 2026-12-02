@@ -349,6 +349,16 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
 [data-theme='dark'] .c-toast .c-btn--quiet { color: var(--olive-ink); }
 @media (max-width: 767px) { .c-toast { bottom: calc(var(--tabbar-h) + 84px); } }
 
+/* Toasts that stack (a message above an Undo): one fixed column, full width so centring never shrinks it. */
+.c-toast-stack {
+  position: fixed; left: 0; right: 0; bottom: var(--toast-bottom); z-index: 250; box-sizing: border-box;
+  display: flex; flex-direction: column; align-items: center; gap: 8px; padding-inline: 16px; pointer-events: none;
+}
+/* In the column a toast sits in the flow (relative keeps its glass layers anchored); left/bottom are the lone toast's. */
+.c-toast-stack > .c-toast { position: relative; left: auto !important; bottom: auto; transform: none; pointer-events: auto; animation-name: c-toast-rise; }
+@keyframes c-toast-rise { from { opacity: 0; transform: translateY(12px) scale(.98); } to { opacity: 1; transform: none; } }
+@media (max-width: 767px) { .c-toast-stack { bottom: calc(var(--tabbar-h) + 84px); } }
+
 .c-tip {
   position: fixed; z-index: 180;
   display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 6px 0 16px;

@@ -5,6 +5,28 @@ import BodyPortal from './BodyPortal';
 const GAP = 6;
 const EDGE = 8;
 
+// Whether a menu's button can still be seen: in the window, inside every ancestor that clips it (a scrolling
+// list), and not under something inside that list (a sticky heading). A floating layer over it (a toast)
+// doesn't count: it isn't part of the list.
+function buttonShown(button) {
+  if (!button?.isConnected) return false;
+  const box = button.getBoundingClientRect();
+  const x = box.left + box.width / 2;
+  const y = box.top + box.height / 2;
+  if (y < 0 || y > window.innerHeight || x < 0 || x > window.innerWidth) return false;
+  let clip = null;
+  for (let element = button.parentElement; element && element !== document.body; element = element.parentElement) {
+    const style = getComputedStyle(element);
+    if (style.overflowY === 'visible' && style.overflowX === 'visible') continue;
+    const area = element.getBoundingClientRect();
+    if (y < area.top || y > area.bottom || x < area.left || x > area.right) return false;
+    clip = clip || element;
+  }
+  const hit = document.elementFromPoint(x, y);
+  if (!hit || button.contains(hit)) return true;
+  return !(clip && clip.contains(hit));
+}
+
 // A ⋯ button with a small glass menu. items: [{ label, meta, icon, onSelect, danger, items, current, disabled }]
 // trigger and triggerClassName: a different button face (the composer's class picker).
 // An item with `items` opens a second level (e.g. Move to class), with a way back (its first row, or ←).
@@ -15,7 +37,8 @@ const EDGE = 8;
 // and carries on from the button; choosing an item also returns focus to the button (the item may then
 // move focus somewhere else).
 // The menu renders at the end of <body>, placed under its button (above it when there's no room
-// below), so a list row or card never covers it.
+// below), so a list row or card never covers it. It follows its button when the page scrolls and closes
+// once the button is off screen.
 export default function Menu({ label = 'More', items, align = 'right', trigger, triggerClassName = 'c-icon-btn', note = '', triggerRef = null, target }) {
   const [open, setOpen] = useState(false);
   const [sub, setSub] = useState(null);
@@ -26,10 +49,11 @@ export default function Menu({ label = 'More', items, align = 'right', trigger, 
   const menuId = useId();
   const opener = useRef(''); // the row that opened the second level, to land back on
 
-  function position() {
+  // Where the menu goes for where its button is now: { top, left } in the window, or null.
+  function placeFor() {
     const button = buttonRef.current;
     const menu = menuRef.current;
-    if (!button || !menu) return;
+    if (!button || !menu) return null;
     const anchor = button.getBoundingClientRect();
     const width = menu.offsetWidth;
     const height = menu.offsetHeight;
@@ -38,7 +62,11 @@ export default function Menu({ label = 'More', items, align = 'right', trigger, 
     const below = anchor.bottom + GAP;
     const fitsBelow = below + height <= window.innerHeight - EDGE;
     const top = fitsBelow || anchor.top - GAP - height < EDGE ? below : anchor.top - GAP - height;
-    setPlace({ top: Math.max(EDGE, top), left });
+    return { top: Math.max(EDGE, top), left };
+  }
+  function position() {
+    const next = placeFor();
+    if (next) setPlace(next);
   }
 
   useLayoutEffect(() => { if (open) position(); }, [open, sub]);
@@ -48,14 +76,40 @@ export default function Menu({ label = 'More', items, align = 'right', trigger, 
     const menu = menuRef.current;
     const back = !sub && opener.current ? [...menu.querySelectorAll('[role="menuitem"]')].find(item => item.dataset.item === opener.current) : null;
     opener.current = '';
-    (back || menu?.querySelector('[role="menuitem"][aria-current="true"]') || menu?.querySelector(sub ? '[role="menuitem"]:not(.c-menu-back)' : '[role="menuitem"]'))?.focus();
+    // preventScroll: this can run before the menu is placed (it waits at -9999 until position() lands), and a
+    // focus that scrolled the page to it fired the scroll below and closed the menu as it opened.
+    (back || menu?.querySelector('[role="menuitem"][aria-current="true"]') || menu?.querySelector(sub ? '[role="menuitem"]:not(.c-menu-back)' : '[role="menuitem"]'))?.focus({ preventScroll: true });
     const inside = target => rootRef.current?.contains(target) || menuRef.current?.contains(target);
     const onDown = event => { if (!inside(event.target)) close(false); };
-    const onScroll = event => { if (!menuRef.current?.contains(event.target)) close(false); };
+    // A scroll that moves the button (the page, or a list the button is in) carries the menu with it; the menu
+    // closes once its button can't be seen: out of the window, out of a list that clips it, or under something
+    // inside that list (a sticky heading). A scroll the student didn't make (the page settling as a list reloads
+    // behind it, scroll anchoring, a scroll still easing out) used to close a menu just opened.
+    let sync = null;
+    const onScroll = event => {
+      const target = event.target;
+      if (menuRef.current?.contains(target)) return;
+      if (!(target === document || target === document.documentElement || target === document.body || (target instanceof Node && target.contains(buttonRef.current)))) return;
+      if (!buttonShown(buttonRef.current)) {
+        // Focus was in the menu: it goes back to the button (still in the page, only scrolled out of view), not to the page's top.
+        const hadFocus = menuRef.current?.contains(document.activeElement);
+        close(false);
+        if (hadFocus) buttonRef.current?.focus({ preventScroll: true });
+        return;
+      }
+      // Scroll events come once a frame: the menu moves in the same frame as its button, written straight to its
+      // style (a React render would land a frame or more late and the menu would trail the button). The state
+      // follows once the scroll has stopped.
+      const next = placeFor();
+      if (next && menuRef.current) { menuRef.current.style.top = `${next.top}px`; menuRef.current.style.left = `${next.left}px`; }
+      clearTimeout(sync);
+      sync = setTimeout(position, 150);
+    };
     document.addEventListener('mousedown', onDown);
     window.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', position);
     return () => {
+      clearTimeout(sync);
       document.removeEventListener('mousedown', onDown);
       window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', position);

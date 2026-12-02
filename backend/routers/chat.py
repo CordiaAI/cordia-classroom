@@ -196,17 +196,24 @@ def _run_browser_skill(user_id: str, turn: Optional[dict], skill: str, question:
     return ChatResponse(answer=answer, action="browser_command_queued", skill=skill, session=public_tutor_session(row))
 
 
+def _unshared_note(moved) -> str:
+    """The sentence a move adds when the guide stopped being shared with its old class (move_guide's unshared_from)."""
+    old_class = moved.get("unshared_from") if isinstance(moved, dict) else None
+    return f" No longer shared with {old_class}." if isinstance(old_class, str) and old_class.strip() else ""
+
+
 def _organize(material: Material, class_id: Optional[str], authorization: str) -> ChatResponse:
     if not material.owned:
         return ChatResponse(answer="Choose a study guide or note to organize.")
     if not class_id:
         return ChatResponse(answer="Choose the destination class before organizing this material.")
+    moved = None
     if material.guide:
-        guides.move_guide(material.guide["id"], guides.MoveGuideRequest(folder_id=class_id), authorization)
+        moved = guides.move_guide(material.guide["id"], guides.MoveGuideRequest(folder_id=class_id), authorization)
     else:
         smart_notes.update_note(material.note["id"], smart_notes.UpdateNoteRequest(folder_id=class_id), authorization)
     return ChatResponse(
-        answer=f"Moved {(material.source or {}).get('title') or 'the material'} to the selected class.",
+        answer=f"Moved {(material.source or {}).get('title') or 'the material'} to the selected class.{_unshared_note(moved)}",
         action="organized_material",
         source=material.source,
     )
@@ -1363,11 +1370,13 @@ class TurnTools:
         if _text(args.get("class_name")) and not folder:
             return self.not_found(args["class_name"])
         title = guide.get("title") or "Untitled guide"
-        guides.move_guide(guide["id"], guides.MoveGuideRequest(folder_id=folder["id"] if folder else None), self.authorization)
+        moved = guides.move_guide(guide["id"], guides.MoveGuideRequest(folder_id=folder["id"] if folder else None), self.authorization)
+        unshared = _unshared_note(moved)  # T7: the move says when the guide stopped being shared with its old class
         if not folder:
-            return ChatResponse(answer=f"Took {title} out of its class.", action="organized_material", link={"href": f"/guide/{guide['id']}", "label": title})
+            return ChatResponse(answer=f"Took {title} out of its class.{unshared}", action="organized_material",
+                                link={"href": f"/guide/{guide['id']}", "label": title})
         name = folder.get("name") or "Untitled class"
-        return ChatResponse(answer=f"Moved {title} to {name}.", action="organized_material", link={"href": f"/folder/{folder['id']}", "label": name})
+        return ChatResponse(answer=f"Moved {title} to {name}.{unshared}", action="organized_material", link={"href": f"/folder/{folder['id']}", "label": name})
 
     def tool_rename_guide(self, args: dict, _text_=""):
         guide = self.find_guide(args.get("guide"))

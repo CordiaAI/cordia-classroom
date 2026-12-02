@@ -141,6 +141,22 @@ class TutorContractTests(unittest.TestCase):
         self.assertEqual(move.call_args.args[1].folder_id, class_id)
 
     @patch("routers.chat.get_user_id", return_value="student-1")
+    def test_tutor_move_says_when_the_guide_stopped_being_shared(self, _auth):
+        # T7 (main): the move reply says when the guide stopped being shared; TU2: through the agent's move_guide tool.
+        class_id = "77777777-7777-4777-8777-777777777777"
+        db = self.app_db([{"id": self.guide_id, "title": "Lecture 10/19", "folder_id": None}], [{"id": class_id, "name": "BUS 101"}])
+        answered = {"updated": True, "folder_id": class_id, "unshared_from": "MGT 300"}
+        with patch("routers.guides.move_guide", return_value=answered):
+            body = self.ask(db, "Put Lecture 10/19 in BUS 101", call("move_guide", guide="Lecture 10/19", class_name="BUS 101"))
+        self.assertEqual(body["answer"], "Moved Lecture 10/19 to BUS 101. No longer shared with MGT 300.")
+        self.assertEqual(body["action"], "organized_material")
+        # Taking it out of its class says it too.
+        db = self.app_db([{"id": self.guide_id, "title": "Lecture 10/19", "folder_id": class_id}], [{"id": class_id, "name": "BUS 101"}])
+        with patch("routers.guides.move_guide", return_value={"updated": True, "folder_id": None, "unshared_from": "MGT 300"}):
+            out = self.ask(db, "Move Lecture 10/19 out of its class", call("move_guide", guide="Lecture 10/19"))
+        self.assertEqual(out["answer"], "Took Lecture 10/19 out of its class. No longer shared with MGT 300.")
+
+    @patch("routers.chat.get_user_id", return_value="student-1")
     def test_tutor_never_acts_on_guides_the_student_does_not_own(self, _auth):
         db = self.app_db([], [])
         db.rows("study_guides").append({"id": self.guide_id, "user_id": "student-2", "title": "Biology", "folder_id": None})
@@ -592,6 +608,23 @@ class TutorContractTests(unittest.TestCase):
         self.assertEqual(response.json()["action"], "organized_material")
         self.assertEqual(move.call_args.args[0], self.guide_id)
         self.assertEqual(move.call_args.args[1].folder_id, target_class)
+
+    @patch("routers.chat.get_user_id", return_value="student-1")
+    def test_organize_skill_says_when_the_guide_stopped_being_shared(self, _auth):
+        target_class = "55555555-5555-4555-8555-555555555555"
+        db, _table = self.guide_db()
+        turn = {"id": "session-1", "run_id": "run-4", "active_skill": "organize", "conversation_version": 11,
+                "messages": [{"role": "user", "text": "Move this guide"}]}
+        completed = {**turn, "status": "idle", "conversation_version": 12}
+        with patch("routers.chat.get_supabase", return_value=db), \
+             patch("routers.chat.claim_tutor_turn", return_value=turn), \
+             patch("routers.guides.move_guide", return_value={"updated": True, "unshared_from": "MGT 300"}), \
+             patch("routers.chat.complete_tutor_turn", return_value=completed), \
+             patch("routers.chat.public_tutor_session", return_value={"id": "session-1", "status": "idle"}):
+            response = self.client.post("/chat", headers={"Authorization": "Bearer test"}, json={
+                "question": "Move this guide", "content": "", "guide_id": self.guide_id, "class_id": target_class,
+                "session_id": "session-1", "conversation_version": 11, "skill": "organize"})
+        self.assertTrue(response.json()["answer"].endswith("to the selected class. No longer shared with MGT 300."))
 
     @patch("routers.chat.get_user_id", return_value="student-1")
     def test_browser_material_guide_uses_explicitly_selected_class(self, _auth):
