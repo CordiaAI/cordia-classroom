@@ -8,6 +8,7 @@ import {
 } from '../lib/social';
 import SegmentedControl from '../components/SegmentedControl';
 import ActivityFeed from '../components/ActivityFeed';
+import { toasts } from '../lib/toasts';
 
 const TABS = [
   { key: 'activity', label: 'Activity' },
@@ -49,7 +50,8 @@ export default function FriendsPage() {
   const [tab, setTab] = useState('friends');
   const [lists, setLists] = useState({}); // id -> { items, cursor, failed }
   const [busy, setBusy] = useState('');
-  const [toast, setToast] = useState('');
+  // Messages go through the app's one toast host (lib/toasts.js); this page draws none of its own.
+  const setToast = text => toasts.say(text, { ms: 2600 });
 
   useEffect(() => {
     const wanted = String(router.query.tab || '');
@@ -60,12 +62,6 @@ export default function FriendsPage() {
     if (!ready) return;
     (LISTS[tab] || []).forEach(section => { if (!lists[section.id]) load(section); });
   }, [ready, tab]);
-
-  useEffect(() => {
-    if (!toast) return undefined;
-    const timer = setTimeout(() => setToast(''), 2600);
-    return () => clearTimeout(timer);
-  }, [toast]);
 
   async function load(section, cursor) {
     const data = await loadPeople(section.list, { ...section.params, cursor });
@@ -155,8 +151,6 @@ export default function FriendsPage() {
           );
         })}
       </div>
-
-      {toast && <div className="c-toast" role="status"><span>{toast}</span></div>}
       <style jsx>{`
         .fr { width: min(760px, 100%); margin: 0 auto; display: grid; gap: 16px; }
         :global(.fr-tabs) { justify-self: start; max-width: 100%; }

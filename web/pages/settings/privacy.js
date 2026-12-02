@@ -6,6 +6,7 @@ import { LoadingArea, Reveal, useLoadGate } from '../../components/CordiaLoader'
 import Toggle from '../../components/Toggle';
 import UsernameField from '../../components/UsernameField';
 import { claimUsername, loadBlocks, loadMyProfile, saveProfileSettings, unblockUser } from '../../lib/profiles';
+import { toasts } from '../../lib/toasts';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 const VISIBILITY = [
@@ -39,7 +40,8 @@ export default function PrivacySettings() {
   const [me, setMe] = useState(null);
   const [blocks, setBlocks] = useState(null);
   const [failed, setFailed] = useState(false);
-  const [toast, setToast] = useState('');
+  // Messages go through the app's one toast host (lib/toasts.js); this page draws none of its own.
+  const setToast = text => toasts.say(text, { ms: 2400 });
   const [nameDraft, setNameDraft] = useState('');
   const [userDraft, setUserDraft] = useState('');
   const [userStatus, setUserStatus] = useState({ name: '', ok: false });
@@ -55,12 +57,6 @@ export default function PrivacySettings() {
       setBlocks(blocked || []);
     });
   }, [ready]);
-
-  useEffect(() => {
-    if (!toast) return undefined;
-    const timer = setTimeout(() => setToast(''), 2400);
-    return () => clearTimeout(timer);
-  }, [toast]);
 
   const gate = useLoadGate(Boolean(me) || failed);
   if (!ready) return null;
@@ -188,8 +184,6 @@ export default function PrivacySettings() {
             </section>
           </>
         )}
-
-        {toast && <div className="c-toast" role="status"><span>{toast}</span></div>}
         <style jsx>{`
           .pv { width: min(720px, 100%); margin: 0 auto; display: grid; gap: 16px; }
           .pv-head { display: flex; align-items: center; gap: 12px; min-width: 0; }

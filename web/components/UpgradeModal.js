@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import { apiErrorMessage, apiFetch, getToken, LIMIT_EVENT, UPGRADE_EVENT } from '../lib/api';
 import { FEATURE_COPY, FREE_SUMMARY, TIERS, isPaid, resetLabel, tierName } from '../lib/plans';
+import { toasts } from '../lib/toasts';
 
 // One upgrade window for the whole app. It opens when:
 //   - any API call returns 402 limit_reached (lib/api.js fires LIMIT_EVENT)
@@ -26,7 +27,8 @@ export default function UpgradeModal() {
   const [tier, setTier] = useState('pro');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
-  const [toast, setToast] = useState('');
+  // Plan news goes through the app's one toast host (lib/toasts.js), long enough to read.
+  const setToast = text => toasts.say(text, { ms: 8000 });
 
   const loadStatus = useCallback(async () => {
     const data = await apiFetch('/billing/status');
@@ -173,9 +175,6 @@ export default function UpgradeModal() {
 
   return (
     <>
-      {toast && (
-        <div className="c-toast upgrade-toast" role="status" onClick={() => setToast('')}>{toast}</div>
-      )}
       {open && (
         <div className="upgrade-overlay" onClick={close}>
           <div className="upgrade-dialog" role="dialog" aria-modal="true" aria-labelledby="upgrade-title" onClick={e => e.stopPropagation()}>
@@ -273,7 +272,6 @@ export default function UpgradeModal() {
         .upgrade-error { color: var(--error); margin-bottom: 10px; }
         .upgrade-fineprint { margin: 10px 0 0; font-size: 0.8125rem; color: var(--muted); text-align: center; }
         .upgrade-free { margin-top: 12px; font-size:0.9375rem; }
-        .upgrade-toast { z-index: 2100; cursor: pointer; }
       `}</style>
     </>
   );

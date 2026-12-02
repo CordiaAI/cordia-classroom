@@ -5,16 +5,16 @@ import { GUIDES_CHANGED } from '../lib/duplicates';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import {
-  ArrowUpDown, ArrowUpRight, AudioLines, BookOpen, ChevronDown, FolderInput, FolderPlus, ImageIcon, Layers, Mic, NotebookPen, Pencil, PencilRuler, Plus, Search, Star, Target, Trash2, Upload, X,
+  ArrowUpDown, ArrowUpRight, AudioLines, BookOpen, ChevronDown, FileText, FolderInput, FolderPlus, ImageIcon, Layers, Mic, NotebookPen, Pencil, PencilRuler, Plus, Search, Star, Target, Trash2, Upload, X,
 } from 'lucide-react';
 import { apiErrorMessage, apiFetch } from '../lib/api';
 import { useRequireAuth } from '../lib/auth';
 import useSessionTracker from '../lib/useSessionTracker';
 import { dueCount } from '../lib/studyQueue';
 import { listLectures } from '../lib/lectures';
-import { useSettledLine, useUndoDelete } from '../lib/undoDelete';
-import ToastStack from '../components/ToastStack';
-import { GUIDES_ORGANIZED, NO_CLASS, createLocalChanges, movedMessage, moveAndReport, moveGuide, removeClass, takeNotice, toastMs, toastStack, undoLine } from '../lib/guideActions';
+import { useUndoDelete } from '../lib/undoDelete';
+import { toasts } from '../lib/toasts';
+import { GUIDES_ORGANIZED, NO_CLASS, createLocalChanges, movedMessage, moveAndReport, moveGuide, offerMoveUndo, removeClass, takeNotice } from '../lib/guideActions';
 import ProgressRing from '../components/ProgressRing';
 import Menu from '../components/Menu';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -101,10 +101,7 @@ export default function LibraryPage() {
   const [dropId, setDropId] = useState(null);
   const [miscOpen, setMiscOpen] = useState(false); // card view: the Miscellaneous card's items showing
   const gate = useLoadGate(!loading || Boolean(loadError));
-  const [toast, setToast] = useState('');
-  // A message about something that did not go through. It wins the one message slot over `toast`; either way it
-  // stacks above the Undo toast (toastStack), never in its place.
-  const [problem, setProblem] = useState('');
+  // Toasts go through the app's one host (lib/toasts.js): a message, a failure, an Undo. This page keeps no toast state.
   const [confirm, setConfirm] = useState(null);
   // Rows (classes that open in place) or cards (a card per class with its cover; items as tiles).
   const [view, chooseView] = useListView();
@@ -119,12 +116,8 @@ export default function LibraryPage() {
     const row = key ? document.querySelector(`.library [data-row="${CSS.escape(key)}"]`) : null;
     return row?.querySelector('[aria-haspopup="menu"]') || row?.querySelector('a, button') || null;
   };
-  const focusSoon = find => requestAnimationFrame(() => requestAnimationFrame(() => find()?.focus({ preventScroll: true })));
-  const undone = useRef(false);
-  const { pending, hidden, remove, undo } = useUndoDelete({
+  const { hidden, remove } = useUndoDelete({
     source: 'library',
-    // Undo: focus goes back to the row that came back.
-    onUndo: item => { if (!item) return; undone.current = true; focusSoon(() => rowFocus(item.row)); },
     // The server deleted it: it leaves this page's lists too (they are not read again), with its note if it took one.
     onDeleted: item => {
       const ids = [item.id, ...(item.also || []).map(path => path.split('/').pop())];
@@ -132,35 +125,22 @@ export default function LibraryPage() {
       setGuides(current => current.filter(guide => !ids.includes(guide.id)));
       setNotes(current => current.filter(note => !ids.includes(note.id)));
     },
-    // It did not go through (or only part did): say so, and read the lists again so they show what is really there.
-    onFailed: (_item, message) => { setProblem(message); loadData({ quiet: true }); },
+    // It did not go through (or only part did): the host says why; read the lists again so they show what is there.
+    onFailed: () => loadData({ quiet: true }),
   });
-  // What a newer delete made final (its Undo went away): named in the line above the new Undo.
-  const [settled, settle] = useSettledLine();
 
-  // Delete with Undo, from a row's ⋯: the row goes at once and focus goes to the Undo button, so the keyboard
-  // reaches it inside its window. A delete still waiting is sent now; once the server has it, the line says so.
+  // Delete with Undo, from a row's ⋯: the row goes at once and focus goes to the host's Undo button, so the keyboard
+  // reaches it inside its window. A newer Undo anywhere sends this one and the became-final line names it. When the
+  // Undo leaves with focus on it: Undo brings focus back to the row that came back; its window ending, to the row
+  // after the deleted one, never the page's top.
   function deleteRow(item, payload) {
     const key = item.kind + ':' + item.id;
     const row = document.querySelector(`.library [data-row="${CSS.escape(key)}"]`);
     const next = [row?.nextElementSibling, row?.previousElementSibling].find(element => element?.dataset?.row)?.dataset.row || '';
-    const earlier = pending;
-    const sent = remove({ ...payload, row: key, next });
-    if (earlier && sent) sent.then(result => { if (result?.ok) settle(earlier.title, 'deleted'); });
-    focusSoon(() => document.querySelector('.library [data-toast="undo"] button') || rowFocus(next));
+    remove({ ...payload, row: key, next }, {
+      focusAfter: why => (why === 'undone' ? rowFocus(key) : rowFocus(next) || document.querySelector('.library .lib-row [aria-haspopup="menu"], .library .lib-row a')),
+    });
   }
-
-  // The Undo window ended (sent, or taken by a newer delete) with focus on the Undo that went away: it goes to
-  // the row after the deleted one, never to the page's top.
-  const lastPending = useRef(null);
-  useEffect(() => {
-    const before = lastPending.current;
-    lastPending.current = pending;
-    if (!before || before === pending) return;
-    if (undone.current) { undone.current = false; return; }
-    const active = document.activeElement;
-    if (!active || active === document.body) focusSoon(() => rowFocus(before.next) || document.querySelector('.library .lib-row [aria-haspopup="menu"], .library .lib-row a'));
-  }, [pending]);
 
   // Practice from a file that isn't in Library: read it here, then open the workspace on it.
   const practiceFileRef = useRef(null);
@@ -172,7 +152,7 @@ export default function LibraryPage() {
       handOffUpload(await readPracticeFile(file));
       router.push('/practice');
     } catch (error) {
-      setProblem(error.message || 'This file could not be read.');
+      toasts.problem(error.message || 'This file could not be read.');
     } finally {
       setReadingFile(false);
       if (practiceFileRef.current) practiceFileRef.current.value = '';
@@ -218,20 +198,8 @@ export default function LibraryPage() {
 
   useEffect(() => { setNarrowClosed(new Set()); }, [filter, query]);
 
-  useEffect(() => {
-    if (!toast) return undefined;
-    const timer = setTimeout(() => setToast(''), toastMs(toast));
-    return () => clearTimeout(timer);
-  }, [toast]);
-
-  useEffect(() => {
-    if (!problem) return undefined;
-    const timer = setTimeout(() => setProblem(''), toastMs(problem));
-    return () => clearTimeout(timer);
-  }, [problem]);
-
   // A class deleted from its own page lands here: say what was left undone.
-  useEffect(() => { const carried = takeNotice(); if (carried) setProblem(carried); }, []);
+  useEffect(() => { const carried = takeNotice(); if (carried) toasts.problem(carried); }, []);
 
   // A merge or restore (from the banner, the bell or a set page) changes the list. It is read again behind the
   // page: the list stays (rows keep their keys), so an open ⋯ menu and focus are not lost to a blank list.
@@ -325,7 +293,7 @@ export default function LibraryPage() {
       onConfirm: async () => {
         const result = await removeClass(folder, { source: 'library' });
         setConfirm(null);
-        if (!result.ok) setProblem(result.message);
+        if (!result.ok) toasts.problem(result.message);
         loadData({ quiet: true });
       },
     });
@@ -342,11 +310,12 @@ export default function LibraryPage() {
   async function moveItem(item, folderId) {
     if ((item.folderId || null) === folderId) return;
     const className = folderId ? classLabel(folders.find(folder => folder.id === folderId)?.name).title || 'class' : NO_CLASS;
+    const from = item.folderId || null;
     let label = '';
     if (item.kind === 'guide') {
       const result = await moveAndReport((id, target) => moveGuide(id, target, { source: 'library' }), { id: item.id, folderId, className });
       if (!result.ok) {
-        setProblem(result.message);
+        toasts.problem(result.message);
         // Gone, or into a class that is gone: the lists on this page are out of date.
         if (result.reload) loadData({ quiet: true });
         return;
@@ -354,14 +323,20 @@ export default function LibraryPage() {
       label = result.message;
       local.current.moved(item.id, folderId);
       setGuides(current => current.map(guide => (guide.id === item.id ? { ...guide, folder_id: folderId } : guide)));
+      // A shared guide that left its class went private: the named Undo puts back the class and the same share.
+      if (result.unsharedFrom) {
+        offerMoveUndo({ id: item.id, title: item.title, from, className, unsharedFrom: result.unsharedFrom,
+          onBack: back => { if (back.ok) { local.current.moved(item.id, back.folderId); setGuides(current => current.map(guide => (guide.id === item.id ? { ...guide, folder_id: back.folderId } : guide))); } } });
+        return;
+      }
     } else if (item.kind === 'note') {
       const data = await apiFetch('/smart_notes/' + item.id, { method: 'PUT', body: JSON.stringify({ folder_id: folderId || '' }) });
-      if (!data?.updated) { setProblem(apiErrorMessage(data?.detail, 'Note not moved.')); return; }
+      if (!data?.updated) { toasts.problem(apiErrorMessage(data?.detail, 'Note not moved.')); return; }
       local.current.moved(item.id, folderId);
       setNotes(current => current.map(note => (note.id === item.id ? { ...note, folder_id: folderId } : note)));
       label = movedMessage(className);
     } else return;
-    setToast(label);
+    toasts.say(label);
   }
 
   async function saveRename(event) {
@@ -457,7 +432,9 @@ export default function LibraryPage() {
         onDragStart={event => { setDragId(item.id); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', item.id); }}
         onDragEnd={() => { setDragId(null); setDropId(null); }}
       >
-        {item.kind === 'guide' ? <ProgressRing value={item.progress} size={36} label={false} />
+        {/* A guide shows how far it was read; one never opened shows its page icon, as the class page does. */}
+        {item.kind === 'guide' && item.progress > 0 ? <ProgressRing value={item.progress} size={36} label={false} />
+          : item.kind === 'guide' ? <span className="lib-kind"><FileText size={20} strokeWidth={1.75} aria-hidden="true" /></span>
           : item.kind === 'cards' ? <span className="lib-kind"><Layers size={20} strokeWidth={1.75} aria-hidden="true" /></span>
           : <span className="lib-kind"><Icon size={20} strokeWidth={1.75} aria-hidden="true" /></span>}
         {editing ? (
@@ -570,7 +547,7 @@ export default function LibraryPage() {
       <SectionTabs section={section} onChange={setSection} />
       {section !== 'mine' && (
         <div id={`lsec-panel-${section}`} role="tabpanel" aria-labelledby={`lsec-${section}`}>
-          {section === 'saved' ? <SavedGuides onToast={setToast} /> : section === 'classrooms' ? <ClassroomList /> : <ClassSetList classes={sharedClasses} />}
+          {section === 'saved' ? <SavedGuides onToast={toasts.say} /> : section === 'classrooms' ? <ClassroomList /> : <ClassSetList classes={sharedClasses} />}
         </div>
       )}
       {section === 'mine' && (
@@ -641,11 +618,9 @@ export default function LibraryPage() {
       </div>
       )}
 
-      {/* A message stacks above the Undo toast and never replaces it (toastStack is the one rule). */}
-      <ToastStack stack={toastStack({ problem, settled, toast, undoPending: Boolean(pending), undoText: pending ? undoLine(pending.title) : '' })} onUndo={undo} />
       {coverFor && (
         <ClassCoverSheet folder={coverFor} titles={classTitles(coverFor.id)} onClose={() => setCoverFor(null)}
-          onSaved={folder => { setFolders(current => current.map(item => (item.id === folder.id ? { ...item, ...folder } : item))); setCoverFor(null); setToast('Cover saved'); }} />
+          onSaved={folder => { setFolders(current => current.map(item => (item.id === folder.id ? { ...item, ...folder } : item))); setCoverFor(null); toasts.say('Cover saved'); }} />
       )}
       {confirm && <ConfirmDialog title={confirm.title} confirmLabel="Delete" onConfirm={confirm.onConfirm} onCancel={() => setConfirm(null)} />}
 

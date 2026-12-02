@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pipette, X } from 'lucide-react';
 import BodyPortal from './BodyPortal';
 import SegmentedControl from './SegmentedControl';
+import { toasts } from '../lib/toasts';
 import { defaultLook, lookSettings, saveLook } from '../lib/theme';
 import { cssVar } from '../lib/cssVar';
 import { ACCENTS, BACKGROUNDS, FONTS, SIZES, applyPreset, validateSettings, withCustomAccent } from '../lib/themeSettings.mjs';
@@ -20,8 +21,8 @@ function matches(query) {
 }
 
 // The host: mounted once in the signed-in Layout (both shells, every width), so the sheet opens from the
-// account menus, Settings and Search alike (lib/makeItYours.mjs openMakeItYours). It owns the Undo toast so the
-// toast outlives the sheet when the student closes it straight after Reset.
+// account menus, Settings and Search alike (lib/makeItYours.mjs openMakeItYours). Reset's Undo goes through the
+// app's one toast host (lib/toasts.js), so it outlives the sheet when the student closes it straight after Reset.
 export default function MakeItYoursHost() {
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState('closed'); // opening | open | closing | closed
@@ -29,9 +30,9 @@ export default function MakeItYoursHost() {
   const openRef = useRef(false);
   openRef.current = open;
   const timer = useRef(null);
-  const [undo, setUndo] = useState(null); // { previous, key } while the Undo toast shows
-  const undoTimer = useRef(null);
+  // The sheet's Tab loop takes in the host's toasts (Reset's Undo shows there while the sheet is open).
   const toastRef = useRef(null);
+  useEffect(() => { toastRef.current = document.querySelector('.c-toast-host'); });
 
   useEffect(() => {
     function onOpen(event) {
@@ -70,52 +71,19 @@ export default function MakeItYoursHost() {
     return () => window.removeEventListener(CLOSE_MAKE_IT_YOURS_EVENT, onTaken);
   }, []);
 
-  // Where the toast sits is decided once, when it appears, and the sheet never moves for it. On a window wide enough
-  // for the sheet to float in it, the toast goes in the middle of the sheet's footer, between Reset and Done (the
-  // gap there is wider than the toast), centred on the footer's row. On a phone the sheet is the whole window and
-  // the gap is too narrow, so the toast sits just above the footer (the style below).
-  const showUndo = useCallback((previous, resetButton) => {
-    clearTimeout(undoTimer.current);
-    let place = null;
-    if (resetButton && !matches('(max-width: 767px)')) {
-      const row = resetButton.getBoundingClientRect(); // the buttons' own row: the footer's padding is not even
-      const foot = resetButton.parentElement.getBoundingClientRect();
-      place = { left: `${Math.round(foot.left + foot.width / 2)}px`, bottom: `calc(${Math.round(window.innerHeight - (row.top + row.bottom) / 2)}px - var(--toast-h) / 2)` };
-    }
-    setUndo({ previous, key: Date.now(), place });
-    undoTimer.current = setTimeout(() => setUndo(null), UNDO_MS);
+  // Reset's named Undo, in the host: the host keeps it clear of the sheet's footer (Reset and Done), on every width.
+  const showUndo = useCallback(previous => {
+    toasts.undo({
+      title: 'Your look', verb: 'reset', text: 'Back to Cordia', ms: UNDO_MS,
+      onUndo: () => { saveLook(previous); window.dispatchEvent(new CustomEvent('cordia:make-it-yours-restored')); },
+    });
   }, []);
-  useEffect(() => () => clearTimeout(undoTimer.current), []);
-
-  function onUndo() {
-    if (!undo) return;
-    clearTimeout(undoTimer.current);
-    saveLook(undo.previous);
-    window.dispatchEvent(new CustomEvent('cordia:make-it-yours-restored'));
-    setUndo(null);
-  }
 
   return (
     <>
       {open && <MakeItYoursSheet phase={phase} onClose={close} onReset={showUndo} toastRef={toastRef} />}
-      {undo && (
-        <BodyPortal>
-          <div key={undo.key} ref={toastRef} className="c-toast miy-toast" role="status" style={undo.place || undefined}>
-            <span>Back to Cordia</span>
-            <button type="button" className="c-btn c-btn--quiet" onClick={onUndo}>Undo</button>
-          </div>
-        </BodyPortal>
-      )}
       <style jsx global>{`
-        /* Reset happens in the sheet, so its Undo toast is born over it, and nothing moves when it comes or goes: it
-           sits in the footer's gap between Reset and Done (placed above, in showUndo) or, on a phone, just above the
-           footer, so it never covers Reset, Done or the title. It keeps that place for its six seconds, even if the
-           sheet closes first. */
         :root { --miy-foot-h: 70px; }
-        .c-toast.miy-toast { width: max-content; max-width: calc(100vw - 32px); }
-        @media (max-width: 767px) {
-          .c-toast.miy-toast { bottom: calc(var(--miy-foot-h) + env(safe-area-inset-bottom) + var(--toast-gap)) !important; }
-        }
       `}</style>
     </>
   );

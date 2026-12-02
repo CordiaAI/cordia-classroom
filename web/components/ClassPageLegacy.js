@@ -15,8 +15,8 @@ import AddClass from './AddClass';
 import { ClassDeadlines, ClassSets } from './ClassSets';
 import { openNewSheet } from '../lib/newSheet';
 import { invalidateFolders, loadFolders } from '../lib/folders';
-import { NO_CLASS, carryNotice, moveAndReport, moveGuide, removeClass, toastMs, toastStack } from '../lib/guideActions';
-import ToastStack from './ToastStack';
+import { NO_CLASS, carryNotice, moveAndReport, moveGuide, offerMoveUndo, removeClass } from '../lib/guideActions';
+import { toasts } from '../lib/toasts';
 import { canvasStatus } from '../lib/canvas';
 import { CourseFiles } from './CanvasClasses';
 import ClassGrades from './ClassGrades';
@@ -58,10 +58,7 @@ export default function ClassPageLegacy() {
   const [showName, setShowName] = useState(null);
   const [addingCode, setAddingCode] = useState(false);
   const [confirm, setConfirm] = useState(null);
-  const [toast, setToast] = useState('');
-  // Something that did not go through: it wins the one message slot of the toast stack (toastStack, the one
-  // rule Library and the new class page follow), so a failure is never covered by a later confirmation.
-  const [problem, setProblem] = useState('');
+  // Toasts go through the app's one host (lib/toasts.js), as on Library and the new class page: no toast state here.
   const [sharing, setSharing] = useState(false);
   const [course, setCourse] = useState(null);
   const [renaming, setRenaming] = useState(null);
@@ -79,16 +76,6 @@ export default function ClassPageLegacy() {
     router.replace({ pathname: router.pathname, query: { id } }, undefined, { shallow: true });
   }, [folder?.id, router.query.rename]);
 
-  useEffect(() => {
-    if (!toast) return undefined;
-    const timer = setTimeout(() => setToast(''), toastMs(toast));
-    return () => clearTimeout(timer);
-  }, [toast]);
-  useEffect(() => {
-    if (!problem) return undefined;
-    const timer = setTimeout(() => setProblem(''), toastMs(problem));
-    return () => clearTimeout(timer);
-  }, [problem]);
 
   // How many reads of the class are out: the page says aria-busy meanwhile (the browser checks wait on it).
   const [reading, setReading] = useState(0);
@@ -136,7 +123,7 @@ export default function ClassPageLegacy() {
     setShowName(next);
     const data = await apiFetch('/sharing/settings', { method: 'PUT', body: JSON.stringify({ show_first_name: next }) });
     if (typeof data?.show_first_name === 'boolean') setShowName(data.show_first_name);
-    setToast(next ? 'Your first name shows on sets you share' : 'Your sets are shared without your name');
+    toasts.say(next ? 'Your first name shows on sets you share' : 'Your sets are shared without your name');
   }
 
   // Named moveItem, not moveGuide: a local moveGuide shadows the import and calls itself (feedback F3).
@@ -144,9 +131,11 @@ export default function ClassPageLegacy() {
     const className = folderId ? folders.find(f => f.id === folderId)?.name : NO_CLASS;
     const result = await moveAndReport(moveGuide, { id: item.id, folderId, className });
     // Gone, or into a class that is gone: what this page lists is out of date.
-    if (!result.ok) { setProblem(result.message); if (result.reload) loadData(); return; }
-    setToast(result.message);
+    if (!result.ok) { toasts.problem(result.message); if (result.reload) loadData(); return; }
     setItems(current => current.filter(row => row.id !== item.id));
+    // A shared guide that left its class went private: the named Undo puts back the class and the same share.
+    if (result.unsharedFrom) offerMoveUndo({ id: item.id, title: item.title || 'Untitled guide', from: id, className, unsharedFrom: result.unsharedFrom, onBack: back => { if (back.ok) loadData(); } });
+    else toasts.say(result.message);
   }
 
   async function saveName(event) {
@@ -157,8 +146,8 @@ export default function ClassPageLegacy() {
     const previous = folder.name;
     setFolder(current => ({ ...current, name }));
     const data = await apiFetch('/folders/' + id, { method: 'PATCH', body: JSON.stringify({ name }) });
-    if (data?.folder) { invalidateFolders(); setToast('Renamed'); }
-    else { setFolder(current => ({ ...current, name: previous })); setProblem(apiErrorMessage(data?.detail, 'Could not rename this class.')); }
+    if (data?.folder) { invalidateFolders(); toasts.say('Renamed'); }
+    else { setFolder(current => ({ ...current, name: previous })); toasts.problem(apiErrorMessage(data?.detail, 'Could not rename this class.')); }
   }
 
   function deleteClass() {
@@ -171,7 +160,7 @@ export default function ClassPageLegacy() {
         // Partly done (the class is gone, leaving its shared class failed): this page is for something that
         // no longer exists, so Library shows what is left, with the reason.
         if (result.partial) { carryNotice(result.message); router.push('/library'); return; }
-        if (!result.ok) { setProblem(result.message); return; }
+        if (!result.ok) { toasts.problem(result.message); return; }
         router.push('/library');
       },
     });
@@ -277,15 +266,14 @@ export default function ClassPageLegacy() {
       ) : tab === 'files' && course ? <div className="c-card cls-files"><CourseFiles course={course} /></div>
         : tab === 'grades' && course ? <ClassGrades courseId={course.id} guides={items.filter(item => item.kind === 'guide')} onMakeGuide={() => setTab('files')} />
         : !folder.class_id ? needsCode
-        : tab === 'sets' ? <>{CLASSROOMS_ON && <CourseClassrooms classId={folder.class_id} onToast={setToast} />}<ClassSets classId={folder.class_id} onToast={setToast} initial={classData} /></>
+        : tab === 'sets' ? <>{CLASSROOMS_ON && <CourseClassrooms classId={folder.class_id} onToast={toasts.say} />}<ClassSets classId={folder.class_id} onToast={toasts.say} initial={classData} /></>
         : <ClassDeadlines classId={folder.class_id} deadlines={deadlines} />}
 
       {sharing && (
         <AddToClassroom item={{ type: 'folder', id: folder.id, title: folder.name, mine: true }}
-          onClose={() => setSharing(false)} onAdded={room => { setSharing(false); setToast(`Shared with ${room?.name || 'the classroom'}`); }} />
+          onClose={() => setSharing(false)} onAdded={room => { setSharing(false); toasts.say(`Shared with ${room?.name || 'the classroom'}`); }} />
       )}
       {/* This page has no Undo of its own; its messages still go through the one stack rule. */}
-      <ToastStack stack={toastStack({ problem, toast })} onUndo={() => {}} />
       <style jsx>{`
         .cls-title-row { min-width: 0; align-items: flex-start; }
         .cls-title { display: grid; gap: 2px; min-width: 0; }

@@ -1,0 +1,47 @@
+import { useSyncExternalStore } from 'react';
+import { createToastHost } from './toastHost.mjs';
+
+export { UNDO_MS } from './toastHost.mjs';
+
+// The app's one toast host (lib/toastHost.mjs has the rules; components/ToastHost.js draws it, once, in the layout).
+// Pages keep no toast state: they call
+//   toasts.say('Cover saved')                      a plain message
+//   toasts.problem("That guide wasn't moved: …")    something that did not go through
+//   toasts.undo({ title, verb, onUndo, onFinal })   an Undo (one live at a time, app-wide)
+// One host for the whole app, so an Undo outlives the page that made it.
+const host = createToastHost();
+
+const focusSoon = find => requestAnimationFrame(() => requestAnimationFrame(() => {
+  const active = document.activeElement;
+  // Only when nothing took focus meanwhile (it went to the page when the toast left).
+  if (active && active !== document.body && !active.closest('.c-toast-host [data-leaving]')) return;
+  (find() || document.getElementById('classroom-main'))?.focus({ preventScroll: true });
+}));
+
+export const toasts = {
+  say: (text, options) => host.say(text, options),
+  problem: (text, options) => host.problem(text, options),
+  // focusAfter(why): where focus goes when this Undo leaves with focus on it (why: 'undone', 'expired', 'withdrawn';
+  // a newer Undo takes focus itself). Without one, focus goes to the page's main area, never to the window's top.
+  undo: ({ focusAfter, onGone, ...options }) => host.undo({
+    ...options,
+    onGone: why => {
+      const had = typeof document !== 'undefined' && Boolean(document.activeElement?.closest?.('.c-toast-host'));
+      onGone?.(why);
+      if (had && why !== 'replaced') focusSoon(() => focusAfter?.(why) || null);
+    },
+  }),
+  press: id => host.press(id),
+  withdraw: id => host.withdraw(id),
+  hold: id => host.hold(id),
+  release: id => host.release(id),
+  live: () => host.live(),
+};
+
+// The live Undo button, wherever the host draws it (pages move focus to it).
+export const UNDO_BUTTON = '.c-toast-host [data-toast="undo"]:not([data-leaving]) button';
+
+const NONE = { items: [], undo: null };
+export function useToastHost() {
+  return useSyncExternalStore(host.subscribe, host.snapshot, () => NONE);
+}
