@@ -516,7 +516,7 @@ class RealStepTests(unittest.TestCase):
         self.assertEqual(self.seen, [[]])
 
     def test_a_diagram_request_shows_drawing_a_diagram(self, *_):
-        def written(question, material):
+        def written(question, material, **_call):
             self.snapshot()
             return {"title": "Krebs cycle", "text": "Cycle of steps"}
 
@@ -528,7 +528,7 @@ class RealStepTests(unittest.TestCase):
     def test_a_diagram_that_cannot_be_written_is_not_left_as_a_step(self, *_):
         # Review fix: the answer carries on as text (TU2: the model answers after the tool says it couldn't), so nobody
         # is told about a diagram that was never drawn.
-        def nothing(question, material):
+        def nothing(question, material, **_call):
             self.snapshot()  # while the Tutor really is trying to draw
             return None
 

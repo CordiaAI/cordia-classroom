@@ -304,7 +304,7 @@ def _result_text(value) -> str:
 
 
 def run(system: list, messages: list, tools: list, execute: Callable, step: Callable = None, max_steps: int = MAX_STEPS,
-        deadline_seconds: float = TURN_SECONDS) -> Outcome:
+        deadline_seconds: Optional[float] = None) -> Outcome:
     """The loop: call the model; a text answer ends the turn; read-only tools run in parallel and go back to the model;
     the first other tool ends the turn with execute(call, text)'s reply. The last allowed step may not call a tool, so
     a turn always ends within max_steps calls; a turn that has run deadline_seconds takes no further step and ends with
@@ -314,7 +314,7 @@ def run(system: list, messages: list, tools: list, execute: Callable, step: Call
     outcome = Outcome()
     messages = list(messages)
     offered = {tool["function"]["name"] for tool in tools}
-    token = _DEADLINE.set(time.monotonic() + deadline_seconds)
+    token = _DEADLINE.set(time.monotonic() + (TURN_SECONDS if deadline_seconds is None else deadline_seconds))
     try:
         return _loop(system, messages, tools, execute, step, max_steps, outcome, offered)
     finally:

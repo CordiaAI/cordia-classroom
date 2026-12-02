@@ -897,7 +897,6 @@ CHECK_FAILED_LEAD = "I couldn't check that request just now, so I haven't done a
 # reply): a press, or a typed yes to that reply, runs exactly what it named.
 # Tools whose guide argument names their target (open_tool falls back to the selected guide).
 GUIDE_TARGET = {"open_tool", "open_guide", "move_guide", "rename_guide", "delete_guide"}
-CLASS_TARGET_ONLY = {"open_class", "rename_class"}
 OUT_OF_TURN = "That needs more time than this reply has left, so I haven't started it. Ask me again and I'll do it first."
 ARGUMENT_CHARS = 500
 MAX_CHECKS = 2  # match checks a turn: a turn makes at most 8 steps + 2 checks + 1 tool's own model call
@@ -1086,12 +1085,11 @@ class TurnTools:
             resolved["class_name"], rows["class"] = folder["id"], folder
         return resolved, rows
 
-    def describe(self, name: str, args: dict, rows: dict, target: str = "") -> tuple:
-        """(the named question, its Yes label) for an action: the exact action and its target (review N4)."""
-        guide = target or (rows.get("guide") or self.material.guide or {}).get("title") or "this guide"
-        course = (rows.get("class") or {}).get("name") or ""
-        if target and name in CLASS_TARGET_ONLY:
-            course = target
+    def describe(self, name: str, args: dict, rows: dict, target: str = "", target_kind: str = "") -> tuple:
+        """(the named question, its Yes label) for an action: the exact action and its target (review N4). target: the
+        distinct label of the row a "Which one?" button stands for, in place of that row's plain name."""
+        guide = (target if target_kind == "guide" else "") or (rows.get("guide") or self.material.guide or {}).get("title") or "this guide"
+        course = (target if target_kind == "class" else "") or (rows.get("class") or {}).get("name") or ""
         new = _text(args.get("title") or args.get("name"), 120)
         material = self.material.title if self.material.source else "your material"
         named = {
@@ -1107,7 +1105,7 @@ class TurnTools:
             "rename_class": (f"Rename {course} to “{new}”?", f"Yes, rename it to “{new}”"),
             "create_class": (f"Make a class called “{new}”?", f"Yes, make “{new}”"),
             "new_note": (f"Make a notes page called “{new or 'Untitled notes'}”{f' in {course}' if course else ''}?", "Yes, make the page"),
-            "delete_guide": (f"Delete {guide}{f' from {course}' if course and not target else ''}?", f"Yes, delete {guide}"),
+            "delete_guide": (f"Delete {guide}{f' from {course}' if course and target_kind != 'guide' else ''}?", f"Yes, delete {guide}"),
             "make_visual": (f"Draw a visual of “{_text(args.get('request'), 120) or self.question[:120]}”?", "Yes, draw it"),
             "edit_outline": (f"Change the outline of {guide}: “{_text(self.question or args.get('request'), 120)}”?", "Yes, change it"),
             "build_guide": (f"Make {OPEN_MAKES.get(asked_tool('build_guide', args.get('opens')), 'a Learn set')} from {material}?", "Yes, make it"),
@@ -1130,7 +1128,13 @@ class TurnTools:
         actions = []
         for row, label in zip(many.rows, self.labels(many.kind, many.rows)):
             picked = {**args, key: row["id"]}
-            question, _yes = self.describe(name, picked, {many.kind if many.kind == "guide" else "class": row}, target=label)
+            known = {"guide": row} if many.kind == "guide" else {"class": row}
+            if many.kind == "class" and name in GUIDE_TARGET:
+                try:
+                    known["guide"] = self.find_guide(picked.get("guide")) or {}
+                except Ambiguous:
+                    pass
+            question, _yes = self.describe(name, picked, known, target=label, target_kind=many.kind)
             actions.append({"kind": "do", "label": question.rstrip("?"), "prompt": question.rstrip("?"), "token": secrets.token_urlsafe(9),
                             "tool": name, "arguments": picked})
         actions.append({"kind": "choice", "label": "None of these", "prompt": "None of these"})

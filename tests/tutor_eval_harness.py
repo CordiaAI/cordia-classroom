@@ -146,7 +146,7 @@ def allowed(expect: str) -> set:
 
 
 def run_case(message: str, subject: str, selected: str = "none", class_chat: bool = False, material: str = "", step=None,
-             match=None, raising=None) -> Result:
+             match=None, raising=None, history=None, extra=None, confirm=None, keep=None) -> Result:
     """One turn of the web Tutor. step: the agent's model (a scripted plan), or None for the real model. match: the
     match check's answer, or None for the real check (live) / a match (scripted)."""
     from main import app
@@ -155,9 +155,11 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
     from services import tutor_snapshot
 
     db = student(subject, material if selected == "none" else "")
+    if extra:  # more rows for this case (same-named classes or guides)
+        extra(db)
     built = MagicMock(side_effect=lambda *a, **k: (_ for _ in ()).throw(RuntimeError("built without a pressed button")))
     turn = {"id": "eval-session", "run_id": "run", "active_skill": "explain", "conversation_version": 1,
-            "messages": [{"role": "user", "text": message}]}
+            "messages": [*(history or []), {"role": "user", "text": message}]}
     used = {"steps": 0, "in": 0, "out": 0, "tools": []}
     changes = {"visual": MagicMock(return_value={"title": "A visual", "text": "Step one: a line.\nStep two: a line."}),
                "outline": MagicMock(return_value={"notes": "## Outline\n- edited", "summary": "Edited."}), "move": MagicMock(),
@@ -209,7 +211,8 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
             stack.enter_context(patch("services.tutor_agent.match_check", checker))
         limiter.reset()
         payload = {"question": message, "content": "", "session_id": "eval-session", "conversation_version": 1, "local_date": TODAY,
-                   "rich_text": True, **selection(selected, subject, material), **({"class_id": CLASS_ID} if class_chat else {})}
+                   "rich_text": True, **selection(selected, subject, material), **({"class_id": CLASS_ID} if class_chat else {}),
+                   **({"confirm": confirm} if confirm else {})}
         response = TestClient(app).post("/chat", headers={"Authorization": "Bearer eval"}, json=payload)
     if response.status_code >= 500 and built.call_count:
         body = {}
@@ -217,6 +220,8 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
         return Result(f"error {response.status_code}", response.text[:200])
     else:
         body = response.json()
+    if keep is not None:  # the reply itself and the routers behind the actions, for tests that look closer
+        keep.update(body=body, changes=changes, db=db)
     outcome, label = classify(body, built.call_count)
     return Result(outcome, body.get("answer") or "", label, built.call_count, used["steps"], used["in"], used["out"], used["tools"],
                   checker.call_count if checker is not None else 0, sum(mock.call_count for mock in changes.values()))

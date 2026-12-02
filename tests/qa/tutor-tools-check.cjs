@@ -48,6 +48,13 @@ function reply(body) {
     return { action: 'ask_choice', answer: 'Which one should we start with?',
       study_plan: { guide: null, test_date: null, exam: null, actions: CHOICES.map(label => ({ kind: 'choice', label, prompt: label })) } };
   }
+  // TU2 round 2: a named Yes or No question; its Yes carries a token, and the press sends it (backend _run_confirmed).
+  if (/open my calendar maybe/i.test(body.question)) {
+    return { action: 'confirm_action', answer: 'Open Calendar?', study_plan: { guide: null, test_date: null, exam: null, actions: [
+      { kind: 'do', label: 'Yes, open Calendar', prompt: 'Yes, open Calendar', token: 'tok-cal-1', tool: 'open_page', arguments: { page: 'calendar' } },
+      { kind: 'choice', label: 'No', prompt: "No, don't" }] } };
+  }
+  if (body.confirm === 'tok-cal-1') return { action: 'navigate', answer: 'Opening Calendar.', link: { href: '/calendar', label: 'Calendar' } };
   if (CHOICES.includes(body.question)) return { answer: `Let's start with ${body.question}.`, source: GENERAL };
   if (body.question === OFF_TOPIC) {
     return { action: 'offer_new_chat', answer: 'Plenty of people swear by pepperoni.', source: GENERAL,
@@ -276,6 +283,21 @@ const noSideScroll = page => page.evaluate(() => document.documentElement.scroll
         expect(state.chatBodies.length === 2 && sent.question === CHOICES[1] && !sent.tool && !sent.material_hash,
           `sent ${JSON.stringify({ count: state.chatBodies.length, question: sent.question, tool: sent.tool })}`);
         expect(await noSideScroll(page), 'no sideways scroll');
+        expect(problems.length === 0, `page errors ${problems}`);
+        await context.close();
+      });
+
+      await check(`${theme} ${size}: TU2 round 2: a named question's Yes sends its token with its label, and nothing else does`, async () => {
+        const { page, context, state, problems } = await session(browser, { width, height, theme });
+        await ask(page, 'open my calendar maybe');
+        const yes = page.locator('.plan-btn', { hasText: 'Yes, open Calendar' });
+        await yes.waitFor({ timeout: 8000 });
+        expect(state.chatBodies.length === 1 && !state.chatBodies[0].confirm, 'the typed message sent no token');
+        await yes.click();
+        await page.waitForTimeout(1500);
+        const sent = state.chatBodies.at(-1);
+        expect(state.chatBodies.length === 2 && sent.question === 'Yes, open Calendar' && sent.confirm === 'tok-cal-1' && !sent.tool,
+          `sent ${JSON.stringify({ count: state.chatBodies.length, question: sent.question, confirm: sent.confirm })}`);
         expect(problems.length === 0, `page errors ${problems}`);
         await context.close();
       });
