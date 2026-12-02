@@ -280,6 +280,8 @@ async function textContrast(page) {
       await s.context.close();
       const l = await session(browser, { theme });
       await open(l.page, `/learn/${GUIDE}`);
+      if (!(await l.page.$('.learn-shell-top'))) await l.page.click('[data-agent-target="learn.start"]').catch(() => {});
+      await l.page.waitForSelector('.learn-shell-pip.is-current', { timeout: 20000 }).catch(() => {});
       const pip = await l.page.evaluate(() => { const p = document.querySelector('.learn-shell-pip.is-current'); if (!p) return null; const cs = getComputedStyle(p); return { w: cs.width, shadow: cs.boxShadow }; });
       if (pip) expect(pip.w === '22px' && pip.shadow === 'none', `learn pip ${JSON.stringify(pip)}`); else notes.push(`A ${theme}: Learn had no round on the mock, pip not checked`);
       await l.context.close();
