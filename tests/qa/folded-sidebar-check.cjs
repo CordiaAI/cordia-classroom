@@ -225,6 +225,7 @@ async function tipsBeside(page, label) {
 async function shot(page, name) {
   if (!SHOTS) return;
   fs.mkdirSync(SHOTS, { recursive: true });
+  await page.evaluate(() => document.querySelectorAll('nextjs-portal').forEach(el => el.remove()));
   const box = await page.evaluate(() => { const r = document.querySelector('.c-side').getBoundingClientRect(); return { x: r.left - 12, y: 0, width: r.width + 24, height: innerHeight }; });
   await page.screenshot({ path: path.join(SHOTS, name + '.png'), clip: box });
 }
@@ -290,8 +291,8 @@ async function samePixels(page, a, b) {
     await check(`folded 1440 ${theme}: circles on one line, the rail's states`, async () => {
       const s = await session(browser, { theme });
       await open(s.page, '/home');
-      await columnGeometry(s.page, `1440 ${theme}`);
       await shot(s.page, `folded-1440-${theme}`);
+      await columnGeometry(s.page, `1440 ${theme}`);
       await statesMatchRail(s.page, `1440 ${theme}`);
       await expandedMatchRail(s.page, `1440 ${theme}`);
       await tipsBeside(s.page, `1440 ${theme}`);
