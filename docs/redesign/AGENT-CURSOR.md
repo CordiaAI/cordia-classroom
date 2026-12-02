@@ -1,5 +1,7 @@
 # Cordia's cursor (TU4a to TU4d)
 
+Extended by ASK-CORDIA.md: the cursor on every page replaces the Tutor drawer, and in Chrome it works on any website (AC4 and AC5 replace TU4c's read-only rule).
+
 From Jude, 2026-12-01. This refines TUTOR.md's TU4: it replaces TU4 items 1 to 4. Items 5 to 8, the tool catalog, still stand.
 
 Whenever the Tutor uses a tool, the student watches Cordia's own cursor click through the real app to get there: across pages, one click at a time, with a caption saying what it's doing. This is a signature moment of the product, so it has to feel like a real hand, look premium and never get in the student's way.
