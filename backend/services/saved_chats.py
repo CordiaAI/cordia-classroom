@@ -257,11 +257,26 @@ def _retry_live(user_id: str, row, session) -> None:
 def reply_saved(user_id: str, session: dict) -> None:
     """Called by tutor_sessions.complete_tutor_turn right after it stored a reply (session: the updated row). Starts the
     chat's title in a background thread when this reply is its first with a subject; returns at once, never raises, so a
-    turn is never delayed or failed by it. The web app's live chat only: no pointer, no title."""
+    turn is never delayed or failed by it. The web app's live chat only. A conversation with no pointer yet (a new
+    student's first chat, or one whose chat was deleted) gets its row found or made inside the background job, then starts."""
     try:
         chat_id = (session or {}).get("live_chat_id")
         if chat_id:
             chat_titles.start(user_id, chat_id, lambda: _row(user_id, chat_id), list(session.get("messages") or []))
+        elif session and session.get("messages"):
+            chat_titles._spawn(lambda: _name_homeless(user_id, session))
+    except Exception:
+        logger.info("Saved chats: chat title not started", exc_info=True)
+
+
+def _name_homeless(user_id: str, session: dict) -> None:
+    """The background job for a reply saved on a conversation with no live chat row: the same path a list read uses
+    (_live_row) finds or makes the row, then the title starts as for any chat. Never raises."""
+    try:
+        row, fresh = _live_row(user_id, _session(user_id) or session)
+        if row and fresh:
+            chat_id = row["id"]
+            chat_titles.start(user_id, chat_id, lambda: _row(user_id, chat_id), list(fresh.get("messages") or []))
     except Exception:
         logger.info("Saved chats: chat title not started", exc_info=True)
 
