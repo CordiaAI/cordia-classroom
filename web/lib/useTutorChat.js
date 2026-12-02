@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
 import { apiErrorMessage, apiFetch, authOnlyHeaders, responseJson } from './api';
 import { loadFolders } from './folders';
+import { GUIDES_ORGANIZED, deleteGuide, guidesReorganized } from './guideActions';
 import { lastGuide } from './userStore';
 import { walkthroughEvent } from './walkthrough';
 import { tutorMode } from './tutorPrefs';
@@ -10,6 +11,8 @@ import { loadSavedChats, reportTutorSession, tutorChatsChanged } from './tutorCh
 import useDictation from './useDictation';
 import { classLabel } from './classLabel';
 import { pollSteps, requestStatusLines } from './tutorStatus.mjs';
+import { paneFromMessage } from './toolPane.mjs';
+import { pressFields } from './tutorPress.mjs';
 
 // The Tutor client: one conversation with the server's Tutor session (GET /tutor/session,
 // POST /chat), its material, attachments, modes, saved chats, voice (dictation, read aloud and voice
@@ -65,7 +68,9 @@ const MAX_MESSAGES = 30;
 // questions go with its own guide (or with no guide when it has none), as they did when it was
 // started, until the student picks other material.
 // dropFiles: files dropped on the page attach here (off where another Tutor takes them).
-export function useTutorChat({ guides: providedGuides = null, preferredGuideId = '', preferredNoteId = '', freshOnMount = false, resumeChatId = '', assignment = null, initialPrompt = '', freshOnSend = false, startWith = null, startMessages = null, onSendFailed = null, scopeClassId = '', chatContext = null, dropFiles = true } = {}) {
+// openTool(pane): the chat page's tool pane (components/ToolPane.js). A reply that starts a study tool
+// (lib/toolPane.mjs paneFromMessage) opens there instead of moving to the tool's page.
+export function useTutorChat({ guides: providedGuides = null, preferredGuideId = '', preferredNoteId = '', freshOnMount = false, resumeChatId = '', assignment = null, initialPrompt = '', freshOnSend = false, startWith = null, startMessages = null, onSendFailed = null, scopeClassId = '', chatContext = null, dropFiles = true, openTool = null } = {}) {
   // An assignment being worked on: its instructions and rubric go with every question until cleared.
   const [working, setWorking] = useState(assignment);
   useEffect(() => { setWorking(assignment); }, [assignment?.key]);
@@ -149,6 +154,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   });
   const appliedPreferred = useRef('');
   const pendingSend = useRef('');
+  // A button that names a Tutor tool (a study plan's "Build the Learn set"): sent with its prompt, so it runs
+  // without asking the model (backend routers/chat.py _run_tool). { prompt, tool, open, material } or null.
+  const pendingTool = useRef(null);
 
   // The Tutor stays mounted across pages, so guides and notes made elsewhere (Create,
   // SmartNotes, the extension) are reloaded on navigation and when the tab regains focus.
@@ -171,6 +179,20 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     function onFocus() {
       if (!document.hidden && Date.now() - lastLoad > 15000) loadMaterials();
     }
+    // A guide was moved to another class or deleted from a page (lib/guideActions.js): the Tutor's own
+    // list follows at once, so it never offers a guide that is gone or sends the old class with a message.
+    function onOrganized(event) {
+      const { ids = [], folderId, deleted, classDeleted } = event.detail || {};
+      if (!ids.length && !classDeleted) { loadMaterials(); return; }
+      if (providedGuides) return;
+      setLoadedGuides(current => current
+        .filter(guide => !(deleted && ids.includes(guide.id)))
+        .map(guide => {
+          if (classDeleted && guide.folder_id === classDeleted) return { ...guide, folder_id: null };
+          return ids.includes(guide.id) && folderId !== undefined ? { ...guide, folder_id: folderId } : guide;
+        }));
+    }
+    window.addEventListener(GUIDES_ORGANIZED, onOrganized);
     loadMaterials();
     router.events.on('routeChangeComplete', loadMaterials);
     document.addEventListener('visibilitychange', onFocus);
@@ -180,6 +202,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       router.events.off('routeChangeComplete', loadMaterials);
       document.removeEventListener('visibilitychange', onFocus);
       window.removeEventListener('focus', onFocus);
+      window.removeEventListener(GUIDES_ORGANIZED, onOrganized);
     };
   }, [providedGuides, router.events]);
 
@@ -314,6 +337,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
           return detail.prompt;
         });
         if (detail.send) pendingSend.current = detail.prompt;
+        // An offer's button names the material it was offered for: that material is picked, and the tool is sent
+        // only with it (send below), so a press never builds from anything else.
+        if (detail.contextKey) setContextKey(detail.contextKey);
+        pendingTool.current = detail.tool ? { prompt: detail.prompt, tool: detail.tool, open: detail.open || '', material: detail.material || null } : null;
       }
     };
     window.addEventListener('cordia:tutor-prompt', prefill);
@@ -414,6 +441,11 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     stopDictation();
     walkthroughEvent('ask');
     setChatsOpen(false);
+    const pressed = pendingTool.current;
+    // A press always goes to the server as a press; its material's hash only while that exact material is selected
+    // (lib/tutorPress.mjs), and the server checks it again: without it, nothing is built and the Tutor offers again.
+    const press = pressed?.prompt === question ? pressFields(pressed, material) : {};
+    pendingTool.current = null;
     if (!voice) setInput('');
     setLocalError('');
     sendingRef.current = true;
@@ -486,6 +518,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         // The student's own day, so "tomorrow" and "Friday" in a study plan mean their days.
         local_date: localDay(),
         ...(voice ? { voice: true } : {}),
+        ...press,
       }),
     });
     sendingRef.current = false;
@@ -497,8 +530,13 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         setContextKey(`guide:${data.guide.id}`);
       }
     }
-    // The Tutor opened something in the app ("open my BUS 101 class").
-    if (data?.action === 'navigate' && data.link?.href) router.push(data.link.href);
+    // The Tutor filed a guide in a class (or took it out of one): the lists on the page and the chats by class follow.
+    if (data?.action === 'organized_material') guidesReorganized();
+    // The Tutor opened something in the app ("open my BUS 101 class"). A study tool opens beside the chat
+    // when the page has a pane for it (new practice problems too); anything else is the page itself.
+    const pane = openTool && (data?.action === 'navigate' || data?.pane) ? paneFromMessage(data) : null;
+    if (pane) openTool(pane);
+    else if (data?.action === 'navigate' && data.link?.href) router.push(data.link.href);
     // A renamed guide that is open refreshes like an edited outline does.
     const renamedId = data?.action === 'renamed_guide' && data.link?.href?.match(/^\/guide\/([^/?]+)/)?.[1];
     if (renamedId) window.dispatchEvent(new CustomEvent('cordia:outline-updated', { detail: { guideId: renamedId } }));
@@ -514,6 +552,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         setSavedDraft('');
       }
       setSession(data.session);
+      checkClaims(data.session);
     } else {
       // The Tutor didn't answer. The session goes back to before the question and the question to the
       // box in the same step as the page's own reply (onSendFailed: the home first message goes back
@@ -530,6 +569,32 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     }
     setLoading(false);
     return { ok: true, answer: data.answer || '', action: data.action || '' };
+  }
+
+  // A general answer (no material selected) has its specific claims checked after it lands (POST
+  // /tutor/check-claims: one light model call the server logs and never counts), so the answer never waits.
+  // The line shows under the answer when the check finds any (TutorMessages); a failed or empty check shows
+  // nothing. The server keeps the result on the message, so a reopened chat shows it too.
+  function checkClaims(saved) {
+    const index = (saved?.messages || []).length - 1;
+    const last = saved?.messages?.[index];
+    if (!saved?.id || last?.role === 'user' || last?.source?.type !== 'general' || Array.isArray(last.unchecked)) return;
+    apiFetch('/tutor/check-claims', {
+      method: 'POST',
+      timeoutMs: 30000,
+      quiet: true,
+      body: JSON.stringify({ session_id: saved.id, conversation_version: saved.conversation_version }),
+    }).then(result => {
+      const claims = Array.isArray(result?.claims) ? result.claims : [];
+      if (!claims.length) return;
+      setSession(current => {
+        const message = current?.id === saved.id ? current.messages?.[index] : null;
+        if (!message || message.text !== last.text || message.role !== last.role) return current;
+        const messages = [...current.messages];
+        messages[index] = { ...message, unchecked: claims };
+        return { ...current, messages };
+      });
+    });
   }
 
   // Chats: the live conversation is saved when a new one starts, and saved chats can be reopened.
@@ -630,8 +695,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   }
 
   async function deleteFromTutor(confirm) {
-    const done = await apiFetch(`/guides/${confirm.guide_id}`, { method: 'DELETE' });
-    if (!done?.deleted) { setLocalError(done?.detail || `Could not delete ${confirm.title}.`); return; }
+    const done = await deleteGuide(confirm.guide_id);
+    if (!done.ok) { setLocalError(done.message || `Could not delete ${confirm.title}.`); return; }
     setLoadedGuides(current => current.filter(item => item.id !== confirm.guide_id));
     if (contextKey === `guide:${confirm.guide_id}`) setContextKey('none');
     setSession(current => ({

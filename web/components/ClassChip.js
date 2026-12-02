@@ -3,8 +3,10 @@ import { GraduationCap } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { canvasStatus } from '../lib/canvas';
 import ShareSheet from './ShareSheet';
+import ToastStack from './ToastStack';
+import { UNDO_MIN_MS, toastStack } from '../lib/guideActions.mjs';
 
-const UNDO_MS = 6000;
+const UNDO_MS = Math.max(6000, UNDO_MIN_MS);
 
 // One class suggestion for a finished guide: "Add to MGT 300?". At high confidence with one
 // plausible class the guide is filed automatically with an Undo toast.
@@ -12,8 +14,10 @@ export default function ClassChip({ guideId, onFiled }) {
   const [suggestion, setSuggestion] = useState(null);
   const [filed, setFiled] = useState(null);
   const [share, setShare] = useState(null);
-  const [toast, setToast] = useState(null);
+  const [undoText, setUndoText] = useState('');   // the auto-filed guide's Undo toast
+  const [note, setNote] = useState('');           // a plain message; it stacks above Undo, never in its place
   const timer = useRef(null);
+  const noteTimer = useRef(null);
 
   useEffect(() => {
     let active = true;
@@ -28,13 +32,19 @@ export default function ClassChip({ guideId, onFiled }) {
         } else setSuggestion(item);
       });
     });
-    return () => { active = false; clearTimeout(timer.current); };
+    return () => { active = false; clearTimeout(timer.current); clearTimeout(noteTimer.current); };
   }, [guideId]);
 
   function showToast(next) {
-    clearTimeout(timer.current);
-    setToast(next);
-    timer.current = setTimeout(() => setToast(null), next.undo ? UNDO_MS : 2400);
+    if (next.undo) {
+      clearTimeout(timer.current);
+      setUndoText(next.text);
+      timer.current = setTimeout(() => setUndoText(''), UNDO_MS);
+      return;
+    }
+    clearTimeout(noteTimer.current);
+    setNote(next.text);
+    noteTimer.current = setTimeout(() => setNote(''), 2400);
   }
 
   function afterFile(result, auto) {
@@ -55,7 +65,7 @@ export default function ClassChip({ guideId, onFiled }) {
 
   async function undo() {
     clearTimeout(timer.current);
-    setToast(null);
+    setUndoText('');
     setShare(null);
     await apiFetch('/classes/unfile', { method: 'POST', body: JSON.stringify({ guide_id: guideId, folder_id: filed?.previous_folder_id || null }) });
     onFiled?.(null);
@@ -76,12 +86,7 @@ export default function ClassChip({ guideId, onFiled }) {
           else if (result.share) showToast({ text: `Shared with ${share.code}` });
         }} />
       )}
-      {toast && (
-        <div className="c-toast" role="status">
-          <span>{toast.text}</span>
-          {toast.undo && <button type="button" className="c-btn c-btn--quiet" onClick={undo}>Undo</button>}
-        </div>
-      )}
+      <ToastStack stack={toastStack({ toast: note, undoPending: Boolean(undoText), undoText })} onUndo={undo} />
       <style jsx>{`
         .class-chip { justify-self: start; align-self: start; }
       `}</style>

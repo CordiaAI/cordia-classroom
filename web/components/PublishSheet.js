@@ -42,7 +42,7 @@ export default function PublishSheet({ visibility, attribution = 'named', onPubl
             <span>Show my name</span>
           </label>
           <div className="publish-actions">
-            <button ref={firstRef} type="button" className="c-btn c-btn--primary" disabled={busy}
+            <button ref={firstRef} type="button" className="c-btn c-btn--primary" data-agent-wait="wait.share.publish" disabled={busy}
               onClick={() => run(() => onPublish(named ? 'named' : 'anonymous'))}>
               {isLink ? 'Agree and share' : 'Agree and publish'}
             </button>

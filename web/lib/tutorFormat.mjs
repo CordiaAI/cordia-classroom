@@ -48,3 +48,20 @@ export function parseTutorAnswer(text) {
   });
   return blocks;
 }
+
+// The "unchecked" line under a general answer (no material selected): the specific claims a light model call
+// found that the student's material doesn't support (POST /tutor/check-claims, backend services/llm.py
+// check_unsupported_claims). Shown only when there are any; null otherwise. Same words for every subject.
+export const MAX_SHOWN_CLAIMS = 8;
+export function uncheckedLine(claims) {
+  const shown = (Array.isArray(claims) ? claims : [])
+    .filter(claim => typeof claim === 'string' && claim.trim())
+    .map(claim => claim.trim().slice(0, 120))
+    .slice(0, MAX_SHOWN_CLAIMS);
+  if (!shown.length) return null;
+  return {
+    lead: 'Unchecked:',
+    claims: shown,
+    offer: shown.length === 1 ? 'Pick a guide or attach your notes and I’ll check it.' : 'Pick a guide or attach your notes and I’ll check them.',
+  };
+}

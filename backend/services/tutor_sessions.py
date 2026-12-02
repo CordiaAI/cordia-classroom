@@ -140,12 +140,11 @@ def _history_entry(result: dict) -> dict:
 
 
 def infer_tutor_skill(message: str) -> str:
+    """The skill a message runs when the student picked none. Never build_guide or practice: whether a message asks
+    for a set to study with is the Tutor model's call (its tools, routers/chat.py), not a word match. Those skills
+    run only when picked (Settings › Tutor's Practice mode, or a client that sends the skill)."""
     text = (message or "").lower()
-    if any(term in text for term in ("practice problem", "practice question", "practice guide")):
-        return "practice"
-    if "guide" in text and any(term in text for term in ("create", "make", "build", "generate", "turn this into")):
-        return "build_guide"
-    if any(term in text for term in ("flashcard", "retain", "remember this")):
+    if any(term in text for term in ("retain", "remember this")):
         return "retain"
     if any(term in text for term in ("schedule", "study plan", "calendar", "deadline")):
         return "plan"
@@ -373,6 +372,46 @@ def append_tutor_message(user_id: str, text: str, extra: dict | None = None, onc
     return None
 
 
+def general_answer_to_check(user_id: str, session_id: str, version: int | None) -> dict | None:
+    """The session's latest reply, when it is a general answer (no material selected; routers/chat.GENERAL_SOURCE),
+    with the question it answers: {"row", "question", "answer", "checked"}. "checked" holds the claims already found
+    for it (or None). None when the latest reply is anything else, or the conversation moved on (another version, a
+    turn running), so a check never lands on the wrong reply."""
+    row = _owned_session(user_id, session_id)
+    if version is not None and (row.get("conversation_version") or 0) != version:
+        return None
+    if row.get("status") not in (None, "idle"):
+        return None
+    messages = list(row.get("messages") or [])
+    last = messages[-1] if messages else {}
+    if last.get("role") not in {"ai", "assistant"} or (last.get("source") or {}).get("type") != "general":
+        return None
+    question = next((str(message.get("text") or "") for message in reversed(messages[:-1]) if message.get("role") == "user"), "")
+    checked = last.get("unchecked")
+    return {"row": row, "question": question, "answer": str(last.get("text") or ""),
+            "checked": list(checked) if isinstance(checked, list) else None}
+
+
+def save_unchecked(user_id: str, row: dict, claims: list) -> bool:
+    """Keep the claims check's result on the reply it checked (the latest message), so the line is there when the chat
+    is reopened. Written only to the conversation that was read (same version, idle, same updated_at); False when it
+    moved on, and the line then shows only until the page reloads."""
+    messages = list(row.get("messages") or [])
+    if not messages:
+        return False
+    messages[-1] = {**messages[-1], "unchecked": list(claims)}
+    query = (
+        get_supabase().table("tutor_sessions")
+        .update({"messages": messages, "updated_at": datetime.now(timezone.utc).isoformat()})
+        .eq("id", row["id"])
+        .eq("user_id", user_id)
+        .eq("conversation_version", row.get("conversation_version") or 0)
+        .eq("status", "idle")
+    )
+    query = query.eq("updated_at", row["updated_at"]) if row.get("updated_at") else query.is_("updated_at", "null")
+    return bool(query.execute().data)
+
+
 def wait_for_browser_result(user_id: str, turn: dict, answer: str):
     messages = list(turn.get("messages") or [])
     messages.append({"role": "ai", "text": answer})
@@ -471,7 +510,7 @@ def complete_tutor_turn(user_id: str, turn: dict, response: dict):
     assistant_message = {"role": "ai", "text": response.get("answer") or ""}
     if response.get("source"):
         assistant_message["source"] = response["source"]
-    for key in ("guide", "link", "confirm", "visual", "study_plan"):
+    for key in ("guide", "link", "pane", "confirm", "visual", "study_plan"):
         if response.get(key):
             assistant_message[key] = response[key]
     next_version = (turn.get("conversation_version") or 0) + 1

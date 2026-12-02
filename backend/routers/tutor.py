@@ -1,5 +1,6 @@
 """Shared Tutor session endpoints used by Classroom and the Chrome side panel."""
 
+import logging
 import re
 from datetime import date, datetime, timezone
 from typing import Optional
@@ -19,18 +20,22 @@ from services.saved_chats import start_chat
 from schemas import TutorStatusRequest
 from services import tutor_speech, tutor_status
 from services.entitlements import record, require
+from services.llm import check_unsupported_claims
 from services.study_helper import checkin_reply, learn_href
 from services.tutor_sessions import (
     append_tutor_message,
     delete_tutor_chat,
+    general_answer_to_check,
     get_or_create_tutor_session,
     list_tutor_chats,
     public_tutor_session,
+    save_unchecked,
     update_browser_context,
     tutor_browser_content,
 )
 
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/tutor", tags=["tutor"])
 
 
@@ -195,6 +200,42 @@ def tutor_status_lines(body: TutorStatusRequest, request: Request, authorization
     record(). The call is logged to usage_events as `tutor_status` by services.llm_calls. [] when it fails or is slow."""
     get_user_id(authorization)
     return {"lines": tutor_status.status_lines(body.question, body.title or "", body.class_name or "")}
+
+
+# ---- The "unchecked" line under a general answer (services/llm.check_unsupported_claims) ----
+
+class ClaimsCheckRequest(BaseModel):
+    session_id: str = Field(..., max_length=36)
+    conversation_version: Optional[int] = Field(default=None, ge=0)
+
+
+# Per student, like /status: one call per general answer, and students sharing an address mustn't block each other.
+@router.post("/check-claims", dependencies=[Depends(ai_rate_limit(20, 60))])
+@limiter.limit("30/minute")
+def tutor_check_claims(body: ClaimsCheckRequest, request: Request, authorization: str = Header(default="")):
+    """The specific claims (names, numbers, dates, quotes) in the session's latest reply that the student's material
+    doesn't support, when that reply is a general answer (no material selected). The web app asks after the answer
+    has landed, so the answer never waits, and shows the line only when there are claims. One light-tier call
+    (Haiku, low effort), logged to usage_events as `tutor_claims_check` by services.llm_calls; not counted toward
+    any limit (no require() or record()). The reply is read from the stored session, never from the request. Fails
+    safe: {"claims": []} (no line) when the call fails or the conversation has moved on."""
+    user_id = get_user_id(authorization)
+    require_uuid(body.session_id, "session ID")
+    found = general_answer_to_check(user_id, body.session_id, body.conversation_version)
+    if not found:
+        return {"claims": []}
+    if found["checked"] is not None:
+        return {"claims": found["checked"]}
+    try:
+        claims = check_unsupported_claims(found["answer"], found["question"])
+    except Exception:
+        logger.info("Tutor claims check unavailable", exc_info=True)
+        return {"claims": []}
+    try:
+        save_unchecked(user_id, found["row"], claims)
+    except Exception:
+        logger.warning("Tutor claims check could not be saved", exc_info=True)
+    return {"claims": claims}
 
 
 # Per student: the browser polls about once a second while an answer is pending, and students sharing an address

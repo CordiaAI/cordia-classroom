@@ -112,6 +112,15 @@ class ChatRequest(BaseModel):
     # The web app's voice mode: the reply is written to be heard (routers/chat.py VOICE_REPLY_STYLE).
     # The same endpoint, models, skills and limits; the extension never sends it.
     voice: bool = False
+    # A Tutor tool the student asked for with a button (a study plan's "Build the Learn set"): it runs without
+    # asking the model (routers/chat._run_tool). Typed messages never send it; the extension never does.
+    tool: Optional[Literal["build_guide", "practice"]] = None
+    # The study tool a pressed offer opens once it has built (routers/chat.tool_reply): Learn unless it named
+    # Flashcards or Quiz. Sent only with `tool`; the extension never sends it.
+    open_tool: Optional[Literal["learn", "flashcards", "quiz"]] = None
+    # The material identity the button's offer issued (routers/chat._picked "hash"): the press builds only when what is
+    # selected now has the same one. Sent only with `tool`.
+    material_hash: Optional[str] = Field(default=None, max_length=64)
 
     @field_validator("mode")
     @classmethod
@@ -145,6 +154,10 @@ class ChatResponse(BaseModel):
     source: Optional[dict] = None
     # An app page the reply opens or points to: {"href", "label"}.
     link: Optional[dict] = None
+    # The study tool behind that link, which the web chat opens in a pane beside the conversation
+    # instead of leaving it: {"tool": "learn|flashcards|quiz|practice|outline|week", "guide_id", "title",
+    # "class_id"} (week has no guide). Clients that don't know it follow `link` as before.
+    pane: Optional[dict] = None
     # An action the student must confirm with a button: {"kind": "delete_guide", "guide_id", "title"}.
     confirm: Optional[dict] = None
     # A visual the student described: {"title", "text"}; the app draws it with Napkin.

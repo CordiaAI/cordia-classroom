@@ -29,7 +29,11 @@ export function buildGuideFrom(action, { files = [], folderId = '' } = {}) {
 // variant: 'home' (88px box) or 'chat' (52px box, at the bottom of a chat).
 // showError: the Tutor's last error shows here (the home before it has a chat to show it in).
 // quietBusy: the page already says the Tutor is busy (a notice), so this doesn't say it again.
-export default function Composer({ tutor, classes = [], classId = '', onClassChange, variant = 'home', autoFocus = false, showError = false, quietBusy = false }) {
+// The message box's hint (DESIGN-SPEC 4.2). A narrow chat (beside the tool pane) passes a shorter one, since a
+// textarea's hint can't end in an ellipsis and would stop mid-word.
+export const PLACEHOLDER = 'Ask the Tutor, or drop in slides, a PDF or a lecture';
+
+export default function Composer({ tutor, classes = [], classId = '', onClassChange, variant = 'home', autoFocus = false, showError = false, quietBusy = false, placeholder = PLACEHOLDER }) {
   const id = useId();
   const boxRef = useRef(null);
   const touchedRef = useRef(false); // the student has been in the box, so its caret is theirs
@@ -135,7 +139,7 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
         onKeyDown={onKeyDown}
         onPaste={onPaste}
         onFocus={() => { touchedRef.current = true; }}
-        placeholder="Ask the Tutor, or drop in slides, a PDF or a lecture"
+        placeholder={placeholder}
         rows={1}
         style={{ height: minHeight }}
       />

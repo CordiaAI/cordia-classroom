@@ -496,7 +496,7 @@ class RealStepTests(unittest.TestCase):
         self.assertEqual(self.seen, [["Reading Krebs lecture.pdf"]])
 
     def test_a_general_question_has_no_real_step(self, *_):
-        with patch("routers.chat.answer_question", side_effect=self.answer), patch("routers.chat.ground_general_answer", side_effect=lambda a, q: a):
+        with patch("routers.chat.answer_question", side_effect=self.answer):
             self.post(content="")
         self.assertEqual(self.seen, [[]])
 
@@ -515,8 +515,7 @@ class RealStepTests(unittest.TestCase):
             self.snapshot()  # while the Tutor really is trying to draw
             return None
 
-        with patch("routers.chat.write_visual_text", side_effect=nothing), patch("routers.chat.answer_question", side_effect=self.answer), \
-                patch("routers.chat.ground_general_answer", side_effect=lambda a, q: a):
+        with patch("routers.chat.write_visual_text", side_effect=nothing), patch("routers.chat.answer_question", side_effect=self.answer):
             self.post(question="Draw a diagram of the Krebs cycle", content="")
         self.assertEqual(self.seen, [["Drawing a diagram"], []])
 
@@ -554,8 +553,10 @@ class RealStepTests(unittest.TestCase):
         saved = SimpleNamespace(data=[{"id": "g1", "title": "Krebs lecture — Practice Problems", "folder_id": None}])
         supabase = MagicMock()
         supabase.table.return_value.insert.return_value.execute.return_value = saved
+        # The Practice skill picked (Settings › Tutor): the session's skill, as the build_guide test above.
         with patch.dict(chat.GUIDE_KINDS, {"practice": ("Practice Problems", "Practice guide", built)}), patch("routers.chat.get_supabase", return_value=supabase), \
-                patch("routers.chat.start_quiz_warmup"):
+                patch("routers.chat.start_quiz_warmup"), \
+                patch("routers.chat.claim_tutor_turn", return_value={**_turn(), "active_skill": "practice"}):
             self.post(question="Make practice problems", skill="practice", context_title="Krebs lecture")
         self.assertEqual(self.seen, [["Building your practice set"]])
 
@@ -568,7 +569,7 @@ class RealStepTests(unittest.TestCase):
 
     def test_a_connected_app_shows_checking_it_then_reading_what_was_found(self, *_):
         from routers import connectors
-        account, found = {"notion": "acct"}, SimpleNamespace(readable=True, sub_pages=[], reason="", text_within=lambda n: ("Notes text", False))
+        account, found = {"notion": "acct"}, connectors.notion_text.PageRead(body="Notes text")
         with patch.object(connectors, "named_app", return_value="notion"), patch.object(connectors.composio, "configured", return_value=True), \
                 patch.object(connectors.composio, "active_accounts", return_value=account), \
                 patch.object(connectors.connector_settings, "uses", return_value={"tutor": True}), \

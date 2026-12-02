@@ -42,13 +42,14 @@ export default function ExplanationPreference({ compact = false, onSaved }) {
         value={text}
         onChange={event => { setText(event.target.value); if (status === 'saved') setStatus('ready'); }}
         placeholder="Simple words, one step at a time"
+        data-agent-target="settings.explain-style"
         maxLength={500}
         rows={compact ? 3 : 4}
         disabled={status === 'loading'}
       />
       <div className="explain-preference-actions">
         <small className="c-meta" role={status === 'saved' || !['ready', 'loading', 'saving'].includes(status) ? 'status' : undefined}>{status === 'saved' ? 'Saved' : !['ready', 'loading', 'saving'].includes(status) ? status : `${text.length}/500`}</small>
-        <button type="submit" className="c-btn c-btn--primary" disabled={status === 'loading' || status === 'saving' || !changed}>{status === 'saving' ? 'Saving…' : 'Save'}</button>
+        <button type="submit" className="c-btn c-btn--primary" data-agent-target="settings.explain-style.save" disabled={status === 'loading' || status === 'saving' || !changed}>{status === 'saving' ? 'Saving…' : 'Save'}</button>
       </div>
     </form>
   );

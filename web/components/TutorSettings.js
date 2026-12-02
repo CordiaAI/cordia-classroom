@@ -76,7 +76,7 @@ export default function TutorSettings() {
         <p className="c-meta settings-note">Used in every chat. The Tutor opens on a new chat each time; earlier ones are under Past chats.</p>
         <SegmentedControl kind="radio" label="Tutor mode" className="tutor-mode-picker">
           {TUTOR_MODES.map(item => (
-            <button key={item.id || 'auto'} type="button" role="radio" aria-checked={mode === item.id} onClick={() => pick(item.id)} title={item.detail}>
+            <button key={item.id || 'auto'} type="button" role="radio" aria-checked={mode === item.id} onClick={() => pick(item.id)} title={item.detail} data-agent-target={'settings.tutor.mode:' + (item.id || 'auto')}>
               {item.label}
             </button>
           ))}
@@ -92,7 +92,7 @@ export default function TutorSettings() {
         </p>
         <SegmentedControl kind="radio" labelledBy="tutor-voice-title" className={`tutor-voice-picker${previewOnly ? ' is-preview' : ''}`} aria-describedby={previewOnly ? 'tutor-voice-note' : undefined}>
           {TUTOR_VOICES.map(item => (
-            <button key={item.id} type="button" role="radio" aria-checked={voice === item.id} aria-disabled={previewOnly || undefined} onClick={() => pickVoice(item.id)} title={item.detail}>
+            <button key={item.id} type="button" role="radio" aria-checked={voice === item.id} aria-disabled={previewOnly || undefined} onClick={() => pickVoice(item.id)} title={item.detail} data-agent-target={'settings.tutor.voice:' + item.id}>
               {item.label}
             </button>
           ))}
@@ -100,7 +100,7 @@ export default function TutorSettings() {
         <p className="c-meta settings-note">{chosen.detail}</p>
         {paid && (
           <div className="tutor-voice-row">
-            <button type="button" className="c-btn c-btn--secondary" onClick={hear} aria-busy={sample.state === 'loading' || undefined}>
+            <button type="button" className="c-btn c-btn--secondary" onClick={hear} data-agent-target="settings.tutor.hear" aria-busy={sample.state === 'loading' || undefined}>
               {sample.state === 'playing' ? 'Stop' : `Hear ${chosen.label}`}
             </button>
             {Number.isFinite(left) && limit > 0 && !status?.unlimited && (

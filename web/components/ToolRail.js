@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { BookOpen, Calendar, CalendarCheck, ChartLine, Ellipsis, FilePlus, GraduationCap, House, Layers, ListChecks, MessageCircle, Mic, PencilLine, PenLine, Plus, Stethoscope, Zap } from 'lucide-react';
 import { MORE_TOOL, RAIL_TOOLS, moreTools, railCurrent, toolHref } from '../lib/shellTools.mjs';
+import { RAIL_PANE_TOOLS } from '../lib/toolPane.mjs';
+import { useOpenPaneTool, usePaneHost } from '../lib/toolPaneContext';
 import { openNewSheet } from '../lib/newSheet';
 import { walkthroughEvent } from '../lib/walkthrough';
 import { useWhatsNew } from '../lib/whatsNew';
@@ -15,7 +17,9 @@ const tipId = key => `c-rail-tip-${key}`;
 // The tool rail (DESIGN-SPEC 3.4): a pane of glass on the right edge, one 44px round button per
 // tool, More tools alone at the bottom. Each button has a popover with its name and one line.
 // Outside a chat every tool opens its own page (on the page's guide when there is one); Make guide
-// and New open the New sheet. Wide screens only; phones keep the tab bar (T9 brings Tools there).
+// and New open the New sheet. In a chat, Learn, Flashcards, Quiz and Practice open as a pane beside it
+// (pages/home.js registers the pane, components/ToolPane.js), and the open pane's tool is current.
+// Wide screens only; phones keep the tab bar (T9 brings Tools there).
 export default function ToolRail() {
   const router = useRouter();
   const { tip, bind, hide } = useShellTips();
@@ -23,7 +27,9 @@ export default function ToolRail() {
   const [moreInstant, setMoreInstant] = useState(false);
   const moreRef = useRef(null);
   const whatsNew = useWhatsNew();
-  const current = railCurrent(router.pathname);
+  const paneTool = useOpenPaneTool();
+  const paneHost = usePaneHost();
+  const current = paneTool || railCurrent(router.pathname);
   const query = router.query || {};
   const closeMore = useCallback(refocus => {
     setMoreOpen(false);
@@ -42,7 +48,7 @@ export default function ToolRail() {
     record: () => { walkthroughEvent('record-opened'); openNewSheet('record'); },
   };
   const moreItems = moreTools({ nursing: Boolean(whatsNew.user?.nursing) }).map(item => ({
-    key: item.key, label: item.label, meta: item.meta, icon: ICONS[item.icon],
+    key: item.key, label: item.label, meta: item.meta, icon: ICONS[item.icon], target: 'rail.' + item.key,
     href: MORE_ACTIONS[item.key] ? null : toolHref(item.key, router.pathname, query),
     onSelect: MORE_ACTIONS[item.key],
     current: railCurrent(router.pathname) === 'more' && toolHref(item.key, router.pathname, query) === router.asPath.split(/[?#]/)[0],
@@ -57,7 +63,7 @@ export default function ToolRail() {
           const Icon = ICONS[tool.icon];
           const common = {
             className: 'c-rail-btn', 'aria-label': tool.label, 'aria-describedby': tipId(tool.key),
-            'aria-current': current === tool.key ? 'page' : undefined, ...bind(tool.key),
+            'aria-current': current === tool.key ? 'page' : undefined, 'data-agent-target': 'rail.' + tool.key, ...bind(tool.key),
           };
           return (
             <li key={tool.key}>
@@ -66,7 +72,14 @@ export default function ToolRail() {
                   <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
                 </button>
               ) : (
-                <Link href={toolHref(tool.key, router.pathname, query)} {...common} data-tip={tool.key === 'calendar' ? 'calendar' : undefined}>
+                <Link href={toolHref(tool.key, router.pathname, query)} {...common} data-tip={tool.key === 'calendar' ? 'calendar' : undefined}
+                  onClick={paneHost && RAIL_PANE_TOOLS.includes(tool.key) ? event => {
+                    // A plain click opens the pane; a modified click (new tab) still opens the page.
+                    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                    event.preventDefault();
+                    hide();
+                    paneHost(tool.key, event.currentTarget);
+                  } : undefined}>
                   <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
                 </Link>
               )}
@@ -75,7 +88,7 @@ export default function ToolRail() {
         })}
       </ul>
       <button ref={moreRef} type="button" className="c-rail-btn c-rail-more" aria-label={MORE_TOOL.label} aria-describedby={tipId('more')}
-        aria-haspopup="menu" aria-expanded={moreOpen} aria-current={current === 'more' ? 'page' : undefined} {...bind('more')}
+        aria-haspopup="menu" aria-expanded={moreOpen} aria-current={current === 'more' ? 'page' : undefined} data-agent-target="rail.more" {...bind('more')}
         onClick={event => { hide(); setMoreInstant(event.detail === 0); setMoreOpen(open => !open); }}>
         <Ellipsis size={20} strokeWidth={1.75} aria-hidden="true" />
       </button>

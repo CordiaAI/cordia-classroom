@@ -11,6 +11,8 @@ from __future__ import annotations
 import logging
 import re
 
+from services.text_processing import without_import_lines
+
 logger = logging.getLogger(__name__)
 
 MAX_LINKS = 3
@@ -36,10 +38,17 @@ def key_terms(question: str, answer: str, limit: int = 6) -> list:
     return sorted(terms, key=len, reverse=True)[:limit]
 
 
+_SEARCHED = 20000  # the part of a saved text that is read for a sentence
+_MARKUP_ROOM = 4 * _SEARCHED  # read before markup is removed, so tags and image markers do not eat into _SEARCHED
+# Neither alternative can run past another "<" or "[": a run of "<" or "[IMG:" is one short failed
+# attempt per character. (<[^>]+> and \[IMG:[^\]]*\] rescan the rest of the text from each one.)
+_MARKUP = re.compile(r"<[^<>]+>|\[IMG:[^\]\[]*\]")
+
+
 def _snippet(text: str, terms: list) -> tuple:
     """(hits, the sentence that shares the most key words), from plain text."""
     best, best_hits = "", 0
-    for sentence in re.split(r"(?<=[.!?])\s+|\n+", re.sub(r"<[^>]+>|\[IMG:[^\]]*\]", " ", text or "")[:20000]):
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", _MARKUP.sub(" ", (text or "")[:_MARKUP_ROOM])[:_SEARCHED]):
         low = sentence.lower()
         hits = sum(1 for term in terms if term in low)
         if hits > best_hits:
@@ -86,10 +95,10 @@ def related_material(db, user_id: str, guide_id: str, question: str, answer: str
         return []
     found = []
     try:
-        guides = _search(db, "study_guides", "id, title, notes, study_guide", user_id, terms, exclude=guide_id)
+        guides = _search(db, "study_guides", "id, title, notes, study_guide, external_source_id, created_at", user_id, terms, exclude=guide_id)
         known = _known_well(db, user_id, [g["id"] for g in guides])
         for guide in guides:
-            hits, text = _snippet(guide.get("notes") or guide.get("study_guide") or "", terms)
+            hits, text = _snippet(without_import_lines(guide.get("notes") or "", guide) or guide.get("study_guide") or "", terms)
             if hits:
                 # A guide the student already knows well is the better anchor: one bonus hit.
                 found.append({"kind": "guide", "id": guide["id"], "title": guide.get("title") or "Study guide",
