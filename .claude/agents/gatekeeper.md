@@ -49,3 +49,5 @@ Pages: <page → files>
 ```
 
 `Status: FINISHED` is allowed only with zero High and zero Medium findings. Evidence is a screenshot description with the viewport and state, a measured number, or a file and line. Never mark something as passing that you didn't look at.
+
+- Stop only your own dev server, by its PID. Never `pkill`/`killall` node or next-server: other agents run their own servers on other ports.
