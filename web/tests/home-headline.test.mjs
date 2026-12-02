@@ -528,9 +528,10 @@ test('request counts: the home asks for what main asks for, and picking a class 
   assert.deepEqual(fetched, ["'/calendar/connection'", "'/guides?fields=summary&limit=500'", "'/calendar/coursework'", "'/guides/' + encodeURIComponent(exam.guideId)"], 'main\'s four, and one guide read: main\'s exam');
   assert.equal((source.match(/'\/guides\/' \+/g) || []).length, 1, 'no per-class guide read');
   assert.doesNotMatch(source, /for \(const candidate|Promise\.all\(folders\.map\(async/);
-  // Canvas's status is the one the app already holds (lib/canvas.js latestCanvasStatus): read, never fetched,
-  // and no cache expiry touched. The home makes no /canvas/status request of its own.
-  assert.match(source, /safe\(Promise\.resolve\(latestCanvasStatus\(\)\)\)/);
+  // Canvas's status is the one the app already holds (lib/canvas.js latestCanvasStatus, read with no request
+  // and no expiry touched), or one shared read per tab session when none is held (heldCanvasStatus; the
+  // sequences are in web/tests/canvas-status-held.test.mjs).
+  assert.match(source, /safe\(Promise\.resolve\(heldCanvasStatus\(\)\)\)/);
   assert.doesNotMatch(source, /canvasStatus\(\)|\/canvas\/status/);
   const canvas = read('lib/canvas.js');
   const peek = canvas.slice(canvas.indexOf('export function latestCanvasStatus('), canvas.indexOf('\n}\n', canvas.indexOf('export function latestCanvasStatus(')));

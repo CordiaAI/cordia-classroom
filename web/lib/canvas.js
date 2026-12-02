@@ -31,10 +31,27 @@ export function latestCanvasStatus() {
   return statusCache && statusCache.token === getToken() ? statusCache.promise : null;
 }
 
+// The home's status (lib/homeData.js): the one the app holds (latestCanvasStatus), at any age, with no
+// request. Only when nothing is held does it read once, through canvasStatus() above, so the read is
+// the shared entry the Canvas reminder (components/CanvasReminder.js) and every other screen use: in a
+// tab session the home and the reminder together make one request, whichever asks first. The home
+// asks at most once per tab session and account (a failed read is not retried; it reads as unknown),
+// and again only after the held status is cleared on purpose (invalidateCanvasStatus).
+let homeAsked = null; // the token the home made its one read for
+export function heldCanvasStatus() {
+  const held = latestCanvasStatus();
+  if (held) return held;
+  const token = getToken();
+  if (homeAsked === token) return null;
+  homeAsked = token;
+  return canvasStatus();
+}
+
 // After anything that changes the connection or its classes (which become Library classes).
 export function invalidateCanvasStatus() {
   statusCache = null;
   invalidateFolders();
+  homeAsked = null;
 }
 
 async function changed(request) {

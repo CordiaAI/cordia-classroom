@@ -8,7 +8,7 @@ import { examPlan, nearestExam } from './examCountdown.mjs';
 import { deadlineCourse, deadlineTitle } from './formatters';
 import { soonestExam } from './homeContext.mjs';
 import { classFacts } from './homeHeadline.mjs';
-import { latestCanvasStatus } from './canvas';
+import { heldCanvasStatus } from './canvas';
 
 // Everything the chat home shows (DESIGN-SPEC 4.1), loaded together so the page appears once:
 // the soonest exam with a review set and Learn's pace for it (the Dashboard's exam countdown,
@@ -30,9 +30,10 @@ export async function loadHome(today = dayKey()) {
     safe(apiFetch('/guides?fields=summary&limit=500')),
     safe(loadFolders()),
     safe(apiFetch('/calendar/coursework')),
-    // Which Canvas courses are in which class: the status the app already holds (lib/canvas.js), never a
-    // request of the home's own. None held: unknown, and a class shows its plain line.
-    safe(Promise.resolve(latestCanvasStatus())),
+    // Which Canvas courses are in which class: the status the app already holds (lib/canvas.js), or, when
+    // none is held, one shared read per tab session (heldCanvasStatus). A failed read: unknown, and a class
+    // shows its plain line.
+    safe(Promise.resolve(heldCanvasStatus())),
     Promise.race([feedRequest, new Promise(resolve => setTimeout(() => resolve(null), CALENDAR_WAIT_MS))]),
   ]);
   const guides = Array.isArray(guidesData?.guides) ? guidesData.guides : [];
