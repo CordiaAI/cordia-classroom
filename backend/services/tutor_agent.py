@@ -111,6 +111,15 @@ TOOLS = [
         ["question", "options"]),
     _fn("offer_new_chat", "In a class chat, after one short answer to a clearly unrelated ask: offer to continue it in a "
         "general chat."),
+    # what the final answer was (TU2 final round): the source chip and F6b's claims check follow it
+    _fn("reply_info", (
+        "Call this with your final answer, every time. kind: small_talk for a greeting, thanks or other social line that "
+        "asks for no fact and no help; about_tutor for a question about you or what you can do; answer for everything "
+        "else (any request for a fact, a definition, an explanation or help, however short: \"define osmosis\", \"capital "
+        "of Peru\", \"Marie Curie facts\" are answers). used_material: true only when your answer actually draws on the "
+        "selected material."), {
+            "kind": {"type": "string", "enum": ["small_talk", "about_tutor", "answer"]},
+            "used_material": {"type": "boolean"}}, ["kind", "used_material"]),
 ]
 KINDS = {
     "list_guides": READ, "get_guide_summary": READ, "get_quiz_results": READ, "get_weak_ideas": READ, "get_schedule": READ,
@@ -120,7 +129,9 @@ KINDS = {
     "make_visual": ACTION, "edit_outline": ACTION, "study_plan": ACTION, "move_guide": ACTION, "rename_guide": ACTION,
     "create_class": ACTION, "rename_class": ACTION, "new_note": ACTION, "delete_guide": ACTION,
     "ask_choice": CHOICE, "offer_new_chat": NEW_CHAT,
+    "reply_info": "info",
 }
+INFO = "reply_info"  # not a tool that does anything: it reports what the final answer was (run() reads it)
 # Tools that create something or cost a generation: a mismatch asks the student a choice question. Every other checked
 # tool (opening, moving, renaming) hands the turn back on a mismatch, and the model answers in text (match_check below).
 CREATES = {"build_guide", "practice", "make_visual", "edit_outline", "create_class", "new_note"}
@@ -143,6 +154,8 @@ How you talk:
 - When the student says not to do something ("don't open Learn", "not yet", "no flashcards"), you don't do it, and you don't call the tool for it.
 - When you truly need the student's choice before you can help, call ask_choice with 2 to 4 short options instead of writing a paragraph of questions. Otherwise just answer.
 - A pasted homework or assignment question gets a normal, complete answer with the reasoning shown. You never take graded assessments, submit work, change grades or impersonate the student.
+- A question about you ("what can you do?", "who are you?", "help", "how does this work?") gets a short description of what you can do in general: answer questions, explain, quiz, open study tools, plan, and build sets on request. You may name the class in one line; you never summarise, list or quote the selected material to answer it.
+- With every final answer, call reply_info: what kind of reply it was, and whether it actually used the selected material. A reply shows "Based on" the material only when it used it.
 
 Grounding:
 - The student's material is the authority for what their course teaches. Answer from it first. You may add general knowledge to clarify, and when you go beyond the material you say so plainly ("Beyond your notes, ..."). Never contradict the material.
@@ -244,6 +257,7 @@ class Outcome:
     text: str = ""
     called: list = field(default_factory=list)  # every tool the model called, in order
     final: str = ""  # the tool that ended the turn, if one did
+    info: dict = field(default_factory=dict)  # reply_info's arguments: the kind of reply and whether it used the material
     failed: bool = False  # a provider or network error ended it: not a Tutor prompt
     steps: int = 0
     prompt_tokens: int = 0
@@ -340,25 +354,40 @@ def _loop(system, messages, tools, execute, step, max_steps, outcome, offered) -
         outcome.prompt_tokens += answer.prompt_tokens
         outcome.completion_tokens += answer.completion_tokens
         calls = list(answer.calls or [])
-        if not calls:
+        noted = [call for call in calls if call.name == INFO]
+        if noted and isinstance(noted[-1].arguments, dict):
+            outcome.info = dict(noted[-1].arguments)
+        calls = [call for call in calls if call.name != INFO]
+        if not calls and (answer.text.strip() or not noted):
             outcome.text = answer.text
             return outcome
-        outcome.called.extend(call.name for call in calls)
+        if not calls:  # reply_info alone, the answer still to come: noted, and the model goes on
+            messages.append({"role": "assistant", "content": answer.text, "_claude": answer.raw,
+                             "tool_calls": [{"id": call.id, "name": call.name, "arguments": call.arguments} for call in noted]})
+            messages.extend({"role": "tool", "tool_call_id": call.id, "content": "Noted.", "is_error": False} for call in noted)
+            continue
+        calls = noted + calls  # every call of the step gets a result below; reply_info's is "Noted."
+        outcome.called.extend(call.name for call in calls if call.name != INFO)
         if last:
             outcome.text, outcome.out_of_steps = OUT_OF_STEPS, True
             return outcome
-        final = next((call for call in calls if call.name in offered and KINDS.get(call.name, READ) != READ), None)
+        final = next((call for call in calls if call.name in offered and KINDS.get(call.name, READ) not in {READ, "info"}), None)
         if final:
             reply = execute(final, answer.text)
             if not isinstance(reply, Continue):
                 outcome.final, outcome.reply = final.name, reply
                 return outcome
-            # It couldn't be done: every call of this step gets a result (the API needs one each), and the model goes on.
-            results = [(str(reply), True) if call is final else ("Not run: one action at a time.", True) for call in calls]
+            # It couldn't be done: every call of this step gets a result (the API needs one each), and the model goes on,
+            # without that tool for the rest of the turn, so a failing action is never tried over and over (final round).
+            results = [(str(reply), True) if call is final else (("Noted.", False) if call.name == INFO else ("Not run: one action at a time.", True))
+                       for call in calls]
+            tools = [tool for tool in tools if tool["function"]["name"] != final.name]
+            offered = offered - {final.name}
         else:
-            reads = [(call, copy_context()) for call in calls]
+            reads = [(call, copy_context()) for call in calls if call.name != INFO]
             with ThreadPoolExecutor(max_workers=min(READ_WORKERS, len(reads))) as pool:
-                results = list(pool.map(lambda pair: pair[1].run(_read, execute, pair[0], offered), reads))
+                done = iter(list(pool.map(lambda pair: pair[1].run(_read, execute, pair[0], offered), reads)))
+            results = [("Noted.", False) if call.name == INFO else next(done) for call in calls]
         messages.append({"role": "assistant", "content": answer.text, "_claude": answer.raw,
                          "tool_calls": [{"id": call.id, "name": call.name, "arguments": call.arguments} for call in calls]})
         for call, (content, failed) in zip(calls, results):

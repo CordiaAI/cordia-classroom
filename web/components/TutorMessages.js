@@ -20,7 +20,10 @@ export function TutorMessageText({ text, plain = false }) {
 }
 
 function TutorInline({ text }) {
-  return inlineParts(text).map((part, index) => (part.bold ? <strong key={index}>{part.text}</strong> : part.text));
+  return inlineParts(text).map((part, index) => {
+    const shown = part.italic ? <em key={`i${index}`}>{part.text}</em> : part.text;
+    return part.bold ? <strong key={index}>{shown}</strong> : (part.italic ? <span key={index}>{shown}</span> : shown);
+  });
 }
 
 const TUTOR_LINE_CLASS = { paragraph: '', bullet: 'tutor-bullet', note: 'tutor-note', work: 'tutor-work' };
@@ -74,8 +77,10 @@ export default function TutorMessages({ tutor, avatar = false }) {
       return (
       <div key={`${index}-${message.role}`} className={`cordia-tutor-message ${message.role}${message.visual?.text ? ' has-visual' : ''}`}>
         {avatar && message.role !== 'user' && <span className="cordia-tutor-avatar" aria-hidden="true"><AcademicInfinityMark title="" /></span>}
+        {/* A general answer's chip shows only once F6b's claims check found something to flag (TU2 final round): nothing
+            shows when the check finds nothing. */}
         {message.source?.type === 'general' ? (
-          <span className="cordia-tutor-source is-general">{message.source.title}</span>
+          Array.isArray(message.unchecked) && message.unchecked.length > 0 && <span className="cordia-tutor-source is-general">{message.source.title}</span>
         ) : message.source && (
           <button type="button" className="cordia-tutor-source" onClick={() => openSource(message.source)} disabled={message.source.type === 'file'}>
             Based on {message.source.title}

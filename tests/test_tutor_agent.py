@@ -35,7 +35,7 @@ from routers import chat  # noqa: E402
 from services import llm_calls, models, tutor_agent, tutor_snapshot  # noqa: E402
 from services.llm_calls import AgentStep, ToolCall  # noqa: E402
 from fake_supabase import FakeDB  # noqa: E402
-from agent_helpers import Scripted, agent, call, calls, session, text  # noqa: E402
+from agent_helpers import Scripted, agent, answer, call, calls, session, text  # noqa: E402
 
 AUTH = {"Authorization": "Bearer test"}
 ME, OTHER = "student-1", "student-2"
@@ -494,8 +494,11 @@ class RouteTalkTests(DBTest):
         result = json.loads([m for m in model.sent[1]["messages"] if m["role"] == "tool"][0]["content"])
         self.assertEqual(result["ideas"][0]["guide"], "Biology: Cells")
         self.assertIn("name where the advice comes from", model.sent[0]["system"][0])
-        body = self.say("what is a cell?", Scripted(text("A unit.")), guide_id=MINE)
+        body = self.say("what is a cell?", Scripted(answer("A unit.", used_material=True)), guide_id=MINE)
         self.assertEqual(body["source"]["id"], MINE)
+        # Final round, Jude's case 9: no "Based on" chip unless the model reports it used the material.
+        body = self.say("what is a cell?", Scripted(text("A unit.")), guide_id=MINE)
+        self.assertEqual(body["source"], chat.GENERAL_SOURCE)
 
     def test_nothing_selected_never_promises_a_build(self):
         for question in ["Help me memorize these artworks with flashcards", "Turn this lecture into a study guide", "make a learn set for it",

@@ -23,6 +23,11 @@ def text(answer: str) -> AgentStep:
     return AgentStep(answer, [])
 
 
+def answer(reply: str, kind: str = "answer", used_material: bool = False) -> AgentStep:
+    """A final answer with reply_info, as the persona asks: what kind of reply it is and whether it used the material."""
+    return AgentStep(reply, [ToolCall("call-info", "reply_info", {"kind": kind, "used_material": used_material})])
+
+
 def call(name: str, **arguments) -> AgentStep:
     return AgentStep("", [ToolCall(f"call-{name}", name, arguments)])
 

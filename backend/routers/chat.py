@@ -904,7 +904,8 @@ CHECK_FAILED_LEAD = "I couldn't check that request just now, so I haven't done a
 # reply): a press, or a typed yes to that reply, runs exactly what it named.
 # Tools whose guide argument names their target (open_tool falls back to the selected guide).
 GUIDE_TARGET = {"open_tool", "open_guide", "move_guide", "rename_guide", "delete_guide"}
-OUT_OF_TURN = "That needs more time than this reply has left, so I haven't started it. Ask me again and I'll do it first."
+OUT_OF_TURN = "That needs more time than this reply has left, so I haven't started it. Ask me again in a new message."
+OUTLINE_EDIT_MIN_SECONDS = 20  # an outline edit starts with min(40s, the time left) once at least this much is left
 ARGUMENT_CHARS = 500
 MAX_CHECKS = 2  # match checks a turn: a turn makes at most 8 steps + 2 checks + 1 tool's own model call
 SCHEMAS = {tool["function"]["name"]: tool["function"]["parameters"] for tool in tutor_agent.TOOLS}
@@ -936,6 +937,9 @@ def tool_arguments(name: str, raw) -> dict:
                 value = int(value)
             except (TypeError, ValueError):
                 raise ValueError(f"{name}: {key} must be a whole number.")
+        elif kind == "boolean":
+            if not isinstance(value, bool):
+                raise ValueError(f"{name}: {key} must be true or false.")
         elif kind == "array":
             if not isinstance(value, list) or not all(isinstance(item, (str, int, float)) and not isinstance(item, bool) for item in value):
                 raise ValueError(f"{name}: {key} must be a list of short texts.")
@@ -1349,7 +1353,7 @@ class TurnTools:
     def tool_edit_outline(self, args: dict, _text_=""):
         if not self.material.guide:
             return ChatResponse(answer="Pick a guide above, then tell me what to change in its outline.")
-        allowed = tutor_agent.budget(OUTLINE_EDIT_TIMEOUT, minimum=OUTLINE_EDIT_TIMEOUT)
+        allowed = tutor_agent.budget(OUTLINE_EDIT_TIMEOUT, minimum=OUTLINE_EDIT_MIN_SECONDS)
         if allowed is None:  # it needs more of the turn than is left: not started (review N1)
             return ChatResponse(answer=OUT_OF_TURN)
         # The student's own words are the edit; the model's restatement only fills in when they are empty.
@@ -1423,7 +1427,13 @@ class TurnTools:
         if not guide:
             return self.not_found(args.get("guide"))
         title = guide.get("title") or "Untitled guide"
+        # Identical guides (the same title, class and day): the confirm names this one as its pick did, #n and all.
+        same = [row for row in self.guides() if (row.get("title") or "") == (guide.get("title") or "")]
+        if len(same) > 1 and any(row["id"] == guide["id"] for row in same):
+            title = dict(zip((row["id"] for row in same), self.labels("guide", same)))[guide["id"]]
         course = next((row.get("name") for row in self.classes() if row["id"] == guide.get("folder_id")), None)
+        if len(same) > 1:
+            course = None  # the label already names the class
         # Deleting can't be undone, so the student confirms it with a button; it names the class too (review M5).
         return ChatResponse(answer=f"Delete {title}{f' from {course}' if course else ''}? This can't be undone.", action="confirm_delete",
                             confirm={"kind": "delete_guide", "guide_id": guide["id"], "title": title})
@@ -1456,17 +1466,26 @@ def _class_scope(user_id: str, class_id: Optional[str]) -> tuple[str, list]:
 
 
 MEMORY_CATEGORIES = {"goal", "interest", "course", "preference"}
-# A message this short with no question in it ("hey", "thanks!", "good morning") is small talk: its reply carries no
-# "General knowledge" chip and no claims check (review L7, round 2 N3).
-SMALL_TALK_WORDS = 5
+# The model's reply_info can call a reply small talk or about the Tutor (no source, no claims check) only when the
+# student's message could be one: this long at most, with no question mark. It can never skip the check otherwise.
+SMALL_TALK_MAX_WORDS = 8
+REPLY_KINDS = {"small_talk", "about_tutor", "answer"}
 
 
-def _general_source(question: str) -> Optional[dict]:
-    """GENERAL_SOURCE (the "General knowledge" chip and F6b's claims check) for every general answer, except a reply to
-    small talk: decided from the STUDENT'S message, short with no question in it, never from the answer (round 2, N3)."""
+def reply_source(question: str, info: dict, material: Material, sources: list) -> Optional[dict]:
+    """The source a text answer carries (TU2 final round). The material's "Based on" chip only when the model reports
+    it used it (reply_info, default: it didn't); a connected app it read; nothing for small talk or a question about
+    the Tutor (the student's message is one: reply_info's kind, held to a short message with no question); otherwise
+    GENERAL_SOURCE, so F6b's claims check runs on it. The web shows that chip only when the check finds something."""
+    kind = info.get("kind") if info.get("kind") in REPLY_KINDS else "answer"
     said = " ".join(str(question or "").split())
-    small_talk = len(said.split()) <= SMALL_TALK_WORDS and "?" not in said
-    return None if small_talk else GENERAL_SOURCE
+    if kind != "answer" and ("?" in said and kind == "small_talk" or len(said.split()) > SMALL_TALK_MAX_WORDS):
+        kind = "answer"
+    if info.get("used_material") is True and material.source and material.content.strip():
+        return material.source
+    if sources:
+        return sources[-1]
+    return None if kind in {"small_talk", "about_tutor"} else GENERAL_SOURCE
 
 
 def _remembered(user_id: str) -> list:
@@ -1526,7 +1545,7 @@ def _agent_reply(body: ChatRequest, user_id: str, question: str, material: Mater
     if not answer.strip() or outcome.out_of_steps or outcome.failed:  # out of steps, time or a provider: not counted (L3, N1)
         return ChatResponse(answer=answer.strip() or "I couldn't answer that just now. Try asking again.")
     record(user_id, "tutor")
-    source = material.source if material.content.strip() else (handlers.sources[-1] if handlers.sources else _general_source(question))
+    source = reply_source(question, outcome.info, material, handlers.sources)
     return ChatResponse(answer=answer, source=source)
 
 

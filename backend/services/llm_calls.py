@@ -3,6 +3,7 @@
 import json
 import logging
 import threading
+import time
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Optional
@@ -286,6 +287,14 @@ def agent_call(client, feature: str, *, system: list, messages: list, tools: lis
             **({"tools": claude_tools(tools), "tool_choice": {"type": tool_choice}} if tools else {}),
             **({"timeout": timeout} if timeout else {}),
         ) as stream:
+            # The SDK's timeout bounds each network read, not the whole streamed answer; this bounds the whole call:
+            # past `timeout` seconds of streaming it is closed and counts as a timeout (TU2 final round).
+            if timeout:
+                ends = time.monotonic() + timeout
+                for _event in stream:
+                    if time.monotonic() > ends:
+                        stream.close()
+                        raise TimeoutError(f"{feature}: the stream ran past {timeout:.0f}s")
             message = stream.get_final_message()
         if message.stop_reason == "refusal":
             logger.warning("claude refused feature=%s", feature)
@@ -316,7 +325,8 @@ def agent_call(client, feature: str, *, system: list, messages: list, tools: lis
                          int(getattr(details, "cached_tokens", 0) or 0))
     logged = SimpleNamespace(usage=SimpleNamespace(prompt_tokens=step.prompt_tokens, completion_tokens=step.completion_tokens,
                                                    prompt_tokens_details=SimpleNamespace(cached_tokens=step.cached_tokens)))
-    log_usage(logged, f"tutor_tool_{step.calls[0].name}" if step.calls else feature, model)
+    named = [call.name for call in step.calls if call.name != "reply_info"]  # reply_info only reports on an answer
+    log_usage(logged, f"tutor_tool_{named[0]}" if named else feature, model)
     return step
 
 
