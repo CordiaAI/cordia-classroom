@@ -65,41 +65,6 @@ const YEAR_WORDS = new Set(['OF', 'IN', 'FY', 'AY', 'CY', 'SY', 'CLASS', 'YEAR',
   'AUG', 'AUGUST', 'SEP', 'SEPT', 'SEPTEMBER', 'OCT', 'OCTOBER', 'NOV', 'NOVEMBER', 'DEC', 'DECEMBER']);
 const LEADING_WORDS = new Set(['TO', 'OF', 'AND', 'THE', 'FOR', 'IN', 'ON', 'AT', 'A', 'AN', 'INTRO', 'INTRODUCTION']);
 
-// The department and level written in text, in order ("MUL 101 MUL-101-102" -> MUL 101, MUL 101), each with
-// the whole code as written (code: "MUL-101-102", section and all) and left out when the words before the
-// number are a term, a section word, a month or a year word (the rules above).
-function* courseNumbers(text) {
-  const pattern = /\b([A-Z]{2,5}[\s_-]+[A-Z]{2,5}|[A-Za-z]{2,5})[\s_-]*(\d{3,4}[A-Za-z]?)((?:-\d{1,3})*)\b/g;
-  for (const { 0: code, 1: dept, 2: level, index } of text.matchAll(pattern)) {
-    const parts = dept.split(/[\s_-]+/);
-    while (parts.length > 1 && LEADING_WORDS.has(parts[0].toUpperCase())) parts.shift();
-    if (parts.some(part => TERMS.has(part.toUpperCase()) || NOT_DEPARTMENTS.has(part.toUpperCase()))) continue;
-    if (/^(19|20)\d\d$/.test(level)) {
-      const before = text.slice(0, index).match(/([A-Za-z]+)[\s_-]*$/)?.[1]?.toUpperCase();
-      if (parts.some(part => YEAR_WORDS.has(part.toUpperCase())) || TERMS.has(before) || YEAR_WORDS.has(before)) continue;
-    }
-    yield { parts, level, code, index };
-  }
-}
-
-// The course codes a class's name starts with, whole and as written: the leading code and the codes
-// right after it, apart only by spaces, "/", "," or "&" ("MUL 101 MUL-101-102: Introduction to Music"
-// -> ["MUL 101", "MUL-101-102"]; "HIST 210 / WGS 210 Gender History" -> both). A code later in the name
-// is not the class's ("BIO 201 Genetics (prereq BIO 101)" -> ["BIO 201"]), nor is one after a term
-// ("SP26 BIO-101-02 Intro" -> []). No code is cut down to its department and level, so "BUS-210-004"
-// is not "BUS 210". [] for a class named only in words.
-export function courseCodes(text) {
-  const name = cut(text).trim();
-  const codes = [];
-  let end = 0;
-  for (const found of courseNumbers(name)) {
-    if (!/^[\s/,&]*$/.test(name.slice(end, found.index)) || (!codes.length && found.index !== 0)) break;
-    codes.push(found.code);
-    end = found.index + found.code.length;
-  }
-  return codes;
-}
-
 // "EH-102-136" or "MUL 101 MUL-101-102: Introduction to Music" -> "EH 102", "MUL 101"; "Art History
 // 210 (ART HIST 210)" -> "ART HIST 210": the department (one word, or two in capitals) and level, the
 // way students name a class. A class named only in words keeps its name, cut at a dash, a colon, a
@@ -110,7 +75,17 @@ export function courseCodes(text) {
 // of 2025", "Spring ECE 2035"): then it is a year and the label says "your".
 export function classShort(course) {
   const text = cut(course).trim();
-  for (const { parts, level } of courseNumbers(text)) return `${parts.join(' ').toUpperCase()} ${level.toUpperCase()}`;
+  const pattern = /\b([A-Z]{2,5}[\s_-]+[A-Z]{2,5}|[A-Za-z]{2,5})[\s_-]*(\d{3,4}[A-Za-z]?)\b/g;
+  for (const { 1: dept, 2: level, index } of text.matchAll(pattern)) {
+    const parts = dept.split(/[\s_-]+/);
+    while (parts.length > 1 && LEADING_WORDS.has(parts[0].toUpperCase())) parts.shift();
+    if (parts.some(part => TERMS.has(part.toUpperCase()) || NOT_DEPARTMENTS.has(part.toUpperCase()))) continue;
+    if (/^(19|20)\d\d$/.test(level)) {
+      const before = text.slice(0, index).match(/([A-Za-z]+)[\s_-]*$/)?.[1]?.toUpperCase();
+      if (parts.some(part => YEAR_WORDS.has(part.toUpperCase())) || TERMS.has(before) || YEAR_WORDS.has(before)) continue;
+    }
+    return `${parts.join(' ').toUpperCase()} ${level.toUpperCase()}`;
+  }
   const name = text
     .replace(/^\s*(?:(?:spring|summer|fall|winter|spr|sum|fal|win|sp|su|fa|wi)\s*['’]?\d{2,4}|(?:19|20)\d\d(?:\d\d)?)\b[\s,.:-]*/i, '')
     .replace(/^\s*(?:sec|section|lab|week|unit|group|cohort)\b\s*\d*[\s,.:–—-]*/i, '')

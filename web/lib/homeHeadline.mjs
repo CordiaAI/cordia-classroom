@@ -1,16 +1,16 @@
-// The home's headline by class picker (FEEDBACK-BATCH-1 H1). All classes: a greeting with the
-// student's first name. A class picked: the first of an exam within a week with a review set, a
-// deadline within three days, a weak idea from Learn, or a plain line about the class. Pure and
-// seeded, so it can be tested in Node (web/tests/home-headline.test.mjs); pages/home.js uses it, and
-// lib/homeData.js builds the per-class facts it reads from data the home already loads.
+// The home's headline by class picker (FEEDBACK-BATCH-1 H1). All classes: main's exam headline when
+// there is an exam this week, else a greeting with the student's first name. A class picked: the first
+// of its exam within a week, its deadline within three days, or a plain line about the class. An exam or
+// deadline is a class's only when it is linked to that class by id (linkedTo below); nothing is matched
+// by text. Pure and seeded, so it can be tested in Node (web/tests/home-headline.test.mjs); pages/home.js
+// uses it, and lib/homeData.js builds the per-class facts it reads from data the home already loads.
 
-import { HEADLINE_DAYS, MINOR_WORDS, classShort, courseCodes, homeHeadline, planTitle } from './homeText.mjs';
-import { LEARNING, dayKey, restoreLevels } from './learnEngine.mjs';
-import { examReadiness, learnQuestions } from './examCountdown.mjs';
+import { EMPTY_HEADLINE, HEADLINE_DAYS, MINOR_WORDS, classShort, homeHeadline, planTitle } from './homeText.mjs';
+import { dayKey } from './learnEngine.mjs';
+import { examPlan, nearestExam } from './examCountdown.mjs';
+import { classLabel } from './classLabel.js';
 
 export const DEADLINE_DAYS = 3;
-// A weak idea is one Learn put at Learning (a miss, or a guess) in the last week.
-export const WEAK_DAYS = 7;
 // Assignment names and topics are cut near this many characters, at a word.
 export const NAME_MAX = 40;
 const NAME_MIN = 24;
@@ -135,20 +135,8 @@ function deadlineWords(due, days, allDay) {
   return { when, line: `Due ${when}${allDay ? '' : ` at ${clock(due)}`}` };
 }
 
-// A guide's topic name: its title without the review-set suffix, cut near NAME_MAX.
-export const topicName = title => shortenName(String(title || '').replace(/\s*:\s*review\s*$/i, ''));
-
-// Which class a Canvas item belongs to (Jude's rule: a wrong class in the headline is worse than no class;
-// when in doubt, no match). By the Canvas course id when the item's link names a course Canvas knows on
-// the connected school, and then by that id alone; otherwise by an exact course code that only this one
-// of the student's classes holds. No words, no subtitles, no part of a code: "BUS-210-004" is not
-// "BUS 210" and "Calculus I" is not "Calculus II".
-
-// A code as its parts: lowercase, any run of spaces or hyphens one separator, and letters written
-// straight onto digits split there. "NUR 220", "nur-220" and "NUR220" are one code; a separator between
-// two groups of digits stays, so "CS-101-1" is not "CS 1011" and "MATH-1010-04" is not "MATH-101-004".
-export const codeKey = text => String(text || '').toLowerCase().trim().split(/[\s-]+/).filter(Boolean)
-  .map(part => part.replace(/^([a-z]+)(?=\d)/, '$1 ')).join(' ');
+// Which class an item belongs to (Jude's rule: a class's headline uses only items linked to it by id;
+// anything that can't be linked by id is no class's). Never by a code, a title, a room or a name.
 
 // The Canvas course in a link to its work ("https://x.instructure.com/courses/123/assignments/9" ->
 // { host: 'x.instructure.com', id: '123' }), or null. The host is the one the browser would open, so
@@ -161,94 +149,69 @@ export function canvasCourse(url) {
   return found ? { host: link.hostname.toLowerCase(), id: found[1] } : null;
 }
 
-// One class's codes, as codeKey keys: the codes of the Canvas courses imported into it when it has any
-// (never its name then), else the codes its name starts with (lib/homeText.mjs courseCodes).
-function ownCodes(folder, courses) {
-  const own = folder?.class_id ? courses.filter(course => course?.class_id && String(course.class_id) === String(folder.class_id)) : [];
-  const codes = own.length ? own.map(course => course?.code) : courseCodes(folder?.name);
-  return { own, codes: [...new Set(codes.map(codeKey).filter(Boolean))] };
-}
-
-// What names one class, from its folder { id, name, class_id }, Canvas's list of courses (GET
-// /canvas/status: { id, code, class_id }, domain) and all the student's classes (folders):
-//   ids: the Canvas courses imported into it; known: every course Canvas lists; unknown: Canvas's list was not read; host: the school's Canvas
-//   codes: its codes (ownCodes) that no other class holds: a code two classes share (a lecture and its
-//   lab, a cross-listed or retaken course) names neither, whether the other holds it by its Canvas
-//   courses or by its name.
-export function classIdentity(folder, courses = null, domain = '', classes = []) {
+// The ids that name one class, from its folder { id, class_id } and Canvas's list (GET /canvas/status:
+// courses [{ id, class_id }], domain): its folder id and class id; ids, the Canvas courses imported into
+// it; known, every course Canvas lists; host, the connected school's Canvas; unknown, Canvas's list was
+// not read (the call failed or sent no courses array).
+export function classIdentity(folder, courses = null, domain = '') {
   const list = Array.isArray(courses) ? courses : [];
-  const { own, codes } = ownCodes(folder, list);
-  const sameFolder = other => other === folder || (other?.id != null && folder?.id != null && String(other.id) === String(folder.id));
-  const elsewhere = new Set();
-  for (const other of Array.isArray(classes) ? classes : []) if (!sameFolder(other)) ownCodes(other, list).codes.forEach(code => elsewhere.add(code));
-  // A course imported into another class holds its code for that class, listed among the folders or not.
-  for (const course of list) if (course?.class_id && String(course.class_id) !== String(folder?.class_id ?? '')) elsewhere.add(codeKey(course.code));
+  const classId = folder?.class_id != null && folder.class_id !== '' ? String(folder.class_id) : '';
   return {
-    // Canvas's list was not read (the status call failed, timed out or sent no courses): no item with a
-    // Canvas link can be placed.
+    folderId: folder?.id != null ? String(folder.id) : '',
+    classId,
     unknown: !Array.isArray(courses),
-    ids: own.map(course => String(course.id)),
+    ids: classId ? list.filter(course => course?.class_id != null && String(course.class_id) === classId).map(course => String(course.id)) : [],
     known: list.map(course => String(course?.id ?? '')).filter(Boolean),
     host: String(domain || '').toLowerCase(),
-    codes: codes.filter(code => !elsewhere.has(code)),
   };
 }
 
-// Is this Canvas item { course, url } in that class (classIdentity)? Canvas's list unknown (the status
-// failed or timed out) and a link naming a Canvas course: no class, and its code is not tried. A link to a
-// course Canvas knows on the connected school: that id alone. Otherwise an exact code (codeKey) that only
-// this one class holds.
-export function sameClass(item, identity) {
-  const link = canvasCourse(item?.url);
-  if (link && identity?.unknown) return false;
-  if (link && identity?.host && link.host === identity.host && identity.known?.includes(link.id)) return Boolean(identity.ids?.includes(link.id));
-  const code = codeKey(item?.course);
-  return Boolean(code) && Boolean(identity?.codes?.includes(code));
+// Is this item linked to that class (classIdentity) by id? Its own folder or class id is the class's, or
+// its link names a Canvas course on the connected school that Canvas lists and that is imported into this
+// class. Canvas's list unknown, another host, or a course Canvas does not list: no class's.
+export function linkedTo(item, identity) {
+  if (!item || !identity) return false;
+  if (item.folder_id != null && identity.folderId && String(item.folder_id) === identity.folderId) return true;
+  if (item.class_id != null && identity.classId && String(item.class_id) === identity.classId) return true;
+  const link = canvasCourse(item.url);
+  if (!link || identity.unknown || !identity.host || link.host !== identity.host || !identity.known.includes(link.id)) return false;
+  return identity.ids.includes(link.id);
 }
 
-// The next few deadlines in one class, soonest first. items: Canvas items { title, course, url, due_at,
-// all_day } that are not exams and not done. Kept raw: the page decides what is "within three days"
-// when it draws, since the saved copy may be a day old.
+// The next few deadlines in one class, soonest first. items: Canvas and calendar items { id, title, url,
+// type, due_at, all_day } that are not exams and not done. A calendar event (type 'event') is never a
+// deadline. Kept raw: the page decides what is "within three days" when it draws, since the saved copy
+// may be a day old.
 export function classDeadlines(identity, items, now = new Date(), limit = 3) {
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   return (items || [])
-    .filter(item => item?.due_at && !Number.isNaN(new Date(item.due_at).getTime()) && new Date(item.due_at).getTime() >= start && sameClass(item, identity))
+    .filter(item => item?.type !== 'event' && item?.due_at && !Number.isNaN(new Date(item.due_at).getTime()) && new Date(item.due_at).getTime() >= start && linkedTo(item, identity))
     .sort((a, b) => new Date(a.due_at) - new Date(b.due_at))
     .slice(0, limit)
-    .map(({ id, title, course, due_at, all_day }) => ({ id, title, course, due_at, ...(all_day ? { all_day: true } : {}) }));
+    .map(({ id, title, due_at, all_day }) => ({ id, title, due_at, ...(all_day ? { all_day: true } : {}) }));
 }
 
-// The guides in this class with an idea Learn holds at Learning (a miss, or a right guess) in the
-// last WEAK_DAYS, the one missed most recently first. Reads the list summaries the home already loads
-// (flashcard_progress.learn.levels); the summary has no questions, so it only names the guide, and
-// the number comes from the guide itself (weakFromGuide). Returns [{ guideId, title, at }].
-export function weakIdeas(guides, today = dayKey()) {
-  const found = [];
-  for (const guide of guides || []) {
-    const levels = guide?.flashcard_progress?.learn?.levels;
-    const entries = levels && typeof levels === 'object' ? Object.values(levels).filter(entry => entry && Number.isFinite(Number(entry.l))) : [];
-    const title = topicName(guide?.title);
-    if (!title || !entries.length) continue;
-    const recent = entries.filter(entry => Number(entry.l) === LEARNING && entry.at && dayDiff(entry.at, today) >= 0 && dayDiff(entry.at, today) <= WEAK_DAYS);
-    if (recent.length) found.push({ guideId: guide.id, title, at: recent.map(entry => entry.at).sort().pop(), missed: recent.length });
+// What each class's headline can say, from the data the home already loaded (lib/homeData.js) and
+// nothing more: { [folderId]: { exam, plan?, className, deadlines } } for the classes with an exam or a
+// deadline. Only items linked to the class by id count: its exams are kept first (linkedTo), then found
+// as main finds them (lib/examCountdown.mjs nearestExam, among the class's own guides). The pace is
+// Learn's (examPlan) only for the guide the home already read in full (examGuide, main's exam);
+// otherwise the exam's date alone.
+//   folders, guides: the home's lists; exams: every item of type 'exam'; items: the other items, not done;
+//   canvas: GET /canvas/status or null; exam, examGuide: main's nearest exam and its full guide.
+export function classFacts({ folders = [], guides = [], exams = [], items = [], canvas = null, exam = null, examGuide = null, today = dayKey(), now = new Date() } = {}) {
+  const courses = canvas && Array.isArray(canvas.courses) ? canvas.courses : null;
+  const byClass = {};
+  for (const folder of folders || []) {
+    const identity = classIdentity(folder, courses, canvas?.domain);
+    const own = (guides || []).filter(guide => String(guide?.folder_id || '') === String(folder.id));
+    const classExam = own.length ? nearestExam(own, (exams || []).filter(item => linkedTo(item, identity)), today) : null;
+    const label = classLabel(folder.name);
+    const facts = { exam: classExam, className: label.title || label.code || folder.name, deadlines: classDeadlines(identity, items, now) };
+    if (classExam && examGuide && exam && classExam.guideId === exam.guideId) facts.plan = examPlan(examGuide, classExam.date, today);
+    if (facts.exam || facts.deadlines.length) byClass[String(folder.id)] = facts;
   }
-  return found.sort((a, b) => b.at.localeCompare(a.at) || b.missed - a.missed).map(({ guideId, title, at }) => ({ guideId, title, at }));
-}
-
-export const weakIdea = (guides, today = dayKey()) => weakIdeas(guides, today)[0] || null;
-
-// A whole guide's weak idea and its readiness, the way Learn counts: only ideas that are current
-// questions (a level saved for a question since edited out is not one), and the same number as the
-// Dashboard's exam countdown (lib/examCountdown.mjs examReadiness). guide: GET /guides/<id>'s guide.
-// Returns { percent, at } or null when nothing in it was missed in the last WEAK_DAYS.
-export function weakFromGuide(guide, today = dayKey()) {
-  const questions = learnQuestions(guide);
-  const learn = guide?.flashcard_progress?.learn;
-  if (!questions.length) return null;
-  const recent = Object.values(restoreLevels(questions, learn?.levels || {}))
-    .filter(entry => entry.l === LEARNING && entry.at && dayDiff(entry.at, today) >= 0 && dayDiff(entry.at, today) <= WEAK_DAYS);
-  if (!recent.length) return null;
-  return { percent: examReadiness(questions, learn, today), at: recent.map(entry => entry.at).sort().pop() };
+  return byClass;
 }
 
 // Milliseconds from `now` to the next moment the headline can read differently: 5:00 AM, noon, 5 PM,
@@ -273,13 +236,20 @@ const tight = text => text.replace(/\b([A-Z]{2,5}) (\d{3,4}[A-Z]?)\b/g, '$1\u00a
 
 // The headline and the line under it.
 //   pick: the picked class { id, name, code } or null for All classes
-//   info: that class's facts from lib/homeData.js { exam, plan, className, deadlines, weak } or undefined
+//   info: that class's facts from lib/homeData.js { exam, plan, className, deadlines } or undefined
+//   home: for All classes, the home's own { exam, plan, className } (lib/homeData.js), read as main reads it
 //   now, name (the student's first name), studentKey (their id): what makes the line theirs today
-// Returns { title, line, kind: 'greeting' | 'exam' | 'deadline' | 'weak' | 'class' }.
-export function homeHeadlineFor({ pick = null, info = null, now = new Date(), name = '', studentKey = '' } = {}) {
+// Returns { title, line, kind: 'greeting' | 'exam' | 'deadline' | 'class' }.
+export function homeHeadlineFor({ pick = null, info = null, home = null, now = new Date(), name = '', studentKey = '' } = {}) {
   const today = dayKey(now);
   const seed = headlineSeed(studentKey, pick?.id, today);
-  if (!pick) return { title: greeting({ name, hour: now.getHours(), seed }), line: '', kind: 'greeting' };
+  if (!pick) {
+    // All classes: main's headline (lib/homeText.mjs homeHeadline) when there is an exam this week; the
+    // greeting only when there is none.
+    const main = homeHeadline(home?.exam, home?.plan, home?.className);
+    if (main.title !== EMPTY_HEADLINE) return { ...main, kind: 'exam' };
+    return { title: greeting({ name, hour: now.getHours(), seed }), line: '', kind: 'greeting' };
+  }
   const words = classWords(pick);
   const code = courseCode(pick);
   const say = (title, line, kind) => ({ title: tight(title), line: tight(line), kind });
@@ -304,11 +274,6 @@ export function homeHeadlineFor({ pick = null, info = null, now = new Date(), na
     const { when, line } = deadlineWords(due, days, Boolean(item.all_day));
     const what = upperFirst(assignmentName(item.title, code) || 'your next assignment');
     return say(`${what} for ${code} is due ${when}.`, line, 'deadline');
-  }
-
-  const weak = info?.weak;
-  if (weak?.title && weak.at && dayDiff(weak.at, today) >= 0 && dayDiff(weak.at, today) <= WEAK_DAYS) {
-    return say(`Want another look at ${weak.title}?`, Number.isFinite(weak.percent) ? `${weak.percent}% ready in ${code}` : '', 'weak');
   }
 
   return say(CLASS_LINES[seed % CLASS_LINES.length](words), '', 'class');

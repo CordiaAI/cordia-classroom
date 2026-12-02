@@ -565,8 +565,9 @@ function ChatScreen({ routeId, goTo, progress }) {
   // After a notice's button goes away, focus goes back to the message box.
   const focusComposer = () => requestAnimationFrame(() => tutor.rootRef.current?.querySelector('.composer-box')?.focus({ preventScroll: true }));
 
-  // The headline follows the class picker (lib/homeHeadline.mjs): a greeting for All classes, else
-  // the class's exam, deadline, weak idea or a plain line. Worked out from the data already loaded,
+  // The headline follows the class picker (lib/homeHeadline.mjs): for All classes main's exam headline,
+  // or a greeting when there is no exam this week; for a class its exam, deadline or a plain line, only
+  // from items linked to it by id. Worked out from the data already loaded,
   // so a pick asks for nothing; the same for a student, class and day.
   const picked = classes.find(item => String(item.id) === String(classId)) || null;
   const pickedInfo = picked ? data?.byClass?.[String(picked.id)] : null;
@@ -586,7 +587,7 @@ function ChatScreen({ routeId, goTo, progress }) {
     return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', recheck); };
   }, [pickedInfo]);
   const headline = useMemo(
-    () => homeHeadlineFor({ pick: picked, info: pickedInfo, now: new Date(), name: firstName(getUserName()), studentKey: getUserId() }),
+    () => homeHeadlineFor({ pick: picked, info: pickedInfo, home: data, now: new Date(), name: firstName(getUserName()), studentKey: getUserId() }),
     [picked, data, clock],
   );
   const pills = homeSuggestions({
