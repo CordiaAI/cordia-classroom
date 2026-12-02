@@ -14,12 +14,11 @@ conversation reads it from the cache until the data changes (new text, new cache
 from __future__ import annotations
 
 import logging
-import threading
-import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 from database import get_supabase
+from services import tutor_cache
 
 logger = logging.getLogger(__name__)
 
@@ -33,33 +32,9 @@ CALENDAR_SECONDS = 300  # a calendar link is a download: read it at most every 5
 CLIP = 140
 MAX_WORDS = 300
 
-_CACHE: dict = {}
-_CACHE_GUARD = threading.Lock()
-_CACHE_LIMIT = 2_000
-
-
-def _cached(key, seconds: int, build):
-    now = time.monotonic()
-    with _CACHE_GUARD:
-        hit = _CACHE.get(key)
-        if hit and now - hit[0] < seconds:
-            return hit[1]
-    value = build()
-    with _CACHE_GUARD:
-        if len(_CACHE) >= _CACHE_LIMIT:
-            for stale in [k for k, (at, _v) in _CACHE.items() if now - at >= CALENDAR_SECONDS]:
-                _CACHE.pop(stale, None)
-            if len(_CACHE) >= _CACHE_LIMIT:
-                _CACHE.clear()
-        _CACHE[key] = (now, value)
-    return value
-
-
-def forget(user_id: str) -> None:
-    """Drop a student's cached snapshot and calendar (after the Tutor changed something of theirs)."""
-    with _CACHE_GUARD:
-        for key in [key for key in _CACHE if key[1] == user_id]:
-            _CACHE.pop(key, None)
+_CACHE = tutor_cache._CACHE  # the store itself (tests clear it)
+_cached = tutor_cache.cached
+forget = tutor_cache.forget
 
 
 def _clip(text, limit: int = CLIP) -> str:

@@ -52,7 +52,7 @@ function reply(body) {
   if (body.question === OFF_TOPIC) {
     return { action: 'offer_new_chat', answer: 'Plenty of people swear by pepperoni.', source: GENERAL,
       study_plan: { guide: null, test_date: null, exam: null,
-        actions: [{ kind: 'link', label: 'Continue in a new chat', href: `/tutor?ask=${encodeURIComponent(OFF_TOPIC).replace(/'/g, '%27')}` }] } };
+        actions: [{ kind: 'link', label: 'Continue in a new chat', href: `/tutor?ask=${encodeURIComponent(OFF_TOPIC).replace(/'/g, '%27')}&general=1` }] } };
   }
   if (/night watch/i.test(body.question)) return { answer: 'Rembrandt painted it in 1642 for a civic guard company.', source: GENERAL };
   if (/how do flashcards/i.test(body.question)) return { answer: 'Flashcards make you pull the answer from memory, which strengthens it.', source: GENERAL };
@@ -281,7 +281,7 @@ const noSideScroll = page => page.evaluate(() => document.documentElement.scroll
       });
 
       await check(`${theme} ${size}: TU2 off topic in a class chat: one short answer, and Continue in a new chat carries the message over`, async () => {
-        const { page, context, problems } = await session(browser, { width, height, theme });
+        const { page, context, state, problems } = await session(browser, { width, height, theme });
         await ask(page, OFF_TOPIC);
         const link = page.locator('.plan-btn', { hasText: 'Continue in a new chat' });
         await link.waitFor({ timeout: 8000 });
@@ -290,6 +290,14 @@ const noSideScroll = page => page.evaluate(() => document.documentElement.scroll
         await link.click();
         await page.waitForURL(url => url.pathname === '/tutor', { timeout: 8000 });
         await page.waitForFunction(text => [...document.querySelectorAll('textarea')].some(box => box.value === text), OFF_TOPIC, { timeout: 8000 });
+        // Review L8: a clean General chat: sent from there, the message names no guide or note.
+        const sentBefore = state.chatBodies.length;
+        await page.waitForTimeout(900);
+        await page.locator('textarea').first().press('Enter');
+        await page.waitForTimeout(1500);
+        const carried = state.chatBodies.slice(sentBefore).at(-1);
+        expect(carried && carried.question === OFF_TOPIC && !carried.guide_id && !carried.note_id && !carried.class_id,
+          `the new chat sent ${JSON.stringify(carried && { question: carried.question, guide: carried.guide_id, note: carried.note_id, cls: carried.class_id })}`);
         expect(problems.length === 0, `page errors ${problems}`);
         await context.close();
       });

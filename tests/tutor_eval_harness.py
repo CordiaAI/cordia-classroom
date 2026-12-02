@@ -139,7 +139,7 @@ def allowed(expect: str) -> set:
 
 
 def run_case(message: str, subject: str, selected: str = "none", class_chat: bool = False, material: str = "", step=None,
-             match=None) -> Result:
+             match=None, raising=None) -> Result:
     """One turn of the web Tutor. step: the agent's model (a scripted plan), or None for the real model. match: the
     match check's answer, or None for the real check (live) / a match (scripted)."""
     from main import app
@@ -157,6 +157,8 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
                "rename": MagicMock(return_value={"title": "Renamed"}), "note": MagicMock(return_value={"guide": {"id": "n1", "title": "Notes"}}),
                "class": MagicMock(return_value={"folder": {"id": "c1", "name": "Class"}}),
                "rename_class": MagicMock(return_value={"folder": {"id": CLASS_ID, "name": "Class"}})}
+    for name, error in (raising or {}).items():  # a router behind an action that fails
+        changes[name].side_effect = error
     real_run = chat.tutor_agent.run
 
     def counted_run(*args, **kwargs):

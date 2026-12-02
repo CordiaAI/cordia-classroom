@@ -214,7 +214,7 @@ def write_batch(supabase, user_id: str, decisions: list[dict], events: list[dict
             .in_("item_id", items).gte("occurred_at", since).execute().data or []
         # No rows back: a connected app's answers are written as the student, who can't read every column.
         _insert_events(supabase, event_rows(user_id, events, earlier, tz_offset, now))
-        from services.tutor_snapshot import forget
+        from services.tutor_cache import forget
         forget(user_id)  # the Tutor's snapshot reads learning events (TU2 review L4)
         return {"logged": True, "decisions": len(decisions), "events": len(events)}
     except Exception as error:

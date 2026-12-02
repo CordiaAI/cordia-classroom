@@ -210,7 +210,7 @@ GREETINGS_WITH_A_GUIDE = [_case(subject, "greetings with a guide selected", mess
     ("business law", "hi", "Hi! What can I help with?"),
     ("business law", "good evening", "Good evening. What are we studying?"),
     ("business law", "cool, thank you", "Glad to help."),
-    ("literature", "hey", "Hey! What are you reading today?"),
+    ("literature", "heyy", "Hey! What are you reading today?"),
     ("literature", "morning", "Good morning. What's on your list?"),
     ("literature", "you there?", "I'm here. What do you need?"),
     ("computer science", "yo", "Hey! What are we working on?"),
