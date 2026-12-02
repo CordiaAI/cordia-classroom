@@ -39,13 +39,15 @@ export function useTextSelection(rootRef, { minLength = 1 } = {}) {
       setSelection(previous => (same(previous?.range, range) ? previous : { text: text.slice(0, 600), range, anchorNode: current.anchorNode }));
     }
     const inMenu = event => event.target?.closest?.(MENU);
-    const onDown = event => { if (inMenu(event)) return; down = true; clearTimeout(settle); setSelection(null); };
+    // A new press starts a new selection: the one Escape dismissed may be chosen again.
+    const onDown = event => { if (inMenu(event)) return; down = true; dismissed.current = null; clearTimeout(settle); setSelection(null); };
     const onUp = event => { if (inMenu(event)) return; down = false; clearTimeout(settle); setTimeout(read, 0); };
     const onKeyUp = event => { if (inMenu(event) || event.key === 'Escape' || event.key === 'Tab') return; clearTimeout(settle); setTimeout(read, 0); };
     // Phones select by long-press and drag handles, which don't end in a pointerup: wait for the handles to rest.
     const onChange = () => {
       if (down) return;
       clearTimeout(settle);
+      if (window.getSelection()?.isCollapsed) dismissed.current = null;
       setSelection(previous => {
         const current = window.getSelection();
         return previous && current?.rangeCount && same(previous.range, current.getRangeAt(0)) ? previous : null;
@@ -236,7 +238,7 @@ export default function HighlightMenu({ selection, items, lead, busy = null, onA
           /* The lead action: olive glass (DESIGN-SPEC 2.4), the one filled thing in the bar. */
           .hl-item.is-lead { background: var(--olive-glass-sheen), var(--olive); color: var(--on-olive); box-shadow: var(--olive-glass-shadow); }
           .hl-item.is-lead svg { color: var(--on-olive); }
-          @media (hover: hover) { .hl-item.is-lead:hover { background: var(--olive-glass-sheen), var(--olive); box-shadow: var(--olive-glass-shadow); } .hl-item.is-lead:hover svg { color: var(--on-olive); } }
+          @media (hover: hover) { .hl-item.is-lead:hover { background: var(--olive-glass-sheen), var(--olive); box-shadow: var(--olive-glass-shadow-hover); } .hl-item.is-lead:hover svg { color: var(--on-olive); } }
           .hl-item.is-lead:active { background: var(--olive-glass-sheen), var(--olive-glass-press); }
           .hl-item.is-lead:focus-visible { outline-offset: 2px; }
           /* Busy: inert, the label stays (so the bar keeps its width) and the icon's place shows the progress. */
