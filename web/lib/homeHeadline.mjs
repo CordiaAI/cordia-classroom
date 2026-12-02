@@ -5,7 +5,7 @@
 // lib/homeData.js builds the per-class facts it reads from data the home already loads.
 
 import { HEADLINE_DAYS, MINOR_WORDS, classShort, courseCodes, homeHeadline, planTitle } from './homeText.mjs';
-import { LEARNING, dayKey, restoreLevels, testPlan } from './learnEngine.mjs';
+import { LEARNING, dayKey, restoreLevels } from './learnEngine.mjs';
 import { examReadiness, learnQuestions } from './examCountdown.mjs';
 
 export const DEADLINE_DAYS = 3;
@@ -171,11 +171,11 @@ function ownCodes(folder, courses) {
 
 // What names one class, from its folder { id, name, class_id }, Canvas's list of courses (GET
 // /canvas/status: { id, code, class_id }, domain) and all the student's classes (folders):
-//   ids: the Canvas courses imported into it; known: every course Canvas lists; host: the school's Canvas
+//   ids: the Canvas courses imported into it; known: every course Canvas lists; unknown: Canvas's list was not read; host: the school's Canvas
 //   codes: its codes (ownCodes) that no other class holds: a code two classes share (a lecture and its
 //   lab, a cross-listed or retaken course) names neither, whether the other holds it by its Canvas
 //   courses or by its name.
-export function classIdentity(folder, courses = [], domain = '', classes = []) {
+export function classIdentity(folder, courses = null, domain = '', classes = []) {
   const list = Array.isArray(courses) ? courses : [];
   const { own, codes } = ownCodes(folder, list);
   const sameFolder = other => other === folder || (other?.id != null && folder?.id != null && String(other.id) === String(folder.id));
@@ -184,6 +184,9 @@ export function classIdentity(folder, courses = [], domain = '', classes = []) {
   // A course imported into another class holds its code for that class, listed among the folders or not.
   for (const course of list) if (course?.class_id && String(course.class_id) !== String(folder?.class_id ?? '')) elsewhere.add(codeKey(course.code));
   return {
+    // Canvas's list was not read (the status call failed, timed out or sent no courses): no item with a
+    // Canvas link can be placed.
+    unknown: !Array.isArray(courses),
     ids: own.map(course => String(course.id)),
     known: list.map(course => String(course?.id ?? '')).filter(Boolean),
     host: String(domain || '').toLowerCase(),
@@ -191,9 +194,13 @@ export function classIdentity(folder, courses = [], domain = '', classes = []) {
   };
 }
 
-// Is this Canvas item { course, url } in that class (classIdentity)?
+// Is this Canvas item { course, url } in that class (classIdentity)? Canvas's list unknown (the status
+// failed or timed out) and a link naming a Canvas course: no class, and its code is not tried. A link to a
+// course Canvas knows on the connected school: that id alone. Otherwise an exact code (codeKey) that only
+// this one class holds.
 export function sameClass(item, identity) {
   const link = canvasCourse(item?.url);
+  if (link && identity?.unknown) return false;
   if (link && identity?.host && link.host === identity.host && identity.known?.includes(link.id)) return Boolean(identity.ids?.includes(link.id));
   const code = codeKey(item?.course);
   return Boolean(code) && Boolean(identity?.codes?.includes(code));
@@ -266,7 +273,7 @@ const tight = text => text.replace(/\b([A-Z]{2,5}) (\d{3,4}[A-Z]?)\b/g, '$1\u00a
 
 // The headline and the line under it.
 //   pick: the picked class { id, name, code } or null for All classes
-//   info: that class's facts from lib/homeData.js { exam, tally, deadlines, weak } or undefined
+//   info: that class's facts from lib/homeData.js { exam, plan, className, deadlines, weak } or undefined
 //   now, name (the student's first name), studentKey (their id): what makes the line theirs today
 // Returns { title, line, kind: 'greeting' | 'exam' | 'deadline' | 'weak' | 'class' }.
 export function homeHeadlineFor({ pick = null, info = null, now = new Date(), name = '', studentKey = '' } = {}) {
@@ -281,8 +288,9 @@ export function homeHeadlineFor({ pick = null, info = null, now = new Date(), na
   if (exam?.date) {
     const daysLeft = dayDiff(today, exam.date);
     if (daysLeft >= 0 && daysLeft <= HEADLINE_DAYS) {
-      const plan = info.tally ? testPlan(info.tally, exam.date, today) : null;
-      const { title, line } = homeHeadline({ title: exam.title, date: exam.date, daysLeft }, plan, words);
+      // The pace is examPlan's (lib/examCountdown.mjs), the class's name classLabel's (lib/homeData.js).
+      const named = info.className ? classWords({ name: info.className, code: pick.code }) : words;
+      const { title, line } = homeHeadline({ title: exam.title, date: exam.date, daysLeft }, info.plan || null, named);
       return say(title, line, 'exam');
     }
   }

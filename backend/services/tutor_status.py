@@ -29,7 +29,9 @@ logger = logging.getLogger(__name__)
 STEP_TTL_SECONDS = 180
 MAX_STEPS = 8
 MAX_STEP_KEYS = 2_000
-MAX_STEP_CHARS = 120
+# Room for a build's whole confirm line (routers/chat.confirm_line: up to 178 characters, a 60-character material title
+# and focus), so "Starting now." is never cut off.
+MAX_STEP_CHARS = 180
 
 _lock = threading.Lock()
 # (user_id, session_id) -> (steps in the order they happened, last written)

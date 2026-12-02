@@ -1,9 +1,10 @@
 import { apiFetch } from './api';
 import { loadFolders } from './folders';
+import { classLabel } from './classLabel';
 import { readCalendarCache, rememberCalendar } from './calendarCache';
 import { dueCount } from './studyQueue';
-import { counts, dayKey, restoreLevels } from './learnEngine.mjs';
-import { learnQuestions, nearestExam } from './examCountdown.mjs';
+import { dayKey } from './learnEngine.mjs';
+import { examPlan, nearestExam } from './examCountdown.mjs';
 import { deadlineCourse, deadlineTitle } from './formatters';
 import { HEADLINE_DAYS } from './homeText.mjs';
 import { classDeadlines, classIdentity, weakFromGuide, weakIdeas } from './homeHeadline.mjs';
@@ -15,7 +16,7 @@ import { canvasStatus } from './canvas';
 // flashcards (Study now's count, lib/studyQueue.mjs), the next Canvas deadline (the Dashboard's Course
 // work and feed) and the nearest exam of any kind for the context line (lib/homeContext.mjs), and for
 // each class what its headline can say (byClass, lib/homeHeadline.mjs): its exam within a week with
-// Learn's tally for it (Learn's own math, lib/learnEngine.mjs), its next deadlines (a Canvas item is a
+// Learn's pace for it (examPlan, lib/examCountdown.mjs: Learn's own math), its name (classLabel), its next deadlines (a Canvas item is a
 // class's by its Canvas course id, or else by an exact course code no other class holds, nothing looser), and a weak idea from Learn with that guide's readiness (read from the guide, as the exam's
 // is, so it is the number Learn shows). All of it in the same load, so picking a class asks for nothing more.
 const CALENDAR_WAIT_MS = 2500;
@@ -49,13 +50,12 @@ export async function loadHome(today = dayKey()) {
   const entries = await Promise.all(folders.map(async folder => {
     const own = guides.filter(guide => String(guide.folder_id || '') === String(folder.id));
     const classExam = own.length ? nearestExam(own, exams, today) : null;
-    const facts = { exam: classExam, weak: null, deadlines: classDeadlines(classIdentity(folder, canvas?.courses, canvas?.domain, folders), items) };
+    const label = classLabel(folder.name);
+    const facts = { exam: classExam, weak: null, className: label.title || label.code || folder.name, deadlines: classDeadlines(classIdentity(folder, canvas && Array.isArray(canvas.courses) ? canvas.courses : null, canvas?.domain, folders), items) };
     if (classExam && classExam.daysLeft <= HEADLINE_DAYS) {
       const full = await safe(apiFetch('/guides/' + encodeURIComponent(classExam.guideId)));
-      if (full?.guide) {
-        const questions = learnQuestions(full.guide);
-        facts.tally = counts(questions, restoreLevels(questions, full.guide.flashcard_progress?.learn?.levels || {}), today);
-      }
+      // Learn's own pace to the exam (lib/examCountdown.mjs examPlan), the number the Dashboard shows.
+      if (full?.guide) facts.plan = examPlan(full.guide, classExam.date, today);
     } else {
       // A weak idea shows only without an exam this week. The list summary names the guides missed
       // recently; the guide itself says which of those ideas are current questions, and how ready it is

@@ -1,10 +1,11 @@
 """The Tutor as a study helper: a test to study for gets a plan with buttons, "make a Learn for it" builds
-the set and opens Learn, and a finished check-in comes back to the Tutor with what to do next and when."""
+the set and opens Learn (the Tutor model's build_guide tool, mocked here), and a finished check-in comes back to
+the Tutor with what to do next and when."""
 import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
 import unittest
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 from fastapi.testclient import TestClient
 
@@ -16,7 +17,9 @@ from main import app
 from rate_limit import limiter  # noqa: E402
 from routers import chat  # noqa: E402
 from services import study_helper  # noqa: E402
+from services.llm import ToolRequest  # noqa: E402
 from fake_supabase import FakeDB  # noqa: E402
+from press_helpers import with_material_hash  # noqa: E402
 
 AUTH = {"Authorization": "Bearer test"}
 ME, OTHER = "student-1", "student-2"
@@ -49,11 +52,10 @@ class IntentAndDateTests(unittest.TestCase):
                      "help me learn about cells", "I have to review the reading"):
             self.assertFalse(study_helper.asks_to_study_for_test(text), text)
 
-    def test_make_a_learn_is_told_apart(self):
-        for text in ("Make a Learn for it", "set up Learn for my exam", "can you build a learn set", "open Learn for biology"):
-            self.assertTrue(study_helper.asks_for_learn(text), text)
-        for text in ("help me learn about cells", "make it easier to learn this", "I want to learn this"):
-            self.assertFalse(study_helper.asks_for_learn(text), text)
+    def test_asking_for_a_learn_set_is_not_a_study_plan(self):
+        # It goes to the Tutor model, which decides whether to call build_guide (no word match).
+        for text in ("Make a Learn for it", "set up Learn for my exam", "can you build a learn set"):
+            self.assertFalse(study_helper.asks_to_study_for_test(text), text)
 
     def test_dates_are_the_students_days(self):
         parse = lambda text: study_helper.parse_test_date(text, WEDNESDAY)
@@ -113,7 +115,8 @@ class ChatRouteTests(unittest.TestCase):
         self.db = FakeDB()
         self.db.rows("study_guides").extend([
             {"id": GUIDE, "user_id": ME, "title": "Biology: Cells", "folder_id": None, "study_guide": "Q1: What is a cell?\nA1: A unit.",
-             "notes": "", "updated_at": "2026-11-17", "flashcard_progress": {}},
+             "notes": "", "updated_at": "2026-11-17", "flashcard_progress": {},
+             "quiz_questions": [{"question": "What is a cell?", "options": ["A unit", "A gas", "A rock", "A wave"], "correct_index": 0}]},
             {"id": THEIRS, "user_id": OTHER, "title": "Chemistry Final Review", "folder_id": None, "study_guide": "", "notes": "", "updated_at": "2026-11-18"},
         ])
         self.db.rows("smart_notes").append({"id": NOTE, "user_id": ME, "title": "Chem notes", "folder_id": None, "content": "<p>Moles count particles.</p>"})
@@ -129,7 +132,8 @@ class ChatRouteTests(unittest.TestCase):
             item.stop()
 
     def post(self, question, **extra):
-        response = self.client.post("/chat", headers=AUTH, json={"question": question, "content": "", "local_date": "2026-11-18", **extra})
+        payload = with_material_hash(self.db, ME, {"question": question, "content": "", "local_date": "2026-11-18", **extra})
+        response = self.client.post("/chat", headers=AUTH, json=payload)
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
@@ -156,7 +160,10 @@ class ChatRouteTests(unittest.TestCase):
 
     def test_a_selected_note_is_offered_as_the_learn_set(self, *_):
         body = self.ask("I need to study for my chem test", note_id=NOTE)
-        self.assertEqual(body["study_plan"]["actions"], [{"kind": "build", "label": "Build the Learn set", "prompt": "Make a Learn for it"}])
+        # Its build button names the exact note it builds from, so its press is checked like an offer's (review F6b round 4).
+        self.assertEqual(body["study_plan"]["actions"], [{"kind": "build", "label": "Build the Learn set", "prompt": "Build the Learn set",
+                                                          "tool": "build_guide",
+                                                          "material": {"key": "note", "id": NOTE, "title": "Chem notes", "hash": ANY}}])
         self.assertIn("Chem notes", body["answer"])
 
     def test_a_selected_guide_for_another_class_is_not_assumed(self, *_):
@@ -174,41 +181,68 @@ class ChatRouteTests(unittest.TestCase):
     def test_make_a_learn_builds_once_and_opens_learn(self, *_):
         built = ("Q1: What is a mole?\nA1: A count of particles.", [{"front": "What is a mole?", "back": "A count of particles."}])
         with patch.dict(chat.GUIDE_KINDS, {"guide": ("Study Guide", "Study guide", lambda *_: built)}):
-            first = self.ask("Make a Learn for it", note_id=NOTE)
+            # Typed, the model calls build_guide: one button, nothing built (review F6b round 3, option b).
+            with self.model_builds():
+                offer = self.ask("Make a Learn for it", note_id=NOTE)
+            self.assertEqual(offer["action"], "offer_tool")
+            self.assertEqual(offer["study_plan"]["actions"][0]["label"], "Make a Learn set from Chem notes")
+            self.assertEqual([row for row in self.db.rows("study_guides") if row.get("source_id") == NOTE], [])
+            # Pressed twice: built once, and Learn opens on it both times.
+            first = self.ask("Make a Learn set from Chem notes", note_id=NOTE, tool="build_guide")
             made = [row for row in self.db.rows("study_guides") if row.get("source_id") == NOTE]
             self.assertEqual(len(made), 1)
             made[0]["created_at"] = datetime.now(timezone.utc).isoformat()  # built just now
-            second = self.ask("make a learn for it", note_id=NOTE)
+            second = self.ask("Make a Learn set from Chem notes", note_id=NOTE, tool="build_guide")
         self.assertEqual(first["action"], "navigate")
+        self.assertTrue(first["answer"].startswith("Making a Learn set from Chem notes. Starting now.\n\n"))
         self.assertEqual(first["link"]["href"], f"/learn/{made[0]['id']}?checkin=1")
         self.assertEqual(second["link"], first["link"])
         self.assertEqual(len([row for row in self.db.rows("study_guides") if row.get("source_id") == NOTE]), 1)
 
+    def model_builds(self, topic=""):
+        """The Tutor model calls its build_guide tool."""
+        return patch("routers.chat.answer_question", return_value=ToolRequest("build_guide", {"topic": topic}))
+
     def test_make_a_learn_for_a_selected_guide_opens_it(self, *_):
-        body = self.ask("set up Learn for it", guide_id=GUIDE)
+        # The guide has its questions, so Learn opens on it at once, in the pane; nothing is built (Jude, F6b round 3).
+        before = len(self.db.rows("study_guides"))
+        with self.model_builds():
+            body = self.ask("set up Learn for it", guide_id=GUIDE)
         self.assertEqual(body["link"]["href"], f"/learn/{GUIDE}?checkin=1")
+        self.assertEqual(body["pane"], {"tool": "learn", "guide_id": GUIDE, "title": "Biology: Cells", "class_id": None})
+        self.assertIsNone(body.get("study_plan"))
+        self.assertEqual(len(self.db.rows("study_guides")), before)
 
     def test_make_a_learn_with_nothing_selected_asks_for_material(self, *_):
-        body = self.ask("Make a Learn for it")
-        self.assertEqual(body["study_plan"]["actions"], [{"kind": "attach", "label": "Attach notes"}])
+        with self.model_builds():
+            body = self.ask("Make a Learn for it")
+        self.assertEqual(body["answer"], "Pick a guide in the picker above, and I'll make a Learn set from it.")
+        self.assertIsNone(body.get("study_plan"))
 
     def turn(self, plan, question):
         return {"id": "session-1", "run_id": "run-1", "active_skill": "explain", "conversation_version": 3,
                 "messages": [{"role": "user", "text": "I have a bio test"}, {"role": "ai", "text": "Plan", "study_plan": plan},
                              {"role": "user", "text": question}]}
 
-    def ask_in_session(self, question, plan):
+    def ask_in_session(self, question, plan, **extra):
         turn = self.turn(plan, question)
         with patch("routers.chat.claim_tutor_turn", return_value=turn), \
              patch("routers.chat.complete_tutor_turn", side_effect=lambda _u, _t, response: {**turn, "messages": [*turn["messages"], response]}), \
              patch("routers.chat.public_tutor_session", side_effect=lambda row: {"id": row["id"], "messages": row["messages"]}):
-            return self.post(question, session_id="session-1", conversation_version=3)
+            return self.post(question, session_id="session-1", conversation_version=3, **extra)
 
     def test_make_a_learn_continues_the_last_plan_with_its_date(self, *_):
         plan = {"guide": {"id": GUIDE, "title": "Biology: Cells"}, "test_date": "2026-11-23", "exam": None, "actions": []}
-        body = self.ask_in_session("ok make a Learn for it", plan)
+        # The guide selected: Learn opens on it with the plan's date. Nothing selected: the plan's guide is never
+        # looked up (review F6b round 3); the student is asked to pick one.
+        with self.model_builds():
+            body = self.ask_in_session("ok make a Learn for it", plan, guide_id=GUIDE)
         self.assertEqual(body["link"]["href"], f"/learn/{GUIDE}?test=2026-11-23&checkin=1")
         self.assertEqual(body["session"]["messages"][-1]["link"], body["link"])
+        with self.model_builds():
+            body = self.ask_in_session("ok make a Learn for it", plan)
+        self.assertIsNone(body.get("link"))
+        self.assertEqual(body["action"], "needs_material")
 
     def test_the_date_asked_for_completes_the_plan(self, *_):
         plan = {"guide": {"id": GUIDE, "title": "Biology: Cells"}, "test_date": None, "exam": None, "actions": []}
