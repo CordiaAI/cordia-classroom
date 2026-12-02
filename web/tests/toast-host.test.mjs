@@ -115,7 +115,7 @@ test('the host is the only thing that draws a toast, mounted once in the app roo
   assert.equal((app.match(/<ToastHost \/>/g) || []).length, 2, 'the signed-in app and the public pages (one at a time)');
   const host = read('components/ToastHost.js');
   // One layer: nothing sits on top of it; placement is measured clear of the tab bar, a composer, the Tutor bubble.
-  assert.match(host, /const OBSTACLES = '\.c-tabbar, form\.composer, \.c-tutor-bubble, \.miy-foot';/);
+  assert.match(host, /const OBSTACLES = '\.c-tabbar, form\.composer, \.c-tutor-bubble, \.miy-foot, \.c-menu\.is-floating';/);
   assert.match(host, /data-agent-target="toast\.undo"/);
   assert.doesNotMatch(host, /data-agent-wait/);
   // Motion: a 260ms rise in, a shorter fade out, inert while leaving, none with reduced motion.
@@ -123,7 +123,7 @@ test('the host is the only thing that draws a toast, mounted once in the app roo
   assert.match(css, /animation: c-toast-rise 260ms var\(--ease-out-toast\) both;/);
   assert.match(css, /\.c-toast-host > \.c-toast\[data-leaving\] \{ pointer-events: none; animation: c-toast-leave var\(--dur-exit\) var\(--ease-exit\) both; \}/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{ \.c-toast-host > \.c-toast, \.c-toast-host > \.c-toast\[data-leaving\] \{ animation: none; \} \}/);
-  assert.match(host, /inert=\{item\.leaving \? '' : undefined\}/);
+  assert.match(host, /inert=\{item\.leaving \|\| undefined\}/);
   // The delete queue is the app's, not a page's: leaving a page never sends or drops its Undo.
   const undo = read('lib/undoDelete.js');
   assert.doesNotMatch(undo, /return \(\) => \{[^}]*flush/);

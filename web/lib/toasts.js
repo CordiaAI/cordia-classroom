@@ -23,14 +23,21 @@ export const toasts = {
   problem: (text, options) => host.problem(text, options),
   // focusAfter(why): where focus goes when this Undo leaves with focus on it (why: 'undone', 'expired', 'withdrawn';
   // a newer Undo takes focus itself). Without one, focus goes to the page's main area, never to the window's top.
-  undo: ({ focusAfter, onGone, ...options }) => host.undo({
-    ...options,
-    onGone: why => {
-      const had = typeof document !== 'undefined' && Boolean(document.activeElement?.closest?.('.c-toast-host'));
-      onGone?.(why);
-      if (had && why !== 'replaced') focusSoon(() => focusAfter?.(why) || null);
-    },
-  }),
+  // focus: focus goes to its Undo two frames after the action (once React has drawn it), so the keyboard reaches it.
+  undo: ({ focusAfter, onGone, ...options }) => {
+    const id = host.undo({
+      ...options,
+      onGone: why => {
+        const had = typeof document !== 'undefined' && Boolean(document.activeElement?.closest?.('.c-toast-host'));
+        onGone?.(why);
+        if (had && why !== 'replaced') focusSoon(() => focusAfter?.(why) || null);
+      },
+    });
+    if (options.focus && typeof window !== 'undefined') {
+      requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector(`.c-toast-host [data-toast-id="${id}"] button`)?.focus({ preventScroll: true })));
+    }
+    return id;
+  },
   press: id => host.press(id),
   withdraw: id => host.withdraw(id),
   hold: id => host.hold(id),

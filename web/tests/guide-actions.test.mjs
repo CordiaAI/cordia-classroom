@@ -456,7 +456,7 @@ test('one toast host: every toast in the app is drawn by it, in one fixed column
   const system = read('styles/system.css');
   assert.match(system, /\.c-toast-host \{[^}]*left: 0; right: 0; bottom: var\(--toast-bottom\); z-index: var\(--z-toast\);/);
   assert.match(system, /\.c-toast-host > \.c-toast \{[^}]*position: relative;/);
-  assert.match(system, /:root \{ --z-toast: 2200; \}/);
+  assert.match(system, /:root \{ --z-toast: 2200; --toast-room: 0px; \}/);
 });
 
 test('the class page and Library call the no-class place by one name', () => {

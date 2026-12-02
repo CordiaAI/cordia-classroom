@@ -352,7 +352,9 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
 /* The app's one toast host (components/ToastHost.js): one fixed column in one layer, above every sheet and dialog,
    so nothing can sit on top of it. Its left, right and bottom are measured (clear of the sidebar, the tool rail, the
    tab bar, a composer and the Tutor bubble); these are the values before the first measure. */
-:root { --z-toast: 2200; }
+:root { --z-toast: 2200; --toast-room: 0px; }
+/* While toasts show, room at the page's end to scroll its last row clear of them (ToastHost sets --toast-room). */
+#classroom-main::after { content: ''; display: block; height: var(--toast-room); }
 .c-toast-host {
   position: fixed; left: 0; right: 0; bottom: var(--toast-bottom); z-index: var(--z-toast); box-sizing: border-box;
   display: flex; flex-direction: column; align-items: center; gap: 8px; padding-inline: 16px; pointer-events: none;

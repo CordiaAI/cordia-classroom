@@ -11,7 +11,8 @@ const EXIT_MS = 200; // tokens.css --dur-exit
 const GAP = 12; // between the stack and what it keeps clear of
 const EDGE = 16; // the stack's side gutter
 // What holds the bottom of the window (the stack never covers these), and the side columns it centres between.
-const OBSTACLES = '.c-tabbar, form.composer, .c-tutor-bubble, .miy-foot';
+// An open menu counts too: the stack steps clear of the student's own menu rather than sit over its items.
+const OBSTACLES = '.c-tabbar, form.composer, .c-tutor-bubble, .miy-foot, .c-menu.is-floating';
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const mac = () => typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent || '');
 // A text box that holds text keeps its own Undo (typing); an empty one has nothing to undo.
@@ -73,6 +74,13 @@ export default function ToastHost() {
     return () => clearTimeout(timer);
   }, [items]);
 
+  // While toasts show, the page gets that much more room at its end (--toast-room, on #classroom-main::after), so the
+  // last row and its ⋯ can always be scrolled clear of the stack: the stack covers no control for good.
+  useEffect(() => {
+    const room = items.length && place && place.top == null && root.current ? Math.ceil(root.current.getBoundingClientRect().height + place.bottom + GAP) : 0;
+    document.documentElement.style.setProperty('--toast-room', `${room}px`);
+  }, [items, place]);
+
   // The column is placed after every change, and again when the window or what holds its bottom changes.
   useLayoutEffect(() => {
     if (!root.current || (!items.length && !leaving.length)) return undefined;
@@ -83,17 +91,9 @@ export default function ToastHost() {
     window.addEventListener('scroll', measure, true);
     const watch = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
     document.querySelectorAll(OBSTACLES).forEach(element => watch?.observe(element));
-    const poll = setInterval(measure, 400); // a composer or tab bar that comes or goes while a toast shows
+    const poll = setInterval(measure, 120); // a composer, tab bar or menu that comes or goes while a toast shows
     return () => { cancelAnimationFrame(frame); window.removeEventListener('resize', measure); window.removeEventListener('scroll', measure, true); watch?.disconnect(); clearInterval(poll); };
   }, [items, leaving.length]);
-
-  // A new Undo that asks for focus gets it once it is drawn (Library, the class page: the keyboard reaches it in time).
-  const focused = useRef('');
-  useEffect(() => {
-    if (!undo?.focus || focused.current === undo.id) return;
-    focused.current = undo.id;
-    requestAnimationFrame(() => requestAnimationFrame(() => root.current?.querySelector(`[data-toast-id="${undo.id}"] button`)?.focus({ preventScroll: true })));
-  }, [undo?.id]);
 
   // Ctrl+Z / Command+Z presses an Undo that offers it, from anywhere except a box that holds text.
   useEffect(() => {
@@ -117,18 +117,19 @@ export default function ToastHost() {
 
   const drawn = [...items];
   for (const item of leaving) drawn.splice(Math.min(item.at, drawn.length), 0, { ...item, leaving: true });
-  const said = items.map(item => item.text + (item.kind === 'undo' && item.shortcut ? `. Press ${mac() ? 'Command' : 'Control'} Z to undo.` : '')).join('. ');
-  const problem = items.find(item => item.kind === 'problem')?.text || '';
+  // Each toast is its own live region (a failure an alert); an Undo with a shortcut also says the shortcut.
+  const shortcut = items.find(item => item.kind === 'undo' && item.shortcut);
+  const said = shortcut ? `${shortcut.text}. Press ${mac() ? 'Command' : 'Control'} Z to undo.` : '';
   const style = place ? { left: place.left, right: place.right, ...(place.top != null ? { top: place.top, bottom: 'auto' } : { bottom: place.bottom }) } : undefined;
 
   return (
     <>
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{said}</div>
-      <div className="sr-only" role="alert" aria-atomic="true">{problem}</div>
       <div ref={root} className="c-toast-host" data-at={place?.top != null ? 'top' : 'bottom'} style={style} onKeyDown={onKeyDown}>
         {drawn.map(item => (
           <div key={item.id} data-toast-id={item.id} className={'c-toast' + (item.className ? ' ' + item.className : '')} data-toast={item.kind}
-            data-leaving={item.leaving || undefined} inert={item.leaving ? '' : undefined} aria-hidden={item.leaving || undefined}
+            role={item.leaving || item.shortcut ? undefined : item.kind === 'problem' ? 'alert' : 'status'}
+            data-leaving={item.leaving || undefined} inert={item.leaving || undefined} aria-hidden={item.leaving || undefined}
             {...(item.kind === 'undo' && undo?.hold && !item.leaving ? {
               onMouseEnter: () => toasts.hold(item.id), onMouseLeave: () => toasts.release(item.id),
               onFocus: event => { if (!event.currentTarget.contains(event.relatedTarget)) toasts.hold(item.id); },

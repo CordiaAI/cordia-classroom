@@ -430,15 +430,15 @@ async function shot(page, name) {
   }
   const GUIDE = 'a0000000-0000-4000-8000-0000000000a3';
   // The Undo toast is the last one in the class page's toast stack (lib/guideActions.mjs toastStack).
-  const UNDO = '.cls-toasts [data-toast="undo"] button';
-  const onUndo = page => page.evaluate(() => Boolean(document.activeElement?.closest('.cls-toasts [data-toast="undo"]')));
+  const UNDO = '.c-toast-host [data-toast="undo"]:not([data-leaving]) button';
+  const onUndo = page => page.evaluate(() => Boolean(document.activeElement?.closest('.c-toast-host [data-toast="undo"]:not([data-leaving])')));
 
   await check('a deleted guide stays gone after the Undo toast; focus goes to Undo', async () => {
     const { page, state, problems, context } = await session(browser);
     await open(page, CALC);
     await choose(page, 'guide:' + GUIDE, 'Delete');
     await page.waitForSelector(UNDO);
-    await page.waitForFunction(() => Boolean(document.activeElement?.closest('.cls-toasts [data-toast="undo"]')), null, { timeout: 3000 }).catch(() => {});
+    await page.waitForFunction(() => Boolean(document.activeElement?.closest('.c-toast-host [data-toast="undo"]:not([data-leaving])')), null, { timeout: 3000 }).catch(() => {});
     const focused = await active(page);
     expect(await onUndo(page), 'focus ' + focused);
     // Focus leaves the toast (Escape-free: Tab away) so it can time out.
@@ -458,7 +458,7 @@ async function shot(page, name) {
     await choose(page, 'guide:' + GUIDE, 'Delete');
     await page.mouse.click(5, 5);
     await page.waitForFunction(key => document.querySelector(`[data-row="${key}"]`), 'guide:' + GUIDE, { timeout: 12000 });
-    const toast = await text(page, '.cls-v2 .c-toast');
+    const toast = await text(page, '.c-toast-host > .c-toast:not([data-leaving])');
     expect(toast === "That guide wasn't deleted: Classroom ran into a problem. Try again.", 'toast ' + toast);
     await context.close();
   });
@@ -496,7 +496,7 @@ async function shot(page, name) {
     const focused = await active(page);
     expect(focused.endsWith('| ' + before[at + 1]) && /cls-more/.test(focused), `focus ${focused}, wanted ${before[at + 1]}`);
     expect(state.guides.find(guide => guide.id === GUIDE).folder_id === EH, 'moved on the server');
-    expect(/Moved to Composition I/.test(await text(page, '.cls-v2 .c-toast')), 'toast');
+    expect(/Moved to Composition I/.test(await text(page, '.c-toast-host > .c-toast:not([data-leaving])')), 'toast');
     await context.close();
   });
 
@@ -631,12 +631,12 @@ async function shot(page, name) {
   const kinds = async page => (await stackOf(page)).map(item => [item.kind, item.text]);
   // The stack becomes exactly `want` ([[kind, text], ...]) within a few seconds.
   async function stackIs(page, want, timeout = 5000) {
-    try { await page.waitForFunction(expected => JSON.stringify([...document.querySelectorAll('.cls-toasts .c-toast-stack > .c-toast')].map(item => [item.dataset.toast, item.querySelector('span')?.textContent.trim()])) === expected, JSON.stringify(want), { timeout }); }
+    try { await page.waitForFunction(expected => JSON.stringify([...document.querySelectorAll('.c-toast-host > .c-toast:not([data-leaving])')].map(item => [item.dataset.toast, item.querySelector('span')?.textContent.trim()])) === expected, JSON.stringify(want), { timeout }); }
     catch { throw new Error(`stack ${JSON.stringify(await kinds(page))}, wanted ${JSON.stringify(want)}`); }
   }
-  const stackOf = page => page.$$eval('.cls-toasts .c-toast-stack > .c-toast', items => items.map(item => ({ kind: item.dataset.toast, text: item.querySelector('span')?.textContent.trim(), top: item.getBoundingClientRect().top })));
+  const stackOf = page => page.$$eval('.c-toast-host > .c-toast:not([data-leaving])', items => items.map(item => ({ kind: item.dataset.toast, text: item.querySelector('span')?.textContent.trim(), top: item.getBoundingClientRect().top })));
   const undoVisible = page => page.evaluate(() => {
-    const button = document.querySelector('.cls-toasts [data-toast="undo"] button');
+    const button = document.querySelector('.c-toast-host [data-toast="undo"]:not([data-leaving]) button');
     if (!button) return false;
     const box = button.getBoundingClientRect();
     const style = getComputedStyle(button);
@@ -793,10 +793,10 @@ async function shot(page, name) {
     const t0 = performance.now();
     window.__stackLog = [];
     window.__stackTimer = setInterval(() => {
-      const button = document.querySelector('.cls-toasts [data-toast="undo"] button, .library [data-toast="undo"] button');
+      const button = document.querySelector('.c-toast-host [data-toast="undo"]:not([data-leaving]) button, .c-toast-host [data-toast="undo"]:not([data-leaving]) button');
       let undo = false;
       if (button) { const box = button.getBoundingClientRect(); const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2); undo = box.width > 0 && box.top >= 0 && box.bottom <= innerHeight && (hit === button || button.contains(hit)); }
-      window.__stackLog.push({ at: Math.round(performance.now() - t0), lines: [...document.querySelectorAll('.c-toast-stack > .c-toast')].map(item => [item.dataset.toast, item.querySelector('span')?.textContent.trim()]), undo });
+      window.__stackLog.push({ at: Math.round(performance.now() - t0), lines: [...document.querySelectorAll('.c-toast-host > .c-toast:not([data-leaving])')].map(item => [item.dataset.toast, item.querySelector('span')?.textContent.trim()]), undo });
     }, 200);
   });
   const stopRecorder = page => page.evaluate(() => { clearInterval(window.__stackTimer); return window.__stackLog; });
@@ -971,9 +971,9 @@ async function shot(page, name) {
       expect((await page.getByRole('menuitem', { name: 'Miscellaneous' }).count()) === 1, 'no Miscellaneous in the move menu');
       await page.getByRole('menuitem', { name: 'Composition I' }).click();
       await page.getByText(MOVE_FAILED).waitFor({ timeout: 4000 });
-      const stack = await page.$$eval('.c-toast-stack > .c-toast', items => items.map(item => [item.dataset.toast, item.textContent.trim()]));
+      const stack = await page.$$eval('.c-toast-host > .c-toast:not([data-leaving])', items => items.map(item => [item.dataset.toast, item.textContent.trim()]));
       expect(JSON.stringify(stack) === JSON.stringify([['problem', MOVE_FAILED]]), 'stack ' + JSON.stringify(stack));
-      const box = await page.$eval('.c-toast-stack > .c-toast', item => { const r = item.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; });
+      const box = await page.$eval('.c-toast-host > .c-toast:not([data-leaving])', item => { const r = item.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; });
       expect(box.left >= 0 && box.right <= width && box.top >= 0 && box.bottom <= height, 'toast out of view ' + JSON.stringify(box));
       await page.waitForTimeout(600); // the toasts' rise ends before the shot
       await shot(page, `legacy-move-failed-${width}-light`);

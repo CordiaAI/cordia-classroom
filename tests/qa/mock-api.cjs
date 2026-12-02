@@ -235,6 +235,7 @@ async function install(context, state) {
       if (m[2] === 'move') {
         const was = g.folder_id;
         g.folder_id = body.folder_id;
+        (state.moveBodies = state.moveBodies || []).push(body); // what each move asked for (the checks read restore_share)
         state.sharedWith = state.sharedWith || {};
         // Undo of that move (restore_share): back in its class, shared with it again unless the student left it
         // (state.leftClasses = ['MGT 300']). The server's answer is share_restored, and left_class when it was not.
