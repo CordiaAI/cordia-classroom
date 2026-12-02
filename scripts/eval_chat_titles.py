@@ -1,7 +1,8 @@
 """Eval of chat naming (V8) against the REAL model. Spends real tokens; run by the owner, not by a builder.
 
-    ANTHROPIC_API_KEY=sk-ant-... .gate-venv/bin/python scripts/eval_chat_titles.py            the 30 first exchanges
-    .gate-venv/bin/python scripts/eval_chat_titles.py --estimate                              print the plan and cost, call nothing
+    .gate-venv/bin/python scripts/eval_chat_titles.py                      prints this usage, calls nothing
+    .gate-venv/bin/python scripts/eval_chat_titles.py --estimate           print the plan and cost, call nothing
+    ANTHROPIC_API_KEY=sk-ant-... .gate-venv/bin/python scripts/eval_chat_titles.py --live    the 30 first exchanges, for real
 
 The cases are tests/chat_title_cases.py (the same 30 the unit tests run with the model mocked): five each of
 nursing, art history, business law, literature and computer science, then small talk, a crisis message and two
@@ -25,23 +26,16 @@ ARGS = sys.argv[1:]
 ESTIMATE, VERBOSE = "--estimate" in ARGS, "--verbose" in ARGS
 
 
-def _key_from_backend_env() -> str:
-    path = ROOT / "backend" / ".env"
-    if not path.exists():
-        return ""
-    for line in path.read_text().splitlines():
-        name, _, value = line.strip().partition("=")
-        if name.strip() == "ANTHROPIC_API_KEY":
-            return value.strip().strip("\"'")
-    return ""
-
-
-if not os.getenv("ANTHROPIC_API_KEY", "").strip():
-    found = _key_from_backend_env()
-    if found:
-        os.environ["ANTHROPIC_API_KEY"] = found
-    elif not ESTIMATE:
-        sys.exit("ANTHROPIC_API_KEY is not set. Run it as:\n  ANTHROPIC_API_KEY=sk-ant-... .gate-venv/bin/python scripts/eval_chat_titles.py\nNothing was called.")
+USAGE = """Chat naming eval (V8). Nothing is called unless you say so:
+  scripts/eval_chat_titles.py --estimate   print the plan and the cost, call nothing
+  ANTHROPIC_API_KEY=sk-ant-... scripts/eval_chat_titles.py --live    run the 30 cases against the real model (spends real tokens)
+The key is read from the environment only, never from backend/.env."""
+LIVE = "--live" in ARGS
+if not ESTIMATE and not LIVE:
+    print(USAGE)
+    sys.exit(0)
+if LIVE and not os.getenv("ANTHROPIC_API_KEY", "").strip():
+    sys.exit("ANTHROPIC_API_KEY is not set in the environment. Nothing was called.\n" + USAGE)
 
 logging.basicConfig(level=logging.WARNING)
 from services import chat_titles, llm_calls, models  # noqa: E402

@@ -260,7 +260,7 @@ export function createChatStore({ request: send, identify = () => '', onTutorCha
       if (Array.isArray(data?.chats)) {
         mode = 'chats';
         editable = data.editable === true;
-        return { ok: true, chats: newestFirst(data.chats.filter(chat => chat?.id).map(chatSummary)), naming: !classId && data.naming === true };
+        return { ok: true, chats: newestFirst(data.chats.filter(chat => chat?.id).map(chatSummary)), naming: data.naming === true };
       }
       const status = Number(data?.httpStatus) || 0;
       if (mode === 'chats' || !(status === 404 || status === 405)) return failure(outcome(data));
@@ -329,6 +329,8 @@ export function createChatStore({ request: send, identify = () => '', onTutorCha
     if (await unready()) return { chats: [], editable, failed: true };
     const result = await fetchList(String(classId || ''));
     if (!result.ok) return { chats: [], editable, failed: true };
+    // The class tab follows a title being written too (its list is read again when the sidebar's list changes).
+    if (result.naming) { if (namingChecks < NAMING_CHECKS) refreshSoon(namingMs); } else namingChecks = 0;
     return { chats: result.chats.filter(chat => !removed.has(chat.id)), editable, failed: false };
   }
 

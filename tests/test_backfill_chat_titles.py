@@ -55,8 +55,10 @@ class Backfill(unittest.TestCase):
         self.calls = []
 
         def fake(client, feature, **kwargs):
-            self.calls.append(kwargs["messages"][1]["content"])
-            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="Subject of the chat"))],
+            content = kwargs["messages"][1]["content"]
+            self.calls.append(content)
+            asked = content.split("\n")[1].strip("?. ")  # a title made of the last two words of the question: grounded
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=" ".join(asked.split()[-2:])))],
                                    usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1))
 
         for p in (patch("database.get_supabase", side_effect=lambda: self.db), patch("services.llm_calls.chat", fake),
@@ -90,8 +92,8 @@ class Backfill(unittest.TestCase):
     def test_apply_names_the_old_chats_and_leaves_the_rest(self):
         code, out = self.run_script("--apply")
         self.assertEqual(code, 0, out)
-        self.assertEqual(self.title(1), "Subject of the chat")
-        self.assertEqual(self.title(4), "Subject of the chat")
+        self.assertEqual(self.title(1), "Krebs cycle")
+        self.assertEqual(self.title(4), "Contract law")
         self.assertEqual(self.title(8), chat_titles.NEUTRAL_TITLE)
         self.assertEqual(self.title(2), "hey", "a greeting has no subject yet")
         self.assertEqual(self.title(3), "My osmosis notes", "the student's own name wins")
@@ -103,7 +105,7 @@ class Backfill(unittest.TestCase):
 
     def test_it_prints_counts_and_ids_only_never_chat_text(self):
         _, out = self.run_script("--apply")
-        for text in ("Krebs", "osmosis", "consideration", SECRET, "Subject of the chat", "contract law"):
+        for text in ("Krebs", "osmosis", "consideration", SECRET, "Krebs cycle", "contract law"):
             self.assertNotIn(text, out)
 
     def test_a_second_run_has_nothing_left_to_name(self):
@@ -117,11 +119,11 @@ class Backfill(unittest.TestCase):
     def test_limit_and_after_make_it_resumable(self):
         _, out = self.run_script("--apply", "--limit", "1")
         self.assertEqual(len(self.calls), 1)
-        self.assertEqual(self.title(1), "Subject of the chat")
+        self.assertEqual(self.title(1), "Krebs cycle")
         self.assertEqual(self.title(4), "What is consideration in contract law?")
         cursor = next(line.split("--after ")[1] for line in out.splitlines() if "--after" in line)
         self.run_script("--apply", "--after", cursor)
-        self.assertEqual(self.title(4), "Subject of the chat")
+        self.assertEqual(self.title(4), "Contract law")
 
     def test_a_rename_that_lands_during_the_run_is_kept(self):
         real = chat_titles.write_title
@@ -145,11 +147,18 @@ class Backfill(unittest.TestCase):
 
     def test_it_gives_up_when_the_model_keeps_failing(self):
         self.db.rows("tutor_chats").extend(chat(100 + n, ANA, f"Explain topic number {n}") for n in range(30))
-        with patch("services.chat_titles.make_title", return_value=None) as made:
+        with patch("services.chat_titles.make_title_status", return_value=(None, chat_titles.ERROR)) as made:
             code, out = self.run_script("--apply")
         self.assertEqual(code, 3)
         self.assertEqual(made.call_count, script.GIVE_UP_AFTER)
         self.assertIn("--after", out)
+
+    def test_legitimate_none_answers_never_count_toward_giving_up(self):
+        self.db.rows("tutor_chats").extend(chat(100 + n, ANA, f"Explain topic number {n}") for n in range(30))
+        with patch("services.chat_titles.make_title_status", return_value=(None, chat_titles.NONE)) as made:
+            code, out = self.run_script("--apply")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(made.call_count, 33)
 
     def test_the_estimate_matches_the_prices_in_the_eval_script(self):
         source = (ROOT / "scripts" / "eval_tutor_tools.py").read_text()

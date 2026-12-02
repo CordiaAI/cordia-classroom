@@ -247,11 +247,23 @@ def _title(row: dict, messages, live: bool) -> str:
     return _chat_title(messages or [])
 
 
-def _name_live(user_id: str, row, session) -> None:
-    """The live chat's first exchange is stored (its reply is in the session and no turn is running): have it
-    named. A call in its own thread; never raises, never waits."""
+def _retry_live(user_id: str, row, session) -> None:
+    """A list read of the live chat: the one retry for a chat whose title attempt failed. Any other read starts no
+    model call (the title is started by reply_saved, right after a reply is stored)."""
     if row and session and _is_live(row, session):
-        chat_titles.consider(user_id, row, session.get("messages") or [], busy=_busy(session))
+        chat_titles.retry_failed(user_id, row, session.get("messages") or [], busy=_busy(session))
+
+
+def reply_saved(user_id: str, session: dict) -> None:
+    """Called by tutor_sessions.complete_tutor_turn right after it stored a reply (session: the updated row). Starts the
+    chat's title in a background thread when this reply is its first with a subject; returns at once, never raises, so a
+    turn is never delayed or failed by it. The web app's live chat only: no pointer, no title."""
+    try:
+        chat_id = (session or {}).get("live_chat_id")
+        if chat_id:
+            chat_titles.start(user_id, chat_id, lambda: _row(user_id, chat_id), list(session.get("messages") or []))
+    except Exception:
+        logger.info("Saved chats: chat title not started", exc_info=True)
 
 
 def _summary(row: dict, session=None) -> dict:
@@ -328,7 +340,7 @@ def list_chats(user_id: str, limit: int = DEFAULT_LIMIT, class_id=None) -> dict:
     chats = [_summary(row) for row in rows]
     if live and session and (session.get("messages") or []):
         chats.append(_summary(live, session))
-        _name_live(user_id, live, session)
+        _retry_live(user_id, live, session)
     if class_id:
         chats = [chat for chat in chats if chat["class_id"] == class_id]
     chats.sort(key=lambda chat: _when(chat["updated_at"]), reverse=True)
@@ -382,7 +394,6 @@ def get_chat(user_id: str, chat_id: str) -> dict:
         raise _gone()
     chat = _summary(row, session)
     if chat["live"] and session:
-        _name_live(user_id, row, session)
         chat.update({"messages": session.get("messages") or [], "session_id": session["id"],
                      "conversation_version": session.get("conversation_version") or 0})
     else:

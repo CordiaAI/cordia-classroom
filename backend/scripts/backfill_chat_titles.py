@@ -107,12 +107,14 @@ def main(argv=None) -> int:
                 tried += 1
                 last_tried = row["id"]
                 models.current_user_id.set(row["user_id"])  # the usage row is the student's, like a live title
-                title = chat_titles.make_title(ask, answer)
+                title, why = chat_titles.make_title_status(ask, answer)
                 if title is None:
                     totals["no_title"] += 1
-                    failures_in_a_row += 1
+                    # Only a failed call (an error or a timeout: the key, the quota) counts toward giving up; a model that
+                    # finds no subject, or an answer that is rejected, is a normal result.
+                    failures_in_a_row = failures_in_a_row + 1 if why == chat_titles.ERROR else 0
                     if failures_in_a_row >= GIVE_UP_AFTER:
-                        print(f"Stopped after {GIVE_UP_AFTER} chats in a row got no title (the key or the quota?). "
+                        print(f"Stopped after {GIVE_UP_AFTER} calls in a row failed (the key or the quota?). "
                               f"Carry on with --after {row['id']}")
                         return 3
                     continue

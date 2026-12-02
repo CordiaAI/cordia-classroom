@@ -7,6 +7,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { NAMING_CHECKS, createChatStore } from '../lib/chatStore.mjs';
 
+// The real lib/tutorChats.js (only its './api' import, which needs the browser, is dropped).
+const source = readFileSync(new URL('../lib/tutorChats.js', import.meta.url), 'utf8').replace(/^import .*\n/m, '');
+const tutorChats = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const FIRST = 'can you explain how the chain rule works with an example for composite functions';
@@ -76,7 +80,7 @@ test("the student's rename shows at once and is not replaced by a title that was
   assert.equal(titleOf(store), 'My own name');
 });
 
-test("a class's Chats tab asks for its own list and never starts the polling", async () => {
+test("a class's Chats tab asks for its own list and gets it", async () => {
   const backend = server({ readsUntilNamed: 5 });
   const store = createChatStore({ request: backend.request, identify: () => 'a', namingMs: 2 });
   await store.load();
@@ -99,4 +103,66 @@ test('every inline rename field keeps its own text, so a title arriving under it
   assert.match(read('pages/home.js'), /className="chat-home-rename" defaultValue=/);
   assert.match(read('components/SidebarChats.js'), /className="c-side-chat-rename" defaultValue=/);
   assert.match(read('components/ClassProject.js'), /value=\{renamingRow\.value\} maxLength/);
+});
+
+test('the real sequence: Send, the reply arrives, the list is read, naming is followed, the row changes in place', async () => {
+  const state = { reads: [], replySaved: false, named: false };
+  const request = async path => {
+    await wait(0);
+    state.reads.push(path);
+    // the backend starts the title when the reply is saved; this read (after it) sees it coming, a later one sees it done
+    const naming = state.replySaved && !state.named;
+    if (naming && state.reads.filter(read => read.startsWith('/chats?')).length >= state.readsWhenSaved + 2) state.named = true;
+    return { chats: [{ id: 'c-1', title: state.named ? 'Chain rule for composite functions' : FIRST, live: true, updated_at: '2026-12-02T10:00:00Z' }],
+      editable: true, ...(state.replySaved && !state.named ? { naming: true } : {}), httpStatus: 200 };
+  };
+  const store = createChatStore({ request, identify: () => 'a', namingMs: 5 });
+  tutorChats.onTutorChats(() => store.refreshSoon(10)); // lib/chats.js wires it exactly so (with the default 400 ms)
+  await store.load();
+  tutorChats.reportTutorSession([]);
+  tutorChats.reportTutorSession([{ role: 'user', text: FIRST }]); // Send
+  await wait(60);
+  assert.equal(titleOf(store), FIRST, 'the question alone starts nothing');
+  state.readsWhenSaved = state.reads.length;
+  state.replySaved = true; // the backend saved the reply (and started naming)
+  tutorChats.reportTutorSession([{ role: 'user', text: FIRST }, { role: 'ai', text: 'The chain rule...' }]); // the reply arrives
+  await wait(150);
+  assert.equal(titleOf(store), 'Chain rule for composite functions');
+  assert.ok(state.reads.length > state.readsWhenSaved, 'the reply made the list be read');
+});
+
+test('a reply, not only a question, makes the list be read again', () => {
+  const heard = [];
+  tutorChats.reportTutorSession([]);
+  const off = tutorChats.onTutorChats(event => heard.push(event));
+  const q = { role: 'user', text: 'q' };
+  tutorChats.reportTutorSession([q]);
+  tutorChats.reportTutorSession([q]);
+  assert.equal(heard.length, 1, 'the same messages say nothing');
+  tutorChats.reportTutorSession([q, { role: 'ai', text: 'a' }]);
+  assert.equal(heard.length, 2);
+  tutorChats.reportTutorSession([q, { role: 'ai', text: 'a' }, { role: 'ai', text: 'b' }]);
+  assert.equal(heard.length, 3);
+  off();
+  tutorChats.reportTutorSession([]);
+});
+
+test("the class tab's list follows naming too, with the same cap", async () => {
+  const state = { reads: 0 };
+  const request = async path => {
+    await wait(0);
+    state.reads += 1;
+    return { chats: [{ id: 'c-1', title: FIRST, live: true, class_id: 'f-class', updated_at: '2026-12-02T10:00:00Z' }], editable: true, naming: true, httpStatus: 200 };
+  };
+  const store = createChatStore({ request, identify: () => 'a', namingMs: 2 });
+  await store.load();
+  let tabReads = 0;
+  store.subscribe(() => { tabReads += 1; store.classChats('f-class'); }); // the Chats tab asks again whenever the store changes
+  await store.classChats('f-class');
+  await wait(200);
+  assert.ok(state.reads <= 3 + 2 * NAMING_CHECKS + 3, `it stopped (${state.reads} reads)`);
+  assert.ok(tabReads >= 1);
+  const settled = state.reads;
+  await wait(60);
+  assert.equal(state.reads, settled, 'and stays stopped');
 });
