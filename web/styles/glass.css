@@ -691,3 +691,57 @@ textarea:not(.c-input) {
     .miy-tile, .quiz-option, .retain-chip, .race-tile, .learning-style-option, .quiz-mode, .learn-way,
     .upgrade-intervals button, .feedback-review-list button, .create-upload-button)::after { transition: none; }
 }
+
+/* ---------- The clear end of the Glass slider (V5 Part C) ----------
+   At Clear a pane has almost no fill and no frost of its own (tokens.css), so the backdrop shows through sharp and the
+   glass is read from its edges: the bright top sheen and glow, a faint inner shade, the rounded rim, and a band around
+   the rim where the backdrop bends. The band is the pane's ::before layer (its grain at every other level): masked to
+   an 18px band that fades out toward the middle (--glass-refract-mask), it filters the backdrop behind it.
+   Chromium: through the SVG displacement in pages/_document.js, so the page bends slightly at the edge.
+   Safari and Firefox (no SVG filters on a backdrop; the @supports test below): a slightly stronger blur in the same
+   band. Either way the pane never turns opaque, and the middle stays clear. The pane drops its own frost at Clear, so
+   nothing between the band and the page holds the backdrop back (a frosted parent would hide it from the band). The
+   band appears at the Clear end of the slider; the levels before it thin the fill and the frost. Long lists skip it,
+   as they skip the frost. */
+.glass-defs { position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none; }
+:root[data-glass='clear'] :is(.c-card, .c-glass, .c-side, .c-rail, .c-topbar, .c-tabbar, .tutor-drawer, .c-toast, .c-tip, .c-tutor-bubble,
+  .card, .folder-card, .stat-card, .dashboard-class-rail, .study-rail-card, .canvas-dashboard, .compact-calendar,
+  .continue-card, .recent-material, .overview-snapshot, .settings-section, .create-window, .create-card,
+  .practice-source-panel, .practice-main, .practice-problem-panel, .quiz-card, .quiz-question-card, .nclex-card,
+  .completion-card, .guide-reader-window, .sn-viewer-wrap, .sn-diagram-wrap, .extension-install-hero,
+  .extension-install-step, .extension-install-footer, .upgrade-dialog, .feedback-modal, .practice-toolbar, .create-split-settings) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root[data-glass='clear'] :is(.c-card, .c-glass, .c-side, .c-rail, .c-topbar, .c-tabbar, .tutor-drawer, .c-toast, .c-tip, .c-tutor-bubble,
+  .card, .folder-card, .stat-card, .dashboard-class-rail, .study-rail-card, .canvas-dashboard, .compact-calendar,
+  .continue-card, .recent-material, .overview-snapshot, .settings-section, .create-window, .create-card,
+  .practice-source-panel, .practice-main, .practice-problem-panel, .quiz-card, .quiz-question-card, .nclex-card,
+  .completion-card, .guide-reader-window, .sn-viewer-wrap, .sn-diagram-wrap, .extension-install-hero,
+  .extension-install-step, .extension-install-footer, .upgrade-dialog, .feedback-modal, .practice-toolbar, .create-split-settings)::before {
+  background: none;
+  opacity: 1;
+  -webkit-backdrop-filter: var(--glass-refract-fallback);
+  backdrop-filter: var(--glass-refract-fallback);
+  -webkit-mask: var(--glass-refract-mask);
+  mask: var(--glass-refract-mask);
+}
+@supports (backdrop-filter: url(#a)) and (not (font: -apple-system-body)) and (not (-moz-appearance: none)) {
+  :root[data-glass='clear'] :is(.c-card, .c-glass, .c-side, .c-rail, .c-topbar, .c-tabbar, .tutor-drawer, .c-toast, .c-tip, .c-tutor-bubble,
+  .card, .folder-card, .stat-card, .dashboard-class-rail, .study-rail-card, .canvas-dashboard, .compact-calendar,
+  .continue-card, .recent-material, .overview-snapshot, .settings-section, .create-window, .create-card,
+  .practice-source-panel, .practice-main, .practice-problem-panel, .quiz-card, .quiz-question-card, .nclex-card,
+  .completion-card, .guide-reader-window, .sn-viewer-wrap, .sn-diagram-wrap, .extension-install-hero,
+  .extension-install-step, .extension-install-footer, .upgrade-dialog, .feedback-modal, .practice-toolbar, .create-split-settings)::before {
+    backdrop-filter: var(--glass-refract);
+  }
+}
+/* Long lists and grids: no frost and no rim band per item (they repaint on every scroll frame). */
+:root[data-glass='clear'] :is(.lib-list, .item-grid, .lib-cards, .cc-grid, .c-list) :is(.c-card, .c-glass, .c-list-row, .lib-row) { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+:root[data-glass='clear'] :is(.lib-list, .item-grid, .lib-cards, .cc-grid, .c-list) :is(.c-card, .c-glass, .c-list-row, .lib-row)::before { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+/* The page's fade-in (components/CordiaLoader.js .c-reveal) keeps its finished opacity animation applied ('both'), and
+   while an opacity animation is applied Chrome treats the wrapper as a backdrop root: panes inside it frost and bend
+   only what is inside the wrapper, never the page backdrop. At a level or Clear the fade lets go once it has played, so
+   the glass sees the backdrop. (Frosted and Clearer have the same problem on these pages; left as it is so they stay
+   pixel-identical to before. See the V5 report.) */
+:root:is([data-glass='clear'], [data-glass='level']) .c-reveal { animation-fill-mode: backwards; }

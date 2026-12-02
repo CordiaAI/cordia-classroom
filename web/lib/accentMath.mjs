@@ -110,7 +110,28 @@ export const SURFACES = {
   // What the dark-mode fill has to stand clear of as an edge: a pane over the plain canvas, as the
   // existing contrast test measures it.
   darkFill: [40, 43, 48],
+  // The clear end of the Glass slider (V5 Part C): a pane is almost no fill, so text reads on the backdrop itself.
+  // The worst a clear pane gets, per theme, over every built-in background (tests/glass-level.test.mjs checks these
+  // against styles/tokens.css): light, the darkest backdrop under the 8% pane fill; dark, the lightest backdrop under
+  // the 12% pane fill and the top sheen.
+  clearLight: [204, 198, 219],
+  clearDark: [90, 101, 91],
 };
+
+// Text that must read on a surface it doesn't reach: darkened (on a light surface) or lightened (on a dark one) in
+// OKLab, hue kept, the smallest step that reaches `need`. Used for accent ink and the status colours at the clear end.
+export function fitText(rgb, surface, need = TEXT_CONTRAST) {
+  const color = toOklch(rgb);
+  if (color.C < 1e-4) color.h = 0;
+  const darker = luminance(surface) > 0.18;
+  let L = color.L;
+  let out = [...rgb];
+  while (contrast(out, surface) < need && L > 0 && L < 1) {
+    L = darker ? Math.max(0, L - STEP) : Math.min(1, L + STEP);
+    out = fromOklch({ ...color, L });
+  }
+  return out;
+}
 
 // A custom accent is darkened or lightened in steps of this much lightness (OKLab L).
 const STEP = 0.004;
@@ -190,8 +211,8 @@ export function deriveAccent(input) {
     adjusted: adjustedLight || adjustedDark,
     adjustedLight,
     adjustedDark,
-    light: { fill, press, ink: fill, on: WHITE, edge, wash: dark.fill },
-    dark: { fill: dark.fill, press, ink: dark.ink, on: DARK_LABEL, glassPress: darkPress, tint },
+    light: { fill, press, ink: fill, on: WHITE, edge, wash: dark.fill, clearInk: fitText(fill, SURFACES.clearLight) },
+    dark: { fill: dark.fill, press, ink: dark.ink, on: DARK_LABEL, glassPress: darkPress, tint, clearInk: fitText(dark.ink, SURFACES.clearDark) },
   };
 }
 
@@ -200,6 +221,7 @@ export function deriveAccent(input) {
 export const ACCENT_VARIABLES = [
   '--ca-l-fill', '--ca-l-press', '--ca-l-ink', '--ca-l-on', '--ca-l-edge', '--ca-l-wash',
   '--ca-d-fill', '--ca-d-ink', '--ca-d-on', '--ca-d-glass-press', '--ca-d-tint',
+  '--ca-l-clear-ink', '--ca-d-clear-ink',
 ];
 
 export function accentVariables(derived) {
@@ -217,5 +239,7 @@ export function accentVariables(derived) {
     '--ca-d-on': rgbText(dark.on),
     '--ca-d-glass-press': rgbText(dark.glassPress),
     '--ca-d-tint': rgbText(dark.tint),
+    '--ca-l-clear-ink': rgbText(light.clearInk),
+    '--ca-d-clear-ink': rgbText(dark.clearInk),
   };
 }

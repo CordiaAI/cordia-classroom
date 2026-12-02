@@ -76,13 +76,23 @@ function backdrops() {
 }
 const BACKDROPS = backdrops();
 
+// The Clear end of the Glass slider (V5): the pane fill the level block gives at --glass-level 1, read from its
+// formula (base alpha minus the two segments' steps; tests/glass-level.test.mjs checks the whole range).
+function clearFill(selector, name) {
+  const text = token(block(selector), name);
+  const m = text.match(/rgba\((\d+), (\d+), (\d+), calc\(([\d.]+) - ([\d.]+) \* var\(--gl-b\) - ([\d.]+) \* var\(--gl-c\)\)\)/);
+  assert.ok(m, `${selector} ${name} formula`);
+  return [Number(m[1]), Number(m[2]), Number(m[3]), Number((m[4] - m[5] - m[6]).toFixed(4))];
+}
+const CLEAR_FILL = { light: clearFill(":root:is([data-glass='level'], [data-glass='clear'])", '--glass-fill'), dark: clearFill("[data-theme='dark']:is([data-glass='level'], [data-glass='clear'])", '--glass-fill') };
+
 // Glass fills per level, per theme, as the file defines them.
 function fills() {
   const clearerLight = block(":root[data-glass='clearer']");
   const clearerDark = block("[data-theme='dark'][data-glass='clearer']");
   return {
-    light: { auto: rgba(token(LIGHT, '--glass-fill')), frosted: rgba(token(LIGHT, '--glass-fill')), clearer: rgba(token(clearerLight, '--glass-fill')), solid: rgba(token(LIGHT, '--glass-solid')) },
-    dark: { auto: rgba(token(DARK, '--glass-fill')), frosted: rgba(token(DARK, '--glass-fill')), clearer: rgba(token(clearerDark, '--glass-fill')), solid: rgba(token(DARK, '--glass-solid')) },
+    light: { auto: rgba(token(LIGHT, '--glass-fill')), frosted: rgba(token(LIGHT, '--glass-fill')), clearer: rgba(token(clearerLight, '--glass-fill')), solid: rgba(token(LIGHT, '--glass-solid')), clear: CLEAR_FILL.light },
+    dark: { auto: rgba(token(DARK, '--glass-fill')), frosted: rgba(token(DARK, '--glass-fill')), clearer: rgba(token(clearerDark, '--glass-fill')), solid: rgba(token(DARK, '--glass-solid')), clear: CLEAR_FILL.dark },
   };
 }
 const FILLS = fills();
@@ -97,8 +107,13 @@ const surfaces = [];
 for (const mode of ['light', 'dark']) for (const bg of BACKGROUNDS) for (const level of GLASS_LEVELS.filter(l => l !== 'auto')) surfaces.push({ mode, bg, level, color: glass(mode, bg, level) });
 
 test('the surfaces lib/accentMath.mjs fits accents against are as hard as the worst built-in pane', () => {
-  const worstLight = darkest(surfaces.filter(s => s.mode === 'light').map(s => s.color));
-  const worstDark = lightest(surfaces.filter(s => s.mode === 'dark').map(s => s.color));
+  const worstLight = darkest(surfaces.filter(s => s.mode === 'light' && s.level !== 'clear').map(s => s.color));
+  const worstDark = lightest(surfaces.filter(s => s.mode === 'dark' && s.level !== 'clear').map(s => s.color));
+  // The clear end is fitted against its own, harder surfaces (accent text takes its clear ink there).
+  const clearLight = darkest(surfaces.filter(s => s.mode === 'light' && s.level === 'clear').map(s => s.color));
+  const clearDark = lightest(surfaces.filter(s => s.mode === 'dark' && s.level === 'clear').map(s => s.color));
+  assert.ok(luminance(SURFACES.clearLight) <= luminance(clearLight) + 0.002, `clear light: ${SURFACES.clearLight} is lighter than the worst clear pane ${clearLight.map(Math.round)}`);
+  assert.ok(luminance(SURFACES.clearDark) >= luminance(clearDark) - 0.002, `clear dark: ${SURFACES.clearDark} is darker than the worst clear pane ${clearDark.map(Math.round)}`);
   assert.ok(luminance(SURFACES.light) <= luminance(worstLight) + 0.002, `light: ${SURFACES.light} is lighter than the worst pane ${worstLight.map(Math.round)}`);
   assert.ok(luminance(SURFACES.dark) >= luminance(worstDark) - 0.002, `dark: ${SURFACES.dark} is darker than the worst pane ${worstDark.map(Math.round)}`);
   const darkCanvas = rgba(token(DARK, '--canvas')).slice(0, 3);
@@ -108,17 +123,24 @@ test('the surfaces lib/accentMath.mjs fits accents against are as hard as the wo
 
 // ---------- Every accent ----------
 
+// Olive's clear ink is the fallback in the level block's --olive-ink (no accent attribute, no seed).
+function oliveClear(side, mode) {
+  const selector = mode === 'light' ? ":root:is([data-glass='level'], [data-glass='clear'])" : "[data-theme='dark']:is([data-glass='level'], [data-glass='clear'])";
+  const m = token(block(selector), '--olive-ink').match(new RegExp(`--ca-${side}-clear-ink, (\\d+), (\\d+), (\\d+)\\)`));
+  assert.ok(m, `olive clear ink ${mode}`);
+  return m.slice(1, 4).map(Number);
+}
 function seedsFor(accent) {
   if (accent === 'olive') {
     return {
-      light: { fill: rgba(token(LIGHT, '--olive')).slice(0, 3), ink: rgba(token(LIGHT, '--olive-ink')).slice(0, 3), on: rgba(token(LIGHT, '--on-olive')).slice(0, 3), focus: rgba(token(LIGHT, '--focus-ring')).slice(0, 3) },
-      dark: { fill: rgba(token(DARK, '--olive')).slice(0, 3), ink: rgba(token(DARK, '--olive-ink')).slice(0, 3), on: rgba(token(DARK, '--on-olive')).slice(0, 3), press: rgba(token(DARK, '--olive-glass-press')).slice(0, 3), focus: rgba(token(DARK, '--focus-ring')).slice(0, 3) },
+      light: { fill: rgba(token(LIGHT, '--olive')).slice(0, 3), ink: rgba(token(LIGHT, '--olive-ink')).slice(0, 3), on: rgba(token(LIGHT, '--on-olive')).slice(0, 3), focus: rgba(token(LIGHT, '--focus-ring')).slice(0, 3), clearInk: oliveClear('l', 'light') },
+      dark: { fill: rgba(token(DARK, '--olive')).slice(0, 3), ink: rgba(token(DARK, '--olive-ink')).slice(0, 3), on: rgba(token(DARK, '--on-olive')).slice(0, 3), press: rgba(token(DARK, '--olive-glass-press')).slice(0, 3), focus: rgba(token(DARK, '--focus-ring')).slice(0, 3), clearInk: oliveClear('d', 'dark') },
     };
   }
   const text = block(`:root[data-accent='${accent}']`);
   return {
-    light: { fill: triple(text, '--ca-l-fill'), ink: triple(text, '--ca-l-ink'), on: triple(text, '--ca-l-on'), focus: triple(text, '--ca-l-ink') },
-    dark: { fill: triple(text, '--ca-d-fill'), ink: triple(text, '--ca-d-ink'), on: triple(text, '--ca-d-on'), press: triple(text, '--ca-d-glass-press'), focus: triple(text, '--ca-d-ink') },
+    light: { fill: triple(text, '--ca-l-fill'), ink: triple(text, '--ca-l-ink'), on: triple(text, '--ca-l-on'), focus: triple(text, '--ca-l-ink'), clearInk: triple(text, '--ca-l-clear-ink') },
+    dark: { fill: triple(text, '--ca-d-fill'), ink: triple(text, '--ca-d-ink'), on: triple(text, '--ca-d-on'), press: triple(text, '--ca-d-glass-press'), focus: triple(text, '--ca-d-ink'), clearInk: triple(text, '--ca-d-clear-ink') },
   };
 }
 
@@ -137,7 +159,7 @@ for (const accent of ACCENTS) {
   test(`${accent}: accent text reads 4.5:1 on glass over every background, level and theme; labels and edges hold`, () => {
     const seeds = seedsFor(accent);
     for (const { mode, bg, level, color } of surfaces) {
-      const ink = seeds[mode].ink;
+      const ink = level === 'clear' ? seeds[mode].clearInk : seeds[mode].ink;
       assert.ok(contrast(ink, color) >= 4.5, `${accent} ${mode} ${bg} ${level}: text ${toHex(ink)} on ${toHex(color)} is ${contrast(ink, color).toFixed(2)}`);
       assert.ok(contrast(seeds[mode].focus, color) >= 3, `${accent} ${mode} ${bg} ${level}: focus ring`);
     }
@@ -171,8 +193,8 @@ const HARD = {
   'light grey': '#E0E0E0', 'sky blue': '#87CEEB', 'hot magenta': '#FF00FF',
 };
 
-const worstLight = darkest(surfaces.filter(s => s.mode === 'light').map(s => s.color));
-const worstDark = lightest(surfaces.filter(s => s.mode === 'dark').map(s => s.color));
+const worstLight = darkest(surfaces.filter(s => s.mode === 'light' && s.level !== 'clear').map(s => s.color));
+const worstDark = lightest(surfaces.filter(s => s.mode === 'dark' && s.level !== 'clear').map(s => s.color));
 const darkCard = lay(rgba(token(DARK, '--glass-fill')), rgba(token(DARK, '--canvas')).slice(0, 3));
 
 test('hard colours are adjusted until 4.5:1 holds in both themes, and it says so', () => {
@@ -189,6 +211,7 @@ test('hard colours are adjusted until 4.5:1 holds in both themes, and it says so
     assert.ok(contrast(dark.on, dark.fill) >= 4.5, `${name}: label on the dark fill`);
     assert.ok(contrast(dark.on, dark.glassPress) >= 4.5, `${name}: label on the pressed dark fill`);
     assert.ok(contrast(dark.fill, darkCard) >= 3, `${name}: dark fill against a card`);
+    assert.ok(contrast(light.clearInk, SURFACES.clearLight) >= 4.5 && contrast(dark.clearInk, SURFACES.clearDark) >= 4.5, `${name}: accent text at the clear end`);
     for (const triple of [light.fill, light.press, light.edge, light.wash, dark.fill, dark.ink, dark.glassPress, dark.tint]) {
       assert.ok(triple.length === 3 && triple.every(v => Number.isInteger(v) && v >= 0 && v <= 255), `${name}: a valid colour`);
     }

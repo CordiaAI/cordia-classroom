@@ -262,6 +262,14 @@
      1px border carries it: the rim's stops on the top, right, bottom and left edges. */
   --glass-rim-border: rgba(255, 255, 255, 0.80) rgba(255, 255, 255, 0.30) rgba(255, 255, 255, 0.42) rgba(255, 255, 255, 0.72);
   --glass-rim-mask-webkit: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  /* The Clear glass's rim band (V5 Part C, glass.css): a band this wide inside each pane's edge, faded out toward the
+     middle (alpha only, no colour). Chromium bends the backdrop in that band with the SVG filter in pages/_document.js
+     (which draws its own band); where a browser can't filter a backdrop through SVG (Safari, Firefox) the band is a
+     slightly stronger blur instead, masked by --glass-refract-mask. */
+  --glass-refract-band: 18px;
+  --glass-refract-mask: linear-gradient(to bottom, #000, transparent var(--glass-refract-band)), linear-gradient(to top, #000, transparent var(--glass-refract-band)), linear-gradient(to right, #000, transparent var(--glass-refract-band)), linear-gradient(to left, #000, transparent var(--glass-refract-band));
+  --glass-refract: url(#cordia-rim-refract);
+  --glass-refract-fallback: blur(5px) saturate(125%);
   /* A line of text that runs on past its left edge fades out there (alpha only, no colour). */
   --fade-edge-left: linear-gradient(to right, transparent, #000 1.5rem);
 
@@ -663,6 +671,7 @@
   --gl-b: clamp(0, calc((var(--glass-level, 0.5) - 0.5) * 4), 1);
   --gl-c: clamp(0, calc((var(--glass-level, 0.5) - 0.75) * 4), 1);
   --gl-solid: calc((1 - var(--gl-a)) * 100%);
+  --gl-t: clamp(0, calc(var(--gl-c) * 3), 1);   /* text colours reach their clear shade a third of the way past Clearer */
   --glass-fill: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(248, 250, 247, calc(0.46 - 0.12 * var(--gl-b) - 0.26 * var(--gl-c))));
   --glass-fill-strong: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(250, 251, 249, calc(0.74 - 0.12 * var(--gl-b) - 0.46 * var(--gl-c))));
   --surface-card: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(255, 255, 252, calc(0.55 - 0.12 * var(--gl-b) - 0.33 * var(--gl-c))));
@@ -676,6 +685,14 @@
   --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, calc(0.30 + 0.12 * var(--gl-c))), rgba(255, 255, 255, 0) calc(42% - 26% * var(--gl-c)));
   --glass-shadow-edge: inset 0 1px 0 rgba(255, 255, 255, calc(0.72 + 0.23 * var(--gl-c))), inset 0 -1px 0 rgba(23, 27, 24, 0.04), 0 0 0 0.5px rgba(23, 27, 24, calc(0.08 - 0.08 * var(--gl-c))),
     inset 0 12px 16px -14px rgba(255, 255, 255, calc(0.70 * var(--gl-c))), inset 0 -14px 22px -18px rgba(23, 27, 24, calc(0.16 * var(--gl-c)));
+  /* Legibility at the clear end (V5 Part C): with almost no fill, text reads on the backdrop itself, so the colours
+     that would fall under 4.5:1 there move, over the last segment only, to the shade lib/accentMath.mjs fitText gives
+     for the worst clear pane (SURFACES.clearLight): muted ink 64% to 68%, the accent ink to its clear seed, error and
+     success one step deeper. Ink and warning already hold. Measured in tests/glass-level.test.mjs. */
+  --muted: rgba(23, 27, 24, calc(0.64 + 0.04 * var(--gl-t)));
+  --olive-ink: color-mix(in srgb, rgb(var(--ca-l-ink, 83, 97, 73)) calc((1 - var(--gl-t)) * 100%), rgb(var(--ca-l-clear-ink, 75, 89, 65)));
+  --error: color-mix(in srgb, #B42318 calc((1 - var(--gl-t)) * 100%), #A9130A);
+  --success: color-mix(in srgb, #2F6B3F calc((1 - var(--gl-t)) * 100%), #235F34);
 }
 :root[data-glass='clear'] { --glass-level: 1; }
 [data-theme='dark']:is([data-glass='level'], [data-glass='clear']) {
@@ -689,9 +706,16 @@
   --seg-track: color-mix(in srgb, var(--seg-track-solid) var(--gl-solid), rgba(0, 0, 0, 0.22));
   --seg-pill-base: color-mix(in srgb, var(--seg-pill-base-solid) var(--gl-solid), rgba(60, 64, 71, 0.92));
   --glass-blur: blur(calc(36px * var(--gl-a) - 8px * var(--gl-b) - 26px * var(--gl-c))) saturate(calc(100% + 15% * var(--gl-a) - 10% * var(--gl-c)));
-  --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, calc(0.07 + 0.07 * var(--gl-c))), rgba(255, 255, 255, 0) calc(42% - 26% * var(--gl-c)));
+  --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) calc(42% - 26% * var(--gl-c)));
   --glass-shadow-edge: inset 0 1px 0 rgba(255, 255, 255, calc(0.08 + 0.16 * var(--gl-c))), inset 0 -1px 0 rgba(0, 0, 0, 0), 0 0 0 0.5px rgba(0, 0, 0, calc(0.35 - 0.20 * var(--gl-c))),
-    inset 0 12px 16px -14px rgba(255, 255, 255, calc(0.16 * var(--gl-c))), inset 0 -14px 22px -18px rgba(0, 0, 0, calc(0.40 * var(--gl-c)));
+    inset 0 12px 16px -14px rgba(255, 255, 255, calc(0.10 * var(--gl-c))), inset 0 -14px 22px -18px rgba(0, 0, 0, calc(0.40 * var(--gl-c)));
+  /* Legibility at the clear end, dark (SURFACES.clearDark): muted white 75% to 78%, the accent ink and the status
+     colours to their clear shades. */
+  --muted: rgba(255, 255, 255, calc(0.75 + 0.03 * var(--gl-t)));
+  --olive-ink: color-mix(in srgb, rgb(var(--ca-d-ink, 207, 218, 195)) calc((1 - var(--gl-t)) * 100%), rgb(var(--ca-d-clear-ink, 215, 226, 203)));
+  --error: color-mix(in srgb, #FFB4AB calc((1 - var(--gl-t)) * 100%), #FFD5CF);
+  --success: color-mix(in srgb, #8FD1A0 calc((1 - var(--gl-t)) * 100%), #AAEDBA);
+  --warning: color-mix(in srgb, #F2C14E calc((1 - var(--gl-t)) * 100%), #FFDA8A);
 }
 /* No frost to be had, or the device asks for less transparency: a level, Clearer or Clear is Solid. (An explicit
    Frosted still asks for the frost, as before.) */
@@ -743,30 +767,37 @@ html[data-size='larger'] { font-size: 125%; --text-scale: 1.25; }
 :root[data-accent='ocean'] {  /* #2F5F86 */
   --ca-l-fill: 47, 95, 134; --ca-l-press: 23, 72, 110; --ca-l-ink: 47, 95, 134; --ca-l-on: 255, 255, 255; --ca-l-edge: 2, 48, 80; --ca-l-wash: 108, 158, 200;
   --ca-d-fill: 108, 158, 200; --ca-d-ink: 194, 219, 242; --ca-d-on: 18, 22, 15; --ca-d-glass-press: 95, 144, 186; --ca-d-tint: 179, 206, 231;
+  --ca-l-clear-ink: 40, 88, 127; --ca-d-clear-ink: 200, 226, 249;
 }
 :root[data-accent='indigo'] {  /* #4A55A2 */
   --ca-l-fill: 74, 85, 162; --ca-l-press: 54, 62, 137; --ca-l-ink: 74, 85, 162; --ca-l-on: 255, 255, 255; --ca-l-edge: 34, 39, 103; --ca-l-wash: 130, 145, 228;
   --ca-d-fill: 130, 145, 228; --ca-d-ink: 203, 213, 255; --ca-d-on: 18, 22, 15; --ca-d-glass-press: 117, 131, 213; --ca-d-tint: 189, 200, 248;
+  --ca-l-clear-ink: 68, 78, 154; --ca-d-clear-ink: 213, 221, 255;
 }
 :root[data-accent='clay'] {  /* #865122 */
   --ca-l-fill: 134, 81, 34; --ca-l-press: 110, 59, 4; --ca-l-ink: 134, 81, 34; --ca-l-on: 255, 255, 255; --ca-l-edge: 78, 38, 0; --ca-l-wash: 195, 138, 92;
   --ca-d-fill: 195, 138, 92; --ca-d-ink: 240, 209, 185; --ca-d-on: 18, 22, 15; --ca-d-glass-press: 181, 124, 78; --ca-d-tint: 229, 195, 170;
+  --ca-l-clear-ink: 124, 72, 24; --ca-d-clear-ink: 247, 216, 191;
 }
 :root[data-accent='rose'] {  /* #8E3E62 */
   --ca-l-fill: 142, 62, 98; --ca-l-press: 117, 39, 76; --ca-l-ink: 142, 62, 98; --ca-l-on: 255, 255, 255; --ca-l-edge: 85, 18, 52; --ca-l-wash: 208, 121, 157;
   --ca-d-fill: 208, 121, 157; --ca-d-ink: 248, 200, 218; --ca-d-on: 18, 22, 15; --ca-d-glass-press: 192, 107, 143; --ca-d-tint: 237, 186, 205;
+  --ca-l-clear-ink: 137, 57, 93; --ca-d-clear-ink: 255, 210, 227;
 }
 :root[data-accent='plum'] {  /* #6A4A7E */
   --ca-l-fill: 106, 74, 126; --ca-l-press: 83, 52, 102; --ca-l-ink: 106, 74, 126; --ca-l-on: 255, 255, 255; --ca-l-edge: 58, 31, 74; --ca-l-wash: 171, 136, 193;
   --ca-d-fill: 171, 136, 193; --ca-d-ink: 225, 208, 238; --ca-d-on: 18, 22, 15; --ca-d-glass-press: 157, 123, 179; --ca-d-tint: 213, 194, 227;
+  --ca-l-clear-ink: 104, 72, 124; --ca-d-clear-ink: 233, 216, 246;
 }
 :root[data-accent='graphite'] {  /* #3F4650 */
   --ca-l-fill: 63, 70, 80; --ca-l-press: 43, 49, 59; --ca-l-ink: 63, 70, 80; --ca-l-on: 255, 255, 255; --ca-l-edge: 22, 27, 35; --ca-l-wash: 145, 153, 164;
   --ca-d-fill: 145, 153, 164; --ca-d-ink: 211, 216, 222; --ca-d-on: 18, 22, 15; --ca-d-glass-press: 131, 139, 151; --ca-d-tint: 198, 203, 210;
+  --ca-l-clear-ink: 63, 70, 80; --ca-d-clear-ink: 218, 223, 229;
 }
 :root[data-accent='teal'] {  /* #2A685B */
   --ca-l-fill: 42, 104, 91; --ca-l-press: 13, 81, 69; --ca-l-ink: 42, 104, 91; --ca-l-on: 255, 255, 255; --ca-l-edge: 0, 56, 46; --ca-l-wash: 105, 166, 152;
   --ca-d-fill: 105, 166, 152; --ca-d-ink: 193, 223, 215; --ca-d-on: 18, 22, 15; --ca-d-glass-press: 91, 152, 138; --ca-d-tint: 178, 211, 202;
+  --ca-l-clear-ink: 30, 94, 81; --ca-d-clear-ink: 198, 228, 220;
 }
 /* An accent without its seeds (a custom accent whose variables are missing) is just olive: the
    olive tokens fall back to the file's own values through these var() fallbacks. */
@@ -878,6 +909,7 @@ html[data-size='larger'] { font-size: 125%; --text-scale: 1.25; }
 :root[data-look='paper-clay']:not([data-accent]) {  /* the clay accent: #AE5630 on paper, #D97757 on dark (not one of the eight swatches) */
   --ca-l-fill: 174, 86, 48; --ca-l-press: 156, 74, 39; --ca-l-ink: 162, 74, 41; --ca-l-on: 255, 255, 255; --ca-l-edge: 112, 50, 24; --ca-l-wash: 217, 119, 87;
   --ca-d-fill: 217, 119, 87; --ca-d-ink: 232, 145, 111; --ca-d-on: 26, 25, 24; --ca-d-glass-press: 227, 138, 107; --ca-d-tint: 232, 145, 111;
+  --ca-l-clear-ink: 144, 57, 23; --ca-d-clear-ink: 255, 214, 198;
 }
 :root[data-look='paper-clay'] {
   --ink: #141413; --text-secondary: #3D3D3A; --muted: #6B6A64; --muted-strong: #55544E; --text-disabled: #9C9A92;
