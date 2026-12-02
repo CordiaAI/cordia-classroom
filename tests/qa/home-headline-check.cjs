@@ -70,7 +70,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'light', redu
     { id: 'canvas-2', title: 'A05 Packback Discussion: Seven Ethical Frameworks and the Case for Stakeholder Theory', course: 'BUS-210-004', due_at: at(2), type: 'assignment', done: false, points: 50, url: 'https://school.instructure.com/courses/1/assignments/2' },
     ...extra,
   ] } }));
-  await context.route(/localhost:8000\/canvas\/status/, route => route.fulfill({ json: canvas ? CANVAS : { connected: false, status: 'none' } }));
+  await context.route(/localhost:8000\/canvas\/status/, route => (canvas === 'fail' ? route.fulfill({ status: 503, json: { detail: 'unavailable' } }) : route.fulfill({ json: canvas ? CANVAS : { connected: false, status: 'none' } })));
   await context.route(/localhost:8000\/calendar\/connection/, route => route.fulfill({ json: { connected: false } }));
   await context.route(/localhost:8000\/auth\/me/, route => route.fulfill({ json: { user_id: USER, email: 'test.student@example.com', name } }));
   const page = await context.newPage();
@@ -410,6 +410,25 @@ async function contrast(page) {
     await pick(page, 'BUS 210 Lab'); await page.waitForTimeout(350);
     expect(!/due/i.test(JSON.stringify(await hero(page))), 'nor for the other class: ' + JSON.stringify(await hero(page)));
     await context.close();
+  });
+
+  // Round 4: /canvas/status fails (a 5xx): an item with a Canvas /courses/ link is no class's, and its code is not tried.
+  await check('round 4: /canvas/status failing leaves every Canvas-linked item out of every headline; a plain class line shows', async () => {
+    const extra = [{ id: 'canvas-8', title: 'Case brief', course: 'BUS 210', due_at: at(1), type: 'assignment', done: false, url: 'https://school.instructure.com/courses/1/assignments/8' }];
+    const { page, context, problems } = await open(browser, { canvas: 'fail', extra });
+    await pick(page, 'BUS 210'); await page.waitForTimeout(350);
+    const words = await hero(page);
+    expect(PLAIN.test(words.title) && words.line === '', 'status unknown, a /courses/ link, a matching code: still the plain class line: ' + JSON.stringify(words));
+    for (const code of ['BIO 101', 'ENG 220', 'CHM 110']) {
+      await pick(page, code); await page.waitForTimeout(350);
+      expect(!/Packback|Case brief|Discussion/.test(JSON.stringify(await hero(page))), `no deadline from another class in ${code}: ` + JSON.stringify(await hero(page)));
+    }
+    await context.close();
+    // Status unknown, an item with no link: only its exact code matches.
+    const unlinked = await open(browser, { canvas: 'fail', extra: [{ id: 'canvas-9', title: 'Case brief', course: 'bus-210', due_at: at(1), type: 'assignment', done: false }] });
+    await pick(unlinked.page, 'BUS 210'); await unlinked.page.waitForTimeout(350);
+    expect(/^Case brief for BUS\u00a0210 is due /.test((await hero(unlinked.page)).title), 'an exact code without a link: ' + JSON.stringify(await hero(unlinked.page)));
+    await unlinked.context.close();
   });
 
   await check('a class change asks the server for nothing', async () => {
