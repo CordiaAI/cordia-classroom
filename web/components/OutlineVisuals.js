@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import BodyPortal from './BodyPortal';
+import HighlightMenu, { useTextSelection } from './HighlightMenu';
 import { ArrowDown, ArrowUp, GripVertical, Layers, Maximize2, MessageCircle, Shapes, Trash2, X } from 'lucide-react';
 import { authOnlyHeaders } from '../lib/api';
 import { readUserValue, writeUserValue } from '../lib/userStore';
@@ -162,63 +163,29 @@ function closestBlock(blocks, anchor) {
   return best;
 }
 
-// The highlight menu over the Outline: Visualize first, then Make card and Ask (Ask covers what
-// Explain did: both went to the Tutor).
+// The highlight menu over the Outline (components/HighlightMenu.js, the same menu as By page): Visualize leads,
+// because drawing a visual beside the line is what the Outline's highlight is for; then Make card and Ask (Ask
+// covers what Explain did: both went to the Tutor).
 export function useOutlineSelection(rootRef) {
-  const [selection, setSelection] = useState(null); // { text, section, top, left }
-  useEffect(() => {
-    function check() {
-      const current = window.getSelection();
-      const text = current?.toString().replace(/\s+/g, ' ').trim();
-      const root = rootRef.current;
-      if (!text || text.length < 3 || !current.rangeCount || !root?.contains(current.anchorNode)) { setSelection(null); return; }
-      const block = blockOf(current.anchorNode, root);
-      const rect = current.getRangeAt(0).getBoundingClientRect();
-      setSelection({
-        text: text.slice(0, 600),
-        section: sectionTextOf(block, root),
-        // On touch screens the phone's own Copy menu sits above a selection, so go below it.
-        top: window.matchMedia('(pointer: coarse)').matches ? Math.min(window.innerHeight - 64, rect.bottom + 16) : Math.max(8, rect.top - 56),
-        left: Math.max(8, Math.min(window.innerWidth - 380, rect.left + rect.width / 2 - 180)),
-      });
-    }
-    const onUp = () => setTimeout(check, 0);
-    const onScroll = () => setSelection(null);
-    // Phones select by long-press and drag handles, which don't always end in a touchend.
-    let settle = 0;
-    const onChange = () => { clearTimeout(settle); settle = setTimeout(check, 350); };
-    document.addEventListener('selectionchange', onChange);
-    document.addEventListener('mouseup', onUp);
-    document.addEventListener('keyup', onUp);
-    document.addEventListener('touchend', onUp);
-    window.addEventListener('scroll', onScroll, true);
-    return () => {
-      clearTimeout(settle);
-      document.removeEventListener('selectionchange', onChange);
-      document.removeEventListener('mouseup', onUp);
-      document.removeEventListener('keyup', onUp);
-      document.removeEventListener('touchend', onUp);
-      window.removeEventListener('scroll', onScroll, true);
-    };
-  }, [rootRef]);
-  return [selection, setSelection];
+  return useTextSelection(rootRef, { minLength: 3 });
 }
 
-export function OutlineSelectMenu({ selection, onAction }) {
-  if (!selection) return null;
-  const act = kind => { window.getSelection()?.removeAllRanges(); onAction(kind, selection); };
-  // At the end of <body>: inside the glass outline card, backdrop-filter made "fixed" relative
-  // to the card, so the menu landed off-screen for any line below the first section.
-  return (
-    <BodyPortal>
-    <div className="c-menu ov-select" style={{ top: selection.top, left: selection.left }} role="menu" aria-label="Selection" onMouseDown={event => event.preventDefault()}>
-      <button type="button" role="menuitem" className="ov-select-main" onClick={() => act('visualize')}><Shapes size={20} strokeWidth={1.75} aria-hidden="true" />Visualize</button>
-      <button type="button" role="menuitem" onClick={() => act('card')}><Layers size={20} strokeWidth={1.75} aria-hidden="true" />Make card</button>
-      <button type="button" role="menuitem" onClick={() => act('ask')}><MessageCircle size={20} strokeWidth={1.75} aria-hidden="true" />Ask</button>
-      <OutlineVisualStyle />
-    </div>
-    </BodyPortal>
-  );
+const OUTLINE_ITEMS = [
+  { kind: 'visualize', label: 'Visualize', Icon: Shapes, target: 'guide.highlight.visualize' },
+  { kind: 'card', label: 'Make card', Icon: Layers, spot: 'make-card', target: 'guide.highlight.card' },
+  { kind: 'ask', label: 'Ask', Icon: MessageCircle, target: 'guide.highlight.ask' },
+];
+
+// rootRef: the outline page (the reading column the menu stays inside). The section the highlight is in goes
+// with it, for Visualize.
+export function OutlineSelectMenu({ selection, rootRef, onAction, onDismiss }) {
+  const act = kind => {
+    const root = rootRef.current;
+    const picked = { text: selection.text, section: sectionTextOf(blockOf(selection.anchorNode, root), root) };
+    window.getSelection()?.removeAllRanges();
+    onAction(kind, picked);
+  };
+  return <HighlightMenu selection={selection} items={OUTLINE_ITEMS} lead="visualize" onAction={act} onDismiss={onDismiss} columnRef={rootRef} />;
 }
 
 // The visual being drawn for a highlight: one Napkin version, redrawn up to 3 times to pick from.
@@ -336,9 +303,6 @@ export function KeptVisual({ visual, onRemove, onMove, onDragStart, onResize }) 
 function OutlineVisualStyle() {
   return (
     <style jsx global>{`
-      .ov-select { position: fixed; display: flex; flex-wrap: wrap; min-width: 0; max-width: calc(100vw - 16px); gap: 2px; z-index: 150; }
-      .ov-select [role='menuitem'] { width: auto; }
-      .ov-select .ov-select-main { color: var(--olive-ink); font-weight: 600; }
       .ov-pending { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-row); background: var(--surface-card, var(--card)); box-shadow: var(--shadow-float); }
       .ov-pending-head { display: flex; align-items: flex-start; gap: 8px; }
       .ov-quote { flex: 1; min-width: 0; font-style: italic; }

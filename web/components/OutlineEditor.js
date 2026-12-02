@@ -30,7 +30,7 @@ export default function OutlineEditor({ guide, version = 0, onSaved, onAction, t
   const [canUndo, setCanUndo] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [pending, setPending] = useState(null); // { key, text, section }
-  const [selection, setSelection] = useOutlineSelection(pageRef);
+  const [selection, setSelection, dismissSelection] = useOutlineSelection(pageRef);
   const visuals = useGuideVisuals(guide.id);
   const hasSide = Boolean(pending || visuals.visuals.length);
 
@@ -286,7 +286,7 @@ export default function OutlineEditor({ guide, version = 0, onSaved, onAction, t
           ))}
         </aside>
       )}
-      <OutlineSelectMenu selection={selection} onAction={onMenu} />
+      <OutlineSelectMenu selection={selection} rootRef={pageRef} onAction={onMenu} onDismiss={dismissSelection} />
       <style jsx>{`
         .oe { position: relative; display: grid; gap: 12px 28px; align-items: start; }
         /* The Edit / formatting bar spans the outline and its visuals, so Edit and Done sit at the far right. */
