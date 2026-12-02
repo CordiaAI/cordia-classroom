@@ -2,13 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pipette, X } from 'lucide-react';
 import BodyPortal from './BodyPortal';
 import SegmentedControl from './SegmentedControl';
+import LevelSlider from './LevelSlider';
 import { defaultLook, lookSettings, saveLook } from '../lib/theme';
 import { cssVar } from '../lib/cssVar';
 import { ACCENTS, BACKGROUNDS, FONTS, SIZES, applyPreset, validateSettings, withCustomAccent } from '../lib/themeSettings.mjs';
 import {
-  ACCENT_NAMES, APPEARANCE_NAMES, BACKGROUND_NAMES, FONT_NAMES, CLOSE_MAKE_IT_YOURS_EVENT, GLASS_CHOICES, GLASS_NAMES, MAKE_IT_YOURS_EVENT, SIZE_NAMES, UNDO_MS,
-  customAccentAdjusted, pickGlass, sameSettings, shownGlass, themeTiles,
+  ACCENT_NAMES, APPEARANCE_NAMES, BACKGROUND_NAMES, FONT_NAMES, CLOSE_MAKE_IT_YOURS_EVENT, GLASS_NAMES, MAKE_IT_YOURS_EVENT, SIZE_NAMES, UNDO_MS,
+  customAccentAdjusted, pickGlassLevel, sameSettings, shownGlassLevel, themeTiles,
 } from '../lib/makeItYours.mjs';
+import { GLASS_PAGE, GLASS_STEP, GLASS_STOPS, GLASS_TRACK_LABELS, glassValueText } from '../lib/glassLevel.mjs';
 
 const OPEN_MS = 260;
 const CLOSE_MS = 200;
@@ -184,7 +186,17 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
   const look = settings.look !== 'none';
   const atDefault = sameSettings(settings, defaultLook());
   const adjusted = customAccentAdjusted(settings);
-  const glass = shownGlass(settings, reduceGlass);
+  const glass = shownGlassLevel(settings, reduceGlass);
+  const sizeIndex = Math.max(0, SIZES.indexOf(settings.size));
+
+  // The sliders apply live as they move, once per frame (the whole app restyles behind the sheet).
+  const live = useRef({ frame: 0, next: null });
+  const liveCommit = useCallback(next => {
+    live.current.next = next;
+    if (live.current.frame) return;
+    live.current.frame = requestAnimationFrame(() => { live.current.frame = 0; if (live.current.next) commit(live.current.next); });
+  }, [commit]);
+  useEffect(() => () => cancelAnimationFrame(live.current.frame), []);
   const swatchAccent = accent => (accent === 'custom' ? settings.customAccent : `var(--swatch-accent-${accent})`);
 
   // The colour picker fires on every move; apply once per frame.
@@ -312,11 +324,10 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
 
             <div className="miy-row" role="group" aria-labelledby="miy-l-size">
               <div className="miy-label"><span id="miy-l-size">Text size</span></div>
-              <SegmentedControl kind="radio" labelledBy="miy-l-size" className="miy-seg">
-                {SIZES.map(size => (
-                  <button key={size} type="button" role="radio" aria-checked={settings.size === size} onClick={() => commit({ ...settings, size })}>{SIZE_NAMES[size]}</button>
-                ))}
-              </SegmentedControl>
+              <LevelSlider className="miy-slider is-size" labelledBy="miy-l-size" min={0} max={SIZES.length - 1} steps={SIZES.map((_, i) => i)}
+                value={sizeIndex} valueText={i => SIZE_NAMES[SIZES[i]]} showValue
+                start={<span className="miy-size-a is-small">A</span>} end={<span className="miy-size-a is-large">A</span>}
+                onChange={i => liveCommit({ ...settings, size: SIZES[i] })} />
             </div>
 
             <div className="miy-row" role="group" aria-labelledby="miy-l-appearance">
@@ -329,12 +340,11 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
             </div>
 
             <div className="miy-row" role="group" aria-labelledby="miy-l-glass">
-              <div className="miy-label"><span id="miy-l-glass">Glass</span><span className="miy-hint" id="miy-glass-hint">{look ? 'Paper & Clay is always solid.' : 'Solid is easier to read on busy backgrounds.'}</span></div>
-              <SegmentedControl kind="radio" labelledBy="miy-l-glass" className={'miy-seg' + (look ? ' is-locked' : '')} aria-describedby={look ? 'miy-glass-hint' : undefined}>
-                {GLASS_CHOICES.map(choice => (
-                  <button key={choice} type="button" role="radio" aria-checked={glass === choice} disabled={look} onClick={() => commit(pickGlass(settings, choice, reduceGlass))}>{GLASS_NAMES[choice]}</button>
-                ))}
-              </SegmentedControl>
+              <div className="miy-label"><span id="miy-l-glass">Glass</span><span className="miy-hint" id="miy-glass-hint">{look ? 'Paper & Clay is always solid.' : reduceGlass ? 'Your device asks for less transparency, so glass past Frosted stays solid.' : 'Solid is easier to read on busy backgrounds.'}</span></div>
+              <LevelSlider className="miy-slider is-glass" labelledBy="miy-l-glass" describedBy="miy-glass-hint" min={0} max={100} step={GLASS_STEP} pageStep={GLASS_PAGE}
+                value={glass} valueText={glassValueText} disabled={look} snapWithin={4}
+                stops={GLASS_TRACK_LABELS.map(name => ({ value: GLASS_STOPS[name], label: GLASS_NAMES[name] }))}
+                onChange={position => liveCommit(pickGlassLevel(settings, position, reduceGlass))} />
             </div>
           </div>
 
@@ -390,7 +400,7 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
         .miy-themes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
         .miy-tiles { display: flex; flex-wrap: wrap; gap: 10px; }
         .miy-tile {
-          display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 5px 5px 6px; margin: 0;
+          display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 5px 5px 11px; margin: 0;
           border: 0; border-radius: var(--r-row); background: var(--glass-inner); color: var(--ink);
           box-shadow: var(--glass-inner-shadow); cursor: pointer; text-align: center;
           transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
@@ -440,6 +450,12 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
         .miy-sheet.is-keyed :is(.miy-tile, .miy-dot-fill) { transition: none; }
 
         .miy-row > .miy-seg { justify-self: start; max-width: 100%; }
+        /* The sliders (components/LevelSlider.js): Glass runs dense to clear; Text size has a small and a large A. */
+        .miy-row > .miy-slider { justify-self: start; }
+        .miy-sheet .miy-slider.is-glass { --slider-track: var(--slider-track-glass); --slider-fill: transparent; }
+        .miy-size-a { color: var(--muted); font-family: var(--font-sans); font-weight: 600; }
+        .miy-size-a.is-small { font-size: 0.8125rem; }
+        .miy-size-a.is-large { font-size: 1.375rem; }
         .miy-seg.is-locked { opacity: .6; }
         .miy-seg.is-locked > button { cursor: not-allowed; }
 

@@ -2,6 +2,7 @@
 // and the small pieces of sheet logic that are worth testing on their own. No React, no DOM unless asked.
 import { ACCENTS, BACKGROUNDS, FONTS, PRESETS, SIZES, resolveTheme, validateSettings } from './themeSettings.mjs';
 import { deriveAccent } from './accentMath.mjs';
+import { GLASS_STOPS, glassPosition, glassValueAt } from './glassLevel.mjs';
 
 export const MAKE_IT_YOURS_EVENT = 'cordia:make-it-yours';
 export const UNDO_MS = 6000;
@@ -60,25 +61,33 @@ export const BACKGROUND_NAMES = { clouds: 'Clouds', dusk: 'Dusk', paper: 'Paper'
 export const FONT_NAMES = { cordia: 'Cordia', clean: 'Clean', bookish: 'Bookish', friendly: 'Friendly', readable: 'Readable' };
 export const SIZE_NAMES = { small: 'Small', default: 'Default', large: 'Large', larger: 'Larger' };
 export const APPEARANCE_NAMES = { light: 'Light', dark: 'Dark', system: 'Match device' };
-export const GLASS_CHOICES = ['frosted', 'clearer', 'solid'];
-export const GLASS_NAMES = { frosted: 'Frosted', clearer: 'Clearer', solid: 'Solid' };
+export const GLASS_CHOICES = ['solid', 'frosted', 'clearer', 'clear'];
+export const GLASS_NAMES = { frosted: 'Frosted', clearer: 'Clearer', solid: 'Solid', clear: 'Clear' };
 
-// The Glass segment shown as chosen: 'auto' is Frosted, or Solid when the device asks for less transparency;
-// a look is always Solid.
-export function shownGlass(settings, deviceReducesTransparency = false) {
+// Where the Glass slider sits (0 Solid .. 50 Frosted .. 75 Clearer .. 100 Clear, lib/glassLevel.mjs): 'auto' is
+// Frosted, or Solid when the device asks for less transparency; a look is always Solid.
+export function shownGlassLevel(settings, deviceReducesTransparency = false) {
   const clean = validateSettings(settings);
-  if (clean.look !== 'none') return 'solid';
-  if (clean.glass === 'auto') return deviceReducesTransparency ? 'solid' : 'frosted';
-  return clean.glass;
+  if (clean.look !== 'none') return GLASS_STOPS.solid;
+  return glassPosition(clean.glass, deviceReducesTransparency);
+}
+// The named place the slider is on, or null between them.
+export function shownGlass(settings, deviceReducesTransparency = false) {
+  const level = shownGlassLevel(settings, deviceReducesTransparency);
+  return Object.keys(GLASS_STOPS).find(name => GLASS_STOPS[name] === level) || null;
 }
 
-// Picking a Glass segment: the one the device would get anyway is saved as 'auto' (no attribute, so it keeps
-// following the device and Reset has nothing to undo); any other is saved as picked.
-export function pickGlass(settings, choice, deviceReducesTransparency = false) {
+// Moving the slider: the place the device would get anyway is saved as 'auto' (no attribute, so it keeps following
+// the device and Reset has nothing to undo); a named place by its name; anywhere else the number.
+export function pickGlassLevel(settings, position, deviceReducesTransparency = false) {
   const clean = validateSettings(settings);
-  if (clean.look !== 'none' || !GLASS_CHOICES.includes(choice)) return clean;
-  const deviceDefault = deviceReducesTransparency ? 'solid' : 'frosted';
-  return validateSettings({ ...clean, glass: choice === deviceDefault ? 'auto' : choice });
+  if (clean.look !== 'none') return clean;
+  return validateSettings({ ...clean, glass: glassValueAt(position, deviceReducesTransparency) });
+}
+// A named place (kept for callers that pick by name).
+export function pickGlass(settings, choice, deviceReducesTransparency = false) {
+  if (!GLASS_CHOICES.includes(choice)) return validateSettings(settings);
+  return pickGlassLevel(settings, GLASS_STOPS[choice], deviceReducesTransparency);
 }
 
 // The Theme row: the preset tiles, plus "Custom" while the accent or background matches none.

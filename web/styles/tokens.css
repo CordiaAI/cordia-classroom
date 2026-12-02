@@ -241,6 +241,19 @@
   --current-lift: translateY(-1px);
   --current-mark-at: left 5px center;      /* the bar on the leading edge; small square cells put it under the label */
   --current-mark-size: 3px 16px;
+  /* Make it yours' sliders (components/LevelSlider.js; V5 Parts B and E): a sunken track, an accent fill up to the
+     thumb (Text size), ticks at each step, and a thumb that is a small lens of the current glass, so it shows the
+     level the Glass slider is at. The Glass track runs from dense (Solid, left) to clear (right). */
+  --slider-track-h: 6px;
+  --slider-track: var(--seg-track);
+  --slider-track-glass: linear-gradient(90deg, rgba(23, 27, 24, 0.34), rgba(23, 27, 24, 0.12) 50%, rgba(23, 27, 24, 0.03));
+  --slider-fill: rgba(var(--accent-rgb), 0.55);
+  --slider-tick: rgba(23, 27, 24, 0.30);
+  --slider-tick-w: 2px; --slider-tick-h: 12px;
+  --slider-lens: 28px;
+  --slider-lens-fill: var(--glass-sheen), var(--glass-fill-strong);
+  --slider-lens-blur: var(--glass-blur);
+  --slider-lens-shadow: var(--glass-shadow-edge), 0 2px 6px rgba(16, 24, 16, 0.16), 0 8px 16px -8px rgba(34, 48, 30, 0.36);
   /* Press darkens primary buttons to olive-press (dark mode below keeps its dark label at 4.5:1). */
   --olive-glass-press: var(--olive-press);
   /* The rim's mask: only the 1px padding ring of the ::after layer shows (alpha only, no colour). */
@@ -543,6 +556,10 @@
   --current-fill: linear-gradient(rgba(var(--accent-tint-rgb), 0.12), rgba(var(--accent-tint-rgb), 0.12)), rgba(74, 79, 87, 0.92);
   --current-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 58%);
   --current-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 0 0 0.5px rgba(0, 0, 0, 0.40), 0 8px 18px -10px rgba(0, 0, 0, 0.70), 0 1px 2px rgba(0, 0, 0, 0.30);
+  --slider-track-glass: linear-gradient(90deg, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0.12) 50%, rgba(255, 255, 255, 0.03));
+  --slider-fill: rgba(var(--accent-tint-rgb), 0.55);
+  --slider-tick: rgba(255, 255, 255, 0.34);
+  --slider-lens-shadow: var(--glass-shadow-edge), 0 2px 6px rgba(0, 0, 0, 0.40), 0 8px 16px -8px rgba(0, 0, 0, 0.60);
   --olive-glass-press: #73846A;           /* darker than olive, dark label still 4.5:1 */
   --glass-rim-border: rgba(255, 255, 255, 0.22) rgba(255, 255, 255, 0.06) rgba(255, 255, 255, 0.12) rgba(255, 255, 255, 0.18);
   --backdrop-sky-opacity: 0.18;
@@ -627,6 +644,68 @@
   --selected-glass: linear-gradient(var(--olive-tint), var(--olive-tint)), var(--glass-solid);
   --current-fill: linear-gradient(var(--olive-tint), var(--olive-tint)), var(--glass-inner-solid);
   --glass-blur: none;
+}
+
+/* ---- The Glass slider (V5 Part B, lib/glassLevel.mjs): one level from Solid (0) through Frosted (0.5) and Clearer
+   (0.75) to Clear (1), in --glass-level. The named places keep their own blocks (no attribute is Frosted; 'clearer'
+   and 'solid' above), so a saved choice looks exactly as it did; a level between them is <html data-glass="level"
+   style="--glass-level: 0.62">, and Clear is data-glass="clear". Here every glass token follows the level through
+   three segments of the track: --gl-a (solid to frosted), --gl-b (frosted to clearer), --gl-c (clearer to clear).
+   Below Frosted each fill is mixed with its solid twin; above it, each alpha runs Frosted, Clearer, Clear:
+     light  pane .46 .34 .08   raised .74 .62 .16   card .55 .43 .10   field .62 .50 .18   control .56 .44 .18
+     dark   pane .52 .40 .12   raised .82 .70 .24   card .55 .43 .12   field .60 .48 .20   control .62 .50 .20
+     frost  36px 28px 2px; light saturate 140% to 120%, dark 115% to 105%.
+   At the clear end the glass is read from its edges (Part C): a thinner, brighter top sheen, a top glow and a faint
+   inner shade, the outer hairline gone, and the rim band that bends the backdrop (glass.css). The values at each
+   named place are what that place's block says (tests/glass-level.test.mjs checks it). ---- */
+:root:is([data-glass='level'], [data-glass='clear']) {
+  --gl-a: clamp(0, calc(var(--glass-level, 0.5) * 2), 1);
+  --gl-b: clamp(0, calc((var(--glass-level, 0.5) - 0.5) * 4), 1);
+  --gl-c: clamp(0, calc((var(--glass-level, 0.5) - 0.75) * 4), 1);
+  --gl-solid: calc((1 - var(--gl-a)) * 100%);
+  --glass-fill: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(248, 250, 247, calc(0.46 - 0.12 * var(--gl-b) - 0.26 * var(--gl-c))));
+  --glass-fill-strong: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(250, 251, 249, calc(0.74 - 0.12 * var(--gl-b) - 0.46 * var(--gl-c))));
+  --surface-card: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(255, 255, 252, calc(0.55 - 0.12 * var(--gl-b) - 0.33 * var(--gl-c))));
+  --lg-fill-field: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(250, 251, 249, calc(0.62 - 0.12 * var(--gl-b) - 0.32 * var(--gl-c))));
+  --glass-control: linear-gradient(180deg, rgba(255, 255, 255, calc(0.50 * var(--gl-a))), rgba(255, 255, 255, 0) 60%), color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(250, 251, 249, calc(0.56 - 0.12 * var(--gl-b) - 0.26 * var(--gl-c))));
+  --surface-raised: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(255, 255, 252, 0.86));
+  --glass-inner: color-mix(in srgb, var(--glass-inner-solid) var(--gl-solid), rgba(255, 255, 255, 0.38));
+  --seg-track: linear-gradient(rgba(23, 27, 24, calc(0.08 * var(--gl-a))), rgba(23, 27, 24, calc(0.08 * var(--gl-a)))), color-mix(in srgb, var(--seg-track-solid) var(--gl-solid), rgba(255, 255, 255, 0.40));
+  --seg-pill-base: color-mix(in srgb, var(--seg-pill-base-solid) var(--gl-solid), rgba(255, 255, 255, 0.97));
+  --glass-blur: blur(calc(36px * var(--gl-a) - 8px * var(--gl-b) - 26px * var(--gl-c))) saturate(calc(100% + 40% * var(--gl-a) - 20% * var(--gl-c)));
+  --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, calc(0.30 + 0.12 * var(--gl-c))), rgba(255, 255, 255, 0) calc(42% - 26% * var(--gl-c)));
+  --glass-shadow-edge: inset 0 1px 0 rgba(255, 255, 255, calc(0.72 + 0.23 * var(--gl-c))), inset 0 -1px 0 rgba(23, 27, 24, 0.04), 0 0 0 0.5px rgba(23, 27, 24, calc(0.08 - 0.08 * var(--gl-c))),
+    inset 0 12px 16px -14px rgba(255, 255, 255, calc(0.70 * var(--gl-c))), inset 0 -14px 22px -18px rgba(23, 27, 24, calc(0.16 * var(--gl-c)));
+}
+:root[data-glass='clear'] { --glass-level: 1; }
+[data-theme='dark']:is([data-glass='level'], [data-glass='clear']) {
+  --glass-fill: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(42, 46, 51, calc(0.52 - 0.12 * var(--gl-b) - 0.28 * var(--gl-c))));
+  --glass-fill-strong: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(42, 46, 51, calc(0.82 - 0.12 * var(--gl-b) - 0.46 * var(--gl-c))));
+  --surface-card: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(39, 42, 48, calc(0.55 - 0.12 * var(--gl-b) - 0.31 * var(--gl-c))));
+  --lg-fill-field: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(32, 35, 39, calc(0.60 - 0.12 * var(--gl-b) - 0.28 * var(--gl-c))));
+  --glass-control: linear-gradient(180deg, rgba(255, 255, 255, calc(0.08 * var(--gl-a))), rgba(255, 255, 255, 0) 60%), color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(52, 56, 62, calc(0.62 - 0.12 * var(--gl-b) - 0.30 * var(--gl-c))));
+  --surface-raised: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(39, 42, 48, 0.86));
+  --glass-inner: color-mix(in srgb, var(--glass-inner-solid) var(--gl-solid), rgba(255, 255, 255, 0.05));
+  --seg-track: color-mix(in srgb, var(--seg-track-solid) var(--gl-solid), rgba(0, 0, 0, 0.22));
+  --seg-pill-base: color-mix(in srgb, var(--seg-pill-base-solid) var(--gl-solid), rgba(60, 64, 71, 0.92));
+  --glass-blur: blur(calc(36px * var(--gl-a) - 8px * var(--gl-b) - 26px * var(--gl-c))) saturate(calc(100% + 15% * var(--gl-a) - 10% * var(--gl-c)));
+  --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, calc(0.07 + 0.07 * var(--gl-c))), rgba(255, 255, 255, 0) calc(42% - 26% * var(--gl-c)));
+  --glass-shadow-edge: inset 0 1px 0 rgba(255, 255, 255, calc(0.08 + 0.16 * var(--gl-c))), inset 0 -1px 0 rgba(0, 0, 0, 0), 0 0 0 0.5px rgba(0, 0, 0, calc(0.35 - 0.20 * var(--gl-c))),
+    inset 0 12px 16px -14px rgba(255, 255, 255, calc(0.16 * var(--gl-c))), inset 0 -14px 22px -18px rgba(0, 0, 0, calc(0.40 * var(--gl-c)));
+}
+/* No frost to be had, or the device asks for less transparency: a level, Clearer or Clear is Solid. (An explicit
+   Frosted still asks for the frost, as before.) */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root:is([data-glass='level'], [data-glass='clear']) { --glass-level: 0 !important; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root:is([data-glass='level'], [data-glass='clear']) { --glass-level: 0 !important; }
+  :root[data-glass='clearer'] {
+    --glass-fill: var(--glass-solid); --glass-fill-strong: var(--glass-solid); --glass-control: var(--glass-solid);
+    --surface-raised: var(--glass-solid); --lg-fill-field: var(--glass-solid); --surface-card: var(--glass-solid);
+    --glass-inner: var(--glass-inner-solid); --seg-track: var(--seg-track-solid); --seg-pill-base: var(--seg-pill-base-solid);
+    --glass-blur: none;
+  }
 }
 
 /* ---- Text size: <html data-size="small|large|larger"> scales the root size, so every rem size
