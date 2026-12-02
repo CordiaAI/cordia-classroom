@@ -12,7 +12,9 @@ import { useRequireAuth } from '../lib/auth';
 import useSessionTracker from '../lib/useSessionTracker';
 import { dueCount } from '../lib/studyQueue';
 import { listLectures } from '../lib/lectures';
-import { useUndoDelete } from '../lib/undoDelete';
+import { useSettledLine, useUndoDelete } from '../lib/undoDelete';
+import ToastStack from '../components/ToastStack';
+import { GUIDES_ORGANIZED, NO_CLASS, createLocalChanges, movedMessage, moveAndReport, moveGuide, removeClass, takeNotice, toastMs, toastStack, undoLine } from '../lib/guideActions';
 import ProgressRing from '../components/ProgressRing';
 import Menu from '../components/Menu';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -21,7 +23,7 @@ import LectureList from '../components/LectureList';
 import { openNewSheet } from '../lib/newSheet';
 import { walkthroughEvent } from '../lib/walkthrough';
 import { classLabel } from '../lib/classLabel';
-import { invalidateFolders, loadFolders } from '../lib/folders';
+import { loadFolders } from '../lib/folders';
 import { handOffUpload, readPracticeFile } from '../lib/practiceUpload';
 import { UPLOAD_ACCEPT } from '../lib/uploadTypes.mjs';
 import ClassCard from '../components/ClassCard';
@@ -51,8 +53,8 @@ const FILTERS = [
   { key: 'starred', label: 'Starred' },
 ];
 // Notes live in guides now, so old Notes links show them all.
-// Items in no class (was "Unfiled").
-const MISC = 'Miscellaneous';
+// Items in no class (was "Unfiled"): one name on every page.
+const MISC = NO_CLASS;
 const TAB_ALIASES = { cards: 'flashcards', classes: 'all', notes: 'all' };
 const ICONS = { guide: BookOpen, note: NotebookPen, lecture: AudioLines, practice: PencilRuler, learn: Target };
 
@@ -100,13 +102,66 @@ export default function LibraryPage() {
   const [miscOpen, setMiscOpen] = useState(false); // card view: the Miscellaneous card's items showing
   const gate = useLoadGate(!loading || Boolean(loadError));
   const [toast, setToast] = useState('');
+  // A message about something that did not go through. It wins the one message slot over `toast`; either way it
+  // stacks above the Undo toast (toastStack), never in its place.
+  const [problem, setProblem] = useState('');
   const [confirm, setConfirm] = useState(null);
   // Rows (classes that open in place) or cards (a card per class with its cover; items as tiles).
   const [view, chooseView] = useListView();
   const [coverFor, setCoverFor] = useState(null); // the folder whose cover is being changed
   const [designingId, setDesigningId] = useState(null);
   const triedCovers = useRef(new Set());
-  const { pending, remove, undo } = useUndoDelete();
+  // Moves and deletes made while the list was loading must survive that load's answer (see loadData).
+  const local = useRef(createLocalChanges());
+  const loadSeq = useRef(0);
+  // A row by its key (kind:id), and its way in for the keyboard: the ⋯, else the row's link.
+  const rowFocus = key => {
+    const row = key ? document.querySelector(`.library [data-row="${CSS.escape(key)}"]`) : null;
+    return row?.querySelector('[aria-haspopup="menu"]') || row?.querySelector('a, button') || null;
+  };
+  const focusSoon = find => requestAnimationFrame(() => requestAnimationFrame(() => find()?.focus({ preventScroll: true })));
+  const undone = useRef(false);
+  const { pending, hidden, remove, undo } = useUndoDelete({
+    source: 'library',
+    // Undo: focus goes back to the row that came back.
+    onUndo: item => { if (!item) return; undone.current = true; focusSoon(() => rowFocus(item.row)); },
+    // The server deleted it: it leaves this page's lists too (they are not read again), with its note if it took one.
+    onDeleted: item => {
+      const ids = [item.id, ...(item.also || []).map(path => path.split('/').pop())];
+      local.current.removed(ids);
+      setGuides(current => current.filter(guide => !ids.includes(guide.id)));
+      setNotes(current => current.filter(note => !ids.includes(note.id)));
+    },
+    // It did not go through (or only part did): say so, and read the lists again so they show what is really there.
+    onFailed: (_item, message) => { setProblem(message); loadData({ quiet: true }); },
+  });
+  // What a newer delete made final (its Undo went away): named in the line above the new Undo.
+  const [settled, settle] = useSettledLine();
+
+  // Delete with Undo, from a row's ⋯: the row goes at once and focus goes to the Undo button, so the keyboard
+  // reaches it inside its window. A delete still waiting is sent now; once the server has it, the line says so.
+  function deleteRow(item, payload) {
+    const key = item.kind + ':' + item.id;
+    const row = document.querySelector(`.library [data-row="${CSS.escape(key)}"]`);
+    const next = [row?.nextElementSibling, row?.previousElementSibling].find(element => element?.dataset?.row)?.dataset.row || '';
+    const earlier = pending;
+    const sent = remove({ ...payload, row: key, next });
+    if (earlier && sent) sent.then(result => { if (result?.ok) settle(earlier.title, 'deleted'); });
+    focusSoon(() => document.querySelector('.library [data-toast="undo"] button') || rowFocus(next));
+  }
+
+  // The Undo window ended (sent, or taken by a newer delete) with focus on the Undo that went away: it goes to
+  // the row after the deleted one, never to the page's top.
+  const lastPending = useRef(null);
+  useEffect(() => {
+    const before = lastPending.current;
+    lastPending.current = pending;
+    if (!before || before === pending) return;
+    if (undone.current) { undone.current = false; return; }
+    const active = document.activeElement;
+    if (!active || active === document.body) focusSoon(() => rowFocus(before.next) || document.querySelector('.library .lib-row [aria-haspopup="menu"], .library .lib-row a'));
+  }, [pending]);
+
   // Practice from a file that isn't in Library: read it here, then open the workspace on it.
   const practiceFileRef = useRef(null);
   const [readingFile, setReadingFile] = useState(false);
@@ -117,7 +172,7 @@ export default function LibraryPage() {
       handOffUpload(await readPracticeFile(file));
       router.push('/practice');
     } catch (error) {
-      setToast(error.message || 'This file could not be read.');
+      setProblem(error.message || 'This file could not be read.');
     } finally {
       setReadingFile(false);
       if (practiceFileRef.current) practiceFileRef.current.value = '';
@@ -165,30 +220,61 @@ export default function LibraryPage() {
 
   useEffect(() => {
     if (!toast) return undefined;
-    const timer = setTimeout(() => setToast(''), 2500);
+    const timer = setTimeout(() => setToast(''), toastMs(toast));
     return () => clearTimeout(timer);
   }, [toast]);
 
-  // A merge or restore (from the banner, the bell or a set page) changes the list.
   useEffect(() => {
-    const reload = () => loadData();
+    if (!problem) return undefined;
+    const timer = setTimeout(() => setProblem(''), toastMs(problem));
+    return () => clearTimeout(timer);
+  }, [problem]);
+
+  // A class deleted from its own page lands here: say what was left undone.
+  useEffect(() => { const carried = takeNotice(); if (carried) setProblem(carried); }, []);
+
+  // A merge or restore (from the banner, the bell or a set page) changes the list. It is read again behind the
+  // page: the list stays (rows keep their keys), so an open ⋯ menu and focus are not lost to a blank list.
+  useEffect(() => {
+    const reload = () => loadData({ quiet: true });
     window.addEventListener(GUIDES_CHANGED, reload);
     return () => window.removeEventListener(GUIDES_CHANGED, reload);
   }, []);
 
-  async function loadData() {
-    setLoading(true);
+  // A guide was moved or deleted from the Tutor or another page: read the lists again behind this one.
+  // Moves and deletes made here (source 'library') are already in the lists, so they cost no reload.
+  useEffect(() => {
+    const reload = event => { if (event.detail?.source !== 'library') loadData({ quiet: true }); };
+    window.addEventListener(GUIDES_ORGANIZED, reload);
+    return () => window.removeEventListener(GUIDES_ORGANIZED, reload);
+  }, []);
+
+  // How many reads of the lists are out: the page says aria-busy meanwhile (assistive tech and the browser checks
+  // wait on it rather than on a fixed time).
+  const [reading, setReading] = useState(0);
+  async function loadData(options) {
+    setReading(count => count + 1);
+    try { await readLists(options); } finally { setReading(count => count - 1); }
+  }
+  async function readLists({ quiet = false } = {}) {
+    // quiet: read again behind the page that is showing (no loader), after something failed or changed.
+    if (!quiet) setLoading(true);
     setLoadError('');
+    const mine = ++loadSeq.current;
+    local.current.begin();
     const [foldersData, guidesData, notesData, lectureData, classData] = await Promise.all([
       loadFolders(), apiFetch('/guides?fields=summary&limit=500'), apiFetch('/smart_notes'), listLectures().catch(() => null), apiFetch('/classes'),
     ]);
+    // A newer load was started while this one was out: its answer is the one to show.
+    if (mine !== loadSeq.current) return;
     const failure = [foldersData, guidesData].find(data => !data || data.detail);
     if (failure) setLoadError(apiErrorMessage(failure?.detail, 'Your library could not be loaded.'));
     if (Array.isArray(foldersData?.folders)) setFolders(foldersData.folders);
-    if (Array.isArray(guidesData?.guides)) setGuides(guidesData.guides);
+    // What was moved or deleted here since this load began is newer than its answer.
+    if (Array.isArray(guidesData?.guides)) setGuides(local.current.apply(guidesData.guides));
     // Notes already moved into a guide show as that guide.
     const moved = new Set((guidesData?.guides || []).map(guide => guide.source_type).filter(type => String(type || '').startsWith('note:')).map(type => type.slice(5)));
-    setNotes(Array.isArray(notesData?.notes) ? notesData.notes.filter(note => !moved.has(note.id)) : []);
+    setNotes(Array.isArray(notesData?.notes) ? local.current.apply(notesData.notes.filter(note => !moved.has(note.id))) : []);
     setLectures(Array.isArray(lectureData?.lectures) ? lectureData.lectures : []);
     setSharedClasses(Array.isArray(classData?.classes) ? classData.classes : []);
     setLoading(false);
@@ -237,10 +323,10 @@ export default function LibraryPage() {
     setConfirm({
       title: `Delete ${folder.name}?`,
       onConfirm: async () => {
-        await Promise.all([apiFetch('/folders/' + folder.id, { method: 'DELETE' }), folder.class_id && apiFetch('/classes/' + folder.class_id, { method: 'DELETE' })]);
-        invalidateFolders();
+        const result = await removeClass(folder, { source: 'library' });
         setConfirm(null);
-        loadData();
+        if (!result.ok) setProblem(result.message);
+        loadData({ quiet: true });
       },
     });
   }
@@ -255,15 +341,25 @@ export default function LibraryPage() {
 
   async function moveItem(item, folderId) {
     if ((item.folderId || null) === folderId) return;
-    const label = folderId ? `Moved to ${classLabel(folders.find(folder => folder.id === folderId)?.name).title || 'class'}` : 'Moved to Miscellaneous';
+    const className = folderId ? classLabel(folders.find(folder => folder.id === folderId)?.name).title || 'class' : NO_CLASS;
+    let label = '';
     if (item.kind === 'guide') {
-      const data = await apiFetch('/guides/' + item.id + '/move', { method: 'PATCH', body: JSON.stringify({ folder_id: folderId }) });
-      if (!data?.updated) return;
+      const result = await moveAndReport((id, target) => moveGuide(id, target, { source: 'library' }), { id: item.id, folderId, className });
+      if (!result.ok) {
+        setProblem(result.message);
+        // Gone, or into a class that is gone: the lists on this page are out of date.
+        if (result.reload) loadData({ quiet: true });
+        return;
+      }
+      label = result.message;
+      local.current.moved(item.id, folderId);
       setGuides(current => current.map(guide => (guide.id === item.id ? { ...guide, folder_id: folderId } : guide)));
     } else if (item.kind === 'note') {
       const data = await apiFetch('/smart_notes/' + item.id, { method: 'PUT', body: JSON.stringify({ folder_id: folderId || '' }) });
-      if (!data?.updated) { setToast(apiErrorMessage(data?.detail, 'Note not moved.')); return; }
+      if (!data?.updated) { setProblem(apiErrorMessage(data?.detail, 'Note not moved.')); return; }
+      local.current.moved(item.id, folderId);
       setNotes(current => current.map(note => (note.id === item.id ? { ...note, folder_id: folderId } : note)));
+      label = movedMessage(className);
     } else return;
     setToast(label);
   }
@@ -302,14 +398,14 @@ export default function LibraryPage() {
     if (['all', 'lectures'].includes(filter)) {
       lectures.forEach(lecture => rows.push({ kind: 'lecture', id: lecture.id, title: lecture.title || 'Lecture', folderId: lecture.folder_id, date: lecture.lecture_date ? `${lecture.lecture_date}T12:00:00` : lecture.created_at, href: '/lecture/' + lecture.id }));
     }
-    let list = rows.filter(row => row.id !== pending?.id);
+    let list = rows.filter(row => !hidden.has(row.id));
     if (filter === 'starred') list = list.filter(row => row.starred);
     if (q) list = list.filter(row => row.title.toLowerCase().includes(q));
     if (sort === 'title') list.sort((a, b) => a.title.localeCompare(b.title));
     else if (sort === 'progress') list.sort((a, b) => (b.progress || 0) - (a.progress || 0));
     else list.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
     return list;
-  }, [guides, notes, lectures, filter, query, sort, pending?.id]);
+  }, [guides, notes, lectures, filter, query, sort, hidden]);
 
   if (!ready) return null;
 
@@ -342,7 +438,7 @@ export default function LibraryPage() {
       label: 'Move to class',
       icon: FolderInput,
       items: [
-        { label: 'Miscellaneous', current: !item.folderId, onSelect: () => moveItem(item, null) },
+        { label: NO_CLASS, current: !item.folderId, onSelect: () => moveItem(item, null) },
         ...folders.map(folder => ({ key: folder.id, label: classLabel(folder.name).title, meta: classLabel(folder.name).code, current: item.folderId === folder.id, onSelect: () => moveItem(item, folder.id) })),
       ],
     };
@@ -355,6 +451,7 @@ export default function LibraryPage() {
     return (
       <li
         key={item.kind + item.id}
+        data-row={item.kind + ':' + item.id}
         className={'lib-row' + (dragId === item.id ? ' is-dragging' : '')}
         draggable={movable && !editing}
         onDragStart={event => { setDragId(item.id); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', item.id); }}
@@ -391,7 +488,7 @@ export default function LibraryPage() {
               { label: 'Rename', icon: Pencil, onSelect: () => setRenaming({ id: item.id, value: item.title }) },
               moveMenu(item),
               // A guide moved in from an old note takes that note with it (pages/smartnotes.js).
-              { label: 'Delete', icon: Trash2, danger: true, wait: 'wait.delete', onSelect: () => remove({ id: item.id, title: item.title, also: String(item.guide?.source_type || '').startsWith('note:') ? ['/smart_notes/' + item.guide.source_type.slice(5)] : [] }) },
+              { label: 'Delete', icon: Trash2, danger: true, wait: 'wait.delete', onSelect: () => deleteRow(item, { id: item.id, title: item.title, also: String(item.guide?.source_type || '').startsWith('note:') ? ['/smart_notes/' + item.guide.source_type.slice(5)] : [] }) },
             ]}
           />
         )}
@@ -401,7 +498,7 @@ export default function LibraryPage() {
             target={`library.more:${item.id}`}
             items={[
               moveMenu(item),
-              { label: 'Delete note', icon: Trash2, danger: true, wait: 'wait.delete', onSelect: () => remove({ id: item.id, title: item.title, path: '/smart_notes/' + item.id }) },
+              { label: 'Delete note', icon: Trash2, danger: true, wait: 'wait.delete', onSelect: () => deleteRow(item, { id: item.id, title: item.title, path: '/smart_notes/' + item.id }) },
             ]}
           />
         )}
@@ -460,7 +557,7 @@ export default function LibraryPage() {
   if (gate === 'waiting' || gate === 'loader') return <LoadingArea phase={gate} label="Loading Library" />;
   return (
     <Reveal phase={gate}>
-    <div className="c-page library">
+    <div className="c-page library" aria-busy={loading || reading > 0 ? 'true' : undefined}>
       <header className="c-page-head">
         <h1 className="c-title">Library</h1>
         <div className="c-row lib-head-actions">
@@ -544,13 +641,8 @@ export default function LibraryPage() {
       </div>
       )}
 
-      {pending && (
-        <div className="c-toast" role="status">
-          <span>Deleted</span>
-          <button type="button" className="c-btn c-btn--quiet" onClick={undo}>Undo</button>
-        </div>
-      )}
-      {!pending && toast && <div className="c-toast" role="status"><span>{toast}</span></div>}
+      {/* A message stacks above the Undo toast and never replaces it (toastStack is the one rule). */}
+      <ToastStack stack={toastStack({ problem, settled, toast, undoPending: Boolean(pending), undoText: pending ? undoLine(pending.title) : '' })} onUndo={undo} />
       {coverFor && (
         <ClassCoverSheet folder={coverFor} titles={classTitles(coverFor.id)} onClose={() => setCoverFor(null)}
           onSaved={folder => { setFolders(current => current.map(item => (item.id === folder.id ? { ...item, ...folder } : item))); setCoverFor(null); setToast('Cover saved'); }} />

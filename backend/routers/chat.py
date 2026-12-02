@@ -282,17 +282,24 @@ def _run_browser_skill(user_id: str, turn: Optional[dict], skill: str, question:
     return ChatResponse(answer=answer, action="browser_command_queued", skill=skill, session=public_tutor_session(row))
 
 
+def _unshared_note(moved) -> str:
+    """The sentence a move adds when the guide stopped being shared with its old class (move_guide's unshared_from)."""
+    old_class = moved.get("unshared_from") if isinstance(moved, dict) else None
+    return f" No longer shared with {old_class}." if isinstance(old_class, str) and old_class.strip() else ""
+
+
 def _organize(material: Material, class_id: Optional[str], authorization: str) -> ChatResponse:
     if not material.owned:
         return ChatResponse(answer="Choose a study guide or note to organize.")
     if not class_id:
         return ChatResponse(answer="Choose the destination class before organizing this material.")
+    moved = None
     if material.guide:
-        guides.move_guide(material.guide["id"], guides.MoveGuideRequest(folder_id=class_id), authorization)
+        moved = guides.move_guide(material.guide["id"], guides.MoveGuideRequest(folder_id=class_id), authorization)
     else:
         smart_notes.update_note(material.note["id"], smart_notes.UpdateNoteRequest(folder_id=class_id), authorization)
     return ChatResponse(
-        answer=f"Moved {(material.source or {}).get('title') or 'the material'} to the selected class.",
+        answer=f"Moved {(material.source or {}).get('title') or 'the material'} to the selected class.{_unshared_note(moved)}",
         action="organized_material",
         source=material.source,
     )
@@ -435,10 +442,11 @@ def _app_action(user_id: str, question: str, material: Material, authorization: 
             return None
         return ChatResponse(answer=f"Opening {link['label']}.", action="navigate", link=link, pane=pane)
     if action == "move":
-        guides.move_guide(guide["id"], guides.MoveGuideRequest(folder_id=folder["id"] if folder else None), authorization)
+        moved = guides.move_guide(guide["id"], guides.MoveGuideRequest(folder_id=folder["id"] if folder else None), authorization)
+        unshared = _unshared_note(moved)
         if not folder:
-            return ChatResponse(answer=f"Took {title(guide)} out of its class.", action="organized_material", link=guide_link(guide))
-        return ChatResponse(answer=f"Moved {title(guide)} to {name(folder)}.", action="organized_material", link=class_link(folder))
+            return ChatResponse(answer=f"Took {title(guide)} out of its class.{unshared}", action="organized_material", link=guide_link(guide))
+        return ChatResponse(answer=f"Moved {title(guide)} to {name(folder)}.{unshared}", action="organized_material", link=class_link(folder))
     if action == "rename_guide" and str(plan.get("title") or "").strip():
         renamed = guides.rename_guide(guide["id"], guides.RenameGuideRequest(title=str(plan["title"])[:500]), authorization)
         return ChatResponse(answer=f"Renamed {title(guide)} to {renamed['title']}.", action="renamed_guide",
