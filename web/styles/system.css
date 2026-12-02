@@ -1008,11 +1008,12 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
       & :is(.c-side-icon, .c-side-search, .c-side-add, .c-side-class, .c-side-chats-icon, .c-side-account):not(.c-side-toggle)[aria-expanded='true'] { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); }
       & :is(.c-side-icon, .c-side-search, .c-side-add, .c-side-class, .c-side-chats-icon, .c-side-account)[aria-current='page'] { background: var(--selected-glass); box-shadow: var(--selected-glass-shadow); color: var(--olive-ink); }
       & :is(.c-side-icon, .c-side-search, .c-side-add, .c-side-class, .c-side-chats-icon, .c-side-account):active { transform: var(--press); }
-      /* A class's initials fill its round button; hovered, a ring of the inner pane, current, a 2px ring of the accent's ink. */
+      /* A class's initials fill its round button; hovered, a 2px hover-edge ring with the glass controls' hover depth;
+         current, a 2px ring of the accent's ink. */
       & .c-side-dot { width: var(--rail-btn); height: var(--rail-btn); margin: 0; display: grid; place-items: center; background: var(--dot-wash, var(--selected-glass)); color: var(--dot, var(--olive-ink)); transition: box-shadow var(--dur) var(--ease); }
       & .c-side-initials { display: block; font: 700 0.8125rem/1 var(--font-sans); letter-spacing: 0.02em; }
       @media (hover: hover) {
-        & .c-side-class:not([aria-current='page']):hover .c-side-dot { box-shadow: var(--glass-inner-shadow), 0 0 0 3px var(--glass-inner); }
+        & .c-side-class:not([aria-current='page']):hover .c-side-dot { box-shadow: var(--glass-control-shadow-hover), 0 0 0 2px var(--hover-edge); }
       }
       & .c-side-class[aria-current='page'] .c-side-dot { box-shadow: var(--selected-glass-shadow), 0 0 0 2px var(--meter-ink); }
     }
@@ -1046,11 +1047,12 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
       & :is(.c-side-icon, .c-side-search, .c-side-add, .c-side-class, .c-side-chats-icon, .c-side-account):not(.c-side-toggle)[aria-expanded='true'] { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); }
       & :is(.c-side-icon, .c-side-search, .c-side-add, .c-side-class, .c-side-chats-icon, .c-side-account)[aria-current='page'] { background: var(--selected-glass); box-shadow: var(--selected-glass-shadow); color: var(--olive-ink); }
       & :is(.c-side-icon, .c-side-search, .c-side-add, .c-side-class, .c-side-chats-icon, .c-side-account):active { transform: var(--press); }
-      /* A class's initials fill its round button; hovered, a ring of the inner pane, current, a 2px ring of the accent's ink. */
+      /* A class's initials fill its round button; hovered, a 2px hover-edge ring with the glass controls' hover depth;
+         current, a 2px ring of the accent's ink. */
       & .c-side-dot { width: var(--rail-btn); height: var(--rail-btn); margin: 0; display: grid; place-items: center; background: var(--dot-wash, var(--selected-glass)); color: var(--dot, var(--olive-ink)); transition: box-shadow var(--dur) var(--ease); }
       & .c-side-initials { display: block; font: 700 0.8125rem/1 var(--font-sans); letter-spacing: 0.02em; }
       @media (hover: hover) {
-        & .c-side-class:not([aria-current='page']):hover .c-side-dot { box-shadow: var(--glass-inner-shadow), 0 0 0 3px var(--glass-inner); }
+        & .c-side-class:not([aria-current='page']):hover .c-side-dot { box-shadow: var(--glass-control-shadow-hover), 0 0 0 2px var(--hover-edge); }
       }
       & .c-side-class[aria-current='page'] .c-side-dot { box-shadow: var(--selected-glass-shadow), 0 0 0 2px var(--meter-ink); }
     }
