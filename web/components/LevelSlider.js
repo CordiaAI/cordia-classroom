@@ -140,7 +140,7 @@ export default function LevelSlider({
         .c-slider-lens {
           position: relative; width: var(--slider-lens); height: var(--slider-lens); border-radius: 50%;
           background: var(--slider-lens-fill); -webkit-backdrop-filter: var(--slider-lens-blur); backdrop-filter: var(--slider-lens-blur);
-          box-shadow: var(--slider-lens-shadow);
+          box-shadow: inset 0 0 0 1px var(--slider-lens-edge), var(--slider-lens-shadow);
           transition: transform var(--dur) var(--ease);
         }
         .c-slider-lens::after { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; background: var(--glass-rim); -webkit-mask: var(--glass-rim-mask-webkit); -webkit-mask-composite: xor; mask: var(--glass-rim-mask); pointer-events: none; }

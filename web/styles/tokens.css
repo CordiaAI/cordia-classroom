@@ -254,6 +254,7 @@
   --slider-lens-fill: var(--glass-sheen), var(--glass-fill-strong);
   --slider-lens-blur: var(--glass-blur);
   --slider-lens-shadow: var(--glass-shadow-edge), 0 2px 6px rgba(16, 24, 16, 0.16), 0 8px 16px -8px rgba(34, 48, 30, 0.36);
+  --slider-lens-edge: rgba(23, 27, 24, 0.42);   /* the lens's own edge: 3:1 on the sheet at every level, even when the lens is clear */
   /* Tinted glass (V5 Part D; glass.css): every filled button (primary, Send, Done, Save, Start, New chat, exam chips)
      is a translucent wash of the deep accent over the page, with the glass sheen on its top half, a soft rim and a
      white label. Its middle, where the label sits, is --tint-glass-a opaque: the least at which white reads 4.5:1 with
@@ -580,13 +581,14 @@
   --olive-glass-shadow-hover: var(--olive-glass-shadow), 0 0 0 4px rgba(var(--accent-tint-rgb), 0.14), 0 12px 26px -8px rgba(0, 0, 0, 0.65);
   --selected-glass: linear-gradient(rgba(var(--accent-tint-rgb), 0.12), rgba(var(--accent-tint-rgb), 0.12)), rgba(42, 46, 51, 0.84);
   --selected-glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 0.5px rgba(0, 0, 0, 0.35), 0 4px 12px -6px rgba(0, 0, 0, 0.45);
-  --current-fill: linear-gradient(rgba(var(--accent-tint-rgb), 0.12), rgba(var(--accent-tint-rgb), 0.12)), rgba(74, 79, 87, 0.92);
+  --current-fill: linear-gradient(rgba(var(--accent-tint-rgb), 0.12), rgba(var(--accent-tint-rgb), 0.12)), rgba(66, 71, 78, 0.92);
   --current-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 58%);
   --current-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 0 0 0.5px rgba(0, 0, 0, 0.40), 0 8px 18px -10px rgba(0, 0, 0, 0.70), 0 1px 2px rgba(0, 0, 0, 0.30);
   --slider-track-glass: linear-gradient(90deg, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0.12) 50%, rgba(255, 255, 255, 0.03));
   --slider-fill: rgba(var(--accent-tint-rgb), 0.55);
   --slider-tick: rgba(255, 255, 255, 0.34);
   --slider-lens-shadow: var(--glass-shadow-edge), 0 2px 6px rgba(0, 0, 0, 0.40), 0 8px 16px -8px rgba(0, 0, 0, 0.60);
+  --slider-lens-edge: rgba(255, 255, 255, 0.58);
   /* Tinted glass, dark: the accent's own fill (white reads 4.5:1 on it, and every dark backdrop is darker than the
      glass would need), dense enough to stand out as the action on dark glass. */
   --tint-glass-rgb: var(--accent-rgb);
