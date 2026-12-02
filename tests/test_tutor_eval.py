@@ -198,7 +198,8 @@ class ScriptTests(unittest.TestCase):
         for group in GROUPS:
             self.assertIn(group, done.stdout)
         # The judge's model, calls and cost, and the claims check's added cost a turn and a run (final round).
-        self.assertRegex(done.stdout, r"Judge: claude-sonnet-5-5 \(Claude Sonnet 5\.5, eval only\), 90 calls: its self-test of 20 replies first")
+        self.assertRegex(done.stdout, r"Judge: claude-sonnet-5-5 \(Claude Sonnet 5\.5, eval only\), 92 calls: its self-test of 22 replies first")
+        self.assertRegex(done.stdout, r"Estimated total: about \$[\d.]+ \(Tutor \$[\d.]+ \+ judge \$[\d.]+\)")
         self.assertRegex(done.stdout, r"Claims checks after Tutor replies .*: \d+ in this plan's 445 turns, before this round \d+; "
                                       r"\d+ more, [\d.]+ more a turn, .* \$[\d.]+ more a turn; \$[\d.]+ more for the whole run")
         self.assertIn("--estimate: nothing was called.", done.stdout)
