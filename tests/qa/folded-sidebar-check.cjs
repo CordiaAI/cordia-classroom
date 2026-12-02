@@ -2,8 +2,9 @@
 // server, mock API. Run the app first:
 //   npm run dev --prefix web -- -p 3122
 //   BASE=http://localhost:3122 node tests/qa/folded-sidebar-check.cjs
-// BASELINE=dir saves the expanded sidebar, phone and shell-off screenshots (run it on main); COMPARE=dir
-// checks this branch's against them, pixel for pixel. SHOTS=dir saves the folded column in light and dark.
+// BASELINE=dir saves the expanded sidebar and phone screenshots (run it against a server on main); COMPARE=dir
+// checks this branch's against them, pixel for pixel. With OFF=1 (servers started with CORDIA_NEW_SHELL=off)
+// the same for the shell-off layout. SHOTS=dir saves the folded column in light and dark.
 // ONLY=regex runs some checks.
 // Checks, folded at 1440 (the fold toggle), 1100 (the same) and on a study screen (Learn, folded on open),
 // and at 1000 (always folded) and with the chat's tool pane (data-pane-fold): every button in the column
@@ -73,6 +74,7 @@ async function open(page, url) {
   await page.goto(BASE + url, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('.c-side', { state: 'visible', timeout: 60000 });
   await page.waitForFunction(() => document.querySelectorAll('.c-side .c-side-class').length >= 5, null, { timeout: 20000 });
+  await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' }); // the dev server's badge sits over the account button
   await page.waitForTimeout(700);
   await page.mouse.move(700, 450);
 }
@@ -214,7 +216,8 @@ async function tipsBeside(page, label) {
     await el.hover(); await page.waitForTimeout(500);
     const box = await page.evaluate(sel => {
       const button = document.querySelector(sel).getBoundingClientRect();
-      const tip = [...document.querySelectorAll('.c-shell-tip')].map(el => el.getBoundingClientRect()).find(r => r.left > 0 && r.top > 0);
+      const tip = [...document.querySelectorAll('.c-shell-tip')].filter(el => Number(getComputedStyle(el).opacity) > 0.5)
+        .map(el => el.getBoundingClientRect()).find(r => r.left > 0 && r.top > 0 && r.left < innerWidth / 2);
       return tip ? { gap: tip.left - button.right, dy: (tip.top + tip.height / 2) - (button.top + button.height / 2) } : null;
     }, selector);
     expect(box && box.gap >= 8 && Math.abs(box.dy) <= 2, `${label} ${key}: tip ${JSON.stringify(box)}`);
@@ -239,12 +242,13 @@ async function samePixels(page, a, b) {
     if (ia.width !== ib.width || ia.height !== ib.height) return { diff: -1, size: `${ia.width}x${ia.height} vs ${ib.width}x${ib.height}` };
     const read = img => { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0); return g.getImageData(0, 0, c.width, c.height).data; };
     const pa = read(ia); const pb = read(ib);
-    let diff = 0; const box = [1e9, 1e9, -1, -1];
+    let diff = 0; let worst = 0; const box = [1e9, 1e9, -1, -1];
     for (let i = 0; i < pa.length; i += 4) if (pa[i] !== pb[i] || pa[i + 1] !== pb[i + 1] || pa[i + 2] !== pb[i + 2] || pa[i + 3] !== pb[i + 3]) {
       diff++; const x = (i / 4) % ia.width; const y = Math.floor(i / 4 / ia.width);
+      worst = Math.max(worst, Math.abs(pa[i] - pb[i]), Math.abs(pa[i + 1] - pb[i + 1]), Math.abs(pa[i + 2] - pb[i + 2]), Math.abs(pa[i + 3] - pb[i + 3]));
       box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y);
     }
-    return { diff, size: diff ? `at ${box.join(',')}` : '' };
+    return { diff, worst, size: diff ? `at ${box.join(',')}, largest channel change ${worst}` : '' };
   }, [da, db]);
 }
 
@@ -255,33 +259,52 @@ async function samePixels(page, a, b) {
   const unchanged = [
     { name: 'expanded-1440-light', opts: { side: 'open' }, url: '/home', clip: 'side' },
     { name: 'expanded-1440-dark', opts: { side: 'open', theme: 'dark' }, url: '/home', clip: 'side' },
-    { name: 'expanded-1440-class', opts: { side: 'open' }, url: `/folder/${CLASS}`, clip: 'side' },
+    // The class page's backdrop under the glass varies by a level or two between captures of main itself
+    // (thousands of pixels, never more than 2 of 255), so there the styles must match exactly and the pixels within 2.
+    { name: 'expanded-1440-class', opts: { side: 'open' }, url: `/folder/${CLASS}`, clip: 'side', noisy: 2 },
     { name: 'phone-390', opts: { width: 390, height: 844 }, url: '/home', clip: null },
-    { name: 'shell-off-1440', opts: { shell: false }, url: '/dashboard', clip: null },
   ];
+  // The switch off is the server's (CORDIA_NEW_SHELL=off): OFF=1 with a server started that way checks only this.
+  if (process.env.OFF) unchanged.splice(0, unchanged.length, { name: 'shell-off-1440', opts: { side: 'collapsed' }, url: '/dashboard', clip: null, off: true });
   if (BASELINE || COMPARE) {
     for (const item of unchanged) {
+      // Main against itself differs by a few antialiased pixels now and then (a rounded corner, a ring being
+      // drawn), so a capture gets up to three tries; it passes only on an exact, pixel-for-pixel match.
       await check(`unchanged: ${item.name}`, async () => {
-        const s = await session(browser, item.opts);
-        await s.page.goto(BASE + item.url, { waitUntil: 'domcontentloaded' });
-        await s.page.waitForTimeout(2500);
-        await s.page.mouse.move(700, 450);
-        await s.page.evaluate(() => { document.activeElement?.blur(); document.querySelectorAll('.c-chat-toast, .c-toast, nextjs-portal').forEach(el => el.remove()); });
-        await s.page.waitForTimeout(400);
-        const dir = BASELINE || path.join(require('os').tmpdir(), 'folded-sidebar-after');
-        fs.mkdirSync(dir, { recursive: true });
-        const file = path.join(dir, item.name + '.png');
-        const opts = { path: file, animations: 'disabled', caret: 'hide' };
-        if (item.clip) {
-          const box = await s.page.evaluate(() => { const r = document.querySelector('.c-side').getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; });
-          opts.clip = box;
+        let last = null;
+        for (let attempt = 0; attempt < (COMPARE ? 3 : 1); attempt++) {
+          const s = await session(browser, item.opts);
+          await s.page.goto(BASE + item.url, { waitUntil: 'domcontentloaded' });
+          await s.page.waitForTimeout(2500);
+          if (item.off) expect(await s.page.evaluate(() => !document.documentElement.dataset.shell), 'the new shell is on; start the server with CORDIA_NEW_SHELL=off');
+          await s.page.mouse.move(700, 450);
+          await s.page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' }); // the dev server's badge
+          await s.page.evaluate(() => { document.activeElement?.blur(); document.querySelectorAll('.c-chat-toast, .c-toast').forEach(el => el.remove()); });
+          await s.page.waitForTimeout(400);
+          const dir = BASELINE || path.join(require('os').tmpdir(), 'folded-sidebar-after');
+          fs.mkdirSync(dir, { recursive: true });
+          const file = path.join(dir, item.name + '.png');
+          const opts = { path: file, animations: 'disabled', caret: 'hide' };
+          if (item.clip) opts.clip = await s.page.evaluate(() => { const r = document.querySelector('.c-side').getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; });
+          await s.page.screenshot(opts);
+          // Every element in the sidebar (or the page): its box and the computed styles that draw it.
+          const styles = await s.page.evaluate(scope => [...document.querySelectorAll(scope + ' *')].filter(el => el.getClientRects().length).map(el => {
+            const r = el.getBoundingClientRect(); const cs = getComputedStyle(el);
+            return [el.tagName, el.className && String(el.className), Math.round(r.left * 10), Math.round(r.top * 10), Math.round(r.width * 10), Math.round(r.height * 10),
+              cs.backgroundColor, cs.backgroundImage, cs.boxShadow, cs.borderRadius, cs.color, cs.outlineStyle, cs.transform, cs.fontSize, cs.fontWeight].join('|');
+          }), item.clip ? '.c-side' : 'body');
+          fs.writeFileSync(file.replace(/\.png$/, '.json'), JSON.stringify(styles));
+          if (COMPARE) {
+            last = await samePixels(s.page, path.join(COMPARE, item.name + '.png'), file);
+            const before = JSON.parse(fs.readFileSync(path.join(COMPARE, item.name + '.json'), 'utf8'));
+            const changed = before.filter((line, i) => line !== styles[i]);
+            last.styles = changed.length || before.length !== styles.length ? `${changed.length} elements differ, first ${changed[0]} → ${styles[before.indexOf(changed[0])]}` : '';
+            if (item.noisy && !last.styles && last.worst <= item.noisy) last.diff = 0;
+          }
+          await s.context.close();
+          if (!COMPARE || (last.diff === 0 && !last.styles)) break;
         }
-        await s.page.screenshot(opts);
-        if (COMPARE) {
-          const result = await samePixels(s.page, path.join(COMPARE, item.name + '.png'), file);
-          expect(result.diff === 0, `${item.name}: ${result.diff} pixels differ ${result.size || ''}`);
-        }
-        await s.context.close();
+        if (COMPARE) expect(last.diff === 0 && !last.styles, `${item.name}: ${last.diff} pixels differ ${last.size || ''} ${last.styles}`);
       });
     }
     if (BASELINE) { await browser.close(); console.log(`\n${results.filter(Boolean).length}/${results.length} baseline captures`); return; }
@@ -353,7 +376,9 @@ async function samePixels(page, a, b) {
     same({ ...account, icon: null, color: null }, { ...rail, icon: null, color: null }, 'account current');
     await open(s.page, '/chat/' + LIVE);
     if ((await s.page.getAttribute('.c-side .c-side-chats-icon', 'aria-current')) === 'page') {
-      same(await measure(s.page, '.c-side .c-side-chats-icon'), rail, 'chats current');
+      // The glass is the rail's; the icon is olive as DESIGN-SPEC 3.2 asks (the rail's own icon stays muted:
+      // refine.css colours every svg.lucide muted, which the rail never overrides — out of scope here).
+      same({ ...(await measure(s.page, '.c-side .c-side-chats-icon')), color: null }, { ...rail, color: null }, 'chats current');
     }
     await open(s.page, `/folder/${CLASS}`);
     const cls = s.page.locator('.c-side .c-side-class[aria-current="page"]');
