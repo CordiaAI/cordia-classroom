@@ -266,6 +266,8 @@ async function main() {
       await rowMove(page, state.guides[1].title, 'FILM 201');
       // Nothing hides anything: the line, the message and the chat's Undo, together.
       await linesInclude(page, [['note', 'Supply chains deleted'], ['note', 'Moved to FILM 201 Cinema'], ['undo', chatUndo]]);
+      // Measured once the new line has risen in and the others have glided up to make room for it.
+      await page.waitForFunction(() => [...document.querySelectorAll('.c-toast-host > .c-toast')].every(item => !item.getAnimations().some(animation => animation.playState === 'running')), null, { timeout: 4000 });
       const boxes = await page.evaluate(() => ({
         hosts: document.querySelectorAll('.c-toast-host').length,
         loose: document.querySelectorAll('.c-toast:not(.c-toast-host > .c-toast)').length,

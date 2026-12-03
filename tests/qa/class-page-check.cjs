@@ -643,17 +643,31 @@ async function shot(page, name) {
     return box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && style.opacity !== '0' && box.bottom <= innerHeight && box.top >= 0
       && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === button;
   });
-  // Undo on screen and on top every 200ms from `startedAt` to 5s after it.
+  // Undo on screen and on top in every frame from the delete (`startedAt`, the page's own clock) to 5s after it.
+  // Timestamps are taken in the page (F3 r4, L1): a slow test process can't stretch the gaps or the window.
+  const pageNow = page => page.evaluate(() => performance.now());
   async function undoStaysUp(page, startedAt) {
-    // Coverage is proved by the gaps between samples and the last one's time, not by a count.
-    const times = [];
-    while (Date.now() - startedAt < 5000) {
-      expect(await undoVisible(page), `Undo was not visible ${Date.now() - startedAt}ms after the delete (stack: ${JSON.stringify(await stackOf(page))})`);
-      times.push(Date.now() - startedAt);
-      await page.waitForTimeout(200);
-    }
-    const gaps = times.slice(1).map((time, index) => time - times[index]);
-    expect(times.at(-1) >= 4700 && Math.max(...gaps) <= 600, `samples at ${JSON.stringify(times)}`);
+    const samples = await page.evaluate(from => new Promise(resolve => {
+      const out = [];
+      const tick = () => {
+        const button = document.querySelector('.c-toast-host [data-toast="undo"]:not([data-leaving]) button');
+        let shown = false;
+        if (button) {
+          const box = button.getBoundingClientRect();
+          const style = getComputedStyle(button);
+          shown = box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && style.opacity !== '0' && box.bottom <= innerHeight && box.top >= 0
+            && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === button;
+        }
+        const at = performance.now() - from;
+        out.push({ at: Math.round(at), shown });
+        if (at < 5000) requestAnimationFrame(tick); else resolve(out);
+      };
+      requestAnimationFrame(tick);
+    }), startedAt);
+    const hidden = samples.filter(sample => !sample.shown);
+    expect(!hidden.length, `Undo was not visible at ${JSON.stringify(hidden.slice(0, 5).map(sample => sample.at))}ms after the delete`);
+    const gaps = samples.slice(1).map((sample, index) => sample.at - samples[index].at);
+    expect(samples.at(-1).at >= 5000 && Math.max(...gaps) <= 250, `frames at ${JSON.stringify(samples.filter((sample, index) => index === 0 || gaps[index - 1] > 250).map(sample => sample.at))}`);
   }
   const MOVE_FAILED = "That guide wasn't moved: Classroom ran into a problem. Try again.";
   const DELETE_FAILED = "That guide wasn't deleted: Classroom ran into a problem. Try again.";
@@ -663,7 +677,7 @@ async function shot(page, name) {
     state.failRoute = (method, p) => (method === 'PATCH' && /\/move$/.test(p) ? { status: 503, json: { detail: 'upstream connect error' } } : undefined);
     await open(page, CALC);
     await choose(page, 'guide:' + GUIDE, 'Delete');
-    const startedAt = Date.now();
+    const startedAt = await pageNow(page);
     await page.waitForSelector(UNDO);
     await choose(page, 'guide:' + OTHER, 'Move to class', 'Composition I');
     await page.getByText(MOVE_FAILED).waitFor({ timeout: 4000 });
@@ -692,7 +706,7 @@ async function shot(page, name) {
     await page.waitForSelector(`[data-row="guide:${GUIDE}"]`, { timeout: 5000 });
     await page.waitForTimeout(800);
     await choose(page, 'guide:' + OTHER, 'Delete');
-    const startedAt = Date.now();
+    const startedAt = await pageNow(page);
     await page.waitForSelector(UNDO, { timeout: 500 });
     const stack = await stackOf(page);
     // The first delete failed, so nothing became final: the failure sits above the second's named Undo.
@@ -708,15 +722,22 @@ async function shot(page, name) {
     await open(page, CALC);
     await choose(page, 'guide:' + GUIDE, 'Delete');
     await stackIs(page, [['undo', `${MAXMIN} deleted`]]);
+    // In the page, every frame: is the became-final line (a note, not A's own Undo) there?
+    await page.evaluate(text => {
+      window.__line = []; window.__lineOn = true;
+      const tick = () => { if (!window.__lineOn) return; window.__line.push({ at: performance.now(), on: [...document.querySelectorAll('.c-toast-host > .c-toast[data-toast="note"]:not([data-leaving])')].some(item => item.querySelector('span')?.textContent.trim() === text) }); requestAnimationFrame(tick); };
+      requestAnimationFrame(tick);
+    }, `${MAXMIN} deleted`);
     await choose(page, 'guide:' + OTHER, 'Delete');
     await stackIs(page, [['note', `${MAXMIN} deleted`], ['undo', `${RATES} deleted`]]);
-    const lineAt = Date.now();
     expect(state.calls.includes(`DELETE /guides/${GUIDE}`), 'the first delete was not sent when the second took the Undo');
     await page.waitForTimeout(600); // the toasts' rise ends before the shot
     await shot(page, 'undo-rule-two-deletes-1440-light');
-    // The "became final" line stays at least 4 seconds.
-    await page.waitForTimeout(Math.max(0, 3800 - (Date.now() - lineAt)));
-    expect((await kinds(page))[0]?.[1] === `${MAXMIN} deleted`, 'the line went before 4s: ' + JSON.stringify(await kinds(page)));
+    // The "became final" line stays at least 4 seconds, by the page's clock: on in every frame from its first.
+    await page.waitForFunction(() => { const first = window.__line.find(sample => sample.on); return first && window.__line.at(-1).at > first.at + 4000; }, null, { timeout: 9000 });
+    const line = await page.evaluate(() => { window.__lineOn = false; const from = window.__line.findIndex(sample => sample.on); return window.__line.slice(from).filter(sample => sample.at <= window.__line[from].at + 3950).map(sample => ({ at: Math.round(sample.at - window.__line[from].at), on: sample.on })); });
+    const off = line.filter(sample => !sample.on);
+    expect(!off.length, `the line went before 4s, at ${JSON.stringify(off.slice(0, 3).map(sample => sample.at))}ms`);
     await page.click(UNDO);
     await page.waitForSelector(`[data-row="guide:${OTHER}"]`, { timeout: 3000 });
     expect(!(await rowKeys(page)).includes('guide:' + GUIDE), 'the first guide came back');
@@ -819,12 +840,12 @@ async function shot(page, name) {
     await stackIs(page, [['undo', `${MAXMIN} deleted`]]);
     await startRecorder(page);
     await choose(page, 'guide:' + OTHER, 'Delete');
-    const deletedAt = Date.now(); // B's Undo window (6s) starts here
+    const deletedAt = await pageNow(page); // B's Undo window (6s) starts here, by the page's clock
     await choose(page, 'guide:' + CURVE, 'Move to class', 'Composition I');
     await stackIs(page, [['problem', MOVE_FAILED], ['note', `${MAXMIN} deleted`], ['undo', `${RATES} deleted`]]);
     await shot(page, 'final-three-lines-1440-light');
     // Sample to 5.2s after B's delete, then press Undo inside its window.
-    await page.waitForTimeout(Math.max(0, 5200 - (Date.now() - deletedAt)));
+    await page.waitForFunction(at => performance.now() > at + 5200, deletedAt, { timeout: 9000 });
     const samples = await stopRecorder(page);
     const brief = JSON.stringify(samples.map(sample => [sample.at, sample.lines.map(([kind, text]) => `${kind}:${text}`).join(' + '), sample.undo ? 'U' : '-']));
     expect(samples.every(sample => sample.undo), 'Undo was hidden: ' + brief);
