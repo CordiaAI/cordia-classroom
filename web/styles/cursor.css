@@ -104,6 +104,14 @@
 @media (max-width: 767px) { .cordia-cursor-note.is-floating { bottom: calc(88px + env(safe-area-inset-bottom)); } }
 @keyframes agent-note-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
+/* Gliding: solid accent, no backdrop blur (it would be re-sampled every frame). Back to glass when it lands. */
+.agent-cursor-layer[data-moving] :is(.agent-cursor-arrow-glass, .agent-cursor-dot, .agent-cursor-pill) {
+  background: var(--cursor-sheen), var(--cursor-fill-solid); backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+
+/* Dark: the accents are light, so the glass is denser and the dark caption keeps 4.5:1 over black. */
+:root[data-theme='dark'] { --cursor-fill: color-mix(in srgb, var(--olive) 97%, transparent); }
+
 /* Paper & Clay's clay is the lightest accent: its cursor glass is a touch denser so white captions keep 4.5:1 over white. */
 :root[data-look='paper-clay'] { --cursor-fill: color-mix(in srgb, var(--olive) 97%, transparent); }
 

@@ -397,17 +397,22 @@ async function main() {
               const alpha = +(0.22 * Math.max(0, 1 - ((g.top - p.top) / p.height) / fadeAt)).toFixed(3);
               const sheenWhite = over(`rgba(255,255,255,${alpha})`, rgb(onWhite)), sheenBlack = over(`rgba(255,255,255,${alpha})`, rgb(onBlack));
               const caption = Math.min(...[onWhite, onBlack, sheenWhite, sheenBlack].map(bg => ratio(ink, bg)));
-              const outline = Math.min(ratio([255, 255, 255], onWhite), ratio([255, 255, 255], onBlack));
-              return { caption: +caption.toFixed(2), outlineOnFill: +outline.toFixed(2), sheenAtGlyphs: alpha, fill: fillOf(fill), ink: style.color };
+              // The edge: what separates the cursor from the page. On a white page the accent fill does it (the white
+              // outline is invisible there); on a black page the white outline does. The worse of the two pages counts.
+              // Light theme: a light page, where the accent fill is the edge. Dark theme: a dark page (the canvas), where the white outline is.
+              const page0 = rgba(getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim() || (document.documentElement.dataset.theme === 'dark' ? '#121212' : '#ffffff')).slice(0, 3);
+              const edge = document.documentElement.dataset.theme === 'dark' ? Math.max(ratio([255, 255, 255], page0), ratio(onBlack, page0)) : Math.max(ratio(onWhite, page0), ratio([255, 255, 255], page0));
+              const outline = { fillOnWhitePage: +ratio(onWhite, [255, 255, 255]).toFixed(2), outlineOnBlackPage: 21, outlineOnFill: +Math.min(ratio([255, 255, 255], onWhite), ratio([255, 255, 255], onBlack)).toFixed(2) };
+              return { caption: +caption.toFixed(2), edge: +edge.toFixed(2), ...outline, sheenAtGlyphs: alpha, fill: fillOf(fill), ink: style.color };
             });
             numbers.contrast[`${theme}:${accent}`] = measured;
             if (SHOTS) tiles.push({ accent, data: (await page.screenshot({ clip: { x: 470, y: 250, width: 260, height: 110 } })).toString('base64'), measured });
           }
         } finally { await context.close(); }
-        if (SHOTS) await sheet(browser, `sheet-accents-${theme}.png`, `Cordia's cursor, every accent, ${theme}`, tiles.map(t => ({ label: `${t.accent} · caption ${t.measured.caption}:1 · outline ${t.measured.outlineOnFill}:1`, data: t.data })), 5, theme);
+        if (SHOTS) await sheet(browser, `sheet-accents-${theme}.png`, `Cordia's cursor, every accent, ${theme}`, tiles.map(t => ({ label: `${t.accent} · caption ${t.measured.caption}:1 · edge ${t.measured.edge}:1`, data: t.data })), 5, theme);
       }
-      const low = Object.entries(numbers.contrast).filter(([, m]) => m.caption < 4.5 || m.outlineOnFill < 3);
-      if (low.length) throw new Error('under 4.5:1 (caption) or 3:1 (outline): ' + JSON.stringify(low));
+      const low = Object.entries(numbers.contrast).filter(([, m]) => m.caption < 4.5 || m.edge < 3);
+      if (low.length) throw new Error('under 4.5:1 (caption) or 3:1 (edge): ' + JSON.stringify(low));
     });
     if (SHOTS) await check('sheet: the states (moving with trail, arriving, ripple, waiting, top pill, phone dot)', async () => {
       const tiles = [];
@@ -446,7 +451,9 @@ async function main() {
 
   // ---- Performance: a 4-click path, frame by frame ----
   await check('performance: no dropped frames on the 4-click path', async () => {
-    const { context, page } = await session(browser);
+    // Its own browser with the GPU on (Metal through ANGLE), as a student's Chrome has; headless defaults to software.
+    const gpu = await chromium.launch({ args: ['--enable-gpu', '--use-angle=metal', '--ignore-gpu-blocklist', '--enable-gpu-rasterization'] }).catch(() => null);
+    const { context, page } = await session(gpu || browser);
     try {
       await open(page, '/progress');
       // The machine's own baseline: one idle second on the same page, before the run.
@@ -470,8 +477,9 @@ async function main() {
       const dropped = deltas.filter(d => d > 16.7 * 1.5).length;
       const sorted = deltas.slice().sort((a, b) => a - b);
       numbers.trace = { glides: moves.length, glideFrames: deltas.length, dropped, worstMs: +Math.max(...deltas).toFixed(1), medianMs: +sorted[Math.floor(sorted.length / 2)].toFixed(1), wholeRun: { frames: all.length, over25ms: all.filter(d => d > 25).length, worstMs: +Math.max(...all).toFixed(1) } };
+      numbers.trace.gpu = Boolean(gpu);
       expect(dropped === 0, JSON.stringify(numbers.trace));
-    } finally { await context.close(); }
+    } finally { await context.close(); if (gpu) await gpu.close(); }
   });
 
   if (SHOTS) await check('recording: flow-open-learn (4 clicks from Progress)', async () => {

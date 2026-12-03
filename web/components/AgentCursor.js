@@ -104,9 +104,12 @@ export default function AgentCursor() {
       return new Promise(resolve => {
         const start = performance.now();
         let done = false;
+        // While it glides the glass is solid accent (no backdrop blur to redraw every frame); at rest it is glass again.
+        layerRef.current?.setAttribute('data-moving', '');
         const finish = () => {
           if (done) return;
           done = true; cancelAnimationFrame(frame); cancelMove = null;
+          layerRef.current?.removeAttribute('data-moving');
           // Each glide is a performance measure, so a trace can read its frames (tests/qa/cursor-check.cjs).
           try { performance.measure('cordia-cursor-move', { start }); } catch { /* old browsers */ }
           resolve();
