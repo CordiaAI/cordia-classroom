@@ -873,7 +873,8 @@ export default function LearnPage() {
         .learn-shell-dots { display: flex; gap: 6px; }
         .learn-shell-pip { width: 10px; height: 10px; border-radius: var(--r-pill); background: var(--ring-track); }
         .learn-shell-pip.is-done { background: var(--olive); }
-        .learn-shell-pip.is-current { background: var(--surface-raised); box-shadow: 0 0 0 2px var(--olive-ink); }
+        /* The current question is told by shape, not a ring: its pip stretches to a short accent bar (like a page control). */
+        .learn-shell-pip.is-current { width: 22px; background: var(--current-mark); }
         .learn-round { display: grid; gap: 20px; }
         /* In the shell the card and its line sit in the middle of the space, and Ask the Tutor at the bottom right
            (screens/4-learn-in-shell.html). */

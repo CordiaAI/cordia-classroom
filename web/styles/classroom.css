@@ -288,7 +288,6 @@ button:not(:disabled):active, .btn:not(:disabled):active { transform: var(--pres
 .document-body { display: grid; grid-template-columns: 82px minmax(0,1fr); gap: 12px; flex: 1; min-height: 0; }
 .document-thumbnails { display: flex; flex-direction: column; gap: 12px; overflow-y: auto; padding: 3px; }
 .document-thumbnails > button { position: relative; padding: 5px 5px 5px 15px; min-height: 98px; border: 1px solid transparent; border-radius:12px; background: transparent; color: var(--text-secondary); cursor: pointer; }
-.document-thumbnails > button.active { border-color: var(--olive); box-shadow: 0 0 0 2px var(--accent-glow); }
 .thumbnail-number { position: absolute; top: 8px; left: 4px; font-size: 0.8125rem; }
 .thumbnail-paper { display: block; aspect-ratio: .7; padding: 6px; background: var(--reading-surface); color: var(--ink); text-align: left; font:500 0.8125rem/1.15 var(--font-display); overflow: hidden; box-shadow: var(--shadow-sm); }
 .thumbnail-paper strong { font-size: 0.8125rem; display: block; margin-bottom: 5px; }
@@ -484,7 +483,7 @@ button:not(:disabled):active, .btn:not(:disabled):active { transform: var(--pres
 .tutor-select-option { position: relative; display: flex; flex-direction: column; align-items: flex-start; flex-shrink: 0; gap: 3px; min-height: 44px; padding: 11px 30px 11px 12px; border: 1px solid var(--line); border-radius: var(--r-input); background: var(--surface); color: var(--ink); text-align: left; font:600 0.8125rem/1.5 var(--font-sans); cursor: pointer; animation: tutor-option-fall 380ms var(--option-delay, 0ms) both; }
 .tutor-select-option > span { overflow-wrap: anywhere; }
 .tutor-select-option small { font:600 0.8125rem/1.5 var(--font-sans); color: var(--text-secondary); }
-.tutor-select-option[aria-selected='true'] { background: var(--accent-glow); border-color: var(--olive); }
+/* The chosen option is lit (glass.css, "Where you are, on glass"). */
 @media (hover: hover) { .tutor-select-option:hover:not([aria-selected='true']) { background: var(--lift-pane); box-shadow: var(--lift-shadow); } }
 .tutor-select-option:focus-visible { outline-offset: -3px; }
 .tutor-select-option:disabled { opacity: .5; cursor: default; }
@@ -514,7 +513,6 @@ button:not(:disabled):active, .btn:not(:disabled):active { transform: var(--pres
 .setup-wizard :is(.setup-wizard-skip,.setup-wizard-back) { padding: 10px 0; color: var(--text-secondary); }
 .setup-wizard .learning-style-options { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; margin: 24px 0 0; }
 .setup-wizard .learning-style-option { padding: 20px; border: 1px solid var(--line); background: var(--reading-surface); box-shadow: var(--shadow-sm); border-radius: var(--r-card); transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease), border-color var(--dur) var(--ease); }
-.setup-wizard .learning-style-option.selected { border-color: var(--state-select-edge); background: var(--state-select-fill); box-shadow: var(--shadow-sm); }
 .setup-wizard .learning-style-option strong { font-weight:600; }
 .setup-wizard .learning-style-option:last-child { grid-column: 1 / -1; }
 .setup-wizard .style-example { background: var(--sand); margin: 8px 0; }

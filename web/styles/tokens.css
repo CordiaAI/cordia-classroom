@@ -218,7 +218,55 @@
   /* Selected items (the current place, a pressed chip, the chosen segment): olive tint over raised glass. */
   --selected-glass: linear-gradient(rgba(var(--accent-rgb), 0.13), rgba(var(--accent-rgb), 0.13)), rgba(250, 251, 249, 0.74);
   --selected-glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 0 0 0.5px rgba(23, 27, 24, 0.07), 0 4px 12px -6px rgba(34, 48, 30, 0.25);
-  --selected-glass-ring: 0 0 0 0.5px rgba(var(--accent-rgb), 0.35);
+  /* Selection draws no ring (V5 Part A): kept as a name so the shadows that list it resolve, but it paints nothing. */
+  --selected-glass-ring: 0 0 0 0 rgba(0, 0, 0, 0);
+  /* Where you are, on glass (V5 Part A): the current item is LIT, never outlined. It rises toward the light:
+     the selected-glass fill with a stronger top sheen and a bright top edge, a soft lift in its shadow and 1px up;
+     its label goes to the accent ink at a heavier weight; one short accent bar on its leading edge carries the
+     state for anyone who can't see the tint (3:1 or better on the lit fill, tests/accent-contrast.test.mjs).
+     Drawn by one layer (glass.css) that fades in, so the change from one item to the next animates. */
+  --current-fill: linear-gradient(rgba(var(--accent-rgb), 0.08), rgba(var(--accent-rgb), 0.08)), rgba(255, 255, 255, 0.90);  /* brighter than any resting pane */
+  --current-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0) 58%);
+  --current-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 0 0 0.5px rgba(23, 27, 24, 0.06), 0 8px 18px -10px rgba(34, 48, 30, 0.42), 0 1px 2px rgba(16, 24, 16, 0.06);
+  --current-mark: var(--olive-ink);
+  --current-ink: var(--olive-ink);
+  --current-weight: 700;
+  --current-lift: translateY(-1px);
+  --current-mark-at: left 5px center;      /* the bar on the leading edge; small square cells put it under the label */
+  --current-mark-size: 3px 16px;
+  /* Make it yours' sliders (components/LevelSlider.js; V5 Parts B and E): a sunken track, an accent fill up to the
+     thumb (Text size), ticks at each step, and a thumb that is a small lens of the current glass, so it shows the
+     level the Glass slider is at. The Glass track runs from dense (Solid, left) to clear (right). */
+  --slider-track-h: 6px;
+  --slider-track: var(--seg-track);
+  --slider-track-glass: linear-gradient(90deg, rgba(23, 27, 24, 0.34), rgba(23, 27, 24, 0.12) 50%, rgba(23, 27, 24, 0.03));
+  --slider-fill: rgba(var(--accent-rgb), 0.55);
+  --slider-tick: rgba(23, 27, 24, 0.30);
+  --slider-tick-w: 2px; --slider-tick-h: 12px;
+  --slider-lens: 28px;
+  --slider-lens-fill: var(--glass-sheen), var(--glass-fill-strong);
+  --slider-lens-blur: var(--glass-blur);
+  --slider-lens-shadow: var(--glass-shadow-edge), 0 2px 6px rgba(16, 24, 16, 0.16), 0 8px 16px -8px rgba(34, 48, 30, 0.36);
+  --slider-lens-edge: rgba(23, 27, 24, 0.42);   /* the lens's own edge: 3:1 on the sheet at every level, even when the lens is clear */
+  /* Tinted glass (V5 Part D; glass.css): every filled button (primary, Send, Done, Save, Start, New chat, exam chips)
+     is a translucent wash of the deep accent over the page, with the glass sheen on its top half, a soft rim and a
+     white label. Its middle, where the label sits, is --tint-glass-a opaque: the least at which white reads 4.5:1 with
+     white behind the glass (lib/accentMath.mjs tintAlpha, per accent: --ca-l-tint-a). Toward its edges the wash thins by
+     --tint-glass-thin (more toward Clear, none at Solid), and a soft shade under the label keeps the middle at
+     --tint-glass-a, so the page shows through around it. Pressed adds --tint-glass-deepen. At Solid and with reduced
+     transparency it is the solid accent fill again. Destructive buttons use the same recipe in red. */
+  --tint-glass-rgb: var(--accent-deep-rgb);
+  --tint-glass-a: var(--ca-l-tint-a, 0.76);
+  --tint-glass-thin: calc(0.12 * var(--gl-a, 1) + 0.16 * var(--gl-c, 0));
+  --tint-glass-deepen: 0.08;
+  --tint-glass-on: #FFFFFF;
+  --tint-glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0) 24%);
+  --tint-glass-sheen-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0) 24%);
+  --tint-glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.50), inset 0 -1px 0 rgba(0, 0, 0, 0.14), inset 0 0 0 0.5px rgba(255, 255, 255, 0.16), 0 0 0 0.5px rgba(var(--accent-edge-rgb), 0.38), 0 8px 20px -8px rgba(var(--accent-deep-rgb), 0.60);
+  --tint-glass-shadow-hover: var(--tint-glass-shadow), 0 0 0 4px rgba(var(--accent-rgb), 0.14), 0 12px 26px -8px rgba(var(--accent-deep-rgb), 0.62);
+  --tint-danger-rgb: 140, 25, 18;
+  --tint-danger-a: 0.72;
+  --tint-danger-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 -1px 0 rgba(0, 0, 0, 0.14), inset 0 0 0 0.5px rgba(255, 255, 255, 0.14), 0 0 0 0.5px rgba(90, 12, 8, 0.40), 0 8px 20px -8px rgba(140, 25, 18, 0.55);
   /* Press darkens primary buttons to olive-press (dark mode below keeps its dark label at 4.5:1). */
   --olive-glass-press: var(--olive-press);
   /* The rim's mask: only the 1px padding ring of the ::after layer shows (alpha only, no colour). */
@@ -227,6 +275,14 @@
      1px border carries it: the rim's stops on the top, right, bottom and left edges. */
   --glass-rim-border: rgba(255, 255, 255, 0.80) rgba(255, 255, 255, 0.30) rgba(255, 255, 255, 0.42) rgba(255, 255, 255, 0.72);
   --glass-rim-mask-webkit: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  /* The Clear glass's rim band (V5 Part C, glass.css): a band this wide inside each pane's edge, faded out toward the
+     middle (alpha only, no colour). Chromium bends the backdrop in that band with the SVG filter in pages/_document.js
+     (which draws its own band); where a browser can't filter a backdrop through SVG (Safari, Firefox) the band is a
+     slightly stronger blur instead, masked by --glass-refract-mask. */
+  --glass-refract-band: 18px;
+  --glass-refract-mask: linear-gradient(to bottom, #000, transparent var(--glass-refract-band)), linear-gradient(to top, #000, transparent var(--glass-refract-band)), linear-gradient(to right, #000, transparent var(--glass-refract-band)), linear-gradient(to left, #000, transparent var(--glass-refract-band));
+  --glass-refract: url(#cordia-rim-refract);
+  --glass-refract-fallback: blur(5px) saturate(125%);
   /* A line of text that runs on past its left edge fades out there (alpha only, no colour). */
   --fade-edge-left: linear-gradient(to right, transparent, #000 1.5rem);
 
@@ -310,8 +366,6 @@
   --pane-progress-done: var(--olive);
   --pane-progress-current: color-mix(in srgb, var(--olive) 45%, transparent);
   --pane-progress-rest: color-mix(in srgb, var(--ink) 8%, transparent);
-  /* The tool card's ring while its pane is open: 1.5px of olive. */
-  --tool-card-ring: 0 0 0 1.5px var(--olive);
   /* The grip on the divider between the chat and the pane: the muted ink, 3:1 or better on the bare background
      between the panes in both themes and every look (it follows --muted). */
   --pane-divider-grip: var(--muted);
@@ -520,8 +574,26 @@
   --olive-glass-shadow-hover: var(--olive-glass-shadow), 0 0 0 4px rgba(var(--accent-tint-rgb), 0.14), 0 12px 26px -8px rgba(0, 0, 0, 0.65);
   --selected-glass: linear-gradient(rgba(var(--accent-tint-rgb), 0.12), rgba(var(--accent-tint-rgb), 0.12)), rgba(42, 46, 51, 0.84);
   --selected-glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 0.5px rgba(0, 0, 0, 0.35), 0 4px 12px -6px rgba(0, 0, 0, 0.45);
-  --selected-glass-ring: 0 0 0 0.5px rgba(var(--accent-tint-rgb), 0.35);
-  --olive-glass-press: #73846A;            /* darker than olive, dark label still 4.5:1 */
+  --current-fill: linear-gradient(rgba(var(--accent-tint-rgb), 0.12), rgba(var(--accent-tint-rgb), 0.12)), rgba(66, 71, 78, 0.92);
+  --current-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 58%);
+  --current-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 0 0 0.5px rgba(0, 0, 0, 0.40), 0 8px 18px -10px rgba(0, 0, 0, 0.70), 0 1px 2px rgba(0, 0, 0, 0.30);
+  --slider-track-glass: linear-gradient(90deg, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0.12) 50%, rgba(255, 255, 255, 0.03));
+  --slider-fill: rgba(var(--accent-tint-rgb), 0.55);
+  --slider-tick: rgba(255, 255, 255, 0.34);
+  --slider-lens-shadow: var(--glass-shadow-edge), 0 2px 6px rgba(0, 0, 0, 0.40), 0 8px 16px -8px rgba(0, 0, 0, 0.60);
+  --slider-lens-edge: rgba(255, 255, 255, 0.58);
+  /* Tinted glass, dark: the accent's own fill (white reads 4.5:1 on it, and every dark backdrop is darker than the
+     glass would need), dense enough to stand out as the action on dark glass. */
+  --tint-glass-rgb: var(--accent-rgb);
+  --tint-glass-a: 0.80;
+  --tint-glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.20), rgba(255, 255, 255, 0) 24%);
+  --tint-glass-sheen-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0) 24%);
+  --tint-glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30), inset 0 -1px 0 rgba(0, 0, 0, 0.25), inset 0 0 0 0.5px rgba(255, 255, 255, 0.10), 0 0 0 0.5px rgba(0, 0, 0, 0.45), 0 8px 20px -8px rgba(0, 0, 0, 0.60);
+  --tint-glass-shadow-hover: var(--tint-glass-shadow), 0 0 0 4px rgba(var(--accent-tint-rgb), 0.16), 0 12px 26px -8px rgba(0, 0, 0, 0.65);
+  --tint-danger-rgb: 180, 35, 24;
+  --tint-danger-a: 0.82;
+  --tint-danger-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), inset 0 -1px 0 rgba(0, 0, 0, 0.25), 0 0 0 0.5px rgba(0, 0, 0, 0.45), 0 8px 20px -8px rgba(0, 0, 0, 0.60);
+  --olive-glass-press: #73846A;           /* darker than olive, dark label still 4.5:1 */
   --glass-rim-border: rgba(255, 255, 255, 0.22) rgba(255, 255, 255, 0.06) rgba(255, 255, 255, 0.12) rgba(255, 255, 255, 0.18);
   --backdrop-sky-opacity: 0.18;
   --swatch-bg-clouds: linear-gradient(170deg, #26303A 0%, #1F2A26 60%, #232B22 100%);
@@ -600,7 +672,86 @@
   --surface-raised: var(--glass-solid); --lg-fill-field: var(--glass-solid);
   --glass-inner: var(--glass-inner-solid); --seg-track: var(--seg-track-solid); --seg-pill-base: var(--seg-pill-base-solid);
   --selected-glass: linear-gradient(var(--olive-tint), var(--olive-tint)), var(--glass-solid);
+  --current-fill: linear-gradient(var(--olive-tint), var(--olive-tint)), var(--glass-inner-solid);
   --glass-blur: none;
+}
+
+/* ---- The Glass slider (V5 Part B, lib/glassLevel.mjs): one level from Solid (0) through Frosted (0.5) and Clearer
+   (0.75) to Clear (1), in --glass-level. The named places keep their own blocks (no attribute is Frosted; 'clearer'
+   and 'solid' above), so a saved choice looks exactly as it did; a level between them is <html data-glass="level"
+   style="--glass-level: 0.62">, and Clear is data-glass="clear". Here every glass token follows the level through
+   three segments of the track: --gl-a (solid to frosted), --gl-b (frosted to clearer), --gl-c (clearer to clear).
+   Below Frosted each fill is mixed with its solid twin; above it, each alpha runs Frosted, Clearer, Clear:
+     light  pane .46 .34 .08   raised .74 .62 .16   card .55 .43 .10   field .62 .50 .18   control .56 .44 .18
+     dark   pane .52 .40 .12   raised .82 .70 .24   card .55 .43 .12   field .60 .48 .20   control .62 .50 .20
+     frost  36px 28px 2px; light saturate 140% to 120%, dark 115% to 105%.
+   At the clear end the glass is read from its edges (Part C): a thinner, brighter top sheen, a top glow and a faint
+   inner shade, the outer hairline gone, and the rim band that bends the backdrop (glass.css). The values at each
+   named place are what that place's block says (tests/glass-level.test.mjs checks it). ---- */
+:root:is([data-glass='level'], [data-glass='clear']) {
+  --gl-a: clamp(0, calc(var(--glass-level, 0.5) * 2), 1);
+  --gl-b: clamp(0, calc((var(--glass-level, 0.5) - 0.5) * 4), 1);
+  --gl-c: clamp(0, calc((var(--glass-level, 0.5) - 0.75) * 4), 1);
+  --gl-solid: calc((1 - var(--gl-a)) * 100%);
+  --gl-t: clamp(0, calc(var(--gl-c) * 3), 1);   /* text colours reach their clear shade a third of the way past Clearer */
+  --glass-fill: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(248, 250, 247, calc(0.46 - 0.12 * var(--gl-b) - 0.26 * var(--gl-c))));
+  --glass-fill-strong: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(250, 251, 249, calc(0.74 - 0.12 * var(--gl-b) - 0.46 * var(--gl-c))));
+  --surface-card: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(255, 255, 252, calc(0.55 - 0.12 * var(--gl-b) - 0.33 * var(--gl-c))));
+  --lg-fill-field: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(250, 251, 249, calc(0.62 - 0.12 * var(--gl-b) - 0.32 * var(--gl-c))));
+  --glass-control: linear-gradient(180deg, rgba(255, 255, 255, calc(0.50 * var(--gl-a))), rgba(255, 255, 255, 0) 60%), color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(250, 251, 249, calc(0.56 - 0.12 * var(--gl-b) - 0.26 * var(--gl-c))));
+  --surface-raised: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(255, 255, 252, 0.86));
+  --glass-inner: color-mix(in srgb, var(--glass-inner-solid) var(--gl-solid), rgba(255, 255, 255, 0.38));
+  --seg-track: linear-gradient(rgba(23, 27, 24, calc(0.08 * var(--gl-a))), rgba(23, 27, 24, calc(0.08 * var(--gl-a)))), color-mix(in srgb, var(--seg-track-solid) var(--gl-solid), rgba(255, 255, 255, 0.40));
+  --seg-pill-base: color-mix(in srgb, var(--seg-pill-base-solid) var(--gl-solid), rgba(255, 255, 255, 0.97));
+  --glass-blur: blur(calc(36px * var(--gl-a) - 8px * var(--gl-b) - 26px * var(--gl-c))) saturate(calc(100% + 40% * var(--gl-a) - 20% * var(--gl-c)));
+  --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, calc(0.30 + 0.12 * var(--gl-c))), rgba(255, 255, 255, 0) calc(42% - 26% * var(--gl-c)));
+  --glass-shadow-edge: inset 0 1px 0 rgba(255, 255, 255, calc(0.72 + 0.23 * var(--gl-c))), inset 0 -1px 0 rgba(23, 27, 24, 0.04), 0 0 0 0.5px rgba(23, 27, 24, calc(0.08 - 0.08 * var(--gl-c))),
+    inset 0 12px 16px -14px rgba(255, 255, 255, calc(0.70 * var(--gl-c))), inset 0 -14px 22px -18px rgba(23, 27, 24, calc(0.16 * var(--gl-c)));
+  /* Legibility at the clear end (V5 Part C): with almost no fill, text reads on the backdrop itself, so the colours
+     that would fall under 4.5:1 there move, over the last segment only, to the shade lib/accentMath.mjs fitText gives
+     for the worst clear pane (SURFACES.clearLight): muted ink 64% to 68%, the accent ink to its clear seed, error and
+     success one step deeper. Ink and warning already hold. Measured in tests/glass-level.test.mjs. */
+  --muted: rgba(23, 27, 24, calc(0.64 + 0.04 * var(--gl-t)));
+  --olive-ink: color-mix(in srgb, rgb(var(--ca-l-ink, 83, 97, 73)) calc((1 - var(--gl-t)) * 100%), rgb(var(--ca-l-clear-ink, 75, 89, 65)));
+  --error: color-mix(in srgb, #B42318 calc((1 - var(--gl-t)) * 100%), #A9130A);
+  --success: color-mix(in srgb, #2F6B3F calc((1 - var(--gl-t)) * 100%), #235F34);
+}
+:root[data-glass='clear'] { --glass-level: 1; }
+[data-theme='dark']:is([data-glass='level'], [data-glass='clear']) {
+  --glass-fill: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(42, 46, 51, calc(0.52 - 0.12 * var(--gl-b) - 0.28 * var(--gl-c))));
+  --glass-fill-strong: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(42, 46, 51, calc(0.82 - 0.12 * var(--gl-b) - 0.46 * var(--gl-c))));
+  --surface-card: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(39, 42, 48, calc(0.55 - 0.12 * var(--gl-b) - 0.31 * var(--gl-c))));
+  --lg-fill-field: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(32, 35, 39, calc(0.60 - 0.12 * var(--gl-b) - 0.28 * var(--gl-c))));
+  --glass-control: linear-gradient(180deg, rgba(255, 255, 255, calc(0.08 * var(--gl-a))), rgba(255, 255, 255, 0) 60%), color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(52, 56, 62, calc(0.62 - 0.12 * var(--gl-b) - 0.30 * var(--gl-c))));
+  --surface-raised: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(39, 42, 48, 0.86));
+  --glass-inner: color-mix(in srgb, var(--glass-inner-solid) var(--gl-solid), rgba(255, 255, 255, 0.05));
+  --seg-track: color-mix(in srgb, var(--seg-track-solid) var(--gl-solid), rgba(0, 0, 0, 0.22));
+  --seg-pill-base: color-mix(in srgb, var(--seg-pill-base-solid) var(--gl-solid), rgba(60, 64, 71, 0.92));
+  --glass-blur: blur(calc(36px * var(--gl-a) - 8px * var(--gl-b) - 26px * var(--gl-c))) saturate(calc(100% + 15% * var(--gl-a) - 10% * var(--gl-c)));
+  --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) calc(42% - 26% * var(--gl-c)));
+  --glass-shadow-edge: inset 0 1px 0 rgba(255, 255, 255, calc(0.08 + 0.16 * var(--gl-c))), inset 0 -1px 0 rgba(0, 0, 0, 0), 0 0 0 0.5px rgba(0, 0, 0, calc(0.35 - 0.20 * var(--gl-c))),
+    inset 0 12px 16px -14px rgba(255, 255, 255, calc(0.10 * var(--gl-c))), inset 0 -14px 22px -18px rgba(0, 0, 0, calc(0.40 * var(--gl-c)));
+  /* Legibility at the clear end, dark (SURFACES.clearDark): muted white 75% to 78%, the accent ink and the status
+     colours to their clear shades. */
+  --muted: rgba(255, 255, 255, calc(0.75 + 0.03 * var(--gl-t)));
+  --olive-ink: color-mix(in srgb, rgb(var(--ca-d-ink, 207, 218, 195)) calc((1 - var(--gl-t)) * 100%), rgb(var(--ca-d-clear-ink, 215, 226, 203)));
+  --error: color-mix(in srgb, #FFB4AB calc((1 - var(--gl-t)) * 100%), #FFD5CF);
+  --success: color-mix(in srgb, #8FD1A0 calc((1 - var(--gl-t)) * 100%), #AAEDBA);
+  --warning: color-mix(in srgb, #F2C14E calc((1 - var(--gl-t)) * 100%), #FFDA8A);
+}
+/* No frost to be had, or the device asks for less transparency: a level, Clearer or Clear is Solid. (An explicit
+   Frosted still asks for the frost, as before.) */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root:is([data-glass='level'], [data-glass='clear']) { --glass-level: 0 !important; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root:is([data-glass='level'], [data-glass='clear']) { --glass-level: 0 !important; }
+  :root[data-glass='clearer'] {
+    --glass-fill: var(--glass-solid); --glass-fill-strong: var(--glass-solid); --glass-control: var(--glass-solid);
+    --surface-raised: var(--glass-solid); --lg-fill-field: var(--glass-solid); --surface-card: var(--glass-solid);
+    --glass-inner: var(--glass-inner-solid); --seg-track: var(--seg-track-solid); --seg-pill-base: var(--seg-pill-base-solid);
+    --glass-blur: none;
+  }
 }
 
 /* ---- Text size: <html data-size="small|large|larger"> scales the root size, so every rem size
@@ -638,30 +789,37 @@ html[data-size='larger'] { font-size: 125%; --text-scale: 1.25; }
 :root[data-accent='ocean'] {  /* #2F5F86 */
   --ca-l-fill: 47, 95, 134; --ca-l-press: 23, 72, 110; --ca-l-ink: 47, 95, 134; --ca-l-on: 255, 255, 255; --ca-l-edge: 2, 48, 80; --ca-l-wash: 108, 158, 200;
   --ca-d-fill: 108, 158, 200; --ca-d-ink: 194, 219, 242; --ca-d-on: 18, 22, 15; --ca-d-glass-press: 95, 144, 186; --ca-d-tint: 179, 206, 231;
+  --ca-l-clear-ink: 40, 88, 127; --ca-d-clear-ink: 200, 226, 249; --ca-l-tint-a: 0.75;
 }
 :root[data-accent='indigo'] {  /* #4A55A2 */
   --ca-l-fill: 74, 85, 162; --ca-l-press: 54, 62, 137; --ca-l-ink: 74, 85, 162; --ca-l-on: 255, 255, 255; --ca-l-edge: 34, 39, 103; --ca-l-wash: 130, 145, 228;
   --ca-d-fill: 130, 145, 228; --ca-d-ink: 203, 213, 255; --ca-d-on: 18, 22, 15; --ca-d-glass-press: 117, 131, 213; --ca-d-tint: 189, 200, 248;
+  --ca-l-clear-ink: 68, 78, 154; --ca-d-clear-ink: 213, 221, 255; --ca-l-tint-a: 0.75;
 }
 :root[data-accent='clay'] {  /* #865122 */
   --ca-l-fill: 134, 81, 34; --ca-l-press: 110, 59, 4; --ca-l-ink: 134, 81, 34; --ca-l-on: 255, 255, 255; --ca-l-edge: 78, 38, 0; --ca-l-wash: 195, 138, 92;
   --ca-d-fill: 195, 138, 92; --ca-d-ink: 240, 209, 185; --ca-d-on: 18, 22, 15; --ca-d-glass-press: 181, 124, 78; --ca-d-tint: 229, 195, 170;
+  --ca-l-clear-ink: 124, 72, 24; --ca-d-clear-ink: 247, 216, 191; --ca-l-tint-a: 0.76;
 }
 :root[data-accent='rose'] {  /* #8E3E62 */
   --ca-l-fill: 142, 62, 98; --ca-l-press: 117, 39, 76; --ca-l-ink: 142, 62, 98; --ca-l-on: 255, 255, 255; --ca-l-edge: 85, 18, 52; --ca-l-wash: 208, 121, 157;
   --ca-d-fill: 208, 121, 157; --ca-d-ink: 248, 200, 218; --ca-d-on: 18, 22, 15; --ca-d-glass-press: 192, 107, 143; --ca-d-tint: 237, 186, 205;
+  --ca-l-clear-ink: 137, 57, 93; --ca-d-clear-ink: 255, 210, 227; --ca-l-tint-a: 0.73;
 }
 :root[data-accent='plum'] {  /* #6A4A7E */
   --ca-l-fill: 106, 74, 126; --ca-l-press: 83, 52, 102; --ca-l-ink: 106, 74, 126; --ca-l-on: 255, 255, 255; --ca-l-edge: 58, 31, 74; --ca-l-wash: 171, 136, 193;
   --ca-d-fill: 171, 136, 193; --ca-d-ink: 225, 208, 238; --ca-d-on: 18, 22, 15; --ca-d-glass-press: 157, 123, 179; --ca-d-tint: 213, 194, 227;
+  --ca-l-clear-ink: 104, 72, 124; --ca-d-clear-ink: 233, 216, 246; --ca-l-tint-a: 0.74;
 }
 :root[data-accent='graphite'] {  /* #3F4650 */
   --ca-l-fill: 63, 70, 80; --ca-l-press: 43, 49, 59; --ca-l-ink: 63, 70, 80; --ca-l-on: 255, 255, 255; --ca-l-edge: 22, 27, 35; --ca-l-wash: 145, 153, 164;
   --ca-d-fill: 145, 153, 164; --ca-d-ink: 211, 216, 222; --ca-d-on: 18, 22, 15; --ca-d-glass-press: 131, 139, 151; --ca-d-tint: 198, 203, 210;
+  --ca-l-clear-ink: 63, 70, 80; --ca-d-clear-ink: 218, 223, 229; --ca-l-tint-a: 0.69;
 }
 :root[data-accent='teal'] {  /* #2A685B */
   --ca-l-fill: 42, 104, 91; --ca-l-press: 13, 81, 69; --ca-l-ink: 42, 104, 91; --ca-l-on: 255, 255, 255; --ca-l-edge: 0, 56, 46; --ca-l-wash: 105, 166, 152;
   --ca-d-fill: 105, 166, 152; --ca-d-ink: 193, 223, 215; --ca-d-on: 18, 22, 15; --ca-d-glass-press: 91, 152, 138; --ca-d-tint: 178, 211, 202;
+  --ca-l-clear-ink: 30, 94, 81; --ca-d-clear-ink: 198, 228, 220; --ca-l-tint-a: 0.76;
 }
 /* An accent without its seeds (a custom accent whose variables are missing) is just olive: the
    olive tokens fall back to the file's own values through these var() fallbacks. */
@@ -771,6 +929,7 @@ html[data-size='larger'] { font-size: 125%; --text-scale: 1.25; }
 :root[data-look='paper-clay']:not([data-accent]) {  /* the clay accent: #AE5630 on paper, #D97757 on dark (not one of the eight swatches) */
   --ca-l-fill: 174, 86, 48; --ca-l-press: 156, 74, 39; --ca-l-ink: 162, 74, 41; --ca-l-on: 255, 255, 255; --ca-l-edge: 112, 50, 24; --ca-l-wash: 217, 119, 87;
   --ca-d-fill: 217, 119, 87; --ca-d-ink: 232, 145, 111; --ca-d-on: 26, 25, 24; --ca-d-glass-press: 227, 138, 107; --ca-d-tint: 232, 145, 111;
+  --ca-l-clear-ink: 144, 57, 23; --ca-d-clear-ink: 255, 214, 198; --ca-l-tint-a: 0.88;
 }
 :root[data-look='paper-clay'] {
   --ink: #141413; --text-secondary: #3D3D3A; --muted: #6B6A64; --muted-strong: #55544E; --text-disabled: #9C9A92;
@@ -793,6 +952,7 @@ html[data-size='larger'] { font-size: 125%; --text-scale: 1.25; }
   --selected-glass: linear-gradient(#F0EEE6, #F0EEE6);
   --state-select-fill: #F0EEE6; --state-select-edge: var(--control-edge);  /* chosen tiles: neutral, never a clay wash */
   --selected-glass-shadow: 0 0 0 1px var(--hairline); --selected-glass-ring: 0 0 0 0 rgba(0, 0, 0, 0);
+  --current-fill: var(--selected-glass); --current-sheen: none; --current-shadow: 0 0 0 1px var(--line-strong);  /* lit on paper: the pressed fill and the stronger hairline, no shadow */
   /* Solid, flat glass: no frost, no sheen, no grain. The rim becomes the 1px hairline border. */
   --glass-blur: none;
   --glass-sheen: none; --olive-glass-sheen: none;
@@ -849,6 +1009,7 @@ html[data-size='larger'] { font-size: 125%; --text-scale: 1.25; }
   --selected-glass: linear-gradient(#3A3936, #3A3936);
   --state-select-fill: #3A3936; --state-select-edge: var(--control-edge);
   --selected-glass-shadow: 0 0 0 1px var(--hairline); --selected-glass-ring: 0 0 0 0 rgba(0, 0, 0, 0);
+  --current-fill: var(--selected-glass); --current-sheen: none; --current-shadow: 0 0 0 1px var(--line-strong);  /* lit on paper: the pressed fill and the stronger hairline, no shadow */
   --glass-blur: none;
   --glass-sheen: none; --olive-glass-sheen: none;
   --glass-grain: none; --lg-grain: none; --glass-grain-opacity: 0;
@@ -890,7 +1051,7 @@ html[data-size='larger'] { font-size: 125%; --text-scale: 1.25; }
 
 /* Less motion: nothing lifts or scales. */
 @media (prefers-reduced-motion: reduce) {
-  :root { --lift: none; --lift-card: none; --press: none; }
+  :root { --lift: none; --lift-card: none; --press: none; --current-lift: none; }
 }
 
 /* Backdrop behind the app (DESIGN-SPEC 2.1), three fixed layers that never move or take input:

@@ -374,7 +374,7 @@ export default function BlockGame({ guide, onResults, onDone }) {
         .bg-tray { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; min-height: 120px; width: 100%; }
         .bg-tray-piece { display: grid; place-items: center; min-width: 88px; min-height: 88px; padding: 10px; border: 1px solid transparent; border-radius: var(--r-input); background: transparent; cursor: grab; touch-action: none; }
         .bg-tray-piece:disabled { cursor: default; }
-        .bg-tray-piece.is-selected { border-color: var(--olive); background: var(--olive-tint); }
+        /* The picked piece is lit (styles/glass.css, "Where you are, on glass"). */
         .bg-tray-piece.is-lifted { opacity: 0.25; }
         .bg-tray-piece.is-stuck { opacity: 0.45; }
         .bg-hint { width: 100%; margin: 0; text-align: center; }

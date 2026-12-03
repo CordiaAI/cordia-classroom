@@ -165,7 +165,6 @@
   box-shadow: var(--selected-glass-shadow) !important;
   color: var(--ink) !important;
 }
-.c-chip.c-chip[aria-pressed='true'] { box-shadow: var(--selected-glass-shadow), var(--selected-glass-ring) !important; }
 /* The current view pill sits among glass controls; its own token keeps it apart from them in dark
    (tokens.css --pill-current-bg). */
 .c-pill.c-pill:is([aria-current='page'], [aria-selected='true']) { background: var(--pill-current-bg) !important; box-shadow: var(--pill-current-shadow) !important; }
@@ -485,16 +484,10 @@ body { touch-action: manipulation; }
    is pressed (pointerdown, :active) and while it is picked, green for right, red for wrong. No
    outline rings. The glass recipe above outranks system.css, so the states are restated here,
    last and stronger. Each state also carries an icon or word in the markup, never colour alone. */
-.quiz-option.quiz-option.quiz-option.quiz-option.selected,
-.quiz-option.quiz-option.quiz-option.quiz-option:not(.disabled):active,
-.retain-chip.retain-chip.picked,
-.race-tile.race-tile.is-picked,
-.learning-style-option.learning-style-option.selected,
-.quiz-mode.quiz-mode.is-on,
-.learn-way.learn-way.is-on,
-.upgrade-intervals.upgrade-intervals button:is(.active, [aria-checked='true']) {
+/* A choice being pressed (pointerdown) gets the neutral fill at once; once it is picked it is LIT like every other
+   current item (the "where you are" recipe below), with no edge of its own. */
+.quiz-option.quiz-option.quiz-option.quiz-option:not(.disabled):not(.selected):active {
   background: var(--lg-sheen), linear-gradient(var(--state-select-fill), var(--state-select-fill)), var(--lg-fill-strong) !important;
-  border-color: var(--state-select-edge) !important;
   box-shadow: var(--lg-highlight), var(--lg-shadow) !important;
   color: var(--ink);
 }
@@ -635,4 +628,198 @@ textarea:not(.c-input) {
     .rec-start, .pricing-btn, .upgrade-intervals button, .upgrade-later, .study-aid-tab, .tutor-select-trigger):is(:hover, :active, :focus-visible, :focus-within) {
     transform: none !important;
   }
+}
+
+/* ---------- Where you are, on glass (V5 Part A) ----------
+   One recipe for the current or selected item on every glass surface, in place of the outlines, borders and rings
+   that marked it before. The item is LIT: one layer under its content (::after at z-index -1 in the isolated item)
+   holds the selected-glass fill, the stronger sheen, the bright top edge and the lift shadow, plus a short accent
+   bar on the leading edge (tokens.css --current-*). The layer fades in and out over --dur, so moving from one item
+   to the next animates on the glass; the item rises 1px (transform: nothing moves in the layout); its label takes
+   the accent ink at a heavier weight. Selection never changes a border colour and draws no outline or ring, so
+   keyboard focus (the 2px ring, system.css) always looks different from it, and a focused current item shows both.
+   aria-current / aria-selected / aria-checked are untouched. Each surface sets where its bar sits:
+   --current-mark-at / --current-mark-size (default: the leading edge, 3 x 16px), --current-inset (to cover a 1px
+   border). */
+:is(.c-chip, .tool-card, .reader-thumb, .sq-cell, .bg-tray-piece, .tutor-select-option, .document-thumbnails > button, .upgrade-tiers button,
+  .miy-tile, .quiz-option, .retain-chip, .race-tile, .learning-style-option, .quiz-mode, .learn-way,
+  .upgrade-intervals button, .feedback-review-list button, .create-upload-button) {
+  position: relative; isolation: isolate;
+  transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+:is(.c-chip, .tool-card, .reader-thumb, .sq-cell, .bg-tray-piece, .tutor-select-option, .document-thumbnails > button, .upgrade-tiers button,
+  .miy-tile, .quiz-option, .retain-chip, .race-tile, .learning-style-option, .quiz-mode, .learn-way,
+  .upgrade-intervals button, .feedback-review-list button, .create-upload-button)::after {
+  content: ''; position: absolute; inset: var(--current-inset, 0); z-index: -1; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(var(--current-mark), var(--current-mark)) var(--current-mark-at) / var(--current-mark-size) no-repeat,
+    var(--current-sheen), var(--current-fill);
+  box-shadow: var(--current-shadow);
+  opacity: 0;
+  transition: opacity var(--dur) var(--ease);
+}
+:is(.c-chip:is([aria-pressed='true'], [aria-checked='true']), .tool-card.is-open, .reader-thumb.is-active, .sq-cell.is-current, .bg-tray-piece.is-selected, .tutor-select-option[aria-selected='true'],
+  .document-thumbnails > button.active, .upgrade-tiers button.active, .miy-tile[aria-checked='true'],
+  .quiz-option.selected:not(.correct, .correct-shine, .correct-glow, .wrong, .wrong-shake), .retain-chip.picked, .race-tile.is-picked,
+  .learning-style-option.selected, .quiz-mode.is-on, .learn-way.is-on, .upgrade-intervals button:is(.active, [aria-checked='true']),
+  .feedback-review-list button.selected, .create-upload-button.selected) {
+  transform: var(--current-lift);
+}
+:is(.c-chip:is([aria-pressed='true'], [aria-checked='true']), .tool-card.is-open, .reader-thumb.is-active, .sq-cell.is-current, .bg-tray-piece.is-selected, .tutor-select-option[aria-selected='true'],
+  .document-thumbnails > button.active, .upgrade-tiers button.active, .miy-tile[aria-checked='true'],
+  .quiz-option.selected:not(.correct, .correct-shine, .correct-glow, .wrong, .wrong-shake), .retain-chip.picked, .race-tile.is-picked,
+  .learning-style-option.selected, .quiz-mode.is-on, .learn-way.is-on, .upgrade-intervals button:is(.active, [aria-checked='true']),
+  .feedback-review-list button.selected, .create-upload-button.selected)::after {
+  opacity: 1;
+}
+/* The label or number that names the current item: accent ink, heavier. */
+:is(.reader-thumb.is-active .c-meta, .sq-cell.is-current, .tutor-select-option[aria-selected='true'] > span:first-child,
+  .miy-tile[aria-checked='true'] :is(.miy-name, .miy-font-name), .upgrade-tiers button.active, .document-thumbnails > button.active,
+  .quiz-mode.is-on, .learn-way.is-on, .upgrade-intervals button:is(.active, [aria-checked='true'])) {
+  color: var(--current-ink) !important; font-weight: var(--current-weight) !important;
+}
+/* Where the bar sits: under the label on small square cells and on tiles; at the leading edge everywhere else. */
+:is(.sq-cell, .miy-tile, .bg-tray-piece) { --current-mark-at: center bottom 4px; --current-mark-size: 14px 3px; }
+:is(.reader-thumb, .tutor-select-option, .sq-cell, .document-thumbnails > button, .feedback-review-list button, .create-upload-button) { --current-inset: -1px; }
+.miy-tile { --current-mark-at: center bottom 3px; }
+/* Chips keep their own selected-glass fill (above); the layer adds the bar and the lift. */
+.c-chip { --current-fill: linear-gradient(transparent, transparent); --current-sheen: linear-gradient(transparent, transparent); --current-mark-at: left 7px center; --current-mark-size: 3px 14px; }
+.miy-sheet.is-keyed .miy-tile::after { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  :is(.c-chip, .tool-card, .reader-thumb, .sq-cell, .bg-tray-piece, .tutor-select-option, .document-thumbnails > button, .upgrade-tiers button,
+    .miy-tile, .quiz-option, .retain-chip, .race-tile, .learning-style-option, .quiz-mode, .learn-way,
+    .upgrade-intervals button, .feedback-review-list button, .create-upload-button)::after { transition: none; }
+}
+
+/* ---------- The clear end of the Glass slider (V5 Part C) ----------
+   At Clear a pane has almost no fill and no frost of its own (tokens.css), so the backdrop shows through sharp and the
+   glass is read from its edges: the bright top sheen and glow, a faint inner shade, the rounded rim, and a band around
+   the rim where the backdrop bends. The band is the pane's ::before layer (its grain at every other level): masked to
+   an 18px band that fades out toward the middle (--glass-refract-mask), it filters the backdrop behind it.
+   Chromium: through the SVG displacement in pages/_document.js, so the page bends slightly at the edge.
+   Safari and Firefox (no SVG filters on a backdrop; the @supports test below): a slightly stronger blur in the same
+   band. Either way the pane never turns opaque, and the middle stays clear. The pane drops its own frost at Clear, so
+   nothing between the band and the page holds the backdrop back (a frosted parent would hide it from the band). The
+   band appears at the Clear end of the slider; the levels before it thin the fill and the frost. Long lists skip it,
+   as they skip the frost. */
+.glass-defs { position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none; }
+:root[data-glass='clear'] :is(.c-card, .c-glass, .c-side, .c-rail, .c-topbar, .c-tabbar, .tutor-drawer, .c-toast, .c-tip, .c-tutor-bubble,
+  .card, .folder-card, .stat-card, .dashboard-class-rail, .study-rail-card, .canvas-dashboard, .compact-calendar,
+  .continue-card, .recent-material, .overview-snapshot, .settings-section, .create-window, .create-card,
+  .practice-source-panel, .practice-main, .practice-problem-panel, .quiz-card, .quiz-question-card, .nclex-card,
+  .completion-card, .guide-reader-window, .sn-viewer-wrap, .sn-diagram-wrap, .extension-install-hero,
+  .extension-install-step, .extension-install-footer, .upgrade-dialog, .feedback-modal, .practice-toolbar, .create-split-settings) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root[data-glass='clear'] :is(.c-card, .c-glass, .c-side, .c-rail, .c-topbar, .c-tabbar, .tutor-drawer, .c-toast, .c-tip, .c-tutor-bubble,
+  .card, .folder-card, .stat-card, .dashboard-class-rail, .study-rail-card, .canvas-dashboard, .compact-calendar,
+  .continue-card, .recent-material, .overview-snapshot, .settings-section, .create-window, .create-card,
+  .practice-source-panel, .practice-main, .practice-problem-panel, .quiz-card, .quiz-question-card, .nclex-card,
+  .completion-card, .guide-reader-window, .sn-viewer-wrap, .sn-diagram-wrap, .extension-install-hero,
+  .extension-install-step, .extension-install-footer, .upgrade-dialog, .feedback-modal, .practice-toolbar, .create-split-settings)::before {
+  background: none;
+  opacity: 1;
+  -webkit-backdrop-filter: var(--glass-refract-fallback);
+  backdrop-filter: var(--glass-refract-fallback);
+  -webkit-mask: var(--glass-refract-mask);
+  mask: var(--glass-refract-mask);
+}
+@supports (backdrop-filter: url(#a)) and (not (font: -apple-system-body)) and (not (-moz-appearance: none)) {
+  :root[data-glass='clear'] :is(.c-card, .c-glass, .c-side, .c-rail, .c-topbar, .c-tabbar, .tutor-drawer, .c-toast, .c-tip, .c-tutor-bubble,
+  .card, .folder-card, .stat-card, .dashboard-class-rail, .study-rail-card, .canvas-dashboard, .compact-calendar,
+  .continue-card, .recent-material, .overview-snapshot, .settings-section, .create-window, .create-card,
+  .practice-source-panel, .practice-main, .practice-problem-panel, .quiz-card, .quiz-question-card, .nclex-card,
+  .completion-card, .guide-reader-window, .sn-viewer-wrap, .sn-diagram-wrap, .extension-install-hero,
+  .extension-install-step, .extension-install-footer, .upgrade-dialog, .feedback-modal, .practice-toolbar, .create-split-settings)::before {
+    backdrop-filter: var(--glass-refract);
+  }
+}
+/* Long lists and grids: no frost and no rim band per item (they repaint on every scroll frame). */
+:root[data-glass='clear'] :is(.lib-list, .item-grid, .lib-cards, .cc-grid, .c-list) :is(.c-card, .c-glass, .c-list-row, .lib-row) { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+:root[data-glass='clear'] :is(.lib-list, .item-grid, .lib-cards, .cc-grid, .c-list) :is(.c-card, .c-glass, .c-list-row, .lib-row)::before { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+/* The page's fade-in (components/CordiaLoader.js .c-reveal) keeps its finished opacity animation applied ('both'), and
+   while an opacity animation is applied Chrome treats the wrapper as a backdrop root: panes inside it frost and bend
+   only what is inside the wrapper, never the page backdrop. At a level or Clear the fade lets go once it has played, so
+   the glass sees the backdrop. (Frosted and Clearer have the same problem on these pages; left as it is so they stay
+   pixel-identical to before. See the V5 report.) */
+:root:is([data-glass='clear'], [data-glass='level']) .c-reveal { animation-fill-mode: backwards; }
+
+/* ---------- Filled buttons are tinted glass (V5 Part D) ----------
+   One recipe for every control that was a solid block of the accent: a translucent wash of the deep accent over the
+   page (tokens.css --tint-glass-*), the glass sheen on its top half, a soft rim and a white label. The wash thins toward
+   the edges (more toward Clear) and a soft shade under the label keeps the middle at the alpha the label needs, so the
+   page shows through around it and the label still reads 4.5:1 with white behind the glass
+   (tests/tinted-glass.test.mjs). It stays THE action beside quiet glass buttons: a stronger tint than anything else on
+   glass and a deeper lift. Hover brightens the sheen and adds the accent halo; press deepens the wash and settles to
+   0.97; keyboard focus keeps the ring (system.css); disabled is flat (the rule above). At Solid, with a look, with
+   reduced transparency or without a frost it is the solid accent fill (the olive glass above). Destructive buttons
+   take the same recipe in red. */
+:root:not([data-glass='solid']):not([data-look]) :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .cordia-tutor-send, .c-tab-new-dot,
+  .pricing-btn:not(.is-secondary):not(.is-current), .composer-send.is-ready, .voice-retry, .guide-job-open, .auth-submit,
+  .public-nav nav a.public-signin, .feedback-review-heading button, .rail-create, .overview-primary, .create-submit-btn, .sn-save-btn,
+  .sn-open-btn, .login-cta-btn, .wk-exam, .cal-chip.is-exam, .bd-exam,
+  .confirm-danger, .delete-confirm, .asst-delete-confirm):not(:disabled) {
+  --tg-deepen: 0;
+  --tg-a: calc(var(--tint-glass-a) + var(--tg-deepen));
+  --tg-edge: calc(var(--tg-a) - var(--tint-glass-thin));
+  --tg-shade: calc(1 - (1 - var(--tg-a)) / (1 - var(--tg-edge)));
+  background: var(--tint-glass-sheen),
+    radial-gradient(farthest-side, rgba(var(--tint-glass-rgb), var(--tg-shade)) 90%, rgba(var(--tint-glass-rgb), 0)),
+    linear-gradient(rgba(var(--tint-glass-rgb), var(--tg-edge)), rgba(var(--tint-glass-rgb), var(--tg-edge))) !important;
+  border-color: transparent !important;
+  box-shadow: var(--tint-glass-shadow) !important;
+  color: var(--tint-glass-on) !important;
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+:root:not([data-glass='solid']):not([data-look]) :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .cordia-tutor-send, .c-tab-new-dot,
+  .pricing-btn:not(.is-secondary):not(.is-current), .composer-send.is-ready, .voice-retry, .guide-job-open, .auth-submit,
+  .public-nav nav a.public-signin, .feedback-review-heading button, .rail-create, .overview-primary, .create-submit-btn, .sn-save-btn,
+  .sn-open-btn, .login-cta-btn, .wk-exam, .cal-chip.is-exam, .bd-exam,
+  .confirm-danger, .delete-confirm, .asst-delete-confirm):not(:disabled) :is(svg.lucide, .lucide) { color: inherit !important; }
+/* Destructive: the same glass in red. */
+:root:not([data-glass='solid']):not([data-look]) :is(.confirm-danger, .delete-confirm, .asst-delete-confirm):not(:disabled) {
+  --tint-glass-rgb: var(--tint-danger-rgb); --tint-glass-a: var(--tint-danger-a); --tint-glass-shadow: var(--tint-danger-shadow);
+  --tint-glass-shadow-hover: var(--tint-danger-shadow);
+  filter: none !important;
+}
+@media (hover: hover) {
+  :root:not([data-glass='solid']):not([data-look]) :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .cordia-tutor-send,
+    .pricing-btn:not(.is-secondary):not(.is-current), .composer-send.is-ready, .voice-retry, .guide-job-open, .auth-submit,
+    .feedback-review-heading button, .rail-create, .overview-primary, .create-submit-btn, .sn-save-btn, .sn-open-btn, .login-cta-btn,
+    .confirm-danger, .delete-confirm, .asst-delete-confirm):not(:disabled):hover {
+    --tint-glass-sheen: var(--tint-glass-sheen-hover);
+    box-shadow: var(--tint-glass-shadow-hover) !important;
+    transform: var(--lift);
+  }
+}
+:root:not([data-glass='solid']):not([data-look]) :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .cordia-tutor-send,
+  .pricing-btn:not(.is-secondary):not(.is-current), .composer-send.is-ready, .voice-retry, .guide-job-open, .auth-submit,
+  .feedback-review-heading button, .rail-create, .overview-primary, .create-submit-btn, .sn-save-btn, .sn-open-btn, .login-cta-btn,
+  .confirm-danger, .delete-confirm, .asst-delete-confirm):not(:disabled):active {
+  --tg-deepen: var(--tint-glass-deepen);
+  transform: var(--press);
+}
+/* Reduced transparency, or no frost to be had: the solid accent fill. */
+@media (prefers-reduced-transparency: reduce) {
+  :root:root:root:root:root :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .cordia-tutor-send, .c-tab-new-dot,
+    .pricing-btn:not(.is-secondary):not(.is-current), .composer-send.is-ready, .voice-retry, .guide-job-open, .auth-submit,
+    .public-nav nav a.public-signin, .feedback-review-heading button, .rail-create, .overview-primary, .create-submit-btn, .sn-save-btn,
+    .sn-open-btn, .login-cta-btn, .wk-exam, .cal-chip.is-exam, .bd-exam):not(:disabled) {
+    background: var(--olive-glass-sheen), var(--olive) !important; color: var(--on-olive) !important; box-shadow: var(--olive-glass-shadow) !important;
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  :root:root:root:root:root :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .cordia-tutor-send, .composer-send.is-ready, .auth-submit):not(:disabled):active { background: var(--olive-glass-sheen), var(--olive-glass-press) !important; }
+  :root:root:root:root:root :is(.confirm-danger, .delete-confirm, .asst-delete-confirm):not(:disabled) { background: var(--error-solid) !important; color: var(--on-error) !important; box-shadow: none !important; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root:root:root:root:root :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .cordia-tutor-send, .c-tab-new-dot,
+    .pricing-btn:not(.is-secondary):not(.is-current), .composer-send.is-ready, .voice-retry, .guide-job-open, .auth-submit,
+    .public-nav nav a.public-signin, .feedback-review-heading button, .rail-create, .overview-primary, .create-submit-btn, .sn-save-btn,
+    .sn-open-btn, .login-cta-btn, .wk-exam, .cal-chip.is-exam, .bd-exam):not(:disabled) {
+    background: var(--olive-glass-sheen), var(--olive) !important; color: var(--on-olive) !important; box-shadow: var(--olive-glass-shadow) !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:root:root:root:root :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .cordia-tutor-send, .composer-send.is-ready, .confirm-danger, .delete-confirm, .asst-delete-confirm):is(:hover, :active) { transform: none !important; }
 }

@@ -263,7 +263,6 @@ export default function UpgradeModal() {
         .upgrade-benefits li { margin: 4px 0; }
         .upgrade-tiers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
         .upgrade-tiers button { border: 1.5px solid var(--line); background: transparent; border-radius:12px; padding: 10px; cursor: pointer; color: inherit; text-align: left; }
-        .upgrade-tiers button.active { border-color: var(--olive-ink); box-shadow: 0 0 0 2px color-mix(in srgb, var(--olive-ink) 25%, transparent); }
         .upgrade-tiers span { display: block; font-size: 0.8125rem; color: var(--olive-ink); margin-top: 2px; }
         .upgrade-pitch { margin: 0 0 8px; color: var(--muted); }
         .upgrade-actions { display: flex; flex-direction: column; gap: 8px; }

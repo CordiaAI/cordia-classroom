@@ -39,7 +39,7 @@ export function bootScript(lightSignedOut) {
     + "if(light&&c&&" + JSON.stringify(KEEPS_SIZE) + ".indexOf(p)>-1&&c.a&&/^[a-z]+$/.test(c.a['data-size']||''))d.setAttribute('data-size',c.a['data-size']);"
     + 'if(!light&&c){'
     + "var a=c.a||{};for(var k in a){if(/^data-[a-z]+$/.test(k)&&typeof a[k]==='string')d.setAttribute(k,a[k])}"
-    + "var v=c.v||{};for(var n in v){if(/^--ca-[a-z-]+$/.test(n)&&typeof v[n]==='string')d.style.setProperty(n,v[n])}"
+    + "var v=c.v||{};for(var n in v){if(/^--(ca-[a-z-]+|glass-level)$/.test(n)&&typeof v[n]==='string')d.style.setProperty(n,v[n])}"
     + "var f=c.f||[];for(var i=0;i<f.length;i++){if(typeof f[i]==='string'&&f[i].indexOf('/fonts/')===0){var l=document.createElement('link');l.rel='preload';l.as='font';l.type='font/woff2';l.crossOrigin='anonymous';l.href=f[i];document.head.appendChild(l)}}"
     + '}'
     + "d.setAttribute('data-side',ls.getItem('cordiaSide')==='collapsed'?'collapsed':'open');"

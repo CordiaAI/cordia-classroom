@@ -181,7 +181,6 @@ export default function FeedbackReviewPage() {
         .feedback-review-workspace { display: grid; grid-template-columns: minmax(280px, 0.72fr) minmax(0, 1.28fr); gap: 18px; align-items: start; }
         .feedback-review-list { max-height: 680px; overflow-y: auto; display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; }
         .feedback-review-list button { width: 100%; display: grid; gap: 7px; padding: 17px; border: 1px solid var(--line); border-radius:20px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm); font: inherit; text-align: left; cursor: pointer; }
-        .feedback-review-list button.selected { border-color: var(--olive); background: var(--accent-glow); }
         .feedback-review-list span { color: var(--olive); font-size: 0.8125rem; font-weight:600; letter-spacing:0; text-transform:none; }
         .feedback-review-list strong { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size:0.9375rem; line-height:1.5; }
         .feedback-review-list small { color: var(--muted-ink); font-size: 0.8125rem; }

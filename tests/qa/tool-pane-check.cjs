@@ -180,7 +180,7 @@ async function pixelLine(page, { x, y, dx = 0, dy = 1, length }) {
     await settled(page);
     await page.waitForSelector('.tool-pane .practice-page', { timeout: 60000 });
     expect(await page.evaluate(() => document.activeElement?.id) === 'tool-pane-title', 'focus moves to the pane heading');
-    expect(await page.locator('.tool-card.is-open').count() === 1, 'the card is ringed');
+    expect(await page.locator('.tool-card.is-open').count() === 1, 'the card is lit (V5: no ring)');
     expect((await page.textContent('.tool-card-title')).includes('Practice · Exam 3 review'), 'card title');
     expect(await page.getAttribute('.c-rail a[aria-label="Practice"]', 'aria-current') === 'page', 'rail Practice is current');
     expect((await page.textContent('.tool-pane-line')).trim() === 'Exam 3 review · MA 125', 'set and class: ' + await page.textContent('.tool-pane-line'));
@@ -239,7 +239,7 @@ async function pixelLine(page, { x, y, dx = 0, dy = 1, length }) {
     await page.waitForFunction(() => document.querySelector('.tool-pane-slot')?.dataset.phase === 'exit');
     await gone(page);
     expect(await page.evaluate(() => document.activeElement?.classList.contains('tool-card')), 'focus is on the card');
-    expect(await page.locator('.tool-card.is-open').count() === 0, 'the ring is off');
+    expect(await page.locator('.tool-card.is-open').count() === 0, 'the card is no longer lit');
     expect(await page.getAttribute('.c-rail a[aria-label="Quiz"]', 'aria-current') === null, 'the rail lets go of Quiz');
     await page.keyboard.press('Enter');
     await settled(page);

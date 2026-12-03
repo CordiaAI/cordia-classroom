@@ -1432,17 +1432,15 @@ html[data-size='large'] .chat-home-hero--headline, html[data-size='larger'] .cha
 @media (hover: hover) { .tool-pane-picker-row:hover { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); } }
 .tool-pane-picker-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
 
-/* A reply's tool card: opens the pane, or moves focus to it; a 1.5px olive ring while its pane is open. */
+/* A reply's tool card: opens the pane, or moves focus to it; lit while its pane is open (glass.css, "Where you are, on glass"). */
 .tool-card {
   display: flex; align-items: center; gap: 14px; box-sizing: border-box; width: 100%; max-width: 520px; margin: 4px 0;
   padding: 12px 18px 12px 12px; border: 0; border-radius: var(--r-row); background: var(--glass-inner); box-shadow: var(--glass-inner-shadow);
   color: var(--ink); text-align: left; cursor: pointer; font: inherit;
   transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
 }
-.tool-card.is-open { box-shadow: var(--glass-inner-shadow), var(--tool-card-ring); }
 @media (hover: hover) {
   .tool-card:hover { transform: var(--lift); box-shadow: var(--glass-inner-shadow), var(--lift-shadow); }
-  .tool-card.is-open:hover { box-shadow: var(--glass-inner-shadow), var(--tool-card-ring), var(--lift-shadow); }
 }
 .tool-card:active { transform: var(--press); }
 .tool-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
