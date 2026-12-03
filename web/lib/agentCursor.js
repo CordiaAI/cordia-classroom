@@ -133,6 +133,18 @@ function environment() {
       }
     },
     sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+    // Three frames in a row under 20ms (the new page has drawn), or 600ms at most.
+    settle: () => new Promise(resolve => {
+      const end = performance.now() + 600;
+      let last = performance.now();
+      let calm = 0;
+      const tick = now => {
+        calm = now - last < 20 ? calm + 1 : 0;
+        last = now;
+        if (calm >= 3 || now > end) resolve(); else requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }),
     now: () => performance.now(),
     start() {
       const box = findRegistered('composer.input');

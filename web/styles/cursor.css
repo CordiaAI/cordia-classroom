@@ -52,7 +52,8 @@
 /* A caption change crossfades over 150ms. */
 .agent-cursor-caption { animation: agent-caption-in 150ms var(--ease) both; }
 @keyframes agent-caption-in { from { opacity: 0; } to { opacity: 1; } }
-.agent-cursor-mark { width: 18px; height: auto; color: currentColor; animation: agent-breathe 1.2s ease-in-out infinite alternate; }
+/* Cordia's mark in the caption's own ink (a mask of the logo), so it keeps the caption's contrast on every accent. */
+.agent-cursor-mark { flex: none; width: 18px; height: 14px; background: currentColor; -webkit-mask: url('/academic-butterfly-open-book.png') center / contain no-repeat; mask: url('/academic-butterfly-open-book.png') center / contain no-repeat; animation: agent-breathe 1.2s ease-in-out infinite alternate; }
 @keyframes agent-breathe { from { opacity: 0.4; } to { opacity: 1; } }
 
 /* The click: an accent ring spreads from the tip over 300ms. */
@@ -102,6 +103,9 @@
 }
 @media (max-width: 767px) { .cordia-cursor-note.is-floating { bottom: calc(88px + env(safe-area-inset-bottom)); } }
 @keyframes agent-note-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* Paper & Clay's clay is the lightest accent: its cursor glass is a touch denser so white captions keep 4.5:1 over white. */
+:root[data-look='paper-clay'] { --cursor-fill: color-mix(in srgb, var(--olive) 97%, transparent); }
 
 /* Reduced transparency, a solid look, or no backdrop-filter: solid accent, the same outline. */
 @media (prefers-reduced-transparency: reduce) {

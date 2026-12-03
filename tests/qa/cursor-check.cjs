@@ -404,10 +404,10 @@ async function main() {
             if (SHOTS) tiles.push({ accent, data: (await page.screenshot({ clip: { x: 470, y: 250, width: 260, height: 110 } })).toString('base64'), measured });
           }
         } finally { await context.close(); }
-        const low = Object.entries(numbers.contrast).filter(([key, m]) => key.startsWith(theme) && m.caption < 4.5);
         if (SHOTS) await sheet(browser, `sheet-accents-${theme}.png`, `Cordia's cursor, every accent, ${theme}`, tiles.map(t => ({ label: `${t.accent} · caption ${t.measured.caption}:1 · outline ${t.measured.outlineOnFill}:1`, data: t.data })), 5, theme);
-        if (low.length) throw new Error('caption under 4.5:1: ' + JSON.stringify(low));
       }
+      const low = Object.entries(numbers.contrast).filter(([, m]) => m.caption < 4.5 || m.outlineOnFill < 3);
+      if (low.length) throw new Error('under 4.5:1 (caption) or 3:1 (outline): ' + JSON.stringify(low));
     });
     if (SHOTS) await check('sheet: the states (moving with trail, arriving, ripple, waiting, top pill, phone dot)', async () => {
       const tiles = [];
@@ -449,7 +449,12 @@ async function main() {
     const { context, page } = await session(browser);
     try {
       await open(page, '/progress');
-      await page.evaluate(() => { window.__frames = []; });
+      // The machine's own baseline: one idle second on the same page, before the run.
+      const idleFrom = await page.evaluate(() => performance.now());
+      await page.waitForTimeout(1000);
+      const idleFrames = await page.evaluate(t => window.__frames.filter(f => f >= t), idleFrom);
+      const idleDeltas = idleFrames.slice(1).map((f, i) => f - idleFrames[i]);
+      numbers.idle = { frames: idleDeltas.length, over25ms: idleDeltas.filter(d => d > 25).length, worstMs: +Math.max(...idleDeltas).toFixed(1) };
       await ask(page, 'open learn on pledge test');
       await started(page);
       const from = await page.evaluate(() => performance.now());

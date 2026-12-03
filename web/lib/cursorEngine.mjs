@@ -173,6 +173,8 @@ export function createExecutor(env) {
         show(step.caption);
         const element = await waitFor(step.target);
         if (!element) return miss(step);
+        // A page that just opened is still drawing: the glide waits for a few calm frames (at most 600ms) so it never stutters.
+        if (env.settle) await env.settle();
         if (agentAction(element) === 'point') { await studentsTurn(element, step.target, profile); return finish('turn'); }
         const point = await moveTo(element, profile);
         if (!point) return miss(step);

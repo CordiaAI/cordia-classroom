@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import AcademicInfinityMark from './AcademicInfinityMark';
 import { installCursorTestHook, readDemoFlag, registerCursorView, clearCursorNote, setCursorTurn, stopCursor, useCursorState } from '../lib/agentCursor';
 import { TIMING, TRAIL_OPACITY, arcControl, distance, ease, overshootPoint, overshootPx, pillPlacement, quadratic } from '../lib/cursorMotion.mjs';
 
@@ -270,7 +269,7 @@ export default function AgentCursor() {
         <span ref={ringRef} className="agent-cursor-ring" />
         <span ref={pointerRef} className="agent-cursor-pointer"><Pointer touch={mode.touch} /></span>
         <span ref={pillRef} className={'agent-cursor-pill' + (label && (mode.captions || caption.waiting) ? ' is-working' : '')}>
-          {caption.waiting && <AcademicInfinityMark className="agent-cursor-mark" title="" />}
+          {caption.waiting && <span className="agent-cursor-mark" aria-hidden="true" />}
           <span className="agent-cursor-name">Cordia</span>
           {label && (mode.captions || caption.waiting) && <>
             <span className="agent-cursor-sep">·</span>
