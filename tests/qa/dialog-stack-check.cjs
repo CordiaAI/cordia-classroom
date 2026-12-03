@@ -191,6 +191,48 @@ async function session(width, setup) {
       }
     }
 
+    // The username and age forms (Layout) answer late, while a sheet is open: they wait, and show as soon as it closes.
+    for (const late of ['claim', 'age']) {
+      for (const [key, sheet] of Object.entries(SHEETS)) {
+        let release;
+        const gate = new Promise(resolve => { release = resolve; });
+        const { context, page, problems } = await session(width, async context => {
+          if (late === 'claim') await context.route(/localhost:8000\/profiles\/me$/, async route => { await gate; route.fulfill({ json: { username: null, display_name: 'Test Student', suggestions: ['test.student', 'tstudent'] } }); });
+          else await context.route(/localhost:8000\/auth\/me$/, async route => { await gate; route.fulfill({ json: { user_id: USER, email: 'test.student@example.com', name: 'Test Student', age_needed: true } }); });
+        });
+        await page.evaluate(() => { try { sessionStorage.clear(); } catch { /* none */ } });
+        const form = late === 'claim' ? 'form.claim' : 'form.ag';
+        const tag = `${late === 'claim' ? 'Username form' : 'Age form'} late over ${sheet.label} @${width}`;
+        try {
+          await check(`${tag}: waits while the sheet is open, then shows with focus in it; Tab stays in it`, async () => {
+            await sheet.open(page);
+            release();
+            await page.waitForTimeout(1500);
+            expect(await page.locator(form).count() === 0, 'the form showed over the sheet');
+            const at = await focus(page);
+            expect(at.where === key, `focus left the sheet: ${JSON.stringify(at)}`);
+            await page.locator('[data-check="inner"]').focus();
+            await page.keyboard.press('Escape');
+            await page.locator(form).waitFor({ timeout: 5000 });
+            await page.waitForTimeout(400);
+            const open = await visible(page);
+            expect(open.length === 1, `open: ${open.join(',')}`);
+            const inForm = () => page.evaluate(sel => Boolean(document.activeElement?.closest(sel)), form);
+            expect(await inForm(), `focus not in the form: ${JSON.stringify(await focus(page))}`);
+            for (const press of ['Tab', 'Shift+Tab']) {
+              for (let i = 0; i < 8; i += 1) {
+                await page.keyboard.press(press);
+                expect(await inForm(), `${press} #${i + 1} left the form: ${JSON.stringify(await focus(page))}`);
+              }
+            }
+          });
+          await check(`${tag}: no page errors`, async () => expect(!problems.length, problems.join(' | ')));
+        } finally {
+          await context.close();
+        }
+      }
+    }
+
     // Send feedback hitting a real 402 on Send: the button goes away under focus while the request runs, so the
     // upgrade window hands focus back to the sheet itself; the draft is kept.
     const { context, page, problems } = await session(width, async context => {

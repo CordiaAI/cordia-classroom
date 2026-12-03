@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { claimKey, hasOpenDialog, isTopDialog, pushDialog, removeDialog, returnTarget, topDialog } from '../lib/dialogFocus.mjs';
+import { claimKey, hasOpenDialog, isTopDialog, pushDialog, removeDialog, returnTarget, topDialog, whenNoDialog } from '../lib/dialogFocus.mjs';
 
 // A stand-in for a dialog element: contains() and focus() are all the stack and returnTarget use.
 function el(name, children = []) {
@@ -78,4 +78,38 @@ test('Make it yours, Send feedback and the shortcuts sheet are on the stack, wit
   const hook = readFileSync(new URL('../lib/useDialogFocus.js', import.meta.url), 'utf8');
   assert.match(hook, /window\.addEventListener\('keydown', onKey, true\)/);
   assert.match(hook, /if \(!isTopDialog\(dialog\) \|\| \(event\.key !== 'Escape' && event\.key !== 'Tab'\)\) return;\n\s*event\.stopPropagation\(\);/);
+});
+
+test('the username and age forms wait for the stack to clear, then show once, as the last dialog leaves', () => {
+  // Nothing open: shows at once.
+  let shown = 0;
+  whenNoDialog(() => { shown += 1; });
+  assert.equal(shown, 1);
+  // A sheet open, then the upgrade window over it: waits through both, shows when the last one leaves.
+  const [sheet, upgrade] = [el('sheet'), el('upgrade')];
+  pushDialog(sheet);
+  let waited = 0;
+  whenNoDialog(() => { waited += 1; });
+  assert.equal(waited, 0);
+  pushDialog(upgrade);
+  removeDialog(upgrade);
+  assert.equal(waited, 0, 'the sheet is still open');
+  removeDialog(sheet);
+  assert.equal(waited, 1, 'shown as the last dialog left');
+  pushDialog(sheet); removeDialog(sheet);
+  assert.equal(waited, 1, 'shown once, not again');
+  // Cancelled before the stack clears (the form no longer wanted): never shown.
+  pushDialog(sheet);
+  let cancelled = 0;
+  const stop = whenNoDialog(() => { cancelled += 1; });
+  stop();
+  removeDialog(sheet);
+  assert.equal(cancelled, 0);
+  for (const file of ['UsernameClaim', 'AgeGate']) {
+    const source = readFileSync(new URL(`../components/${file}.js`, import.meta.url), 'utf8');
+    assert.match(source, /const showing = useWhenNoDialog\(/, file);
+    assert.match(source, /useDialogFocus\(formRef, [^,]+, showing\)/, file);
+    assert.match(source, /if \(![a-z]+ \|\| !showing\) return null;/, file);
+    assert.doesNotMatch(source, /addEventListener\('keydown'/, file);
+  }
 });

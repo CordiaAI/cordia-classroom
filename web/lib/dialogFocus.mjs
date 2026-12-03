@@ -18,8 +18,12 @@ export function tabTarget(items, active, shift, { dialog, inside }) {
 // Open dialogs, oldest first. Only the last one (the one on top) takes Tab and Escape, so a window opened
 // from inside another (the upgrade window over the print sheet) gets the keyboard and the one under it waits.
 const openDialogs = [];
-export function pushDialog(dialog) { if (dialog && !openDialogs.includes(dialog)) openDialogs.push(dialog); }
-export function removeDialog(dialog) { const at = openDialogs.indexOf(dialog); if (at >= 0) openDialogs.splice(at, 1); }
+// Told whenever a dialog joins or leaves the stack (a form that waits for the stack to clear: UsernameClaim, AgeGate).
+const watchers = new Set();
+export function watchDialogs(fn) { watchers.add(fn); return () => watchers.delete(fn); }
+const changed = () => { for (const fn of [...watchers]) fn(); };
+export function pushDialog(dialog) { if (dialog && !openDialogs.includes(dialog)) { openDialogs.push(dialog); changed(); } }
+export function removeDialog(dialog) { const at = openDialogs.indexOf(dialog); if (at >= 0) { openDialogs.splice(at, 1); changed(); } }
 export function hasOpenDialog() { return openDialogs.length > 0; }
 export function isTopDialog(dialog) { return Boolean(dialog) && openDialogs[openDialogs.length - 1] === dialog; }
 export function topDialog() { return openDialogs[openDialogs.length - 1] || null; }
@@ -41,4 +45,13 @@ export function claimKey(event) {
   if (claimed.has(event)) return false;
   claimed.add(event);
   return true;
+}
+
+// A form that should not open over another dialog (UsernameClaim, AgeGate): it shows once it is wanted and no stacked
+// dialog is open, and once shown it stays (it joins the stack itself). Calls onShow(true) at most once per wait,
+// at once if the stack is already clear, else when the last stacked dialog leaves. Returns a cancel function.
+export function whenNoDialog(onShow) {
+  if (!hasOpenDialog()) { onShow(true); return () => {}; }
+  const stop = watchDialogs(() => { if (!hasOpenDialog()) { stop(); onShow(true); } });
+  return stop;
 }

@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react';
-import { FOCUSABLE, claimKey, isTopDialog, pushDialog, removeDialog, returnTarget, tabTarget, topDialog } from './dialogFocus.mjs';
+import { useEffect, useRef, useState } from 'react';
+import { FOCUSABLE, claimKey, isTopDialog, pushDialog, removeDialog, returnTarget, tabTarget, topDialog, whenNoDialog } from './dialogFocus.mjs';
 
 const homeOf = dialog => dialog.querySelector('[data-dialog-start]') || dialog;
 
@@ -54,4 +54,16 @@ export default function useDialogFocus(dialogRef, onClose, active = true, { also
       if (target) target.focus({ preventScroll: true });
     };
   }, [dialogRef, active, alsoRef, returnFocus]);
+}
+
+// For a form that asks something unprompted (UsernameClaim, AgeGate): `wanted` says it has something to ask; it shows
+// only when no stacked dialog is open, as soon as the last one closes (no polling), and then stays until `wanted`
+// goes false. Returns whether to show it now.
+export function useWhenNoDialog(wanted) {
+  const [clear, setClear] = useState(false);
+  useEffect(() => {
+    if (!wanted) { setClear(false); return undefined; }
+    return whenNoDialog(() => setClear(true));
+  }, [wanted]);
+  return Boolean(wanted) && clear;
 }
