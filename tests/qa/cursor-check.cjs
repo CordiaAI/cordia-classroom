@@ -45,7 +45,15 @@ function recorder() {
     document.addEventListener(type, event => {
       const el = event.target instanceof Element ? event.target : null;
       if (!el) return;
-      window.__events.push({ type, trusted: event.isTrusted, id: el.getAttribute('data-agent-target'), wait: el.getAttribute('data-agent-wait'), tag: el.tagName, t: performance.now() });
+      const entry = { type, trusted: event.isTrusted, id: el.getAttribute('data-agent-target'), wait: el.getAttribute('data-agent-wait'), tag: el.tagName, t: performance.now(), active: document.activeElement?.tagName };
+      window.__events.push(entry);
+      // After each of the cursor's clicks: did it take focus, does it show a keyboard ring?
+      if (type === 'click' && !event.isTrusted) {
+        const style = getComputedStyle(el);
+        entry.focused = document.activeElement === el;
+        entry.focusVisible = el.matches(':focus-visible');
+        entry.outline = style.outlineStyle === 'none' || parseFloat(style.outlineWidth) === 0 ? 'none' : `${style.outlineStyle} ${style.outlineWidth}`;
+      }
     }, true);
   }
   window.__frames = [];
@@ -53,9 +61,9 @@ function recorder() {
   requestAnimationFrame(tick);
 }
 
-async function session(browser, { width = 1440, height = 900, reduced = false, theme = 'light', shell = true, prefs = null, touch = false, video = '' } = {}) {
+async function session(browser, { width = 1440, height = 900, reduced = false, theme = 'light', shell = true, prefs = null, touch = false, video = '', scale = 1 } = {}) {
   const context = await browser.newContext({
-    viewport: { width, height }, reducedMotion: reduced ? 'reduce' : 'no-preference', colorScheme: theme, hasTouch: touch, isMobile: touch,
+    viewport: { width, height }, deviceScaleFactor: scale, reducedMotion: reduced ? 'reduce' : 'no-preference', colorScheme: theme, hasTouch: touch, isMobile: touch,
     ...(video ? { recordVideo: { dir: video, size: { width, height } } } : {}),
   });
   const state = createState(true);
@@ -149,6 +157,38 @@ async function main() {
     const hovers = await page.evaluate(() => window.__events.filter(e => !e.trusted && e.type === 'pointerover').length);
     await context.close();
     expect(hovers === 0, 'no hover on a phone');
+  });
+
+  // ---- No focus rings from the cursor's clicks; a field the student holds keeps focus ----
+  await check('focus: the sidebar class row and the Guides tab show no ring after the cursor clicks them; the Tutor box the student typed in keeps focus', async () => {
+    const { context, page } = await session(browser);
+    try {
+      await open(page, '/progress');
+      await ask(page, 'open learn on pledge test');
+      await started(page);
+      await idle(page);
+      const clicks = await page.evaluate(() => window.__events.filter(e => !e.trusted && e.type === 'click'));
+      const byId = id => clicks.find(e => e.id === id);
+      for (const id of [`sidebar.class:${C}`, 'class.tab.guides']) {
+        const e = byId(id);
+        expect(e, `${id} was not clicked`);
+        expect(!e.focusVisible && e.outline === 'none', `${id}: ${JSON.stringify(e)}`);
+      }
+      // The student had just typed the question in the drawer's box: the first click doesn't take focus from it.
+      expect(clicks[0].active === 'TEXTAREA', 'focus at the first click: ' + clicks[0].active);
+      numbers.focus = { fieldHeld: clicks.map(e => ({ id: e.id, focused: e.focused, focusVisible: e.focusVisible, outline: e.outline, active: e.active })) };
+    } finally { await context.close(); }
+  });
+  await check('focus: with no field held, focus follows the click (for a screen reader) and still draws no ring', async () => {
+    const { context, page } = await session(browser);
+    try {
+      await open(page, '/progress');
+      await page.evaluate(() => document.activeElement?.blur());
+      await page.evaluate(([c]) => window.cordiaCursor.walk({ kind: 'class', classId: c, href: `/folder/${c}` }, `/folder/${c}`), [C]);
+      const e = await page.evaluate(id => window.__events.find(x => !x.trusted && x.type === 'click' && x.id === id), `sidebar.class:${C}`);
+      expect(e && e.focused && !e.focusVisible && e.outline === 'none', JSON.stringify(e));
+      numbers.focus = { ...(numbers.focus || {}), noFieldHeld: e };
+    } finally { await context.close(); }
   });
 
   // ---- The student stays in charge ----
@@ -348,14 +388,67 @@ async function main() {
   });
 
   // ---- The look: every accent, light and dark, with measured contrast; the states sheet ----
-  if (SHOTS || process.env.ONLY === undefined || /look|sheet/.test(process.env.ONLY || '')) {
-    await check('look: pointer and pill on every accent, light and dark; outline and caption contrast measured', async () => {
+  // ---- The look: glass on every accent, light and dark, contrast measured over the photo backdrop, at rest and gliding ----
+  // The backdrop's lightest and darkest pixel on this screen (the app hidden, the photo backdrop only): the worst
+  // things the glass can have behind it, before its blur averages them.
+  async function backdropExtremes(page) {
+    await page.evaluate(() => { document.body.style.visibility = 'hidden'; });
+    const shot = (await page.screenshot()).toString('base64');
+    await page.evaluate(() => { document.body.style.visibility = ''; });
+    return page.evaluate(async b64 => {
+      const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0);
+      const d = x.getImageData(0, 0, c.width, c.height).data;
+      const lum = (r, g, b) => [r, g, b].map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+      let lo = [1e9], hi = [-1];
+      for (let i = 0; i < d.length; i += 16) { const l = lum(d[i], d[i + 1], d[i + 2]); if (l < lo[0]) lo = [l, d[i], d[i + 1], d[i + 2]]; if (l > hi[0]) hi = [l, d[i], d[i + 1], d[i + 2]]; }
+      return { lightest: hi.slice(1), darkest: lo.slice(1) };
+    }, shot);
+  }
+  // Caption contrast: the glass tint composited over the backdrop's lightest and darkest pixel, with the top light at
+  // the glyphs' top edge; the worst of the two. White and black are reported too, as the worst any app content could be.
+  function measureGlass(extremes) {
+    const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const rgba = color => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = '#000'; ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1); const d = ctx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+    const over = (top, under) => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = under; ctx.fillRect(0, 0, 1, 1); ctx.fillStyle = top; ctx.fillRect(0, 0, 1, 1); const d = ctx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2]]; };
+    const lum = ([r, g, b]) => [r, g, b].map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const ratio = (a, b) => { const [p, q] = [lum(a), lum(b)].sort((m, n) => n - m); return (p + 0.05) / (q + 0.05); };
+    const rgb = a => `rgb(${a.join(',')})`;
+    const pill = document.querySelector('.agent-cursor-pill');
+    const layer = document.querySelector('.agent-cursor-layer');
+    const probe = document.createElement('span'); probe.style.color = 'var(--cursor-fill)'; pill.appendChild(probe);
+    const fill = getComputedStyle(probe).color; probe.remove();
+    const ink = rgba(getComputedStyle(pill).color).slice(0, 3);
+    const cap = pill.querySelector('.agent-cursor-caption') || pill;
+    const p = pill.getBoundingClientRect(), g = cap.getBoundingClientRect();
+    const sheen = getComputedStyle(document.documentElement).getPropertyValue('--cursor-sheen');
+    const top = Number((sheen.match(/rgba\(255, 255, 255, ([\d.]+)\)/) || [])[1] || 0.24);
+    const fadeAt = Number((sheen.match(/0\) (\d+)%\)/) || [])[1] || 25) / 100;
+    const alpha = +(top * Math.max(0, 1 - ((g.top - p.top) / p.height) / fadeAt)).toFixed(3);
+    const worst = backgrounds => Math.min(...backgrounds.flatMap(bg => { const base = over(fill, rgb(bg)); return [base, over(`rgba(255,255,255,${alpha})`, rgb(base))]; }).map(bg => ratio(ink, bg)));
+    const state = () => ({ blur: getComputedStyle(pill).backdropFilter, overBackdrop: +worst([extremes.lightest, extremes.darkest]).toFixed(2), overWhiteAndBlack: +worst([[255, 255, 255], [0, 0, 0]]).toFixed(2) });
+    const resting = state();
+    layer.setAttribute('data-moving', '');
+    const gliding = state();
+    layer.removeAttribute('data-moving');
+    const fillAlpha = rgba(fill)[3];
+    const page0 = rgba(getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim()).slice(0, 3);
+    const onPage = over(fill, rgb(page0));
+    const edge = document.documentElement.dataset.theme === 'dark' ? Math.max(ratio([255, 255, 255], page0), ratio(onPage, page0)) : Math.max(ratio(onPage, page0), ratio([255, 255, 255], page0));
+    const arrow = document.querySelector('.agent-cursor-arrow')?.getBoundingClientRect();
+    return { caption: Math.min(resting.overBackdrop, gliding.overBackdrop), resting, gliding, fillAlpha: +fillAlpha.toFixed(2), edge: +edge.toFixed(2), sheenAtGlyphs: alpha, backdrop: extremes, pointerBoxPx: arrow ? [arrow.width, arrow.height] : null, ink: rgb(ink), fill };
+  }
+
+  if (SHOTS || process.env.ONLY === undefined || /look|sheet|close/.test(process.env.ONLY || '')) {
+    await check('look: accent glass on every accent, light and dark; caption 4.5:1 over the photo backdrop at rest and gliding; pointer 24px', async () => {
       const { deriveAccent, accentVariables } = await import(path.join(__dirname, '../../web/lib/accentMath.mjs'));
       const custom = accentVariables(deriveAccent('#C0306A'));
       const accents = ['olive', 'ocean', 'indigo', 'clay', 'rose', 'plum', 'graphite', 'teal', 'custom', 'paper-clay'];
       numbers.contrast = {};
       for (const theme of ['light', 'dark']) {
-        const { context, page } = await session(browser, { theme, width: 1200, height: 800 });
+        const { context, page } = await session(browser, { theme, width: 1440, height: 900 });
         const tiles = [];
         try {
           await open(page, '/library');
@@ -364,67 +457,83 @@ async function main() {
               const root = document.documentElement;
               root.removeAttribute('data-accent'); root.removeAttribute('data-look');
               for (const name of Object.keys(vars)) root.style.removeProperty(name);
-              if (dark) root.setAttribute('data-theme', 'dark'); else root.setAttribute('data-theme', 'light');
+              root.setAttribute('data-theme', dark ? 'dark' : 'light');
               if (a === 'paper-clay') root.setAttribute('data-look', 'paper-clay');
               else if (a === 'custom') { root.setAttribute('data-accent', 'custom'); for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value); }
               else if (a !== 'olive') root.setAttribute('data-accent', a);
-              window.cordiaCursor.pose({ x: 520, y: 300, caption: 'Opening Learn' });
+              window.cordiaCursor.hide();
             }, [accent, custom, theme === 'dark']);
+            await page.waitForTimeout(250);
+            const extremes = await backdropExtremes(page);
+            await page.evaluate(() => window.cordiaCursor.pose({ x: 640, y: 300, caption: 'Opening Learn' }));
             await page.waitForTimeout(350);
-            const measured = await page.evaluate(() => {
-              const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1;
-              const ctx = canvas.getContext('2d', { willReadFrequently: true });
-              const rgba = color => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = '#000'; ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1); const d = ctx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
-              const fillOf = color => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = color; return ctx.fillStyle; };
-              const pill = document.querySelector('.agent-cursor-pill');
-              const style = getComputedStyle(pill);
-              // The fill as declared (92% accent): composited over white and over black, the worst cases behind the glass,
-              // then the glass v2 top light (white 22%) over it, the brightest part under the caption.
-              const probe = document.createElement('span'); probe.style.color = 'var(--cursor-fill)'; document.body.appendChild(probe);
-              const fill = getComputedStyle(probe).color; probe.remove();
-              const c = document.createElement('canvas'); c.width = c.height = 1; const x = c.getContext('2d', { willReadFrequently: true });
-              const over = (top, under) => { x.clearRect(0, 0, 1, 1); x.fillStyle = under; x.fillRect(0, 0, 1, 1); x.fillStyle = top; x.fillRect(0, 0, 1, 1); const d = x.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2]]; };
-              const lum = ([r, g, b]) => [r, g, b].map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
-              const ratio = (a, b) => { const [p, q] = [lum(a), lum(b)].sort((m, n) => n - m); return (p + 0.05) / (q + 0.05); };
-              const ink = rgba(style.color).slice(0, 3);
-              const onWhite = over(fill, '#ffffff'), onBlack = over(fill, '#000000');
-              const rgb = a => `rgb(${a.join(',')})`;
-              // The top light (--cursor-sheen) at the caption's own top edge: the brightest it gets under the glyphs.
-              const cap = pill.querySelector('.agent-cursor-caption') || pill;
-              const p = pill.getBoundingClientRect(), g = cap.getBoundingClientRect();
-              const stops = (getComputedStyle(document.documentElement).getPropertyValue('--cursor-sheen').match(/[\d.]+\)?,?\s*(\d+)%\)/) || [])[1];
-              const fadeAt = (Number(stops) || 55) / 100;
-              const alpha = +(0.22 * Math.max(0, 1 - ((g.top - p.top) / p.height) / fadeAt)).toFixed(3);
-              const sheenWhite = over(`rgba(255,255,255,${alpha})`, rgb(onWhite)), sheenBlack = over(`rgba(255,255,255,${alpha})`, rgb(onBlack));
-              const caption = Math.min(...[onWhite, onBlack, sheenWhite, sheenBlack].map(bg => ratio(ink, bg)));
-              // The edge: what separates the cursor from the page. On a white page the accent fill does it (the white
-              // outline is invisible there); on a black page the white outline does. The worse of the two pages counts.
-              // Light theme: a light page, where the accent fill is the edge. Dark theme: a dark page (the canvas), where the white outline is.
-              const page0 = rgba(getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim() || (document.documentElement.dataset.theme === 'dark' ? '#121212' : '#ffffff')).slice(0, 3);
-              const edge = document.documentElement.dataset.theme === 'dark' ? Math.max(ratio([255, 255, 255], page0), ratio(onBlack, page0)) : Math.max(ratio(onWhite, page0), ratio([255, 255, 255], page0));
-              const outline = { fillOnWhitePage: +ratio(onWhite, [255, 255, 255]).toFixed(2), outlineOnBlackPage: 21, outlineOnFill: +Math.min(ratio([255, 255, 255], onWhite), ratio([255, 255, 255], onBlack)).toFixed(2) };
-              return { caption: +caption.toFixed(2), edge: +edge.toFixed(2), ...outline, sheenAtGlyphs: alpha, fill: fillOf(fill), ink: style.color };
-            });
+            const measured = await page.evaluate(measureGlass, extremes);
             numbers.contrast[`${theme}:${accent}`] = measured;
-            if (SHOTS) tiles.push({ accent, data: (await page.screenshot({ clip: { x: 470, y: 250, width: 260, height: 110 } })).toString('base64'), measured });
+            if (SHOTS) tiles.push({ accent, data: (await page.screenshot({ clip: { x: 590, y: 250, width: 260, height: 110 } })).toString('base64'), measured });
           }
         } finally { await context.close(); }
-        if (SHOTS) await sheet(browser, `sheet-accents-${theme}.png`, `Cordia's cursor, every accent, ${theme}`, tiles.map(t => ({ label: `${t.accent} · caption ${t.measured.caption}:1 · edge ${t.measured.edge}:1`, data: t.data })), 5, theme);
+        if (SHOTS) await sheet(browser, `sheet-accents-${theme}.png`, `Cordia's cursor, every accent, ${theme}`, tiles.map(t => ({ label: `${t.accent} · caption at rest ${t.measured.resting.overBackdrop}:1, gliding ${t.measured.gliding.overBackdrop}:1 · edge ${t.measured.edge}:1`, data: t.data })), 5, theme);
       }
       const low = Object.entries(numbers.contrast).filter(([, m]) => m.caption < 4.5 || m.edge < 3);
-      if (low.length) throw new Error('under 4.5:1 (caption) or 3:1 (edge): ' + JSON.stringify(low));
+      if (low.length) throw new Error('under 4.5:1 (caption) or 3:1 (edge): ' + JSON.stringify(low.map(([k, m]) => [k, m.resting, m.gliding, m.edge])));
+      const tall = Object.values(numbers.contrast).map(m => m.pointerBoxPx?.[1]);
+      expect(tall.every(h => h === 27), 'pointer box (24px arrow + tip inset) ' + JSON.stringify(tall));
+      const glass = Object.values(numbers.contrast).every(m => m.fillAlpha < 0.9 && m.resting.blur.includes('blur') && m.gliding.blur.includes('blur'));
+      expect(glass, 'translucent and frosted in both states');
     });
-    if (SHOTS) await check('sheet: the states (moving with trail, arriving, ripple, waiting, top pill, phone dot)', async () => {
+
+    if (SHOTS) await check('close-ups at 3x over the photo backdrop, light and dark (pointer, pill at rest and gliding, the streak, the waiting mark, the touch dot)', async () => {
+      for (const theme of ['light', 'dark']) {
+        const tiles = [];
+        const { context, page } = await session(browser, { theme, width: 1440, height: 900, scale: 3 });
+        const grab = async (label, clip) => tiles.push({ label, data: (await page.screenshot({ clip })).toString('base64') });
+        try {
+          await open(page, '/library');
+          // Only the backdrop and the cursor: the app is hidden so the glass is judged over the photo itself.
+          await page.addStyleTag({ content: 'body * { visibility: hidden; } .agent-cursor-layer, .agent-cursor-layer * { visibility: visible; }' });
+          const extremes = await backdropExtremes(page);
+          await page.evaluate(() => window.cordiaCursor.pose({ x: 600, y: 300, caption: 'Opening Learn' }));
+          await page.waitForTimeout(400);
+          const m = await page.evaluate(measureGlass, extremes);
+          await grab(`At rest: full glass (${m.resting.blur}); caption ${m.resting.overBackdrop}:1 worst over the backdrop`, { x: 585, y: 285, width: 190, height: 70 });
+          // Gliding: lighter blur, the streak behind the tip (captured mid-move).
+          const moving = page.evaluate(() => window.cordiaCursor.move({ x: 300, y: 650 }, { x: 1100, y: 250 }, 2000));
+          await page.waitForTimeout(900);
+          const at = await page.evaluate(() => { const r = document.querySelector('.agent-cursor-pointer').getBoundingClientRect(); return { x: r.x, y: r.y }; });
+          await grab(`Gliding: lighter glass (${m.gliding.blur}); caption ${m.gliding.overBackdrop}:1; the streak`, { x: Math.max(0, at.x - 120), y: Math.max(0, at.y - 30), width: 310, height: 110 });
+          await moving;
+          await page.evaluate(() => window.cordiaCursor.pose({ x: 600, y: 500, caption: 'Your turn: press Allow', waiting: true }));
+          await page.waitForTimeout(700);
+          await grab('Waiting: the mark (no name), "Your turn: press Allow"', { x: 585, y: 485, width: 240, height: 70 });
+          await page.evaluate(() => window.cordiaCursor.pose({ x: 600, y: 300, caption: '' }));
+          await page.waitForTimeout(300);
+          await grab('The pointer alone, 24px tall at 1440', { x: 590, y: 290, width: 40, height: 40 });
+          await page.evaluate(() => window.cordiaCursor.hide());
+        } finally { await context.close(); }
+        const phone = await session(browser, { theme, width: 390, height: 844, touch: true, scale: 3 });
+        try {
+          await open(phone.page, '/library');
+          // On a row's title, so its text shows under the dot.
+          const box = await phone.page.evaluate(() => { const el = [...document.querySelectorAll('[data-agent-target^="library.row"], [data-agent-target^="library.class"]')].find(e => e.getBoundingClientRect().height > 0); const t = el?.querySelector('h3, h2, strong, span') || el; const r = t.getBoundingClientRect(); return { x: r.x + Math.min(40, r.width / 3), y: r.y + r.height / 2 }; });
+          await phone.page.evaluate(b => window.cordiaCursor.pose({ x: b.x, y: b.y, caption: 'Opening Biology 101', touch: true }), box);
+          await phone.page.waitForTimeout(400);
+          tiles.push({ label: 'Phone: the touch dot on a row, its text under it', data: (await phone.page.screenshot({ clip: { x: Math.max(0, box.x - 60), y: box.y - 40, width: 300, height: 90 } })).toString('base64') });
+        } finally { await phone.context.close(); }
+        await sheet(browser, `closeup-${theme}.png`, `Cordia's cursor at 3x, ${theme}, over the photo backdrop`, tiles, 2, theme);
+      }
+    });
+
+    if (SHOTS) await check('sheet: the states (moving with the streak, arriving, ripple, waiting, top pill, phone dot)', async () => {
       const tiles = [];
       const grab = async (page, label, clip) => tiles.push({ label, data: (await page.screenshot({ clip })).toString('base64') });
-      const { context, page } = await session(browser, { width: 1200, height: 800 });
+      const { context, page } = await session(browser, { width: 1440, height: 900 });
       try {
         await open(page, '/library');
         const moving = page.evaluate(() => window.cordiaCursor.move({ x: 200, y: 600 }, { x: 900, y: 200 }, 2400));
         await page.evaluate(() => window.cordiaCursor.pose({ x: 200, y: 600, caption: 'Opening Library' }));
         await page.waitForTimeout(500);
         const at = await page.evaluate(() => { const r = document.querySelector('.agent-cursor-pointer').getBoundingClientRect(); return { x: r.x, y: r.y }; });
-        await grab(page, 'Moving, with its trail', { x: Math.max(0, at.x - 180), y: Math.max(0, at.y - 60), width: 360, height: 160 });
+        await grab(page, 'Moving, with its streak', { x: Math.max(0, at.x - 180), y: Math.max(0, at.y - 60), width: 360, height: 160 });
         await moving;
         await grab(page, 'Arriving (settled on the target)', { x: 780, y: 150, width: 360, height: 160 });
         await page.evaluate(() => window.cordiaCursor.ripple({ x: 900, y: 200 }));
@@ -435,16 +544,9 @@ async function main() {
         await grab(page, 'Waiting: "Your turn: press Allow"', { x: 380, y: 350, width: 360, height: 160 });
         await page.evaluate(() => window.cordiaCursor.pose({ x: 500, y: 400, caption: 'Opening Learn', top: true }));
         await page.waitForTimeout(400);
-        await grab(page, 'The top pill', { x: 360, y: 0, width: 480, height: 70 });
+        await grab(page, 'The top pill', { x: 480, y: 0, width: 480, height: 70 });
         await page.evaluate(() => window.cordiaCursor.hide());
       } finally { await context.close(); }
-      const phone = await session(browser, { width: 390, height: 844, touch: true });
-      try {
-        await open(phone.page, '/library');
-        await phone.page.evaluate(() => window.cordiaCursor.pose({ x: 160, y: 420, caption: 'Opening Library', touch: true }));
-        await phone.page.waitForTimeout(400);
-        await grab(phone.page, 'Phone: the touch dot', { x: 30, y: 340, width: 330, height: 160 });
-      } finally { await phone.context.close(); }
       await sheet(browser, 'sheet-states.png', "Cordia's cursor: states", tiles, 3, 'light');
     });
   }

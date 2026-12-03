@@ -133,6 +133,11 @@ function environment() {
       }
     },
     sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+    // Focus for the click (lib/cursorEngine.mjs): yes, unless the student holds a field and the target isn't one.
+    mayFocus: element => {
+      const field = node => Boolean(node && (node.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(node.tagName)));
+      return field(element) || !field(document.activeElement);
+    },
     // Three frames in a row under 20ms (the new page has drawn), or 600ms at most.
     settle: () => new Promise(resolve => {
       const end = performance.now() + 600;

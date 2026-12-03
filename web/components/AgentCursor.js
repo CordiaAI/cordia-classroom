@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { installCursorTestHook, readDemoFlag, registerCursorView, clearCursorNote, setCursorTurn, stopCursor, useCursorState } from '../lib/agentCursor';
-import { TIMING, TRAIL_OPACITY, arcControl, distance, ease, overshootPoint, overshootPx, pillPlacement, quadratic } from '../lib/cursorMotion.mjs';
+import { TIMING, arcControl, distance, ease, overshootPoint, overshootPx, pillPlacement, quadratic } from '../lib/cursorMotion.mjs';
 
 // Cordia's cursor, drawn (docs/redesign/AGENT-CURSOR.md, "The look"): mounted once at the app root (pages/_app.js),
-// so it survives route changes. The pointer, its trail, the Cordia pill, the click ripple and the highlight ring are
+// so it survives route changes. The pointer, its trail, the caption pill, the click ripple and the highlight ring are
 // one fixed layer that never takes a click (aria-hidden: the clicks it makes on the real app are what a screen
 // reader follows, and each caption is announced once in the polite live region). The top pill "Cordia is working ·
 // Esc to stop" with its Stop button is the one part the student can press.
@@ -11,8 +11,11 @@ import { TIMING, TRAIL_OPACITY, arcControl, distance, ease, overshootPoint, over
 // Moves write transform only, straight to the DOM each frame (one compositor layer, no React render per frame).
 // Colours come from the cursor tokens in styles/tokens.css; styles/cursor.css lays it out.
 
-// The classic arrow, 24px tall; its tip is at (2, 1.5).
-const ARROW = 'M2 1.5 L2 20.6 L7 15.9 L10.3 23 L13.6 21.6 L10.4 14.7 L17 14.7 Z';
+// The classic arrow, 24 CSS px from the tip (2, 1.5) to the bottom of its tail, in px so no text-size setting scales it.
+const ARROW = 'M2 1.5 L2 22.82 L7.58 17.57 L11.27 25.5 L14.95 23.94 L11.38 16.24 L18.74 16.24 Z';
+// The trail: one streak from the tip back to where the tip was this long ago, so it is gone ~150ms after the tip passes.
+const STREAK_MS = 120;
+const STREAK_BASE = 100; // the streak element's width in px (styles/cursor.css); scaled to the length
 const TIP = { x: 2, y: 1.5 };
 const DOT = 28;
 
@@ -21,7 +24,7 @@ function Pointer({ touch }) {
   return (
     <span className="agent-cursor-arrow">
       <span className="agent-cursor-arrow-glass" />
-      <svg className="agent-cursor-arrow-edge" width="18" height="24" viewBox="0 0 18 24" aria-hidden="true" focusable="false">
+      <svg className="agent-cursor-arrow-edge" width="20" height="27" viewBox="0 0 20 27" aria-hidden="true" focusable="false">
         <path d={ARROW} />
       </svg>
     </span>
@@ -33,7 +36,7 @@ export default function AgentCursor() {
   const layerRef = useRef(null);
   const pointerRef = useRef(null);
   const pillRef = useRef(null);
-  const trailRefs = useRef([]);
+  const trailRef = useRef(null);
   const rippleRef = useRef(null);
   const ringRef = useRef(null);
   const [caption, setCaption] = useState({ text: '', key: 0, waiting: false });
@@ -70,19 +73,20 @@ export default function AgentCursor() {
       }
       history.push({ ...point, t: performance.now() });
       if (history.length > 24) history = history.slice(-24);
-      const copies = trailRefs.current;
-      const recent = history.at(-1);
-      const before = history.at(-5);
-      const speed = recent && before ? distance(recent, before) / Math.max(1, recent.t - before.t) : 0;
-      copies.forEach((copy, index) => {
-        if (!copy) return;
-        const sample = history[history.length - 1 - (index + 1) * 3];
-        const visible = trail && trailOn && sample && speed > TIMING.trailMinSpeed;
-        copy.style.opacity = visible ? String(TRAIL_OPACITY[index]) : '0';
-        if (sample) copy.style.transform = `translate3d(${sample.x - tip.x}px, ${sample.y - tip.y}px, 0)`;
-      });
+      const streak = trailRef.current;
+      if (!streak) return;
+      const now = history.at(-1).t;
+      const tail = history.find(sample => sample.t >= now - STREAK_MS) || history[0];
+      const length = distance(point, tail);
+      const speed = length / Math.max(1, now - tail.t);
+      if (trail && trailOn && length > 6 && speed > TIMING.trailMinSpeed) {
+        const angle = Math.atan2(point.y - tail.y, point.x - tail.x);
+        streak.style.transform = `translate3d(${point.x - STREAK_BASE}px, ${point.y - 3}px, 0) rotate(${angle}rad) scaleX(${Math.min(length, 140) / STREAK_BASE})`;
+        streak.style.opacity = '1';
+      } else streak.style.opacity = '0';
     }
-    function clearTrail() { history = []; trailRefs.current.forEach(copy => { if (copy) copy.style.opacity = '0'; }); }
+    // The streak fades out over 120ms (styles/cursor.css) once the tip stops.
+    function clearTrail() { history = []; if (trailRef.current) trailRef.current.style.opacity = '0'; }
     // The pill grows by a clip, never by an animated width: the new width is laid out at once, and the clip opens
     // from the old width to the new one over 200ms (a caption change crossfades in styles/cursor.css).
     function measurePill() {
@@ -265,19 +269,14 @@ export default function AgentCursor() {
   return (
     <>
       <div ref={layerRef} className={'agent-cursor-layer' + (shown ? ' is-shown' : '') + (mode.touch ? ' is-touch' : '')} aria-hidden="true" data-phase="in">
-        {[0, 1, 2, 3].map(index => (
-          <span key={index} ref={node => { trailRefs.current[index] = node; }} className="agent-cursor-trail"><Pointer touch={mode.touch} /></span>
-        ))}
+        <span ref={trailRef} className="agent-cursor-trail" />
         <span ref={rippleRef} className="agent-cursor-ripple" />
         <span ref={ringRef} className="agent-cursor-ring" />
         <span ref={pointerRef} className="agent-cursor-pointer"><Pointer touch={mode.touch} /></span>
-        <span ref={pillRef} className={'agent-cursor-pill' + (label && (mode.captions || caption.waiting) ? ' is-working' : '')}>
+        {/* The action only ("Opening Learn"); the live region below still says who is acting ("Cordia: opening Learn"). */}
+        <span ref={pillRef} className={'agent-cursor-pill' + (label && (mode.captions || caption.waiting) ? ' is-working' : ' is-empty')}>
           {caption.waiting && <span className="agent-cursor-mark" aria-hidden="true" />}
-          <span className="agent-cursor-name">Cordia</span>
-          {label && (mode.captions || caption.waiting) && <>
-            <span className="agent-cursor-sep">·</span>
-            <span key={caption.key} className="agent-cursor-caption">{label}</span>
-          </>}
+          {label && (mode.captions || caption.waiting) && <span key={caption.key} className="agent-cursor-caption">{label}</span>}
         </span>
       </div>
       {running && !turn && (

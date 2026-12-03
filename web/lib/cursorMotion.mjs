@@ -103,8 +103,7 @@ export function overshootPoint(from, to, px) {
 }
 export const overshootPx = (random = 0.5) => TIMING.overshootMin + (TIMING.overshootMax - TIMING.overshootMin) * random;
 
-// The trail: four fading copies along the recent path, 0.25 down to 0.05.
-export const TRAIL_OPACITY = [0.25, 0.18, 0.11, 0.05];
+// The trail is one tapered streak (components/AgentCursor.js, STREAK_MS), not copies of the arrow.
 
 // Typing (item 6): up to 60 characters, 25ms each; longer text types faster the longer it is, the delay shrinking
 // smoothly toward 4ms and several characters landing per frame, never more than about 2.5 seconds in all.

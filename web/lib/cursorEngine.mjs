@@ -124,8 +124,12 @@ export function createExecutor(env) {
     env.view.press(element, true);
     fire(element, 'pointerdown', point, profile);
     fire(element, 'mousedown', point, profile);
-    // A person's press focuses what they pressed; focus then follows each tool's own rules.
-    try { element.focus?.({ preventScroll: true }); } catch { /* not focusable */ }
+    // A mouse press focuses what it pressed (so a screen reader follows the clicks), but as a pointer, never a keyboard:
+    // focusVisible false, so no :focus-visible ring. It never takes focus from a field the student is in, unless the
+    // click's own target is a field (env.mayFocus; lib/agentCursor.js).
+    if (!env.mayFocus || env.mayFocus(element)) {
+      try { element.focus?.({ preventScroll: true, focusVisible: false }); } catch { /* not focusable */ }
+    }
     env.view.ripple(point);
     env.sound();
     await sleep(TIMING.press);

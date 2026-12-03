@@ -13,33 +13,40 @@
 .agent-cursor-pointer, .agent-cursor-trail, .agent-cursor-pill, .agent-cursor-ripple, .agent-cursor-ring {
   position: absolute; left: 0; top: 0; will-change: transform; backface-visibility: hidden;
 }
-.agent-cursor-trail { opacity: 0; filter: none; }
-.agent-cursor-trail .agent-cursor-arrow-glass { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--cursor-fill-solid); }
+/* The trail: one short, soft, tapered streak behind the tip (components/AgentCursor.js sets its length from where the
+   tip was 120ms ago, so it shrinks to nothing within about 150ms of the tip passing). Never while still. */
+.agent-cursor-trail {
+  width: 100px; height: 6px; margin: 0; opacity: 0; transform-origin: 100% 50%;
+  background: linear-gradient(90deg, transparent, var(--cursor-streak));
+  clip-path: polygon(0 50%, 100% 0, 100% 100%); border-radius: 0 3px 3px 0; filter: blur(1px);
+  transition: opacity 120ms linear;
+}
 
 /* The arrow: accent glass clipped to the arrow's shape, the white outline and the soft shadow drawn over it. */
-.agent-cursor-arrow { position: relative; display: block; width: 18px; height: 24px; filter: var(--cursor-shadow); transform-origin: 2px 1.5px; transition: rotate 300ms var(--ease); }
+.agent-cursor-arrow { position: relative; display: block; width: 20px; height: 27px; filter: var(--cursor-shadow); transform-origin: 2px 1.5px; transition: rotate 300ms var(--ease); }
 .agent-cursor-arrow-glass {
   position: absolute; inset: 0; display: block;
-  clip-path: path('M2 1.5 L2 20.6 L7 15.9 L10.3 23 L13.6 21.6 L10.4 14.7 L17 14.7 Z');
+  clip-path: path('M2 1.5 L2 22.82 L7.58 17.57 L11.27 25.5 L14.95 23.94 L11.38 16.24 L18.74 16.24 Z');
   background: var(--cursor-sheen), var(--cursor-fill);
   backdrop-filter: var(--cursor-blur); -webkit-backdrop-filter: var(--cursor-blur);
 }
 .agent-cursor-arrow-edge { position: absolute; inset: 0; overflow: visible; }
 .agent-cursor-arrow-edge path { fill: none; stroke: var(--cursor-outline); stroke-width: var(--cursor-outline-width); stroke-linejoin: round; }
 
-/* Phones: the accent touch dot, 28px. */
+/* Phones: the touch dot, 28px: the same accent glass, thinner and barely frosted, so the row's text reads through it. */
 .agent-cursor-dot {
-  display: block; width: 28px; height: 28px; border-radius: 50%;
-  background: var(--cursor-sheen), var(--cursor-fill);
-  backdrop-filter: var(--cursor-blur); -webkit-backdrop-filter: var(--cursor-blur);
+  position: relative; display: block; width: 28px; height: 28px; border-radius: 50%;
+  background: var(--cursor-sheen), var(--cursor-dot-fill);
+  backdrop-filter: var(--cursor-dot-blur); -webkit-backdrop-filter: var(--cursor-dot-blur);
   box-shadow: var(--cursor-pill-shadow);
 }
 
 /* Waiting (a build, the student's turn): it tilts 2 degrees and the pill breathes the Cordia mark. Nothing else moves. */
 .agent-cursor-layer[data-waiting] .agent-cursor-pointer .agent-cursor-arrow { rotate: -2deg; }
 
-/* The Cordia pill: 14px right of and 18px below the tip (components/AgentCursor.js flips it at the edges). */
+/* The caption pill (the action only, e.g. "Opening Learn"): 14px right of and 18px below the tip (components/AgentCursor.js flips it at the edges). */
 .agent-cursor-pill {
+  isolation: isolate;
   display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 999px; white-space: nowrap;
   font: 600 0.8125rem/1 'Quicksand', var(--font-sans); letter-spacing: 0; color: var(--cursor-on);
   background: var(--cursor-sheen), var(--cursor-fill);
@@ -48,7 +55,7 @@
   clip-path: inset(0 0 0 0 round 999px);
   transition: clip-path 200ms var(--ease);
 }
-.agent-cursor-sep { opacity: 0.8; }
+.agent-cursor-pill.is-empty { visibility: hidden; }
 /* A caption change crossfades over 150ms. */
 .agent-cursor-caption { animation: agent-caption-in 150ms var(--ease) both; }
 @keyframes agent-caption-in { from { opacity: 0; } to { opacity: 1; } }
@@ -104,16 +111,18 @@
 @media (max-width: 767px) { .cordia-cursor-note.is-floating { bottom: calc(88px + env(safe-area-inset-bottom)); } }
 @keyframes agent-note-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
-/* Gliding: solid accent, no backdrop blur (it would be re-sampled every frame). Back to glass when it lands. */
-.agent-cursor-layer[data-moving] :is(.agent-cursor-arrow-glass, .agent-cursor-dot, .agent-cursor-pill) {
-  background: var(--cursor-sheen), var(--cursor-fill-solid); backdrop-filter: none; -webkit-backdrop-filter: none;
+/* Gliding: the same tinted glass with a lighter blur (cheaper to redraw each frame); full glass again when it lands. */
+.agent-cursor-layer[data-moving] :is(.agent-cursor-arrow-glass, .agent-cursor-pill) {
+  backdrop-filter: var(--cursor-blur-moving); -webkit-backdrop-filter: var(--cursor-blur-moving);
 }
 
-/* Dark: the accents are light, so the glass is denser and the dark caption keeps 4.5:1 over black. */
-:root[data-theme='dark'] { --cursor-fill: color-mix(in srgb, var(--olive) 97%, transparent); }
-
-/* Paper & Clay's clay is the lightest accent: its cursor glass is a touch denser so white captions keep 4.5:1 over white. */
-:root[data-look='paper-clay'] { --cursor-fill: color-mix(in srgb, var(--olive) 97%, transparent); }
+/* The glass v2 rim on the pill and the dot: light catching the top-left edge (a 1px masked ring). */
+.agent-cursor-pill::after, .agent-cursor-dot::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: var(--cursor-rim);
+  -webkit-mask: var(--glass-rim-mask-webkit); -webkit-mask-composite: xor;
+  mask: var(--glass-rim-mask);
+}
 
 /* Reduced transparency, a solid look, or no backdrop-filter: solid accent, the same outline. */
 @media (prefers-reduced-transparency: reduce) {
@@ -128,4 +137,5 @@
   .agent-cursor-layer, .agent-cursor-pill, .agent-cursor-arrow, [data-agent-pressed], .agent-cursor-top, .cordia-cursor-note.is-floating { transition: none; animation: none; }
   .agent-cursor-layer.is-shown, .agent-cursor-layer[data-phase] .agent-cursor-pointer { transition: opacity 150ms linear; }
   .agent-cursor-caption, .agent-cursor-ripple.is-on::after { animation: none; }
+  .agent-cursor-trail { display: none; }
 }
