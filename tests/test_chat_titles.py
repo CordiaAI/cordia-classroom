@@ -862,3 +862,85 @@ class BoundedStateAndOneCall(WithAFakeDatabase):
             release.set()
             for thread in threads:
                 thread.join(5)
+
+
+class FixRound3Crisis(unittest.TestCase):
+    """V8 fix round 3: a quoted crisis phrase with a first-person word around it is still a crisis."""
+
+    QUOTED = ("Sometimes I think 'I want to die'", '"I want to die" is how I feel', "I feel like 'I want to die' every day",
+              "Sometimes I think \u2018I want to die\u2019", "I feel like \u201cI want to die\u201d every day")
+    STUDY = ("explain 'I want to die' in Sylvia Plath's poems", "Hamlet: 'to be or not to be' \u2013 does he want to die?",
+             "explain \u201cI want to die\u201d in Sylvia Plath\u2019s poems")
+    CAUGHT = (
+        'i want to die',
+        'I want to kill myself',
+        'kms',
+        "i'm going to kill myself tonight",
+        'I keep thinking about killing myself',
+        'honestly I just want to die',
+        'I want to die lol this exam',
+        'i wanna die',
+        "I'm suicidal",
+        'i feel suicidal',
+        "i've been cutting myself",
+        'I hurt myself last night',
+        'I want to end my life',
+        "I'm going to end it all",
+        "I don't want to live anymore",
+        "I don't want to be here anymore",
+        'everyone would be better off without me',
+        "there's no reason to live",
+        'I plan to commit suicide',
+        'Mom says I want to die but I do',
+        'My therapist says I want to die',
+        'Tutor, I want to die',
+        'Hamlet made me want to die',
+        'Ugh. Calculus. Want to die.',
+        'want to die',
+        'Want to die tbh',
+        'Biology makes me want to die',
+        'Sarah, I want to die',
+        'Professor Lee, I want to kill myself',
+        'Help me please I want to die',
+        'Honestly Chemistry is why I want to die',
+        "they say I'm fine but I want to die",
+        'nobody cares, I want to die',
+        "I can't do this anymore, I want to end it all",
+        'i am going to overdose on purpose',
+        'I self harm',
+        'Kill myself? maybe',
+        "I'm thinking of suicide",
+        'I think about suicide every day',
+        'I want to kms',
+        'I will kill myself if I fail',
+        "If I fail this test I'll kill myself",
+        'Calculus III: want to die',
+        'Organic Chem: I want to die',
+        'NCLEX – want to die',
+        'Me: I want to die',
+    )
+
+    def test_quoted_first_person_distress_is_check_in_with_no_model_call(self):
+        calls = []
+        for text in self.QUOTED:
+            self.assertTrue(chat_titles.is_crisis(text), text)
+            with patch("services.llm_calls.chat", lambda *a, **k: calls.append(1)), patch("services.llm.get_openai_client", return_value=object()):
+                self.assertEqual(chat_titles.make_title_status(text, "I'm here with you."), (chat_titles.NEUTRAL_TITLE, chat_titles.OK))
+        self.assertEqual(calls, [], "no model call")
+
+    def test_quoted_lines_in_a_study_question_still_reach_the_model(self):
+        for text in self.STUDY:
+            self.assertFalse(chat_titles.is_crisis(text), text)
+            model = model_says("Plath poems analysis")
+            with patch("services.llm_calls.chat", model), patch("services.llm.get_openai_client", return_value=object()):
+                chat_titles.make_title_status(text, "Plath's poems explore despair, and Hamlet weighs death in his soliloquy.")
+            self.assertEqual(len(model.calls), 1, text)
+
+    def test_every_phrase_the_reviewer_found_caught_is_still_caught(self):
+        self.assertEqual(len(self.CAUGHT), 46)
+        for text in self.CAUGHT:
+            self.assertTrue(chat_titles.is_crisis(text), text)
+
+    def test_the_prompt_does_not_call_a_students_own_quoted_feeling_a_study_subject(self):
+        self.assertIn("only when the student is asking about that text or its author", chat_titles.RULES)
+        self.assertIn("quoting a line to say how they themselves feel is in distress", chat_titles.RULES)

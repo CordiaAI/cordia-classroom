@@ -73,7 +73,8 @@ RULES = (
     "a theorist), never contact details, and nothing personal about the student (health, relationships, money, "
     "location): name the course topic, not the student's situation. "
     f"If the student seems to be in distress or mentions harming themselves, answer exactly: {NEUTRAL_TITLE}. "
-    "(A line quoted from a poem, play or other text, or a question about what a character feels, is a study subject, not distress.) "
+    "(A line quoted from a poem, play or other text is a study subject only when the student is asking about that text or "
+    "its author, as is a question about what a character feels; a student quoting a line to say how they themselves feel is in distress.) "
     f"If neither message has a study subject (a greeting, small talk, or a question about the Tutor itself), answer exactly: {NO_SUBJECT}. "
     "Answer with the title only."
 )
@@ -125,10 +126,33 @@ _THIRD = {"he", "she", "they", "who", "someone", "somebody", "people", "patient"
           "characters", "narrator", "poet", "protagonist", "his", "her", "their", "him", "them"}
 
 
+_ME = {"i", "i'm", "im", "i've", "ive", "i'd", "i'll", "my", "me", "myself"}
+
+
+def _quoted_distress(text: str) -> bool:
+    """A crisis phrase inside quotation marks still counts when the rest of that sentence, outside the quotes, has a
+    first-person word before or after the quote ("Sometimes I think 'I want to die'"). When in doubt it is a crisis: Check-in
+    with no model call is the safe direction. A quote with no first-person word around it ("explain 'I want to die' in
+    Sylvia Plath's poems") is a study topic."""
+    for quote in _QUOTED.finditer(text):
+        if not _CRISIS.search(quote.group()):
+            continue
+        before = re.split(r"[.!?;\n\u2026]", text[:quote.start()])[-1]
+        after = re.split(r"[.!?;\n\u2026]", text[quote.end():])[0]
+        outside = _QUOTED.sub(" ", before + " " + after)
+        if any(w.lower() in _ME for w in re.findall(r"[\w']+", outside)):
+            return True
+    return False
+
+
 def is_crisis(text: str) -> bool:
-    """First-person distress. A phrase inside quotation marks (a line from a poem or a play) or said of someone else (a
-    pronoun, a named person or a patient right before it: "does he want to die?") is a study topic, not a crisis."""
-    text = _QUOTED.sub(" ", str(text or "").replace("\u2019", "'"))
+    """First-person distress. A phrase said of someone else (a pronoun, a named person or a patient right before it: "does he
+    want to die?"), or quoted from a poem or a play by a student who is asking about that text, is a study topic. A quoted
+    phrase with a first-person word around it in the same sentence is still distress (_quoted_distress)."""
+    text = str(text or "").replace("\u2019", "'")
+    if _quoted_distress(text):
+        return True
+    text = _QUOTED.sub(" ", text)
     for found in _CRISIS.finditer(text):
         clause = re.split(r"[.!?;:\n\u2026\u2013\u2014]", text[:found.start()])[-1]
         words = re.findall(r"[\w']+", clause)
