@@ -1,0 +1,108 @@
+/* Cordia's cursor (docs/redesign/AGENT-CURSOR.md, "The look"; components/AgentCursor.js). Every colour is a cursor
+   token in styles/tokens.css. The layer never takes a click; only the top pill's Stop does. Moves are transform only,
+   written per frame by the component; nothing here animates layout. */
+
+.agent-cursor-layer { position: fixed; inset: 0; z-index: 2147483000; pointer-events: none; opacity: 0; contain: layout style; }
+.agent-cursor-layer.is-shown { opacity: 1; transition: opacity 150ms var(--ease); }
+.agent-cursor-layer[data-phase='out'] { opacity: 0; transition: opacity 260ms cubic-bezier(0.55, 0, 1, 0.45); }
+.agent-cursor-layer[data-phase='out-fast'] { opacity: 0; transition: opacity 180ms cubic-bezier(0.55, 0, 1, 0.45); }
+/* Reduced motion: the pointer appears beside each target with a short fade (no glide). */
+.agent-cursor-layer[data-phase='blink'] .agent-cursor-pointer, .agent-cursor-layer[data-phase='blink'] .agent-cursor-pill { opacity: 0; transition: none; }
+.agent-cursor-layer[data-phase='in'] .agent-cursor-pointer, .agent-cursor-layer[data-phase='in'] .agent-cursor-pill { transition: opacity 150ms var(--ease); }
+
+.agent-cursor-pointer, .agent-cursor-trail, .agent-cursor-pill, .agent-cursor-ripple, .agent-cursor-ring {
+  position: absolute; left: 0; top: 0; will-change: transform; backface-visibility: hidden;
+}
+.agent-cursor-trail { opacity: 0; filter: none; }
+.agent-cursor-trail .agent-cursor-arrow-glass { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--cursor-fill-solid); }
+
+/* The arrow: accent glass clipped to the arrow's shape, the white outline and the soft shadow drawn over it. */
+.agent-cursor-arrow { position: relative; display: block; width: 18px; height: 24px; filter: var(--cursor-shadow); transform-origin: 2px 1.5px; transition: rotate 300ms var(--ease); }
+.agent-cursor-arrow-glass {
+  position: absolute; inset: 0; display: block;
+  clip-path: path('M2 1.5 L2 20.6 L7 15.9 L10.3 23 L13.6 21.6 L10.4 14.7 L17 14.7 Z');
+  background: var(--cursor-sheen), var(--cursor-fill);
+  backdrop-filter: var(--cursor-blur); -webkit-backdrop-filter: var(--cursor-blur);
+}
+.agent-cursor-arrow-edge { position: absolute; inset: 0; overflow: visible; }
+.agent-cursor-arrow-edge path { fill: none; stroke: var(--cursor-outline); stroke-width: var(--cursor-outline-width); stroke-linejoin: round; }
+
+/* Phones: the accent touch dot, 28px. */
+.agent-cursor-dot {
+  display: block; width: 28px; height: 28px; border-radius: 50%;
+  background: var(--cursor-sheen), var(--cursor-fill);
+  backdrop-filter: var(--cursor-blur); -webkit-backdrop-filter: var(--cursor-blur);
+  box-shadow: var(--cursor-pill-shadow);
+}
+
+/* Waiting (a build, the student's turn): it tilts 2 degrees and the pill breathes the Cordia mark. Nothing else moves. */
+.agent-cursor-layer[data-waiting] .agent-cursor-pointer .agent-cursor-arrow { rotate: -2deg; }
+
+/* The Cordia pill: 14px right of and 18px below the tip (components/AgentCursor.js flips it at the edges). */
+.agent-cursor-pill {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 999px; white-space: nowrap;
+  font: 600 13px/1 'Quicksand', var(--font-sans); letter-spacing: 0; color: var(--cursor-on);
+  background: var(--cursor-sheen), var(--cursor-fill);
+  backdrop-filter: var(--cursor-blur); -webkit-backdrop-filter: var(--cursor-blur);
+  box-shadow: var(--cursor-pill-shadow);
+  clip-path: inset(0 0 0 0 round 999px);
+  transition: clip-path 200ms var(--ease);
+}
+.agent-cursor-sep { opacity: 0.8; }
+/* A caption change crossfades over 150ms. */
+.agent-cursor-caption { animation: agent-caption-in 150ms var(--ease) both; }
+@keyframes agent-caption-in { from { opacity: 0; } to { opacity: 1; } }
+.agent-cursor-mark { width: 18px; height: auto; color: currentColor; animation: agent-breathe 1.2s ease-in-out infinite alternate; }
+@keyframes agent-breathe { from { opacity: 0.4; } to { opacity: 1; } }
+
+/* The click: an accent ring spreads from the tip over 300ms. */
+.agent-cursor-ripple { width: 0; height: 0; }
+.agent-cursor-ripple::after {
+  content: ''; position: absolute; left: -14px; top: -14px; width: 28px; height: 28px; border-radius: 50%;
+  border: 2px solid var(--cursor-ripple); opacity: 0; transform: scale(0.3);
+}
+.agent-cursor-ripple.is-on::after { animation: agent-ripple 300ms cubic-bezier(0.32, 0.72, 0, 1) both; }
+@keyframes agent-ripple { 0% { opacity: 0.9; transform: scale(0.3); } 100% { opacity: 0; transform: scale(1.6); } }
+
+/* The highlight ring (Instant: 600ms; reduced motion: before each click). */
+.agent-cursor-ring { border-radius: 14px; box-shadow: 0 0 0 2px var(--cursor-ring), 0 0 0 6px var(--cursor-ring-halo); opacity: 0; }
+.agent-cursor-ring.is-on { animation: agent-ring var(--ring-ms, 600ms) linear both; }
+@keyframes agent-ring { 0% { opacity: 0; } 15% { opacity: 1; } 75% { opacity: 1; } 100% { opacity: 0; } }
+
+/* The real element's own press while the cursor clicks it (:active can't be set by a dispatched press). */
+[data-agent-pressed] { scale: 0.97; transition: scale 100ms var(--ease); }
+
+/* "Cordia is working · Esc to stop", at the top of the screen, with Stop. */
+.agent-cursor-top {
+  position: fixed; top: max(12px, env(safe-area-inset-top)); left: 50%; translate: -50% 0; z-index: 2147483001;
+  display: inline-flex; align-items: center; gap: 12px; padding: 6px 6px 6px 16px; border-radius: 999px;
+  font: 600 13px/1.2 var(--font-sans); color: var(--cursor-top-ink);
+  background: var(--lg-sheen), var(--cursor-top-fill); box-shadow: var(--cursor-top-shadow), var(--lg-highlight);
+  animation: agent-top-in 200ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+@keyframes agent-top-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+.agent-cursor-stop {
+  min-height: 32px; padding: 0 14px; border: 0; border-radius: 999px; cursor: pointer;
+  font: inherit; color: var(--cursor-on); background: var(--cursor-fill-solid);
+  transition: scale 120ms var(--ease);
+}
+.agent-cursor-stop:active { scale: 0.97; }
+.agent-cursor-stop:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* The chat's own line under the reply (first run; where a stopped run stopped). */
+.cordia-cursor-note { margin: 6px 0 0; font-size: var(--fs-14, 14px); color: var(--muted); }
+
+/* Reduced transparency, a solid look, or no backdrop-filter: solid accent, the same outline. */
+@media (prefers-reduced-transparency: reduce) {
+  .agent-cursor-arrow-glass, .agent-cursor-dot, .agent-cursor-pill { background: var(--cursor-fill-solid); backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+:root[data-glass='solid'] :is(.agent-cursor-arrow-glass, .agent-cursor-dot, .agent-cursor-pill) { background: var(--cursor-fill-solid); backdrop-filter: none; -webkit-backdrop-filter: none; }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .agent-cursor-arrow-glass, .agent-cursor-dot, .agent-cursor-pill { background: var(--cursor-fill-solid); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-cursor-layer, .agent-cursor-pill, .agent-cursor-arrow, [data-agent-pressed], .agent-cursor-top { transition: none; animation: none; }
+  .agent-cursor-layer.is-shown, .agent-cursor-layer[data-phase] .agent-cursor-pointer { transition: opacity 150ms linear; }
+  .agent-cursor-caption, .agent-cursor-ripple.is-on::after { animation: none; }
+}

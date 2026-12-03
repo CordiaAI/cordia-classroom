@@ -7,6 +7,7 @@ import '../styles/tokens.css';
 import '../styles/glass.css';
 import '../styles/assistant.css';
 import '../styles/motion.css';
+import '../styles/cursor.css';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import { syncServerCopies } from '../lib/serverSync';
@@ -20,6 +21,7 @@ import { useState, useEffect } from 'react';
 import { installErrorReporting } from '../lib/errorReport';
 import Layout from '../components/Layout';
 import UpgradeModal from '../components/UpgradeModal';
+import AgentCursor from '../components/AgentCursor';
 import { scheduleProactiveRefresh, getToken } from '../lib/api';
 import { applyTheme, syncThemeFromAccount } from '../lib/theme';
 import { useProgress } from '../lib/progress';
@@ -102,6 +104,8 @@ export default function App({ Component, pageProps }) {
         <Component {...pageProps} timerState={timerState} setTimerState={setTimerState} />
       </Layout>
       <UpgradeModal />
+      {/* Cordia's cursor: mounted once at the app root, so it survives route changes (TU4a). */}
+      <AgentCursor />
       <Analytics />
       <SpeedInsights />
     </>

@@ -1,0 +1,225 @@
+import Router from 'next/router';
+import { useSyncExternalStore } from 'react';
+import { createExecutor } from './cursorEngine.mjs';
+import { destinationFromReply, destinationLabel, resolvePath, alreadyThere } from './agentPaths.mjs';
+import { aimPoint } from './cursorMotion.mjs';
+import { getPref, getProgress, markUsed, setPref } from './progress';
+import { getOpenPaneTool } from './toolPaneContext';
+
+// Cordia's cursor in the browser (docs/redesign/AGENT-CURSOR.md): the settings, the run, the student's stop, the
+// chat lines. components/AgentCursor.js (mounted once at the app root, so it survives route changes) draws it and
+// registers its view here; lib/useTutorChat.js hands each open the Tutor already decided to walkTo().
+
+// ---- Settings › Tutor › Cordia's cursor: saved on the account (progress prefs, Supabase user metadata "cordia"),
+// beside the study settings; no migration. ----
+export const CURSOR_DEFAULTS = { show: true, speed: 'normal', sound: true, captions: true };
+export const CURSOR_SPEEDS = [
+  { id: 'normal', label: 'Normal' },
+  { id: 'fast', label: 'Fast' },
+  { id: 'instant', label: 'Instant' },
+];
+export function cleanCursorSettings(raw) {
+  const value = raw && typeof raw === 'object' ? raw : {};
+  return {
+    show: value.show !== false,
+    speed: CURSOR_SPEEDS.some(item => item.id === value.speed) ? value.speed : 'normal',
+    sound: value.sound !== false,
+    captions: value.captions !== false,
+  };
+}
+export function cursorSettings() {
+  return cleanCursorSettings(getPref('cursor', null));
+}
+export function saveCursorSettings(next) {
+  const clean = cleanCursorSettings({ ...cursorSettings(), ...next });
+  setPref('cursor', clean);
+  return clean;
+}
+
+// ?cursor=demo keeps demo mode for this tab's session (Jude's recordings; not linked anywhere).
+const DEMO_KEY = 'cordiaCursorDemo';
+export function readDemoFlag() {
+  if (typeof window === 'undefined') return false;
+  try {
+    const asked = new URLSearchParams(window.location.search).get('cursor');
+    if (asked === 'demo') sessionStorage.setItem(DEMO_KEY, '1');
+    if (asked === 'off') sessionStorage.removeItem(DEMO_KEY);
+    return sessionStorage.getItem(DEMO_KEY) === '1';
+  } catch { return false; }
+}
+
+const reducedMotion = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+const touchLayout = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(max-width: 767px)').matches);
+
+// ---- What the overlay shows (React reads it with useCursorState) ----
+let snapshot = { running: false, turn: false, note: null };
+const listeners = new Set();
+function publish(change) { snapshot = { ...snapshot, ...change }; listeners.forEach(listener => listener()); }
+export function useCursorState() {
+  return useSyncExternalStore(listener => { listeners.add(listener); return () => listeners.delete(listener); }, () => snapshot, () => snapshot);
+}
+// The line the chat shows under the reply (first run, or where a stopped run stopped).
+export function clearCursorNote() { if (snapshot.note) publish({ note: null }); }
+
+// ---- The engine and its view ----
+let view = null;
+let executor = null;
+export function registerCursorView(next) {
+  view = next;
+  executor = next ? createExecutor(environment()) : null;
+  return () => { if (view === next) { view = null; executor = null; } };
+}
+
+// The registered element for an id that is on screen now (lib/agentTargets.mjs ids only; never a selector of its own).
+function findRegistered(id) {
+  const value = String(id).replace(/["\\]/g, '\\$&');
+  const found = [...document.querySelectorAll(`[data-agent-target="${value}"], [data-agent-wait="${value}"]`)].filter(element => {
+    if (element.closest('[inert], [aria-hidden="true"]')) return false;
+    const rect = element.getBoundingClientRect();
+    if (rect.width < 1 || rect.height < 1) return false;
+    const style = getComputedStyle(element);
+    return style.visibility !== 'hidden' && style.display !== 'none' && Number(style.opacity) > 0.05;
+  });
+  const inView = found.find(element => { const rect = element.getBoundingClientRect(); return rect.bottom > 0 && rect.top < window.innerHeight; });
+  return inView || found[0] || null;
+}
+
+function readState() {
+  const sidebarClassIds = [...document.querySelectorAll('[data-agent-target^="sidebar.class:"]')].map(element => element.getAttribute('data-agent-target').slice('sidebar.class:'.length));
+  const shell = document.documentElement.getAttribute('data-shell') === 'new' && Boolean(document.querySelector('.c-rail'));
+  const pane = getOpenPaneTool();
+  return {
+    pathname: Router.pathname, query: Router.query || {},
+    layout: touchLayout() ? 'phone' : shell ? 'shell' : 'legacy',
+    sidebarClassIds,
+    folded: document.documentElement.dataset.side === 'collapsed' || 'paneFold' in document.documentElement.dataset,
+    pane: pane.tool ? pane : null,
+  };
+}
+
+let missLog = [];
+export function cursorMisses() { return missLog.slice(); }
+
+function environment() {
+  const waitFrames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  return {
+    win: window,
+    find: findRegistered,
+    rect: element => element.getBoundingClientRect(),
+    viewport: () => ({ width: window.innerWidth, height: window.innerHeight }),
+    async scrollIntoView(element) {
+      // Smooth-scrolled into view, the pointer riding the scroll, then still for a few frames before the aim.
+      let last = element.getBoundingClientRect().top;
+      element.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center', inline: 'nearest' });
+      let still = 0;
+      const until = performance.now() + 1200;
+      while (still < 3 && performance.now() < until) {
+        await waitFrames();
+        const top = element.getBoundingClientRect().top;
+        view?.ride(top - last);
+        still = Math.abs(top - last) < 0.5 ? still + 1 : 0;
+        last = top;
+      }
+    },
+    sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+    now: () => performance.now(),
+    start() {
+      const box = findRegistered('composer.input');
+      if (box) { const rect = box.getBoundingClientRect(); return { x: rect.left + Math.min(56, rect.width / 3), y: rect.top + Math.min(28, rect.height / 2) }; }
+      return { x: window.innerWidth / 2, y: window.innerHeight - 96 };
+    },
+    page: () => Router.asPath?.split(/[?#]/)[0] || window.location.pathname,
+    announce: text => view?.announce(text),
+    sound: () => view?.sound(),
+    logMiss(info) {
+      missLog = [...missLog.slice(-49), { ...info, at: new Date().toISOString() }];
+      // So the registry can be fixed: the miss, with its target id, page and tool.
+      console.info('[cordia-cursor] missed target', info);
+      window.dispatchEvent(new CustomEvent('cordia:cursor-miss', { detail: info }));
+    },
+    get view() { return view; },
+  };
+}
+
+// ---- The student stays in charge: any click, key press or Esc stops it (only the student's own events:
+// the cursor's are untrusted). Esc only stops the cursor while it runs. ----
+let listening = false;
+function onStudent(event) {
+  if (!event.isTrusted || !executor?.running) return;
+  if (event.type === 'keydown' && ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(event.key)) return;
+  if (executor.studentsTurn) { executor.stop('turn'); view?.halt(); return; }
+  if (event.type === 'keydown' && event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); }
+  executor.stop(event.type === 'keydown' ? (event.key === 'Escape' ? 'esc' : 'key') : 'click');
+  view?.halt();
+}
+function listen() {
+  if (listening) return;
+  listening = true;
+  window.addEventListener('pointerdown', onStudent, true);
+  window.addEventListener('keydown', onStudent, true);
+}
+export function stopCursor(reason = 'stop') {
+  if (executor?.stop(reason)) view?.halt();
+}
+
+const past = text => String(text || '').replace(/^Opening /, 'opened ').replace(/^Starting /, 'started ');
+
+// ---- The one entry point (lib/useTutorChat.js) ----
+// walkTo({ reply, pane, open }): `open` is exactly what the app did before the cursor (openTool(pane) or
+// router.push(link)). The cursor only changes HOW that open happens: it walks there with real clicks, or, when it
+// is off, set to Instant, already there or has no path, calls open() as before (Instant adds the 600ms ring).
+export async function walkTo({ reply, pane = null, open }) {
+  const destination = destinationFromReply(reply, pane);
+  if (typeof window === 'undefined' || !view || !executor || !destination) { open(); return { status: 'direct' }; }
+  const settings = cursorSettings();
+  const state = readState();
+  const plan = resolvePath(destination, state);
+  if (plan.direct || executor.running || document.hidden) { open(); return { status: 'direct', reason: plan.reason }; }
+  if (!settings.show || settings.speed === 'instant') {
+    open();
+    const last = plan.steps.at(-1)?.target;
+    // Instant: the target gets the 600ms highlight ring (when it is on screen once the open has happened).
+    if (last) setTimeout(() => { const element = findRegistered(last); if (element) view?.ring(element, 600); }, 60);
+    return { status: 'instant' };
+  }
+  listen();
+  clearCursorNote();
+  const first = !(getProgress().used || []).includes('agent-cursor');
+  if (first) markUsed('agent-cursor');
+  publish({ running: true, turn: false, note: first ? { kind: 'first', text: "That's me. Press Esc anytime to stop me." } : null });
+  view.configure({ settings, demo: readDemoFlag(), reduced: reducedMotion(), touch: touchLayout() });
+  const arrive = async () => {
+    const until = performance.now() + 3000;
+    for (;;) {
+      const now = readState();
+      const there = destination.kind === 'pane' ? now.pane?.tool === destination.tool : destination.kind === 'record' ? true : alreadyThere(destination, now);
+      if (there) {
+        // The same page with the reply's own query (Learn's test date or check-in): carried over in place.
+        if (destination.href && destination.href.includes('?') && Router.asPath !== destination.href) Router.replace(destination.href, undefined, { shallow: false, scroll: false });
+        return true;
+      }
+      if (performance.now() > until) return false;
+      await new Promise(resolve => setTimeout(resolve, 80));
+    }
+  };
+  const result = await executor.walk({
+    steps: plan.steps, open, tool: destination.tool || destination.page || destination.kind, arrive,
+    settings: { speed: settings.speed, captions: settings.captions, demo: readDemoFlag(), reduced: reducedMotion(), touch: touchLayout() },
+  });
+  if (result.status === 'stopped' && result.reason !== 'turn') {
+    const done = result.done.length ? ' Done: ' + result.done.map(past).join(', ') + '.' : ' Nothing was opened yet.';
+    publish({ running: false, note: { kind: 'stopped', text: `Stopped while ${result.at ? result.at.charAt(0).toLowerCase() + result.at.slice(1) : 'opening ' + destinationLabel(destination)}.${done}` } });
+  } else publish({ running: false });
+  return result;
+}
+
+// Waiting on a build (item 7): park beside the button that started it, breathing, until release().
+export function parkBeside(element, text) {
+  if (!view || !executor || !element || executor.running || !cursorSettings().show || cursorSettings().speed === 'instant') return () => {};
+  view.configure({ settings: cursorSettings(), demo: readDemoFlag(), reduced: reducedMotion(), touch: touchLayout() });
+  publish({ running: true });
+  executor.park(element, text).then(() => publish({ running: false }));
+  return () => executor?.release();
+}
+
+export const cursorAim = element => aimPoint(element.getBoundingClientRect());

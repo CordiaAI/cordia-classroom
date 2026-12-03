@@ -4,6 +4,9 @@ import { DEFAULT_TUTOR_VOICE, TUTOR_MODES, TUTOR_VOICES, setTutorMode, setTutorV
 import { apiFetch, authorizedFetch } from '../lib/api';
 import { PRIVACY_NOTE } from '../lib/voiceMode.mjs';
 import SegmentedControl from './SegmentedControl';
+import Toggle from './Toggle';
+import { CURSOR_SPEEDS, cleanCursorSettings, saveCursorSettings } from '../lib/agentCursor';
+import { useProgress } from '../lib/progress';
 
 const SAMPLE_FAILED = "Couldn't play this voice right now. Try again later.";
 
@@ -112,6 +115,7 @@ export default function TutorSettings() {
         <p className="c-meta settings-note">{PRIVACY_NOTE}</p>
       </div>
       <div className="c-card settings-card"><ExplanationPreference /></div>
+      <CursorSettings />
       <style jsx>{`
         .settings-note { margin: 0; }
         :global(.tutor-mode-picker) { justify-self: start; flex-wrap: wrap; }
@@ -129,5 +133,42 @@ export default function TutorSettings() {
         .tutor-voice-error { color: var(--error); }
       `}</style>
     </>
+  );
+}
+
+// Settings › Tutor › Cordia's cursor (docs/redesign/AGENT-CURSOR.md, "The student stays in charge", item 4): saved on
+// the account with the study settings (lib/agentCursor.js). Off is the same as Instant: no cursor, the place opens.
+const SPEED_NOTES = {
+  normal: 'Cordia clicks through the app to get there, one step at a time.',
+  fast: 'Half the time, with no trail.',
+  instant: 'No cursor: each place gets a short highlight and opens.',
+};
+function CursorSettings() {
+  const progress = useProgress();
+  const settings = cleanCursorSettings(progress?.prefs?.cursor);
+  const change = next => saveCursorSettings({ ...settings, ...next });
+  return (
+    <div className="c-card settings-card cursor-settings">
+      <h2 className="c-section-title" id="cursor-settings-title">Cordia's cursor</h2>
+      <p className="c-meta settings-note">When the Tutor opens something, you watch Cordia's own cursor click there. Your own mouse and keys stay yours: any click, key or Esc stops it.</p>
+      <Toggle checked={settings.show} onChange={show => change({ show })} label="Show the cursor" description="Off opens each place straight away, like Instant." />
+      <div className="cursor-speed">
+        <span className="c-toggle-label" id="cursor-speed-title">Speed</span>
+        <SegmentedControl kind="radio" labelledBy="cursor-speed-title" className="cursor-speed-picker">
+          {CURSOR_SPEEDS.map(item => (
+            <button key={item.id} type="button" role="radio" aria-checked={settings.speed === item.id} aria-disabled={!settings.show || undefined} onClick={() => settings.show && change({ speed: item.id })}>
+              {item.label}
+            </button>
+          ))}
+        </SegmentedControl>
+        <p className="c-meta settings-note">{settings.show ? SPEED_NOTES[settings.speed] : SPEED_NOTES.instant}</p>
+      </div>
+      <Toggle checked={settings.sound} onChange={sound => change({ sound })} label="Click sound" description="A soft click each time it clicks." disabled={!settings.show || settings.speed === 'instant'} />
+      <Toggle checked={settings.captions} onChange={captions => change({ captions })} label="Captions" description="What it's doing, beside the cursor." disabled={!settings.show || settings.speed === 'instant'} />
+      <style jsx>{`
+        .cursor-settings :global(.settings-note) { margin: 0; }
+        .cursor-speed { display: grid; gap: 8px; justify-items: start; }
+      `}</style>
+    </div>
   );
 }

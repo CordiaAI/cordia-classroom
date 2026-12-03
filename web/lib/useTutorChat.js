@@ -13,6 +13,7 @@ import { classLabel } from './classLabel';
 import { pollSteps, requestStatusLines } from './tutorStatus.mjs';
 import { paneFromMessage } from './toolPane.mjs';
 import { pressFields } from './tutorPress.mjs';
+import { walkTo } from './agentCursor';
 
 // The Tutor client: one conversation with the server's Tutor session (GET /tutor/session,
 // POST /chat), its material, attachments, modes, saved chats, voice (dictation, read aloud and voice
@@ -535,8 +536,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     // The Tutor opened something in the app ("open my BUS 101 class"). A study tool opens beside the chat
     // when the page has a pane for it (new practice problems too); anything else is the page itself.
     const pane = openTool && (data?.action === 'navigate' || data?.pane) ? paneFromMessage(data) : null;
-    if (pane) openTool(pane);
-    else if (data?.action === 'navigate' && data.link?.href) router.push(data.link.href);
+    // TU4a: Cordia's cursor walks there through the real app (lib/agentCursor.js); `open` is the jump it replaces.
+    if (pane) walkTo({ reply: data, pane, open: () => openTool(pane) });
+    else if (data?.action === 'navigate' && data.link?.href) walkTo({ reply: data, open: () => router.push(data.link.href) });
     // A renamed guide that is open refreshes like an edited outline does.
     const renamedId = data?.action === 'renamed_guide' && data.link?.href?.match(/^\/guide\/([^/?]+)/)?.[1];
     if (renamedId) window.dispatchEvent(new CustomEvent('cordia:outline-updated', { detail: { guideId: renamedId } }));

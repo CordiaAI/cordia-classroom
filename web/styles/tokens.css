@@ -427,10 +427,32 @@
   --block-shade: rgba(0, 0, 0, 0.12); --block-shine: rgba(255, 255, 255, 0.28);
   /* The arrow on dropdowns (select.c-select), drawn in the muted ink. */
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235F655F' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  /* Cordia's cursor (docs/redesign/AGENT-CURSOR.md, "The look"; styles/cursor.css). Built from the accent tokens, so
+     it follows the eight swatches, a custom accent and Paper & Clay's clay, in light and dark (--olive and --on-olive
+     are remapped per theme and accent below). The fill is accent glass (92% accent over a backdrop blur, under the
+     glass v2 top light) so the caption keeps 4.5:1 over anything; the 1.5px white outline and the soft shadow let it
+     read on light, dark and busy screens. Solid accent under reduced transparency and without backdrop-filter. */
+  --cursor-fill: color-mix(in srgb, var(--olive) 92%, transparent);
+  --cursor-fill-solid: var(--olive);
+  --cursor-on: var(--on-olive);
+  --cursor-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 55%);
+  --cursor-blur: blur(12px) saturate(140%);
+  --cursor-outline: #FFFFFF;
+  --cursor-outline-width: 1.5px;
+  --cursor-shadow: drop-shadow(0 1px 1.5px rgba(16, 24, 16, 0.30)) drop-shadow(0 4px 10px rgba(16, 24, 16, 0.22));
+  --cursor-pill-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30), inset 0 -1px 0 rgba(0, 0, 0, 0.14), 0 0 0 1.5px var(--cursor-outline), 0 4px 14px -4px rgba(16, 24, 16, 0.35);
+  --cursor-ripple: color-mix(in srgb, var(--olive) 70%, transparent);
+  --cursor-ring: var(--olive);
+  --cursor-ring-halo: color-mix(in srgb, var(--olive) 22%, transparent);
+  --cursor-top-fill: var(--lg-fill-menu);
+  --cursor-top-ink: var(--ink);
+  --cursor-top-shadow: var(--lg-depth-float);
 }
 @media (max-width: 767px) { :root { --settings-pad: 1.25rem; } }
 
 [data-theme='dark'] {
+  --cursor-shadow: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.55)) drop-shadow(0 4px 10px rgba(0, 0, 0, 0.40));
+  --cursor-pill-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), inset 0 -1px 0 rgba(0, 0, 0, 0.20), 0 0 0 1.5px var(--cursor-outline), 0 4px 14px -4px rgba(0, 0, 0, 0.6);
   color-scheme: dark;
   --ink: #ECECEA;                          /* 12.2:1 on the dark card; pure white glared */
   --muted-strong: rgba(255, 255, 255, 0.82);

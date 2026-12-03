@@ -1,6 +1,7 @@
 import { Trash2 } from 'lucide-react';
 import NapkinVisual from './NapkinVisual';
 import TutorThinking from './TutorThinking';
+import { useCursorState } from '../lib/agentCursor';
 import AcademicInfinityMark from './AcademicInfinityMark';
 import StudyPlanActions from './StudyPlanActions';
 import { ToolCard } from './ToolPane';
@@ -67,6 +68,7 @@ function UncheckedLine({ claims }) {
 // the plain link.
 export default function TutorMessages({ tutor, avatar = false }) {
   const { router, messages, canSpeak, speakingIndex, toggleSpeech, openSource, deleteFromTutor, busy, thinking, localError } = tutor;
+  const cursor = useCursorState();
   return (
     <>
     {messages.map((message, index) => {
@@ -122,6 +124,8 @@ export default function TutorMessages({ tutor, avatar = false }) {
       </div>
       );
     })}
+    {/* Cordia's cursor: its one line under the reply (the first time, or where a stopped run stopped). */}
+    {cursor.note && messages.at(-1)?.role !== 'user' && <p className="cordia-cursor-note" role="status">{cursor.note.text}</p>}
     {busy && messages.at(-1)?.role === 'user' && (
       <div className="cordia-tutor-message ai tutor-thinking">
         <TutorThinking steps={thinking?.steps} lines={thinking?.lines} avatar={avatar} />
