@@ -999,6 +999,14 @@ class Interleavings(SavedChatsBase):
     complete for a message), so the matrix stays fast enough for the suite."""
     db_class = ConstraintDB
 
+    def setUp(self):
+        super().setUp()
+        # The chat-title thread (V8) makes database calls of its own; these matrices count and fail calls one by one, so the
+        # thread must not run here (its behaviour is tested in test_chat_titles.py).
+        patcher = patch("services.chat_titles._spawn", lambda job: None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def fresh(self, state):
         self.db = ConstraintDB()
         self.fill(self.db)
