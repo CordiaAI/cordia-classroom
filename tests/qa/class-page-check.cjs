@@ -870,7 +870,10 @@ async function shot(page, name) {
     await choose(page, 'guide:' + GUIDE, 'Delete');
     await choose(page, 'guide:' + OTHER, 'Delete');
     await stackIs(page, [['problem', MOVE_FAILED], ['note', `${MAXMIN} deleted`], ['undo', `${RATES} deleted`]]);
-    expect(await undoVisible(page), 'Undo hidden');
+    // The Undo slides up from the stack's edge as it makes room: pressable within 1s of showing, then all along.
+    let visible = false;
+    for (let tries = 0; tries < 10 && !visible; tries += 1) { visible = await undoVisible(page); if (!visible) await page.waitForTimeout(100); }
+    expect(visible, 'Undo hidden');
     await page.click(UNDO);
     await page.waitForSelector(`[data-row="guide:${OTHER}"]`, { timeout: 3000 });
     expect(!(await rowKeys(page)).includes('guide:' + GUIDE), 'A came back');
