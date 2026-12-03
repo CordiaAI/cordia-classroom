@@ -472,11 +472,18 @@ async function main() {
         moves: performance.getEntriesByName('cordia-cursor-move').filter(m => m.startTime >= t).map(m => [m.startTime, m.startTime + m.duration]),
       }), from);
       const deltas = [];
-      for (let i = 1; i < frames.length; i++) if (moves.some(([a, b]) => frames[i - 1] >= a && frames[i] <= b + 1)) deltas.push(frames[i] - frames[i - 1]);
+      const slow = [];
+      for (let i = 1; i < frames.length; i++) {
+        const glide = moves.findIndex(([a, b]) => frames[i - 1] >= a && frames[i] <= b + 1);
+        if (glide < 0) continue;
+        const delta = frames[i] - frames[i - 1];
+        deltas.push(delta);
+        if (delta > 25) slow.push({ glide, atMs: Math.round(frames[i - 1] - moves[glide][0]), ms: Math.round(delta) });
+      }
       const all = frames.slice(1).map((f, i) => f - frames[i]);
       const dropped = deltas.filter(d => d > 16.7 * 1.5).length;
       const sorted = deltas.slice().sort((a, b) => a - b);
-      numbers.trace = { glides: moves.length, glideFrames: deltas.length, dropped, worstMs: +Math.max(...deltas).toFixed(1), medianMs: +sorted[Math.floor(sorted.length / 2)].toFixed(1), wholeRun: { frames: all.length, over25ms: all.filter(d => d > 25).length, worstMs: +Math.max(...all).toFixed(1) } };
+      numbers.trace = { slow, glideMs: moves.map(([a, b]) => Math.round(b - a)), glides: moves.length, glideFrames: deltas.length, dropped, worstMs: +Math.max(...deltas).toFixed(1), medianMs: +sorted[Math.floor(sorted.length / 2)].toFixed(1), wholeRun: { frames: all.length, over25ms: all.filter(d => d > 25).length, worstMs: +Math.max(...all).toFixed(1) } };
       numbers.trace.gpu = Boolean(gpu);
       expect(dropped === 0, JSON.stringify(numbers.trace));
     } finally { await context.close(); if (gpu) await gpu.close(); }
