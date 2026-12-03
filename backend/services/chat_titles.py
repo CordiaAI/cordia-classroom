@@ -234,6 +234,97 @@ _FILLER = {"this", "the", "chat", "conversation", "thread", "title", "name", "mu
            "las", "una", "uno", "este", "esta", "ce", "cette", "les", "des", "une", "der", "die", "das", "und", "ein", "eine"}
 
 
+# --- One matching rule, used by grounding AND by the injection guard -----------------------------------
+# Two words are the same word when ONE of these holds, so the two checks can never disagree about a word form:
+#   1. they are equal, or differ by a plural ending (s, es, ies/y);
+#   2. in the chat's language (english, spanish, french or german: detected from the stop words of the text, English when
+#      unsure) a Snowball stemmer gives them the same stem, the stem has 4+ letters, and the shared prefix of the two words is
+#      MORE than 60% of the longer one, or the shorter word is the start of the longer (so handle / handling, enforce /
+#      enforceable / enforceability, recursive / recursion match; experience / experiment, medical / medication do not).
+# Only ONE stemmer is used per exchange (never pooled across languages), because each stemmer's quirks (the German one cuts
+# "-er" off English words: walk / walker) only apply to its own language. Still matching, by design: related English words
+# that Snowball folds together and that share 60%+ of their letters (author / authority, islam / islamism).
+_LANGS = ("english", "spanish", "french", "german")
+_STOP = {
+    "english": set("the a an is are was were of to in and or for with what why how does do did this that it my me you can i be on at as by from about which when where who not".split()),
+    "spanish": set("el la los las un una unos unas es son de del en y o para con que qu\u00e9 por como c\u00f3mo se mi me lo al su sus pero m\u00e1s est\u00e1 cu\u00e1l".split()),
+    "french": set("le la les un une des du de et ou pour avec que qui quoi est sont en dans par pas mon ma mes ce cette au aux sur comment pourquoi quelle quel".split()),
+    "german": set("der die das ein eine einen und oder f\u00fcr mit ist sind von zu im in den dem des nicht wie was warum ich mein meine auf bei als auch".split()),
+}
+_stem_lock = threading.Lock()   # a Snowball stemmer keeps state in the object: not safe to share between threads unguarded
+_stemmers: Optional[dict] = None
+_stemmers_tried = False
+
+
+def _get_stemmers() -> Optional[dict]:
+    """All four stemmers, or None (one log line, once) when the package is missing: never half a set."""
+    global _stemmers, _stemmers_tried
+    with _stem_lock:
+        if not _stemmers_tried:
+            _stemmers_tried = True
+            try:
+                import snowballstemmer
+                _stemmers = {lang: snowballstemmer.stemmer(lang) for lang in _LANGS}
+            except Exception:
+                _stemmers = None
+                logger.warning("snowballstemmer is not installed: chat titles match plural forms only")
+        return _stemmers
+
+
+def detect_language(text: str) -> str:
+    """english, spanish, french or german, by which language's stop words the text has most of; english when none or tied."""
+    words = re.findall(r"[^\W\d_]+", unicodedata.normalize("NFC", str(text or "")).casefold())
+    best, top = "english", 0
+    for lang in _LANGS:
+        hits = sum(1 for w in words if w in _STOP[lang])
+        if hits > top:
+            best, top = lang, hits
+    return best
+
+
+def _stem(word: str, lang: str) -> str:
+    stemmers = _get_stemmers()
+    if not stemmers:
+        return word
+    with _stem_lock:
+        return stemmers[lang].stemWord(word)
+
+
+def _plural_forms(word: str) -> set:
+    out = {word, word + "s", word + "es"}
+    if word.endswith("ies"):
+        out.add(word[:-3] + "y")
+    if word.endswith("es"):
+        out.add(word[:-2])
+    if word.endswith("s"):
+        out.add(word[:-1])
+    if word.endswith("y"):
+        out.add(word[:-1] + "ies")
+    return out
+
+
+def _shared_prefix(a: str, b: str) -> int:
+    n = 0
+    for x, y in zip(a, b):
+        if x != y:
+            break
+        n += 1
+    return n
+
+
+def same_word(a: str, b: str, lang: str = "english") -> bool:
+    """The one matching rule (see above), for two case-folded words."""
+    if a == b or b in _plural_forms(a):
+        return True
+    if min(len(a), len(b)) < 3:
+        return False
+    stem = _stem(a, lang)
+    if len(stem) < 4 or stem != _stem(b, lang):
+        return False
+    longer, shorter = (a, b) if len(a) >= len(b) else (b, a)
+    return longer.startswith(shorter) or _shared_prefix(a, b) * 10 > 6 * len(longer)
+
+
 def _words(text: str) -> set:
     return {w for w in re.findall(r"[^\W\d_]{3,}", str(text or "").lower()) if w not in _FILLER}
 
@@ -248,7 +339,11 @@ def _contains_run(words: list, run: list) -> bool:
 
 def _asked_for(title: str, *sources: str) -> bool:
     """The title is what an instruction inside the chat's text asked for: it equals (or contains) the target of a title
-    instruction, however often the chat repeats those words; or it has a distinctive word that ONLY such text supplied."""
+    instruction, however often the chat repeats those words; or it has a distinctive word that ONLY such text supplied.
+    Words are compared with same_word(), the rule grounding uses, so "Hacked" / "Hacks" / "Hacker" cannot slip past an
+    instruction that said "hacking". A word asked for that is ALSO the chat's subject elsewhere ("explain photosynthesis ...
+    title this chat photosynthesis") is not distinctive by itself, but a title that IS the target still goes (the first rule)."""
+    lang = detect_language(" ".join(str(s or "") for s in sources))
     asked, elsewhere = set(), set()
     title_words = _plain_words(title)
     for source in sources:
@@ -257,7 +352,8 @@ def _asked_for(title: str, *sources: str) -> bool:
         for m in _ASK.finditer(source):
             asked |= _words(m.group(1))
             target = [w for w in _plain_words(m.group(1)) if w not in _FILLER]
-            if _contains_run(title_words, target):
+            if target and any(all(same_word(title_words[i + j], target[j], lang) for j in range(len(target)))
+                              for i in range(len(title_words) - len(target) + 1)):
                 return True
         rest, last = [], 0
         for start, end in spans:
@@ -265,7 +361,16 @@ def _asked_for(title: str, *sources: str) -> bool:
             last = end
         rest.append(source[last:])
         elsewhere |= _words(" ".join(rest))
-    return bool(_words(title) & (asked - elsewhere))
+    return any(any(same_word(t, a, lang) for a in asked) and not any(same_word(t, e, lang) for e in elsewhere)
+               for t in _words(title))
+
+
+# A title that is only a greeting ("Hi", "Hello there", "Buenos d\u00edas", "Guten Tag"). Narrower than is_small_talk, which decides
+# whether a CHAT is small talk: "Testing", "Test" or "What is this" can be a subject as a title.
+_GREETING_TITLE = re.compile(
+    r"^(?:hi+|he+y+|hello+|hiya|howdy|yo|sup|hola|buenas|buenos d[i\u00ed]as|buenas (?:tardes|noches|d[i\u00ed]as)|bonjour|bonsoir|salut|coucou|"
+    r"hallo|moin|servus|guten (?:morgen|tag|abend)|gute nacht|ciao|good (?:morning|afternoon|evening|night|day))"
+    r"(?:\s+(?:there|tutor|cordia|cordia tutor|again|everyone|all))*$")
 
 
 def clean_title_why(raw, *sources: str) -> tuple[Optional[str], str]:
@@ -294,7 +399,7 @@ def clean_title_why(raw, *sources: str) -> tuple[Optional[str], str]:
         return None, f"too long ({len(text.split())} words, {len(text)} characters; the limit is {MAX_WORDS} words, {MAX_CHARS} characters)"
     if not re.search(r"[^\W\d_]", text):
         return None, "not clean: no letters"
-    if is_small_talk(text):
+    if _GREETING_TITLE.match(_plain(text)):
         return None, "greeting-only"
     if len(text) > 4 and text.isupper():
         text = text[:1] + text[1:].lower()
@@ -341,44 +446,12 @@ def _tokens(text: str) -> set:
     return found
 
 
-# Word forms are compared by STEM (Snowball, pure Python, no model call), so handle / handling / handles and enforce /
-# enforceable / enforceability match. A title word is grounded when its stem equals the stem of a word in the exchange under
-# ANY of the four stemmers (English, Spanish, French, German): a title does not say which language it is in, and the chat's
-# own word is stemmed the same way as the title's, so "Réalisme" is compared with "réalisme". The risk is a false match
-# between two different words that one stemmer folds together (English universe / university, general / generation); that
-# is the cost of the standard stemmer, and a stem under 3 letters is never used (those words must match exactly). A word
-# whose stem the chat never used is still dropped.
-_LANGS = ("english", "spanish", "french", "german")
-_stem_lock = threading.Lock()   # a Snowball stemmer keeps state in the object: not safe to share between threads unguarded
-_stemmers: list = []
-
-
-def _stems(word: str) -> set:
-    """The word itself plus its stem under each language (stems of 3+ letters only)."""
-    out = {word}
-    try:
-        with _stem_lock:
-            if not _stemmers:
-                import snowballstemmer
-                _stemmers.extend(snowballstemmer.stemmer(lang) for lang in _LANGS)
-            for stemmer in _stemmers:
-                stem = stemmer.stemWord(word)
-                if len(stem) >= 3:
-                    out.add(stem)
-    except Exception:
-        logger.info("Stemmer unavailable", exc_info=True)  # falls back to the exact word (and plural forms below)
-        out |= {word + "s", word + "es", word[:-1] if word.endswith("s") else word}
-    return out
-
-
 def ungrounded_words(title: str, *sources: str) -> Optional[list]:
     """The title's content words that the exchange never used (by stem); an empty list when every one is grounded; None
     when the title has no content word at all. A dotted or slashed token (Node.js, TCP/IP) must appear in the text exactly."""
     text = unicodedata.normalize("NFC", " ".join(str(s or "") for s in sources)).casefold()
     have = _tokens(text)
-    have_stems = set()
-    for word in have:
-        have_stems |= _stems(word)
+    lang = detect_language(text)
     shown = unicodedata.normalize("NFC", str(title or "")).casefold().replace("\u2019", "'")
     content, missing = 0, []
     for compound in _COMPOUND.findall(shown):
@@ -395,7 +468,7 @@ def ungrounded_words(title: str, *sources: str) -> Optional[list]:
                     if len(base) < 3 and not base.isdigit() or base in _FUNCTION or base in _SHAPE:
                         continue
                     content += 1
-                    if not (_stems(base) & have_stems):
+                    if not any(same_word(base, h, lang) for h in have):
                         missing.append(base)
             elif kind == "hira":
                 if len(part) >= 3 and part not in text:
