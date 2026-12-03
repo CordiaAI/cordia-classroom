@@ -60,6 +60,8 @@ export function useCursorState() {
   return useSyncExternalStore(listener => { listeners.add(listener); return () => listeners.delete(listener); }, () => snapshot, () => snapshot);
 }
 // The line the chat shows under the reply (first run, or where a stopped run stopped).
+// The student's turn (a point-only step): the top pill steps aside while the cursor waits on them.
+export function setCursorTurn(on) { if (snapshot.turn !== on) publish({ turn: on }); }
 export function clearCursorNote() { if (snapshot.note) publish({ note: null }); }
 // A chat that can show the note under its reply (components/TutorMessages.js). With none on the page (a run
 // stopped on a class page, which has no drawer), components/AgentCursor.js shows the same line on its own.
@@ -264,6 +266,7 @@ export function installCursorTestHook() {
     move: (from, to, duration) => view.move({ from, to, measure: () => to, duration, overshoot: true, arcJitter: false }),
     ripple: point => view.ripple(point),
     hide: () => { view.hide(); publish({ running: false }); },
+    stop: () => stopCursor('test'),
     misses: cursorMisses,
     state: () => snapshot,
   };

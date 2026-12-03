@@ -287,15 +287,25 @@ async function main() {
         const ids = await page.evaluate(() => [...new Set([...document.querySelectorAll('[data-agent-wait]')].filter(el => el.getBoundingClientRect().width > 0).map(el => el.getAttribute('data-agent-wait')))]);
         for (const id of ids) {
           await page.evaluate(() => { window.__events = []; });
-          const result = await page.evaluate(target => window.cordiaCursor.steps([{ target, caption: 'Opening it' }]).then(r => r), id);
-          const touched = await page.evaluate(target => window.__events.filter(e => e.wait === target || (e.id === null && e.wait)), id);
+          // Sent there with a click step: it must only point and wait (the student's turn), never press.
+          await page.evaluate(target => { window.__p = window.cordiaCursor.steps([{ target, caption: 'Opening it' }]); }, id);
+          await page.waitForFunction(() => window.cordiaCursor.state().turn || !window.cordiaCursor.state().running, null, { timeout: 8000 }).catch(() => {});
+          await page.waitForTimeout(400);
+          const touched = await page.evaluate(target => window.__events.filter(e => !e.trusted && (e.wait === target || e.wait)), id);
           expect(touched.length === 0, `${id}: ${JSON.stringify(touched)}`);
-          expect(result && result.status !== 'done', `${id}: ${JSON.stringify(result)}`);
-          await page.keyboard.press('Escape').catch(() => {});
+          await page.evaluate(() => window.cordiaCursor.stop());
+          const result = await page.evaluate(() => Promise.race([window.__p, new Promise(r => setTimeout(() => r('timeout'), 5000))]));
+          expect(result && result !== 'timeout' && result.status !== 'done', `${id}: ${JSON.stringify(result)}`);
           seen.add(id);
         }
       };
-      await visit('/progress', async () => { await page.evaluate(() => window.cordiaCursor.walk({ kind: 'record' })); });
+      await visit('/progress', async () => {
+        await page.evaluate(() => { window.__r = window.cordiaCursor.walk({ kind: 'record' }); });
+        await page.waitForFunction(() => window.cordiaCursor.state().turn || document.querySelector('[data-agent-wait="wait.record.consent"]'), null, { timeout: 20000 });
+        await page.waitForTimeout(1500);
+        await page.evaluate(() => window.cordiaCursor.stop());
+        await page.evaluate(() => Promise.race([window.__r, new Promise(r => setTimeout(r, 5000))]));
+      });
       await visit('/settings?section=account');
       await visit('/settings?section=plan');
       await visit('/settings?section=connectors');
