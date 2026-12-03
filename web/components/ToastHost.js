@@ -22,6 +22,8 @@ const MOVE_MS_PER_PX = 10;
 const MOVE_MIN_MS = 200;
 const MOVE_MAX_MS = 1000;
 const MOVE_EASE = 'cubic-bezier(0.37, 0, 0.63, 1)';
+// A leaving toast's fade (--dur-exit in tokens.css).
+const LEAVE_MS = 200;
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const mac = () => typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent || '');
 // A text box that holds text keeps its own Undo (typing); an empty one has nothing to undo.
@@ -176,8 +178,11 @@ export default function ToastHost() {
     const box = host.getBoundingClientRect();
     const reduce = reducedMotion();
     const next = new Map();
+    // A toast lifted out now fades where it was drawn; one arriving now may take that very slot, so it waits the fade.
+    let leftNow = false;
     for (const element of host.children) {
       if (!element.dataset.leaving || element.pinAt) continue;
+      leftNow = true;
       const was = laid.current.get(element.dataset.toastId);
       const [tx, ty] = translated(element);
       element.glide?.cancel();
@@ -195,6 +200,10 @@ export default function ToastHost() {
       element.style.setProperty('--pin-w', `${pin.w}px`);
       element.style.setProperty('--pin-top', `${pin.y - after.top}px`);
     }
+    // How long the others take to make room this time; a toast that arrives now waits that long before it rises in,
+    // so it never rises over one still gliding out of its slot.
+    let roomMs = 0;
+    const arrived = [];
     for (const element of host.children) {
       const id = element.dataset.toastId;
       if (!id || element.dataset.leaving) continue;
@@ -202,6 +211,7 @@ export default function ToastHost() {
       const y = after.top + element.offsetTop;
       const was = laid.current.get(id);
       next.set(id, { x, y, fresh: !was || (was.fresh && !painted.current.has(id)) });
+      if (!was) arrived.push(element);
       if (!was || was.fresh || reduce || (Math.abs(was.x - x) < 0.5 && Math.abs(was.y - y) < 0.5)) continue;
       const [tx, ty] = translated(element);
       const dx = was.x + tx - x;
@@ -209,8 +219,14 @@ export default function ToastHost() {
       element.glide?.cancel();
       if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
       const ms = Math.min(MOVE_MAX_MS, Math.max(MOVE_MIN_MS, Math.hypot(dx, dy) * MOVE_MS_PER_PX));
-      element.glide = element.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0px 0px' }], { duration: ms, easing: MOVE_EASE });
+      // Into the space of one that has just left: held where it is (fill backwards) until that one has faded.
+      const delay = leftNow ? LEAVE_MS : 0;
+      element.glide = element.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0px 0px' }], { duration: ms, delay, fill: 'backwards', easing: MOVE_EASE });
+      roomMs = Math.max(roomMs, delay + ms);
     }
+    // At most 1s, so an Undo (6s) is on screen for its full 5s minimum.
+    const waitMs = reduce ? 0 : Math.min(MOVE_MAX_MS, Math.max(roomMs, leftNow ? LEAVE_MS : 0));
+    if (waitMs) for (const element of arrived) element.style.animationDelay = `${Math.round(waitMs)}ms`;
     laid.current = next;
     // Once this frame is painted, every position in it has been seen.
     const ids = [...next.keys()];

@@ -680,7 +680,7 @@ async function shot(page, name) {
     const startedAt = await pageNow(page);
     await page.waitForSelector(UNDO);
     await choose(page, 'guide:' + OTHER, 'Move to class', 'Composition I');
-    await page.getByText(MOVE_FAILED).waitFor({ timeout: 4000 });
+    await page.locator(".c-toast").getByText(MOVE_FAILED).waitFor({ timeout: 4000 });
     const stack = await stackOf(page);
     expect(stack.length === 2 && stack[0].kind === 'problem' && stack[0].text === MOVE_FAILED && stack[1].kind === 'undo' && stack[1].text === `${MAXMIN} deleted` && stack[0].top < stack[1].top, 'stack ' + JSON.stringify(stack));
     await page.waitForTimeout(600); // the toasts' rise ends before the shot
@@ -702,12 +702,14 @@ async function shot(page, name) {
     await open(page, CALC);
     await choose(page, 'guide:' + GUIDE, 'Delete');
     await page.mouse.click(5, 5);
-    await page.getByText(DELETE_FAILED).waitFor({ timeout: 12000 });
+    await page.locator(".c-toast").getByText(DELETE_FAILED).waitFor({ timeout: 12000 });
     await page.waitForSelector(`[data-row="guide:${GUIDE}"]`, { timeout: 5000 });
     await page.waitForTimeout(800);
     await choose(page, 'guide:' + OTHER, 'Delete');
     const startedAt = await pageNow(page);
     await page.waitForSelector(UNDO, { timeout: 500 });
+    // Order is read once the failure has glided up and the Undo has risen in (mid-motion their drawn tops cross).
+    await page.waitForFunction(() => [...document.querySelectorAll('.c-toast-host > .c-toast')].every(item => !item.getAnimations().some(animation => animation.playState === 'running')), null, { timeout: 4000 });
     const stack = await stackOf(page);
     // The first delete failed, so nothing became final: the failure sits above the second's named Undo.
     expect(stack.length === 2 && stack[0].kind === 'problem' && stack[0].text === DELETE_FAILED && stack[1].kind === 'undo' && stack[1].text === `${RATES} deleted` && stack[0].top < stack[1].top, 'stack ' + JSON.stringify(stack));
@@ -993,7 +995,7 @@ async function shot(page, name) {
       await page.getByRole('menuitem', { name: /Move to class/ }).click();
       expect((await page.getByRole('menuitem', { name: 'Miscellaneous' }).count()) === 1, 'no Miscellaneous in the move menu');
       await page.getByRole('menuitem', { name: 'Composition I' }).click();
-      await page.getByText(MOVE_FAILED).waitFor({ timeout: 4000 });
+      await page.locator(".c-toast").getByText(MOVE_FAILED).waitFor({ timeout: 4000 });
       const stack = await page.$$eval('.c-toast-host > .c-toast:not([data-leaving])', items => items.map(item => [item.dataset.toast, item.textContent.trim()]));
       expect(JSON.stringify(stack) === JSON.stringify([['problem', MOVE_FAILED]]), 'stack ' + JSON.stringify(stack));
       const box = await page.$eval('.c-toast-host > .c-toast:not([data-leaving])', item => { const r = item.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; });

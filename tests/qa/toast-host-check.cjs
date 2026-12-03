@@ -428,7 +428,7 @@ async function main() {
         window.__label = value => { label = value; };
         const tick = () => {
           if (!window.__framesOn) return;
-          window.__frames.push({ at: performance.now() - t0, label, menu: Boolean(document.querySelector('.c-menu.is-floating')), host: document.querySelector('.c-toast-host')?.getAttribute('style'), items: [...document.querySelectorAll('.c-toast-host > .c-toast')].map(item => ({ id: item.dataset.toastId, leaving: Boolean(item.dataset.leaving), top: item.getBoundingClientRect().top, off: item.offsetTop, tr: getComputedStyle(item).translate, tf: getComputedStyle(item).transform, text: item.querySelector('span')?.textContent.trim().slice(0, 24) })) });
+          window.__frames.push({ at: performance.now() - t0, label, menu: Boolean(document.querySelector('.c-menu.is-floating')), host: document.querySelector('.c-toast-host')?.getAttribute('style'), items: [...document.querySelectorAll('.c-toast-host > .c-toast')].map(item => ({ id: item.dataset.toastId, leaving: Boolean(item.dataset.leaving), top: item.getBoundingClientRect().top, bottom: item.getBoundingClientRect().bottom, left: item.getBoundingClientRect().left, right: item.getBoundingClientRect().right, op: Number(getComputedStyle(item).opacity), off: item.offsetTop, tr: getComputedStyle(item).translate, tf: getComputedStyle(item).transform, text: item.querySelector('span')?.textContent.trim().slice(0, 24) })) });
           requestAnimationFrame(tick);
         };
         requestAnimationFrame(tick);
@@ -478,6 +478,19 @@ async function main() {
       const frameTimes = record.slice(1).map((frame, index) => frame.at - record[index].at).sort((a, b) => a - b);
       console.log(`     ${record.length} frames, median ${Math.round(frameTimes[frameTimes.length >> 1])}ms; largest move between two frames ${JSON.stringify(worst)}`);
       expect(!jumps.length, `jumps: ${JSON.stringify(jumps.slice(0, 6))}`);
+      // In no frame does one drawn toast cover another, arriving, gliding or leaving (one at 10% opacity or less is gone).
+      const overlaps = [];
+      for (const frame of record) {
+        const shown = frame.items.filter(item => item.op > 0.1);
+        for (let a = 0; a < shown.length; a += 1) for (let b = a + 1; b < shown.length; b += 1) {
+          const one = shown[a]; const two = shown[b];
+          const high = Math.min(one.bottom, two.bottom) - Math.max(one.top, two.top);
+          const wide = Math.min(one.right, two.right) - Math.max(one.left, two.left);
+          if (high > 1 && wide > 1) overlaps.push({ at: Math.round(frame.at), during: frame.label, a: one.text, b: two.text, px: Math.round(high), ops: [one.op, two.op].map(v => Math.round(v * 100) / 100) });
+        }
+      }
+      console.log(`     frames with two toasts overlapping: ${new Set(overlaps.map(o => o.at)).size}${overlaps.length ? ' ' + JSON.stringify(overlaps.slice(0, 3)) : ''}`);
+      expect(!overlaps.length, `overlaps: ${JSON.stringify(overlaps.slice(0, 6))}`);
       // The stack did not move for the menu at all.
       const menuFrames = record.filter(frame => frame.label === 'menu opens and closes');
       const tops = menuFrames.flatMap(frame => frame.items.filter(item => !item.leaving).map(item => Math.round(item.top)));

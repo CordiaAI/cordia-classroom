@@ -182,7 +182,7 @@ async function main() {
     await openAt(page, `/folder/${MGT}`, 'Supply chains');
     await moveFromMenu(page, 'Supply chains', 'FILM 201 Cinema');
     await page.click(HOST_UNDO, { timeout: 5000 });
-    await page.getByText("Moved back. Sharing couldn't be restored because you're no longer in MGT 300.").waitFor({ timeout: 5000 });
+    await page.locator(".c-toast").getByText("Moved back. Sharing couldn't be restored because you're no longer in MGT 300.").waitFor({ timeout: 5000 });
     expect(state.guides[0].folder_id === MGT && !state.sharedWith[SUPPLY], 'it should be back in the class and still private');
     await context.close();
   });
@@ -224,7 +224,7 @@ async function main() {
     await page.getByRole('button', { name: 'More for Cell Biology Basics' }).first().click();
     await page.getByRole('menuitem', { name: 'Delete' }).click();
     await page.getByRole('button', { name: 'Undo' }).waitFor({ timeout: 2000 });
-    await page.getByText("That guide wasn't deleted: Classroom ran into a problem. Try again.").waitFor({ timeout: 9000 });
+    await page.locator(".c-toast").getByText("That guide wasn't deleted: Classroom ran into a problem. Try again.").waitFor({ timeout: 9000 });
     await page.waitForSelector('text=Cell Biology Basics');
     expect(state.guides.some(guide => guide.title === 'Cell Biology Basics'), 'the guide is gone from the server');
     await context.close();
@@ -245,7 +245,7 @@ async function main() {
     const { context, page } = await session(browser, { setup: failDeletes });
     await openAt(page, '/library', 'Cell Biology Basics');
     await deleteFromMenu(page, 'Cell Biology Basics');
-    await page.getByText("That guide wasn't deleted: Classroom ran into a problem. Try again.").waitFor({ timeout: 10000 });
+    await page.locator(".c-toast").getByText("That guide wasn't deleted: Classroom ran into a problem. Try again.").waitFor({ timeout: 10000 });
     await page.waitForTimeout(800);
     await settled(page);
     await startRecorder(page);
@@ -285,7 +285,7 @@ async function main() {
       const { context, page } = await session(browser, { width, height, setup: failDeletes });
       await openAt(page, '/library', 'Cell Biology Basics');
       await deleteFromMenu(page, 'Cell Biology Basics');
-      await page.getByText("That guide wasn't deleted: Classroom ran into a problem. Try again.").waitFor({ timeout: 10000 });
+      await page.locator(".c-toast").getByText("That guide wasn't deleted: Classroom ran into a problem. Try again.").waitFor({ timeout: 10000 });
       await settled(page); // the lists are read again behind the message
       await deleteFromMenu(page, 'Cell Biology Basics');
       await page.getByRole('button', { name: 'Undo' }).waitFor({ timeout: 700 });
@@ -362,7 +362,7 @@ async function main() {
       const { context, page } = await session(browser, { width, height, setup: state => { state.failRoute = (method, p) => (method === 'DELETE' && p === `/guides/${CELL}` ? { status: 500, json: { detail: 'boom' } } : undefined); } });
       await openAt(page, '/library', 'Cell Biology Basics');
       await deleteFromMenu(page, 'Cell Biology Basics');
-      await page.getByText("That guide wasn't deleted: Classroom ran into a problem. Try again.").waitFor({ timeout: 10000 });
+      await page.locator(".c-toast").getByText("That guide wasn't deleted: Classroom ran into a problem. Try again.").waitFor({ timeout: 10000 });
       await settled(page);
       await deleteFromMenu(page, 'Nursing Pharmacology');
       await stackIs(page, [['problem', "That guide wasn't deleted: Classroom ran into a problem. Try again."], ['undo', 'Nursing Pharmacology deleted']]);
@@ -544,7 +544,7 @@ async function main() {
     await page.getByRole('menuitem', { name: /Delete class/ }).click();
     await page.getByRole('button', { name: 'Delete', exact: true }).click();
     await page.waitForURL(/\/library/, { timeout: 8000 });
-    await page.getByText(/was deleted, but you are still in its shared class: Classroom ran into a problem\./).waitFor({ timeout: 5000 });
+    await page.locator(".c-toast").getByText(/was deleted, but you are still in its shared class: Classroom ran into a problem\./).waitFor({ timeout: 5000 });
     expect(!state.folders.some(folder => folder.id === MGT), 'the class folder is still on the server');
     await context.close();
   });
