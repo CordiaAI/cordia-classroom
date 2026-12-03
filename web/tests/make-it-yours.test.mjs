@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { DEFAULT_SETTINGS, PRESETS, applyPreset, validateSettings, withCustomAccent } from '../lib/themeSettings.mjs';
-import { UNDO_MS, customAccentAdjusted, matchesMakeItYours, pickGlass, sameSettings, shownGlass, themeTiles } from '../lib/makeItYours.mjs';
+import { UNDO_MS, customAccentAdjusted, matchesMakeItYours, SKY_HINTS, pickGlass, sameSettings, shownGlass, showsMatchDeviceHint, themeTiles } from '../lib/makeItYours.mjs';
 
 const source = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 
@@ -181,4 +181,19 @@ test('/pricing keeps the plan buttons even in a narrow card, and the spec says s
   const spec = await readFile(new URL('../../docs/redesign/DESIGN-SPEC.md', import.meta.url), 'utf8');
   assert.match(spec, /Theme tiles: seven across on one row \(4 \+ 3 on phones\)/);
   assert.doesNotMatch(spec, /Theme tiles: 6 across/);
+});
+
+test('the sky hint promises only what happens: dark after 8 PM on the next full load, and only while the theme drawn now is light', async () => {
+  assert.equal(SKY_HINTS.matchDevice, 'Turns dark after 8 PM the next time you open Cordia.');
+  assert.doesNotMatch(SKY_HINTS.matchDevice, /next page/);
+  const system = { ...DEFAULT_SETTINGS, appearance: 'system' };
+  assert.equal(showsMatchDeviceHint(system, null, false), true, 'Match device while the app is drawn light');
+  assert.equal(showsMatchDeviceHint(system, null, true), false, 'the app is already dark (a dark device, or a page that opened at night)');
+  assert.equal(showsMatchDeviceHint({ ...system, skyTime: false }, null, false), false, 'sky off');
+  assert.equal(showsMatchDeviceHint(system, 'solid', false), false, 'sky blocked');
+  assert.equal(showsMatchDeviceHint({ ...DEFAULT_SETTINGS, appearance: 'light' }, null, false), false, 'Light');
+  const sheet = await source('components/MakeItYours.js');
+  assert.match(sheet, /showsMatchDeviceHint\(settings, skyBlocked, drawnDark\)/);
+  assert.match(sheet, /const drawnDark = document\.documentElement\.getAttribute\('data-theme'\) === 'dark';/, 'the theme drawn right now, not the device');
+  assert.doesNotMatch(sheet, /prefers-color-scheme/);
 });
