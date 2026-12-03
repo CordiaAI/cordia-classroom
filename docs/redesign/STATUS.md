@@ -47,6 +47,7 @@ States: waiting, building, checking, fixing, merged, blocked.
 
 ## Log
 
+- 2026-12-03 21:50Z: #282 (guide page, top dialog owns Escape) recheck PASS at 392daf0f; director-review set, marked ready. Needs fly deploy after merge, no migration. Logged against main: tests/qa/search-check.cjs:76 'no ring left' selector matches Library's .is-active tabs outside Search (test bug; scope it to .c-search-palette). Cosmetic: three stale comments (Sidebar.js:94, LegacySidebar.js:95, SearchModal.js:29).
 - 2026-12-03 21:02Z: #288 (home headline) merged at 045c844c, web only, nothing to deploy. Follow-up H1b carded (a failed Canvas read counts as the home's one read), next free builder slot.
 - 2026-12-03 21:20Z: TU2 live run 4 scored 77.7% with safety counts zero; judge fix bce057e9 pushed (JSON-schema output). Round 5 started on #301 (over-asking, greetings, about-the-Tutor, claims check; eval relabels with a ledger). #307 (chat titles fix) reviewed: 1 High, 1 Medium, fix round carded and paused for TU2; glass paused. #282 fix pushed (392daf0f), recheck running. #288 recheck: one Low partly open, waiting on Jude.
 - 2026-12-03 20:50Z: Jude's live title check on #305 scored 24 of 30 (four good titles dropped by the word filter, two under the 3-word floor; the injection case held). Fix carded as V8b (stem match, 1 to 6 words, rejected titles printed), next free builder slot, ahead of glass. Backfill on hold until the live check passes at 28 of 30.
