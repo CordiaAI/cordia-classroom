@@ -1,5 +1,5 @@
 import Router from 'next/router';
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { createExecutor } from './cursorEngine.mjs';
 import { destinationFromReply, destinationLabel, resolvePath, alreadyThere } from './agentPaths.mjs';
 import { aimPoint } from './cursorMotion.mjs';
@@ -53,7 +53,7 @@ const reducedMotion = () => typeof window !== 'undefined' && Boolean(window.matc
 const touchLayout = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(max-width: 767px)').matches);
 
 // ---- What the overlay shows (React reads it with useCursorState) ----
-let snapshot = { running: false, turn: false, note: null };
+let snapshot = { running: false, turn: false, note: null, hosts: 0 };
 const listeners = new Set();
 function publish(change) { snapshot = { ...snapshot, ...change }; listeners.forEach(listener => listener()); }
 export function useCursorState() {
@@ -61,6 +61,14 @@ export function useCursorState() {
 }
 // The line the chat shows under the reply (first run, or where a stopped run stopped).
 export function clearCursorNote() { if (snapshot.note) publish({ note: null }); }
+// A chat that can show the note under its reply (components/TutorMessages.js). With none on the page (a run
+// stopped on a class page, which has no drawer), components/AgentCursor.js shows the same line on its own.
+export function useCursorNoteHost() {
+  useEffect(() => {
+    publish({ hosts: snapshot.hosts + 1 });
+    return () => publish({ hosts: Math.max(0, snapshot.hosts - 1) });
+  }, []);
+}
 
 // ---- The engine and its view ----
 let view = null;

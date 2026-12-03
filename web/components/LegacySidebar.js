@@ -270,7 +270,7 @@ export default function Sidebar({ timerState, setTimerState }) {
             {collapsed ? <PanelLeftOpen size={20} strokeWidth={1.75} aria-hidden="true" /> : <PanelLeftClose size={20} strokeWidth={1.75} aria-hidden="true" />}
           </button>
         </div>
-        <button type="button" className="c-btn c-btn--primary c-side-new" data-spot="new" data-agent-target="nav.new" onClick={() => openNewSheet()} aria-label="New" title={tip('New')}>
+        <button type="button" className="c-btn c-btn--primary c-side-new" data-spot="new" onClick={() => openNewSheet()} data-agent-target="nav.new" aria-label="New" title={tip('New')}>
           <Plus size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-side-label">New</span>
         </button>
         <button type="button" className="c-side-item" onClick={() => setShowSearch(true)} data-search-button aria-label={`Search (${shortcut})`} title={tip(`Search (${shortcut})`)} aria-keyshortcuts={shortcut === '⌘K' ? 'Meta+K' : 'Control+K'}>

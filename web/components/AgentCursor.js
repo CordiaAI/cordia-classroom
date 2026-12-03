@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import AcademicInfinityMark from './AcademicInfinityMark';
-import { installCursorTestHook, readDemoFlag, registerCursorView, stopCursor, useCursorState } from '../lib/agentCursor';
+import { installCursorTestHook, readDemoFlag, registerCursorView, clearCursorNote, stopCursor, useCursorState } from '../lib/agentCursor';
 import { TIMING, TRAIL_OPACITY, arcControl, distance, ease, overshootPoint, overshootPx, pillPlacement, quadratic } from '../lib/cursorMotion.mjs';
 
 // Cordia's cursor, drawn (docs/redesign/AGENT-CURSOR.md, "The look"): mounted once at the app root (pages/_app.js),
@@ -30,7 +30,7 @@ function Pointer({ touch }) {
 }
 
 export default function AgentCursor() {
-  const { running, turn } = useCursorState();
+  const { running, turn, note, hosts } = useCursorState();
   const layerRef = useRef(null);
   const pointerRef = useRef(null);
   const pillRef = useRef(null);
@@ -276,6 +276,12 @@ export default function AgentCursor() {
         <div className="agent-cursor-top" role="group" aria-label="Cordia is working">
           <span>Cordia is working · Esc to stop</span>
           <button type="button" className="agent-cursor-stop" onClick={() => stopCursor('stop')}>Stop</button>
+        </div>
+      )}
+      {note && !hosts && (
+        <div className="cordia-cursor-note is-floating" role="status">
+          <span>{note.text}</span>
+          <button type="button" className="agent-cursor-stop" onClick={clearCursorNote}>OK</button>
         </div>
       )}
       <div className="sr-only" aria-live="polite" aria-atomic="true">{announce}</div>

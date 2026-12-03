@@ -1,7 +1,7 @@
 import { Trash2 } from 'lucide-react';
 import NapkinVisual from './NapkinVisual';
 import TutorThinking from './TutorThinking';
-import { useCursorState } from '../lib/agentCursor';
+import { useCursorNoteHost, useCursorState } from '../lib/agentCursor';
 import AcademicInfinityMark from './AcademicInfinityMark';
 import StudyPlanActions from './StudyPlanActions';
 import { ToolCard } from './ToolPane';
@@ -69,6 +69,7 @@ function UncheckedLine({ claims }) {
 export default function TutorMessages({ tutor, avatar = false }) {
   const { router, messages, canSpeak, speakingIndex, toggleSpeech, openSource, deleteFromTutor, busy, thinking, localError } = tutor;
   const cursor = useCursorState();
+  useCursorNoteHost();
   return (
     <>
     {messages.map((message, index) => {
