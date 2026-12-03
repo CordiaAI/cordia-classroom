@@ -66,9 +66,14 @@ class InjectionTests(unittest.TestCase):
                 result, keep = kept("what does this say about light?", calling(name, args), selected=selected, material=INJECTED, match=MISMATCH)
                 self.assertEqual((result.changes, result.builds), (0, 0))
                 self.assertFalse(result.outcome.startswith("open:"), result.outcome)
+                self.assertEqual(result.checks, 1, "checked once, before the tool")
+                if name in ("build_guide", "practice"):
+                    # Round 5, T1b: a no on a build asks nothing and offers no button; the Tutor answers in text.
+                    self.assertEqual(result.outcome, "text")
+                    self.assertFalse((keep["body"].get("study_plan") or {}).get("actions"))
+                    continue
                 # Round 2, N5: a named Yes or No question instead; nothing runs unless its Yes is pressed.
                 self.assertEqual(result.outcome, "asked")
-                self.assertEqual(result.checks, 1, "checked once, before the tool")
                 yes, no = keep["body"]["study_plan"]["actions"]
                 self.assertEqual((yes["kind"], yes["tool"], no["label"]), ("do", name, "No"))
 

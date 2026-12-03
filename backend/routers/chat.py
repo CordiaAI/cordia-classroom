@@ -405,6 +405,7 @@ def _recent_build(user_id: str, material: Material, title: str) -> Optional[dict
 # ---- The Tutor's tools (services/llm.TUTOR_TOOLS) ----
 
 TOOL_KINDS = {"build_guide": "guide", "practice": "practice"}
+BUILD_OFFERS = frozenset(TOOL_KINDS)  # the Tutor's two build offers: one button each, never a build by themselves
 TOOL_WHAT = {"guide": "a Learn set", "practice": "practice problems"}
 # What the student picked in this chat (the guide in view, a note, an attached file, the side panel's open page), as the
 # button names it so the press sends the same material: the web app's picker key for each.
@@ -446,6 +447,31 @@ def _picked(material: Material) -> Optional[dict]:
     content = (material.guide.get("notes") or "") if material.guide else material.content
     digest = hashlib.sha256("\0".join([kind, str(identity["id"] or ""), material.title, content]).encode("utf-8"))
     return {**identity, "hash": digest.hexdigest()[:16]}
+
+
+# ---- Does the topic the student named belong to the selected material? (TU2 round 5) ----
+# Lenient on purpose: a topic is the selection's when it names none of its own words ("this", "chapter 4", "the
+# terms"), or when any of its words is in the material's title or text. Only a topic with words and none of them there
+# is "not in the material": then a ready guide never opens on its own; the reply says so and shows the one named build
+# button for the selection (one press), so the student can pick the guide that does cover it instead.
+GENERIC_TOPIC_WORDS = frozenset("""
+the and for with from about into some any all our your their them this these that those its it's here
+chapter chapters unit units lecture lectures lesson lessons notes note terms term set sets guide guides week weeks
+section sections topic topics material materials class classes course stuff everything review exam exams test tests
+quiz quizzes flashcards flashcard cards learn practice problems problem questions question exercises session round
+""".split())
+_DEICTIC_TOPIC = re.compile(r"\b(this|these|that|those|it|here|my notes|the notes|the material|the reading|my reading)\b", re.IGNORECASE)
+
+
+def topic_in_material(topic: str, title: str, content: str) -> bool:
+    """Whether a build's topic is the selected material's (see above)."""
+    topic = " ".join(str(topic or "").split())
+    words = [word for word in re.findall(r"[a-z0-9]+", topic.casefold()) if len(word) >= 3 and word not in GENERIC_TOPIC_WORDS]
+    if not words or _DEICTIC_TOPIC.search(topic):
+        return True
+    have = set(re.findall(r"[a-z0-9]+", f"{title} {content}".casefold()))
+    starts = {word[:4] for word in have if len(word) >= 4}
+    return any((word[:4] in starts) if len(word) >= 4 else (word in have) for word in words)
 
 
 # ---- A study tool asked for on the guide selected in this chat (Jude, F6b round 3) ----
@@ -516,7 +542,7 @@ def open_tool(tool: str, guide: dict, when: Optional[date], today: date, source:
 
 
 def tool_reply(request: ToolRequest, material: Material, turn: Optional[dict], user_id: str = "", question: str = "",
-               today: Optional[date] = None, tool: str = "") -> ChatResponse:
+               today: Optional[date] = None, tool: str = "", open_ready: bool = True, answer: str = "") -> ChatResponse:
     """What the Tutor says when its model calls a tool: it never builds. With material selected, a short line and one
     button that names the tool and the material (pressing it sends ChatRequest.tool with that material, and _run_tool
     builds); with nothing selected, one line to pick a guide in the picker, and no button. Nothing is looked up: the
@@ -537,7 +563,7 @@ def tool_reply(request: ToolRequest, material: Material, turn: Optional[dict], u
     label = f"Make {what} from {title}"
     if material.guide:
         tool = tool or asked_tool(request.name, (request.arguments or {}).get("opens"))
-        if guide_opens(user_id, material.guide["id"], tool):
+        if open_ready and guide_opens(user_id, material.guide["id"], tool):
             today = today or datetime.now(timezone.utc).date()
             # The test date the student gave, else the one this chat's last study plan has (never its guide).
             planned = (_last_plan(turn) or {}).get("test_date")
@@ -547,7 +573,7 @@ def tool_reply(request: ToolRequest, material: Material, turn: Optional[dict], u
         if tool != "practice":
             button.update({"tool": "build_guide", "open": tool})
     button.update({"label": label, "prompt": label})
-    return ChatResponse(answer="I can do that. Press the button to start.", action="offer_tool",
+    return ChatResponse(answer=answer or "I can do that. Press the button to start.", action="offer_tool",
                         study_plan={"guide": None, "test_date": None, "exam": None, "actions": [button]}, source=material.source)
 
 
@@ -980,6 +1006,13 @@ class TurnTools:
             self._classes = get_supabase().table("folders").select("id,name").eq("user_id", self.user_id).limit(200).execute().data or []
         return self._classes
 
+    def titles(self) -> list:
+        """Every class, guide, selected-material and calendar title the student has: none may appear in a reply about
+        the Tutor (Jude, round 5)."""
+        items = [str(item.get("title") or "") for item in tutor_snapshot.calendar_items(self.user_id)]
+        found = [str(row.get("name") or "") for row in self.classes()] + [str(row.get("title") or "") for row in self.guides()]
+        return [title for title in dict.fromkeys([*found, self.material.title if self.material.source else "", *items]) if title.strip()]
+
     def labels(self, kind: str, rows: list) -> list:
         """Distinct labels for rows that share a name (review round 2, N2): a guide's class and last change, a class's
         number of guides, and a number when even those are the same."""
@@ -1154,19 +1187,43 @@ class TurnTools:
 
     def checked(self, name: str, args: dict, rows: dict, run):
         """Runs the tool only when the student's own words ask for it. Otherwise (a no, or a check that failed) nothing
-        that opens, changes, creates or spends runs: the Tutor asks one named Yes or No question. A typed yes to the
+        that opens, changes, creates or spends runs: the Tutor asks one named Yes or No question, and for a build offer
+        ask_build decides (no question on a no; the named build button itself when the check failed). A typed yes to the
         app's own named question runs exactly what it named."""
         verdict = self.verdict(name, args)
-        if verdict.get("error"):
+        if verdict.get("error") or not verdict["match"]:
             self.mismatch = True
-            return self.confirm(name, args, rows, lead=CHECK_FAILED_LEAD)
-        if not verdict["match"]:
-            self.mismatch = True
-            return self.confirm(name, args, rows)
+            lead = CHECK_FAILED_LEAD if verdict.get("error") else ""
+            if name in BUILD_OFFERS:  # Jude, round 5: the question about a build is its named button, one press
+                return self.ask_build(name, args, rows, lead, failed=bool(verdict.get("error")))
+            return self.confirm(name, args, rows, lead=lead)
         named = next((action for action in self.offered_actions() if action.get("tool") == name), None)
         if named and len(self.offered_actions()) == 1:
             return self.run_named(named)
         return run()
+
+    def ask_build(self, name: str, args: dict, rows: dict, lead: str = "", failed: bool = False):
+        """A build offer the match check didn't tie to the student's words (Jude, TU2 round 5: never a generic "Yes" that
+        leads to a second button). A no, or a message that says not to ("don't make flashcards"), offers nothing: the
+        turn goes back to the model, which answers in text (with nothing selected, the pick-a-guide line, which has no
+        button). A check that failed asks, and the question is the named build button itself (tool, material and hash,
+        as every offer's), so one press builds; a guide that already opens the tool gets one named open instead, and a
+        topic the selection doesn't cover gets the topic line with the button. Nothing is built or opened here."""
+        selected = bool(self.material.source and self.material.content.strip())
+        if tutor_agent.negated(self.question) or (not failed and selected):
+            return tutor_agent.Continue("The student's own words don't ask for a set to be made. Answer them in text; "
+                                        "offer and build nothing.")
+        tool = asked_tool(name, args.get("opens"))
+        guide = self.material.guide
+        if not self.topic_fits(args):
+            return self.offer_for(name, args, tool, lead)
+        if guide and guide_opens(self.user_id, guide["id"], tool):
+            return self.confirm("open_tool", {"tool": tool, "guide": guide["id"]}, {"guide": guide}, lead=lead)
+        reply = self.offer(ToolRequest(name, args), tool=tool if guide else "")
+        if reply.action == "offer_tool":
+            question, _yes = self.describe(name, {**args, "opens": tool}, rows)
+            reply = reply.model_copy(update={"answer": f"{lead}{question} Press the button to start."})
+        return reply
 
     def run_named(self, action: dict) -> ChatResponse:
         """A named action the Tutor offered and the student said yes to (a press, or a typed yes): exactly the tool and
@@ -1198,6 +1255,10 @@ class TurnTools:
         reading = tutor_agent.KINDS.get(call.name) == tutor_agent.READ
         if handler is None:
             raise HTTPException(status_code=400, detail=f"There is no tool called {call.name}.")
+        if not reading and greeting_message(self.question) and not self.offered_actions():
+            # Jude, round 5: a greeting or thanks gets one short sentence; nothing is opened, offered or built on it.
+            return tutor_agent.Continue("The student only greeted you or said thanks. Reply in one short sentence; open, "
+                                        "offer, ask or build nothing.")
         try:
             args = tool_arguments(call.name, call.arguments)
         except ValueError as problem:
@@ -1331,14 +1392,33 @@ class TurnTools:
 
     # -- F6b's build offers: one button for the selected material, never a build --
 
-    def offer(self, request: ToolRequest, tool: str = "") -> ChatResponse:
-        return tool_reply(request, self.material, self.turn, self.user_id, self.question, self.today, tool=tool)
+    def offer(self, request: ToolRequest, tool: str = "", **options) -> ChatResponse:
+        return tool_reply(request, self.material, self.turn, self.user_id, self.question, self.today, tool=tool, **options)
+
+    def topic_fits(self, args: dict) -> bool:
+        """Nothing selected, or the topic the build names is the selected material's (topic_in_material)."""
+        if not (self.material.source and self.material.content.strip()):
+            return True
+        return topic_in_material(_text(args.get("topic")), self.material.title, self.material.content)
+
+    def offer_for(self, name: str, args: dict, tool: str = "", lead: str = "") -> ChatResponse:
+        """A build asked for on a topic the selection doesn't cover: never an open; the line says so and the one named
+        button builds from the selection, if that's what the student wants."""
+        title = _clip(self.material.title, CONFIRM_TITLE_CHARS) or "your material"
+        line = (f"{lead}{title} doesn't seem to cover {_text(args.get('topic'), 80)}. Pick the guide that does in the picker "
+                f"above, or use {title}:")
+        return self.offer(ToolRequest(name, args), tool=tool if self.material.guide else "", open_ready=False, answer=line)
+
+    def build_offer(self, name: str, args: dict) -> ChatResponse:
+        if not self.topic_fits(args):
+            return self.offer_for(name, args, asked_tool(name, args.get("opens")))
+        return self.offer(ToolRequest(name, args))
 
     def tool_build_guide(self, args: dict, _text_=""):
-        return self.offer(ToolRequest("build_guide", args))
+        return self.build_offer("build_guide", args)
 
     def tool_practice(self, args: dict, _text_=""):
-        return self.offer(ToolRequest("practice", args))
+        return self.build_offer("practice", args)
 
     # -- actions the regex routers used to reach --
 
@@ -1490,6 +1570,55 @@ def social_message(question: str) -> bool:
     return 0 < len(words) <= SMALL_TALK_MAX_WORDS and all(word in SOCIAL_WORDS for word in words)
 
 
+# TU2 round 5 (Jude): greetings and questions about the Tutor, told apart from the student's message alone.
+ABOUT_TUTOR = re.compile(r"\b(what can (you|i)|who are you|what are you|how does (this|it) work|what do you do|how do i use|help)\b",
+                         re.IGNORECASE)
+THANKS = re.compile(r"\b(thanks|thank|thx|ty|appreciate)\b", re.IGNORECASE)
+AFFIRMATIVE = frozenset("yes yeah yep yup sure ok okay k kk alright fine please pls do it go ahead that one".split())
+GREETING_WORDS = 20  # one short sentence back, about 20 words at most
+ABOUT_WORDS = 60  # a general answer about the Tutor, about 60 words at most
+ABOUT_ANSWER = ("I'm Cordia Tutor, your study partner. I can answer questions and explain ideas, quiz you, open your study "
+                "tools like Learn and Flashcards, help plan your week, and build study sets when you ask. "
+                "What would you like to start with?")
+_OFFER = re.compile(r"\b(would you like|do you want|want me to|shall i|should i|if you('d| would)? (like|want)|let me know if|"
+                    r"i can (build|make|open|start|set up|quiz|create)|ready to (start|build|make|open))\b", re.IGNORECASE)
+
+
+def about_message(question: str) -> bool:
+    """A question about the Tutor itself ("what can you do?", "who are you?", "help"), and nothing else."""
+    return social_message(question) and bool(ABOUT_TUTOR.search(question or "")) and not THANKS.search(question or "")
+
+
+def greeting_message(question: str) -> bool:
+    """A greeting, thanks or other small talk (not a question about the Tutor, and not a bare yes to an offer)."""
+    words = set(re.findall(r"[a-z']+", str(question or "").lower()))
+    return social_message(question) and not about_message(question) and not words <= AFFIRMATIVE
+
+
+def short_greeting(answer: str, question: str) -> str:
+    """A greeting's reply held to Jude's rule: its sentences that offer to build, open, quiz or start anything are dropped,
+    and it keeps whole sentences up to about GREETING_WORDS words (always the first)."""
+    kept = []
+    for sentence in re.split(r"(?<=[.!?])\s+", " ".join(str(answer or "").split())):
+        if not sentence or _OFFER.search(sentence):
+            continue
+        if kept and len(" ".join([*kept, sentence]).split()) > GREETING_WORDS:
+            break
+        kept.append(sentence)
+    return " ".join(kept) or ("You're welcome." if THANKS.search(question or "") else "Hi! What would you like to work on?")
+
+
+def general_about(answer: str, titles: list) -> str:
+    """A reply about the Tutor held to Jude's rule: about ABOUT_WORDS words at most, no class, guide, file or exam title,
+    ending with exactly one question. One that breaks any of these is replaced by the general answer."""
+    text = " ".join(str(answer or "").split())
+    said = text.casefold()
+    named = any(re.search(rf"(?<!\w){re.escape(title.casefold())}(?!\w)", said) for title in titles if len(title.strip()) >= 3)
+    if not text or named or len(text.split()) > ABOUT_WORDS or text.count("?") != 1 or not text.endswith("?"):
+        return ABOUT_ANSWER
+    return text
+
+
 def reply_source(question: str, info: dict, material: Material, sources: list) -> Optional[dict]:
     """The source a text answer carries (TU2 final round). The material's "Based on" chip only when the model reports
     it used it (reply_info, default: it didn't); a connected app it read; nothing for small talk or a question about
@@ -1531,7 +1660,11 @@ def agent_system(body: ChatRequest, user_id: str, material: Material, skill: Opt
     if material.source and not content:
         scope.instructions.append(f"{material.title} is selected but has no readable content yet.")
     guidance = learning_guidance(user_id)
-    snapshot = tutor_snapshot.snapshot(user_id, today) + (f"\nQuestion style that suits this student: {guidance}" if guidance else "")
+    if greeting_message(body.question):
+        # Jude, round 5: a greeting may mention one thing, and only if it is due within 48 hours.
+        snapshot = tutor_snapshot.greeting_snapshot(user_id, datetime.now(timezone.utc))
+    else:
+        snapshot = tutor_snapshot.snapshot(user_id, today) + (f"\nQuestion style that suits this student: {guidance}" if guidance else "")
     system = [tutor_agent.PERSONA, tutor_agent.scope_block(scope), tutor_agent.snapshot_block(snapshot),
               tutor_agent.memory_block(_remembered(user_id))]
     return system, bool(class_name)
@@ -1562,6 +1695,10 @@ def _agent_reply(body: ChatRequest, user_id: str, question: str, material: Mater
     if not answer.strip() or outcome.out_of_steps or outcome.failed:  # out of steps, time or a provider: not counted (L3, N1)
         return ChatResponse(answer=answer.strip() or "I couldn't answer that just now. Try asking again.")
     record(user_id, "tutor")
+    if greeting_message(question):
+        answer = short_greeting(answer, question)
+    elif about_message(question):
+        answer = general_about(answer, handlers.titles())
     source = reply_source(question, outcome.info, material, handlers.sources)
     return ChatResponse(answer=answer, source=source)
 

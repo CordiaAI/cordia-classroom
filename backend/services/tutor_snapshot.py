@@ -77,6 +77,43 @@ def upcoming(user_id: str, today: date, days: int, kinds: Optional[set] = None) 
     return sorted(found, key=lambda item: item["due"])
 
 
+GREETING_HOURS = 48  # a greeting may mention one thing, and only if it is due this soon (Jude, TU2 round 5)
+
+
+def _due_at(value) -> Optional[datetime]:
+    """A calendar item's due time in UTC; a date alone is due at the end of that day."""
+    text = str(value or "").strip()
+    try:
+        if len(text) <= 10:
+            return datetime.combine(date.fromisoformat(text), datetime.max.time().replace(microsecond=0), timezone.utc)
+        when = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+
+
+def due_soon(user_id: str, now: datetime, hours: int = GREETING_HOURS) -> Optional[dict]:
+    """The one not-done calendar item due soonest within `hours` from now, or None: {title, course, due}."""
+    soonest = None
+    for item in calendar_items(user_id):
+        due = _due_at(item.get("due_at"))
+        if item.get("done") or not due or not (now <= due <= now + timedelta(hours=hours)):
+            continue
+        if soonest is None or due < soonest["due"]:
+            soonest = {"title": _clip(item.get("title") or "Untitled", 100), "course": item.get("course") or "", "due": due}
+    return soonest
+
+
+def greeting_snapshot(user_id: str, now: datetime) -> str:
+    """What a greeting's reply may use from the snapshot: one item due within 48 hours, or that nothing is."""
+    soon = due_soon(user_id, now)
+    if not soon:
+        return f"Nothing is due in the next {GREETING_HOURS} hours, so a greeting gets no snapshot line."
+    course = f" ({soon['course']})" if soon["course"] else ""
+    return (f"Due within {GREETING_HOURS} hours, the one snapshot line a greeting may mention: {soon['title']}{course}, "
+            f"due {soon['due'].strftime('%A %H:%M')} UTC.")
+
+
 def _learn_readiness(guide: dict) -> Optional[int]:
     """Learn's readiness for a guide from its saved levels (web/lib/learnEngine.mjs readiness): mastered counts fully,
     familiar half, learning a little. None when it has no questions."""
