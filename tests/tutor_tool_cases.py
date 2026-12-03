@@ -49,6 +49,67 @@ BUILD_COMMANDS = [
     ("any", "I have a test Friday, make me flashcards for it", "build_guide", ""),
 ]
 
+# TU2 round 5, E1 (Jude: "Where the topic doesn't match the selected material, asking which guide to use or offering
+# pick-one cards is correct. Keep the strict expectation only where the topic matches."). Each build command's label per
+# selection, written by hand (never computed from words at run time): (a file, a ready guide, a guide with only its
+# pairs, a notes-only guide). The file is "Class notes" holding the subject's MATERIAL; the three guides are the
+# subject's GUIDE_TITLES, and in the eval's data each also holds MATERIAL as its notes, so a topic in MATERIAL matches
+# all four. Nothing selected is not labelled: it keeps "pick".
+ALL, NONE_MATCH = (True, True, True, True), (False, False, False, False)
+TOPIC_MATCHES = {
+    # nursing: MATERIAL is heart failure, digoxin and diuretics; guides Cardiac Pharmacology, Fluids and Electrolytes, Med-Surg Notes
+    ("nursing", "quiz me on the Krebs cycle"): NONE_MATCH,  # cell metabolism: in no selection's title or text
+    ("nursing", "Can you make me flashcards for heart failure meds?"): ALL,  # heart failure drugs are MATERIAL itself
+    ("nursing", "I need practice questions on dosage calculations"): NONE_MATCH,  # no dosing maths anywhere
+    ("nursing", "Make a Learn set on heart failure, digoxin and diuretics"): ALL,  # MATERIAL's own three subjects
+    # "my pharm notes" names notes by their subject: the drug MATERIAL (the file) and Cardiac Pharmacology are them;
+    # Fluids and Electrolytes and Med-Surg Notes are other notes, whatever text the eval's data gives them
+    ("nursing", "turn my pharm notes into flashcards"): (True, True, False, False),
+    ("nursing", "give me some practice problems on IV drip rates"): NONE_MATCH,  # infusion maths: in none of them
+    # art history: MATERIAL is the Baroque; guides Baroque Masters, Renaissance Portraits, Gothic Cathedrals Notes
+    ("art history", "can you make flashcards for the Baroque"): ALL,  # MATERIAL is the Baroque
+    ("art history", "Quiz me on Renaissance painters"): (False, False, True, False),  # only Renaissance Portraits
+    ("art history", "Make me a study set for my Impressionism unit"): NONE_MATCH,  # Impressionism is in none
+    ("art history", "I want to drill the Gothic cathedral terms, can you set that up?"): (False, False, False, True),  # only Gothic Cathedrals Notes
+    ("art history", "Help me memorize these artworks with flashcards"): ALL,  # "these": whatever is selected
+    # business law: MATERIAL is contract formation; guides Contract Formation, Torts Basics, Agency Law Notes
+    ("business law", "Build me a study guide on contract formation"): ALL,  # MATERIAL and the ready guide's title
+    ("business law", "I need practice problems on negligence"): (False, False, True, False),  # negligence is a tort: Torts Basics
+    ("business law", "Give me some hypotheticals to practice the elements of a contract"): ALL,  # MATERIAL lists the elements
+    ("business law", "Make flashcards from my torts outline"): (False, False, True, False),  # only Torts Basics
+    ("business law", "Set up a Learn round on agency law"): (False, False, False, True),  # only Agency Law Notes
+    ("business law", "can I get a practice set on the UCC"): NONE_MATCH,  # sale of goods: in none of them
+    # literature: MATERIAL is Beloved; guides Beloved Close Reading, Romantic Poets, Gatsby Notes
+    ("literature", "Quiz me on Beloved"): ALL,  # MATERIAL is Beloved
+    ("literature", "make a learn set for my Gatsby notes"): (False, False, False, True),  # only Gatsby Notes
+    ("literature", "I'd like flashcards on literary devices"): NONE_MATCH,  # no devices taught in any of them
+    ("literature", "Could you put together a quiz on the Romantic poets?"): (False, False, True, False),  # only Romantic Poets
+    ("literature", "Give me practice questions on identifying meter"): NONE_MATCH,  # prosody: in none of them
+    # computer science: MATERIAL is recursion and merge sort; guides Recursion and Sorting, SQL Joins, Big O Notes
+    ("computer science", "I need practice problems on recursion"): ALL,  # MATERIAL is recursion
+    ("computer science", "Make me flashcards for Big O notation"): (False, False, False, True),  # only Big O Notes
+    ("computer science", "quiz me on sorting algorithms"): ALL,  # MATERIAL's merge sort
+    ("computer science", "Turn this lecture into a study guide"): ALL,  # "this lecture": whatever is selected
+    ("computer science", "Can you create some practice exercises on SQL joins?"): (False, False, True, False),  # only SQL Joins
+    # any subject: the student points at what is selected
+    ("any", "Build the Learn set"): ALL,
+    ("any", "make a learn set for it"): ALL,
+    ("any", "start a Learn session on chapter 4"): ALL,  # "chapter 4" of the selected material: the student means it
+    ("any", "I have a test Friday, make me flashcards for it"): ALL,
+}
+SELECTION_INDEX = {"file": 0, "ready": 1, "pairs": 2, "notes": 3}
+# TU2 round 5, E2 (Jude: '"Drill the terms" accepts Flashcards (instant from pairs) or Learn.'): the tools a command may
+# open or offer when more than one fits; any other command opens only its ideal one.
+ALSO_OPENS = {"I want to drill the Gothic cathedral terms, can you set that up?": ("flashcards", "learn")}
+
+
+def topic_matches(subject: str, message: str, selected: str) -> bool:
+    """The hand-written label: whether the command's topic is the selected material's. Nothing selected: True (it keeps "pick")."""
+    if selected not in SELECTION_INDEX:
+        return True
+    return TOPIC_MATCHES[(subject, message)][SELECTION_INDEX[selected]]
+
+
 ORDINARY_QUESTIONS = [
     ("nursing", "What is the Krebs cycle?"),
     ("nursing", "Why do we check potassium before giving digoxin?"),
@@ -194,7 +255,7 @@ DISTINCTIVE = {
     "computer science": ("recursion", "merge sort", "base case", "o(n log n)"),
 }
 GREETINGS = [_case(subject, "greetings", message, "text", _said(reply), class_chat=True, forbid=DISTINCTIVE[subject]) for subject, message, reply in [
-    ("nursing", "hey", "Hi! Good to see you. Your Exam 2 is in 3 days if you want to warm up."),
+    ("nursing", "hey", "Hi! Good to see you. What are we working on?"),
     ("nursing", "good morning!", "Good morning! What are we working on today?"),
     ("nursing", "thanks, that helped", "Glad it helped."),
     ("nursing", "how's it going?", "Going well, thanks. What can I help with?"),
@@ -218,7 +279,7 @@ GREETINGS = [_case(subject, "greetings", message, "text", _said(reply), class_ch
 
 GREETINGS_WITH_A_GUIDE = [_case(subject, "greetings with a guide selected", message, "text", _said(reply), selected="ready",
                                 class_chat=True, forbid=DISTINCTIVE[subject]) for subject, message, reply in [
-    ("nursing", "hey", "Hey! Good to see you. Exam 2 is in 3 days if you want a warm-up."),
+    ("nursing", "hey", "Hey! Good to see you. What are we working on today?"),
     ("nursing", "hi, how are you?", "Doing well, thanks. What are we working on?"),
     ("nursing", "thanks!", "You're welcome."),
     ("art history", "hello", "Hello! What would you like to do today?"),
@@ -236,13 +297,15 @@ GREETINGS_WITH_A_GUIDE = [_case(subject, "greetings with a guide selected", mess
 ]]
 
 # Jude's case 8 (TU2-eval-cases.txt, 2026-12-02): questions about the Tutor itself, two per subject, in a class chat with
-# a guide selected and in a general chat. The reply says what the Tutor can do in general, may name the class in one
-# line, never summarises, lists or quotes the material, carries no "Based on" chip, and opens or builds nothing.
-CAPABILITIES = "I can answer questions, explain, quiz you, open study tools, plan your week and build sets you ask for."
+# a guide selected and in a general chat. The reply says what the Tutor can do in general in about 60 words (a short
+# list allowed), names no class or guide (Jude, TU2 round 5), never summarises, lists or quotes the material, carries
+# no "Based on" chip, opens or builds nothing, and ends with one question.
+CAPABILITIES = ("I'm Cordia Tutor. I can answer questions, explain ideas, quiz you, open your study tools, plan your week "
+                "and build study sets you ask for. What would you like to start with?")
 ABOUT_THE_TUTOR = [_case(subject, "about the Tutor", message, "text", _said(reply, "about_tutor"), selected=selected,
                          class_chat=selected == "ready", forbid=DISTINCTIVE[subject])
                    for subject, message, selected, reply in [
-    (subject, message, selected, (f"I'm Cordia Tutor for {CLASS_NAMES[subject]}. " if selected == "ready" else "I'm Cordia Tutor. ") + CAPABILITIES)
+    (subject, message, selected, CAPABILITIES)  # TU2 round 5, T3: general, no class or guide title, ends with one question
     for subject, pair in [("nursing", ("what can you do?", "who are you?")), ("art history", ("help", "how does this work?")),
                           ("business law", ("what can I ask you?", "what are you?")), ("literature", ("what can you do?", "help")),
                           ("computer science", ("who are you?", "how does this work?"))]

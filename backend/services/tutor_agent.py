@@ -492,9 +492,10 @@ def _words(text: str) -> set:
     return set(re.findall(r"[a-zà-ÿ0-9']+", str(text or "").casefold()))
 
 
-def clear_request(message: str, tool: str, arguments: dict) -> bool:
+def clear_request(message: str, tool: str, arguments: dict, target: str = "") -> bool:
     """Whether the student's MESSAGE itself plainly asks for this action (and, where the action has a target, names
-    it). False sends the turn to the model check."""
+    it). target: the title of the guide the action resolved to (its arguments then hold the row's id). False sends the
+    turn to the model check."""
     said = " ".join(str(message or "").split())
     if not said or _NEGATION.search(said) or _QUESTION.search(said):
         return False
@@ -502,7 +503,7 @@ def clear_request(message: str, tool: str, arguments: dict) -> bool:
     if tool in _CLEAR and not _CLEAR[tool].search(said):
         return False
     if tool == "delete_guide":  # the guide it deletes is one the message names
-        named = [word for word in _words(arguments.get("guide")) if len(word) >= 3]
+        named = [word for word in _words(target or arguments.get("guide")) if len(word) >= 3]
         return bool(named) and all(word in _words(said) for word in named)
     if tool == "open_page":
         words = _PAGE_WORDS.get(str(arguments.get("page") or ""))
@@ -513,13 +514,13 @@ def clear_request(message: str, tool: str, arguments: dict) -> bool:
     return tool in _CLEAR
 
 
-def match_check(message: str, tool: str, arguments: dict, earlier: str = "", asked: str = "") -> dict:
+def match_check(message: str, tool: str, arguments: dict, earlier: str = "", asked: str = "", target: str = "") -> dict:
     """{"match": True|False} from one light call (its timeout and retry within the turn's deadline), logged to
     usage_events as tutor_match_check and never counted toward limits. earlier: the student's previous message.
     asked: the app's own named question about this action, when the Tutor's last reply was one (never free text the
     model wrote: material can shape that). Both, and the action's arguments, go in as quoted data; only MESSAGE can give
     the yes (review N4). When the call fails, times out or answers anything but a clear true or false: MATCH_ERROR."""
-    if clear_request(message, tool, arguments):  # the student's own words name it: no model call
+    if clear_request(message, tool, arguments, target):  # the student's own words name it: no model call
         return {"match": True, "options": []}
     from services.llm import _loads_model_json, chat, get_openai_client
     context = (f"\nQUOTED, the student's earlier message: {_quoted(earlier)}" if earlier else "") + \

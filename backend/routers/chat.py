@@ -1098,7 +1098,7 @@ class TurnTools:
         return [action for action in ((last.get("study_plan") or {}).get("actions") or [])
                 if isinstance(action, dict) and action.get("kind") == "do" and action.get("token")]
 
-    def verdict(self, name: str, arguments: dict) -> dict:
+    def verdict(self, name: str, arguments: dict, rows: Optional[dict] = None) -> dict:
         """The match check for this turn's action, asked once per tool a turn and at most MAX_CHECKS times a turn (a
         model that keeps reaching for more actions is not asked about again: they don't run). The check is given the
         student's previous message, and the app's own named question when the last reply was one: never text the model
@@ -1107,7 +1107,9 @@ class TurnTools:
             return {"match": False, "options": []}
         if name not in self._verdicts:
             asked = str(self._last_ai().get("text") or "") if self.offered_actions() else ""
-            self._verdicts[name] = tutor_agent.match_check(self.question, name, arguments, self._earlier_student(), asked)
+            target = str(((rows or {}).get("guide") or {}).get("title") or "")  # the guide a resolved action names
+            self._verdicts[name] = tutor_agent.match_check(self.question, name, arguments, self._earlier_student(), asked,
+                                                           **({"target": target} if target else {}))
         return self._verdicts[name]
 
     def resolve(self, name: str, args: dict) -> Optional[tuple]:
@@ -1190,7 +1192,7 @@ class TurnTools:
         that opens, changes, creates or spends runs: the Tutor asks one named Yes or No question, and for a build offer
         ask_build decides (no question on a no; the named build button itself when the check failed). A typed yes to the
         app's own named question runs exactly what it named."""
-        verdict = self.verdict(name, args)
+        verdict = self.verdict(name, args, rows)
         if verdict.get("error") or not verdict["match"]:
             self.mismatch = True
             lead = CHECK_FAILED_LEAD if verdict.get("error") else ""

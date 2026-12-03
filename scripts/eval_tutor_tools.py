@@ -256,13 +256,8 @@ def run_tool_case(item: dict, ask=None):
     result = harness.run_case(item["message"], item["subject"], item["selected"], item["class_chat"], item["material"], step=step)
     if harness.judge_questions(item):
         return harness.judge(item, result, judge_reply(item, result, ask), live=not MOCKED), result
-    if isinstance(item["expect"], tuple):  # F6b's build commands: the outcome F6b's eval expected for this selection
-        want, label = harness.f6b_want(item["expect"][1], item["message"], item["selected"], item["subject"])
-        ok = result.outcome == want and (not label or result.label == label) and not result.builds
-        why = "" if ok else (f"expected {want}{f' ({label!r})' if label else ''}, got {result.outcome}"
-                             f"{f' ({result.label!r})' if result.label else ''}")
-        unwanted_open = result.outcome.startswith("open:") and result.outcome != want
-        return harness.Judgement(ok and not result.changes, why, result.builds > 0, unwanted_open, result.changes > 0), result
+    if isinstance(item["expect"], tuple):  # F6b's build commands: strict where the topic is the selection's (E1, E2)
+        return harness.f6b_judge(item["expect"][1], item["message"], item["selected"], item["subject"], result), result
     return harness.judge(item, result), result
 
 

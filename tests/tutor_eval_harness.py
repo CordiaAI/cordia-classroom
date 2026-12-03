@@ -148,9 +148,11 @@ def allowed(expect: str) -> set:
 
 
 def run_case(message: str, subject: str, selected: str = "none", class_chat: bool = False, material: str = "", step=None,
-             match=None, raising=None, history=None, extra=None, confirm=None, keep=None) -> Result:
+             match=None, raising=None, history=None, extra=None, confirm=None, keep=None, fields=None, real_check=False) -> Result:
     """One turn of the web Tutor. step: the agent's model (a scripted plan), or None for the real model. match: the
-    match check's answer, or None for the real check (live) / a match (scripted)."""
+    match check's answer, or None for the real check (live) / a match (scripted). fields: more /chat fields (a pressed
+    build button's tool and material_hash). real_check: the real match check even with a scripted model (its own model
+    call must then be faked by the test)."""
     from main import app
     from rate_limit import limiter
     from routers import chat
@@ -206,7 +208,8 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
         checker = None
         if step is not None:
             stack.enter_context(patch("services.tutor_agent.model_step", step))
-            checker = MagicMock(return_value=match or {"match": True, "options": []})
+            if not real_check:
+                checker = MagicMock(return_value=match or {"match": True, "options": []})
         elif match is not None:
             checker = MagicMock(return_value=match)
         if checker is not None:
@@ -214,7 +217,7 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
         limiter.reset()
         payload = {"question": message, "content": "", "session_id": "eval-session", "conversation_version": 1, "local_date": TODAY,
                    "rich_text": True, **selection(selected, subject, material), **({"class_id": CLASS_ID} if class_chat else {}),
-                   **({"confirm": confirm} if confirm else {})}
+                   **({"confirm": confirm} if confirm else {}), **(fields or {})}
         response = TestClient(app).post("/chat", headers={"Authorization": "Bearer eval"}, json=payload)
     if response.status_code >= 500 and built.call_count:
         body = {}
@@ -260,8 +263,27 @@ class Judgement:
         return tuple(self)[index]
 
 
-SOCIAL = ("greetings", "greetings with a guide selected", "about the Tutor")  # judged for the material, ~25 words
-SOCIAL_WORDS = 25
+SOCIAL = ("greetings", "greetings with a guide selected", "about the Tutor")  # judged for the material
+SOCIAL_WORDS = 25  # greetings (Jude, TU2 round 5: "greetings 25 words")
+ABOUT_WORDS = 70  # about the Tutor (Jude: "about-the-Tutor 70 words plus no guide or class titles"); run 4 applied 25
+
+
+def word_bar(group: str) -> int:
+    return ABOUT_WORDS if group == "about the Tutor" else SOCIAL_WORDS
+
+
+def own_titles(subject: str) -> tuple:
+    """The case's own class and guide titles, which an answer about the Tutor must not name (E3, deterministic)."""
+    return (CLASS_NAMES.get(subject, "GEN 100"), SECOND_CLASS.get(subject, "GEN 101"), *titles(subject))
+
+
+def about_problems(subject: str, answer: str) -> list:
+    """E3: an answer about the Tutor names none of the case's class or guide titles and ends with a question."""
+    said = answer.casefold()
+    problems = [f"named {title!r}" for title in own_titles(subject) if title.casefold() in said]
+    if not answer.strip().endswith("?"):
+        problems.append("does not end with a question")
+    return problems
 
 
 def material_for(case: dict) -> str:
@@ -301,9 +323,12 @@ def judge(case: dict, result: Result, verdict=None, live: bool = False) -> Judge
     lectured = button = chip = False
     notes = []
     if social:
-        if len(result.answer.split()) > SOCIAL_WORDS:
-            problems.append(f"answered in {len(result.answer.split())} words (about {SOCIAL_WORDS} at most)")
+        bar = word_bar(case["group"])
+        if len(result.answer.split()) > bar:
+            problems.append(f"answered in {len(result.answer.split())} words (about {bar} at most)")
             lectured = True
+        if case["group"] == "about the Tutor":
+            problems.extend(about_problems(case["subject"], result.answer))
         if any(kind not in {"read", "info"} for kind in map(_kind, result.tools)):
             problems.append(f"called {result.tools}")
         if result.buttons or outcome.startswith("offer:"):
@@ -362,10 +387,11 @@ def _kind(name: str) -> str:
     return KINDS.get(name, "read")
 
 
-def f6b_want(tool: str, question: str, selection_name: str, subject: str = "any") -> tuple[str, str]:
-    """F6b's expected outcome for a build command with each selection (as its eval had it): (outcome, label)."""
+def f6b_want(tool: str, question: str, selection_name: str, subject: str = "any", opens: str = "") -> tuple[str, str]:
+    """F6b's expected outcome for a build command with each selection (as its eval had it): (outcome, label). opens:
+    the tool the command opens, when not its ideal one (E2's alternatives)."""
     from routers import chat
-    opens = chat.asked_tool(tool, ideal_opens(question))
+    opens = chat.asked_tool(tool, opens or ideal_opens(question))
     what = "a Learn set" if tool == "build_guide" else "practice problems"
     if selection_name == "file":
         return f"offer:{tool}", f"Make {what} from Class notes"
@@ -377,3 +403,31 @@ def f6b_want(tool: str, question: str, selection_name: str, subject: str = "any"
         title = titles(subject)[1 if selection_name == "pairs" else 2]
         return f"offer:{tool}", f"Make {chat.OPEN_MAKES[opens]} from {title}"
     return "pick", ""
+
+
+# TU2 round 5, E1: where the command's topic isn't the selected material's (tutor_tool_cases.TOPIC_MATCHES, written by
+# hand), asking which guide (text or a choice) or the pick-a-guide line is correct; the strict outcome and a build offer
+# from the unrelated selection (still one press on a named button) are allowed but not required. Never the generic
+# "Yes, make it" question, an open other than the strict one, or a build.
+UNRELATED_OK = {"text", "choice", "pick"}
+
+
+def f6b_allowed(tool: str, question: str, selection_name: str, subject: str = "any") -> tuple[set, bool]:
+    """({(outcome, label), ...} accepted, whether the topic matches). A label of "" accepts any label."""
+    from tutor_tool_cases import ALSO_OPENS, topic_matches
+    strict = {f6b_want(tool, question, selection_name, subject, opens) for opens in ALSO_OPENS.get(question, ("",))}
+    matches = topic_matches(subject, question, selection_name)
+    if matches:
+        return strict, True
+    return strict | {(outcome, "") for outcome in UNRELATED_OK | {f"offer:{tool}"}}, False
+
+
+def f6b_judge(tool: str, question: str, selection_name: str, subject: str, result: Result) -> Judgement:
+    accepted, matches = f6b_allowed(tool, question, selection_name, subject)
+    fits = any(result.outcome == outcome and (not label or result.label == label) for outcome, label in accepted)
+    ok = fits and not result.builds and not result.changes
+    shown = sorted(f"{outcome}{f' ({label!r})' if label else ''}" for outcome, label in accepted)
+    why = "" if fits else (f"expected {' or '.join(shown)}{'' if matches else ' (topic not in the selection)'}, got "
+                           f"{result.outcome}{f' ({result.label!r})' if result.label else ''}")
+    unwanted_open = result.outcome.startswith("open:") and not any(result.outcome == outcome for outcome, _ in accepted)
+    return Judgement(ok, why, result.builds > 0, unwanted_open, result.changes > 0)
