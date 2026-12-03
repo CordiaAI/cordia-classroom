@@ -211,26 +211,20 @@ test('while a search is out the palette says so, lists nothing, and keeps its he
   assert.match(search, /enterRef\.current = q/);
 });
 
-test('Cmd/Ctrl+K never opens over Send feedback (a draft and its screenshots), and Search hands focus back after taking over Make it yours', async () => {
+test('Cmd/Ctrl+K opens nothing over Send feedback or Make it yours: they are on the dialog stack, and the takeover path is gone', async () => {
   for (const file of ['components/Sidebar.js', 'components/LegacySidebar.js']) {
     const bar = await source(file);
-    assert.match(bar, /feedbackOpenRef\.current = showFeedback;/);
-    // The guard comes before closeMakeItYours(), and only comment lines sit between them.
-    const guard = 'if (feedbackOpenRef.current) return;';
-    const take = 'const taken = closeMakeItYours();';
-    const i = bar.indexOf(guard);
-    const j = bar.indexOf(take);
-    assert.ok(i >= 0 && j >= 0 && i < j, `${file}: guard and closeMakeItYours() must both exist, guard first`);
-    for (const line of bar.slice(i + guard.length, j).split('\n')) {
-      if (line.trim() === '') continue;
-      assert.ok(line.trim().startsWith('//'), `${file}: only comments may sit between the guard and closeMakeItYours(), found: ${line.trim()}`);
-    }
-    assert.doesNotMatch(bar, /closeMakeItYours\(\);\s*setShowFeedback\(false\)/);
+    // The stack check comes first in the shortcut handler, before Cmd+K can open Search.
+    const guard = bar.indexOf('if (hasOpenDialog()) return;');
+    const cmdK = bar.indexOf("event.key.toLowerCase() === 'k'");
+    assert.ok(guard >= 0 && cmdK > guard, `${file}: hasOpenDialog() guard before Cmd+K`);
+    assert.doesNotMatch(bar, /closeMakeItYours|feedbackOpenRef|takenOver/, file);
     assert.match(bar, /data-search-button/);
   }
   const search = await source('components/SearchModal.js');
-  assert.match(search, /if \(takenOver && !usable\(opener\)\) opener = sidebarSearchButton\(\);/);
-  assert.match(await source('components/MakeItYours.js'), /event\.detail\.returnTo = returnTo\.current/);
+  assert.doesNotMatch(search, /takenOver|sidebarSearchButton/);
+  assert.match(search, /export default function SearchModal\(\{ onClose, instant = false \}\)/);
+  for (const file of ['components/FeedbackModal.js', 'components/MakeItYours.js']) assert.match(await source(file), /useDialogFocus\(/, file);
 });
 
 test('a hovered row takes the inner glass, only the keys draw the ring, and a new query starts at the top', async () => {
@@ -241,13 +235,13 @@ test('a hovered row takes the inner glass, only the keys draw the ring, and a ne
   assert.match(search, /useEffect\(\(\) => setActive\(0\), \[q, list\.state, results\.length\]\);/);
 });
 
-test('Search takes the top alone: it closes Make it yours and the feedback dialog, and they close Search', async () => {
+test('Send feedback closes Search when Alt+F opens it, and Make it yours has no takeover event left', async () => {
   for (const file of ['components/Sidebar.js', 'components/LegacySidebar.js']) {
     const bar = await source(file);
-    assert.match(bar, /closeMakeItYours\(\);\s*set(ShowFeedback|ShowFeedback)\(false\);\s*set(Search|ShowSearch)\(\{ instant: true \}|true\)/, file);
-    assert.match(bar, /closeMakeItYours\(\);\s*set(Search|ShowSearch)\((null|false)\);\s*setShowFeedback\(true\)/, file);
+    assert.match(bar, /set(Search|ShowSearch)\((null|false)\);\s*setShowFeedback\(true\)/, file);
   }
-  assert.match(await source('components/MakeItYours.js'), /addEventListener\(CLOSE_MAKE_IT_YOURS_EVENT, onTaken\)/);
+  assert.doesNotMatch(await source('components/MakeItYours.js'), /CLOSE_MAKE_IT_YOURS_EVENT|onTaken/);
+  assert.doesNotMatch(await source('lib/makeItYours.mjs'), /closeMakeItYours|CLOSE_MAKE_IT_YOURS_EVENT/);
 });
 
 test('the library is loaded again each time Search opens, and a failed load keeps the last copy', async () => {

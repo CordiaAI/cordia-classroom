@@ -202,21 +202,22 @@ async function main() {
     await context.close();
   });
 
-  await check('Search opened over Make it yours closes it; Tab stays in the palette and Escape closes only Search', async () => {
+  await check('Cmd/Ctrl+K over Make it yours opens nothing: the sheet stays on top, Tab stays in it, one Escape closes it', async () => {
     const { context, page } = await open({ discover: false });
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('cordia:make-it-yours', { detail: {} })));
     await page.waitForSelector('.miy-scrim');
     await page.waitForTimeout(400);
     await page.keyboard.press('Control+k');
-    await page.waitForSelector('.c-search-palette');
-    expect(await page.locator('.miy-scrim').count() === 0, 'the sheet is gone');
+    await page.waitForTimeout(400);
+    expect(await page.locator('.c-search-palette').count() === 0, 'Search must not open over Make it yours');
+    expect(await page.locator('.miy-sheet').count() === 1, 'the sheet stays');
     for (let i = 0; i < 4; i += 1) {
       await page.keyboard.press(i % 2 ? 'Shift+Tab' : 'Tab');
-      expect(await page.evaluate(() => Boolean(document.activeElement?.closest('.c-search-palette'))), `Tab ${i} left the palette`);
+      expect(await page.evaluate(() => Boolean(document.activeElement?.closest('.miy-sheet'))), `Tab ${i} left the sheet`);
     }
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(300);
-    expect(await page.locator('.c-search-palette').count() === 0, 'Escape closed Search');
+    await page.waitForTimeout(400);
+    expect(await page.locator('.miy-scrim').count() === 0, 'one Escape closed Make it yours');
     expect(await page.locator('[role="dialog"]').count() === 0, 'no other dialog is left');
     await context.close();
   });
@@ -271,11 +272,11 @@ async function main() {
     await context.close();
   });
 
-  await check('closing Search that took over Make it yours returns focus to the sheet\'s opener, else the sidebar Search button', async () => {
+  await check('Make it yours with Cmd/Ctrl+K pressed over it: one Escape closes it and focus returns to its opener', async () => {
     const { context, page } = await open({ discover: false });
     // Opened from the account menu row: focus goes back to that element.
     const opener = await page.evaluate(() => {
-      const row = document.querySelector('.c-side-account, .c-avatar');
+      const row = [...document.querySelectorAll('.c-side-account, .c-avatar')].find(el => el.getClientRects().length);
       row.focus();
       window.dispatchEvent(new CustomEvent('cordia:make-it-yours', { detail: { returnTo: row } }));
       return row.className;
@@ -283,19 +284,12 @@ async function main() {
     await page.waitForSelector('.miy-scrim');
     await page.waitForTimeout(400);
     await page.keyboard.press('Control+k');
-    await page.waitForSelector('.c-search-palette');
+    await page.waitForTimeout(300);
+    expect(await page.locator('.c-search-palette').count() === 0, 'Search must not open over Make it yours');
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(300);
-    expect(await page.evaluate(cls => document.activeElement?.className === cls, opener), `focus is on ${await page.evaluate(() => document.activeElement?.tagName + '.' + document.activeElement?.className)}, not the opener (${opener})`);
-    // Opener unknown (nothing had focus when the sheet opened): the sidebar Search button.
-    await page.evaluate(() => { document.activeElement?.blur(); window.dispatchEvent(new CustomEvent('cordia:make-it-yours', { detail: {} })); });
-    await page.waitForSelector('.miy-scrim');
     await page.waitForTimeout(400);
-    await page.keyboard.press('Control+k');
-    await page.waitForSelector('.c-search-palette');
-    await page.locator('.search-close').click();
-    await page.waitForTimeout(300);
-    expect(await page.evaluate(() => document.activeElement?.hasAttribute('data-search-button')), `focus is on ${await page.evaluate(() => document.activeElement?.tagName + '.' + document.activeElement?.className)}, not the Search button`);
+    expect(await page.locator('.miy-scrim').count() === 0, 'one Escape closed Make it yours');
+    expect(await page.evaluate(cls => document.activeElement?.className === cls, opener), `focus is on ${await page.evaluate(() => document.activeElement?.tagName + '.' + document.activeElement?.className)}, not the opener (${opener})`);
     await context.close();
   });
 
