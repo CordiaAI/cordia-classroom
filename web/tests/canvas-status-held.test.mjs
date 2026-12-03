@@ -10,7 +10,7 @@ import { classFacts, homeHeadlineFor } from '../lib/homeHeadline.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const SOURCE = read('lib/canvas.js')
-  .replace("import { apiFetch, getToken } from './api';", 'const { apiFetch, getToken } = globalThis.__canvasTest;')
+  .replace("import { apiFetch, getToken, getUserId } from './api';", 'const { apiFetch, getToken, getUserId } = globalThis.__canvasTest;')
   .replace("import { invalidateFolders } from './folders';", 'const { invalidateFolders } = globalThis.__canvasTest;');
 assert.ok(SOURCE.includes('globalThis.__canvasTest.') === false && SOURCE.split('globalThis.__canvasTest').length === 3, 'both imports replaced');
 
@@ -18,14 +18,18 @@ const STATUS = { connected: true, status: 'connected', domain: 'school.instructu
 let tab = 0;
 // A new tab: a fresh module, a fresh server, an empty or given sessionStorage.
 async function openTab({ fail = false, session = {} } = {}) {
+  // fail: true (every read fails), or a number (that many reads fail first). who: the signed-in account and its token.
   const server = { requests: 0, fail };
+  const who = { user: 'user-a', token: 'token-1' };
   globalThis.__canvasTest = {
-    getToken: () => 'token-1',
+    getToken: () => who.token,
+    getUserId: () => who.user,
     invalidateFolders: () => {},
     apiFetch: path => {
       assert.equal(path, '/canvas/status');
       server.requests += 1;
-      return server.fail ? Promise.reject(new Error('503')) : Promise.resolve(STATUS);
+      const failing = server.fail === true || (typeof server.fail === 'number' && server.requests <= server.fail);
+      return failing ? Promise.reject(new Error('503')) : Promise.resolve(STATUS);
     },
   };
   const canvas = await import(`data:text/javascript,${encodeURIComponent(SOURCE)}%0A// tab ${(tab += 1)}`);
@@ -36,7 +40,7 @@ async function openTab({ fail = false, session = {} } = {}) {
     if (session.cordiaCanvasReminder) return Promise.resolve('skipped');
     return canvas.canvasStatus().then(status => { if (status) session.cordiaCanvasReminder = '1'; return status; }).catch(() => 'failed');
   };
-  return { canvas, server, home, reminder, session };
+  return { canvas, server, home, reminder, session, who };
 }
 
 test.beforeEach(() => mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 2, 15) }));
@@ -135,4 +139,58 @@ test('the home reads through heldCanvasStatus; canvasStatus() and the reminder a
   const own = canvas.slice(canvas.indexOf('export function canvasStatus('), canvas.indexOf('\n}\n', canvas.indexOf('export function canvasStatus(')));
   assert.match(own, /Date\.now\(\) - statusCache\.at < STATUS_TTL_MS\) return statusCache\.promise/);
   assert.match(read('components/CanvasReminder.js'), /if \(seen\) return;\n    canvasStatus\(\)\.then\(status => \{\n      if \(!status\) return;\n      try \{ sessionStorage\.setItem\(SEEN, '1'\)/);
+});
+
+// The short check's two Lows (cards/rook-h1r6): a failed read retried once; a refreshed token read again.
+test('the first read fails (503), whoever made it: 1 request in all from the home and the reminder\'s shared read', async () => {
+  // The reminder's request is the one in the cache when the home loads; it fails.
+  const t = await openTab({ fail: 1 });
+  const [home, reminder] = await Promise.all([t.home(), t.reminder()]);
+  assert.deepEqual([home, reminder], [null, 'failed']);
+  for (const wait of [0, 65_000, 3600_000]) {
+    mock.timers.tick(wait);
+    assert.equal(await t.home(), null, 'unknown: the plain class line');
+  }
+  assert.equal(t.server.requests, 1);
+  // The home's own first read failing: the same.
+  const u = await openTab({ fail: 1 });
+  assert.equal(await u.home(), null);
+  mock.timers.tick(65_000);
+  assert.equal(await u.home(), null);
+  assert.equal(u.server.requests, 1);
+});
+
+test('every read fails: 1 request from the home in all', async () => {
+  const t = await openTab({ fail: true });
+  for (let n = 0; n < 4; n += 1) { assert.equal(await t.home(), null); mock.timers.tick(65_000); }
+  assert.equal(t.server.requests, 1);
+});
+
+test('the same account with a refreshed token: no more reads (1 in all)', async () => {
+  const t = await openTab();
+  await t.home();
+  t.who.token = 'token-2';
+  mock.timers.tick(65_000);
+  assert.deepEqual(await t.home(), STATUS);
+  t.who.token = 'token-3';
+  assert.deepEqual(await t.home(), STATUS);
+  assert.equal(t.server.requests, 1);
+});
+
+test('another account signs in: its own read (+1), and not the first account\'s status', async () => {
+  const t = await openTab();
+  await t.home();
+  t.who.user = 'user-b';
+  t.who.token = 'token-b';
+  assert.deepEqual(await t.home(), STATUS);
+  assert.equal(t.server.requests, 2);
+  assert.deepEqual(await t.home(), STATUS);
+  assert.equal(t.server.requests, 2);
+  // An account whose read failed gets no retry; another account still gets its own read.
+  const u = await openTab({ fail: 1 });
+  assert.equal(await u.home(), null);
+  u.who.user = 'user-b';
+  u.who.token = 'token-b';
+  assert.deepEqual(await u.home(), STATUS);
+  assert.equal(u.server.requests, 2);
 });
