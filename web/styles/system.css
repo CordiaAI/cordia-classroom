@@ -669,11 +669,13 @@ html.is-restyling :not(.miy-sheet, .miy-sheet *), html.is-restyling :not(.miy-sh
    surface in both themes). !important so no component's own outline, or outline: none, can hide it.
    The search bar draws its box on a wrapper, which takes the ring instead (SearchModal). The composer
    and the Tutor's message box show no ring at all: the caret shows focus (feedback V4). The tool pane's heading takes focus only so a screen
-   reader starts there when the pane opens; it is not a control, so it has no ring. */
-:focus-visible:not(.cordia-tutor-input textarea, .search-input, .composer-box, .tool-pane-title) {
+   reader starts there when the pane opens; it is not a control, so it has no ring. A dialog's title (data-dialog-start) and the dialog
+   itself take focus when it opens so they are read first; neither is a control, so neither draws a ring. */
+:focus-visible:not(.cordia-tutor-input textarea, .search-input, .composer-box, .tool-pane-title, [data-dialog-start], [role='dialog']) {
   outline: 2px solid var(--focus-ring) !important;
   outline-offset: 2px !important;
 }
+:is([data-dialog-start], [role='dialog']):focus-visible { outline: none; }
 
 /* Keyboard focus: the same lift as hover; the ring is the rule above. A keyboard change shows on
    the next frame (DESIGN-SPEC 6.1), so the lift doesn't ease in; pointer hover keeps its 180ms. */
