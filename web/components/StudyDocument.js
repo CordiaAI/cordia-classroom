@@ -2,15 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, Layers, MessageCircle, Sparkles } from 'lucide-react';
 import { parseQAPairs, parseNotes } from '../lib/formatters';
 import { walkthroughEvent } from '../lib/walkthrough';
+import HighlightMenu, { useTextSelection } from './HighlightMenu';
 
 const PER_PAGE = 3;
+const READER_ITEMS = [
+  { kind: 'ask', label: 'Ask', Icon: MessageCircle, target: 'guide.highlight.ask' },
+  { kind: 'card', label: 'Make card', Icon: Layers, spot: 'make-card', target: 'guide.highlight.card' },
+];
 
 // The reading view: page list on the left, the page in the middle. Each question
 // ends with Got it / Explain (which opens Learn it your way when it's on); selecting text offers
 // Make card and Ask.
 export default function StudyDocument({ guide, page: controlledPage, onPageChange, onRead, onExplain, renderAid, readSections, onSelection }) {
   const [localPage, setLocalPage] = useState(0);
-  const [selection, setSelection] = useState(null); // { text, top, left }
   const paperRef = useRef(null);
   const pairs = parseQAPairs(guide?.study_guide);
   const notes = parseNotes(guide?.notes);
@@ -24,32 +28,14 @@ export default function StudyDocument({ guide, page: controlledPage, onPageChang
     paperRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
   }
 
-  useEffect(() => {
-    if (!onSelection) return undefined;
-    function check() {
-      const current = window.getSelection();
-      const text = current?.toString().trim();
-      if (!text || !current.rangeCount || !paperRef.current?.contains(current.anchorNode)) { setSelection(null); return; }
-      const rect = current.getRangeAt(0).getBoundingClientRect();
-      setSelection({ text: text.slice(0, 600), top: Math.max(8, rect.top - 56), left: Math.min(window.innerWidth - 300, Math.max(8, rect.left + rect.width / 2 - 140)) });
-      walkthroughEvent('selection');
-    }
-    const onUp = () => setTimeout(check, 0);
-    const onScroll = () => setSelection(null);
-    document.addEventListener('mouseup', onUp);
-    document.addEventListener('keyup', onUp);
-    document.addEventListener('touchend', onUp);
-    window.addEventListener('scroll', onScroll, true);
-    return () => {
-      document.removeEventListener('mouseup', onUp);
-      document.removeEventListener('keyup', onUp);
-      document.removeEventListener('touchend', onUp);
-      window.removeEventListener('scroll', onScroll, true);
-    };
-  }, [onSelection]);
+  // Highlight menu (components/HighlightMenu.js, the same menu as the Outline). Ask leads: highlighting here is
+  // taught as "Highlight to explain" (lib/tips.js), and Ask opens the Tutor with "Explain …" filled in.
+  const [selection, setSelection, dismissSelection] = useTextSelection(paperRef);
+  const selected = onSelection ? selection : null;
+  useEffect(() => { if (selected) walkthroughEvent('selection'); }, [selected]);
 
   function act(kind) {
-    const text = selection?.text;
+    const text = selected?.text;
     setSelection(null);
     window.getSelection()?.removeAllRanges();
     if (text) onSelection(kind, text);
@@ -112,12 +98,7 @@ export default function StudyDocument({ guide, page: controlledPage, onPageChang
         )}
       </article>
 
-      {selection && (
-        <div className="c-menu reader-select" style={{ top: selection.top, left: selection.left }} role="menu" aria-label="Selection" onMouseDown={event => event.preventDefault()}>
-          <button type="button" role="menuitem" data-spot="make-card" onClick={() => act('card')}><Layers size={20} strokeWidth={1.75} aria-hidden="true" />Make card</button>
-          <button type="button" role="menuitem" onClick={() => act('ask')}><MessageCircle size={20} strokeWidth={1.75} aria-hidden="true" />Ask</button>
-        </div>
-      )}
+      <HighlightMenu selection={selected} items={READER_ITEMS} lead="ask" onAction={act} onDismiss={dismissSelection} columnRef={paperRef} />
 
       <style jsx>{`
         .reader { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 20px; align-items: start; }
@@ -141,8 +122,6 @@ export default function StudyDocument({ guide, page: controlledPage, onPageChang
         @media (prefers-reduced-motion: reduce) { .reader-num.is-read { animation: none; } }
         .reader-prose, .reader-notes { white-space: pre-wrap; width: 100%; }
         .reader-foot { display: flex; align-items: center; gap: 12px; padding-top: 16px; }
-        .reader-select { position: fixed; display: flex; min-width: 0; gap: 2px; z-index: 150; }
-        .reader-select :global([role='menuitem']) { width: auto; }
         @media (max-width: 1023px) {
           .reader { grid-template-columns: minmax(0, 1fr); }
           .reader-pages { display: none; }
