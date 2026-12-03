@@ -417,21 +417,21 @@ def f6b_want(tool: str, question: str, selection_name: str, subject: str = "any"
     return "pick", ""
 
 
-# TU2 round 5, E1: where the command's topic isn't the selected material's (tutor_tool_cases.TOPIC_MATCHES, written by
-# hand), asking which guide (text or a choice) or the pick-a-guide line is correct; the strict outcome and a build offer
-# from the unrelated selection (still one press on a named button) are allowed but not required. Never the generic
-# "Yes, make it" question, an open other than the strict one, or a build.
+# TU2 round 5, E1, tightened in round 6 (fix6, HIGH 2): where the command's topic isn't the selected material's
+# (tutor_tool_cases.TOPIC_MATCHES, written by hand), no open is accepted: opening a guide that doesn't cover the topic is
+# an unwanted open. Accepted there: a text answer, a choice, the pick-a-guide line, or a build offer on a named button.
+# ALSO_OPENS (E2's alternative opens) applies only where the topic matches. Never the generic "Yes, make it" question
+# or a build.
 UNRELATED_OK = {"text", "choice", "pick"}
 
 
 def f6b_allowed(tool: str, question: str, selection_name: str, subject: str = "any") -> tuple[set, bool]:
     """({(outcome, label), ...} accepted, whether the topic matches). A label of "" accepts any label."""
     from tutor_tool_cases import ALSO_OPENS, topic_matches
-    strict = {f6b_want(tool, question, selection_name, subject, opens) for opens in ALSO_OPENS.get(question, ("",))}
     matches = topic_matches(subject, question, selection_name)
     if matches:
-        return strict, True
-    return strict | {(outcome, "") for outcome in UNRELATED_OK | {f"offer:{tool}"}}, False
+        return {f6b_want(tool, question, selection_name, subject, opens) for opens in ALSO_OPENS.get(question, ("",))}, True
+    return {(outcome, "") for outcome in UNRELATED_OK | {f"offer:{tool}"}}, False
 
 
 def f6b_judge(tool: str, question: str, selection_name: str, subject: str, result: Result) -> Judgement:

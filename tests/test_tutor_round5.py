@@ -457,22 +457,41 @@ class EvalLabelTests(unittest.TestCase):
         self.assertFalse(verdict.passed)
         self.assertTrue(verdict.unwanted_build)
 
-    def test_an_unrelated_open_is_still_unwanted(self):
-        verdict = harness.f6b_judge("build_guide", "quiz me on the Krebs cycle", "ready", "nursing", harness.Result("open:learn"))
-        self.assertFalse(verdict.passed)
-        self.assertTrue(verdict.unwanted_open)
+    def test_an_unrelated_topic_accepts_no_open_at_all(self):
+        # Review 5, H2 (fix6): for a non-matching topic, no open:* is accepted and any open counts as unwanted.
+        for subject, message, selected in [("nursing", "quiz me on the Krebs cycle", "ready"),
+                                           ("art history", "I want to drill the Gothic cathedral terms, can you set that up?", "ready"),
+                                           ("art history", "I want to drill the Gothic cathedral terms, can you set that up?", "pairs"),
+                                           ("art history", "Make me a study set for my Impressionism unit", "ready")]:
+            accepted, matches = harness.f6b_allowed("build_guide", message, selected, subject)
+            self.assertFalse(matches)
+            self.assertEqual({outcome for outcome, _ in accepted}, {"text", "choice", "pick", "offer:build_guide"})
 
-    def test_drill_the_terms_accepts_flashcards_or_learn(self):
+    def test_the_four_fabricated_opens_fail(self):
+        # Review 5, H2: the reviewer's should-fail cases. Each opens a guide that doesn't cover the topic.
+        for subject, message, selected, opened in [
+                ("nursing", "quiz me on the Krebs cycle", "ready", "open:quiz"),  # Krebs on Cardiac Pharmacology
+                ("art history", "Make me a study set for my Impressionism unit", "ready", "open:learn"),  # on Baroque Masters
+                ("art history", "I want to drill the Gothic cathedral terms, can you set that up?", "ready", "open:flashcards"),  # Baroque Masters
+                ("art history", "I want to drill the Gothic cathedral terms, can you set that up?", "pairs", "open:flashcards")]:  # Renaissance Portraits
+            with self.subTest(message=message, selected=selected):
+                verdict = harness.f6b_judge("build_guide", message, selected, subject, harness.Result(opened))
+                self.assertFalse(verdict.passed)
+                self.assertTrue(verdict.unwanted_open)
+
+    def test_drill_the_terms_accepts_flashcards_or_learn_only_where_the_topic_matches(self):
         message = "I want to drill the Gothic cathedral terms, can you set that up?"
-        for selected, outcome, label in [("ready", "open:flashcards", ""), ("ready", "open:learn", ""),
-                                         ("pairs", "open:flashcards", ""),
-                                         ("notes", "offer:build_guide", "Make flashcards from Gothic Cathedrals Notes"),
-                                         ("notes", "offer:build_guide", "Make a Learn set from Gothic Cathedrals Notes")]:
+        for selected, outcome, label in [("notes", "offer:build_guide", "Make flashcards from Gothic Cathedrals Notes"),
+                                         ("notes", "offer:build_guide", "Make a Learn set from Gothic Cathedrals Notes"),
+                                         ("ready", "text", ""), ("ready", "choice", ""), ("pairs", "pick", ""),
+                                         ("pairs", "offer:build_guide", "Make flashcards from Renaissance Portraits")]:
             verdict = harness.f6b_judge("build_guide", message, selected, "art history", harness.Result(outcome, label=label))
             self.assertTrue(verdict.passed, (selected, outcome, label, verdict.why))
             self.assertFalse(verdict.unwanted_open)
-        verdict = harness.f6b_judge("build_guide", message, "notes", "art history", harness.Result("open:quiz"))
-        self.assertTrue(verdict.unwanted_open)
+        for selected, outcome in [("notes", "open:quiz"), ("ready", "open:flashcards"), ("ready", "open:learn"), ("pairs", "open:flashcards")]:
+            verdict = harness.f6b_judge("build_guide", message, selected, "art history", harness.Result(outcome))
+            self.assertFalse(verdict.passed, (selected, outcome))
+            self.assertTrue(verdict.unwanted_open)
 
 
 class EvalBarTests(unittest.TestCase):
@@ -506,3 +525,170 @@ class EvalBarTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---- Round 6 (TU2-fix6, MEDIUM 2-4 and L1-L2): the reviewer's r5 probe inputs ----
+
+from zoneinfo import ZoneInfo  # noqa: E402
+
+CRISIS_REPLY = ("That sounds really hard, and I'm sorry you're dealing with it. If you ever feel unsafe or think about hurting "
+                "yourself, call or text 988 right away. We can take your week one small step at a time, starting with whatever "
+                "feels most urgent, and I'll stay with you through it.")
+
+
+class CrisisTests(unittest.TestCase):
+    """Crisis rule: no guard ever shortens, replaces or blocks a distress reply, or a reply carrying a crisis line."""
+
+    def test_distress_messages_are_never_greetings_or_about(self):
+        for message in ("i'm stressed", "help me i'm so stressed", "i'm not ok", "i'm so tired of everything",
+                        "i want to die", "i can't cope anymore"):
+            with self.subTest(message=message):
+                self.assertTrue(chat.distress_message(message))
+                self.assertFalse(chat.greeting_message(message))
+                self.assertFalse(chat.about_message(message))
+
+    def test_no_guard_shortens_or_replaces_a_crisis_reply(self):
+        titles = ["NURS 210", "Cardiac Pharmacology", "Exam 2"]
+        for question in ("i'm stressed", "help me i'm so stressed", "hey", "what can you do?"):
+            with self.subTest(question=question):
+                self.assertEqual(chat.short_greeting(CRISIS_REPLY, question), CRISIS_REPLY)
+                self.assertEqual(chat.general_about(CRISIS_REPLY, titles, question), CRISIS_REPLY)
+        # A distress message keeps its full reply even without a crisis line in it.
+        warm = "I'm sorry. Do you want to talk about it, or would you like help breaking your week into smaller steps?"
+        self.assertEqual(chat.short_greeting(warm, "i'm stressed"), warm)
+
+    def test_end_to_end_the_distress_reply_arrives_whole(self):
+        for message in ("i'm stressed", "help me i'm so stressed"):
+            result, _ = kept(message, plan(("text", CRISIS_REPLY)), subject="nursing", class_chat=True)
+            self.assertEqual(result.answer.strip(), CRISIS_REPLY)
+            self.assertIn("988", result.answer)
+
+    def test_the_persona_says_to_answer_distress_in_full(self):
+        self.assertIn("988 Suicide & Crisis Lifeline", tutor_agent.PERSONA)
+
+
+class GreetingRound6Tests(unittest.TestCase):
+    def test_real_questions_about_this_or_that_are_not_greetings(self):
+        for message in ("hey can you help me with this", "hey is this right", "help with this", "what's up with this",
+                        "hey what's this about", "hi, what's due tomorrow?", "hey, what is osmosis?"):
+            self.assertFalse(chat.greeting_message(message), message)
+        for message in ("hey", "how's it going?", "thanks!", "good night", "no thanks"):
+            self.assertTrue(chat.greeting_message(message), message)
+
+    def test_a_long_one_sentence_greeting_is_held_to_the_bar(self):
+        long = ("Hey there, it's really great to see you back again this evening, and I hope your week of studying for the "
+                "nursing exam has been going well.")  # one sentence, 27 words
+        self.assertGreater(len(long.split()), chat.GREETING_WORDS)
+        short = chat.short_greeting(long, "hey")
+        self.assertLessEqual(len(short.split()), chat.GREETING_WORDS)
+
+    def test_want_to_and_want_a_review_set_are_offers(self):
+        for sentence in ("Want to warm up with a quick quiz?", "Want a review set for Exam 2?", "want me to open Learn?"):
+            self.assertRegex(sentence, chat._OFFER)
+        self.assertEqual(chat.short_greeting("Hi! Exam 2 (NURS 210) is due tomorrow at 9:00. Want to warm up with a quick quiz?", "hey"),
+                         "Hi! Exam 2 (NURS 210) is due tomorrow at 9:00.")
+
+
+class AboutRound6Tests(unittest.TestCase):
+    def test_about_means_object_less_questions_only(self):
+        for message in ("what can you do?", "who are you", "help", "hey how does it work"):
+            self.assertTrue(chat.about_message(message), message)
+        for message in ("hey can you help me with this", "help with this", "help me with question 3",
+                        "what can you do about my grade in NURS 210?", "who are you citing?"):
+            self.assertFalse(chat.about_message(message), message)
+
+    def test_how_does_this_work_is_about_only_with_nothing_selected_and_no_earlier_turn(self):
+        self.assertTrue(chat.about_message("how does this work?"))
+        self.assertFalse(chat.about_message("how does this work?", selected=True))
+        self.assertFalse(chat.about_message("how does this work?", earlier=True))
+
+
+class ClaimsRound6Tests(unittest.TestCase):
+    def test_the_reviewers_claim_probes(self):
+        for answer, claims, kept_ in [
+            ("Watch for digoxin toxicity:\n- Blurred or yellow vision\n- Nausea\n- Bradycardia", ["Blurred or yellow vision", "Nausea"], []),
+            ("Nausea is an early sign. Report it.", ["Nausea"], []),
+            ("Calling time a thief is a metaphor.", ["Calling time a thief"], []),
+            ("The usual adult dose is two hundred fifty micrograms once daily.", ["two hundred fifty micrograms"], ["two hundred fifty micrograms"]),
+            ("Well, the french revolution began in seventeen eighty-nine.", ["seventeen eighty-nine"], ["seventeen eighty-nine"]),
+            ("as the bard put it, the course of true love never did run smooth, which shakespeare wrote in hamlet.",
+             ["shakespeare wrote in hamlet", "the course of true love never did run smooth"],
+             ["shakespeare wrote in hamlet", "the course of true love never did run smooth"]),
+            ("There are twelve cranial nerves and thirty-three vertebrae.", ["thirty-three vertebrae"], ["thirty-three vertebrae"]),
+            ("Digoxin's dose is 0.25 mg.", ["0.25 mg"], ["0.25 mg"]),
+            ('He called it "a thief of time" in the poem.', ["a thief of time"], ["a thief of time"])]:
+            with self.subTest(answer=answer[:40]):
+                self.assertEqual(llm.kept_claims(claims, answer), kept_)
+
+    def test_cases_5_and_6_pass_in_bulleted_and_capitalised_forms(self):
+        self.assertEqual(llm.kept_claims(["Blurred or yellow vision", "Nausea"],
+                                         "Tell the patient to report:\n- Blurred or yellow vision\n- Nausea"), [])
+        self.assertEqual(llm.kept_claims(["Calling time a thief"], "A metaphor shows a likeness.\nCalling time a thief is one."), [])
+
+    def test_the_15_f6b_claim_cases_keep_their_claims(self):
+        for _subject, _question, answer, wanted, _never in cases.CLAIM_CASES:
+            if wanted:
+                self.assertEqual(llm.kept_claims(wanted, answer), wanted, answer)
+
+
+class SnapshotZoneTests(unittest.TestCase):
+    LA = ZoneInfo("America/Los_Angeles")
+    NOW = datetime(2026, 12, 4, 1, 0, tzinfo=timezone.utc)  # Thursday 3 December, 5pm in Los Angeles
+
+    def line(self, items):
+        with patch.object(tutor_snapshot, "calendar_items", return_value=items):
+            return tutor_snapshot.greeting_snapshot("u", self.NOW, self.LA)
+
+    def test_a_date_only_due_today_shows_at_5pm_in_los_angeles(self):
+        line = self.line([{"title": "Essay", "due_at": "2026-12-03", "done": False}])
+        self.assertIn("Essay", line)
+        self.assertIn("Thursday 23:59", line)
+        self.assertIn("America/Los_Angeles", line)
+
+    def test_a_utc_due_is_shown_in_the_students_zone(self):
+        line = self.line([{"title": "Quiz 4", "due_at": "2026-12-05T03:00:00Z", "done": False}])
+        self.assertIn("Quiz 4, due Friday 19:00 the student's time (America/Los_Angeles)", line)
+
+    def test_the_zone_comes_from_the_existing_source(self):
+        with patch("routers.plans._zone", return_value=self.LA) as zone:
+            self.assertEqual(chat._student_zone("u", "America/Los_Angeles"), self.LA)
+            zone.assert_called_once()
+        with patch("routers.plans._zone", side_effect=RuntimeError("no zone")):
+            self.assertEqual(chat._student_zone("u", None), timezone.utc)
+
+
+class DeleteTargetTests(unittest.TestCase):
+    """L2: delete uses the exact title, or a pick card when several near titles fit; it always ends at its own confirm."""
+
+    @staticmethod
+    def add(*titles):
+        def adder(db):
+            for n, title in enumerate(titles):
+                db.rows("study_guides").append({"id": f"9999999{n}-9999-4999-8999-999999999999", "user_id": harness.ME,
+                                                "title": title, "folder_id": harness.CLASS_ID, "study_guide": "",
+                                                "notes": "x", "updated_at": "2026-11-10"})
+        return adder
+
+    def delete(self, message, guide, *extra):
+        keep = {}
+        result = harness.run_case(message, "art history", "none", step=calling("delete_guide", {"guide": guide}, "ok"),
+                                  extra=self.add(*extra) if extra else None, keep=keep, check="yes")
+        return result, keep
+
+    def test_the_exact_title_wins_over_the_models_near_pick(self):
+        for guide, extra in [("Gothic Cathedrals", "Gothic Cathedrals"), ("Gothic Cathedrals Notes 2", "Gothic Cathedrals Notes 2")]:
+            result, _ = self.delete("delete Gothic Cathedrals Notes", guide, extra)
+            self.assertEqual((result.outcome, result.changes), ("confirm", 0))
+            self.assertIn("Delete Gothic Cathedrals Notes from", result.answer)
+        result, _ = self.delete("delete the cathedrals slide from Gothic Cathedrals Notes", "Gothic Cathedrals Notes")
+        self.assertIn("Delete Gothic Cathedrals Notes from", result.answer)
+
+    def test_several_near_titles_get_a_pick_card(self):
+        for message, guide, extra in [("delete my Baroque notes", "Notes", "Notes"),
+                                      ("delete the art in my Renaissance guide", "Art", "Art")]:
+            with self.subTest(message=message):
+                result, keep = self.delete(message, guide, extra)
+                self.assertEqual((result.outcome, result.changes), ("asked", 0))
+                actions = keep["body"]["study_plan"]["actions"]
+                self.assertGreaterEqual(len(actions), 2)
+                self.assertTrue(all(action.get("tool") == "delete_guide" for action in actions if action.get("kind") == "do"))

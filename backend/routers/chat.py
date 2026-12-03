@@ -1567,17 +1567,21 @@ class TurnTools:
 
         def spoken(row):
             return " " + " ".join(re.findall(r"[a-zà-ÿ0-9']+", str(row.get("title") or "").casefold())) + " "
+        words = {word for word in tutor_agent._words(self.question) if len(word) >= 4} - GENERIC_TOPIC_WORDS
+
+        def near_to(left):
+            return [row for row in rows if left & {w for w in tutor_agent._words(row.get("title")) if len(w) >= 3}]
         exact = [row for row in rows if spoken(row).strip() and spoken(row) in said]
         if exact:
             longest = max(len(spoken(row)) for row in exact)
             exact = [row for row in exact if len(spoken(row)) == longest]
-            if any(row["id"] == guide["id"] for row in exact):
-                return guide
-            if len(exact) == 1:
-                return exact[0]
-            raise Ambiguous("guide", exact)
-        words = {word for word in tutor_agent._words(self.question) if len(word) >= 4} - GENERIC_TOPIC_WORDS
-        near = [row for row in rows if words & {w for w in tutor_agent._words(row.get("title")) if len(w) >= 3}]
+            # The message's other words may point at another guide too ("delete my Baroque notes" with a guide called
+            # "Notes" and one called "Baroque Masters"): then the student picks.
+            others = [row for row in near_to(words - set(tutor_agent._words(exact[0].get("title")))) if row not in exact]
+            if len(exact) == 1 and not others:
+                return guide if exact[0]["id"] == guide["id"] else exact[0]
+            raise Ambiguous("guide", exact + others)
+        near = near_to(words)
         if guide not in near:
             near = near + [guide] if near else []
         if len(near) >= 2:
@@ -1714,7 +1718,8 @@ def greeting_message(question: str) -> bool:
     words = set(re.findall(r"[a-z']+", str(question or "").lower()))
     if not social_message(question) or about_message(question) or words <= AFFIRMATIVE or distress_message(question):
         return False
-    return not (words & _OBJECT_WORDS and (words & _ASKING_WORDS or "?" in str(question)))
+    stems = words | {word.split("'")[0] for word in words}  # "what's" asks like "what"
+    return not (words & _OBJECT_WORDS and (stems & _ASKING_WORDS or "?" in str(question)))
 
 
 def short_greeting(answer: str, question: str) -> str:
