@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import AcademicInfinityMark from './AcademicInfinityMark';
-import { readDemoFlag, registerCursorView, stopCursor, useCursorState } from '../lib/agentCursor';
+import { installCursorTestHook, readDemoFlag, registerCursorView, stopCursor, useCursorState } from '../lib/agentCursor';
 import { TIMING, TRAIL_OPACITY, arcControl, distance, ease, overshootPoint, overshootPx, pillPlacement, quadratic } from '../lib/cursorMotion.mjs';
 
 // Cordia's cursor, drawn (docs/redesign/AGENT-CURSOR.md, "The look"): mounted once at the app root (pages/_app.js),
@@ -43,6 +43,7 @@ export default function AgentCursor() {
   const [shown, setShown] = useState(false);
 
   useEffect(() => { readDemoFlag(); }, []);
+  useEffect(() => { installCursorTestHook(); }, []);
 
   useEffect(() => {
     let pos = { x: 0, y: 0 };

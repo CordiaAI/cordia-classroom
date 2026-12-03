@@ -5,6 +5,7 @@ import { destinationFromReply, destinationLabel, resolvePath, alreadyThere } fro
 import { aimPoint } from './cursorMotion.mjs';
 import { getPref, getProgress, markUsed, setPref } from './progress';
 import { getOpenPaneTool } from './toolPaneContext';
+import { openNewSheet } from './newSheet';
 
 // Cordia's cursor in the browser (docs/redesign/AGENT-CURSOR.md): the settings, the run, the student's stop, the
 // chat lines. components/AgentCursor.js (mounted once at the app root, so it survives route changes) draws it and
@@ -169,7 +170,10 @@ const past = text => String(text || '').replace(/^Opening /, 'opened ').replace(
 // router.push(link)). The cursor only changes HOW that open happens: it walks there with real clicks, or, when it
 // is off, set to Instant, already there or has no path, calls open() as before (Instant adds the 600ms ring).
 export async function walkTo({ reply, pane = null, open }) {
-  const destination = destinationFromReply(reply, pane);
+  return walkDestination(destinationFromReply(reply, pane), open);
+}
+
+export async function walkDestination(destination, open) {
   if (typeof window === 'undefined' || !view || !executor || !destination) { open(); return { status: 'direct' }; }
   const settings = cursorSettings();
   const state = readState();
@@ -223,3 +227,36 @@ export function parkBeside(element, text) {
 }
 
 export const cursorAim = element => aimPoint(element.getBoundingClientRect());
+
+// ?cursor=test (kept for the tab's session; not linked anywhere): window.cordiaCursor, for tests/qa/cursor-check.cjs
+// to walk a destination with the real executor (Record lecture has no Tutor reply until TU2), point it at a
+// point-only control, and pose it for the screenshots. It can only do what the cursor itself does.
+export function installCursorTestHook() {
+  if (typeof window === 'undefined') return;
+  try {
+    if (new URLSearchParams(window.location.search).get('cursor') === 'test') sessionStorage.setItem('cordiaCursorTest', '1');
+    if (sessionStorage.getItem('cordiaCursorTest') !== '1') return;
+  } catch { return; }
+  window.cordiaCursor = {
+    walk: (destination, href) => walkDestination(destination, () => (destination.kind === 'record' ? openNewSheet('record') : href ? Router.push(href) : undefined)),
+    steps: steps => {
+      if (!executor) return Promise.resolve(null);
+      listen();
+      view.configure({ settings: cursorSettings(), demo: readDemoFlag(), reduced: reducedMotion(), touch: touchLayout() });
+      publish({ running: true });
+      return executor.walk({ steps, open: () => {}, settings: { ...cursorSettings(), reduced: reducedMotion(), touch: touchLayout() } }).then(result => { publish({ running: false }); return result; });
+    },
+    pose({ x, y, caption = '', waiting = false, touch = false, top = false, settings = {} }) {
+      view.configure({ settings: { ...CURSOR_DEFAULTS, ...settings }, demo: false, reduced: false, touch });
+      view.appear({ x, y });
+      view.caption(caption, { waiting });
+      view.turn(waiting);
+      publish({ running: top, turn: false });
+    },
+    move: (from, to, duration) => view.move({ from, to, measure: () => to, duration, overshoot: true, arcJitter: false }),
+    ripple: point => view.ripple(point),
+    hide: () => { view.hide(); publish({ running: false }); },
+    misses: cursorMisses,
+    state: () => snapshot,
+  };
+}
