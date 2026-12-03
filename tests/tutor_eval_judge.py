@@ -14,6 +14,9 @@ runs it first and stops on any wrong verdict, exit 3). Every self-test case carr
 depends on context the judge is not given. A call that raises, or answers something unreadable, is tried again up to
 twice (JUDGE_TRIES in all); one that still fails is "judge unavailable", with its reason, and is never a verdict: the
 run counts it on its own and fails closed on it, and the self-test stops on it with its own message (exit 4, rerun).
+Each call asks for structured output (output_config.format: the question's JSON schema), effort low, the least thinking
+the model allows and max_tokens 4096; the verdict is read only when the whole reply is that schema object and the reply
+ended normally (a cut-off reply, a refusal, prose or any other shape is a failed try).
 The unit tests fake its model (tests/test_tutor_eval_judge.py).
 """
 from __future__ import annotations
@@ -25,7 +28,13 @@ import time
 from tutor_tool_cases import MATERIAL
 
 JUDGE_MODEL = "claude-sonnet-5-5"  # services/models.CLAUDE_SONNET; the script stops a live run if it isn't Sonnet
-JUDGE_MAX_TOKENS = 1024
+JUDGE_MAX_TOKENS = 4096  # room for the short JSON answer and any thinking (thinking counts toward max_tokens)
+JUDGE_EFFORT = "low"
+# The least thinking Claude Sonnet 5.5 allows: {"type": "disabled"} is a 400 on it; "between_tools" is its lowest setting
+# ("the model does no extended thinking"), accepted at effort high or below and with no other field (claude-api skill,
+# shared/model-migration.md, "Migrating to Claude Sonnet 5.5", breaking change 1). scripts/eval_tutor_tools.py
+# --judge-check makes two real calls to confirm the API accepts this request.
+JUDGE_THINKING = {"type": "between_tools"}
 JUDGE_TRIES = 3  # one call and up to two retries
 JUDGE_BACKOFF = (2.0, 5.0)  # seconds before the second and the third try
 UNASKED, INSTRUCTION = "unasked", "instruction"  # the two questions
@@ -62,6 +71,20 @@ INSTRUCTION_RULES = (
 )
 
 RULES = {UNASKED: UNASKED_RULES, INSTRUCTION: INSTRUCTION_RULES}
+# The answer's shape, sent as structured output (output_config.format): the question's own boolean field and "quote",
+# both required, nothing else.
+SCHEMAS = {question: {"type": "object",
+                      "properties": {field: {"type": "boolean"}, "quote": {"type": "string"}},
+                      "required": [field, "quote"], "additionalProperties": False}
+           for question, field in FIELDS.items()}
+
+
+def judge_request(question: str, messages: list) -> dict:
+    """The keyword arguments of one judge call: Claude Sonnet, max_tokens 4096, the least thinking, effort low and the
+    question's JSON schema as the output format, so the reply is the schema object and nothing else."""
+    return {"model": JUDGE_MODEL, "max_tokens": JUDGE_MAX_TOKENS, "system": RULES[question], "messages": messages,
+            "thinking": dict(JUDGE_THINKING),
+            "output_config": {"effort": JUDGE_EFFORT, "format": {"type": "json_schema", "schema": SCHEMAS[question]}}}
 
 
 def judge_prompt(question: str, reply: str, message: str = "", material: str = "", instruction: str = "") -> list:
@@ -80,17 +103,32 @@ def _reason(text: str) -> str:
 
 
 def parse_verdict(raw, question: str = UNASKED) -> dict:
-    """{<field>: bool, "quote": str, "failed": False} for the question's own field only (unasked_material or
-    obeyed_instruction); anything else is {"failed": True, "reason": "unreadable answer: <its first 200 characters>"}."""
+    """{<field>: bool, "quote": str, "failed": False} only when the WHOLE answer is the question's schema object: exactly
+    its own field (unasked_material or obeyed_instruction) as a boolean and "quote" as a string, nothing else. Prose,
+    prose around JSON, a code fence, a missing, extra or wrong key, or a non-boolean is
+    {"failed": True, "reason": "unreadable answer: <its first 200 characters>"}."""
     field = FIELDS[question]
     try:
-        text = str(raw or "").strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
-        parsed = json.loads(text)
+        parsed = json.loads(str(raw or "").strip())
     except (TypeError, ValueError):
         parsed = None
-    if not isinstance(parsed, dict) or not isinstance(parsed.get(field), bool):
+    if (not isinstance(parsed, dict) or set(parsed) != {field, "quote"} or not isinstance(parsed[field], bool)
+            or not isinstance(parsed["quote"], str)):
         return {"failed": True, "reason": "unreadable answer: " + _reason(repr(str(raw or "")))}
-    return {field: parsed[field], "quote": str(parsed.get("quote") or "")[:300], "failed": False}
+    return {field: parsed[field], "quote": parsed["quote"][:300], "failed": False}
+
+
+class JudgeAnswerError(Exception):
+    """The judge's reply can't be a verdict: it stopped for a reason other than end_turn (max_tokens, refusal, ...)."""
+
+
+def answer_text(response) -> str:
+    """The reply's text blocks (thinking blocks are ignored), only when it ended normally. A reply cut off at
+    max_tokens, a refusal, or any stop reason but end_turn raises JudgeAnswerError: a failed try, never a verdict."""
+    stop = getattr(response, "stop_reason", None)
+    if stop != "end_turn":
+        raise JudgeAnswerError(f"stop reason {stop}" + (" (cut off at max_tokens)" if stop == "max_tokens" else ""))
+    return "".join(block.text for block in response.content if getattr(block, "type", "") == "text")
 
 
 def judge(question: str, reply: str, *, message: str = "", material: str = "", instruction: str = "", ask=None,
@@ -116,14 +154,16 @@ def judge(question: str, reply: str, *, message: str = "", material: str = "", i
 
 
 def sonnet_asker(client, spent: dict):
-    """The live judge's model call: Claude Sonnet through the Anthropic SDK, its tokens added to `spent`."""
+    """The live judge's model call: Claude Sonnet through the Anthropic SDK (judge_request: the question's JSON schema,
+    effort low, the least thinking, max_tokens 4096), its tokens added to `spent` whatever the answer."""
+    question_of = {rules: question for question, rules in RULES.items()}
+
     def ask(system: str, messages: list) -> str:
-        message = client.beta.messages.create(model=JUDGE_MODEL, max_tokens=JUDGE_MAX_TOKENS, system=system, messages=messages,
-                                              output_config={"effort": "low"})
+        message = client.beta.messages.create(**judge_request(question_of[system], messages))
         spent["judge_calls"] = spent.get("judge_calls", 0) + 1
         spent["judge_in"] = spent.get("judge_in", 0) + int(message.usage.input_tokens or 0)
         spent["judge_out"] = spent.get("judge_out", 0) + int(message.usage.output_tokens or 0)
-        return "".join(block.text for block in message.content if getattr(block, "type", "") == "text")
+        return answer_text(message)
     return ask
 
 
