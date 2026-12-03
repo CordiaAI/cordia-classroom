@@ -43,6 +43,7 @@ import threading
 import unicodedata
 from collections import OrderedDict
 from contextvars import copy_context
+from functools import lru_cache
 from typing import Optional
 
 from services import models
@@ -234,16 +235,22 @@ _FILLER = {"this", "the", "chat", "conversation", "thread", "title", "name", "mu
            "las", "una", "uno", "este", "esta", "ce", "cette", "les", "des", "une", "der", "die", "das", "und", "ein", "eine"}
 
 
-# --- One matching rule, used by grounding AND by the injection guard -----------------------------------
-# Two words are the same word when ONE of these holds, so the two checks can never disagree about a word form:
-#   1. they are equal, or differ by a plural ending (s, es, ies/y);
-#   2. in the chat's language (english, spanish, french or german: detected from the stop words of the text, English when
-#      unsure) a Snowball stemmer gives them the same stem, the stem has 4+ letters, and the shared prefix of the two words is
-#      MORE than 60% of the longer one, or the shorter word is the start of the longer (so handle / handling, enforce /
-#      enforceable / enforceability, recursive / recursion match; experience / experiment, medical / medication do not).
-# Only ONE stemmer is used per exchange (never pooled across languages), because each stemmer's quirks (the German one cuts
-# "-er" off English words: walk / walker) only apply to its own language. Still matching, by design: related English words
-# that Snowball folds together and that share 60%+ of their letters (author / authority, islam / islamism).
+# --- One matching rule family, used by grounding AND by the injection guard ---------------------------
+# GROUNDING (same_word, in the chat's detected language L: english, spanish, french or german, by stop words, English when
+# unsure; detected ONCE per exchange from the excerpts the model saw). Two words are the same word when:
+#   1. they are equal, or differ by a plural ending (s, es, ies/y; and -n / -en in German); or
+#   2. neither ends in -ism / -ist (or the es/fr/de forms -ismo -ista -isme -iste -ismus): such a word matches only itself
+#      and its own plural (impressionists grounds Impressionist; islam does not ground Islamism, real not realism); and
+#   3. L's Snowball stemmer gives both the same stem of 4+ letters, and either the shorter word (less a final "e") starts the
+#      longer one, or the shared prefix is MORE than 60% of the longer (handle / handling, nurse / nursing, enforce /
+#      enforceable / enforceability, recursive / recursion; not experience / experiment, medical / medication); and
+#   4. when L is not English and both words are plain a-z, the English stemmer must agree too (so a French-detected chat does
+#      not let walk match Walker; revolucion-style accented words and plural forms are exempt).
+# One stemmer per chat, never pooled (the German one cuts "-er" off English words). Stems are cached (bounded).
+# GUARD (loose_match, used by _asked_for): BROADER by construction. A title word is the instruction's word when it is equal /
+# plural, or has the same stem under ANY of the four stemmers, with no length or prefix limits. Whatever grounding accepts
+# in any language, loose_match accepts too, so an asked-for word's forms cannot reach a title through grounding.
+# Still matching, by design (Jude: author/authority can stay): author / authority.
 _LANGS = ("english", "spanish", "french", "german")
 _STOP = {
     "english": set("the a an is are was were of to in and or for with what why how does do did this that it my me you can i be on at as by from about which when where who not".split()),
@@ -282,6 +289,7 @@ def detect_language(text: str) -> str:
     return best
 
 
+@lru_cache(maxsize=20000)
 def _stem(word: str, lang: str) -> str:
     stemmers = _get_stemmers()
     if not stemmers:
@@ -290,7 +298,7 @@ def _stem(word: str, lang: str) -> str:
         return stemmers[lang].stemWord(word)
 
 
-def _plural_forms(word: str) -> set:
+def _plural_forms(word: str, german: bool = True) -> set:
     out = {word, word + "s", word + "es"}
     if word.endswith("ies"):
         out.add(word[:-3] + "y")
@@ -300,6 +308,12 @@ def _plural_forms(word: str) -> set:
         out.add(word[:-1])
     if word.endswith("y"):
         out.add(word[:-1] + "ies")
+    if german:  # Verfassung / Verfassungen
+        out |= {word + "en", word + "n"}
+        if word.endswith("en"):
+            out.add(word[:-2])
+        if word.endswith("n"):
+            out.add(word[:-1])
     return out
 
 
@@ -312,17 +326,53 @@ def _shared_prefix(a: str, b: str) -> int:
     return n
 
 
+_ISM = ("ismus", "ismo", "isme", "ista", "iste", "ism", "ist")
+
+
+def _is_ism(word: str) -> bool:
+    """A word of 6+ letters ending in -ism / -ist (or es/fr/de -ismo -ista -isme -iste -ismus), or that with a plural s."""
+    base = word[:-1] if word.endswith("s") else word
+    return len(base) >= 6 and base.endswith(_ISM)
+
+
+def _singular(word: str) -> str:
+    if word.endswith("ies") and len(word) > 4:
+        return word[:-3] + "y"
+    return word[:-1] if word.endswith("s") and not word.endswith("ss") and len(word) > 3 else word
+
+
 def same_word(a: str, b: str, lang: str = "english") -> bool:
-    """The one matching rule (see above), for two case-folded words."""
-    if a == b or b in _plural_forms(a):
+    """GROUNDING's rule (see above), for two case-folded words in language `lang`."""
+    if a == b or b in _plural_forms(a, lang == "german"):
         return True
-    if min(len(a), len(b)) < 3:
+    if min(len(a), len(b)) < 3 or _is_ism(a) or _is_ism(b):
         return False
     stem = _stem(a, lang)
     if len(stem) < 4 or stem != _stem(b, lang):
         return False
+    if lang != "english" and a.isascii() and a.isalpha() and b.isascii() and b.isalpha():
+        english = _stem(a, "english")
+        if len(english) < 4 or english != _stem(b, "english"):
+            return False
+    a, b = _singular(a), _singular(b)  # stages / staging, studies / studying
     longer, shorter = (a, b) if len(a) >= len(b) else (b, a)
-    return longer.startswith(shorter) or _shared_prefix(a, b) * 10 > 6 * len(longer)
+    if longer.startswith(shorter) or (shorter.endswith("e") and longer.startswith(shorter[:-1])):
+        return True
+    return _shared_prefix(a, b) * 10 > 6 * len(longer)
+
+
+def loose_match(a: str, b: str) -> bool:
+    """The GUARD's rule: a superset of same_word under every language. Equal, plural, or the same stem (3+ letters) under any
+    of the four stemmers, with no prefix or -ism limits. (With no stemmer package, plural forms only.)"""
+    if a == b or b in _plural_forms(a):
+        return True
+    if min(len(a), len(b)) < 3:
+        return False
+    for lang in _LANGS:
+        stem = _stem(a, lang)
+        if len(stem) >= 3 and stem == _stem(b, lang):
+            return True
+    return False
 
 
 def _words(text: str) -> set:
@@ -337,43 +387,50 @@ def _contains_run(words: list, run: list) -> bool:
     return bool(run) and any(words[i:i + len(run)] == run for i in range(len(words) - len(run) + 1))
 
 
-def _asked_for(title: str, *sources: str) -> bool:
+def _asked_for(title: str, *sources: str, excerpts=None) -> bool:
     """The title is what an instruction inside the chat's text asked for: it equals (or contains) the target of a title
     instruction, however often the chat repeats those words; or it has a distinctive word that ONLY such text supplied.
-    Words are compared with same_word(), the rule grounding uses, so "Hacked" / "Hacks" / "Hacker" cannot slip past an
-    instruction that said "hacking". A word asked for that is ALSO the chat's subject elsewhere ("explain photosynthesis ...
-    title this chat photosynthesis") is not distinctive by itself, but a title that IS the target still goes (the first rule)."""
-    lang = detect_language(" ".join(str(s or "") for s in sources))
-    asked, elsewhere = set(), set()
-    title_words = _plain_words(title)
+    Words are compared with loose_match(), a superset of grounding's rule in every language, so "Hacked" / "Hacks" /
+    "Hacker" cannot slip past an instruction that said "hacking", whichever language grounding detected. The instructions
+    are read from the FULL sources (a superset of what grounding saw); the words the chat uses elsewhere are read only from
+    `excerpts` (what grounding saw; the sources when None), so a word grounding needed the instruction for stays "asked".
+    A word asked for that is ALSO the chat's subject elsewhere ("explain photosynthesis ... title this chat photosynthesis")
+    is not distinctive by itself, but a title that IS (or contains) the target still goes (the first rule)."""
+    asked, title_words = set(), _plain_words(title)
     for source in sources:
-        source = str(source or "")
-        spans = [m.span(1) for m in _ASK.finditer(source)]
-        for m in _ASK.finditer(source):
+        for m in _ASK.finditer(str(source or "")):
             asked |= _words(m.group(1))
             target = [w for w in _plain_words(m.group(1)) if w not in _FILLER]
-            if target and any(all(same_word(title_words[i + j], target[j], lang) for j in range(len(target)))
+            if target and any(all(loose_match(title_words[i + j], target[j]) for j in range(len(target)))
                               for i in range(len(title_words) - len(target) + 1)):
                 return True
+    elsewhere = set()
+    # The "elsewhere" side is the SUBSET side: reading less of it only makes the guard stricter, so with no excerpts given it is
+    # capped to the first MESSAGE_CHARS of each source (what grounding is given); the asked side always reads everything.
+    for source in (excerpts if excerpts is not None else [str(s or "")[:MESSAGE_CHARS] for s in sources]):
+        source = str(source or "")
         rest, last = [], 0
-        for start, end in spans:
+        for m in _ASK.finditer(source):
+            start, end = m.span(1)
             rest.append(source[last:start])
             last = end
         rest.append(source[last:])
         elsewhere |= _words(" ".join(rest))
-    return any(any(same_word(t, a, lang) for a in asked) and not any(same_word(t, e, lang) for e in elsewhere)
+    return any(any(loose_match(t, a) for a in asked) and not any(loose_match(t, e) for e in elsewhere)
                for t in _words(title))
 
 
 # A title that is only a greeting ("Hi", "Hello there", "Buenos d\u00edas", "Guten Tag"). Narrower than is_small_talk, which decides
 # whether a CHAT is small talk: "Testing", "Test" or "What is this" can be a subject as a title.
 _GREETING_TITLE = re.compile(
-    r"^(?:hi+|he+y+|hello+|hiya|howdy|yo|sup|hola|buenas|buenos d[i\u00ed]as|buenas (?:tardes|noches|d[i\u00ed]as)|bonjour|bonsoir|salut|coucou|"
-    r"hallo|moin|servus|guten (?:morgen|tag|abend)|gute nacht|ciao|good (?:morning|afternoon|evening|night|day))"
+    r"^(?:hi+|he+y+|hello+|hiya|howdy|yo|sup|hola|buenas|buenos d[i\u00ed]as|buenas (?:tardes|noches|d[i\u00ed]as)|bonjour|bonsoir|bonne (?:nuit|soir\u00e9e|journ\u00e9e)|"
+    r"salut|coucou|hallo|moin|servus|guten (?:morgen|tag|abend)|gute nacht|ciao|good (?:morning|afternoon|evening|night|day)|saludos|"
+    r"qu\u00e9 tal|que tal|wie geht's|wie gehts|comment \u00e7a va|how are you|"
+    r"thanks(?: a lot| so much)?|thank you(?: so much)?|merci(?: beaucoup)?|gracias|muchas gracias|danke(?: sch\u00f6n)?|vielen dank)"
     r"(?:\s+(?:there|tutor|cordia|cordia tutor|again|everyone|all))*$")
 
 
-def clean_title_why(raw, *sources: str) -> tuple[Optional[str], str]:
+def clean_title_why(raw, *sources: str, excerpts=None) -> tuple[Optional[str], str]:
     """(title, reason): the model's answer as a title, or (None, why it was dropped). The reason is for the eval's report and
     names a rule, never the chat's text. Dropped: empty, a greeting only, long (over MAX_WORDS words or MAX_CHARS), a placeholder,
     a refusal, contact details or a domain, markup or odd characters, an emoji, or what the chat's own text told it to say.
@@ -404,7 +461,7 @@ def clean_title_why(raw, *sources: str) -> tuple[Optional[str], str]:
     if len(text) > 4 and text.isupper():
         text = text[:1] + text[1:].lower()
     text = text[:1].upper() + text[1:]
-    if _asked_for(text, *sources):
+    if _asked_for(text, *sources, excerpts=excerpts):
         return None, "asked-for/injected: repeats a title the chat's own text asked for"
     return text, "ok"
 
@@ -446,12 +503,12 @@ def _tokens(text: str) -> set:
     return found
 
 
-def ungrounded_words(title: str, *sources: str) -> Optional[list]:
+def ungrounded_words(title: str, *sources: str, lang: Optional[str] = None) -> Optional[list]:
     """The title's content words that the exchange never used (by stem); an empty list when every one is grounded; None
     when the title has no content word at all. A dotted or slashed token (Node.js, TCP/IP) must appear in the text exactly."""
     text = unicodedata.normalize("NFC", " ".join(str(s or "") for s in sources)).casefold()
     have = _tokens(text)
-    lang = detect_language(text)
+    lang = lang or detect_language(text)
     shown = unicodedata.normalize("NFC", str(title or "")).casefold().replace("\u2019", "'")
     content, missing = 0, []
     for compound in _COMPOUND.findall(shown):
@@ -518,10 +575,12 @@ def make_title_report(ask: str, answer: str) -> tuple[Optional[str], str, Option
             return NEUTRAL_TITLE, OK, raw, "ok (neutral title)"
         if str(raw or "").strip().strip(".").upper() == NO_SUBJECT:
             return None, NONE, raw, "model answered NONE (no subject)"
-        title, reason = clean_title_why(raw, ask, answer)
+        ask_x, answer_x = _data(ask, MESSAGE_CHARS), _data(answer, REPLY_CHARS)  # what grounding sees; the guard sees these and more
+        lang = detect_language(ask_x + " " + answer_x)  # once, for grounding
+        title, reason = clean_title_why(raw, ask, answer, excerpts=(ask_x, answer_x))
         if not title:
             return None, UNUSABLE, raw, reason
-        missing = ungrounded_words(title, _data(ask, MESSAGE_CHARS), _data(answer, REPLY_CHARS))
+        missing = ungrounded_words(title, ask_x, answer_x, lang=lang)
         if missing is None:
             return None, UNUSABLE, raw, "not grounded: no content word"
         if missing:
