@@ -16,11 +16,11 @@ const EDGE = 16; // the stack's side gutter
 // What holds the bottom of the window (the stack never covers these). A disclaimer is one wherever it is: the
 // Tutor's line under the composer (.chat-home-note), and anything marked data-toast-clear.
 export const OBSTACLES = '.c-tabbar, form.composer, .c-tutor-bubble, .miy-foot, .chat-home-note, [data-toast-clear]';
-// A move's speed: never more than about 3.5px a frame at its fastest (sine in-out peaks at 1.57x its average), so a
+// A move's speed: never more than about 2.6px a frame at its fastest (sine in-out peaks at 1.57x its average), so a
 // glide reads as one motion, never a jump. Short moves take at least MOVE_MIN_MS, long ones at most MOVE_MAX_MS.
-const MOVE_MS_PER_PX = 7.5;
+const MOVE_MS_PER_PX = 10;
 const MOVE_MIN_MS = 200;
-const MOVE_MAX_MS = 900;
+const MOVE_MAX_MS = 1000;
 const MOVE_EASE = 'cubic-bezier(0.37, 0, 0.63, 1)';
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const mac = () => typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent || '');
@@ -79,11 +79,25 @@ function translated(element) {
 
 export default function ToastHost() {
   const { items, undo } = useToastHost();
-  const [leaving, setLeaving] = useState([]); // items that just left, kept for their exit
   const before = useRef(items);
+  // What just left, kept drawn for its exit. Worked out while rendering (not after), so a toast that leaves is never
+  // missing for a frame and then drawn again: it stays the same element from its last frame to its exit's end.
+  const seen = useRef(items);
+  const leavingRef = useRef([]); // [{ ...item, leaving: true }]
+  const [, setExited] = useState(0);
+  if (seen.current !== items) {
+    const now = new Set(items.map(item => item.id));
+    const kept = leavingRef.current.filter(item => !now.has(item.id));
+    const gone = reducedMotion() ? [] : seen.current.filter(item => !now.has(item.id) && !kept.some(left => left.id === item.id)).map(item => ({ ...item, leaving: true }));
+    leavingRef.current = [...kept, ...gone];
+    seen.current = items;
+  }
+  const leaving = leavingRef.current;
   const root = useRef(null);
   const [place, setPlace] = useState(null);
-  const laid = useRef(new Map()); // toast id -> its layout position last time ({ x, y } in the window)
+  const exits = useRef(new Set()); // the exit timers running
+  const laid = useRef(new Map());
+  const painted = useRef(new Set()); // toast ids whose position has been on screen // toast id -> its layout position last time ({ x, y } in the window)
   // What a screen reader hears: polite for messages and Undo, assertive for failures. Both regions are always in the
   // page (a region added with its text is often not read); each line is cleared when its toast leaves, so the same
   // message again is heard again.
@@ -115,11 +129,18 @@ export default function ToastHost() {
     }
     if (!came.some(item => item.kind === 'problem')) setAlert(current => (current.id && !now.has(current.id) ? { id: '', text: '' } : current));
     if (!came.some(item => item.kind !== 'problem')) setPolite(current => (current.id && !now.has(current.id) ? { id: '', text: '' } : current));
-    if (!gone.length || reducedMotion()) return undefined;
-    setLeaving(current => [...current.filter(item => !now.has(item.id)), ...gone]);
-    const timer = setTimeout(() => setLeaving(current => current.filter(item => !gone.some(left => left.id === item.id))), EXIT_MS);
-    return () => clearTimeout(timer);
+    if (!gone.length) return;
+    // Each exit ends on its own timer: a newer change must not cancel an older exit (it would stay drawn, invisible,
+    // until the next one).
+    const ids = gone.map(item => item.id);
+    const timer = setTimeout(() => {
+      exits.current.delete(timer);
+      leavingRef.current = leavingRef.current.filter(item => !ids.includes(item.id));
+      setExited(count => count + 1);
+    }, EXIT_MS);
+    exits.current.add(timer);
   }, [items]);
+  useEffect(() => () => { exits.current.forEach(clearTimeout); }, []);
 
   // While toasts show, the page gets that much more room at its end (--toast-room, on #classroom-main::after), so the
   // last row and its ⋯ can always be scrolled clear of the stack: the stack covers no control for good.
@@ -146,6 +167,9 @@ export default function ToastHost() {
   // No jumps: after every render, each toast whose layout position changed (one came above it, one left, the column
   // moved) glides there from where it was drawn, even from the middle of an earlier glide. A new toast has no earlier
   // position: it rises in (CSS). The glide uses `translate`, apart from the rise and exit's `transform`.
+  // A toast that leaves is lifted out of the column where it was drawn (position absolute) and fades there, so the
+  // space it held closes with the others' glide, never at once. A position never painted (a toast's first, before the
+  // column was measured) is not glided from: the toast rises in where it belongs.
   useLayoutEffect(() => {
     const host = root.current;
     if (!host) return;
@@ -153,13 +177,32 @@ export default function ToastHost() {
     const reduce = reducedMotion();
     const next = new Map();
     for (const element of host.children) {
+      if (!element.dataset.leaving || element.pinAt) continue;
+      const was = laid.current.get(element.dataset.toastId);
+      const [tx, ty] = translated(element);
+      element.glide?.cancel();
+      // Where it was drawn, in the window: it stays there, whatever the column does meanwhile.
+      element.pinAt = { x: was ? was.x + tx : box.left + element.offsetLeft, y: was ? was.y + ty : box.top + element.offsetTop, w: element.offsetWidth, h: element.offsetHeight };
+      element.dataset.pinned = 'true';
+    }
+    // The column without what was lifted out of it (its height, and so its top, may have changed).
+    const after = host.getBoundingClientRect();
+    // Placed again after every change to the column (its box moves; the toast does not).
+    for (const element of host.children) {
+      const pin = element.pinAt;
+      if (!pin) continue;
+      element.style.setProperty('--pin-x', `${pin.x - after.left}px`);
+      element.style.setProperty('--pin-w', `${pin.w}px`);
+      element.style.setProperty('--pin-top', `${pin.y - after.top}px`);
+    }
+    for (const element of host.children) {
       const id = element.dataset.toastId;
-      if (!id) continue;
-      const x = box.left + element.offsetLeft;
-      const y = box.top + element.offsetTop;
-      next.set(id, { x, y });
+      if (!id || element.dataset.leaving) continue;
+      const x = after.left + element.offsetLeft;
+      const y = after.top + element.offsetTop;
       const was = laid.current.get(id);
-      if (!was || reduce || (Math.abs(was.x - x) < 0.5 && Math.abs(was.y - y) < 0.5)) continue;
+      next.set(id, { x, y, fresh: !was || (was.fresh && !painted.current.has(id)) });
+      if (!was || was.fresh || reduce || (Math.abs(was.x - x) < 0.5 && Math.abs(was.y - y) < 0.5)) continue;
       const [tx, ty] = translated(element);
       const dx = was.x + tx - x;
       const dy = was.y + ty - y;
@@ -169,6 +212,9 @@ export default function ToastHost() {
       element.glide = element.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0px 0px' }], { duration: ms, easing: MOVE_EASE });
     }
     laid.current = next;
+    // Once this frame is painted, every position in it has been seen.
+    const ids = [...next.keys()];
+    requestAnimationFrame(() => { ids.forEach(id => painted.current.add(id)); for (const id of ids) { const entry = laid.current.get(id); if (entry) entry.fresh = false; } });
   });
 
   // Ctrl+Z / Command+Z presses an Undo that offers it, from anywhere except a box that holds text.
@@ -191,8 +237,8 @@ export default function ToastHost() {
     document.getElementById('classroom-main')?.focus({ preventScroll: true });
   }
 
-  const drawn = [...items];
-  for (const item of leaving) drawn.splice(Math.min(item.at, drawn.length), 0, { ...item, leaving: true });
+  // Leaving toasts are drawn last (they are lifted out of the column, so their place in it does not matter).
+  const drawn = [...items, ...leaving];
   const style = place ? { left: place.left, right: place.right, ...(place.top != null ? { top: place.top, bottom: 'auto' } : { bottom: place.bottom }) } : undefined;
 
   return (

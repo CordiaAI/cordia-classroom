@@ -361,12 +361,15 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
   display: flex; flex-direction: column; align-items: center; gap: 8px; padding-inline: 16px; pointer-events: none;
 }
 .c-toast-host:empty { display: none; }
-/* In the column a toast sits in the flow (relative keeps its glass layers anchored); left/bottom are the lone toast's. */
-.c-toast-host > .c-toast { position: relative; left: auto !important; bottom: auto !important; top: auto !important; transform: none; pointer-events: auto; z-index: auto;
+/* In the column a toast sits in the flow (relative keeps its glass layers anchored); left/bottom are the lone toast's.
+   Its width is the column's (beside a tool pane the column is the chat's), so a long line wraps rather than cross it. */
+.c-toast-host > .c-toast { position: relative; left: auto !important; bottom: auto !important; top: auto !important; transform: none; pointer-events: auto; z-index: auto; max-width: min(560px, 100%) !important;
   animation: c-toast-rise 260ms var(--ease-out-toast) both; }
 .c-toast-host[data-at='top'] > .c-toast { animation-name: c-toast-drop-in; }
 /* Leaving: a short fade with a small nudge back the way it came; inert meanwhile (ToastHost sets it). */
 .c-toast-host > .c-toast[data-leaving] { pointer-events: none; animation: c-toast-leave var(--dur-exit) var(--ease-exit) both; }
+/* ...lifted out of the column where it was drawn (ToastHost pins it), so the others glide into its space. */
+.c-toast-host > .c-toast[data-pinned] { position: absolute; margin: 0; width: var(--pin-w) !important; left: var(--pin-x) !important; top: var(--pin-top) !important; bottom: auto !important; }
 :root { --ease-out-toast: cubic-bezier(0.32, 0.72, 0, 1); }
 @keyframes c-toast-rise { from { opacity: 0; transform: translateY(12px) scale(.98); } to { opacity: 1; transform: none; } }
 @keyframes c-toast-drop-in { from { opacity: 0; transform: translateY(-12px) scale(.98); } to { opacity: 1; transform: none; } }

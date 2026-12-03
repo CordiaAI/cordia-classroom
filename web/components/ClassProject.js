@@ -14,7 +14,7 @@ import { setDeadlineDone, settleCanvasSync, syncCanvas } from '../lib/canvas';
 import { deleteLecture, updateLecture } from '../lib/lectures';
 import { CLASSROOMS_ON } from '../lib/featureFlags';
 import { useUndoDelete } from '../lib/undoDelete';
-import { toasts } from '../lib/toasts';
+import { fromKeyboard, toasts } from '../lib/toasts';
 import { GUIDES_ORGANIZED, NO_CLASS, carryNotice, createLocalChanges, moveAndReport, moveGuide, offerMoveUndo, removeClass, undoLine } from '../lib/guideActions';
 import { useTutorChat } from '../lib/useTutorChat';
 import { chatHref, classChats, deleteChat, getChat, keepOpenChat, moveChat, onChatsChanged, openChat, renameChat, showChatMessage, startChat } from '../lib/chats';
@@ -418,7 +418,8 @@ export default function ClassProject() {
         onBack: back => { if (back.ok && alive.current) load(); },
         focusAfter: why => (why === 'undone' ? rowTarget(rowEl('guide:' + guide.id)) : rowTarget(rowEl(next))) || document.querySelector('#cls-panel') });
     } else toasts.say(result.message);
-    focusRow(next);
+    // From the keyboard the Undo takes focus (offerMoveUndo); otherwise the next row does.
+    if (!(result.unsharedFrom && fromKeyboard())) focusRow(next);
   }
 
   async function moveNote(note, target) {
