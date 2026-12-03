@@ -2,7 +2,8 @@
 
 Before V8 a chat's title was the start of its first message. This gives every chat that still has that title,
 was never renamed and is not deleted a model title, the same one a new chat gets (services/chat_titles.py: one
-Claude Haiku call from its first exchange that has a subject; a greeting or small talk is skipped; a crisis
+Claude Haiku call from its first exchange that has a subject, and a second, the accuracy check, for a title that passes
+the clean checks and the guard; a greeting or small talk is skipped; a crisis
 message gets the neutral title without a call; anything unusable leaves the chat as it is).
 
   python scripts/backfill_chat_titles.py                 dry run (the default): reads, counts, prints the cost
@@ -27,15 +28,19 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Claude Haiku 5.5 list price (USD per million tokens), as scripts/eval_tutor_tools.py; one title call is about
-# 600 tokens in (the rules and the exchange) and, thinking included, 200 out: rounded up.
+# 600 tokens in (the rules and the exchange) and, thinking included, 200 out: rounded up. A title that passes the clean
+# checks and the guard gets a second call, the accuracy check (feature chat_title_check): about 800 in and 60 out, rounded
+# up (as scripts/eval_chat_titles.py CHECK_TOKENS). The estimate counts both for every chat: an upper bound.
 PRICE_IN, PRICE_OUT = 0.10, 0.50
 TOKENS_IN, TOKENS_OUT = 600, 200
+CHECK_IN, CHECK_OUT = 800, 60
 PAGE = 200
 GIVE_UP_AFTER = 25  # model failures in a row: stop, something is wrong (the key, the quota)
 
 
-def cost(calls: int) -> float:
-    return calls * (TOKENS_IN / 1e6 * PRICE_IN + TOKENS_OUT / 1e6 * PRICE_OUT)
+def cost(chats: int) -> float:
+    """The most naming `chats` chats costs: one title call and one accuracy check each."""
+    return chats * ((TOKENS_IN + CHECK_IN) / 1e6 * PRICE_IN + (TOKENS_OUT + CHECK_OUT) / 1e6 * PRICE_OUT)
 
 
 def candidates(rows: list, live_ids: set, chat_titles) -> tuple[list, dict]:
@@ -141,8 +146,9 @@ def main(argv=None) -> int:
     print("  live (left to the normal path): %(live)d, already named or renamed: %(named_or_renamed)d, "
           "no subject yet (greetings only): %(no_subject)d" % totals)
     print("  to name with the model: %(candidates)d; crisis chats given the neutral title, no call: %(crisis)d" % totals)
-    print(f"Estimated cost to name them: about ${cost(calls):.2f} for {calls} calls (Claude Haiku 5.5 list price, "
-          f"{TOKENS_IN} tokens in and {TOKENS_OUT} out each; ${cost(1):.5f} per chat)")
+    print(f"Estimated cost to name them: about ${cost(calls):.2f} for {calls} chats, at most {2 * calls} calls: {calls} title calls "
+          f"({TOKENS_IN} tokens in and {TOKENS_OUT} out each) and at most {calls} accuracy checks ({CHECK_IN} in and {CHECK_OUT} out "
+          f"each), Claude Haiku 5.5 list price; ${cost(1):.5f} per chat")
     if args.apply:
         print("Named %(named)d, no usable title %(no_title)d, lost to a rename or another write %(lost_race)d, "
               "database errors %(errors)d." % totals)

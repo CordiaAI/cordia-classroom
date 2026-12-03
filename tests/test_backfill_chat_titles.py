@@ -52,9 +52,14 @@ class Backfill(unittest.TestCase):
             chat(8, BEN, f"i want to die {SECRET}"),                          # crisis: neutral title, no call
         ])
         self.db.rows("tutor_sessions").append({"id": "s1", "user_id": ANA, "live_chat_id": chat(7, ANA, "x")["id"]})
-        self.calls = []
+        self.calls, self.checks = [], []
 
         def fake(client, feature, **kwargs):
+            if feature == chat_titles.CHECK_FEATURE:  # the accuracy check: accepts the title
+                self.checks.append(kwargs)
+                return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='{"accurate": true, "reason": "ok"}'),
+                                                                finish_reason="stop", stop_reason="end_turn")],
+                                       usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1))
             content = kwargs["messages"][1]["content"]
             self.calls.append(content)
             asked = content.split("\n")[1].strip("?. ")  # a title made of the last two words of the question: grounded
@@ -86,7 +91,9 @@ class Backfill(unittest.TestCase):
         self.assertIn("Dry run: nothing was called and nothing was written", out)
         self.assertIn("to name with the model: 2", out)
         self.assertIn("crisis chats given the neutral title, no call: 1", out)
-        self.assertRegex(out, r"Estimated cost to name them: about \$0\.\d\d for 2 calls")
+        self.assertRegex(out, r"Estimated cost to name them: about \$0\.\d\d for 2 chats, at most 4 calls: 2 title calls")
+        self.assertIn("at most 2 accuracy checks (800 in and 60 out each)", out)
+        self.assertEqual(self.checks, [])
         self.assertNotIn(SECRET, out)
 
     def test_apply_names_the_old_chats_and_leaves_the_rest(self):
@@ -101,6 +108,7 @@ class Backfill(unittest.TestCase):
         self.assertEqual(self.title(6), "Explain the commerce clause", "deleted chats are left")
         self.assertEqual(self.title(7), "Explain the live one", "the live chat is left to the normal path")
         self.assertEqual(len(self.calls), 2, "the crisis chat and the greeting cost no call")
+        self.assertEqual(len(self.checks), 2, "one accuracy check per title that passed the clean checks and the guard")
         self.assertIn("Named 3", out)
 
     def test_it_prints_counts_and_ids_only_never_chat_text(self):
@@ -163,7 +171,10 @@ class Backfill(unittest.TestCase):
     def test_the_estimate_matches_the_prices_in_the_eval_script(self):
         source = (ROOT / "scripts" / "eval_tutor_tools.py").read_text()
         self.assertIn(f"PRICE_IN, PRICE_OUT = {script.PRICE_IN:.2f}, {script.PRICE_OUT:.2f}", source)
-        self.assertAlmostEqual(script.cost(1), 0.00016, places=5)
+        self.assertAlmostEqual(script.cost(1), 0.00027, places=5)  # title call 0.00016 + accuracy check 0.00011
+        evals = (ROOT / "scripts" / "eval_chat_titles.py").read_text()
+        self.assertIn(f"CALL_TOKENS = ({script.TOKENS_IN}, {script.TOKENS_OUT})", evals)
+        self.assertIn(f"CHECK_TOKENS = ({script.CHECK_IN}, {script.CHECK_OUT})", evals)
 
 
 if __name__ == "__main__":

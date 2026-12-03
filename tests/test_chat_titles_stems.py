@@ -51,7 +51,8 @@ class StemMatch(unittest.TestCase):
         for name, (ask, answer, titles) in CASES.items():
             for raw in titles:
                 title, why, got_raw, reason = run(raw, ask, answer)
-                self.assertEqual((why, reason), (chat_titles.OK, "ok"), (name, raw))
+                self.assertEqual(why, chat_titles.OK, (name, raw))
+                self.assertTrue(reason.startswith("ok (fallback stem rule"), (name, raw, reason))  # no checker here: the stem rule
                 self.assertEqual(title, raw[:1].upper() + raw[1:], (name, raw))
                 self.assertEqual(got_raw, raw)
 
@@ -143,7 +144,7 @@ class Reasons(unittest.TestCase):
                  ("I can't help with that", "not clean: refusal"),
                  ("one two three four five six seven", "too long"),
                  ("Chat about mitosis", "not clean: starts with a lead-in"),
-                 ("of the in", "not grounded: no content word"))
+                 ("of the in", "clean: no content word"))
         for raw, expected in cases:
             title, why, got_raw, reason = run(raw, ask, answer)
             self.assertIsNone(title, raw)
@@ -207,7 +208,7 @@ class EvalPrintsRejections(unittest.TestCase):
         module = self.load("--live")
         _code, text = self.run_main(module, "Hello there")
         self.assertIn("raw title: 'Hello there'", text)
-        self.assertIn("dropped because: greeting-only", text)
+        self.assertIn("dropped because: clean: greeting-only", text)
 
     def test_the_eval_judge_takes_one_to_six_words(self):
         module = self.load("--estimate")
