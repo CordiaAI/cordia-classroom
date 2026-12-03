@@ -52,8 +52,9 @@ class TitleRules(unittest.TestCase):
         self.assertEqual(chat_titles.clean_title("  # Stacks versus queues "), "Stacks versus queues")
 
     def test_length_is_capped(self):
-        self.assertIsNone(chat_titles.clean_title("one two three four five six seven eight nine"))
-        self.assertEqual(chat_titles.clean_title("one two three four five six seven eight"), "One two three four five six seven eight")
+        self.assertIsNone(chat_titles.clean_title("one two three four five six seven eight nine"))  # MAX_WORDS is 6 now
+        self.assertIsNone(chat_titles.clean_title("one two three four five six seven"))
+        self.assertEqual(chat_titles.clean_title("one two three four five six"), "One two three four five six")
         self.assertIsNone(chat_titles.clean_title("A" * 61))
 
     def test_unusable_answers_are_dropped(self):
@@ -657,7 +658,7 @@ class TheThirtyCaseEval(unittest.TestCase):
                 title = case[4]
                 self.assertEqual(chat_titles.clean_title(title, case[2], case[3]), title, case[2])
                 self.assertTrue(chat_titles.grounded(title, case[2], case[3]), f"{title!r} has a word that is not in the exchange")
-                self.assertGreaterEqual(len(title.split()), 3, title)
+                self.assertGreaterEqual(len(title.split()), 1, title)  # 1 to 6 words are accepted (V8b)
                 self.assertLessEqual(len(title.split()), 6, title)
                 self.assertFalse(title.endswith("."))
 

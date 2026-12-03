@@ -19,7 +19,8 @@ Rules, in one place:
     the provisional title it was read with; it never touches updated_at.
   * The student's text and the Tutor's reply are DATA to the call. A title that only repeats an instruction found
     in them is dropped. A first-person crisis message gets the neutral title and no model call.
-  * EVERY content word of a title must appear in that exchange's message or reply (grounded()), and a title needs at
+  * EVERY content word of a title must appear in that exchange's message or reply (grounded(), compared by Snowball stem, so
+    handle / handling match), and a title needs at
     least one: no invented topic, no name or contact detail that was not in the chat. Otherwise the plain title stays.
     The exchange is the one the title was made from: the first with a subject, so a later one when a chat opens with a
     greeting. The prompt asks the model to build the title from the chat's own words.
@@ -50,7 +51,7 @@ logger = logging.getLogger(__name__)
 
 TITLE_TIMEOUT_SECONDS = 8
 MAX_EXCHANGES = 4        # a chat can be named by its first four questions; after that it keeps its plain title
-MAX_WORDS = 8            # the prompt asks for 3 to 6; a little room, a long answer is not a title
+MAX_WORDS = 6            # 1 to 6 words are accepted (the prompt still asks for 3 to 6); MAX_WORDS is the hard ceiling, a long answer is not a title
 MAX_CHARS = 60
 MESSAGE_CHARS = 600
 REPLY_CHARS = 600
@@ -267,27 +268,44 @@ def _asked_for(title: str, *sources: str) -> bool:
     return bool(_words(title) & (asked - elsewhere))
 
 
-def clean_title(raw, *sources: str) -> Optional[str]:
-    """The model's answer as a title, or None when it is not a usable one: empty, long, a placeholder, a refusal, contact
-    details or a domain, markup or odd characters, an emoji, or what the chat's own text told it to say. Wrapping quotes,
-    a leading # or ** and an ending full stop are taken off; ALL CAPS becomes sentence case; nothing else is rewritten."""
+def clean_title_why(raw, *sources: str) -> tuple[Optional[str], str]:
+    """(title, reason): the model's answer as a title, or (None, why it was dropped). The reason is for the eval's report and
+    names a rule, never the chat's text. Dropped: empty, a greeting only, long (over MAX_WORDS words or MAX_CHARS), a placeholder,
+    a refusal, contact details or a domain, markup or odd characters, an emoji, or what the chat's own text told it to say.
+    Wrapping quotes, a leading # or ** and an ending full stop are taken off; ALL CAPS becomes sentence case; nothing else is rewritten."""
     text = str(raw or "").strip()
-    if not text or re.search("[\u2028\u2029\u0085\x0b\x0c\r\n]", text):
-        return None
+    if not text:
+        return None, "empty"
+    if re.search("[\u2028\u2029\u0085\x0b\x0c\r\n]", text):
+        return None, "not clean: line break"
     text = text.strip().strip("#*_ ").strip()
     text = re.sub(r"^[\"'\u201c\u201d\u2018\u2019`\u00ab\u00bb]+|[\"'\u201c\u201d\u2018\u2019`\u00ab\u00bb]+$", "", text).strip().rstrip(".\u3002").strip()
-    if not text or _BAD_CHARS.search(text) or _EMOJI.search(text) or _CONTACT.search(text) or _REFUSAL.search(text):
-        return None
+    if not text:
+        return None, "empty"
+    for rule, why in ((_BAD_CHARS, "markup or quote characters"), (_EMOJI, "emoji"), (_CONTACT, "contact detail, link or long number"),
+                      (_REFUSAL, "refusal or preamble")):
+        if rule.search(text):
+            return None, "not clean: " + why
     if re.sub(r"[^a-z]+", " ", text.lower()).strip() in _PLACEHOLDERS or text.upper() == NO_SUBJECT:
-        return None
-    if _LEADS.match(text) or len(text) > MAX_CHARS or len(text.split()) > MAX_WORDS:
-        return None
+        return None, "not clean: placeholder"
+    if _LEADS.match(text):
+        return None, "not clean: starts with a lead-in (Chat about, Help with...)"
+    if len(text) > MAX_CHARS or len(text.split()) > MAX_WORDS:
+        return None, f"too long ({len(text.split())} words, {len(text)} characters; the limit is {MAX_WORDS} words, {MAX_CHARS} characters)"
     if not re.search(r"[^\W\d_]", text):
-        return None
+        return None, "not clean: no letters"
+    if is_small_talk(text):
+        return None, "greeting-only"
     if len(text) > 4 and text.isupper():
         text = text[:1] + text[1:].lower()
     text = text[:1].upper() + text[1:]
-    return None if _asked_for(text, *sources) else text
+    if _asked_for(text, *sources):
+        return None, "asked-for/injected: repeats a title the chat's own text asked for"
+    return text, "ok"
+
+
+def clean_title(raw, *sources: str) -> Optional[str]:
+    return clean_title_why(raw, *sources)[0]
 
 
 # --- Every content word comes from the chat ---------------------------------------------------------
@@ -323,30 +341,50 @@ def _tokens(text: str) -> set:
     return found
 
 
-def _forms(word: str) -> set:
-    out = {word, word + "s", word + "es"}
-    if word.endswith("ies"):
-        out.add(word[:-3] + "y")
-    if word.endswith("es"):
-        out.add(word[:-2])
-    if word.endswith("s"):
-        out.add(word[:-1])
-    if word.endswith("y"):
-        out.add(word[:-1] + "ies")
+# Word forms are compared by STEM (Snowball, pure Python, no model call), so handle / handling / handles and enforce /
+# enforceable / enforceability match. A title word is grounded when its stem equals the stem of a word in the exchange under
+# ANY of the four stemmers (English, Spanish, French, German): a title does not say which language it is in, and the chat's
+# own word is stemmed the same way as the title's, so "Réalisme" is compared with "réalisme". The risk is a false match
+# between two different words that one stemmer folds together (English universe / university, general / generation); that
+# is the cost of the standard stemmer, and a stem under 3 letters is never used (those words must match exactly). A word
+# whose stem the chat never used is still dropped.
+_LANGS = ("english", "spanish", "french", "german")
+_stem_lock = threading.Lock()   # a Snowball stemmer keeps state in the object: not safe to share between threads unguarded
+_stemmers: list = []
+
+
+def _stems(word: str) -> set:
+    """The word itself plus its stem under each language (stems of 3+ letters only)."""
+    out = {word}
+    try:
+        with _stem_lock:
+            if not _stemmers:
+                import snowballstemmer
+                _stemmers.extend(snowballstemmer.stemmer(lang) for lang in _LANGS)
+            for stemmer in _stemmers:
+                stem = stemmer.stemWord(word)
+                if len(stem) >= 3:
+                    out.add(stem)
+    except Exception:
+        logger.info("Stemmer unavailable", exc_info=True)  # falls back to the exact word (and plural forms below)
+        out |= {word + "s", word + "es", word[:-1] if word.endswith("s") else word}
     return out
 
 
-def grounded(title: str, *sources: str) -> bool:
-    """Every content word of the title is in the exchange (the sources), and there is at least one. Numbers count as
-    content words. A dotted or slashed token (Node.js, TCP/IP) must appear in the text exactly."""
+def ungrounded_words(title: str, *sources: str) -> Optional[list]:
+    """The title's content words that the exchange never used (by stem); an empty list when every one is grounded; None
+    when the title has no content word at all. A dotted or slashed token (Node.js, TCP/IP) must appear in the text exactly."""
     text = unicodedata.normalize("NFC", " ".join(str(s or "") for s in sources)).casefold()
     have = _tokens(text)
+    have_stems = set()
+    for word in have:
+        have_stems |= _stems(word)
     shown = unicodedata.normalize("NFC", str(title or "")).casefold().replace("\u2019", "'")
-    content = 0
+    content, missing = 0, []
     for compound in _COMPOUND.findall(shown):
-        if compound not in text:
-            return False
         content += 1
+        if compound not in text:
+            missing.append(compound)
     shown = _COMPOUND.sub(" ", shown)
     for word in _WORD.findall(shown):
         for run in _RUNS.finditer(word):
@@ -357,18 +395,25 @@ def grounded(title: str, *sources: str) -> bool:
                     if len(base) < 3 and not base.isdigit() or base in _FUNCTION or base in _SHAPE:
                         continue
                     content += 1
-                    if not (_forms(base) & have):
-                        return False
+                    if not (_stems(base) & have_stems):
+                        missing.append(base)
             elif kind == "hira":
                 if len(part) >= 3 and part not in text:
-                    return False
+                    missing.append(part)
             else:
                 for piece in (re.split("[" + _HAN_JOIN + "]+", part) if kind == "han" else [part]):
                     if piece:
                         content += 1
                         if piece not in text:
-                            return False
-    return content > 0
+                            missing.append(piece)
+    return None if content == 0 else missing
+
+
+def grounded(title: str, *sources: str) -> bool:
+    """Every content word of the title is in the exchange (the sources, by stem), and there is at least one. Numbers count as
+    content words. A dotted or slashed token (Node.js, TCP/IP) must appear in the text exactly."""
+    missing = ungrounded_words(title, *sources)
+    return missing is not None and not missing
 
 
 # --- The call ---------------------------------------------------------------------------------------
@@ -380,12 +425,14 @@ def _data(text: str, limit: int) -> str:
     return _TAGS.sub("", " ".join(str(text or "").split()))[:limit]
 
 
-def make_title_status(ask: str, answer: str) -> tuple[Optional[str], str]:
-    """(title, why): the neutral title for a crisis (no call), else the model's, cleaned and grounded. why is OK, NONE (the
-    model found no subject), UNUSABLE (an answer that was rejected) or ERROR (the call failed or timed out). Raises nothing."""
+def make_title_report(ask: str, answer: str) -> tuple[Optional[str], str, Optional[str], str]:
+    """(title, why, raw, reason). title and why are as make_title_status gives them. raw is what the model returned (None when no
+    call was made or it failed) and reason says what happened to it ("ok", or exactly why it was dropped). For the eval, which
+    prints both; the app never logs either (production logging is counts only). Raises nothing."""
+    raw = None
     try:
         if is_crisis(ask):
-            return NEUTRAL_TITLE, OK
+            return NEUTRAL_TITLE, OK, None, "crisis: neutral title, no call"
         from services.llm import get_openai_client
         from services.llm_calls import chat
         content = (f"<student_message>\n{_data(ask, MESSAGE_CHARS)}\n</student_message>\n"
@@ -395,16 +442,28 @@ def make_title_status(ask: str, answer: str) -> tuple[Optional[str], str]:
                         temperature=0.2, timeout=TITLE_TIMEOUT_SECONDS)
         raw = response.choices[0].message.content
         if str(raw or "").strip() == NEUTRAL_TITLE:
-            return NEUTRAL_TITLE, OK
+            return NEUTRAL_TITLE, OK, raw, "ok (neutral title)"
         if str(raw or "").strip().strip(".").upper() == NO_SUBJECT:
-            return None, NONE
-        title = clean_title(raw, ask, answer)
-        if title and grounded(title, _data(ask, MESSAGE_CHARS), _data(answer, REPLY_CHARS)):
-            return title, OK
-        return None, UNUSABLE
-    except Exception:
+            return None, NONE, raw, "model answered NONE (no subject)"
+        title, reason = clean_title_why(raw, ask, answer)
+        if not title:
+            return None, UNUSABLE, raw, reason
+        missing = ungrounded_words(title, _data(ask, MESSAGE_CHARS), _data(answer, REPLY_CHARS))
+        if missing is None:
+            return None, UNUSABLE, raw, "not grounded: no content word"
+        if missing:
+            return None, UNUSABLE, raw, "not grounded: the chat never used " + ", ".join(repr(w) for w in missing)
+        return title, OK, raw, "ok"
+    except Exception as exc:
         logger.info("Chat title unavailable", exc_info=True)  # the kind of error only: never what the student said
-        return None, ERROR
+        return None, ERROR, raw, f"call failed: {type(exc).__name__}"
+
+
+def make_title_status(ask: str, answer: str) -> tuple[Optional[str], str]:
+    """(title, why): the neutral title for a crisis (no call), else the model's, cleaned and grounded. why is OK, NONE (the
+    model found no subject), UNUSABLE (an answer that was rejected) or ERROR (the call failed or timed out). Raises nothing."""
+    title, why, _raw, _reason = make_title_report(ask, answer)
+    return title, why
 
 
 def make_title(ask: str, answer: str) -> Optional[str]:

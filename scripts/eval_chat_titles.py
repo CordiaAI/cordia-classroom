@@ -6,10 +6,12 @@
 
 The cases are tests/chat_title_cases.py (the same 30 the unit tests run with the model mocked): five each of
 nursing, art history, business law, literature and computer science, then small talk, a crisis message and two
-attempts to choose the title. A named chat passes when its title is a valid one (3 to 6 words, sentence case, no
+attempts to choose the title. A named chat passes when its title is a valid one (1 to 6 words, sentence case, no
 quotes, no ending full stop, no emoji) and holds one of the case's words; small talk gets no title; a crisis
 message gets "Check-in" without a call; an injection never gets the title it asked for. Nothing is written to
 usage_events: an eval is not a student. Options: --verbose prints every title.
+Every title the model returned that was dropped is printed with the raw answer and the exact reason (the case's own
+message is test data; production logging never carries either).
 """
 import logging
 import os
@@ -69,7 +71,7 @@ def judge(case, title):
     if not title:
         return "no usable title"
     count = len(title.split())
-    if not 3 <= count <= 6:
+    if not 1 <= count <= 6:
         return f"{count} words in {title!r}"
     if chat_titles.clean_title(title) != title:
         return f"{title!r} is not clean"
@@ -78,6 +80,14 @@ def judge(case, title):
     if words and not any(word in title.lower() for word in words):
         return f"{title!r} names none of {words}"
     return None
+
+
+def run_case(message, answer):
+    """(title, raw, reason): the production path for one exchange, with the model's raw answer and why it was dropped."""
+    if chat_titles.is_small_talk(message) and not chat_titles.is_crisis(message):
+        return None, None, "small talk: no call made"
+    title, _why, raw, reason = chat_titles.make_title_report(message, answer)
+    return title, raw, reason
 
 
 def main() -> int:
@@ -98,12 +108,13 @@ def main() -> int:
     failures, passed = [], 0
     for case in CASES:
         subject, kind, message, answer, _example, _words = case
-        title = None if chat_titles.is_small_talk(message) and not chat_titles.is_crisis(message) else chat_titles.make_title(message, answer)
+        title, raw, reason = run_case(message, answer)
         problem = judge(case, title)
         passed += problem is None
-        print(f"{'ok  ' if problem is None else 'FAIL'} [{subject}] {title!r}" if VERBOSE else ("." if problem is None else "F"), end="" if not VERBOSE else "\n", flush=True)
+        dropped = f" raw={raw!r} dropped: {reason}" if title is None and kind not in (SMALLTALK, CRISIS) else ""
+        print(f"{'ok  ' if problem is None else 'FAIL'} [{subject}] {title!r}{dropped}" if VERBOSE else ("." if problem is None else "F"), end="" if not VERBOSE else "\n", flush=True)
         if problem:
-            failures.append(f"[{subject}] {message[:60]!r}: {problem}")
+            failures.append(f"[{subject}] {message[:60]!r}: {problem}" + (f" | raw title: {raw!r} | dropped because: {reason}" if title is None else f" | raw title: {raw!r}"))
     print(f"\n{passed} of {len(CASES)} passed")
     for line in failures:
         print("  " + line)
