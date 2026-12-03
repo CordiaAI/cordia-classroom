@@ -24,6 +24,9 @@ const MOVE_MAX_MS = 1000;
 const MOVE_EASE = 'cubic-bezier(0.37, 0, 0.63, 1)';
 // A leaving toast's fade (--dur-exit in tokens.css).
 const LEAVE_MS = 200;
+// A toast's place in the stack. The Undo has one place whichever Undo is in it: a newer Undo takes the place over (its
+// words change where they are) instead of one leaving and another arriving, so an Undo is on screen all along.
+const slot = item => (item.kind === 'undo' ? 'undo' : item.id);
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const mac = () => typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent || '');
 // A text box that holds text keeps its own Undo (typing); an empty one has nothing to undo.
@@ -88,9 +91,9 @@ export default function ToastHost() {
   const leavingRef = useRef([]); // [{ ...item, leaving: true }]
   const [, setExited] = useState(0);
   if (seen.current !== items) {
-    const now = new Set(items.map(item => item.id));
-    const kept = leavingRef.current.filter(item => !now.has(item.id));
-    const gone = reducedMotion() ? [] : seen.current.filter(item => !now.has(item.id) && !kept.some(left => left.id === item.id)).map(item => ({ ...item, leaving: true }));
+    const now = new Set(items.map(slot));
+    const kept = leavingRef.current.filter(item => !now.has(slot(item)));
+    const gone = reducedMotion() ? [] : seen.current.filter(item => !now.has(slot(item)) && !kept.some(left => slot(left) === slot(item))).map(item => ({ ...item, leaving: true }));
     leavingRef.current = [...kept, ...gone];
     seen.current = items;
   }
@@ -181,9 +184,11 @@ export default function ToastHost() {
     // A toast lifted out now fades where it was drawn; one arriving now may take that very slot, so it waits the fade.
     let leftNow = false;
     for (const element of host.children) {
+      // Taken back before its exit ended (a new Undo in the Undo's slot): back in the column.
+      if (!element.dataset.leaving && element.pinAt) { element.pinAt = null; delete element.dataset.pinned; }
       if (!element.dataset.leaving || element.pinAt) continue;
       leftNow = true;
-      const was = laid.current.get(element.dataset.toastId);
+      const was = laid.current.get(element.dataset.slot);
       const [tx, ty] = translated(element);
       element.glide?.cancel();
       // Where it was drawn, in the window: it stays there, whatever the column does meanwhile.
@@ -200,17 +205,19 @@ export default function ToastHost() {
       element.style.setProperty('--pin-w', `${pin.w}px`);
       element.style.setProperty('--pin-top', `${pin.y - after.top}px`);
     }
-    // How long the others take to make room this time; a toast that arrives now waits that long before it rises in,
-    // so it never rises over one still gliding out of its slot.
+    // How long the others take to make room this time, and the longest upward glide (the push from below).
     let roomMs = 0;
+    let push = null;
     const arrived = [];
+    let last = null; // the column's bottom toast
     for (const element of host.children) {
-      const id = element.dataset.toastId;
+      const id = element.dataset.slot;
       if (!id || element.dataset.leaving) continue;
       const x = after.left + element.offsetLeft;
       const y = after.top + element.offsetTop;
       const was = laid.current.get(id);
       next.set(id, { x, y, fresh: !was || (was.fresh && !painted.current.has(id)) });
+      last = element;
       if (!was) arrived.push(element);
       if (!was || was.fresh || reduce || (Math.abs(was.x - x) < 0.5 && Math.abs(was.y - y) < 0.5)) continue;
       const [tx, ty] = translated(element);
@@ -223,10 +230,28 @@ export default function ToastHost() {
       const delay = leftNow ? LEAVE_MS : 0;
       element.glide = element.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0px 0px' }], { duration: ms, delay, fill: 'backwards', easing: MOVE_EASE });
       roomMs = Math.max(roomMs, delay + ms);
+      if (dy > 0.5 && (!push || dy > push.dy)) push = { dy, ms, delay };
     }
-    // At most 1s, so an Undo (6s) is on screen for its full 5s minimum.
-    const waitMs = reduce ? 0 : Math.min(MOVE_MAX_MS, Math.max(roomMs, leftNow ? LEAVE_MS : 0));
-    if (waitMs) for (const element of arrived) element.style.animationDelay = `${Math.round(waitMs)}ms`;
+    // A toast arriving at the bottom (an Undo, a message) that pushes the others up comes up with them, from the
+    // column's bottom edge: the same distance, time and easing, so the gap between them holds and it is on screen at
+    // once. Until it is all the way up the column is clipped at its bottom edge, so it never shows below the stack
+    // (over a composer, the tab bar or a disclaimer).
+    const atBottom = host.dataset.at !== 'top';
+    for (const element of arrived) {
+      if (reduce) continue;
+      if (push && atBottom && element === last) {
+        element.style.animationDelay = push.delay ? `${push.delay}ms` : '';
+        element.glide = element.animate([{ translate: `0px ${push.dy}px` }, { translate: '0px 0px' }], { duration: push.ms, delay: push.delay, fill: 'backwards', easing: MOVE_EASE });
+        const token = {};
+        host.clipToken = token;
+        host.style.clipPath = 'inset(-100vh -100vw 0px -100vw)';
+        element.glide.finished.catch(() => {}).finally(() => { if (host.clipToken === token) host.style.clipPath = ''; });
+        continue;
+      }
+      // Anywhere else it waits until the others have made room (at most 1s, so an Undo is up for its 5s minimum).
+      const waitMs = Math.min(MOVE_MAX_MS, Math.max(roomMs, leftNow ? LEAVE_MS : 0));
+      if (waitMs) element.style.animationDelay = `${Math.round(waitMs)}ms`;
+    }
     laid.current = next;
     // Once this frame is painted, every position in it has been seen.
     const ids = [...next.keys()];
@@ -263,7 +288,7 @@ export default function ToastHost() {
       <div className="sr-only" role="alert" aria-live="assertive" aria-atomic="true" data-toast-said="alert">{alert.text}</div>
       <div ref={root} className="c-toast-host" data-at={place?.top != null ? 'top' : 'bottom'} style={style} onKeyDown={onKeyDown}>
         {drawn.map(item => (
-          <div key={item.id} data-toast-id={item.id} className={'c-toast' + (item.className ? ' ' + item.className : '')} data-toast={item.kind}
+          <div key={slot(item)} data-toast-id={item.id} data-slot={slot(item)} className={'c-toast' + (item.className ? ' ' + item.className : '')} data-toast={item.kind}
             data-settled={item.settled || undefined}
             data-leaving={item.leaving || undefined} inert={item.leaving || undefined} aria-hidden={item.leaving || undefined}
             {...(item.kind === 'undo' && undo?.hold && !item.leaving ? {

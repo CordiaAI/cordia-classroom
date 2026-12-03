@@ -71,7 +71,7 @@ const startRecorder = page => page.evaluate(() => {
   window.__stackTimer = setInterval(() => {
     const button = document.querySelector('.c-toast-host [data-toast="undo"]:not([data-leaving]) button');
     let undo = false;
-    if (button) { const box = button.getBoundingClientRect(); const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2); undo = box.width > 0 && box.top >= 0 && box.bottom <= innerHeight && (hit === button || button.contains(hit)); }
+    if (button) { const box = button.getBoundingClientRect(); const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2); undo = box.width > 0 && box.top >= 0 && box.bottom <= innerHeight && (hit === button || button.contains(hit)) && Number(getComputedStyle(button.closest('.c-toast')).opacity) >= 0.5; }
     window.__stackLog.push({ at: Math.round(performance.now() - t0), lines: [...document.querySelectorAll('.c-toast-host > .c-toast:not([data-leaving])')].map(item => [item.dataset.toast, item.querySelector('span')?.textContent.trim()]), undo, menu: Boolean(document.querySelector('.c-menu.is-floating')) });
   }, 200);
 });
@@ -251,17 +251,24 @@ async function main() {
     await startRecorder(page);
     await deleteFromMenu(page, 'Cell Biology Basics');
     await page.getByRole('button', { name: 'Undo' }).waitFor({ timeout: 500 });
+    // Order is read once the failure has glided up and the Undo has risen in (mid-motion their drawn tops cross).
+    await page.waitForFunction(() => [...document.querySelectorAll('.c-toast-host > .c-toast')].every(item => !item.getAnimations().some(animation => animation.playState === 'running')), null, { timeout: 4000 });
     const order = await page.evaluate(() => [...document.querySelectorAll('.c-toast-host > .c-toast:not([data-leaving])')].map(element => ({ kind: element.dataset.toast, top: element.getBoundingClientRect().top })));
     expect(order.length === 2 && order[0].kind === 'problem' && order[1].kind === 'undo' && order[0].top < order[1].top, `stack: ${JSON.stringify(order)}`);
-    // Sampled in the page every 200ms for 5 seconds from the second delete: Undo is on screen every time (a sample
-    // taken while the test's own Delete menu was still open over the toasts doesn't count). Coverage is proved by the
-    // gaps between samples and the last one's time.
+    // Sampled in the page every 200ms: the Undo comes up with the failure as it makes room (on screen at once, sliding
+    // up from the stack's edge, never over the failure), so its button can be pressed within 1s of the delete; from
+    // then on it is pressable at every sample for at least 5s (a sample taken while the test's own Delete menu was
+    // still open over the toasts doesn't count). Coverage is proved by the gaps between samples and the span.
     await page.waitForTimeout(5200);
     const all = await stopRecorder(page);
-    const from = all.findIndex(sample => sample.lines.some(([kind]) => kind === 'undo'));
-    const samples = all.slice(from);
-    const brief = JSON.stringify(samples.map(sample => [sample.at, sample.lines.map(([kind]) => kind).join('+'), sample.undo ? 'U' : '-', sample.menu ? 'menu' : '']));
-    expect(from >= 0 && samples.every(sample => sample.undo || sample.menu), 'Undo was hidden: ' + brief);
+    const shown = all.findIndex(sample => sample.lines.some(([kind]) => kind === 'undo'));
+    const from = all.findIndex(sample => sample.undo);
+    let to = from;
+    while (to + 1 < all.length && all[to + 1].lines.some(([kind]) => kind === 'undo')) to += 1;
+    const samples = all.slice(from, to + 1);
+    const brief = JSON.stringify(all.slice(Math.max(0, shown)).map(sample => [sample.at, sample.lines.map(([kind]) => kind).join('+'), sample.undo ? 'U' : '-', sample.menu ? 'menu' : '']));
+    expect(shown >= 0 && from >= 0 && all[from].at - all[shown].at <= 1000, 'Undo was not pressable within 1s: ' + brief);
+    expect(samples.every(sample => sample.undo || sample.menu), 'Undo was hidden: ' + brief);
     const gaps = samples.slice(1).map((sample, index) => sample.at - samples[index].at);
     expect(samples.at(-1).at - samples[0].at >= 4800 && Math.max(...gaps) <= 600, 'samples: ' + brief);
     await context.close();
@@ -289,7 +296,8 @@ async function main() {
       await settled(page); // the lists are read again behind the message
       await deleteFromMenu(page, 'Cell Biology Basics');
       await page.getByRole('button', { name: 'Undo' }).waitFor({ timeout: 700 });
-      await page.waitForTimeout(400);
+      // Measured once the failure has glided up and the Undo has risen in.
+      await page.waitForFunction(() => [...document.querySelectorAll('.c-toast-host > .c-toast')].every(item => !item.getAnimations().some(animation => animation.playState === 'running')), null, { timeout: 4000 });
       const info = await page.evaluate(() => {
         const rect = element => { const box = element.getBoundingClientRect(); return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width }; };
         const toasts = [...document.querySelectorAll('.c-toast-host > .c-toast:not([data-leaving])')].map(rect);

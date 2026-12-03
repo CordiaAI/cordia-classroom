@@ -428,7 +428,7 @@ async function main() {
         window.__label = value => { label = value; };
         const tick = () => {
           if (!window.__framesOn) return;
-          window.__frames.push({ at: performance.now() - t0, label, menu: Boolean(document.querySelector('.c-menu.is-floating')), host: document.querySelector('.c-toast-host')?.getAttribute('style'), items: [...document.querySelectorAll('.c-toast-host > .c-toast')].map(item => ({ id: item.dataset.toastId, leaving: Boolean(item.dataset.leaving), top: item.getBoundingClientRect().top, bottom: item.getBoundingClientRect().bottom, left: item.getBoundingClientRect().left, right: item.getBoundingClientRect().right, op: Number(getComputedStyle(item).opacity), off: item.offsetTop, tr: getComputedStyle(item).translate, tf: getComputedStyle(item).transform, text: item.querySelector('span')?.textContent.trim().slice(0, 24) })) });
+          window.__frames.push({ at: performance.now() - t0, label, menu: Boolean(document.querySelector('.c-menu.is-floating')), host: document.querySelector('.c-toast-host')?.getAttribute('style'), items: [...document.querySelectorAll('.c-toast-host > .c-toast')].map(item => ({ id: item.dataset.slot, leaving: Boolean(item.dataset.leaving), top: item.getBoundingClientRect().top, bottom: item.getBoundingClientRect().bottom, left: item.getBoundingClientRect().left, right: item.getBoundingClientRect().right, op: Number(getComputedStyle(item).opacity), off: item.offsetTop, tr: getComputedStyle(item).translate, tf: getComputedStyle(item).transform, text: item.querySelector('span')?.textContent.trim().slice(0, 24) })) });
           requestAnimationFrame(tick);
         };
         requestAnimationFrame(tick);
