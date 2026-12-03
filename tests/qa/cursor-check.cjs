@@ -336,7 +336,7 @@ async function main() {
       await open(page, '/progress');
       await page.evaluate(() => {
         window.__said = [];
-        const region = document.querySelector('[aria-live="polite"].sr-only');
+        const region = document.querySelector('.agent-cursor-live');
         new MutationObserver(() => window.__said.push(region.textContent)).observe(region, { childList: true, characterData: true, subtree: true });
       });
       await ask(page, 'open my class');
@@ -389,17 +389,24 @@ async function main() {
               const ink = rgba(style.color).slice(0, 3);
               const onWhite = over(fill, '#ffffff'), onBlack = over(fill, '#000000');
               const rgb = a => `rgb(${a.join(',')})`;
-              const sheenWhite = over('rgba(255,255,255,0.22)', rgb(onWhite)), sheenBlack = over('rgba(255,255,255,0.22)', rgb(onBlack));
+              // The top light (--cursor-sheen) at the caption's own top edge: the brightest it gets under the glyphs.
+              const cap = pill.querySelector('.agent-cursor-caption') || pill;
+              const p = pill.getBoundingClientRect(), g = cap.getBoundingClientRect();
+              const stops = (getComputedStyle(document.documentElement).getPropertyValue('--cursor-sheen').match(/[\d.]+\)?,?\s*(\d+)%\)/) || [])[1];
+              const fadeAt = (Number(stops) || 55) / 100;
+              const alpha = +(0.22 * Math.max(0, 1 - ((g.top - p.top) / p.height) / fadeAt)).toFixed(3);
+              const sheenWhite = over(`rgba(255,255,255,${alpha})`, rgb(onWhite)), sheenBlack = over(`rgba(255,255,255,${alpha})`, rgb(onBlack));
               const caption = Math.min(...[onWhite, onBlack, sheenWhite, sheenBlack].map(bg => ratio(ink, bg)));
               const outline = Math.min(ratio([255, 255, 255], onWhite), ratio([255, 255, 255], onBlack));
-              return { caption: +caption.toFixed(2), outlineOnFill: +outline.toFixed(2), fill: fillOf(fill), ink: style.color };
+              return { caption: +caption.toFixed(2), outlineOnFill: +outline.toFixed(2), sheenAtGlyphs: alpha, fill: fillOf(fill), ink: style.color };
             });
             numbers.contrast[`${theme}:${accent}`] = measured;
-            if (measured.caption < 4.5) throw new Error(`${theme} ${accent}: caption ${measured.caption}:1`);
             if (SHOTS) tiles.push({ accent, data: (await page.screenshot({ clip: { x: 470, y: 250, width: 260, height: 110 } })).toString('base64'), measured });
           }
         } finally { await context.close(); }
+        const low = Object.entries(numbers.contrast).filter(([key, m]) => key.startsWith(theme) && m.caption < 4.5);
         if (SHOTS) await sheet(browser, `sheet-accents-${theme}.png`, `Cordia's cursor, every accent, ${theme}`, tiles.map(t => ({ label: `${t.accent} · caption ${t.measured.caption}:1 · outline ${t.measured.outlineOnFill}:1`, data: t.data })), 5, theme);
+        if (low.length) throw new Error('caption under 4.5:1: ' + JSON.stringify(low));
       }
     });
     if (SHOTS) await check('sheet: the states (moving with trail, arriving, ripple, waiting, top pill, phone dot)', async () => {
@@ -447,12 +454,17 @@ async function main() {
       await started(page);
       const from = await page.evaluate(() => performance.now());
       await idle(page);
-      const frames = await page.evaluate(t => window.__frames.filter(f => f >= t), from);
-      // Only the cursor's moves count: the page loads between steps (route changes) are the app's own work.
-      const moves = await page.evaluate(() => window.__events.filter(e => !e.trusted && e.type === 'pointerover').map(e => e.t));
-      const deltas = frames.slice(1).map((f, i) => f - frames[i]);
+      // The cursor's own glides (performance measures from components/AgentCursor.js); the page loads between steps are the app's work.
+      const { frames, moves } = await page.evaluate(t => ({
+        frames: window.__frames.filter(f => f >= t),
+        moves: performance.getEntriesByName('cordia-cursor-move').filter(m => m.startTime >= t).map(m => [m.startTime, m.startTime + m.duration]),
+      }), from);
+      const deltas = [];
+      for (let i = 1; i < frames.length; i++) if (moves.some(([a, b]) => frames[i - 1] >= a && frames[i] <= b + 1)) deltas.push(frames[i] - frames[i - 1]);
+      const all = frames.slice(1).map((f, i) => f - frames[i]);
       const dropped = deltas.filter(d => d > 16.7 * 1.5).length;
-      numbers.trace = { frames: frames.length, dropped, worstMs: +Math.max(...deltas).toFixed(1), medianMs: +deltas.sort((a, b) => a - b)[Math.floor(deltas.length / 2)].toFixed(1), clicks: moves.length };
+      const sorted = deltas.slice().sort((a, b) => a - b);
+      numbers.trace = { glides: moves.length, glideFrames: deltas.length, dropped, worstMs: +Math.max(...deltas).toFixed(1), medianMs: +sorted[Math.floor(sorted.length / 2)].toFixed(1), wholeRun: { frames: all.length, over25ms: all.filter(d => d > 25).length, worstMs: +Math.max(...all).toFixed(1) } };
       expect(dropped === 0, JSON.stringify(numbers.trace));
     } finally { await context.close(); }
   });

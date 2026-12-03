@@ -105,7 +105,13 @@ export default function AgentCursor() {
       return new Promise(resolve => {
         const start = performance.now();
         let done = false;
-        const finish = () => { if (done) return; done = true; cancelAnimationFrame(frame); cancelMove = null; resolve(); };
+        const finish = () => {
+          if (done) return;
+          done = true; cancelAnimationFrame(frame); cancelMove = null;
+          // Each glide is a performance measure, so a trace can read its frames (tests/qa/cursor-check.cjs).
+          try { performance.measure('cordia-cursor-move', { start }); } catch { /* old browsers */ }
+          resolve();
+        };
         cancelMove = finish;
         const tick = now => {
           const t = Math.min(1, (now - start) / Math.max(1, duration));
@@ -284,7 +290,7 @@ export default function AgentCursor() {
           <button type="button" className="agent-cursor-stop" onClick={clearCursorNote}>OK</button>
         </div>
       )}
-      <div className="sr-only" aria-live="polite" aria-atomic="true">{announce}</div>
+      <div className="sr-only agent-cursor-live" aria-live="polite" aria-atomic="true">{announce}</div>
     </>
   );
 }

@@ -430,12 +430,12 @@
   /* Cordia's cursor (docs/redesign/AGENT-CURSOR.md, "The look"; styles/cursor.css). Built from the accent tokens, so
      it follows the eight swatches, a custom accent and Paper & Clay's clay, in light and dark (--olive and --on-olive
      are remapped per theme and accent below). The fill is accent glass (92% accent over a backdrop blur, under the
-     glass v2 top light) so the caption keeps 4.5:1 over anything; the 1.5px white outline and the soft shadow let it
+     glass v2 top light, which fades out above the caption's glyphs) so the caption keeps 4.5:1 over anything; the 1.5px white outline and the soft shadow let it
      read on light, dark and busy screens. Solid accent under reduced transparency and without backdrop-filter. */
   --cursor-fill: color-mix(in srgb, var(--olive) 92%, transparent);
   --cursor-fill-solid: var(--olive);
   --cursor-on: var(--on-olive);
-  --cursor-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 55%);
+  --cursor-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 25%);
   --cursor-blur: blur(12px) saturate(140%);
   --cursor-outline: #FFFFFF;
   --cursor-outline-width: 1.5px;
