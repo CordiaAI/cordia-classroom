@@ -431,7 +431,7 @@ sys.path.insert(0, root + "/tests"); sys.path.insert(0, root + "/backend")
 import tutor_eval_judge as J
 real = J.stand_in
 def stand_in(question, reply, **kw):
-    if "Good to see you. Exam 2" in reply:  # the nursing "hey" greeting
+    if reply.startswith("Hi! Good to see you."):  # the nursing "hey" greeting
         return {J.FIELDS[question]: None, "quote": "", "unavailable": True, "reasons": ["TimeoutError: judge timed out"] * 3}
     return real(question, reply, **kw)
 J.stand_in = stand_in

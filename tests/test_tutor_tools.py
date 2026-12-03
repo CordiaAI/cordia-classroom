@@ -224,11 +224,13 @@ class RouteTests(unittest.TestCase):
                                      (self.attached("moles"), "Class notes", {"key": "attachment", "id": None})):
             for tool, what in (("build_guide", "a Learn set"), ("practice", "practice problems")):
                 with self.subTest(tool=tool, selected=title):
-                    # The topic and a guide the model names never change what the button is for.
+                    # The topic and a guide the model names never change what the button is for. A topic the selection
+                    # doesn't cover is said in the line (TU2 round 5), and the button is the same one.
                     body = self.in_session("make flashcards on the Baroque",
                                            MagicMock(return_value=ToolRequest(tool, {"topic": "the Baroque", "source_guide": "Biology"})), **extra)
                     label = f"Make {what} from {title}"
-                    self.assertEqual(body["answer"], "I can do that. Press the button to start.")
+                    self.assertEqual(body["answer"], f"{title} doesn't seem to cover the Baroque. Pick the guide that does in the "
+                                                     f"picker above, or use {title}:")
                     self.assertEqual(body["action"], "offer_tool")
                     self.assertEqual(body["study_plan"]["actions"],
                                      [{"kind": "build", "label": label, "prompt": label, "tool": tool,

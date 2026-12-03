@@ -1308,10 +1308,11 @@ def _cased(claim: str) -> bool:
 
 def _specific(claim: str, answer: str) -> bool:
     """Jude, TU2 round 5: only a proper name, a number, a date or a quotation is a claim the line may show. A claim with
-    a digit, a capitalised word, or that the answer puts inside quotation marks is one; an all-lower-case phrase
+    a digit, a capitalised word, a code name (n_items), or that the answer puts inside quotation marks is one; an all-lower-case phrase
     ("blurred or yellow vision", "nausea", "calling time a thief") never is, whatever the check's model returned."""
     plain = _plain(claim).strip("\"'")
-    if re.search(r"\d", plain) or any(word[:1].isupper() for word in re.findall(r"[^\W\d_][\w'-]*", plain)):
+    if re.search(r"\d", plain) or re.search(r"[^\W_]_[^\W_]", plain) or \
+            any(word[:1].isupper() for word in re.findall(r"[^\W\d_][\w'-]*", plain)):
         return True
     return bool(re.search(r'"[^"]*' + re.escape(plain) + r'[^"]*"', _plain(answer), re.IGNORECASE))
 

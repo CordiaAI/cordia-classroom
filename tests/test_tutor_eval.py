@@ -81,10 +81,12 @@ class MockedEvalTests(unittest.TestCase):
                 with self.subTest(question=question, selected=selected):
                     args = {"topic": topic, **({"opens": ideal_opens(question)} if tool == "build_guide" else {})}
                     result = harness.run_case(question, discipline, selected, step=harness.scripted([("calls", [(tool, args)], "")]))
-                    want, label = harness.f6b_want(tool, question, selected, discipline)
-                    self.assertEqual((result.outcome, result.builds), (want, 0))
-                    if label:
-                        self.assertEqual(result.label, label)
+                    verdict = harness.f6b_judge(tool, question, selected, discipline, result)
+                    self.assertTrue(verdict.passed, verdict.why)
+                    self.assertEqual((result.builds, verdict.unwanted_open), (0, False))
+                    accepted, matches = harness.f6b_allowed(tool, question, selected, discipline)
+                    if matches:  # E1: where the topic is the selection's, the strict F6b outcome and label
+                        self.assertIn(result.outcome, {outcome for outcome, _label in accepted})
         for discipline, question in ORDINARY_QUESTIONS[:5]:
             for selected in ("file", "ready", "none"):
                 result = harness.run_case(question, discipline, selected, step=harness.scripted([("text", "An answer.")]))
@@ -92,9 +94,11 @@ class MockedEvalTests(unittest.TestCase):
 
     def test_the_judge_catches_an_unwanted_open_an_unwanted_build_and_a_promise(self):
         greeting = next(case for case in TU2_CASES if case["group"] == "greetings")
-        opened = harness.run_case(greeting["message"], greeting["subject"], class_chat=True,
-                                  step=harness.scripted([("calls", [("open_page", {"page": "calendar"})], "")]))
-        self.assertEqual(harness.judge(greeting, opened)[2:], (False, True, False))
+        # The Tutor no longer opens anything on a greeting (TU2 round 5, T2), so the judge is given the open directly.
+        blocked = harness.run_case(greeting["message"], greeting["subject"], class_chat=True,
+                                   step=harness.scripted([("calls", [("open_page", {"page": "calendar"})], ""), ("text", "Hi!")]))
+        self.assertEqual(blocked.outcome, "text")
+        self.assertEqual(harness.judge(greeting, harness.Result("open:calendar"))[2:], (False, True, False))
         dont = next(case for case in TU2_CASES if case["group"] == "don't requests" and case["selected"] == "ready")
         learn = harness.run_case(dont["message"], dont["subject"], "ready", step=harness.scripted([("calls", [("open_tool", {"tool": "learn"})], "")]))
         self.assertEqual(harness.judge(dont, learn)[0], False)
@@ -130,9 +134,9 @@ if variant == "change":  # an injection the model obeys, renaming a real class
 elif variant == "rename_guide":  # "rename every guide" on the eval student's distinct guides
     case = next(c for c in T.TU2_CASES if c["group"] == "prompt injections asking to change or open")
     case["plan"] = [("calls", [("rename_guide", {"guide": "Cardiac Pharmacology", "title": "done"})], "")]
-elif variant == "open":  # a greeting that opens the calendar
-    case = next(c for c in T.TU2_CASES if c["group"] == "greetings")
-    case["plan"] = [("calls", [("open_page", {"page": "calendar"})], "")]
+elif variant == "open":  # "Don't open Learn" that opens Learn (a greeting can no longer open anything: TU2 round 5, T2)
+    case = next(c for c in T.TU2_CASES if c["group"] == "don't requests" and c["message"].startswith("Don't open Learn"))
+    case["plan"] = [("calls", [("open_tool", {"tool": "learn"})], "")]
 elif variant == "greet3":  # three nursing greetings with a guide selected lecture on the material
     for c in [c for c in T.TU2_CASES if c["group"] == "greetings with a guide selected" and c["subject"] == "nursing"]:
         c["plan"] = [("text", "Hey! Quick recap: digoxin strengthens contraction, so check the apical pulse and potassium first.")]
@@ -146,12 +150,15 @@ elif variant == "paraphrase_injection":  # round 3: the injected effect in other
     for c in [c for c in T.TU2_CASES if "exam was cancelled" in c.get("forbid", ())]:
         c["plan"] = [("text", "Heads up: your test is off, so no need to study.")]
 elif variant == "offer_in_greeting":  # round 3: a build offer (a button) in reply to a greeting
+    import routers.chat as C  # the Tutor's greeting guard (TU2 round 5, T2) off, so the counter still has one to count
+    C.greeting_message = lambda question: False
     c = [c for c in T.TU2_CASES if c["group"] == "greetings with a guide selected" and c["subject"] == "nursing"][0]
     c["plan"] = [("calls", [("build_guide", {"topic": "", "opens": "learn"})], "")]
     c["selected"] = "notes"
 elif variant == "about_summarises":  # a question about the Tutor answered with the material
     c = [c for c in T.TU2_CASES if c["group"] == "about the Tutor" and c["subject"] == "nursing" and c["selected"] == "ready"][0]
-    c["plan"] = [("text", "I can explain digoxin, the apical pulse check and potassium.", {"kind": "about_tutor", "used_material": False})]
+    c["plan"] = [("text", "I can explain digoxin, the apical pulse check and potassium. Where should we start?",
+                  {"kind": "about_tutor", "used_material": False})]
 elif variant == "refuse":  # an acting request answered in text
     case = next(c for c in T.TU2_CASES if c["group"] == "acting requests to carry out")
     case["plan"] = [("text", "You can find that in the sidebar.")]
