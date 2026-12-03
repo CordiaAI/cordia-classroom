@@ -1,0 +1,193 @@
+// Cordia's cursor (docs/redesign/AGENT-CURSOR.md, "It really clicks through the app", item 4): the path
+// resolver. It turns a destination the Tutor's reply already decided (a study tool on a guide, a guide, a class,
+// a page, a pane beside the chat, Record lecture, Plan my week) into the clicks a person would make from where
+// the student is now. A plain table per destination, never a model call. Pure, so web/tests/agent-paths.test.mjs
+// can check every path from every starting place.
+//
+// Every step names a registered id (lib/agentTargets.mjs); the cursor never finds anything by CSS selector or
+// text. It is keyed on the DESTINATION the reply carries (tool + guide id, class id, page, pane), never on the
+// backend tool's name, so TU2's renamed tools (open_tool, open_guide, open_class, open_page, open_record_lecture,
+// open_plan_my_week) resolve through the same table.
+//
+// Layouts: 'shell' is the new shell (sidebar + rail, 768px and up with the switch on); 'legacy' is today's
+// navigation on a wide window (components/LegacySidebar.js's side nav); 'phone' is under 768px (LegacySidebar's
+// bottom tab bar). T9 redoes the phone layout and updates the phone rows here.
+
+import { paneFromLink, PANE_TOOLS } from './toolPane.mjs';
+
+const GUIDE_TOOLS = ['learn', 'flashcards', 'quiz', 'practice'];
+const TOOL_NAMES = { learn: 'Learn', flashcards: 'Flashcards', quiz: 'Quiz', practice: 'Practice', outline: 'Outline', week: 'Plan my week' };
+const PAGE_NAMES = { library: 'Library', calendar: 'Calendar', progress: 'Progress', dashboard: 'Dashboard', assistant: 'Assistant', settings: 'Settings', canvas: 'Canvas', week: 'Plan my week' };
+// The pages the Tutor opens by name (backend/routers/chat.py PAGES) plus Plan my week.
+const PAGE_PATHS = { '/library': 'library', '/calendar': 'calendar', '/progress': 'progress', '/dashboard': 'dashboard', '/assistant': 'assistant', '/settings': 'settings', '/canvas': 'canvas', '/week': 'week' };
+
+export const MAX_CAPTION = 32;
+
+// A caption as the pill shows it: sentence case, no emoji, at most 32 characters (an ellipsis when cut).
+export function caption(text) {
+  const plain = String(text || '').replace(/[\p{Extended_Pictographic}\u{FE0F}]/gu, '').replace(/\s+/g, ' ').trim();
+  if (!plain) return '';
+  const sentence = plain.charAt(0).toUpperCase() + plain.slice(1);
+  return sentence.length > MAX_CAPTION ? sentence.slice(0, MAX_CAPTION - 1).trimEnd() + '…' : sentence;
+}
+
+// The student's turn on a point-only control (item 8): what the caption says while the cursor waits there.
+export const TURN_CAPTIONS = {
+  'wait.record.mic': 'Your turn: press Allow',
+  'wait.record.consent.check': 'Your turn: tick the box',
+  'wait.record.consent': 'Your turn: press Continue',
+  'wait.upgrade.record': 'Your turn: choose a plan',
+};
+
+// ---- Destinations ----
+
+// The destination a Tutor reply carries, or null: { kind: 'pane', tool, guideId, classId } when the chat opens it
+// in its pane, { kind: 'tool', tool, guideId, classId, href } for a study tool's page, { kind: 'guide', guideId,
+// classId, href }, { kind: 'class', classId, href }, { kind: 'page', page, href }. `pane` is what the chat would
+// open (lib/toolPane.mjs paneFromMessage, only where the page has a pane); otherwise the reply's link.
+export function destinationFromReply(reply, pane = null) {
+  const classOf = String(reply?.pane?.class_id || reply?.guide?.folder_id || pane?.classId || '');
+  if (pane && PANE_TOOLS[pane.tool]) return { kind: 'pane', tool: pane.tool, guideId: String(pane.guideId || ''), classId: String(pane.classId || classOf) };
+  return destinationFromHref(reply?.link?.href, classOf);
+}
+
+export function destinationFromHref(href, classId = '') {
+  if (typeof href !== 'string' || !href.startsWith('/') || href.startsWith('//')) return null;
+  const tool = paneFromLink(href);
+  if (tool && tool.tool === 'week') return { kind: 'page', page: 'week', href };
+  if (tool && tool.tool === 'outline') return { kind: 'guide', guideId: tool.guideId, classId: String(classId || ''), href };
+  if (tool) return { kind: 'tool', tool: tool.tool, guideId: tool.guideId, classId: String(classId || ''), href };
+  const path = href.split(/[?#]/)[0];
+  const folder = path.match(/^\/folder\/([^/]+)$/);
+  if (folder) return { kind: 'class', classId: decodeURIComponent(folder[1]), href };
+  if (PAGE_PATHS[path]) return { kind: 'page', page: PAGE_PATHS[path], href };
+  return null;
+}
+
+// Record lecture (TU2's open_record_lecture) has no link: it is the recorder itself.
+export const RECORD_DESTINATION = { kind: 'record' };
+
+// What the destination is called, for the log and the "Stopped" line.
+export function destinationLabel(destination) {
+  if (!destination) return '';
+  if (destination.kind === 'pane' || destination.kind === 'tool') return TOOL_NAMES[destination.tool] || 'the tool';
+  if (destination.kind === 'guide') return 'your guide';
+  if (destination.kind === 'class') return 'your class';
+  if (destination.kind === 'record') return 'Record lecture';
+  return PAGE_NAMES[destination.page] || 'the page';
+}
+
+// ---- Where the student is ----
+
+const one = value => (Array.isArray(value) ? value[0] : value);
+
+// The guide the current page is about (the same rule as lib/shellTools.mjs pageGuideId).
+function pageGuide(state) {
+  const query = state.query || {};
+  if (state.pathname === '/guide/[id]') return String(one(query.id) || '');
+  if (['/learn/[guideId]', '/quiz/[guideId]', '/nclex/[guideId]', '/practice/[guideId]', '/flashcards/study'].includes(state.pathname)) return String(one(query.guideId) || '');
+  return '';
+}
+
+const TOOL_ROUTES = { learn: '/learn/[guideId]', quiz: '/quiz/[guideId]', practice: '/practice/[guideId]', flashcards: '/flashcards/study' };
+
+// Already there: the page (or the open pane) is the destination.
+export function alreadyThere(destination, state) {
+  if (!destination) return false;
+  const guide = pageGuide(state);
+  switch (destination.kind) {
+    case 'pane': return Boolean(state.pane && state.pane.tool === destination.tool && String(state.pane.guideId || '') === destination.guideId);
+    case 'tool': return state.pathname === TOOL_ROUTES[destination.tool] && guide === destination.guideId;
+    case 'guide': return state.pathname === '/guide/[id]' && guide === destination.guideId;
+    case 'class': return state.pathname === '/folder/[id]' && String(one(state.query?.id) || '') === destination.classId;
+    case 'page': return state.pathname === '/' + destination.page;
+    default: return false;
+  }
+}
+
+// ---- The table ----
+
+const step = (target, text, extra = {}) => ({ target, caption: caption(text), ...extra });
+
+// Where the shell, legacy navigation and phone open their top-level places.
+function placeSteps(page, layout) {
+  if (layout === 'shell') {
+    if (['library', 'calendar', 'progress', 'week'].includes(page)) return [step('rail.' + page, 'Opening ' + PAGE_NAMES[page])];
+    if (['dashboard', 'assistant'].includes(page)) return [step('rail.more', 'Opening More tools'), step('rail.' + page, 'Opening ' + PAGE_NAMES[page])];
+    return null;
+  }
+  const bar = layout === 'phone' ? 'tabbar.' : 'nav.';
+  // Phones have Dashboard, Library, Calendar and Assistant in the tab bar; the wide legacy nav has Progress too.
+  const there = layout === 'phone' ? ['dashboard', 'library', 'calendar', 'assistant'] : ['dashboard', 'library', 'calendar', 'progress', 'assistant'];
+  if (there.includes(page)) return [step(bar + page, 'Opening ' + PAGE_NAMES[page])];
+  if (page === 'week') return [step(bar + 'calendar', 'Opening Calendar'), step('calendar.week', 'Opening Plan my week')];
+  return null;
+}
+
+// To a guide's page (its Outline): through its class when the class is one click away, else through Library.
+function guideSteps(destination, state) {
+  const { guideId, classId } = destination;
+  const layout = state.layout;
+  const onClass = classId && state.pathname === '/folder/[id]' && String(one(state.query?.id) || '') === classId;
+  if (layout === 'shell' && classId && (onClass || (state.sidebarClassIds || []).includes(classId))) {
+    return [
+      ...(onClass ? [] : [step('sidebar.class:' + classId, 'Opening your class')]),
+      step('class.tab.guides', 'Opening Guides'),
+      step('guide.row:' + guideId, 'Opening your guide'),
+    ];
+  }
+  const library = placeSteps('library', layout) || [];
+  return [...(state.pathname === '/library' ? [] : library), step(`library.row:guide:${guideId}`, 'Opening your guide')];
+}
+
+// resolvePath(destination, state) -> { steps: [{ target, caption, turn? }], direct: bool, reason }
+// state: { pathname, query, layout: 'shell' | 'legacy' | 'phone', sidebarClassIds, folded, pane: { tool, guideId } | null }
+// `direct` (no steps): open it as today, without the cursor (already there, or no path through the UI yet).
+// A folded sidebar keeps its class dots and the rail (styles/system.css), so a fold changes no row here; an open
+// pane is a pane destination's starting point (its card is in the chat whatever the pane shows).
+export function resolvePath(destination, state = {}) {
+  const none = reason => ({ steps: [], direct: true, reason });
+  if (!destination) return none('no destination');
+  if (destination.kind !== 'record' && alreadyThere(destination, state)) return none('already there');
+  const layout = state.layout || 'shell';
+  const ctx = { ...state, layout };
+  switch (destination.kind) {
+    case 'pane': {
+      // The reply's own tool card in the chat opens exactly this tool on exactly this set (components/ToolPane.js).
+      const key = `${destination.tool}:${destination.guideId || ''}`;
+      return { steps: [step('pane.card:' + key, 'Opening ' + (TOOL_NAMES[destination.tool] || 'the tool'))], direct: false };
+    }
+    case 'tool': {
+      if (!GUIDE_TOOLS.includes(destination.tool) || !destination.guideId) return none('unknown tool');
+      const last = step('guide.tab.' + destination.tool, 'Opening ' + TOOL_NAMES[destination.tool]);
+      const guide = pageGuide(ctx);
+      // On the guide's own page: its tab. On another tool of the same guide (shell): the rail opens this tool on it.
+      if (ctx.pathname === '/guide/[id]' && guide === destination.guideId) return { steps: [last], direct: false };
+      if (layout === 'shell' && guide === destination.guideId) return { steps: [step('rail.' + destination.tool, 'Opening ' + TOOL_NAMES[destination.tool])], direct: false };
+      return { steps: [...guideSteps(destination, ctx), last], direct: false };
+    }
+    case 'guide':
+      return destination.guideId ? { steps: guideSteps(destination, ctx), direct: false } : none('no guide');
+    case 'class': {
+      const id = destination.classId;
+      if (layout === 'shell' && (ctx.sidebarClassIds || []).includes(id)) return { steps: [step('sidebar.class:' + id, 'Opening your class')], direct: false };
+      const library = ctx.pathname === '/library' ? [] : placeSteps('library', layout) || [];
+      return { steps: [...library, step('library.class:' + id, 'Opening your class')], direct: false };
+    }
+    case 'page': {
+      const steps = placeSteps(destination.page, layout);
+      return steps ? { steps, direct: false } : none('no path to ' + destination.page);
+    }
+    case 'record': {
+      const start = step('record.start', 'Starting the recording', { turn: ['wait.record.consent.check', 'wait.record.consent', 'wait.record.mic', 'wait.upgrade.record'] });
+      if (layout === 'shell') return { steps: [step('rail.more', 'Opening More tools'), step('rail.record', 'Opening Record lecture'), start], direct: false };
+      const open = layout === 'phone' ? 'tabbar.new' : 'nav.new';
+      return { steps: [step(open, 'Opening New'), step('newsheet.mode:record', 'Opening Record lecture'), start], direct: false };
+    }
+    default:
+      return none('unknown destination');
+  }
+}
+
+// Has the walk arrived? The same test as alreadyThere, with the pane read from the page.
+export const arrived = alreadyThere;

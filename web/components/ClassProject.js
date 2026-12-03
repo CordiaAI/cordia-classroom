@@ -767,7 +767,7 @@ export default function ClassProject() {
           ? <span className="cls-row-ring"><ProgressRing value={exam.percent / 100} size={36} stroke={3.5} label={false} title={`${exam.percent}% ready for the next exam`} /></span>
           : <span className="cls-tile"><FileText {...ICON} /></span>}
         {renamingRow?.kind === 'guide' && renamingRow.id === guide.id ? renameField('Guide title') : (
-          <Link href={'/guide/' + guide.id} className="cls-row-main">
+          <Link href={'/guide/' + guide.id} className="cls-row-main" data-agent-target={'guide.row:' + guide.id}>
             <span className="cls-row-title">{guide.title || 'Untitled guide'}</span>
             <span className="c-meta c-truncate">{guideMeta(guide, tally)}</span>
           </Link>
@@ -982,7 +982,7 @@ export default function ClassProject() {
           <section className="cls-main" aria-label="Class material">
             <SegmentedControl kind="tabs" label="Class sections" className="cls-tabs" scroller>
               {classTabs(Boolean(course)).map(item => (
-                <button key={item.key} id={'cls-tab-' + item.key} type="button" role="tab" aria-selected={tab === item.key} aria-controls="cls-panel" className={tab === item.key ? 'is-active' : ''} onClick={() => setTab(item.key)}>
+                <button key={item.key} id={'cls-tab-' + item.key} type="button" role="tab" aria-selected={tab === item.key} aria-controls="cls-panel" className={tab === item.key ? 'is-active' : ''} data-agent-target={'class.tab.' + item.key} onClick={() => setTab(item.key)}>
                   {item.label}{item.key === 'guides' && <span className="cls-count">{guides.length + others.length}</span>}
                 </button>
               ))}
