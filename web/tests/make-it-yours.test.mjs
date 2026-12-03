@@ -161,9 +161,9 @@ test('the Undo toast never moves the sheet: no room that appears with it, a toke
   assert.doesNotMatch(sheet, /miy-toast-room|toast-room|:has\(\.miy-toast\)|78px|className="c-toast/);
   assert.match(sheet, /max-height: calc\(100dvh - 32px\);/);
   assert.match(sheet, /onReset\(previous, resetRef\.current\)/);
-  assert.match(sheet, /toasts\.undo\(\{\s*title: 'Your look', verb: 'reset', text: 'Back to Cordia', ms: UNDO_MS,/);
+  assert.match(sheet, /toasts\.undo\(\{\s*title: 'Your look', verb: 'reset', text: 'Your look reset to Cordia’s default', ms: UNDO_MS,/);
   assert.match(sheet, /toastRef\.current = document\.querySelector\('\.c-toast-host'\);/);
-  assert.match(await source('components/ToastHost.js'), /const OBSTACLES = '\.c-tabbar, form\.composer, \.c-tutor-bubble, \.miy-foot, \.c-menu\.is-floating';/);
+  assert.match(await source('components/ToastHost.js'), /export const OBSTACLES = '\.c-tabbar, form\.composer, \.c-tutor-bubble, \.miy-foot, \.chat-home-note, \[data-toast-clear\]';/);
   assert.match(sheet, /\.miy-foot \{ box-sizing: border-box; min-height: calc\(var\(--miy-foot-h\) \+ env\(safe-area-inset-bottom\)\);/);
   assert.match(tokens, /--toast-h: 62px; --toast-bottom: 24px; --toast-gap: 16px;/);
   assert.match(system, /\.c-toast \{\n  position: fixed; left: 50%; bottom: var\(--toast-bottom\);[^}]*min-height: var\(--toast-h\);/);

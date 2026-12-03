@@ -358,8 +358,9 @@ test('the Undo rule: a failure message stacks above Undo, and Undo shows for its
         const stack = toastStack({ problem, toast, undoPending });
         assert.equal(stack.some(item => item.kind === 'undo'), undoPending, 'Undo shows exactly while its window is open');
         if (undoPending) assert.equal(stack.at(-1).kind, 'undo', 'and sits last, so a message appears above it and never moves it');
-        assert.ok(stack.length <= 2, 'without a became-final line: at most a message and Undo');
-        if (problem) assert.equal(stack[0].text, problem, 'a failure wins the one message slot over a plain confirmation');
+        assert.ok(stack.length <= 3, 'without a became-final line: at most a failure, a message and Undo');
+        if (problem) assert.equal(stack[0].text, problem, 'a failure sits on top');
+        if (toast) assert.ok(stack.some(item => item.text === toast), 'and never hides a plain message');
       }
     }
   }
@@ -529,7 +530,7 @@ test('Library: a failed move shows its message; a deleted row leaves the lists; 
   // Delete from a row: the host's Undo takes focus; it goes back to the row on Undo, else to the row after.
   assert.match(library, /remove\(\{ \.\.\.payload, row: key, next \}, \{\s*focusAfter: why => \(why === 'undone' \? rowFocus\(key\) : rowFocus\(next\)/);
   // A shared guide moved out of its class: the named Undo puts back the class and the share.
-  assert.match(library, /if \(result\.unsharedFrom\) \{\s*offerMoveUndo\(\{ id: item\.id, title: item\.title, from, className, unsharedFrom: result\.unsharedFrom,/);
+  assert.match(library, /if \(result\.unsharedFrom\) \{\s*const key = 'guide:' \+ item\.id;\s*offerMoveUndo\(\{ id: item\.id, title: item\.title, from, className, unsharedFrom: result\.unsharedFrom,\s*focusAfter: \(\) => rowFocus\(key\),/);
   assert.doesNotMatch(library, /onSelect: \(\) => remove\(/, 'every row delete goes through deleteRow');
   assert.doesNotMatch(library, /className="c-toast"/, 'Library draws no toast of its own, so nothing can sit where Undo is');
   assert.doesNotMatch(library, /apiFetch\('\/guides\/' \+ item\.id \+ '\/move'/);
@@ -577,7 +578,7 @@ test('the delete and move requests report failures (reportFailure) and their sta
   const wiring = read('lib/guideActions.js');
   assert.match(wiring, /apiFetch\(path, \{ \.\.\.options, reportFailure: true, withStatus: true \}\)/);
   assert.match(wiring, /guidesChanged\(\);/);
-  assert.match(read('lib/undoDelete.js'), /send: item => sendDeleteFrom\(item\.source\)\(item\),/);
+  assert.match(read('lib/undoDelete.js'), /const result = await sendDeleteFrom\(item\.source\)\(item\);\s*if \(result\?\.ok \|\| result\?\.partial\) committed\.add\(item\.id\);/);
 });
 
 test('every Undo names its item, and the line for what a newer action made final names it too', () => {
@@ -594,12 +595,12 @@ test('every Undo names its item, and the line for what a newer action made final
   assert.ok(SETTLED_MS >= 4000);
   assert.equal(settledMs('One deleted'), SETTLED_MS);
   assert.equal(settledMs('x'.repeat(60)), 6000);
-  // In the stack it sits above the Undo and outranks a plain confirmation.
+  // In the stack it sits above a plain message and the Undo, and hides neither ("Moved back…" stays readable).
   const kinds = stack => stack.map(item => [item.kind, item.text]);
-  assert.deepEqual(kinds(toastStack({ settled: 'One deleted', toast: 'Moved to FILM 201', undoPending: true, undoText: 'Two deleted' })), [['note', 'One deleted'], ['undo', 'Two deleted']]);
+  assert.deepEqual(kinds(toastStack({ settled: 'One deleted', toast: 'Moved back. Shared with MGT 300 again.', undoPending: true, undoText: 'Two deleted' })), [['note', 'One deleted'], ['note', 'Moved back. Shared with MGT 300 again.'], ['undo', 'Two deleted']]);
   // A failure never hides it: failure, then the line, then the Undo, all at once.
   assert.deepEqual(kinds(toastStack({ problem: 'It failed.', settled: 'One deleted', undoPending: true, undoText: 'Two deleted' })), [['problem', 'It failed.'], ['note', 'One deleted'], ['undo', 'Two deleted']]);
   assert.deepEqual(kinds(toastStack({ problem: 'It failed.', settled: 'One deleted' })), [['problem', 'It failed.'], ['note', 'One deleted']]);
-  // A plain confirmation still gives way to a failure.
-  assert.deepEqual(kinds(toastStack({ problem: 'It failed.', toast: 'Moved to FILM 201', undoPending: true, undoText: 'Two deleted' })), [['problem', 'It failed.'], ['undo', 'Two deleted']]);
+  // All four at once: failure, line, message, Undo.
+  assert.deepEqual(kinds(toastStack({ problem: 'It failed.', settled: 'One deleted', toast: 'Moved to FILM 201', undoPending: true, undoText: 'Two deleted' })), [['problem', 'It failed.'], ['note', 'One deleted'], ['note', 'Moved to FILM 201'], ['undo', 'Two deleted']]);
 });

@@ -134,7 +134,9 @@ export default function ClassPageLegacy() {
     if (!result.ok) { toasts.problem(result.message); if (result.reload) loadData(); return; }
     setItems(current => current.filter(row => row.id !== item.id));
     // A shared guide that left its class went private: the named Undo puts back the class and the same share.
-    if (result.unsharedFrom) offerMoveUndo({ id: item.id, title: item.title || 'Untitled guide', from: id, className, unsharedFrom: result.unsharedFrom, onBack: back => { if (back.ok) loadData(); } });
+    // When it leaves with focus on it, focus goes to the page's list (the moved row is no longer here).
+    if (result.unsharedFrom) offerMoveUndo({ id: item.id, title: item.title || 'Untitled guide', from: id, className, unsharedFrom: result.unsharedFrom, onBack: back => { if (back.ok) loadData(); },
+      focusAfter: () => document.querySelector('.cls-page [aria-haspopup="menu"], .cls-page a[href^="/guide/"]') });
     else toasts.say(result.message);
   }
 

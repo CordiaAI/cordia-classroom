@@ -5,8 +5,8 @@
 // The rules (T7's, kept exactly, and made app-wide):
 // - One live Undo. A newer Undo, from any page, makes the older one final (its onFinal runs: a waiting delete is
 //   sent) and the "became final" line names it ("Related rates deleted") for at least SETTLED_MS.
-// - The stack is [problem?, became-final line or plain message?, Undo?] from the top (toastStack): a message never
-//   takes Undo's place, and a failure, the line and the Undo show together.
+// - The stack is [problem?, became-final line?, message?, Undo?] from the top (toastStack): nothing takes Undo's
+//   place and nothing hides anything else: a failure, the line, a message and the Undo show together.
 // - An Undo stays at least UNDO_MIN_MS, and only its own window, its own button, or its owner withdrawing it
 //   removes it. Nothing a page does on leaving touches it, so it survives navigation.
 import { UNDO_MIN_MS, settledLine, settledMs, toastMs, toastStack, undoLine } from './guideActions.mjs';
@@ -32,7 +32,7 @@ export function createToastHost({ setTimer = setTimeout, clearTimer = clearTimeo
     const items = texts.map(item => {
       if (item.kind === 'problem') return { ...item, id: problem.id, className: problem.className || '' };
       if (item.kind === 'undo') return { ...item, id: undo.id, className: undo.className || '', shortcut: Boolean(undo.shortcut) };
-      return line ? { ...item, id: `settled-${settledId}`, settled: true } : { ...item, id: note.id, className: note.className || '' };
+      return item.settled ? { ...item, id: `settled-${settledId}` } : { ...item, id: note.id, className: note.className || '' };
     });
     return { items, undo: undo ? { id: undo.id, text: undo.text, focus: Boolean(undo.focus), hold: Boolean(undo.hold), shortcut: Boolean(undo.shortcut), className: undo.className || '' } : null };
   }
@@ -45,8 +45,9 @@ export function createToastHost({ setTimer = setTimeout, clearTimer = clearTimeo
   }
 
   function settle(title, verb = 'deleted') {
+    // One line while it shows (it grows: "One and Two deleted"), so it keeps its place and its id.
+    if (!settled.length) settledId += 1;
     settled = [...settled, { title, verb }];
-    settledId += 1;
     // The line stays SETTLED_MS from its last entry (longer when it is long to read).
     timed('settled', settledMs(settledLine(settled)), () => { settled = []; publish(); });
     publish();

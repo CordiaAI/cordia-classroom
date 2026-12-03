@@ -15,12 +15,20 @@ const NONE = { pending: null, hidden: new Set() };
 // says why it is back (and onFailed(item, message) lets that page read its lists again).
 // An item: { id, title, path?, also? } (path defaults to the guide; also: more paths deleted with it).
 const pages = new Map(); // source -> the mounted page's callbacks
+// What the server took stays hidden for the session, on every page: a page mounted after the delete (the student
+// went from Library to the class page) may have read its list before the delete went, and must not show the item
+// again for a moment when it commits (F3 r4).
+const committed = new Set();
 let queue = null;
 function theQueue() {
   if (queue) return queue;
   const subscribers = new Set();
   const made = createUndoQueue({
-    send: item => sendDeleteFrom(item.source)(item),
+    send: async item => {
+      const result = await sendDeleteFrom(item.source)(item);
+      if (result?.ok || result?.partial) committed.add(item.id);
+      return result;
+    },
     delay: UNDO_MS,
     // The host owns the window (lib/toastHost.mjs): it sends the item (flush) when its Undo leaves.
     setTimer: () => 0,
@@ -29,7 +37,15 @@ function theQueue() {
     onDeleted: item => pages.get(item.source)?.current.onDeleted?.(item),
     onFailed: (item, message) => { toasts.problem(message); pages.get(item.source)?.current.onFailed?.(item, message); },
   });
-  queue = { ...made, subscribe: listener => { subscribers.add(listener); return () => subscribers.delete(listener); } };
+  // The queue's own hidden set (waiting and sending) plus what was committed, as one stable snapshot.
+  let seen = null;
+  let merged = NONE;
+  const snapshot = () => {
+    const own = made.snapshot();
+    if (own !== seen) { seen = own; merged = { ...own, hidden: new Set([...own.hidden, ...committed]) }; }
+    return merged;
+  };
+  queue = { ...made, snapshot, subscribe: listener => { subscribers.add(listener); return () => subscribers.delete(listener); } };
   if (typeof window !== 'undefined') {
     // The tab is closing with a delete waiting: it is sent now (keepalive), as it would have been.
     window.addEventListener('pagehide', () => {

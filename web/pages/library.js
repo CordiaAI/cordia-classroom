@@ -325,7 +325,9 @@ export default function LibraryPage() {
       setGuides(current => current.map(guide => (guide.id === item.id ? { ...guide, folder_id: folderId } : guide)));
       // A shared guide that left its class went private: the named Undo puts back the class and the same share.
       if (result.unsharedFrom) {
+        const key = 'guide:' + item.id;
         offerMoveUndo({ id: item.id, title: item.title, from, className, unsharedFrom: result.unsharedFrom,
+          focusAfter: () => rowFocus(key),
           onBack: back => { if (back.ok) { local.current.moved(item.id, back.folderId); setGuides(current => current.map(guide => (guide.id === item.id ? { ...guide, folder_id: back.folderId } : guide))); } } });
         return;
       }

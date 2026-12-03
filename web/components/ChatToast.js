@@ -15,7 +15,7 @@ export function focusChatRow(id) {
 }
 const chatsWayIn = () => [document.querySelector('.c-side-chats-icon'), document.querySelector('.c-side-new')].find(element => element && element.offsetParent !== null) || null;
 
-// The saved-chats toast (lib/chats.js): "Chat deleted" with Undo for 6 seconds, or one plain line (a rename the
+// The saved-chats toast (lib/chats.js): "<chat title> deleted" with Undo for 6 seconds, or one plain line (a rename the
 // server refused, a chat that can't come back) for 5. It draws nothing itself: it hands the store's toast to the
 // app's one toast host (lib/toasts.js, components/ToastHost.js), so it shares the one live Undo with every page
 // and can never cover a page's toast or be covered by one. Mounted once, by the sidebar. As before: the time stops
@@ -39,7 +39,7 @@ export default function ChatToast() {
       const storeId = toast.id;
       const chatId = toast.chatId;
       hosted.current.hostId = toasts.undo({
-        title: 'Chat', verb: 'deleted', text: toast.text, ms: UNDO_MS, hold: true, shortcut: true, className: 'c-chat-toast',
+        title: toast.title || 'Chat', verb: 'deleted', ms: UNDO_MS, hold: true, shortcut: true, className: 'c-chat-toast',
         onUndo: async () => { const result = await restoreChat(chatId); focusChatRow(result.ok ? chatId : ''); },
         // Its window ended, or a newer Undo anywhere made it final: the delete stands.
         onFinal: () => dismissChatToast(storeId),

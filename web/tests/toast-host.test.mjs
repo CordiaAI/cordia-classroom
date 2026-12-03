@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { MIN_LEFT_MS, UNDO_MS, createToastHost } from '../lib/toastHost.mjs';
-import { SETTLED_MS, UNDO_MIN_MS } from '../lib/guideActions.mjs';
+import { SETTLED_MS, UNDO_MIN_MS, toastMs } from '../lib/guideActions.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
@@ -55,18 +55,38 @@ test('a delete the server refused is not called final: the failure says why inst
   assert.deepEqual(lines(), [['problem', "That guide wasn't deleted: Classroom couldn't be reached. Try again."], ['undo', 'Two deleted']]);
 });
 
-test('a failure, the became-final line and the Undo show together, the Undo last; a plain message never takes its place', async () => {
+test('a failure, the became-final line, a message and the Undo show together, the Undo last; nothing hides anything', async () => {
   const { host, lines, advance } = rig();
   host.undo({ title: 'One', onFinal: () => Promise.resolve({ ok: true }) });
   host.undo({ title: 'Two' });
   await flush();
   host.problem('It failed.');
   host.say('Cover saved');
-  assert.deepEqual(lines(), [['problem', 'It failed.'], ['note', 'One deleted'], ['undo', 'Two deleted']]);
+  assert.deepEqual(lines(), [['problem', 'It failed.'], ['note', 'One deleted'], ['note', 'Cover saved'], ['undo', 'Two deleted']]);
   advance(SETTLED_MS);
-  // The line went; the failure (6s for a long one, 2.5s here) was gone first; the plain message shows again only
-  // while it is still within its own time.
+  // Each line goes on its own time; the Undo stays last.
   assert.equal(lines().at(-1)[0], 'undo');
+});
+
+// The reviewer's sequence (F3 r4, host-probe.mjs): two moves that made guides private, Undo pressed 0.8s after
+// the second. The line names the first; "Moved back…" shows beside it for its own full time.
+test('"Moved back" shows for its full time beside the became-final line, and a failure 0.5s into the line appears', async () => {
+  const { host, lines, advance } = rig();
+  host.undo({ title: 'A', verb: 'moved', text: 'A moved to FILM 201 Cinema. Now private.' });
+  advance(300);
+  const second = host.undo({ title: 'B', verb: 'moved', text: 'B moved to FILM 201 Cinema. Now private.' });
+  await flush();
+  assert.ok(lines().some(([kind, text]) => kind === 'note' && text === 'A moved'), 'the line names the first move');
+  advance(500);
+  host.problem("The outline wasn't written. Try again.");
+  assert.ok(lines().some(([kind, text]) => kind === 'problem' && /outline/.test(text)), 'the failure shows beside the line');
+  advance(300);
+  host.press(second);
+  const back = 'Moved back. Shared with MGT 300 again.';
+  host.say(back);
+  const shownFor = [];
+  for (let at = 0; at <= toastMs(back) - 100; at += 100) { if (lines().some(([, text]) => text === back)) shownFor.push(at); advance(100); }
+  assert.equal(shownFor.length, Math.floor((toastMs(back) - 100) / 100) + 1, '"Moved back" was hidden at some point: ' + JSON.stringify(shownFor));
 });
 
 test('an Undo stays its whole window (never under 5s), and only its window, its button or its owner remove it', () => {
@@ -115,7 +135,7 @@ test('the host is the only thing that draws a toast, mounted once in the app roo
   assert.equal((app.match(/<ToastHost \/>/g) || []).length, 2, 'the signed-in app and the public pages (one at a time)');
   const host = read('components/ToastHost.js');
   // One layer: nothing sits on top of it; placement is measured clear of the tab bar, a composer, the Tutor bubble.
-  assert.match(host, /const OBSTACLES = '\.c-tabbar, form\.composer, \.c-tutor-bubble, \.miy-foot, \.c-menu\.is-floating';/);
+  assert.match(host, /export const OBSTACLES = '\.c-tabbar, form\.composer, \.c-tutor-bubble, \.miy-foot, \.chat-home-note, \[data-toast-clear\]';/);
   assert.match(host, /data-agent-target="toast\.undo"/);
   assert.doesNotMatch(host, /data-agent-wait/);
   // Motion: a 260ms rise in, a shorter fade out, inert while leaving, none with reduced motion.

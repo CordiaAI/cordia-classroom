@@ -2,7 +2,7 @@ import { apiFetch } from './api';
 import { guidesChanged } from './chats';
 import { invalidateFolders } from './folders';
 import * as actions from './guideActions.mjs';
-import { toasts } from './toasts';
+import { fromKeyboard, toasts } from './toasts';
 
 export { CAUSES, NO_CLASS, SETTLED_MS, SUBJECTS, UNDO_MIN_MS, createLocalChanges, createUndoQueue, deleteItem, failureMessage, moveAndReport, movedMessage, movedUndoText, pathsOf, settledLine, settledMs, toastMs, toastStack, undoLine } from './guideActions.mjs';
 
@@ -39,9 +39,11 @@ export async function moveGuide(id, folderId, { source } = {}) {
 // whatever page the student is on by then; onBack(result) lets the page that made it, if it is still open, show
 // where the guide is now. A newer Undo anywhere makes this one final, and the became-final line says "… moved".
 // The Tutor never offers this (its move is a text reply in chat).
+// A move made from the keyboard puts focus on the Undo (focus: fromKeyboard()); one made with the mouse leaves focus
+// alone. focusAfter(why): where focus goes when the Undo leaves with focus on it (the row, when it is still there).
 export function offerMoveUndo({ id, title, from, className, unsharedFrom, verb = 'moved to', onBack, focusAfter }) {
   return toasts.undo({
-    title, verb: 'moved', text: actions.movedUndoText(title, className, { verb }), focusAfter,
+    title, verb: 'moved', text: actions.movedUndoText(title, className, { verb }), focusAfter, focus: fromKeyboard(),
     onUndo: async () => {
       const result = await actions.undoMove(request, { id, from, unsharedFrom });
       if (result.ok) { announce({ ids: [id], folderId: result.folderId }); toasts.say(result.message); }

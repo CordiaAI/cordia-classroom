@@ -349,7 +349,7 @@ export default function ClassProject() {
     update(current => ({ folder: { ...current.folder, name: next } }));
     const result = await apiFetch('/folders/' + folder.id, { method: 'PATCH', body: JSON.stringify({ name: next }) });
     if (result?.folder) { invalidateFolders(); toasts.say('Renamed'); }
-    else { update(current => ({ folder: { ...current.folder, name: previous } })); toasts.say(apiErrorMessage(result?.detail, 'Could not rename this class.')); }
+    else { update(current => ({ folder: { ...current.folder, name: previous } })); toasts.problem(apiErrorMessage(result?.detail, 'Could not rename this class.')); }
   }
 
   function deleteClass() {
@@ -381,7 +381,7 @@ export default function ClassProject() {
     const before = data.shareDefault;
     update(() => ({ shareDefault: share }));
     const saved = await saveShareDefault(folder.class_id, share);
-    if (saved === null) { update(() => ({ shareDefault: before })); toasts.say('Sharing was not changed. Try again.'); return; }
+    if (saved === null) { update(() => ({ shareDefault: before })); toasts.problem('Sharing was not changed. Try again.'); return; }
     update(() => ({ shareDefault: saved }));
     toasts.say(saved ? `New guides here are shared with ${code}` : 'New guides here stay private');
   }
@@ -391,7 +391,8 @@ export default function ClassProject() {
     const status = await settleCanvasSync(await syncCanvas());
     setSyncing(false);
     if (status?.last_synced_at) update(() => ({ lastSynced: status.last_synced_at }));
-    toasts.say(status?.error ? apiErrorMessage(status.error, 'Canvas could not sync.') : 'Synced with Canvas');
+    if (status?.error) toasts.problem(apiErrorMessage(status.error, 'Canvas could not sync.'));
+    else toasts.say('Synced with Canvas');
   }
 
   // ---- Guides, notes and lectures (the same calls Library makes) ----

@@ -224,7 +224,7 @@ export default function GuidePage() {
       const result = await restoreMerged(backup.id);
       toasts.say(`${result.title} is back in your Library`);
     } catch (caught) {
-      toasts.say(caught.message);
+      toasts.problem(caught.message);
     }
   }
 
@@ -240,7 +240,8 @@ export default function GuidePage() {
 
   // The outline was written again: a named Undo in the host puts the one before it back (it was `before`).
   function offerOutlineUndo(guideId, title, before, verb) {
-    toasts.undo({ title: 'Outline', verb, ms: 8000, onUndo: () => undoRegenerate(guideId, title, before) });
+    // The Undo names the guide too ("Supply chains outline regenerated"): every Undo names its item.
+    toasts.undo({ title: `${String(title || '').trim() || 'Untitled guide'} outline`, verb, ms: 8000, onUndo: () => undoRegenerate(guideId, title, before) });
   }
 
   // A guide without outline notes gets them written when it opens (once per visit); a loader shows
@@ -319,7 +320,7 @@ export default function GuidePage() {
       setGuide(current => (current && current.id === guideId ? { ...current, notes: data.notes } : current));
       setNotesVersion(value => value + 1);
       toasts.say('Slides added');
-    } else toasts.say("Couldn't read the slides from Canvas");
+    } else toasts.problem("Couldn't read the slides from Canvas");
   }
 
   async function loadGuide() {
@@ -372,7 +373,7 @@ export default function GuidePage() {
       toasts.say(`Exported to ${name}`);
       walkthroughEvent(where === 'docs' ? 'docs-exported' : 'notion-used');
       window.open(data.url, '_blank', 'noopener,noreferrer');
-    } else toasts.say(apiErrorMessage(data?.detail, `Couldn't export to ${name}.`) + (/connect/i.test(data?.detail || '') ? ` Connect ${name} in Settings › Connectors.` : ''));
+    } else toasts.problem(apiErrorMessage(data?.detail, `Couldn't export to ${name}.`) + (/connect/i.test(data?.detail || '') ? ` Connect ${name} in Settings › Connectors.` : ''));
   }
 
   // A copy in the student's Cordia folder in Google Drive; saving again replaces it.
@@ -383,16 +384,16 @@ export default function GuidePage() {
       body: JSON.stringify({ guide_id: id, kind: 'guide', title: guide.title, content: guideMarkdown(guide) }),
     });
     if (data?.file_id) toasts.say(`Saved to Drive: Cordia / ${data.name}`);
-    else toasts.say(apiErrorMessage(data?.detail, "Couldn't save to Drive.") + (/connect/i.test(data?.detail || '') ? ' Connect Google Drive in Settings › Connectors.' : ''));
+    else toasts.problem(apiErrorMessage(data?.detail, "Couldn't save to Drive.") + (/connect/i.test(data?.detail || '') ? ' Connect Google Drive in Settings › Connectors.' : ''));
   }
 
   // Wrong choices that turned out to be another question's answer are replaced; the rest stay.
   async function refreshChoices() {
     toasts.say('Checking answer choices…');
     const data = await apiFetch('/quiz/' + id + '/refresh-choices', { method: 'POST', timeoutMs: 60000 });
-    if (typeof data?.changed !== 'number') toasts.say(apiErrorMessage(data?.detail, "Couldn't refresh the answer choices."));
+    if (typeof data?.changed !== 'number') toasts.problem(apiErrorMessage(data?.detail, "Couldn't refresh the answer choices."));
     else if (data.changed) toasts.say(data.changed === 1 ? 'Answer choices refreshed on 1 question' : `Answer choices refreshed on ${data.changed} questions`);
-    else if (data.flagged) toasts.say("Some choices need replacing, but new ones couldn't be written. Try again later.");
+    else if (data.flagged) toasts.problem("Some choices need replacing, but new ones couldn't be written. Try again later.");
     else toasts.say('Answer choices already check out');
   }
 
@@ -435,7 +436,7 @@ export default function GuidePage() {
       setCardDraft(null);
       toasts.say('Card added');
       walkthroughEvent('card-made');
-    } else toasts.say(apiErrorMessage(data?.detail, 'Card not saved.'));
+    } else toasts.problem(apiErrorMessage(data?.detail, 'Card not saved.'));
   }
 
   // Notes the student typed (or any outline) rewritten as a tidy outline; their words are the source.
@@ -453,7 +454,8 @@ export default function GuidePage() {
       if (before.trim()) offerOutlineUndo(guide.id, guide.title, before, verb);
       else toasts.say(`Outline ${verb}`);
     }
-    else toasts.say(data?.reason === 'empty' ? 'Write a few more notes first' : "The outline wasn't written. Try again.");
+    else if (data?.reason === 'empty') toasts.say('Write a few more notes first');
+    else toasts.problem("The outline wasn't written. Try again.");
   }
 
   async function undoRegenerate(guideId, title, notes) {
@@ -476,7 +478,7 @@ export default function GuidePage() {
       return true;
     }
     if (auto) setStudySetError(made.error);
-    else toasts.say(made.error);
+    else toasts.problem(made.error);
     return false;
   }
 

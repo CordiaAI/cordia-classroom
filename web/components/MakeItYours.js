@@ -74,7 +74,7 @@ export default function MakeItYoursHost() {
   // Reset's named Undo, in the host: the host keeps it clear of the sheet's footer (Reset and Done), on every width.
   const showUndo = useCallback(previous => {
     toasts.undo({
-      title: 'Your look', verb: 'reset', text: 'Back to Cordia', ms: UNDO_MS,
+      title: 'Your look', verb: 'reset', text: 'Your look reset to Cordia’s default', ms: UNDO_MS,
       onUndo: () => { saveLook(previous); window.dispatchEvent(new CustomEvent('cordia:make-it-yours-restored')); },
     });
   }, []);

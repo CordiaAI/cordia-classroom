@@ -239,7 +239,8 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
 .c-menu hr { margin: 6px 8px; border: 0; border-top: 1px solid var(--line); }
 .c-menu-wrap { position: relative; }
 /* Menus from components/Menu.js render at the end of <body>, fixed under their button. */
-.c-menu.is-floating { position: fixed; z-index: 400; width: max-content; min-width: 220px; max-width: min(340px, calc(100vw - 16px)); max-height: min(420px, calc(100vh - 16px)); overflow-y: auto; }
+/* Above the toast layer: a menu the student opens is never under a toast (it keeps clear of the stack when it can). */
+.c-menu.is-floating { position: fixed; z-index: calc(var(--z-toast, 2200) + 10); width: max-content; min-width: 220px; max-width: min(340px, calc(100vw - 16px)); max-height: min(420px, calc(100vh - 16px)); overflow-y: auto; }
 .c-menu-text { display: grid; gap: 2px; min-width: 0; }
 .c-menu-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .c-menu [role='menuitem'].has-meta { height: auto; min-height: 52px; padding-top: 8px; padding-bottom: 8px; }

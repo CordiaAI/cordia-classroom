@@ -501,7 +501,9 @@ export function createChatStore({ request: send, identify = () => '', onTutorCha
       deleted.set(id, { chat: chat || before, index });
       if (open?.id === id) open = null;
       if (chat?.live || before?.live) onTutorChanged();
-      toast = { id: ++toastId, kind: 'deleted', chatId: id, text: 'Chat deleted' };
+      // The Undo names the chat ("Career portfolio outline deleted"), as every Undo names its item.
+      const title = String((chat || before)?.title || '').trim();
+      toast = { id: ++toastId, kind: 'deleted', chatId: id, title, text: title ? `${title} deleted` : 'Chat deleted' };
       emit();
       return { ok: true };
     }
