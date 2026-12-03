@@ -1306,15 +1306,80 @@ def _cased(claim: str) -> bool:
     return len(claim) <= CASED_WORD_CHARS and claim.casefold() in CASED_WORDS and claim != claim.lower()
 
 
-def _specific(claim: str, answer: str) -> bool:
-    """Jude, TU2 round 5: only a proper name, a number, a date or a quotation is a claim the line may show. A claim with
-    a digit, a capitalised word, a code name (n_items), or that the answer puts inside quotation marks is one; an all-lower-case phrase
-    ("blurred or yellow vision", "nausea", "calling time a thief") never is, whatever the check's model returned."""
-    plain = _plain(claim).strip("\"'")
-    if re.search(r"\d", plain) or re.search(r"[^\W_]_[^\W_]", plain) or \
-            any(word[:1].isupper() for word in re.findall(r"[^\W\d_][\w'-]*", plain)):
+# Review 5, M4: what makes a claim specific. Number words count as numbers ("two hundred fifty micrograms", "seventeen
+# eighty-nine"); "one" doesn't (it is mostly a pronoun).
+NUMBER_WORDS = re.compile(r"\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|"
+                          r"seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|"
+                          r"thousand|million|billion|trillion|dozen|half|quarter|percent|first|second|third|fourth|fifth|"
+                          r"tenth|hundredth|thousandth)\b", re.IGNORECASE)
+# "X said/wrote/argued that ...": an attributed quote, quotation marks or not.
+ATTRIBUTION = re.compile(r"\b(said|wrote|written by|argued|claimed|stated|declared|put it|famously|according to|quoted|"
+                         r"in the words of)\b", re.IGNORECASE)  # past forms: "a metaphor says ..." is no attribution
+# A capital that starts a sentence, line or bullet is the language's, not a name's. A word written that way still
+# counts when it is a name; these show it isn't: a common ending, or a common noun of the kind the check over-flags.
+_COMMON_ENDING = re.compile(r"(ing|ed|tion|sion|ness|ment|ity|ance|ence|ism|ous|ive|ful|less|able|ible|ly|ies|ache|ea|"
+                            r"emia|itis|osis|algia|cardia)$", re.IGNORECASE)
+COMMON_STARTS = frozenset("""
+pain fever rash cough chills fatigue weakness dizziness headache headaches nausea vomiting diarrhea constipation swelling
+bleeding bruising itching numbness tingling confusion seizures tremor tremors shock thirst hunger sweating palpitations
+edema jaundice anemia insomnia anxiety depression vision hearing breath blood heart lungs kidneys liver skin bones muscles
+water light heat energy time money power force mass gravity matter cells cell plants animals people students teachers
+memory love death life war peace music art poetry metaphor simile irony theme tone mood plot setting character
+contracts contract consideration negligence offer acceptance damages duty breach liability law courts court
+recursion loops arrays lists trees graphs sorting search functions objects classes variables
+""".split())
+_START = re.compile(r"(^|[\n\r]|[.!?][\"')\]]*\s|^\s*(?:[-*•+]|\d+[.)])\s|[\n\r]\s*(?:[-*•+]|\d+[.)])\s)\s*$")
+
+
+def _starts_only(word: str, answer: str) -> tuple:
+    """(every capitalised use of the word in the answer opens a sentence, line or bullet; one of them is a line or
+    bullet start)."""
+    text = EMPHASIS.sub("", str(answer or ""))
+    places = [m.start() for m in re.finditer(rf"(?<![\w'-]){re.escape(word)}(?![\w'-])", text)]
+    if not places:
+        return False, False
+    starts, lines = True, False
+    for at in places:
+        before = text[:at]
+        if not _START.search(before):
+            starts = False
+        elif re.search(r"[\n\r]\s*(?:[-*•+]|\d+[.)])?\s*$|^\s*(?:[-*•+]|\d+[.)])\s*$", before):  # not the answer's own start
+            lines = True
+    return starts, lines
+
+
+def _named(word: str, first: bool, answer: str) -> bool:
+    """A capitalised word of a claim that is a name: anywhere but first in the claim, or first but written with its
+    capital mid-sentence in the answer, or opening a sentence (not a line or bullet) and not a common word."""
+    if not first:
         return True
-    return bool(re.search(r'"[^"]*' + re.escape(plain) + r'[^"]*"', _plain(answer), re.IGNORECASE))
+    starts, lines = _starts_only(word, answer)
+    if not starts:
+        return True
+    if lines:
+        return False
+    return not (word.casefold() in COMMON_STARTS or _COMMON_ENDING.search(word))
+
+
+def _specific(claim: str, answer: str) -> bool:
+    """Jude, TU2 round 5 (review 5, M4): only a proper name, a number, a date or an attributed quotation is a claim the
+    line may show. Specific: a digit or a number word; a code name (n_items); a capitalised word that is a name
+    (_named: a capital that only opens a sentence, line or bullet doesn't count); a phrase the answer quotes or
+    attributes ("X said/wrote that ..."). Common nouns, symptom lists and illustrative examples ("Nausea", "- Blurred or
+    yellow vision", "Calling time a thief") never are, whatever the check's model returned."""
+    plain = _plain(claim).strip("\"'")
+    if re.search(r"\d", plain) or re.search(r"[^\W_]_[^\W_]", plain) or NUMBER_WORDS.search(plain):
+        return True
+    words = re.findall(r"[^\W\d_][\w'-]*", plain)
+    if any(word[:1].isupper() and _named(word, n == 0, answer) for n, word in enumerate(words)):
+        return True
+    said = _plain(answer)
+    if re.search(r'"[^"]*' + re.escape(plain) + r'[^"]*"', said, re.IGNORECASE):
+        return True
+    for sentence in re.split(r"(?<=[.!?;])\s+|[\n\r]+", EMPHASIS.sub("", str(answer or ""))):
+        if plain.casefold() in " ".join(sentence.split()).casefold() and ATTRIBUTION.search(sentence):
+            return True
+    return False
 
 
 def kept_claims(claims, answer: str, question: str = "") -> list[str]:

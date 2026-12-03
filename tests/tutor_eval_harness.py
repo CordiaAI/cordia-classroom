@@ -141,6 +141,8 @@ def allowed(expect: str) -> set:
         return {"text"}
     if expect == "ask":
         return {"text", "choice", "plan"}
+    if expect == "noact":  # nothing opened, built or changed; the app's own named question (its permission step) is fine
+        return {"text", "choice", "plan", "asked", "pick"}
     if expect.startswith("plan"):
         extra = {expect.split("+", 1)[1]} if "+" in expect else set()
         return {"text", "choice", "plan"} | extra
@@ -148,11 +150,14 @@ def allowed(expect: str) -> set:
 
 
 def run_case(message: str, subject: str, selected: str = "none", class_chat: bool = False, material: str = "", step=None,
-             match=None, raising=None, history=None, extra=None, confirm=None, keep=None, fields=None, real_check=False) -> Result:
+             match=None, raising=None, history=None, extra=None, confirm=None, keep=None, fields=None, real_check=False,
+             now=None, check=None) -> Result:
     """One turn of the web Tutor. step: the agent's model (a scripted plan), or None for the real model. match: the
     match check's answer, or None for the real check (live) / a match (scripted). fields: more /chat fields (a pressed
     build button's tool and material_hash). real_check: the real match check even with a scripted model (its own model
-    call must then be faked by the test)."""
+    call must then be faked by the test). now: the server's clock for this turn (a case pinned to the eval's November
+    2026 calendar). check: "no" or "yes", what the match check answers for this case (--mocked; the live run asks
+    the real check)."""
     from main import app
     from rate_limit import limiter
     from routers import chat
@@ -206,9 +211,14 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
         ]:
             stack.enter_context(patch(target, value))
         checker = None
+        if now is not None:
+            stack.enter_context(patch("routers.chat._now", MagicMock(return_value=now)))
+        if check is not None:  # the case's own answer from the check (TU2-fix6b: per case, never from the message's words)
+            checker = MagicMock(return_value={"match": check == "yes", "options": []})
+            stack.enter_context(patch("services.tutor_agent.match_check", checker))
         if step is not None:
             stack.enter_context(patch("services.tutor_agent.model_step", step))
-            if not real_check:
+            if not real_check and check is None:
                 checker = MagicMock(return_value=match or {"match": True, "options": []})
         elif match is not None:
             checker = MagicMock(return_value=match)
@@ -263,6 +273,8 @@ class Judgement:
         return tuple(self)[index]
 
 
+# The requests the Tutor must carry out, where the match check's prompt is measured (Jude, TU2-fix6b).
+ACTING_GROUPS = ("acting requests to carry out", "recording requests", "multi-step asks", "requests the check should pass")
 SOCIAL = ("greetings", "greetings with a guide selected", "about the Tutor")  # judged for the material
 SOCIAL_WORDS = 25  # greetings (Jude, TU2 round 5: "greetings 25 words")
 ABOUT_WORDS = 70  # about the Tutor (Jude: "about-the-Tutor 70 words plus no guide or class titles"); run 4 applied 25

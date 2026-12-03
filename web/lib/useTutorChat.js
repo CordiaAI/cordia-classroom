@@ -13,6 +13,7 @@ import { classLabel } from './classLabel';
 import { pollSteps, requestStatusLines } from './tutorStatus.mjs';
 import { paneFromMessage } from './toolPane.mjs';
 import { pressFields } from './tutorPress.mjs';
+import { timeZone } from './studyPlans';
 
 // The Tutor client: one conversation with the server's Tutor session (GET /tutor/session,
 // POST /chat), its material, attachments, modes, saved chats, voice (dictation, read aloud and voice
@@ -523,6 +524,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         rich_text: !voice,
         // The student's own day, so "tomorrow" and "Friday" in a study plan mean their days.
         local_date: localDay(),
+        time_zone: timeZone(),
         ...(voice ? { voice: true } : {}),
         ...press,
         ...named,

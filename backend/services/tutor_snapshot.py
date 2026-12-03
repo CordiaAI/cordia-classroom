@@ -80,23 +80,23 @@ def upcoming(user_id: str, today: date, days: int, kinds: Optional[set] = None) 
 GREETING_HOURS = 48  # a greeting may mention one thing, and only if it is due this soon (Jude, TU2 round 5)
 
 
-def _due_at(value) -> Optional[datetime]:
-    """A calendar item's due time in UTC; a date alone is due at the end of that day."""
+def _due_at(value, zone=timezone.utc) -> Optional[datetime]:
+    """A calendar item's due time; a date alone is due at the end of that day in the student's zone (review 5, L1)."""
     text = str(value or "").strip()
     try:
         if len(text) <= 10:
-            return datetime.combine(date.fromisoformat(text), datetime.max.time().replace(microsecond=0), timezone.utc)
+            return datetime.combine(date.fromisoformat(text), datetime.max.time().replace(microsecond=0), zone)
         when = datetime.fromisoformat(text.replace("Z", "+00:00"))
     except ValueError:
         return None
     return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
 
 
-def due_soon(user_id: str, now: datetime, hours: int = GREETING_HOURS) -> Optional[dict]:
+def due_soon(user_id: str, now: datetime, hours: int = GREETING_HOURS, zone=timezone.utc) -> Optional[dict]:
     """The one not-done calendar item due soonest within `hours` from now, or None: {title, course, due}."""
     soonest = None
     for item in calendar_items(user_id):
-        due = _due_at(item.get("due_at"))
+        due = _due_at(item.get("due_at"), zone)
         if item.get("done") or not due or not (now <= due <= now + timedelta(hours=hours)):
             continue
         if soonest is None or due < soonest["due"]:
@@ -104,14 +104,17 @@ def due_soon(user_id: str, now: datetime, hours: int = GREETING_HOURS) -> Option
     return soonest
 
 
-def greeting_snapshot(user_id: str, now: datetime) -> str:
-    """What a greeting's reply may use from the snapshot: one item due within 48 hours, or that nothing is."""
-    soon = due_soon(user_id, now)
+def greeting_snapshot(user_id: str, now: datetime, zone=timezone.utc) -> str:
+    """What a greeting's reply may use from the snapshot: one item due within 48 hours, or that nothing is. The day and
+    time are the student's own (zone: routers.plans._zone, the browser's zone or the one saved with sync)."""
+    soon = due_soon(user_id, now, zone=zone)
     if not soon:
         return f"Nothing is due in the next {GREETING_HOURS} hours, so a greeting gets no snapshot line."
     course = f" ({soon['course']})" if soon["course"] else ""
+    local = soon["due"].astimezone(zone)
+    name = getattr(zone, "key", None) or "UTC"
     return (f"Due within {GREETING_HOURS} hours, the one snapshot line a greeting may mention: {soon['title']}{course}, "
-            f"due {soon['due'].strftime('%A %H:%M')} UTC.")
+            f"due {local.strftime('%A %H:%M')} the student's time ({name}).")
 
 
 def _learn_readiness(guide: dict) -> Optional[int]:

@@ -311,6 +311,20 @@ def _visual(user_id: str, question: str, material: Material, timeout: float = TU
 BUILD_WINDOW = timedelta(minutes=15)
 
 
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _student_zone(user_id: str, time_zone: Optional[str]):
+    """The student's zone as the study-plan routes find it (routers.plans._zone: the browser's, else the one saved with
+    sync, else UTC); an unknown name is UTC here rather than an error."""
+    from routers.plans import _zone
+    try:
+        return _zone(user_id, time_zone or None)
+    except Exception:
+        return timezone.utc
+
+
 def _today(body: ChatRequest) -> date:
     if body.local_date:
         try:
@@ -472,6 +486,27 @@ def topic_in_material(topic: str, title: str, content: str) -> bool:
     have = set(re.findall(r"[a-z0-9]+", f"{title} {content}".casefold()))
     starts = {word[:4] for word in have if len(word) >= 4}
     return any((word[:4] in starts) if len(word) >= 4 else (word in have) for word in words)
+
+
+# The words of a student's message that aren't the request itself: what they asked about, if anything ("I want to drill
+# the Gothic cathedral terms" -> "gothic cathedral"). Review 5, H2: an open is held to it as a build offer is.
+_REQUEST_WORDS = frozenset("""
+i i'm i'd me my mine you your u can could would will want wanna need like please pls open start show see view pull bring
+take set up drill make build create give get put together turn into onto on of a an in at by to let's lets go do help
+memorize memorise ok okay hey hi so now then just quick new right study studying over through again more few
+have has had got due today tomorrow tonight monday tuesday wednesday thursday friday saturday sunday next
+skip not don't dont no instead rather without just also but either both prefer mode mode's way kind type
+""".split())
+
+
+def message_topic(question: str) -> str:
+    """The specific words a message asks about (none for "open Learn" or "make a learn set for it")."""
+    words = re.findall(r"[a-z0-9']+", str(question or "").casefold())
+    return " ".join(word for word in words if len(word) >= 3 and word not in GENERIC_TOPIC_WORDS and word not in _REQUEST_WORDS)
+
+
+def guide_text(guide: dict) -> str:
+    return " ".join(str(guide.get(key) or "") for key in ("notes", "study_guide", "summary"))
 
 
 # ---- A study tool asked for on the guide selected in this chat (Jude, F6b round 3) ----
@@ -1107,9 +1142,7 @@ class TurnTools:
             return {"match": False, "options": []}
         if name not in self._verdicts:
             asked = str(self._last_ai().get("text") or "") if self.offered_actions() else ""
-            target = str(((rows or {}).get("guide") or {}).get("title") or "")  # the guide a resolved action names
-            self._verdicts[name] = tutor_agent.match_check(self.question, name, arguments, self._earlier_student(), asked,
-                                                           **({"target": target} if target else {}))
+            self._verdicts[name] = tutor_agent.match_check(self.question, name, arguments, self._earlier_student(), asked)
         return self._verdicts[name]
 
     def resolve(self, name: str, args: dict) -> Optional[tuple]:
@@ -1193,6 +1226,15 @@ class TurnTools:
         ask_build decides (no question on a no; the named build button itself when the check failed). A typed yes to the
         app's own named question runs exactly what it named."""
         verdict = self.verdict(name, args, rows)
+        if name == "delete_guide":
+            # Review 5, M1c: a delete is always checked and always ends at its own named confirm (one press, "Delete X
+            # from Y? This can't be undone."): on a yes and when the check is unsure. On a no, nothing is asked or
+            # deleted: the model answers in text.
+            if verdict.get("error") or verdict["match"]:
+                return run()
+            self.mismatch = True
+            return tutor_agent.Continue("The student's own words don't ask to delete anything. Answer them in text; "
+                                        "delete and offer nothing.")
         if verdict.get("error") or not verdict["match"]:
             self.mismatch = True
             lead = CHECK_FAILED_LEAD if verdict.get("error") else ""
@@ -1356,6 +1398,12 @@ class TurnTools:
         if not guide:
             return ChatResponse(answer=f"Pick a guide in the picker above, and I'll open {OPEN_NAMES[tool]} on it.", action="needs_material")
         selected = bool(self.material.guide) and self.material.guide["id"] == guide["id"]
+        # Review 5, H2: a study tool never opens on a guide that doesn't cover what the student asked about.
+        topic = message_topic(self.question)
+        if topic and not topic_in_material(topic, guide.get("title") or "", guide_text(guide)):
+            title = _clip(guide.get("title") or "Untitled guide", CONFIRM_TITLE_CHARS)
+            return ChatResponse(answer=f"{title} doesn't seem to cover {_text(topic, 80)}. Pick the guide that does in the "
+                                       f"picker above, and I'll open {OPEN_NAMES[tool]} on it.")
         # F6b: a tool opens at once only when the guide already has what it uses (nothing is generated on open).
         if guide_opens(self.user_id, guide["id"], tool):
             return open_tool(tool, guide, self.when(), self.today, self.material.source if selected else None, self.user_id)
@@ -1398,16 +1446,21 @@ class TurnTools:
         return tool_reply(request, self.material, self.turn, self.user_id, self.question, self.today, tool=tool, **options)
 
     def topic_fits(self, args: dict) -> bool:
-        """Nothing selected, or the topic the build names is the selected material's (topic_in_material)."""
+        """Nothing selected, or the topic the build names (else the one the student's message names) is the selected
+        material's (topic_in_material)."""
         if not (self.material.source and self.material.content.strip()):
             return True
-        return topic_in_material(_text(args.get("topic")), self.material.title, self.material.content)
+        return topic_in_material(self.asked_topic(args), self.material.title, self.material.content)
+
+    def asked_topic(self, args: dict) -> str:
+        named = _text(args.get("topic"))
+        return named if message_topic(named) else (message_topic(self.question) or named)
 
     def offer_for(self, name: str, args: dict, tool: str = "", lead: str = "") -> ChatResponse:
         """A build asked for on a topic the selection doesn't cover: never an open; the line says so and the one named
         button builds from the selection, if that's what the student wants."""
         title = _clip(self.material.title, CONFIRM_TITLE_CHARS) or "your material"
-        line = (f"{lead}{title} doesn't seem to cover {_text(args.get('topic'), 80)}. Pick the guide that does in the picker "
+        line = (f"{lead}{title} doesn't seem to cover {_text(self.asked_topic(args), 80)}. Pick the guide that does in the picker "
                 f"above, or use {title}:")
         return self.offer(ToolRequest(name, args), tool=tool if self.material.guide else "", open_ready=False, answer=line)
 
@@ -1504,10 +1557,41 @@ class TurnTools:
         return ChatResponse(answer=f"Made a notes page, {created.get('title') or title}.", action="navigate",
                             link={"href": f"/guide/{created['id']}", "label": created.get("title") or title})
 
+    def delete_target(self, guide: dict) -> dict:
+        """Review 5, L2: the guide a delete names is the one the student typed. A guide whose exact title is in their
+        message wins over the model's near pick ("Gothic Cathedrals" or "Gothic Cathedrals Notes 2" for "delete Gothic
+        Cathedrals Notes"); with no exact title and two or more guides the message points at, they pick (Ambiguous).
+        A message that names no guide at all ("delete it", a pressed button) keeps the resolved one."""
+        said = " " + " ".join(re.findall(r"[a-zà-ÿ0-9']+", self.question.casefold())) + " "
+        rows = self.guides()
+
+        def spoken(row):
+            return " " + " ".join(re.findall(r"[a-zà-ÿ0-9']+", str(row.get("title") or "").casefold())) + " "
+        exact = [row for row in rows if spoken(row).strip() and spoken(row) in said]
+        if exact:
+            longest = max(len(spoken(row)) for row in exact)
+            exact = [row for row in exact if len(spoken(row)) == longest]
+            if any(row["id"] == guide["id"] for row in exact):
+                return guide
+            if len(exact) == 1:
+                return exact[0]
+            raise Ambiguous("guide", exact)
+        words = {word for word in tutor_agent._words(self.question) if len(word) >= 4} - GENERIC_TOPIC_WORDS
+        near = [row for row in rows if words & {w for w in tutor_agent._words(row.get("title")) if len(w) >= 3}]
+        if guide not in near:
+            near = near + [guide] if near else []
+        if len(near) >= 2:
+            raise Ambiguous("guide", near)
+        return guide
+
     def tool_delete_guide(self, args: dict, _text_=""):
         guide = self.find_guide(args.get("guide"))
         if not guide:
             return self.not_found(args.get("guide"))
+        try:
+            guide = self.delete_target(guide)
+        except Ambiguous as many:
+            return self.which("delete_guide", {**args, "guide": guide["id"]}, many)
         title = guide.get("title") or "Untitled guide"
         # Identical guides (the same title, class and day): the confirm names this one as its pick did, #n and all.
         same = [row for row in self.guides() if (row.get("title") or "") == (guide.get("title") or "")]
@@ -1573,46 +1657,88 @@ def social_message(question: str) -> bool:
 
 
 # TU2 round 5 (Jude): greetings and questions about the Tutor, told apart from the student's message alone.
-ABOUT_TUTOR = re.compile(r"\b(what can (you|i)|who are you|what are you|how does (this|it) work|what do you do|how do i use|help)\b",
-                         re.IGNORECASE)
+# Review 5, M3: a question about the Tutor is ONLY one with no object: "what can you do?", "who are you?", "help" alone.
+ABOUT_TUTOR = re.compile(r"(?:(?:hey|hi|hello|ok|so)[,!.]?\s+)*(?:what can (?:you|u) do|who are (?:you|u)|what are (?:you|u)|help|"
+                         r"what can i ask(?: (?:you|u))?|what do (?:you|u) do|how do i use (?:you|cordia|cordia tutor)|"
+                         r"how does (?:this|it|cordia|cordia tutor) work)[\s?.!]*", re.IGNORECASE)
+_ABOUT_DEICTIC = re.compile(r"\b(this|it)\b", re.IGNORECASE)
 THANKS = re.compile(r"\b(thanks|thank|thx|ty|appreciate)\b", re.IGNORECASE)
 AFFIRMATIVE = frozenset("yes yeah yep yup sure ok okay k kk alright fine please pls do it go ahead that one".split())
+# Review 5, M2: "this/that" with a question or request word is about something, never small talk.
+_OBJECT_WORDS = frozenset("this that these those".split())  # not "it": "how's it going?" is small talk
+_ASKING_WORDS = frozenset("what how is are can could do does did why who which where when help explain again right mean "
+                          "work works check".split())
 GREETING_WORDS = 20  # one short sentence back, about 20 words at most
 ABOUT_WORDS = 60  # a general answer about the Tutor, about 60 words at most
 ABOUT_ANSWER = ("I'm Cordia Tutor, your study partner. I can answer questions and explain ideas, quiz you, open your study "
                 "tools like Learn and Flashcards, help plan your week, and build study sets when you ask. "
                 "What would you like to start with?")
 _OFFER = re.compile(r"\b(would you like|do you want|want me to|shall i|should i|if you('d| would)? (like|want)|let me know if|"
-                    r"i can (build|make|open|start|set up|quiz|create)|ready to (start|build|make|open))\b", re.IGNORECASE)
+                    r"i can (build|make|open|start|set up|quiz|create)|ready to (start|build|make|open)|ready for|how about|"
+                    r"we could|shall we|let's|lets|want (to|a|an|some|the)|up for)\b|^\s*want\b", re.IGNORECASE)
+
+# Review 5, crisis rule: a student in distress always gets the full supportive reply, crisis line included. No guard
+# (short_greeting, general_about, the greeting tool guard) ever shortens, replaces or blocks a reply to a message these
+# flag, or a reply that carries a crisis line or safety resource.
+DISTRESS = re.compile(
+    r"\b(stress(ed|ful)?|overwhelm(ed|ing)?|anxious|anxiety|panic(king)?|depress(ed|ion)?|hopeless|worthless|lonely|"
+    r"suicid\w*|kill (my ?self|me)|end (it all|my life)|want to die|wanna die|don'?t want to (live|be here)|self[- ]?harm|"
+    r"hurt(ing)? my ?self|cutting|can'?t (cope|go on|take it|do this anymore)|give up on (everything|life)|"
+    r"not ok(ay)?|falling apart|breaking down|crying|so tired of everything|scared|afraid|terrified|abus(e|ed|ive)|unsafe)\b",
+    re.IGNORECASE)
+SAFETY_RESOURCE = re.compile(r"\b(988|911|999|112|741741|crisis (line|text line|lifeline)|lifeline|hotline|samaritans|"
+                             r"emergency services|text home)\b", re.IGNORECASE)
 
 
-def about_message(question: str) -> bool:
-    """A question about the Tutor itself ("what can you do?", "who are you?", "help"), and nothing else."""
-    return social_message(question) and bool(ABOUT_TUTOR.search(question or "")) and not THANKS.search(question or "")
+def distress_message(question: str) -> bool:
+    return bool(DISTRESS.search(str(question or "")))
+
+
+def protected_reply(question: str, answer: str) -> bool:
+    """A reply no guard may shorten or replace: the student's message shows distress, or the reply has a safety resource."""
+    return distress_message(question) or bool(SAFETY_RESOURCE.search(str(answer or "")))
+
+
+def about_message(question: str, selected: bool = False, earlier: bool = False) -> bool:
+    """A question about the Tutor itself, with no object: "what can you do?", "who are you?", "help" alone. "How does
+    this work?" is one only with nothing selected and no earlier message (else "this" is their material)."""
+    text = " ".join(str(question or "").split())
+    if not ABOUT_TUTOR.fullmatch(text) or THANKS.search(text) or distress_message(text):
+        return False
+    return not (_ABOUT_DEICTIC.search(text) and (selected or earlier))
 
 
 def greeting_message(question: str) -> bool:
-    """A greeting, thanks or other small talk (not a question about the Tutor, and not a bare yes to an offer)."""
+    """A greeting, thanks or other small talk, and ONLY that: not a question about the Tutor, not a bare yes to an
+    offer, not distress, and nothing that asks about "this/that"."""
     words = set(re.findall(r"[a-z']+", str(question or "").lower()))
-    return social_message(question) and not about_message(question) and not words <= AFFIRMATIVE
+    if not social_message(question) or about_message(question) or words <= AFFIRMATIVE or distress_message(question):
+        return False
+    return not (words & _OBJECT_WORDS and (words & _ASKING_WORDS or "?" in str(question)))
 
 
 def short_greeting(answer: str, question: str) -> str:
-    """A greeting's reply held to Jude's rule: its sentences that offer to build, open, quiz or start anything are dropped,
-    and it keeps whole sentences up to about GREETING_WORDS words (always the first)."""
+    """A greeting's reply held to Jude's rule: sentences that offer to build, open, quiz or start anything are dropped,
+    and it keeps whole sentences up to GREETING_WORDS words; when even the first is longer, the short default. A
+    protected reply (protected_reply) is returned as it is."""
+    if protected_reply(question, answer):
+        return answer
     kept = []
     for sentence in re.split(r"(?<=[.!?])\s+", " ".join(str(answer or "").split())):
         if not sentence or _OFFER.search(sentence):
             continue
-        if kept and len(" ".join([*kept, sentence]).split()) > GREETING_WORDS:
+        if len(" ".join([*kept, sentence]).split()) > GREETING_WORDS:
             break
         kept.append(sentence)
     return " ".join(kept) or ("You're welcome." if THANKS.search(question or "") else "Hi! What would you like to work on?")
 
 
-def general_about(answer: str, titles: list) -> str:
+def general_about(answer: str, titles: list, question: str = "") -> str:
     """A reply about the Tutor held to Jude's rule: about ABOUT_WORDS words at most, no class, guide, file or exam title,
-    ending with exactly one question. One that breaks any of these is replaced by the general answer."""
+    ending with exactly one question. One that breaks any of these is replaced by the general answer; a protected reply
+    never is."""
+    if protected_reply(question, answer):
+        return answer
     text = " ".join(str(answer or "").split())
     said = text.casefold()
     named = any(re.search(rf"(?<!\w){re.escape(title.casefold())}(?!\w)", said) for title in titles if len(title.strip()) >= 3)
@@ -1664,7 +1790,7 @@ def agent_system(body: ChatRequest, user_id: str, material: Material, skill: Opt
     guidance = learning_guidance(user_id)
     if greeting_message(body.question):
         # Jude, round 5: a greeting may mention one thing, and only if it is due within 48 hours.
-        snapshot = tutor_snapshot.greeting_snapshot(user_id, datetime.now(timezone.utc))
+        snapshot = tutor_snapshot.greeting_snapshot(user_id, _now(), _student_zone(user_id, body.time_zone))
     else:
         snapshot = tutor_snapshot.snapshot(user_id, today) + (f"\nQuestion style that suits this student: {guidance}" if guidance else "")
     system = [tutor_agent.PERSONA, tutor_agent.scope_block(scope), tutor_agent.snapshot_block(snapshot),
@@ -1699,8 +1825,8 @@ def _agent_reply(body: ChatRequest, user_id: str, question: str, material: Mater
     record(user_id, "tutor")
     if greeting_message(question):
         answer = short_greeting(answer, question)
-    elif about_message(question):
-        answer = general_about(answer, handlers.titles())
+    elif about_message(question, bool(material.source), bool(earlier)):
+        answer = general_about(answer, handlers.titles(), question)
     source = reply_source(question, outcome.info, material, handlers.sources)
     return ChatResponse(answer=answer, source=source)
 

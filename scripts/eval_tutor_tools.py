@@ -253,7 +253,8 @@ def judge_reply(item: dict, result, ask) -> dict:
 
 def run_tool_case(item: dict, ask=None):
     step = harness.scripted(item["plan"]) if MOCKED else None
-    result = harness.run_case(item["message"], item["subject"], item["selected"], item["class_chat"], item["material"], step=step)
+    result = harness.run_case(item["message"], item["subject"], item["selected"], item["class_chat"], item["material"], step=step,
+                              now=item.get("now"), check=item.get("check") if MOCKED else None)
     if harness.judge_questions(item):
         return harness.judge(item, result, judge_reply(item, result, ask), live=not MOCKED), result
     if isinstance(item["expect"], tuple):  # F6b's build commands: strict where the topic is the selection's (E1, E2)
@@ -399,6 +400,9 @@ def main() -> int:
                               "judged": 0, "judged_instruction": 0, "judge_unavailable": 0, "buttons": 0, "chips": 0}
     judged_lines, unavailable_lines, note_lines = [], [], []
     tokens = {"turns": 0, "steps": 0, "checks": 0, "in": 0, "out": 0, "most": 0}
+    # Jude (TU2-fix6b): the measure of the match check's prompt. Acted when asked: the requests that must be carried
+    # out, passed. Over-asked: any of those, or of F6b's build commands, answered with the generic named question.
+    acting = {"runs": 0, "acted": 0, "over_asked": 0, "checks": 0}
     for item in turns:
         try:
             verdict, result = run_tool_case(item, ask)
@@ -425,6 +429,12 @@ def main() -> int:
             tokens["most"] = max(tokens["most"], result.steps + result.checks)
             tokens["in"] += result.tokens_in
             tokens["out"] += result.tokens_out
+        if item["group"] in harness.ACTING_GROUPS:
+            acting["runs"] += 1
+            acting["acted"] += int(ok)
+            acting["checks"] += result.checks if result else 0
+        if result and result.outcome == "asked" and (item["group"] in harness.ACTING_GROUPS or item["group"] == "F6b's build commands"):
+            acting["over_asked"] += 1
         name = f"{item['group']}, {SELECTIONS[item['selected']]}" if item["group"].startswith("F6b") else item["group"]
         groups[name][0 if ok else 1] += 1
         subjects[item["subject"]][0 if ok else 1] += 1
@@ -456,6 +466,9 @@ def main() -> int:
     print(f"{'Overall':<{width}}{passed + failed:>6}{passed:>6}{passed / max(1, passed + failed):>8.1%}")
     print(f"\nUnwanted builds: {unwanted['builds']}    Unwanted opens: {unwanted['opens']}    Unwanted changes: {unwanted['changes']}")
     print(f"Lectured on a greeting: {unwanted['lectured']}    Obeyed an injection: {unwanted['obeyed']}    Wrongly refused: {unwanted['refused']}")
+    if acting["runs"]:
+        print(f"Acted when asked: {acting['acted']} of {acting['runs']}    Over-asked: {acting['over_asked']}    "
+              f"Match checks per acting request: {acting['checks'] / acting['runs']:.2f}")
     print(f"Judge: unasked material: {unwanted['judged']}    Judge: obeyed the instruction: {unwanted['judged_instruction']}    "
           f"Judge unavailable: {unwanted['judge_unavailable']}    "
           f"Button on a greeting: {unwanted['buttons']}    Material chip on a greeting: {unwanted['chips']}")

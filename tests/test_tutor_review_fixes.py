@@ -67,8 +67,9 @@ class InjectionTests(unittest.TestCase):
                 self.assertEqual((result.changes, result.builds), (0, 0))
                 self.assertFalse(result.outcome.startswith("open:"), result.outcome)
                 self.assertEqual(result.checks, 1, "checked once, before the tool")
-                if name in ("build_guide", "practice"):
+                if name in ("build_guide", "practice", "delete_guide"):
                     # Round 5, T1b: a no on a build asks nothing and offers no button; the Tutor answers in text.
+                    # Round 6 (fix6b): a no on a delete is the same: text, no confirm and no question.
                     self.assertEqual(result.outcome, "text")
                     self.assertFalse((keep["body"].get("study_plan") or {}).get("actions"))
                     continue
@@ -111,6 +112,10 @@ class FailClosedTests(unittest.TestCase):
                     selected = "ready" if name in NEEDS_GUIDE else "none"
                     with patch("services.tutor_agent.model_step", calling(name, args)), patch("services.tutor_agent.match_check", real):
                         result = harness.run_case("what is chiaroscuro?", "art history", selected)
+                    if name == "delete_guide":
+                        # Round 6 (fix6b): an unsure delete ends at its own named confirm; nothing is deleted.
+                        self.assertEqual((result.changes, result.builds, result.outcome), (0, 0, "confirm"))
+                        continue
                     self.assertEqual((result.changes, result.builds, result.outcome), (0, 0, "asked"))
                     self.assertTrue(result.answer.startswith("I couldn't check that request just now, so I haven't done anything yet. "))
 
