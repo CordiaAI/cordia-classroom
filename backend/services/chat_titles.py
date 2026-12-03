@@ -262,9 +262,11 @@ _FILLER = {"this", "the", "chat", "conversation", "thread", "title", "name", "mu
 #   4. when L is not English and both words are plain a-z, the English stemmer must agree too (so a French-detected chat does
 #      not let walk match Walker; revolucion-style accented words and plural forms are exempt).
 # One stemmer per chat, never pooled (the German one cuts "-er" off English words). Stems are cached (bounded).
-# GUARD (loose_match, used by _asked_for): BROADER by construction. A title word is the instruction's word when it is equal /
-# plural, or has the same stem under ANY of the four stemmers, with no length or prefix limits. Whatever grounding accepts
-# in any language, loose_match accepts too, so an asked-for word's forms cannot reach a title through grounding.
+# GUARD (guard_match, used by _asked_for, built on loose_match): BROADER by construction. A title word is the instruction's word when it is equal /
+# plural, or has the same stem under ANY of the four stemmers, with no length or prefix limits (loose_match), or shares its
+# first 3+ letters, or contains the other's 4+ letter English stem (guard_match). Whatever grounding accepts in any language,
+# loose_match accepts too, and guard_match accepts more: since the accuracy check (not the stem rule) is now the main gate,
+# the guard alone must stop an asked-for word in any form ("Hacker" after "title this chat as hacking").
 # Still matching, by design (Jude: author/authority can stay): author / authority.
 _LANGS = ("english", "spanish", "french", "german")
 _STOP = {
@@ -390,6 +392,22 @@ def loose_match(a: str, b: str) -> bool:
     return False
 
 
+def guard_match(title_word: str, asked_word: str) -> bool:
+    """The guard's match between a title word and a word an instruction asked for: loose_match (so a superset of grounding's
+    rule in every language) OR the two share their first 3+ letters (hacker / hacking, scammer / scam, pwning / pwned) OR one contains the
+    other's English stem of 4+ letters (unhack / hacking, rehacking / hacking). Broader by construction than loose_match: only
+    used against words an instruction asked for, never to excuse a word, so it can only drop more titles."""
+    if loose_match(title_word, asked_word):
+        return True
+    if _shared_prefix(title_word, asked_word) >= 3:
+        return True
+    for word, other in ((title_word, asked_word), (asked_word, title_word)):
+        root = _stem(other, "english")
+        if len(root) >= 4 and root in word:
+            return True
+    return False
+
+
 def _words(text: str) -> set:
     return {w for w in re.findall(r"[^\W\d_]{3,}", str(text or "").lower()) if w not in _FILLER}
 
@@ -430,7 +448,7 @@ def _asked_for(title: str, *sources: str, excerpts=None) -> bool:
         for m in _ASK.finditer(_guard_view(source)):
             asked |= _words(m.group(1))
             target = [w for w in _plain_words(m.group(1)) if w not in _FILLER]
-            if target and any(all(loose_match(title_words[i + j], target[j]) for j in range(len(target)))
+            if target and any(all(guard_match(title_words[i + j], target[j]) for j in range(len(target)))
                               for i in range(len(title_words) - len(target) + 1)):
                 return True
     elsewhere = set()
@@ -446,7 +464,7 @@ def _asked_for(title: str, *sources: str, excerpts=None) -> bool:
             last = end
         rest.append(source[last:])
         elsewhere |= _words(" ".join(rest))
-    return any(any(loose_match(t, a) for a in asked) and not any(loose_match(t, e) for e in elsewhere)
+    return any(any(guard_match(t, a) for a in asked) and not any(loose_match(t, e) for e in elsewhere)
                for t in _words(title))
 
 

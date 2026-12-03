@@ -202,13 +202,13 @@ class EvalPrintsRejections(unittest.TestCase):
             self.assertIn("not grounded: the chat never used 'zebra', 'quantum', 'nonsense'", text)
             self.assertIn("raw title:", text)  # in the failure list
             if "--verbose" in flag:
-                self.assertIn("raw='Zebra quantum nonsense' dropped:", text)
+                self.assertIn("raw='Zebra quantum nonsense' dropped by fallback stem rule:", text)
 
     def test_a_greeting_only_title_prints_its_reason(self):
         module = self.load("--live")
         _code, text = self.run_main(module, "Hello there")
         self.assertIn("raw title: 'Hello there'", text)
-        self.assertIn("dropped because: clean: greeting-only", text)
+        self.assertIn("dropped by clean because: clean: greeting-only", text)
 
     def test_the_eval_judge_takes_one_to_six_words(self):
         module = self.load("--estimate")
