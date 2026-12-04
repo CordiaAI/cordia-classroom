@@ -12,9 +12,13 @@ export function liveMessages() {
 
 export function reportTutorSession(messages) {
   const next = Array.isArray(messages) ? messages : [];
-  const before = live.filter(message => message?.role === 'user').length;
+  const count = (list, user) => list.filter(message => (message?.role === 'user') === user).length;
+  const asked = count(live, true);
+  const replies = count(live, false);
   live = next;
-  if (next.filter(message => message?.role === 'user').length !== before) listeners.forEach(listener => listener({ saved: false }));
+  // A new question, or a new reply: the chat list is read again (a reply is when the backend starts naming the chat,
+  // and the list says `naming` until the title is there).
+  if (count(next, true) !== asked || count(next, false) > replies) listeners.forEach(listener => listener({ saved: false }));
 }
 
 export function tutorChatsChanged() {

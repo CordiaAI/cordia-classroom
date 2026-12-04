@@ -22,7 +22,8 @@ import { classInitials } from '../lib/classInitials.mjs';
 import { coverFor } from '../lib/coverDesign.mjs';
 import { latestFolders, loadFolders, onFoldersChanged } from '../lib/folders';
 import { HELP_EVENT } from '../lib/help';
-import { closeMakeItYours, openMakeItYours } from '../lib/makeItYours.mjs';
+import { hasOpenDialog } from '../lib/dialogFocus.mjs';
+import { openMakeItYours } from '../lib/makeItYours.mjs';
 import { tierName } from '../lib/plans';
 import { loadClassReadiness } from '../lib/classReadiness';
 import { useChats } from '../lib/chats';
@@ -89,10 +90,8 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
-  const [search, setSearch] = useState(null); // null, or { instant, takenOver, from } while Search is open
+  const [search, setSearch] = useState(null); // null, or { instant } while Search is open
   // The effect below runs once, so it reads whether Send feedback is open through this.
-  const feedbackOpenRef = useRef(false);
-  feedbackOpenRef.current = showFeedback;
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [canReviewFeedback, setCanReviewFeedback] = useState(false);
   // Friend and follow requests waiting on you: the badge on Friends in the account menu.
@@ -214,22 +213,19 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
       if (alive) setCanReviewFeedback(Boolean(result?.reviewer));
     });
     const onKey = event => {
+      // A dialog on the stack is open (the print sheet, the upgrade window, Make it yours, Send feedback, the shortcuts
+      // sheet): it has the keyboard, so no shortcut opens another over it.
+      if (hasOpenDialog()) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        // Send feedback holds a draft and uploaded screenshots that closing it would throw away, so Search does
-        // not open over it: it stays on top until the student closes it (Escape).
-        if (feedbackOpenRef.current) return;
-        // From the keyboard: Search shows on the next frame, with no rise (DESIGN-SPEC 6.1).
-        // Search takes the top alone: Make it yours closes (its choices saved as they were picked) and Search hands
-        // focus back to what opened the sheet when it closes.
-        const taken = closeMakeItYours();
-        setSearch({ instant: true, takenOver: taken.wasOpen, from: taken.returnTo });
+        // From the keyboard: Search shows on the next frame, with no rise (DESIGN-SPEC 6.1). Over Make it yours or
+        // Send feedback (a draft and its screenshots) it opens nothing: they are on the stack (the return above).
+        setSearch({ instant: true });
       }
       // TEMPORARY (owner request, for testing): Option+F / Alt+F opens Send feedback from anywhere,
       // even while typing. event.code, because Option+F on a Mac types "ƒ". Remove this block later.
       if (event.altKey && !event.metaKey && !event.ctrlKey && event.code === 'KeyF') {
         event.preventDefault();
-        closeMakeItYours();
         setSearch(null);
         setShowFeedback(true);
         return;
@@ -469,7 +465,7 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
       </nav>
       <TutorBubble />
 
-      {search && <SearchModal instant={search.instant} takenOver={Boolean(search.takenOver)} from={search.from || null} onClose={() => setSearch(null)} />}
+      {search && <SearchModal instant={search.instant} onClose={() => setSearch(null)} />}
       {showHelp && (
         <HelpSheet
           onClose={() => setShowHelp(false)}

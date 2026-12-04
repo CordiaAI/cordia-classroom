@@ -548,6 +548,11 @@ def complete_tutor_turn(user_id: str, turn: dict, response: dict):
         query = query.eq("updated_at", current[0]["updated_at"]) if current[0].get("updated_at") else query.is_("updated_at", "null")
         result = query.execute()
         if result.data:
+            try:  # V8: name the chat now that its reply is stored (a background thread; never raises, never waits)
+                from services import saved_chats
+                saved_chats.reply_saved(user_id, result.data[0])
+            except Exception:
+                pass
             return result.data[0]
     raise HTTPException(status_code=409, detail="Tutor response could not be synchronized")
 

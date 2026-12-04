@@ -41,6 +41,7 @@ from fastapi import HTTPException
 from postgrest.types import CountMethod, ReturnMethod
 
 from database import get_supabase
+from services import chat_titles
 from services import tutor_sessions as sessions
 from services.tutor_sessions import _chat_title, _run_is_stale
 
@@ -238,9 +239,46 @@ def _is_live(row: dict, session) -> bool:
 
 def _title(row: dict, messages, live: bool) -> str:
     """The student's title, else a saved title, else the first message."""
-    if row.get("title") and (row.get("renamed") or not live):
-        return row["title"]
+    stored = row.get("title")
+    # The live chat's title is its first message until the model names it (services/chat_titles.py): a stored
+    # title that is not the first message's text is that name (or the student's, which `renamed` marks).
+    if stored and (row.get("renamed") or not live or not chat_titles.is_provisional(stored, messages)):
+        return stored
     return _chat_title(messages or [])
+
+
+def _retry_live(user_id: str, row, session) -> None:
+    """A list read of the live chat: the one retry for a chat whose title attempt failed. Any other read starts no
+    model call (the title is started by reply_saved, right after a reply is stored)."""
+    if row and session and _is_live(row, session):
+        chat_titles.retry_failed(user_id, row, session.get("messages") or [], busy=_busy(session))
+
+
+def reply_saved(user_id: str, session: dict) -> None:
+    """Called by tutor_sessions.complete_tutor_turn right after it stored a reply (session: the updated row). Starts the
+    chat's title in a background thread when this reply is its first with a subject; returns at once, never raises, so a
+    turn is never delayed or failed by it. The web app's live chat only. A conversation with no pointer yet (a new
+    student's first chat, or one whose chat was deleted) gets its row found or made inside the background job, then starts."""
+    try:
+        chat_id = (session or {}).get("live_chat_id")
+        if chat_id:
+            chat_titles.start(user_id, chat_id, lambda: _row(user_id, chat_id), list(session.get("messages") or []))
+        elif session and session.get("messages"):
+            chat_titles._spawn(lambda: _name_homeless(user_id, session))
+    except Exception:
+        logger.info("Saved chats: chat title not started", exc_info=True)
+
+
+def _name_homeless(user_id: str, session: dict) -> None:
+    """The background job for a reply saved on a conversation with no live chat row: the same path a list read uses
+    (_live_row) finds or makes the row, then the title starts as for any chat. Never raises."""
+    try:
+        row, fresh = _live_row(user_id, _session(user_id) or session)
+        if row and fresh:
+            chat_id = row["id"]
+            chat_titles.start(user_id, chat_id, lambda: _row(user_id, chat_id), list(fresh.get("messages") or []))
+    except Exception:
+        logger.info("Saved chats: chat title not started", exc_info=True)
 
 
 def _summary(row: dict, session=None) -> dict:
@@ -317,10 +355,15 @@ def list_chats(user_id: str, limit: int = DEFAULT_LIMIT, class_id=None) -> dict:
     chats = [_summary(row) for row in rows]
     if live and session and (session.get("messages") or []):
         chats.append(_summary(live, session))
+        _retry_live(user_id, live, session)
     if class_id:
         chats = [chat for chat in chats if chat["class_id"] == class_id]
     chats.sort(key=lambda chat: _when(chat["updated_at"]), reverse=True)
-    return {"chats": chats[:limit], "editable": editable}
+    # naming: a title is being written for the live chat; the web asks again in a moment (lib/chatStore.mjs).
+    answer = {"chats": chats[:limit], "editable": editable}
+    if live and chat_titles.pending(live.get("id")):
+        answer["naming"] = True  # only while it is true: the answer is otherwise exactly what it was
+    return answer
 
 
 def _legacy_resolve(user_id: str, chat_id: str):

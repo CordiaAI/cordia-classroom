@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
 import { apiErrorMessage, apiFetch, getToken, LIMIT_EVENT, UPGRADE_EVENT } from '../lib/api';
+import useDialogFocus from '../lib/useDialogFocus';
 import { FEATURE_COPY, FREE_SUMMARY, TIERS, isPaid, resetLabel, tierName } from '../lib/plans';
 import { toasts } from '../lib/toasts';
 
@@ -29,6 +30,7 @@ export default function UpgradeModal() {
   const [error, setError] = useState('');
   // Plan news goes through the app's one toast host (lib/toasts.js), long enough to read.
   const setToast = text => toasts.say(text, { ms: 8000 });
+  const dialogRef = useRef(null);
 
   const loadStatus = useCallback(async () => {
     const data = await apiFetch('/billing/status');
@@ -95,6 +97,7 @@ export default function UpgradeModal() {
     if (mode === 'trial_ended') apiFetch('/billing/trial-prompt-seen', { method: 'POST' });
     setOpen(false);
   }
+  useDialogFocus(dialogRef, close, open);
 
   async function checkout() {
     setBusy('checkout');
@@ -177,9 +180,9 @@ export default function UpgradeModal() {
     <>
       {open && (
         <div className="upgrade-overlay" onClick={close}>
-          <div className="upgrade-dialog" role="dialog" aria-modal="true" aria-labelledby="upgrade-title" onClick={e => e.stopPropagation()}>
+          <div ref={dialogRef} tabIndex={-1} className="upgrade-dialog" role="dialog" aria-modal="true" aria-labelledby="upgrade-title" onClick={e => e.stopPropagation()}>
             <button className="upgrade-close" aria-label="Close" onClick={close}>×</button>
-            <h3 id="upgrade-title">{title}</h3>
+            <h3 id="upgrade-title" tabIndex={-1} data-dialog-start>{title}</h3>
             <p className="upgrade-body">{body}</p>
             {copy?.pro && !atTop && <p className="upgrade-highlight">{copy.pro}.</p>}
 
