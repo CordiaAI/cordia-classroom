@@ -138,7 +138,7 @@ function environment() {
       const field = node => Boolean(node && (node.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(node.tagName)));
       return field(element) || !field(document.activeElement);
     },
-    // Three frames in a row under 20ms (the new page has drawn), or 600ms at most.
+    // Three frames in a row under 20ms (the new page has drawn), or 600ms at most, then an idle moment.
     settle: () => new Promise(resolve => {
       const end = performance.now() + 600;
       let last = performance.now();
@@ -146,7 +146,10 @@ function environment() {
       const tick = now => {
         calm = now - last < 20 ? calm + 1 : 0;
         last = now;
-        if (calm >= 3 || now > end) resolve(); else requestAnimationFrame(tick);
+        if (calm >= 3 || now > end) {
+          // Then a moment the main thread is free (the reply's own render, a route's data), at most 300ms more.
+          if (window.requestIdleCallback) window.requestIdleCallback(() => resolve(), { timeout: 300 }); else resolve();
+        } else requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
     }),

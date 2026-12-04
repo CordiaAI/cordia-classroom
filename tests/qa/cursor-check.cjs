@@ -174,9 +174,24 @@ async function main() {
         expect(e, `${id} was not clicked`);
         expect(!e.focusVisible && e.outline === 'none', `${id}: ${JSON.stringify(e)}`);
       }
-      // The student had just typed the question in the drawer's box: the first click doesn't take focus from it.
-      expect(clicks[0].active === 'TEXTAREA', 'focus at the first click: ' + clicks[0].active);
-      numbers.focus = { fieldHeld: clicks.map(e => ({ id: e.id, focused: e.focused, focusVisible: e.focusVisible, outline: e.outline, active: e.active })) };
+      numbers.focus = { tutorRun: clicks.map(e => ({ id: e.id, focused: e.focused, focusVisible: e.focusVisible, outline: e.outline, active: e.active })) };
+    } finally { await context.close(); }
+  });
+  await check('focus: a field the student holds before the run keeps focus through the cursor\'s first click', async () => {
+    const { context, page } = await session(browser);
+    try {
+      await open(page, '/progress');
+      await page.evaluate(() => window.dispatchEvent(new Event('cordia:tutor-toggle')));
+      const box = page.locator('#cordia-tutor-drawer textarea');
+      await box.waitFor({ state: 'visible', timeout: 10000 });
+      await box.click();
+      await box.fill('a draft the student is writing');
+      await page.evaluate(() => { window.__events = []; });
+      await page.evaluate(([c]) => { window.__w = window.cordiaCursor.walk({ kind: 'class', classId: c, href: `/folder/${c}` }, `/folder/${c}`); }, [C]);
+      await page.waitForFunction(() => window.__events.some(e => !e.trusted && e.type === 'click'), null, { timeout: 15000 });
+      const first = await page.evaluate(() => window.__events.find(e => !e.trusted && e.type === 'click'));
+      expect(first.active === 'TEXTAREA' && !first.focused && !first.focusVisible, JSON.stringify(first));
+      numbers.focus = { ...(numbers.focus || {}), fieldHeld: first };
     } finally { await context.close(); }
   });
   await check('focus: with no field held, focus follows the click (for a screen reader) and still draws no ring', async () => {
@@ -392,9 +407,10 @@ async function main() {
   // The backdrop's lightest and darkest pixel on this screen (the app hidden, the photo backdrop only): the worst
   // things the glass can have behind it, before its blur averages them.
   async function backdropExtremes(page) {
-    await page.evaluate(() => { document.body.style.visibility = 'hidden'; });
+    // The photo backdrop is body::before and body::after: hide the app (body's children) and keep those.
+    const hide = await page.addStyleTag({ content: 'body > * { visibility: hidden !important; }' });
     const shot = (await page.screenshot()).toString('base64');
-    await page.evaluate(() => { document.body.style.visibility = ''; });
+    await hide.evaluate(node => node.remove());
     return page.evaluate(async b64 => {
       const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
       const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
@@ -498,7 +514,7 @@ async function main() {
           await grab(`At rest: full glass (${m.resting.blur}); caption ${m.resting.overBackdrop}:1 worst over the backdrop`, { x: 585, y: 285, width: 190, height: 70 });
           // Gliding: lighter blur, the streak behind the tip (captured mid-move).
           const moving = page.evaluate(() => window.cordiaCursor.move({ x: 300, y: 650 }, { x: 1100, y: 250 }, 2000));
-          await page.waitForTimeout(900);
+          await page.waitForTimeout(220);
           const at = await page.evaluate(() => { const r = document.querySelector('.agent-cursor-pointer').getBoundingClientRect(); return { x: r.x, y: r.y }; });
           await grab(`Gliding: lighter glass (${m.gliding.blur}); caption ${m.gliding.overBackdrop}:1; the streak`, { x: Math.max(0, at.x - 120), y: Math.max(0, at.y - 30), width: 310, height: 110 });
           await moving;
@@ -531,7 +547,7 @@ async function main() {
         await open(page, '/library');
         const moving = page.evaluate(() => window.cordiaCursor.move({ x: 200, y: 600 }, { x: 900, y: 200 }, 2400));
         await page.evaluate(() => window.cordiaCursor.pose({ x: 200, y: 600, caption: 'Opening Library' }));
-        await page.waitForTimeout(500);
+        await page.waitForTimeout(300);
         const at = await page.evaluate(() => { const r = document.querySelector('.agent-cursor-pointer').getBoundingClientRect(); return { x: r.x, y: r.y }; });
         await grab(page, 'Moving, with its streak', { x: Math.max(0, at.x - 180), y: Math.max(0, at.y - 60), width: 360, height: 160 });
         await moving;

@@ -28,7 +28,7 @@
   position: absolute; inset: 0; display: block;
   clip-path: path('M2 1.5 L2 22.82 L7.58 17.57 L11.27 25.5 L14.95 23.94 L11.38 16.24 L18.74 16.24 Z');
   background: var(--cursor-sheen), var(--cursor-fill);
-  backdrop-filter: var(--cursor-blur); -webkit-backdrop-filter: var(--cursor-blur);
+  -webkit-backdrop-filter: var(--cursor-blur); backdrop-filter: var(--cursor-blur);
 }
 .agent-cursor-arrow-edge { position: absolute; inset: 0; overflow: visible; }
 .agent-cursor-arrow-edge path { fill: none; stroke: var(--cursor-outline); stroke-width: var(--cursor-outline-width); stroke-linejoin: round; }
@@ -37,7 +37,7 @@
 .agent-cursor-dot {
   position: relative; display: block; width: 28px; height: 28px; border-radius: 50%;
   background: var(--cursor-sheen), var(--cursor-dot-fill);
-  backdrop-filter: var(--cursor-dot-blur); -webkit-backdrop-filter: var(--cursor-dot-blur);
+  -webkit-backdrop-filter: var(--cursor-dot-blur); backdrop-filter: var(--cursor-dot-blur);
   box-shadow: var(--cursor-pill-shadow);
 }
 
@@ -50,7 +50,7 @@
   display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 999px; white-space: nowrap;
   font: 600 0.8125rem/1 'Quicksand', var(--font-sans); letter-spacing: 0; color: var(--cursor-on);
   background: var(--cursor-sheen), var(--cursor-fill);
-  backdrop-filter: var(--cursor-blur); -webkit-backdrop-filter: var(--cursor-blur);
+  -webkit-backdrop-filter: var(--cursor-blur); backdrop-filter: var(--cursor-blur);
   box-shadow: var(--cursor-pill-shadow);
   clip-path: inset(0 0 0 0 round 999px);
   transition: clip-path 200ms var(--ease);
@@ -113,7 +113,7 @@
 
 /* Gliding: the same tinted glass with a lighter blur (cheaper to redraw each frame); full glass again when it lands. */
 .agent-cursor-layer[data-moving] :is(.agent-cursor-arrow-glass, .agent-cursor-pill) {
-  backdrop-filter: var(--cursor-blur-moving); -webkit-backdrop-filter: var(--cursor-blur-moving);
+  -webkit-backdrop-filter: var(--cursor-blur-moving); backdrop-filter: var(--cursor-blur-moving);
 }
 
 /* The glass v2 rim on the pill and the dot: light catching the top-left edge (a 1px masked ring). */
@@ -126,9 +126,9 @@
 
 /* Reduced transparency, a solid look, or no backdrop-filter: solid accent, the same outline. */
 @media (prefers-reduced-transparency: reduce) {
-  .agent-cursor-arrow-glass, .agent-cursor-dot, .agent-cursor-pill { background: var(--cursor-fill-solid); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .agent-cursor-arrow-glass, .agent-cursor-dot, .agent-cursor-pill { background: var(--cursor-fill-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
-:root[data-glass='solid'] :is(.agent-cursor-arrow-glass, .agent-cursor-dot, .agent-cursor-pill) { background: var(--cursor-fill-solid); backdrop-filter: none; -webkit-backdrop-filter: none; }
+:root[data-glass='solid'] :is(.agent-cursor-arrow-glass, .agent-cursor-dot, .agent-cursor-pill) { background: var(--cursor-fill-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .agent-cursor-arrow-glass, .agent-cursor-dot, .agent-cursor-pill { background: var(--cursor-fill-solid); }
 }

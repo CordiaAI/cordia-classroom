@@ -464,7 +464,7 @@
 
 [data-theme='dark'] {
   --cursor-tint-mix: #FFFFFF;
-  --cursor-tint-amount: 10%;
+  --cursor-tint-amount: 16%;
   --cursor-alpha: 82%;
   --cursor-shadow: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.55)) drop-shadow(0 4px 10px rgba(0, 0, 0, 0.40));
   --cursor-pill-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), inset 0 -1px 0 rgba(0, 0, 0, 0.20), 0 0 0 1.5px var(--cursor-outline), 0 4px 14px -4px rgba(0, 0, 0, 0.6);
