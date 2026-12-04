@@ -232,7 +232,7 @@ test('the class page follows the one Undo rule through the app\'s toast host: no
   const project = await source('components/ClassProject.js');
   // Every toast goes through the host (lib/toasts.js): the page keeps no toast state and draws none.
   assert.doesNotMatch(project, /className="c-toast"|ToastStack|toastStack|useState\(''\);\s*\/\/.*toast|setToast\(|setProblem\(/);
-  assert.match(project, /import \{ toasts \} from '\.\.\/lib\/toasts';/);
+  assert.match(project, /import \{ (?:fromKeyboard, )?toasts \} from '\.\.\/lib\/toasts';/);
   // A delete takes the host's one Undo slot; the host makes Mark done or an earlier delete final and names it.
   assert.match(project, /remove\(\{ \.\.\.item, next \}, \{ focusAfter: why => \(why === 'undone' \? rowTarget\(rowEl\(item\.row\)\) : rowTarget\(rowEl\(next\)\)\) \|\| document\.querySelector\('#cls-panel'\) \}\);/);
   // When Mark done's Undo window ends with focus on it, focus goes to the next row; Undo goes back to its own row.
