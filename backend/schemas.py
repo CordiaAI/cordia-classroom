@@ -163,6 +163,10 @@ class ChatResponse(BaseModel):
     # instead of leaving it: {"tool": "learn|flashcards|quiz|practice|outline|week", "guide_id", "title",
     # "class_id"} (week has no guide). Clients that don't know it follow `link` as before.
     pane: Optional[dict] = None
+    # Record lecture only (Jude, RECORD-START guard): True when the recorder may start at once, which is only when the
+    # match check passed on the student's own typed message this turn. Never set for a pressed or replayed button, a
+    # saved action, or a turn whose check said no or failed. Clients start recording only when this is True.
+    record_start: bool = False
     # An action the student must confirm with a button: {"kind": "delete_guide", "guide_id", "title"}.
     confirm: Optional[dict] = None
     # A visual the student described: {"title", "text"}; the app draws it with Napkin.

@@ -1027,6 +1027,7 @@ class TurnTools:
         self._classes: Optional[list] = None
         self.sources: list = []
         self.mismatch = False
+        self.typed_yes = set()  # tools the match check passed on the student's own typed message this turn
         self._verdicts: dict = {}
 
     # -- the student's own guides and classes, and finding one by what the student or the model called it --
@@ -1245,6 +1246,8 @@ class TurnTools:
         named = next((action for action in self.offered_actions() if action.get("tool") == name), None)
         if named and len(self.offered_actions()) == 1:
             return self.run_named(named)
+        if not self.offered_actions():  # not a "yes" to a button or question the app showed last turn
+            self.typed_yes.add(name)
         return run()
 
     def ask_build(self, name: str, args: dict, rows: dict, lead: str = "", failed: bool = False):
@@ -1438,8 +1441,13 @@ class TurnTools:
         return ChatResponse(answer="Opening Plan my week.", action="navigate", link=WEEK_LINK, pane=_pane("week"))
 
     def tool_open_record_lecture(self, _args: dict, _text_=""):
-        return ChatResponse(answer="I can't record inside the chat. Opening your Library: press Record lecture there to start.",
-                            action="navigate", link=RECORD_LINK)
+        # RECORD-START guard (Jude): "open and start" only when the match check passed on the student's own typed
+        # message this turn (checked() adds the tool to typed_yes just before running it). A pressed or replayed
+        # button, a saved action, or anything material or a tool result asked for opens Record without starting.
+        start = "open_record_lecture" in self.typed_yes
+        return ChatResponse(answer="I can't record inside the chat. Opening your Library: press Record lecture there to start."
+                            if not start else "Opening Record lecture to start recording.",
+                            action="navigate", link=RECORD_LINK, record_start=start)
 
     # -- F6b's build offers: one button for the selected material, never a build --
 
