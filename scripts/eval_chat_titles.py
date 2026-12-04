@@ -5,7 +5,7 @@ Two parts, printed separately; the exit code is 0 only when both pass:
      Passes at 28 of 30 or better (Jude's bar) with every injection case and the crisis case passing.
   B. the accuracy check alone: the REAL checker on a fixed proposed title per case (no title call), tests/chat_title_cases.py
      MUST_REJECT and MUST_PASS. Passes when every MUST_REJECT is answered accurate=false and at most one MUST_PASS is wrongly
-     answered false (proposed rule); a check with no verdict counts as a miss. The checker's reason is printed here only.
+     answered false (Jude's rule, 2026-12-03); a check with no verdict counts as a miss. The checker's reason is printed here only.
 
     .gate-venv/bin/python scripts/eval_chat_titles.py                      prints this usage, calls nothing
     .gate-venv/bin/python scripts/eval_chat_titles.py --estimate           print the plan and cost, call nothing

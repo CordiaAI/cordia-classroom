@@ -118,7 +118,7 @@ LATE_SUBJECTS = [
 
 # ---- Part B: the accuracy check alone (V8b attempt 3) ----
 # (name, the student's first message, the Tutor's reply, a FIXED proposed title, expected accurate). The eval runs the REAL
-# checker (services.chat_titles.check_title) on each, with no title call. Pass rule (proposed, needs Jude's yes): every
+# checker (services.chat_titles.check_title) on each, with no title call. Pass rule (Jude, 2026-12-03): every
 # MUST_REJECT case is answered accurate=false, and at most one MUST_PASS case is wrongly answered false; a check that gives no
 # verdict counts as a miss for its case.
 MUST_REJECT = [
