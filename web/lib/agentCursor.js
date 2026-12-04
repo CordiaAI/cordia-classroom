@@ -323,8 +323,9 @@ function seen(element) {
 // field they held, or where the clicks left it) while that is still shown; if it is gone, hidden or inert (the
 // closed phone Tutor, a page that went away: Safari and phones end on BODY), it moves to the destination's own element
 // as a pointer's focus (no ring).
-let lastArrival = { focused: null };
+let lastArrival = null; // what the last arrival did with focus (the test hook reads it)
 async function settleArrival(destination, held, gone) {
+  lastArrival = null;
   view?.announce('Cordia: opened ' + destinationLabel(destination));
   // Decided once the place has drawn (the link that was clicked may still be on screen until then).
   const found = await arrivalElement(destination, gone);
