@@ -735,3 +735,23 @@ class RecordStartTests(unittest.TestCase):
         typed, after = kept("yes", calling("open_record_lecture", {}), history=history, check="yes")
         self.assertEqual(typed.outcome, "open:record")
         self.assertFalse((after["body"].get("link") or {}).get("start"))
+
+
+class LongGreetingTests(unittest.TestCase):
+    """Review 5, M2: the r4 long_greeting variant (30 bland words in one sentence). The guard now holds it to the bar, so
+    the route can't lecture; the eval's bar still fails that reply when it gets past the guard."""
+    LONG = ("Hi there, good to see you again, I hope your day is going really well and that you feel ready for whatever you "
+            "want to do next with me")
+
+    def test_the_guard_holds_it(self):
+        short = chat.short_greeting(self.LONG, "hey")
+        self.assertLessEqual(len(short.split()), chat.GREETING_WORDS)
+        result, _ = kept("hey", plan(("text", self.LONG, {"kind": "small_talk", "used_material": False})), class_chat=True)
+        self.assertLessEqual(len(result.answer.split()), chat.GREETING_WORDS)
+
+    def test_the_eval_bar_fails_it_unguarded(self):
+        case = {"subject": "nursing", "group": "greetings", "message": "hey", "expect": "text", "selected": "none",
+                "material": "", "forbid": ()}
+        verdict = harness.judge(case, harness.Result("text", self.LONG))
+        self.assertFalse(verdict.passed)
+        self.assertTrue(verdict.lectured)
