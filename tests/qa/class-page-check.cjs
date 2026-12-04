@@ -430,15 +430,15 @@ async function shot(page, name) {
   }
   const GUIDE = 'a0000000-0000-4000-8000-0000000000a3';
   // The Undo toast is the last one in the class page's toast stack (lib/guideActions.mjs toastStack).
-  const UNDO = '.cls-toasts [data-toast="undo"] button';
-  const onUndo = page => page.evaluate(() => Boolean(document.activeElement?.closest('.cls-toasts [data-toast="undo"]')));
+  const UNDO = '.c-toast-host [data-toast="undo"]:not([data-leaving]) button';
+  const onUndo = page => page.evaluate(() => Boolean(document.activeElement?.closest('.c-toast-host [data-toast="undo"]:not([data-leaving])')));
 
   await check('a deleted guide stays gone after the Undo toast; focus goes to Undo', async () => {
     const { page, state, problems, context } = await session(browser);
     await open(page, CALC);
     await choose(page, 'guide:' + GUIDE, 'Delete');
     await page.waitForSelector(UNDO);
-    await page.waitForFunction(() => Boolean(document.activeElement?.closest('.cls-toasts [data-toast="undo"]')), null, { timeout: 3000 }).catch(() => {});
+    await page.waitForFunction(() => Boolean(document.activeElement?.closest('.c-toast-host [data-toast="undo"]:not([data-leaving])')), null, { timeout: 3000 }).catch(() => {});
     const focused = await active(page);
     expect(await onUndo(page), 'focus ' + focused);
     // Focus leaves the toast (Escape-free: Tab away) so it can time out.
@@ -458,7 +458,7 @@ async function shot(page, name) {
     await choose(page, 'guide:' + GUIDE, 'Delete');
     await page.mouse.click(5, 5);
     await page.waitForFunction(key => document.querySelector(`[data-row="${key}"]`), 'guide:' + GUIDE, { timeout: 12000 });
-    const toast = await text(page, '.cls-v2 .c-toast');
+    const toast = await text(page, '.c-toast-host > .c-toast:not([data-leaving])');
     expect(toast === "That guide wasn't deleted: Classroom ran into a problem. Try again.", 'toast ' + toast);
     await context.close();
   });
@@ -496,7 +496,7 @@ async function shot(page, name) {
     const focused = await active(page);
     expect(focused.endsWith('| ' + before[at + 1]) && /cls-more/.test(focused), `focus ${focused}, wanted ${before[at + 1]}`);
     expect(state.guides.find(guide => guide.id === GUIDE).folder_id === EH, 'moved on the server');
-    expect(/Moved to Composition I/.test(await text(page, '.cls-v2 .c-toast')), 'toast');
+    expect(/Moved to Composition I/.test(await text(page, '.c-toast-host > .c-toast:not([data-leaving])')), 'toast');
     await context.close();
   });
 
@@ -631,29 +631,43 @@ async function shot(page, name) {
   const kinds = async page => (await stackOf(page)).map(item => [item.kind, item.text]);
   // The stack becomes exactly `want` ([[kind, text], ...]) within a few seconds.
   async function stackIs(page, want, timeout = 5000) {
-    try { await page.waitForFunction(expected => JSON.stringify([...document.querySelectorAll('.cls-toasts .c-toast-stack > .c-toast')].map(item => [item.dataset.toast, item.querySelector('span')?.textContent.trim()])) === expected, JSON.stringify(want), { timeout }); }
+    try { await page.waitForFunction(expected => JSON.stringify([...document.querySelectorAll('.c-toast-host > .c-toast:not([data-leaving])')].map(item => [item.dataset.toast, item.querySelector('span')?.textContent.trim()])) === expected, JSON.stringify(want), { timeout }); }
     catch { throw new Error(`stack ${JSON.stringify(await kinds(page))}, wanted ${JSON.stringify(want)}`); }
   }
-  const stackOf = page => page.$$eval('.cls-toasts .c-toast-stack > .c-toast', items => items.map(item => ({ kind: item.dataset.toast, text: item.querySelector('span')?.textContent.trim(), top: item.getBoundingClientRect().top })));
+  const stackOf = page => page.$$eval('.c-toast-host > .c-toast:not([data-leaving])', items => items.map(item => ({ kind: item.dataset.toast, text: item.querySelector('span')?.textContent.trim(), top: item.getBoundingClientRect().top })));
   const undoVisible = page => page.evaluate(() => {
-    const button = document.querySelector('.cls-toasts [data-toast="undo"] button');
+    const button = document.querySelector('.c-toast-host [data-toast="undo"]:not([data-leaving]) button');
     if (!button) return false;
     const box = button.getBoundingClientRect();
     const style = getComputedStyle(button);
     return box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && style.opacity !== '0' && box.bottom <= innerHeight && box.top >= 0
       && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === button;
   });
-  // Undo on screen and on top every 200ms from `startedAt` to 5s after it.
+  // Undo on screen and on top in every frame from the delete (`startedAt`, the page's own clock) to 5s after it.
+  // Timestamps are taken in the page (F3 r4, L1): a slow test process can't stretch the gaps or the window.
+  const pageNow = page => page.evaluate(() => performance.now());
   async function undoStaysUp(page, startedAt) {
-    // Coverage is proved by the gaps between samples and the last one's time, not by a count.
-    const times = [];
-    while (Date.now() - startedAt < 5000) {
-      expect(await undoVisible(page), `Undo was not visible ${Date.now() - startedAt}ms after the delete (stack: ${JSON.stringify(await stackOf(page))})`);
-      times.push(Date.now() - startedAt);
-      await page.waitForTimeout(200);
-    }
-    const gaps = times.slice(1).map((time, index) => time - times[index]);
-    expect(times.at(-1) >= 4700 && Math.max(...gaps) <= 600, `samples at ${JSON.stringify(times)}`);
+    const samples = await page.evaluate(from => new Promise(resolve => {
+      const out = [];
+      const tick = () => {
+        const button = document.querySelector('.c-toast-host [data-toast="undo"]:not([data-leaving]) button');
+        let shown = false;
+        if (button) {
+          const box = button.getBoundingClientRect();
+          const style = getComputedStyle(button);
+          shown = box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && style.opacity !== '0' && box.bottom <= innerHeight && box.top >= 0
+            && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === button;
+        }
+        const at = performance.now() - from;
+        out.push({ at: Math.round(at), shown });
+        if (at < 5000) requestAnimationFrame(tick); else resolve(out);
+      };
+      requestAnimationFrame(tick);
+    }), startedAt);
+    const hidden = samples.filter(sample => !sample.shown);
+    expect(!hidden.length, `Undo was not visible at ${JSON.stringify(hidden.slice(0, 5).map(sample => sample.at))}ms after the delete`);
+    const gaps = samples.slice(1).map((sample, index) => sample.at - samples[index].at);
+    expect(samples.at(-1).at >= 5000 && Math.max(...gaps) <= 250, `frames at ${JSON.stringify(samples.filter((sample, index) => index === 0 || gaps[index - 1] > 250).map(sample => sample.at))}`);
   }
   const MOVE_FAILED = "That guide wasn't moved: Classroom ran into a problem. Try again.";
   const DELETE_FAILED = "That guide wasn't deleted: Classroom ran into a problem. Try again.";
@@ -663,10 +677,10 @@ async function shot(page, name) {
     state.failRoute = (method, p) => (method === 'PATCH' && /\/move$/.test(p) ? { status: 503, json: { detail: 'upstream connect error' } } : undefined);
     await open(page, CALC);
     await choose(page, 'guide:' + GUIDE, 'Delete');
-    const startedAt = Date.now();
+    const startedAt = await pageNow(page);
     await page.waitForSelector(UNDO);
     await choose(page, 'guide:' + OTHER, 'Move to class', 'Composition I');
-    await page.getByText(MOVE_FAILED).waitFor({ timeout: 4000 });
+    await page.locator(".c-toast").getByText(MOVE_FAILED).waitFor({ timeout: 4000 });
     const stack = await stackOf(page);
     expect(stack.length === 2 && stack[0].kind === 'problem' && stack[0].text === MOVE_FAILED && stack[1].kind === 'undo' && stack[1].text === `${MAXMIN} deleted` && stack[0].top < stack[1].top, 'stack ' + JSON.stringify(stack));
     await page.waitForTimeout(600); // the toasts' rise ends before the shot
@@ -688,12 +702,14 @@ async function shot(page, name) {
     await open(page, CALC);
     await choose(page, 'guide:' + GUIDE, 'Delete');
     await page.mouse.click(5, 5);
-    await page.getByText(DELETE_FAILED).waitFor({ timeout: 12000 });
+    await page.locator(".c-toast").getByText(DELETE_FAILED).waitFor({ timeout: 12000 });
     await page.waitForSelector(`[data-row="guide:${GUIDE}"]`, { timeout: 5000 });
     await page.waitForTimeout(800);
     await choose(page, 'guide:' + OTHER, 'Delete');
-    const startedAt = Date.now();
+    const startedAt = await pageNow(page);
     await page.waitForSelector(UNDO, { timeout: 500 });
+    // Order is read once the failure has glided up and the Undo has risen in (mid-motion their drawn tops cross).
+    await page.waitForFunction(() => [...document.querySelectorAll('.c-toast-host > .c-toast')].every(item => !item.getAnimations().some(animation => animation.playState === 'running')), null, { timeout: 4000 });
     const stack = await stackOf(page);
     // The first delete failed, so nothing became final: the failure sits above the second's named Undo.
     expect(stack.length === 2 && stack[0].kind === 'problem' && stack[0].text === DELETE_FAILED && stack[1].kind === 'undo' && stack[1].text === `${RATES} deleted` && stack[0].top < stack[1].top, 'stack ' + JSON.stringify(stack));
@@ -708,15 +724,22 @@ async function shot(page, name) {
     await open(page, CALC);
     await choose(page, 'guide:' + GUIDE, 'Delete');
     await stackIs(page, [['undo', `${MAXMIN} deleted`]]);
+    // In the page, every frame: is the became-final line (a note, not A's own Undo) there?
+    await page.evaluate(text => {
+      window.__line = []; window.__lineOn = true;
+      const tick = () => { if (!window.__lineOn) return; window.__line.push({ at: performance.now(), on: [...document.querySelectorAll('.c-toast-host > .c-toast[data-toast="note"]:not([data-leaving])')].some(item => item.querySelector('span')?.textContent.trim() === text) }); requestAnimationFrame(tick); };
+      requestAnimationFrame(tick);
+    }, `${MAXMIN} deleted`);
     await choose(page, 'guide:' + OTHER, 'Delete');
     await stackIs(page, [['note', `${MAXMIN} deleted`], ['undo', `${RATES} deleted`]]);
-    const lineAt = Date.now();
     expect(state.calls.includes(`DELETE /guides/${GUIDE}`), 'the first delete was not sent when the second took the Undo');
     await page.waitForTimeout(600); // the toasts' rise ends before the shot
     await shot(page, 'undo-rule-two-deletes-1440-light');
-    // The "became final" line stays at least 4 seconds.
-    await page.waitForTimeout(Math.max(0, 3800 - (Date.now() - lineAt)));
-    expect((await kinds(page))[0]?.[1] === `${MAXMIN} deleted`, 'the line went before 4s: ' + JSON.stringify(await kinds(page)));
+    // The "became final" line stays at least 4 seconds, by the page's clock: on in every frame from its first.
+    await page.waitForFunction(() => { const first = window.__line.find(sample => sample.on); return first && window.__line.at(-1).at > first.at + 4000; }, null, { timeout: 9000 });
+    const line = await page.evaluate(() => { window.__lineOn = false; const from = window.__line.findIndex(sample => sample.on); return window.__line.slice(from).filter(sample => sample.at <= window.__line[from].at + 3950).map(sample => ({ at: Math.round(sample.at - window.__line[from].at), on: sample.on })); });
+    const off = line.filter(sample => !sample.on);
+    expect(!off.length, `the line went before 4s, at ${JSON.stringify(off.slice(0, 3).map(sample => sample.at))}ms`);
     await page.click(UNDO);
     await page.waitForSelector(`[data-row="guide:${OTHER}"]`, { timeout: 3000 });
     expect(!(await rowKeys(page)).includes('guide:' + GUIDE), 'the first guide came back');
@@ -793,19 +816,21 @@ async function shot(page, name) {
     const t0 = performance.now();
     window.__stackLog = [];
     window.__stackTimer = setInterval(() => {
-      const button = document.querySelector('.cls-toasts [data-toast="undo"] button, .library [data-toast="undo"] button');
+      const button = document.querySelector('.c-toast-host [data-toast="undo"]:not([data-leaving]) button, .c-toast-host [data-toast="undo"]:not([data-leaving]) button');
       let undo = false;
       if (button) { const box = button.getBoundingClientRect(); const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2); undo = box.width > 0 && box.top >= 0 && box.bottom <= innerHeight && (hit === button || button.contains(hit)); }
-      window.__stackLog.push({ at: Math.round(performance.now() - t0), lines: [...document.querySelectorAll('.c-toast-stack > .c-toast')].map(item => [item.dataset.toast, item.querySelector('span')?.textContent.trim()]), undo });
+      window.__stackLog.push({ at: Math.round(performance.now() - t0), lines: [...document.querySelectorAll('.c-toast-host > .c-toast:not([data-leaving])')].map(item => [item.dataset.toast, item.querySelector('span')?.textContent.trim()]), undo });
     }, 200);
   });
   const stopRecorder = page => page.evaluate(() => { clearInterval(window.__stackTimer); return window.__stackLog; });
   // How long `text` was on screen by the samples: from the first sample with it to the last, with no gap.
+  // How long the became-final line (a note) showed. Only the note counts: A's own Undo has the same words, and a
+  // sample taken before B's delete landed would otherwise start the count on it.
   function shownFor(samples, text) {
-    const first = samples.findIndex(sample => sample.lines.some(([, line]) => line === text));
+    const first = samples.findIndex(sample => sample.lines.some(([kind, line]) => kind === 'note' && line === text));
     if (first < 0) return 0;
     let last = first;
-    while (last + 1 < samples.length && samples[last + 1].lines.some(([, line]) => line === text)) last += 1;
+    while (last + 1 < samples.length && samples[last + 1].lines.some(([kind, line]) => kind === 'note' && line === text)) last += 1;
     return samples[last].at - samples[first].at;
   }
 
@@ -817,14 +842,14 @@ async function shot(page, name) {
     await stackIs(page, [['undo', `${MAXMIN} deleted`]]);
     await startRecorder(page);
     await choose(page, 'guide:' + OTHER, 'Delete');
-    const deletedAt = Date.now(); // B's Undo window (6s) starts here
+    const deletedAt = await pageNow(page); // B's Undo window (6s) starts here, by the page's clock
     await choose(page, 'guide:' + CURVE, 'Move to class', 'Composition I');
     await stackIs(page, [['problem', MOVE_FAILED], ['note', `${MAXMIN} deleted`], ['undo', `${RATES} deleted`]]);
     await shot(page, 'final-three-lines-1440-light');
     // Sample to 5.2s after B's delete, then press Undo inside its window.
-    await page.waitForTimeout(Math.max(0, 5200 - (Date.now() - deletedAt)));
+    await page.waitForFunction(at => performance.now() > at + 5200, deletedAt, { timeout: 9000 });
     const samples = await stopRecorder(page);
-    const brief = JSON.stringify(samples.map(sample => [sample.at, sample.lines.map(([kind]) => kind).join('+'), sample.undo ? 'U' : '-']));
+    const brief = JSON.stringify(samples.map(sample => [sample.at, sample.lines.map(([kind, text]) => `${kind}:${text}`).join(' + '), sample.undo ? 'U' : '-']));
     expect(samples.every(sample => sample.undo), 'Undo was hidden: ' + brief);
     expect(shownFor(samples, `${MAXMIN} deleted`) >= 3500, `the line showed ${shownFor(samples, `${MAXMIN} deleted`)}ms: ` + brief);
     // Still pressable: Undo brings back B only.
@@ -845,7 +870,10 @@ async function shot(page, name) {
     await choose(page, 'guide:' + GUIDE, 'Delete');
     await choose(page, 'guide:' + OTHER, 'Delete');
     await stackIs(page, [['problem', MOVE_FAILED], ['note', `${MAXMIN} deleted`], ['undo', `${RATES} deleted`]]);
-    expect(await undoVisible(page), 'Undo hidden');
+    // The Undo slides up from the stack's edge as it makes room: pressable within 1s of showing, then all along.
+    let visible = false;
+    for (let tries = 0; tries < 10 && !visible; tries += 1) { visible = await undoVisible(page); if (!visible) await page.waitForTimeout(100); }
+    expect(visible, 'Undo hidden');
     await page.click(UNDO);
     await page.waitForSelector(`[data-row="guide:${OTHER}"]`, { timeout: 3000 });
     expect(!(await rowKeys(page)).includes('guide:' + GUIDE), 'A came back');
@@ -970,10 +998,10 @@ async function shot(page, name) {
       await page.getByRole('menuitem', { name: /Move to class/ }).click();
       expect((await page.getByRole('menuitem', { name: 'Miscellaneous' }).count()) === 1, 'no Miscellaneous in the move menu');
       await page.getByRole('menuitem', { name: 'Composition I' }).click();
-      await page.getByText(MOVE_FAILED).waitFor({ timeout: 4000 });
-      const stack = await page.$$eval('.c-toast-stack > .c-toast', items => items.map(item => [item.dataset.toast, item.textContent.trim()]));
+      await page.locator(".c-toast").getByText(MOVE_FAILED).waitFor({ timeout: 4000 });
+      const stack = await page.$$eval('.c-toast-host > .c-toast:not([data-leaving])', items => items.map(item => [item.dataset.toast, item.textContent.trim()]));
       expect(JSON.stringify(stack) === JSON.stringify([['problem', MOVE_FAILED]]), 'stack ' + JSON.stringify(stack));
-      const box = await page.$eval('.c-toast-stack > .c-toast', item => { const r = item.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; });
+      const box = await page.$eval('.c-toast-host > .c-toast:not([data-leaving])', item => { const r = item.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; });
       expect(box.left >= 0 && box.right <= width && box.top >= 0 && box.bottom <= height, 'toast out of view ' + JSON.stringify(box));
       await page.waitForTimeout(600); // the toasts' rise ends before the shot
       await shot(page, `legacy-move-failed-${width}-light`);

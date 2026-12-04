@@ -22,7 +22,7 @@ from routers import (
     nclex, practice, quiz, search, smart_notes, stats, tutor,
 )
 from routers import canvas, classes, admin, public_forms, connectors, drive, plans, workspace, apps, mcp, jobs
-from routers import notifications, profiles, social, guide_sharing, study, classrooms, discover, reports
+from routers import notifications, profiles, social, guide_sharing, guide_moves, study, classrooms, discover, reports
 from services import log_scrub
 
 # Load environment variables
@@ -180,6 +180,7 @@ app.include_router(auth.router)
 app.include_router(folders.router)
 app.include_router(guide_sharing.router)  # before guides: /guides/saved isn't a guide id
 app.include_router(study.router)  # someone else's guide, with your own progress (Stage 4)
+app.include_router(guide_moves.router)  # PATCH /guides/{id}/move and its Undo (restore_share); before guides
 app.include_router(guides.router)
 app.include_router(stats.router)
 app.include_router(search.router)

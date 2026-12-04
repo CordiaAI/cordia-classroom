@@ -1631,43 +1631,7 @@ input::placeholder { color: var(--text-muted); }
 }
 .fade-in { animation: fadeIn 0.25s var(--ease); }
 
-@keyframes slideInToast {
-  from { opacity: 0; transform: translateX(100%); }
-  to { opacity: 1; transform: translateX(0); }
-}
-
-@keyframes fadeOutToast {
-  from { opacity: 1; }
-  to { opacity: 0; transform: translateY(-10px); }
-}
-
-/* === Toast Notifications === */
-.toast {
-  position: fixed;
-  bottom: 24px;
-  right: 24px;
-  padding: 12px 20px;
-  border-radius:var(--radius);
-  font-size:0.8125rem;
-  font-weight:500;
-  z-index: 2000;
-  animation: slideInToast var(--dur-enter) var(--ease), fadeOutToast var(--dur-exit) var(--ease-exit) 2.2s forwards;
-  box-shadow: var(--shadow-lg);
-  pointer-events: none;
-}
-.toast-success {
-  background: var(--success);
-  color: var(--on-olive);
-}
-.toast-info {
-  background: var(--bg-secondary);
-  color: var(--text-primary);
-  border: 1px solid var(--border-default);
-}
-.toast-error {
-  background: var(--error-solid);
-  color: var(--on-olive);
-}
+/* (The legacy .toast styles are gone: components/ToastHost.js draws every toast, as .c-toast.) */
 
 /* === Drag & Drop === */
 .draggable-guide {

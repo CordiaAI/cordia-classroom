@@ -69,23 +69,37 @@ const startRecorder = page => page.evaluate(() => {
   const t0 = performance.now();
   window.__stackLog = [];
   window.__stackTimer = setInterval(() => {
-    const button = document.querySelector('[data-toast="undo"] button');
+    const button = document.querySelector('.c-toast-host [data-toast="undo"]:not([data-leaving]) button');
     let undo = false;
-    if (button) { const box = button.getBoundingClientRect(); const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2); undo = box.width > 0 && box.top >= 0 && box.bottom <= innerHeight && (hit === button || button.contains(hit)); }
-    window.__stackLog.push({ at: Math.round(performance.now() - t0), lines: [...document.querySelectorAll('.c-toast-stack > .c-toast')].map(item => [item.dataset.toast, item.querySelector('span')?.textContent.trim()]), undo, menu: Boolean(document.querySelector('.c-menu.is-floating')) });
+    if (button) { const box = button.getBoundingClientRect(); const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2); undo = box.width > 0 && box.top >= 0 && box.bottom <= innerHeight && (hit === button || button.contains(hit)) && Number(getComputedStyle(button.closest('.c-toast')).opacity) >= 0.5; }
+    window.__stackLog.push({ at: Math.round(performance.now() - t0), lines: [...document.querySelectorAll('.c-toast-host > .c-toast:not([data-leaving])')].map(item => [item.dataset.toast, item.querySelector('span')?.textContent.trim()]), undo, menu: Boolean(document.querySelector('.c-menu.is-floating')) });
   }, 200);
 });
 const stopRecorder = page => page.evaluate(() => { clearInterval(window.__stackTimer); return window.__stackLog; });
 
-const toastText = page => page.evaluate(() => [...document.querySelectorAll('.c-toast')].map(element => element.textContent.replace(/\s+/g, ' ').trim()).join(' | '));
+const toastText = page => page.evaluate(() => [...document.querySelectorAll('.c-toast-host > .c-toast:not([data-leaving])')].map(element => element.textContent.replace(/\s+/g, ' ').trim()).join(' | '));
 const moves = state => state.calls.filter(call => /^PATCH \/guides\/[^/]+\/move$/.test(call));
 
 // The app moves focus two frames after an action (to Undo, or the next row): let that land before the next step.
 const afterFocusMoves = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
 
+// A row's ⋯ that sits under the toast stack (fixed at the window's bottom) is scrolled up clear of it first, as a
+// student would scroll: the stack covers whatever page content is behind it, never another toast.
+async function clearOfToasts(page, title) {
+  await page.evaluate(label => {
+    const button = document.querySelector(`[aria-label="${CSS.escape(label)}"]`);
+    const toasts = [...document.querySelectorAll('.c-toast-host > .c-toast')].map(item => item.getBoundingClientRect());
+    if (!button || !toasts.length) return;
+    const box = button.getBoundingClientRect();
+    const top = Math.min(...toasts.map(rect => rect.top));
+    if (box.bottom > top - 8) window.scrollBy(0, box.bottom - top + 24);
+  }, `More for ${title}`);
+}
+
 // Open a row's ⋯ menu, then Move to class, then pick the class by its name.
 async function moveFromMenu(page, title, className) {
   await afterFocusMoves(page);
+  await clearOfToasts(page, title);
   await page.getByRole('button', { name: `More for ${title}` }).first().click();
   await page.getByRole('menuitem', { name: /Move to class/ }).click();
   await page.getByRole('menuitem', { name: new RegExp(className) }).click();
@@ -94,6 +108,7 @@ async function moveFromMenu(page, title, className) {
 // Delete a row from its ⋯ menu. One try: a menu that closes by itself is a defect to see, not to retry past.
 async function deleteFromMenu(page, title) {
   await afterFocusMoves(page);
+  await clearOfToasts(page, title);
   await page.getByRole('button', { name: `More for ${title}` }).first().click();
   await page.getByRole('menuitem', { name: 'Delete' }).click({ timeout: 3000 });
 }
@@ -129,13 +144,46 @@ async function main() {
     await context.close();
   });
 
-  await check('class page: a shared guide that is moved says it is no longer shared', async () => {
-    const { context, page, state } = await session(browser, { width: LEGACY, setup: state => { state.sharedWith = { [SUPPLY]: 'MGT 300' }; } });
+  // A shared guide moved out of its class goes private: the host's named Undo says so, and Undo puts back the class
+  // AND the same share (feedback F3, Jude's decision). On both class pages, Library and the guide page.
+  const HOST_UNDO = '.c-toast-host [data-toast="undo"]:not([data-leaving]) button';
+  const undoRestores = (name, { width = 1440, open, moveIt, said }) => check(`${name}: move a shared guide, see Now private with a named Undo, Undo restores class and sharing`, async () => {
+    const { context, page, state, problems } = await session(browser, { width, setup: state => { state.sharedWith = { [SUPPLY]: 'MGT 300' }; } });
+    await open(page);
+    await moveIt(page);
+    await page.waitForSelector(HOST_UNDO, { timeout: 5000 });
+    const text = await toastText(page);
+    expect(text === `${said}Undo`, `toast: ${text}`);
+    expect(state.guides[0].folder_id === FILM && !state.sharedWith[SUPPLY], 'the move did not make it private');
+    await page.click(HOST_UNDO);
+    await page.waitForFunction(() => /Moved back\./.test([...document.querySelectorAll('.c-toast-host > .c-toast')].map(item => item.textContent).join(' ')), null, { timeout: 5000 });
+    expect(/Moved back\. Shared with MGT 300 again\./.test(await toastText(page)), `toast: ${await toastText(page)}`);
+    expect(state.guides[0].folder_id === MGT, `guide is in ${state.guides[0].folder_id}`);
+    expect(state.sharedWith[SUPPLY] === 'MGT 300', 'the sharing was not restored');
+    expect(moves(state).length === 2, `expected the move and its Undo: ${JSON.stringify(moves(state))}`);
+    expect(state.moveBodies?.at(-1)?.restore_share === true, `the Undo did not ask for the share back: ${JSON.stringify(state.moveBodies)}`);
+    expect((await page.locator(HOST_UNDO).count()) === 0, 'Undo is still on screen after it was used');
+    expect(!problems.length, `page errors: ${problems.join(' | ')}`);
+    await context.close();
+  });
+  await undoRestores('class page (today\'s)', { width: LEGACY, open: page => openAt(page, `/folder/${MGT}`, 'Supply chains'), moveIt: page => moveFromMenu(page, 'Supply chains', 'FILM 201 Cinema'), said: 'Supply chains moved to FILM 201 Cinema. Now private.' });
+  await undoRestores('class page (new shell)', { open: page => openAt(page, `/folder/${MGT}`, 'Supply chains'), moveIt: page => moveFromMenu(page, 'Supply chains', 'FILM 201'), said: 'Supply chains moved to FILM 201 Cinema. Now private.' });
+  await undoRestores('Library', { open: page => openAt(page, '/library', 'Supply chains'), moveIt: page => moveFromMenu(page, 'Supply chains', 'FILM 201'), said: 'Supply chains moved to FILM 201 Cinema. Now private.' });
+  const guideMove = async page => {
+    await page.getByRole('button', { name: 'Guide actions' }).click();
+    await page.getByRole('menuitem', { name: /Move to class/ }).click();
+    await page.getByRole('menuitem', { name: /FILM 201/ }).click();
+  };
+  const openGuide = async page => { await page.goto(BASE + `/guide/${SUPPLY}`); await page.getByRole('button', { name: 'Guide actions' }).waitFor({ timeout: 60000 }); await afterFocusMoves(page); };
+  await undoRestores('guide page', { open: openGuide, moveIt: guideMove, said: 'Supply chains added to FILM 201 Cinema. Now private.' });
+
+  await check('Undo after leaving the class: moved back, and it says sharing could not be restored', async () => {
+    const { context, page, state } = await session(browser, { width: LEGACY, setup: state => { state.sharedWith = { [SUPPLY]: 'MGT 300' }; state.leftClasses = ['MGT 300']; } });
     await openAt(page, `/folder/${MGT}`, 'Supply chains');
     await moveFromMenu(page, 'Supply chains', 'FILM 201 Cinema');
-    await page.waitForFunction(() => document.querySelector('.c-toast'), null, { timeout: 5000 });
-    const text = await toastText(page);
-    expect(text === 'Moved to FILM 201 Cinema. No longer shared with MGT 300.', `toast: ${text}`);
+    await page.click(HOST_UNDO, { timeout: 5000 });
+    await page.locator(".c-toast").getByText("Moved back. Sharing couldn't be restored because you're no longer in MGT 300.").waitFor({ timeout: 5000 });
+    expect(state.guides[0].folder_id === MGT && !state.sharedWith[SUPPLY], 'it should be back in the class and still private');
     await context.close();
   });
 
@@ -176,7 +224,7 @@ async function main() {
     await page.getByRole('button', { name: 'More for Cell Biology Basics' }).first().click();
     await page.getByRole('menuitem', { name: 'Delete' }).click();
     await page.getByRole('button', { name: 'Undo' }).waitFor({ timeout: 2000 });
-    await page.getByText("That guide wasn't deleted: Classroom ran into a problem. Try again.").waitFor({ timeout: 9000 });
+    await page.locator(".c-toast").getByText("That guide wasn't deleted: Classroom ran into a problem. Try again.").waitFor({ timeout: 9000 });
     await page.waitForSelector('text=Cell Biology Basics');
     expect(state.guides.some(guide => guide.title === 'Cell Biology Basics'), 'the guide is gone from the server');
     await context.close();
@@ -197,23 +245,30 @@ async function main() {
     const { context, page } = await session(browser, { setup: failDeletes });
     await openAt(page, '/library', 'Cell Biology Basics');
     await deleteFromMenu(page, 'Cell Biology Basics');
-    await page.getByText("That guide wasn't deleted: Classroom ran into a problem. Try again.").waitFor({ timeout: 10000 });
+    await page.locator(".c-toast").getByText("That guide wasn't deleted: Classroom ran into a problem. Try again.").waitFor({ timeout: 10000 });
     await page.waitForTimeout(800);
     await settled(page);
     await startRecorder(page);
     await deleteFromMenu(page, 'Cell Biology Basics');
     await page.getByRole('button', { name: 'Undo' }).waitFor({ timeout: 500 });
-    const order = await page.evaluate(() => [...document.querySelectorAll('.c-toast-stack > .c-toast')].map(element => ({ kind: element.dataset.toast, top: element.getBoundingClientRect().top })));
+    // Order is read once the failure has glided up and the Undo has risen in (mid-motion their drawn tops cross).
+    await page.waitForFunction(() => [...document.querySelectorAll('.c-toast-host > .c-toast')].every(item => !item.getAnimations().some(animation => animation.playState === 'running')), null, { timeout: 4000 });
+    const order = await page.evaluate(() => [...document.querySelectorAll('.c-toast-host > .c-toast:not([data-leaving])')].map(element => ({ kind: element.dataset.toast, top: element.getBoundingClientRect().top })));
     expect(order.length === 2 && order[0].kind === 'problem' && order[1].kind === 'undo' && order[0].top < order[1].top, `stack: ${JSON.stringify(order)}`);
-    // Sampled in the page every 200ms for 5 seconds from the second delete: Undo is on screen every time (a sample
-    // taken while the test's own Delete menu was still open over the toasts doesn't count). Coverage is proved by the
-    // gaps between samples and the last one's time.
+    // Sampled in the page every 200ms: the Undo comes up with the failure as it makes room (on screen at once, sliding
+    // up from the stack's edge, never over the failure), so its button can be pressed within 1s of the delete; from
+    // then on it is pressable at every sample for at least 5s (a sample taken while the test's own Delete menu was
+    // still open over the toasts doesn't count). Coverage is proved by the gaps between samples and the span.
     await page.waitForTimeout(5200);
     const all = await stopRecorder(page);
-    const from = all.findIndex(sample => sample.lines.some(([kind]) => kind === 'undo'));
-    const samples = all.slice(from);
-    const brief = JSON.stringify(samples.map(sample => [sample.at, sample.lines.map(([kind]) => kind).join('+'), sample.undo ? 'U' : '-', sample.menu ? 'menu' : '']));
-    expect(from >= 0 && samples.every(sample => sample.undo || sample.menu), 'Undo was hidden: ' + brief);
+    const shown = all.findIndex(sample => sample.lines.some(([kind]) => kind === 'undo'));
+    const from = all.findIndex(sample => sample.undo);
+    let to = from;
+    while (to + 1 < all.length && all[to + 1].lines.some(([kind]) => kind === 'undo')) to += 1;
+    const samples = all.slice(from, to + 1);
+    const brief = JSON.stringify(all.slice(Math.max(0, shown)).map(sample => [sample.at, sample.lines.map(([kind]) => kind).join('+'), sample.undo ? 'U' : '-', sample.menu ? 'menu' : '']));
+    expect(shown >= 0 && from >= 0 && all[from].at - all[shown].at <= 1000, 'Undo was not pressable within 1s: ' + brief);
+    expect(samples.every(sample => sample.undo || sample.menu), 'Undo was hidden: ' + brief);
     const gaps = samples.slice(1).map((sample, index) => sample.at - samples[index].at);
     expect(samples.at(-1).at - samples[0].at >= 4800 && Math.max(...gaps) <= 600, 'samples: ' + brief);
     await context.close();
@@ -237,14 +292,15 @@ async function main() {
       const { context, page } = await session(browser, { width, height, setup: failDeletes });
       await openAt(page, '/library', 'Cell Biology Basics');
       await deleteFromMenu(page, 'Cell Biology Basics');
-      await page.getByText("That guide wasn't deleted: Classroom ran into a problem. Try again.").waitFor({ timeout: 10000 });
+      await page.locator(".c-toast").getByText("That guide wasn't deleted: Classroom ran into a problem. Try again.").waitFor({ timeout: 10000 });
       await settled(page); // the lists are read again behind the message
       await deleteFromMenu(page, 'Cell Biology Basics');
       await page.getByRole('button', { name: 'Undo' }).waitFor({ timeout: 700 });
-      await page.waitForTimeout(400);
+      // Measured once the failure has glided up and the Undo has risen in.
+      await page.waitForFunction(() => [...document.querySelectorAll('.c-toast-host > .c-toast')].every(item => !item.getAnimations().some(animation => animation.playState === 'running')), null, { timeout: 4000 });
       const info = await page.evaluate(() => {
         const rect = element => { const box = element.getBoundingClientRect(); return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width }; };
-        const toasts = [...document.querySelectorAll('.c-toast-stack > .c-toast')].map(rect);
+        const toasts = [...document.querySelectorAll('.c-toast-host > .c-toast:not([data-leaving])')].map(rect);
         const bar = document.querySelector('.c-tabbar');
         const composer = document.querySelector('.c-composer, .composer, form textarea, [data-composer]');
         const visible = element => element && element.getBoundingClientRect().height > 0 && getComputedStyle(element).display !== 'none';
@@ -270,9 +326,9 @@ async function main() {
   // line above the new Undo names it. Library at a desktop and a phone width.
   const CELL = 'a0000000-0000-4000-8000-000000000002';
   const NURSING = 'a0000000-0000-4000-8000-000000000003';
-  const stackKinds = page => page.evaluate(() => [...document.querySelectorAll('.c-toast-stack > .c-toast')].map(item => [item.dataset.toast, item.querySelector('span')?.textContent.trim()]));
+  const stackKinds = page => page.evaluate(() => [...document.querySelectorAll('.c-toast-host > .c-toast:not([data-leaving])')].map(item => [item.dataset.toast, item.querySelector('span')?.textContent.trim()]));
   async function stackIs(page, want, timeout = 5000) {
-    try { await page.waitForFunction(expected => JSON.stringify([...document.querySelectorAll('.c-toast-stack > .c-toast')].map(item => [item.dataset.toast, item.querySelector('span')?.textContent.trim()])) === expected, JSON.stringify(want), { timeout }); }
+    try { await page.waitForFunction(expected => JSON.stringify([...document.querySelectorAll('.c-toast-host > .c-toast:not([data-leaving])')].map(item => [item.dataset.toast, item.querySelector('span')?.textContent.trim()])) === expected, JSON.stringify(want), { timeout }); }
     catch { throw new Error(`stack ${JSON.stringify(await stackKinds(page))}, wanted ${JSON.stringify(want)}`); }
   }
   const titles = page => page.$$eval('.lib-row-title', items => items.map(item => item.textContent.trim()));
@@ -314,7 +370,7 @@ async function main() {
       const { context, page } = await session(browser, { width, height, setup: state => { state.failRoute = (method, p) => (method === 'DELETE' && p === `/guides/${CELL}` ? { status: 500, json: { detail: 'boom' } } : undefined); } });
       await openAt(page, '/library', 'Cell Biology Basics');
       await deleteFromMenu(page, 'Cell Biology Basics');
-      await page.getByText("That guide wasn't deleted: Classroom ran into a problem. Try again.").waitFor({ timeout: 10000 });
+      await page.locator(".c-toast").getByText("That guide wasn't deleted: Classroom ran into a problem. Try again.").waitFor({ timeout: 10000 });
       await settled(page);
       await deleteFromMenu(page, 'Nursing Pharmacology');
       await stackIs(page, [['problem', "That guide wasn't deleted: Classroom ran into a problem. Try again."], ['undo', 'Nursing Pharmacology deleted']]);
@@ -337,13 +393,13 @@ async function main() {
   }
   async function fits(page, width) {
     // Measured once every toast's rise has ended (a toast mid-rise sits 12px low).
-    await page.waitForFunction(() => [...document.querySelectorAll('.c-toast-stack > .c-toast')].every(item => !item.getAnimations().some(animation => animation.playState === 'running')), null, { timeout: 3000 });
+    await page.waitForFunction(() => [...document.querySelectorAll('.c-toast-host > .c-toast:not([data-leaving])')].every(item => !item.getAnimations().some(animation => animation.playState === 'running')), null, { timeout: 3000 });
     const info = await page.evaluate(() => {
       const rect = element => { const box = element.getBoundingClientRect(); return { left: box.left, right: box.right, top: box.top, bottom: box.bottom }; };
       const bar = document.querySelector('.c-tabbar');
       const composer = document.querySelector('.c-composer, .composer, form textarea, [data-composer]');
       const visible = element => element && element.getBoundingClientRect().height > 0 && getComputedStyle(element).display !== 'none';
-      return { toasts: [...document.querySelectorAll('.c-toast-stack > .c-toast')].map(rect), bar: visible(bar) ? rect(bar) : null, composer: visible(composer) ? rect(composer.closest('form') || composer) : null, vw: innerWidth, scrollW: document.documentElement.scrollWidth };
+      return { toasts: [...document.querySelectorAll('.c-toast-host > .c-toast:not([data-leaving])')].map(rect), bar: visible(bar) ? rect(bar) : null, composer: visible(composer) ? rect(composer.closest('form') || composer) : null, vw: innerWidth, scrollW: document.documentElement.scrollWidth };
     });
     for (const [index, toast] of info.toasts.entries()) {
       expect(toast.left >= 0 && toast.right <= info.vw && toast.top >= 0, `a toast is out of view: ${JSON.stringify(toast)}`);
@@ -466,7 +522,7 @@ async function main() {
     // Again, and let the window run out with focus on Undo.
     await deleteByKeys('Cell Biology Basics');
     await page.waitForFunction(() => Boolean(document.activeElement?.closest('[data-toast="undo"]')), null, { timeout: 2000 });
-    await page.waitForFunction(() => !document.querySelector('[data-toast="undo"]'), null, { timeout: 9000 });
+    await page.waitForFunction(() => !document.querySelector('.c-toast-host [data-toast="undo"]:not([data-leaving])'), null, { timeout: 9000 });
     await page.waitForFunction(() => document.activeElement && document.activeElement !== document.body, null, { timeout: 2000 }).catch(() => {});
     where = await focused();
     expect(where.tag !== 'BODY' && where.row === next, `focus after the window ${JSON.stringify(where)}, wanted ${next}`);
@@ -496,7 +552,7 @@ async function main() {
     await page.getByRole('menuitem', { name: /Delete class/ }).click();
     await page.getByRole('button', { name: 'Delete', exact: true }).click();
     await page.waitForURL(/\/library/, { timeout: 8000 });
-    await page.getByText(/was deleted, but you are still in its shared class: Classroom ran into a problem\./).waitFor({ timeout: 5000 });
+    await page.locator(".c-toast").getByText(/was deleted, but you are still in its shared class: Classroom ran into a problem\./).waitFor({ timeout: 5000 });
     expect(!state.folders.some(folder => folder.id === MGT), 'the class folder is still on the server');
     await context.close();
   });

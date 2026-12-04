@@ -239,7 +239,8 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
 .c-menu hr { margin: 6px 8px; border: 0; border-top: 1px solid var(--line); }
 .c-menu-wrap { position: relative; }
 /* Menus from components/Menu.js render at the end of <body>, fixed under their button. */
-.c-menu.is-floating { position: fixed; z-index: 400; width: max-content; min-width: 220px; max-width: min(340px, calc(100vw - 16px)); max-height: min(420px, calc(100vh - 16px)); overflow-y: auto; }
+/* Above the toast layer: a menu the student opens is never under a toast (it keeps clear of the stack when it can). */
+.c-menu.is-floating { position: fixed; z-index: calc(var(--z-toast, 2200) + 10); width: max-content; min-width: 220px; max-width: min(340px, calc(100vw - 16px)); max-height: min(420px, calc(100vh - 16px)); overflow-y: auto; }
 .c-menu-text { display: grid; gap: 2px; min-width: 0; }
 .c-menu-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .c-menu [role='menuitem'].has-meta { height: auto; min-height: 52px; padding-top: 8px; padding-bottom: 8px; }
@@ -349,15 +350,31 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
 [data-theme='dark'] .c-toast .c-btn--quiet { color: var(--olive-ink); }
 @media (max-width: 767px) { .c-toast { bottom: calc(var(--tabbar-h) + 84px); } }
 
-/* Toasts that stack (a message above an Undo): one fixed column, full width so centring never shrinks it. */
-.c-toast-stack {
-  position: fixed; left: 0; right: 0; bottom: var(--toast-bottom); z-index: 250; box-sizing: border-box;
+/* The app's one toast host (components/ToastHost.js): one fixed column in one layer, above every sheet and dialog,
+   so nothing can sit on top of it. Its left, right and bottom are measured (clear of the sidebar, the tool rail, the
+   tab bar, a composer and the Tutor bubble); these are the values before the first measure. */
+:root { --z-toast: 2200; --toast-room: 0px; }
+/* While toasts show, room at the page's end to scroll its last row clear of them (ToastHost sets --toast-room). */
+#classroom-main::after { content: ''; display: block; height: var(--toast-room); }
+.c-toast-host {
+  position: fixed; left: 0; right: 0; bottom: var(--toast-bottom); z-index: var(--z-toast); box-sizing: border-box;
   display: flex; flex-direction: column; align-items: center; gap: 8px; padding-inline: 16px; pointer-events: none;
 }
-/* In the column a toast sits in the flow (relative keeps its glass layers anchored); left/bottom are the lone toast's. */
-.c-toast-stack > .c-toast { position: relative; left: auto !important; bottom: auto; transform: none; pointer-events: auto; animation-name: c-toast-rise; }
-@keyframes c-toast-rise { from { opacity: 0; transform: translateY(12px) scale(.98); } to { opacity: 1; transform: none; } }
-@media (max-width: 767px) { .c-toast-stack { bottom: calc(var(--tabbar-h) + 84px); } }
+.c-toast-host:empty { display: none; }
+/* In the column a toast sits in the flow (relative keeps its glass layers anchored); left/bottom are the lone toast's.
+   Its width is the column's (beside a tool pane the column is the chat's), so a long line wraps rather than cross it. */
+.c-toast-host > .c-toast { position: relative; left: auto !important; bottom: auto !important; top: auto !important; transform: none; pointer-events: auto; z-index: auto; max-width: min(560px, 100%) !important;
+  animation: c-toast-rise 260ms var(--ease-out-toast) both; }
+.c-toast-host[data-at='top'] > .c-toast { animation-name: c-toast-drop-in; }
+/* Leaving: a short fade with a small nudge back the way it came; inert meanwhile (ToastHost sets it). */
+.c-toast-host > .c-toast[data-leaving] { pointer-events: none; animation: c-toast-leave var(--dur-exit) var(--ease-exit) both; }
+/* ...lifted out of the column where it was drawn (ToastHost pins it), so the others glide into its space. */
+.c-toast-host > .c-toast[data-pinned] { position: absolute; margin: 0; width: var(--pin-w) !important; left: var(--pin-x) !important; top: var(--pin-top) !important; bottom: auto !important; }
+:root { --ease-out-toast: cubic-bezier(0.32, 0.72, 0, 1); }
+@keyframes c-toast-rise { from { opacity: 0; transform: translateY(6px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes c-toast-drop-in { from { opacity: 0; transform: translateY(-6px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes c-toast-leave { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(8px) scale(.98); } }
+@media (prefers-reduced-motion: reduce) { .c-toast-host > .c-toast, .c-toast-host > .c-toast[data-leaving] { animation: none; } }
 
 .c-tip {
   position: fixed; z-index: 180;
@@ -1239,17 +1256,7 @@ html[data-size='large'] .chat-home-hero--headline, html[data-size='larger'] .cha
 .chat-notice-text { flex: 1 1 260px; min-width: 0; }
 .chat-notice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .chat-home-missing { justify-items: start; gap: 16px; }
-/* On the home and in a chat the composer holds the bottom, so the chats toast shows under the header. */
-@media (min-width: 768px) {
-  :root[data-shell='new'] .app-shell:has(.chat-home, .chat-home-gate) .c-chat-toast { top: calc(var(--side-gap) + 60px); bottom: auto; animation-name: c-toast-drop; }
-}
-@keyframes c-toast-drop { from { opacity: 0; transform: translate(-50%, -12px) scale(.98); } to { opacity: 1; transform: translate(-50%, 0); } }
-/* Leaving: it fades and settles toward where it came from (the same toast, going the other way). */
-.c-chat-toast[data-leaving] { animation: c-toast-out var(--dur-exit) var(--ease-exit) both; }
-@media (min-width: 768px) { :root[data-shell='new'] .app-shell:has(.chat-home, .chat-home-gate) .c-chat-toast[data-leaving] { animation-name: c-toast-lift; } }
-@keyframes c-toast-out { from { opacity: 1; transform: translate(-50%, 0); } to { opacity: 0; transform: translate(-50%, 8px) scale(.98); } }
-@keyframes c-toast-lift { from { opacity: 1; transform: translate(-50%, 0); } to { opacity: 0; transform: translate(-50%, -8px) scale(.98); } }
-@media (prefers-reduced-motion: reduce) { :root[data-shell='new'] .app-shell:has(.chat-home, .chat-home-gate) .c-chat-toast, .c-chat-toast[data-leaving] { animation: none; } }
+
 .chat-home-missing .chat-home-line { color: var(--ink); }
 
 /* The composer: strong glass, 28px corners. No outline, ring or edge change around it in any state (feedback
