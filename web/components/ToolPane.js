@@ -45,7 +45,7 @@ function cardCounts(pane, guide) {
 export function ToolCard({ pane, open, guide, onOpen }) {
   const meta = [cardCounts(pane, guide), open ? 'open beside this chat' : 'opens beside this chat'].filter(Boolean).join(' · ');
   return (
-    <button type="button" className={'tool-card' + (open ? ' is-open' : '')} data-pane-card={paneKey(pane)}
+    <button type="button" className={'tool-card' + (open ? ' is-open' : '')} data-pane-card={paneKey(pane)} data-agent-target={'pane.card:' + paneKey(pane)}
       aria-expanded={open} aria-controls={open ? PANE_ID : undefined} onClick={event => onOpen(pane, event.currentTarget)}>
       <span className="tool-card-tile"><ToolIcon tool={pane.tool} /></span>
       <span className="tool-card-text">

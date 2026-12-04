@@ -117,6 +117,12 @@ export const AGENT_TARGETS = [
   { id: 'settings.link.terms', file: 'pages/settings.js', what: 'Terms' },
   { id: 'settings.link.honor-code', file: 'pages/settings.js', what: 'Honor code' },
   { id: 'settings.phone', file: 'components/PhoneSettings.js', what: 'Add or change phone' },
+  // TU4a: the shell's own places, so the cursor can walk to the opens the Tutor does today (lib/agentPaths.mjs).
+  { id: 'composer.input', file: 'components/Composer.js', what: 'The message box (where the cursor starts and ends)' },
+  { id: 'tutor.close', file: 'components/TutorDrawer.js', what: "The Tutor drawer's own Close (phones: the cursor closes the full-screen Tutor before it walks)" },
+  { id: 'nav.new', file: 'components/LegacySidebar.js', what: "Today's navigation, wide windows: New" },
+  { id: 'tabbar.new', file: 'components/LegacySidebar.js', what: 'Phone tab bar: New' },
+  { id: 'calendar.week', file: 'components/calendar/CalendarViews.js', what: 'Calendar: Plan my week' },
 ];
 
 // Ids made from a key or a record id: { pattern, file, source (the expression in the file), keys? }.
@@ -161,6 +167,14 @@ export const AGENT_TARGET_PATTERNS = [
   { pattern: 'create.definition-photo:<n>', file: 'pages/create.js', source: 'create.definition-photo:${index}', what: 'Write cards: add a photo to a definition' },
   { pattern: 'settings.connector:<connector>', file: 'components/ConnectorsSettings.js', source: "'settings.connector:' + connector.id", what: 'Settings › Connectors: open a connector (its Connect button inside is point-only: wait.connect:<connector>)' },
   { pattern: 'settings.tab.<section>', file: 'pages/settings.js', source: "'settings.tab.' + section.key", keys: ['account', 'tutor', 'plan', 'connectors'], what: 'Settings: a tab. settings.tab.plan only opens the tab (read-only); nothing inside it that pays or changes the plan has an id' },
+  // TU4a (lib/agentPaths.mjs).
+  { pattern: 'sidebar.class:<id>', file: 'components/Sidebar.js', source: "'sidebar.class:' + item.id", what: 'Sidebar: open a class (also its dot in the folded sidebar)' },
+  { pattern: 'class.tab.<tab>', file: 'components/ClassProject.js', source: "'class.tab.' + item.key", keys: ['chats', 'guides', 'files', 'deadlines', 'grades'], what: 'Class page: a tab (Files and Grades with Canvas)' },
+  { pattern: 'guide.row:<id>', file: 'components/ClassProject.js', source: "'guide.row:' + guide.id", what: "Class page › Guides: open a guide's row" },
+  { pattern: 'pane.card:<tool>:<id>', file: 'components/ToolPane.js', source: "'pane.card:' + paneKey(pane)", what: "A Tutor reply's tool card: opens its tool beside the chat (pane.card:week: for Plan my week)" },
+  { pattern: 'nav.<place>', file: 'components/LegacySidebar.js', source: "'nav.' + item.key", keys: ['dashboard', 'library', 'calendar', 'progress', 'assistant'], what: "Today's navigation, wide windows: a place" },
+  { pattern: 'tabbar.<place>', file: 'components/LegacySidebar.js', source: "'tabbar.' + item.key", keys: ['dashboard', 'library', 'calendar', 'assistant'], what: 'Phone tab bar: a place' },
+  { pattern: 'newsheet.mode:<mode>', file: 'components/NewSheet.js', source: "'newsheet.mode:' + option.mode", keys: ['upload', 'paste', 'link', 'record'], what: 'The New sheet: Upload, Paste, Link or Record' },
   { pattern: 'record.start', file: 'components/LectureRecorder.js', source: "'record.start'", keys: [''], what: 'Record lecture: Record (no id while it would open the upgrade, or while it reads "Allow the microphone"; never the consent or the browser prompt)' },
 ];
 
@@ -195,6 +209,13 @@ export const WAIT_TARGET_PATTERNS = [
   { pattern: 'wait.delete.card:<n>', file: 'pages/create.js', source: 'wait.delete.card:${index}', what: 'Write cards: Remove card N' },
   { pattern: 'wait.share.confirm:<visibility>', file: 'components/VisibilityChip.js', source: "'wait.share.confirm:public'", keys: ['public', 'link', 'classroom'], what: "Who can see this: a choice that makes the guide public or shared" },
 ];
+
+// data-agent-builds (no value) marks a registered control that would BUILD something when pressed (a guide page's
+// study tab before the guide has cards: it makes them first). TU4a's executor never clicks one: the cursor only
+// carries out opens the Tutor already decided, and the Tutor never builds from an open (backend guide_opens).
+
+// The only ids the cursor may type into (lib/cursorEngine.mjs typeable(): and only while the field is editable).
+export const INPUT_TARGETS = ['composer.input'];
 
 // What Cordia's cursor may do with an element (the rule TU4a's executor must use): 'click' only for an element with
 // data-agent-target and no data-agent-wait; 'point' for any element with data-agent-wait (with both, it is never

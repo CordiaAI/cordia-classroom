@@ -97,7 +97,7 @@ export function NewOptions({ onPick, onSample }) {
   return (
     <div className="new-options" data-spot="new-options">
       {NEW_OPTIONS.map(option => (
-        <button key={option.mode} type="button" className="new-option" onClick={() => onPick(option.mode)}>
+        <button key={option.mode} type="button" className="new-option" data-agent-target={'newsheet.mode:' + option.mode} onClick={() => onPick(option.mode)}>
           <option.icon size={28} strokeWidth={1.75} aria-hidden="true" />
           <span>{option.label}</span>
         </button>

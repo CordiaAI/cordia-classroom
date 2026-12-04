@@ -170,7 +170,7 @@ export default function CalendarViews({ deadlines = [], blocks = [], needs = [],
               ))}
             </SegmentedControl>
           )}
-          <Link href="/week" className="c-btn c-btn--primary cal-plan"><CalendarCheck {...ICON} />Plan my week</Link>
+          <Link href="/week" className="c-btn c-btn--primary cal-plan" data-agent-target="calendar.week"><CalendarCheck {...ICON} />Plan my week</Link>
         </div>}
       </header>
 

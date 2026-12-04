@@ -43,10 +43,10 @@ const assistantItem = { key: 'assistant', label: 'Assistant', href: '/assistant'
 
 // The phone tab bar keeps its five: Dashboard, Library, New (between them), Calendar, Assistant.
 const tabItems = [
-  { label: 'Dashboard', href: '/dashboard', icon: House, spot: 'nav-today' },
-  { label: 'Library', href: '/library', icon: Library, spot: 'nav-library' },
-  { label: 'Calendar', href: '/calendar', icon: CalendarDays, spot: 'nav-calendar' },
-  { label: 'Assistant', href: '/assistant', icon: MessageCircle, spot: 'nav-assistant' },
+  { key: 'dashboard', label: 'Dashboard', href: '/dashboard', icon: House, spot: 'nav-today' },
+  { key: 'library', label: 'Library', href: '/library', icon: Library, spot: 'nav-library' },
+  { key: 'calendar', label: 'Calendar', href: '/calendar', icon: CalendarDays, spot: 'nav-calendar' },
+  { key: 'assistant', label: 'Assistant', href: '/assistant', icon: MessageCircle, spot: 'nav-assistant' },
 ];
 
 // Classes: the first five by what the sidebar shows (course code, else name), each with its cover colour.
@@ -251,7 +251,7 @@ export default function Sidebar({ timerState, setTimerState }) {
   const clock = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 
   const sideLink = item => (
-    <Link key={item.key} className="c-side-item" href={item.href} aria-current={current === item.key ? 'page' : undefined} data-tip={item.tip} data-spot={item.spot} title={tip(item.label)}>
+    <Link key={item.key} className="c-side-item" href={item.href} data-agent-target={'nav.' + item.key} aria-current={current === item.key ? 'page' : undefined} data-tip={item.tip} data-spot={item.spot} title={tip(item.label)}>
       <item.icon size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-side-label">{item.label}</span>
     </Link>
   );
@@ -270,7 +270,7 @@ export default function Sidebar({ timerState, setTimerState }) {
             {collapsed ? <PanelLeftOpen size={20} strokeWidth={1.75} aria-hidden="true" /> : <PanelLeftClose size={20} strokeWidth={1.75} aria-hidden="true" />}
           </button>
         </div>
-        <button type="button" className="c-btn c-btn--primary c-side-new" data-spot="new" onClick={() => openNewSheet()} aria-label="New" title={tip('New')}>
+        <button type="button" className="c-btn c-btn--primary c-side-new" data-spot="new" onClick={() => openNewSheet()} data-agent-target="nav.new" aria-label="New" title={tip('New')}>
           <Plus size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-side-label">New</span>
         </button>
         <button type="button" className="c-side-item" onClick={() => setShowSearch(true)} data-search-button aria-label={`Search (${shortcut})`} title={tip(`Search (${shortcut})`)} aria-keyshortcuts={shortcut === '⌘K' ? 'Meta+K' : 'Control+K'}>
@@ -355,17 +355,17 @@ export default function Sidebar({ timerState, setTimerState }) {
 
       <nav className="c-tabbar" aria-label="Primary">
         {tabItems.slice(0, 2).map(item => (
-          <Link key={item.href} href={item.href} aria-current={active === item.href ? 'page' : undefined} data-spot={item.spot}>
+          <Link key={item.href} href={item.href} aria-current={active === item.href ? 'page' : undefined} data-spot={item.spot} data-agent-target={'tabbar.' + item.key}>
             <item.icon size={20} strokeWidth={1.75} aria-hidden="true" />
             {item.label}
           </Link>
         ))}
-        <button type="button" className="c-tab-new" data-spot="new" onClick={() => openNewSheet()} aria-label="New">
+        <button type="button" className="c-tab-new" data-spot="new" data-agent-target="tabbar.new" onClick={() => openNewSheet()} aria-label="New">
           <span className="c-tab-new-dot"><Plus size={22} strokeWidth={2} aria-hidden="true" /></span>
           New
         </button>
         {tabItems.slice(2).map(item => (
-          <Link key={item.href} href={item.href} aria-current={active === item.href ? 'page' : undefined} data-spot={item.spot}>
+          <Link key={item.href} href={item.href} aria-current={active === item.href ? 'page' : undefined} data-spot={item.spot} data-agent-target={'tabbar.' + item.key}>
             <item.icon size={20} strokeWidth={1.75} aria-hidden="true" />
             {item.label}
           </Link>

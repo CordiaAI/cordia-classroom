@@ -1,0 +1,374 @@
+import Router from 'next/router';
+import { useEffect, useSyncExternalStore } from 'react';
+import { createExecutor, openOnFailure } from './cursorEngine.mjs';
+import { arrivalTargets, destinationFromReply, resolvePath, alreadyThere, stopNote } from './agentPaths.mjs';
+import { aimPoint } from './cursorMotion.mjs';
+import { getPref, getProgress, markUsed, setPref } from './progress';
+import { getOpenPaneTool } from './toolPaneContext';
+import { openNewSheet } from './newSheet';
+
+// Cordia's cursor in the browser (docs/redesign/AGENT-CURSOR.md): the settings, the run, the student's stop, the
+// chat lines. components/AgentCursor.js (mounted once at the app root, so it survives route changes) draws it and
+// registers its view here; lib/useTutorChat.js hands each open the Tutor already decided to walkTo().
+
+// ---- Settings › Tutor › Cordia's cursor: saved on the account (progress prefs, Supabase user metadata "cordia"),
+// beside the study settings; no migration. ----
+export const CURSOR_DEFAULTS = { show: true, speed: 'normal', sound: true, captions: true };
+export const CURSOR_SPEEDS = [
+  { id: 'normal', label: 'Normal' },
+  { id: 'fast', label: 'Fast' },
+  { id: 'instant', label: 'Instant' },
+];
+export function cleanCursorSettings(raw) {
+  const value = raw && typeof raw === 'object' ? raw : {};
+  return {
+    show: value.show !== false,
+    speed: CURSOR_SPEEDS.some(item => item.id === value.speed) ? value.speed : 'normal',
+    sound: value.sound !== false,
+    captions: value.captions !== false,
+  };
+}
+export function cursorSettings() {
+  return cleanCursorSettings(getPref('cursor', null));
+}
+export function saveCursorSettings(next) {
+  const clean = cleanCursorSettings({ ...cursorSettings(), ...next });
+  setPref('cursor', clean);
+  return clean;
+}
+
+// ?cursor=demo keeps demo mode for this tab's session (Jude's recordings; not linked anywhere).
+const DEMO_KEY = 'cordiaCursorDemo';
+export function readDemoFlag() {
+  if (typeof window === 'undefined') return false;
+  try {
+    const asked = new URLSearchParams(window.location.search).get('cursor');
+    if (asked === 'demo') sessionStorage.setItem(DEMO_KEY, '1');
+    if (asked === 'off') sessionStorage.removeItem(DEMO_KEY);
+    return sessionStorage.getItem(DEMO_KEY) === '1';
+  } catch { return false; }
+}
+
+const reducedMotion = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+const touchLayout = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(max-width: 767px)').matches);
+
+// ---- What the overlay shows (React reads it with useCursorState) ----
+let snapshot = { running: false, turn: false, note: null, hosts: 0 };
+const listeners = new Set();
+function publish(change) { snapshot = { ...snapshot, ...change }; listeners.forEach(listener => listener()); }
+export function useCursorState() {
+  return useSyncExternalStore(listener => { listeners.add(listener); return () => listeners.delete(listener); }, () => snapshot, () => snapshot);
+}
+// The line the chat shows under the reply (first run, or where a stopped run stopped).
+// The student's turn (a point-only step): the top pill steps aside while the cursor waits on them.
+export function setCursorTurn(on) { if (snapshot.turn !== on) publish({ turn: on }); }
+export function clearCursorNote() { if (snapshot.note) publish({ note: null }); }
+// A chat that can show the note under its reply (components/TutorMessages.js). With none on the page (a run
+// stopped on a class page, which has no drawer), components/AgentCursor.js shows the same line on its own.
+export function useCursorNoteHost() {
+  useEffect(() => {
+    publish({ hosts: snapshot.hosts + 1 });
+    return () => publish({ hosts: Math.max(0, snapshot.hosts - 1) });
+  }, []);
+}
+
+// ---- The engine and its view ----
+let view = null;
+let executor = null;
+export function registerCursorView(next) {
+  view = next;
+  executor = next ? createExecutor(environment()) : null;
+  return () => { if (view === next) { view = null; executor = null; } };
+}
+
+// The registered element for an id that is on screen now (lib/agentTargets.mjs ids only; never a selector of its own).
+function findRegistered(id) {
+  const value = String(id).replace(/["\\]/g, '\\$&');
+  const found = [...document.querySelectorAll(`[data-agent-target="${value}"], [data-agent-wait="${value}"]`)].filter(element => {
+    if (element.closest('[inert], [aria-hidden="true"]')) return false;
+    const rect = element.getBoundingClientRect();
+    if (rect.width < 1 || rect.height < 1) return false;
+    const style = getComputedStyle(element);
+    return style.visibility !== 'hidden' && style.display !== 'none' && Number(style.opacity) > 0.05;
+  });
+  const inView = found.find(element => { const rect = element.getBoundingClientRect(); return rect.bottom > 0 && rect.top < window.innerHeight; });
+  return inView || found[0] || null;
+}
+
+function readState() {
+  const sidebarClassIds = [...document.querySelectorAll('[data-agent-target^="sidebar.class:"]')].map(element => element.getAttribute('data-agent-target').slice('sidebar.class:'.length));
+  const shell = document.documentElement.getAttribute('data-shell') === 'new' && Boolean(document.querySelector('.c-rail'));
+  const pane = getOpenPaneTool();
+  return {
+    pathname: Router.pathname, query: Router.query || {},
+    layout: touchLayout() ? 'phone' : shell ? 'shell' : 'legacy',
+    sidebarClassIds,
+    folded: document.documentElement.dataset.side === 'collapsed' || 'paneFold' in document.documentElement.dataset,
+    pane: pane.tool ? pane : null,
+    // The Tutor drawer is open when its own registered Close shows (findRegistered skips an inert, hidden drawer).
+    tutorOpen: Boolean(findRegistered('tutor.close')),
+  };
+}
+
+let missLog = [];
+export function cursorMisses() { return missLog.slice(); }
+
+function environment() {
+  const waitFrames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  return {
+    win: window,
+    find: findRegistered,
+    rect: element => element.getBoundingClientRect(),
+    // What is under the aim point: the element itself or something inside it, never a layer over it (M1). The
+    // cursor's own layer takes no pointer events, so it is never the hit.
+    hitTest: (element, point) => {
+      const hit = document.elementFromPoint(point.x, point.y);
+      return Boolean(hit) && (hit === element || element.contains(hit));
+    },
+    viewport: () => ({ width: window.innerWidth, height: window.innerHeight }),
+    async scrollIntoView(element) {
+      // Smooth-scrolled into view, the pointer riding the scroll, then still for a few frames before the aim.
+      let last = element.getBoundingClientRect().top;
+      element.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center', inline: 'nearest' });
+      let still = 0;
+      const until = performance.now() + 1200;
+      while (still < 3 && performance.now() < until) {
+        await waitFrames();
+        const top = element.getBoundingClientRect().top;
+        view?.ride(top - last);
+        still = Math.abs(top - last) < 0.5 ? still + 1 : 0;
+        last = top;
+      }
+    },
+    sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+    // Focus for the click (lib/cursorEngine.mjs): yes, unless the student holds a field and the target isn't one.
+    mayFocus: element => {
+      const field = node => Boolean(node && (node.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(node.tagName)));
+      return field(element) || !field(document.activeElement);
+    },
+    // Three frames in a row under 20ms (the new page has drawn), or 600ms at most, then an idle moment.
+    settle: () => new Promise(resolve => {
+      const end = performance.now() + 600;
+      let last = performance.now();
+      let calm = 0;
+      const tick = now => {
+        calm = now - last < 20 ? calm + 1 : 0;
+        last = now;
+        if (calm >= 3 || now > end) {
+          // Then a moment the main thread is free (the reply's own render, a route's data), at most 300ms more.
+          if (window.requestIdleCallback) window.requestIdleCallback(() => resolve(), { timeout: 300 }); else resolve();
+        } else requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }),
+    now: () => performance.now(),
+    start() {
+      const box = findRegistered('composer.input');
+      if (box) { const rect = box.getBoundingClientRect(); return { x: rect.left + Math.min(56, rect.width / 3), y: rect.top + Math.min(28, rect.height / 2) }; }
+      return { x: window.innerWidth / 2, y: window.innerHeight - 96 };
+    },
+    page: () => Router.asPath?.split(/[?#]/)[0] || window.location.pathname,
+    announce: text => view?.announce(text),
+    sound: () => view?.sound(),
+    logMiss(info) {
+      missLog = [...missLog.slice(-49), { ...info, at: new Date().toISOString() }];
+      // So the registry can be fixed: the miss, with its target id, page and tool.
+      console.info('[cordia-cursor] missed target', info);
+      window.dispatchEvent(new CustomEvent('cordia:cursor-miss', { detail: info }));
+    },
+    get view() { return view; },
+  };
+}
+
+// ---- The student stays in charge: any click, key press or Esc stops it (only the student's own events:
+// the cursor's are untrusted). Esc only stops the cursor while it runs. ----
+let listening = false;
+function onStudent(event) {
+  if (!event.isTrusted || !executor?.running) return;
+  if (event.type === 'keydown' && ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(event.key)) return;
+  // Their turn: pressing the control they were asked to press (or another point-only control of the same step, the
+  // consent's tick box) is the turn itself, with no note. Esc, another key or a click anywhere else stops it like any
+  // other moment, with the stop note (L1).
+  const asked = executor.turnElement;
+  const own = event.target instanceof Element && (asked?.contains(event.target) || Boolean(event.target.closest('[data-agent-wait]')));
+  if (executor.studentsTurn && event.type === 'pointerdown' && own) { executor.stop('turn'); view?.halt(); return; }
+  if (event.type === 'keydown' && event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); }
+  executor.stop(event.type === 'keydown' ? (event.key === 'Escape' ? 'esc' : 'key') : 'click');
+  view?.halt();
+}
+function listen() {
+  if (listening) return;
+  listening = true;
+  window.addEventListener('pointerdown', onStudent, true);
+  window.addEventListener('keydown', onStudent, true);
+}
+export function stopCursor(reason = 'stop') {
+  if (executor?.stop(reason)) view?.halt();
+}
+
+// ---- The one entry point (lib/useTutorChat.js) ----
+// walkTo({ reply, pane, open }): `open` is exactly what the app did before the cursor (openTool(pane) or
+// router.push(link)). The cursor only changes HOW that open happens: it walks there with real clicks, or, when it
+// is off, set to Instant, already there or has no path, calls open() as before and rings the place it opened.
+export async function walkTo({ reply, pane = null, open }) {
+  let destination = null;
+  try { destination = destinationFromReply(reply, pane); } catch { destination = null; }
+  return walkDestination(destination, open);
+}
+
+// The ring when a place opens without the cursor (L2): on the destination's own registered element once the page
+// has arrived and drawn, waiting up to 3s; the student's own click or key, or the next reply, ends the wait.
+let ringToken = 0;
+async function ringOnArrival(destination) {
+  const token = ++ringToken;
+  const ids = arrivalTargets(destination, readState().layout);
+  if (!ids.length) return null;
+  let cancelled = false;
+  const cancel = event => { if (event.isTrusted) cancelled = true; };
+  window.addEventListener('pointerdown', cancel, true);
+  window.addEventListener('keydown', cancel, true);
+  try {
+    const until = performance.now() + 3000;
+    let last = '';
+    while (performance.now() < until && !cancelled && token === ringToken) {
+      const state = readState();
+      const arrived = destination.kind === 'pane' ? state.pane?.tool === destination.tool : destination.kind === 'record' || alreadyThere(destination, state);
+      if (arrived) {
+        // Drawn = on screen and still: the same place on two reads in a row (a page still laying out moves it).
+        const found = ids.map(id => [id, findRegistered(id)]).find(([, element]) => { const rect = element?.getBoundingClientRect(); return rect && rect.bottom > 0 && rect.top < window.innerHeight; });
+        if (found) {
+          const rect = found[1].getBoundingClientRect();
+          const spot = `${found[0]} ${Math.round(rect.left)} ${Math.round(rect.top)} ${Math.round(rect.width)} ${Math.round(rect.height)}`;
+          if (spot === last && found[1].isConnected) { view?.ring(found[1], 600); return found[0]; }
+          last = spot;
+        } else last = '';
+      }
+      await new Promise(resolve => setTimeout(resolve, 80));
+    }
+    return null;
+  } finally {
+    window.removeEventListener('pointerdown', cancel, true);
+    window.removeEventListener('keydown', cancel, true);
+  }
+}
+export const lastRing = { id: null };
+
+let active = null; // the walk running now (a promise), so the next reply can end it first (M2)
+export function walkDestination(destination, open) {
+  const previous = active;
+  const mine = runDestination(destination, open, previous).finally(() => { if (active === mine) active = null; });
+  active = mine;
+  return mine;
+}
+
+async function runDestination(destination, open, previous) {
+  if (typeof window === 'undefined' || !view || !executor || !destination) { open(); return { status: 'direct' }; }
+  ringToken++; // a ring still waiting for an earlier place gives way
+  // A new reply during a walk: that walk ends first, opening nothing and writing no note, then this one runs (M2).
+  if (executor.running) {
+    executor.stop('superseded');
+    view?.halt();
+    await previous?.catch(() => {});
+  }
+  let started = false;
+  try {
+    // open() runs at most once, and still runs if anything below fails (not a stop: walk returns those) (M3).
+    const outcome = await openOnFailure(async openOnce => {
+      const direct = extra => {
+        openOnce();
+        ringOnArrival(destination).then(id => { lastRing.id = id; }).catch(() => {});
+        return { status: 'direct', ...extra };
+      };
+      const settings = cursorSettings();
+      const plan = resolvePath(destination, readState());
+      // The places with no path yet (Settings, Canvas, Progress on phones) and "already there": opened as before,
+      // with the ring on arrival so it is never a silent jump (M4).
+      if (plan.direct || executor.running || document.hidden) return direct({ reason: plan.reason });
+      if (!settings.show || settings.speed === 'instant') return direct({ status: 'instant' });
+      listen();
+      clearCursorNote();
+      const first = !(getProgress().used || []).includes('agent-cursor');
+      if (first) markUsed('agent-cursor');
+      started = true;
+      publish({ running: true, turn: false, note: first ? { kind: 'first', text: "That's me. Press Esc anytime to stop me." } : null });
+      view.configure({ settings, demo: readDemoFlag(), reduced: reducedMotion(), touch: touchLayout() });
+      // Arrived? Ends at once when the run is stopped, and never carries the query over after a stop (H1).
+      const arrive = async ({ stopped }) => {
+        const until = performance.now() + 3000;
+        for (;;) {
+          if (stopped()) return false;
+          const now = readState();
+          const there = destination.kind === 'pane' ? now.pane?.tool === destination.tool : destination.kind === 'record' ? true : alreadyThere(destination, now);
+          if (there) {
+            // The same page with the reply's own query (Learn's test date or check-in): carried over in place.
+            if (destination.href && destination.href.includes('?') && Router.asPath !== destination.href && !stopped()) Router.replace(destination.href, undefined, { shallow: false, scroll: false });
+            return true;
+          }
+          if (performance.now() > until) return false;
+          await new Promise(resolve => setTimeout(resolve, 80));
+        }
+      };
+      const result = await executor.walk({
+        steps: plan.steps, open: openOnce, tool: destination.tool || destination.page || destination.kind, arrive,
+        settings: { speed: settings.speed, captions: settings.captions, demo: readDemoFlag(), reduced: reducedMotion(), touch: touchLayout() },
+      });
+      // The note for every stop by the student, their turn included (L1); none when they did their turn or a new
+      // reply took over.
+      const text = stopNote(result, destination);
+      if (text) publish({ note: { kind: 'stopped', text } });
+      return result;
+    }, open);
+    if (outcome.status === 'error') console.error('[cordia-cursor] walk failed; opened directly', outcome.error);
+    return outcome;
+  } finally {
+    if (started) publish({ running: false });
+  }
+}
+
+// Waiting on a build (item 7): park beside the button that started it, breathing, until release().
+export function parkBeside(element, text) {
+  if (!view || !executor || !element || executor.running || !cursorSettings().show || cursorSettings().speed === 'instant') return () => {};
+  view.configure({ settings: cursorSettings(), demo: readDemoFlag(), reduced: reducedMotion(), touch: touchLayout() });
+  publish({ running: true });
+  executor.park(element, text).then(() => publish({ running: false }));
+  return () => executor?.release();
+}
+
+export const cursorAim = element => aimPoint(element.getBoundingClientRect());
+
+// ?cursor=test (kept for the tab's session; not linked anywhere): window.cordiaCursor, for tests/qa/cursor-check.cjs
+// to walk a destination with the real executor (Record lecture has no Tutor reply until TU2), point it at a
+// point-only control, and pose it for the screenshots. It can only do what the cursor itself does.
+export function installCursorTestHook() {
+  if (typeof window === 'undefined') return;
+  try {
+    if (new URLSearchParams(window.location.search).get('cursor') === 'test') sessionStorage.setItem('cordiaCursorTest', '1');
+    if (sessionStorage.getItem('cordiaCursorTest') !== '1') return;
+  } catch { return; }
+  window.cordiaCursor = {
+    walk: (destination, href) => walkDestination(destination, () => (destination.kind === 'record' ? openNewSheet('record') : href ? Router.push(href) : undefined)),
+    steps: steps => {
+      if (!executor) return Promise.resolve(null);
+      listen();
+      view.configure({ settings: cursorSettings(), demo: readDemoFlag(), reduced: reducedMotion(), touch: touchLayout() });
+      publish({ running: true });
+      return executor.walk({ steps, open: () => {}, settings: { ...cursorSettings(), reduced: reducedMotion(), touch: touchLayout() } }).finally(() => publish({ running: false }));
+    },
+    pose({ x, y, caption = '', waiting = false, touch = false, top = false, settings = {} }) {
+      view.configure({ settings: { ...CURSOR_DEFAULTS, ...settings }, demo: false, reduced: false, touch });
+      view.appear({ x, y });
+      view.caption(caption, { waiting });
+      view.turn(waiting);
+      publish({ running: top, turn: false });
+    },
+    move: (from, to, duration) => view.move({ from, to, measure: () => to, duration, overshoot: true, arcJitter: false }),
+    ripple: point => view.ripple(point),
+    hide: () => { view.hide(); publish({ running: false }); },
+    stop: () => stopCursor('test'),
+    misses: cursorMisses,
+    lastRing: () => lastRing.id,
+    // The real entry point with the test's own open() (the second-reply and failure checks).
+    walkOpen: (destination, open) => walkDestination(destination, open),
+    state: () => snapshot,
+  };
+}

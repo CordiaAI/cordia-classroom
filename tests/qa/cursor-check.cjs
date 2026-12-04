@@ -1,0 +1,768 @@
+// Cordia's cursor (docs/redesign/AGENT-CURSOR.md, TU4a) in a real browser against `next start` and the mock API.
+// Never calls a model: every Tutor reply is the mock's (state.chatReply).
+//   npm run build --prefix web && npx --prefix web next start web -p 3141
+//   BASE=http://localhost:3141 node tests/qa/cursor-check.cjs        ONLY=regex runs some checks
+//   SHOTS=dir saves the contact sheets, the flow recording and the numbers (contrast.json, trace.json).
+const path = require('path');
+const fs = require('fs');
+const { chromium } = require(path.join(__dirname, '../../node_modules/playwright'));
+const { install, createState, TOKEN, USER } = require('./mock-api.cjs');
+
+const BASE = process.env.BASE || 'http://localhost:3141';
+const SHOTS = process.env.SHOTS || '';
+const C = 'f0000000-0000-4000-8000-000000000001';
+const G = 'a0000000-0000-4000-8000-000000000001'; // in class C
+const G2 = 'a0000000-0000-4000-8000-000000000002'; // in no class
+const GONE = 'a0000000-0000-4000-8000-0000000000ff'; // not in the library: its row never appears
+const results = [];
+const numbers = {};
+const expect = (condition, message) => { if (!condition) throw new Error(message); };
+
+async function check(name, fn) {
+  if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) return;
+  try { await fn(); results.push(true); console.log(`ok   ${name}`); }
+  catch (error) { results.push(false); console.log(`FAIL ${name}\n     ${String(error.message || error).split('\n').slice(0, 4).join(' | ').slice(0, 600)}`); }
+}
+
+const pane = tool => ({ tool, guide_id: G, title: 'Pledge Test', class_id: C });
+function reply(body) {
+  const q = String(body.question || '').toLowerCase();
+  if (q.includes('learn')) return { answer: 'Opening Learn for Pledge Test.', action: 'navigate', link: { href: `/learn/${G}`, label: 'Learn for Pledge Test' }, pane: pane('learn'), guide: { id: G, title: 'Pledge Test', folder_id: C } };
+  if (q.includes('quiz')) return { answer: 'Opening Quiz for Pledge Test.', action: 'navigate', link: { href: `/quiz/${G}`, label: 'Pledge Test' }, pane: pane('quiz') };
+  if (q.includes('cards')) return { answer: 'Opening Flashcards for Pledge Test.', action: 'navigate', link: { href: `/flashcards/study?guideId=${G}`, label: 'Pledge Test' }, pane: pane('flashcards') };
+  if (q.includes('class')) return { answer: 'Opening Biology 101.', action: 'navigate', link: { href: `/folder/${C}`, label: 'Biology 101' } };
+  if (q.includes('week')) return { answer: 'Opening Plan my week.', action: 'navigate', link: { href: '/week', label: 'Plan my week' }, pane: { tool: 'week' } };
+  if (q.includes('dashboard')) return { answer: 'Opening Dashboard.', action: 'navigate', link: { href: '/dashboard', label: 'Dashboard' } };
+  if (q.includes('cell')) return { answer: 'Opening Cell Biology Basics.', action: 'navigate', link: { href: `/guide/${G2}`, label: 'Cell Biology Basics' }, pane: { tool: 'outline', guide_id: G2, title: 'Cell Biology Basics', class_id: null } };
+  if (q.includes('lost')) return { answer: 'Opening Learn.', action: 'navigate', link: { href: `/learn/${GONE}`, label: 'Learn' }, pane: { tool: 'learn', guide_id: GONE, title: 'Lost', class_id: null } };
+  return { answer: 'Here is an answer.' };
+}
+
+// Every event the page sees on a registered element: the cursor's own (untrusted) and the student's.
+function recorder() {
+  window.__events = [];
+  for (const type of ['pointerover', 'pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+    document.addEventListener(type, event => {
+      const el = event.target instanceof Element ? event.target : null;
+      if (!el) return;
+      const entry = { type, trusted: event.isTrusted, id: el.getAttribute('data-agent-target'), wait: el.getAttribute('data-agent-wait'), tag: el.tagName, t: performance.now(), active: document.activeElement?.tagName };
+      window.__events.push(entry);
+      // After each of the cursor's clicks: did it take focus, does it show a keyboard ring?
+      if (type === 'click' && !event.isTrusted) {
+        const style = getComputedStyle(el);
+        entry.focused = document.activeElement === el;
+        entry.focusVisible = el.matches(':focus-visible');
+        entry.outline = style.outlineStyle === 'none' || parseFloat(style.outlineWidth) === 0 ? 'none' : `${style.outlineStyle} ${style.outlineWidth}`;
+      }
+    }, true);
+  }
+  window.__frames = [];
+  const tick = now => { window.__frames.push(now); requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+}
+
+async function session(browser, { width = 1440, height = 900, reduced = false, theme = 'light', shell = true, prefs = null, touch = false, video = '', scale = 1 } = {}) {
+  const context = await browser.newContext({
+    viewport: { width, height }, deviceScaleFactor: scale, reducedMotion: reduced ? 'reduce' : 'no-preference', colorScheme: theme, hasTouch: touch, isMobile: touch,
+    ...(video ? { recordVideo: { dir: video, size: { width, height } } } : {}),
+  });
+  const state = createState(true);
+  state.newShell = shell;
+  state.chatReply = reply;
+  state.meta = { cordia: { v: 1, at: Date.now(), used: ['agent-cursor'], done: [], tips: [], prefs: prefs ? { cursor: prefs } : {}, wt: null } };
+  await install(context, state);
+  await context.addInitScript(recorder);
+  const page = await context.newPage();
+  const problems = [];
+  page.on('pageerror', error => problems.push(error.message));
+  page.on('console', message => { if (message.text().includes('[cordia-cursor] missed')) problems.push('miss: ' + message.text()); });
+  await page.goto(BASE + '/login');
+  await page.evaluate(([token, user, look, on]) => {
+    localStorage.setItem('authToken', token); localStorage.setItem('userId', user); localStorage.setItem('refreshToken', 'r');
+    localStorage.setItem('theme', look); localStorage.setItem('cordiaShell', JSON.stringify({ user, on }));
+    sessionStorage.setItem('cordiaCursorTest', '1');
+  }, [TOKEN, USER, theme, shell]);
+  return { context, page, state, problems };
+}
+
+const pathname = page => page.evaluate(() => location.pathname);
+const clicked = page => page.evaluate(() => window.__events.filter(e => e.type === 'click' && !e.trusted).map(e => e.id));
+async function idle(page, ms = 20000) {
+  await page.waitForFunction(() => window.cordiaCursor && !window.cordiaCursor.state().running, null, { timeout: ms });
+}
+async function started(page) { await page.waitForFunction(() => window.cordiaCursor?.state().running, null, { timeout: 20000 }); }
+
+// Ask the Tutor: on the chat home its composer, elsewhere the Tutor drawer.
+async function ask(page, text) {
+  const own = page.locator('textarea.composer-box:not(#cordia-tutor-drawer *)');
+  const home = await own.count();
+  let box;
+  if (home) box = own.first();
+  else {
+    const drawer = page.locator('#cordia-tutor-drawer textarea');
+    if (!(await drawer.isVisible().catch(() => false))) await page.evaluate(() => window.dispatchEvent(new Event('cordia:tutor-toggle')));
+    await drawer.waitFor({ state: 'visible', timeout: 10000 });
+    box = drawer;
+  }
+  await box.click();
+  await box.fill(text);
+  await box.press('Enter');
+}
+
+async function open(page, url) {
+  await page.goto(BASE + url);
+  await page.waitForFunction(() => Boolean(window.cordiaCursor), null, { timeout: 60000 });
+  await page.waitForTimeout(1200);
+  await page.evaluate(() => { window.__events = []; });
+}
+
+// A flow: from a page, the Tutor's reply, the real elements clicked in order, and where it ended.
+async function flow(browser, { start, question, ids, end, pane: paneTool, ...options }) {
+  const { context, page, problems } = await session(browser, options);
+  try {
+    await open(page, start);
+    await ask(page, question);
+    await started(page);
+    await idle(page);
+    const got = await clicked(page);
+    expect(JSON.stringify(got) === JSON.stringify(ids), `clicked ${JSON.stringify(got)}, wanted ${JSON.stringify(ids)}`);
+    // Each click came with its press on the same real element, and nothing point-only was touched.
+    const events = await page.evaluate(() => window.__events.filter(e => !e.trusted));
+    for (const id of ids) expect(['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].every(type => events.some(e => e.id === id && e.type === type)), `${id}: a full press`);
+    expect(!events.some(e => e.wait), 'an event on a point-only control');
+    if (end) await page.waitForFunction(want => location.pathname === want, end, { timeout: 5000 }).catch(async () => { throw new Error('ended at ' + await pathname(page)); });
+    if (paneTool) await page.waitForFunction(() => document.querySelector('.tool-pane-slot'), null, { timeout: 5000 });
+    expect(!problems.some(p => p.startsWith('miss')), problems.join(' | '));
+    return { page, context };
+  } finally { if (!options.keep) await context.close(); }
+}
+
+async function main() {
+  const browser = await chromium.launch();
+  const learnPath = [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.learn'];
+
+  // ---- 10 flows ----
+  await check('flow 1: Open Learn from Progress walks sidebar class, Guides tab, the guide\'s row, Learn', () => flow(browser, { start: '/progress', question: 'open learn on pledge test', ids: learnPath, end: `/learn/${G}` }));
+  await check('flow 2: in a chat, a Quiz reply opens the pane from its tool card', () => flow(browser, { start: '/home', question: 'quiz me on pledge test', ids: [`pane.card:quiz:${G}`], pane: 'quiz' }));
+  await check('flow 3: in a chat, "open my class" goes through the sidebar', () => flow(browser, { start: '/home', question: 'open my class', ids: [`sidebar.class:${C}`], end: `/folder/${C}` }));
+  await check('flow 4: Plan my week from Calendar, through the rail', () => flow(browser, { start: '/calendar', question: 'plan my week', ids: ['rail.week'], end: '/week' }));
+  await check('flow 5: Flashcards from the guide page, its own tab', () => flow(browser, { start: `/guide/${G}`, question: 'open cards', ids: ['guide.tab.flashcards'], end: '/flashcards/study' }));
+  await check('flow 6: Quiz from Learn on the same guide (folded sidebar), the rail', () => flow(browser, { start: `/learn/${G}`, question: 'open quiz', ids: ['rail.quiz'], end: `/quiz/${G}` }));
+  await check('flow 7: the Dashboard from Progress, through More tools', () => flow(browser, { start: '/progress', question: 'open dashboard', ids: ['rail.more', 'rail.dashboard'], end: '/dashboard' }));
+  await check('flow 8: a guide in no class, through Library', () => flow(browser, { start: '/progress', question: 'open cell biology', ids: ['rail.library', `library.row:guide:${G2}`], end: `/guide/${G2}` }));
+  await check('flow 9: Flashcards from the Dashboard: sidebar class, Guides tab, the guide\'s row, Flashcards', () => flow(browser, { start: '/dashboard', question: 'open cards', ids: [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.flashcards'], end: '/flashcards/study' }));
+  await check('flow 10: today\'s navigation (switch off): a class through Library', () => flow(browser, { start: '/progress', question: 'open my class', ids: ['nav.library', `library.class:${C}`], end: `/folder/${C}`, shell: false }));
+  await check('phone: a class through the tab bar, with the touch dot; the full-screen Tutor is closed first with its own Close (M1)', async () => {
+    const { page, context } = await flow(browser, { start: '/progress', question: 'open my class', ids: ['tutor.close', 'tabbar.library', `library.class:${C}`], end: `/folder/${C}`, width: 390, height: 844, touch: true, keep: true });
+    const hovers = await page.evaluate(() => window.__events.filter(e => !e.trusted && e.type === 'pointerover').length);
+    const drawerOpen = await page.evaluate(() => document.querySelector('#cordia-tutor-drawer')?.getAttribute('aria-hidden') === 'false');
+    await context.close();
+    expect(hovers === 0, 'no hover on a phone');
+    expect(!drawerOpen, 'the Tutor drawer is still over the page');
+  });
+  await check('phone: the top pill is one line, with Stop (L8)', async () => {
+    const { context, page } = await session(browser, { width: 390, height: 844, touch: true });
+    try {
+      await open(page, '/progress');
+      await page.evaluate(() => window.cordiaCursor.pose({ x: 200, y: 400, caption: 'Opening Library', touch: true, top: true }));
+      const pill = page.locator('.agent-cursor-top');
+      await pill.waitFor({ state: 'visible', timeout: 5000 });
+      const box = await pill.boundingBox();
+      const text = await pill.innerText();
+      numbers.phoneTopPill = { height: Math.round(box.height), width: Math.round(box.width), text: text.replace(/\s+/g, ' ') };
+      expect(box.height <= 46, `the pill is ${box.height}px tall`);
+      expect(/Cordia is working/.test(text) && /Stop/.test(text) && !/Esc/.test(text), text);
+    } finally { await context.close(); }
+  });
+
+  // ---- No focus rings from the cursor's clicks; a field the student holds keeps focus ----
+  await check('focus: the sidebar class row and the Guides tab show no ring after the cursor clicks them; the Tutor box the student typed in keeps focus', async () => {
+    const { context, page } = await session(browser);
+    try {
+      await open(page, '/progress');
+      await ask(page, 'open learn on pledge test');
+      await started(page);
+      await idle(page);
+      const clicks = await page.evaluate(() => window.__events.filter(e => !e.trusted && e.type === 'click'));
+      const byId = id => clicks.find(e => e.id === id);
+      for (const id of [`sidebar.class:${C}`, 'class.tab.guides']) {
+        const e = byId(id);
+        expect(e, `${id} was not clicked`);
+        expect(!e.focusVisible && e.outline === 'none', `${id}: ${JSON.stringify(e)}`);
+      }
+      numbers.focus = { tutorRun: clicks.map(e => ({ id: e.id, focused: e.focused, focusVisible: e.focusVisible, outline: e.outline, active: e.active })) };
+    } finally { await context.close(); }
+  });
+  await check('focus: a field the student holds before the run keeps focus through the cursor\'s first click', async () => {
+    const { context, page } = await session(browser);
+    try {
+      await open(page, '/progress');
+      await page.evaluate(() => window.dispatchEvent(new Event('cordia:tutor-toggle')));
+      const box = page.locator('#cordia-tutor-drawer textarea');
+      await box.waitFor({ state: 'visible', timeout: 10000 });
+      await box.click();
+      await box.fill('a draft the student is writing');
+      await page.evaluate(() => { window.__events = []; });
+      await page.evaluate(([c]) => { window.__w = window.cordiaCursor.walk({ kind: 'class', classId: c, href: `/folder/${c}` }, `/folder/${c}`); }, [C]);
+      await page.waitForFunction(() => window.__events.some(e => !e.trusted && e.type === 'click'), null, { timeout: 15000 });
+      const first = await page.evaluate(() => window.__events.find(e => !e.trusted && e.type === 'click'));
+      expect(first.active === 'TEXTAREA' && !first.focused && !first.focusVisible, JSON.stringify(first));
+      numbers.focus = { ...(numbers.focus || {}), fieldHeld: first };
+    } finally { await context.close(); }
+  });
+  await check('focus: with no field held, focus follows the click (for a screen reader) and still draws no ring', async () => {
+    const { context, page } = await session(browser);
+    try {
+      await open(page, '/progress');
+      await page.evaluate(() => document.activeElement?.blur());
+      await page.evaluate(([c]) => window.cordiaCursor.walk({ kind: 'class', classId: c, href: `/folder/${c}` }, `/folder/${c}`), [C]);
+      const e = await page.evaluate(id => window.__events.find(x => !x.trusted && x.type === 'click' && x.id === id), `sidebar.class:${C}`);
+      expect(e && e.focused && !e.focusVisible && e.outline === 'none', JSON.stringify(e));
+      numbers.focus = { ...(numbers.focus || {}), noFieldHeld: e };
+    } finally { await context.close(); }
+  });
+
+  // ---- The student stays in charge ----
+  for (const [how, act] of [['a click', page => page.mouse.click(700, 300)], ['a key', page => page.keyboard.press('a')], ['Esc', page => page.keyboard.press('Escape')]]) {
+    await check(`stopping mid-run with ${how}: nothing after the current step, and the chat says where it stopped`, async () => {
+      const { context, page } = await session(browser);
+      try {
+        await open(page, '/progress');
+        await ask(page, 'open learn on pledge test');
+        await started(page);
+        await page.waitForFunction(() => window.__events.some(e => !e.trusted && e.type === 'click'), null, { timeout: 10000 });
+        await page.waitForTimeout(150);
+        await act(page);
+        await idle(page);
+        const before = await clicked(page);
+        await page.waitForTimeout(3500);
+        const after = await clicked(page);
+        expect(after.length === before.length && before.length < 4, `clicks went on: ${JSON.stringify(after)}`);
+        expect((await pathname(page)) !== `/learn/${G}`, 'it still got to Learn');
+        const note = await page.locator('.cordia-cursor-note').first().textContent({ timeout: 5000 });
+        expect(/^Stopped while /.test(note) && /Done: opened your class/.test(note), note);
+        expect(!(await page.locator('.agent-cursor-top').count()), 'the top pill stayed');
+      } finally { await context.close(); }
+    });
+  }
+  await check('the top pill says "Cordia is working · Esc to stop" and Stop stops it', async () => {
+    const { context, page } = await session(browser);
+    try {
+      await open(page, '/progress');
+      await ask(page, 'open learn on pledge test');
+      await started(page);
+      const text = await page.locator('.agent-cursor-top').textContent();
+      expect(text.includes('Cordia is working · Esc to stop'), text);
+      await page.locator('.agent-cursor-stop').click();
+      await idle(page);
+      expect((await pathname(page)) !== `/learn/${G}`);
+    } finally { await context.close(); }
+  });
+
+  await check('a missing target: straight there after 3s, "Went straight there", the miss logged, nothing else clicked', async () => {
+    const { context, page } = await session(browser);
+    try {
+      await open(page, '/progress');
+      await ask(page, 'open lost guide');
+      await started(page);
+      await page.waitForFunction(() => document.querySelector('.agent-cursor-caption')?.textContent === 'Went straight there', null, { timeout: 15000 });
+      await page.waitForFunction(want => location.pathname === want, `/learn/${GONE}`, { timeout: 8000 });
+      const misses = await page.evaluate(() => window.cordiaCursor.misses());
+      expect(misses.length === 1 && misses[0].target === `library.row:guide:${GONE}` && misses[0].page === '/library' && misses[0].tool === 'learn', JSON.stringify(misses));
+      const ids = await clicked(page);
+      expect(JSON.stringify(ids) === JSON.stringify(['rail.library']), JSON.stringify(ids));
+    } finally { await context.close(); }
+  });
+
+  // ---- Fix round 2 (review of 592978e2) ----
+  await check('M1: Search open over the page: the cursor never presses rail.library through its scrim; it misses', async () => {
+    const { context, page } = await session(browser);
+    try {
+      await open(page, '/progress');
+      await page.keyboard.press('Control+k');
+      await page.waitForFunction(() => document.querySelector('[role="dialog"]'), null, { timeout: 5000 });
+      const result = await page.evaluate(() => window.cordiaCursor.steps([{ target: 'rail.library', caption: 'Opening Library' }]));
+      expect(result.status === 'missed', JSON.stringify(result));
+      const through = await page.evaluate(() => window.__events.filter(e => !e.trusted && e.id === 'rail.library').map(e => e.type));
+      expect(through.length === 0, 'events through the scrim: ' + through.join(','));
+      expect((await pathname(page)) === '/progress', 'it went to ' + await pathname(page));
+    } finally { await context.close(); }
+  });
+  await check('M2: a second reply during a walk: the first stops (no open, no note), only reply 2\'s place ends open', async () => {
+    const { context, page } = await session(browser);
+    try {
+      await open(page, '/progress');
+      await page.evaluate(([c]) => {
+        window.__opens = [];
+        window.__first = window.cordiaCursor.walkOpen({ kind: 'class', classId: c, href: '/folder/' + c }, () => window.__opens.push('reply 1'));
+      }, [C]);
+      await started(page);
+      await page.waitForTimeout(300);
+      await page.evaluate(() => { window.__second = window.cordiaCursor.walkOpen({ kind: 'page', page: 'calendar', href: '/calendar' }, () => window.__opens.push('reply 2')); });
+      const [first, second] = await page.evaluate(async () => [await window.__first, await window.__second]);
+      expect(first.status === 'stopped' && first.reason === 'superseded', JSON.stringify(first));
+      expect(second.status === 'done', JSON.stringify(second));
+      await page.waitForTimeout(3500); // past walk 1's 3s fallback
+      expect((await pathname(page)) === '/calendar', 'ended at ' + await pathname(page));
+      const opens = await page.evaluate(() => window.__opens);
+      expect(!opens.includes('reply 1'), JSON.stringify(opens));
+      const note = await page.evaluate(() => window.cordiaCursor.state().note);
+      expect(!note || note.kind !== 'stopped', JSON.stringify(note));
+      expect(JSON.stringify(await clicked(page)).endsWith('"rail.calendar"]'), JSON.stringify(await clicked(page)));
+    } finally { await context.close(); }
+  });
+  await check('M3: a walk that fails part-way still opens the place exactly once, and the top pill goes', async () => {
+    const { context, page } = await session(browser);
+    try {
+      await open(page, '/progress');
+      const result = await page.evaluate(async () => {
+        window.__opens = 0;
+        const broken = { kind: 'page', page: 'calendar', href: '/calendar', get tool() { throw new Error('broken destination'); } };
+        return window.cordiaCursor.walkOpen(broken, () => { window.__opens += 1; });
+      });
+      expect(result.status === 'error', JSON.stringify(result));
+      expect(await page.evaluate(() => window.__opens) === 1, 'opens: ' + await page.evaluate(() => window.__opens));
+      expect(!(await page.evaluate(() => window.cordiaCursor.state().running)), 'still running');
+      expect(await page.locator('.agent-cursor-top').count() === 0, 'the top pill stayed');
+      // A link the parser can't read opens as before, without a throw (probe P9).
+      const malformed = await page.evaluate(async () => { let n = 0; const r = await window.cordiaCursor.walkOpen(null, () => { n += 1; }); return { r, n }; });
+      expect(malformed.n === 1, JSON.stringify(malformed));
+    } finally { await context.close(); }
+  });
+  await check('L1: Esc during "Your turn" stops it with the note', async () => {
+    const { context, page } = await session(browser);
+    try {
+      await open(page, '/progress');
+      await page.evaluate(() => { window.__record = window.cordiaCursor.walk({ kind: 'record' }); });
+      await page.waitForFunction(() => window.cordiaCursor.state().turn, null, { timeout: 20000 });
+      await page.keyboard.press('Escape');
+      const result = await page.evaluate(() => window.__record);
+      expect(result.status === 'stopped' && result.reason === 'esc', JSON.stringify(result));
+      const note = await page.evaluate(() => window.cordiaCursor.state().note);
+      expect(note?.kind === 'stopped' && /^Stopped while /.test(note.text), JSON.stringify(note));
+    } finally { await context.close(); }
+  });
+  await check('L2/M4: Instant rings the destination\'s own element once it has drawn: a tool, a guide, a class, Settings', async () => {
+    const { context, page } = await session(browser, { prefs: { show: true, speed: 'instant', sound: true, captions: true } });
+    try {
+      const rings = {};
+      const cases = [
+        ['tool', { kind: 'tool', tool: 'learn', guideId: G, classId: C, href: `/learn/${G}` }, ['learn.start', 'learn.set', 'learn.overview', 'rail.learn']],
+        ['guide', { kind: 'guide', guideId: G, classId: C, href: `/guide/${G}` }, ['guide.title']],
+        ['class', { kind: 'class', classId: C, href: `/folder/${C}` }, ['class.tab.guides', `sidebar.class:${C}`]],
+        ['settings (no path: a direct open)', { kind: 'page', page: 'settings', href: '/settings' }, ['settings.tab.account']],
+      ];
+      for (const [name, destination, want] of cases) {
+        await open(page, '/progress');
+        const result = await page.evaluate(d => window.cordiaCursor.walkOpen(d, () => window.next.router.push(d.href)), destination);
+        expect(['instant', 'direct'].includes(result.status), name + ' ' + JSON.stringify(result));
+        await page.waitForFunction(() => window.cordiaCursor.lastRing(), null, { timeout: 6000 }).catch(() => {});
+        const id = await page.evaluate(() => window.cordiaCursor.lastRing());
+        rings[name] = id;
+        expect(want.includes(id), `${name}: rang ${id}, wanted one of ${want.join(', ')}`);
+        const on = await page.evaluate(ringed => {
+          const ring = document.querySelector('.agent-cursor-ring');
+          const at = (ring?.style.transform || '').match(/translate3d\(([-\d.]+)px, ([-\d.]+)px/);
+          const el = [...document.querySelectorAll(`[data-agent-target="${ringed}"]`)].map(node => node.getBoundingClientRect()).find(r => r.width > 0);
+          return Boolean(at && el && ring.classList.contains('is-on')) && Math.abs(Number(at[1]) + 4 - el.left) < 2 && Math.abs(Number(at[2]) + 4 - el.top) < 2;
+        }, id);
+        expect(on, `${name}: the ring is not on ${id}`);
+        expect((await clicked(page)).length === 0, name + ': it clicked');
+        await page.evaluate(() => { window.cordiaCursor.hide(); });
+      }
+      numbers.instantRings = rings;
+    } finally { await context.close(); }
+  });
+
+  // ---- Speeds ----
+  await check('Instant: today\'s open at once, no cursor clicks, the 600ms ring', async () => {
+    const { context, page } = await session(browser, { prefs: { show: true, speed: 'instant', sound: true, captions: true } });
+    try {
+      await open(page, '/progress');
+      await ask(page, 'open my class');
+      await page.waitForFunction(want => location.pathname === want, `/folder/${C}`, { timeout: 15000 });
+      await page.waitForFunction(() => document.querySelector('.agent-cursor-ring.is-on'), null, { timeout: 3000 });
+      expect((await clicked(page)).length === 0, 'it clicked');
+      expect(!(await page.evaluate(() => document.querySelector('.agent-cursor-layer').classList.contains('is-shown'))), 'the cursor showed');
+    } finally { await context.close(); }
+  });
+  await check('Show the cursor off: the same as Instant', async () => {
+    const { context, page } = await session(browser, { prefs: { show: false, speed: 'normal', sound: true, captions: true } });
+    try {
+      await open(page, '/progress');
+      await ask(page, 'open my class');
+      await page.waitForFunction(want => location.pathname === want, `/folder/${C}`, { timeout: 15000 });
+      expect((await clicked(page)).length === 0, 'it clicked');
+    } finally { await context.close(); }
+  });
+  const timed = async prefs => {
+    const { context, page } = await session(browser, { prefs });
+    try {
+      await open(page, '/progress');
+      await ask(page, 'open learn on pledge test');
+      await started(page);
+      await idle(page);
+      const events = await page.evaluate(() => window.__events.filter(e => !e.trusted && e.type === 'click').map(e => e.t));
+      const ids = await clicked(page);
+      expect(JSON.stringify(ids) === JSON.stringify(learnPath), JSON.stringify(ids));
+      return events.at(-1) - events[0];
+    } finally { await context.close(); }
+  };
+  await check('Fast: the same real clicks in clearly less time than Normal', async () => {
+    const normal = await timed(null);
+    const fast = await timed({ show: true, speed: 'fast', sound: true, captions: true });
+    numbers.speed = { normalMs: Math.round(normal), fastMs: Math.round(fast) };
+    expect(fast < normal * 0.75, `fast ${fast}ms, normal ${normal}ms`);
+  });
+  await check('reduced motion: no glide and no trail; the ring shows before each click', async () => {
+    const { context, page } = await session(browser, { reduced: true });
+    try {
+      await open(page, '/progress');
+      await page.evaluate(() => {
+        window.__trail = 0; window.__rings = 0;
+        new MutationObserver(() => {
+          if ([...document.querySelectorAll('.agent-cursor-trail')].some(el => Number(el.style.opacity) > 0)) window.__trail += 1;
+          if (document.querySelector('.agent-cursor-ring.is-on')) window.__rings += 1;
+        }).observe(document.body, { attributes: true, subtree: true, attributeFilter: ['style', 'class'] });
+      });
+      await ask(page, 'open learn on pledge test');
+      await started(page);
+      await idle(page);
+      expect(JSON.stringify(await clicked(page)) === JSON.stringify(learnPath));
+      const { trail, rings } = await page.evaluate(() => ({ trail: window.__trail, rings: window.__rings }));
+      expect(trail === 0 && rings > 0, `trail ${trail}, rings ${rings}`);
+    } finally { await context.close(); }
+  });
+
+  // ---- Never the student's turn (non-negotiable 2), on the real rendered controls ----
+  await check('Record lecture walks More tools, Record lecture, Record; the consent is the student\'s turn and is never touched', async () => {
+    const { context, page } = await session(browser);
+    try {
+      await open(page, '/progress');
+      // No saved consent: Record asks for it first (components/LectureRecorder.js).
+      const result = await page.evaluate(() => window.cordiaCursor.walk({ kind: 'record' }));
+      expect(result.status === 'turn', JSON.stringify(result));
+      expect(JSON.stringify(await clicked(page)) === JSON.stringify(['rail.more', 'rail.record', 'record.start']), JSON.stringify(await clicked(page)));
+      const waits = await page.evaluate(() => window.__events.filter(e => e.wait));
+      expect(waits.length === 0, JSON.stringify(waits));
+      expect(await page.locator('[data-agent-wait="wait.record.consent"]').count() === 1, 'the consent is up');
+    } finally { await context.close(); }
+  });
+  await check('every point-only control on screen: the executor sent to it dispatches no click and no pointer event', async () => {
+    const { context, page } = await session(browser);
+    try {
+      const seen = new Set();
+      const visit = async (url, prepare) => {
+        await open(page, url);
+        if (prepare) await prepare();
+        const ids = await page.evaluate(() => [...new Set([...document.querySelectorAll('[data-agent-wait]')].filter(el => el.getBoundingClientRect().width > 0).map(el => el.getAttribute('data-agent-wait')))]);
+        for (const id of ids) {
+          await page.evaluate(() => { window.__events = []; });
+          // Sent there with a click step: it must only point and wait (the student's turn), never press.
+          await page.evaluate(target => { window.__p = window.cordiaCursor.steps([{ target, caption: 'Opening it' }]); }, id);
+          await page.waitForFunction(() => window.cordiaCursor.state().turn || !window.cordiaCursor.state().running, null, { timeout: 8000 }).catch(() => {});
+          await page.waitForTimeout(400);
+          const touched = await page.evaluate(target => window.__events.filter(e => !e.trusted && (e.wait === target || e.wait)), id);
+          expect(touched.length === 0, `${id}: ${JSON.stringify(touched)}`);
+          await page.evaluate(() => window.cordiaCursor.stop());
+          const result = await page.evaluate(() => Promise.race([window.__p, new Promise(r => setTimeout(() => r('timeout'), 5000))]));
+          expect(result && result !== 'timeout' && result.status !== 'done', `${id}: ${JSON.stringify(result)}`);
+          seen.add(id);
+        }
+      };
+      await visit('/progress', async () => {
+        await page.evaluate(() => { window.__r = window.cordiaCursor.walk({ kind: 'record' }); });
+        await page.waitForFunction(() => window.cordiaCursor.state().turn || document.querySelector('[data-agent-wait="wait.record.consent"]'), null, { timeout: 20000 });
+        await page.waitForTimeout(1500);
+        await page.evaluate(() => window.cordiaCursor.stop());
+        await page.evaluate(() => Promise.race([window.__r, new Promise(r => setTimeout(r, 5000))]));
+      });
+      await visit('/settings?section=account');
+      await visit('/settings?section=plan');
+      await visit('/settings?section=connectors');
+      numbers.waitIdsDriven = [...seen];
+      expect(seen.size >= 4, 'only ' + [...seen].join(', '));
+    } finally { await context.close(); }
+  });
+
+  // ---- Settings › Tutor › Cordia's cursor: saved on the account ----
+  await check('Settings › Tutor: Cordia\'s cursor, saved on the account', async () => {
+    const { context, page, state } = await session(browser);
+    try {
+      await open(page, '/settings?section=tutor');
+      await page.getByRole('heading', { name: "Cordia's cursor" }).waitFor({ timeout: 15000 });
+      await page.getByRole('radio', { name: 'Fast' }).click();
+      await page.getByRole('switch', { name: 'Click sound' }).click({ force: true });
+      await page.waitForFunction(() => true);
+      await page.waitForTimeout(2500);
+      const saved = state.meta?.cordia?.prefs?.cursor;
+      expect(saved && saved.speed === 'fast' && saved.sound === false && saved.show === true, JSON.stringify(saved));
+    } finally { await context.close(); }
+  });
+
+  // ---- Screen readers ----
+  await check('screen readers: the cursor is aria-hidden, each caption is announced once, focus follows the clicks', async () => {
+    const { context, page } = await session(browser);
+    try {
+      await open(page, '/progress');
+      await page.evaluate(() => {
+        window.__said = [];
+        const region = document.querySelector('.agent-cursor-live');
+        new MutationObserver(() => window.__said.push(region.textContent)).observe(region, { childList: true, characterData: true, subtree: true });
+      });
+      await ask(page, 'open my class');
+      await started(page); await idle(page);
+      const said = await page.evaluate(() => window.__said.filter(Boolean));
+      expect(JSON.stringify(said) === JSON.stringify(['Cordia: opening your class']), JSON.stringify(said));
+      expect(await page.evaluate(() => document.querySelector('.agent-cursor-layer').getAttribute('aria-hidden')) === 'true');
+    } finally { await context.close(); }
+  });
+
+  // ---- The look: every accent, light and dark, with measured contrast; the states sheet ----
+  // ---- The look: glass on every accent, light and dark, contrast measured over the photo backdrop, at rest and gliding ----
+  // The backdrop's lightest and darkest pixel on this screen (the app hidden, the photo backdrop only): the worst
+  // things the glass can have behind it, before its blur averages them.
+  async function backdropExtremes(page) {
+    // The photo backdrop is body::before and body::after: hide the app (body's children) and keep those.
+    const hide = await page.addStyleTag({ content: 'body > * { visibility: hidden !important; }' });
+    const shot = (await page.screenshot()).toString('base64');
+    await hide.evaluate(node => node.remove());
+    return page.evaluate(async b64 => {
+      const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0);
+      const d = x.getImageData(0, 0, c.width, c.height).data;
+      const lum = (r, g, b) => [r, g, b].map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+      let lo = [1e9], hi = [-1];
+      for (let i = 0; i < d.length; i += 16) { const l = lum(d[i], d[i + 1], d[i + 2]); if (l < lo[0]) lo = [l, d[i], d[i + 1], d[i + 2]]; if (l > hi[0]) hi = [l, d[i], d[i + 1], d[i + 2]]; }
+      return { lightest: hi.slice(1), darkest: lo.slice(1) };
+    }, shot);
+  }
+  // Caption contrast: the glass tint composited over the backdrop's lightest and darkest pixel, with the top light at
+  // the glyphs' top edge; the worst of the two. White and black are reported too, as the worst any app content could be.
+  function measureGlass(extremes) {
+    const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const rgba = color => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = '#000'; ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1); const d = ctx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+    const over = (top, under) => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = under; ctx.fillRect(0, 0, 1, 1); ctx.fillStyle = top; ctx.fillRect(0, 0, 1, 1); const d = ctx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2]]; };
+    const lum = ([r, g, b]) => [r, g, b].map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const ratio = (a, b) => { const [p, q] = [lum(a), lum(b)].sort((m, n) => n - m); return (p + 0.05) / (q + 0.05); };
+    const rgb = a => `rgb(${a.join(',')})`;
+    const pill = document.querySelector('.agent-cursor-pill');
+    const layer = document.querySelector('.agent-cursor-layer');
+    const probe = document.createElement('span'); probe.style.color = 'var(--cursor-fill)'; pill.appendChild(probe);
+    const fill = getComputedStyle(probe).color; probe.remove();
+    const ink = rgba(getComputedStyle(pill).color).slice(0, 3);
+    const cap = pill.querySelector('.agent-cursor-caption') || pill;
+    const p = pill.getBoundingClientRect(), g = cap.getBoundingClientRect();
+    const sheen = getComputedStyle(document.documentElement).getPropertyValue('--cursor-sheen');
+    const top = Number((sheen.match(/rgba\(255, 255, 255, ([\d.]+)\)/) || [])[1] || 0.24);
+    const fadeAt = Number((sheen.match(/0\) (\d+)%\)/) || [])[1] || 25) / 100;
+    const alpha = +(top * Math.max(0, 1 - ((g.top - p.top) / p.height) / fadeAt)).toFixed(3);
+    const worst = backgrounds => Math.min(...backgrounds.flatMap(bg => { const base = over(fill, rgb(bg)); return [base, over(`rgba(255,255,255,${alpha})`, rgb(base))]; }).map(bg => ratio(ink, bg)));
+    const state = () => ({ blur: getComputedStyle(pill).backdropFilter, overBackdrop: +worst([extremes.lightest, extremes.darkest]).toFixed(2), overWhiteAndBlack: +worst([[255, 255, 255], [0, 0, 0]]).toFixed(2) });
+    const resting = state();
+    layer.setAttribute('data-moving', '');
+    const gliding = state();
+    layer.removeAttribute('data-moving');
+    const fillAlpha = rgba(fill)[3];
+    const page0 = rgba(getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim()).slice(0, 3);
+    const onPage = over(fill, rgb(page0));
+    const edge = document.documentElement.dataset.theme === 'dark' ? Math.max(ratio([255, 255, 255], page0), ratio(onPage, page0)) : Math.max(ratio(onPage, page0), ratio([255, 255, 255], page0));
+    const arrow = document.querySelector('.agent-cursor-arrow')?.getBoundingClientRect();
+    return { caption: Math.min(resting.overBackdrop, gliding.overBackdrop), resting, gliding, fillAlpha: +fillAlpha.toFixed(2), edge: +edge.toFixed(2), sheenAtGlyphs: alpha, backdrop: extremes, pointerBoxPx: arrow ? [arrow.width, arrow.height] : null, ink: rgb(ink), fill };
+  }
+
+  if (SHOTS || process.env.ONLY === undefined || /look|sheet|close/.test(process.env.ONLY || '')) {
+    await check('look: accent glass on every accent, light and dark; caption 4.5:1 over the photo backdrop at rest and gliding; pointer 24px', async () => {
+      const { deriveAccent, accentVariables } = await import(path.join(__dirname, '../../web/lib/accentMath.mjs'));
+      const custom = accentVariables(deriveAccent('#C0306A'));
+      const accents = ['olive', 'ocean', 'indigo', 'clay', 'rose', 'plum', 'graphite', 'teal', 'custom', 'paper-clay'];
+      numbers.contrast = {};
+      for (const theme of ['light', 'dark']) {
+        const { context, page } = await session(browser, { theme, width: 1440, height: 900 });
+        const tiles = [];
+        try {
+          await open(page, '/library');
+          for (const accent of accents) {
+            await page.evaluate(([a, vars, dark]) => {
+              const root = document.documentElement;
+              root.removeAttribute('data-accent'); root.removeAttribute('data-look');
+              for (const name of Object.keys(vars)) root.style.removeProperty(name);
+              root.setAttribute('data-theme', dark ? 'dark' : 'light');
+              if (a === 'paper-clay') root.setAttribute('data-look', 'paper-clay');
+              else if (a === 'custom') { root.setAttribute('data-accent', 'custom'); for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value); }
+              else if (a !== 'olive') root.setAttribute('data-accent', a);
+              window.cordiaCursor.hide();
+            }, [accent, custom, theme === 'dark']);
+            await page.waitForTimeout(250);
+            const extremes = await backdropExtremes(page);
+            await page.evaluate(() => window.cordiaCursor.pose({ x: 640, y: 300, caption: 'Opening Learn' }));
+            await page.waitForTimeout(350);
+            const measured = await page.evaluate(measureGlass, extremes);
+            numbers.contrast[`${theme}:${accent}`] = measured;
+            if (SHOTS) tiles.push({ accent, data: (await page.screenshot({ clip: { x: 590, y: 250, width: 260, height: 110 } })).toString('base64'), measured });
+          }
+        } finally { await context.close(); }
+        if (SHOTS) await sheet(browser, `sheet-accents-${theme}.png`, `Cordia's cursor, every accent, ${theme}`, tiles.map(t => ({ label: `${t.accent} · caption at rest ${t.measured.resting.overBackdrop}:1, gliding ${t.measured.gliding.overBackdrop}:1 · edge ${t.measured.edge}:1`, data: t.data })), 5, theme);
+      }
+      const low = Object.entries(numbers.contrast).filter(([, m]) => m.caption < 4.5 || m.edge < 3);
+      if (low.length) throw new Error('under 4.5:1 (caption) or 3:1 (edge): ' + JSON.stringify(low.map(([k, m]) => [k, m.resting, m.gliding, m.edge])));
+      const tall = Object.values(numbers.contrast).map(m => m.pointerBoxPx?.[1]);
+      expect(tall.every(h => h === 27), 'pointer box (24px arrow + tip inset) ' + JSON.stringify(tall));
+      const glass = Object.values(numbers.contrast).every(m => m.fillAlpha < 0.9 && m.resting.blur.includes('blur') && m.gliding.blur.includes('blur'));
+      expect(glass, 'translucent and frosted in both states');
+    });
+
+    if (SHOTS) await check('close-ups at 3x over the photo backdrop, light and dark (pointer, pill at rest and gliding, the streak, the waiting mark, the touch dot)', async () => {
+      for (const theme of ['light', 'dark']) {
+        const tiles = [];
+        const { context, page } = await session(browser, { theme, width: 1440, height: 900, scale: 3 });
+        const grab = async (label, clip) => tiles.push({ label, data: (await page.screenshot({ clip })).toString('base64') });
+        try {
+          await open(page, '/library');
+          // Only the backdrop and the cursor: the app is hidden so the glass is judged over the photo itself.
+          await page.addStyleTag({ content: 'body * { visibility: hidden; } .agent-cursor-layer, .agent-cursor-layer * { visibility: visible; }' });
+          const extremes = await backdropExtremes(page);
+          await page.evaluate(() => window.cordiaCursor.pose({ x: 600, y: 300, caption: 'Opening Learn' }));
+          await page.waitForTimeout(400);
+          const m = await page.evaluate(measureGlass, extremes);
+          await grab(`At rest: full glass (${m.resting.blur}); caption ${m.resting.overBackdrop}:1 worst over the backdrop`, { x: 585, y: 285, width: 190, height: 70 });
+          // Gliding: lighter blur, the streak behind the tip (captured mid-move).
+          // Mid-glide, held still for the 3x screenshot: animation frames are held (not run) while it is taken, then
+          // released, so the frame shows the glide exactly where it was (the streak, the lighter glass).
+          await page.evaluate(() => { const raf = window.requestAnimationFrame.bind(window); window.__held = []; window.requestAnimationFrame = cb => (window.__freeze ? (window.__held.push(cb), 0) : raf(cb)); });
+          const moving = page.evaluate(() => window.cordiaCursor.move({ x: 300, y: 650 }, { x: 1100, y: 250 }, 2000));
+          await page.waitForTimeout(260);
+          await page.evaluate(() => { window.__freeze = true; });
+          await page.waitForTimeout(60);
+          const at = await page.evaluate(() => { const r = document.querySelector('.agent-cursor-pointer').getBoundingClientRect(); return { x: r.x, y: r.y, moving: document.querySelector('.agent-cursor-layer').hasAttribute('data-moving') }; });
+          expect(at.moving, 'not mid-glide');
+          await grab(`Gliding: lighter glass (${m.gliding.blur}); caption ${m.gliding.overBackdrop}:1; the streak`, { x: Math.max(0, at.x - 170), y: Math.max(0, at.y - 80), width: 470, height: 170 });
+          await page.evaluate(() => { window.__freeze = false; const held = window.__held; window.__held = []; held.forEach(cb => requestAnimationFrame(cb)); });
+          await moving;
+          await page.evaluate(() => window.cordiaCursor.pose({ x: 600, y: 500, caption: 'Your turn: press Allow', waiting: true }));
+          await page.waitForTimeout(700);
+          await grab('Waiting: the mark (no name), "Your turn: press Allow"', { x: 585, y: 485, width: 240, height: 70 });
+          await page.evaluate(() => window.cordiaCursor.pose({ x: 600, y: 300, caption: '' }));
+          await page.waitForTimeout(300);
+          await grab('The pointer alone, 24px tall at 1440', { x: 590, y: 290, width: 40, height: 40 });
+          await page.evaluate(() => window.cordiaCursor.hide());
+        } finally { await context.close(); }
+        const phone = await session(browser, { theme, width: 390, height: 844, touch: true, scale: 3 });
+        try {
+          await open(phone.page, '/library');
+          // On a row's title, so its text shows under the dot.
+          const box = await phone.page.evaluate(() => { const el = [...document.querySelectorAll('[data-agent-target^="library.row"], [data-agent-target^="library.class"]')].find(e => e.getBoundingClientRect().height > 0); const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); const range = document.createRange(); let r = null; for (let n = walker.nextNode(); n && !r; n = walker.nextNode()) { if (n.textContent.trim() !== 'Biology 101') continue; range.selectNodeContents(n); const box = range.getBoundingClientRect(); if (box.width > 0 && box.top > 0 && box.top < innerHeight) r = box; } if (!r) r = el.getBoundingClientRect(); return { x: r.x + Math.min(30, r.width / 3), y: r.y + r.height / 2 }; });
+          await phone.page.evaluate(b => window.cordiaCursor.pose({ x: b.x, y: b.y, caption: 'Opening Biology 101', touch: true }), box);
+          await phone.page.waitForTimeout(400);
+          tiles.push({ label: 'Phone: the touch dot on a row, its text under it', data: (await phone.page.screenshot({ clip: { x: Math.max(0, box.x - 60), y: box.y - 40, width: 300, height: 90 } })).toString('base64') });
+        } finally { await phone.context.close(); }
+        await sheet(browser, `closeup-${theme}.png`, `Cordia's cursor at 3x, ${theme}, over the photo backdrop`, tiles, 2, theme);
+      }
+    });
+
+    if (SHOTS) await check('sheet: the states (moving with the streak, arriving, ripple, waiting, top pill, phone dot)', async () => {
+      const tiles = [];
+      const grab = async (page, label, clip) => tiles.push({ label, data: (await page.screenshot({ clip })).toString('base64') });
+      const { context, page } = await session(browser, { width: 1440, height: 900 });
+      try {
+        await open(page, '/library');
+        const moving = page.evaluate(() => window.cordiaCursor.move({ x: 200, y: 600 }, { x: 900, y: 200 }, 2400));
+        await page.evaluate(() => window.cordiaCursor.pose({ x: 200, y: 600, caption: 'Opening Library' }));
+        await page.waitForTimeout(300);
+        const at = await page.evaluate(() => { const r = document.querySelector('.agent-cursor-pointer').getBoundingClientRect(); return { x: r.x, y: r.y }; });
+        await grab(page, 'Moving, with its streak', { x: Math.max(0, at.x - 180), y: Math.max(0, at.y - 60), width: 360, height: 160 });
+        await moving;
+        await grab(page, 'Arriving (settled on the target)', { x: 780, y: 150, width: 360, height: 160 });
+        await page.evaluate(() => window.cordiaCursor.ripple({ x: 900, y: 200 }));
+        await page.waitForTimeout(110);
+        await grab(page, 'Click ripple', { x: 780, y: 150, width: 360, height: 160 });
+        await page.evaluate(() => window.cordiaCursor.pose({ x: 500, y: 400, caption: 'Your turn: press Allow', waiting: true }));
+        await page.waitForTimeout(400);
+        await grab(page, 'Waiting: "Your turn: press Allow"', { x: 380, y: 350, width: 360, height: 160 });
+        await page.evaluate(() => window.cordiaCursor.pose({ x: 500, y: 400, caption: 'Opening Learn', top: true }));
+        await page.waitForTimeout(400);
+        await grab(page, 'The top pill', { x: 480, y: 0, width: 480, height: 70 });
+        await page.evaluate(() => window.cordiaCursor.hide());
+      } finally { await context.close(); }
+      await sheet(browser, 'sheet-states.png', "Cordia's cursor: states", tiles, 3, 'light');
+    });
+  }
+
+  // ---- Performance: a 4-click path, frame by frame ----
+  await check('performance: no dropped frames on the 4-click path', async () => {
+    // Its own browser with the GPU on (Metal through ANGLE), as a student's Chrome has; headless defaults to software.
+    const gpu = await chromium.launch({ args: ['--enable-gpu', '--use-angle=metal', '--ignore-gpu-blocklist', '--enable-gpu-rasterization'] }).catch(() => null);
+    const { context, page } = await session(gpu || browser);
+    try {
+      await open(page, '/progress');
+      // The machine's own baseline: one idle second on the same page, before the run.
+      const idleFrom = await page.evaluate(() => performance.now());
+      await page.waitForTimeout(1000);
+      const idleFrames = await page.evaluate(t => window.__frames.filter(f => f >= t), idleFrom);
+      const idleDeltas = idleFrames.slice(1).map((f, i) => f - idleFrames[i]);
+      numbers.idle = { frames: idleDeltas.length, over25ms: idleDeltas.filter(d => d > 25).length, worstMs: +Math.max(...idleDeltas).toFixed(1) };
+      await ask(page, 'open learn on pledge test');
+      await started(page);
+      const from = await page.evaluate(() => performance.now());
+      await idle(page);
+      // The cursor's own glides (performance measures from components/AgentCursor.js); the page loads between steps are the app's work.
+      const { frames, moves } = await page.evaluate(t => ({
+        frames: window.__frames.filter(f => f >= t),
+        moves: performance.getEntriesByName('cordia-cursor-move').filter(m => m.startTime >= t).map(m => [m.startTime, m.startTime + m.duration]),
+      }), from);
+      const deltas = [];
+      const slow = [];
+      for (let i = 1; i < frames.length; i++) {
+        const glide = moves.findIndex(([a, b]) => frames[i - 1] >= a && frames[i] <= b + 1);
+        if (glide < 0) continue;
+        const delta = frames[i] - frames[i - 1];
+        deltas.push(delta);
+        if (delta > 25) slow.push({ glide, atMs: Math.round(frames[i - 1] - moves[glide][0]), ms: Math.round(delta) });
+      }
+      const all = frames.slice(1).map((f, i) => f - frames[i]);
+      const dropped = deltas.filter(d => d > 16.7 * 1.5).length;
+      const sorted = deltas.slice().sort((a, b) => a - b);
+      numbers.trace = { slow, glideMs: moves.map(([a, b]) => Math.round(b - a)), glides: moves.length, glideFrames: deltas.length, dropped, worstMs: +Math.max(...deltas).toFixed(1), medianMs: +sorted[Math.floor(sorted.length / 2)].toFixed(1), wholeRun: { frames: all.length, over25ms: all.filter(d => d > 25).length, worstMs: +Math.max(...all).toFixed(1) } };
+      numbers.trace.gpu = Boolean(gpu);
+      expect(dropped === 0, JSON.stringify(numbers.trace));
+    } finally { await context.close(); if (gpu) await gpu.close(); }
+  });
+
+  if (SHOTS) await check('recording: flow-open-learn (4 clicks from Progress)', async () => {
+    const dir = path.join(SHOTS, 'video');
+    const { context, page } = await session(browser, { video: dir });
+    await open(page, '/progress');
+    await ask(page, 'open learn on pledge test');
+    await started(page);
+    await idle(page);
+    await page.waitForTimeout(1800);
+    const video = page.video();
+    await context.close();
+    fs.copyFileSync(await video.path(), path.join(SHOTS, 'flow-open-learn.webm'));
+  });
+
+  if (SHOTS) fs.writeFileSync(path.join(SHOTS, 'numbers.json'), JSON.stringify(numbers, null, 2));
+  // The run-alone trace (no SHOTS): its numbers on their own, to be merged with its load into SHOTS/numbers.json.
+  if (process.env.NUMBERS_OUT) fs.writeFileSync(process.env.NUMBERS_OUT, JSON.stringify(numbers, null, 2));
+  console.log(JSON.stringify(numbers, null, 1).slice(0, 4000));
+  await browser.close();
+  const failed = results.filter(ok => !ok).length;
+  console.log(`\n${results.length - failed}/${results.length} passed`);
+  process.exit(failed ? 1 : 0);
+}
+
+// A contact sheet: the real screenshots in a grid, each with its label.
+async function sheet(browser, name, title, tiles, columns, theme) {
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  const dark = theme === 'dark';
+  await page.setContent(`<html><body style="margin:0;padding:24px;font:14px system-ui;background:${dark ? '#1a1d20' : '#f4f6f3'};color:${dark ? '#eee' : '#222'}">
+    <h1 style="font-size:18px;margin:0 0 16px">${title}</h1>
+    <div style="display:grid;grid-template-columns:repeat(${columns},1fr);gap:16px">${tiles.map(t => `<figure style="margin:0"><img style="width:100%;border-radius:8px;display:block" src="data:image/png;base64,${t.data}"><figcaption style="margin-top:6px;font-size:12px">${t.label}</figcaption></figure>`).join('')}</div></body></html>`);
+  fs.mkdirSync(SHOTS, { recursive: true });
+  await page.screenshot({ path: path.join(SHOTS, name), fullPage: true });
+  await page.close();
+}
+
+main().catch(error => { console.error(error); process.exit(1); });
