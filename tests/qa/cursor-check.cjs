@@ -629,10 +629,17 @@ async function main() {
           const m = await page.evaluate(measureGlass, extremes);
           await grab(`At rest: full glass (${m.resting.blur}); caption ${m.resting.overBackdrop}:1 worst over the backdrop`, { x: 585, y: 285, width: 190, height: 70 });
           // Gliding: lighter blur, the streak behind the tip (captured mid-move).
+          // Mid-glide, held still for the 3x screenshot: animation frames are held (not run) while it is taken, then
+          // released, so the frame shows the glide exactly where it was (the streak, the lighter glass).
+          await page.evaluate(() => { const raf = window.requestAnimationFrame.bind(window); window.__held = []; window.requestAnimationFrame = cb => (window.__freeze ? (window.__held.push(cb), 0) : raf(cb)); });
           const moving = page.evaluate(() => window.cordiaCursor.move({ x: 300, y: 650 }, { x: 1100, y: 250 }, 2000));
-          await page.waitForTimeout(220);
-          const at = await page.evaluate(() => { const r = document.querySelector('.agent-cursor-pointer').getBoundingClientRect(); return { x: r.x, y: r.y }; });
-          await grab(`Gliding: lighter glass (${m.gliding.blur}); caption ${m.gliding.overBackdrop}:1; the streak`, { x: Math.max(0, at.x - 120), y: Math.max(0, at.y - 30), width: 310, height: 110 });
+          await page.waitForTimeout(260);
+          await page.evaluate(() => { window.__freeze = true; });
+          await page.waitForTimeout(60);
+          const at = await page.evaluate(() => { const r = document.querySelector('.agent-cursor-pointer').getBoundingClientRect(); return { x: r.x, y: r.y, moving: document.querySelector('.agent-cursor-layer').hasAttribute('data-moving') }; });
+          expect(at.moving, 'not mid-glide');
+          await grab(`Gliding: lighter glass (${m.gliding.blur}); caption ${m.gliding.overBackdrop}:1; the streak`, { x: Math.max(0, at.x - 170), y: Math.max(0, at.y - 80), width: 470, height: 170 });
+          await page.evaluate(() => { window.__freeze = false; const held = window.__held; window.__held = []; held.forEach(cb => requestAnimationFrame(cb)); });
           await moving;
           await page.evaluate(() => window.cordiaCursor.pose({ x: 600, y: 500, caption: 'Your turn: press Allow', waiting: true }));
           await page.waitForTimeout(700);
@@ -646,7 +653,7 @@ async function main() {
         try {
           await open(phone.page, '/library');
           // On a row's title, so its text shows under the dot.
-          const box = await phone.page.evaluate(() => { const el = [...document.querySelectorAll('[data-agent-target^="library.row"], [data-agent-target^="library.class"]')].find(e => e.getBoundingClientRect().height > 0); const t = el?.querySelector('h3, h2, strong, span') || el; const r = t.getBoundingClientRect(); return { x: r.x + Math.min(40, r.width / 3), y: r.y + r.height / 2 }; });
+          const box = await phone.page.evaluate(() => { const el = [...document.querySelectorAll('[data-agent-target^="library.row"], [data-agent-target^="library.class"]')].find(e => e.getBoundingClientRect().height > 0); const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); const range = document.createRange(); let r = null; for (let n = walker.nextNode(); n && !r; n = walker.nextNode()) { if (n.textContent.trim() !== 'Biology 101') continue; range.selectNodeContents(n); const box = range.getBoundingClientRect(); if (box.width > 0 && box.top > 0 && box.top < innerHeight) r = box; } if (!r) r = el.getBoundingClientRect(); return { x: r.x + Math.min(30, r.width / 3), y: r.y + r.height / 2 }; });
           await phone.page.evaluate(b => window.cordiaCursor.pose({ x: b.x, y: b.y, caption: 'Opening Biology 101', touch: true }), box);
           await phone.page.waitForTimeout(400);
           tiles.push({ label: 'Phone: the touch dot on a row, its text under it', data: (await phone.page.screenshot({ clip: { x: Math.max(0, box.x - 60), y: box.y - 40, width: 300, height: 90 } })).toString('base64') });
