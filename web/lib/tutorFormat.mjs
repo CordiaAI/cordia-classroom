@@ -16,12 +16,33 @@ export function readableMath(text) {
   return LATEX.reduce((value, [pattern, replacement]) => value.replace(pattern, replacement), String(text || ''));
 }
 
-// "**bold** rest" -> [{ text: 'bold', bold: true }, { text: ' rest', bold: false }]
+// Inline emphasis: ***bold italic***, **bold**, *italic* and _italic_. An italic asterisk or underscore must hug its words
+// (no space just inside) and sit outside a word, so a lone "*", multiplication ("2 * 3 * 4", "a*b*c") and snake_case
+// stay as typed (TU2 final round: "*Pierrot lunaire*" showed raw).
+const INLINE = new RegExp([
+  String.raw`\*\*\*(?=\S)([^*]+?)(?<=\S)\*\*\*`,
+  String.raw`\*\*([^*]+)\*\*`,
+  String.raw`(?<![\w*])\*(?=[^\s*])([^*\n]+?)(?<=[^\s*])\*(?![\w*])`,
+  String.raw`(?<![\w_])_(?=[^\s_])([^_\n]+?)(?<=[^\s_])_(?![\w_])`,
+].join('|'), 'g');
+
+// "**bold** and *italic* rest" -> [{ text: 'bold', bold: true, italic: false }, { text: ' and ', ... }, { text: 'italic',
+// bold: false, italic: true }, { text: ' rest', ... }]
 export function inlineParts(text) {
-  return String(text || '').split(/(\*\*[^*]+\*\*)/g).filter(Boolean).map(part => {
-    const bold = part.match(/^\*\*([^*]+)\*\*$/);
-    return bold ? { text: bold[1], bold: true } : { text: part.replace(/`/g, ''), bold: false };
-  });
+  const source = String(text || '');
+  const parts = [];
+  const plain = value => { if (value) parts.push({ text: value.replace(/`/g, ''), bold: false, italic: false }); };
+  let at = 0;
+  for (const match of source.matchAll(INLINE)) {
+    plain(source.slice(at, match.index));
+    const [, both, bold, star, under] = match;
+    if (both !== undefined) parts.push({ text: both, bold: true, italic: true });
+    else if (bold !== undefined) parts.push({ text: bold, bold: true, italic: false });
+    else parts.push({ text: (star ?? under).replace(/`/g, ''), bold: false, italic: true });
+    at = match.index + match[0].length;
+  }
+  plain(source.slice(at));
+  return parts;
 }
 
 // Blocks: { type: 'paragraph' | 'bullet' | 'note', text } and
@@ -53,6 +74,16 @@ export function parseTutorAnswer(text) {
 // found that the student's material doesn't support (POST /tutor/check-claims, backend services/llm.py
 // check_unsupported_claims). Shown only when there are any; null otherwise. Same words for every subject.
 export const MAX_SHOWN_CLAIMS = 8;
+
+// Which chip a Tutor reply shows (TU2 final round): 'material' for "Based on <material>" (the server sends that source
+// only when the answer used it), 'general' for the general-knowledge chip only once F6b's claims check has found a
+// claim to flag, and null otherwise (small talk, a question about the Tutor, or a general answer with nothing flagged).
+export function sourceChip(message) {
+  const source = message?.source;
+  if (!source) return null;
+  if (source.type === 'general') return uncheckedLine(message.unchecked) ? 'general' : null;
+  return 'material';
+}
 export function uncheckedLine(claims) {
   const shown = (Array.isArray(claims) ? claims : [])
     .filter(claim => typeof claim === 'string' && claim.trim())

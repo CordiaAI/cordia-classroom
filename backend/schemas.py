@@ -109,6 +109,8 @@ class ChatRequest(BaseModel):
     rich_text: bool = False
     # The student's own calendar day, so "tomorrow" and "Friday" mean their days, not the server's.
     local_date: Optional[str] = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    # The browser's time zone (the same one the study-plan routes take), for the greeting's 48-hour line.
+    time_zone: Optional[str] = Field(default=None, max_length=64)
     # The web app's voice mode: the reply is written to be heard (routers/chat.py VOICE_REPLY_STYLE).
     # The same endpoint, models, skills and limits; the extension never sends it.
     voice: bool = False
@@ -121,6 +123,9 @@ class ChatRequest(BaseModel):
     # The material identity the button's offer issued (routers/chat._picked "hash"): the press builds only when what is
     # selected now has the same one. Sent only with `tool`.
     material_hash: Optional[str] = Field(default=None, max_length=64)
+    # A pressed button that names an action (TU2 round 2: the Tutor's named Yes, or one row of "Which one?"): its token.
+    # The server runs only what it saved with that reply under this token. Sent only by such a press.
+    confirm: Optional[str] = Field(default=None, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
 
     @field_validator("mode")
     @classmethod

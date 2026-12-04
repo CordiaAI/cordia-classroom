@@ -116,3 +116,17 @@ test('the overview start button says it starts the check-in while the check-in i
 test('a plan button ignores clicks while its working mark is still showing', () => {
   assert.match(actions, /onClick=\{\(\) => \{ if \(!working && !marked\) run\(action\); \}\}/);
 });
+
+test('a choice the Tutor asks (TU2) is plain buttons that send their label, and only from the latest reply', () => {
+  assert.match(actions, /choice: MessageCircle/);
+  assert.match(actions, /if \(action\.kind === 'choice'\) window\.dispatchEvent\(new CustomEvent\('cordia:tutor-prompt', \{ detail: \{ prompt: action\.prompt, send: true \} \}\)\);/);
+  assert.match(actions, /!latest && action\.kind !== 'canvas_review'/);
+});
+
+test('Continue in a new chat (TU2 review L8) opens a clean General chat: no guide preselected, the message in the box', () => {
+  const page = read('pages/tutor.js');
+  assert.match(page, /const general = query\.general === '1';/);
+  assert.match(page, /preferredGuideId=\{assignment \|\| general \? '' : lastGuide\(\)\?\.id \|\| ''\}/);
+  assert.match(page, /startGeneral=\{general\}/);
+  assert.match(read('lib/useTutorChat.js'), /useState\(startGeneral \? 'none' : ''\)/);
+});

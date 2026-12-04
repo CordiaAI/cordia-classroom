@@ -5,7 +5,7 @@ import AcademicInfinityMark from './AcademicInfinityMark';
 import StudyPlanActions from './StudyPlanActions';
 import { ToolCard } from './ToolPane';
 import { paneFromMessage, paneKey } from '../lib/toolPane.mjs';
-import { inlineParts, parseTutorAnswer, uncheckedLine } from '../lib/tutorFormat.mjs';
+import { inlineParts, parseTutorAnswer, sourceChip, uncheckedLine } from '../lib/tutorFormat.mjs';
 import { speakableText } from '../lib/useTutorChat';
 
 // Tutor replies may include ```mermaid blocks; render them as diagrams and keep the rest as text.
@@ -20,7 +20,10 @@ export function TutorMessageText({ text, plain = false }) {
 }
 
 function TutorInline({ text }) {
-  return inlineParts(text).map((part, index) => (part.bold ? <strong key={index}>{part.text}</strong> : part.text));
+  return inlineParts(text).map((part, index) => {
+    const shown = part.italic ? <em key={`i${index}`}>{part.text}</em> : part.text;
+    return part.bold ? <strong key={index}>{shown}</strong> : (part.italic ? <span key={index}>{shown}</span> : shown);
+  });
 }
 
 const TUTOR_LINE_CLASS = { paragraph: '', bullet: 'tutor-bullet', note: 'tutor-note', work: 'tutor-work' };
@@ -74,9 +77,11 @@ export default function TutorMessages({ tutor, avatar = false }) {
       return (
       <div key={`${index}-${message.role}`} className={`cordia-tutor-message ${message.role}${message.visual?.text ? ' has-visual' : ''}`}>
         {avatar && message.role !== 'user' && <span className="cordia-tutor-avatar" aria-hidden="true"><AcademicInfinityMark title="" /></span>}
-        {message.source?.type === 'general' ? (
+        {/* A general answer's chip shows only once F6b's claims check found something to flag (TU2 final round): nothing
+            shows when the check finds nothing. */}
+        {sourceChip(message) === 'general' ? (
           <span className="cordia-tutor-source is-general">{message.source.title}</span>
-        ) : message.source && (
+        ) : sourceChip(message) === 'material' && (
           <button type="button" className="cordia-tutor-source" onClick={() => openSource(message.source)} disabled={message.source.type === 'file'}>
             Based on {message.source.title}
           </button>

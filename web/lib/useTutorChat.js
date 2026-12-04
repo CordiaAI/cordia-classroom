@@ -13,6 +13,7 @@ import { classLabel } from './classLabel';
 import { pollSteps, requestStatusLines } from './tutorStatus.mjs';
 import { paneFromMessage } from './toolPane.mjs';
 import { pressFields } from './tutorPress.mjs';
+import { timeZone } from './studyPlans';
 
 // The Tutor client: one conversation with the server's Tutor session (GET /tutor/session,
 // POST /chat), its material, attachments, modes, saved chats, voice (dictation, read aloud and voice
@@ -70,7 +71,7 @@ const MAX_MESSAGES = 30;
 // dropFiles: files dropped on the page attach here (off where another Tutor takes them).
 // openTool(pane): the chat page's tool pane (components/ToolPane.js). A reply that starts a study tool
 // (lib/toolPane.mjs paneFromMessage) opens there instead of moving to the tool's page.
-export function useTutorChat({ guides: providedGuides = null, preferredGuideId = '', preferredNoteId = '', freshOnMount = false, resumeChatId = '', assignment = null, initialPrompt = '', freshOnSend = false, startWith = null, startMessages = null, onSendFailed = null, scopeClassId = '', chatContext = null, dropFiles = true, openTool = null } = {}) {
+export function useTutorChat({ guides: providedGuides = null, preferredGuideId = '', preferredNoteId = '', freshOnMount = false, resumeChatId = '', assignment = null, initialPrompt = '', freshOnSend = false, startWith = null, startMessages = null, onSendFailed = null, scopeClassId = '', chatContext = null, dropFiles = true, openTool = null, startGeneral = false } = {}) {
   // An assignment being worked on: its instructions and rubric go with every question until cleared.
   const [working, setWorking] = useState(assignment);
   useEffect(() => { setWorking(assignment); }, [assignment?.key]);
@@ -79,7 +80,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   const [guidesLoaded, setGuidesLoaded] = useState(Boolean(providedGuides));
   const [notes, setNotes] = useState([]);
   const [classes, setClasses] = useState([]);
-  const [contextKey, setContextKey] = useState('');
+  // startGeneral: a chat that starts with nothing selected ('none' is never replaced by a fallback guide).
+  const [contextKey, setContextKey] = useState(startGeneral ? 'none' : '');
   const [attachments, setAttachments] = useState([]);
   const [browserMaterial, setBrowserMaterial] = useState(null);
   const [session, setSession] = useState(null);
@@ -157,6 +159,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   // A button that names a Tutor tool (a study plan's "Build the Learn set"): sent with its prompt, so it runs
   // without asking the model (backend routers/chat.py _run_tool). { prompt, tool, open, material } or null.
   const pendingTool = useRef(null);
+  const pendingConfirm = useRef(null); // a named action's token (TU2 round 2), sent only with its own prompt
 
   // The Tutor stays mounted across pages, so guides and notes made elsewhere (Create,
   // SmartNotes, the extension) are reloaded on navigation and when the tab regains focus.
@@ -341,6 +344,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         // only with it (send below), so a press never builds from anything else.
         if (detail.contextKey) setContextKey(detail.contextKey);
         pendingTool.current = detail.tool ? { prompt: detail.prompt, tool: detail.tool, open: detail.open || '', material: detail.material || null } : null;
+        // A named action's button (TU2): its token goes with that exact prompt only.
+        pendingConfirm.current = detail.confirm ? { prompt: detail.prompt, token: String(detail.confirm) } : null;
       }
     };
     window.addEventListener('cordia:tutor-prompt', prefill);
@@ -446,6 +451,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     // (lib/tutorPress.mjs), and the server checks it again: without it, nothing is built and the Tutor offers again.
     const press = pressed?.prompt === question ? pressFields(pressed, material) : {};
     pendingTool.current = null;
+    const named = pendingConfirm.current?.prompt === question ? { confirm: pendingConfirm.current.token } : {};
+    pendingConfirm.current = null;
     if (!voice) setInput('');
     setLocalError('');
     sendingRef.current = true;
@@ -517,8 +524,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         rich_text: !voice,
         // The student's own day, so "tomorrow" and "Friday" in a study plan mean their days.
         local_date: localDay(),
+        time_zone: timeZone(),
         ...(voice ? { voice: true } : {}),
         ...press,
+        ...named,
       }),
     });
     sendingRef.current = false;
