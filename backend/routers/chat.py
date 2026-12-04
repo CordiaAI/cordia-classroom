@@ -495,6 +495,7 @@ i i'm i'd me my mine you your u can could would will want wanna need like please
 take set up drill make build create give get put together turn into onto on of a an in at by to let's lets go do help
 memorize memorise ok okay hey hi so now then just quick new right study studying over through again more few
 have has had got due today tomorrow tonight monday tuesday wednesday thursday friday saturday sunday next
+how does do did what why who when where which is are was were work works going
 skip not don't dont no instead rather without just also but either both prefer mode mode's way kind type
 """.split())
 
@@ -1578,6 +1579,10 @@ class TurnTools:
             # The message's other words may point at another guide too ("delete my Baroque notes" with a guide called
             # "Notes" and one called "Baroque Masters"): then the student picks.
             others = [row for row in near_to(words - set(tutor_agent._words(exact[0].get("title")))) if row not in exact]
+            # Identical titles (the same name twice): the one resolved, e.g. by a pressed "#2" pick, is the student's.
+            if not others and any(row["id"] == guide["id"] for row in exact) and \
+                    len({spoken(row) for row in exact}) == 1:
+                return guide
             if len(exact) == 1 and not others:
                 return guide if exact[0]["id"] == guide["id"] else exact[0]
             raise Ambiguous("guide", exact + others)

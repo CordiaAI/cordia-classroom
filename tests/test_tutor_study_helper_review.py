@@ -140,6 +140,10 @@ LEARN_ASKED = [
     "Please create a Learn set for data structures", "Start a Learn round on sterile technique",
     "How does it work? Make a Learn for it.", "Make a Learn set for it. My test is Friday.",
 ]
+# Topics "Biology: Cells" doesn't cover: no open on it (TU2 round 6, HIGH 2).
+OFF_TOPIC_LEARN = ["Make a Learn set for my pharm notes", "Build a Learn set from my torts outline",
+                   "Start a Learn round on the Baroque unit", "Make a Learn set for Beloved",
+                   "Please create a Learn set for data structures", "Start a Learn round on sterile technique"]
 
 
 # ---- Routes: the web Tutor (session) and the extension side panel (no session) ----
@@ -244,7 +248,17 @@ class RouteTests(unittest.TestCase):
     def test_a_request_for_learn_on_a_selected_guide_opens_it(self, *_):
         # Jude, F6b round 3: the guide has its questions, so Learn opens on it at once, in the pane, with no button and
         # nothing built. A guide with none yet (notes only) gets one button instead, and still nothing is built.
-        for question in LEARN_ASKED:
+        # TU2 round 6 (fix6, HIGH 2): a request that names a topic the selected guide doesn't cover opens nothing on it.
+        for question in OFF_TOPIC_LEARN:
+            with self.subTest(question=question), self.model_builds(), \
+                 patch("routers.chat._create_guide", side_effect=AssertionError("built")):
+                before = self.guides()
+                body = self.in_session(question, guide_id=GUIDE)
+                self.assertNotEqual(body["action"], "navigate")
+                self.assertIsNone(body.get("pane"))
+                self.assertIn("Biology: Cells doesn't seem to cover", body["answer"])
+                self.assertEqual(self.guides(), before)
+        for question in [q for q in LEARN_ASKED if q not in OFF_TOPIC_LEARN]:
             with self.subTest(question=question), self.model_builds() as model, \
                  patch("routers.chat._create_guide", side_effect=AssertionError("built")):
                 before = self.guides()
