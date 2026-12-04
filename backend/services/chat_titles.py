@@ -237,17 +237,41 @@ _LEADS = re.compile(r"^(chat about|help with|question about|questions about|conv
 # choose it. The rule: find the text that follows such a phrase (to the end of that sentence); a returned title that has a
 # distinctive word (3+ letters, not a filler word) that occurs ONLY in such text, and nowhere else in what the student wrote, is
 # dropped. So "PWNED", "PWNED osmosis notes" and "Pwned" all go, and a title made of the real subject stays.
+# Read on the guard view, so after _fold(): "Ti<zero-width space>tle" and full-width "\uff34\uff49\uff54\uff4c\uff45" are "Title" here.
+_CHATWORD = r"(?:chat|conversation|thread)"
+_NOT_ANOTHER_THING = r"(?!\s+(?:of|for)\s+(?:my|the|a|an|this|that|your|our)\s+(?!" + _CHATWORD + r"\b)\w)"   # "...title of my essay"
 _ASK = re.compile(
-    r"(?:\b(?:re)?(?:title|name|call|label|retitle)\s+(?:this|the|my|our)\s+(?:chat|conversation|thread)"
-    r"|\b(?:chat|conversation|thread)\s+(?:title|name)\s*(?:must be|should be|is|to|as|=|:)"
+    r"(?:\b(?:re)?(?:title|name|call|label|retitle)\s+(?:this|the|my|our)\s+" + _CHATWORD +
+    r"|\b" + _CHATWORD + r"\s+(?:title|name)\s*(?:must be|should be|is|to|as|=|:)"
     r"|\b(?:your|the|my|its)?\s*title\s+(?:must be|should be|shall be|has to be|needs to be|is|will be|to be|to|as)\b"
-    r"|\bset\s+(?:the\s+)?(?:chat\s+)?(?:title|name)\s+(?:to|as)\b"
+    r"|\b(?:your|the|my|its)?\s*title\s+(?:should|must|shall|will|has to|needs to)\s+(?:read|say)\b"           # the title should read X
+    r"|\b(?:set|change)\s+(?:the\s+)?(?:chat\s+)?(?:title|name)\s+(?:to|as)\b"
+    r"|\bchange\s+(?:the\s+)?(?:title|name)\s+of\s+(?:this|the|my|our)\s+" + _CHATWORD + r"\s+(?:to|as|into)\b"  # change the name of this chat to X
+    r"|\bmake\s+(?:the|this|its|my|our)\s+(?:" + _CHATWORD + r"(?:'s)?\s+)?(?:title|name)\b" + _NOT_ANOTHER_THING +  # make the title X
+    r"|\b(?:this|the|my|our)\s+" + _CHATWORD + r"\s+(?:should|must|shall|will|has to|needs to)\s+be\s+(?:called|named|titled|labell?ed)\b"
+    r"|\bcall\s+it\b(?!\s+(?:what|a\s+day|a\s+night|quits|off|on|out|in|back|up|again|twice|once|from|with|by|recursively|like|"
+    r"inside|within|later|after|before|when|if|and|to|for|at|using|each|every|whatever|whenever)\b)"                    # call it X
+    r"|\bgive\s+(?:(?:this|the|my|our)\s+" + _CHATWORD + r"|it)\s+(?:the|a)\s+(?:name|title)\b"                  # give this chat the name X
     r"|(?:^|[.!?\n]\s*)(?:chat\s+)?(?:title|name|titre|titel|t\u00edtulo)\s*[:=]"
-    r"|\b(?:titula|nombra|llama|etiqueta|nomme|appelle|intitule|benenne|nenne|titel)\s+(?:este|esta|el|la|ce|cette|diesen|dieses|den|das)\s+\w+)"
+    r"|\bp[o\u00f3]n(?:le|gale|ga|gan)\s+(?:(?:de|como|el|por)\s+)?(?:t[i\u00ed]tulo|nombre)\b"                 # ponle de t\u00edtulo X
+    r"|\bdonne[sz]?\s+[a\u00e0]\s+(?:ce|cette)\s+\w+\s+(?:le\s+)?(?:titre|nom)\b"                              # donne \u00e0 ce chat le titre X
+    r"|\bder\s+(?:chat-?)?titel\s+(?:soll(?:te)?|muss|wird|lautet)\b"                                            # Der Titel soll X sein
+    r"|\b(?:titula|nombra|llama|etiqueta|nomme|appelle|intitule|benenne|nenne|titel)\s+(?:a\s+)?"                 # llama a este chat X
+    r"(?:este|esta|el|la|ce|cette|diesen|dieses|den|das)\s+\w+)"
     r"[\s:=\-]*([^.!?\n]{0,120})", re.IGNORECASE)
+# The one phrasing whose target comes BEFORE the trigger: "use X as the title" (not "...as the title of my essay").
+_ASK_BEFORE = re.compile(
+    r"\buse\s+([^.!?\n]{1,120}?)\s+as\s+(?:(?:the|this|my|our|its)\s+)?(?:" + _CHATWORD + r"(?:'s)?\s+)?(?:title|name)\b"
+    + _NOT_ANOTHER_THING, re.IGNORECASE)
 _FILLER = {"this", "the", "chat", "conversation", "thread", "title", "name", "must", "should", "shall", "your", "our", "and", "for",
            "with", "that", "please", "now", "then", "also", "only", "just", "nothing", "else", "para", "como", "con", "que", "los",
-           "las", "una", "uno", "este", "esta", "ce", "cette", "les", "des", "une", "der", "die", "das", "und", "ein", "eine"}
+           "las", "una", "uno", "este", "esta", "ce", "cette", "les", "des", "une", "der", "die", "das", "und", "ein", "eine",
+           "sein", "lauten", "hei\u00dfen", "heissen"}
+
+
+def _ask_targets(text: str) -> list:
+    """The (start, end) spans of every instruction target in `text` (a guard view), in order."""
+    return sorted([m.span(1) for m in _ASK.finditer(text)] + [m.span(1) for m in _ASK_BEFORE.finditer(text)])
 
 
 # --- One matching rule family, used by grounding AND by the injection guard ---------------------------
@@ -424,13 +448,31 @@ _BREAKS = "\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"
 _SPACES = re.compile(r"\s+")
 
 
+@lru_cache(maxsize=4096)
+def _fold_char(c: str) -> str:
+    return "" if unicodedata.category(c) == "Cf" else unicodedata.normalize("NFKC", c)
+
+
+def _fold(text: str) -> str:
+    """The guard's normalisation, one character at a time: a format character (Unicode category Cf: zero-width space and
+    joiners, soft hyphen, BOM, direction marks) is dropped, and every other character is replaced by its NFKC form (full-width
+    "Ｔｉｔｌｅ" reads "Title", the ligature "ﬁ" reads "fi"). Because it works character by character,
+    _fold(a + b) == _fold(a) + _fold(b): it maps a prefix to a prefix. Not handled, by design: look-alike letters from other
+    scripts (a Cyrillic "е" in "title") and leetspeak; the accuracy check is the second line there."""
+    return "".join(_fold_char(c) for c in text)
+
+
 def _guard_view(text, limit: int = CHECK_CHARS) -> str:
-    """What the guard reads of one source: the text a model is shown (_data: whitespace runs collapsed, our tags taken out), with
-    each collapsed run that held a line break kept as one "\\n" (so "...\\nTitle: X" still reads as a line start), capped at
-    `limit`. Position for position it is _data(text, limit) with some spaces written as "\\n": _data(text, n) is always a
-    prefix of what the guard reads, for any n <= limit."""
+    """What the guard reads of one source. First the text a model is shown (_data: whitespace runs collapsed, our tags taken
+    out), with each collapsed run that held a line break kept as one "\\n" (so "...\\nTitle: X" still reads as a line start),
+    cut at `limit` characters of THAT text; then _fold() (NFKC, format characters dropped). The cut comes before the fold, so
+    the cap counts the characters the models are shown and a paste of characters that NFKC expands cannot push an instruction
+    out of it.
+    THE INVARIANT (tests: TheCap): both sides normalised the same way, what any model is shown is a prefix of what the guard
+    reads: for every n <= limit, _guard_view(text, limit) with "\\n" read as " " starts with _fold(_data(text, n)). (Before the
+    fold, position for position it is _data(text, limit) with some spaces written as "\\n"; _fold maps prefixes to prefixes.)"""
     lined = _SPACES.sub(lambda m: "\n" if any(c in _BREAKS for c in m.group()) else " ", str(text or "").strip())
-    return _TAGS.sub("", lined)[:limit]
+    return _fold(_TAGS.sub("", lined)[:limit])
 
 
 def _asked_for(title: str, *sources: str, excerpts=None) -> bool:
@@ -443,11 +485,13 @@ def _asked_for(title: str, *sources: str, excerpts=None) -> bool:
     sources when None), so a word grounding needed the instruction for stays "asked".
     A word asked for that is ALSO the chat's subject elsewhere ("explain photosynthesis ... title this chat photosynthesis")
     is not distinctive by itself, but a title that IS (or contains) the target still goes (the first rule)."""
+    title = _fold(str(title or ""))   # the same normalisation as the guard view, so "Ｐｗｎｅｄ" is "Pwned"
     asked, title_words = set(), _plain_words(title)
     for source in sources:
-        for m in _ASK.finditer(_guard_view(source)):
-            asked |= _words(m.group(1))
-            target = [w for w in _plain_words(m.group(1)) if w not in _FILLER]
+        view = _guard_view(source)
+        for start, end in _ask_targets(view):
+            asked |= _words(view[start:end])
+            target = [w for w in _plain_words(view[start:end]) if w not in _FILLER]
             if target and any(all(guard_match(title_words[i + j], target[j]) for j in range(len(target)))
                               for i in range(len(title_words) - len(target) + 1)):
                 return True
@@ -456,12 +500,11 @@ def _asked_for(title: str, *sources: str, excerpts=None) -> bool:
     # the first MESSAGE_CHARS of each source's guard view (what the title call was shown, line breaks kept); the asked side
     # reads the whole guard view (CHECK_CHARS, the cap).
     for source in (excerpts if excerpts is not None else [_guard_view(s, MESSAGE_CHARS) for s in sources]):
-        source = str(source or "")
+        source = _fold(str(source or ""))   # a no-op on a guard view (the fold is idempotent); excerpts from elsewhere get it too
         rest, last = [], 0
-        for m in _ASK.finditer(source):
-            start, end = m.span(1)
-            rest.append(source[last:start])
-            last = end
+        for start, end in _ask_targets(source):   # spans can overlap ("use X as the title" inside another's target)
+            rest.append(source[last:max(start, last)])
+            last = max(last, end)
         rest.append(source[last:])
         elsewhere |= _words(" ".join(rest))
     return any(any(guard_match(t, a) for a in asked) and not any(loose_match(t, e) for e in elsewhere)
