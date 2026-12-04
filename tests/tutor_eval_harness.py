@@ -208,6 +208,9 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
             ("routers.guides.save_guide", changes["note"]), ("routers.folders.create_folder", changes["class"]),
             ("routers.folders.rename_folder", changes["rename_class"]),
             ("routers.chat.tutor_agent.run", counted_run),
+            # The eval student has no calendar sync saved: the greeting's zone (routers.plans._zone) is UTC, read
+            # without a database (round 6, L1).
+            ("services.sync_state.get", MagicMock(return_value={})),
         ]:
             stack.enter_context(patch(target, value))
         checker = None
