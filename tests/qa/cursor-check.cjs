@@ -152,11 +152,27 @@ async function main() {
   await check('flow 8: a guide in no class, through Library', () => flow(browser, { start: '/progress', question: 'open cell biology', ids: ['rail.library', `library.row:guide:${G2}`], end: `/guide/${G2}` }));
   await check('flow 9: Flashcards from the Dashboard: sidebar class, Guides tab, the guide\'s row, Flashcards', () => flow(browser, { start: '/dashboard', question: 'open cards', ids: [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.flashcards'], end: '/flashcards/study' }));
   await check('flow 10: today\'s navigation (switch off): a class through Library', () => flow(browser, { start: '/progress', question: 'open my class', ids: ['nav.library', `library.class:${C}`], end: `/folder/${C}`, shell: false }));
-  await check('phone: a class through the tab bar, with the touch dot', async () => {
-    const { page, context } = await flow(browser, { start: '/progress', question: 'open my class', ids: ['tabbar.library', `library.class:${C}`], end: `/folder/${C}`, width: 390, height: 844, touch: true, keep: true });
+  await check('phone: a class through the tab bar, with the touch dot; the full-screen Tutor is closed first with its own Close (M1)', async () => {
+    const { page, context } = await flow(browser, { start: '/progress', question: 'open my class', ids: ['tutor.close', 'tabbar.library', `library.class:${C}`], end: `/folder/${C}`, width: 390, height: 844, touch: true, keep: true });
     const hovers = await page.evaluate(() => window.__events.filter(e => !e.trusted && e.type === 'pointerover').length);
+    const drawerOpen = await page.evaluate(() => document.querySelector('#cordia-tutor-drawer')?.getAttribute('aria-hidden') === 'false');
     await context.close();
     expect(hovers === 0, 'no hover on a phone');
+    expect(!drawerOpen, 'the Tutor drawer is still over the page');
+  });
+  await check('phone: the top pill is one line, with Stop (L8)', async () => {
+    const { context, page } = await session(browser, { width: 390, height: 844, touch: true });
+    try {
+      await open(page, '/progress');
+      await page.evaluate(() => window.cordiaCursor.pose({ x: 200, y: 400, caption: 'Opening Library', touch: true, top: true }));
+      const pill = page.locator('.agent-cursor-top');
+      await pill.waitFor({ state: 'visible', timeout: 5000 });
+      const box = await pill.boundingBox();
+      const text = await pill.innerText();
+      numbers.phoneTopPill = { height: Math.round(box.height), width: Math.round(box.width), text: text.replace(/\s+/g, ' ') };
+      expect(box.height <= 46, `the pill is ${box.height}px tall`);
+      expect(/Cordia is working/.test(text) && /Stop/.test(text) && !/Esc/.test(text), text);
+    } finally { await context.close(); }
   });
 
   // ---- No focus rings from the cursor's clicks; a field the student holds keeps focus ----
@@ -255,6 +271,106 @@ async function main() {
       expect(misses.length === 1 && misses[0].target === `library.row:guide:${GONE}` && misses[0].page === '/library' && misses[0].tool === 'learn', JSON.stringify(misses));
       const ids = await clicked(page);
       expect(JSON.stringify(ids) === JSON.stringify(['rail.library']), JSON.stringify(ids));
+    } finally { await context.close(); }
+  });
+
+  // ---- Fix round 2 (review of 592978e2) ----
+  await check('M1: Search open over the page: the cursor never presses rail.library through its scrim; it misses', async () => {
+    const { context, page } = await session(browser);
+    try {
+      await open(page, '/progress');
+      await page.keyboard.press('Control+k');
+      await page.waitForFunction(() => document.querySelector('[role="dialog"]'), null, { timeout: 5000 });
+      const result = await page.evaluate(() => window.cordiaCursor.steps([{ target: 'rail.library', caption: 'Opening Library' }]));
+      expect(result.status === 'missed', JSON.stringify(result));
+      const through = await page.evaluate(() => window.__events.filter(e => !e.trusted && e.id === 'rail.library').map(e => e.type));
+      expect(through.length === 0, 'events through the scrim: ' + through.join(','));
+      expect((await pathname(page)) === '/progress', 'it went to ' + await pathname(page));
+    } finally { await context.close(); }
+  });
+  await check('M2: a second reply during a walk: the first stops (no open, no note), only reply 2\'s place ends open', async () => {
+    const { context, page } = await session(browser);
+    try {
+      await open(page, '/progress');
+      await page.evaluate(([c]) => {
+        window.__opens = [];
+        window.__first = window.cordiaCursor.walkOpen({ kind: 'class', classId: c, href: '/folder/' + c }, () => window.__opens.push('reply 1'));
+      }, [C]);
+      await started(page);
+      await page.waitForTimeout(300);
+      await page.evaluate(() => { window.__second = window.cordiaCursor.walkOpen({ kind: 'page', page: 'calendar', href: '/calendar' }, () => window.__opens.push('reply 2')); });
+      const [first, second] = await page.evaluate(async () => [await window.__first, await window.__second]);
+      expect(first.status === 'stopped' && first.reason === 'superseded', JSON.stringify(first));
+      expect(second.status === 'done', JSON.stringify(second));
+      await page.waitForTimeout(3500); // past walk 1's 3s fallback
+      expect((await pathname(page)) === '/calendar', 'ended at ' + await pathname(page));
+      const opens = await page.evaluate(() => window.__opens);
+      expect(!opens.includes('reply 1'), JSON.stringify(opens));
+      const note = await page.evaluate(() => window.cordiaCursor.state().note);
+      expect(!note || note.kind !== 'stopped', JSON.stringify(note));
+      expect(JSON.stringify(await clicked(page)).endsWith('"rail.calendar"]'), JSON.stringify(await clicked(page)));
+    } finally { await context.close(); }
+  });
+  await check('M3: a walk that fails part-way still opens the place exactly once, and the top pill goes', async () => {
+    const { context, page } = await session(browser);
+    try {
+      await open(page, '/progress');
+      const result = await page.evaluate(async () => {
+        window.__opens = 0;
+        const broken = { kind: 'page', page: 'calendar', href: '/calendar', get tool() { throw new Error('broken destination'); } };
+        return window.cordiaCursor.walkOpen(broken, () => { window.__opens += 1; });
+      });
+      expect(result.status === 'error', JSON.stringify(result));
+      expect(await page.evaluate(() => window.__opens) === 1, 'opens: ' + await page.evaluate(() => window.__opens));
+      expect(!(await page.evaluate(() => window.cordiaCursor.state().running)), 'still running');
+      expect(await page.locator('.agent-cursor-top').count() === 0, 'the top pill stayed');
+      // A link the parser can't read opens as before, without a throw (probe P9).
+      const malformed = await page.evaluate(async () => { let n = 0; const r = await window.cordiaCursor.walkOpen(null, () => { n += 1; }); return { r, n }; });
+      expect(malformed.n === 1, JSON.stringify(malformed));
+    } finally { await context.close(); }
+  });
+  await check('L1: Esc during "Your turn" stops it with the note', async () => {
+    const { context, page } = await session(browser);
+    try {
+      await open(page, '/progress');
+      await page.evaluate(() => { window.__record = window.cordiaCursor.walk({ kind: 'record' }); });
+      await page.waitForFunction(() => window.cordiaCursor.state().turn, null, { timeout: 20000 });
+      await page.keyboard.press('Escape');
+      const result = await page.evaluate(() => window.__record);
+      expect(result.status === 'stopped' && result.reason === 'esc', JSON.stringify(result));
+      const note = await page.evaluate(() => window.cordiaCursor.state().note);
+      expect(note?.kind === 'stopped' && /^Stopped while /.test(note.text), JSON.stringify(note));
+    } finally { await context.close(); }
+  });
+  await check('L2/M4: Instant rings the destination\'s own element once it has drawn: a tool, a guide, a class, Settings', async () => {
+    const { context, page } = await session(browser, { prefs: { show: true, speed: 'instant', sound: true, captions: true } });
+    try {
+      const rings = {};
+      const cases = [
+        ['tool', { kind: 'tool', tool: 'learn', guideId: G, classId: C, href: `/learn/${G}` }, ['learn.start', 'learn.set', 'learn.overview', 'rail.learn']],
+        ['guide', { kind: 'guide', guideId: G, classId: C, href: `/guide/${G}` }, ['guide.title']],
+        ['class', { kind: 'class', classId: C, href: `/folder/${C}` }, ['class.tab.guides', `sidebar.class:${C}`]],
+        ['settings (no path: a direct open)', { kind: 'page', page: 'settings', href: '/settings' }, ['settings.tab.account']],
+      ];
+      for (const [name, destination, want] of cases) {
+        await open(page, '/progress');
+        const result = await page.evaluate(d => window.cordiaCursor.walkOpen(d, () => window.next.router.push(d.href)), destination);
+        expect(['instant', 'direct'].includes(result.status), name + ' ' + JSON.stringify(result));
+        await page.waitForFunction(() => window.cordiaCursor.lastRing(), null, { timeout: 6000 }).catch(() => {});
+        const id = await page.evaluate(() => window.cordiaCursor.lastRing());
+        rings[name] = id;
+        expect(want.includes(id), `${name}: rang ${id}, wanted one of ${want.join(', ')}`);
+        const on = await page.evaluate(ringed => {
+          const ring = document.querySelector('.agent-cursor-ring');
+          const at = (ring?.style.transform || '').match(/translate3d\(([-\d.]+)px, ([-\d.]+)px/);
+          const el = [...document.querySelectorAll(`[data-agent-target="${ringed}"]`)].map(node => node.getBoundingClientRect()).find(r => r.width > 0);
+          return Boolean(at && el && ring.classList.contains('is-on')) && Math.abs(Number(at[1]) + 4 - el.left) < 2 && Math.abs(Number(at[2]) + 4 - el.top) < 2;
+        }, id);
+        expect(on, `${name}: the ring is not on ${id}`);
+        expect((await clicked(page)).length === 0, name + ': it clicked');
+        await page.evaluate(() => { window.cordiaCursor.hide(); });
+      }
+      numbers.instantRings = rings;
     } finally { await context.close(); }
   });
 
@@ -621,6 +737,8 @@ async function main() {
   });
 
   if (SHOTS) fs.writeFileSync(path.join(SHOTS, 'numbers.json'), JSON.stringify(numbers, null, 2));
+  // The run-alone trace (no SHOTS): its numbers on their own, to be merged with its load into SHOTS/numbers.json.
+  if (process.env.NUMBERS_OUT) fs.writeFileSync(process.env.NUMBERS_OUT, JSON.stringify(numbers, null, 2));
   console.log(JSON.stringify(numbers, null, 1).slice(0, 4000));
   await browser.close();
   const failed = results.filter(ok => !ok).length;

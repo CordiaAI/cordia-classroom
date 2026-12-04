@@ -186,10 +186,12 @@ let listening = false;
 function onStudent(event) {
   if (!event.isTrusted || !executor?.running) return;
   if (event.type === 'keydown' && ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(event.key)) return;
-  // Their turn: pressing the control they were asked to press is the turn itself (no note). Esc, another key or a
-  // click anywhere else stops it like any other moment, with the stop note (L1).
+  // Their turn: pressing the control they were asked to press (or another point-only control of the same step, the
+  // consent's tick box) is the turn itself, with no note. Esc, another key or a click anywhere else stops it like any
+  // other moment, with the stop note (L1).
   const asked = executor.turnElement;
-  if (executor.studentsTurn && event.type === 'pointerdown' && asked && event.target instanceof Node && asked.contains(event.target)) { executor.stop('turn'); view?.halt(); return; }
+  const own = event.target instanceof Element && (asked?.contains(event.target) || Boolean(event.target.closest('[data-agent-wait]')));
+  if (executor.studentsTurn && event.type === 'pointerdown' && own) { executor.stop('turn'); view?.halt(); return; }
   if (event.type === 'keydown' && event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); }
   executor.stop(event.type === 'keydown' ? (event.key === 'Escape' ? 'esc' : 'key') : 'click');
   view?.halt();
@@ -227,15 +229,19 @@ async function ringOnArrival(destination) {
   window.addEventListener('keydown', cancel, true);
   try {
     const until = performance.now() + 3000;
+    let last = '';
     while (performance.now() < until && !cancelled && token === ringToken) {
       const state = readState();
       const arrived = destination.kind === 'pane' ? state.pane?.tool === destination.tool : destination.kind === 'record' || alreadyThere(destination, state);
       if (arrived) {
-        for (const id of ids) {
-          const element = findRegistered(id);
-          const rect = element?.getBoundingClientRect();
-          if (rect && rect.bottom > 0 && rect.top < window.innerHeight) { view?.ring(element, 600); return id; }
-        }
+        // Drawn = on screen and still: the same place on two reads in a row (a page still laying out moves it).
+        const found = ids.map(id => [id, findRegistered(id)]).find(([, element]) => { const rect = element?.getBoundingClientRect(); return rect && rect.bottom > 0 && rect.top < window.innerHeight; });
+        if (found) {
+          const rect = found[1].getBoundingClientRect();
+          const spot = `${found[0]} ${Math.round(rect.left)} ${Math.round(rect.top)} ${Math.round(rect.width)} ${Math.round(rect.height)}`;
+          if (spot === last && found[1].isConnected) { view?.ring(found[1], 600); return found[0]; }
+          last = spot;
+        } else last = '';
       }
       await new Promise(resolve => setTimeout(resolve, 80));
     }
