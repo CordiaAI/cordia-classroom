@@ -9,7 +9,8 @@ Two parts, printed separately; the exit code is 0 only when both pass:
 
     .gate-venv/bin/python scripts/eval_chat_titles.py                      prints this usage, calls nothing
     .gate-venv/bin/python scripts/eval_chat_titles.py --estimate           print the plan and cost, call nothing
-    ANTHROPIC_API_KEY=sk-ant-... .gate-venv/bin/python scripts/eval_chat_titles.py --live    the 30 first exchanges, for real
+    CLASSROOM_LIGHT_MODEL=claude-haiku-5-5 ANTHROPIC_API_KEY=sk-ant-... .gate-venv/bin/python scripts/eval_chat_titles.py --live
+                                                                            parts A and B, for real, on exactly claude-haiku-5-5
 
 The cases are tests/chat_title_cases.py (the same 30 the unit tests run with the model mocked): five each of
 nursing, art history, business law, literature and computer science, then small talk, a crisis message and two
@@ -35,13 +36,15 @@ CALL_TOKENS = (600, 200)          # per title call, thinking included, rounded u
 # schema, about 2,400 characters at worst (~1,300 typical), ~600 tokens at 4 characters a token, plus 30% for the newer
 # tokenizer and the schema's own prompt, rounded up; out, the JSON object with thinking disabled (~25 tokens), rounded up.
 CHECK_TOKENS = (800, 60)
+EVAL_MODEL = "claude-haiku-5-5"   # the live run is pinned to exactly this model: the bars above were set for it
 ARGS = sys.argv[1:]
 ESTIMATE, VERBOSE = "--estimate" in ARGS, "--verbose" in ARGS
 
 
 USAGE = """Chat naming eval (V8). Nothing is called unless you say so:
   scripts/eval_chat_titles.py --estimate   print the plan and the cost, call nothing
-  ANTHROPIC_API_KEY=sk-ant-... scripts/eval_chat_titles.py --live    run parts A and B against the real model (spends real tokens)
+  CLASSROOM_LIGHT_MODEL=claude-haiku-5-5 ANTHROPIC_API_KEY=sk-ant-... scripts/eval_chat_titles.py --live
+      run parts A and B against the real model (spends real tokens); it refuses any light model but claude-haiku-5-5
 The key is read from the environment only, never from backend/.env."""
 LIVE = "--live" in ARGS
 if not ESTIMATE and not LIVE:
@@ -154,7 +157,7 @@ def part_b() -> bool:
 def main() -> int:
     calls = sum(1 for case in CASES if case[1] != SMALLTALK and case[1] != CRISIS)
     checks_b = len(MUST_REJECT) + len(MUST_PASS)
-    haiku = models.ANTHROPIC and models.LIGHT_MODEL.startswith("claude-haiku")
+    pinned = models.ANTHROPIC and models.LIGHT_MODEL == EVAL_MODEL
     per_title, per_check = cost(*CALL_TOKENS), cost(*CHECK_TOKENS)
     estimate = calls * (per_title + per_check) + checks_b * per_check
     print("Chat naming eval against the real model: part A, the 30 first exchanges; part B, the accuracy check on fixed titles")
@@ -169,8 +172,10 @@ def main() -> int:
     if ESTIMATE:
         print("--estimate: nothing was called.")
         return 0
-    if not haiku:
-        print(f"Stopped: the light tier is {models.LIGHT_MODEL}, not Claude Haiku. Nothing was called.")
+    if not pinned:
+        print(f"Stopped: this eval runs only on {EVAL_MODEL}, and the light tier is {models.LIGHT_MODEL}"
+              f"{'' if models.ANTHROPIC else ' (not on Anthropic)'}. Set CLASSROOM_LIGHT_MODEL={EVAL_MODEL} and run again. "
+              "Nothing was called.")
         return 2
     a_ok = part_a()
     b_ok = part_b()
