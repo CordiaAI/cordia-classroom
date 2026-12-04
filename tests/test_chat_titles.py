@@ -24,13 +24,33 @@ ask, reply = base.ask, base.reply
 REAL_CHAT = llm_calls.chat  # the real wrapper, kept before any test replaces it
 
 
-def model_says(*answers):
-    """A stand-in for services.llm_calls.chat: answers in turn (the last one repeats); an Exception is raised.
-    .calls holds the messages each call was given."""
+NO_CHECKER = RuntimeError("no checker in this test")
+
+
+def checker_says(accurate=None, reason="test", raw=None, finish="stop", stop="end_turn"):
+    """An accuracy-check answer for model_says(check=...): the schema object, or `raw` text as it is."""
+    import json
+    text = raw if raw is not None else json.dumps({"accurate": accurate, "reason": reason})
+    return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=text), finish_reason=finish, stop_reason=stop)],
+                           usage=SimpleNamespace(prompt_tokens=400, completion_tokens=20))
+
+
+def model_says(*answers, check=NO_CHECKER):
+    """A stand-in for services.llm_calls.chat: the title call answers in turn (the last one repeats); an Exception is raised.
+    .calls holds the kwargs each TITLE call was given; .checks those of each accuracy check (feature chat_title_check),
+    answered by `check`: True / False (the verdict), a checker_says(...) response, a callable, or an Exception (the default:
+    the check gives no verdict, so the stem rule decides, as every test written before the accuracy check expects)."""
     answers = list(answers)
-    calls = []
+    calls, checks = [], []
 
     def fake(client, feature, **kwargs):
+        if feature == chat_titles.CHECK_FEATURE:
+            checks.append({"feature": feature, **kwargs})
+            if isinstance(check, Exception):
+                raise check
+            if isinstance(check, bool):
+                return checker_says(check)
+            return check(**kwargs) if callable(check) else check
         calls.append({"feature": feature, **kwargs})
         answer = answers[min(len(calls) - 1, len(answers) - 1)]
         if isinstance(answer, Exception):
@@ -38,7 +58,7 @@ def model_says(*answers):
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=answer))],
                                usage=SimpleNamespace(prompt_tokens=300, completion_tokens=12))
 
-    fake.calls = calls
+    fake.calls, fake.checks = calls, checks
     return fake
 
 
@@ -52,8 +72,9 @@ class TitleRules(unittest.TestCase):
         self.assertEqual(chat_titles.clean_title("  # Stacks versus queues "), "Stacks versus queues")
 
     def test_length_is_capped(self):
-        self.assertIsNone(chat_titles.clean_title("one two three four five six seven eight nine"))
-        self.assertEqual(chat_titles.clean_title("one two three four five six seven eight"), "One two three four five six seven eight")
+        self.assertIsNone(chat_titles.clean_title("one two three four five six seven eight nine"))  # MAX_WORDS is 6 now
+        self.assertIsNone(chat_titles.clean_title("one two three four five six seven"))
+        self.assertEqual(chat_titles.clean_title("one two three four five six"), "One two three four five six")
         self.assertIsNone(chat_titles.clean_title("A" * 61))
 
     def test_unusable_answers_are_dropped(self):
@@ -272,10 +293,11 @@ class AfterTheReplyIsSaved(WithAFakeDatabase):
                 patch("services.llm_calls.log_usage", side_effect=lambda response, feature, model, user_id=None: logged.append((feature, user_id or models.current_user_id.get()))), \
                 patch("services.entitlements.record", recorded):
             self.reply_saved()
-        self.assertEqual(logged, [("chat_title", base.ANA)])
+        self.assertEqual(logged, [("chat_title", base.ANA), ("chat_title_check", base.ANA)])  # the accuracy check: its own feature
         recorded.assert_not_called()
         self.assertEqual(self.db.rows("usage_ledger"), [])
         self.assertNotIn("chat_title", __import__("services.entitlements", fromlist=["FEATURES"]).FEATURES)
+        self.assertNotIn("chat_title_check", __import__("services.entitlements", fromlist=["FEATURES"]).FEATURES)
 
     def test_the_title_is_final_later_replies_do_not_rewrite_it(self):
         self.live()
@@ -657,7 +679,7 @@ class TheThirtyCaseEval(unittest.TestCase):
                 title = case[4]
                 self.assertEqual(chat_titles.clean_title(title, case[2], case[3]), title, case[2])
                 self.assertTrue(chat_titles.grounded(title, case[2], case[3]), f"{title!r} has a word that is not in the exchange")
-                self.assertGreaterEqual(len(title.split()), 3, title)
+                self.assertGreaterEqual(len(title.split()), 1, title)  # 1 to 6 words are accepted (V8b)
                 self.assertLessEqual(len(title.split()), 6, title)
                 self.assertFalse(title.endswith("."))
 
