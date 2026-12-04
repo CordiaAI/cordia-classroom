@@ -1,7 +1,7 @@
 import Router from 'next/router';
 import { useEffect, useSyncExternalStore } from 'react';
 import { createExecutor, openOnFailure } from './cursorEngine.mjs';
-import { arrivalTargets, destinationFromReply, resolvePath, alreadyThere, stopNote } from './agentPaths.mjs';
+import { arrivalTargets, destinationFromReply, destinationLabel, resolvePath, alreadyThere, stopNote } from './agentPaths.mjs';
 import { aimPoint } from './cursorMotion.mjs';
 import { getPref, getProgress, markUsed, setPref } from './progress';
 import { getOpenPaneTool } from './toolPaneContext';
@@ -55,7 +55,12 @@ const touchLayout = () => typeof window !== 'undefined' && Boolean(window.matchM
 // ---- What the overlay shows (React reads it with useCursorState) ----
 let snapshot = { running: false, turn: false, note: null, hosts: 0 };
 const listeners = new Set();
-function publish(change) { snapshot = { ...snapshot, ...change }; listeners.forEach(listener => listener()); }
+function publish(change) {
+  const noteChanged = 'note' in change && change.note !== snapshot.note;
+  snapshot = { ...snapshot, ...change };
+  listeners.forEach(listener => listener());
+  if (noteChanged) recheckHostsSoon();
+}
 export function useCursorState() {
   return useSyncExternalStore(listener => { listeners.add(listener); return () => listeners.delete(listener); }, () => snapshot, () => snapshot);
 }
@@ -63,14 +68,37 @@ export function useCursorState() {
 // The student's turn (a point-only step): the top pill steps aside while the cursor waits on them.
 export function setCursorTurn(on) { if (snapshot.turn !== on) publish({ turn: on }); }
 export function clearCursorNote() { if (snapshot.note) publish({ note: null }); }
-// A chat that can show the note under its reply (components/TutorMessages.js). With none on the page (a run
-// stopped on a class page, which has no drawer), components/AgentCursor.js shows the same line on its own.
-export function useCursorNoteHost() {
-  useEffect(() => {
-    publish({ hosts: snapshot.hosts + 1 });
-    return () => publish({ hosts: Math.max(0, snapshot.hosts - 1) });
-  }, []);
+// A chat that can show the note under its reply (components/TutorMessages.js). It counts only while the student can
+// see it (H1): not inside the closed phone Tutor (inert / aria-hidden) and on screen. With none seen (a class page, the
+// Tutor closed), components/AgentCursor.js floats the same line. Rechecked when hosts come and go, when the note
+// changes, and when the Tutor opens or closes (after its slide).
+const noteHosts = new Set();
+let hostTimers = [];
+function recheckHosts() {
+  if (typeof window === 'undefined') return;
+  let shown = false;
+  noteHosts.forEach(ref => { if (!shown && seen(ref.current?.parentElement)) shown = true; });
+  if (snapshot.hosts !== (shown ? 1 : 0)) publish({ hosts: shown ? 1 : 0 });
 }
+function recheckHostsSoon() {
+  hostTimers.forEach(clearTimeout);
+  recheckHosts();
+  hostTimers = [0, 60, 200, 450].map(wait => setTimeout(recheckHosts, wait));
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('cordia:tutor-visibility', recheckHostsSoon);
+  window.addEventListener('resize', recheckHostsSoon);
+}
+export function useCursorNoteHost(ref) {
+  useEffect(() => {
+    noteHosts.add(ref);
+    recheckHostsSoon();
+    return () => { noteHosts.delete(ref); recheckHostsSoon(); };
+  }, [ref]);
+}
+
+// Whether Cordia's cursor is mid-walk (components/TutorDrawer.js: its click on Close Tutor is not the student closing it).
+export function cursorRunning() { return Boolean(executor?.running); }
 
 // ---- The engine and its view ----
 let view = null;
@@ -110,6 +138,26 @@ function readState() {
   };
 }
 
+// Focus as a pointer gives it, never with a keyboard ring (L4): focusVisible false, and for a browser that ignores
+// that option, data-cursor-focus on the root (styles/cursor.css draws no ring) until the student's next key press.
+let quietUntilKey = false;
+export function focusQuietly(element) {
+  if (!element) return;
+  const root = document.documentElement;
+  root.setAttribute('data-cursor-focus', '');
+  if (!quietUntilKey) {
+    quietUntilKey = true;
+    const end = event => {
+      if (!event.isTrusted) return;
+      root.removeAttribute('data-cursor-focus');
+      quietUntilKey = false;
+      window.removeEventListener('keydown', end, true);
+    };
+    window.addEventListener('keydown', end, true);
+  }
+  try { element.focus({ preventScroll: true, focusVisible: false }); } catch { /* not focusable */ }
+}
+
 let missLog = [];
 export function cursorMisses() { return missLog.slice(); }
 
@@ -142,6 +190,7 @@ function environment() {
     },
     sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
     // Focus for the click (lib/cursorEngine.mjs): yes, unless the student holds a field and the target isn't one.
+    focus: focusQuietly,
     mayFocus: element => {
       const field = node => Boolean(node && (node.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(node.tagName)));
       return field(element) || !field(document.activeElement);
@@ -219,8 +268,9 @@ export async function walkTo({ reply, pane = null, open }) {
 // The ring when a place opens without the cursor (L2): on the destination's own registered element once the page
 // has arrived and drawn, waiting up to 3s; the student's own click or key, or the next reply, ends the wait.
 let ringToken = 0;
-async function ringOnArrival(destination) {
-  const token = ++ringToken;
+// The destination's own registered element once its page has arrived and drawn (on screen, and still on two reads in
+// a row), waiting up to 3s; null if the student acts first (their click or key), `gone()` says so, or nothing shows.
+async function arrivalElement(destination, gone = () => false) {
   const ids = arrivalTargets(destination, readState().layout);
   if (!ids.length) return null;
   let cancelled = false;
@@ -230,16 +280,15 @@ async function ringOnArrival(destination) {
   try {
     const until = performance.now() + 3000;
     let last = '';
-    while (performance.now() < until && !cancelled && token === ringToken) {
+    while (performance.now() < until && !cancelled && !gone()) {
       const state = readState();
       const arrived = destination.kind === 'pane' ? state.pane?.tool === destination.tool : destination.kind === 'record' || alreadyThere(destination, state);
       if (arrived) {
-        // Drawn = on screen and still: the same place on two reads in a row (a page still laying out moves it).
         const found = ids.map(id => [id, findRegistered(id)]).find(([, element]) => { const rect = element?.getBoundingClientRect(); return rect && rect.bottom > 0 && rect.top < window.innerHeight; });
         if (found) {
           const rect = found[1].getBoundingClientRect();
           const spot = `${found[0]} ${Math.round(rect.left)} ${Math.round(rect.top)} ${Math.round(rect.width)} ${Math.round(rect.height)}`;
-          if (spot === last && found[1].isConnected) { view?.ring(found[1], 600); return found[0]; }
+          if (spot === last && found[1].isConnected) return { id: found[0], element: found[1] };
           last = spot;
         } else last = '';
       }
@@ -250,6 +299,39 @@ async function ringOnArrival(destination) {
     window.removeEventListener('pointerdown', cancel, true);
     window.removeEventListener('keydown', cancel, true);
   }
+}
+async function ringOnArrival(destination) {
+  const token = ++ringToken;
+  const found = await arrivalElement(destination, () => token !== ringToken);
+  if (!found) return null;
+  view?.ring(found.element, 600);
+  return found.id;
+}
+
+// Shown to the student: connected, not inside an inert or hidden layer, laid out, and on screen.
+function seen(element) {
+  if (!element || element === document.body || element === document.documentElement || !element.isConnected) return false;
+  if (element.closest('[inert], [aria-hidden="true"]')) return false;
+  const rect = element.getBoundingClientRect();
+  if (rect.width < 1 || rect.height < 1 || rect.bottom <= 0 || rect.top >= window.innerHeight) return false;
+  if (rect.right <= 0 || rect.left >= window.innerWidth) return false;
+  const style = getComputedStyle(element);
+  return style.visibility !== 'hidden' && style.display !== 'none';
+}
+
+// After a walk (L1): the arrival is announced ("Cordia: opened Learn"). Focus stays where the student has it (the
+// field they held, or where the clicks left it) while that is still shown; if it is gone, hidden or inert (the
+// closed phone Tutor, a page that went away: Safari and phones end on BODY), it moves to the destination's own element
+// as a pointer's focus (no ring).
+let lastArrival = { focused: null };
+async function settleArrival(destination, held, gone) {
+  view?.announce('Cordia: opened ' + destinationLabel(destination));
+  // Decided once the place has drawn (the link that was clicked may still be on screen until then).
+  const found = await arrivalElement(destination, gone);
+  if (!found || gone()) { lastArrival = { focused: null }; return; }
+  if (seen(held) || (document.activeElement !== document.body && seen(document.activeElement))) { lastArrival = { focused: 'kept' }; return; }
+  focusQuietly(found.element);
+  lastArrival = { focused: found.id };
 }
 export const lastRing = { id: null };
 
@@ -271,6 +353,7 @@ async function runDestination(destination, open, previous) {
     await previous?.catch(() => {});
   }
   let started = false;
+  const run = {}; // this walk's run: was it stopped? (then nothing opens, whatever throws: L2)
   try {
     // open() runs at most once, and still runs if anything below fails (not a stop: walk returns those) (M3).
     const outcome = await openOnFailure(async openOnce => {
@@ -287,6 +370,9 @@ async function runDestination(destination, open, previous) {
       if (!settings.show || settings.speed === 'instant') return direct({ status: 'instant' });
       listen();
       clearCursorNote();
+      // The field the student is in when the walk starts (the Tutor's box): focus stays there if it is still shown.
+      const active = document.activeElement;
+      const held = active && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) ? active : null;
       const first = !(getProgress().used || []).includes('agent-cursor');
       if (first) markUsed('agent-cursor');
       started = true;
@@ -309,15 +395,19 @@ async function runDestination(destination, open, previous) {
         }
       };
       const result = await executor.walk({
-        steps: plan.steps, open: openOnce, tool: destination.tool || destination.page || destination.kind, arrive,
+        steps: plan.steps, open: openOnce, tool: destination.tool || destination.page || destination.kind, arrive, token: run,
         settings: { speed: settings.speed, captions: settings.captions, demo: readDemoFlag(), reduced: reducedMotion(), touch: touchLayout() },
       });
       // The note for every stop by the student, their turn included (L1); none when they did their turn or a new
       // reply took over.
       const text = stopNote(result, destination);
       if (text) publish({ note: { kind: 'stopped', text } });
+      if (result.status === 'done' || result.status === 'missed') {
+        const ringAt = ringToken;
+        settleArrival(destination, held, () => ringAt !== ringToken || executor?.running).catch(() => {});
+      }
       return result;
-    }, open);
+    }, open, { stopped: () => Boolean(run.run?.stopped) });
     if (outcome.status === 'error') console.error('[cordia-cursor] walk failed; opened directly', outcome.error);
     return outcome;
   } finally {
@@ -367,6 +457,7 @@ export function installCursorTestHook() {
     stop: () => stopCursor('test'),
     misses: cursorMisses,
     lastRing: () => lastRing.id,
+    lastArrival: () => lastArrival,
     // The real entry point with the test's own open() (the second-reply and failure checks).
     walkOpen: (destination, open) => walkDestination(destination, open),
     state: () => snapshot,

@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { Trash2 } from 'lucide-react';
 import NapkinVisual from './NapkinVisual';
 import TutorThinking from './TutorThinking';
@@ -69,9 +70,12 @@ function UncheckedLine({ claims }) {
 export default function TutorMessages({ tutor, avatar = false }) {
   const { router, messages, canSpeak, speakingIndex, toggleSpeech, openSource, deleteFromTutor, busy, thinking, localError } = tutor;
   const cursor = useCursorState();
-  useCursorNoteHost();
+  const hostRef = useRef(null);
+  useCursorNoteHost(hostRef);
   return (
     <>
+    {/* Marks this chat as a place the cursor's note can be read (seen only while its list is on screen). */}
+    <span ref={hostRef} hidden />
     {messages.map((message, index) => {
       const tool = tutor.pane && message.role !== 'user' ? paneFromMessage(message) : null;
       return (

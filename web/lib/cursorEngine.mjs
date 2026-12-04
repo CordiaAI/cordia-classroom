@@ -53,12 +53,14 @@ class Stopped extends Error {}
 
 // The caller's guard (M3): work(openOnce) may open the place itself; if it throws, the place opens anyway, and
 // never twice. A stop never throws (walk returns 'stopped'), so a stopped run is never opened here.
-export async function openOnFailure(work, open) {
+// `stopped()` (optional) says whether the student stopped the run: then nothing opens, whatever threw (L2).
+export async function openOnFailure(work, open, { stopped = () => false } = {}) {
   let opened = false;
   const openOnce = () => { if (opened) return; opened = true; open(); };
   try {
     return await work(openOnce);
   } catch (error) {
+    if (stopped()) return { status: 'stopped', error };
     openOnce();
     return { status: 'error', error };
   }
@@ -76,7 +78,7 @@ export async function openOnFailure(work, open) {
 //   announce(text), sound(), logMiss({ target, page, tool }), page() -> string
 //   start() -> point                  where the pointer appears (the message box)
 //   hitTest(element, point) -> bool   optional: is the point on this element, not on a layer over it (M1)
-//   settle() -> Promise, mayFocus(element) -> bool   optional (lib/agentCursor.js)
+//   settle() -> Promise, mayFocus(element) -> bool, focus(element)   optional (lib/agentCursor.js)
 // }
 export function createExecutor(env) {
   let run = null; // { stopped, reason }
@@ -214,7 +216,8 @@ export function createExecutor(env) {
     // focusVisible false, so no :focus-visible ring. It never takes focus from a field the student is in, unless the
     // click's own target is a field (env.mayFocus; lib/agentCursor.js).
     if (!env.mayFocus || env.mayFocus(element)) {
-      try { element.focus?.({ preventScroll: true, focusVisible: false }); } catch { /* not focusable */ }
+      if (env.focus) env.focus(element);
+      else try { element.focus?.({ preventScroll: true, focusVisible: false }); } catch { /* not focusable */ }
     }
     env.view.ripple(point);
     env.sound();
@@ -254,9 +257,11 @@ export function createExecutor(env) {
   // walk({ steps, open, tool, settings, arrive }) -> { status: 'done' | 'stopped' | 'missed' | 'turn', done, at, reason }
   // A stop is checked after every await and before every open(): once the student stops it, nothing more happens
   // (no open, no event, no caption), and the status is 'stopped' (H1). arrive({ stopped }) ends when the run stops.
-  async function walk({ steps, open, tool = '', settings = {}, arrive }) {
+  // token (optional): token.run is this run, so the caller can ask afterwards whether the student stopped it.
+  async function walk({ steps, open, tool = '', settings = {}, arrive, token }) {
     const profile = motionProfile(settings);
     const me = { stopped: false, reason: '', turn: false, turnElement: null };
+    if (token) token.run = me;
     run = me;
     at = null;
     const done = [];
@@ -310,7 +315,8 @@ export function createExecutor(env) {
       throw error;
     } finally {
       if (run === me) run = null;
-      env.view.finish(me.stopped);
+      // The drawing failing to fade out never changes what the walk did, and never turns a stop into an open (L2).
+      try { env.view.finish(me.stopped); } catch { /* the view is gone */ }
     }
 
     // A target that never appears (or stays covered): straight to the destination, and the miss is logged. Never
@@ -340,7 +346,7 @@ export function createExecutor(env) {
     } finally {
       env.view.turn(false);
       if (run === me) run = null;
-      env.view.finish(me.stopped);
+      try { env.view.finish(me.stopped); } catch { /* the view is gone */ }
     }
   }
 

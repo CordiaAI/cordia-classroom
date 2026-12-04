@@ -618,7 +618,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       sessionStorage.removeItem('cordiaTutorKeep');
     }
     if (!resumeChatId && freshOnMount && !keepRef.current) setFreshPending(true);
-    const onVisibility = event => { if (event.detail?.open) setFreshPending(true); };
+    // Reopened after Cordia's cursor closed it to show a page (detail.keep): the same chat, not a new one (M1).
+    const onVisibility = event => { if (event.detail?.open && !event.detail?.keep) setFreshPending(true); };
     // The sidebar's New chat, pressed while the full Tutor page is already open.
     const onNew = () => {
       stopDictation();

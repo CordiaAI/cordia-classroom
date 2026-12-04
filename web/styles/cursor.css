@@ -56,6 +56,9 @@
   transition: clip-path 200ms var(--ease);
 }
 .agent-cursor-pill.is-empty { visibility: hidden; }
+/* The text side of the glass: a soft halo of the solid tint around the glyphs, so the caption holds 4.5:1 over white,
+   black or the photo while the pill itself stays see-through. */
+.agent-cursor-caption { text-shadow: var(--cursor-glyph-halo); }
 /* A caption change crossfades over 150ms. */
 .agent-cursor-caption { animation: agent-caption-in 150ms var(--ease) both; }
 @keyframes agent-caption-in { from { opacity: 0; } to { opacity: 1; } }
@@ -145,3 +148,8 @@
   .agent-cursor-caption, .agent-cursor-ripple.is-on::after { animation: none; }
   .agent-cursor-trail { display: none; }
 }
+
+/* The cursor's focus is a pointer's, never a keyboard's: where a browser ignores focus({ focusVisible: false }), the
+   root carries data-cursor-focus from the cursor's focus until the student's next key press (lib/agentCursor.js), and
+   no focus ring draws meanwhile. */
+:root[data-cursor-focus] :focus, :root[data-cursor-focus] :focus-visible { outline: none !important; }

@@ -502,3 +502,49 @@ test('L7: typing goes only into composer.input while it is editable; anything el
   const div = element({ 'data-agent-target': 'composer.input' }, { tagName: 'DIV' });
   assert.equal(typeable(div, { target: 'composer.input' }), false, 'not editable');
 });
+
+// Round 3, L2 (reviewer N2): after a stop nothing opens, whatever throws on the way out.
+test('L2: a stop followed by view.finish throwing opens nothing; openOnFailure checks the stop before opening', async () => {
+  const target = element({ 'data-agent-target': 'rail.learn' });
+  const h = harness([target]);
+  h.env.view.move = async () => { h.executor.stop('click'); return { x: 0, y: 0 }; };
+  h.env.view.finish = () => { throw new Error('view gone'); };
+  const token = {};
+  let opened = 0;
+  const result = await openOnFailure(() => h.executor.walk({ steps: [{ target: 'rail.learn', caption: 'Opening Learn' }], open: h.open, token }), () => { opened += 1; }, { stopped: () => Boolean(token.run?.stopped) });
+  assert.equal(result.status, 'stopped');
+  assert.equal(opened, 0, 'the throw from finish did not open the place');
+  assert.equal(h.log.opened, 0);
+  assert.equal(h.executor.running, false);
+  assert.deepEqual(target.events, [], 'nothing was pressed');
+  // A raw throw after a stop (any other path): the guard sees the stop and still opens nothing.
+  let raw = 0;
+  const thrown = await openOnFailure(async () => { throw new Error('late'); }, () => { raw += 1; }, { stopped: () => true });
+  assert.equal(thrown.status, 'stopped');
+  assert.equal(raw, 0);
+  // Without a stop a failure still opens once (M3 unchanged).
+  const failed = await openOnFailure(async () => { throw new Error('boom'); }, () => { raw += 1; }, { stopped: () => false });
+  assert.equal(failed.status, 'error');
+  assert.equal(raw, 1);
+});
+
+test('L2: view.finish throwing after a normal walk does not escape or leave the executor running', async () => {
+  const target = element({ 'data-agent-target': 'rail.learn' });
+  const h = harness([target]);
+  h.env.view.finish = () => { throw new Error('view gone'); };
+  const result = await h.executor.walk({ steps: [{ target: 'rail.learn', caption: 'Opening Learn' }], open: h.open });
+  assert.equal(result.status, 'done');
+  assert.equal(h.executor.running, false);
+});
+
+// L4: the press focuses through env.focus when given (lib/agentCursor.js focusQuietly), so a browser that ignores
+// focusVisible:false still shows no ring (the root attribute covers it).
+test('L4: the click focuses through env.focus when the page supplies one', async () => {
+  const target = element({ 'data-agent-target': 'rail.learn' });
+  const h = harness([target]);
+  const focused = [];
+  h.env.focus = el => focused.push(el);
+  await h.executor.walk({ steps: [{ target: 'rail.learn', caption: 'Opening Learn' }], open: h.open });
+  assert.deepEqual(focused, [target]);
+  assert.ok(!target.events.includes('focus'), 'not focused a second way');
+});

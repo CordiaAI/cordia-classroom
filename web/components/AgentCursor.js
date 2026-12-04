@@ -16,6 +16,7 @@ const ARROW = 'M2 1.5 L2 22.82 L7.58 17.57 L11.27 25.5 L14.95 23.94 L11.38 16.24
 // The trail: one streak from the tip back to where the tip was this long ago, so it is gone ~150ms after the tip passes.
 const STREAK_MS = 120;
 const STREAK_BASE = 100; // the streak element's width in px (styles/cursor.css); scaled to the length
+const STREAK_MAX = 48; // never longer than this, so it reads as a short streak, not a line
 const TIP = { x: 2, y: 1.5 };
 const DOT = 28;
 
@@ -81,7 +82,7 @@ export default function AgentCursor() {
       const speed = length / Math.max(1, now - tail.t);
       if (trail && trailOn && length > 6 && speed > TIMING.trailMinSpeed) {
         const angle = Math.atan2(point.y - tail.y, point.x - tail.x);
-        streak.style.transform = `translate3d(${point.x - STREAK_BASE}px, ${point.y - 3}px, 0) rotate(${angle}rad) scaleX(${Math.min(length, 140) / STREAK_BASE})`;
+        streak.style.transform = `translate3d(${point.x - STREAK_BASE}px, ${point.y - 3}px, 0) rotate(${angle}rad) scaleX(${Math.min(length, STREAK_MAX) / STREAK_BASE})`;
         streak.style.opacity = '1';
       } else streak.style.opacity = '0';
     }

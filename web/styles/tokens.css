@@ -430,16 +430,19 @@
   /* Cordia's cursor (docs/redesign/AGENT-CURSOR.md, "The look"; styles/cursor.css). Built from the accent tokens, so
      it follows the eight swatches, a custom accent and Paper & Clay's clay, in light and dark (--olive and --on-olive
      are remapped per theme and accent below). It is liquid glass tinted with the accent: the tint (the accent a step
-     deeper in light, a step lighter in dark, so the caption keeps 4.5:1 measured over the photo backdrop's lightest and
-     darkest pixel) at 80% over a backdrop blur, with the glass v2 top light (it fades out above the caption's glyphs)
-     and rim. While it glides the blur is lighter (--cursor-blur-moving), never opaque. The touch dot is the same
-     glass, thinner, so a row's text reads through it. Solid accent under reduced transparency and without
-     backdrop-filter. */
+     deeper in light, a step lighter in dark) at --cursor-alpha over a backdrop blur, light enough that the backdrop
+     shows through the pill and the pointer, with the glass v2 top light and rim. The caption keeps 4.5:1 on the text
+     side, not by filling the pill: a soft halo of the solid tint hugs the glyphs only (--cursor-glyph-halo), measured
+     against white, black and the photo backdrop's extremes behind the pill (tests/qa/cursor-check.cjs). While it
+     glides the blur is lighter (--cursor-blur-moving), never opaque. The touch dot is the same glass, thinner.
+     Solid accent under reduced transparency and without backdrop-filter. */
   --cursor-tint-mix: #000000;
   --cursor-tint-amount: 22%;
-  --cursor-alpha: 80%;
+  --cursor-alpha: 46%;
   --cursor-tint: color-mix(in srgb, var(--olive), var(--cursor-tint-mix) var(--cursor-tint-amount));
   --cursor-fill: color-mix(in srgb, var(--cursor-tint) var(--cursor-alpha), transparent);
+  /* Behind the caption's glyphs only: the solid tint, soft, in four widths (none of it reaches the pill's edges). */
+  --cursor-glyph-halo: 0 0 1px var(--cursor-tint), 0 0 2px var(--cursor-tint), 0 0 4px var(--cursor-tint), 0 0 7px var(--cursor-tint);
   --cursor-dot-fill: color-mix(in srgb, var(--olive) 34%, transparent);
   --cursor-fill-solid: var(--olive);
   --cursor-on: var(--on-olive);
@@ -465,7 +468,7 @@
 [data-theme='dark'] {
   --cursor-tint-mix: #FFFFFF;
   --cursor-tint-amount: 16%;
-  --cursor-alpha: 82%;
+  --cursor-alpha: 46%;
   --cursor-shadow: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.55)) drop-shadow(0 4px 10px rgba(0, 0, 0, 0.40));
   --cursor-pill-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), inset 0 -1px 0 rgba(0, 0, 0, 0.20), 0 0 0 1.5px var(--cursor-outline), 0 4px 14px -4px rgba(0, 0, 0, 0.6);
   color-scheme: dark;
