@@ -281,7 +281,9 @@ export default function AgentCursor() {
       </div>
       {running && !turn && (
         <div className="agent-cursor-top" role="group" aria-label="Cordia is working">
-          <span>Cordia is working · Esc to stop</span>
+          {/* Phones have no Esc: one short line there (L8), with Stop. */}
+          <span className="agent-cursor-top-wide">Cordia is working · Esc to stop</span>
+          <span className="agent-cursor-top-phone">Cordia is working</span>
           <button type="button" className="agent-cursor-stop" onClick={() => stopCursor('stop')}>Stop</button>
         </div>
       )}

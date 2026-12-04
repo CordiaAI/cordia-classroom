@@ -119,6 +119,7 @@ export const AGENT_TARGETS = [
   { id: 'settings.phone', file: 'components/PhoneSettings.js', what: 'Add or change phone' },
   // TU4a: the shell's own places, so the cursor can walk to the opens the Tutor does today (lib/agentPaths.mjs).
   { id: 'composer.input', file: 'components/Composer.js', what: 'The message box (where the cursor starts and ends)' },
+  { id: 'tutor.close', file: 'components/TutorDrawer.js', what: "The Tutor drawer's own Close (phones: the cursor closes the full-screen Tutor before it walks)" },
   { id: 'nav.new', file: 'components/LegacySidebar.js', what: "Today's navigation, wide windows: New" },
   { id: 'tabbar.new', file: 'components/LegacySidebar.js', what: 'Phone tab bar: New' },
   { id: 'calendar.week', file: 'components/calendar/CalendarViews.js', what: 'Calendar: Plan my week' },
@@ -212,6 +213,9 @@ export const WAIT_TARGET_PATTERNS = [
 // data-agent-builds (no value) marks a registered control that would BUILD something when pressed (a guide page's
 // study tab before the guide has cards: it makes them first). TU4a's executor never clicks one: the cursor only
 // carries out opens the Tutor already decided, and the Tutor never builds from an open (backend guide_opens).
+
+// The only ids the cursor may type into (lib/cursorEngine.mjs typeable(): and only while the field is editable).
+export const INPUT_TARGETS = ['composer.input'];
 
 // What Cordia's cursor may do with an element (the rule TU4a's executor must use): 'click' only for an element with
 // data-agent-target and no data-agent-wait; 'point' for any element with data-agent-wait (with both, it is never

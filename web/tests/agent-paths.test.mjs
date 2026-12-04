@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { caption, destinationFromHref, destinationFromReply, resolvePath, alreadyThere, RECORD_DESTINATION, MAX_CAPTION, TURN_CAPTIONS } from '../lib/agentPaths.mjs';
+import { arrivalTargets, stopNote, caption, destinationFromHref, destinationFromReply, resolvePath, alreadyThere, RECORD_DESTINATION, MAX_CAPTION, TURN_CAPTIONS } from '../lib/agentPaths.mjs';
 import { isAgentTarget, isWaitTarget } from '../lib/agentTargets.mjs';
 import { paneFromMessage } from '../lib/toolPane.mjs';
 
@@ -143,4 +143,59 @@ test('agent paths: captions are sentence case, 32 characters at most, no emoji',
   const long = caption('Opening a very long guide name that goes on and on');
   assert.ok(long.length <= 32 && long.endsWith('…'));
   for (const text of Object.values(TURN_CAPTIONS)) assert.equal(caption(text), text);
+});
+
+// ---- TU4a fix round 2 ----
+
+test('M3: a malformed escape in a class link is no destination, never a thrown URIError (probe P9)', () => {
+  assert.equal(destinationFromHref('/folder/%E0%A4%A'), null);
+  assert.doesNotThrow(() => destinationFromReply({ action: 'navigate', link: { href: '/folder/%E0%A4%A' } }));
+  assert.equal(destinationFromReply({ action: 'navigate', link: { href: '/folder/%E0%A4%A' } }), null);
+  assert.equal(destinationFromHref('/folder/bio%20101').classId, 'bio 101');
+});
+
+test('M1: on phones with the Tutor open, the walk first closes it with its own registered Close', () => {
+  const phone = { pathname: '/dashboard', layout: 'phone', tutorOpen: true };
+  for (const destination of [
+    { kind: 'page', page: 'library', href: '/library' },
+    { kind: 'class', classId: 'c1', href: '/folder/c1' },
+    { kind: 'guide', guideId: 'g1', classId: 'c1', href: '/guide/g1' },
+    { kind: 'tool', tool: 'learn', guideId: 'g1', classId: 'c1', href: '/learn/g1' },
+    { kind: 'record' },
+  ]) {
+    const steps = resolvePath(destination, phone).steps.map(item => item.target);
+    assert.equal(steps[0], 'tutor.close', destination.kind);
+    assert.equal(steps.filter(id => id === 'tutor.close').length, 1);
+    assert.ok(isAgentTarget('tutor.close'));
+    assert.deepEqual(steps.slice(1), resolvePath(destination, { ...phone, tutorOpen: false }).steps.map(item => item.target));
+  }
+  // A pane's card is in the chat itself; wide windows keep the drawer beside the page; already there opens nothing.
+  assert.notEqual(resolvePath({ kind: 'pane', tool: 'quiz', guideId: 'g1' }, phone).steps[0]?.target, 'tutor.close');
+  assert.notEqual(resolvePath({ kind: 'page', page: 'library', href: '/library' }, { layout: 'shell', tutorOpen: true }).steps[0].target, 'tutor.close');
+  assert.equal(resolvePath({ kind: 'page', page: 'library', href: '/library' }, { ...phone, pathname: '/library' }).direct, true);
+});
+
+test('L2/M4: the ring lands on the destination\'s own registered element (a tool, a guide, a class, Settings)', () => {
+  for (const layout of ['shell', 'legacy', 'phone']) {
+    const tool = arrivalTargets({ kind: 'tool', tool: 'learn', guideId: 'g1' }, layout);
+    assert.ok(tool.includes('learn.start'), layout);
+    assert.deepEqual(arrivalTargets({ kind: 'guide', guideId: 'g1' }, layout), ['guide.title']);
+    assert.equal(arrivalTargets({ kind: 'class', classId: 'c1' }, layout)[0], 'class.tab.guides');
+    assert.deepEqual(arrivalTargets({ kind: 'page', page: 'settings', href: '/settings' }, layout), ['settings.tab.account']);
+    assert.deepEqual(arrivalTargets({ kind: 'page', page: 'settings', href: '/settings?section=tutor' }, layout), ['settings.tab.tutor']);
+    for (const page of ['library', 'calendar', 'progress', 'dashboard', 'assistant', 'week', 'settings', 'canvas']) {
+      for (const id of arrivalTargets({ kind: 'page', page, href: '/' + page }, layout)) assert.ok(isAgentTarget(id), `${layout} ${page}: ${id}`);
+    }
+  }
+  assert.deepEqual(arrivalTargets({ kind: 'page', page: 'canvas', href: '/canvas' }, 'shell'), [], 'Canvas has nothing to ring yet (Settings copy says "most")');
+  assert.deepEqual(arrivalTargets({ kind: 'page', page: 'progress', href: '/progress' }, 'phone'), []);
+  assert.deepEqual(arrivalTargets({ kind: 'page', page: 'progress', href: '/progress' }, 'shell'), ['rail.progress']);
+});
+
+test('the stop note: every stop by the student; none for their own turn or a reply that took over', () => {
+  assert.equal(stopNote({ status: 'stopped', reason: 'esc', done: ['Opening your class'], at: 'Opening Guides' }, { kind: 'guide' }), 'Stopped while opening Guides. Done: opened your class.');
+  assert.equal(stopNote({ status: 'stopped', reason: 'click', done: [], at: '' }, { kind: 'class' }), 'Stopped while opening your class. Nothing was opened yet.');
+  assert.equal(stopNote({ status: 'stopped', reason: 'turn', done: [], at: 'x' }), null);
+  assert.equal(stopNote({ status: 'stopped', reason: 'superseded', done: [], at: 'x' }), null);
+  assert.equal(stopNote({ status: 'done', done: [], at: 'x' }), null);
 });

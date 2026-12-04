@@ -13,23 +13,56 @@
 // The DOM, timers and the drawing are injected (env), so web/tests/cursor-engine.test.mjs drives this same executor
 // with stand-in elements and lib/agentCursor.js drives it in the browser.
 
-import { agentAction } from './agentTargets.mjs';
+import { INPUT_TARGETS, agentAction } from './agentTargets.mjs';
 import { TURN_CAPTIONS, caption as cleanCaption } from './agentPaths.mjs';
 import { TIMING, aimPoint, distance, moveDuration, motionProfile, offScreen, typingPlan } from './cursorMotion.mjs';
 
 export const WENT_STRAIGHT = 'Went straight there';
 
+// The point-only control that holds this element: the element itself, or an ancestor with data-agent-wait (a
+// registered button inside a confirm dialog that is the student's own). Walks parentElement in the browser and
+// .parent on the test stand-ins.
+export function waitHolder(element) {
+  for (let node = element; node; node = node.parentElement ?? node.parent ?? null) {
+    if (typeof node.getAttribute === 'function' && node.getAttribute('data-agent-wait')) return node;
+  }
+  return null;
+}
+
 // May the cursor click this element for this step? (Checked at aim time and again right before each event.)
 export function clickable(element, step) {
   if (!element || element.isConnected === false) return false;
   if (agentAction(element) !== 'click') return false; // point-only (data-agent-wait) or unregistered: never
+  if (waitHolder(element)) return false; // inside a point-only control: the student's, never the cursor's
   if (element.getAttribute('data-agent-target') !== step.target) return false;
   if (typeof element.hasAttribute === 'function' && element.hasAttribute('data-agent-builds') && !step.builds) return false;
   if (element.disabled || element.getAttribute('aria-disabled') === 'true') return false;
   return true;
 }
 
+// Typing goes only into a registered input target that is an editable field (L7).
+export function typeable(element, step) {
+  if (!element || !INPUT_TARGETS.includes(step.target) || element.getAttribute?.('data-agent-target') !== step.target) return false;
+  if (element.disabled || element.readOnly || element.getAttribute?.('aria-disabled') === 'true') return false;
+  if (element.isContentEditable) return true;
+  if (element.tagName === 'TEXTAREA') return true;
+  return element.tagName === 'INPUT' && /^(text|search|)$/.test(String(element.type || '').toLowerCase());
+}
+
 class Stopped extends Error {}
+
+// The caller's guard (M3): work(openOnce) may open the place itself; if it throws, the place opens anyway, and
+// never twice. A stop never throws (walk returns 'stopped'), so a stopped run is never opened here.
+export async function openOnFailure(work, open) {
+  let opened = false;
+  const openOnce = () => { if (opened) return; opened = true; open(); };
+  try {
+    return await work(openOnce);
+  } catch (error) {
+    openOnce();
+    return { status: 'error', error };
+  }
+}
 
 // env: {
 //   find(id) -> element | null       the registered element (data-agent-target or data-agent-wait equal to id), shown
@@ -42,6 +75,8 @@ class Stopped extends Error {}
 //           caption(text, { waiting }), ripple(point), ring(element), press(element, on), turn(on), finish(), hide() }
 //   announce(text), sound(), logMiss({ target, page, tool }), page() -> string
 //   start() -> point                  where the pointer appears (the message box)
+//   hitTest(element, point) -> bool   optional: is the point on this element, not on a layer over it (M1)
+//   settle() -> Promise, mayFocus(element) -> bool   optional (lib/agentCursor.js)
 // }
 export function createExecutor(env) {
   let run = null; // { stopped, reason }
@@ -75,10 +110,21 @@ export function createExecutor(env) {
   }
 
   let at = null;
-  async function moveTo(element, profile) {
-    if (offScreen(env.rect(element), env.viewport())) await env.scrollIntoView(element);
+  // Move to the step's element. A target replaced by a new node with the same id (a re-render) is found again by
+  // its id (L5): while gliding through measure(), and after the glide within the 3s wait, with a short glide on.
+  // Returns { element, point } or null when it is gone.
+  async function moveTo(id, element, profile) {
+    let target = element;
+    if (offScreen(env.rect(target), env.viewport())) await env.scrollIntoView(target);
     check();
-    const measure = () => (element.isConnected === false ? null : aimPoint(env.rect(element)));
+    const measure = () => {
+      if (target.isConnected === false) {
+        const again = env.find(id);
+        if (!again || again === target) return null;
+        target = again;
+      }
+      return aimPoint(env.rect(target));
+    };
     const to = measure();
     if (!to) return null;
     if (!at) { at = env.start ? env.start() : to; env.view.appear(at); }
@@ -87,12 +133,21 @@ export function createExecutor(env) {
       env.view.jump(to);
       at = to;
       await sleep(TIMING.reducedFade);
-      return to;
+      return { element: target, point: to };
     }
-    const duration = moveDuration(distance(at, to), profile);
-    at = await env.view.move({ from: at, to, measure, duration, overshoot: profile.overshoot, arcJitter: profile.arcJitter, trail: profile.trail });
-    check();
-    return at;
+    const glide = async (from, end) => {
+      at = await env.view.move({ from, to: end, measure, duration: moveDuration(distance(from, end), profile), overshoot: profile.overshoot, arcJitter: profile.arcJitter, trail: profile.trail });
+      check();
+    };
+    await glide(at, to);
+    if (target.isConnected === false) {
+      const again = await waitFor(id);
+      if (!again) return null;
+      target = again;
+      const end = aimPoint(env.rect(target));
+      if (distance(at, end) > 2) await glide(at, end);
+    }
+    return { element: target, point: at };
   }
 
   function say(text, waiting = false) {
@@ -100,27 +155,58 @@ export function createExecutor(env) {
     if (text) env.announce('Cordia: ' + text.charAt(0).toLowerCase() + text.slice(1));
   }
 
-  // The student's turn on a point-only control: move there, say what to press, and wait until it is done (the
-  // control goes away or turns clickable) or the student acts. Never a single event on it.
-  async function studentsTurn(element, id, profile) {
+  // The student's turn on a point-only control (the element, or the dialog it sits in): move there, say what to
+  // press, and wait until it is done (the control goes away or turns clickable) or the student acts. Never a single
+  // event on it. The student's own press on it ends the turn (reason 'turn'); Esc, a key or a click elsewhere is a
+  // stop like any other (lib/agentCursor.js onStudent), so the walk ends 'stopped' with its note.
+  async function studentsTurn(element, profile) {
+    const holder = waitHolder(element) || element;
+    const id = holder.getAttribute('data-agent-wait') || '';
     say(cleanCaption(TURN_CAPTIONS[id] || 'Your turn'), true);
-    await moveTo(element, profile);
+    const there = await moveTo(id, element, profile);
+    const aim = there?.element || element;
     env.view.turn(true);
-    run.turn = true; // the student's own click here is their turn, not a stop
+    run.turn = true; // the student's own click on it is their turn, not a stop
+    run.turnElement = holder;
     const until = env.now() + 120000;
-    while (env.now() < until && !run.stopped && element.isConnected !== false && agentAction(element) === 'point') await env.sleep(100);
+    while (env.now() < until && !run.stopped && aim.isConnected !== false && waitHolder(aim)) await env.sleep(100);
     env.view.turn(false);
+    run.turn = false;
+    run.turnElement = null;
+    if (run.stopped && run.reason !== 'turn') throw new Stopped();
   }
 
-  // One click, as a person makes it: hover (where there is hover), press, release, click. The rule is checked
-  // before the first event and again before the press and the click.
+  // Is the aim point on this element, not on something over it (a dialog's scrim, the phone's full-screen Tutor)?
+  // Covered is not clickable: wait for it to clear, up to the 3s, then it is a miss (M1). Without a hit test (the
+  // unit stand-ins) it is always clear.
+  async function uncovered(element, step, point) {
+    if (!env.hitTest) return true;
+    const until = env.now() + TIMING.waitForTarget;
+    for (;;) {
+      if (env.hitTest(element, point)) return true;
+      if (env.now() >= until || !clickable(element, step)) return false;
+      await sleep(50);
+    }
+  }
+
+  // One click, as a person makes it: hover (where there is hover), press, release, click. The rule (and what is
+  // under the pointer) is checked before the first event and again before the press and the click.
+  // -> 'done' | 'miss' | 'turn' (it turned point-only on the way: the student's turn, L4).
   async function click(element, step, point, profile) {
-    if (!clickable(element, step)) return false;
+    const gate = async () => {
+      if (waitHolder(element)) return 'turn';
+      if (!clickable(element, step)) return 'miss';
+      if (!(await uncovered(element, step, point))) return 'miss';
+      if (waitHolder(element)) return 'turn';
+      return clickable(element, step) ? '' : 'miss';
+    };
+    let refused = await gate();
+    if (refused) return refused;
     if (profile.hoverEvents) {
       for (const type of ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'pointermove', 'mousemove']) fire(element, type, point);
       await sleep(profile.hover);
+      if ((refused = await gate())) return refused;
     }
-    if (!clickable(element, step)) return false;
     env.view.press(element, true);
     fire(element, 'pointerdown', point, profile);
     fire(element, 'mousedown', point, profile);
@@ -132,18 +218,23 @@ export function createExecutor(env) {
     }
     env.view.ripple(point);
     env.sound();
-    await sleep(TIMING.press);
-    env.view.press(element, false);
-    if (!clickable(element, step)) return false;
+    try {
+      await sleep(TIMING.press);
+    } finally {
+      env.view.press(element, false);
+    }
+    if (waitHolder(element)) return 'turn';
+    if (!clickable(element, step)) return 'miss';
     fire(element, 'pointerup', point, profile);
     fire(element, 'mouseup', point, profile);
-    if (!clickable(element, step)) return false;
+    if ((refused = await gate())) return refused;
     fire(element, 'click', point, profile);
     if (profile.hoverEvents) for (const type of ['pointerout', 'pointerleave', 'mouseout', 'mouseleave']) fire(element, type, point);
-    return true;
+    return 'done';
   }
 
-  // Typing (item 6): click the field first (a step), then each character through real input events.
+  // Typing (item 6): click the field first (a step), then each character through real input events. Only into a
+  // registered input target that is editable (typeable()); a stop between characters ends it (sleep checks).
   async function type(element, text) {
     const win = env.win || {};
     const proto = element.tagName === 'TEXTAREA' ? win.HTMLTextAreaElement?.prototype : win.HTMLInputElement?.prototype;
@@ -160,10 +251,12 @@ export function createExecutor(env) {
     }
   }
 
-  // run({ steps, open, tool, profile, captions }) -> { status: 'done' | 'stopped' | 'missed' | 'turn', done, at }
+  // walk({ steps, open, tool, settings, arrive }) -> { status: 'done' | 'stopped' | 'missed' | 'turn', done, at, reason }
+  // A stop is checked after every await and before every open(): once the student stops it, nothing more happens
+  // (no open, no event, no caption), and the status is 'stopped' (H1). arrive({ stopped }) ends when the run stops.
   async function walk({ steps, open, tool = '', settings = {}, arrive }) {
     const profile = motionProfile(settings);
-    const me = { stopped: false, reason: '', turn: false };
+    const me = { stopped: false, reason: '', turn: false, turnElement: null };
     run = me;
     at = null;
     const done = [];
@@ -173,42 +266,57 @@ export function createExecutor(env) {
     try {
       env.view.begin?.(profile);
       for (const step of steps) {
+        check();
         current = step.caption;
         show(step.caption);
-        const element = await waitFor(step.target);
-        if (!element) return miss(step);
+        const found = await waitFor(step.target);
+        if (!found) return miss(step);
         // A page that just opened is still drawing: the glide waits for a few calm frames (at most 600ms) so it never stutters.
-        if (env.settle) await env.settle();
-        if (agentAction(element) === 'point') { await studentsTurn(element, step.target, profile); return finish('turn'); }
-        const point = await moveTo(element, profile);
-        if (!point) return miss(step);
+        if (env.settle) { await env.settle(); check(); }
+        if (waitHolder(found)) { await studentsTurn(found, profile); return finish('turn'); }
+        const there = await moveTo(step.target, found, profile);
+        if (!there) return miss(step);
+        const { element, point } = there;
         if (!profile.glide) { env.view.ring(element); await sleep(TIMING.ripple); }
         // Re-read at click time: an element that turned point-only (or went away) since the aim is never clicked.
-        if (agentAction(element) === 'point') { await studentsTurn(element, step.target, profile); return finish('turn'); }
-        if (!(await click(element, step, point, profile))) return miss(step);
-        done.push(step.caption);
-        if (step.text) await type(element, step.text);
+        if (waitHolder(element)) { await studentsTurn(element, profile); return finish('turn'); }
+        const clicked = await click(element, step, point, profile);
+        if (clicked === 'done') done.push(step.caption); // it happened, even if the student stops right after
+        check();
+        if (clicked === 'turn') { await studentsTurn(element, profile); return finish('turn'); }
+        if (clicked !== 'done') return miss(step);
+        if (step.text) {
+          if (typeable(element, step)) await type(element, step.text);
+          else env.logMiss({ target: step.target, page: env.page(), tool, refused: 'not an input target' });
+        }
         if (step.turn) {
           const until = env.now() + TIMING.turnWatch;
           while (env.now() < until) {
-            const waiting = step.turn.map(id => [id, env.find(id)]).find(([, found]) => found && agentAction(found) === 'point');
-            if (waiting) { await studentsTurn(waiting[1], waiting[0], profile); return finish('turn'); }
+            const waiting = step.turn.map(id => env.find(id)).find(found => found && waitHolder(found));
+            if (waiting) { await studentsTurn(waiting, profile); return finish('turn'); }
             await sleep(100);
           }
         }
       }
-      if (arrive && !(await arrive())) { open(); show(WENT_STRAIGHT); env.logMiss({ target: '(arrival)', page: env.page(), tool }); return finish('missed'); }
+      if (arrive) {
+        const there = await arrive({ stopped: () => me.stopped });
+        check();
+        if (!there) return miss({ target: '(arrival)' });
+      }
       return finish('done');
     } catch (error) {
-      if (error instanceof Stopped) return { status: 'stopped', done, at: current, reason: me.reason };
+      // A stop wins over anything that failed after it (M3: the caller opens the place only for a real failure).
+      if (error instanceof Stopped || me.stopped) return { status: 'stopped', done, at: current, reason: me.reason };
       throw error;
     } finally {
       if (run === me) run = null;
       env.view.finish(me.stopped);
     }
 
-    // A target that never appears: straight to the destination, and the miss is logged. Never something else instead.
+    // A target that never appears (or stays covered): straight to the destination, and the miss is logged. Never
+    // something else instead, and never after a stop.
     function miss(step) {
+      check();
       env.logMiss({ target: step.target, page: env.page(), tool });
       open();
       show(WENT_STRAIGHT);
@@ -224,7 +332,7 @@ export function createExecutor(env) {
     at = null;
     try {
       say(cleanCaption(text), true);
-      await moveTo(element, profile);
+      await moveTo(element.getAttribute?.('data-agent-target') || element.getAttribute?.('data-agent-wait') || '', element, profile);
       env.view.turn(true);
       while (!me.stopped && !me.released) await env.sleep(100);
     } catch (error) {
@@ -244,5 +352,7 @@ export function createExecutor(env) {
     release() { if (run && 'released' in run) run.released = true; },
     get running() { return Boolean(run); },
     get studentsTurn() { return Boolean(run?.turn); },
+    // The point-only control the student is asked to press (their own press on it is their turn, not a stop).
+    get turnElement() { return run?.turnElement || null; },
   };
 }

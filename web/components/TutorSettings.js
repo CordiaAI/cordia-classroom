@@ -141,7 +141,7 @@ export default function TutorSettings() {
 const SPEED_NOTES = {
   normal: 'Cordia clicks through the app to get there, one step at a time.',
   fast: 'Half the time, with no trail.',
-  instant: 'No cursor: each place gets a short highlight and opens.',
+  instant: 'No cursor: each place opens at once, and most get a short highlight.',
 };
 function CursorSettings() {
   const progress = useProgress();

@@ -59,7 +59,10 @@ export function destinationFromHref(href, classId = '') {
   if (tool) return { kind: 'tool', tool: tool.tool, guideId: tool.guideId, classId: String(classId || ''), href };
   const path = href.split(/[?#]/)[0];
   const folder = path.match(/^\/folder\/([^/]+)$/);
-  if (folder) return { kind: 'class', classId: decodeURIComponent(folder[1]), href };
+  if (folder) {
+    // A malformed escape (/folder/%E0%A4%A) is no destination, never a thrown URIError (M3).
+    try { return { kind: 'class', classId: decodeURIComponent(folder[1]), href }; } catch { return null; }
+  }
   if (PAGE_PATHS[path]) return { kind: 'page', page: PAGE_PATHS[path], href };
   return null;
 }
@@ -75,6 +78,15 @@ export function destinationLabel(destination) {
   if (destination.kind === 'class') return 'your class';
   if (destination.kind === 'record') return 'Record lecture';
   return PAGE_NAMES[destination.page] || 'the page';
+}
+
+// The chat's line when the student stopped a walk (any stop by them, their turn included), or null: none when they
+// did their turn (reason 'turn') or a new reply took over ('superseded').
+const past = text => String(text || '').replace(/^Opening /, 'opened ').replace(/^Starting /, 'started ').replace(/^Closing /, 'closed ');
+export function stopNote(result, destination) {
+  if (!result || result.status !== 'stopped' || ['turn', 'superseded'].includes(result.reason)) return null;
+  const done = result.done?.length ? ' Done: ' + result.done.map(past).join(', ') + '.' : ' Nothing was opened yet.';
+  return `Stopped while ${result.at ? result.at.charAt(0).toLowerCase() + result.at.slice(1) : 'opening ' + destinationLabel(destination)}.${done}`;
 }
 
 // ---- Where the student is ----
@@ -146,6 +158,43 @@ function guideSteps(destination, state) {
 // A folded sidebar keeps its class dots and the rail (styles/system.css), so a fold changes no row here; an open
 // pane is a pane destination's starting point (its card is in the chat whatever the pane shows).
 export function resolvePath(destination, state = {}) {
+  const plan = resolveSteps(destination, state);
+  // Phones: the full-screen Tutor covers the tab bar and the page, so the walk first closes it with its own Close
+  // (a real click on a registered target), then walks in the open (M1). A pane's card is in the chat itself.
+  if (!plan.direct && state.tutorOpen && (state.layout || 'shell') === 'phone' && destination.kind !== 'pane') {
+    return { ...plan, steps: [step('tutor.close', 'Closing the Tutor'), ...plan.steps] };
+  }
+  return plan;
+}
+
+// Where the ring lands when a place opens without the cursor (Instant, cursor off, and the places with no path
+// yet): the destination's own registered element once its page has drawn, the first of these that shows (L2).
+// Canvas has none yet, and Progress has none on phones.
+export function arrivalTargets(destination, layout = 'shell') {
+  if (!destination) return [];
+  // The place's own button in the navigation, where it has one (the rail, the wide nav, the phone tab bar).
+  const navs = { shell: ['library', 'calendar', 'progress', 'week'], legacy: ['dashboard', 'library', 'calendar', 'progress', 'assistant'], phone: ['dashboard', 'library', 'calendar', 'assistant'] };
+  const nav = page => ((navs[layout] || []).includes(page) ? [(layout === 'shell' ? 'rail.' : layout === 'phone' ? 'tabbar.' : 'nav.') + page] : []);
+  switch (destination.kind) {
+    case 'pane': return [`pane.card:${destination.tool}:${destination.guideId || ''}`];
+    case 'tool': {
+      const own = { learn: ['learn.start', 'learn.set', 'learn.overview'], quiz: ['quiz.start', 'quiz.mode.quiz'], practice: ['practice.answer', 'practice.generate', 'practice.upload'] }[destination.tool] || [];
+      return [...own, ...(layout === 'shell' ? ['rail.' + destination.tool] : [])];
+    }
+    case 'guide': return ['guide.title'];
+    case 'class': return ['class.tab.guides', ...(layout === 'shell' ? ['sidebar.class:' + destination.classId] : [])];
+    case 'record': return ['record.start'];
+    case 'page': {
+      // Settings rings the tab it opens on (?section=tutor), else Account.
+      const section = String(destination.href || '').match(/[?&]section=([a-z]+)/)?.[1] || 'account';
+      const own = { library: ['library.search'], calendar: ['calendar.week'], week: ['week.plan'], settings: ['settings.tab.' + section] }[destination.page] || [];
+      return [...own, ...nav(destination.page)];
+    }
+    default: return [];
+  }
+}
+
+function resolveSteps(destination, state = {}) {
   const none = reason => ({ steps: [], direct: true, reason });
   if (!destination) return none('no destination');
   if (destination.kind !== 'record' && alreadyThere(destination, state)) return none('already there');

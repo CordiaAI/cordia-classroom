@@ -1,7 +1,7 @@
 import Router from 'next/router';
 import { useEffect, useSyncExternalStore } from 'react';
-import { createExecutor } from './cursorEngine.mjs';
-import { destinationFromReply, destinationLabel, resolvePath, alreadyThere } from './agentPaths.mjs';
+import { createExecutor, openOnFailure } from './cursorEngine.mjs';
+import { arrivalTargets, destinationFromReply, resolvePath, alreadyThere, stopNote } from './agentPaths.mjs';
 import { aimPoint } from './cursorMotion.mjs';
 import { getPref, getProgress, markUsed, setPref } from './progress';
 import { getOpenPaneTool } from './toolPaneContext';
@@ -105,6 +105,8 @@ function readState() {
     sidebarClassIds,
     folded: document.documentElement.dataset.side === 'collapsed' || 'paneFold' in document.documentElement.dataset,
     pane: pane.tool ? pane : null,
+    // The Tutor drawer is open when its own registered Close shows (findRegistered skips an inert, hidden drawer).
+    tutorOpen: Boolean(findRegistered('tutor.close')),
   };
 }
 
@@ -117,6 +119,12 @@ function environment() {
     win: window,
     find: findRegistered,
     rect: element => element.getBoundingClientRect(),
+    // What is under the aim point: the element itself or something inside it, never a layer over it (M1). The
+    // cursor's own layer takes no pointer events, so it is never the hit.
+    hitTest: (element, point) => {
+      const hit = document.elementFromPoint(point.x, point.y);
+      return Boolean(hit) && (hit === element || element.contains(hit));
+    },
     viewport: () => ({ width: window.innerWidth, height: window.innerHeight }),
     async scrollIntoView(element) {
       // Smooth-scrolled into view, the pointer riding the scroll, then still for a few frames before the aim.
@@ -178,7 +186,10 @@ let listening = false;
 function onStudent(event) {
   if (!event.isTrusted || !executor?.running) return;
   if (event.type === 'keydown' && ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(event.key)) return;
-  if (executor.studentsTurn) { executor.stop('turn'); view?.halt(); return; }
+  // Their turn: pressing the control they were asked to press is the turn itself (no note). Esc, another key or a
+  // click anywhere else stops it like any other moment, with the stop note (L1).
+  const asked = executor.turnElement;
+  if (executor.studentsTurn && event.type === 'pointerdown' && asked && event.target instanceof Node && asked.contains(event.target)) { executor.stop('turn'); view?.halt(); return; }
   if (event.type === 'keydown' && event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); }
   executor.stop(event.type === 'keydown' ? (event.key === 'Escape' ? 'esc' : 'key') : 'click');
   view?.halt();
@@ -193,58 +204,119 @@ export function stopCursor(reason = 'stop') {
   if (executor?.stop(reason)) view?.halt();
 }
 
-const past = text => String(text || '').replace(/^Opening /, 'opened ').replace(/^Starting /, 'started ');
-
 // ---- The one entry point (lib/useTutorChat.js) ----
 // walkTo({ reply, pane, open }): `open` is exactly what the app did before the cursor (openTool(pane) or
 // router.push(link)). The cursor only changes HOW that open happens: it walks there with real clicks, or, when it
-// is off, set to Instant, already there or has no path, calls open() as before (Instant adds the 600ms ring).
+// is off, set to Instant, already there or has no path, calls open() as before and rings the place it opened.
 export async function walkTo({ reply, pane = null, open }) {
-  return walkDestination(destinationFromReply(reply, pane), open);
+  let destination = null;
+  try { destination = destinationFromReply(reply, pane); } catch { destination = null; }
+  return walkDestination(destination, open);
 }
 
-export async function walkDestination(destination, open) {
-  if (typeof window === 'undefined' || !view || !executor || !destination) { open(); return { status: 'direct' }; }
-  const settings = cursorSettings();
-  const state = readState();
-  const plan = resolvePath(destination, state);
-  if (plan.direct || executor.running || document.hidden) { open(); return { status: 'direct', reason: plan.reason }; }
-  if (!settings.show || settings.speed === 'instant') {
-    open();
-    const last = plan.steps.at(-1)?.target;
-    // Instant: the target gets the 600ms highlight ring (when it is on screen once the open has happened).
-    if (last) setTimeout(() => { const element = findRegistered(last); if (element) view?.ring(element, 600); }, 60);
-    return { status: 'instant' };
-  }
-  listen();
-  clearCursorNote();
-  const first = !(getProgress().used || []).includes('agent-cursor');
-  if (first) markUsed('agent-cursor');
-  publish({ running: true, turn: false, note: first ? { kind: 'first', text: "That's me. Press Esc anytime to stop me." } : null });
-  view.configure({ settings, demo: readDemoFlag(), reduced: reducedMotion(), touch: touchLayout() });
-  const arrive = async () => {
+// The ring when a place opens without the cursor (L2): on the destination's own registered element once the page
+// has arrived and drawn, waiting up to 3s; the student's own click or key, or the next reply, ends the wait.
+let ringToken = 0;
+async function ringOnArrival(destination) {
+  const token = ++ringToken;
+  const ids = arrivalTargets(destination, readState().layout);
+  if (!ids.length) return null;
+  let cancelled = false;
+  const cancel = event => { if (event.isTrusted) cancelled = true; };
+  window.addEventListener('pointerdown', cancel, true);
+  window.addEventListener('keydown', cancel, true);
+  try {
     const until = performance.now() + 3000;
-    for (;;) {
-      const now = readState();
-      const there = destination.kind === 'pane' ? now.pane?.tool === destination.tool : destination.kind === 'record' ? true : alreadyThere(destination, now);
-      if (there) {
-        // The same page with the reply's own query (Learn's test date or check-in): carried over in place.
-        if (destination.href && destination.href.includes('?') && Router.asPath !== destination.href) Router.replace(destination.href, undefined, { shallow: false, scroll: false });
-        return true;
+    while (performance.now() < until && !cancelled && token === ringToken) {
+      const state = readState();
+      const arrived = destination.kind === 'pane' ? state.pane?.tool === destination.tool : destination.kind === 'record' || alreadyThere(destination, state);
+      if (arrived) {
+        for (const id of ids) {
+          const element = findRegistered(id);
+          const rect = element?.getBoundingClientRect();
+          if (rect && rect.bottom > 0 && rect.top < window.innerHeight) { view?.ring(element, 600); return id; }
+        }
       }
-      if (performance.now() > until) return false;
       await new Promise(resolve => setTimeout(resolve, 80));
     }
-  };
-  const result = await executor.walk({
-    steps: plan.steps, open, tool: destination.tool || destination.page || destination.kind, arrive,
-    settings: { speed: settings.speed, captions: settings.captions, demo: readDemoFlag(), reduced: reducedMotion(), touch: touchLayout() },
-  });
-  if (result.status === 'stopped' && result.reason !== 'turn') {
-    const done = result.done.length ? ' Done: ' + result.done.map(past).join(', ') + '.' : ' Nothing was opened yet.';
-    publish({ running: false, note: { kind: 'stopped', text: `Stopped while ${result.at ? result.at.charAt(0).toLowerCase() + result.at.slice(1) : 'opening ' + destinationLabel(destination)}.${done}` } });
-  } else publish({ running: false });
-  return result;
+    return null;
+  } finally {
+    window.removeEventListener('pointerdown', cancel, true);
+    window.removeEventListener('keydown', cancel, true);
+  }
+}
+export const lastRing = { id: null };
+
+let active = null; // the walk running now (a promise), so the next reply can end it first (M2)
+export function walkDestination(destination, open) {
+  const previous = active;
+  const mine = runDestination(destination, open, previous).finally(() => { if (active === mine) active = null; });
+  active = mine;
+  return mine;
+}
+
+async function runDestination(destination, open, previous) {
+  if (typeof window === 'undefined' || !view || !executor || !destination) { open(); return { status: 'direct' }; }
+  ringToken++; // a ring still waiting for an earlier place gives way
+  // A new reply during a walk: that walk ends first, opening nothing and writing no note, then this one runs (M2).
+  if (executor.running) {
+    executor.stop('superseded');
+    view?.halt();
+    await previous?.catch(() => {});
+  }
+  let started = false;
+  try {
+    // open() runs at most once, and still runs if anything below fails (not a stop: walk returns those) (M3).
+    const outcome = await openOnFailure(async openOnce => {
+      const direct = extra => {
+        openOnce();
+        ringOnArrival(destination).then(id => { lastRing.id = id; }).catch(() => {});
+        return { status: 'direct', ...extra };
+      };
+      const settings = cursorSettings();
+      const plan = resolvePath(destination, readState());
+      // The places with no path yet (Settings, Canvas, Progress on phones) and "already there": opened as before,
+      // with the ring on arrival so it is never a silent jump (M4).
+      if (plan.direct || executor.running || document.hidden) return direct({ reason: plan.reason });
+      if (!settings.show || settings.speed === 'instant') return direct({ status: 'instant' });
+      listen();
+      clearCursorNote();
+      const first = !(getProgress().used || []).includes('agent-cursor');
+      if (first) markUsed('agent-cursor');
+      started = true;
+      publish({ running: true, turn: false, note: first ? { kind: 'first', text: "That's me. Press Esc anytime to stop me." } : null });
+      view.configure({ settings, demo: readDemoFlag(), reduced: reducedMotion(), touch: touchLayout() });
+      // Arrived? Ends at once when the run is stopped, and never carries the query over after a stop (H1).
+      const arrive = async ({ stopped }) => {
+        const until = performance.now() + 3000;
+        for (;;) {
+          if (stopped()) return false;
+          const now = readState();
+          const there = destination.kind === 'pane' ? now.pane?.tool === destination.tool : destination.kind === 'record' ? true : alreadyThere(destination, now);
+          if (there) {
+            // The same page with the reply's own query (Learn's test date or check-in): carried over in place.
+            if (destination.href && destination.href.includes('?') && Router.asPath !== destination.href && !stopped()) Router.replace(destination.href, undefined, { shallow: false, scroll: false });
+            return true;
+          }
+          if (performance.now() > until) return false;
+          await new Promise(resolve => setTimeout(resolve, 80));
+        }
+      };
+      const result = await executor.walk({
+        steps: plan.steps, open: openOnce, tool: destination.tool || destination.page || destination.kind, arrive,
+        settings: { speed: settings.speed, captions: settings.captions, demo: readDemoFlag(), reduced: reducedMotion(), touch: touchLayout() },
+      });
+      // The note for every stop by the student, their turn included (L1); none when they did their turn or a new
+      // reply took over.
+      const text = stopNote(result, destination);
+      if (text) publish({ note: { kind: 'stopped', text } });
+      return result;
+    }, open);
+    if (outcome.status === 'error') console.error('[cordia-cursor] walk failed; opened directly', outcome.error);
+    return outcome;
+  } finally {
+    if (started) publish({ running: false });
+  }
 }
 
 // Waiting on a build (item 7): park beside the button that started it, breathing, until release().
@@ -274,7 +346,7 @@ export function installCursorTestHook() {
       listen();
       view.configure({ settings: cursorSettings(), demo: readDemoFlag(), reduced: reducedMotion(), touch: touchLayout() });
       publish({ running: true });
-      return executor.walk({ steps, open: () => {}, settings: { ...cursorSettings(), reduced: reducedMotion(), touch: touchLayout() } }).then(result => { publish({ running: false }); return result; });
+      return executor.walk({ steps, open: () => {}, settings: { ...cursorSettings(), reduced: reducedMotion(), touch: touchLayout() } }).finally(() => publish({ running: false }));
     },
     pose({ x, y, caption = '', waiting = false, touch = false, top = false, settings = {} }) {
       view.configure({ settings: { ...CURSOR_DEFAULTS, ...settings }, demo: false, reduced: false, touch });
@@ -288,6 +360,9 @@ export function installCursorTestHook() {
     hide: () => { view.hide(); publish({ running: false }); },
     stop: () => stopCursor('test'),
     misses: cursorMisses,
+    lastRing: () => lastRing.id,
+    // The real entry point with the test's own open() (the second-reply and failure checks).
+    walkOpen: (destination, open) => walkDestination(destination, open),
     state: () => snapshot,
   };
 }
