@@ -1444,10 +1444,11 @@ class TurnTools:
         # RECORD-START guard (Jude): "open and start" only when the match check passed on the student's own typed
         # message this turn (checked() adds the tool to typed_yes just before running it). A pressed or replayed
         # button, a saved action, or anything material or a tool result asked for opens Record without starting.
+        # The flag rides in the link ({"href", "label", "start"}), so the reply's contract keeps its keys.
         start = "open_record_lecture" in self.typed_yes
         return ChatResponse(answer="I can't record inside the chat. Opening your Library: press Record lecture there to start."
                             if not start else "Opening Record lecture to start recording.",
-                            action="navigate", link=RECORD_LINK, record_start=start)
+                            action="navigate", link={**RECORD_LINK, "start": start})
 
     # -- F6b's build offers: one button for the selected material, never a build --
 
