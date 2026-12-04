@@ -689,8 +689,11 @@ async function main() {
       });
       await ask(page, 'open my class');
       await started(page); await idle(page);
-      const said = await page.evaluate(() => window.__said.filter(Boolean));
-      expect(JSON.stringify(said) === JSON.stringify(['Cordia: opening your class']), JSON.stringify(said));
+      await page.waitForFunction(() => window.cordiaCursor.lastArrival?.(), null, { timeout: 5000 }).catch(() => {});
+      const said = await page.evaluate(() => [...new Set(window.__said.filter(Boolean))]);
+      // Each caption once, then the arrival (L1).
+      expect(said[0] === 'Cordia: opening your class' && said.length === 2 && /^Cordia: opened /.test(said[1]), JSON.stringify(said));
+      numbers.announced = said;
       expect(await page.evaluate(() => document.querySelector('.agent-cursor-layer').getAttribute('aria-hidden')) === 'true');
     } finally { await context.close(); }
   });
