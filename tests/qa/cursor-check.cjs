@@ -271,12 +271,15 @@ async function main() {
       expect(floating && /That's me/.test(floating.text) && floating.onScreen && !floating.inert, JSON.stringify(floating));
     } finally { await context.close(); }
   });
-  await check('L1 phone: after the walk focus is on the destination\'s own element (not BODY), no ring, and "Cordia: opened" is announced', async () => {
+  await check('L1 phone: after the walk focus is on the destination\'s own element (not BODY), no ring, and "Cordia: opened" is announced; reopened, the Tutor has the same chat and draft (M1)', async () => {
     const { context, page } = await session(browser, phone);
     try {
       await open(page, '/progress');
       await ask(page, 'open my class');
       await started(page);
+      await page.locator('#cordia-tutor-drawer textarea').fill('and then quiz me');
+      await page.waitForFunction(() => window.__events.some(e => !e.trusted && e.type === 'click' && e.id === 'tutor.close'), null, { timeout: 15000 });
+      const before = await drawerChat(page);
       await idle(page);
       await page.waitForFunction(() => window.cordiaCursor.lastArrival?.(), null, { timeout: 5000 });
       await page.waitForTimeout(300);
@@ -287,10 +290,17 @@ async function main() {
           outline: style && (style.outlineStyle === 'none' || parseFloat(style.outlineWidth) === 0) ? 'none' : style?.outlineStyle,
           live: document.querySelector('.agent-cursor-live')?.textContent, arrival: window.cordiaCursor.lastArrival() };
       });
-      numbers.phoneArrivalFocus = got;
       expect(got.active && got.active !== 'BODY', `focus on ${got.active}`);
       expect(got.outline === 'none', `ring: ${JSON.stringify(got)}`);
       expect(/^Cordia: opened /.test(got.live || ''), `live region: ${got.live}`);
+      // M1 after the whole phone flow (on the class page): the Tutor reopens on the same chat and draft.
+      await page.evaluate(() => window.dispatchEvent(new Event('cordia:tutor-toggle')));
+      await page.locator('#cordia-tutor-drawer textarea').waitFor({ state: 'visible', timeout: 5000 });
+      await page.waitForTimeout(800);
+      const after = await drawerChat(page);
+      numbers.phoneArrivalFocus = { ...got, reopened: { before, after } };
+      expect(before.messages.length >= 2 && JSON.stringify(after.messages) === JSON.stringify(before.messages), `chat changed: ${JSON.stringify(before.messages)} -> ${JSON.stringify(after.messages)}`);
+      expect(after.draft === 'and then quiz me', `draft: ${JSON.stringify(after.draft)}`);
     } finally { await context.close(); }
   });
   await check('L1 desktop: a field the student still holds keeps focus after the walk; the arrival is only announced', async () => {
@@ -302,7 +312,8 @@ async function main() {
       await box.waitFor({ state: 'visible', timeout: 10000 });
       await box.click();
       await box.fill('a draft the student is writing');
-      await page.evaluate(([c]) => window.cordiaCursor.walk({ kind: 'class', classId: c, href: `/folder/${c}` }, `/folder/${c}`), [C]);
+      // Calendar keeps the Tutor drawer (a class page in the new shell has its own Tutor, so the drawer's box goes).
+      await page.evaluate(() => window.cordiaCursor.walk({ kind: 'page', page: 'calendar', href: '/calendar' }, '/calendar'));
       await page.waitForFunction(() => window.cordiaCursor.lastArrival?.(), null, { timeout: 5000 });
       const got = await page.evaluate(() => ({ active: document.activeElement?.tagName, inDrawer: Boolean(document.activeElement?.closest('#cordia-tutor-drawer')), value: document.activeElement?.value, live: document.querySelector('.agent-cursor-live')?.textContent, arrival: window.cordiaCursor.lastArrival() }));
       numbers.desktopArrivalFocus = got;
@@ -795,18 +806,30 @@ async function main() {
           const mask = new Uint8Array(A.w * A.h);
           for (let i = 0; i < A.w * A.h; i++) { const j = i * 4; if (Math.abs(A.d[j] - B.d[j]) + Math.abs(A.d[j + 1] - B.d[j + 1]) + Math.abs(A.d[j + 2] - B.d[j + 2]) > 24) mask[i] = 1; }
           const grow = Math.max(1, Math.round(scale));
-          let worst = 99, n = 0;
+          let worst = 99, n = 0, at0 = null;
           for (let y = 0; y < A.h; y++) for (let x = 0; x < A.w; x++) {
             let hit = false;
             for (let dy = -grow; dy <= grow && !hit; dy++) for (let dx = -grow; dx <= grow && !hit; dx++) { const yy = y + dy, xx = x + dx; if (yy >= 0 && yy < A.h && xx >= 0 && xx < A.w && mask[yy * A.w + xx]) hit = true; }
             if (!hit) continue;
             const j = (y * A.w + x) * 4; n += 1;
-            worst = Math.min(worst, ratio(inkL, lum(B.d[j], B.d[j + 1], B.d[j + 2])));
+            const r = ratio(inkL, lum(B.d[j], B.d[j + 1], B.d[j + 2]));
+            if (r < worst) { worst = r; at0 = [x, y, B.d[j], B.d[j + 1], B.d[j + 2], A.d[j], A.d[j + 1], A.d[j + 2]]; }
           }
+          let maskUrl = null;
+          if (bx.debug) { const c = document.createElement('canvas'); c.width = A.w; c.height = A.h; const x = c.getContext('2d'); const img = x.createImageData(A.w, A.h); for (let i = 0; i < A.w * A.h; i++) { img.data[i * 4] = mask[i] ? 255 : 0; img.data[i * 4 + 3] = 255; } x.putImageData(img, 0, 0); maskUrl = c.toDataURL(); }
           const at = cssX => { const x = Math.round((cssX - bx.x) * scale), y = Math.round((bx.py - bx.y) * scale); const j = (y * B.w + x) * 4; return ratio(inkL, lum(B.d[j], B.d[j + 1], B.d[j + 2])); };
           const pads = [bx.pl + 5, bx.pl + 8, bx.cl + bx.cw + 3, bx.pl + bx.pw - 6].map(at);
-          return { glyphs: +worst.toFixed(2), maskPx: n, pads: pads.map(v => +v.toFixed(2)) };
-        }, [a, b, box]);
+          return { glyphs: +worst.toFixed(2), maskPx: n, pads: pads.map(v => +v.toFixed(2)), worstAt: at0, ink: [ink[0], ink[1], ink[2]], maskUrl };
+        }, [a, b, { ...box, debug: Boolean(process.env.PIXEL_DEBUG) }]);
+        const res = out[state][name];
+        if (process.env.PIXEL_DEBUG) {
+          const tag = `${await page.evaluate(() => document.documentElement.dataset.theme)}-${await page.evaluate(() => document.documentElement.getAttribute('data-accent') || document.documentElement.getAttribute('data-look') || 'olive')}-${state}-${name}`;
+          fs.mkdirSync(process.env.PIXEL_DEBUG, { recursive: true });
+          fs.writeFileSync(path.join(process.env.PIXEL_DEBUG, tag + '-A.png'), Buffer.from(a, 'base64'));
+          fs.writeFileSync(path.join(process.env.PIXEL_DEBUG, tag + '-B.png'), Buffer.from(b, 'base64'));
+          fs.writeFileSync(path.join(process.env.PIXEL_DEBUG, tag + '-mask.png'), Buffer.from(res.maskUrl.split(',')[1], 'base64'));
+        }
+        delete res.maskUrl;
       }
     }
     await page.evaluate(() => { document.getElementById('__cover')?.remove(); document.querySelector('.agent-cursor-layer').removeAttribute('data-moving'); });
@@ -817,7 +840,7 @@ async function main() {
     await check('look (pixels): every accent, light and dark, at rest and moving, the caption holds 4.5:1 over white, black and the photo\'s lightest and darkest pixel; the pill is see-through', async () => {
       const { deriveAccent, accentVariables } = await import(path.join(__dirname, '../../web/lib/accentMath.mjs'));
       const custom = accentVariables(deriveAccent('#C0306A'));
-      const accents = ['olive', 'ocean', 'indigo', 'clay', 'rose', 'plum', 'graphite', 'teal', 'custom', 'paper-clay'];
+      const accents = process.env.PIXEL_DEBUG ? ['olive'] : ['olive', 'ocean', 'indigo', 'clay', 'rose', 'plum', 'graphite', 'teal', 'custom', 'paper-clay'];
       numbers.pixelContrast = {};
       const low = [];
       for (const theme of ['light', 'dark']) {

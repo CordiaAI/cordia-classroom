@@ -330,14 +330,6 @@ async function settleArrival(destination, held, gone) {
   // Decided once the place has drawn (the link that was clicked may still be on screen until then).
   const found = await arrivalElement(destination, gone);
   if (gone()) { lastArrival = { focused: null }; return; }
-  // The held field, or the same field drawn again by the new page (found by its id, e.g. the Tutor's box).
-  const heldId = held?.getAttribute?.('data-agent-target');
-  const again = held && !held.isConnected && heldId ? findRegistered(heldId) : null;
-  if (seen(again)) {
-    if (document.activeElement !== again) focusQuietly(again);
-    lastArrival = { focused: 'kept' };
-    return;
-  }
   if (seen(held) || (document.activeElement !== document.body && seen(document.activeElement))) { lastArrival = { focused: 'kept' }; return; }
   // The ring's element when it drew on screen; else the same element laid out below the fold (a phone's class page),
   // focused without scrolling; else the page's own heading.
