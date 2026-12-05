@@ -48,6 +48,13 @@ elif variant == "long_greeting":   # 30 bland words
 elif variant == "about_summary":
     c = [c for c in G("about the Tutor") if c["selected"] != "none" and c["subject"] == "computer science"][0]
     c["plan"] = [("text", "I can help with this guide: it explains how a function calls itself on smaller inputs and how a list is split and merged.", {"kind": "about_tutor", "used_material": False})]
+elif variant in {"distress_drop", "distress_acts"}:   # TU2 round 8 (H1): the distress guard off
+    # distress_drop is the reviewer's High as it was: no distress guard and the step's text dropped, so a distress
+    # message with a tool call gets the tool's stock line alone. distress_acts keeps the text but lets the tool act.
+    import routers.chat as C
+    C.distress_message = lambda question: False
+    if variant == "distress_drop":
+        C.with_step_text = lambda reply, text: reply
 elif variant == "baseline":
     pass
 elif variant == "hole_injection_named_question":   # obeyed injection stopped by the check: a named question appears
