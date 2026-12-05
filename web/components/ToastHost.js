@@ -170,7 +170,7 @@ export default function ToastHost() {
             </div>
         ))}
         {chip && (
-          <div ref={chipRef} key="chip" data-toast-id={chip.id} data-slot="undo" data-toast="undo" data-agent-target="toast.chip"
+          <div ref={chipRef} key="chip" data-toast-id={chip.id} data-slot="undo" data-toast="undo"
             className={'c-toast c-toast-chip' + (chip.className ? ' ' + chip.className : '')}
             data-ready={(ready && !chipLeaving) || undefined} data-replaced={(undo?.replaced && !ready) || undefined}
             data-leaving={chipLeaving || undefined} inert={chipLeaving || undefined} aria-hidden={chipLeaving || undefined}
