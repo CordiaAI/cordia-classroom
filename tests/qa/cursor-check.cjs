@@ -236,13 +236,12 @@ async function main() {
     const { context, page } = await session(browser);
     try {
       await open(page, '/progress');
-      await ask(page, 'open learn on pledge test');
-      await started(page);
-      await page.waitForFunction(() => window.__events.some(e => !e.trusted && e.type === 'click'), null, { timeout: 10000 });
-      await page.keyboard.press('Escape'); // stops the cursor (the cursor takes this Esc; the drawer stays)
+      expect(await drawerClosed(page), 'the drawer starts open');
+      // A walk with the Tutor closed (Dashboard: More tools, then Dashboard), stopped with Esc after its first click.
+      await page.evaluate(() => { window.__w = window.cordiaCursor.walk({ kind: 'page', page: 'dashboard', href: '/dashboard' }, '/dashboard'); });
+      await page.waitForFunction(() => window.__events.some(e => !e.trusted && e.type === 'click'), null, { timeout: 15000 });
+      await page.keyboard.press('Escape');
       await idle(page);
-      // The student closes the Tutor with its own Close.
-      if (!(await drawerClosed(page))) await page.locator('#cordia-tutor-drawer .tutor-close').click();
       await page.waitForTimeout(600);
       expect(await drawerClosed(page), 'the drawer is open');
       const floating = await floatingNote(page);
