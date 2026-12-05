@@ -271,7 +271,7 @@ let ringToken = 0;
 // The destination's own registered element once its page has arrived and drawn (on screen, and still on two reads in
 // a row), waiting up to 3s; null if the student acts first (their click or key), `gone()` says so, or nothing shows.
 // onScreen false (focus, not the ring): an element laid out below the fold counts too, so focus settles as the page draws.
-async function arrivalElement(destination, gone = () => false, { onScreen = true } = {}) {
+async function arrivalElement(destination, gone = () => false, { onScreen = true, wait = 3000 } = {}) {
   const ids = arrivalTargets(destination, readState().layout);
   if (!ids.length) return null;
   let cancelled = false;
@@ -279,7 +279,7 @@ async function arrivalElement(destination, gone = () => false, { onScreen = true
   window.addEventListener('pointerdown', cancel, true);
   window.addEventListener('keydown', cancel, true);
   try {
-    const until = performance.now() + 3000;
+    const until = performance.now() + wait;
     let last = '';
     while (performance.now() < until && !cancelled && !gone()) {
       const state = readState();
@@ -329,7 +329,16 @@ async function settleArrival(destination, held, gone) {
   lastArrival = null;
   view?.announce('Cordia: opened ' + destinationLabel(destination));
   // Decided once the place has drawn (the link that was clicked may still be on screen until then).
-  const found = await arrivalElement(destination, gone, { onScreen: false });
+  // The destination's own element as soon as the place has drawn; a place that has arrived without one (a phone's
+  // class page) takes its heading after a short wait instead of the ring's full 3s. Never the old page's heading.
+  const until = performance.now() + 3000;
+  let found = null;
+  for (;;) {
+    found = await arrivalElement(destination, gone, { onScreen: false, wait: 400 });
+    if (found || gone() || performance.now() > until) break;
+    const now = readState();
+    if (destination.kind === 'pane' ? now.pane?.tool === destination.tool : destination.kind === 'record' || alreadyThere(destination, now)) break;
+  }
   if (gone()) { lastArrival = { focused: null }; return; }
   if (seen(held) || (document.activeElement !== document.body && seen(document.activeElement))) { lastArrival = { focused: 'kept' }; return; }
   // The ring's element when it drew on screen; else the same element laid out below the fold (a phone's class page),

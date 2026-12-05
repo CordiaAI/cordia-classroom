@@ -288,7 +288,7 @@ async function main() {
           outline: style && (style.outlineStyle === 'none' || parseFloat(style.outlineWidth) === 0) ? 'none' : style?.outlineStyle,
           live: document.querySelector('.agent-cursor-live')?.textContent, arrival: window.cordiaCursor.lastArrival() };
       });
-      expect(got.active && got.active !== 'BODY', `focus on ${got.active}`);
+      expect(got.active && got.active !== 'BODY', `focus on ${got.active}: ${JSON.stringify(got.arrival)}`);
       expect(got.outline === 'none', `ring: ${JSON.stringify(got)}`);
       expect(/^Cordia: opened /.test(got.live || ''), `live region: ${got.live}`);
       // M1 after the whole phone flow (on the class page): the Tutor reopens on the same chat and draft.
