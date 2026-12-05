@@ -280,8 +280,7 @@ async function main() {
       await page.waitForFunction(() => window.__events.some(e => !e.trusted && e.type === 'click' && e.id === 'tutor.close'), null, { timeout: 15000 });
       const before = await drawerChat(page);
       await idle(page);
-      await page.waitForFunction(() => window.cordiaCursor.lastArrival?.(), null, { timeout: 5000 });
-      await page.waitForTimeout(300);
+      await page.waitForTimeout(600); // read when the reviewer's probe reads it: 600ms after the walk ends
       const got = await page.evaluate(() => {
         const a = document.activeElement;
         const style = a ? getComputedStyle(a) : null;

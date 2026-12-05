@@ -270,7 +270,8 @@ export async function walkTo({ reply, pane = null, open }) {
 let ringToken = 0;
 // The destination's own registered element once its page has arrived and drawn (on screen, and still on two reads in
 // a row), waiting up to 3s; null if the student acts first (their click or key), `gone()` says so, or nothing shows.
-async function arrivalElement(destination, gone = () => false) {
+// onScreen false (focus, not the ring): an element laid out below the fold counts too, so focus settles as the page draws.
+async function arrivalElement(destination, gone = () => false, { onScreen = true } = {}) {
   const ids = arrivalTargets(destination, readState().layout);
   if (!ids.length) return null;
   let cancelled = false;
@@ -284,7 +285,7 @@ async function arrivalElement(destination, gone = () => false) {
       const state = readState();
       const arrived = destination.kind === 'pane' ? state.pane?.tool === destination.tool : destination.kind === 'record' || alreadyThere(destination, state);
       if (arrived) {
-        const found = ids.map(id => [id, findRegistered(id)]).find(([, element]) => { const rect = element?.getBoundingClientRect(); return rect && rect.bottom > 0 && rect.top < window.innerHeight; });
+        const found = ids.map(id => [id, findRegistered(id)]).find(([, element]) => { const rect = element?.getBoundingClientRect(); if (!rect) return false; if (!onScreen) return element.getClientRects().length > 0 && !element.closest('[inert], [aria-hidden="true"]'); return rect.bottom > 0 && rect.top < window.innerHeight; });
         if (found) {
           const rect = found[1].getBoundingClientRect();
           const spot = `${found[0]} ${Math.round(rect.left)} ${Math.round(rect.top)} ${Math.round(rect.width)} ${Math.round(rect.height)}`;
@@ -328,7 +329,7 @@ async function settleArrival(destination, held, gone) {
   lastArrival = null;
   view?.announce('Cordia: opened ' + destinationLabel(destination));
   // Decided once the place has drawn (the link that was clicked may still be on screen until then).
-  const found = await arrivalElement(destination, gone);
+  const found = await arrivalElement(destination, gone, { onScreen: false });
   if (gone()) { lastArrival = { focused: null }; return; }
   if (seen(held) || (document.activeElement !== document.body && seen(document.activeElement))) { lastArrival = { focused: 'kept' }; return; }
   // The ring's element when it drew on screen; else the same element laid out below the fold (a phone's class page),
