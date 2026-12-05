@@ -519,7 +519,8 @@ async function shot(page, name) {
     await open(page, CALC);
     await choose(page, 'due:canvas-10', 'Mark done');
     await page.waitForFunction(() => !document.querySelector('[data-row="due:canvas-10"]'));
-    await page.waitForTimeout(200);
+    // Focus goes to the Undo once it is fully shown (its rise and two frames, F3 one-slot rule), not at once.
+    await page.waitForFunction(() => Boolean(document.activeElement?.closest('.c-toast-host [data-toast="undo"][data-ready]:not([data-leaving])')), null, { timeout: 1500 }).catch(() => {});
     let focused = await active(page);
     expect(await onUndo(page), 'focus ' + focused);
     await page.keyboard.press('Enter');
