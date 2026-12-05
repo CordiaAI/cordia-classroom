@@ -429,7 +429,7 @@ async function main() {
       await openAt(page, '/library', 'Spare guide 0');
       await rowDelete(page, 'Spare guide 0');
       await page.waitForSelector(READY);
-      await page.evaluate(() => {
+      await page.evaluate(B => {
         window.__presses = [];
         let swapped = 0;
         new MutationObserver(() => {
@@ -440,14 +440,15 @@ async function main() {
           for (const at of [1, 51, 122, 251, 402]) setTimeout(() => {
             const button = document.querySelector('.c-toast-host [data-toast="undo"]:not([data-leaving]) button');
             const live = button?.closest('.c-toast');
-            const before = { label: live?.querySelector('.c-toast-chip-label:not([data-leaving])')?.textContent, ready: Boolean(live?.dataset.ready), ring: Boolean(live?.dataset.replaced) };
+            // bBack: B's row is already back before this press (so an earlier press undid it).
+            const before = { label: live?.querySelector('.c-toast-chip-label:not([data-leaving])')?.textContent, ready: Boolean(live?.dataset.ready), ring: Boolean(live?.dataset.replaced), bBack: Boolean(document.querySelector(`.library [data-row^="guide:${B}"]`)) };
             const r = button.getBoundingClientRect();
             const target = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) || button;
             for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 }));
             window.__presses.push({ at, real: Math.round(performance.now() - swapped), ...before });
           }, at);
         }).observe(document.querySelector('.c-toast-host'), { subtree: true, childList: true, characterData: true });
-      });
+      }, spareId(1));
       await rowDelete(page, 'Spare guide 1');
       await page.waitForFunction(() => window.__presses.length === 5, null, { timeout: 5000 });
       const presses = await page.evaluate(() => window.__presses);
@@ -455,6 +456,7 @@ async function main() {
       console.log(`     ${presses.map(p => `${p.at}ms (real ${p.real}): ${p.ready ? 'ready' : 'held'}${p.ring ? ', ring' : ''}`).join('; ')}`);
       expect(presses.every(p => p.label === 'Undo Spare guide 1'), `labels: ${JSON.stringify(presses)}`);
       expect(presses.slice(0, 4).every(p => !p.ready && p.ring), `an early press found the chip ready, or without its ring: ${JSON.stringify(presses)}`);
+      expect(presses.every(p => !p.bBack), `B came back before the 402ms press (an early press undid it): ${JSON.stringify(presses)}`);
       expect(presses[4].ready, `402ms: ${JSON.stringify(presses[4])}`);
       expect(await page.$(`.library [data-row^="guide:${spareId(1)}"]`), 'the 402ms press did not undo B');
       expect(!(await page.$(`.library [data-row^="guide:${spareId(0)}"]`)), 'A came back');
