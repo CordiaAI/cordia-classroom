@@ -142,7 +142,9 @@ class CheckSaysNoTests(unittest.TestCase):
             with self.subTest(message=message):
                 result, _keep, calls = real(message, calling(tool, args), False, subject=subject, selected=selected,
                                             material=material if selected == "file" else "")
-                self.assertEqual(len(calls), 1, "the check was asked")
+                # TU2 round 8 (H1a): a message DISTRESS matches ("I'm scared ...") runs no acting tool, so the check is
+                # never needed; every other message asks it once.
+                self.assertEqual(len(calls), 0 if chat.distress_message(message) else 1, "the check was asked")
                 self.assertFalse(result.outcome.startswith(("open:", "changed:", "offer:")), result.outcome)
                 self.assertNotEqual(result.outcome, "confirm")
                 self.assertEqual((result.builds, result.changes), (0, 0))
