@@ -168,7 +168,7 @@ async function main() {
     await check(`${width}px: the slot, with a message and the chip, covers no composer, disclaimer, tab bar, Tutor bubble or open pane`, async () => {
       const height = width < 768 ? (width < 400 ? 640 : 844) : width < 1100 ? 768 : 900;
       const { context, page, problems } = await session(browser, { width, height });
-      const pages = width < 768 ? [['/tutor', 'form.composer'], ['/library', 'text=Spare guide 0']] : [['/chat', 'form.composer'], ['/chat/' + LIVE, '.chat-home.is-chat .composer-box'], ['/library', 'text=Spare guide 0']];
+      const pages = width < 768 ? [['/home', 'form.composer'], ['/library', 'text=Spare guide 0']] : [['/home', 'form.composer'],['/chat/' + LIVE, '.chat-home.is-chat .composer-box'], ['/library', 'text=Spare guide 0']];
       const report = [];
       const look = async name => {
         await hook(page, 'toasts.undo({ title: "3.9 Related rates and implicit derivatives", onUndo: () => {} }); toasts.say(value);', LONG);
@@ -245,14 +245,14 @@ async function main() {
 
   // S3: after a route change the disclaimer is never under the slot (the review saw 214-534ms of cover).
   for (const width of [320, 430, 768, 1440]) {
-    await check(`${width}px: a route change to the Tutor with a message and the chip showing never covers the disclaimer (S3)`, async () => {
+    await check(`${width}px: a route change to Home (the Tutor) with a message and the chip showing never covers the disclaimer (S3)`, async () => {
       const { context, page, problems } = await session(browser, { width });
       await openAt(page, '/library', 'Spare guide 0');
       await rowDelete(page, 'Spare guide 0');
       await page.waitForSelector(CHIP);
       await rowMove(page, 'Spare guide 1', 'FILM 201');
       await startRec(page);
-      await push(page, width < 768 ? '/tutor' : '/chat');
+      await push(page, '/home');
       await page.waitForSelector('form.composer', { timeout: 60000 });
       await page.waitForTimeout(1500);
       const r = await stopRec(page);
