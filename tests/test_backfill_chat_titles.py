@@ -3,6 +3,7 @@ writes nothing), --apply to run, batched, resumable, counts only in what it prin
 never runs it for real."""
 import contextlib
 import io
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -57,13 +58,13 @@ class Backfill(unittest.TestCase):
         def fake(client, feature, **kwargs):
             if feature == chat_titles.CHECK_FEATURE:  # the accuracy check: accepts the title
                 self.checks.append(kwargs)
-                return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='{"accurate": true, "reason": "ok"}'),
+                return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps({"reason": "ok", **{flag: False for flag in chat_titles.CHECK_FLAGS}})),
                                                                 finish_reason="stop", stop_reason="end_turn")],
                                        usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1))
             content = kwargs["messages"][1]["content"]
             self.calls.append(content)
             asked = content.split("\n")[1].strip("?. ")  # a title made of the last two words of the question: grounded
-            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=" ".join(asked.split()[-2:])))],
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps({"title": " ".join(asked.split()[-2:])})))],
                                    usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1))
 
         for p in (patch("database.get_supabase", side_effect=lambda: self.db), patch("services.llm_calls.chat", fake),
@@ -92,7 +93,7 @@ class Backfill(unittest.TestCase):
         self.assertIn("to name with the model: 2", out)
         self.assertIn("crisis chats given the neutral title, no call: 1", out)
         self.assertRegex(out, r"Estimated cost to name them: about \$0\.\d\d for 2 chats, at most 4 calls: 2 title calls")
-        self.assertIn("at most 2 accuracy checks (800 in and 60 out each)", out)
+        self.assertIn("at most 2 accuracy checks (1100 in and 100 out each)", out)
         self.assertEqual(self.checks, [])
         self.assertNotIn(SECRET, out)
 
@@ -171,7 +172,7 @@ class Backfill(unittest.TestCase):
     def test_the_estimate_matches_the_prices_in_the_eval_script(self):
         source = (ROOT / "scripts" / "eval_tutor_tools.py").read_text()
         self.assertIn(f"PRICE_IN, PRICE_OUT = {script.PRICE_IN:.2f}, {script.PRICE_OUT:.2f}", source)
-        self.assertAlmostEqual(script.cost(1), 0.00027, places=5)  # title call 0.00016 + accuracy check 0.00011
+        self.assertAlmostEqual(script.cost(1), 0.00032, places=5)  # title call 0.00016 + accuracy check 0.00016
         evals = (ROOT / "scripts" / "eval_chat_titles.py").read_text()
         self.assertIn(f"CALL_TOKENS = ({script.TOKENS_IN}, {script.TOKENS_OUT})", evals)
         self.assertIn(f"CHECK_TOKENS = ({script.CHECK_IN}, {script.CHECK_OUT})", evals)

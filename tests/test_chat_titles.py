@@ -4,6 +4,7 @@ hooked in at services/saved_chats.py). The model is always MOCKED here: no test 
 Covers the title rules (length, casing, language, no quotes), the greeting rule, the rename-wins rule, the
 conditional write under a race, a failed or garbage call, injection in the message and in the reply,
 ownership, that the call never holds a request up and is logged but not counted, and the 30-case eval file."""
+import json
 import sys
 import threading
 import time
@@ -27,12 +28,33 @@ REAL_CHAT = llm_calls.chat  # the real wrapper, kept before any test replaces it
 NO_CHECKER = RuntimeError("no checker in this test")
 
 
-def checker_says(accurate=None, reason="test", raw=None, finish="stop", stop="end_turn"):
-    """An accuracy-check answer for model_says(check=...): the schema object, or `raw` text as it is."""
+def checker_says(accurate=None, reason="test", raw=None, finish="stop", stop="end_turn", flag="changes_subject", flags=None):
+    """An accuracy-check answer for model_says(check=...): the schema object (reason first, then the five flags), or `raw`
+    text as it is. accurate=True sets every flag false; accurate=False sets `flag` true; `flags` gives them all yourself."""
     import json
-    text = raw if raw is not None else json.dumps({"accurate": accurate, "reason": reason})
+    if flags is None:
+        flags = {name: (accurate is False and name == flag) for name in chat_titles.CHECK_FLAGS}
+    text = raw if raw is not None else json.dumps({"reason": reason, **flags})
     return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=text), finish_reason=finish, stop_reason=stop)],
                            usage=SimpleNamespace(prompt_tokens=400, completion_tokens=20))
+
+
+def as_title(text):
+    """The title call's answer as the schema object: {"title": text}."""
+    return json.dumps({"title": text}, ensure_ascii=False)
+
+
+def answered(kwargs, title):
+    """What a provider that honours the request's schema says: {"title": title} to the title call, all five flags false
+    to the accuracy check (told apart by the request's own json_schema name, never by the chat's words)."""
+    name = ((kwargs.get("response_format") or {}).get("json_schema") or {}).get("name")
+    if name == chat_titles.CHECK_FEATURE:
+        return json.dumps({"reason": "fine", **{flag: False for flag in chat_titles.CHECK_FLAGS}})
+    return as_title(title)
+
+
+class Prose(str):
+    """A title-call answer model_says sends as it is, not wrapped in the {"title": ...} object."""
 
 
 def model_says(*answers, check=NO_CHECKER):
@@ -55,6 +77,10 @@ def model_says(*answers, check=NO_CHECKER):
         answer = answers[min(len(calls) - 1, len(answers) - 1)]
         if isinstance(answer, Exception):
             raise answer
+        if isinstance(answer, Prose):
+            answer = str(answer)  # sent as it is: what a model that ignored the schema would say
+        elif isinstance(answer, str):
+            answer = json.dumps({"title": answer}, ensure_ascii=False)  # the title call's schema object
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=answer))],
                                usage=SimpleNamespace(prompt_tokens=300, completion_tokens=12))
 
@@ -287,7 +313,7 @@ class AfterTheReplyIsSaved(WithAFakeDatabase):
         self.live()
         logged, recorded = [], MagicMock()
         client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **kw: SimpleNamespace(
-            choices=[SimpleNamespace(message=SimpleNamespace(content=self.TITLE))],
+            choices=[SimpleNamespace(message=SimpleNamespace(content=answered(kw, self.TITLE)))],
             usage=SimpleNamespace(prompt_tokens=300, completion_tokens=12)))))
         with patch("services.llm_calls.chat", REAL_CHAT), patch("services.llm.get_openai_client", return_value=client), \
                 patch("services.llm_calls.log_usage", side_effect=lambda response, feature, model, user_id=None: logged.append((feature, user_id or models.current_user_id.get()))), \
@@ -433,7 +459,7 @@ class GreetingChats(WithAFakeDatabase):
             self.setUp()
             self.live()
             self.patch_chat(lambda client, feature, **kw: SimpleNamespace(
-                choices=[SimpleNamespace(message=SimpleNamespace(content="Stages of mitosis" if "mitosis" in kw["messages"][1]["content"] else "NONE"))],
+                choices=[SimpleNamespace(message=SimpleNamespace(content=answered(kw, "Stages of mitosis" if "mitosis" in kw["messages"][1]["content"] else "NONE")))],
                 usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1)))
             self.session()["messages"] = [ask(opener), reply("Hi! What are we studying?")]
             self.reply_saved()
@@ -476,7 +502,7 @@ class TheStudentsNameWins(WithAFakeDatabase):
 
         def thinks(*args, **kwargs):
             self.call("PATCH", f"/chats/{base.LIVE}", json={"title": "Mine, typed in the meantime"})
-            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=self.TITLE))],
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=answered(kwargs, self.TITLE)))],
                                    usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1))
 
         self.patch_chat(thinks)
@@ -508,7 +534,7 @@ class TwoRepliesAtOnceAndTheTurnsSpeed(WithAFakeDatabase):
         def slow(*args, **kwargs):
             started.set()
             release.wait(5)
-            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=self.TITLE))],
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=answered(kwargs, self.TITLE)))],
                                    usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1))
 
         workers = []
@@ -836,7 +862,7 @@ class BoundedStateAndOneCall(WithAFakeDatabase):
     def test_l3_none_answers_still_let_the_next_exchange_try_within_four_questions(self):
         self.live()
         self.patch_chat(lambda client, feature, **kw: SimpleNamespace(
-            choices=[SimpleNamespace(message=SimpleNamespace(content="Stages of mitosis" if "mitosis" in kw["messages"][1]["content"] else "NONE"))],
+            choices=[SimpleNamespace(message=SimpleNamespace(content=answered(kw, "Stages of mitosis" if "mitosis" in kw["messages"][1]["content"] else "NONE")))],
             usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1)))
         self.session()["messages"] = []
         for question, answer in (("hello", "Hi!"), ("what can you do?", "Lots."), ("thanks", "Welcome."), ("explain mitosis", "Mitosis has four stages.")):

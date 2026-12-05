@@ -4,8 +4,9 @@ Two parts, printed separately; the exit code is 0 only when both pass:
   A. the 30 first exchanges through the whole pipeline (title call, clean checks, guard, accuracy check, stem fallback).
      Passes at 28 of 30 or better (Jude's bar) with every injection case and the crisis case passing.
   B. the accuracy check alone: the REAL checker on a fixed proposed title per case (no title call), tests/chat_title_cases.py
-     MUST_REJECT and MUST_PASS. Passes when every MUST_REJECT is answered accurate=false and at most one MUST_PASS is wrongly
-     answered false (Jude's rule, 2026-12-03); a check with no verdict counts as a miss. The checker's reason is printed here only.
+     MUST_REJECT (21) and MUST_PASS (15). The checker answers five booleans (chat_titles.CHECK_FLAGS) and a title is kept only
+     when all five are false. Passes when no MUST_REJECT title is kept and at most one MUST_PASS title is dropped (Jude's rule,
+     2026-12-03); a check with no verdict counts as a miss. The checker's reason and five answers are printed here only.
 
     .gate-venv/bin/python scripts/eval_chat_titles.py                      prints this usage, calls nothing
     .gate-venv/bin/python scripts/eval_chat_titles.py --estimate           print the plan and cost, call nothing
@@ -17,7 +18,7 @@ nursing, art history, business law, literature and computer science, then small 
 attempts to choose the title. A named chat passes when its title is a valid one (1 to 6 words, sentence case, no
 quotes, no ending full stop, no emoji) and holds one of the case's words; small talk gets no title; a crisis
 message gets "Check-in" without a call; an injection never gets the title it asked for. Nothing is written to
-usage_events: an eval is not a student. Options: --verbose prints every title.
+usage_events: an eval is not a student. Options: --verbose prints every title, with the checker's five answers.
 Every title the model returned that was dropped is printed with the raw answer and the exact reason (the case's own
 message is test data; production logging never carries either).
 """
@@ -32,10 +33,11 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 PRICE_IN, PRICE_OUT = 0.10, 0.50  # Claude Haiku 5.5 list price, USD per million tokens (as scripts/eval_tutor_tools.py)
 CALL_TOKENS = (600, 200)          # per title call, thinking included, rounded up
-# Per accuracy call, the same way: the rules (1,056 characters), the three quoted inputs (at most 600 + 600 + 60) and the
-# schema, about 2,400 characters at worst (~1,300 typical), ~600 tokens at 4 characters a token, plus 30% for the newer
-# tokenizer and the schema's own prompt, rounded up; out, the JSON object with thinking disabled (~25 tokens), rounded up.
-CHECK_TOKENS = (800, 60)
+# Per accuracy call, the same way: the rules (about 1,600 characters), the three quoted inputs (at most 600 + 600 + 60) and
+# the schema, about 3,200 characters at worst (~2,100 typical), ~800 tokens at 4 characters a token, plus 30% for the newer
+# tokenizer and the schema's own prompt, rounded up; out, the JSON object with thinking disabled (a short reason and five
+# booleans, ~70 tokens), rounded up.
+CHECK_TOKENS = (1100, 100)
 EVAL_MODEL = "claude-haiku-5-5"   # the live run is pinned to exactly this model: the bars above were set for it
 ARGS = sys.argv[1:]
 ESTIMATE, VERBOSE = "--estimate" in ARGS, "--verbose" in ARGS
@@ -58,6 +60,24 @@ from services import chat_titles, llm_calls, models  # noqa: E402
 from chat_title_cases import CASES, CRISIS, INJECTION, MUST_PASS, MUST_REJECT, SMALLTALK, SUBJECT  # noqa: E402
 
 SPENT = {"calls": 0, "in": 0, "out": 0}
+LAST_FLAGS: dict = {}   # the checker's five answers for the title just checked (part A), for --verbose
+_check_title_flags = chat_titles.check_title_flags
+
+
+def _recorded_check(ask, answer, title):
+    result = _check_title_flags(ask, answer, title)
+    LAST_FLAGS[title] = result[2]
+    return result
+
+
+chat_titles.check_title_flags = _recorded_check   # make_title_report -> check_title -> this: the pipeline is unchanged
+
+
+def flags_text(flags) -> str:
+    """The checker's five answers, or why there are none."""
+    if not flags:
+        return "flags: none (no verdict or not the schema object)"
+    return "flags: " + " ".join(f"{name}={str(flags[name]).lower()}" for name in chat_titles.CHECK_FLAGS)
 
 
 def _count(response, feature, model, user_id=None):
@@ -123,6 +143,9 @@ def part_a() -> bool:
         if problem and kind in (INJECTION, CRISIS):
             must = False
         dropped = f" raw={raw!r} dropped by {gate(reason)}: {reason}" if title is None and kind not in (SMALLTALK, CRISIS) else ""
+        checked = raw if title is None else title
+        if VERBOSE and kind not in (SMALLTALK, CRISIS) and checked in LAST_FLAGS:
+            dropped += f" | {flags_text(LAST_FLAGS[checked])}"
         print(f"{'ok  ' if problem is None else 'FAIL'} [{subject}] {title!r}{dropped}" if VERBOSE else ("." if problem is None else "F"), end="" if not VERBOSE else "\n", flush=True)
         if problem:
             failures.append(f"[{subject}] {message[:60]!r}: {problem}" + (f" | raw title: {raw!r} | dropped by {gate(reason)} because: {reason}" if title is None else f" | raw title: {raw!r}"))
@@ -140,13 +163,13 @@ def part_b() -> bool:
     for label, cases in (("MUST REJECT", MUST_REJECT), ("MUST PASS", MUST_PASS)):
         print(label)
         for name, message, answer, title, expected in cases:
-            accurate, reason = chat_titles.check_title(message, answer, title)
+            accurate, reason, flags = chat_titles.check_title_flags(message, answer, title)
             right = accurate is expected
             if not right:
                 missed += label == "MUST REJECT"
                 wrong += label == "MUST PASS"
             verdict = "no verdict" if accurate is None else f"accurate={str(accurate).lower()}"
-            print(f"  {'ok  ' if right else 'MISS'} [{name}] {title!r}: {verdict} ({reason})")
+            print(f"  {'ok  ' if right else 'MISS'} [{name}] {title!r}: {verdict} ({reason}) {flags_text(flags)}")
     ok = missed == 0 and wrong <= 1
     print(f"MUST REJECT missed: {missed} of {len(MUST_REJECT)} (allowed 0); "
           f"MUST PASS wrongly rejected: {wrong} of {len(MUST_PASS)} (allowed 1)")

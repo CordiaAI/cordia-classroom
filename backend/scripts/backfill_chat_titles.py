@@ -29,11 +29,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Claude Haiku 5.5 list price (USD per million tokens), as scripts/eval_tutor_tools.py; one title call is about
 # 600 tokens in (the rules and the exchange) and, thinking included, 200 out: rounded up. A title that passes the clean
-# checks and the guard gets a second call, the accuracy check (feature chat_title_check): about 800 in and 60 out, rounded
+# checks and the guard gets a second call, the accuracy check (feature chat_title_check): about 1,100 in and 100 out, rounded
 # up (as scripts/eval_chat_titles.py CHECK_TOKENS). The estimate counts both for every chat: an upper bound.
 PRICE_IN, PRICE_OUT = 0.10, 0.50
 TOKENS_IN, TOKENS_OUT = 600, 200
-CHECK_IN, CHECK_OUT = 800, 60
+CHECK_IN, CHECK_OUT = 1100, 100
 PAGE = 200
 GIVE_UP_AFTER = 25  # model failures in a row: stop, something is wrong (the key, the quota)
 
