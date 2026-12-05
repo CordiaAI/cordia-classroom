@@ -549,13 +549,14 @@ export default function ClassProject() {
   // A chat leaves this class's list (deleted, or moved to another class): focus goes to the chat
   // toast's Undo when it has one, else to the next row.
   function chatGone(next, gone = '') {
-    // The chat toast is drawn by the chat store a moment after the answer: wait for it a few frames (up to
-    // ~400ms) before falling back to the next row, so focus doesn't land on the row while Undo is coming.
+    // The chat toast is drawn by the chat store a moment after the answer, and its Undo chip takes focus only once
+    // it is fully shown (components/ToastHost.js): wait for that (up to ~900ms) before falling back to the next
+    // row, so focus doesn't land on the row while Undo is coming.
     const started = performance.now();
     const attempt = () => {
-      const undoButton = document.querySelector('.c-chat-toast button');
+      const undoButton = document.querySelector('.c-toast-host [data-toast="undo"].c-chat-toast[data-ready] button');
       if (undoButton) { undoButton.focus({ preventScroll: true }); watchChatUndo(undoButton, next, gone); return; }
-      if (performance.now() - started < 400) { requestAnimationFrame(attempt); return; }
+      if (performance.now() - started < 900) { requestAnimationFrame(attempt); return; }
       (rowTarget(rowEl(next)) || document.querySelector('#cls-panel'))?.focus({ preventScroll: true });
     };
     requestAnimationFrame(attempt);

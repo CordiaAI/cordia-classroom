@@ -184,11 +184,13 @@ async function install(context, state) {
     return route.fulfill({ json: {} });
   });
   // The new shell's switch (web/pages/api/new-shell.js) checks the token with the real Classroom
-  // API on the server, which this mock can't answer. In development the page already knows (the
-  // shell is on unless CORDIA_NEW_SHELL=off). Set state.newShell to true or false to answer it here.
-  await context.route(/\/api\/new-shell$/, route => (typeof state.newShell === 'boolean'
-    ? route.fulfill({ json: { newShell: state.newShell }, headers: { 'Cache-Control': 'private, no-store' } })
-    : route.fallback()));
+  // API on the server, which this mock can't answer (on a dev server's first start the real route
+  // can hang, and the page waits on it: F3 L-d). So it is always answered here: on, as in
+  // development (unless CORDIA_NEW_SHELL=off); set state.newShell to false for today's navigation.
+  await context.route(/\/api\/new-shell$/, route => route.fulfill({
+    json: { newShell: typeof state.newShell === 'boolean' ? state.newShell : process.env.CORDIA_NEW_SHELL !== 'off' },
+    headers: { 'Cache-Control': 'private, no-store' },
+  }));
   await context.route(/localhost:8000\//, async route => {
     const req = route.request();
     const url = new URL(req.url());

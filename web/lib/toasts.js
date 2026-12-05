@@ -7,7 +7,7 @@ export { UNDO_MS } from './toastHost.mjs';
 // Pages keep no toast state: they call
 //   toasts.say('Cover saved')                      a plain message
 //   toasts.problem("That guide wasn't moved: …")    something that did not go through
-//   toasts.undo({ title, verb, onUndo, onFinal })   an Undo (one live at a time, app-wide)
+//   toasts.undo({ title, verb, onUndo, onFinal })   an Undo: an "Undo <item>" chip (one live at a time, app-wide)
 // One host for the whole app, so an Undo outlives the page that made it.
 const host = createToastHost();
 
@@ -32,7 +32,8 @@ export const toasts = {
   problem: (text, options) => host.problem(text, options),
   // focusAfter(why): where focus goes when this Undo leaves with focus on it (why: 'undone', 'expired', 'withdrawn';
   // a newer Undo takes focus itself). Without one, focus goes to the page's main area, never to the window's top.
-  // focus: focus goes to its Undo two frames after the action (once React has drawn it), so the keyboard reaches it.
+  // focus: focus goes to its "Undo <item>" chip as soon as the chip is fully shown and can be pressed
+  // (components/ToastHost.js), so the keyboard reaches it; never before, so no key press lands on it half drawn.
   undo: ({ focusAfter, onGone, ...options }) => {
     const id = host.undo({
       ...options,
@@ -42,12 +43,10 @@ export const toasts = {
         if (had && why !== 'replaced') focusSoon(() => focusAfter?.(why) || null);
       },
     });
-    if (options.focus && typeof window !== 'undefined') {
-      requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector(`.c-toast-host [data-toast-id="${id}"] button`)?.focus({ preventScroll: true })));
-    }
     return id;
   },
   press: id => host.press(id),
+  dismiss: id => host.dismiss(id),
   withdraw: id => host.withdraw(id),
   hold: id => host.hold(id),
   release: id => host.release(id),
@@ -55,9 +54,10 @@ export const toasts = {
 };
 
 // The live Undo button, wherever the host draws it (pages move focus to it).
-export const UNDO_BUTTON = '.c-toast-host [data-toast="undo"]:not([data-leaving]) button';
+// Only once it is ready (fully shown, pressable): focus never goes to a chip still coming in.
+export const UNDO_BUTTON = '.c-toast-host [data-toast="undo"][data-ready] button';
 
-const NONE = { items: [], undo: null };
+const NONE = { message: null, undo: null, said: [] };
 export function useToastHost() {
   return useSyncExternalStore(host.subscribe, host.snapshot, () => NONE);
 }

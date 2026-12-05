@@ -350,31 +350,79 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
 [data-theme='dark'] .c-toast .c-btn--quiet { color: var(--olive-ink); }
 @media (max-width: 767px) { .c-toast { bottom: calc(var(--tabbar-h) + 84px); } }
 
-/* The app's one toast host (components/ToastHost.js): one fixed column in one layer, above every sheet and dialog,
-   so nothing can sit on top of it. Its left, right and bottom are measured (clear of the sidebar, the tool rail, the
-   tab bar, a composer and the Tutor bubble); these are the values before the first measure. */
-:root { --z-toast: 2200; --toast-room: 0px; }
-/* While toasts show, room at the page's end to scroll its last row clear of them (ToastHost sets --toast-room). */
-#classroom-main::after { content: ''; display: block; height: var(--toast-room); }
-.c-toast-host {
-  position: fixed; left: 0; right: 0; bottom: var(--toast-bottom); z-index: var(--z-toast); box-sizing: border-box;
-  display: flex; flex-direction: column; align-items: center; gap: 8px; padding-inline: 16px; pointer-events: none;
+/* The app's one toast slot (components/ToastHost.js; F3, Jude 2026-12-02): ONE fixed slot at the top of the page
+   column, in one layer above every sheet and dialog (row menus sit above it). It never covers a composer, a
+   disclaimer, the tab bar or the Tutor bubble, because none of them is ever at the top; and no pane covers it,
+   because the panes that would reach the top of the column start below it (--toast-clear-top). Where it is comes
+   only from the layout (these rules); nothing is measured, so nothing that shows, opens or leaves moves it.
+   - Phones: over the top bar, 12px from each side.
+   - From 768px: centred in the column between the sidebar and the tool rail, up to 560px wide, 12px from the top.
+   - A tool pane open beside the chat (from 1100px): at the chat's left, as wide as the narrowest chat allows
+     (lib/toolPane.mjs SPLIT.minChat 400), so it never crosses the divider whatever width the pane is dragged to.
+   It holds the current message (left, filling the room) and the "Undo <item>" chip (at its right end). */
+:root {
+  --z-toast: 2200; --ease-out-toast: cubic-bezier(0.32, 0.72, 0, 1); --toast-fade: 160ms;
+  --toast-top: calc(env(safe-area-inset-top, 0px) + 6px);
+  --toast-col-l: 12px; --toast-col-r: 12px;
+  /* The slot's height with a two-line message (what the panes below it leave room for), and where they start. */
+  --toast-slot-h: 48px;
+  --toast-clear-top: calc(var(--toast-top) + var(--toast-slot-h) + 8px);
+  --toast-w: min(560px, calc(100vw - var(--toast-col-l) - var(--toast-col-r)));
+  --toast-left: calc(var(--toast-col-l) + (100vw - var(--toast-col-l) - var(--toast-col-r) - var(--toast-w)) / 2);
 }
-.c-toast-host:empty { display: none; }
-/* In the column a toast sits in the flow (relative keeps its glass layers anchored); left/bottom are the lone toast's.
-   Its width is the column's (beside a tool pane the column is the chat's), so a long line wraps rather than cross it. */
-.c-toast-host > .c-toast { position: relative; left: auto !important; bottom: auto !important; top: auto !important; transform: none; pointer-events: auto; z-index: auto; max-width: min(560px, 100%) !important;
-  animation: c-toast-rise 260ms var(--ease-out-toast) both; }
-.c-toast-host[data-at='top'] > .c-toast { animation-name: c-toast-drop-in; }
-/* Leaving: a short fade with a small nudge back the way it came; inert meanwhile (ToastHost sets it). */
-.c-toast-host > .c-toast[data-leaving] { pointer-events: none; animation: c-toast-leave var(--dur-exit) var(--ease-exit) both; }
-/* ...lifted out of the column where it was drawn (ToastHost pins it), so the others glide into its space. */
-.c-toast-host > .c-toast[data-pinned] { position: absolute; margin: 0; width: var(--pin-w) !important; left: var(--pin-x) !important; top: var(--pin-top) !important; bottom: auto !important; }
-:root { --ease-out-toast: cubic-bezier(0.32, 0.72, 0, 1); }
-@keyframes c-toast-rise { from { opacity: 0; transform: translateY(6px) scale(.98); } to { opacity: 1; transform: none; } }
-@keyframes c-toast-drop-in { from { opacity: 0; transform: translateY(-6px) scale(.98); } to { opacity: 1; transform: none; } }
-@keyframes c-toast-leave { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(8px) scale(.98); } }
-@media (prefers-reduced-motion: reduce) { .c-toast-host > .c-toast, .c-toast-host > .c-toast[data-leaving] { animation: none; } }
+@media (min-width: 768px) {
+  :root { --toast-top: calc(var(--bar-h, 0px) + var(--side-gap)); }
+  :root:has(.app-shell:not(.is-focus) .c-side) { --toast-col-l: calc(var(--side-w) + var(--side-gap) * 2); }
+  :root:has(.app-shell .c-rail) { --toast-col-r: calc(var(--rail-w) + var(--side-gap) * 2); }
+  :root:has(.tool-pane-slot.is-split) { --toast-w: calc(400px - 32px); --toast-left: calc(var(--toast-col-l) + 16px); }
+}
+.c-toast-host {
+  position: fixed; top: var(--toast-top); left: var(--toast-left); width: var(--toast-w); z-index: var(--z-toast);
+  box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: 8px;
+  pointer-events: none;
+}
+/* The panes that reach the top of the column start below the slot: the tool pane over the chat (768 to 1099px) and
+   the Tutor panel (full screen on phones). While one is open a message keeps to two lines (all of it is announced). */
+.tool-pane-slot.is-over .tool-pane { top: var(--toast-clear-top); }
+:root .tutor-drawer-shell { top: var(--toast-clear-top); }
+:root:has(.tool-pane-slot.is-over, .tutor-drawer-shell.is-open) .c-toast-host .c-toast-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+/* The message's cell: a newer message is drawn in the same place as the one it replaces (they cross-fade). */
+.c-toast-cell { display: grid; min-width: 0; }
+.c-toast-cell > .c-toast { grid-area: 1 / 1; }
+.c-toast-host .c-toast {
+  position: relative; left: auto !important; right: auto !important; bottom: auto !important; top: auto !important; transform: none;
+  width: auto; max-width: none !important; min-height: 44px; margin: 0; z-index: auto; pointer-events: auto;
+  display: flex; align-items: center; justify-content: flex-start; gap: 4px; padding: 4px 16px; text-align: left;
+  font: 600 0.9375rem/1.3 var(--font-sans); border-radius: 22px; box-sizing: border-box;
+  animation: c-toast-fade-in var(--toast-fade) var(--ease-out-toast) both;
+}
+.c-toast-host .c-toast-text { min-width: 0; overflow-wrap: anywhere; }
+.c-toast-host .c-toast[data-toast='problem'] { padding-right: 4px; }
+.c-toast-host .c-toast[data-leaving] { pointer-events: none; animation: c-toast-fade-out var(--toast-fade) var(--ease-exit) both; }
+.c-toast-dismiss {
+  flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin-left: auto; padding: 0; border: 0;
+  border-radius: var(--r-pill); background: transparent; color: var(--muted); cursor: pointer;
+}
+@media (hover: hover) { .c-toast-dismiss:hover { background: var(--lift-pane); color: var(--ink); } }
+/* The chip: the Undo, naming its item. It keeps its place at the slot's end; its label cross-fades to a newer item
+   and it shows a ring until it can be pressed again (presses are ignored meanwhile: lib/toastHost.mjs). */
+.c-toast-host .c-toast-chip { grid-column: 2; padding: 0; max-width: min(280px, 48vw) !important; transition: box-shadow var(--toast-fade) var(--ease); }
+.c-toast-undo {
+  display: flex; align-items: center; min-height: 44px; max-width: 100%; padding: 0 16px; border: 0; border-radius: 22px;
+  background: transparent; color: var(--olive-ink); font: inherit; text-align: left; cursor: pointer;
+}
+@media (hover: hover) { .c-toast-chip[data-ready] .c-toast-undo:hover { background: var(--lift-pane); } }
+.c-toast-undo[aria-disabled='true'] { cursor: default; }
+.c-toast-chip-labels { display: grid; min-width: 0; }
+.c-toast-chip-label { grid-area: 1 / 1; min-width: 0; overflow-wrap: anywhere; animation: c-toast-fade-in var(--toast-fade) var(--ease-out-toast) both; }
+.c-toast-chip-label[data-leaving] { animation: c-toast-fade-out var(--toast-fade) var(--ease-exit) both; }
+.c-toast-host .c-toast-chip[data-replaced] { box-shadow: 0 0 0 2px var(--olive-ink), var(--shadow-float, var(--shadow)) !important; }
+@keyframes c-toast-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes c-toast-fade-out { from { opacity: 1; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .c-toast-host .c-toast, .c-toast-host .c-toast[data-leaving], .c-toast-chip-label, .c-toast-chip-label[data-leaving] { animation: none; }
+  .c-toast-host .c-toast-chip { transition: none; }
+}
 
 .c-tip {
   position: fixed; z-index: 180;

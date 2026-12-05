@@ -6,7 +6,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { CAUSES, NEXT_STEP, NO_CLASS, SETTLED_MS, SUBJECTS, UNDO_MIN_MS, settledLine, settledMs, undoLine, createLocalChanges, createUndoQueue, deleteItem, failureMessage, moveAndReport, moveGuide, movedMessage, movedUndoText, pathsOf, removeClass, toastMs, toastStack, undoMove } from '../lib/guideActions.mjs';
+import { CAUSES, NEXT_STEP, NO_CLASS, SUBJECTS, UNDO_MIN_MS, undoLine, createLocalChanges, createUndoQueue, deleteItem, failureMessage, moveAndReport, moveGuide, movedMessage, movedUndoText, pathsOf, removeClass, toastMs, undoMove } from '../lib/guideActions.mjs';
+import { createToastHost } from '../lib/toastHost.mjs';
 import { createChatStore } from '../lib/chatStore.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -349,22 +350,8 @@ test('leaving the page hands over what is waiting, once', () => {
 
 // The one Undo rule ----------------------------------------------------------------------------------------
 // Undo is never hidden while its window is open. This runs the real queue on a clock with a failing
-// backend, and at every step asks the real stack rule what the page would draw.
-test('the Undo rule: a failure message stacks above Undo, and Undo shows for its whole window (at least 5s)', async () => {
-  // The rule on its own, for every combination of what can be waiting to show.
-  for (const problem of ['', 'It failed.']) {
-    for (const toast of ['', 'Moved to FILM 201']) {
-      for (const undoPending of [false, true]) {
-        const stack = toastStack({ problem, toast, undoPending });
-        assert.equal(stack.some(item => item.kind === 'undo'), undoPending, 'Undo shows exactly while its window is open');
-        if (undoPending) assert.equal(stack.at(-1).kind, 'undo', 'and sits last, so a message appears above it and never moves it');
-        assert.ok(stack.length <= 3, 'without a became-final line: at most a failure, a message and Undo');
-        if (problem) assert.equal(stack[0].text, problem, 'a failure sits on top');
-        if (toast) assert.ok(stack.some(item => item.text === toast), 'and never hides a plain message');
-      }
-    }
-  }
-
+// backend, and at every step asks the real toast host (lib/toastHost.mjs) what the slot shows.
+test('the Undo rule: a failure shows beside the Undo chip, and the chip shows for its whole window (at least 5s)', async () => {
   // Now the story: a delete fails (problem toast, 6s), and a second delete 0.8s later.
   let now = 0;
   const timers = [];
@@ -373,14 +360,17 @@ test('the Undo rule: a failure message stacks above Undo, and Undo shows for its
   const queue = createUndoQueue({
     send: item => deleteItem(api.request, item),
     delay: 6000,
-    onFailed: (item, message) => { log.failed.push(message); problemAt = now; problem = message; },
+    onFailed: (item, message) => { log.failed.push(message); host.problem(message); },
     setTimer: (fn, ms) => { timers.push({ at: now + ms, fn }); return timers.length; },
     clearTimer: handle => { if (handle) timers[handle - 1] = { at: Infinity, fn: () => {} }; },
   });
-  let problem = '';
-  let problemAt = 0;
-  const seen = [];
-  const draw = () => toastStack({ problem: problem && now - problemAt < toastMs(problem) ? problem : '', undoPending: Boolean(queue.snapshot().pending) });
+  const host = createToastHost({
+    now: () => now,
+    setTimer: (fn, ms) => { timers.push({ at: now + ms, fn }); return timers.length; },
+    clearTimer: handle => { if (handle) timers[handle - 1] = { at: Infinity, fn: () => {} }; },
+  });
+  // The slot: the message's kind, then 'undo' while the chip shows.
+  const draw = () => { const { message, undo } = host.snapshot(); return [...(message ? [{ kind: message.kind }] : []), ...(undo ? [{ kind: 'undo' }] : [])]; };
   const advance = async ms => {
     const end = now + ms;
     for (;;) {
@@ -392,12 +382,14 @@ test('the Undo rule: a failure message stacks above Undo, and Undo shows for its
   };
   api.down = 'network';
   queue.remove({ id: 'g1', title: 'One' });
+  host.undo({ title: 'One', ms: 6000 });
   await advance(6000);               // the first delete is sent, and fails
   assert.equal(log.failed.length, 1);
   assert.equal(draw()[0].kind, 'problem');
   api.down = null;
   await advance(800);                // the second delete, 0.8s after the failure message appeared
   queue.remove({ id: 'g2', title: 'Two' });
+  host.undo({ title: 'Two', ms: 6000 });
   const startedAt = now;
   const undoSeconds = [];
   for (let step = 0; step < 14; step += 1) {
@@ -405,7 +397,8 @@ test('the Undo rule: a failure message stacks above Undo, and Undo shows for its
     undoSeconds.push([now - startedAt, stack.map(item => item.kind)]);
     await advance(500);
   }
-  // Undo is drawn at once and at every half second up to the end of its window; the failure sits above it.
+  // Undo is drawn at once and at every half second up to the end of its window; the failure keeps the message's place
+  // beside it (the "Two deleted" message is announced, not shown over the failure).
   assert.deepEqual(undoSeconds[0][1], ['problem', 'undo']);
   for (const [elapsed, kinds] of undoSeconds) {
     if (elapsed < 6000) assert.ok(kinds.includes('undo'), `Undo is showing ${elapsed}ms after the delete`);
@@ -443,7 +436,7 @@ test('a delete that took the guide but not its note leaves the lists (onDeleted)
   assert.deepEqual([...queue.snapshot().hidden], []);
 });
 
-test('one toast host: every toast in the app is drawn by it, in one fixed column, and a phone toast keeps its width', () => {
+test('one toast host: every toast in the app is drawn by it, in one fixed slot, and a phone toast keeps its width', () => {
   const host = read('components/ToastHost.js');
   assert.match(host, /className="c-toast-host"/);
   assert.match(read('pages/_app.js'), /<ToastHost \/>/);
@@ -455,9 +448,10 @@ test('one toast host: every toast in the app is drawn by it, in one fixed column
   const glass = read('styles/glass.css');
   assert.match(glass, /\.c-toast \{[^}]*width: max-content; max-width: min\(560px, calc\(100vw - 32px\)\);/);
   const system = read('styles/system.css');
-  assert.match(system, /\.c-toast-host \{[^}]*left: 0; right: 0; bottom: var\(--toast-bottom\); z-index: var\(--z-toast\);/);
-  assert.match(system, /\.c-toast-host > \.c-toast \{[^}]*position: relative;/);
-  assert.match(system, /:root \{ --z-toast: 2200; --toast-room: 0px; \}/);
+  assert.match(system, /\.c-toast-host \{[^}]*position: fixed; top: var\(--toast-top\); left: var\(--toast-left\); width: var\(--toast-w\); z-index: var\(--z-toast\);/);
+  assert.match(system, /\.c-toast-host \.c-toast \{[^}]*position: relative;/);
+  assert.match(system, /--z-toast: 2200;/);
+  assert.doesNotMatch(system, /toast-room/);
 });
 
 test('the class page and Library call the no-class place by one name', () => {
@@ -581,26 +575,14 @@ test('the delete and move requests report failures (reportFailure) and their sta
   assert.match(read('lib/undoDelete.js'), /const result = await sendDeleteFrom\(item\.source\)\(item\);\s*if \(result\?\.ok \|\| result\?\.partial\) committed\.add\(item\.id\);/);
 });
 
-test('every Undo names its item, and the line for what a newer action made final names it too', () => {
+test('every Undo names its item, on its chip and in its message', () => {
   assert.equal(undoLine('3.9 Related rates'), '3.9 Related rates deleted');
   assert.equal(undoLine('Homework 10', 'marked done'), 'Homework 10 marked done');
   assert.equal(undoLine(''), 'Untitled deleted');
   assert.equal(undoLine('x'.repeat(60)), `${'x'.repeat(39)}… deleted`);
-  assert.equal(settledLine([{ title: 'One' }]), 'One deleted');
-  assert.equal(settledLine([{ title: 'One' }, { title: 'Two' }]), 'One and Two deleted');
-  assert.equal(settledLine([{ title: 'One' }, { title: 'Two' }, { title: 'Three' }]), 'One, Two and Three deleted');
-  assert.equal(settledLine([{ title: 'Quiz 8', verb: 'marked done' }, { title: 'One' }]), 'Quiz 8 marked done. One deleted');
-  assert.equal(settledLine([]), '');
-  // It stays at least 4 seconds, longer when it is long to read.
-  assert.ok(SETTLED_MS >= 4000);
-  assert.equal(settledMs('One deleted'), SETTLED_MS);
-  assert.equal(settledMs('x'.repeat(60)), 6000);
-  // In the stack it sits above a plain message and the Undo, and hides neither ("Moved back…" stays readable).
-  const kinds = stack => stack.map(item => [item.kind, item.text]);
-  assert.deepEqual(kinds(toastStack({ settled: 'One deleted', toast: 'Moved back. Shared with MGT 300 again.', undoPending: true, undoText: 'Two deleted' })), [['note', 'One deleted'], ['note', 'Moved back. Shared with MGT 300 again.'], ['undo', 'Two deleted']]);
-  // A failure never hides it: failure, then the line, then the Undo, all at once.
-  assert.deepEqual(kinds(toastStack({ problem: 'It failed.', settled: 'One deleted', undoPending: true, undoText: 'Two deleted' })), [['problem', 'It failed.'], ['note', 'One deleted'], ['undo', 'Two deleted']]);
-  assert.deepEqual(kinds(toastStack({ problem: 'It failed.', settled: 'One deleted' })), [['problem', 'It failed.'], ['note', 'One deleted']]);
-  // All four at once: failure, line, message, Undo.
-  assert.deepEqual(kinds(toastStack({ problem: 'It failed.', settled: 'One deleted', toast: 'Moved to FILM 201', undoPending: true, undoText: 'Two deleted' })), [['problem', 'It failed.'], ['note', 'One deleted'], ['note', 'Moved to FILM 201'], ['undo', 'Two deleted']]);
+  const host = createToastHost();
+  host.undo({ title: '3.9 Related rates' });
+  assert.equal(host.snapshot().undo.label, 'Undo 3.9 Related rates');
+  assert.equal(host.snapshot().message.text, '3.9 Related rates deleted');
+  host.withdraw(host.snapshot().undo.id);
 });

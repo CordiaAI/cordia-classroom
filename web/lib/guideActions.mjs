@@ -69,42 +69,15 @@ export const NO_CLASS = 'Miscellaneous';
 // How long a message stays: a long one (a reason, or a move that also changed sharing) takes longer to read.
 export const toastMs = text => (String(text).length > 45 ? 6000 : 2500);
 
-// THE Undo rule, in one place: Undo is never hidden while its window is open. A message (a failure, or a plain
-// confirmation) goes ABOVE the Undo toast and never in its place.
+// THE Undo rule, in one place: the Undo chip is never hidden while its window is open (lib/toastHost.mjs: one
+// message at a time, with the "Undo <item>" chip beside it in the same slot; a message never takes the chip's place).
 // And the window itself never runs shorter than UNDO_MIN_MS (createUndoQueue clamps its delay to it), so Undo is on screen at least that long.
 export const UNDO_MIN_MS = 5000;
-// settled: what a newer action just made final (its Undo is gone), named ("Related rates deleted"). Nothing hides
-// anything (F3, Jude): a failure, that line, a plain message ("Moved back. Shared with MGT 300 again.") and the Undo
-// all show together, in that order from the top: [problem?, settled?, toast?, undo?], at most four lines.
-export function toastStack({ problem = '', settled = '', toast = '', undoPending = false, undoText = 'Deleted' } = {}) {
-  const stack = [];
-  if (problem) stack.push({ kind: 'problem', text: problem });
-  if (settled) stack.push({ kind: 'note', text: settled, settled: true });
-  if (toast) stack.push({ kind: 'note', text: toast });
-  if (undoPending) stack.push({ kind: 'undo', text: undoText });
-  return stack;
-}
 
-// Every Undo names what it undoes, and so does the line that says an earlier one became final.
+// Every Undo names what it undoes.
 const named = title => { const plain = String(title || '').replace(/\s+/g, ' ').trim() || 'Untitled'; return plain.length > 40 ? `${plain.slice(0, 39).trimEnd()}…` : plain; };
 export const undoLine = (title, verb = 'deleted') => `${named(title)} ${verb}`;
-
-// A "became final" line stays at least this long (longer when it is long to read, toastMs).
-export const SETTLED_MS = 4000;
-export const settledMs = text => Math.max(SETTLED_MS, toastMs(text));
-
-// The line for what newer actions made final while it was showing: [{ title, verb }] in order. Neighbours with the
-// same verb share it ("One and Two deleted", "One, Two and Three deleted"); a change of verb starts a new sentence.
-export function settledLine(entries = []) {
-  const groups = [];
-  for (const { title, verb = 'deleted' } of entries) {
-    const last = groups.at(-1);
-    if (last && last.verb === verb) last.titles.push(named(title));
-    else groups.push({ verb, titles: [named(title)] });
-  }
-  const list = titles => (titles.length < 2 ? titles[0] : `${titles.slice(0, -1).join(', ')} and ${titles.at(-1)}`);
-  return groups.map(group => `${list(group.titles)} ${group.verb}`).join('. ');
-}
+export const undoName = named;
 
 // request(path, options) resolves like apiFetch with reportFailure and withStatus: the body and its
 // httpStatus, or { failed, detail } when there was no answer (or null when signed out).

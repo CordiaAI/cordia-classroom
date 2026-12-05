@@ -4,7 +4,7 @@ import { invalidateFolders } from './folders';
 import * as actions from './guideActions.mjs';
 import { fromKeyboard, toasts } from './toasts';
 
-export { CAUSES, NO_CLASS, SETTLED_MS, SUBJECTS, UNDO_MIN_MS, createLocalChanges, createUndoQueue, deleteItem, failureMessage, moveAndReport, movedMessage, movedUndoText, pathsOf, settledLine, settledMs, toastMs, toastStack, undoLine } from './guideActions.mjs';
+export { CAUSES, NO_CLASS, SUBJECTS, UNDO_MIN_MS, createLocalChanges, createUndoQueue, deleteItem, failureMessage, moveAndReport, movedMessage, movedUndoText, pathsOf, toastMs, undoLine, undoName } from './guideActions.mjs';
 
 // Fired after a guide was moved to another class or deleted from any page, so what keeps its own copy
 // of the guides (the Tutor's guide list, a class's Chats tab) can catch up without asking again.

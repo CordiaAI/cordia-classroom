@@ -1,9 +1,10 @@
-// The app's one toast host (feedback F3, web/lib/toastHost.mjs): T7's Undo rules, app-wide.
+// The app's one toast host (feedback F3, web/lib/toastHost.mjs): one toast at a time in one fixed slot, the current
+// message and the "Undo <item>" chip side by side (Jude, 2026-12-02), and Jude's three Undo rules (2026-12-05).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { MIN_LEFT_MS, UNDO_MS, createToastHost } from '../lib/toastHost.mjs';
-import { SETTLED_MS, UNDO_MIN_MS, toastMs } from '../lib/guideActions.mjs';
+import { MIN_LEFT_MS, REPLACE_GUARD_MS, UNDO_MS, chipLabel, createToastHost } from '../lib/toastHost.mjs';
+import { UNDO_MIN_MS, toastMs } from '../lib/guideActions.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
@@ -26,124 +27,170 @@ function rig() {
     }
     now = end;
   };
-  const lines = () => host.snapshot().items.map(item => [item.kind, item.text]);
-  return { host, advance, lines };
+  // What the slot shows: [message kind, message text] and the chip's label.
+  const slot = () => { const { message, undo } = host.snapshot(); return { message: message ? [message.kind, message.text] : null, chip: undo ? undo.label : null }; };
+  const said = () => host.snapshot().said.map(entry => [entry.kind, entry.text]);
+  return { host, advance, slot, said };
 }
-const flush = () => new Promise(resolve => setImmediate(resolve));
 
-test('one live Undo: a newer one makes the older final (its request goes) and the became-final line names it', async () => {
-  const { host, lines } = rig();
-  const sent = [];
-  host.undo({ title: 'One', onFinal: () => { sent.push('One'); return Promise.resolve({ ok: true }); } });
-  assert.deepEqual(lines(), [['undo', 'One deleted']]);
-  host.undo({ title: 'Lecture 10/19', verb: 'moved', text: 'Lecture 10/19 moved to FILM 201. Now private.' });
-  assert.deepEqual(sent, ['One']);
-  await flush();
-  // Never silently replaced: the line says what became final, above the new Undo.
-  assert.deepEqual(lines(), [['note', 'One deleted'], ['undo', 'Lecture 10/19 moved to FILM 201. Now private.']]);
-  // A move made final by a newer Undo is named too (it has no request to wait for).
-  host.undo({ title: 'Homework 10', verb: 'marked done' });
-  assert.deepEqual(lines(), [['note', 'One deleted. Lecture 10/19 moved'], ['undo', 'Homework 10 marked done']]);
-});
-
-test('a delete the server refused is not called final: the failure says why instead', async () => {
-  const { host, lines } = rig();
-  host.undo({ title: 'One', onFinal: () => Promise.resolve({ ok: false }) });
-  host.undo({ title: 'Two' });
-  await flush();
-  host.problem("That guide wasn't deleted: Classroom couldn't be reached. Try again.");
-  assert.deepEqual(lines(), [['problem', "That guide wasn't deleted: Classroom couldn't be reached. Try again."], ['undo', 'Two deleted']]);
-});
-
-test('a failure, the became-final line, a message and the Undo show together, the Undo last; nothing hides anything', async () => {
-  const { host, lines, advance } = rig();
-  host.undo({ title: 'One', onFinal: () => Promise.resolve({ ok: true }) });
-  host.undo({ title: 'Two' });
-  await flush();
-  host.problem('It failed.');
+test('one message at a time: a newer message replaces the current one, and each leaves on its own time', () => {
+  const { host, slot, advance } = rig();
   host.say('Cover saved');
-  assert.deepEqual(lines(), [['problem', 'It failed.'], ['note', 'One deleted'], ['note', 'Cover saved'], ['undo', 'Two deleted']]);
-  advance(SETTLED_MS);
-  // Each line goes on its own time; the Undo stays last.
-  assert.equal(lines().at(-1)[0], 'undo');
+  host.say('Moved to FILM 201');
+  assert.deepEqual(slot(), { message: ['note', 'Moved to FILM 201'], chip: null });
+  advance(toastMs('Moved to FILM 201'));
+  assert.deepEqual(slot(), { message: null, chip: null });
 });
 
-// The reviewer's sequence (F3 r4, host-probe.mjs): two moves that made guides private, Undo pressed 0.8s after
-// the second. The line names the first; "Moved back…" shows beside it for its own full time.
-test('"Moved back" shows for its full time beside the became-final line, and a failure 0.5s into the line appears', async () => {
-  const { host, lines, advance } = rig();
-  host.undo({ title: 'A', verb: 'moved', text: 'A moved to FILM 201 Cinema. Now private.' });
-  advance(300);
-  const second = host.undo({ title: 'B', verb: 'moved', text: 'B moved to FILM 201 Cinema. Now private.' });
-  await flush();
-  assert.ok(lines().some(([kind, text]) => kind === 'note' && text === 'A moved'), 'the line names the first move');
-  advance(500);
-  host.problem("The outline wasn't written. Try again.");
-  assert.ok(lines().some(([kind, text]) => kind === 'problem' && /outline/.test(text)), 'the failure shows beside the line');
-  advance(300);
-  host.press(second);
-  const back = 'Moved back. Shared with MGT 300 again.';
-  host.say(back);
-  const shownFor = [];
-  for (let at = 0; at <= toastMs(back) - 100; at += 100) { if (lines().some(([, text]) => text === back)) shownFor.push(at); advance(100); }
-  assert.equal(shownFor.length, Math.floor((toastMs(back) - 100) / 100) + 1, '"Moved back" was hidden at some point: ' + JSON.stringify(shownFor));
+test('an ordinary message never replaces a failure (it is still announced); a newer failure replaces it', () => {
+  const { host, slot, said, advance } = rig();
+  host.problem("That guide wasn't moved: Classroom couldn't be reached.");
+  host.say('Moved to FILM 201');
+  host.undo({ title: 'Related rates' });
+  assert.deepEqual(slot().message, ['problem', "That guide wasn't moved: Classroom couldn't be reached."]);
+  assert.equal(slot().chip, 'Undo Related rates', 'the chip shows beside the failure');
+  assert.deepEqual(said(), [
+    ['alert', "That guide wasn't moved: Classroom couldn't be reached."],
+    ['polite', 'Moved to FILM 201'],
+    ['polite', 'Related rates deleted'],
+  ]);
+  host.problem('That didn’t save. Try again.');
+  assert.deepEqual(slot().message, ['problem', 'That didn’t save. Try again.']);
+  // The failure stays until it times out or is dismissed.
+  const { id } = host.snapshot().message;
+  assert.equal(host.dismiss(id), true);
+  assert.equal(slot().message, null);
+  host.problem('It failed again.');
+  advance(toastMs('It failed again.') - 1);
+  assert.deepEqual(slot().message, ['problem', 'It failed again.']);
+  advance(1);
+  assert.equal(slot().message, null);
 });
 
-test('an Undo stays its whole window (never under 5s), and only its window, its button or its owner remove it', () => {
-  const { host, advance, lines } = rig();
-  const ended = [];
-  host.undo({ title: 'One', ms: 800, onFinal: why => ended.push(why) });
-  for (let at = 0; at < UNDO_MIN_MS; at += 200) {
+test('every message is announced when it appears, in order, even one replaced at once', () => {
+  const { host, said } = rig();
+  host.say('One');
+  host.say('Two');
+  host.problem('Three failed');
+  host.undo({ title: 'Four', shortcut: true });
+  assert.deepEqual(said(), [['polite', 'One'], ['polite', 'Two'], ['alert', 'Three failed'], ['polite', 'Four deleted']]);
+  assert.equal(host.snapshot().said.at(-1).shortcut, true, 'the reader adds the Ctrl/Cmd+Z hint');
+  const numbers = host.snapshot().said.map(entry => entry.n);
+  assert.deepEqual(numbers, [...numbers].sort((a, b) => a - b));
+});
+
+test('one live Undo: a newer one replaces the chip and the older becomes final silently (its request goes)', () => {
+  const { host, slot, said } = rig();
+  const sent = [];
+  host.undo({ title: 'One', onFinal: why => sent.push(['One', why]) });
+  assert.deepEqual(slot(), { message: ['note', 'One deleted'], chip: 'Undo One' });
+  host.undo({ title: 'Lecture 10/19', verb: 'moved', text: 'Lecture 10/19 moved to FILM 201. Now private.' });
+  assert.deepEqual(sent, [['One', 'replaced']]);
+  assert.deepEqual(slot(), { message: ['note', 'Lecture 10/19 moved to FILM 201. Now private.'], chip: 'Undo Lecture 10/19' });
+  // No "became final" line.
+  assert.ok(!said().some(([, text]) => /One deleted\./.test(text) || /^One and/.test(text)));
+  assert.equal(chipLabel('x'.repeat(60)), `Undo ${'x'.repeat(39)}…`, 'the chip names its item, shortened only past 40 characters');
+});
+
+test('the chip stays its whole window (never under 5s) whatever messages come and go, then still undoes', () => {
+  const { host, advance, slot } = rig();
+  const undone = [];
+  const id = host.undo({ title: 'One', ms: 800, onUndo: () => undone.push('One') });
+  for (let at = 0; at < UNDO_MIN_MS - 200; at += 200) {
     host.say(`message ${at}`);
-    host.problem(`problem ${at}`);
-    assert.equal(lines().at(-1)[1], 'One deleted', `Undo shows at ${at}ms`);
+    if (at % 1000 === 0) host.problem(`problem ${at}`);
+    assert.equal(slot().chip, 'Undo One', `the chip shows at ${at}ms`);
     advance(200);
   }
-  assert.deepEqual(lines().filter(([kind]) => kind === 'undo'), []);
-  assert.deepEqual(ended, ['expired']);
+  assert.equal(host.press(id), true);
+  assert.deepEqual(undone, ['One']);
+  assert.equal(slot().chip, null);
   assert.ok(UNDO_MS >= UNDO_MIN_MS);
 });
 
-test('its button undoes once; a withdrawn Undo leaves without a word', () => {
-  const { host, lines } = rig();
+test('its window ends it: final, and the chip goes', () => {
+  const { host, advance, slot } = rig();
+  const ended = [];
+  host.undo({ title: 'One', ms: 800, onFinal: why => ended.push(why) });
+  advance(UNDO_MIN_MS - 1);
+  assert.equal(slot().chip, 'Undo One');
+  advance(1);
+  assert.equal(slot().chip, null);
+  assert.deepEqual(ended, ['expired']);
+});
+
+test('a press within about 300ms after the chip changes to a newer item undoes nothing (Jude, 2026-12-05)', () => {
+  const fresh = rig();
+  const log = [];
+  fresh.host.undo({ title: 'A', onUndo: () => log.push('A'), onFinal: () => log.push('A final') });
+  fresh.advance(1000);
+  const second = fresh.host.undo({ title: 'B', onUndo: () => log.push('B') });
+  let clock = 0;
+  for (const at of [1, 51, 122, 251]) {
+    fresh.advance(at - clock);
+    clock = at;
+    assert.equal(fresh.host.press(second), false, `a press ${at}ms after the swap is ignored`);
+  }
+  assert.deepEqual(log, ['A final']);
+  fresh.advance(402 - clock);
+  assert.equal(fresh.host.press(second), true, 'a press 402ms after the swap undoes B');
+  assert.deepEqual(log, ['A final', 'B']);
+  assert.ok(REPLACE_GUARD_MS >= 250 && REPLACE_GUARD_MS <= 400);
+});
+
+test('a first chip (nothing replaced) has no guard in the host: the slot holds presses until it is fully shown', () => {
+  const { host } = rig();
+  const id = host.undo({ title: 'One', onUndo: () => {} });
+  assert.equal(host.snapshot().undo.replaced, false);
+  assert.equal(host.press(id), true);
+});
+
+test('a withdrawn Undo leaves without a word; only the live one answers', () => {
+  const { host, slot } = rig();
   const undone = [];
-  const id = host.undo({ title: 'One', onUndo: () => undone.push('One'), onFinal: () => undone.push('final') });
+  const id = host.undo({ title: 'One', onUndo: () => undone.push('One') });
   assert.equal(host.press(id), true);
   assert.equal(host.press(id), false);
   assert.deepEqual(undone, ['One']);
   const chat = host.undo({ title: 'Chat', text: 'Chat deleted' });
   host.withdraw(chat);
-  assert.deepEqual(lines(), []);
+  assert.equal(slot().chip, null);
 });
 
 test('a held Undo waits while it is pointed at, then gets at least 2 seconds', () => {
-  const { host, advance, lines } = rig();
+  const { host, advance, slot } = rig();
   const id = host.undo({ title: 'Chat', text: 'Chat deleted', hold: true });
   advance(5000);
   host.hold(id);
   advance(20000);
-  assert.deepEqual(lines(), [['undo', 'Chat deleted']]);
+  assert.equal(slot().chip, 'Undo Chat');
   host.release(id);
   advance(MIN_LEFT_MS - 1);
-  assert.deepEqual(lines(), [['undo', 'Chat deleted']]);
+  assert.equal(slot().chip, 'Undo Chat');
   advance(1);
-  assert.deepEqual(lines(), []);
+  assert.equal(slot().chip, null);
 });
 
-test('the host is the only thing that draws a toast, mounted once in the app root, outliving every page', () => {
+test('the host draws one fixed slot: no stack, no measuring, no became-final line', () => {
   const app = read('pages/_app.js');
   assert.equal((app.match(/<ToastHost \/>/g) || []).length, 2, 'the signed-in app and the public pages (one at a time)');
   const host = read('components/ToastHost.js');
-  // One layer: nothing sits on top of it; placement is measured clear of the tab bar, a composer, the Tutor bubble.
-  assert.match(host, /export const OBSTACLES = '\.c-tabbar, form\.composer, \.c-tutor-bubble, \.miy-foot, \.chat-home-note, \[data-toast-clear\]';/);
+  assert.doesNotMatch(host, /OBSTACLES|getBoundingClientRect|ResizeObserver|setInterval|placement\(|clipPath|toast-room/);
   assert.match(host, /data-agent-target="toast\.undo"/);
   assert.doesNotMatch(host, /data-agent-wait/);
-  // Motion: a 260ms rise in, a shorter fade out, inert while leaving, none with reduced motion.
+  // The chip takes no press until it is ready; focus goes to it only then.
+  assert.match(host, /aria-disabled=\{!ready \|\| undefined\}/);
+  assert.match(host, /const press = id => \{ if \(readyRef\.current\) toasts\.press\(id\); \};/);
+  const lib = read('lib/toastHost.mjs');
+  assert.doesNotMatch(lib, /settle|toastStack/);
+  const actions = read('lib/guideActions.mjs');
+  assert.doesNotMatch(actions, /SETTLED_MS|settledLine|toastStack/);
+  // The slot's place is CSS from the layout alone.
   const css = read('styles/system.css');
-  assert.match(css, /animation: c-toast-rise 260ms var\(--ease-out-toast\) both;/);
-  assert.match(css, /\.c-toast-host > \.c-toast\[data-leaving\] \{ pointer-events: none; animation: c-toast-leave var\(--dur-exit\) var\(--ease-exit\) both; \}/);
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{ \.c-toast-host > \.c-toast, \.c-toast-host > \.c-toast\[data-leaving\] \{ animation: none; \} \}/);
-  assert.match(host, /inert=\{item\.leaving \|\| undefined\}/);
+  assert.match(css, /\.c-toast-host \{\n  position: fixed; top: var\(--toast-top\); left: var\(--toast-left\); width: var\(--toast-w\);/);
+  assert.match(css, /\.tool-pane-slot\.is-over \.tool-pane \{ top: var\(--toast-clear-top\); \}/);
+  assert.match(css, /:root \.tutor-drawer-shell \{ top: var\(--toast-clear-top\); \}/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\n  \.c-toast-host \.c-toast, \.c-toast-host \.c-toast\[data-leaving\], \.c-toast-chip-label, \.c-toast-chip-label\[data-leaving\] \{ animation: none; \}/);
   // The delete queue is the app's, not a page's: leaving a page never sends or drops its Undo.
   const undo = read('lib/undoDelete.js');
   assert.doesNotMatch(undo, /return \(\) => \{[^}]*flush/);
