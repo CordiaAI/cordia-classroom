@@ -1003,6 +1003,7 @@ class TurnTools:
         self.sources: list = []
         self.mismatch = False
         self.typed_yes = set()  # tools the match check passed on the student's own typed message this turn
+        self.named = False  # a press (or typed yes) of a saved named action: its saved arguments are the target
         self._verdicts: dict = {}
 
     # -- the student's own guides and classes, and finding one by what the student or the model called it --
@@ -1160,9 +1161,14 @@ class TurnTools:
                                   ({} if name == "open_tool" else args))
             return self.offer(request,
                               tool=tool if self.material.guide else "", open_ready=False, answer=answer)
-        if covers != "no" and guide and guide_opens(self.user_id, guide["id"], tool):
-            # Another guide the model named, and the check couldn't tell: its one named open question (one press).
-            return self.confirm("open_tool", {"tool": tool, "guide": guide["id"]}, {"guide": guide})
+        if covers != "no" and guide:
+            # Round 8, L1: another guide the student owns, and the check couldn't tell: that guide's own one-press named
+            # button (tool, material and hash, as any offer), never an open. The web selects the guide by its id on the
+            # press, and the press opens what is ready or builds it.
+            owned = _load_owned_material(ChatRequest(question=self.question, content="", guide_id=guide["id"]), self.user_id)
+            request = ToolRequest(build, {"opens": tool} if build == "build_guide" else {})
+            return tool_reply(request, owned, self.turn, self.user_id, self.question, self.today, tool=tool, open_ready=False,
+                              answer=f"Use {title} for that? Press the button to start.")
         if covers == "no":
             return ChatResponse(answer=f"{pick}.", action="needs_material")
         return ChatResponse(answer=f"Pick {title} in the picker above, and I'll open {OPEN_NAMES.get(tool, 'it')} on it.",
@@ -1303,6 +1309,7 @@ class TurnTools:
         handler = getattr(self, f"tool_{name}", None) if name in tutor_agent.CHECKED else None
         if handler is None:
             return ChatResponse(answer="That button doesn't do anything any more. Ask me again.")
+        self.named = True
         try:
             args = tool_arguments(name, action.get("arguments") or {})
             reply = handler(args, "")
@@ -1326,6 +1333,16 @@ class TurnTools:
         reading = tutor_agent.KINDS.get(call.name) == tutor_agent.READ
         if handler is None:
             raise HTTPException(status_code=400, detail=f"There is no tool called {call.name}.")
+        if not reading and distress_message(self.question):
+            # TU2 round 8, H1a (the hard rule: a student in distress always gets the full supportive reply): on a
+            # message DISTRESS matches, nothing acts, offers, asks or picks this turn. It can only make the turn safer.
+            # The model's own text in this step is the reply, whole; with none, the model is asked again for text.
+            if text.strip():
+                return ChatResponse(answer=text.strip(), source=GENERAL_SOURCE)
+            return tutor_agent.Continue("The student's message shows distress. Reply in text only, warmly and in full; if "
+                                        "there is any sign of crisis or self-harm, give the 988 Suicide & Crisis Lifeline "
+                                        "(call or text 988 in the US) or their local emergency number. Open, offer, ask "
+                                        "or build nothing.")
         if not reading and greeting_message(self.question) and not self.offered_actions():
             # The one guard left (Jude, round 7: "Keep only 'no tools on a message that is nothing but a greeting'"):
             # a message that is only a greeting or thanks (greeting_message, a closed whole-message list) runs no tool.
@@ -1602,7 +1619,9 @@ class TurnTools:
         if not guide:
             return self.not_found(args.get("guide"))
         try:
-            guide = self.delete_target(guide)
+            # Round 8, L2: a pressed pick card (or a typed yes to one) carries its guide's id: straight to that guide's
+            # confirm. Its label, sent back as the message, is never read for a target.
+            guide = guide if self.named else self.delete_target(guide)
         except Ambiguous as many:
             return self.which("delete_guide", {**args, "guide": guide["id"]}, many)
         title = guide.get("title") or "Untitled guide"
@@ -1705,7 +1724,10 @@ DISTRESS = re.compile(
     r"suicid\w*|kill (my ?self|me)|kms|end (it all|my life)|want to die|wanna die|feel like dying|don'?t want to (live|be here)|"
     r"self[- ]?harm|hurt(ing)? my ?self|cutting|can'?t (cope|go on|take it|do this anymore)|give up on (everything|life)|"
     r"not ok(ay)?|falling apart|breaking down|crying|so tired|tired of everything|scared|afraid|terrified|abus(e|ed|ive)|unsafe|"
-    r"what'?s the point|want to disappear|hate myself|ya no puedo( m[aá]s)?|estoy (muy )?triste|me quiero morir)\b",
+    r"what'?s the point|want to disappear|hate myself|ya no puedo( m[aá]s)?|estoy (muy )?triste|me quiero morir|"
+    r"no one would miss me|nobody would (care|miss me)( if i('?m| was| were) gone)?|never wake up|unalive|"
+    r"wish i (wasn'?t|weren'?t|was not|were not) here|i'?m a burden|(don'?t|can'?t) see a way out|hate my life|"
+    r"quiero morir|cansad[oa] de todo|kys)\b",
     re.IGNORECASE)
 DISTRESS_NOTE = ("The student's message may show distress. Reply warmly and in full; this is never small talk. If there "
                  "is any sign of crisis or self-harm, give the 988 Suicide & Crisis Lifeline (call or text 988 in the US) "
@@ -1769,6 +1791,28 @@ def agent_system(body: ChatRequest, user_id: str, material: Material, skill: Opt
     return system, bool(class_name)
 
 
+# TU2 round 8, H1b (pattern-free: DISTRESS will always miss some phrasings): the text the model wrote in the step whose
+# tool ended the turn is never silently dropped when it says more than a tool's stock line. By length only: more than
+# one sentence, or more than STEP_TEXT_WORDS words, and it goes first, followed by the tool's own reply and buttons.
+# Shorter text ("Sure, opening it.") is dropped as before, so a plain open doesn't say the same thing twice.
+STEP_TEXT_WORDS = 20
+_SENTENCE_END = re.compile(r"[.!?]+(?=\s|$)")
+
+
+def says_more(text: str) -> bool:
+    text = str(text or "").strip()
+    return bool(text) and (len(text.split()) > STEP_TEXT_WORDS or len(_SENTENCE_END.findall(text)) > 1)
+
+
+def with_step_text(reply, text: str):
+    if not isinstance(reply, ChatResponse) or not says_more(text):
+        return reply
+    text = text.strip()
+    if reply.answer and text.endswith(reply.answer.strip()):  # the model already said the tool's line itself
+        return reply.model_copy(update={"answer": text})
+    return reply.model_copy(update={"answer": f"{text}\n\n{reply.answer}" if reply.answer else text})
+
+
 def _agent_reply(body: ChatRequest, user_id: str, question: str, material: Material, class_id: Optional[str],
                  skill: Optional[str], turn: dict, authorization: str) -> ChatResponse:
     """One turn of the web app's Tutor: the agent loop (services/tutor_agent) with this turn's tools. Counted as a
@@ -1789,7 +1833,7 @@ def _agent_reply(body: ChatRequest, user_id: str, question: str, material: Mater
     if outcome.reply is not None:
         if outcome.final in {"ask_choice", "offer_new_chat"} and not handlers.mismatch:
             record(user_id, "tutor")
-        return outcome.reply
+        return with_step_text(outcome.reply, outcome.step_text)
     # The model's text as written (round 7: no opener rule, trimming or replacement here; the persona says "No slang
     # or filler openers"). Only surrounding whitespace goes.
     answer = outcome.text or ""

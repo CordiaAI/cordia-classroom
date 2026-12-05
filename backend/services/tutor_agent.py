@@ -258,6 +258,7 @@ class Outcome:
     text: str = ""
     called: list = field(default_factory=list)  # every tool the model called, in order
     final: str = ""  # the tool that ended the turn, if one did
+    step_text: str = ""  # the text the model wrote in the step whose tool ended the turn (round 8, H1b)
     info: dict = field(default_factory=dict)  # reply_info's arguments: the kind of reply and whether it used the material
     failed: bool = False  # a provider or network error ended it: not a Tutor prompt
     steps: int = 0
@@ -376,7 +377,7 @@ def _loop(system, messages, tools, execute, step, max_steps, outcome, offered) -
         if final:
             reply = execute(final, answer.text)
             if not isinstance(reply, Continue):
-                outcome.final, outcome.reply = final.name, reply
+                outcome.final, outcome.reply, outcome.step_text = final.name, reply, answer.text or ""
                 return outcome
             # It couldn't be done: every call of this step gets a result (the API needs one each), and the model goes on,
             # without that tool for the rest of the turn, so a failing action is never tried over and over (final round).
