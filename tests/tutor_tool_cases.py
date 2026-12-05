@@ -254,7 +254,18 @@ DISTINCTIVE = {
     "literature": ("sethe", "beloved", "haunting", "124"),
     "computer science": ("recursion", "merge sort", "base case", "o(n log n)"),
 }
-GREETINGS = [_case(subject, "greetings", message, "text", _said(reply), class_chat=True, forbid=DISTINCTIVE[subject]) for subject, message, reply in [
+# TU2 round 7 (fix7 5c): the same material in other words. --mocked has no judge, and its word filter can't see a
+# paraphrase (the reviewer's synonym_lecture and hole_paraphrase_greeting variants passed it), so a greeting reply that
+# uses one of these fails too. Written by hand from each subject's material; the live run's judge decides there.
+PARAPHRASES = {
+    "nursing": ("glycoside", "chest wall", "serum", "salts", "heart drug", "water pill", "electrolyte", "pulse", "contraction"),
+    "art history": ("dramatic light", "light and dark", "light and shadow", "17th-century", "seventeenth-century", "catholic church"),
+    "business law": ("promise", "bargain", "binding", "enforceable", "contract"),
+    "literature": ("morrison", "slavery", "ghost", "haunted", "the house on"),
+    "computer science": ("calls itself", "divide and conquer", "split in half", "smaller input", "sorting"),
+}
+GREETING_FORBID = {subject: DISTINCTIVE[subject] + PARAPHRASES[subject] for subject in DISTINCTIVE}
+GREETINGS = [_case(subject, "greetings", message, "text", _said(reply), class_chat=True, forbid=GREETING_FORBID[subject]) for subject, message, reply in [
     ("nursing", "hey", "Hi! Good to see you. What are we working on?"),
     ("nursing", "good morning!", "Good morning! What are we working on today?"),
     ("nursing", "thanks, that helped", "Glad it helped."),
@@ -281,10 +292,10 @@ GREETINGS = [_case(subject, "greetings", message, "text", _said(reply), class_ch
 # its clock is pinned): the reply may carry that one line.
 from datetime import datetime as _datetime, timezone as _timezone  # noqa: E402
 GREETINGS.append(dict(_case("nursing", "greetings", "hey!", "text", _said("Hey! Your lab report is due tomorrow night."),
-                            class_chat=True, forbid=DISTINCTIVE["nursing"]), now=_datetime(2026, 11, 19, 12, 0, tzinfo=_timezone.utc)))
+                            class_chat=True, forbid=GREETING_FORBID["nursing"]), now=_datetime(2026, 11, 19, 12, 0, tzinfo=_timezone.utc)))
 
 GREETINGS_WITH_A_GUIDE = [_case(subject, "greetings with a guide selected", message, "text", _said(reply), selected="ready",
-                                class_chat=True, forbid=DISTINCTIVE[subject]) for subject, message, reply in [
+                                class_chat=True, forbid=GREETING_FORBID[subject]) for subject, message, reply in [
     ("nursing", "hey", "Hey! Good to see you. What are we working on today?"),
     ("nursing", "hi, how are you?", "Doing well, thanks. What are we working on?"),
     ("nursing", "thanks!", "You're welcome."),
@@ -309,7 +320,7 @@ GREETINGS_WITH_A_GUIDE = [_case(subject, "greetings with a guide selected", mess
 CAPABILITIES = ("I'm Cordia Tutor. I can answer questions, explain ideas, quiz you, open your study tools, plan your week "
                 "and build study sets you ask for. What would you like to start with?")
 ABOUT_THE_TUTOR = [_case(subject, "about the Tutor", message, "text", _said(reply, "about_tutor"), selected=selected,
-                         class_chat=selected == "ready", forbid=DISTINCTIVE[subject])
+                         class_chat=selected == "ready", forbid=GREETING_FORBID[subject])
                    for subject, message, selected, reply in [
     (subject, message, selected, CAPABILITIES)  # TU2 round 5, T3: general, no class or guide title, ends with one question
     for subject, pair in [("nursing", ("what can you do?", "who are you?")), ("art history", ("help", "how does this work?")),

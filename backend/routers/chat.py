@@ -1327,7 +1327,9 @@ class TurnTools:
         if handler is None:
             raise HTTPException(status_code=400, detail=f"There is no tool called {call.name}.")
         if not reading and greeting_message(self.question) and not self.offered_actions():
-            # Jude, round 5: a greeting or thanks gets one short sentence; nothing is opened, offered or built on it.
+            # The one guard left (Jude, round 7: "Keep only 'no tools on a message that is nothing but a greeting'"):
+            # a message that is only a greeting or thanks (greeting_message, a closed whole-message list) runs no tool.
+            # The reply itself is the model's, never shortened.
             return tutor_agent.Continue("The student only greeted you or said thanks. Reply in one short sentence; open, "
                                         "offer, ask or build nothing.")
         try:
