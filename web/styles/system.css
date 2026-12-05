@@ -405,15 +405,16 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
 @media (hover: hover) { .c-toast-dismiss:hover { background: var(--lift-pane); color: var(--ink); } }
 /* The chip: the Undo, naming its item. It keeps its place at the slot's end; its label cross-fades to a newer item
    and it shows a ring until it can be pressed again (presses are ignored meanwhile: lib/toastHost.mjs). */
-.c-toast-host .c-toast-chip { grid-area: 1 / 2; padding: 0; max-width: min(280px, 48vw) !important; transition: box-shadow var(--toast-fade) var(--ease); }
+.c-toast-host .c-toast-chip { grid-area: 1 / 2; padding: 0; max-width: min(220px, 44vw) !important; transition: box-shadow var(--toast-fade) var(--ease); }
 .c-toast-undo {
   display: flex; align-items: center; min-height: 44px; max-width: 100%; padding: 0 16px; border: 0; border-radius: 22px;
   background: transparent; color: var(--olive-ink); font: inherit; text-align: left; cursor: pointer;
 }
 @media (hover: hover) { .c-toast-chip[data-ready] .c-toast-undo:hover { background: var(--lift-pane); } }
 .c-toast-undo[aria-disabled='true'] { cursor: default; }
-.c-toast-chip-labels { display: grid; min-width: 0; }
-.c-toast-chip-label { grid-area: 1 / 1; min-width: 0; overflow-wrap: anywhere; animation: c-toast-fade-in var(--toast-fade) var(--ease-out-toast) both; }
+.c-toast-chip-labels { display: grid; min-width: 0; overflow: hidden; }
+/* One line: a long name ends in an ellipsis on screen (the button's accessible name is the whole of it). */
+.c-toast-chip-label { grid-area: 1 / 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; animation: c-toast-fade-in var(--toast-fade) var(--ease-out-toast) both; }
 .c-toast-chip-label[data-leaving] { animation: c-toast-fade-out var(--toast-fade) var(--ease-exit) both; }
 .c-toast-host .c-toast-chip[data-replaced] { box-shadow: 0 0 0 2px var(--olive-ink), var(--shadow-float, var(--shadow)) !important; }
 @keyframes c-toast-fade-in { from { opacity: 0; } to { opacity: 1; } }

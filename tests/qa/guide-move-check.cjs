@@ -153,7 +153,8 @@ async function main() {
     await moveIt(page);
     await page.waitForSelector(HOST_UNDO, { timeout: 5000 });
     const text = await toastText(page);
-    expect(text === `${said}Undo`, `toast: ${text}`);
+    // One slot: the message, and beside it the chip naming its item.
+    expect(text === `${said} | Undo Supply chains`, `toast: ${text}`);
     expect(state.guides[0].folder_id === FILM && !state.sharedWith[SUPPLY], 'the move did not make it private');
     await page.click(HOST_UNDO);
     await page.waitForFunction(() => /Moved back\./.test([...document.querySelectorAll('.c-toast-host > .c-toast')].map(item => item.textContent).join(' ')), null, { timeout: 5000 });
@@ -233,15 +234,15 @@ async function main() {
   // The one Undo rule: Undo is never hidden while its window is open. A message stacks above it.
   const failDeletes = state => { state.failRoute = (method, p) => (method === 'DELETE' && p.startsWith('/guides/') ? { status: 500, json: { detail: 'boom' } } : undefined); };
   const undoVisible = page => page.evaluate(() => {
-    const button = [...document.querySelectorAll('.c-toast button')].find(element => /^Undo$/.test(element.textContent.trim()));
+    const button = document.querySelector('.c-toast-host [data-toast="undo"][data-ready] button');
     if (!button) return false;
     const box = button.getBoundingClientRect();
     const style = getComputedStyle(button);
     return box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && style.opacity !== '0' && box.bottom <= innerHeight && box.top >= 0
-      && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === button;
+      && button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
   });
 
-  await check('Undo rule (1): a failed delete, then a second delete 0.8s later: the second Undo shows at once, with the failure above it, and stays for 5s', async () => {
+  await check('Undo rule (1): a failed delete, then a second delete 0.8s later: the second Undo chip shows at once, beside the failure, and stays for 5s', async () => {
     const { context, page } = await session(browser, { setup: failDeletes });
     await openAt(page, '/library', 'Cell Biology Basics');
     await deleteFromMenu(page, 'Cell Biology Basics');
@@ -253,8 +254,9 @@ async function main() {
     await page.getByRole('button', { name: 'Undo' }).waitFor({ timeout: 500 });
     // Order is read once the failure has glided up and the Undo has risen in (mid-motion their drawn tops cross).
     await page.waitForFunction(() => [...document.querySelectorAll('.c-toast-host > .c-toast')].every(item => !item.getAnimations().some(animation => animation.playState === 'running')), null, { timeout: 4000 });
-    const order = await page.evaluate(() => [...document.querySelectorAll('.c-toast-host > .c-toast:not([data-leaving])')].map(element => ({ kind: element.dataset.toast, top: element.getBoundingClientRect().top })));
-    expect(order.length === 2 && order[0].kind === 'problem' && order[1].kind === 'undo' && order[0].top < order[1].top, `stack: ${JSON.stringify(order)}`);
+    const order = await page.evaluate(() => [...document.querySelectorAll('.c-toast-host > .c-toast:not([data-leaving])')].map(element => ({ kind: element.dataset.toast, top: element.getBoundingClientRect().top, left: element.getBoundingClientRect().left, right: element.getBoundingClientRect().right })));
+    // One slot: the failure keeps the message's place and the chip sits beside it, at the same top.
+    expect(order.length === 2 && order[0].kind === 'problem' && order[1].kind === 'undo' && order[0].right <= order[1].left && Math.abs(order[0].top - order[1].top) < 0.5, `slot: ${JSON.stringify(order)}`);
     // Sampled in the page every 200ms: the Undo comes up with the failure as it makes room (on screen at once, sliding
     // up from the stack's edge, never over the failure), so its button can be pressed within 1s of the delete; from
     // then on it is pressable at every sample for at least 5s (a sample taken while the test's own Delete menu was
@@ -274,7 +276,7 @@ async function main() {
     await context.close();
   });
 
-  await check('Undo rule (2): a plain message (a move) stacks above Undo and never replaces it', async () => {
+  await check('Undo rule (2): a plain message (a move) shows beside the Undo chip and never replaces it', async () => {
     const { context, page } = await session(browser);
     await openAt(page, '/library', 'Supply chains');
     await page.getByRole('button', { name: 'More for Cell Biology Basics' }).first().click();
@@ -288,7 +290,7 @@ async function main() {
 
   // Toasts at a phone width and a desktop width: stacked, in view, and clear of the composer and the tab bar.
   for (const [width, height] of [[390, 844], [1440, 900]]) {
-    await check(`stacked toasts fit at ${width}px: full width, in view, not over the tab bar or the composer`, async () => {
+    await check(`the slot fits at ${width}px: a failure and the chip side by side, in view, not over the tab bar or the composer`, async () => {
       const { context, page } = await session(browser, { width, height, setup: failDeletes });
       await openAt(page, '/library', 'Cell Biology Basics');
       await deleteFromMenu(page, 'Cell Biology Basics');
@@ -312,9 +314,9 @@ async function main() {
         if (info.bar) expect(toast.bottom <= info.bar.top + 0.5, `a toast covers the tab bar: ${JSON.stringify([toast, info.bar])}`);
         if (info.composer) expect(toast.bottom <= info.composer.top + 0.5 || toast.top >= info.composer.bottom - 0.5, `a toast covers the composer: ${JSON.stringify([toast, info.composer])}`);
       }
-      // The failure message is long: on a phone it uses the width it needs (it was 195px, half of what fits).
-      if (width === 390) expect(info.toasts[0].width > 300, `the phone message toast is only ${info.toasts[0].width}px wide`);
-      expect(info.toasts[0].bottom <= info.toasts[1].top + 0.5, 'the toasts overlap each other');
+      // The failure fills the room the chip leaves it (one slot: message left, chip at the end).
+      expect(info.toasts[0].right <= info.toasts[1].left + 0.5, 'the toasts overlap each other');
+      expect(info.toasts[1].left - info.toasts[0].right <= 8.5, `the failure leaves room unused: ${JSON.stringify(info.toasts)}`);
       expect(info.scrollW <= info.vw + 1, `the page scrolls sideways (${info.scrollW} > ${info.vw})`);
       await page.screenshot({ path: path.join(process.env.SHOTS || '/private/tmp/claude-501', `f3-toasts-${width}.png`) });
       await context.close();
@@ -322,24 +324,24 @@ async function main() {
   }
 
 
-  // Named Undo and the "became final" line (split round 2): a newer delete makes the waiting one final, and the
-  // line above the new Undo names it. Library at a desktop and a phone width.
+  // Named Undo (one slot, F3 2026-12-05): a newer delete makes the waiting one final silently (no "became final"
+  // line); the message and the chip name the newer one. Library at a desktop and a phone width.
   const CELL = 'a0000000-0000-4000-8000-000000000002';
   const NURSING = 'a0000000-0000-4000-8000-000000000003';
-  const stackKinds = page => page.evaluate(() => [...document.querySelectorAll('.c-toast-host > .c-toast:not([data-leaving])')].map(item => [item.dataset.toast, item.querySelector('span')?.textContent.trim()]));
+  const stackKinds = page => page.evaluate(() => [...document.querySelectorAll('.c-toast-host > .c-toast:not([data-leaving])')].map(item => [item.dataset.toast, item.querySelector('.c-toast-text, .c-toast-chip-label:not([data-leaving])')?.textContent.trim()]));
   async function stackIs(page, want, timeout = 5000) {
-    try { await page.waitForFunction(expected => JSON.stringify([...document.querySelectorAll('.c-toast-host > .c-toast:not([data-leaving])')].map(item => [item.dataset.toast, item.querySelector('span')?.textContent.trim()])) === expected, JSON.stringify(want), { timeout }); }
+    try { await page.waitForFunction(expected => JSON.stringify([...document.querySelectorAll('.c-toast-host > .c-toast:not([data-leaving])')].map(item => [item.dataset.toast, item.querySelector('.c-toast-text, .c-toast-chip-label:not([data-leaving])')?.textContent.trim()])) === expected, JSON.stringify(want), { timeout }); }
     catch { throw new Error(`stack ${JSON.stringify(await stackKinds(page))}, wanted ${JSON.stringify(want)}`); }
   }
   const titles = page => page.$$eval('.lib-row-title', items => items.map(item => item.textContent.trim()));
   for (const [width, height] of [[1440, 900], [390, 844]]) {
-    await check(`Library at ${width}px: two deletes: the first is named above as deleted (sent), the Undo names the second and brings back only it`, async () => {
+    await check(`Library at ${width}px: two deletes: the first becomes final silently (sent), the chip names the second and brings back only it`, async () => {
       const { context, page, state } = await session(browser, { width, height });
       await openAt(page, '/library', 'Cell Biology Basics');
       await deleteFromMenu(page, 'Cell Biology Basics');
-      await stackIs(page, [['undo', 'Cell Biology Basics deleted']]);
+      await stackIs(page, [['note', 'Cell Biology Basics deleted'], ['undo', 'Undo Cell Biology Basics']]);
       await deleteFromMenu(page, 'Nursing Pharmacology');
-      await stackIs(page, [['note', 'Cell Biology Basics deleted'], ['undo', 'Nursing Pharmacology deleted']]);
+      await stackIs(page, [['note', 'Nursing Pharmacology deleted'], ['undo', 'Undo Nursing Pharmacology']]);
       expect(state.calls.includes(`DELETE /guides/${CELL}`), 'the first delete was not sent');
       await page.waitForTimeout(500);
       await page.screenshot({ path: path.join(process.env.SHOTS || '/private/tmp/claude-501', `lib-two-deletes-${width}.png`) });
@@ -351,13 +353,13 @@ async function main() {
       await context.close();
     });
 
-    await check(`Library at ${width}px: three deletes fast: the line names both that became final; Undo brings back only the last`, async () => {
+    await check(`Library at ${width}px: three deletes fast: the first two become final, the chip names the last and brings back only it`, async () => {
       const { context, page, state } = await session(browser, { width, height });
       await openAt(page, '/library', 'Cell Biology Basics');
       await deleteFromMenu(page, 'Cell Biology Basics');
       await deleteFromMenu(page, 'Nursing Pharmacology');
       await deleteFromMenu(page, 'Supply chains');
-      await stackIs(page, [['note', 'Cell Biology Basics and Nursing Pharmacology deleted'], ['undo', 'Supply chains deleted']]);
+      await stackIs(page, [['note', 'Supply chains deleted'], ['undo', 'Undo Supply chains']]);
       await page.getByRole('button', { name: 'Undo' }).click();
       await page.waitForSelector('text=Supply chains');
       const shown = await titles(page);
@@ -366,14 +368,14 @@ async function main() {
       await context.close();
     });
 
-    await check(`Library at ${width}px: a failed delete then a delete: the failure (nothing became final) above the second's named Undo`, async () => {
+    await check(`Library at ${width}px: a failed delete then a delete: the failure keeps its place, the second's named chip beside it`, async () => {
       const { context, page } = await session(browser, { width, height, setup: state => { state.failRoute = (method, p) => (method === 'DELETE' && p === `/guides/${CELL}` ? { status: 500, json: { detail: 'boom' } } : undefined); } });
       await openAt(page, '/library', 'Cell Biology Basics');
       await deleteFromMenu(page, 'Cell Biology Basics');
       await page.locator(".c-toast").getByText("That guide wasn't deleted: Classroom ran into a problem. Try again.").waitFor({ timeout: 10000 });
       await settled(page);
       await deleteFromMenu(page, 'Nursing Pharmacology');
-      await stackIs(page, [['problem', "That guide wasn't deleted: Classroom ran into a problem. Try again."], ['undo', 'Nursing Pharmacology deleted']]);
+      await stackIs(page, [['problem', "That guide wasn't deleted: Classroom ran into a problem. Try again."], ['undo', 'Undo Nursing Pharmacology']]);
       await page.getByRole('button', { name: 'Undo' }).click();
       await page.waitForSelector('text=Nursing Pharmacology');
       expect((await titles(page)).includes('Cell Biology Basics'), 'the guide whose delete failed is missing');
@@ -381,16 +383,9 @@ async function main() {
     });
   }
 
-  // Final round: a failure, the "became final" line and the Undo show together, at 1440 and 390, and fit.
+  // A failure and the Undo chip together, at 1440 and 390, and they fit (one slot).
   const MOVE_FAILED = "That guide wasn't moved: Classroom ran into a problem. Try again.";
   const failMoves = state => { state.failRoute = (method, p) => (method === 'PATCH' && /\/move$/.test(p) ? { status: 503, json: { detail: 'upstream connect error' } } : undefined); };
-  function shownFor(samples, text) {
-    const first = samples.findIndex(sample => sample.lines.some(([, line]) => line === text));
-    if (first < 0) return 0;
-    let last = first;
-    while (last + 1 < samples.length && samples[last + 1].lines.some(([, line]) => line === text)) last += 1;
-    return samples[last].at - samples[first].at;
-  }
   async function fits(page, width) {
     // Measured once every toast's rise has ended (a toast mid-rise sits 12px low).
     await page.waitForFunction(() => [...document.querySelectorAll('.c-toast-host > .c-toast:not([data-leaving])')].every(item => !item.getAnimations().some(animation => animation.playState === 'running')), null, { timeout: 3000 });
@@ -405,21 +400,21 @@ async function main() {
       expect(toast.left >= 0 && toast.right <= info.vw && toast.top >= 0, `a toast is out of view: ${JSON.stringify(toast)}`);
       if (info.bar) expect(toast.bottom <= info.bar.top + 0.5, `a toast covers the tab bar: ${JSON.stringify([toast, info.bar])}`);
       if (info.composer) expect(toast.bottom <= info.composer.top + 0.5 || toast.top >= info.composer.bottom - 0.5, `a toast covers the composer: ${JSON.stringify([toast, info.composer])}`);
-      if (index) expect(info.toasts[index - 1].bottom <= toast.top + 0.5, 'the toasts overlap each other');
+      for (const other of info.toasts.slice(0, index)) expect(other.right <= toast.left + 0.5 || toast.right <= other.left + 0.5 || other.bottom <= toast.top + 0.5 || toast.bottom <= other.top + 0.5, 'the toasts overlap each other');
     }
     expect(info.scrollW <= info.vw + 1, `the page scrolls sideways at ${width}px (${info.scrollW} > ${info.vw})`);
   }
   for (const [width, height] of [[1440, 900], [390, 844]]) {
-    await check(`Library at ${width}px: delete A, delete B, a move fails: failure, "A deleted" and B's Undo together; the line stays 3.5s+; Undo live all along, restores only B; it fits`, async () => {
+    await check(`Library at ${width}px: delete A, delete B, a move fails: the failure and B's chip together; Undo live all along, restores only B; it fits`, async () => {
       const { context, page, state } = await session(browser, { width, height, setup: failMoves });
       await openAt(page, '/library', 'Cell Biology Basics');
       await deleteFromMenu(page, 'Cell Biology Basics');
-      await stackIs(page, [['undo', 'Cell Biology Basics deleted']]);
+      await stackIs(page, [['note', 'Cell Biology Basics deleted'], ['undo', 'Undo Cell Biology Basics']]);
       await startRecorder(page);
       await deleteFromMenu(page, 'Nursing Pharmacology');
       const deletedAt = Date.now(); // B's Undo window (6s) starts here
       await moveFromMenu(page, 'Supply chains', 'FILM 201');
-      await stackIs(page, [['problem', MOVE_FAILED], ['note', 'Cell Biology Basics deleted'], ['undo', 'Nursing Pharmacology deleted']]);
+      await stackIs(page, [['problem', MOVE_FAILED], ['undo', 'Undo Nursing Pharmacology']]);
       await fits(page, width);
       await page.screenshot({ path: path.join(process.env.SHOTS || '/private/tmp/claude-501', `lib-three-lines-${width}.png`) });
       // Sample to 5.2s after B's delete, then press Undo inside its window.
@@ -429,7 +424,6 @@ async function main() {
       // A menu the test opened (the move's ⋯) can sit over the toasts on a phone: that is the student's own menu, not
       // the stack hiding Undo. Every sample without an open menu must show Undo.
       expect(samples.every(sample => sample.undo || sample.menu), 'Undo was hidden: ' + brief);
-      expect(shownFor(samples, 'Cell Biology Basics deleted') >= 3500, `the line showed ${shownFor(samples, 'Cell Biology Basics deleted')}ms: ` + brief);
       await page.getByRole('button', { name: 'Undo' }).click();
       await page.waitForSelector('text=Nursing Pharmacology');
       expect(!(await titles(page)).includes('Cell Biology Basics'), 'A came back');
@@ -437,7 +431,7 @@ async function main() {
       await context.close();
     });
 
-    await check(`Library at ${width}px: a move fails, then two deletes: failure, "A deleted" and B's Undo together, and it fits`, async () => {
+    await check(`Library at ${width}px: a move fails, then two deletes: the failure stays, B's chip beside it, and it fits`, async () => {
       const { context, page } = await session(browser, { width, height, setup: failMoves });
       await openAt(page, '/library', 'Cell Biology Basics');
       await startRecorder(page);
@@ -445,13 +439,9 @@ async function main() {
       await stackIs(page, [['problem', MOVE_FAILED]]);
       await deleteFromMenu(page, 'Cell Biology Basics');
       await deleteFromMenu(page, 'Nursing Pharmacology');
-      await page.waitForFunction(() => window.__stackLog.some(sample => sample.lines.some(([kind, text]) => kind === 'note' && text === 'Cell Biology Basics deleted')), null, { timeout: 5000 });
-      const samples = await stopRecorder(page);
-      const failedAt = samples.find(sample => sample.lines.some(([kind]) => kind === 'problem')).at;
-      const lineFrom = samples.find(sample => sample.lines.some(([kind, text]) => kind === 'note' && text === 'Cell Biology Basics deleted'));
-      // The failure shows 6s. If the line came while it was still up, all three show at once, in this order.
-      if (lineFrom.at - failedAt < 5600) expect(JSON.stringify(lineFrom.lines) === JSON.stringify([['problem', MOVE_FAILED], ['note', 'Cell Biology Basics deleted'], ['undo', 'Nursing Pharmacology deleted']]), 'when the line came: ' + JSON.stringify(lineFrom));
-      if ((await stackKinds(page)).length === 3) await fits(page, width);
+      await stackIs(page, [['problem', MOVE_FAILED], ['undo', 'Undo Nursing Pharmacology']]);
+      await stopRecorder(page);
+      await fits(page, width);
       await page.getByRole('button', { name: 'Undo' }).click();
       await page.waitForSelector('text=Nursing Pharmacology');
       expect(!(await titles(page)).includes('Cell Biology Basics'), 'A came back');

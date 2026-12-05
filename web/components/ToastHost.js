@@ -165,7 +165,7 @@ export default function ToastHost() {
             data-leaving={chipLeaving || undefined} inert={chipLeaving || undefined} aria-hidden={chipLeaving || undefined}
             {...(chipLeaving ? {} : holdProps)}>
             <button type="button" className="c-toast-undo" data-agent-target="toast.undo" aria-disabled={!ready || undefined}
-              aria-label={undo ? undo.label : chip.label} onClick={() => undo && press(undo.id)}
+              aria-label={undo ? undo.label : chip.label} title={undo ? undo.label : chip.label} onClick={() => undo && press(undo.id)}
               aria-keyshortcuts={undo?.shortcut ? 'Control+Z Meta+Z' : undefined}>
               <span className="c-toast-chip-labels" aria-hidden="true">
                 {labels.map(item => (
