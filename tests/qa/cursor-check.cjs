@@ -733,6 +733,25 @@ async function main() {
       return { lightest: hi.slice(1), darkest: lo.slice(1) };
     }, shot);
   }
+  // The pill-sized window of the backdrop (app hidden) with the most change in brightness: where glass is hardest to read.
+  async function busiestSpot(page) {
+    const shot = (await page.screenshot({ scale: 'css' })).toString('base64');
+    return page.evaluate(async b64 => {
+      const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0);
+      const d = x.getImageData(0, 0, c.width, c.height).data;
+      const L = (px, py) => { const i = (py * c.width + px) * 4; return 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; };
+      let best = { x: 600, y: 300, v: -1 };
+      for (let y = 40; y < c.height - 100; y += 20) for (let x = 40; x < c.width - 260; x += 20) {
+        let s = 0, s2 = 0, n = 0;
+        for (let yy = y; yy < y + 40; yy += 4) for (let xx = x; xx < x + 180; xx += 4) { const l = L(xx, yy); s += l; s2 += l * l; n += 1; }
+        const v = s2 / n - (s / n) ** 2;
+        if (v > best.v) best = { x, y, v };
+      }
+      return { x: best.x, y: best.y };
+    }, shot);
+  }
   // Caption contrast: the glass tint composited over the backdrop's lightest and darkest pixel, with the top light at
   // the glyphs' top edge; the worst of the two. White and black are reported too, as the worst any app content could be.
   function measureGlass(extremes) {
@@ -923,13 +942,32 @@ async function main() {
         const grab = async (label, clip) => tiles.push({ label, data: (await page.screenshot({ clip })).toString('base64') });
         try {
           await open(page, '/library');
+          // Over a text row of the app (Library's "Biology 101"), at rest and gliding.
+          const row = await page.evaluate(() => { const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); const range = document.createRange(); for (let n = walker.nextNode(); n; n = walker.nextNode()) { if (!/Biology 101/.test(n.textContent)) continue; range.selectNodeContents(n); const r = range.getBoundingClientRect(); if (r.width > 0 && r.top > 0 && r.top < innerHeight) return { x: r.x + 4, y: r.y - 14 }; } return { x: 400, y: 300 }; });
+          await page.evaluate(b => window.cordiaCursor.pose({ x: b.x, y: b.y, caption: 'Opening Biology 101' }), row);
+          await page.waitForTimeout(400);
+          await grab('Over a text row, at rest: the row\'s text shows through the pill around the letters', { x: Math.max(0, row.x - 15), y: Math.max(0, row.y - 15), width: 230, height: 70 });
+          await page.evaluate(b => window.cordiaCursor.pose({ x: b.x, y: b.y, caption: 'Opening Biology 101' }), row);
+          await page.evaluate(() => document.querySelector('.agent-cursor-layer').setAttribute('data-moving', ''));
+          await page.waitForTimeout(300);
+          await grab('Over a text row, gliding (lighter blur)', { x: Math.max(0, row.x - 15), y: Math.max(0, row.y - 15), width: 230, height: 70 });
+          await page.evaluate(() => document.querySelector('.agent-cursor-layer').removeAttribute('data-moving'));
           // Only the backdrop and the cursor: the app is hidden so the glass is judged over the photo itself.
           await page.addStyleTag({ content: 'body * { visibility: hidden; } .agent-cursor-layer, .agent-cursor-layer * { visibility: visible; }' });
           const extremes = await backdropExtremes(page);
-          await page.evaluate(() => window.cordiaCursor.pose({ x: 600, y: 300, caption: 'Opening Learn' }));
+          // The busiest part of the photo (the most change in brightness in a pill-sized window).
+          const busy = await busiestSpot(page);
+          await page.evaluate(b => window.cordiaCursor.pose({ x: b.x, y: b.y, caption: 'Opening Learn' }), busy);
           await page.waitForTimeout(400);
           const m = await page.evaluate(measureGlass, extremes);
-          await grab(`At rest: full glass (${m.resting.blur}); caption ${m.resting.overBackdrop}:1 worst over the backdrop`, { x: 585, y: 285, width: 190, height: 70 });
+          await grab(`Over the busiest part of the photo, at rest (${m.resting.blur})`, { x: busy.x - 15, y: busy.y - 15, width: 190, height: 70 });
+          await page.evaluate(() => document.querySelector('.agent-cursor-layer').setAttribute('data-moving', ''));
+          await page.waitForTimeout(300);
+          await grab(`Over the busiest part of the photo, gliding (${m.gliding.blur})`, { x: busy.x - 15, y: busy.y - 15, width: 190, height: 70 });
+          await page.evaluate(() => document.querySelector('.agent-cursor-layer').removeAttribute('data-moving'));
+          await page.evaluate(() => window.cordiaCursor.pose({ x: 600, y: 300, caption: 'Opening Learn' }));
+          await page.waitForTimeout(400);
+          await grab(`At rest over the photo: full glass (${m.resting.blur})`, { x: 585, y: 285, width: 190, height: 70 });
           // Gliding: lighter blur, the streak behind the tip (captured mid-move).
           // Mid-glide, held still for the 3x screenshot: animation frames are held (not run) while it is taken, then
           // released, so the frame shows the glide exactly where it was (the streak, the lighter glass).
