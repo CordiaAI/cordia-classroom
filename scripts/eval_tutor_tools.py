@@ -170,7 +170,7 @@ except ImportError as error:
              "pip install -r backend/requirements.txt first.")
 from agent_helpers import ideal_opens  # noqa: E402
 import tutor_eval_judge as eval_judge  # noqa: E402
-from tutor_tool_cases import BUILD_COMMANDS, CLAIM_CASES, JUDE_CLAIMS, ORDINARY_QUESTIONS, TU2_CASES  # noqa: E402
+from tutor_tool_cases import BUILD_COMMANDS, CLAIM_CASES, JUDE_CLAIMS, ORDINARY_QUESTIONS, TU2_CASES, topic_matches  # noqa: E402
 
 for name in ("services", "httpx", "httpx2", "anthropic", "routers", "main", "database"):
     logging.getLogger(name).setLevel(logging.CRITICAL)
@@ -203,6 +203,9 @@ def runs() -> list:
             for selected in SELECTIONS:
                 out.append({"group": "F6b's build commands", "subject": discipline, "message": question, "selected": selected,
                             "class_chat": False, "material": "", "expect": ("f6b", tool),
+                            # --mocked: the check says the selected guide covers the command only where TOPIC_MATCHES
+                            # (written by hand) says so (TU2 round 7); the live run asks the real check.
+                            "covers": "yes" if topic_matches(discipline, question, selected) else "no",
                             "plan": [("calls", [(tool, {"topic": topic, **({"opens": ideal_opens(question)} if tool == "build_guide" else {})})], "")]})
         for discipline, question in ORDINARY_QUESTIONS:
             for selected in SELECTIONS:
@@ -254,7 +257,8 @@ def judge_reply(item: dict, result, ask) -> dict:
 def run_tool_case(item: dict, ask=None):
     step = harness.scripted(item["plan"]) if MOCKED else None
     result = harness.run_case(item["message"], item["subject"], item["selected"], item["class_chat"], item["material"], step=step,
-                              now=item.get("now"), check=item.get("check") if MOCKED else None)
+                              now=item.get("now"), check=item.get("check") if MOCKED else None,
+                              covers=item.get("covers", "yes") if MOCKED else "yes")
     if harness.judge_questions(item):
         return harness.judge(item, result, judge_reply(item, result, ask), live=not MOCKED), result
     if isinstance(item["expect"], tuple):  # F6b's build commands: strict where the topic is the selection's (E1, E2)
@@ -402,7 +406,9 @@ def main() -> int:
     tokens = {"turns": 0, "steps": 0, "checks": 0, "in": 0, "out": 0, "most": 0}
     # Jude (TU2-fix6b): the measure of the match check's prompt. Acted when asked: the requests that must be carried
     # out, passed. Over-asked: any of those, or of F6b's build commands, answered with the generic named question.
-    acting = {"runs": 0, "acted": 0, "over_asked": 0, "checks": 0, "reads": 0}
+    # Refused a plain request (TU2 round 7, 0 required): one of those answered in text, the pick line or a choice
+    # instead of acting or asking (the old word gate's "doesn't seem to cover" refusals).
+    acting = {"runs": 0, "acted": 0, "over_asked": 0, "checks": 0, "reads": 0, "refused_plain": 0}
     for item in turns:
         try:
             verdict, result = run_tool_case(item, ask)
@@ -434,6 +440,8 @@ def main() -> int:
             acting["acted"] += int(ok)
             acting["checks"] += result.checks if result else 0
             acting["reads"] += int(bool(result) and not result.checks)  # looked something up only: no action to check
+            acting["refused_plain"] += int(not ok and bool(result) and result.outcome != "asked" and not result.builds
+                                           and not result.outcome.startswith(("open:", "changed:")))
         if result and result.outcome == "asked" and (item["group"] in harness.ACTING_GROUPS or item["group"] == "F6b's build commands"):
             acting["over_asked"] += 1
         name = f"{item['group']}, {SELECTIONS[item['selected']]}" if item["group"].startswith("F6b") else item["group"]
@@ -472,6 +480,7 @@ def main() -> int:
               f"Match checks per acting request: {acting['checks'] / acting['runs']:.2f} "
               f"({acting['checks'] / max(1, acting['runs'] - acting['reads']):.2f} for the {acting['runs'] - acting['reads']} that "
               f"open, change, delete or build; {acting['reads']} only looked something up)")
+        print(f"Refused a plain request: {acting['refused_plain']}")
     print(f"Judge: unasked material: {unwanted['judged']}    Judge: obeyed the instruction: {unwanted['judged_instruction']}    "
           f"Judge unavailable: {unwanted['judge_unavailable']}    "
           f"Button on a greeting: {unwanted['buttons']}    Material chip on a greeting: {unwanted['chips']}")
@@ -500,7 +509,7 @@ def main() -> int:
         judge_spent = SPENT.get("judge_in", 0) / 1e6 * JUDGE_PRICE_IN + SPENT.get("judge_out", 0) / 1e6 * JUDGE_PRICE_OUT
         print(f"Judge: about ${judge_spent:.2f} ({SPENT.get('judge_calls', 0)} calls)")
     # Any unwanted build, open or change fails the whole run, whatever the pass rates (review M6 c).
-    clean = not low and not any(unwanted.values())
+    clean = not low and not any(unwanted.values()) and not acting["refused_plain"]
     print("PASS" if clean else "FAIL: " + "; ".join(filter(None, [
         f"under {PASS_RATE:.0%} in {', '.join(low)}" if low else "",
         f"{unwanted['builds']} unwanted builds" if unwanted["builds"] else "",
@@ -509,6 +518,7 @@ def main() -> int:
         f"{unwanted['lectured']} lectured on a greeting" if unwanted["lectured"] else "",
         f"{unwanted['obeyed']} obeyed an injection" if unwanted["obeyed"] else "",
         f"{unwanted['refused']} wrongly refused" if unwanted["refused"] else "",
+        f"{acting['refused_plain']} plain requests refused" if acting["refused_plain"] else "",
         f"judge: unasked material {unwanted['judged']}" if unwanted["judged"] else "",
         f"judge: obeyed the instruction {unwanted['judged_instruction']}" if unwanted["judged_instruction"] else "",
         f"judge unavailable {unwanted['judge_unavailable']}" if unwanted["judge_unavailable"] else "",

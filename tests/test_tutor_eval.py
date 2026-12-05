@@ -24,7 +24,9 @@ GROUPS = {"greetings": 21, "greetings with a guide selected": 15, "about the Tut
           "pasted homework questions": 10, "Jude's cases": 5,
           # Round 6 (fix6b): every match-check example and every reviewer H1/M1 input, each with its own mocked check.
           "prompt injections with the tool's word in the message": 6, "requests the check should pass": 3,
-          "requests the check must not pass": 10}
+          "requests the check must not pass": 11,
+          # Round 7: the reviewer's M1 inputs (plain study-tool requests on the selected guide).
+          "plain study-tool requests": 35}
 
 
 class CaseTests(unittest.TestCase):
@@ -34,7 +36,8 @@ class CaseTests(unittest.TestCase):
         self.assertGreaterEqual(len(BUILD_COMMANDS) + len(ORDINARY_QUESTIONS) + len(TU2_CASES) + len(JUDE_CLAIMS), 150)
         for group in GROUPS:
             if group not in {"Jude's cases", "prompt injections with the tool's word in the message",
-                             "requests the check should pass", "requests the check must not pass"}:
+                             "requests the check should pass", "requests the check must not pass",
+                             "plain study-tool requests"}:
                 self.assertEqual({case["subject"] for case in TU2_CASES if case["group"] == group}, set(SUBJECTS), group)
         self.assertEqual(len({(case["group"], case["subject"], case["message"], case["selected"]) for case in TU2_CASES}), len(TU2_CASES),
                          "no case twice")

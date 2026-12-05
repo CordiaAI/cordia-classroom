@@ -1310,15 +1310,14 @@ def _cased(claim: str) -> bool:
 # eighty-nine"); "one" doesn't (it is mostly a pronoun).
 NUMBER_WORDS = re.compile(r"\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|"
                           r"seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|"
-                          r"thousand|million|billion|trillion|dozen|half|quarter|percent|first|second|third|fourth|fifth|"
-                          r"tenth|hundredth|thousandth)\b", re.IGNORECASE)
+                          r"thousand|million|billion|trillion|dozen)\b", re.IGNORECASE)
+# Review 6, M3: ordinals and fractions ("the second step", "a quarter of an hour") are ordinary words, not numbers.
 # "X said/wrote/argued that ...": an attributed quote, quotation marks or not.
 ATTRIBUTION = re.compile(r"\b(said|wrote|written by|argued|claimed|stated|declared|put it|famously|according to|quoted|"
                          r"in the words of)\b", re.IGNORECASE)  # past forms: "a metaphor says ..." is no attribution
-# A capital that starts a sentence, line or bullet is the language's, not a name's. A word written that way still
-# counts when it is a name; these show it isn't: a common ending, or a common noun of the kind the check over-flags.
-_COMMON_ENDING = re.compile(r"(ing|ed|tion|sion|ness|ment|ity|ance|ence|ism|ous|ive|ful|less|able|ible|ly|ies|ache|ea|"
-                            r"emia|itis|osis|algia|cardia)$", re.IGNORECASE)
+# A capital that starts a sentence, line or bullet is the language's, not a name's, but ONLY for a word in this list of
+# known common words (review 6, M3: an ending like -ence, -ly or -ism never decides it: "Florence", "Italy",
+# "Impressionism" and "- Rembrandt" are names).
 COMMON_STARTS = frozenset("""
 pain fever rash cough chills fatigue weakness dizziness headache headaches nausea vomiting diarrhea constipation swelling
 bleeding bruising itching numbness tingling confusion seizures tremor tremors shock thirst hunger sweating palpitations
@@ -1327,6 +1326,9 @@ water light heat energy time money power force mass gravity matter cells cell pl
 memory love death life war peace music art poetry metaphor simile irony theme tone mood plot setting character
 contracts contract consideration negligence offer acceptance damages duty breach liability law courts court
 recursion loops arrays lists trees graphs sorting search functions objects classes variables
+blurred yellow red blue green dark low high slow fast weight chest stomach shortness loss calling call report tell
+watch check ask use make take give keep try remember note notice look see think start stop avoid usually often always
+never sometimes first then next finally also however because since while when after before during although so yes
 """.split())
 _START = re.compile(r"(^|[\n\r]|[.!?][\"')\]]*\s|^\s*(?:[-*•+]|\d+[.)])\s|[\n\r]\s*(?:[-*•+]|\d+[.)])\s)\s*$")
 
@@ -1350,15 +1352,13 @@ def _starts_only(word: str, answer: str) -> tuple:
 
 def _named(word: str, first: bool, answer: str) -> bool:
     """A capitalised word of a claim that is a name: anywhere but first in the claim, or first but written with its
-    capital mid-sentence in the answer, or opening a sentence (not a line or bullet) and not a common word."""
+    capital mid-sentence in the answer, or opening a sentence, line or list item and not a known common word."""
     if not first:
         return True
-    starts, lines = _starts_only(word, answer)
+    starts, _line = _starts_only(word, answer)
     if not starts:
         return True
-    if lines:
-        return False
-    return not (word.casefold() in COMMON_STARTS or _COMMON_ENDING.search(word))
+    return word.casefold() not in COMMON_STARTS
 
 
 def _specific(claim: str, answer: str) -> bool:
