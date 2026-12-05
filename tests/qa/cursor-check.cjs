@@ -923,7 +923,7 @@ async function main() {
             if (SHOTS) tiles.push({ accent, data: (await page.screenshot({ clip: { x: 590, y: 250, width: 260, height: 110 } })).toString('base64'), measured });
           }
         } finally { await context.close(); }
-        if (SHOTS) await sheet(browser, `sheet-accents-${theme}.png`, `Cordia's cursor, every accent, ${theme}`, tiles.map(t => ({ label: `${t.accent} · caption at rest ${t.measured.resting.overBackdrop}:1, gliding ${t.measured.gliding.overBackdrop}:1 · edge ${t.measured.edge}:1`, data: t.data })), 5, theme);
+        if (SHOTS) await sheet(browser, `sheet-accents-${theme}.png`, `Cordia's cursor, every accent, ${theme}`, tiles.map(t => ({ label: `${t.accent} · caption ${numbers.pixelContrast?.[theme + ':' + t.accent]?.worst ?? '?'}:1 worst on its glyphs (pixels) · the bare tint (see-through) ${t.measured.resting.overBackdrop}:1 · edge ${t.measured.edge}:1`, data: t.data })), 5, theme);
       }
       // The caption's 4.5:1 is read off the pixels (the check above, with the text-side halo); this model of the tint
       // alone is kept as the see-through figure. The pill's edge still holds 3:1 against the page.
@@ -982,7 +982,7 @@ async function main() {
           await page.waitForTimeout(60);
           const at = await page.evaluate(() => { const r = document.querySelector('.agent-cursor-pointer').getBoundingClientRect(); return { x: r.x, y: r.y, moving: document.querySelector('.agent-cursor-layer').hasAttribute('data-moving') }; });
           expect(at.moving, 'not mid-glide');
-          await grab(`Gliding: lighter glass (${m.gliding.blur}); caption ${m.gliding.overBackdrop}:1; the streak`, { x: Math.max(0, at.x - 170), y: Math.max(0, at.y - 80), width: 470, height: 170 });
+          await grab(`Gliding: lighter glass (${m.gliding.blur}); the streak; caption on its glyphs ${numbers.pixelContrast?.[theme + ':olive']?.worst ?? '?'}:1 worst (pixels); the pads ${m.gliding.overBackdrop}:1 (see-through)`, { x: Math.max(0, at.x - 170), y: Math.max(0, at.y - 80), width: 470, height: 170 });
           await page.evaluate(() => { window.__freeze = false; const held = window.__held; window.__held = []; held.forEach(cb => requestAnimationFrame(cb)); });
           await moving;
           await page.evaluate(() => window.cordiaCursor.pose({ x: 600, y: 500, caption: 'Your turn: press Allow', waiting: true }));
