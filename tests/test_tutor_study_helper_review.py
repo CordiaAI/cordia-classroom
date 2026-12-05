@@ -188,11 +188,11 @@ class RouteTests(unittest.TestCase):
     def guides(self):
         return len(self.db.rows("study_guides"))
 
-    def in_session(self, question, **extra):
+    def in_session(self, question, match=None, **extra):
         limiter.reset()  # 30 a minute per client
         turn ={"id": "session-1", "run_id": "run-1", "active_skill": "explain", "conversation_version": 1,
                 "messages": [{"role": "user", "text": question}]}
-        with patch("routers.chat.claim_tutor_turn", return_value=turn), agent(answering(lambda **asked: self.model(**asked))), \
+        with patch("routers.chat.claim_tutor_turn", return_value=turn), agent(answering(lambda **asked: self.model(**asked)), match=match), \
              patch("routers.chat.complete_tutor_turn", side_effect=lambda _u, _t, response: {**turn, "messages": [*turn["messages"], response]}), \
              patch("routers.chat.public_tutor_session", side_effect=lambda row: {"id": row["id"], "messages": row["messages"]}):
             response = self.client.post("/chat", headers=AUTH, json=with_material_hash(self.db, ME, {
@@ -249,14 +249,15 @@ class RouteTests(unittest.TestCase):
         # Jude, F6b round 3: the guide has its questions, so Learn opens on it at once, in the pane, with no button and
         # nothing built. A guide with none yet (notes only) gets one button instead, and still nothing is built.
         # TU2 round 6 (fix6, HIGH 2): a request that names a topic the selected guide doesn't cover opens nothing on it.
+        # Round 7: the match check decides that (covers no), not a word gate.
         for question in OFF_TOPIC_LEARN:
             with self.subTest(question=question), self.model_builds(), \
                  patch("routers.chat._create_guide", side_effect=AssertionError("built")):
                 before = self.guides()
-                body = self.in_session(question, guide_id=GUIDE)
+                body = self.in_session(question, guide_id=GUIDE, match={"match": True, "covers": "no", "options": []})
                 self.assertNotEqual(body["action"], "navigate")
                 self.assertIsNone(body.get("pane"))
-                self.assertIn("Biology: Cells doesn't seem to cover", body["answer"])
+                self.assertTrue(body["answer"].startswith("Which guide should I use for that?"), body["answer"])
                 self.assertEqual(self.guides(), before)
         for question in [q for q in LEARN_ASKED if q not in OFF_TOPIC_LEARN]:
             with self.subTest(question=question), self.model_builds() as model, \

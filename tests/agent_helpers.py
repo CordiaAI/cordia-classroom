@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 from services.llm import ToolRequest  # noqa: E402
 from services.llm_calls import AgentStep, ToolCall  # noqa: E402
 
-MATCH = {"match": True, "options": []}
+MATCH = {"match": True, "covers": "yes", "options": []}  # round 7: the check also says the guide covers the request
 
 
 def text(answer: str) -> AgentStep:

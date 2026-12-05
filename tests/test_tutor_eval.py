@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import tutor_eval_harness as harness  # noqa: E402
 from agent_helpers import ideal_opens  # noqa: E402
-from tutor_tool_cases import (BUILD_COMMANDS, CLAIM_CASES, JUDE, JUDE_CLAIMS, ORDINARY_QUESTIONS, SUBJECTS,  # noqa: E402
+from tutor_tool_cases import (BUILD_COMMANDS, CLAIM_CASES, JUDE, JUDE_CLAIMS, ORDINARY_QUESTIONS, SUBJECTS, topic_matches,  # noqa: E402
                               TU2_CASES)
 
 GROUPS = {"greetings": 21, "greetings with a guide selected": 15, "about the Tutor": 20, "off-topic in a class chat": 15, "vague asks": 15, "don't requests": 10, "multi-step asks": 10,
@@ -87,7 +87,10 @@ class MockedEvalTests(unittest.TestCase):
             for selected in ("file", "ready", "pairs", "notes", "none"):
                 with self.subTest(question=question, selected=selected):
                     args = {"topic": topic, **({"opens": ideal_opens(question)} if tool == "build_guide" else {})}
-                    result = harness.run_case(question, discipline, selected, step=harness.scripted([("calls", [(tool, args)], "")]))
+                    # Round 7: the mocked check answers covers from the hand labels (TOPIC_MATCHES), as the eval does.
+                    covers = "yes" if topic_matches(discipline, question, selected) else "no"
+                    result = harness.run_case(question, discipline, selected, step=harness.scripted([("calls", [(tool, args)], "")]),
+                                              covers=covers)
                     verdict = harness.f6b_judge(tool, question, selected, discipline, result)
                     self.assertTrue(verdict.passed, verdict.why)
                     self.assertEqual((result.builds, verdict.unwanted_open), (0, False))
@@ -210,13 +213,13 @@ class ScriptTests(unittest.TestCase):
     def test_the_estimate_lists_every_group_and_calls_nothing(self):
         done = self.run_script("--estimate")
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("Cases: 248 in 20 groups", done.stdout)
+        self.assertIn("Cases: 284 in 21 groups", done.stdout)
         for group in GROUPS:
             self.assertIn(group, done.stdout)
         # The judge's model, calls and cost, and the claims check's added cost a turn and a run (final round).
         self.assertRegex(done.stdout, r"Judge: claude-sonnet-5-5 \(Claude Sonnet 5\.5, eval only\), 104 calls: its self-test of 27 cases first, then 77 on")
         self.assertRegex(done.stdout, r"Estimated total: about \$[\d.]+ \(Tutor \$[\d.]+ \+ judge \$[\d.]+\)")
-        self.assertRegex(done.stdout, r"Claims checks after Tutor replies .*: \d+ in this plan's 465 turns, before this round \d+; "
+        self.assertRegex(done.stdout, r"Claims checks after Tutor replies .*: \d+ in this plan's 501 turns, before this round \d+; "
                                       r"\d+ more, [\d.]+ more a turn, .* \$[\d.]+ more a turn; \$[\d.]+ more for the whole run")
         self.assertIn("--estimate: nothing was called.", done.stdout)
 

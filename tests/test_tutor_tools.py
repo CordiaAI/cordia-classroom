@@ -121,10 +121,10 @@ class RouteTests(unittest.TestCase):
     def guides(self):
         return len(self.db.rows("study_guides"))
 
-    def post(self, question, model, status=200, **extra):
+    def post(self, question, model, status=200, match=None, **extra):
         limiter.reset()  # 30 a minute per client
         # The web Tutor (a session) asks the agent, whose first step is this mock; the side panel asks answer_question.
-        with patch("routers.chat.answer_question", model), agent(answering(model)):
+        with patch("routers.chat.answer_question", model), agent(answering(model), match=match):
             payload = with_material_hash(self.db, ME, {"question": question, "content": "", "local_date": "2026-11-18", **extra})
             response = self.client.post("/chat", headers=AUTH, json=payload)
         self.assertEqual(response.status_code, status, response.text)
@@ -224,13 +224,13 @@ class RouteTests(unittest.TestCase):
                                      (self.attached("moles"), "Class notes", {"key": "attachment", "id": None})):
             for tool, what in (("build_guide", "a Learn set"), ("practice", "practice problems")):
                 with self.subTest(tool=tool, selected=title):
-                    # The topic and a guide the model names never change what the button is for. A topic the selection
-                    # doesn't cover is said in the line (TU2 round 5), and the button is the same one.
+                    # The topic and a guide the model names never change what the button is for. Round 7: the match
+                    # check says the selection doesn't cover it (covers no): the pick line, and the button is the same one.
                     body = self.in_session("make flashcards on the Baroque",
-                                           MagicMock(return_value=ToolRequest(tool, {"topic": "the Baroque", "source_guide": "Biology"})), **extra)
+                                           MagicMock(return_value=ToolRequest(tool, {"topic": "the Baroque", "source_guide": "Biology"})),
+                                           match={"match": True, "covers": "no", "options": []}, **extra)
                     label = f"Make {what} from {title}"
-                    self.assertEqual(body["answer"], f"{title} doesn't seem to cover the Baroque. Pick the guide that does in the "
-                                                     f"picker above, or use {title}:")
+                    self.assertEqual(body["answer"], f"Which guide should I use for that? Pick it in the picker above, or use {title}:")
                     self.assertEqual(body["action"], "offer_tool")
                     self.assertEqual(body["study_plan"]["actions"],
                                      [{"kind": "build", "label": label, "prompt": label, "tool": tool,

@@ -321,7 +321,7 @@ class NavigationToolTests(DBTest):
     def test_two_guides_matching_the_same_words_are_asked_about_and_nothing_opens(self):
         self.db.rows("study_guides").append({"id": "99999999-9999-4999-8999-999999999999", "user_id": ME, "title": "Biology: Tissues",
                                              "folder_id": BIO, "updated_at": "2026-11-10"})
-        with patch("services.tutor_agent.match_check", return_value={"match": True, "options": []}):
+        with patch("services.tutor_agent.match_check", return_value={"match": True, "covers": "yes", "options": []}):
             asked = self.run_tool("open_guide", {"guide": "biology"})
             self.assertEqual(asked.action, "which_action")
             self.assertEqual([a["label"] for a in asked.study_plan["actions"]],
@@ -357,7 +357,7 @@ class ActionToolTests(DBTest):
                 self.assertEqual(self.run_tool("new_note", {"title": "Week 3"}).action, "confirm_action")
             create.assert_not_called()
             save.assert_not_called()
-            with patch("services.tutor_agent.match_check", return_value={"match": True, "options": []}):
+            with patch("services.tutor_agent.match_check", return_value={"match": True, "covers": "yes", "options": []}):
                 self.assertEqual(self.run_tool("create_class", {"name": "Art History"}).action, "created_class")
                 self.assertEqual(self.run_tool("new_note", {"title": "Week 3", "class_name": "LAW 300"}).action, "not_found")
                 self.assertEqual(self.run_tool("new_note", {"title": "Week 3", "class_name": "BIO 201"}).link["href"], "/guide/n1")
@@ -369,8 +369,12 @@ class ActionToolTests(DBTest):
     def test_delete_only_ever_asks_to_confirm_and_only_for_the_callers_guide(self):
         with patch("routers.guides.delete_guide") as delete:
             self.assertEqual(self.tools().tool_delete_guide({"guide": "Torts Outline"}).action, "not_found")
-            asked = self.tools().tool_delete_guide({"guide": "Pharm notes"})
+            asked = self.tools(question="delete Pharm notes").tool_delete_guide({"guide": "Pharm notes"})
+            # Round 7 (5a): without the exact title in the student's message, a pick card, never a confirm.
+            picked = self.tools(question="delete it").tool_delete_guide({"guide": "Pharm notes"})
         self.assertEqual(asked.confirm, {"kind": "delete_guide", "guide_id": NOTES_ONLY, "title": "Pharm notes"})
+        self.assertEqual((picked.action, picked.confirm), ("which_action", None))
+        self.assertTrue(all(a.get("tool") == "delete_guide" for a in picked.study_plan["actions"] if a["kind"] == "do"))
         delete.assert_not_called()
 
     def test_visual_and_outline_edits_check_the_match_first_and_need_their_guide(self):
@@ -380,7 +384,7 @@ class ActionToolTests(DBTest):
             self.assertEqual(self.run_tool("edit_outline", {"request": "fix it"}, self.tools(self.selected(MINE))).action, "confirm_action")
         write.assert_not_called()
         edit.assert_not_called()
-        with patch("services.tutor_agent.match_check", return_value={"match": True, "options": []}):
+        with patch("services.tutor_agent.match_check", return_value={"match": True, "covers": "yes", "options": []}):
             self.assertEqual(self.run_tool("edit_outline", {"request": "fix it"}).answer, "Pick a guide above, then tell me what to change in its outline.")
 
     def test_a_choice_has_two_to_four_options_and_new_chat_carries_the_message(self):
@@ -422,7 +426,8 @@ class RouteTalkTests(DBTest):
     def test_hey_in_a_class_chat_gets_a_greeting_and_no_tool_reaches_the_student(self):
         model = Scripted(text("Hey! Good to see you. Your Exam 2 for BIO 201 is in 3 days, if you want to warm up."))
         body = self.say("hey", model, class_id=BIO)
-        self.assertTrue(body["answer"].startswith("Good to see you"), body["answer"])  # the slang opener is dropped (tutor_voice)
+        # Round 7: the reply arrives as the model wrote it (no opener rule or trimming on the Tutor's replies).
+        self.assertEqual(body["answer"], "Hey! Good to see you. Your Exam 2 for BIO 201 is in 3 days, if you want to warm up.")
         for field in ("action", "link", "pane", "study_plan", "confirm", "visual", "guide"):
             self.assertIsNone(body.get(field), field)
         system = model.sent[0]["system"]
@@ -671,9 +676,9 @@ class MatchCheckTests(unittest.TestCase):
         with patch("services.llm.chat", return_value=self.reply('{"match": false, "options": ["Explain it", "Make flashcards", "Explain it"]}')) as sent, \
              patch("services.llm.get_openai_client"):
             verdict = tutor_agent.match_check("what is osmosis?", "build_guide", {"topic": "osmosis"})
-        self.assertEqual(verdict, {"match": False, "options": ["Explain it", "Make flashcards"]})
+        self.assertEqual(verdict, {"match": False, "covers": None, "options": ["Explain it", "Make flashcards"]})
         self.assertEqual(sent.call_args.args[1], "tutor_match_check")
-        self.assertIn("MESSAGE:\nwhat is osmosis?", sent.call_args.kwargs["messages"][1]["content"])
+        self.assertIn('MESSAGE: "what is osmosis?"', sent.call_args.kwargs["messages"][1]["content"])  # a JSON string (round 7)
         self.assertEqual(models.FEATURES["tutor_match_check"].role, models.LIGHT)
 
     def test_a_failed_or_unreadable_check_is_never_a_yes(self):
@@ -685,8 +690,8 @@ class MatchCheckTests(unittest.TestCase):
             self.assertEqual(tutor_agent.match_check("yes please", "open_page", {"page": "calendar"}, "can you open my calendar?",
                                                      "Want me to open your calendar?")["match"], True)
         content = sent.call_args.kwargs["messages"][1]["content"]
-        self.assertIn('QUOTED, the student\'s earlier message: "can you open my calendar?"', content)
-        self.assertIn('QUOTED, the question the app asked: "Want me to open your calendar?"', content)
+        self.assertIn('The student\'s earlier message: "can you open my calendar?"', content)
+        self.assertIn('The question the app asked: "Want me to open your calendar?"', content)
         self.assertEqual(sent.call_args.kwargs["timeout"], tutor_agent.STEP_TIMEOUT_SECONDS)
 
 
