@@ -442,7 +442,13 @@
   --cursor-tint: color-mix(in srgb, var(--olive), var(--cursor-tint-mix) var(--cursor-tint-amount));
   --cursor-fill: color-mix(in srgb, var(--cursor-tint) var(--cursor-alpha), transparent);
   /* Behind the caption's glyphs only: the solid tint, soft, in four widths (none of it reaches the pill's edges). */
-  --cursor-glyph-halo: 0 0 1px var(--cursor-tint), 0 0 2px var(--cursor-tint), 0 0 4px var(--cursor-tint), 0 0 7px var(--cursor-tint);
+  /* A solid 1.5px edge of the tint around each glyph (eight crisp copies, no blur, so even a 1px stroke sits on
+     solid tint), then a soft fade outward. Only behind the letters: the pads stay see-through. */
+  --cursor-glyph-halo:
+    1px 0 0 var(--cursor-tint), -1px 0 0 var(--cursor-tint), 0 1px 0 var(--cursor-tint), 0 -1px 0 var(--cursor-tint),
+    1px 1px 0 var(--cursor-tint), -1px 1px 0 var(--cursor-tint), 1px -1px 0 var(--cursor-tint), -1px -1px 0 var(--cursor-tint),
+    1.5px 0 0 var(--cursor-tint), -1.5px 0 0 var(--cursor-tint), 0 1.5px 0 var(--cursor-tint), 0 -1.5px 0 var(--cursor-tint),
+    0 0 3px var(--cursor-tint), 0 0 6px var(--cursor-tint);
   --cursor-dot-fill: color-mix(in srgb, var(--olive) 34%, transparent);
   --cursor-fill-solid: var(--olive);
   --cursor-on: var(--on-olive);

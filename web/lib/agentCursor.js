@@ -329,10 +329,25 @@ async function settleArrival(destination, held, gone) {
   view?.announce('Cordia: opened ' + destinationLabel(destination));
   // Decided once the place has drawn (the link that was clicked may still be on screen until then).
   const found = await arrivalElement(destination, gone);
-  if (!found || gone()) { lastArrival = { focused: null }; return; }
+  if (gone()) { lastArrival = { focused: null }; return; }
   if (seen(held) || (document.activeElement !== document.body && seen(document.activeElement))) { lastArrival = { focused: 'kept' }; return; }
-  focusQuietly(found.element);
-  lastArrival = { focused: found.id };
+  // The ring's element when it drew on screen; else the same element laid out below the fold (a phone's class page),
+  // focused without scrolling; else the page's own heading.
+  const target = found || arrivalFallback(destination);
+  if (!target) { lastArrival = { focused: null }; return; }
+  focusQuietly(target.element);
+  lastArrival = { focused: target.id };
+}
+function arrivalFallback(destination) {
+  const usable = element => element && element.isConnected && element.getClientRects().length > 0 && !element.closest('[inert], [aria-hidden="true"]');
+  for (const id of arrivalTargets(destination, readState().layout)) {
+    const element = findRegistered(id);
+    if (usable(element)) return { id, element };
+  }
+  const heading = [...document.querySelectorAll('main h1, h1')].find(usable);
+  if (!heading) return null;
+  if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+  return { id: 'heading', element: heading };
 }
 export const lastRing = { id: null };
 

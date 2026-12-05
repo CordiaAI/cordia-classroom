@@ -239,8 +239,10 @@ async function main() {
       await ask(page, 'open learn on pledge test');
       await started(page);
       await page.waitForFunction(() => window.__events.some(e => !e.trusted && e.type === 'click'), null, { timeout: 10000 });
-      await page.keyboard.press('Escape'); // stops the cursor and closes the drawer
+      await page.keyboard.press('Escape'); // stops the cursor (the cursor takes this Esc; the drawer stays)
       await idle(page);
+      // The student closes the Tutor with its own Close.
+      if (!(await drawerClosed(page))) await page.locator('#cordia-tutor-drawer .tutor-close').click();
       await page.waitForTimeout(600);
       expect(await drawerClosed(page), 'the drawer is open');
       const floating = await floatingNote(page);
@@ -295,13 +297,16 @@ async function main() {
     const { context, page } = await session(browser);
     try {
       await open(page, '/progress');
-      await ask(page, 'open my class');
-      await started(page);
-      await idle(page);
+      await page.evaluate(() => window.dispatchEvent(new Event('cordia:tutor-toggle')));
+      const box = page.locator('#cordia-tutor-drawer textarea');
+      await box.waitFor({ state: 'visible', timeout: 10000 });
+      await box.click();
+      await box.fill('a draft the student is writing');
+      await page.evaluate(([c]) => window.cordiaCursor.walk({ kind: 'class', classId: c, href: `/folder/${c}` }, `/folder/${c}`), [C]);
       await page.waitForFunction(() => window.cordiaCursor.lastArrival?.(), null, { timeout: 5000 });
-      const got = await page.evaluate(() => ({ active: document.activeElement?.tagName, inDrawer: Boolean(document.activeElement?.closest('#cordia-tutor-drawer')), live: document.querySelector('.agent-cursor-live')?.textContent }));
+      const got = await page.evaluate(() => ({ active: document.activeElement?.tagName, inDrawer: Boolean(document.activeElement?.closest('#cordia-tutor-drawer')), value: document.activeElement?.value, live: document.querySelector('.agent-cursor-live')?.textContent, arrival: window.cordiaCursor.lastArrival() }));
       numbers.desktopArrivalFocus = got;
-      expect(got.active === 'TEXTAREA' && got.inDrawer, JSON.stringify(got));
+      expect(got.active === 'TEXTAREA' && got.inDrawer && got.arrival.focused === 'kept', JSON.stringify(got));
       expect(/^Cordia: opened /.test(got.live || ''), `live region: ${got.live}`);
     } finally { await context.close(); }
   });
