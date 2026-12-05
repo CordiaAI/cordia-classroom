@@ -147,9 +147,8 @@ export default function ToastHost() {
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true" data-toast-said="polite">{line.kind === 'polite' ? line.text : ''}</div>
       <div className="sr-only" role="alert" aria-live="assertive" aria-atomic="true" data-toast-said="alert">{line.kind === 'alert' ? line.text : ''}</div>
       <div className="c-toast-host" data-toast-slot="" onKeyDown={onKeyDown}>
-        <div className="c-toast-cell" data-toast-cell="message">
-          {messages.map(item => (
-            <div key={item.id} data-toast-id={item.id} data-toast={item.kind} className={'c-toast' + (item.className ? ' ' + item.className : '')}
+        {messages.map(item => (
+            <div key={item.id} data-toast-id={item.id} data-slot="message" data-toast={item.kind} className={'c-toast c-toast-message' + (item.className ? ' ' + item.className : '')}
               data-leaving={item.leaving || undefined} inert={item.leaving || undefined} aria-hidden={item.leaving || undefined}>
               <span className="c-toast-text">{item.text}</span>
               {item.kind === 'problem' && (
@@ -158,10 +157,9 @@ export default function ToastHost() {
                 </button>
               )}
             </div>
-          ))}
-        </div>
+        ))}
         {chip && (
-          <div ref={chipRef} key="chip" data-toast-id={chip.id} data-toast="undo" data-agent-target="toast.chip"
+          <div ref={chipRef} key="chip" data-toast-id={chip.id} data-slot="undo" data-toast="undo" data-agent-target="toast.chip"
             className={'c-toast c-toast-chip' + (chip.className ? ' ' + chip.className : '')}
             data-ready={(ready && !chipLeaving) || undefined} data-replaced={(undo?.replaced && !ready) || undefined}
             data-leaving={chipLeaving || undefined} inert={chipLeaving || undefined} aria-hidden={chipLeaving || undefined}

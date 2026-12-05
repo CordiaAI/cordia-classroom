@@ -53,6 +53,10 @@ export const toasts = {
   live: () => host.live(),
 };
 
+// Development only (never in a build): the browser checks (tests/qa/toast-host-check.cjs) put a message and an Undo
+// in the slot on any page, to measure the slot against what each page holds.
+if (typeof window !== 'undefined' && process.env.NODE_ENV === 'development') window.__cordiaToasts = toasts;
+
 // The live Undo button, wherever the host draws it (pages move focus to it).
 // Only once it is ready (fully shown, pressable): focus never goes to a chip still coming in.
 export const UNDO_BUTTON = '.c-toast-host [data-toast="undo"][data-ready] button';

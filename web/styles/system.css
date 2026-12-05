@@ -386,9 +386,8 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
 .tool-pane-slot.is-over .tool-pane { top: var(--toast-clear-top); }
 :root .tutor-drawer-shell { top: var(--toast-clear-top); }
 :root:has(.tool-pane-slot.is-over, .tutor-drawer-shell.is-open) .c-toast-host .c-toast-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-/* The message's cell: a newer message is drawn in the same place as the one it replaces (they cross-fade). */
-.c-toast-cell { display: grid; min-width: 0; }
-.c-toast-cell > .c-toast { grid-area: 1 / 1; }
+/* The message's place: a newer message is drawn in the same grid cell as the one it replaces (they cross-fade). */
+.c-toast-host > .c-toast-message { grid-area: 1 / 1; min-width: 0; }
 .c-toast-host .c-toast {
   position: relative; left: auto !important; right: auto !important; bottom: auto !important; top: auto !important; transform: none;
   width: auto; max-width: none !important; min-height: 44px; margin: 0; z-index: auto; pointer-events: auto;
@@ -406,7 +405,7 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
 @media (hover: hover) { .c-toast-dismiss:hover { background: var(--lift-pane); color: var(--ink); } }
 /* The chip: the Undo, naming its item. It keeps its place at the slot's end; its label cross-fades to a newer item
    and it shows a ring until it can be pressed again (presses are ignored meanwhile: lib/toastHost.mjs). */
-.c-toast-host .c-toast-chip { grid-column: 2; padding: 0; max-width: min(280px, 48vw) !important; transition: box-shadow var(--toast-fade) var(--ease); }
+.c-toast-host .c-toast-chip { grid-area: 1 / 2; padding: 0; max-width: min(280px, 48vw) !important; transition: box-shadow var(--toast-fade) var(--ease); }
 .c-toast-undo {
   display: flex; align-items: center; min-height: 44px; max-width: 100%; padding: 0 16px; border: 0; border-radius: 22px;
   background: transparent; color: var(--olive-ink); font: inherit; text-align: left; cursor: pointer;
