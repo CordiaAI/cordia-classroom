@@ -92,6 +92,17 @@ export default function ToastHost() {
   const queue = useRef([]);
   const speaking = useRef(false);
   const [tick, setTick] = useState(0);
+  // The line being said and its timers live in refs: a newer line joining the queue must not cut it short (only
+  // unmounting does, and then the line goes back to the front of the queue, so a remount says it again).
+  const speakingNow = useRef(null);
+  const speakTimers = useRef({ timer: 0, frame: 0 });
+  useEffect(() => () => {
+    clearTimeout(speakTimers.current.timer);
+    cancelAnimationFrame(speakTimers.current.frame);
+    if (speakingNow.current) queue.current.unshift(speakingNow.current);
+    speakingNow.current = null;
+    speaking.current = false;
+  }, []);
   useEffect(() => {
     const fresh = (said || []).filter(entry => entry.n > heard.current);
     if (!fresh.length) return;
@@ -100,16 +111,16 @@ export default function ToastHost() {
     setTick(count => count + 1);
   }, [said]);
   useEffect(() => {
-    if (speaking.current || !queue.current.length) return undefined;
+    if (speaking.current || !queue.current.length) return;
     const next = queue.current.shift();
     speaking.current = true;
-    let frame = 0;
+    speakingNow.current = next;
     setLine({ n: next.n, kind: next.kind, text: next.text });
-    const timer = setTimeout(() => {
+    speakTimers.current.timer = setTimeout(() => {
+      speakingNow.current = null;
       setLine({ n: 0, kind: '', text: '' });
-      frame = requestAnimationFrame(() => { speaking.current = false; setTick(count => count + 1); });
+      speakTimers.current.frame = requestAnimationFrame(() => { speaking.current = false; setTick(count => count + 1); });
     }, sayMs(next.text));
-    return () => { clearTimeout(timer); cancelAnimationFrame(frame); speaking.current = false; };
   }, [tick]);
 
   // Ctrl+Z / Command+Z presses an Undo that offers it, from anywhere except a box that holds text.
