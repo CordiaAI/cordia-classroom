@@ -102,9 +102,10 @@ const RECORDER = `(() => {
   };
 })();`;
 
-async function session(browser, { width = 1440, height, reduced = false, theme = 'light' } = {}) {
+async function session(browser, { width = 1440, height, reduced = false, theme = 'light', setup } = {}) {
   const context = await browser.newContext({ viewport: { width, height: height || (width < 768 ? 844 : 900) }, reducedMotion: reduced ? 'reduce' : 'no-preference' });
   const state = seed();
+  setup?.(state);
   await install(context, state);
   await context.addInitScript(RECORDER);
   const page = await context.newPage();
@@ -474,7 +475,8 @@ async function main() {
   for (const [what, act] of [['delete', async page => { await page.getByRole('menuitem', { name: 'Delete' }).focus(); await page.keyboard.press('Enter'); }],
     ['move', async page => { await page.getByRole('menuitem', { name: /Move to class/ }).focus(); await page.keyboard.press('Enter'); await page.getByRole('menuitem', { name: /FILM 201/ }).focus(); await page.keyboard.press('Enter'); }]]) {
     await check(`L-1 keyboard ${what} in Library: focus never falls to the page while the chip comes in; a Tab in the gap goes on from the rows`, async () => {
-      const { context, page } = await session(browser);
+      // A move offers Undo only when it made a shared guide private: Spare guides 0 and 1 are in MGT 300 and shared there.
+      const { context, page } = await session(browser, { setup: what === 'move' ? state => { for (const i of [0, 1]) { state.guides.find(g => g.id === spareId(i)).folder_id = MGT; state.sharedWith = { ...(state.sharedWith || {}), [spareId(i)]: 'MGT 300' }; } } : undefined });
       await openAt(page, '/library', 'Spare guide 0');
       const watchFocus = () => page.evaluate(() => {
         window.__focus = []; const t0 = performance.now();

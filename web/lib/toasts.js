@@ -60,7 +60,16 @@ function holdFocus(id, fallback) {
     if (event.key === 'Tab') me.moved = true;
   };
   const onPointer = () => { if (held === me) me.moved = true; };
+  // The row or the menu leaving the page drops focus to the body: put it back in the same task, before anything is
+  // painted or a key is read (a frame later was too late: 50ms on the body).
+  const watch = typeof MutationObserver === 'undefined' ? null : new MutationObserver(() => {
+    if (held !== me) return;
+    const active = document.activeElement;
+    if (!active || active === document.body) place();
+  });
+  watch?.observe(document.body, { childList: true, subtree: true });
   me.stop = () => {
+    watch?.disconnect();
     cancelAnimationFrame(frame);
     window.removeEventListener('keydown', onKey, true);
     window.removeEventListener('pointerdown', onPointer, true);
