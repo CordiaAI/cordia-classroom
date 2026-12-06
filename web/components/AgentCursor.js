@@ -277,8 +277,19 @@ export default function AgentCursor() {
         {/* The action only ("Opening Learn"); the live region below still says who is acting ("Cordia: opening Learn"). */}
         <span ref={pillRef} className={'agent-cursor-pill' + (label && (mode.captions || caption.waiting) ? ' is-working' : ' is-empty')}>
           {caption.waiting && <span className="agent-cursor-mark" aria-hidden="true" />}
-          {label && (mode.captions || caption.waiting) && <span key={caption.key} className="agent-cursor-caption">{label}</span>}
+          {label && (mode.captions || caption.waiting) && <span key={caption.key} className="agent-cursor-caption" data-text={label}>{label}</span>}
         </span>
+        {/* The caption's bed (styles/cursor.css): the copy under the letters dilated 2px, rounded and cut back to solid,
+            then a soft 2px fade outside it. Integer radius: browsers round it to whole device pixels. */}
+        <svg className="agent-cursor-defs" width="0" height="0" focusable="false">
+          <filter id="cordia-glyph-bed" x="-20%" y="-60%" width="140%" height="220%" colorInterpolationFilters="sRGB">
+            <feMorphology in="SourceGraphic" operator="dilate" radius="2" result="grown" />
+            <feGaussianBlur in="grown" stdDeviation="0.8" result="soft" />
+            <feComponentTransfer in="soft" result="bed"><feFuncA type="linear" slope="6" intercept="-1.5" /></feComponentTransfer>
+            <feGaussianBlur in="bed" stdDeviation="2" result="fade" />
+            <feMerge><feMergeNode in="fade" /><feMergeNode in="bed" /></feMerge>
+          </filter>
+        </svg>
       </div>
       {running && !turn && (
         <div className="agent-cursor-top" role="group" aria-label="Cordia is working">

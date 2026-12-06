@@ -933,12 +933,14 @@ async function main() {
           const ink = probe.getImageData(0, 0, 1, 1).data; const inkL = lum(ink[0], ink[1], ink[2]);
           const mask = new Uint8Array(A.w * A.h);
           for (let i = 0; i < A.w * A.h; i++) { const j = i * 4; if (Math.abs(A.d[j] - B.d[j]) + Math.abs(A.d[j + 1] - B.d[j + 1]) + Math.abs(A.d[j + 2] - B.d[j + 2]) > 24) mask[i] = 1; }
-          const grow = Math.max(1, Math.round(1.5 * scale)); // the reviewer's mask: grown 1.5 CSS px
+          // The reviewer's mask grown 1.5 CSS px: every pixel whose centre lies within 1.5 CSS px of a glyph pixel's centre
+          // (a disc; a square of round(1.5) = 2 px at 1x would reach 2.8 px on the diagonals, past 1.5).
+          const reach = 1.5 * scale, grow = Math.ceil(reach);
           let worst = 99, n = 0, at0 = null;
           const all = [];
           for (let y = 0; y < A.h; y++) for (let x = 0; x < A.w; x++) {
             let hit = false;
-            for (let dy = -grow; dy <= grow && !hit; dy++) for (let dx = -grow; dx <= grow && !hit; dx++) { const yy = y + dy, xx = x + dx; if (yy >= 0 && yy < A.h && xx >= 0 && xx < A.w && mask[yy * A.w + xx]) hit = true; }
+            for (let dy = -grow; dy <= grow && !hit; dy++) for (let dx = -grow; dx <= grow && !hit; dx++) { if (dx * dx + dy * dy > reach * reach + 1e-6) continue; const yy = y + dy, xx = x + dx; if (yy >= 0 && yy < A.h && xx >= 0 && xx < A.w && mask[yy * A.w + xx]) hit = true; }
             if (!hit) continue;
             const j = (y * A.w + x) * 4; n += 1;
             const r = ratio(inkL, lum(B.d[j], B.d[j + 1], B.d[j + 2]));
