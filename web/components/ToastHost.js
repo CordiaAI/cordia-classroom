@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import { toasts, useToastHost } from '../lib/toasts';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createAnnouncer } from '../lib/announcer.mjs';
+import { middleCut } from '../lib/middleCut.mjs';
+import { focusHold, toasts, useToastHost } from '../lib/toasts';
 
 // The app's one toast host (lib/toastHost.mjs has the rules). Mounted once, by the layout, so it outlives every
 // page: an Undo made on the guide page is still here, and still works, in Library. Nothing else draws a toast.
@@ -22,9 +24,51 @@ const editing = target => {
   if (target.matches?.('textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"])')) return Boolean(target.value);
   return false;
 };
-// How long an announcement stays in its region before the next one replaces it: long enough for a screen reader
-// to read it out (about 15 characters a second, at least 1.5s, at most 5s).
-export const sayMs = text => Math.min(5000, Math.max(1500, Math.round(String(text).length * 65)));
+// useLayoutEffect in the browser only (the server render has nothing to measure).
+const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+
+// The chip's label on screen, cut in the MIDDLE to the room the slot gives the chip, so the start and the end of the
+// item's name both show (lib/middleCut.mjs; F3 review M-3). The room is read from .c-toast-chip-room, an empty box that
+// fills the chip's grid column, so the cut never depends on the label itself. The cut is drawn by CSS (data-cut);
+// the label's own text, its title and the button's accessible name stay whole.
+let measuring = null;
+function textWidth(el, text) {
+  measuring = measuring || document.createElement('canvas').getContext('2d');
+  const style = getComputedStyle(el);
+  measuring.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  return measuring.measureText(text).width;
+}
+const px = value => parseFloat(value) || 0;
+function ChipLabel({ text, leaving, room }) {
+  const ref = useRef(null);
+  const [cut, setCut] = useState('');
+  useBrowserLayoutEffect(() => {
+    const el = ref.current;
+    const box = room.current;
+    if (!el || !box || leaving) return undefined;
+    const fit = () => {
+      const button = el.closest('.c-toast-undo');
+      const chip = el.closest('.c-toast-chip');
+      if (!button || !chip) return;
+      const b = getComputedStyle(button);
+      const c = getComputedStyle(chip);
+      const chrome = px(b.paddingLeft) + px(b.paddingRight) + px(c.paddingLeft) + px(c.paddingRight) + px(c.borderLeftWidth) + px(c.borderRightWidth);
+      const roomPx = box.getBoundingClientRect().width - chrome - 1;
+      const shown = middleCut(text, part => textWidth(el, part) <= roomPx, 'Undo ');
+      setCut(shown === text ? '' : shown);
+    };
+    fit();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(fit);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [text, leaving]);
+  return (
+    <span ref={ref} className="c-toast-chip-label" data-leaving={leaving || undefined} data-cut={cut || undefined}>
+      <span className="c-toast-chip-full">{text}</span>
+    </span>
+  );
+}
 
 // What was just there, kept a moment for its fade. Worked out while rendering, so the old one is never missing for
 // a frame: it is the same element from its last frame to the end of its fade.
@@ -54,6 +98,7 @@ export default function ToastHost() {
   const fadingChip = useFading(undo, () => 'chip'); // the chip leaves (its item changing is not a leave)
   const chipLabels = useFading(undo, item => item.id); // its label cross-fades when it changes to a newer item
   const chipRef = useRef(null);
+  const roomRef = useRef(null); // the chip's grid column, empty: how much room its label has
 
   // The chip takes no press, and gets no focus, until it is fully shown: its rise (or its new label) has finished,
   // and, when it just changed to a newer item, until the host's guard is over (lib/toastHost.mjs REPLACE_GUARD_MS).
@@ -77,51 +122,35 @@ export default function ToastHost() {
   readyRef.current = ready;
   const press = id => { if (readyRef.current) toasts.press(id); };
 
-  // Focus goes to the chip once it is shown, when its action asked for it (made from the keyboard, F3 M5).
+  // Focus goes to the chip once it is shown, when its action asked for it (made from the keyboard, F3 M5). Until then
+  // lib/toasts.js holds it where it was (the row, the menu's button, or the nearest row left: review L-1). If the
+  // student moved focus themselves meanwhile (a Tab, a click), it stays where they put it.
   useEffect(() => {
     if (!ready || !undo?.focus) return;
+    const hold = focusHold(undo.id);
+    hold?.stop();
+    if (hold?.moved) return;
     chipRef.current?.querySelector('button')?.focus({ preventScroll: true });
   }, [ready, undo?.id]);
 
-  // What a screen reader hears: every message, in order, one after the other (lib/toastHost.mjs `said`). Polite for
-  // messages and Undo, assertive for failures. Both regions are always in the page (a region added with its text is
-  // often not read); each line stays sayMs, then the region is emptied for a frame, so the next line (or the same
-  // words again) is heard as new.
-  const [line, setLine] = useState({ n: 0, kind: '', text: '' });
+  // What a screen reader hears: every message, in order (lib/toastHost.mjs `said`), through two regions that are
+  // always in the page (a region added with its text is often not read): polite for messages and Undo, assertive for
+  // failures. lib/announcer.mjs: one lane a region (a failure never waits behind messages), each line held briefly,
+  // then the region emptied a moment, so the next line (or the same words again) is heard as new.
+  const [spoken, setSpoken] = useState({ polite: '', alert: '' });
+  const announcer = useRef(null);
+  if (!announcer.current) announcer.current = createAnnouncer({ show: (kind, text) => setSpoken(now => (now[kind] === text ? now : { ...now, [kind]: text })) });
   const heard = useRef(0);
-  const queue = useRef([]);
-  const speaking = useRef(false);
-  const [tick, setTick] = useState(0);
-  // The line being said and its timers live in refs: a newer line joining the queue must not cut it short (only
-  // unmounting does, and then the line goes back to the front of the queue, so a remount says it again).
-  const speakingNow = useRef(null);
-  const speakTimers = useRef({ timer: 0, frame: 0 });
-  useEffect(() => () => {
-    clearTimeout(speakTimers.current.timer);
-    cancelAnimationFrame(speakTimers.current.frame);
-    if (speakingNow.current) queue.current.unshift(speakingNow.current);
-    speakingNow.current = null;
-    speaking.current = false;
+  useEffect(() => {
+    announcer.current.resume();
+    return () => announcer.current.pause();
   }, []);
   useEffect(() => {
     const fresh = (said || []).filter(entry => entry.n > heard.current);
     if (!fresh.length) return;
     heard.current = fresh.at(-1).n;
-    queue.current.push(...fresh.map(entry => ({ ...entry, text: entry.shortcut ? `${entry.text}. Press ${mac() ? 'Command' : 'Control'} Z to undo.` : entry.text })));
-    setTick(count => count + 1);
+    for (const entry of fresh) announcer.current.add(entry.kind, entry.shortcut ? `${entry.text}. Press ${mac() ? 'Command' : 'Control'} Z to undo.` : entry.text);
   }, [said]);
-  useEffect(() => {
-    if (speaking.current || !queue.current.length) return;
-    const next = queue.current.shift();
-    speaking.current = true;
-    speakingNow.current = next;
-    setLine({ n: next.n, kind: next.kind, text: next.text });
-    speakTimers.current.timer = setTimeout(() => {
-      speakingNow.current = null;
-      setLine({ n: 0, kind: '', text: '' });
-      speakTimers.current.frame = requestAnimationFrame(() => { speaking.current = false; setTick(count => count + 1); });
-    }, sayMs(next.text));
-  }, [tick]);
 
   // Ctrl+Z / Command+Z presses an Undo that offers it, from anywhere except a box that holds text.
   useEffect(() => {
@@ -155,8 +184,8 @@ export default function ToastHost() {
 
   return (
     <>
-      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true" data-toast-said="polite">{line.kind === 'polite' ? line.text : ''}</div>
-      <div className="sr-only" role="alert" aria-live="assertive" aria-atomic="true" data-toast-said="alert">{line.kind === 'alert' ? line.text : ''}</div>
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true" data-toast-said="polite">{spoken.polite}</div>
+      <div className="sr-only" role="alert" aria-live="assertive" aria-atomic="true" data-toast-said="alert">{spoken.alert}</div>
       <div className="c-toast-host" data-toast-slot="" onKeyDown={onKeyDown}>
         {messages.map(item => (
             <div key={item.id} data-toast-id={item.id} data-slot="message" data-toast={item.kind} className={'c-toast c-toast-message' + (item.className ? ' ' + item.className : '')}
@@ -169,6 +198,7 @@ export default function ToastHost() {
               )}
             </div>
         ))}
+        {chip && <span ref={roomRef} className="c-toast-chip-room" aria-hidden="true" />}
         {chip && (
           <div ref={chipRef} key="chip" data-toast-id={chip.id} data-slot="undo" data-toast="undo"
             className={'c-toast c-toast-chip' + (chip.className ? ' ' + chip.className : '')}
@@ -179,9 +209,7 @@ export default function ToastHost() {
               aria-label={undo ? undo.label : chip.label} title={undo ? undo.label : chip.label} onClick={() => undo && press(undo.id)}
               aria-keyshortcuts={undo?.shortcut ? 'Control+Z Meta+Z' : undefined}>
               <span className="c-toast-chip-labels" aria-hidden="true">
-                {labels.map(item => (
-                  <span key={item.id} className="c-toast-chip-label" data-leaving={item.leaving || undefined}>{item.label}</span>
-                ))}
+                {labels.map(item => <ChipLabel key={item.id} text={item.label} leaving={item.leaving} room={roomRef} />)}
               </span>
             </button>
           </div>

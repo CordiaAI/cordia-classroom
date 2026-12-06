@@ -359,7 +359,9 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
    - From 768px: centred in the column between the sidebar and the tool rail, up to 560px wide, 12px from the top.
    - A tool pane open beside the chat (from 1100px): at the chat's left, as wide as the narrowest chat allows
      (lib/toolPane.mjs SPLIT.minChat 400), so it never crosses the divider whatever width the pane is dragged to.
-   It holds the current message (left, filling the room) and the "Undo <item>" chip (at its right end). */
+   It holds the current message (left) and the "Undo <item>" chip (at its right end). With the chip, the message takes
+   what its text needs up to the room left beside a chip of min(220px, 44vw); the chip takes the rest, so a short
+   message (or none, once it has gone) gives the chip more room (F3 review M-3). */
 :root {
   --z-toast: 2200; --ease-out-toast: cubic-bezier(0.32, 0.72, 0, 1); --toast-fade: 160ms;
   --toast-top: calc(env(safe-area-inset-top, 0px) + 6px);
@@ -378,7 +380,7 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
 }
 .c-toast-host {
   position: fixed; top: var(--toast-top); left: var(--toast-left); width: var(--toast-w); z-index: var(--z-toast);
-  box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: 8px;
+  box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; column-gap: 8px;
   pointer-events: none;
 }
 /* The panes that reach the top of the column start below the slot: the tool pane over the chat (768 to 1099px) and
@@ -386,6 +388,9 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
 .tool-pane-slot.is-over .tool-pane { top: var(--toast-clear-top); }
 :root .tutor-drawer-shell { top: var(--toast-clear-top); }
 :root:has(.tool-pane-slot.is-over, .tutor-drawer-shell.is-open) .c-toast-host .c-toast-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.c-toast-host:has(> .c-toast-chip) { grid-template-columns: fit-content(calc(100% - min(220px, 44vw) - 8px)) minmax(0, 1fr); }
+/* The chip's column, empty and full width: what the chip's label is cut to (components/ToastHost.js ChipLabel). */
+.c-toast-chip-room { grid-area: 1 / 2; justify-self: stretch; height: 0; min-width: 0; visibility: hidden; pointer-events: none; }
 /* The message's place: a newer message is drawn in the same grid cell as the one it replaces (they cross-fade). */
 .c-toast-host > .c-toast-message { grid-area: 1 / 1; min-width: 0; }
 .c-toast-host .c-toast {
@@ -405,7 +410,7 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
 @media (hover: hover) { .c-toast-dismiss:hover { background: var(--lift-pane); color: var(--ink); } }
 /* The chip: the Undo, naming its item. It keeps its place at the slot's end; its label cross-fades to a newer item
    and it shows a ring until it can be pressed again (presses are ignored meanwhile: lib/toastHost.mjs). */
-.c-toast-host .c-toast-chip { grid-area: 1 / 2; padding: 0; max-width: min(220px, 44vw) !important; transition: box-shadow var(--toast-fade) var(--ease); }
+.c-toast-host .c-toast-chip { grid-area: 1 / 2; justify-self: end; min-width: 0; padding: 0; max-width: 100% !important; transition: box-shadow var(--toast-fade) var(--ease); }
 .c-toast-undo {
   display: flex; align-items: center; min-height: 44px; max-width: 100%; padding: 0 16px; border: 0; border-radius: 22px;
   background: transparent; color: var(--olive-ink); font: inherit; text-align: left; cursor: pointer;
@@ -413,8 +418,11 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
 @media (hover: hover) { .c-toast-chip[data-ready] .c-toast-undo:hover { background: var(--lift-pane); } }
 .c-toast-undo[aria-disabled='true'] { cursor: default; }
 .c-toast-chip-labels { display: grid; min-width: 0; overflow: hidden; }
-/* One line: a long name ends in an ellipsis on screen (the button's accessible name is the whole of it). */
+/* One line. A name too long for the room is cut in the MIDDLE on screen ("Undo Spare g…de 1", data-cut, drawn here);
+   the label's text, its title and the button's accessible name are the whole of it. */
 .c-toast-chip-label { grid-area: 1 / 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; animation: c-toast-fade-in var(--toast-fade) var(--ease-out-toast) both; }
+.c-toast-chip-label[data-cut] > .c-toast-chip-full { display: none; }
+.c-toast-chip-label[data-cut]::before { content: attr(data-cut); }
 .c-toast-chip-label[data-leaving] { animation: c-toast-fade-out var(--toast-fade) var(--ease-exit) both; }
 .c-toast-host .c-toast-chip[data-replaced] { box-shadow: 0 0 0 2px var(--olive-ink), var(--shadow-float, var(--shadow)) !important; }
 @keyframes c-toast-fade-in { from { opacity: 0; } to { opacity: 1; } }

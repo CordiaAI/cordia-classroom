@@ -13,7 +13,7 @@
 // - A press that lands within REPLACE_GUARD_MS of the chip changing to a newer item undoes nothing.
 // - Every message is announced when it appears, in order, even one replaced at once or not shown behind a failure
 //   (`said`, which components/ToastHost.js reads out one after the other).
-import { UNDO_MIN_MS, toastMs, undoLine, undoName } from './guideActions.mjs';
+import { UNDO_MIN_MS, fullName, toastMs, undoLine } from './guideActions.mjs';
 
 export const UNDO_MS = 6000;
 // After the pointer or focus leaves a held Undo (one that waits while it is pointed at), at least this long to act.
@@ -23,7 +23,7 @@ export const REPLACE_GUARD_MS = 300;
 // How many announcements the snapshot keeps (the reader only needs the ones it has not read yet).
 const SAID_KEEP = 20;
 
-export const chipLabel = title => `Undo ${undoName(title)}`;
+export const chipLabel = title => `Undo ${fullName(title)}`; // whole: the chip cuts it in the middle on screen only
 
 export function createToastHost({ setTimer = setTimeout, clearTimer = clearTimeout, now = Date.now } = {}) {
   let seq = 0;

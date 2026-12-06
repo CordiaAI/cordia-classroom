@@ -89,7 +89,8 @@ test('one live Undo: a newer one replaces the chip and the older becomes final s
   assert.deepEqual(slot(), { message: ['note', 'Lecture 10/19 moved to FILM 201. Now private.'], chip: 'Undo Lecture 10/19' });
   // No "became final" line.
   assert.ok(!said().some(([, text]) => /One deleted\./.test(text) || /^One and/.test(text)));
-  assert.equal(chipLabel('x'.repeat(60)), `Undo ${'x'.repeat(39)}…`, 'the chip names its item, shortened only past 40 characters');
+  assert.equal(chipLabel('x'.repeat(60)), `Undo ${'x'.repeat(60)}`, 'the chip names its item in full (its accessible name; the screen cuts it in the middle)');
+  assert.equal(chipLabel('  3.9 Related   rates '), 'Undo 3.9 Related rates');
 });
 
 test('the chip stays its whole window (never under 5s) whatever messages come and go, then still undoes', () => {
@@ -175,7 +176,11 @@ test('the host draws one fixed slot: no stack, no measuring, no became-final lin
   const app = read('pages/_app.js');
   assert.equal((app.match(/<ToastHost \/>/g) || []).length, 2, 'the signed-in app and the public pages (one at a time)');
   const host = read('components/ToastHost.js');
-  assert.doesNotMatch(host, /OBSTACLES|getBoundingClientRect|ResizeObserver|setInterval|placement\(|clipPath|toast-room/);
+  // Only the chip's label is measured (to cut it in the middle to its column's room); the slot's place never is.
+  const label = host.slice(host.indexOf('let measuring = null;'), host.indexOf('// What was just there, kept a moment'));
+  assert.match(label, /function ChipLabel/);
+  assert.doesNotMatch(host.replace(label, ''), /OBSTACLES|getBoundingClientRect|ResizeObserver|setInterval|placement\(|clipPath|toast-room/);
+  assert.doesNotMatch(label, /\.c-toast-host|toast-top|toast-left/);
   assert.match(host, /data-agent-target="toast\.undo"/);
   assert.doesNotMatch(host, /data-agent-wait/);
   // The chip takes no press until it is ready; focus goes to it only then.

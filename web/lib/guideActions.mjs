@@ -75,7 +75,9 @@ export const toastMs = text => (String(text).length > 45 ? 6000 : 2500);
 export const UNDO_MIN_MS = 5000;
 
 // Every Undo names what it undoes.
-const named = title => { const plain = String(title || '').replace(/\s+/g, ' ').trim() || 'Untitled'; return plain.length > 40 ? `${plain.slice(0, 39).trimEnd()}…` : plain; };
+// The whole name, spaces tidied (the Undo chip's accessible name and title: never cut, F3 review M-3).
+export const fullName = title => String(title || '').replace(/\s+/g, ' ').trim() || 'Untitled';
+const named = title => { const plain = fullName(title); return plain.length > 40 ? `${plain.slice(0, 39).trimEnd()}…` : plain; };
 export const undoLine = (title, verb = 'deleted') => `${named(title)} ${verb}`;
 export const undoName = named;
 

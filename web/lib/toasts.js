@@ -27,6 +27,53 @@ const focusSoon = find => requestAnimationFrame(() => requestAnimationFrame(() =
   (find() || document.getElementById('classroom-main'))?.focus({ preventScroll: true });
 }));
 
+// Between an action and its chip being ready (about 300ms), focus must not fall to the page's top (a Tab there starts
+// at "Skip to content"; F3 review L-1). While an Undo that will take focus is coming in, focus is held where it was:
+// the element the action left it on (the row, or the menu's button once the menu closes), or, when that is gone (the
+// row was deleted or moved), the place its owner names (focusAfter('expired'): the nearest row left), or the main
+// area. It ends when the chip takes focus, the Undo leaves, or after 3s. A Tab or a click meanwhile is the student's
+// own move: focus goes from the held element, and the chip does not take focus after it (focusHold(id).moved).
+let held = null; // { id, last, moved, stop }
+const usable = el => Boolean(el && el !== document.body && el.isConnected && !el.closest('[role="menu"], [inert], [hidden], .c-toast-host') && el.getClientRects().length);
+function holdFocus(id, fallback) {
+  held?.stop();
+  let frame = 0;
+  const until = Date.now() + 3000;
+  const me = { id, last: usable(document.activeElement) ? document.activeElement : null, moved: false };
+  const place = () => {
+    const target = [me.last].find(usable) || fallback?.('expired') || document.getElementById('classroom-main');
+    if (target && target !== document.activeElement) target.focus({ preventScroll: true });
+    if (usable(document.activeElement)) me.last = document.activeElement;
+  };
+  const keep = () => {
+    if (held !== me) return;
+    const active = document.activeElement;
+    if (Date.now() > until || active?.closest?.('.c-toast-host')) { me.stop(); return; }
+    if (!active || active === document.body) place();
+    else if (usable(active)) me.last = active;
+    frame = requestAnimationFrame(keep);
+  };
+  // A key or a click before the next frame: put focus back first, so Tab goes on from the held element.
+  const onKey = event => {
+    if (held !== me || ['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) return;
+    if (!document.activeElement || document.activeElement === document.body) place();
+    if (event.key === 'Tab') me.moved = true;
+  };
+  const onPointer = () => { if (held === me) me.moved = true; };
+  me.stop = () => {
+    cancelAnimationFrame(frame);
+    window.removeEventListener('keydown', onKey, true);
+    window.removeEventListener('pointerdown', onPointer, true);
+    if (held === me) held = null;
+  };
+  window.addEventListener('keydown', onKey, true);
+  window.addEventListener('pointerdown', onPointer, true);
+  held = me;
+  frame = requestAnimationFrame(keep);
+}
+// The hold for this Undo, if focus is still being held for it (components/ToastHost.js ends it).
+export const focusHold = id => (held && held.id === id ? held : null);
+
 export const toasts = {
   say: (text, options) => host.say(text, options),
   problem: (text, options) => host.problem(text, options),
@@ -34,15 +81,19 @@ export const toasts = {
   // a newer Undo takes focus itself). Without one, focus goes to the page's main area, never to the window's top.
   // focus: focus goes to its "Undo <item>" chip as soon as the chip is fully shown and can be pressed
   // (components/ToastHost.js), so the keyboard reaches it; never before, so no key press lands on it half drawn.
+  // Until then it is held where it was (holdFocus above).
   undo: ({ focusAfter, onGone, ...options }) => {
-    const id = host.undo({
+    let id = null;
+    id = host.undo({
       ...options,
       onGone: why => {
         const had = typeof document !== 'undefined' && Boolean(document.activeElement?.closest?.('.c-toast-host'));
+        if (id && held?.id === id) held.stop();
         onGone?.(why);
         if (had && why !== 'replaced') focusSoon(() => focusAfter?.(why) || null);
       },
     });
+    if (options.focus && typeof window !== 'undefined') holdFocus(id, focusAfter);
     return id;
   },
   press: id => host.press(id),
