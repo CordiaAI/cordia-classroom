@@ -352,7 +352,9 @@ async function settleArrival(destination, held, gone, { byKey = false } = {}) {
     if (destination.kind === 'pane' ? now.pane?.tool === destination.tool : destination.kind === 'record' || alreadyThere(destination, now)) break;
   }
   if (gone()) { lastArrival = { focused: null }; return; }
-  if (seen(held) || (document.activeElement !== document.body && seen(document.activeElement))) { lastArrival = { focused: 'kept' }; return; }
+  // The field the student holds keeps focus. Wherever the cursor's own clicks left it (a sidebar link, a tab) does
+  // not count as theirs: the arrival moves on to the place's heading (L-c).
+  if (seen(held)) { lastArrival = { focused: 'kept' }; return; }
   // The page's own heading first (L-c: it says where the student is), on phones and desktops alike; the destination's
   // own element (a tool card in the chat, a tab) only when there is no heading for it.
   const target = (destination.kind !== 'pane' && pageHeading()) || found || arrivalFallback(destination);
