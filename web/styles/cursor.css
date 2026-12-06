@@ -2,12 +2,17 @@
    token in styles/tokens.css. The layer never takes a click; only the top pill's Stop does. Moves are transform only,
    written per frame by the component; nothing here animates layout. */
 
-.agent-cursor-layer { position: fixed; inset: 0; z-index: 2147483000; pointer-events: none; opacity: 0; contain: layout style; }
-.agent-cursor-layer.is-shown { opacity: 1; transition: opacity 150ms var(--ease); }
-.agent-cursor-layer[data-phase='out'] { opacity: 0; transition: opacity 260ms cubic-bezier(0.55, 0, 1, 0.45); }
-.agent-cursor-layer[data-phase='out-fast'] { opacity: 0; transition: opacity 180ms cubic-bezier(0.55, 0, 1, 0.45); }
+/* The fade is on the pointer and the pill themselves, never on the layer: an ancestor's opacity below 1 makes it the
+   pill's backdrop root, and the glass would show the page sharp through it while fading (L-d). The layer only hides
+   (visibility) once the fade has ended, which also keeps the ring, ripple and streak hidden while the cursor is. */
+.agent-cursor-layer { position: fixed; inset: 0; z-index: 2147483000; pointer-events: none; contain: layout style; }
+.agent-cursor-layer:not(.is-shown) { visibility: hidden; }
+.agent-cursor-layer :is(.agent-cursor-pointer, .agent-cursor-pill) { opacity: 0; }
+.agent-cursor-layer.is-shown :is(.agent-cursor-pointer, .agent-cursor-pill) { opacity: 1; transition: opacity 150ms var(--ease); }
+.agent-cursor-layer.is-shown[data-phase='out'] :is(.agent-cursor-pointer, .agent-cursor-pill) { opacity: 0; transition: opacity 260ms cubic-bezier(0.55, 0, 1, 0.45); }
+.agent-cursor-layer.is-shown[data-phase='out-fast'] :is(.agent-cursor-pointer, .agent-cursor-pill) { opacity: 0; transition: opacity 180ms cubic-bezier(0.55, 0, 1, 0.45); }
 /* Reduced motion: the pointer appears beside each target with a short fade (no glide). */
-.agent-cursor-layer[data-phase='blink'] .agent-cursor-pointer, .agent-cursor-layer[data-phase='blink'] .agent-cursor-pill { opacity: 0; transition: none; }
+.agent-cursor-layer.is-shown[data-phase='blink'] .agent-cursor-pointer, .agent-cursor-layer.is-shown[data-phase='blink'] .agent-cursor-pill { opacity: 0; transition: none; }
 .agent-cursor-layer[data-phase='in'] .agent-cursor-pointer, .agent-cursor-layer[data-phase='in'] .agent-cursor-pill { transition: opacity 150ms var(--ease); }
 
 .agent-cursor-pointer, .agent-cursor-trail, .agent-cursor-pill, .agent-cursor-ripple, .agent-cursor-ring {
@@ -58,7 +63,8 @@
 .agent-cursor-pill.is-empty { visibility: hidden; }
 /* The text side of the glass: a soft halo of the solid tint around the glyphs, so the caption holds 4.5:1 over white,
    black or the photo while the pill itself stays see-through. */
-.agent-cursor-caption { text-shadow: var(--cursor-glyph-halo); }
+.agent-cursor-caption { -webkit-text-stroke: var(--cursor-glyph-stroke) var(--cursor-tint); paint-order: stroke fill; text-shadow: var(--cursor-glyph-fade); }
+@supports not (paint-order: stroke fill) { .agent-cursor-caption { -webkit-text-stroke: 0; text-shadow: var(--cursor-glyph-halo); } }
 /* A caption change crossfades over 150ms. */
 .agent-cursor-caption { animation: agent-caption-in 150ms var(--ease) both; }
 @keyframes agent-caption-in { from { opacity: 0; } to { opacity: 1; } }
@@ -144,7 +150,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .agent-cursor-layer, .agent-cursor-pill, .agent-cursor-arrow, [data-agent-pressed], .agent-cursor-top, .cordia-cursor-note.is-floating { transition: none; animation: none; }
-  .agent-cursor-layer.is-shown, .agent-cursor-layer[data-phase] .agent-cursor-pointer { transition: opacity 150ms linear; }
+  .agent-cursor-layer.is-shown :is(.agent-cursor-pointer, .agent-cursor-pill), .agent-cursor-layer[data-phase] .agent-cursor-pointer { transition: opacity 150ms linear; }
   .agent-cursor-caption, .agent-cursor-ripple.is-on::after { animation: none; }
   .agent-cursor-trail { display: none; }
 }

@@ -93,7 +93,8 @@ async function idle(page, ms = 20000) {
 async function started(page) { await page.waitForFunction(() => window.cordiaCursor?.state().running, null, { timeout: 20000 }); }
 
 // Ask the Tutor: on the chat home its composer, elsewhere the Tutor drawer.
-async function ask(page, text) {
+// send: 'enter' (a key), 'tap' (touch on Send) or 'click' (a pointer on Send).
+async function ask(page, text, { send = 'enter' } = {}) {
   const own = page.locator('textarea.composer-box:not(#cordia-tutor-drawer *)');
   const home = await own.count();
   let box;
@@ -104,9 +105,11 @@ async function ask(page, text) {
     await drawer.waitFor({ state: 'visible', timeout: 10000 });
     box = drawer;
   }
-  await box.click();
+  if (send === 'tap') await box.tap(); else await box.click();
   await box.fill(text);
-  await box.press('Enter');
+  if (send === 'enter') { await box.press('Enter'); return; }
+  const button = home ? page.locator('.composer-send').first() : page.locator('#cordia-tutor-drawer .cordia-tutor-send');
+  if (send === 'tap') await button.tap(); else await button.click();
 }
 
 async function open(page, url) {
@@ -274,7 +277,7 @@ async function main() {
     const { context, page } = await session(browser, phone);
     try {
       await open(page, '/progress');
-      await ask(page, 'open my class');
+      await ask(page, 'open my class', { send: 'tap' }); // a phone student taps Send: a touch, so no ring
       await started(page);
       await page.locator('#cordia-tutor-drawer textarea').fill('and then quiz me');
       await page.waitForFunction(() => window.__events.some(e => !e.trusted && e.type === 'click' && e.id === 'tutor.close'), null, { timeout: 15000 });
@@ -319,6 +322,114 @@ async function main() {
       expect(/^Cordia: opened /.test(got.live || ''), `live region: ${got.live}`);
     } finally { await context.close(); }
   });
+  // ---- Round 4 ----
+  // M-a: every way a phone student gets back to the Tutor after the cursor closed it shows the same chat and draft.
+  const tutorPageChat = page => page.evaluate(() => ({
+    messages: [...document.querySelectorAll('.cordia-tutor-message')].filter(m => !m.closest('#cordia-tutor-drawer')).map(m => m.textContent.trim()),
+    draft: [...document.querySelectorAll('textarea')].find(t => !t.closest('#cordia-tutor-drawer'))?.value ?? null,
+  }));
+  for (const [how, back] of [
+    ['the Tutor bubble', async page => { await page.goBack(); await page.waitForTimeout(800); await page.locator('.c-tutor-bubble').tap(); }],
+    ['/tutor opened directly', async page => { await page.goto(BASE + '/tutor'); }],
+  ]) {
+    await check(`M-a phone: after the cursor closed the Tutor, ${how} shows the same chat and the draft`, async () => {
+      const { context, page, problems } = await session(browser, phone);
+      try {
+        await open(page, '/progress');
+        await ask(page, 'open my class', { send: 'tap' });
+        await started(page);
+        await page.locator('#cordia-tutor-drawer textarea').fill('and then quiz me');
+        await page.waitForFunction(() => window.__events.some(e => !e.trusted && e.type === 'click' && e.id === 'tutor.close'), null, { timeout: 15000 });
+        const before = await drawerChat(page);
+        await idle(page);
+        await page.waitForTimeout(600);
+        await back(page);
+        await page.waitForFunction(() => location.pathname === '/tutor', null, { timeout: 15000 });
+        await page.waitForFunction(() => document.querySelectorAll('.cordia-tutor-message').length > 0, null, { timeout: 15000 }).catch(() => {});
+        await page.waitForTimeout(1500);
+        const after = await tutorPageChat(page);
+        if (SHOTS && how === 'the Tutor bubble') { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, 'phone-tutor-return.png') }); }
+        numbers.tutorReturn = { ...(numbers.tutorReturn || {}), [how]: { before, after } };
+        expect(before.messages.length >= 2 && JSON.stringify(after.messages) === JSON.stringify(before.messages), `chat: ${JSON.stringify(before.messages)} -> ${JSON.stringify(after.messages)}`);
+        expect(after.draft === 'and then quiz me', `draft: ${JSON.stringify(after.draft)}`);
+        expect(!problems.length, problems.join(' | '));
+      } finally { await context.close(); }
+    });
+  }
+  await check('M-a phone: the student\'s own close (a real tap on Close) still starts fresh: the bubble then opens a new chat', async () => {
+    const { context, page } = await session(browser, phone);
+    try {
+      await open(page, '/progress');
+      await ask(page, 'open my class', { send: 'tap' });
+      await started(page);
+      await page.waitForFunction(() => window.__events.some(e => !e.trusted && e.type === 'click' && e.id === 'tutor.close'), null, { timeout: 15000 });
+      await idle(page);
+      await page.waitForTimeout(600);
+      // The student opens the Tutor again (the kept chat) and closes it themselves with a real tap.
+      await page.evaluate(() => window.dispatchEvent(new Event('cordia:tutor-toggle')));
+      await page.locator('#cordia-tutor-drawer .tutor-close').waitFor({ state: 'visible', timeout: 5000 });
+      await page.waitForTimeout(500);
+      await page.locator('#cordia-tutor-drawer .tutor-close').tap();
+      await page.waitForTimeout(600);
+      const flags = await page.evaluate(() => ({ keep: sessionStorage.getItem('cordiaTutorKeep'), draft: sessionStorage.getItem('cordiaTutorDraft') }));
+      numbers.ownClose = flags;
+      expect(!flags.keep && !flags.draft, JSON.stringify(flags));
+    } finally { await context.close(); }
+  });
+  // L-a and L-c: a walk started from the keyboard ends with a visible focus on the page's heading; one started with a
+  // pointer ends with no ring. Chromium and WebKit.
+  for (const engine of ['chromium', 'webkit']) {
+    for (const how of ['keyboard', 'pointer']) {
+      await check(`L-a/L-c ${engine}: a walk started with the ${how} lands on the page heading${how === 'keyboard' ? ' with a visible focus' : ' with no ring'}`, async () => {
+        const pw = require(path.join(__dirname, '../../node_modules/playwright'));
+        const own = engine === 'chromium' ? null : await pw.webkit.launch();
+        const { context, page } = await session(own || browser);
+        try {
+          await open(page, '/progress');
+          const send = how === 'keyboard' ? 'enter' : 'click';
+          if (how === 'keyboard') {
+            // Into the Tutor's box with the keyboard only: open it, Tab to the box, type, Enter.
+            await page.evaluate(() => window.dispatchEvent(new Event('cordia:tutor-toggle')));
+            const box = page.locator('#cordia-tutor-drawer textarea');
+            await box.waitFor({ state: 'visible', timeout: 10000 });
+            await box.focus();
+            await page.keyboard.type('open my class');
+            await page.keyboard.press('Enter');
+          } else await ask(page, 'open my class', { send });
+          await started(page);
+          await idle(page);
+          await page.waitForTimeout(900);
+          const got = await page.evaluate(() => {
+            const a = document.activeElement; const st = a ? getComputedStyle(a) : null;
+            return { tag: a?.tagName, text: a?.textContent?.trim().slice(0, 40), focusVisible: a?.matches(':focus-visible'), outline: st && (st.outlineStyle === 'none' || parseFloat(st.outlineWidth) === 0) ? 'none' : `${st?.outlineStyle} ${st?.outlineWidth}`, quiet: document.documentElement.hasAttribute('data-cursor-focus'), arrival: window.cordiaCursor.lastArrival?.(), live: document.querySelector('.agent-cursor-live')?.textContent };
+          });
+          numbers.arrivalFocus = { ...(numbers.arrivalFocus || {}), [`${engine}:${how}`]: got };
+          expect(got.tag === 'H1' && got.arrival?.focused === 'heading', `not on the heading: ${JSON.stringify(got)}`);
+          expect(/^Cordia: opened /.test(got.live || ''), `live: ${got.live}`);
+          if (how === 'keyboard') expect(got.outline !== 'none' && !got.quiet, `no visible focus: ${JSON.stringify(got)}`);
+          else expect(got.outline === 'none' && !got.focusVisible, `a ring after a pointer walk: ${JSON.stringify(got)}`);
+        } finally { await context.close(); if (own) await own.close(); }
+      });
+    }
+  }
+  // L-d: the pill keeps its blur while it fades (the fade is on the pill, not on a parent).
+  await check('L-d: while the cursor fades out, no ancestor of the pill has opacity below 1 (its blur stays)', async () => {
+    const { context, page } = await session(browser);
+    try {
+      await open(page, '/library');
+      await page.evaluate(() => window.cordiaCursor.pose({ x: 400, y: 300, caption: 'Opening Learn' }));
+      await page.waitForTimeout(400);
+      const sample = () => page.evaluate(() => { const pill = document.querySelector('.agent-cursor-pill'); const chain = []; for (let el = pill.parentElement; el && el !== document.documentElement; el = el.parentElement) { const st = getComputedStyle(el); if (+st.opacity < 1 || (st.filter && st.filter !== 'none')) chain.push(`${el.className} opacity ${st.opacity} filter ${st.filter}`); } return { pill: +getComputedStyle(pill).opacity, blur: getComputedStyle(pill).backdropFilter, chain }; });
+      const rest = await sample();
+      await page.evaluate(() => document.querySelector('.agent-cursor-layer').setAttribute('data-phase', 'out'));
+      await page.waitForTimeout(110);
+      const fading = await sample();
+      numbers.pillFade = { rest, fading };
+      expect(!rest.chain.length && !fading.chain.length, JSON.stringify({ rest, fading }));
+      expect(fading.pill > 0 && fading.pill < 1 && fading.blur.includes('blur'), `the pill itself fades: ${JSON.stringify(fading)}`);
+    } finally { await context.close(); }
+  });
+
   await check('L4: in a browser that ignores focus({focusVisible:false}) the cursor\'s clicks still draw no ring, and a real key brings rings back', async () => {
     const { context, page } = await session(browser);
     await context.addInitScript(() => {
@@ -788,7 +899,7 @@ async function main() {
 
   // M2 (round 3): the caption's contrast read off the screen, not computed. Behind the pill a solid cover in the worst
   // colours (white, black, the photo backdrop's lightest and darkest pixel); shot A as drawn, shot B with the glyphs made
-  // transparent (the text-side halo still draws). The ink mask is where A and B differ, grown by 1 CSS px; the ratio is
+  // transparent (the text-side edge still draws). The ink mask is where A and B differ, grown by 1.5 CSS px; the ratio is
   // the caption colour against every B pixel under it, worst one kept. The pads (where the reviewer samples: pl+5, pl+8,
   // cl+cw+3, pl+pw-6) are reported as the see-through: how much of the backdrop shows through the glass.
   async function pixelContrast(page, extremes) {
@@ -822,21 +933,25 @@ async function main() {
           const ink = probe.getImageData(0, 0, 1, 1).data; const inkL = lum(ink[0], ink[1], ink[2]);
           const mask = new Uint8Array(A.w * A.h);
           for (let i = 0; i < A.w * A.h; i++) { const j = i * 4; if (Math.abs(A.d[j] - B.d[j]) + Math.abs(A.d[j + 1] - B.d[j + 1]) + Math.abs(A.d[j + 2] - B.d[j + 2]) > 24) mask[i] = 1; }
-          const grow = Math.max(1, Math.round(scale));
+          const grow = Math.max(1, Math.round(1.5 * scale)); // the reviewer's mask: grown 1.5 CSS px
           let worst = 99, n = 0, at0 = null;
+          const all = [];
           for (let y = 0; y < A.h; y++) for (let x = 0; x < A.w; x++) {
             let hit = false;
             for (let dy = -grow; dy <= grow && !hit; dy++) for (let dx = -grow; dx <= grow && !hit; dx++) { const yy = y + dy, xx = x + dx; if (yy >= 0 && yy < A.h && xx >= 0 && xx < A.w && mask[yy * A.w + xx]) hit = true; }
             if (!hit) continue;
             const j = (y * A.w + x) * 4; n += 1;
             const r = ratio(inkL, lum(B.d[j], B.d[j + 1], B.d[j + 2]));
+            all.push(r);
             if (r < worst) { worst = r; at0 = [x, y, B.d[j], B.d[j + 1], B.d[j + 2], A.d[j], A.d[j + 1], A.d[j + 2]]; }
           }
           let maskUrl = null;
           if (bx.debug) { const c = document.createElement('canvas'); c.width = A.w; c.height = A.h; const x = c.getContext('2d'); const img = x.createImageData(A.w, A.h); for (let i = 0; i < A.w * A.h; i++) { img.data[i * 4] = mask[i] ? 255 : 0; img.data[i * 4 + 3] = 255; } x.putImageData(img, 0, 0); maskUrl = c.toDataURL(); }
           const at = cssX => { const x = Math.round((cssX - bx.x) * scale), y = Math.round((bx.py - bx.y) * scale); const j = (y * B.w + x) * 4; return ratio(inkL, lum(B.d[j], B.d[j + 1], B.d[j + 2])); };
           const pads = [bx.pl + 5, bx.pl + 8, bx.cl + bx.cw + 3, bx.pl + bx.pw - 6].map(at);
-          return { glyphs: +worst.toFixed(2), maskPx: n, pads: pads.map(v => +v.toFixed(2)), worstAt: at0, ink: [ink[0], ink[1], ink[2]], maskUrl };
+          all.sort((p, q) => p - q);
+          const p1 = all.length ? all[Math.floor(all.length * 0.01)] : 99;
+          return { glyphs: +worst.toFixed(2), p1: +p1.toFixed(2), maskPx: n, pads: pads.map(v => +v.toFixed(2)), worstAt: at0, ink: [ink[0], ink[1], ink[2]], maskUrl };
         }, [a, b, { ...box, debug: Boolean(process.env.PIXEL_DEBUG) }]);
         const res = out[state][name];
         if (process.env.PIXEL_DEBUG) {
@@ -882,7 +997,8 @@ async function main() {
             const fill = await page.evaluate(() => { const probe = document.createElement('span'); probe.style.color = 'var(--cursor-fill)'; document.body.appendChild(probe); const c = getComputedStyle(probe).color; probe.remove(); return c; });
             const m = await pixelContrast(page, extremes);
             const worst = Math.min(...Object.values(m).flatMap(st => Object.values(st).map(v => v.glyphs)));
-            numbers.pixelContrast[`${theme}:${accent}`] = { worst, fill, backdrop: extremes, ...m };
+            const p1 = Math.min(...Object.values(m).flatMap(st => Object.values(st).map(v => v.p1)));
+            numbers.pixelContrast[`${theme}:${accent}`] = { worst, p1, mask: 'grown 1.5 CSS px', fill, backdrop: extremes, ...m };
             if (worst < 4.5) low.push(`${theme}:${accent} ${worst}`);
           }
         } finally { await context.close(); }

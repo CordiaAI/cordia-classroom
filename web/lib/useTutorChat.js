@@ -613,9 +613,17 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     const readMode = () => setSavedMode(tutorMode());
     readMode();
     // Read once per mount (React's development double effects mustn't read it twice).
+    // Only a Tutor that would open on a new chat (the full Tutor page) takes the flag: one that keeps its chat anyway
+    // (the drawer, a class page, the chat home) leaves it for the next one. With it comes the draft, when Cordia's
+    // cursor closed the Tutor mid-message (components/TutorDrawer.js, M-a).
     if (keepRef.current === null) {
-      keepRef.current = sessionStorage.getItem('cordiaTutorKeep') === '1';
-      sessionStorage.removeItem('cordiaTutorKeep');
+      keepRef.current = freshOnMount && sessionStorage.getItem('cordiaTutorKeep') === '1';
+      if (freshOnMount) {
+        const draft = sessionStorage.getItem('cordiaTutorDraft');
+        if (keepRef.current && draft && !initialPrompt) setInput(draft);
+        sessionStorage.removeItem('cordiaTutorKeep');
+        sessionStorage.removeItem('cordiaTutorDraft');
+      }
     }
     if (!resumeChatId && freshOnMount && !keepRef.current) setFreshPending(true);
     // Reopened after Cordia's cursor closed it to show a page (detail.keep): the same chat, not a new one (M1).

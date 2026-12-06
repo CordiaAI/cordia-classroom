@@ -158,6 +158,18 @@ export function focusQuietly(element) {
   try { element.focus({ preventScroll: true, focusVisible: false }); } catch { /* not focusable */ }
 }
 
+// The student's last input (L-a): a key, or a pointer or touch. A walk started from the keyboard ends with a visible
+// focus, as their own Tab or Enter would give; one started by a pointer or touch ends with a pointer's focus (no ring).
+let lastInputKey = false;
+if (typeof window !== 'undefined') {
+  window.addEventListener('keydown', event => { if (event.isTrusted) lastInputKey = true; }, true);
+  window.addEventListener('pointerdown', event => { if (event.isTrusted) lastInputKey = false; }, true);
+}
+function focusVisibly(element) {
+  document.documentElement.removeAttribute('data-cursor-focus');
+  try { element.focus({ preventScroll: true, focusVisible: true }); } catch { /* not focusable */ }
+}
+
 let missLog = [];
 export function cursorMisses() { return missLog.slice(); }
 
@@ -325,7 +337,7 @@ function seen(element) {
 // closed phone Tutor, a page that went away: Safari and phones end on BODY), it moves to the destination's own element
 // as a pointer's focus (no ring).
 let lastArrival = null; // what the last arrival did with focus (the test hook reads it)
-async function settleArrival(destination, held, gone) {
+async function settleArrival(destination, held, gone, { byKey = false } = {}) {
   lastArrival = null;
   view?.announce('Cordia: opened ' + destinationLabel(destination));
   // Decided once the place has drawn (the link that was clicked may still be on screen until then).
@@ -341,23 +353,26 @@ async function settleArrival(destination, held, gone) {
   }
   if (gone()) { lastArrival = { focused: null }; return; }
   if (seen(held) || (document.activeElement !== document.body && seen(document.activeElement))) { lastArrival = { focused: 'kept' }; return; }
-  // The ring's element when it drew on screen; else the same element laid out below the fold (a phone's class page),
-  // focused without scrolling; else the page's own heading.
-  const target = found || arrivalFallback(destination);
+  // The page's own heading first (L-c: it says where the student is), on phones and desktops alike; the destination's
+  // own element (a tool card in the chat, a tab) only when there is no heading for it.
+  const target = (destination.kind !== 'pane' && pageHeading()) || found || arrivalFallback(destination);
   if (!target) { lastArrival = { focused: null }; return; }
-  focusQuietly(target.element);
-  lastArrival = { focused: target.id, held: held ? { tag: held.tagName, connected: held.isConnected, seen: seen(held) } : null };
+  if (byKey) focusVisibly(target.element); else focusQuietly(target.element);
+  lastArrival = { focused: target.id, byKey, held: held ? { tag: held.tagName, connected: held.isConnected, seen: seen(held) } : null };
 }
-function arrivalFallback(destination) {
-  const usable = element => element && element.isConnected && element.getClientRects().length > 0 && !element.closest('[inert], [aria-hidden="true"]');
-  for (const id of arrivalTargets(destination, readState().layout)) {
-    const element = findRegistered(id);
-    if (usable(element)) return { id, element };
-  }
-  const heading = [...document.querySelectorAll('main h1, h1')].find(usable);
+const usableTarget = element => element && element.isConnected && element.getClientRects().length > 0 && !element.closest('[inert], [aria-hidden="true"]');
+function pageHeading() {
+  const heading = [...document.querySelectorAll('main h1, h1')].find(usableTarget);
   if (!heading) return null;
   if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
   return { id: 'heading', element: heading };
+}
+function arrivalFallback(destination) {
+  for (const id of arrivalTargets(destination, readState().layout)) {
+    const element = findRegistered(id);
+    if (usableTarget(element)) return { id, element };
+  }
+  return pageHeading();
 }
 export const lastRing = { id: null };
 
@@ -399,6 +414,7 @@ async function runDestination(destination, open, previous) {
       // The field the student is in when the walk starts (the Tutor's box): focus stays there if it is still shown.
       const active = document.activeElement;
       const held = active && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) ? active : null;
+      const byKey = lastInputKey; // how the student asked (Enter in the box, or a tap or click on Send)
       const first = !(getProgress().used || []).includes('agent-cursor');
       if (first) markUsed('agent-cursor');
       started = true;
@@ -430,7 +446,7 @@ async function runDestination(destination, open, previous) {
       if (text) publish({ note: { kind: 'stopped', text } });
       if (result.status === 'done' || result.status === 'missed') {
         const ringAt = ringToken;
-        settleArrival(destination, held, () => ringAt !== ringToken || executor?.running).catch(() => {});
+        settleArrival(destination, held, () => ringAt !== ringToken || executor?.running, { byKey }).catch(() => {});
       }
       return result;
     }, open, { stopped: () => Boolean(run.run?.stopped) });

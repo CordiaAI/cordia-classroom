@@ -441,8 +441,11 @@
   --cursor-alpha: 46%;
   --cursor-tint: color-mix(in srgb, var(--olive), var(--cursor-tint-mix) var(--cursor-tint-amount));
   --cursor-fill: color-mix(in srgb, var(--cursor-tint) var(--cursor-alpha), transparent);
-  /* A solid 2.5px edge of the tint around each glyph (crisp copies on rings of 1, 2 and 2.5px, no blur, so even a
-     1px stroke and a descender's tip sit on solid tint), then a soft fade outward. Only behind the letters: the pads stay see-through. */
+  /* The caption's text side (round 4): one continuous band of the solid tint around each glyph, a 5px stroke painted
+     under the fill (2.5px outside the letter, no notches), then a soft fade outward. Only behind the letters: the
+     pads stay see-through. --cursor-glyph-halo is the fallback where paint-order does not apply to text. */
+  --cursor-glyph-stroke: 5px;
+  --cursor-glyph-fade: 0 0 3px var(--cursor-tint), 0 0 6px var(--cursor-tint);
   --cursor-glyph-halo:
     1px 0px 0 var(--cursor-tint), 0.71px 0.71px 0 var(--cursor-tint), 0px 1px 0 var(--cursor-tint), -0.71px 0.71px 0 var(--cursor-tint),
     -1px 0px 0 var(--cursor-tint), -0.71px -0.71px 0 var(--cursor-tint), 0px -1px 0 var(--cursor-tint), 0.71px -0.71px 0 var(--cursor-tint),
