@@ -31,6 +31,7 @@ const SUPPLY = 'a0000000-0000-4000-8000-000000000001';
 const LIVE = 'd0000000-0000-4000-8000-000000000090';
 const CHIP = '.c-toast-host [data-toast="undo"]:not([data-leaving])';
 const READY = '.c-toast-host [data-toast="undo"][data-ready] button';
+const LONG_SAY = 'Moved to FILM 201 Cinema. Now private: share it with the class again from its menu if you want.';
 const SPARES = 14;
 const spareId = index => `a0000000-0000-4000-8000-0000000001${String(index).padStart(2, '0')}`;
 const results = [];
@@ -314,23 +315,68 @@ async function main() {
     await context.close();
   });
 
-  // 5. Every message announced, in order, one after the other: three in one render, then one more.
-  await check('announcements: three toasts in one render are all said, in order, each for at least 1.5s', async () => {
+  // 5. Every message announced, in order (M-1): two lanes, so a failure is said at once, never behind messages; each
+  // line held 450ms (lib/announcer.mjs SAY_HOLD_MS) with the region emptied between, so the same words twice are said
+  // twice; none skipped.
+  await check('announcements: five in one instant and one more are all said, in order; the failure at once; each line held 450ms, the same words twice said twice', async () => {
     const { context, page } = await session(browser);
     await openAt(page, '/library', 'Spare guide 0');
     const regions = await page.evaluate(() => ['status', 'alert'].map(role => { const region = document.querySelector(`[data-toast-said][role="${role}"]`); return region ? region.getAttribute('aria-live') : null; }));
     expect(regions[0] === 'polite' && regions[1] === 'assertive', `regions ${JSON.stringify(regions)}`);
     await startRec(page);
-    await hook(page, 'toasts.say("Cover saved"); toasts.say("Moved to FILM 201 Cinema"); toasts.problem("That didn’t save. Try again.");');
+    await label(page, 'burst');
+    await hook(page, 'toasts.say("Cover saved"); toasts.say("Cover saved"); toasts.say(value); toasts.problem("That didn’t save. Try again."); toasts.say("Moved to MGT 300 Operations");', LONG_SAY);
     await page.waitForTimeout(400);
-    await hook(page, 'toasts.say("Cover saved");');
-    await page.waitForTimeout(9000);
+    await label(page, 'one more');
+    await hook(page, 'toasts.say("Card saved");');
+    await page.waitForTimeout(4000);
     const r = await stopRec(page);
+    const t0 = r.log.find(([, x]) => x === 'burst')[0];
     const lines = r.said.filter(([, , text]) => text);
-    const order = lines.map(([, kind, text]) => `${kind}: ${text}`);
-    expect(JSON.stringify(order) === JSON.stringify(['polite: Cover saved', 'polite: Moved to FILM 201 Cinema', 'alert: That didn’t save. Try again.', 'polite: Cover saved']), `said: ${JSON.stringify(order)}`);
-    for (let index = 0; index + 1 < lines.length; index += 1) expect(lines[index + 1][0] - lines[index][0] >= 1500, `"${lines[index][2]}" was replaced after ${lines[index + 1][0] - lines[index][0]}ms`);
-    console.log(`     said at ${lines.map(line => line[0]).join(', ')}ms`);
+    const polite = lines.filter(([, kind]) => kind === 'polite');
+    const alert = lines.filter(([, kind]) => kind === 'alert');
+    expect(JSON.stringify(polite.map(([, , text]) => text)) === JSON.stringify(['Cover saved', 'Cover saved', LONG_SAY, 'Moved to MGT 300 Operations', 'Card saved']), `polite: ${JSON.stringify(polite.map(x => x[2]))}`);
+    expect(alert.length === 1 && alert[0][0] - t0 <= 150, `the failure was said ${alert[0] ? alert[0][0] - t0 : 'never'}ms after it (behind the messages?)`);
+    for (let index = 0; index + 1 < polite.length; index += 1) {
+      const gap = polite[index + 1][0] - polite[index][0];
+      expect(gap >= 430 && gap <= 1200, `"${polite[index][2]}" was replaced after ${gap}ms`);
+      const emptied = r.said.some(([at, kind, text]) => kind === 'polite' && !text && at > polite[index][0] && at <= polite[index + 1][0]);
+      expect(emptied, `the region was not emptied between "${polite[index][2]}" and the next`);
+    }
+    console.log(`     polite at ${polite.map(line => line[0] - t0).join(', ')}ms; alert at ${alert.map(line => line[0] - t0).join(', ')}ms`);
+    await context.close();
+  });
+
+  // 5b. The review's sequence (M-1), real actions in Library at 1440: a failed move, a plain move, a delete and a second
+  // failed move within about 1.4s. The delete's line is said within 1s of the delete, while its chip shows; each
+  // failure within 1s of its answer; every line said, in order.
+  await check("announcements in the review's sequence (fail, move, delete, fail within 1.4s): the delete's line within 1s, each failure within 1s, none skipped", async () => {
+    const { context, page, state } = await session(browser);
+    await openAt(page, '/library', 'Spare guide 0');
+    await startRec(page);
+    await label(page, 'fail'); failMoves(state); await rowMove(page, 'Spare guide 13', 'FILM 201'); await page.waitForSelector('.c-toast-host [data-toast="problem"]'); failMoves(state, false);
+    await label(page, 'plain'); await rowMove(page, 'Spare guide 12', 'FILM 201');
+    await label(page, 'delete'); await rowDelete(page, 'Spare guide 0');
+    await label(page, 'fail2'); failMoves(state); await rowMove(page, 'Spare guide 11', 'MGT 300');
+    for (let waited = 0; waited < 5000 && !state.calls.includes(`PATCH /guides/${spareId(11)}/move`); waited += 20) await page.waitForTimeout(20);
+    failMoves(state, false);
+    await page.waitForTimeout(4000);
+    const r = await stopRec(page);
+    const at = name => r.log.find(([, x]) => x === name)[0];
+    const lines = r.said.filter(([, , text]) => text);
+    const first = (kind, re, after) => lines.find(([t, k, text]) => k === kind && re.test(text) && t >= after);
+    const fail1 = first('alert', /wasn.t moved/, at('fail'));
+    const plain = first('polite', /Spare guide 12|FILM 201/, at('plain'));
+    const deleted = first('polite', /Spare guide 0 deleted/, at('delete'));
+    const fail2 = first('alert', /wasn.t moved/, at('fail2'));
+    const chipGone = r.chip.filter(row => row[9] === 'Undo Spare guide 0').at(-1)?.[0];
+    console.log(`     span ${at('fail2') - at('fail')}ms; fail ${fail1 ? fail1[0] - at('fail') : '-'}ms, move ${plain ? plain[0] - at('plain') : '-'}ms, delete ${deleted ? deleted[0] - at('delete') : '-'}ms, fail2 ${fail2 ? fail2[0] - at('fail2') : '-'}ms after their actions`);
+    expect(fail1 && plain && deleted && fail2, `a line was skipped: ${JSON.stringify(lines.map(([t, k, x]) => [t, k, x.slice(0, 40)]))}`);
+    expect(fail1[0] - at('fail') <= 1000, `the first failure was said ${fail1[0] - at('fail')}ms after its action`);
+    expect(deleted[0] - at('delete') <= 1000, `the delete was said ${deleted[0] - at('delete')}ms after it`);
+    expect(fail2[0] - at('fail2') <= 1000, `the second failure was said ${fail2[0] - at('fail2')}ms after its action`);
+    expect(chipGone == null || deleted[0] < chipGone, 'the delete was said after its chip had gone');
+    expect(plain[0] < deleted[0], 'out of order');
     await context.close();
   });
 
@@ -422,6 +468,86 @@ async function main() {
     expect(state.guides.some(guide => guide.id === SUPPLY), 'the guide was deleted');
     await context.close();
   });
+
+  // 6b2. L-1: while the chip comes in, focus stays where it was (the menu's button, or the nearest row left), never the
+  // page's top; a Tab in that gap goes on from the rows, and the chip then leaves focus where the Tab put it.
+  for (const [what, act] of [['delete', async page => { await page.getByRole('menuitem', { name: 'Delete' }).focus(); await page.keyboard.press('Enter'); }],
+    ['move', async page => { await page.getByRole('menuitem', { name: /Move to class/ }).focus(); await page.keyboard.press('Enter'); await page.getByRole('menuitem', { name: /FILM 201/ }).focus(); await page.keyboard.press('Enter'); }]]) {
+    await check(`L-1 keyboard ${what} in Library: focus never falls to the page while the chip comes in; a Tab in the gap goes on from the rows`, async () => {
+      const { context, page } = await session(browser);
+      await openAt(page, '/library', 'Spare guide 0');
+      const watchFocus = () => page.evaluate(() => {
+        window.__focus = []; const t0 = performance.now();
+        const desc = el => (!el || el === document.body ? 'body' : `${el.tagName.toLowerCase()} ${(el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 30)}`);
+        let last = '';
+        const tick = () => { const d = desc(document.activeElement); if (d !== last) { last = d; window.__focus.push([Math.round(performance.now() - t0), d, Boolean(document.activeElement?.closest('.c-toast-host'))]); } if (performance.now() - t0 < 2500) requestAnimationFrame(tick); };
+        requestAnimationFrame(tick);
+      });
+      // a. No Tab: focus goes from the row's button to the chip, never through the page.
+      await page.getByRole('button', { name: 'More for Spare guide 0', exact: true }).first().focus();
+      await page.keyboard.press('Enter');
+      await watchFocus();
+      await act(page);
+      await page.waitForFunction(() => Boolean(document.activeElement?.closest('.c-toast-host [data-toast="undo"]')), null, { timeout: 3000 });
+      await page.waitForTimeout(100);
+      const timeline = await page.evaluate(() => window.__focus);
+      console.log(`     ${what}: ${timeline.map(([t, d]) => `${t}ms ${d}`).join(' > ')}`);
+      expect(!timeline.some(([, d]) => d === 'body'), `focus fell to the page: ${JSON.stringify(timeline)}`);
+      // b. A Tab in the gap, before the chip is ready.
+      await page.getByRole('button', { name: 'More for Spare guide 1', exact: true }).first().focus();
+      await page.keyboard.press('Enter');
+      await act(page);
+      const readyAtTab = await page.evaluate(() => Boolean(document.querySelector('.c-toast-host [data-toast="undo"][data-ready]:not([data-leaving])')));
+      await page.keyboard.press('Tab');
+      const afterTab = await page.evaluate(() => { const el = document.activeElement; return { text: (el?.getAttribute('aria-label') || el?.textContent || '').trim().slice(0, 40), inLibrary: Boolean(el?.closest('.library')), body: el === document.body }; });
+      await page.waitForTimeout(900);
+      const later = await page.evaluate(() => ({ onChip: Boolean(document.activeElement?.closest('.c-toast-host')), chip: Boolean(document.querySelector('.c-toast-host [data-toast="undo"][data-ready]')) }));
+      console.log(`     ${what} + Tab in the gap (chip ready: ${readyAtTab}): focus on "${afterTab.text}" (in Library: ${afterTab.inLibrary}); 900ms later on the chip: ${later.onChip}`);
+      expect(!readyAtTab, 'the chip was already ready when Tab was pressed (no gap tested)');
+      expect(!afterTab.body && !/Skip to content/i.test(afterTab.text) && afterTab.inLibrary, `Tab went to ${JSON.stringify(afterTab)}`);
+      expect(later.chip && !later.onChip, 'the chip took focus back after the student moved it');
+      await context.close();
+    });
+  }
+
+  // 6b3. M-3: the chip says which item it undoes. Two names that differ only in their last character look different
+  // at 320, 390 and 1440 (cut in the middle on screen); the accessible name and title are whole; with the message
+  // gone the chip has the slot's width.
+  for (const width of [320, 390, 1440]) {
+    await check(`${width}px: two Undos whose names differ only at the end look different; the name is whole in the accessible name and title`, async () => {
+      const { context, page } = await session(browser, { width });
+      await openAt(page, '/library', 'Spare guide 0');
+      const read = () => page.evaluate(() => {
+        const l = document.querySelector('.c-toast-host [data-toast="undo"]:not([data-leaving]) .c-toast-chip-label:not([data-leaving])');
+        const b = l.closest('button'); const chip = l.closest('.c-toast-chip'); const host = document.querySelector('.c-toast-host').getBoundingClientRect(); const c = chip.getBoundingClientRect();
+        const full = l.querySelector('.c-toast-chip-full').textContent;
+        return { shown: l.dataset.cut || full, full, aria: b.getAttribute('aria-label'), title: b.title, fits: l.scrollWidth <= l.clientWidth + 1, chipW: Math.round(c.width), inside: c.right <= host.right + 0.5 && c.left >= host.left - 0.5 };
+      });
+      const seen = [];
+      for (const title of ['3.9 Related rates and implicit derivatives, part A', '3.9 Related rates and implicit derivatives, part B', 'Spare guide 10', 'Spare guide 11']) {
+        await hook(page, 'toasts.undo({ title: value, onUndo: () => {} });', title);
+        await page.waitForSelector(READY);
+        await page.waitForTimeout(200);
+        const r = await read();
+        seen.push({ title, ...r });
+        expect(r.aria === `Undo ${title}` && r.title === `Undo ${title}` && r.full === `Undo ${title}`, `name cut: ${JSON.stringify(r)}`);
+        expect(r.shown.endsWith(title.slice(-1)) && r.shown.startsWith('Undo ' + title.slice(0, 2)), `not cut in the middle: ${r.shown}`);
+        expect(r.fits && r.inside, `the label does not fit its chip or the chip leaves the slot: ${JSON.stringify(r)}`);
+      }
+      expect(seen[0].shown !== seen[1].shown && seen[2].shown !== seen[3].shown, `look the same: ${JSON.stringify(seen.map(x => x.shown))}`);
+      // The message gone (its 2.5s), the chip may use the slot's width.
+      const withMessage = seen[1].chipW;
+      await hook(page, 'toasts.undo({ title: value, onUndo: () => {} });', '3.9 Related rates and implicit derivatives, part C');
+      await page.waitForSelector(READY);
+      const before = await read();
+      await page.waitForFunction(() => !document.querySelector('.c-toast-host > .c-toast-message'), null, { timeout: 8000 });
+      await page.waitForTimeout(300);
+      const after = await read();
+      console.log(`     ${seen.map(x => `"${x.shown}"`).join(', ')}; long chip ${before.chipW}px with its message, ${after.chipW}px without ("${after.shown}")`);
+      expect(after.chipW >= before.chipW && after.fits && after.inside, `without the message: ${JSON.stringify(after)} (before ${JSON.stringify(before)}, first ${withMessage})`);
+      await context.close();
+    });
+  }
 
   // 6c. The review's timings: after the chip changes from A to B, presses at 1, 51, 122 and 251ms are ignored and one
   // at 402ms undoes B (never A).
