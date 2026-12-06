@@ -34,12 +34,24 @@ const focusSoon = find => requestAnimationFrame(() => requestAnimationFrame(() =
 // area. It ends when the chip takes focus, the Undo leaves, or after 3s. A Tab or a click meanwhile is the student's
 // own move: focus goes from the held element, and the chip does not take focus after it (focusHold(id).moved).
 let held = null; // { id, last, moved, stop }
+// Some Undos are made only when the server answers (a move learns then that it made a shared guide private), so a Tab
+// can come before the hold starts. The last activation (Enter, Space, a click: the action itself) and the last Tab
+// are noted here; a Tab after the last activation, a moment ago, is the student's own move.
+const recent = { act: 0, tab: 0 };
+if (typeof window !== 'undefined') {
+  window.addEventListener('keydown', event => {
+    if (event.key === 'Tab') recent.tab = Date.now();
+    else if (event.key === 'Enter' || event.key === ' ') recent.act = Date.now();
+  }, true);
+  window.addEventListener('pointerdown', () => { recent.act = Date.now(); }, true);
+}
+const tabbedSinceAction = () => recent.tab > recent.act && Date.now() - recent.act < 3000;
 const usable = el => Boolean(el && el !== document.body && el.isConnected && !el.closest('[role="menu"], [inert], [hidden], .c-toast-host') && el.getClientRects().length);
 function holdFocus(id, fallback) {
   held?.stop();
   let frame = 0;
   const until = Date.now() + 3000;
-  const me = { id, last: usable(document.activeElement) ? document.activeElement : null, moved: false };
+  const me = { id, last: usable(document.activeElement) ? document.activeElement : null, moved: tabbedSinceAction() };
   const place = () => {
     const target = [me.last].find(usable) || fallback?.('expired') || document.getElementById('classroom-main');
     if (target && target !== document.activeElement) target.focus({ preventScroll: true });

@@ -498,13 +498,22 @@ async function main() {
       // b. A Tab in the gap, before the chip is ready.
       await page.getByRole('button', { name: 'More for Spare guide 1', exact: true }).first().focus();
       await page.keyboard.press('Enter');
+      // The page notes when the Tab lands and when the new chip is ready, so the order is read from the page itself.
+      await page.evaluate(() => {
+        window.__gap = { tab: 0, ready: 0 };
+        const t0 = performance.now();
+        document.addEventListener('keydown', e => { if (e.key === 'Tab' && !window.__gap.tab) window.__gap.tab = performance.now() - t0; }, { capture: true });
+        const seen = () => { if (!window.__gap.ready && document.querySelector('.c-toast-host [data-toast="undo"][data-ready]:not([data-leaving]) [aria-label="Undo Spare guide 1"]')) window.__gap.ready = performance.now() - t0; };
+        new MutationObserver(seen).observe(document.body, { subtree: true, childList: true, attributes: true });
+      });
       await act(page);
-      const readyAtTab = await page.evaluate(() => Boolean(document.querySelector('.c-toast-host [data-toast="undo"][data-ready]:not([data-leaving])')));
       await page.keyboard.press('Tab');
+      const gap = await page.evaluate(() => window.__gap);
+      const readyAtTab = Boolean(gap.ready && gap.ready <= gap.tab);
       const afterTab = await page.evaluate(() => { const el = document.activeElement; return { text: (el?.getAttribute('aria-label') || el?.textContent || '').trim().slice(0, 40), inLibrary: Boolean(el?.closest('.library')), body: el === document.body }; });
       await page.waitForTimeout(900);
       const later = await page.evaluate(() => ({ onChip: Boolean(document.activeElement?.closest('.c-toast-host')), chip: Boolean(document.querySelector('.c-toast-host [data-toast="undo"][data-ready]')) }));
-      console.log(`     ${what} + Tab in the gap (chip ready: ${readyAtTab}): focus on "${afterTab.text}" (in Library: ${afterTab.inLibrary}); 900ms later on the chip: ${later.onChip}`);
+      console.log(`     ${what} + Tab in the gap (Tab at ${Math.round(gap.tab)}ms, chip ready at ${Math.round(gap.ready) || 'not yet'}ms): focus on "${afterTab.text}" (in Library: ${afterTab.inLibrary}); 900ms later on the chip: ${later.onChip}`);
       expect(!readyAtTab, 'the chip was already ready when Tab was pressed (no gap tested)');
       expect(!afterTab.body && !/Skip to content/i.test(afterTab.text) && afterTab.inLibrary, `Tab went to ${JSON.stringify(afterTab)}`);
       expect(later.chip && !later.onChip, 'the chip took focus back after the student moved it');
@@ -521,16 +530,19 @@ async function main() {
       await openAt(page, '/library', 'Spare guide 0');
       const read = () => page.evaluate(() => {
         const l = document.querySelector('.c-toast-host [data-toast="undo"]:not([data-leaving]) .c-toast-chip-label:not([data-leaving])');
+        if (!l) return { missing: document.querySelector('.c-toast-host')?.outerHTML.slice(0, 1500) || 'no host' };
         const b = l.closest('button'); const chip = l.closest('.c-toast-chip'); const host = document.querySelector('.c-toast-host').getBoundingClientRect(); const c = chip.getBoundingClientRect();
         const full = l.querySelector('.c-toast-chip-full').textContent;
         return { shown: l.dataset.cut || full, full, aria: b.getAttribute('aria-label'), title: b.title, fits: l.scrollWidth <= l.clientWidth + 1, chipW: Math.round(c.width), inside: c.right <= host.right + 0.5 && c.left >= host.left - 0.5 };
       });
+      const live = title => page.waitForFunction(t => document.querySelector('.c-toast-host [data-toast="undo"][data-ready]:not([data-leaving]) button')?.getAttribute('aria-label') === `Undo ${t}`, title, { timeout: 3000 });
       const seen = [];
       for (const title of ['3.9 Related rates and implicit derivatives, part A', '3.9 Related rates and implicit derivatives, part B', 'Spare guide 10', 'Spare guide 11']) {
         await hook(page, 'toasts.undo({ title: value, onUndo: () => {} });', title);
-        await page.waitForSelector(READY);
+        await live(title);
         await page.waitForTimeout(200);
         const r = await read();
+        if (r.missing) throw new Error(`no live chip label after "${title}": ${r.missing}`);
         seen.push({ title, ...r });
         expect(r.aria === `Undo ${title}` && r.title === `Undo ${title}` && r.full === `Undo ${title}`, `name cut: ${JSON.stringify(r)}`);
         expect(r.shown.endsWith(title.slice(-1)) && r.shown.startsWith('Undo ' + title.slice(0, 2)), `not cut in the middle: ${r.shown}`);
@@ -539,13 +551,15 @@ async function main() {
       expect(seen[0].shown !== seen[1].shown && seen[2].shown !== seen[3].shown, `look the same: ${JSON.stringify(seen.map(x => x.shown))}`);
       // The message gone (its 2.5s), the chip may use the slot's width.
       const withMessage = seen[1].chipW;
-      await hook(page, 'toasts.undo({ title: value, onUndo: () => {} });', '3.9 Related rates and implicit derivatives, part C');
-      await page.waitForSelector(READY);
+      // A short message (2.5s) beside a long name: once the message goes, the chip (6s) has the slot to itself.
+      await hook(page, "toasts.undo({ title: value, text: 'Guide deleted', onUndo: () => {} });", '3.9 Related rates and implicit derivatives, part C');
+      await live('3.9 Related rates and implicit derivatives, part C');
+      await page.waitForTimeout(200);
       const before = await read();
       await page.waitForFunction(() => !document.querySelector('.c-toast-host > .c-toast-message'), null, { timeout: 8000 });
       await page.waitForTimeout(300);
       const after = await read();
-      console.log(`     ${seen.map(x => `"${x.shown}"`).join(', ')}; long chip ${before.chipW}px with its message, ${after.chipW}px without ("${after.shown}")`);
+      console.log(`     ${seen.map(x => `"${x.shown}"`).join(', ')}; long chip ${before.chipW}px ("${before.shown}") beside a short message, ${after.chipW}px alone ("${after.shown}")`);
       expect(after.chipW >= before.chipW && after.fits && after.inside, `without the message: ${JSON.stringify(after)} (before ${JSON.stringify(before)}, first ${withMessage})`);
       await context.close();
     });
