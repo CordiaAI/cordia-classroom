@@ -1123,6 +1123,29 @@ async function main() {
       }
     });
 
+    // The caption's letter edge as drawn: 1x and 2x, light and dark, Chromium and WebKit, over the photo backdrop, the
+    // pixels kept whole (no smoothing) so the band round each glyph can be inspected.
+    if (SHOTS) await check('glyphs: the caption at 1x and 2x, light and dark, Chromium and WebKit', async () => {
+      const tiles = [];
+      const pw = require(path.join(__dirname, '../../node_modules/playwright'));
+      for (const engine of ['chromium', 'webkit']) {
+        const own = engine === 'chromium' ? null : await pw.webkit.launch();
+        try {
+          for (const theme of ['light', 'dark']) for (const scale of [1, 2]) {
+            const { context, page } = await session(own || browser, { theme, scale });
+            try {
+              await open(page, '/library');
+              await page.evaluate(() => window.cordiaCursor.pose({ x: 600, y: 300, caption: 'Opening Learn quiz' }));
+              await page.waitForTimeout(500);
+              const r = await page.evaluate(() => { const p = document.querySelector('.agent-cursor-pill').getBoundingClientRect(); return { x: Math.floor(p.x) - 6, y: Math.floor(p.y) - 6, width: Math.ceil(p.width) + 12, height: Math.ceil(p.height) + 12 }; });
+              tiles.push({ label: `${engine} ${theme} ${scale}x`, data: (await page.screenshot({ clip: r })).toString('base64') });
+            } finally { await context.close(); }
+          }
+        } finally { if (own) await own.close(); }
+      }
+      await sheet(browser, 'glyphs-1x-2x.png', "The caption's letter edge: 1x and 2x, light and dark, Chromium and WebKit (pixels enlarged, not smoothed)", tiles, 2, 'light', true);
+    });
+
     if (SHOTS) await check('sheet: the states (moving with the streak, arriving, ripple, waiting, top pill, phone dot)', async () => {
       const tiles = [];
       const grab = async (page, label, clip) => tiles.push({ label, data: (await page.screenshot({ clip })).toString('base64') });
@@ -1215,12 +1238,12 @@ async function main() {
 }
 
 // A contact sheet: the real screenshots in a grid, each with its label.
-async function sheet(browser, name, title, tiles, columns, theme) {
+async function sheet(browser, name, title, tiles, columns, theme, pixelated = false) {
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
   const dark = theme === 'dark';
   await page.setContent(`<html><body style="margin:0;padding:24px;font:14px system-ui;background:${dark ? '#1a1d20' : '#f4f6f3'};color:${dark ? '#eee' : '#222'}">
     <h1 style="font-size:18px;margin:0 0 16px">${title}</h1>
-    <div style="display:grid;grid-template-columns:repeat(${columns},1fr);gap:16px">${tiles.map(t => `<figure style="margin:0"><img style="width:100%;border-radius:8px;display:block" src="data:image/png;base64,${t.data}"><figcaption style="margin-top:6px;font-size:12px">${t.label}</figcaption></figure>`).join('')}</div></body></html>`);
+    <div style="display:grid;grid-template-columns:repeat(${columns},1fr);gap:16px">${tiles.map(t => `<figure style="margin:0"><img style="width:100%;border-radius:8px;display:block${pixelated ? ';image-rendering:pixelated' : ''}" src="data:image/png;base64,${t.data}"><figcaption style="margin-top:6px;font-size:12px">${t.label}</figcaption></figure>`).join('')}</div></body></html>`);
   fs.mkdirSync(SHOTS, { recursive: true });
   await page.screenshot({ path: path.join(SHOTS, name), fullPage: true });
   await page.close();
