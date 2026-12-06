@@ -53,6 +53,9 @@ function ChipLabel({ text, leaving, room }) {
       const b = getComputedStyle(button);
       const c = getComputedStyle(chip);
       const chrome = px(b.paddingLeft) + px(b.paddingRight) + px(c.paddingLeft) + px(c.paddingRight) + px(c.borderLeftWidth) + px(c.borderRightWidth);
+      // What the whole label needs: the slot gives the chip at least this (up to min(220px, 44vw)) beside a long
+      // message, and the message the rest (styles/system.css --chip-need), so no room goes unused between them.
+      el.closest('.c-toast-host')?.style.setProperty('--chip-need', `${Math.ceil(textWidth(el, text) + chrome + 1)}px`);
       const roomPx = box.getBoundingClientRect().width - chrome - 1;
       const shown = middleCut(text, part => textWidth(el, part) <= roomPx, 'Undo ');
       setCut(shown === text ? '' : shown);

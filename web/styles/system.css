@@ -388,7 +388,7 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
 .tool-pane-slot.is-over .tool-pane { top: var(--toast-clear-top); }
 :root .tutor-drawer-shell { top: var(--toast-clear-top); }
 :root:has(.tool-pane-slot.is-over, .tutor-drawer-shell.is-open) .c-toast-host .c-toast-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-.c-toast-host:has(> .c-toast-chip) { grid-template-columns: fit-content(calc(100% - min(220px, 44vw) - 8px)) minmax(0, 1fr); }
+.c-toast-host:has(> .c-toast-chip) { grid-template-columns: minmax(0, max-content) minmax(min(var(--chip-need, 220px), 220px, 44vw), 1fr); }
 /* The chip's column, empty and full width: what the chip's label is cut to (components/ToastHost.js ChipLabel). */
 .c-toast-chip-room { grid-area: 1 / 2; justify-self: stretch; height: 0; min-width: 0; visibility: hidden; pointer-events: none; }
 /* The message's place: a newer message is drawn in the same grid cell as the one it replaces (they cross-fade). */
@@ -410,7 +410,7 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
 @media (hover: hover) { .c-toast-dismiss:hover { background: var(--lift-pane); color: var(--ink); } }
 /* The chip: the Undo, naming its item. It keeps its place at the slot's end; its label cross-fades to a newer item
    and it shows a ring until it can be pressed again (presses are ignored meanwhile: lib/toastHost.mjs). */
-.c-toast-host .c-toast-chip { grid-area: 1 / 2; justify-self: end; min-width: 0; padding: 0; max-width: 100% !important; transition: box-shadow var(--toast-fade) var(--ease); }
+.c-toast-host .c-toast-chip { grid-area: 1 / 2; justify-self: end; min-width: min(100%, var(--chip-need, 0px)); padding: 0; max-width: 100% !important; transition: box-shadow var(--toast-fade) var(--ease); }
 .c-toast-undo {
   display: flex; align-items: center; min-height: 44px; max-width: 100%; padding: 0 16px; border: 0; border-radius: 22px;
   background: transparent; color: var(--olive-ink); font: inherit; text-align: left; cursor: pointer;

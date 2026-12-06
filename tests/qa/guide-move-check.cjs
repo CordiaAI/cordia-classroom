@@ -316,7 +316,8 @@ async function main() {
       }
       // The failure fills the room the chip leaves it (one slot: message left, chip at the end).
       expect(info.toasts[0].right <= info.toasts[1].left + 0.5, 'the toasts overlap each other');
-      expect(info.toasts[1].left - info.toasts[0].right <= 8.5, `the failure leaves room unused: ${JSON.stringify(info.toasts)}`);
+      // 8px between them, plus up to 2px: the chip's column is measured with a pixel to spare so its label is never cut by rounding.
+      expect(info.toasts[1].left - info.toasts[0].right <= 10, `the failure leaves room unused: ${JSON.stringify(info.toasts)}`);
       expect(info.scrollW <= info.vw + 1, `the page scrolls sideways (${info.scrollW} > ${info.vw})`);
       await page.screenshot({ path: path.join(process.env.SHOTS || '/private/tmp/claude-501', `f3-toasts-${width}.png`) });
       await context.close();

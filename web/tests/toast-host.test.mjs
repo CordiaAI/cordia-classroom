@@ -180,7 +180,11 @@ test('the host draws one fixed slot: no stack, no measuring, no became-final lin
   const label = host.slice(host.indexOf('let measuring = null;'), host.indexOf('// What was just there, kept a moment'));
   assert.match(label, /function ChipLabel/);
   assert.doesNotMatch(host.replace(label, ''), /OBSTACLES|getBoundingClientRect|ResizeObserver|setInterval|placement\(|clipPath|toast-room/);
-  assert.doesNotMatch(label, /\.c-toast-host|toast-top|toast-left/);
+  // The label tells the slot only how wide the whole label is (--chip-need, the chip column's least width); it never
+  // reads or sets where the slot is.
+  const need = /el\.closest\('\.c-toast-host'\)\?\.style\.setProperty\('--chip-need', [^\n]*\n/;
+  assert.match(label, need);
+  assert.doesNotMatch(label.replace(need, ''), /\.c-toast-host|toast-top|toast-left|toast-w\b/);
   assert.match(host, /data-agent-target="toast\.undo"/);
   assert.doesNotMatch(host, /data-agent-wait/);
   // The chip takes no press until it is ready; focus goes to it only then.
