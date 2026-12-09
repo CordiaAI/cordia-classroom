@@ -114,6 +114,9 @@ FEATURES = {
     # TU2 item 7: before the Tutor offers or runs a tool that creates something or costs a generation, does the
     # student's own message ask for it? Logged, never counted toward limits.
     "tutor_match_check": CallSpec(LIGHT, 200),
+    # TU2 round 9 (Jude): the crisis screen's second layer. Only on a message that hits the soft-signal list; is it a
+    # first-person crisis? Logged to usage_events as tutor_crisis_check, never counted toward limits.
+    "tutor_crisis_check": CallSpec(LIGHT, 60),
     "practice_classify": CallSpec(LIGHT, 100),
     "quiz_distractors": CallSpec(LIGHT, 4096),
     "quiz_distractors_fix": CallSpec(LIGHT, 2048),
