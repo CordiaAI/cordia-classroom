@@ -24,6 +24,11 @@ function Pointer({ touch }) {
   if (touch) return <span className="agent-cursor-dot" />;
   return (
     <span className="agent-cursor-arrow">
+      {/* The shadow is its own layer beside the glass, never on a parent (re-review 5, L-2): a filter on the parent
+          made it the glass's backdrop root, and the arrow never blurred the page. */}
+      <svg className="agent-cursor-arrow-shadow" width="52" height="59" viewBox="-16 -16 52 59" aria-hidden="true" focusable="false">
+        <path d={ARROW} />
+      </svg>
       <span className="agent-cursor-arrow-glass" />
       <svg className="agent-cursor-arrow-edge" width="20" height="27" viewBox="0 0 20 27" aria-hidden="true" focusable="false">
         <path d={ARROW} />

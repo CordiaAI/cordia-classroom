@@ -19,6 +19,7 @@
 //   used() -> string[]              the account's used features (getProgress().used)
 //   markUsed()                      write the flag to the account (markUsed('agent-cursor'))
 //   sleep(ms) -> Promise, now() -> ms
+//   stopped() -> bool               optional: the student stopped the walk meanwhile (then the line is not spent)
 // }
 export const FIRST_RUN_FEATURE = 'agent-cursor';
 
@@ -30,6 +31,8 @@ export async function firstRunDue(deps, { wait = 1500 } = {}) {
   while (!deps.read() && deps.now() < until) await deps.sleep(50);
   if (!deps.read() || deps.userId() !== id) return false;
   if ((deps.used() || []).includes(FIRST_RUN_FEATURE)) { deps.markSeenOnDevice(id); return false; }
+  // A stop during the wait (agentCursor's pre-walk): nothing shows, so the line is not spent (re-review 5, ITEM 3 edge).
+  if (deps.stopped?.()) return false;
   deps.markUsed();
   deps.markSeenOnDevice(id);
   return true;

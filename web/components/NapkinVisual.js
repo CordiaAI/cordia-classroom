@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Download, RefreshCw, Sparkles } from 'lucide-react';
 import { authOnlyHeaders, openUpgrade } from '../lib/api';
 import CordiaLoader from './CordiaLoader';
+import { onStudentReset } from '../lib/browserStore.mjs';
 import { currentTheme } from './MermaidDiagram';
 
 export const VISUAL_ERROR = "Couldn't make a visual. Try again.";
@@ -22,6 +23,9 @@ const REASONS = {
 let usageCache = null;
 let usagePromise = null;
 const usageListeners = new Set();
+// Visuals left belong to the account: gone on sign-out and on an account change (L-4).
+onStudentReset(() => { usageCache = null; usagePromise = null; usageListeners.forEach(listener => listener(null)); });
+export const napkinUsageSnapshot = () => usageCache; // tests (tests/qa/privacy-check.cjs)
 function setUsage(next) {
   usageCache = next;
   usageListeners.forEach(listener => listener(next));

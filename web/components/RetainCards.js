@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch } from '../lib/api';
+import { onStudentReset } from '../lib/browserStore.mjs';
 import { BookOpen, Check, CircleDot, Lightbulb, Link2, MessageCircle, X } from 'lucide-react';
 import { dismissTip, requestTip } from '../lib/tips';
 import { walkthroughEvent } from '../lib/walkthrough';
@@ -33,6 +34,8 @@ export function missDetail(guideId, question, selectedAnswer, options) {
 }
 
 let lastMiss = null;
+onStudentReset(() => { lastMiss = null; }); // the last wrong answer is the account's (L-4)
+export const lastMissSnapshot = () => lastMiss; // tests (tests/qa/privacy-check.cjs)
 
 // A wrong answer of any type shows "Ask why"; tapping it opens the Tutor and sends.
 export function askTutorAboutMiss(guideId, question, selectedAnswer, options = []) {

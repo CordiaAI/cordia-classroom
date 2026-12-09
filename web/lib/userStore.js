@@ -22,7 +22,7 @@ export function readUserValue(name, fallback = null) {
 export function writeUserValue(name, value) {
   const storageKey = key(name);
   if (!storageKey) return;
-  studentSet('local', storageKey, JSON.stringify(value));
+  userSet('local', storageKey, JSON.stringify(value));
 }
 
 // The last guide the student opened, for "Continue" and the Tutor's default context.
@@ -43,7 +43,7 @@ export function rememberGuidePage(guideId, page) {
 // Retain misses (Quiz and Learn rounds) live on the server (retain_misses) with a copy in this
 // browser; the merge rules are in retainMisses.mjs, which the MCP server shares.
 import { MAX_RETAIN_MISSES, mergeRetainMisses, questionKey } from './retainMisses.mjs';
-import { studentSet } from './browserStore.mjs';
+import { userSet } from './browserStore.mjs';
 export { MAX_RETAIN_MISSES, mergeRetainMisses, questionKey };
 
 function saveRetainMisses(guideId, update) {

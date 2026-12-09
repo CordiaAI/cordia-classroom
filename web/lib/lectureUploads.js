@@ -1,4 +1,4 @@
-import { LIMIT_EVENT, authOnlyHeaders } from './api';
+import { LIMIT_EVENT, authOnlyHeaders, getUserId } from './api';
 
 const DB = 'cordia-lectures';
 const STORE = 'chunks';
@@ -27,6 +27,26 @@ async function withStore(mode, run) {
 
 const save = item => withStore('readwrite', store => store.put(item)).catch(() => {});
 const remove = key => withStore('readwrite', store => store.delete(key)).catch(() => {});
+const readAll = () => withStore('readonly', store => store.getAll()).catch(() => []);
+
+// Unsent recordings (TU4a round 6, Jude): never deleted by a sign-out; each chunk carries its owner account, and only
+// that account is shown them or uploads them (lib/lectureResume.js). Chunks saved before round 6 have no owner: they
+// are never shown or uploaded, and never deleted.
+const live = new Set(); // recordings a ChunkUploader on this page is sending now
+export async function unsentRecordings(owner, { now = Date.now(), quietMs = 60000, includeLive = false } = {}) {
+  if (!owner) return [];
+  const items = (await readAll()) || [];
+  const byRecording = new Map();
+  for (const item of items) {
+    if (!item || item.owner !== owner || !item.recordingId) continue;
+    if (!byRecording.has(item.recordingId)) byRecording.set(item.recordingId, []);
+    byRecording.get(item.recordingId).push(item);
+  }
+  return [...byRecording.entries()]
+    // Not one being recorded right now (here, or in another tab: a chunk saved in the last minute).
+    .filter(([id, chunks]) => includeLive || (!live.has(id) && chunks.every(chunk => now - (chunk.savedAt || 0) >= quietMs)))
+    .map(([recordingId, chunks]) => ({ recordingId, chunks: chunks.sort((a, b) => a.seq - b.seq) }));
+}
 
 function base64(text) {
   const bytes = new TextEncoder().encode(text || '');
@@ -43,8 +63,11 @@ function base64(text) {
 //   onLimit()   out of recording minutes: uploads hold (every chunk stays saved here) and the
 //               recording carries on; drained() tries them again, e.g. after an upgrade.
 export class ChunkUploader {
-  constructor({ recordingId, getPrompt, keepAudio = false, onText, onState, onLimit }) {
+  constructor({ recordingId, owner, getPrompt, keepAudio = false, onText, onState, onLimit }) {
     this.recordingId = recordingId;
+    // The account this recording belongs to: its chunks are sent only while that account is signed in.
+    this.owner = owner || getUserId() || '';
+    live.add(recordingId);
     this.getPrompt = getPrompt;
     this.keepAudio = keepAudio;
     this.onText = onText;
@@ -70,11 +93,19 @@ export class ChunkUploader {
   }
 
   async add({ seq, startMs, durationMs, blob }) {
-    const item = { key: `${this.recordingId}:${seq}`, recordingId: this.recordingId, seq, startMs, durationMs, blob, type: blob.type || 'audio/webm' };
+    const item = { key: `${this.recordingId}:${seq}`, recordingId: this.recordingId, owner: this.owner, savedAt: Date.now(), seq, startMs, durationMs, blob, type: blob.type || 'audio/webm' };
     this.queue.push(item);
     this.queue.sort((a, b) => a.seq - b.seq);
     this.report();
     save(item); // in IndexedDB until uploaded
+    this.pump();
+  }
+
+  // A chunk already saved here (an unsent recording, lib/lectureResume.js): queued without saving it again.
+  enqueue(item) {
+    this.queue.push(item);
+    this.queue.sort((a, b) => a.seq - b.seq);
+    this.report();
     this.pump();
   }
 
@@ -89,6 +120,15 @@ export class ChunkUploader {
   }
 
   async upload(item) {
+    // Never with another account's token (re-review 5's open question): signed out, or someone else signed in, the
+    // chunk waits, saved here, until its owner is back.
+    if (!this.owner || getUserId() !== this.owner || (item.owner && item.owner !== this.owner)) {
+      this.queue.unshift(item);
+      this.queue.sort((a, b) => a.seq - b.seq);
+      this.error = 'auth';
+      this.retryAt = Date.now() + 15000;
+      return;
+    }
     const params = new URLSearchParams({
       recording_id: this.recordingId, seq: String(item.seq), start_ms: String(Math.round(item.startMs)),
       duration_ms: String(Math.round(item.durationMs)), keep: this.keepAudio ? '1' : '0',
@@ -107,7 +147,7 @@ export class ChunkUploader {
     }
     if (response?.ok) {
       this.failures = 0;
-      if (this.error === 'retrying') this.error = null;
+      if (this.error === 'retrying' || this.error === 'auth') this.error = null;
       remove(item.key);
       this.onText?.({ seq: item.seq, startMs: item.startMs, text: data?.text || '' });
       return;
@@ -167,6 +207,7 @@ export class ChunkUploader {
 
   dispose() {
     this.stopped = true;
+    live.delete(this.recordingId);
     clearInterval(this.timer);
     window.removeEventListener('online', this.onOnline);
     window.removeEventListener('offline', this.onOffline);

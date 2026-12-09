@@ -166,11 +166,20 @@ export function focusQuietly(element) {
 // focus, as their own Tab or Enter would give; one started by a pointer or touch ends with a pointer's focus (no ring).
 // A phone's soft keyboard sends trusted keydowns too (its Return): a key counts as the keyboard only when the last
 // pointer was not a touch (round 5, L-1), so a tap-and-Return on a phone ends with no ring.
+// A touch laptop (round 6, L-3): after a tap, a key from a real keyboard counts again. A real key is one a device with
+// a fine pointer (a trackpad or mouse, so not a phone) sends with a real key value (a soft keyboard's composing keys
+// come as 'Unidentified' / 229); it also ends the touch, so the keys after it count too.
 let lastInputKey = false;
 let lastPointerType = '';
-export const keyMeansKeyboard = pointerType => pointerType !== 'touch';
+export const keyMeansKeyboard = (pointerType, event = {}, finePointer = false) => pointerType !== 'touch'
+  || (finePointer && Boolean(event.key) && event.key !== 'Unidentified' && event.keyCode !== 229 && !event.isComposing);
+const hasFinePointer = () => { try { return window.matchMedia('(any-pointer: fine)').matches; } catch { return false; } };
 if (typeof window !== 'undefined') {
-  window.addEventListener('keydown', event => { if (event.isTrusted) lastInputKey = keyMeansKeyboard(lastPointerType); }, true);
+  window.addEventListener('keydown', event => {
+    if (!event.isTrusted) return;
+    lastInputKey = keyMeansKeyboard(lastPointerType, event, hasFinePointer());
+    if (lastInputKey) lastPointerType = '';
+  }, true);
   window.addEventListener('pointerdown', event => { if (event.isTrusted) { lastInputKey = false; lastPointerType = event.pointerType || ''; } }, true);
 }
 function focusVisibly(element) {
@@ -188,8 +197,8 @@ function markSeenOnDevice(id) {
     if (!list.includes(idHash(id))) deviceSet('local', SEEN_KEY, JSON.stringify([...list, idHash(id)].slice(-20)));
   } catch { /* storage blocked: the account flag still holds */ }
 }
-const firstRunDue = () => decideFirstRun({
-  userId: getUserId, seenOnDevice, markSeenOnDevice, load: loadProgress, read: progressRead,
+const firstRunDue = (stopped = () => false) => decideFirstRun({
+  userId: getUserId, seenOnDevice, markSeenOnDevice, load: loadProgress, read: progressRead, stopped,
   used: () => getProgress().used, markUsed: () => markUsed(FIRST_RUN_FEATURE),
   sleep: ms => new Promise(resolve => setTimeout(resolve, ms)), now: () => Date.now(),
 });
@@ -486,7 +495,7 @@ async function runDestination(destination, open, previous) {
       before.stop = reason => { if (!before.reason) before.reason = reason; };
       preWalk = before;
       let first = false;
-      try { first = await firstRunDue(); } finally { if (preWalk === before) preWalk = null; }
+      try { first = await firstRunDue(() => Boolean(before.reason)); } finally { if (preWalk === before) preWalk = null; }
       if (before.reason) {
         run.run = { stopped: true };
         const stopped = { status: 'stopped', reason: before.reason, done: [], at: '' };

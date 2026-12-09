@@ -5,6 +5,7 @@ import { useRouter } from 'next/router';
 import { useRequireAuth } from '../lib/auth';
 import Link from 'next/link';
 import { apiErrorMessage, apiFetch, cacheUserIdentity, clearAuth, getUserEmail, getUserName, openUpgrade } from '../lib/api';
+import { signOut as signOutCarefully } from '../lib/signOut';
 import { EXTENSION_STORE_URL } from '../lib/extension';
 import { FEATURE_COPY, FREE_SUMMARY, METERED, TIERS, TIER_ORDER, isPaid, resetLabel, tierName } from '../lib/plans';
 import LearningStylePicker from '../components/LearningStylePicker';
@@ -376,7 +377,7 @@ export default function SettingsPage() {
                 <strong>{profileName || 'Your account'}</strong>
                 <span className="c-meta">{email}</span>
               </div>
-              <button type="button" className="c-btn c-btn--secondary" data-agent-wait="wait.signout" onClick={() => { clearAuth(); router.push('/'); }}><LogOut size={20} strokeWidth={1.75} aria-hidden="true" />Sign out</button>
+              <button type="button" className="c-btn c-btn--secondary" data-agent-wait="wait.signout" onClick={async () => { await signOutCarefully(); router.push('/'); }}><LogOut size={20} strokeWidth={1.75} aria-hidden="true" />Sign out</button>
             </div>
             {/* Appearance: light or dark lives in Make it yours now, with the theme, accent, background, font, text size and glass. */}
             <div className="c-card settings-card settings-row">

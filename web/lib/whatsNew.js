@@ -10,7 +10,7 @@ import { readUserValue, writeUserValue } from './userStore';
 import { getProgress, markUsed } from './progress';
 import { CLASSROOMS_ON, LEARN_LADDER_V2, PER_VIEWER_PROGRESS } from './featureFlags';
 import { EMPTY_SEEN, FEATURE_RELEASES, mergeSeen } from './featureReleases';
-import { studentSet } from './browserStore.mjs';
+import { onStudentReset, studentSet } from './browserStore.mjs';
 
 // Flag names a release can name (featureReleases.js `flag`). Unknown names count as off.
 export const FLAGS = {
@@ -24,7 +24,10 @@ const LOCAL = 'cordiaWhatsNew';
 const CARD_SESSION = 'cordiaWhatsNewCard';
 let state = { ready: false, stored: false, seen: EMPTY_SEEN, user: null };
 let loadingFor = '';
+// The account's flags (plan, Canvas, nursing) and seen lists go on sign-out and on an account change (L-4).
+onStudentReset(() => { state = { ready: false, stored: false, seen: EMPTY_SEEN, user: null }; loadingFor = ''; listeners.forEach(listener => listener(state)); });
 const listeners = new Set();
+export const whatsNewSnapshot = () => state; // tests (tests/qa/privacy-check.cjs)
 
 // The browser copy goes through the app's per-account store (lib/userStore.js).
 function readLocal() {

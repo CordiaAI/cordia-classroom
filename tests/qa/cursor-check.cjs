@@ -336,6 +336,34 @@ async function main() {
       expect(!device2 || device2.kind !== 'first', `second device: ${JSON.stringify(device2)}`);
     } finally { await context.close(); }
   });
+  await check('round 6: a stop during the pre-walk await (the account read slowed to 2.5s) opens nothing, clicks nothing, says so, and does not spend the first-run line (Esc, a click, a key)', async () => {
+    const results = {};
+    for (const how of ['Escape', 'click', 'key']) {
+      const { context, page, state } = await session(browser, { firstRun: true });
+      try {
+        await context.route(/supabase\.co\/auth\/v1\/user/, async route => { if (route.request().method() === 'GET') await new Promise(resolve => setTimeout(resolve, 2500)); return route.fallback(); });
+        await open(page, '/progress');
+        await page.evaluate(() => { window.__events = []; });
+        await ask(page, 'open my class');
+        await page.waitForTimeout(400); // inside the 1.5s wait for the account
+        const runningBefore = await page.evaluate(() => window.cordiaCursor.state().running);
+        if (how === 'Escape') await page.keyboard.press('Escape');
+        else if (how === 'click') await page.mouse.click(700, 500);
+        else await page.keyboard.press('x');
+        await page.waitForTimeout(4000);
+        const end = await pathname(page);
+        const clicks = await clicked(page);
+        const note = await page.evaluate(() => window.cordiaCursor.state().note);
+        results[how] = { runningBefore, end, clicks, note: note?.text || '', flag: (state.meta?.cordia?.used || []).includes('agent-cursor') };
+        expect(!runningBefore, `${how}: the walk had not started yet`);
+        expect(end === '/progress', `${how}: stayed on /progress, got ${end}`);
+        expect(!clicks.length, `${how}: no cursor click (${clicks})`);
+        expect(/Nothing was opened yet/.test(note?.text || ''), `${how}: note ${JSON.stringify(note)}`);
+        expect(!results[how].flag, `${how}: the first-run line was not spent`);
+      } finally { await context.close(); }
+    }
+    numbers.preWalkStop = results;
+  });
   await check('L1 phone: after the walk focus is on the destination\'s own element (not BODY), no ring, and "Cordia: opened" is announced; reopened, the Tutor has the same chat and draft (M1)', async () => {
     const { context, page } = await session(browser, phone);
     try {

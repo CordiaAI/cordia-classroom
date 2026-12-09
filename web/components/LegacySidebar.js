@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { CalendarDays, ChartNoAxesColumn, CircleHelp, CreditCard, Ellipsis, FolderPlus, House, Library, Link2, LogOut, MessageCircle, Megaphone, Palette, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, User, Users } from 'lucide-react';
-import { apiFetch, cacheUserIdentity, clearAuth, getUserEmail, getUserName } from '../lib/api';
+import { apiFetch, cacheUserIdentity, getUserEmail, getUserName } from '../lib/api';
+import { signOut as signOutCarefully } from '../lib/signOut';
 import FeedbackModal from './FeedbackModal';
 import AcademicInfinityMark from './AcademicInfinityMark';
 import BrandName from './BrandName';
@@ -233,8 +234,9 @@ export default function Sidebar({ timerState, setTimerState }) {
     ...accountItems.filter(item => item.key === 'signout'),
   ];
 
-  function signOut() {
-    clearAuth();
+  // Sends unsent learning events and asks about unsent recordings first (lib/signOut.js), then signs out.
+  async function signOut() {
+    await signOutCarefully();
     router.push('/');
   }
 
