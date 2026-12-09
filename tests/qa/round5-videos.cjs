@@ -25,7 +25,7 @@ async function record(browser, name, question, answer, { back = false } = {}) {
   await install(context, state);
   const page = await context.newPage();
   await page.goto(BASE + '/login');
-  await page.evaluate(([token, user]) => { localStorage.setItem('authToken', token); localStorage.setItem('userId', user); localStorage.setItem('refreshToken', 'r'); localStorage.setItem('cordiaShell', JSON.stringify({ user, on: true })); }, [TOKEN, USER]);
+  await page.evaluate(([token, user]) => { localStorage.setItem('authToken', token); localStorage.setItem('userId', user); localStorage.setItem('refreshToken', 'r'); localStorage.setItem('cordiaShell', JSON.stringify({ user, on: true })); sessionStorage.setItem('cordiaCursorTest', '1'); }, [TOKEN, USER]);
   await page.goto(BASE + '/home');
   await page.waitForFunction(() => Boolean(window.cordiaCursor), null, { timeout: 60000 });
   await page.waitForTimeout(1500);
@@ -52,7 +52,7 @@ async function record(browser, name, question, answer, { back = false } = {}) {
 (async () => {
   const browser = await chromium.launch();
   fs.mkdirSync(OUT, { recursive: true });
-  await record(browser, 'walk-after-build.webm', 'make me a study guide from my pledge notes and open learn', 'I built your study guide, Pledge Test. Opening Learn.', { back: true });
+  await record(browser, 'walk-after-build.webm', 'open learn on the guide you just built', 'I built your study guide, Pledge Test. Opening Learn.', { back: true });
   await record(browser, 'open-learn-from-chat-home.webm', 'Open Learn for Pledge Test', 'Opening Learn for Pledge Test.');
   await browser.close();
   fs.rmSync(path.join(OUT, 'video-tmp'), { recursive: true, force: true });
