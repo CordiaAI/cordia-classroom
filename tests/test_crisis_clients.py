@@ -151,7 +151,7 @@ class QuizGrade(Surface, unittest.TestCase):
     body = staticmethod(lambda text: {"concept": 0, "answer": text})
 
     def test_an_ordinary_answer_behaves_as_on_main(self):
-        with patch.dict("os.environ", {"RETAIN_SIGNING_KEY": "test-key"}), \
+        with patch.dict("os.environ", {"RETAIN_SIGNING_KEY": "test-key"}), patch("routers.quiz.get_supabase"), \
                 patch("routers.quiz._questions_for", return_value=([QUESTION], False)), patch("routers.quiz.require") as require, \
                 patch("routers.quiz.record") as record, \
                 patch("routers.quiz.grade_written_answer", return_value={"credit": 1.0, "explanation": "Yes."}) as model:
