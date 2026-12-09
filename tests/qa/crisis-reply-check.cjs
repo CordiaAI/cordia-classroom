@@ -23,7 +23,7 @@ fs.mkdirSync(OUT, { recursive: true });
 
 async function check(name, fn) {
   try { await fn(); results.push(true); console.log(`ok   ${name}`); }
-  catch (error) { results.push(false); console.log(`FAIL ${name}\n     ${String(error.message || error).split('\n').slice(0, 4).join(' | ').slice(0, 500)}`); }
+  catch (error) { results.push(false); try { await global.lastPage.screenshot({ path: path.join(OUT, `FAIL-${name.replace(/\W+/g, '-').slice(0, 60)}.png`) }); } catch {} console.log(`FAIL ${name}\n     ${String(error.message || error).split('\n').slice(0, 4).join(' | ').slice(0, 500)}`); }
 }
 
 function seed({ full = false } = {}) {
@@ -49,7 +49,11 @@ function seed({ full = false } = {}) {
 async function open(browser, state, viewport) {
   const context = await browser.newContext({ viewport });
   await install(context, state);
+  // The dev server's own overlay (a Next.js upgrade notice) is not the app: hide it so screenshots show the page.
+  await context.addInitScript(() => { const style = document.createElement('style'); style.textContent = 'nextjs-portal { display: none !important; }'; document.addEventListener('DOMContentLoaded', () => document.head.appendChild(style)); });
   const page = await context.newPage();
+  context.on('page', () => {});
+  global.lastPage = page;
   const problems = [];
   page.on('pageerror', error => problems.push(error.message));
   await page.goto(BASE + '/login');

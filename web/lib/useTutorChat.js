@@ -352,8 +352,17 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   // this chat beside its saved messages (lib/tutorCrisis.mjs): the student's words and the reply, as a normal pair.
   const [crisisTurns, setCrisisTurns] = useState([]);
   // Kept under the chat the student is looking at: on the chat page an opened chat (its own id), else the live session.
-  const turnsKey = typeof startWith === 'function' && chatContext?.key ? String(chatContext.key) : session?.id || '';
-  useEffect(() => { setCrisisTurns(loadTurns(typeof window !== 'undefined' ? window.sessionStorage : null, turnsKey)); }, [turnsKey]);
+  const openedKey = typeof startWith === 'function' && chatContext?.key ? String(chatContext.key) : '';
+  const turnsKey = openedKey || session?.id || '';
+  // Read from the live session's id and the opened chat's id (a chat's address and its session can differ).
+  useEffect(() => {
+    const storage = typeof window !== 'undefined' ? window.sessionStorage : null;
+    const seen = new Set();
+    setCrisisTurns([...loadTurns(storage, session?.id), ...loadTurns(storage, openedKey)].filter(turn => {
+      const id = `${turn.at}:${turn.question}`;
+      return seen.has(id) ? false : seen.add(id);
+    }));
+  }, [session?.id, openedKey]);
   const savedMessages = session?.messages || [];
   const messages = withTurns(savedMessages, crisisTurns);
   useEffect(() => {
@@ -545,7 +554,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       // student's own message stays, nothing goes back to the box, and voice mode speaks it.
       setSession(current);
       setLocalError('');
-      keepCrisisTurn(starting ? current.id : turnsKey, (current.messages || []).length, question, data.answer);
+      keepCrisisTurn([current.id, openedKey], (current.messages || []).length, question, data.answer);
       setLoading(false);
       const refreshed = await apiFetch('/tutor/session');
       if (refreshed?.id) setSession(refreshed);
@@ -600,13 +609,12 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   }
 
   // Keeps an unsaved crisis reply in the chat it was written in, after the messages that chat has saved.
-  function keepCrisisTurn(key, at, question, answer) {
-    if (!key) return;
+  function keepCrisisTurn(keys, at, question, answer) {
     const storage = typeof window !== 'undefined' ? window.sessionStorage : null;
-    const turns = loadTurns(storage, key);
-    const next = addTurn(storage, key, turns, { at, question, answer });
-    // Another chat's turns (a chat just started for this message) load when that chat becomes the open one.
-    if (key === turnsKey) setCrisisTurns(next);
+    const turn = { at, question, answer };
+    [...new Set([].concat(keys).filter(Boolean))].forEach(key => addTurn(storage, key, loadTurns(storage, key), turn));
+    // Shown now; a chat just started for this message loads its own when it becomes the open one.
+    setCrisisTurns(turns => [...turns, turn]);
   }
 
   // A general answer (no material selected) has its specific claims checked after it lands (POST
