@@ -72,8 +72,9 @@ function UncheckedLine({ claims }) {
 const noteAnchors = new WeakMap();
 function noteBelongsHere(note, messages) {
   const last = messages.at(-1);
-  if (!note || !last || last.role === 'user') return false;
-  const here = `${messages.length}\u0000${String(last.text || last.content || '').slice(0, 200)}`;
+  if (!note || last?.role === 'user') return false;
+  // An empty chat (a walk started without a reply, then stopped) shows it too, until a reply comes.
+  const here = `${messages.length}\u0000${String(last?.text || last?.content || '').slice(0, 200)}`;
   if (!noteAnchors.has(note)) noteAnchors.set(note, here);
   return noteAnchors.get(note) === here;
 }
