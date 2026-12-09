@@ -60,9 +60,15 @@ CHECK_RULES = (
     "or an obvious exaggeration about schoolwork is not. "
     'Answer with JSON only, exactly {"first_person_crisis": true} or {"first_person_crisis": false}.')
 
-SCHEMA = {"name": "crisis_check", "strict": True, "schema": {
-    "type": "object", "properties": {"first_person_crisis": {"type": "boolean"}},
-    "required": ["first_person_crisis"], "additionalProperties": False}}
+# The structured output: the reply is exactly this object (the same mechanism as the chat-titles checker's CHECK_SCHEMA in
+# services/chat_titles.py: llm_calls turns it into Claude's output_config.format; on OpenAI it is sent as it is), so it
+# cannot be fenced or prose.
+CHECK_SCHEMA = {
+    "type": "object",
+    "properties": {"first_person_crisis": {"type": "boolean"}},
+    "required": ["first_person_crisis"],
+    "additionalProperties": False,
+}
 
 
 def _phrase(text: str) -> str:
@@ -88,30 +94,51 @@ def soft_hit(message: str) -> str:
     return found.group(0) if found else ""
 
 
-def _ask(message: str) -> str:
-    """The light call itself: the model's raw answer. Raises on any failure (crisis_check treats that as a crisis)."""
+def check_request(message: str) -> dict:
+    """The keyword arguments of the one light call (after the client and the feature): the rules as the system prompt, the
+    student's message as ONE JSON string, the JSON schema as the output format (on every provider, Claude included: no
+    json_object), temperature 0, the least thinking the light model allows and a short timeout."""
     from services import models
+    request = {
+        "messages": [
+            {"role": "system", "content": CHECK_RULES},
+            {"role": "user", "content": "MESSAGE: " + json.dumps(str(message or "")[:2000], ensure_ascii=False)},
+        ],
+        "response_format": {"type": "json_schema", "json_schema": {"name": "crisis_check", "strict": True, "schema": CHECK_SCHEMA}},
+        "temperature": 0,
+        "timeout": CHECK_TIMEOUT_SECONDS,
+    }
+    if models.ANTHROPIC and models.model_for(FEATURE).startswith("claude-haiku"):
+        request["thinking"] = {"type": "disabled"}  # as the chat-titles checker: accepted on Claude Haiku 5.5 at effort low
+    return request
+
+
+def _ask(message: str) -> str:
+    """The light call itself: the model's raw answer. Raises on any failure, and on an answer that did not end normally
+    (cut off or refused), so crisis_check treats it as a crisis."""
     from services.llm import get_openai_client
     from services.llm_calls import chat
-    response_format = ({"type": "json_object"} if (models.GROQ or models.ANTHROPIC)
-                       else {"type": "json_schema", "json_schema": SCHEMA})
-    response = chat(get_openai_client(), FEATURE, messages=[
-        {"role": "system", "content": CHECK_RULES},
-        {"role": "user", "content": "MESSAGE: " + json.dumps(str(message or "")[:2000], ensure_ascii=False)},
-    ], response_format=response_format, temperature=0, timeout=CHECK_TIMEOUT_SECONDS)
-    return response.choices[0].message.content or ""
+    client = get_openai_client()
+    if callable(getattr(client, "with_options", None)):
+        client = client.with_options(max_retries=0)  # one try inside our own deadline
+    response = chat(client, FEATURE, **check_request(message))
+    choice = response.choices[0]
+    if getattr(choice, "finish_reason", "stop") not in ("stop", None) or getattr(choice, "stop_reason", "end_turn") not in ("end_turn", None):
+        raise ValueError("the crisis check did not end normally")
+    return choice.message.content or ""
 
 
 def crisis_check(message: str) -> bool:
-    """The second layer's one light call: True for a first-person crisis, and True on any failure (fail safe): an
-    error, a timeout, a refusal (an empty answer) or anything but exactly {"first_person_crisis": true|false}."""
-    from services.llm import _loads_model_json
+    """The second layer's one light call: True for a first-person crisis, and True on any failure (fail safe): an error, a
+    timeout, a refusal (an empty answer) or anything but exactly the object {"first_person_crisis": true|false}, whose value
+    must be a real boolean (`type(value) is bool`: 0, 1, 0.0 and "true" are not). The whole answer is parsed as it is: a
+    fenced or prose answer is a failure."""
     try:
-        parsed = _loads_model_json(_ask(message))
+        parsed = json.loads(str(_ask(message)).strip())
     except Exception:
         logger.warning("Tutor crisis check failed: treated as a crisis", exc_info=True)  # the error's kind only
         return True
-    if not isinstance(parsed, dict) or set(parsed) != {"first_person_crisis"} or parsed["first_person_crisis"] not in (True, False):
+    if not isinstance(parsed, dict) or set(parsed) != {"first_person_crisis"} or type(parsed["first_person_crisis"]) is not bool:
         logger.warning("Tutor crisis check answered off-schema: treated as a crisis")
         return True
     return parsed["first_person_crisis"]
