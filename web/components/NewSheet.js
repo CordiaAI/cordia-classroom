@@ -359,7 +359,7 @@ export default function NewSheet() {
 
   // A finished recording is saved as a lecture (summary, what to watch for, to-dos, transcript)
   // and opens its page. Until Lectures storage is set up, it becomes a study guide instead.
-  async function buildFromRecording({ title, transcript, folderId: classId, segments = [], durationMs = 0, source = 'recording', myNotes = '' }) {
+  async function buildFromRecording({ title, transcript, folderId: classId, segments = [], durationMs = 0, source = 'recording', myNotes = '', recordingId = '' }) {
     const name = sensibleTitle(title, transcript) || `Lecture ${new Date().toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
     setRecording(false);
     setError('');
@@ -367,7 +367,7 @@ export default function NewSheet() {
     setBuildTitle(name);
     setStep(0);
     setStatus('building');
-    const saved = await saveLecture({ title: name, transcript, segments, duration_ms: durationMs, source, my_notes: myNotes, folder_id: classId || folderId || '', lecture_date: localDate(), classes: folders.map(folder => ({ id: folder.id, name: folder.name })) });
+    const saved = await saveLecture({ title: name, transcript, segments, duration_ms: durationMs, source, my_notes: myNotes, ...(recordingId ? { recording_id: recordingId } : {}), folder_id: classId || folderId || '', lecture_date: localDate(), classes: folders.map(folder => ({ id: folder.id, name: folder.name })) });
     if (saved?.lecture?.id) {
       reset();
       setOpen(false);

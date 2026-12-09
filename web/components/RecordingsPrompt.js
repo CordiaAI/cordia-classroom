@@ -3,8 +3,9 @@ import BodyPortal from './BodyPortal';
 import { getToken, getUserId } from '../lib/api';
 import { storeGet, studentSet } from '../lib/browserStore.mjs';
 import { countUnsent, uploadUnsent } from '../lib/lectureResume';
-import { keepLabel, unsentLine, uploadedLine } from '../lib/recordingPrompt.mjs';
+import { keepLabel, keptLine, unsentLine, uploadedLine } from '../lib/recordingPrompt.mjs';
 import { ASK_EVENT } from '../lib/signOut';
+import useDialogFocus from '../lib/useDialogFocus';
 
 // Unsent lecture recordings (TU4a round 6, Jude). Two moments, one sheet:
 //   sign-out (lib/signOut.js asks): "You have 1 recording that hasn't uploaded." Upload now / Keep it for next time I sign in
@@ -16,7 +17,9 @@ export default function RecordingsPrompt() {
   const [ask, setAsk] = useState(null); // { mode: 'signout' | 'signin', count, answer?, upload? }
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState('');
-  const firstRef = useRef(null);
+  const dialogRef = useRef(null);
+  const titleRef = useRef(null);
+  const doneRef = useRef(null);
 
   useEffect(() => {
     window.__cordiaRecordingsPromptMounted = true;
@@ -52,7 +55,19 @@ export default function RecordingsPrompt() {
     };
   }, []);
 
-  useEffect(() => { if (ask && !busy) firstRef.current?.focus(); }, [ask, busy]);
+  // The sheet takes focus when it opens (its first button: Later / Keep, so Enter and Space are one key away), Tab stays
+  // inside it, Esc is Later / Keep, and focus goes back to where it was (lib/useDialogFocus.js). Round 7, review 6 M-1:
+  // at sign-in focus stayed on the composer behind the sheet and Tab walked the page. Uploading moves focus to the
+  // sheet's heading (the buttons are disabled; the status is read), and the answer moves it to Done.
+  useDialogFocus(dialogRef, () => { if (!busy) close('keep'); }, Boolean(ask));
+  useEffect(() => { if (ask && busy) titleRef.current?.focus({ preventScroll: true }); }, [ask, busy]);
+  useEffect(() => { if (ask && done) doneRef.current?.focus({ preventScroll: true }); }, [ask, done]);
+  // A sign-out held for the note goes on by itself after a few seconds (Done goes on at once).
+  useEffect(() => {
+    if (!ask || ask.mode !== 'signout' || !done) return undefined;
+    const timer = setTimeout(() => close('upload'), 4000);
+    return () => clearTimeout(timer);
+  });
 
   function close(choice) {
     const current = ask;
@@ -67,7 +82,10 @@ export default function RecordingsPrompt() {
     if (!ask || busy) return;
     setBusy(true);
     if (ask.mode === 'signout') {
-      try { await ask.upload?.(); } catch { /* what didn't upload stays saved for this account */ }
+      // What didn't upload stays saved for this account. Say so (round 7, L-6) before the sign-out goes on.
+      let failed = false;
+      try { failed = Boolean((await ask.upload?.())?.missing); } catch { failed = true; }
+      if (failed) { setBusy(false); setDone(keptLine()); return; }
       close('upload');
       return;
     }
@@ -78,34 +96,28 @@ export default function RecordingsPrompt() {
     setDone(uploadedLine(result));
   }
 
-  useEffect(() => {
-    if (!ask) return undefined;
-    const onKey = event => { if (event.key === 'Escape' && !busy) close('keep'); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  });
-
   if (!ask) return null;
   const later = ask.mode === 'signout' ? keepLabel(ask.count) : 'Later';
   return (
     <BodyPortal>
       <div className="c-scrim">
-        <div className="c-sheet rec-ask" role="alertdialog" aria-modal="true" aria-labelledby="rec-ask-title" aria-describedby="rec-ask-note" data-recordings-prompt={ask.mode}>
-          <h2 id="rec-ask-title" className="c-section-title">{done || unsentLine(ask.count)}</h2>
+        <div ref={dialogRef} tabIndex={-1} className="c-sheet rec-ask" role="alertdialog" aria-modal="true" aria-labelledby="rec-ask-title" aria-describedby="rec-ask-note" data-recordings-prompt={ask.mode}>
+          <h2 ref={titleRef} tabIndex={-1} id="rec-ask-title" className="c-section-title">{done || unsentLine(ask.count)}</h2>
           <p id="rec-ask-note" className="rec-ask-note" role="status">
             {busy ? 'Uploading. This can take a minute.' : done ? '' : 'It is saved on this device for your account only.'}
           </p>
           <div className="rec-ask-row">
             {done
-              ? <button ref={firstRef} type="button" className="c-btn c-btn--primary" onClick={() => close('upload')}>Done</button>
+              ? <button ref={doneRef} data-dialog-start type="button" className="c-btn c-btn--primary" onClick={() => close('upload')}>Done</button>
               : <>
-                <button ref={firstRef} type="button" className="c-btn c-btn--secondary" disabled={busy} onClick={() => close('keep')}>{later}</button>
+                <button data-dialog-start type="button" className="c-btn c-btn--secondary" disabled={busy} onClick={() => close('keep')}>{later}</button>
                 <button type="button" className="c-btn c-btn--primary" disabled={busy} onClick={upload}>{busy ? 'Uploading' : 'Upload now'}</button>
               </>}
           </div>
         </div>
         <style jsx>{`
           .rec-ask { width: min(440px, 100%); display: grid; gap: 12px; }
+          .rec-ask:focus, .rec-ask h2:focus { outline: none; }
           .rec-ask-note { margin: 0; color: var(--text-secondary); }
           .rec-ask-note:empty { display: none; }
           .rec-ask-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }

@@ -34,6 +34,9 @@ function reply(body) {
   if (q.includes('quiz')) return { answer: 'Opening Quiz for Pledge Test.', action: 'navigate', link: { href: `/quiz/${G}`, label: 'Pledge Test' }, pane: { tool: 'quiz', guide_id: G, title: 'Pledge Test', class_id: C } };
   return { answer: 'Here is an answer.' };
 }
+// The lectures API on whichever port BASE is (round 7, review 6 L-4: it was written for 3141 and failed on any other).
+const escapeRe = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const lecturesRoute = new RegExp(`${escapeRe(new URL(BASE).host)}/api/lectures/(usage|chunk|notes|title|save)`);
 const tokenOf = request => (request.headers().authorization || '').replace(/^Bearer\s+/i, '');
 const subOf = token => { try { return JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).sub; } catch { return ''; } };
 
@@ -230,6 +233,57 @@ async function abaRun(browser, layout) {
   } finally { report[layout.name] = out; await context.close(); }
 }
 
+
+// The keyboard on a recordings sheet (round 7, M-1): focus is on the sheet's first button at open; Tab through `labels`
+// (the sheet's buttons in order) never leaves the sheet and wraps; Shift+Tab goes back. Leaves focus on the first button.
+async function keyTour(page, labels) {
+  const where = () => page.evaluate(() => { const a = document.activeElement; return { inside: Boolean(a?.closest('[data-recordings-prompt]')), text: (a?.innerText || '').trim(), tag: a?.tagName || '' }; });
+  const steps = [];
+  const record = async expected => { const now = await where(); steps.push(now); return now.inside && expected.test(now.text); };
+  let ok = await record(labels[0]); // at open
+  for (let i = 1; i < labels.length; i += 1) { await page.keyboard.press('Tab'); ok = (await record(labels[i])) && ok; }
+  await page.keyboard.press('Tab'); ok = (await record(labels[0])) && ok; // wraps to the first
+  await page.keyboard.press('Shift+Tab'); ok = (await record(labels[labels.length - 1])) && ok; // and back to the last
+  for (let i = labels.length - 2; i >= 0; i -= 1) { await page.keyboard.press('Shift+Tab'); ok = (await record(labels[i])) && ok; }
+  return { ok, steps };
+}
+// Seeds unsent chunks (older than a live recording's 30 s window) straight into IndexedDB, as a page would have saved them.
+const seedChunks = (page, items) => page.evaluate(list => new Promise(resolve => {
+  const open = indexedDB.open('cordia-lectures', 1);
+  open.onupgradeneeded = () => open.result.createObjectStore('chunks', { keyPath: 'key' });
+  open.onsuccess = () => { const db = open.result; const tx = db.transaction('chunks', 'readwrite'); list.forEach(item => tx.objectStore('chunks').put({ ...item, blob: new Blob([new Uint8Array(500)]), type: 'audio/webm', startMs: item.seq * 18000, durationMs: 18000, savedAt: Date.now() - 600000 })); tx.oncomplete = () => { db.close(); resolve(); }; };
+}), items);
+const chunkList = page => page.evaluate(() => new Promise(resolve => {
+  const open = indexedDB.open('cordia-lectures', 1);
+  open.onupgradeneeded = () => open.result.createObjectStore('chunks', { keyPath: 'key' });
+  open.onsuccess = () => { const db = open.result; const req = db.transaction('chunks', 'readonly').objectStore('chunks').getAll(); req.onsuccess = () => { db.close(); resolve(req.result.filter(item => item.recordingId).map(item => ({ key: item.key, owner: item.owner }))); }; };
+  open.onerror = () => resolve([]);
+}));
+const seqs = (recordingId, count, owner) => Array.from({ length: count }, (_, seq) => ({ key: `${recordingId}:${seq}`, recordingId, seq, owner }));
+// The lectures API as a mock: chunks answer after `delay` ms (or 503 while `state.down`); every call is listed.
+async function lectureMock(context, { delay = 0 } = {}) {
+  const state = { calls: [], down: false };
+  await context.route(lecturesRoute, async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const action = url.pathname.split('/').pop();
+    const who = subOf(tokenOf(request)) === USER ? 'A' : subOf(tokenOf(request)) === USER_B ? 'B' : '?';
+    if (action !== 'usage') state.calls.push({ action, who, seq: url.searchParams.get('seq'), recording: url.searchParams.get('recording_id'), body: action === 'save' ? request.postData() : '' });
+    if (action === 'usage') return route.fulfill({ json: { minutes_left: 84, minutes_limit: 120, metered: true, ready: true } });
+    if (action === 'chunk') {
+      if (state.down) return route.fulfill({ status: 503, json: { detail: "Transcription isn't set up yet.", code: 'not_configured' } });
+      if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+      const seq = Number(url.searchParams.get('seq'));
+      return route.fulfill({ json: { seq, start_ms: 0, text: `Part ${seq + 1}: the Krebs cycle turns acetyl groups into carbon dioxide and energy carriers for the cell.` } });
+    }
+    if (action === 'save') return route.fulfill({ json: { lecture: { id: 'lec-1', title: 'Lecture' } } });
+    if (action === 'notes') return route.fulfill({ json: { notes: [] } });
+    return route.fulfill({ json: { title: 'Lecture' } });
+  });
+  return state;
+}
+const sheetText = page => page.evaluate(() => document.querySelector('[data-recordings-prompt]')?.innerText || '');
+
 async function main() {
   const browser = await chromium.launch();
   const layouts = [
@@ -378,7 +432,7 @@ async function main() {
     const { context } = await setup(recorder, layouts[0]);
     const calls = [];
     let chunkUp = false;
-    await context.route(/localhost:3141\/api\/lectures\/(usage|chunk|notes|title|save)/, async route => {
+    await context.route(lecturesRoute, async route => {
       const request = route.request();
       const action = new URL(request.url()).pathname.split('/').pop();
       const sub = subOf(tokenOf(request));
@@ -429,7 +483,11 @@ async function main() {
       out.askedAtSignOut = await prompt();
       expect(/You have 1 recording that hasn't uploaded\./.test(out.askedAtSignOut.text) || /You have \d+ recordings that haven't uploaded\./.test(out.askedAtSignOut.text), `the sign-out question: ${out.askedAtSignOut.text}`);
       expect(/Keep (it|them) for next time I sign in/.test(out.askedAtSignOut.text) && /Upload now/.test(out.askedAtSignOut.text), `its buttons: ${out.askedAtSignOut.text}`);
-      await page.getByRole('button', { name: /Keep (it|them) for next time I sign in/ }).click();
+      // Round 7, M-1: the keyboard. Focus is inside the sheet on Keep; Tab and Shift+Tab stay in it (Keep, Upload now);
+      // Enter on Keep answers it (Enter works).
+      out.signOutKeys = await keyTour(page, [/Keep (it|them) for next time I sign in/, /^Upload now$/]);
+      expect(out.signOutKeys.ok, `the sign-out sheet's keyboard: ${JSON.stringify(out.signOutKeys)}`);
+      await page.keyboard.press('Enter');
       await page.waitForFunction(() => !localStorage.getItem('authToken'), null, { timeout: 15000 });
       await page.waitForTimeout(800);
       out.chunksAfterSignOut = await chunksIn();
@@ -453,8 +511,14 @@ async function main() {
       await page.locator('[data-recordings-prompt="signin"]').waitFor({ timeout: 45000 });
       out.askedAtSignIn = await prompt();
       expect(/that hasn't uploaded|that haven't uploaded/.test(out.askedAtSignIn.text) && /Later/.test(out.askedAtSignIn.text) && /Upload now/.test(out.askedAtSignIn.text), `the sign-in question: ${out.askedAtSignIn.text}`);
+      // Round 7, M-1: at sign-in focus is on Later (inside the sheet, not the composer behind it); Tab reaches Later and
+      // Upload now and wraps; Enter on Upload now uploads.
+      out.signInKeys = await keyTour(page, [/^Later$/, /^Upload now$/]);
+      expect(out.signInKeys.ok, `the sign-in sheet's keyboard: ${JSON.stringify(out.signInKeys)}`);
       const callsBeforeUpload = calls.length;
-      await page.getByRole('button', { name: 'Upload now' }).click();
+      await page.keyboard.press('Tab'); // Later -> Upload now
+      expect(await page.evaluate(() => document.activeElement?.innerText.trim()) === 'Upload now', 'Tab reaches Upload now');
+      await page.keyboard.press('Enter');
       await page.waitForFunction(() => /Uploaded/.test(document.querySelector('[data-recordings-prompt]')?.innerText || ''), null, { timeout: 60000 });
       out.done = await prompt();
       out.uploadCalls = calls.slice(callsBeforeUpload);
@@ -465,6 +529,174 @@ async function main() {
       expect(!calls.some(call => call.who === 'B' && (call.action === 'chunk' || call.action === 'save')), 'nothing ever with B\'s token');
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'privacy-recording-uploaded.png') });
     } finally { report.recording = out; await context.close(); }
+  });
+
+  // ---- Round 7 ----
+  // M-1 (review 6): the sign-in sheet takes focus; Tab never leaves it; Esc is Later and focus goes back to where it was.
+  await check('round 7 M-1: the sign-in recordings sheet takes focus, Tab stays in it, Esc is Later and focus returns', async () => {
+    const { context } = await setup(recorder, layouts[0]);
+    await lectureMock(context);
+    const page = await context.newPage();
+    try {
+      await page.goto(BASE + '/login');
+      await seedChunks(page, seqs('rec-key-aaaaaaaa', 1, USER));
+      // Whatever had focus before the sheet came (the composer behind it, at sign-in).
+      await page.evaluate(() => {
+        const name = el => (el ? `${el.tagName}.${el.className}#${el.id}` : '');
+        window.__outside = '';
+        setInterval(() => { if (!document.activeElement?.closest('[data-recordings-prompt]')) window.__outside = name(document.activeElement); }, 20);
+        window.__name = name;
+      });
+      await signIn(page, 'test.student@example.com');
+      await page.locator('[data-recordings-prompt="signin"]').waitFor({ timeout: 15000 });
+      const keys = await keyTour(page, [/^Later$/, /^Upload now$/]);
+      expect(keys.ok, `the sheet's keyboard: ${JSON.stringify(keys.steps)}`);
+      const outside = await page.evaluate(() => window.__outside);
+      await page.keyboard.press('Escape');
+      await page.locator('[data-recordings-prompt]').waitFor({ state: 'detached', timeout: 5000 });
+      const back = await page.evaluate(() => window.__name(document.activeElement));
+      report.recordingKeys = { keys: keys.steps, outsideBefore: outside, afterEsc: back };
+      expect(back === outside && !/^BODY/.test(back), `Esc = Later and focus goes back to ${outside}: it is on ${back}`);
+      expect((await chunkList(page)).length === 1, 'Later keeps the recording');
+    } finally { await context.close(); }
+  });
+
+  // L-1: two tabs, both asked, both press Upload now at the same moment: each chunk is sent once and one lecture is
+  // saved per recording. Both with Web Locks and without them (the marker in IndexedDB).
+  for (const mode of ['web-locks', 'markers']) {
+    await check(`round 7 L-1: two tabs both press Upload now: every chunk sent once, one lecture per recording (${mode})`, async () => {
+      const { context } = await setup(recorder, layouts[0]);
+      if (mode === 'markers') await context.addInitScript(() => Object.defineProperty(navigator, 'locks', { value: undefined, configurable: true }));
+      const mock = await lectureMock(context, { delay: 900 });
+      const one = await context.newPage();
+      try {
+        await one.goto(BASE + '/login');
+        await seedChunks(one, [...seqs('rec-two-aaaaaaaa', 3, USER), ...seqs('rec-two-bbbbbbbb', 2, USER)]);
+        await signIn(one, 'test.student@example.com');
+        const two = await context.newPage();
+        await two.goto(BASE + '/dashboard');
+        await one.locator('[data-recordings-prompt="signin"]').waitFor({ timeout: 15000 });
+        await two.locator('[data-recordings-prompt="signin"]').waitFor({ timeout: 15000 });
+        expect(await one.evaluate(() => navigator.locks === undefined) === (mode === 'markers'), `mode ${mode}: navigator.locks as expected`);
+        await Promise.all([one.getByRole('button', { name: 'Upload now' }).click(), two.getByRole('button', { name: 'Upload now' }).click()]);
+        const settled = page => page.waitForFunction(() => /Uploaded|Another tab|Nothing was left|stays saved/.test(document.querySelector('[data-recordings-prompt]')?.innerText || ''), null, { timeout: 60000 });
+        await Promise.all([settled(one), settled(two)]);
+        const texts = [await sheetText(one), await sheetText(two)];
+        const sent = mock.calls.filter(call => call.action === 'chunk').map(call => `${call.recording}:${call.seq}`);
+        const saves = mock.calls.filter(call => call.action === 'save');
+        report[`twoTabs-${mode}`] = { texts, chunks: sent, saves: saves.length };
+        expect(sent.length === 5 && new Set(sent).size === 5, `each of the 5 chunks sent exactly once: ${JSON.stringify(sent)}`);
+        expect(saves.length === 2, `one lecture per recording: ${saves.length} saves`);
+        expect(saves.every(call => /rec-two-(aaaaaaaa|bbbbbbbb)/.test(call.body || '')) && new Set(saves.map(call => (call.body.match(/rec-two-[ab]+/) || [''])[0])).size === 2, `saved under their ids: ${saves.map(call => call.body.slice(-120))}`);
+        expect(mock.calls.every(call => call.who === 'A'), 'only A\'s token');
+        expect(!(await chunkList(one)).length, 'nothing left saved');
+      } finally { await context.close(); }
+    });
+  }
+
+  // L-2: a recording being recorded in another tab (paused for longer than the 30 s window) is not offered here;
+  // once that tab is gone it is.
+  await check('round 7 L-2: a recording paused in another tab is not offered while it is still live there, and is once that tab is gone', async () => {
+    const { context } = await setup(recorder, layouts[0]);
+    const mock = await lectureMock(context);
+    mock.down = true; // the chunk stays saved here
+    const live = await context.newPage();
+    try {
+      await live.goto(BASE + '/login');
+      await signIn(live, 'test.student@example.com');
+      await live.evaluate(user => localStorage.setItem(`cordiaRecordConsent:${user}`, '1'), USER);
+      await go(live, '/dashboard');
+      await live.waitForTimeout(1500);
+      await live.evaluate(() => window.dispatchEvent(new CustomEvent('cordia:new', { detail: { mode: 'record' } })));
+      await live.locator('.rec-start').waitFor({ timeout: 15000 });
+      await live.click('.rec-start');
+      await live.locator('.rec-timer').waitFor({ timeout: 15000 });
+      await live.waitForTimeout(21000);
+      await live.getByRole('button', { name: 'Pause' }).click();
+      await live.waitForTimeout(2000);
+      const saved = await chunkList(live);
+      expect(saved.length > 0 && saved.every(chunk => chunk.owner === USER), `the paused recording's chunks are saved: ${JSON.stringify(saved)}`);
+      await live.waitForTimeout(34000); // past the 30 s window a quiet recording used to be offered after
+      const other = await context.newPage();
+      await other.goto(BASE + '/dashboard');
+      await other.waitForTimeout(4000);
+      const asked = await sheetText(other);
+      report.liveElsewhere = { whilePaused: asked, chunks: saved.length };
+      expect(!asked, `offered while live in the other tab: ${asked}`);
+      // Hold the first tab no more: closed (a Web Lock goes with its tab).
+      await live.close();
+      await other.reload();
+      await other.locator('[data-recordings-prompt="signin"]').waitFor({ timeout: 20000 });
+      report.liveElsewhere.afterClose = await sheetText(other);
+      expect(/1 recording that hasn't uploaded/.test(report.liveElsewhere.afterClose), `offered once that tab is gone: ${report.liveElsewhere.afterClose}`);
+    } finally { await context.close(); }
+  });
+
+  // Delete account (Jude): the confirm names this account's unsent recordings; deleting the account deletes them (and not B's).
+  await check('round 7: the Delete account confirm names the unsent recordings (1, then N) and deleting the account deletes them', async () => {
+    const { context } = await setup(recorder, layouts[0]);
+    await lectureMock(context);
+    await context.route(/localhost:8000\/auth\/account$/, route => route.fulfill({ json: { deleted: true } }));
+    const page = await context.newPage();
+    const open = async () => {
+      await page.getByRole('button', { name: 'Delete account' }).first().click();
+      await page.locator('[role="dialog"] #delete-title, #delete-title').waitFor({ timeout: 10000 });
+      await page.waitForTimeout(800);
+      return page.evaluate(() => document.querySelector('.delete-sheet')?.innerText || '');
+    };
+    try {
+      await page.goto(BASE + '/login');
+      await seedChunks(page, seqs('rec-bee-bbbbbbbb', 2, USER_B)); // someone else's: never counted, never deleted
+      await signIn(page, 'test.student@example.com');
+      await page.goto(BASE + '/settings');
+      await page.getByRole('button', { name: 'Delete account' }).first().waitFor({ timeout: 20000 });
+      const none = await open();
+      expect(!/unsent recording/.test(none), `no recordings, no line: ${none}`);
+      await page.getByRole('button', { name: 'Cancel' }).click();
+      await seedChunks(page, seqs('rec-del-aaaaaaaa', 2, USER));
+      const one = await open();
+      expect(/Your 1 unsent recording on this device will also be deleted/.test(one), `one: ${one}`);
+      await page.getByRole('button', { name: 'Cancel' }).click();
+      await seedChunks(page, seqs('rec-del-cccccccc', 1, USER));
+      const many = await open();
+      expect(/Your 2 unsent recordings on this device will also be deleted/.test(many), `two: ${many}`);
+      report.deleteAccount = { none, one: one.match(/Your .*deleted\./)?.[0], many: many.match(/Your .*deleted\./)?.[0] };
+      await page.fill('.delete-sheet input', 'DELETE');
+      await page.locator('.delete-confirm').click();
+      await page.waitForFunction(() => !localStorage.getItem('authToken'), null, { timeout: 15000 });
+      await page.waitForTimeout(800);
+      const left = await chunkList(page);
+      report.deleteAccount.left = left;
+      expect(left.length === 2 && left.every(chunk => chunk.owner === USER_B), `A's recordings deleted, B's kept: ${JSON.stringify(left)}`);
+    } finally { await context.close(); }
+  });
+
+  // L-6: Upload now at a click sign-out fails: a short note, then the sign-out goes on and the recording stays.
+  await check('round 7 L-6: a failed Upload now at sign-out says so before it signs out, and keeps the recording', async () => {
+    const { context } = await setup(recorder, layouts[0]);
+    const mock = await lectureMock(context);
+    mock.down = true;
+    const page = await context.newPage();
+    try {
+      await page.goto(BASE + '/login');
+      await seedChunks(page, seqs('rec-fail-aaaaaaaa', 1, USER));
+      await signIn(page, 'test.student@example.com');
+      await page.locator('[data-recordings-prompt="signin"]').waitFor({ timeout: 15000 });
+      await page.keyboard.press('Escape');
+      await page.goto(BASE + '/settings');
+      const button = page.getByRole('button', { name: 'Sign out' }).last();
+      await button.waitFor({ state: 'visible', timeout: 20000 });
+      await button.click();
+      await page.locator('[data-recordings-prompt="signout"]').waitFor({ timeout: 10000 });
+      await page.getByRole('button', { name: 'Upload now' }).click();
+      await page.waitForFunction(() => /kept for next time you sign in/.test(document.querySelector('[data-recordings-prompt]')?.innerText || ''), null, { timeout: 30000 });
+      const note = await sheetText(page);
+      expect(await page.evaluate(() => Boolean(localStorage.getItem('authToken'))), 'still signed in while the note shows');
+      report.failedUpload = { note };
+      expect(/Couldn't upload\. It's kept for next time you sign in\./.test(note), `the note: ${note}`);
+      await page.waitForFunction(() => !localStorage.getItem('authToken'), null, { timeout: 15000 });
+      expect((await chunkList(page)).length === 1, 'the recording is kept');
+    } finally { await context.close(); }
   });
   await recorder.close();
   if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); fs.writeFileSync(path.join(SHOTS, 'privacy.json'), JSON.stringify(report, null, 2)); }

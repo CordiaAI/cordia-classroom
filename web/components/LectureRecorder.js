@@ -372,6 +372,7 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
   }
 
   async function build() {
+    const recordingId = uploader.current?.recordingId || '';
     uploader.current?.dispose();
     const transcript = transcriptText(segmentsRef.current);
     if (transcript.length < 40) {
@@ -390,6 +391,7 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
       durationMs: Math.max(elapsed, timed.length ? timed[timed.length - 1].start_ms + 20000 : 0),
       source: source.current,
       myNotes: myNotesRef.current,
+      recordingId,
     });
     writeDraft('');
   }

@@ -1,4 +1,5 @@
 import { LIMIT_EVENT, authOnlyHeaders, getUserId } from './api';
+import { CLAIM_BEAT_MS, claimFree, claimKey, heldElsewhere, isClaimRecord, takeWebLock } from './recordingLock.mjs';
 
 const DB = 'cordia-lectures';
 const STORE = 'chunks';
@@ -33,12 +34,89 @@ const readAll = () => withStore('readonly', store => store.getAll()).catch(() =>
 // that account is shown them or uploads them (lib/lectureResume.js). Chunks saved before round 6 have no owner: they
 // are never shown or uploaded, and never deleted.
 const live = new Set(); // recordings a ChunkUploader on this page is sending now
+
+// Round 7 (Jude: "one recording uploads and transcribes exactly once ... even with two tabs open"): a recording is
+// claimed by the one tab working on it (lib/recordingLock.mjs). The tab recording it holds the claim for as long as the
+// recorder lives, paused included; the tab uploading it holds it for the upload. Other tabs neither offer nor send it.
+const TAB = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+const heldHere = new Map(); // recordingId -> { count, ready: Promise<boolean>, release }
+const webLocks = () => (typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function' ? navigator.locks : null);
+
+async function claimInStore(recordingId) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    const store = tx.objectStore(STORE);
+    let granted = false;
+    const read = store.get(claimKey(recordingId));
+    read.onsuccess = () => {
+      const now = Date.now();
+      if (claimFree(read.result, { tab: TAB, now })) { granted = true; store.put({ key: claimKey(recordingId), tab: TAB, at: now }); }
+    };
+    tx.oncomplete = () => { db.close(); resolve(granted); };
+    tx.onerror = () => { db.close(); reject(tx.error); };
+    tx.onabort = () => { db.close(); reject(tx.error); };
+  });
+}
+
+async function takeClaim(recordingId) {
+  const locks = webLocks();
+  if (locks) return takeWebLock(locks, recordingId);
+  let granted = false;
+  try { granted = await claimInStore(recordingId); } catch { granted = false; }
+  if (!granted) return null;
+  const beat = setInterval(() => save({ key: claimKey(recordingId), tab: TAB, at: Date.now() }), CLAIM_BEAT_MS);
+  return () => { clearInterval(beat); remove(claimKey(recordingId)); };
+}
+
+// Claims a recording for this tab. Resolves a release function (call it once), or null when another tab holds it.
+// Claiming one this tab already holds (a live recording being uploaded at a click sign-out) shares it.
+export async function claimRecording(recordingId) {
+  if (!recordingId) return null;
+  const mine = heldHere.get(recordingId);
+  if (mine) {
+    mine.count += 1;
+    if (!(await mine.ready)) { mine.count -= 1; return null; }
+    return once(() => dropClaim(recordingId));
+  }
+  const entry = { count: 1, release: null, ready: null };
+  heldHere.set(recordingId, entry);
+  entry.ready = takeClaim(recordingId).then(release => {
+    if (!release) { heldHere.delete(recordingId); return false; }
+    entry.release = release;
+    if (entry.count <= 0) { heldHere.delete(recordingId); release(); }
+    return true;
+  }, () => { heldHere.delete(recordingId); return false; });
+  if (!(await entry.ready)) return null;
+  return once(() => dropClaim(recordingId));
+}
+
+function dropClaim(recordingId) {
+  const entry = heldHere.get(recordingId);
+  if (!entry) return;
+  entry.count -= 1;
+  if (entry.count <= 0) { heldHere.delete(recordingId); entry.release?.(); }
+}
+
+function once(fn) {
+  let called = false;
+  return () => { if (!called) { called = true; fn(); } };
+}
+
+async function lockNamesHeld() {
+  const locks = webLocks();
+  if (!locks || typeof locks.query !== 'function') return locks ? [] : null;
+  try { return ((await locks.query())?.held || []).map(lock => lock.name); } catch { return []; }
+}
+
 export async function unsentRecordings(owner, { now = Date.now(), quietMs = 30000, includeLive = false } = {}) {
   if (!owner) return [];
   const items = (await readAll()) || [];
+  // A recording another tab is recording or uploading is never offered here, live or not.
+  const elsewhere = heldElsewhere({ lockNames: await lockNamesHeld(), items, tab: TAB, now, heldHere: new Set(heldHere.keys()) });
   const byRecording = new Map();
   for (const item of items) {
-    if (!item || item.owner !== owner || !item.recordingId) continue;
+    if (!item || isClaimRecord(item) || item.owner !== owner || !item.recordingId || elsewhere.has(item.recordingId)) continue;
     if (!byRecording.has(item.recordingId)) byRecording.set(item.recordingId, []);
     byRecording.get(item.recordingId).push(item);
   }
@@ -46,6 +124,24 @@ export async function unsentRecordings(owner, { now = Date.now(), quietMs = 3000
     // Not one being recorded right now (here, or in another tab: a chunk saved in the last 30 s; chunks come every ~18 s).
     .filter(([id, chunks]) => includeLive || (!live.has(id) && chunks.every(chunk => now - (chunk.savedAt || 0) >= quietMs)))
     .map(([recordingId, chunks]) => ({ recordingId, chunks: chunks.sort((a, b) => a.seq - b.seq) }));
+}
+
+// Everything of one account's still saved here, whichever tab holds it (Delete account, TU4a round 7: Jude: "if unsent
+// recordings exist, the delete confirm says ... and deleting the account deletes them"). Ids, so they can be counted.
+export async function recordingsOf(owner) {
+  if (!owner) return [];
+  const items = (await readAll()) || [];
+  return [...new Set(items.filter(item => item && !isClaimRecord(item) && item.owner === owner && item.recordingId).map(item => item.recordingId))];
+}
+
+// Deletes every chunk of `owner`'s (and nobody else's). Resolves how many recordings went.
+export async function deleteRecordingsOf(owner) {
+  if (!owner) return 0;
+  const items = (await readAll()) || [];
+  const mine = items.filter(item => item && !isClaimRecord(item) && item.owner === owner && item.recordingId);
+  if (!mine.length) return 0;
+  try { await withStore('readwrite', store => { mine.forEach(item => store.delete(item.key)); }); } catch { return 0; }
+  return new Set(mine.map(item => item.recordingId)).size;
 }
 
 function base64(text) {
@@ -63,11 +159,15 @@ function base64(text) {
 //   onLimit()   out of recording minutes: uploads hold (every chunk stays saved here) and the
 //               recording carries on; drained() tries them again, e.g. after an upgrade.
 export class ChunkUploader {
-  constructor({ recordingId, owner, getPrompt, keepAudio = false, onText, onState, onLimit }) {
+  constructor({ recordingId, owner, getPrompt, keepAudio = false, claim = true, onText, onState, onLimit }) {
     this.recordingId = recordingId;
     // The account this recording belongs to: its chunks are sent only while that account is signed in.
     this.owner = owner || getUserId() || '';
     live.add(recordingId);
+    // The tab recording holds the recording's claim for as long as this uploader lives (a resume upload claims it itself).
+    this.releaseClaim = null;
+    this.disposed = false;
+    if (claim) claimRecording(recordingId).then(release => { if (!release) return; if (this.disposed) release(); else this.releaseClaim = release; });
     this.getPrompt = getPrompt;
     this.keepAudio = keepAudio;
     this.onText = onText;
@@ -207,6 +307,9 @@ export class ChunkUploader {
 
   dispose() {
     this.stopped = true;
+    this.disposed = true;
+    this.releaseClaim?.();
+    this.releaseClaim = null;
     live.delete(this.recordingId);
     clearInterval(this.timer);
     window.removeEventListener('online', this.onOnline);

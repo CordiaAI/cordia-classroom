@@ -130,6 +130,7 @@ export function mergeAnalyses(list) {
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const RECORDING_ID = /^[A-Za-z0-9_-]{8,64}$/; // lib/server/lectures.mjs ID: the id a recording's chunks were sent under
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const words = text => String(text || '').toLowerCase().replace(/[’']/g, "'").match(/[\p{L}\p{N}']+/gu) || [];
 
@@ -376,6 +377,13 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
     const segments = Array.isArray(body.segments) ? body.segments.slice(0, 5000).map(item => ({ start_ms: Math.max(0, Math.round(Number(item.start_ms) || 0)), text: clip(item.text, 5000) })).filter(item => item.text) : [];
     const transcript = String(body.transcript || segments.map(item => item.text).join(' ')).slice(0, 500000).trim();
     if (transcript.length < 40) return { status: 400, body: { detail: 'There is not enough here to save as a lecture.' } };
+    // One recording, one lecture (TU4a round 7): a recording saved already (a second tab, a retry after a timeout)
+    // answers with the lecture it made, before any AI is called. The id is kept in the lecture's analysis (no new column).
+    const recordingId = RECORDING_ID.test(body.recording_id || '') ? body.recording_id : '';
+    if (recordingId) {
+      const same = await rows(`/lectures?user_id=eq.${userId}&analysis->>recording_id=eq.${encodeURIComponent(recordingId)}&select=id,title&order=created_at.asc&limit=1`);
+      if (same?.[0]?.id) return { status: 200, body: { lecture: { id: same[0].id, title: same[0].title }, duplicate: true } };
+    }
     const lectureDate = ISO_DATE.test(body.lecture_date || '') ? body.lecture_date : today().toISOString().slice(0, 10);
     const classes = (Array.isArray(body.classes) ? body.classes : []).filter(item => UUID.test(item?.id || '')).slice(0, 200).map(item => ({ id: item.id, name: clip(item.name, 120) }));
     const text = lectureText(transcript, segments);
@@ -387,7 +395,7 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
     const { todos, title: _t, class_id: _c, ...stored } = analysis;
     const created = await db('/lectures', {
       method: 'POST', headers: { Prefer: 'return=representation' },
-      body: JSON.stringify({ user_id: userId, folder_id: folderId, title, source, lecture_date: lectureDate, duration_ms: Math.max(0, Math.round(Number(body.duration_ms) || 0)), transcript, segments, analysis: { ...stored, outline_md: outlineMd, analyzed: Boolean(raw), my_notes: String(body.my_notes || '').replace(/\r/g, '').trim().slice(0, 20000) } }),
+      body: JSON.stringify({ user_id: userId, folder_id: folderId, title, source, lecture_date: lectureDate, duration_ms: Math.max(0, Math.round(Number(body.duration_ms) || 0)), transcript, segments, analysis: { ...stored, outline_md: outlineMd, analyzed: Boolean(raw), my_notes: String(body.my_notes || '').replace(/\r/g, '').trim().slice(0, 20000), ...(recordingId ? { recording_id: recordingId } : {}) } }),
     }).catch(() => null);
     if (!created?.ok) return NOT_SET_UP;
     const lecture = (await created.json())?.[0];
