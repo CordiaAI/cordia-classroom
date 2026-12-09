@@ -118,6 +118,9 @@
     if (url.protocol === 'mailto:') {
       let address = url.pathname;
       try { address = decodeURIComponent(address); } catch { /* shown as written */ }
+      // A query (cc, bcc, subject, body) or a second address is carried into the draft: the label can't hide it, so the note is
+      // always the WHOLE target as written, even when the label is the first address (review 10, B-L1).
+      if (url.search || /[,;]/.test(address)) return `${address}${url.search}`;
       return named === address.toLowerCase() || named === `mailto:${address.toLowerCase()}` ? '' : address;
     }
     const host = url.hostname.replace(/^www\./, '');

@@ -102,6 +102,16 @@ test('links: http, https and mailto only, with the host when the label names ano
   assert.equal(inlineParts('[paypal.com](https://evil.example/login)')[0].host, 'evil.example', 'a label naming another host');
   assert.deepEqual(flat('[mail me](mailto:prof@school.edu)'), ['mail me|mailto:prof@school.edu|(prof@school.edu)']);
   assert.deepEqual(flat('[a](http://x.org)'), ['a|http://x.org/|(x.org)']);
+  // A query or a second address rides into the draft, so the note is the whole target, even when the label is the address
+  // (review 10, B-L1).
+  assert.deepEqual(flat('[a@b.edu](mailto:a@b.edu?bcc=evil@x.com)'), ['a@b.edu|mailto:a@b.edu?bcc=evil@x.com|(a@b.edu?bcc=evil@x.com)']);
+  assert.equal(inlineParts('[a@b.edu](mailto:a@b.edu?bcc=evil@x.com&subject=hi)')[0].host, 'a@b.edu?bcc=evil@x.com&subject=hi');
+  for (const target of ['a@b.edu?cc=c@d.org', 'a@b.edu?subject=Hello', 'a@b.edu?body=hi', 'a@b.edu,evil@x.com', 'a@b.edu%2Cevil@x.com',
+    'a@b.edu;evil@x.com', 'a@b.edu?BCC=evil@x.com']) {
+    const part = inlineParts(`[a@b.edu](mailto:${target})`)[0];
+    assert.ok(part.host && part.host !== 'a@b.edu' && /evil|c@d|Hello|hi/.test(part.host), `${target} -> ${part.host}`);
+  }
+  assert.equal(inlineParts('[a@b.edu](mailto:a@b.edu)')[0].host, undefined, 'one plain address named by its label: no note');
   for (const kept of ['[click](javascript:alert(1))', '[click](javascript:alert)', '[x](data:text/html,hi)', '[x](/relative/path)',
     '[x](ftp://files.example)', '[x](vbscript:msgbox)', '[x]( https://spaced.example )']) {
     assert.deepEqual(flat(kept), [kept], kept);

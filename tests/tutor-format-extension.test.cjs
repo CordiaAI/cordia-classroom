@@ -42,6 +42,7 @@ const CORPUS = [
   'Code:\n```python\ndef f(n):\n    return n * 2  # **x** \\times\n```\nand `inline_code(*a)` here',
   '[Wikipedia](https://en.wikipedia.org/wiki/Psalm_24), [paypal.com](https://evil.example/x), [me](mailto:a@b.edu), [x](javascript:alert(1))',
   '![cat](https://example.com/cat.png) <script>alert(1)</script> <img src=x onerror=alert(1)>',
+  '[a@b.edu](mailto:a@b.edu?bcc=evil@x.com&subject=hi), [a@b.edu](mailto:a@b.edu,evil@x.com), [a@b.edu](mailto:a@b.edu)',
   '2*3*4, snake_case, a lone *, **unclosed, `lone, ```js\nno close',
   '\\(x^2 \\times 3\\) and `$keep \\times$`',
   '**the *Allegro* movement** and ***both***',
@@ -72,9 +73,18 @@ test('the side panel builds links, code and lists as elements, never HTML', () =
     ['https://en.wikipedia.org/wiki/Psalm_24', '_blank', 'noopener noreferrer', 'Wikipedia'],
     ['https://evil.example/x', '_blank', 'noopener noreferrer', 'paypal.com'],
     ['mailto:a@b.edu', '_blank', 'noopener noreferrer', 'me'],
+    ['mailto:a@b.edu?bcc=evil@x.com&subject=hi', '_blank', 'noopener noreferrer', 'a@b.edu'],
+    ['mailto:a@b.edu,evil@x.com', '_blank', 'noopener noreferrer', 'a@b.edu'],
+    ['mailto:a@b.edu', '_blank', 'noopener noreferrer', 'a@b.edu'],
   ]);
   const hosts = find(container, node => node.className === 'tutor-link-host').map(node => node.textContent);
-  assert.deepEqual(hosts, [' (en.wikipedia.org)', ' (evil.example)', ' (a@b.edu)']);
+  assert.deepEqual(hosts, [' (en.wikipedia.org)', ' (evil.example)', ' (a@b.edu)',
+    ' (a@b.edu?bcc=evil@x.com&subject=hi)', ' (a@b.edu,evil@x.com)']);
+  // B-L1: a mailto with a query or a second address shows its whole target, even when the label is the first address.
+  const mailto = new FakeNode('div');
+  chat.renderAnswer(mailto, '[a@b.edu](mailto:a@b.edu?bcc=evil@x.com), [a@b.edu](mailto:a@b.edu,evil@x.com), [a@b.edu](mailto:a@b.edu)');
+  assert.deepEqual(find(mailto, node => node.className === 'tutor-link-host').map(node => node.textContent),
+    [' (a@b.edu?bcc=evil@x.com)', ' (a@b.edu,evil@x.com)']);
   assert.equal(find(container, node => ['img', 'script', 'iframe'].includes(node.tagName)).length, 0);
   const text = container.textContent;
   assert.ok(text.includes('<script>alert(1)</script>') && text.includes('<img src=x onerror=alert(1)>'), 'raw HTML shows as text');
