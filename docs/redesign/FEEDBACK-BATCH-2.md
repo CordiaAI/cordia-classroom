@@ -10,7 +10,7 @@ update public.feedback set status = 'resolved' where left(id::text, 8) in ('<id>
 
 | Order | Card | Task | Model | Feedback ids | Notes |
 | --- | --- | --- | --- | --- | --- |
-| rides on TU2 | FB2-5 | The Tutor reads the answer to its own question first; multi-turn eval cases; the italics fix lands | Opus | 0d48612b | It is agent-loop behaviour, so it goes into TU2 (#301), not a separate PR. TU2 is stopped under the stop rule and waits on Jude's decision; this becomes part of TU2's next round when that comes. |
+| rides on TU2 | FB2-5 | The Tutor reads the answer to its own question first; multi-turn eval cases; the italics fix lands | Opus | 0d48612b | It is agent-loop behaviour, so it goes into TU2 (#301), not a separate PR. Jude decided TU2's next step on 12-08, so it is in round 9. Jude widened the formatter fix (4d71d4d6) to full markdown rendered safely: italics, lists, code, links. |
 | 1 | FB2-1 | Back goes where the student came from (review loop) | Sonnet | f8558b13 | Bug. Web only. Regression test for the loop. |
 | 2 | FB2-6 | Feedback screenshots render glass correctly | Sonnet | none (Jude's screenshots 105c51b7, ec88d0ca) | Web only (`FeedbackModal.js`, html-to-image). Goes early because broken screenshots make every later report harder to read. |
 | 3 | FB2-2 | Class icons in the sidebar, folded sidebar and class header | Sonnet | 60673488 | Saved in `folders.cover` (jsonb, already there): no migration. Starts after #303 (V5) merges, since both touch the sidebar's class buttons. |
@@ -29,7 +29,7 @@ Code and history only, nothing run. The director checked the key evidence again 
 | 79ab943f | still broken | `practice.py:117` → `llm.py:425`: one model call, no match check first | FB2-9 |
 | 4d71d4d6 | still broken | `tutorFormat.mjs:20-25` handles only `**bold**` (the same root as the italics fix) | FB2-5 (on TU2); resolve with it |
 | 8d33de8f | partly built | Outline editor has bullets and indent buttons but no Tab keys and no dictation | FB2-10 |
-| 248ebf12 | not built | AI editing of a guide; the only AI on a guide (Ask) is read-only | Not carded: a feature. Recommend parking it for TU4b (the Tutor's tool catalog), where "edit my notes" fits. Jude decides |
+| 248ebf12 | not built | AI editing of a guide; the only AI on a guide (Ask) is read-only | Jude 12-08: the Tutor already edits outlines; mark it resolved when TU2 (#301) merges |
 | 8a439d80 | needs a live look | `/install-extension` (`UseCasePage`), never restyled | Jude or a live check: if it still looks bad, a small design card |
 | 4634db25 | needs a live look | Formats persist; `QuizMode.js:79` drops to multiple choice only when a written answer can't be checked | A live check of switching mid-round, or close as stale |
 | 484b0bb5 | probably not ours | Pasted-text path is all first-party; blockable-looking paths are `/api/client-error` and `/stats/beacon` | A live check with an ad blocker, or close as blocker-caused |
@@ -71,3 +71,8 @@ FB2-8 Print quiz AI short answer and matching [b24fe320]: when the guide lacks r
 ## Resolve SQL given to Jude (2026-12-08)
 
 Shipped now: batch 1's merged ids, the F9 items found fixed, and the two junk rows. c68fdc60 (moves and deletes that don't take) is HELD: its fix is #295 (F3), still open; its SQL goes with #295's merge. 94d2c434 and ed985ffa shipped in T7 (#296, "class page, with F3's row menus").
+
+
+## 2026-12-08, later: one director again
+
+The session that wrote this file is stopped; Marlow adopted its cards, sheet rows and this plan unchanged. Jude ran the resolve SQL for the 20 shipped items and is checking 8a439d80, 4634db25 and 484b0bb5 by hand.
