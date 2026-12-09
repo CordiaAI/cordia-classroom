@@ -25,9 +25,10 @@ EVENT = "tutor_crisis_reply"
 NO_MODEL = "none"
 
 # A question over the schema's 2,000 characters is rejected (422) before any handler runs, so the validation-error
-# handler screens it here. is_crisis is quadratic (about 12 s on 100,000 characters, under 10 ms on 2,000), so only
-# the first and last SCREEN_WINDOW characters are screened: 5,000 each is about 0.1 s at worst, and a long message
-# usually names what is wrong at the start or ends on it.
+# handler screens it here. Only the first and last SCREEN_WINDOW characters are screened: 5,000 each is a few milliseconds
+# at worst (C1b: is_crisis folds the text once, no character grows more than 4 times, and the quotes are looked up by
+# position; it was quadratic before, about 19 s on 130,000 characters), and a long message usually names what is wrong
+# at the start or ends on it.
 SCREEN_WINDOW = 5_000
 
 
