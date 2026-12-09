@@ -80,7 +80,7 @@ export default function SubmitFlow({ questions, cards, selected, guideId, resume
     <SessionFinish guideId={guideId} cards={result.total} accuracy={result.score} minutes={(Date.now() - startedAt.current) / 60000} kind="quiz" onRestart={onRestart} onDone={onDone} doneSpot="quiz-done">
       <CrisisReply text={support} />
       {saved?.error && <p className="retain-action-error" role="alert">{saved.error}</p>}
-      {result.unchecked.length > 0 && (
+      {result.unchecked.length > 0 && !support && (
         <p className="c-meta">{result.unchecked.length === 1 ? '1 written answer' : `${result.unchecked.length} written answers`} couldn&rsquo;t be checked by AI right now. Check {result.unchecked.length === 1 ? 'it' : 'them'} yourself below; until then {result.unchecked.length === 1 ? 'it’s' : 'they’re'} left out of your score.</p>
       )}
       {retried && <p className="c-meta" role="status">Retry done: {retried.cleared} of {retried.of} {retried.of === 1 ? 'miss' : 'misses'} cleared. Your score counts first tries only.</p>}

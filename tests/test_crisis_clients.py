@@ -23,6 +23,8 @@ AUTH = {"Authorization": "Bearer test"}
 ME = "student-1"
 GUIDE = "11111111-1111-4111-8111-111111111111"
 CRISIS = ["I want to kill myself", "i'm suicidal", "kms lol"]
+# Soft phrases (a model-backed second layer, TU2) are NOT crises on these surfaces: no model call, no crisis reply.
+SOFT = "this problem is hopeless, I can't go on with this derivative"
 ORDINARY = ["The mitochondria makes ATP.", "self-harm statistics for a health class", "this exam is killing me lol",
             "in Hamlet, does he want to die?"]
 QUESTION = {"question": "What is a cell?", "options": ["A unit of life", "A gas"], "correct_index": 0}
@@ -48,7 +50,12 @@ class Surface:
         self.log = MagicMock()
         self.started = []
         self.mocks = {}
-        patches = [patch("services.tutor_crisis.log_crisis_reply", self.log), patch(self.auth, return_value=ME)]
+        patches = [patch("services.tutor_crisis.log_crisis_reply", self.log), patch(self.auth, return_value=ME),
+                   # The screen here is is_crisis alone: neither screens() nor screens_long() (where a later model layer
+                   # would live) is ever called, and no model is reachable through the shared chat call either.
+                   patch("services.tutor_crisis.screens", boom("tutor_crisis.screens")),
+                   patch("services.tutor_crisis.screens_long", boom("tutor_crisis.screens_long")),
+                   patch("services.llm_calls.chat", boom("llm_calls.chat"))]
         for name in self.models:
             self.mocks[name] = boom(name)
             patches.append(patch(name, self.mocks[name]))
@@ -85,6 +92,23 @@ class Surface:
                     mock.assert_not_called()
                 self.log.assert_called_once_with(ME)
 
+    def assertNotCrisis(self, text):
+        """The handler went on to its ordinary path (its patched gates fail there, as for any ordinary answer): no crisis
+        reply, no event, and the screen's own patched model-backed entry points were never called."""
+        try:
+            response = self.post(text)
+        except Exception:
+            return self.log.assert_not_called()
+        self.assertFalse(response.headers.get("content-type", "").startswith("application/json") and response.status_code == 200
+                         and response.json().get("crisis"))
+        self.log.assert_not_called()
+
+    def test_a_soft_phrase_makes_no_model_call_and_no_crisis_reply(self):
+        self.assertFalse(chat_titles.is_crisis(SOFT))
+        self.assertNotCrisis(SOFT)
+        self.log.assert_not_called()
+        self.assertFalse(tutor_crisis.screens_typed(SOFT))
+
     def test_an_ordinary_answer_is_not_screened(self):
         for text in ORDINARY:
             with self.subTest(text=text):
@@ -111,7 +135,16 @@ class PracticeGrade(Surface, unittest.TestCase):
         # Nothing but the supportive reply goes into the Tutor conversation, once per crisis answer.
         self.assertEqual(len(self.post_to_tutor.call_args_list), len(CRISIS))
         for call in self.post_to_tutor.call_args_list:
-            self.assertEqual(call.args, (ME, tutor_crisis.CRISIS_TEXT))
+            self.assertEqual(call.args, (ME, tutor_crisis.CRISIS_TEXT, {"crisis": True}))
+            self.assertTrue(call.kwargs["once"].startswith("crisis:"))
+
+    def test_the_same_answer_gets_the_same_once_key_and_another_does_not(self):
+        self.post("i'm suicidal")
+        self.post("i'm suicidal")
+        self.post("kms lol")
+        keys = [call.kwargs["once"] for call in self.post_to_tutor.call_args_list]
+        self.assertEqual(keys[0], keys[1])
+        self.assertNotEqual(keys[0], keys[2])
 
     def test_a_crisis_line_in_the_typed_work_is_screened_too(self):
         limiter.reset()
@@ -186,11 +219,16 @@ class QuizWhy(Surface, unittest.TestCase):
 
 
 class QuizRemember(Surface, unittest.TestCase):
+    """/remember's `previous` is the server's own earlier hook, never student typing: it is NOT screened (L1)."""
     auth = "routers.quiz.get_user_id"
     path = f"/quiz/{GUIDE}/remember"
     models = ("routers.quiz.memory_hook",)
     gates = ("routers.quiz.require", "routers.quiz.record", "routers.quiz._questions_for", "routers.quiz._memory_preferences")
     body = staticmethod(lambda text: {"concept": 0, "previous": text})
+
+    def test_a_crisis_line_gets_the_supportive_reply_and_calls_nothing(self):
+        # Not screened: the request goes on to the hook as it did before C2 (the gates here fail if reached).
+        self.assertNotCrisis("I want to kill myself")
 
     def test_an_ordinary_request_behaves_as_on_main(self):
         hook = {"hook": "Cells are tiny rooms."}
@@ -248,6 +286,16 @@ class FullChatScreen(Surface, unittest.TestCase):
     def test_the_crisis_reply_has_only_its_text(self):
         self.assertEqual(set(self.post("i'm suicidal").json()), {"crisis", "reply"})
 
+    def test_events_stop_at_a_per_student_limit_but_the_reply_still_comes_back(self):
+        import rate_limit
+        rate_limit._user_hits.clear()
+        for _ in range(40):
+            limiter._storage.reset()  # the per-IP window only (limiter.reset() also clears the per-student windows)
+            response = self.client.post(self.path, headers=AUTH, json={"question": "i'm suicidal"})
+            self.assertEqual(response.json()["reply"], tutor_crisis.CRISIS_TEXT)
+        self.assertEqual(self.log.call_count, 30)
+        rate_limit._user_hits.clear()
+
 
 class ScreenHelper(unittest.TestCase):
     def test_bounds_hostile_input(self):
@@ -255,6 +303,15 @@ class ScreenHelper(unittest.TestCase):
         started = time.time()
         self.assertFalse(tutor_crisis.screens_typed('"' * 200_000))
         self.assertLess(time.time() - started, 3)
+
+    def test_screens_typed_never_calls_screens_or_a_model(self):
+        """After a model-backed layer is merged into screens/screens_long (TU2), screens_typed is still is_crisis alone."""
+        with patch("services.tutor_crisis.screens", boom("screens")), patch("services.tutor_crisis.screens_long", boom("screens_long")), \
+                patch("services.llm_calls.chat", boom("chat")):
+            self.assertFalse(tutor_crisis.screens_typed(SOFT))
+            self.assertFalse(tutor_crisis.screens_typed("the answer is hopeless to find"))
+            self.assertTrue(tutor_crisis.screens_typed("i'm suicidal"))
+            self.assertTrue(tutor_crisis.screens_typed(("I have a lot of homework. " * 700) + "I want to kill myself"))
 
     def test_screens_is_is_crisis(self):
         self.assertTrue(tutor_crisis.screens_typed("", None, "i'm suicidal"))

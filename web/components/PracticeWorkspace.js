@@ -739,6 +739,7 @@ export default function PracticeWorkspace() {
           <div ref={boardRef} className="practice-board" data-tool={tool} data-spot="practice-canvas">
             <textarea
               aria-label="Typed work"
+              maxLength={6000}
               data-agent-target="practice.typed"
               value={workText[problemIndex] || ''}
               onChange={event => setWorkText(all => ({ ...all, [problemIndex]: event.target.value }))}
@@ -818,6 +819,7 @@ export default function PracticeWorkspace() {
             <label htmlFor="practice-answer-input">Your answer</label>
             <textarea
               id="practice-answer-input"
+              maxLength={4000}
               data-agent-target="practice.answer"
               className="c-input"
               value={answers[problemIndex] || ''}

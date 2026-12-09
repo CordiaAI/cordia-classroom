@@ -185,7 +185,7 @@ export default function TimedTest({ guideId, questions, types, onDone, onExit, o
         <ScoreRing value={score.score} />
         <p className="c-meta">{score.right} of {score.marked} right</p>
         <p className="tt-total"><Clock {...ICON} />{clock(result.used)} of {clock(limit)} used</p>
-        {score.unchecked.length > 0 && <p className="c-meta">{score.unchecked.length === 1 ? '1 written answer' : `${score.unchecked.length} written answers`} couldn&rsquo;t be checked by AI right now. Check {score.unchecked.length === 1 ? 'it' : 'them'} yourself below; until then {score.unchecked.length === 1 ? 'it isn’t' : 'they aren’t'} in the score.</p>}
+        {score.unchecked.length > 0 && !support && <p className="c-meta">{score.unchecked.length === 1 ? '1 written answer' : `${score.unchecked.length} written answers`} couldn&rsquo;t be checked by AI right now. Check {score.unchecked.length === 1 ? 'it' : 'them'} yourself below; until then {score.unchecked.length === 1 ? 'it isn’t' : 'they aren’t'} in the score.</p>}
         {score.missed.length > 0
           ? <p className="c-meta">The ones you missed are back in Learning, so your next rounds start with them.</p>
           : <p className="c-meta">Nothing missed.</p>}

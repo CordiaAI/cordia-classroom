@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
-import { apiErrorMessage, apiFetch, authOnlyHeaders, responseJson } from './api';
+import { apiErrorMessage, apiFetch, authOnlyHeaders, getUserId, responseJson } from './api';
 import { loadFolders } from './folders';
 import { GUIDES_ORGANIZED, deleteGuide, guidesReorganized } from './guideActions';
 import { lastGuide } from './userStore';
@@ -354,15 +354,25 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   // Kept under the chat the student is looking at: on the chat page an opened chat (its own id), else the live session.
   const openedKey = typeof startWith === 'function' && chatContext?.key ? String(chatContext.key) : '';
   const turnsKey = openedKey || session?.id || '';
+  // The signed-in account: kept turns are read and written under it only, and drop out of view at sign-out or when
+  // another account signs in (CORDIA_AUTH_UPDATED; lib/api.js clearAuth also removes them from storage).
+  const [turnsUser, setTurnsUser] = useState('');
+  useEffect(() => {
+    const sync = () => setTurnsUser(getUserId());
+    sync();
+    const onMessage = event => { if (event.source === window && event.data?.type === 'CORDIA_AUTH_UPDATED') sync(); };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
   // Read from the live session's id and the opened chat's id (a chat's address and its session can differ).
   useEffect(() => {
     const storage = typeof window !== 'undefined' ? window.sessionStorage : null;
     const seen = new Set();
-    setCrisisTurns([...loadTurns(storage, session?.id), ...loadTurns(storage, openedKey)].filter(turn => {
+    setCrisisTurns([...loadTurns(storage, turnsUser, session?.id), ...loadTurns(storage, turnsUser, openedKey)].filter(turn => {
       const id = `${turn.at}:${turn.question}`;
       return seen.has(id) ? false : seen.add(id);
     }));
-  }, [session?.id, openedKey]);
+  }, [turnsUser, session?.id, openedKey]);
   const savedMessages = session?.messages || [];
   const messages = withTurns(savedMessages, crisisTurns);
   useEffect(() => {
@@ -456,7 +466,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     if (remaining <= 0) {
       // A full chat still screens the message (POST /tutor/crisis-screen: nothing is saved, no model is called): a
       // crisis gets the supportive reply as a normal Tutor message; anything else is "This chat is full".
-      const reply = await screenFullChat(apiFetch, question);
+      if (sendingRef.current) return { ok: false, status: 0, message: '' };
+      sendingRef.current = true;
+      let reply = '';
+      try { reply = await screenFullChat(apiFetch, question); } finally { sendingRef.current = false; }
       if (!reply) { setLocalError(''); return { ok: false, status: 0, message: FULL_CHAT_MESSAGE }; }
       stopDictation();
       if (!voice) setInput('');
@@ -612,7 +625,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   function keepCrisisTurn(keys, at, question, answer) {
     const storage = typeof window !== 'undefined' ? window.sessionStorage : null;
     const turn = { at, question, answer };
-    [...new Set([].concat(keys).filter(Boolean))].forEach(key => addTurn(storage, key, loadTurns(storage, key), turn));
+    const user = getUserId();
+    [...new Set([].concat(keys).filter(Boolean))].forEach(key => addTurn(storage, user, key, loadTurns(storage, user, key), turn));
     // Shown now; a chat just started for this message loads its own when it becomes the open one.
     setCrisisTurns(turns => [...turns, turn]);
   }

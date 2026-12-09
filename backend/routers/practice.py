@@ -1,5 +1,6 @@
 """Practice sets: ten verified problems from a guide or uploaded text, saved per guide."""
 import json
+import hashlib
 import logging
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -123,7 +124,9 @@ def grade_practice(body: PracticeGradeRequest, request: Request, authorization: 
     # gets that reply and nothing else.
     if tutor_crisis.screens_typed(body.student_answer, body.work):
         try:
-            append_tutor_message(user_id, tutor_crisis.CRISIS_TEXT)
+            # Flagged crisis (no scope label) and posted at most once per answer, however often it is sent again.
+            once = "crisis:" + hashlib.sha256(f"{body.student_answer}\n{body.work}".encode("utf-8")).hexdigest()[:16]
+            append_tutor_message(user_id, tutor_crisis.CRISIS_TEXT, {"crisis": True}, once=once)
         except Exception:
             logger.warning("Could not post the supportive reply to the Tutor", exc_info=True)
         return tutor_crisis.crisis_response(user_id)

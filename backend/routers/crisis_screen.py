@@ -10,7 +10,7 @@ from fastapi import APIRouter, Header, Request
 from pydantic import BaseModel, Field
 
 from auth_utils import get_user_id
-from rate_limit import limiter
+from rate_limit import limiter, user_allowance
 from services import tutor_crisis
 
 router = APIRouter(prefix="/tutor", tags=["tutor"])
@@ -28,4 +28,7 @@ def crisis_screen(body: CrisisScreenRequest, request: Request, authorization: st
     user_id = get_user_id(authorization)
     if not tutor_crisis.screens_typed(body.question):
         return {"crisis": False}
-    return {"crisis": True, "reply": tutor_crisis.crisis_response(user_id)["reply"]}
+    # The event is counted per student too (as POST /chat's oversized path is), on top of the per-IP limit.
+    if user_allowance(user_id, "crisis_screen", 30, 60):
+        return {"crisis": True, "reply": tutor_crisis.crisis_response(user_id)["reply"]}
+    return {"crisis": True, "reply": tutor_crisis.CRISIS_TEXT}

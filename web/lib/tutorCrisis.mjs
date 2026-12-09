@@ -36,27 +36,42 @@ export async function screenFullChat(call, question) {
 }
 
 // ---- Unsaved crisis turns kept in the chat ----
-// { at, question, answer }: `at` is how many saved messages the chat had when the student wrote. They are kept per chat
-// (session id) for this tab, so the conversation shows them again after a reload; they never leave the browser.
-const KEY = 'cordiaCrisisTurns:';
+// { at, question, answer }: `at` is how many saved messages the chat had when the student wrote. They hold the student's
+// own words, so they are kept per ACCOUNT and chat (cordiaCrisisTurns:<userId>:<chatId>) for this tab only, are never read
+// for another account, and are all removed at sign-out (clearTurns, called by clearAuth in lib/api.js). With no account
+// id nothing is read or written. This is the ONE place the key is written (the browser-store port is one declaration:
+// { name: 'cordiaCrisisTurns', area: 'session', kind: 'student' }).
+export const TURNS_PREFIX = 'cordiaCrisisTurns:';
 const MAX_TURNS = 30;
+const turnsKey = (userId, chatId) => `${TURNS_PREFIX}${userId}:${chatId}`;
 
-export function loadTurns(storage, sessionId) {
-  if (!storage || !sessionId) return [];
+export function loadTurns(storage, userId, chatId) {
+  if (!storage || !userId || !chatId) return [];
   try {
-    const list = JSON.parse(storage.getItem(KEY + sessionId) || '[]');
+    const list = JSON.parse(storage.getItem(turnsKey(userId, chatId)) || '[]');
     return Array.isArray(list) ? list.filter(turn => turn && typeof turn.question === 'string' && turn.answer === CRISIS_TEXT && Number.isInteger(turn.at)) : [];
   } catch {
     return [];
   }
 }
 
-export function addTurn(storage, sessionId, turns, turn) {
+export function addTurn(storage, userId, chatId, turns, turn) {
   const next = [...turns, turn].slice(-MAX_TURNS);
-  if (storage && sessionId) {
-    try { storage.setItem(KEY + sessionId, JSON.stringify(next)); } catch { /* storage full or blocked: the chat still shows it */ }
+  if (storage && userId && chatId) {
+    try { storage.setItem(turnsKey(userId, chatId), JSON.stringify(next)); } catch { /* storage full or blocked: the chat still shows it */ }
   }
   return next;
+}
+
+// Sign-out, an expired sign-in or a change of account: every kept turn goes (any account's).
+export function clearTurns(storage) {
+  if (!storage) return;
+  try {
+    for (let i = storage.length - 1; i >= 0; i -= 1) {
+      const key = storage.key(i);
+      if (key && key.startsWith(TURNS_PREFIX)) storage.removeItem(key);
+    }
+  } catch { /* storage blocked */ }
 }
 
 // The chat's saved messages with each kept crisis turn placed where it was written, as a normal pair of messages: the

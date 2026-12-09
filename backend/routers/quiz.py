@@ -916,9 +916,7 @@ def help_me_remember(guide_id: str, body: RememberRequest, authorization: str = 
     """A memory hook for a missed question, in the student's style ("Help me remember")."""
     require_uuid(guide_id, "guide ID")
     user_id = get_user_id(authorization)
-    # Hotfix C2: the text sent with the request gets the POST /chat crisis screen before any lookup or model call.
-    if tutor_crisis.screens_typed(body.previous):
-        return tutor_crisis.crisis_response(user_id)
+    # `previous` is the server's own earlier hook, not student typing, so it is not crisis-screened (hotfix C2).
     supabase = get_supabase()
     questions, _ = _questions_for(supabase, guide_id, user_id)
     if body.concept >= len(questions):

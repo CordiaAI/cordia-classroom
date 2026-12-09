@@ -80,6 +80,8 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
   function submit() {
     if (!hasSomething || blocked) return;
     const action = composerAction(input, attachments.length);
+    // A full chat takes only a typed question (it is screened, then says it is full): links, files and new sheets stay blocked as before.
+    if (remaining <= 0 && action.kind !== 'ask') return;
     if (action.kind === 'guide') {
       buildGuideFrom(action, { files: attachments.map(file => file.file).filter(Boolean), folderId: classId });
       setInput('');

@@ -68,9 +68,24 @@ def log_crisis_reply(user_id: str) -> None:
 # Clients other than POST /chat (hotfix C2): the answer checks, quiz and practice grading, the study-aid check and
 # the full-chat screen run the same screen on the student's typed text, bounded the way the oversized-/chat path is
 # (screens_long: the first and last SCREEN_WINDOW characters), and never raising.
+def _first_person_screen(text) -> bool:
+    """Classroom's is_crisis (the regex screen) on the first and last SCREEN_WINDOW characters; never raises. It
+    calls is_crisis directly, never screens() or screens_long(), so it can never pick up a second, model-backed
+    layer added to those (these surfaces call no model, ever)."""
+    if not isinstance(text, str):
+        return False
+    windows = [text[:SCREEN_WINDOW]] + ([text[-SCREEN_WINDOW:]] if len(text) > SCREEN_WINDOW else [])
+    try:
+        return any(bool(is_crisis(window)) for window in windows)
+    except Exception as error:
+        logger.warning("Tutor crisis screen failed (%s); routing normally", type(error).__name__)
+        return False
+
+
 def screens_typed(*texts) -> bool:
-    """True when any of the student's typed texts is a first-person crisis."""
-    return any(screens_long(text) for text in texts if text)
+    """True when any of the student's typed texts is a first-person crisis, by the regex screen alone: no model call,
+    no soft-phrase layer (an ordinary 'this is hopeless' about a derivative is never a crisis here)."""
+    return any(_first_person_screen(text) for text in texts if text)
 
 
 def crisis_response(user_id: str) -> dict:

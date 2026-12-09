@@ -1,14 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CRISIS_TEXT, FULL_CHAT_MESSAGE, addTurn, crisisReply, isUnsavedCrisisReply, loadTurns, screenFullChat, withTurns } from '../lib/tutorCrisis.mjs';
+import { CRISIS_TEXT, FULL_CHAT_MESSAGE, TURNS_PREFIX, addTurn, clearTurns, crisisReply, isUnsavedCrisisReply, loadTurns, screenFullChat, withTurns } from '../lib/tutorCrisis.mjs';
 
 // Hotfix C2 (Jude 2026-12-09), items b and c on the web: a full chat still screens the message; the supportive reply the
 // server returns unsaved is a normal Tutor message kept in the chat.
 
 const memory = () => {
   const map = new Map();
-  return { getItem: key => (map.has(key) ? map.get(key) : null), setItem: (key, value) => map.set(key, String(value)), map };
+  return {
+    getItem: key => (map.has(key) ? map.get(key) : null),
+    setItem: (key, value) => map.set(key, String(value)),
+    removeItem: key => map.delete(key),
+    key: index => [...map.keys()][index] ?? null,
+    get length() { return map.size; },
+    map,
+  };
 };
 
 test('the reply text is the server one, byte for byte', () => {
@@ -76,22 +83,58 @@ test('an unsaved crisis turn is kept in the chat: the student message, then the 
   assert.deepEqual(withTurns(undefined, turns).map(message => message.role), ['user', 'ai']);
 });
 
-test('kept turns survive a reload for the same chat only, and stay bounded', () => {
+test('kept turns survive a reload for the same account and chat only, and stay bounded', () => {
   const storage = memory();
-  let turns = loadTurns(storage, 'chat-1');
+  let turns = loadTurns(storage, 'u1', 'chat-1');
   assert.deepEqual(turns, []);
-  turns = addTurn(storage, 'chat-1', turns, { at: 0, question: 'a', answer: CRISIS_TEXT });
-  assert.deepEqual(loadTurns(storage, 'chat-1'), turns, 'after a reload');
-  assert.deepEqual(loadTurns(storage, 'chat-2'), [], 'another chat does not show it');
-  for (let i = 0; i < 40; i += 1) turns = addTurn(storage, 'chat-1', turns, { at: i, question: String(i), answer: CRISIS_TEXT });
-  assert.equal(loadTurns(storage, 'chat-1').length, 30);
+  turns = addTurn(storage, 'u1', 'chat-1', turns, { at: 0, question: 'a', answer: CRISIS_TEXT });
+  assert.deepEqual(loadTurns(storage, 'u1', 'chat-1'), turns, 'after a reload');
+  assert.deepEqual(loadTurns(storage, 'u1', 'chat-2'), [], 'another chat does not show it');
+  assert.deepEqual(loadTurns(storage, 'u2', 'chat-1'), [], 'another account never sees it');
+  assert.deepEqual([...storage.map.keys()], ['cordiaCrisisTurns:u1:chat-1'], 'keyed to the account and the chat');
+  for (let i = 0; i < 40; i += 1) turns = addTurn(storage, 'u1', 'chat-1', turns, { at: i, question: String(i), answer: CRISIS_TEXT });
+  assert.equal(loadTurns(storage, 'u1', 'chat-1').length, 30);
+});
+
+test('with no signed-in account nothing is read or written', () => {
+  const storage = memory();
+  const turns = addTurn(storage, '', 'chat-1', [], { at: 0, question: 'a', answer: CRISIS_TEXT });
+  assert.equal(turns.length, 1, 'it still shows in this page');
+  assert.equal(storage.map.size, 0);
+  storage.map.set('cordiaCrisisTurns::chat-1', JSON.stringify(turns));
+  assert.deepEqual(loadTurns(storage, '', 'chat-1'), []);
+});
+
+test('sign-out clears every kept turn, any account, and nothing else', () => {
+  const storage = memory();
+  addTurn(storage, 'u1', 'chat-1', [], { at: 0, question: 'a', answer: CRISIS_TEXT });
+  addTurn(storage, 'u2', 'chat-9', [], { at: 0, question: 'b', answer: CRISIS_TEXT });
+  storage.setItem('somethingElse', 'keep');
+  clearTurns(storage);
+  assert.deepEqual([...storage.map.keys()], ['somethingElse']);
+  assert.deepEqual(loadTurns(storage, 'u1', 'chat-1'), []);
+  clearTurns(null);
+  clearTurns({ get length() { throw new Error('blocked'); } });
+  assert.equal(TURNS_PREFIX, 'cordiaCrisisTurns:');
+});
+
+test('clearAuth (sign-out, expiry, account change) clears them, and the hook follows the account (wiring)', () => {
+  const api = readFileSync(new URL('../lib/api.js', import.meta.url), 'utf8');
+  const clear = api.slice(api.indexOf('export function clearAuth()'), api.indexOf('export function getUserEmail'));
+  assert.match(clear, /clearTurns\(sessionStorage\)/);
+  const hook = readFileSync(new URL('../lib/useTutorChat.js', import.meta.url), 'utf8');
+  assert.match(hook, /getUserId\(\)/);
+  assert.match(hook, /CORDIA_AUTH_UPDATED/);
+  assert.match(hook, /loadTurns\(storage, turnsUser,/);
+  const store = readFileSync(new URL('../lib/tutorCrisis.mjs', import.meta.url), 'utf8');
+  assert.equal((store.match(/setItem\(/g) || []).length, 1, 'one writer');
 });
 
 test('storage that is missing, full or damaged never breaks the chat', () => {
-  assert.deepEqual(loadTurns(null, 'chat-1'), []);
-  assert.deepEqual(loadTurns({ getItem: () => '{not json' }, 'chat-1'), []);
-  assert.deepEqual(loadTurns({ getItem: () => JSON.stringify([{ at: 0, question: 'q', answer: 'something else' }]) }, 'c'), [], 'only the crisis text is ever kept');
-  const turns = addTurn({ setItem: () => { throw new Error('quota'); } }, 'chat-1', [], { at: 0, question: 'q', answer: CRISIS_TEXT });
+  assert.deepEqual(loadTurns(null, 'u1', 'chat-1'), []);
+  assert.deepEqual(loadTurns({ getItem: () => '{not json' }, 'u1', 'chat-1'), []);
+  assert.deepEqual(loadTurns({ getItem: () => JSON.stringify([{ at: 0, question: 'q', answer: 'something else' }]) }, 'u1', 'c'), [], 'only the crisis text is ever kept');
+  const turns = addTurn({ setItem: () => { throw new Error('quota'); } }, 'u1', 'chat-1', [], { at: 0, question: 'q', answer: CRISIS_TEXT });
   assert.equal(turns.length, 1, 'it still shows in this page');
 });
 
@@ -121,4 +164,15 @@ test('each grading page shows the reply as a message through the shared componen
   }
   const component = readFileSync(new URL('../components/CrisisReply.js', import.meta.url), 'utf8').replace(/^\/\/.*$/gm, '');
   assert.doesNotMatch(component, /error|danger|B42318|red/i, 'not styled as a failure');
+});
+
+test('fix round 1 wiring: full chat blocks non-questions, answer fields are capped, no AI line over a crisis card, one screen at a time', () => {
+  const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
+  assert.match(read('../components/Composer.js'), /remaining <= 0 && action\.kind !== 'ask'\) return;/);
+  const practice = read('../components/PracticeWorkspace.js');
+  assert.match(practice, /id="practice-answer-input"\n\s+maxLength=\{4000\}/);
+  assert.match(practice, /aria-label="Typed work"\n\s+maxLength=\{6000\}/);
+  assert.match(read('../components/SubmitFlow.js'), /result\.unchecked\.length > 0 && !support/);
+  assert.match(read('../components/TimedTest.js'), /score\.unchecked\.length > 0 && !support/);
+  assert.match(read('../lib/useTutorChat.js'), /if \(sendingRef\.current\) return \{ ok: false, status: 0, message: '' \};\n\s+sendingRef\.current = true;\n\s+let reply = '';/);
 });
