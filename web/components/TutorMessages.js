@@ -72,7 +72,7 @@ export default function TutorMessages({ tutor, avatar = false }) {
     {messages.map((message, index) => {
       // A crisis reply (isCrisisReply) is only its words: no "Based on" label, link, tool card, visual, plan or evidence.
       const crisis = isCrisisReply(message);
-      const tool = tutor.pane && message.role !== 'user' && !crisis ? paneFromMessage(message) : null;
+      const tool = tutor.pane && message.role !== 'user' ? paneFromMessage(message) : null;
       return (
       <div key={`${index}-${message.role}`} className={`cordia-tutor-message ${message.role}${!crisis && message.visual?.text ? ' has-visual' : ''}`}>
         {avatar && message.role !== 'user' && <span className="cordia-tutor-avatar" aria-hidden="true"><AcademicInfinityMark title="" /></span>}
@@ -102,10 +102,10 @@ export default function TutorMessages({ tutor, avatar = false }) {
             {item.title || item.url}
           </button>
         ))}
-        {tool ? (
+        {crisis ? null : tool ? (
           <ToolCard pane={tool} open={tutor.pane.openKey === paneKey(tool)} onOpen={tutor.pane.open}
             guide={tool.guideId ? (tutor.pane.guides || []).find(item => String(item.id) === tool.guideId) : null} />
-        ) : crisis ? null : message.link ? (
+        ) : message.link ? (
           <button type="button" className="cordia-tutor-guide-link" onClick={() => router.push(message.link.href)}>
             Open {message.link.label}
           </button>

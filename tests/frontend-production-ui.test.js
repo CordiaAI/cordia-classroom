@@ -118,7 +118,7 @@ assert.match(tutor, /const crisis = isCrisisReply\(message\)/);
 assert.match(tutor, /scopeLabel\(message\)\?\.type === 'general'/);
 assert.match(tutor, /!crisis && message\.visual\?\.text/);
 assert.match(tutor, /!crisis && message\.study_plan/);
-assert.match(tutor, /\) : crisis \? null : message\.link \? \(/);
+assert.match(tutor, /\{crisis \? null : tool \? \(/);
 assert.match(tutor, /retain_context: retainContext/);
 assert.doesNotMatch(createPage, /externalSourceId\.startsWith\('canvas:'\)/);
 assert.match(nclex, /source_type: 'study_guide'/);
