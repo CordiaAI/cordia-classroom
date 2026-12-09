@@ -6,6 +6,7 @@ import { aimPoint } from './cursorMotion.mjs';
 import { getPref, getProgress, loadProgress, markUsed, progressRead, setPref } from './progress';
 import { getUserId } from './api';
 import { deviceGet, deviceSet, onStudentReset } from './browserStore.mjs';
+import { FIRST_RUN_FEATURE, firstRunDue as decideFirstRun, idHash } from './firstRun.mjs';
 import { paneHost } from './toolPaneContext';
 import { openNewSheet } from './newSheet';
 
@@ -176,15 +177,9 @@ function focusVisibly(element) {
   try { element.focus({ preventScroll: true, focusVisible: true }); } catch { /* not focusable */ }
 }
 
-// ---- The first-run line (spec "The student stays in charge" 7): once per account, ever. ----
-// The flag is the account's own: "agent-cursor" in progress `used` (Supabase user metadata "cordia", the same store as
-// the cursor settings). It is read from the account before the line can show (up to 1.5s; if the account has not
-// answered by then the line waits for a later walk rather than risk a repeat) and written the first time it shows.
-// A write that fails must not make it show forever: a device flag (a short hash of the account id, never the id
-// itself) keeps it to once per device while the account cannot be written.
+// ---- The first-run line (spec "The student stays in charge" 7): once per account, ever (lib/firstRun.mjs). ----
 export const FIRST_RUN_LINE = "That's me. Press Esc anytime to stop me.";
 const SEEN_KEY = 'cordiaCursorSeen';
-const idHash = id => { let h = 2166136261; for (const ch of String(id)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
 function seenOnDevice(id) { try { return (JSON.parse(deviceGet('local', SEEN_KEY) || '[]') || []).includes(idHash(id)); } catch { return false; } }
 function markSeenOnDevice(id) {
   try {
@@ -192,18 +187,11 @@ function markSeenOnDevice(id) {
     if (!list.includes(idHash(id))) deviceSet('local', SEEN_KEY, JSON.stringify([...list, idHash(id)].slice(-20)));
   } catch { /* storage blocked: the account flag still holds */ }
 }
-export async function firstRunDue({ wait = 1500 } = {}) {
-  const id = getUserId();
-  if (!id || seenOnDevice(id)) return false;
-  loadProgress();
-  const until = Date.now() + wait;
-  while (!progressRead() && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 50));
-  if (!progressRead() || getUserId() !== id) return false;
-  if ((getProgress().used || []).includes('agent-cursor')) { markSeenOnDevice(id); return false; }
-  markUsed('agent-cursor');
-  markSeenOnDevice(id);
-  return true;
-}
+const firstRunDue = () => decideFirstRun({
+  userId: getUserId, seenOnDevice, markSeenOnDevice, load: loadProgress, read: progressRead,
+  used: () => getProgress().used, markUsed: () => markUsed(FIRST_RUN_FEATURE),
+  sleep: ms => new Promise(resolve => setTimeout(resolve, ms)), now: () => Date.now(),
+});
 
 let missLog = [];
 // Sign-out or another account: the cursor stops, its line and its misses go (lib/browserStore.mjs).
