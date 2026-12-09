@@ -33,11 +33,11 @@ from services.llm import (
     TUTOR_TOOLS, ToolRequest, answer_question, edit_outline, explain_retain_answer, generate_practice_guide, generate_study_guide,
     plan_app_action, write_visual_text, study_guide_is_complete, study_guide_to_flashcards,
 )
-from services import study_helper, tutor_status
+from services import study_helper, tutor_crisis, tutor_status
 from services.text_processing import chunk_text, clean_text, html_to_text, without_import_lines
 from services.tutor_voice import plain_opening
 from services.tutor_sessions import (
-    TUTOR_SAFETY_POLICY, claim_tutor_turn, complete_tutor_turn, fail_tutor_turn,
+    DEFAULT_SKILL, TUTOR_SAFETY_POLICY, claim_tutor_turn, complete_tutor_turn, fail_tutor_turn,
     public_tutor_session, queue_browser_command, tutor_skill_instruction, wait_for_browser_result,
 )
 
@@ -1143,7 +1143,39 @@ def chat(body: ChatRequest, request: Request, authorization: str = Header(defaul
         tutor_status.end()
 
 
+def _crisis_turn(body: ChatRequest, user_id: str) -> ChatResponse:
+    """The student's message is a first-person crisis (services.tutor_crisis, hotfix C1): nothing is routed. No skill,
+    tool, build, edit, app action, browser command or model call, and no material or assignment is read. The reply is
+    the supportive text with 988, in a normal reply's shape (no source chip, button, link or pane), saved to the chat
+    like any reply (its title then follows the crisis rule, "Check-in"), never counted toward a limit, and logged as one
+    counts-only event. The extension's side panel (no session) gets the same reply."""
+    turn = None
+    if body.session_id:
+        # The chat keeps the guide it is about (only one the student owns) and the class picked, as any turn does.
+        guide = _owned_guide(user_id, body.guide_id) if body.guide_id else None
+        turn = claim_tutor_turn(
+            user_id=user_id,
+            session_id=body.session_id,
+            expected_version=body.conversation_version,
+            message=body.question,
+            requested_skill=DEFAULT_SKILL,
+            guide_id=guide["id"] if guide else None,
+            class_id=body.class_id or (guide or {}).get("folder_id"),
+        )
+    tutor_crisis.log_crisis_reply(user_id)
+    try:
+        return _finish(user_id, turn, ChatResponse(answer=tutor_crisis.CRISIS_TEXT))
+    except Exception:
+        if turn:
+            fail_tutor_turn(user_id, turn, "Unexpected Tutor error")
+        raise
+
+
 def _chat(body: ChatRequest, user_id: str, authorization: str) -> ChatResponse:
+    # Hotfix C1 (Jude 2026-12-09): the crisis screen comes before anything else, on every request (web app, extension
+    # side panel, a press). services.tutor_crisis.is_crisis is services.chat_titles.is_crisis, unchanged.
+    if tutor_crisis.is_crisis(body.question):
+        return _crisis_turn(body, user_id)
     if body.guide_id and body.note_id:
         raise HTTPException(status_code=400, detail="Choose one study source")
     question = body.question

@@ -18,7 +18,7 @@ from ids import require_uuid
 from rate_limit import ai_rate_limit, limiter
 from services.saved_chats import start_chat
 from schemas import TutorStatusRequest
-from services import tutor_speech, tutor_status
+from services import tutor_crisis, tutor_speech, tutor_status
 from services.entitlements import record, require
 from services.llm import check_unsupported_claims
 from services.study_helper import checkin_reply, learn_href
@@ -199,6 +199,10 @@ def tutor_status_lines(body: TutorStatusRequest, request: Request, authorization
     /chat by the browser, so the answer never waits for it). Not counted toward any limit: no require() or
     record(). The call is logged to usage_events as `tutor_status` by services.llm_calls. [] when it fails or is slow."""
     get_user_id(authorization)
+    # Hotfix C1: a crisis message (services.tutor_crisis, the same screen POST /chat runs first) sends nothing to a
+    # model; the web app keeps its fallback line while /chat returns the supportive reply.
+    if tutor_crisis.is_crisis(body.question):
+        return {"lines": []}
     return {"lines": tutor_status.status_lines(body.question, body.title or "", body.class_name or "")}
 
 
