@@ -33,7 +33,7 @@ const readAll = () => withStore('readonly', store => store.getAll()).catch(() =>
 // that account is shown them or uploads them (lib/lectureResume.js). Chunks saved before round 6 have no owner: they
 // are never shown or uploaded, and never deleted.
 const live = new Set(); // recordings a ChunkUploader on this page is sending now
-export async function unsentRecordings(owner, { now = Date.now(), quietMs = 60000, includeLive = false } = {}) {
+export async function unsentRecordings(owner, { now = Date.now(), quietMs = 30000, includeLive = false } = {}) {
   if (!owner) return [];
   const items = (await readAll()) || [];
   const byRecording = new Map();
@@ -43,7 +43,7 @@ export async function unsentRecordings(owner, { now = Date.now(), quietMs = 6000
     byRecording.get(item.recordingId).push(item);
   }
   return [...byRecording.entries()]
-    // Not one being recorded right now (here, or in another tab: a chunk saved in the last minute).
+    // Not one being recorded right now (here, or in another tab: a chunk saved in the last 30 s; chunks come every ~18 s).
     .filter(([id, chunks]) => includeLive || (!live.has(id) && chunks.every(chunk => now - (chunk.savedAt || 0) >= quietMs)))
     .map(([recordingId, chunks]) => ({ recordingId, chunks: chunks.sort((a, b) => a.seq - b.seq) }));
 }

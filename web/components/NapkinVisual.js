@@ -39,6 +39,7 @@ function loadUsage() {
   }
   return usagePromise;
 }
+export { loadUsage as loadVisualUsage }; // tests (tests/qa/privacy-check.cjs)
 export function useVisualUsage() {
   const [usage, setLocal] = useState(usageCache);
   useEffect(() => {

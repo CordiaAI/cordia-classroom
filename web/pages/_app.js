@@ -64,6 +64,15 @@ export default function App({ Component, pageProps }) {
         napkinUsage: napkin.napkinUsageSnapshot(), lastMiss: retain.lastMissSnapshot(), notice: guideActions.peekNotice(),
       };
     };
+    // Fills each store the way the app does (a miss, a carried notice, the visuals left, What's new), to test the resets.
+    window.cordiaMemoryFill = async ({ guideId, question }) => {
+      const [whatsNew, napkin, retain, guideActions] = await Promise.all([
+        import('../lib/whatsNew'), import('../components/NapkinVisual'), import('../components/RetainCards'), import('../lib/guideActions'),
+      ]);
+      retain.askTutorAboutMiss(guideId, { question, options: ['a', 'b'], correct_index: 0 }, 'b', ['a', 'b']);
+      guideActions.carryNotice(`${question} was deleted.`);
+      await Promise.all([napkin.loadVisualUsage(), whatsNew.loadWhatsNew()]);
+    };
   }, []);
   // First-touch attribution (lib/attribution.mjs): a signed-out visitor's first landing on a public
   // page, kept in this browser and sent once with sign-up. Once per page load, from the real URL.

@@ -39,12 +39,12 @@
 .agent-cursor-arrow-shadow {
   position: absolute; left: -16px; top: -16px; overflow: visible; pointer-events: none;
   filter: var(--cursor-shadow);
-  -webkit-mask: linear-gradient(#000 0 0), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='27' viewBox='0 0 20 27'%3E%3Cpath d='M2 1.5 L2 22.82 L7.58 17.57 L11.27 25.5 L14.95 23.94 L11.38 16.24 L18.74 16.24 Z' fill='%23000' stroke='%23000' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E") 16px 16px / 20px 27px no-repeat;
+  -webkit-mask: linear-gradient(black 0 0), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='27' viewBox='0 0 20 27'%3E%3Cpath d='M2 1.5 L2 22.82 L7.58 17.57 L11.27 25.5 L14.95 23.94 L11.38 16.24 L18.74 16.24 Z' fill='black' stroke='black' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E") 16px 16px / 20px 27px no-repeat;
   -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='27' viewBox='0 0 20 27'%3E%3Cpath d='M2 1.5 L2 22.82 L7.58 17.57 L11.27 25.5 L14.95 23.94 L11.38 16.24 L18.74 16.24 Z' fill='%23000' stroke='%23000' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E") 16px 16px / 20px 27px no-repeat;
+  mask: linear-gradient(black 0 0), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='27' viewBox='0 0 20 27'%3E%3Cpath d='M2 1.5 L2 22.82 L7.58 17.57 L11.27 25.5 L14.95 23.94 L11.38 16.24 L18.74 16.24 Z' fill='black' stroke='black' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E") 16px 16px / 20px 27px no-repeat;
   mask-composite: exclude;
 }
-.agent-cursor-arrow-shadow path { fill: #000; stroke: #000; stroke-width: var(--cursor-outline-width); stroke-linejoin: round; }
+.agent-cursor-arrow-shadow path { fill: black; stroke: black; stroke-width: var(--cursor-outline-width); stroke-linejoin: round; }
 .agent-cursor-arrow-glass {
   position: absolute; inset: 0; display: block;
   clip-path: path('M2 1.5 L2 22.82 L7.58 17.57 L11.27 25.5 L14.95 23.94 L11.38 16.24 L18.74 16.24 Z');
