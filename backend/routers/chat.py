@@ -10,6 +10,7 @@ material (tool_reply). It never builds on its own: only a pressed button (ChatRe
 starts with one line naming what it is making and the material it is making it from.
 """
 import hashlib
+import logging
 import os
 import re
 import threading
@@ -42,6 +43,7 @@ from services.tutor_sessions import (
 )
 
 router = APIRouter(tags=["tutor"])
+logger = logging.getLogger(__name__)
 
 MAX_CONTENT_LENGTH = 500_000
 TUTOR_CONTEXT_TOKENS = int(os.getenv("CLASSROOM_TUTOR_CONTEXT_TOKENS", "128000"))
@@ -1148,9 +1150,18 @@ def _crisis_turn(body: ChatRequest, user_id: str) -> ChatResponse:
     tool, build, edit, app action, browser command or model call, and no material or assignment is read. The reply is
     the supportive text with 988, in a normal reply's shape (no source chip, button, link or pane), saved to the chat
     like any reply (its title then follows the crisis rule, "Check-in"), never counted toward a limit, and logged as one
-    counts-only event. The extension's side panel (no session) gets the same reply."""
+    counts-only event. The extension's side panel (no session) gets the same reply.
+    The student ALWAYS gets the reply: when the chat can't take the turn (busy, a stale version, not theirs, any error)
+    or the save fails, the reply comes back unsaved (no session), and a claimed turn is failed, never left running."""
+    reply = ChatResponse(answer=tutor_crisis.CRISIS_TEXT)
+    try:
+        tutor_crisis.log_crisis_reply(user_id)  # exactly once per fired turn, saved or not
+    except Exception:
+        logger.warning("Tutor crisis event not logged")
+    if not body.session_id:
+        return reply
     turn = None
-    if body.session_id:
+    try:
         # The chat keeps the guide it is about (only one the student owns) and the class picked, as any turn does.
         guide = _owned_guide(user_id, body.guide_id) if body.guide_id else None
         turn = claim_tutor_turn(
@@ -1162,13 +1173,16 @@ def _crisis_turn(body: ChatRequest, user_id: str) -> ChatResponse:
             guide_id=guide["id"] if guide else None,
             class_id=body.class_id or (guide or {}).get("folder_id"),
         )
-    tutor_crisis.log_crisis_reply(user_id)
-    try:
-        return _finish(user_id, turn, ChatResponse(answer=tutor_crisis.CRISIS_TEXT))
-    except Exception:
+        return _finish(user_id, turn, reply)
+    except Exception as error:
+        # The error's kind only, never the message.
+        logger.warning("Tutor crisis reply returned unsaved (%s)", type(error).__name__)
         if turn:
-            fail_tutor_turn(user_id, turn, "Unexpected Tutor error")
-        raise
+            try:
+                fail_tutor_turn(user_id, turn, "The reply could not be saved")
+            except Exception:
+                logger.warning("Tutor crisis turn could not be failed")
+        return reply
 
 
 def _chat(body: ChatRequest, user_id: str, authorization: str) -> ChatResponse:

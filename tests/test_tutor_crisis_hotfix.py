@@ -21,6 +21,7 @@ from main import app  # noqa: E402
 from rate_limit import limiter  # noqa: E402
 from routers import chat  # noqa: E402
 from services import chat_titles, tutor_crisis  # noqa: E402
+from services.tutor_sessions import claim_tutor_turn as REAL_CLAIM  # noqa: E402
 from fake_supabase import FakeDB  # noqa: E402
 
 AUTH = {"Authorization": "Bearer test"}
@@ -180,6 +181,90 @@ class CrisisBlocksEveryEntry(unittest.TestCase):
                 self.assertEqual(response.status_code, 200, response.text)
                 self.assertEqual(response.json(), {"lines": []})
         self.acting["routers.tutor.tutor_status.status_lines"].assert_not_called()
+
+
+class CrisisAlwaysReplies(CrisisBlocksEveryEntry):
+    """Once the screen fired, the student always gets the supportive reply (200), even when the chat can't take the
+    turn or the save fails: unsaved, with exactly one count event, and no turn left half-claimed."""
+
+    test_the_three_lines_block_through_every_entry = None
+    test_the_chat_keeps_its_own_guide_and_class_only = None
+    test_tutor_status_sends_a_crisis_message_to_no_model = None
+
+    def setUp(self):
+        super().setUp()
+        auth = patch("routers.chat.get_user_id", return_value=ME)
+        auth.start()
+        self.addCleanup(auth.stop)
+
+    def session_row(self, **extra):
+        self.db.rows("tutor_sessions").append({"id": "session-1", "user_id": ME, "messages": [], "conversation_version": 1,
+                                               "status": "idle", **extra})
+
+    def unsaved(self, fail=None, **extra):
+        for line in MUST_BLOCK:
+            before = len(self.events())
+            failed = MagicMock()
+            with patch("routers.chat.fail_tutor_turn", fail or failed):
+                reply = self.post(line, **extra)
+            self.assertEqual(reply["answer"], tutor_crisis.CRISIS_TEXT)
+            self.assertIsNone(reply.get("session"))  # not saved: the web shows it without a chat to put it in
+            self.assertEqual([row["feature"] for row in self.events()[before:]], ["tutor_crisis_reply"])
+            for mock in self.acting.values():
+                mock.assert_not_called()
+            yield failed
+
+    def with_real_claim(self):
+        return [patch("routers.chat.claim_tutor_turn", REAL_CLAIM), patch("services.tutor_sessions.get_supabase", return_value=self.db)]
+
+    def run_real(self, **extra):
+        patches = self.with_real_claim()
+        for item in patches:
+            item.start()
+        try:
+            for failed in self.unsaved(**extra):
+                failed.assert_not_called()  # nothing was claimed, so nothing to fail
+        finally:
+            for item in patches:
+                item.stop()
+
+    def test_409_busy_chat(self):
+        from datetime import datetime, timezone
+        self.session_row(status="running", run_id="other-run", run_started_at=datetime.now(timezone.utc).isoformat())
+        self.run_real()
+        self.assertEqual(self.db.rows("tutor_sessions")[0]["run_id"], "other-run")  # the other run is untouched
+
+    def test_409_stale_version(self):
+        self.session_row(conversation_version=5)
+        self.run_real()
+        self.assertEqual(self.db.rows("tutor_sessions")[0]["status"], "idle")
+
+    def test_session_not_owned(self):
+        self.db.rows("tutor_sessions").append({"id": "session-1", "user_id": "student-2", "messages": [], "conversation_version": 1,
+                                               "status": "idle"})
+        self.run_real()
+        self.assertEqual(self.db.rows("tutor_sessions")[0]["messages"], [])
+
+    def test_claim_raising_a_generic_error(self):
+        with patch("routers.chat.claim_tutor_turn", side_effect=RuntimeError("db down")):
+            for failed in self.unsaved():
+                failed.assert_not_called()
+
+    def test_the_save_failing_fails_the_claimed_turn_and_still_replies(self):
+        with patch("routers.chat.complete_tutor_turn", side_effect=RuntimeError("db down")):
+            for failed in self.unsaved():
+                failed.assert_called_once()
+                self.assertEqual(failed.call_args.args[1]["run_id"], "run-1")  # the turn this request claimed
+
+    def test_failing_the_turn_failing_too_still_replies(self):
+        with patch("routers.chat.complete_tutor_turn", side_effect=RuntimeError("db down")):
+            for _ in self.unsaved(fail=MagicMock(side_effect=RuntimeError("still down"))):
+                pass
+
+    def test_the_event_failing_still_replies(self):
+        with patch("routers.chat.tutor_crisis.log_crisis_reply", side_effect=RuntimeError("no")):
+            reply = self.post(MUST_BLOCK[0])
+        self.assertEqual(reply["answer"], tutor_crisis.CRISIS_TEXT)
 
 
 class CrisisTextAndTitle(unittest.TestCase):
