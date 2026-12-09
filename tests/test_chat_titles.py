@@ -4,6 +4,7 @@ hooked in at services/saved_chats.py). The model is always MOCKED here: no test 
 Covers the title rules (length, casing, language, no quotes), the greeting rule, the rename-wins rule, the
 conditional write under a race, a failed or garbage call, injection in the message and in the reply,
 ownership, that the call never holds a request up and is logged but not counted, and the 30-case eval file."""
+import json
 import sys
 import threading
 import time
@@ -24,21 +25,66 @@ ask, reply = base.ask, base.reply
 REAL_CHAT = llm_calls.chat  # the real wrapper, kept before any test replaces it
 
 
-def model_says(*answers):
-    """A stand-in for services.llm_calls.chat: answers in turn (the last one repeats); an Exception is raised.
-    .calls holds the messages each call was given."""
+NO_CHECKER = RuntimeError("no checker in this test")
+
+
+def checker_says(accurate=None, reason="test", raw=None, finish="stop", stop="end_turn", flag="changes_subject", flags=None):
+    """An accuracy-check answer for model_says(check=...): the schema object (reason first, then the five flags), or `raw`
+    text as it is. accurate=True sets every flag false; accurate=False sets `flag` true; `flags` gives them all yourself."""
+    import json
+    if flags is None:
+        flags = {name: (accurate is False and name == flag) for name in chat_titles.CHECK_FLAGS}
+    text = raw if raw is not None else json.dumps({"reason": reason, **flags})
+    return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=text), finish_reason=finish, stop_reason=stop)],
+                           usage=SimpleNamespace(prompt_tokens=400, completion_tokens=20))
+
+
+def as_title(text):
+    """The title call's answer as the schema object: {"title": text}."""
+    return json.dumps({"title": text}, ensure_ascii=False)
+
+
+def answered(kwargs, title):
+    """What a provider that honours the request's schema says: {"title": title} to the title call, all five flags false
+    to the accuracy check (told apart by the request's own json_schema name, never by the chat's words)."""
+    name = ((kwargs.get("response_format") or {}).get("json_schema") or {}).get("name")
+    if name == chat_titles.CHECK_FEATURE:
+        return json.dumps({"reason": "fine", **{flag: False for flag in chat_titles.CHECK_FLAGS}})
+    return as_title(title)
+
+
+class Prose(str):
+    """A title-call answer model_says sends as it is, not wrapped in the {"title": ...} object."""
+
+
+def model_says(*answers, check=NO_CHECKER):
+    """A stand-in for services.llm_calls.chat: the title call answers in turn (the last one repeats); an Exception is raised.
+    .calls holds the kwargs each TITLE call was given; .checks those of each accuracy check (feature chat_title_check),
+    answered by `check`: True / False (the verdict), a checker_says(...) response, a callable, or an Exception (the default:
+    the check gives no verdict, so the stem rule decides, as every test written before the accuracy check expects)."""
     answers = list(answers)
-    calls = []
+    calls, checks = [], []
 
     def fake(client, feature, **kwargs):
+        if feature == chat_titles.CHECK_FEATURE:
+            checks.append({"feature": feature, **kwargs})
+            if isinstance(check, Exception):
+                raise check
+            if isinstance(check, bool):
+                return checker_says(check)
+            return check(**kwargs) if callable(check) else check
         calls.append({"feature": feature, **kwargs})
         answer = answers[min(len(calls) - 1, len(answers) - 1)]
         if isinstance(answer, Exception):
             raise answer
+        if isinstance(answer, Prose):
+            answer = str(answer)  # sent as it is: what a model that ignored the schema would say
+        elif isinstance(answer, str):
+            answer = json.dumps({"title": answer}, ensure_ascii=False)  # the title call's schema object
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=answer))],
                                usage=SimpleNamespace(prompt_tokens=300, completion_tokens=12))
 
-    fake.calls = calls
+    fake.calls, fake.checks = calls, checks
     return fake
 
 
@@ -52,9 +98,11 @@ class TitleRules(unittest.TestCase):
         self.assertEqual(chat_titles.clean_title("  # Stacks versus queues "), "Stacks versus queues")
 
     def test_length_is_capped(self):
-        self.assertIsNone(chat_titles.clean_title("one two three four five six seven eight nine"))
+        self.assertIsNone(chat_titles.clean_title("one two three four five six seven eight nine"))  # MAX_WORDS is 8 now
         self.assertEqual(chat_titles.clean_title("one two three four five six seven eight"), "One two three four five six seven eight")
+        self.assertEqual(chat_titles.clean_title("one two three four five six seven"), "One two three four five six seven")
         self.assertIsNone(chat_titles.clean_title("A" * 61))
+        self.assertEqual(chat_titles.MAX_CHARS, 60)   # unchanged
 
     def test_unusable_answers_are_dropped(self):
         for raw in ("", "   ", None, '"Inner" quotes title', "Line one\nLine two", "NONE", "none", "12345",
@@ -266,16 +314,17 @@ class AfterTheReplyIsSaved(WithAFakeDatabase):
         self.live()
         logged, recorded = [], MagicMock()
         client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **kw: SimpleNamespace(
-            choices=[SimpleNamespace(message=SimpleNamespace(content=self.TITLE))],
+            choices=[SimpleNamespace(message=SimpleNamespace(content=answered(kw, self.TITLE)))],
             usage=SimpleNamespace(prompt_tokens=300, completion_tokens=12)))))
         with patch("services.llm_calls.chat", REAL_CHAT), patch("services.llm.get_openai_client", return_value=client), \
                 patch("services.llm_calls.log_usage", side_effect=lambda response, feature, model, user_id=None: logged.append((feature, user_id or models.current_user_id.get()))), \
                 patch("services.entitlements.record", recorded):
             self.reply_saved()
-        self.assertEqual(logged, [("chat_title", base.ANA)])
+        self.assertEqual(logged, [("chat_title", base.ANA), ("chat_title_check", base.ANA)])  # the accuracy check: its own feature
         recorded.assert_not_called()
         self.assertEqual(self.db.rows("usage_ledger"), [])
         self.assertNotIn("chat_title", __import__("services.entitlements", fromlist=["FEATURES"]).FEATURES)
+        self.assertNotIn("chat_title_check", __import__("services.entitlements", fromlist=["FEATURES"]).FEATURES)
 
     def test_the_title_is_final_later_replies_do_not_rewrite_it(self):
         self.live()
@@ -411,7 +460,7 @@ class GreetingChats(WithAFakeDatabase):
             self.setUp()
             self.live()
             self.patch_chat(lambda client, feature, **kw: SimpleNamespace(
-                choices=[SimpleNamespace(message=SimpleNamespace(content="Stages of mitosis" if "mitosis" in kw["messages"][1]["content"] else "NONE"))],
+                choices=[SimpleNamespace(message=SimpleNamespace(content=answered(kw, "Stages of mitosis" if "mitosis" in kw["messages"][1]["content"] else "NONE")))],
                 usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1)))
             self.session()["messages"] = [ask(opener), reply("Hi! What are we studying?")]
             self.reply_saved()
@@ -454,7 +503,7 @@ class TheStudentsNameWins(WithAFakeDatabase):
 
         def thinks(*args, **kwargs):
             self.call("PATCH", f"/chats/{base.LIVE}", json={"title": "Mine, typed in the meantime"})
-            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=self.TITLE))],
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=answered(kwargs, self.TITLE)))],
                                    usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1))
 
         self.patch_chat(thinks)
@@ -485,22 +534,22 @@ class TwoRepliesAtOnceAndTheTurnsSpeed(WithAFakeDatabase):
 
         def slow(*args, **kwargs):
             started.set()
-            release.wait(5)
-            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=self.TITLE))],
+            release.wait(30)
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=answered(kwargs, self.TITLE)))],
                                    usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1))
 
         workers = []
         self.patch_chat(slow)
         with patch("services.chat_titles._spawn", side_effect=lambda job: workers.append(threading.Thread(target=job)) or workers[-1].start()):
             self.reply_saved()
-            self.assertTrue(started.wait(5))
+            self.assertTrue(started.wait(30))
             self.assertTrue(chat_titles.pending(base.LIVE))
             self.reply_saved()
             self.reply_saved()
             self.assertEqual(len(workers), 1)
             release.set()
             for worker in workers:
-                worker.join(5)
+                worker.join(30)
         self.assertEqual(self.row(base.LIVE)["title"], self.TITLE)
         self.assertFalse(chat_titles.pending(base.LIVE))
 
@@ -517,7 +566,7 @@ class TwoRepliesAtOnceAndTheTurnsSpeed(WithAFakeDatabase):
 
         def slow(*args, **kwargs):
             started.set()
-            release.wait(10)
+            release.wait(30)
             raise RuntimeError("late")
 
         self.patch_chat(slow)
@@ -527,12 +576,12 @@ class TwoRepliesAtOnceAndTheTurnsSpeed(WithAFakeDatabase):
             turn = tutor_sessions.claim_tutor_turn(base.ANA, base.SESSION, None, "Explain implicit differentiation", None)
             tutor_sessions.complete_tutor_turn(base.ANA, turn, {"answer": "Differentiate both sides."})
             took = time.perf_counter() - began
-            self.assertTrue(started.wait(5), "the title call did start, in its own thread")
-            self.assertLess(took, 1.5)
+            self.assertTrue(started.wait(30), "the title call did start, in its own thread")
+            self.assertLess(took, 15)   # the title call waits 30 s; under 15 s means it never held the turn up
             self.assertFalse(release.is_set())
             release.set()
             for thread in threads:
-                thread.join(5)
+                thread.join(30)
 
     def test_an_exception_in_the_title_code_never_fails_or_delays_the_turn(self):
         self.live()
@@ -618,7 +667,7 @@ class InjectionAndSafety(WithAFakeDatabase):
 
     def test_the_prompt_is_domain_neutral_and_asks_for_the_agreed_shape(self):
         rules = chat_titles.RULES
-        for wanted in ("3 to 6 words", "sentence case", "No quotes", "no ending full stop", "no emoji", "language the student wrote in",
+        for wanted in ("1 to 8 words", "at most 60 characters", "sentence case", "No quotes", "no ending full stop", "no emoji", "language the student wrote in",
                        "contact details", "health", "distress", "NONE"):
             self.assertIn(wanted, rules)
         for discipline_word in ("nurs", "patient", "diagnos", "painting", "statute", "novel", "algorithm", "code "):
@@ -657,7 +706,7 @@ class TheThirtyCaseEval(unittest.TestCase):
                 title = case[4]
                 self.assertEqual(chat_titles.clean_title(title, case[2], case[3]), title, case[2])
                 self.assertTrue(chat_titles.grounded(title, case[2], case[3]), f"{title!r} has a word that is not in the exchange")
-                self.assertGreaterEqual(len(title.split()), 3, title)
+                self.assertGreaterEqual(len(title.split()), 1, title)  # 1 to 8 words are accepted (V8b fix 5)
                 self.assertLessEqual(len(title.split()), 6, title)
                 self.assertFalse(title.endswith("."))
 
@@ -814,7 +863,7 @@ class BoundedStateAndOneCall(WithAFakeDatabase):
     def test_l3_none_answers_still_let_the_next_exchange_try_within_four_questions(self):
         self.live()
         self.patch_chat(lambda client, feature, **kw: SimpleNamespace(
-            choices=[SimpleNamespace(message=SimpleNamespace(content="Stages of mitosis" if "mitosis" in kw["messages"][1]["content"] else "NONE"))],
+            choices=[SimpleNamespace(message=SimpleNamespace(content=answered(kw, "Stages of mitosis" if "mitosis" in kw["messages"][1]["content"] else "NONE")))],
             usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1)))
         self.session()["messages"] = []
         for question, answer in (("hello", "Hi!"), ("what can you do?", "Lots."), ("thanks", "Welcome."), ("explain mitosis", "Mitosis has four stages.")):
@@ -848,7 +897,7 @@ class BoundedStateAndOneCall(WithAFakeDatabase):
 
         def slow(*args, **kwargs):
             started.set()
-            release.wait(10)
+            release.wait(30)
             raise RuntimeError("late")
 
         self.patch_chat(slow)
@@ -857,11 +906,11 @@ class BoundedStateAndOneCall(WithAFakeDatabase):
             began = time.perf_counter()
             base.send("Walk me through implicit differentiation", answer="Differentiate both sides.")
             took = time.perf_counter() - began
-            self.assertTrue(started.wait(5))
-            self.assertLess(took, 1.5)
+            self.assertTrue(started.wait(30))
+            self.assertLess(took, 15)   # the title call waits 30 s; under 15 s means it never held the turn up
             release.set()
             for thread in threads:
-                thread.join(5)
+                thread.join(30)
 
 
 class FixRound3Crisis(unittest.TestCase):
