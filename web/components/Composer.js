@@ -62,7 +62,8 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
   }
   const minHeight = variant === 'home' ? 88 : 52;
   const hasSomething = Boolean(input.trim()) || attachments.length > 0;
-  const blocked = extracting || busy || !session || remaining <= 0;
+  // A full chat still sends: the message is screened for a crisis first (lib/useTutorChat.js send), then says it is full.
+  const blocked = extracting || busy || !session;
 
   // The box grows with the message up to 8 lines, then scrolls. Typing shows on the next frame.
   useLayoutEffect(() => {

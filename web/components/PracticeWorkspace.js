@@ -15,6 +15,8 @@ import { readableText } from '../lib/guideText.mjs';
 import { drawLatestSegment, drawStroke, farEnough, finishStroke } from '../lib/airDraw.mjs';
 import AirDraw from './AirDraw';
 import SegmentedControl from './SegmentedControl';
+import CrisisReply from './CrisisReply';
+import { crisisReply } from '../lib/tutorCrisis.mjs';
 import { usePaneProgress, useToolPane } from '../lib/toolPaneContext';
 import { useNewShell } from '../lib/useNewShell';
 
@@ -97,6 +99,8 @@ export default function PracticeWorkspace() {
   const [answers, setAnswers] = useState({});
   const [revealed, setRevealed] = useState({});
   const [evaluations, setEvaluations] = useState({});
+  // The supportive reply to an answer that was a crisis message (not saved with the progress; not a grade).
+  const [support, setSupport] = useState({});
   const [grading, setGrading] = useState(false);
   const [shownBlocks, setShownBlocks] = useState({});
   const [reported, setReported] = useState({});
@@ -550,6 +554,7 @@ export default function PracticeWorkspace() {
     const timing = answerClock.current?.done() || null;
     answerClock.current = answerTimer(() => performance.now(), document.hidden);
     setGrading(true);
+    setSupport(all => ({ ...all, [index]: '' }));
     const data = await apiFetch('/practice/grade', {
       method: 'POST',
       body: JSON.stringify({
@@ -561,6 +566,12 @@ export default function PracticeWorkspace() {
       }),
     });
     setGrading(false);
+    const reply = crisisReply(data);
+    if (reply) {
+      // The Tutor's supportive reply, as a normal message: no grade, no "Not quite", nothing logged as an answer.
+      setSupport(all => ({ ...all, [index]: reply }));
+      return;
+    }
     if (typeof data?.correct !== 'boolean') {
       setEvaluations(all => ({ ...all, [index]: { status: 'retry', message: apiErrorMessage(data?.detail, 'Cordia could not check this answer. Please try again.') } }));
       return;
@@ -818,6 +829,7 @@ export default function PracticeWorkspace() {
             <button type="submit" className="c-btn c-btn--primary" data-agent-target="practice.check" disabled={!current || grading || !answers[problemIndex]?.trim()}>
               {grading ? 'Checking…' : 'Check answer'}
             </button>
+            <CrisisReply text={support[problemIndex]} />
             {evaluations[problemIndex] && (
               <div className={`practice-evaluation ${evaluations[problemIndex].status}`} role="status">
                 <strong>{evaluations[problemIndex].status === 'correct' ? 'Right' : 'Not quite'}</strong>

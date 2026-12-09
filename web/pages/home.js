@@ -330,7 +330,7 @@ function ChatScreen({ routeId, goTo, progress }) {
 
   const messages = !chat ? tutor.messages
     : chat.live ? (trusted ? sessionMessages : seen.current || chat.messages || [])
-      : tutor.loading ? sessionMessages : chat.messages || [];
+      : tutor.loading ? sessionMessages : tutor.withCrisis(chat.messages || []);
 
   // Everything the empty home shows loads together; returning shows the saved copy at once. New
   // students start the day-one walkthrough here, as they did on the Dashboard.

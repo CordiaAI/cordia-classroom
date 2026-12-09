@@ -7,6 +7,8 @@ import { noteView, useAnswerTiming } from '../lib/learningEvents';
 import { choiceText, conceptAnswer, fillVerdict, normalize, shuffled } from '../lib/retainEngine.mjs';
 import { makeCloze } from '../lib/learnEngine.mjs';
 import { keyOutsidePane } from '../lib/toolPaneContext';
+import { crisisReply } from '../lib/tutorCrisis.mjs';
+import CrisisReply from './CrisisReply';
 
 // Learn's format ladder (LEARN_LADDER_V2) wraps a round in <QuietLimits.Provider value>: a plan limit
 // reached mid-round falls back quietly (Written becomes a self-check) instead of opening the upgrade
@@ -87,15 +89,18 @@ export function PickedMark() {
 export function MemoryHook({ guideId, concept, question }) {
   const quietLimit = useContext(QuietLimits);
   const [hook, setHook] = useState(null); // null: working; '': failed
+  const [support, setSupport] = useState(''); // the supportive reply, when the server screened this as a crisis
   const [linked, setLinked] = useState(null); // {kind, id, title}: the student's own material it built on
   const [round, setRound] = useState(0);
   const previous = useRef('');
   useEffect(() => {
     let active = true;
     setHook(null);
+    setSupport('');
     apiFetch(`/quiz/${guideId}/remember`, { method: 'POST', quietLimit, body: JSON.stringify({ concept, previous: previous.current || null }) })
       .then(data => {
         if (!active) return;
+        if (crisisReply(data)) { setSupport(crisisReply(data)); setHook(''); return; }
         if (data?.hook) {
           previous.current = data.hook;
           noteView(guideId, question.question, 'mnemonic');
@@ -117,7 +122,8 @@ export function MemoryHook({ guideId, concept, question }) {
       {hook && linked && (linkedHref(linked)
         ? <a className="retain-hook-link" href={linkedHref(linked)} target="_blank" rel="noopener noreferrer"><Link2 size={14} strokeWidth={2} aria-hidden="true" />Linked to: {linked.title}</a>
         : <span className="retain-hook-link"><Link2 size={14} strokeWidth={2} aria-hidden="true" />Linked to: {linked.title}</span>)}
-      {hook === '' && <p className="c-meta">Couldn't come up with one right now.</p>}
+      {support && <CrisisReply text={support} />}
+      {hook === '' && !support && <p className="c-meta">Couldn't come up with one right now.</p>}
       {hook !== null && (
         <button type="button" className="retain-hook-again" onClick={() => setRound(value => value + 1)}>
           {hook ? 'Another one' : 'Try again'}
@@ -177,17 +183,23 @@ export function ConfidencePrompt({ onPick }) {
 export function MissFeedback({ guideId, card, question, chosen, sure }) {
   const quietLimit = useContext(QuietLimits);
   const [why, setWhy] = useState(null);
+  const [support, setSupport] = useState('');
   useEffect(() => {
     let active = true;
     noteView(guideId, question.question, 'explain');
     apiFetch(`/quiz/${guideId}/why`, { method: 'POST', quietLimit, body: JSON.stringify({ concept: card.concepts[0], chosen: String(chosen).slice(0, 4000) }) })
-      .then(data => { if (active) setWhy(data?.why_right ? data : {}); });
+      .then(data => {
+        if (!active) return;
+        if (crisisReply(data)) setSupport(crisisReply(data));
+        setWhy(data?.why_right ? data : {});
+      });
     return () => { active = false; };
   }, [guideId, card.id]);
   return (
     <div className="retain-why" role="status">
       {sure && <p className="retain-why-sure">You were sure about this one. It comes back first next time, so it sticks.</p>}
       {why === null && <p className="c-meta">Working out why…</p>}
+      {support && <CrisisReply text={support} />}
       {why?.why_right && <p><strong>Why it's right:</strong> {why.why_right}</p>}
       {why?.why_wrong && <p><strong>Why yours isn't:</strong> {why.why_wrong}</p>}
       <a className="retain-why-source" href={`/guide/${guideId}?find=${encodeURIComponent(question.question || '')}`} target="_blank" rel="noreferrer">
@@ -534,6 +546,8 @@ export function WrittenCard({ card, question, guideId, onResult, onNext, onSwitc
   const [busy, setBusy] = useState(false);
   const [grade, setGrade] = useState(null);
   const [error, setError] = useState('');
+  // The supportive reply when the answer was a crisis message: not a grade, nothing is scored or logged.
+  const [support, setSupport] = useState('');
   const [remembering, setRemembering] = useState(false);
   const timing = useAnswerTiming();
 
@@ -543,12 +557,14 @@ export function WrittenCard({ card, question, guideId, onResult, onNext, onSwitc
     const time = timing.done(); // the answer, not the grading round trip
     setBusy(true);
     setError('');
+    setSupport('');
     const data = await apiFetch(`/quiz/${guideId}/grade`, {
       method: 'POST',
       quietLimit,
       body: JSON.stringify({ concept, answer: value.trim() }),
     });
     setBusy(false);
+    if (crisisReply(data)) { setSupport(crisisReply(data)); return; }
     // Out of AI checks inside a ladder round: straight to the self-check, no dialog.
     if (quietLimit && data?.limit_reached && onSwitch) {
       onSwitch('self');
@@ -579,6 +595,7 @@ export function WrittenCard({ card, question, guideId, onResult, onNext, onSwitc
         maxLength={4000}
         autoFocus
       />
+      <CrisisReply text={support} />
       {!grade && (
         <div className="retain-written-actions">
           <button type="submit" className="c-btn c-btn--primary" disabled={busy || !value.trim()}>{busy ? 'Checking…' : 'Check'}</button>

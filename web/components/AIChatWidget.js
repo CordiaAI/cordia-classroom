@@ -159,7 +159,7 @@ export default function AIChatWidget(props) {
           }}
           aria-label="Message"
           placeholder={!hasRequiredContext ? 'Pick material' : needsTargetClass && !targetClassId ? 'Pick a class' : 'Ask'}
-          disabled={!canSubmit || busy || remaining <= 0 || !session}
+          disabled={!canSubmit || busy || !session}
           rows="2"
         />
         {Recognition && (
@@ -167,7 +167,7 @@ export default function AIChatWidget(props) {
             type="button"
             className={`cordia-tutor-mic${listening ? ' is-listening' : ''}`}
             onClick={() => toggleMic(touchedRef.current && boxRef.current ? { start: boxRef.current.selectionStart, end: boxRef.current.selectionEnd } : {})}
-            disabled={!canSubmit || busy || remaining <= 0 || !session}
+            disabled={!canSubmit || busy || !session}
             aria-label={listening ? 'Stop listening' : 'Ask by voice'}
             aria-pressed={listening}
           >
@@ -175,7 +175,7 @@ export default function AIChatWidget(props) {
           </button>
         )}
         {input.trim() && (
-          <button type="button" className="cordia-tutor-send" onClick={sendMessage} disabled={!canSubmit || busy || remaining <= 0 || !session} aria-label="Send">
+          <button type="button" className="cordia-tutor-send" onClick={sendMessage} disabled={!canSubmit || busy || !session} aria-label="Send">
             <ArrowUp size={20} strokeWidth={1.75} aria-hidden="true" />
           </button>
         )}

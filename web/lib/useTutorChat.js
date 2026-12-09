@@ -13,6 +13,7 @@ import { classLabel } from './classLabel';
 import { pollSteps, requestStatusLines } from './tutorStatus.mjs';
 import { paneFromMessage } from './toolPane.mjs';
 import { pressFields } from './tutorPress.mjs';
+import { FULL_CHAT_MESSAGE, addTurn, isUnsavedCrisisReply, loadTurns, screenFullChat, withTurns } from './tutorCrisis.mjs';
 
 // The Tutor client: one conversation with the server's Tutor session (GET /tutor/session,
 // POST /chat), its material, attachments, modes, saved chats, voice (dictation, read aloud and voice
@@ -347,7 +348,14 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     return () => window.removeEventListener('cordia:tutor-prompt', prefill);
   }, []);
 
-  const messages = session?.messages || [];
+  // Crisis replies the server returned without saving them (busy chat, a chat that moved on, a failed save), kept in
+  // this chat beside its saved messages (lib/tutorCrisis.mjs): the student's words and the reply, as a normal pair.
+  const [crisisTurns, setCrisisTurns] = useState([]);
+  // Kept under the chat the student is looking at: on the chat page an opened chat (its own id), else the live session.
+  const turnsKey = typeof startWith === 'function' && chatContext?.key ? String(chatContext.key) : session?.id || '';
+  useEffect(() => { setCrisisTurns(loadTurns(typeof window !== 'undefined' ? window.sessionStorage : null, turnsKey)); }, [turnsKey]);
+  const savedMessages = session?.messages || [];
+  const messages = withTurns(savedMessages, crisisTurns);
   useEffect(() => {
     const container = endRef.current?.closest('.cordia-tutor-messages');
     container?.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
@@ -367,7 +375,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   // How many questions this chat has room for: counted on the conversation that is carried on. On the
   // chat page that is the chat being continued (a saved one's own messages, or none for a new chat),
   // not the Tutor's live conversation, which may belong to a different chat and be full.
-  const counted = typeof startWith === 'function' ? startMessages || [] : messages;
+  const counted = typeof startWith === 'function' ? startMessages || [] : savedMessages;
   const remaining = MAX_MESSAGES - counted.filter(message => message.role === 'user').length;
   const busy = loading || freshPending || (session?.status && session.status !== 'idle');
 
@@ -435,8 +443,17 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   }
 
   async function send(question, { voice = false } = {}) {
-    if (!question || !canSubmit || busy || remaining <= 0 || !session?.id) {
-      return { ok: false, status: 0, message: remaining <= 0 ? 'This chat is full. Start a new chat from the sidebar.' : '' };
+    if (!question || !canSubmit || busy || !session?.id) return { ok: false, status: 0, message: '' };
+    if (remaining <= 0) {
+      // A full chat still screens the message (POST /tutor/crisis-screen: nothing is saved, no model is called): a
+      // crisis gets the supportive reply as a normal Tutor message; anything else is "This chat is full".
+      const reply = await screenFullChat(apiFetch, question);
+      if (!reply) { setLocalError(''); return { ok: false, status: 0, message: FULL_CHAT_MESSAGE }; }
+      stopDictation();
+      if (!voice) setInput('');
+      setLocalError('');
+      keepCrisisTurn(turnsKey, counted.length, question, reply);
+      return { ok: true, answer: reply, action: '' };
     }
     stopDictation();
     walkthroughEvent('ask');
@@ -523,6 +540,17 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     });
     sendingRef.current = false;
     endStatus();
+    if (isUnsavedCrisisReply(data)) {
+      // The supportive reply came back unsaved: it is a normal Tutor message in this chat, not an error. The
+      // student's own message stays, nothing goes back to the box, and voice mode speaks it.
+      setSession(current);
+      setLocalError('');
+      keepCrisisTurn(starting ? current.id : turnsKey, (current.messages || []).length, question, data.answer);
+      setLoading(false);
+      const refreshed = await apiFetch('/tutor/session');
+      if (refreshed?.id) setSession(refreshed);
+      return { ok: true, answer: data.answer, action: '' };
+    }
     if (data?.action === 'created_guide' && !providedGuides) {
       const refreshed = await apiFetch('/guides?fields=summary&limit=200');
       if (Array.isArray(refreshed?.guides)) {
@@ -569,6 +597,16 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     }
     setLoading(false);
     return { ok: true, answer: data.answer || '', action: data.action || '' };
+  }
+
+  // Keeps an unsaved crisis reply in the chat it was written in, after the messages that chat has saved.
+  function keepCrisisTurn(key, at, question, answer) {
+    if (!key) return;
+    const storage = typeof window !== 'undefined' ? window.sessionStorage : null;
+    const turns = loadTurns(storage, key);
+    const next = addTurn(storage, key, turns, { at, question, answer });
+    // Another chat's turns (a chat just started for this message) load when that chat becomes the open one.
+    if (key === turnsKey) setCrisisTurns(next);
   }
 
   // A general answer (no material selected) has its specific claims checked after it lands (POST
@@ -720,7 +758,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     savedMode, skillOverride, setSkillOverride, selectedSkillId, needsTargetClass, targetClassId, setTargetClassId,
     hasRequiredContext, canSubmit, remaining, busy, loading, thinking, localError, setLocalError,
     chatsOpen, setChatsOpen, savedChats, chatsError, deletingChat, setDeletingChat, deleteSavedChat, startChat,
-    deleteFromTutor, openSource,
+    deleteFromTutor, openSource, withCrisis: list => withTurns(list, crisisTurns),
     Recognition, canSpeak, listening, interim, dictationError, toggleMic, stopDictation, speakingIndex, toggleSpeech,
   };
 }

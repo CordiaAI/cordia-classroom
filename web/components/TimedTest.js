@@ -3,6 +3,8 @@ import { Clock, Play } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { DEFAULT_MINUTES, MINUTE_CHOICES, buildTest, clock, timeLimitSeconds } from '../lib/timedTest.mjs';
 import { markAll, scoreRows } from '../lib/submitQuiz.mjs';
+import { crisisReply } from '../lib/tutorCrisis.mjs';
+import CrisisReply from './CrisisReply';
 import CordiaLoader from './CordiaLoader';
 import FeedbackChoice, { useFeedbackChoice } from './FeedbackChoice';
 import { PrintQuizButton } from './PrintQuizSheet';
@@ -101,6 +103,7 @@ export default function TimedTest({ guideId, questions, types, onDone, onExit, o
   const [running, setRunning] = useState({ feedback: 'submit', deadline: 0 });
   const [result, setResult] = useState(null);
   const [selfMarks, setSelfMarks] = useState({});
+  const [support, setSupport] = useState(''); // the supportive reply to a written answer that was a crisis message
   const started = useRef(0);
   const finishing = useRef(false);
 
@@ -129,8 +132,11 @@ export default function TimedTest({ guideId, questions, types, onDone, onExit, o
     finishing.current = true;
     setScreen('marking');
     const written = items.filter(item => item.type === 'written' && String(answers[item.id] || '').trim());
+    setSupport('');
     const grades = Object.fromEntries(await Promise.all(written.map(async item => {
       const data = await apiFetch(`/quiz/${guideId}/grade`, { method: 'POST', body: JSON.stringify({ concept: item.concepts[0], answer: String(answers[item.id]).trim() }) });
+      // A written answer that was a crisis message gets the supportive reply on the results, not a mark.
+      if (crisisReply(data)) setSupport(crisisReply(data));
       return [item.id, typeof data?.credit === 'number' ? { credit: data.credit, token: data.token } : null];
     })));
     complete(markAll(items, questions, answers, confidence, grades));
@@ -175,6 +181,7 @@ export default function TimedTest({ guideId, questions, types, onDone, onExit, o
     <div className="learn-home tt">
       <section className="c-card learn-panel tt-results">
         <h2 className="c-section-title">Test done</h2>
+        <CrisisReply text={support} />
         <ScoreRing value={score.score} />
         <p className="c-meta">{score.right} of {score.marked} right</p>
         <p className="tt-total"><Clock {...ICON} />{clock(result.used)} of {clock(limit)} used</p>

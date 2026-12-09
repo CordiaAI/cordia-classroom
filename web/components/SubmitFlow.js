@@ -11,6 +11,8 @@ import SessionFinish from './SessionFinish';
 import SubmitQuiz from './SubmitQuiz';
 import { PrintQuizButton } from './PrintQuizSheet';
 import { LEARN_LADDER_V2 } from '../lib/featureFlags';
+import { crisisReply } from '../lib/tutorCrisis.mjs';
+import CrisisReply from './CrisisReply';
 
 // Quiz with "Show if I'm right: When I submit": answer everything (SubmitQuiz), then every answer
 // is marked at once (written ones by AI, in parallel, with signed grades), the attempt is saved
@@ -24,6 +26,7 @@ export default function SubmitFlow({ questions, cards, selected, guideId, resume
   const [selfMarks, setSelfMarks] = useState({});
   const [saved, setSaved] = useState(null);
   const [retried, setRetried] = useState(null);
+  const [support, setSupport] = useState(''); // the supportive reply to a written answer that was a crisis message
   const startedAt = useRef(resume?.startedAt || Date.now());
 
   async function submit(given) {
@@ -31,8 +34,10 @@ export default function SubmitFlow({ questions, cards, selected, guideId, resume
     setHanded(given);
     setStage('marking');
     const written = items.filter(item => item.type === 'written' && String(given.answers[item.id] || '').trim());
+    setSupport('');
     const marks = Object.fromEntries(await Promise.all(written.map(async item => {
       const data = await apiFetch(`/quiz/${guideId}/grade`, { method: 'POST', body: JSON.stringify({ concept: item.concepts[0], answer: String(given.answers[item.id]).trim() }) });
+      if (crisisReply(data)) setSupport(crisisReply(data));
       return [item.id, typeof data?.credit === 'number' ? { credit: data.credit, token: data.token } : null];
     })));
     setGrades(marks);
@@ -73,6 +78,7 @@ export default function SubmitFlow({ questions, cards, selected, guideId, resume
 
   return (
     <SessionFinish guideId={guideId} cards={result.total} accuracy={result.score} minutes={(Date.now() - startedAt.current) / 60000} kind="quiz" onRestart={onRestart} onDone={onDone} doneSpot="quiz-done">
+      <CrisisReply text={support} />
       {saved?.error && <p className="retain-action-error" role="alert">{saved.error}</p>}
       {result.unchecked.length > 0 && (
         <p className="c-meta">{result.unchecked.length === 1 ? '1 written answer' : `${result.unchecked.length} written answers`} couldn&rsquo;t be checked by AI right now. Check {result.unchecked.length === 1 ? 'it' : 'them'} yourself below; until then {result.unchecked.length === 1 ? 'it’s' : 'they’re'} left out of your score.</p>
