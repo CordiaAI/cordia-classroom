@@ -5,7 +5,10 @@ import contextlib
 import importlib.util
 import io
 import os
+import random
+import re
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -352,6 +355,45 @@ class GreetingTitles(unittest.TestCase):
         for raw in ("Hi", "Hello there", "Hey", "Hola", "Buenos días", "Buenas tardes", "Bonjour", "Bonsoir", "Salut", "Hallo",
                     "Guten Tag", "Guten Morgen", "Guten Abend", "Good morning"):
             self.assertEqual(chat_titles.clean_title_why(raw), (None, "greeting-only"), raw)
+
+    # CodeQL py/redos (alert 107): the suffix group listed "cordia tutor" next to "cordia" and "tutor", so a run of
+    # "cordia tutor" could be read two ways per repeat and backtracked exponentially. The fix drops that alternative only.
+    OLD_PATTERN = chat_titles._GREETING_TITLE.pattern.replace("cordia|again", "cordia|cordia tutor|again")
+
+    def test_the_fix_only_drops_the_redundant_alternative(self):
+        self.assertIn("(?:\\s+(?:there|tutor|cordia|again|everyone|all))*$", chat_titles._GREETING_TITLE.pattern)
+        self.assertNotIn("cordia tutor", chat_titles._GREETING_TITLE.pattern)
+        self.assertIn("cordia|cordia tutor|again", self.OLD_PATTERN)
+
+    def test_a_long_run_of_cordia_tutor_is_fast(self):
+        for text in ("yo " + "cordia tutor " * 5000 + "x", "yo " + "cordia tutor " * 5000, "yo" + " cordia tutor" * 5000):
+            start = time.perf_counter()
+            matched = chat_titles._GREETING_TITLE.match(text)
+            took = time.perf_counter() - start
+            self.assertLess(took, 0.05, (text[-20:], took))
+            self.assertEqual(bool(matched), text.endswith("tutor"), text[-20:])
+        start = time.perf_counter()
+        title, reason = chat_titles.clean_title_why("yo " + "cordia tutor " * 5000 + "x")   # the whole cleaner, too
+        self.assertLess(time.perf_counter() - start, 0.05)
+        self.assertIsNone(title)
+
+    def test_old_and_new_patterns_agree_on_generated_greetings(self):
+        old = re.compile(self.OLD_PATTERN)
+        rng = random.Random(107)
+        heads = ["hi", "hiii", "hey", "heyyy", "hello", "yo", "sup", "hola", "buenos dias", "buenas tardes", "bonjour",
+                 "guten tag", "good morning", "thanks", "thank you so much", "merci beaucoup", "danke", "how are you",
+                 "osmosis", "cordia", "", "hi osmosis"]
+        tails = ["there", "tutor", "cordia", "cordia tutor", "again", "everyone", "all", "osmosis", "tutors", "cordiatutor", "x"]
+        seps = [" ", "  ", "\t", " \n "]
+        checked = 0
+        for _ in range(600):
+            text = rng.choice(heads)
+            for _ in range(rng.randint(0, 6)):
+                text += rng.choice(seps) + rng.choice(tails)
+            text += rng.choice(["", "", " ", "!", " x"])
+            self.assertEqual(bool(chat_titles._GREETING_TITLE.match(text)), bool(old.match(text)), repr(text))
+            checked += 1
+        self.assertEqual(checked, 600)
 
     def test_one_word_subjects_that_looked_like_small_talk_are_accepted(self):
         for raw in ("Testing", "Test", "What is this", "Who are you", "Help"):

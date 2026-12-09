@@ -554,7 +554,9 @@ _GREETING_TITLE = re.compile(
     r"salut|coucou|hallo|moin|servus|guten (?:morgen|tag|abend)|gute nacht|ciao|good (?:morning|afternoon|evening|night|day)|saludos|"
     r"qu\u00e9 tal|que tal|wie geht's|wie gehts|comment \u00e7a va|how are you|"
     r"thanks(?: a lot| so much)?|thank you(?: so much)?|merci(?: beaucoup)?|gracias|muchas gracias|danke(?: sch\u00f6n)?|vielen dank)"
-    r"(?:\s+(?:there|tutor|cordia|cordia tutor|again|everyone|all))*$")
+    # Each suffix word is one alternative, none a prefix of another's reading: "cordia tutor" is "cordia" then "tutor", so it
+    # is not listed again (listed, it could be read two ways and backtrack exponentially: CodeQL py/redos, alert 107).
+    r"(?:\s+(?:there|tutor|cordia|again|everyone|all))*$")
 
 
 def clean_title_why(raw, *sources: str, excerpts=None) -> tuple[Optional[str], str]:
