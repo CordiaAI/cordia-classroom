@@ -43,7 +43,7 @@ from services.llm import (
     OUTLINE_EDIT_TIMEOUT, RICH_TEXT_FORMAT, TUTOR_TOOL_TIMEOUT, TUTOR_TOOLS, ToolRequest, answer_question, edit_outline, explain_retain_answer, generate_practice_guide,
     generate_study_guide, write_visual_text, study_guide_is_complete, study_guide_to_flashcards,
 )
-from services import study_helper, tutor_agent, tutor_crisis, tutor_snapshot, tutor_status
+from services import saved_chats, study_helper, tutor_agent, tutor_crisis, tutor_snapshot, tutor_status
 from services.text_processing import chunk_text, clean_text, html_to_text, without_import_lines
 from services.tutor_voice import plain_opening
 from services.tutor_sessions import (
@@ -577,7 +577,7 @@ def tool_reply(request: ToolRequest, material: Material, turn: Optional[dict], u
             # The test date the student gave, else the one this chat's last study plan has (never its guide).
             planned = (_last_plan(turn) or {}).get("test_date")
             when = study_helper.parse_test_date(question, today) or (date.fromisoformat(planned) if planned else None)
-            return open_tool(tool, material.guide, when, today, material.source, user_id)
+            return open_tool(tool, material.guide, when, today, None, user_id)  # S1: no passages read, so no chip
         # A guide that already opens the tool, offered without opening (TU2 round 7, the check unsure or no): the
         # button says what its press does, which is open it (_run_tool opens what is ready and builds nothing).
         label = (f"Open {OPEN_NAMES[tool]} on {title}" if not open_ready and guide_opens(user_id, material.guide["id"], tool)
@@ -1454,7 +1454,8 @@ class TurnTools:
         selected = bool(self.material.guide) and self.material.guide["id"] == guide["id"]
         # F6b: a tool opens at once only when the guide already has what it uses (nothing is generated on open).
         if guide_opens(self.user_id, guide["id"], tool):
-            return open_tool(tool, guide, self.when(), self.today, self.material.source if selected else None, self.user_id)
+            # S1: opening a tool reads none of the material's passages, so it carries no "Based on" chip.
+            return open_tool(tool, guide, self.when(), self.today, None, self.user_id)
         if selected:
             return self.offer(ToolRequest("practice" if tool == "practice" else "build_guide", {}), tool=tool)
         title = guide.get("title") or "Untitled guide"
@@ -1961,6 +1962,8 @@ def _chat(body: ChatRequest, user_id: str, authorization: str) -> ChatResponse:
             guide_id=body.guide_id,
             class_id=class_id,
         )
+        # S1: the composer's picker at send time is the chat's scope from now on (reopening restores it).
+        saved_chats.remember_scope(user_id, turn, body.guide_id, class_id)
     skill = turn["active_skill"] if turn else body.skill
     try:
         if skill in BROWSER_SKILLS:

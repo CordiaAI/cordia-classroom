@@ -281,6 +281,34 @@ def _name_homeless(user_id: str, session: dict) -> None:
         logger.info("Saved chats: chat title not started", exc_info=True)
 
 
+def remember_scope(user_id: str, turn: dict, guide_id, class_id) -> None:
+    """S1: the scope the student asked this message with (the composer's picker: a guide, a class or neither) is the
+    chat's guide and class from now on, so reopening the chat starts the picker where the student left it. Written to
+    the live chat's row only (guide_id, and class_id once the saved-chats migration has run; before it the class is
+    the guide's, as _virtual reads it). Never raises and never touches the row's messages, title or updated_at, so a
+    turn is never delayed or failed by it and no compare-and-set that reads updated_at changes (_save, _discard)."""
+    chat_id = (turn or {}).get("live_chat_id")
+    if not chat_id:
+        return
+    try:
+        guide_id = guide_id or None
+        if guide_id:  # a guide that is not the student's is never kept
+            mine = _db().table("study_guides").select("id").eq("id", guide_id).eq("user_id", user_id).limit(1).execute().data
+            if not mine:
+                return
+        if class_id and not _db().table("folders").select("id").eq("id", class_id).eq("user_id", user_id).limit(1).execute().data:
+            class_id = None
+        try:
+            (_chats().update({"guide_id": guide_id, "class_id": class_id})
+             .eq("id", chat_id).eq("user_id", user_id).is_("deleted_at", "null").execute())
+        except Exception as error:
+            if not is_missing_schema(error):
+                raise
+            _chats().update({"guide_id": guide_id}).eq("id", chat_id).eq("user_id", user_id).execute()
+    except Exception:
+        logger.info("Saved chats: the chat's scope was not kept", exc_info=True)
+
+
 def _summary(row: dict, session=None) -> dict:
     """A chat as the list and the chat page show it. The live chat's messages and last activity are the Tutor session's."""
     live = _is_live(row, session)
