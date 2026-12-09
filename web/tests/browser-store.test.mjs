@@ -70,6 +70,24 @@ test('guard: every key a file saves under is declared, with the kind it is saved
       if (entry.area !== 'both' && entry.area !== area) problems.push(`${file}: '${key}' is declared ${entry.area} but saved in ${area}`);
     }
   }
+  // lib/userStore.js saves `${name}:${userId}` through studentSet: every name handed to it is declared too.
+  for (const { file, text } of SOURCES) {
+    if (file === 'lib/userStore.js') continue; // the helper itself: writeUserValue(name, value) is its definition
+    const named = constants(text);
+    for (const [, arg] of text.matchAll(/writeUserValue\(\s*([^,]+),/g)) {
+      const raw = arg.trim();
+      const key = /^'[^']*'$/.test(raw) ? raw.slice(1, -1) : named[raw] || (/^\w+\(/.test(raw) ? named[`${raw.split('(')[0]}`] : null);
+      calls += 1;
+      if (key === null || key === undefined) {
+        // A helper such as localKey(guideId): read its template's prefix.
+        const helper = text.match(new RegExp(`const ${raw.split('(')[0]} = \\w+ => \`([\\w]+):`));
+        if (!helper) { problems.push(`${file}: writeUserValue(${raw}) could not be resolved`); continue; }
+        if (!declaration(helper[1])) problems.push(`${file}: writeUserValue '${helper[1]}' is not declared`);
+        continue;
+      }
+      if (declaration(key)?.kind !== 'student') problems.push(`${file}: writeUserValue '${key}' is not declared as student data`);
+    }
+  }
   assert.ok(calls > 40, `the scan found the store's calls (${calls})`);
   assert.deepEqual(problems, []);
 });

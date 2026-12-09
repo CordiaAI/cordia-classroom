@@ -120,7 +120,7 @@ async function open(page, url) {
 }
 
 // A flow: from a page, the Tutor's reply, the real elements clicked in order, and where it ended.
-async function flow(browser, { start, question, ids, end, pane: paneTool, ...options }) {
+async function flow(browser, { start, question, ids, end, ...options }) {
   const { context, page, problems } = await session(browser, options);
   try {
     await open(page, start);
@@ -134,7 +134,9 @@ async function flow(browser, { start, question, ids, end, pane: paneTool, ...opt
     for (const id of ids) expect(['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].every(type => events.some(e => e.id === id && e.type === type)), `${id}: a full press`);
     expect(!events.some(e => e.wait), 'an event on a point-only control');
     if (end) await page.waitForFunction(want => location.pathname === want, end, { timeout: 5000 }).catch(async () => { throw new Error('ended at ' + await pathname(page)); });
-    if (paneTool) await page.waitForFunction(() => document.querySelector('.tool-pane-slot'), null, { timeout: 5000 });
+    // Round 5 (Jude): never a chat tool card or the pane: the real page, every time.
+    expect(!events.some(e => /^(pane\.|tool-card|chat\.card|toolpane\.)/.test(e.id || '')), 'the cursor touched a chat card or the pane');
+    expect(!(await page.evaluate(() => Boolean(document.querySelector('.tool-pane-slot')))), 'a tool pane opened');
     expect(!problems.some(p => p.startsWith('miss')), problems.join(' | '));
     return { page, context };
   } finally { if (!options.keep) await context.close(); }
@@ -146,7 +148,32 @@ async function main() {
 
   // ---- 10 flows ----
   await check('flow 1: Open Learn from Progress walks sidebar class, Guides tab, the guide\'s row, Learn', () => flow(browser, { start: '/progress', question: 'open learn on pledge test', ids: learnPath, end: `/learn/${G}` }));
-  await check('flow 2: in a chat, a Quiz reply opens the pane from its tool card', () => flow(browser, { start: '/home', question: 'quiz me on pledge test', ids: [`pane.card:quiz:${G}`], pane: 'quiz' }));
+  await check('flow 2 (round 5): in a chat, a Quiz reply walks the real navigation to Quiz: sidebar class, Guides tab, the guide\'s row, Quiz (never the tool card or a pane)', () => flow(browser, { start: '/home', question: 'quiz me on pledge test', ids: [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.quiz'], end: `/quiz/${G}` }));
+  await check('round 5: after a build, the walk also goes to the real page (Learn through the class), never the pane', () => flow(browser, { start: '/home', question: 'open learn on pledge test', ids: learnPath, end: `/learn/${G}` }));
+  await check('round 5 desktop: the chat is kept: one click on it in the sidebar\'s chats returns to it, with its messages', async () => {
+    const { page, context } = await flow(browser, { start: '/home', question: 'quiz me on pledge test', ids: [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.quiz'], end: `/quiz/${G}`, keep: true });
+    try {
+      const link = page.locator('a[href^="/chat/"]').first();
+      await link.waitFor({ state: 'visible', timeout: 10000 });
+      const href = await link.getAttribute('href');
+      await link.click();
+      await page.waitForFunction(want => location.pathname === want, href, { timeout: 10000 });
+      await page.waitForFunction(() => [...document.querySelectorAll('.cordia-tutor-message')].some(m => /quiz me on pledge test/i.test(m.textContent)), null, { timeout: 10000 });
+      const back = await page.evaluate(() => ({ path: location.pathname, messages: [...document.querySelectorAll('.cordia-tutor-message')].map(m => m.textContent.trim().slice(0, 60)) }));
+      numbers.keptChatDesktop = back;
+      expect(back.messages.length >= 2, JSON.stringify(back));
+    } finally { await context.close(); }
+  });
+  await check('round 5: with the cursor off, a Quiz reply in a chat opens the real Quiz page (not the pane)', async () => {
+    const { context, page } = await session(browser, { prefs: { show: false, speed: 'normal', sound: true, captions: true } });
+    try {
+      await open(page, '/home');
+      await ask(page, 'quiz me on pledge test');
+      await page.waitForFunction(want => location.pathname === want, `/quiz/${G}`, { timeout: 20000 });
+      expect(!(await page.evaluate(() => Boolean(document.querySelector('.tool-pane-slot')))), 'a tool pane opened');
+      expect((await clicked(page)).length === 0, 'the cursor clicked with the cursor off');
+    } finally { await context.close(); }
+  });
   await check('flow 3: in a chat, "open my class" goes through the sidebar', () => flow(browser, { start: '/home', question: 'open my class', ids: [`sidebar.class:${C}`], end: `/folder/${C}` }));
   await check('flow 4: Plan my week from Calendar, through the rail', () => flow(browser, { start: '/calendar', question: 'plan my week', ids: ['rail.week'], end: '/week' }));
   await check('flow 5: Flashcards from the guide page, its own tab', () => flow(browser, { start: `/guide/${G}`, question: 'open cards', ids: ['guide.tab.flashcards'], end: '/flashcards/study' }));
@@ -273,6 +300,41 @@ async function main() {
       expect(floating && /That's me/.test(floating.text) && floating.onScreen && !floating.inert, JSON.stringify(floating));
     } finally { await context.close(); }
   });
+  await check('round 5: the first-run line shows once per account: not under the second reply, not in a second session, and the account holds the flag', async () => {
+    const { context, page, state } = await session(browser, { firstRun: true });
+    try {
+      await open(page, '/progress');
+      await ask(page, 'open my class');
+      await started(page);
+      const first = await page.evaluate(() => window.cordiaCursor.state().note);
+      expect(first?.kind === 'first', `first walk: ${JSON.stringify(first)}`);
+      await idle(page);
+      await page.waitForTimeout(1800); // the account save (1.5s)
+      expect((state.meta?.cordia?.used || []).includes('agent-cursor'), 'the account flag was written');
+      await ask(page, 'open dashboard');
+      await started(page);
+      const second = await page.evaluate(() => window.cordiaCursor.state().note);
+      expect(!second || second.kind !== 'first', `second reply: ${JSON.stringify(second)}`);
+      await idle(page);
+      const lines = await page.evaluate(() => [...document.querySelectorAll('.cordia-cursor-note')].map(n => n.textContent));
+      expect(!lines.some(text => /That's me/.test(text)), `still shown: ${JSON.stringify(lines)}`);
+      // A second session on another device (fresh storage), the same account: the flag comes from the account.
+      const other = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      await install(other, state);
+      await other.addInitScript(recorder);
+      const page2 = await other.newPage();
+      await page2.goto(BASE + '/login');
+      await page2.evaluate(([token, user]) => { localStorage.setItem('authToken', token); localStorage.setItem('userId', user); localStorage.setItem('refreshToken', 'r'); sessionStorage.setItem('cordiaCursorTest', '1'); }, [TOKEN, USER]);
+      await open(page2, '/progress');
+      await ask(page2, 'open my class');
+      await started(page2);
+      const device2 = await page2.evaluate(() => window.cordiaCursor.state().note);
+      await idle(page2);
+      await other.close();
+      numbers.firstRunOnce = { first, second, device2 };
+      expect(!device2 || device2.kind !== 'first', `second device: ${JSON.stringify(device2)}`);
+    } finally { await context.close(); }
+  });
   await check('L1 phone: after the walk focus is on the destination\'s own element (not BODY), no ring, and "Cordia: opened" is announced; reopened, the Tutor has the same chat and draft (M1)', async () => {
     const { context, page } = await session(browser, phone);
     try {
@@ -371,9 +433,9 @@ async function main() {
       await page.waitForTimeout(500);
       await page.locator('#cordia-tutor-drawer .tutor-close').tap();
       await page.waitForTimeout(600);
-      const flags = await page.evaluate(() => ({ keep: sessionStorage.getItem('cordiaTutorKeep'), draft: sessionStorage.getItem('cordiaTutorDraft') }));
+      const flags = await page.evaluate(() => ({ kept: sessionStorage.getItem('cordiaTutorKept'), keep: sessionStorage.getItem('cordiaTutorKeep'), draft: sessionStorage.getItem('cordiaTutorDraft') }));
       numbers.ownClose = flags;
-      expect(!flags.keep && !flags.draft, JSON.stringify(flags));
+      expect(!flags.kept && !flags.keep && !flags.draft, JSON.stringify(flags));
     } finally { await context.close(); }
   });
   // L-a and L-c: a walk started from the keyboard ends with a visible focus on the page's heading; one started with a
