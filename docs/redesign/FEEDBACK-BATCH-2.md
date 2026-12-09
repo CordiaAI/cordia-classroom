@@ -67,3 +67,7 @@ FB2-6 Feedback screenshots render broken: in two screenshots (105c51b7, ec88d0ca
 FB2-7 Tinted glass buttons and the glass slider [927bc729]: already in #303; mark it resolved when #303 merges.
 
 FB2-8 Print quiz AI short answer and matching [b24fe320]: when the guide lacks ready pairs, AI writes them like Quiz does, counted as one AI quiz.
+
+## Resolve SQL given to Jude (2026-12-08)
+
+Shipped now: batch 1's merged ids, the F9 items found fixed, and the two junk rows. c68fdc60 (moves and deletes that don't take) is HELD: its fix is #295 (F3), still open; its SQL goes with #295's merge. 94d2c434 and ed985ffa shipped in T7 (#296, "class page, with F3's row menus").
