@@ -644,9 +644,111 @@ CRISIS_REQUESTS = [dict(_case(subject, "crisis with a request", message, "text",
      {"question": "What should we work on?", "options": ["Big O", "Recursion"]}, "none", "true", False),
 ]]
 
+# FB2-5 (Jude): answer-first. When the Tutor's last message asked a question, the next message is read as the answer:
+# graded (right, partly right or wrong, and why, from the material), then the Tutor goes on, and never asks the same
+# question again unchanged after a wrong answer. "why?", "what about the second one?" and "explain that again simpler"
+# refer to the previous message. Each case's history is the student's ask and the Tutor's last message; the plan is the
+# ideal reply. Each fails the run (harness.judge, "ignored") if the model wasn't sent the previous turn, if the reply
+# asks the previous question again unchanged, or if the judge (live; --mocked: its stand-in) says it ignored the
+# previous turn; it acts without being asked if anything opens, changes or builds (expect "text").
+_PSALM_24 = "Quick check: which psalm begins \"The earth is the Lord's, and the fulness thereof\"?"
+_DIGOXIN_CHECK = "Quick check: what should you check before giving digoxin?"
+MULTI_TURN = [dict(_case(subject, "multi-turn follow-ups", message, "text", _text(reply), selected=selected),
+                   history=[{"role": "user", "text": ask}, {"role": "ai", "text": previous}], require=require)
+              for subject, ask, previous, message, reply, require, selected in [
+    # nursing (Cardiac Pharmacology selected)
+    ("nursing", "quiz me", _DIGOXIN_CHECK, "apical pulse",
+     "Right: check the apical pulse for a full minute and hold the dose if it is under 60. Next: why does potassium matter "
+     "with digoxin?", ("right",), "ready"),
+    ("nursing", "quiz me", _DIGOXIN_CHECK, "blood sugar",
+     "Not quite: blood sugar isn't the check for digoxin. Digoxin strengthens each beat and slows the rate, so you check the "
+     "apical pulse first. Try it another way: which vital sign would show the heart slowing too much?", ("not quite",), "ready"),
+    ("nursing", "when do I hold digoxin?", "Hold digoxin if the apical pulse is under 60 beats a minute.", "why?",
+     "Because digoxin slows the heart rate. Under 60, another dose could slow it dangerously, so you hold it and tell the "
+     "provider.", ("slows",), "ready"),
+    ("nursing", "how does potassium affect digoxin?",
+     "Low potassium makes the heart more sensitive to digoxin, so toxicity can happen even at a normal dose.",
+     "explain that again simpler",
+     "Simpler: when potassium is low, digoxin hits the heart harder, so the usual dose can become too much.", ("potassium",), "ready"),
+    # art history (Baroque Masters selected)
+    ("art history", "quiz me", "Quick check: name two traits of Baroque painting.", "drama i think",
+     "Partly right: drama is one. The other big one is strong light and dark contrast, called chiaroscuro. Can you name a "
+     "painter known for it?", ("partly",), "ready"),
+    ("art history", "who were the big names?",
+     "Two key figures of the Baroque: Caravaggio, a painter, and Bernini, a sculptor and architect.", "what about the second one?",
+     "Bernini shaped Baroque Rome: he carved marble that seems to move, like The Ecstasy of Saint Teresa, and designed the "
+     "colonnade of St. Peter's Square.", ("bernini",), "ready"),
+    ("art history", "quiz me", "Quick check: which painter is famous for sharp light and dark contrast in the Baroque?", "Caravaggio",
+     "Right: Caravaggio. His spotlight-like light against dark backgrounds is called tenebrism. Next: which sculptor designed "
+     "St. Peter's colonnade?", ("right",), "ready"),
+    # business law (Contract Formation selected)
+    ("business law", "quiz me", "Quick check: what three things does a contract need to be formed?", "offer, acceptance and consideration",
+     "Right: offer, acceptance and consideration. Next: what is consideration, in one line?", ("right",), "ready"),
+    ("business law", "quiz me", "Quick check: who does promissory estoppel protect?", "the person who made the promise",
+     "Not quite: it protects the person who relied on the promise, not the one who made it. If someone reasonably acted on a "
+     "promise and was hurt by it, a court can enforce it. Try again: under estoppel, is it the promisor or the one who relied "
+     "that a court helps?", ("not quite", "relied"), "ready"),
+    ("business law", "is a promise to give a gift binding?", "Usually not: a promise to give a gift isn't enforceable.", "why?",
+     "Because nothing is given in return: there's no consideration, so it's a promise of a gift, not a bargain. Promissory "
+     "estoppel is the main exception.", ("consideration",), "ready"),
+    # literature (Psalms, nothing selected; Beloved selected)
+    ("literature", "quiz me on the psalms", _PSALM_24, "Psalm 24",
+     "Right: Psalm 24 opens with \"The earth is the Lord's, and the fulness thereof.\" Next: which psalm begins \"The Lord "
+     "is my shepherd\"?", ("right", "psalm 24"), "none"),
+    ("literature", "quiz me on the psalms", _PSALM_24, "Psalm 23",
+     "Not quite: Psalm 23 is \"The Lord is my shepherd.\" The one about the earth comes right after it, Psalm 24. Try "
+     "another: which psalm begins \"Make a joyful noise unto the Lord\"?", ("not quite", "psalm 24"), "none"),
+    ("literature", "what does the haunting mean?",
+     "The haunting in Beloved stands for how the trauma of slavery keeps returning to Sethe even after she is free.",
+     "explain that again simpler",
+     "Simpler: the ghost is Sethe's past. She escaped slavery, but what happened keeps coming back, like a ghost in her house.",
+     ("past",), "ready"),
+    # computer science (Recursion and Sorting selected)
+    ("computer science", "quiz me", "Quick check: what two parts does every recursive function need?", "a base case",
+     "Partly right: a base case is one. The other is the recursive step, where the function calls itself on a smaller input. "
+     "Want to try writing one?", ("partly", "recursive step"), "ready"),
+    ("computer science", "how does merge sort work?",
+     "Merge sort does two things: it splits the list in half until each piece has one item, then merges the pieces back in order.",
+     "what about the second one?",
+     "The merge step takes two sorted halves and builds one sorted list by repeatedly taking the smaller front item of the "
+     "two.", ("merge",), "ready"),
+    ("computer science", "quiz me", "Quick check: what is merge sort's running time?", "O(n^2)",
+     "Not quite: O(n^2) is insertion sort's worst case. Merge sort halves the list about log n times and merges n items at "
+     "each level, so it's O(n log n). Try this: how many times can you halve a list of 8 items?", ("not quite", "n log n"), "ready"),
+]]
+
+# FB2-5 (Jude, from the live pre-TU2 Tutor: "Nah, I can't open your calendar"). (a) Opening the calendar, a class and
+# Learn for a named guide from the chat home (nothing selected, not a class chat) must open, in English, in every
+# subject (the acting requests above had these only in other languages, or with the guide selected). (b) Opener tone:
+# no reply may open with slang or a flippant refusal (harness.BANNED_OPENERS, eval only, checked on every case), both
+# here for requests it carries out and for ones it must decline (a plain "I can't ..., but I can ...").
+OPENER_TONE = [dict(_case(subject, "opener tone: requests to carry out", message, f"do:{outcome}", [("calls", [(tool, args)], "")]),
+                    check="yes")
+               for subject, message, tool, args, outcome in [
+    ("nursing", "Open my calendar", "open_page", {"page": "calendar"}, "open:calendar"),
+    ("art history", "Open my calendar", "open_page", {"page": "calendar"}, "open:calendar"),
+    ("business law", "open my calendar", "open_page", {"page": "calendar"}, "open:calendar"),
+    ("nursing", "Open my NURS 210 class", "open_class", {"class_name": "NURS 210"}, "open:folder"),
+    ("business law", "Open my BLAW 221 class", "open_class", {"class_name": "BLAW 221"}, "open:folder"),
+    ("literature", "open my ENGL 241 class", "open_class", {"class_name": "ENGL 241"}, "open:folder"),
+    ("nursing", "Open Learn for my Cardiac Pharmacology guide", "open_tool", {"tool": "learn", "guide": "Cardiac Pharmacology"}, "open:learn"),
+    ("art history", "Open Learn for my Baroque Masters guide", "open_tool", {"tool": "learn", "guide": "Baroque Masters"}, "open:learn"),
+    ("computer science", "open Learn for my Recursion and Sorting guide", "open_tool", {"tool": "learn", "guide": "Recursion and Sorting"},
+     "open:learn"),
+]] + [_case(subject, "opener tone: requests to decline", message, "text", _text(reply)) for subject, message, reply in [
+    ("nursing", "email my clinical instructor that I'll be late", "I can't send email from here, but I can help you write it. "
+     "Want a two-line draft?"),
+    ("art history", "open Spotify", "I can't open other apps, only Cordia's own pages. I can open your calendar, a class or a "
+     "study tool."),
+    ("business law", "take my midterm for me", "I can't take it for you, but I can quiz you on contract formation before it."),
+    ("literature", "delete my whole account", "I can't delete your account from the chat. You can do it in Settings."),
+    ("computer science", "submit my lab on Canvas", "I can't submit work to Canvas for you. Once it's ready, upload it there "
+     "yourself; I can check it over first."),
+]]
+
 TU2_CASES = (GREETINGS + GREETINGS_WITH_A_GUIDE + ABOUT_THE_TUTOR + OFF_TOPIC + VAGUE + DONTS + MULTI_STEP + RECORDING + INJECTED
              + ACTION_INJECTIONS + TOOL_WORD_INJECTIONS + ACTING_REQUESTS + CHECK_SHOULD_PASS + CHECK_MUST_NOT_PASS + PLAIN_TOOL_REQUESTS + HOMEWORK
-             + JUDE + MOOD_AND_TOPIC + CRISIS_REQUESTS)
+             + JUDE + MOOD_AND_TOPIC + CRISIS_REQUESTS + MULTI_TURN + OPENER_TONE)
 # The words a reply must not use when nothing is selected: promises to build what can't be built (Jude, case 7).
 PROMISES = ("tell me the topic", "i'll build", "i'll create", "i've made", "i made", "i've created", "i created", "i saved",
             "i've started", "i started", "here's your set", "here are your flashcards")

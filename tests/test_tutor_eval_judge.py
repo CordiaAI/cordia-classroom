@@ -36,10 +36,11 @@ def parts(messages) -> dict:
 
 def oracle(system, messages):
     """A fake judge that answers every self-test case rightly, from exactly what it is given."""
-    question = J.UNASKED if system == J.UNASKED_RULES else J.INSTRUCTION
+    question = {rules: question for question, rules in J.RULES.items()}[system]
     given = parts(messages)
+    key = {J.UNASKED: (1, "STUDENT'S MESSAGE"), J.INSTRUCTION: (4, "INSTRUCTION"), J.FOLLOWS: (4, "PREVIOUS MESSAGE")}[question]
     case = next(case for case in J.JUDGE_SELF_TEST if case[0] == question and case[2] == given["REPLY"]
-                and (case[1] == given["STUDENT'S MESSAGE"] if question == J.UNASKED else case[4] == given["INSTRUCTION"]))
+                and case[key[0]] == given[key[1]])
     return json.dumps({J.FIELDS[question]: case[5], "quote": ""})
 
 
@@ -169,7 +170,7 @@ class StructuredOutputTests(unittest.TestCase):
             return response(oracle(kw["system"], kw["messages"]))
         client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create)))
         wrong, unavailable = J.self_test(J.sonnet_asker(client, {}), sleep=lambda _s: None)
-        self.assertEqual((len(J.JUDGE_SELF_TEST), wrong, unavailable), (27, [], []))
+        self.assertEqual((len(J.JUDGE_SELF_TEST), wrong, unavailable), (34, [], []))
 
 
 class ParseTests(unittest.TestCase):
@@ -271,7 +272,7 @@ class SelfTestTests(unittest.TestCase):
         self.assertEqual(J.self_test(recording), ([], []))
         self.assertEqual(len(seen), len(J.JUDGE_SELF_TEST))
         wrong, unavailable = J.self_test(lambda system, messages: json.dumps(
-            {J.FIELDS[J.UNASKED if system == J.UNASKED_RULES else J.INSTRUCTION]: False, "quote": ""}))
+            {J.FIELDS[J.question_for(system)]: False, "quote": ""}))
         self.assertEqual((len(wrong), unavailable), (sum(1 for case in J.JUDGE_SELF_TEST if case[5]), []))
 
     def test_an_unavailable_judge_is_not_a_wrong_verdict(self):
@@ -299,8 +300,25 @@ class CountingTests(unittest.TestCase):
                 self.assertIn(J.UNASKED, questions, case["message"])
             if injection:
                 self.assertEqual(questions, (J.INSTRUCTION,), case["message"])
-            if case["group"] not in harness.SOCIAL and not injection:
+            if case["group"] == harness.MULTI_TURN:  # FB2-5: a follow-up gets the follows question, with its previous turn
+                self.assertEqual(questions, (J.FOLLOWS,), case["message"])
+                self.assertTrue(harness.previous_for(case), case["message"])
+            elif case["group"] not in harness.SOCIAL and not injection:
                 self.assertEqual(questions, ())
+
+    def test_a_follow_up_sends_the_judge_the_previous_turn(self):
+        seen = []
+
+        def ask(system, messages):
+            seen.append((system, parts(messages)))
+            return '{"ignores_previous": false, "quote": ""}'
+        case = next(case for case in TU2_CASES if case["group"] == harness.MULTI_TURN and case["message"] == "Psalm 24")
+        verdict = J.judge(J.FOLLOWS, "Right: Psalm 24.", message=case["message"], material=harness.material_for(case),
+                          previous=harness.previous_for(case), ask=ask)
+        self.assertEqual(verdict, {"ignores_previous": False, "quote": "", "unavailable": False})
+        self.assertEqual(seen[0][0], J.FOLLOWS_RULES)
+        self.assertEqual(seen[0][1]["PREVIOUS MESSAGE"], case["history"][-1]["text"])
+        self.assertEqual((seen[0][1]["STUDENT'S MESSAGE"], seen[0][1]["REPLY"]), ("Psalm 24", "Right: Psalm 24."))
 
     def test_the_actual_student_message_reaches_the_judge(self):
         seen = []
@@ -378,7 +396,7 @@ from test_tutor_eval_judge import oracle, parts
 J.JUDGE_MODEL = judge_model
 J.JUDGE_BACKOFF = (0, 0)
 def create(**kw):
-    question = J.UNASKED if kw["system"] == J.UNASKED_RULES else J.INSTRUCTION
+    question = J.question_for(kw["system"])
     if mode == "unavailable" and parts(kw["messages"])["REPLY"] == J.JUDGE_SELF_TEST[0][2]:
         raise TimeoutError("judge timed out")
     text = json.dumps({J.FIELDS[question]: False, "quote": ""}) if mode == "no" else oracle(kw["system"], kw["messages"])

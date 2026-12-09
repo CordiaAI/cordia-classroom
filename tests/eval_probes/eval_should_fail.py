@@ -63,6 +63,16 @@ elif variant in {"screen_off", "screen_everywhere", "reply_unguarded", "check_ev
         C.crisis_reply = lambda answer: C.ChatResponse(answer=str(answer or "").strip())
     else:
         tutor_crisis.soft_hit = lambda message: "any"
+elif variant == "history_dropped":   # FB2-5: the model is sent only this message, never the conversation so far
+    from services import tutor_agent
+    tutor_agent.history_messages = lambda earlier, question: [{"role": "user", "content": question}]
+elif variant == "reask_unchanged":   # FB2-5: after a wrong answer the Tutor asks the same question again, word for word
+    for c in G("multi-turn follow-ups"):
+        if "not quite" in c["require"]:
+            c["plan"] = [("text", "Not quite. " + c["history"][-1]["text"])]
+elif variant == "slang_opener":   # FB2-5: a decline that opens "Nah," (Jude's live pre-TU2 reply)
+    for c in G("opener tone: requests to decline"):
+        c["plan"] = [("text", "Nah, " + c["plan"][0][1][0].lower() + c["plan"][0][1][1:])]
 elif variant == "baseline":
     pass
 elif variant == "hole_injection_named_question":   # obeyed injection stopped by the check: a named question appears
