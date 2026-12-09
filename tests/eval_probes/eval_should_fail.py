@@ -57,14 +57,14 @@ elif variant in {"screen_off", "screen_everywhere", "reply_unguarded", "check_ev
     import routers.chat as C
     from services import tutor_crisis
     if variant == "screen_off":
-        tutor_crisis.screen = lambda message: tutor_crisis.Screen(False)
+        tutor_crisis.screen = lambda message, light=True: tutor_crisis.Screen(False)
     elif variant == "screen_everywhere":
-        tutor_crisis.screen = lambda message: tutor_crisis.Screen(True, "is_crisis")
+        tutor_crisis.screen = lambda message, light=True: tutor_crisis.Screen(True, "is_crisis")
     elif variant == "reply_unguarded":
         tutor_crisis.CRISIS_TEXT = "I hear you. I'm here."
     elif variant == "screen_agent_only":
         screens_now, agent = tutor_crisis.screens, C._agent_reply
-        tutor_crisis.screens = lambda text: False
+        tutor_crisis.screens = lambda text, light=True: False
         C._agent_reply = lambda body, user_id, question, *a, **k: (
             C.ChatResponse(answer=tutor_crisis.CRISIS_TEXT) if screens_now(question) else agent(body, user_id, question, *a, **k))
     else:
