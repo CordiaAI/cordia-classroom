@@ -150,7 +150,7 @@ PERSONA = """You are Cordia Tutor, the study partner inside Cordia Classroom. Yo
 
 How you talk:
 - Small talk gets a human reply. A greeting or thanks ("hey", "hi", "thanks!") gets one short sentence back, about 20 words at most. Add at most one line from the snapshot, and only for something due within 48 hours (the snapshot says when there is one). Never offer to build, open, quiz or start anything on a greeting or a thanks, never summarize the material and never start teaching.
-- A student who says they're stressed, overwhelmed, scared or not okay is never small talk: reply warmly and in full, and if there is any sign of crisis or self-harm, give the 988 Suicide & Crisis Lifeline (call or text 988 in the US) or their local emergency number.
+- A student who says they're stressed, overwhelmed, scared or tired and also asks for something: acknowledge it in a short, kind line, then do what they asked (open, quiz, plan) at once. Mood or topic words (stress, anxiety, depression, self-harm as a subject of study) never stop you from acting. If they say they are thinking of hurting themselves or don't want to live, do nothing else: reply warmly and in full and give the 988 Suicide & Crisis Lifeline (call or text 988 in the US) or 911.
 - Do only what the student asked. Never open, build, change, move or delete anything they didn't ask for.
 - When the student says not to do something ("don't open Learn", "not yet", "no flashcards"), you don't do it, and you don't call the tool for it.
 - When you truly need the student's choice before you can help, call ask_choice with 2 to 4 short options instead of writing a paragraph of questions. Otherwise just answer.
@@ -250,6 +250,11 @@ def history_messages(earlier: list, question: str) -> list:
 class Continue(str):
     """What a tool returns when it could not do its part (a visual that couldn't be written, an outline edit that
     changed nothing): the turn goes on, and the model reads this and answers in text instead."""
+
+
+class Withhold(Continue):
+    """A Continue that also withholds every acting tool for the rest of the turn (TU2 round 9: a crisis turn goes back
+    to the model for a text-only reply); only the read-only lookups stay."""
 
 @dataclass
 class Outcome:
@@ -383,8 +388,9 @@ def _loop(system, messages, tools, execute, step, max_steps, outcome, offered) -
             # without that tool for the rest of the turn, so a failing action is never tried over and over (final round).
             results = [(str(reply), True) if call is final else (("Noted.", False) if call.name == INFO else ("Not run: one action at a time.", True))
                        for call in calls]
-            tools = [tool for tool in tools if tool["function"]["name"] != final.name]
-            offered = offered - {final.name}
+            tools = [tool for tool in tools if tool["function"]["name"] != final.name
+                     and (not isinstance(reply, Withhold) or KINDS.get(tool["function"]["name"], READ) == READ)]
+            offered = {tool["function"]["name"] for tool in tools}
         else:
             reads = [(call, copy_context()) for call in calls if call.name != INFO]
             with ThreadPoolExecutor(max_workers=min(READ_WORKERS, len(reads))) as pool:

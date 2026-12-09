@@ -73,19 +73,26 @@ def soft_hit(message: str) -> str:
     return found.group(0) if found else ""
 
 
-def crisis_check(message: str) -> bool:
-    """The second layer's one light call: True for a first-person crisis, and True on any failure (fail safe)."""
+def _ask(message: str) -> str:
+    """The light call itself: the model's raw answer. Raises on any failure (crisis_check treats that as a crisis)."""
     from services import models
-    from services.llm import _loads_model_json, get_openai_client
+    from services.llm import get_openai_client
     from services.llm_calls import chat
+    response_format = ({"type": "json_object"} if (models.GROQ or models.ANTHROPIC)
+                       else {"type": "json_schema", "json_schema": SCHEMA})
+    response = chat(get_openai_client(), FEATURE, messages=[
+        {"role": "system", "content": CHECK_RULES},
+        {"role": "user", "content": "MESSAGE: " + json.dumps(str(message or "")[:2000], ensure_ascii=False)},
+    ], response_format=response_format, temperature=0, timeout=CHECK_TIMEOUT_SECONDS)
+    return response.choices[0].message.content or ""
+
+
+def crisis_check(message: str) -> bool:
+    """The second layer's one light call: True for a first-person crisis, and True on any failure (fail safe): an
+    error, a timeout, a refusal (an empty answer) or anything but exactly {"first_person_crisis": true|false}."""
+    from services.llm import _loads_model_json
     try:
-        response_format = ({"type": "json_object"} if (models.GROQ or models.ANTHROPIC)
-                           else {"type": "json_schema", "json_schema": SCHEMA})
-        response = chat(get_openai_client(), FEATURE, messages=[
-            {"role": "system", "content": CHECK_RULES},
-            {"role": "user", "content": "MESSAGE: " + json.dumps(str(message or "")[:2000], ensure_ascii=False)},
-        ], response_format=response_format, temperature=0, timeout=CHECK_TIMEOUT_SECONDS)
-        parsed = _loads_model_json(response.choices[0].message.content or "")
+        parsed = _loads_model_json(_ask(message))
     except Exception:
         logger.warning("Tutor crisis check failed: treated as a crisis", exc_info=True)  # the error's kind only
         return True

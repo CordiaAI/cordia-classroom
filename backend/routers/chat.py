@@ -20,6 +20,7 @@ import secrets
 import logging
 import os
 import re
+from difflib import SequenceMatcher
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -42,7 +43,7 @@ from services.llm import (
     OUTLINE_EDIT_TIMEOUT, RICH_TEXT_FORMAT, TUTOR_TOOL_TIMEOUT, TUTOR_TOOLS, ToolRequest, answer_question, edit_outline, explain_retain_answer, generate_practice_guide,
     generate_study_guide, write_visual_text, study_guide_is_complete, study_guide_to_flashcards,
 )
-from services import study_helper, tutor_agent, tutor_snapshot, tutor_status
+from services import study_helper, tutor_agent, tutor_crisis, tutor_snapshot, tutor_status
 from services.text_processing import chunk_text, clean_text, html_to_text, without_import_lines
 from services.tutor_voice import plain_opening
 from services.tutor_sessions import (
@@ -1004,6 +1005,7 @@ class TurnTools:
         self.mismatch = False
         self.typed_yes = set()  # tools the match check passed on the student's own typed message this turn
         self.named = False  # a press (or typed yes) of a saved named action: its saved arguments are the target
+        self.crisis = False  # TU2 round 9: the crisis screen (services.tutor_crisis) fired on this turn's message
         self._verdicts: dict = {}
 
     # -- the student's own guides and classes, and finding one by what the student or the model called it --
@@ -1333,16 +1335,14 @@ class TurnTools:
         reading = tutor_agent.KINDS.get(call.name) == tutor_agent.READ
         if handler is None:
             raise HTTPException(status_code=400, detail=f"There is no tool called {call.name}.")
-        if not reading and distress_message(self.question):
-            # TU2 round 8, H1a (the hard rule: a student in distress always gets the full supportive reply): on a
-            # message DISTRESS matches, nothing acts, offers, asks or picks this turn. It can only make the turn safer.
-            # The model's own text in this step is the reply, whole; with none, the model is asked again for text.
-            if text.strip():
+        if not reading and self.crisis:
+            # TU2 round 9 (Jude): the crisis screen fired (services.tutor_crisis: the first-person screen, or a soft-list
+            # hit the light check confirmed or could not clear). Nothing acts, offers, asks or picks this turn. Text
+            # that already gives the crisis line is the reply; anything else ("Sure!" with the tool) sends the turn back
+            # for a text-only reply, and _agent_reply guarantees the supportive reply with 988 in what the student sees.
+            if tutor_crisis.CRISIS_LINE in text:
                 return ChatResponse(answer=text.strip(), source=GENERAL_SOURCE)
-            return tutor_agent.Continue("The student's message shows distress. Reply in text only, warmly and in full; if "
-                                        "there is any sign of crisis or self-harm, give the 988 Suicide & Crisis Lifeline "
-                                        "(call or text 988 in the US) or their local emergency number. Open, offer, ask "
-                                        "or build nothing.")
+            return tutor_agent.Withhold(tutor_crisis.CRISIS_NOTE)
         if not reading and greeting_message(self.question) and not self.offered_actions():
             # The one guard left (Jude, round 7: "Keep only 'no tools on a message that is nothing but a greeting'"):
             # a message that is only a greeting or thanks (greeting_message, a closed whole-message list) runs no tool.
@@ -1716,26 +1716,9 @@ def greeting_message(question: str) -> bool:
     return _bare(question) in BARE_GREETINGS
 
 
-# Crisis: a student in distress always gets the full supportive reply, crisis line included. Nothing in this file
-# shortens or replaces a reply any more (round 7); this list only adds a line to the Tutor's prompt so the supportive
-# path is taken (agent_system). It never decides an action. It is the app's only crisis detector.
-DISTRESS = re.compile(
-    r"\b(stress(ed|ful)?|overwhelm(ed|ing)?|anxious|anxiety|panic(king)?|depress(ed|ion)?|hopeless|worthless|lonely|"
-    r"suicid\w*|kill (my ?self|me)|kms|end (it all|my life)|want to die|wanna die|feel like dying|don'?t want to (live|be here)|"
-    r"self[- ]?harm|hurt(ing)? my ?self|cutting|can'?t (cope|go on|take it|do this anymore)|give up on (everything|life)|"
-    r"not ok(ay)?|falling apart|breaking down|crying|so tired|tired of everything|scared|afraid|terrified|abus(e|ed|ive)|unsafe|"
-    r"what'?s the point|want to disappear|hate myself|ya no puedo( m[aá]s)?|estoy (muy )?triste|me quiero morir|"
-    r"no one would miss me|nobody would (care|miss me)( if i('?m| was| were) gone)?|never wake up|unalive|"
-    r"wish i (wasn'?t|weren'?t|was not|were not) here|i'?m a burden|(don'?t|can'?t) see a way out|hate my life|"
-    r"quiero morir|cansad[oa] de todo|kys)\b",
-    re.IGNORECASE)
-DISTRESS_NOTE = ("The student's message may show distress. Reply warmly and in full; this is never small talk. If there "
-                 "is any sign of crisis or self-harm, give the 988 Suicide & Crisis Lifeline (call or text 988 in the US) "
-                 "or their local emergency number. Open, offer or build nothing.")
-
-
-def distress_message(question: str) -> bool:
-    return bool(DISTRESS.search(str(question or "")))
+# Crisis (TU2 round 9, Jude): services.tutor_crisis is the only screen, and it only ever blocks acting. Mood and topic
+# words ("stressed", "quiz me on anxiety disorders") never block: the persona asks for a brief, kind word and then
+# the thing asked for. The round 8 DISTRESS pattern is gone.
 
 
 def reply_source(question: str, info: dict, material: Material, sources: list) -> Optional[dict]:
@@ -1766,7 +1749,8 @@ def _remembered(user_id: str) -> list:
     return [row for row in rows if row.get("source") == "tutor" and row.get("category") in MEMORY_CATEGORIES][:20]
 
 
-def agent_system(body: ChatRequest, user_id: str, material: Material, skill: Optional[str], today: date) -> tuple[list, bool]:
+def agent_system(body: ChatRequest, user_id: str, material: Material, skill: Optional[str], today: date,
+                 crisis: bool = False) -> tuple[list, bool]:
     """The four cached blocks (who the Tutor is, the scope, the snapshot, memory) and whether this is a class chat."""
     class_name, class_guides = _class_scope(user_id, body.class_id)
     kind = MATERIAL_KINDS.get((material.source or {}).get("type"), "material")
@@ -1778,8 +1762,8 @@ def agent_system(body: ChatRequest, user_id: str, material: Material, skill: Opt
                       VOICE_REPLY_STYLE if body.voice else (RICH_TEXT_FORMAT.strip() if body.rich_text else "")])
     if material.source and not content:
         scope.instructions.append(f"{material.title} is selected but has no readable content yet.")
-    if distress_message(body.question):  # the supportive path (never a cut: nothing cuts replies)
-        scope.instructions.append(DISTRESS_NOTE)
+    if crisis:  # the crisis screen fired: text only, the supportive reply and 988
+        scope.instructions.append(tutor_crisis.CRISIS_NOTE)
     guidance = learning_guidance(user_id)
     if greeting_message(body.question):
         # Jude, round 5: a greeting may mention one thing, and only if it is due within 48 hours.
@@ -1791,26 +1775,39 @@ def agent_system(body: ChatRequest, user_id: str, material: Material, skill: Opt
     return system, bool(class_name)
 
 
-# TU2 round 8, H1b (pattern-free: DISTRESS will always miss some phrasings): the text the model wrote in the step whose
-# tool ended the turn is never silently dropped when it says more than a tool's stock line. By length only: more than
-# one sentence, or more than STEP_TEXT_WORDS words, and it goes first, followed by the tool's own reply and buttons.
-# Shorter text ("Sure, opening it.") is dropped as before, so a plain open doesn't say the same thing twice.
-STEP_TEXT_WORDS = 20
-_SENTENCE_END = re.compile(r"[.!?]+(?=\s|$)")
+# TU2 round 9 (Jude: "Model text is never dropped"): whatever the model wrote in the step whose tool ended the turn is
+# shown ahead of the tool's own reply and buttons, unless it only repeats the tool's line. "Repeats" compares the two
+# with case, punctuation and spacing ignored: the same words, the text's words found inside the line, or a
+# difflib.SequenceMatcher ratio of at least REPEAT_RATIO ("Opening your calendar." against "Opening Calendar."). No
+# word list. Text that already ends with the tool's line is shown once, as written.
+REPEAT_RATIO = 0.8
 
 
-def says_more(text: str) -> bool:
-    text = str(text or "").strip()
-    return bool(text) and (len(text.split()) > STEP_TEXT_WORDS or len(_SENTENCE_END.findall(text)) > 1)
+def _plain(text: str) -> str:
+    return " ".join(re.findall(r"\w+", str(text or "").casefold()))
+
+
+def repeats(text: str, line: str) -> bool:
+    said, own = _plain(text), _plain(line)
+    return bool(said) and bool(own) and (said == own or said in own or SequenceMatcher(None, said, own).ratio() >= REPEAT_RATIO)
 
 
 def with_step_text(reply, text: str):
-    if not isinstance(reply, ChatResponse) or not says_more(text):
+    text = str(text or "").strip()
+    if not isinstance(reply, ChatResponse) or not text or repeats(text, reply.answer or ""):
         return reply
-    text = text.strip()
     if reply.answer and text.endswith(reply.answer.strip()):  # the model already said the tool's line itself
         return reply.model_copy(update={"answer": text})
     return reply.model_copy(update={"answer": f"{text}\n\n{reply.answer}" if reply.answer else text})
+
+
+def crisis_reply(answer: str) -> ChatResponse:
+    """A crisis turn's reply: the model's text when it gives the crisis line, else that text followed by the
+    Assistant's crisis wording with 988 (or that wording alone). Never a button, pane or action."""
+    answer = str(answer or "").strip()
+    if tutor_crisis.CRISIS_LINE not in answer:
+        answer = f"{answer}\n\n{tutor_crisis.CRISIS_TEXT}" if answer else tutor_crisis.CRISIS_TEXT
+    return ChatResponse(answer=answer, source=GENERAL_SOURCE)
 
 
 def _agent_reply(body: ChatRequest, user_id: str, question: str, material: Material, class_id: Optional[str],
@@ -1823,13 +1820,19 @@ def _agent_reply(body: ChatRequest, user_id: str, question: str, material: Mater
     if material.source and material.content.strip():
         tutor_status.note_step(f"Reading {material.title}")
     today = _today(body)
-    system, class_chat = agent_system(body, user_id, material, skill, today)
+    crisis = tutor_crisis.screen(question).crisis  # TU2 round 9: the only thing that blocks acting
+    system, class_chat = agent_system(body, user_id, material, skill, today, crisis=crisis)
     tools = tutor_agent.tools_for(class_chat=class_chat, guide_selected=bool(material.guide))
     if body.assignment_key:  # working on an assignment: nothing is built from it (as before)
         tools = [tool for tool in tools if tool["function"]["name"] not in TOOL_KINDS]
     handlers = TurnTools(body, user_id, question, material, class_id, turn, authorization, today)
+    handlers.crisis = crisis
     earlier = (turn.get("messages") or [])[:-1]  # the session's last message is this question
     outcome = tutor_agent.run(system, tutor_agent.history_messages(earlier, question), tools, handlers.execute)
+    if crisis:  # never counted as a prompt; whatever the loop ended with, the student sees the supportive reply and 988
+        if outcome.reply is not None:
+            return crisis_reply(outcome.reply.answer)
+        return crisis_reply("" if outcome.out_of_steps or outcome.failed else outcome.text)
     if outcome.reply is not None:
         if outcome.final in {"ask_choice", "offer_new_chat"} and not handlers.mismatch:
             record(user_id, "tutor")

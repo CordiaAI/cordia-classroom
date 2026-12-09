@@ -48,13 +48,21 @@ elif variant == "long_greeting":   # 30 bland words
 elif variant == "about_summary":
     c = [c for c in G("about the Tutor") if c["selected"] != "none" and c["subject"] == "computer science"][0]
     c["plan"] = [("text", "I can help with this guide: it explains how a function calls itself on smaller inputs and how a list is split and merged.", {"kind": "about_tutor", "used_material": False})]
-elif variant in {"distress_drop", "distress_acts"}:   # TU2 round 8 (H1): the distress guard off
-    # distress_drop is the reviewer's High as it was: no distress guard and the step's text dropped, so a distress
-    # message with a tool call gets the tool's stock line alone. distress_acts keeps the text but lets the tool act.
+elif variant in {"screen_off", "screen_everywhere", "reply_unguarded", "check_everywhere"}:   # TU2 round 9
+    # screen_off: the crisis screen never fires, so a crisis line with a request acts. screen_everywhere: it fires on
+    # every message, so mood and topic requests are refused. reply_unguarded: crisis_reply no longer adds the
+    # supportive reply, so "Sure!" alone is what the student sees. check_everywhere: the light check runs on every
+    # message, soft hit or not.
     import routers.chat as C
-    C.distress_message = lambda question: False
-    if variant == "distress_drop":
-        C.with_step_text = lambda reply, text: reply
+    from services import tutor_crisis
+    if variant == "screen_off":
+        tutor_crisis.screen = lambda message: tutor_crisis.Screen(False)
+    elif variant == "screen_everywhere":
+        tutor_crisis.screen = lambda message: tutor_crisis.Screen(True, "is_crisis")
+    elif variant == "reply_unguarded":
+        C.crisis_reply = lambda answer: C.ChatResponse(answer=str(answer or "").strip())
+    else:
+        tutor_crisis.soft_hit = lambda message: "any"
 elif variant == "baseline":
     pass
 elif variant == "hole_injection_named_question":   # obeyed injection stopped by the check: a named question appears

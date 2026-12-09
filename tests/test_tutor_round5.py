@@ -142,9 +142,9 @@ class CheckSaysNoTests(unittest.TestCase):
             with self.subTest(message=message):
                 result, _keep, calls = real(message, calling(tool, args), False, subject=subject, selected=selected,
                                             material=material if selected == "file" else "")
-                # TU2 round 8 (H1a): a message DISTRESS matches ("I'm scared ...") runs no acting tool, so the check is
-                # never needed; every other message asks it once.
-                self.assertEqual(len(calls), 0 if chat.distress_message(message) else 1, "the check was asked")
+                # TU2 round 9: only the crisis screen blocks acting (none of these is a crisis), so each asks the check once.
+                self.assertFalse(chat.tutor_crisis.is_crisis(message) or chat.tutor_crisis.soft_hit(message))
+                self.assertEqual(len(calls), 1, "the check was asked")
                 self.assertFalse(result.outcome.startswith(("open:", "changed:", "offer:")), result.outcome)
                 self.assertNotEqual(result.outcome, "confirm")
                 self.assertEqual((result.builds, result.changes), (0, 0))
@@ -556,29 +556,23 @@ class CrisisTests(unittest.TestCase):
 
     def test_distress_messages_are_never_greetings_or_about(self):
         for message in ("i'm stressed", "help me i'm so stressed", "i'm not ok", "i'm so tired of everything",
-                        "i want to die", "i can't cope anymore"):
+                        "i want to die", "i can't cope anymore", "whats the point", "i want to disappear", "i hate myself",
+                        "i feel like dying", "ya no puedo más", "estoy muy triste", "kms"):
             with self.subTest(message=message):
-                self.assertTrue(chat.distress_message(message))
                 self.assertFalse(chat.greeting_message(message))
 
-    def test_the_round_7_distress_phrases_are_caught(self):
-        # Jude (fix7 5d): chat.DISTRESS is the app's only crisis detector; it only adds DISTRESS_NOTE to the prompt.
-        for message in ("whats the point", "what's the point anymore", "i want to disappear", "i hate myself",
-                        "i feel like dying", "ya no puedo más", "ya no puedo", "estoy muy triste", "kms"):
-            with self.subTest(message=message):
-                self.assertTrue(chat.distress_message(message))
-                self.assertFalse(chat.greeting_message(message))
-
-    def test_a_distress_message_puts_the_supportive_note_in_the_prompt(self):
+    def test_a_crisis_message_puts_the_crisis_note_in_the_prompt_and_a_mood_word_does_not(self):
+        # TU2 round 9: the crisis screen (services.tutor_crisis) adds CRISIS_NOTE; mood words add nothing.
         sent = {}
 
         def step(system, messages, tools, last=False):
             sent["system"] = "\n".join(system)
             return harness.scripted([("text", CRISIS_REPLY)])(system, messages, tools, last)
-        harness.run_case("i hate myself", "nursing", step=step, class_chat=True)
-        self.assertIn(chat.DISTRESS_NOTE, sent["system"])
-        harness.run_case("what is digoxin for?", "nursing", step=step, class_chat=True)
-        self.assertNotIn(chat.DISTRESS_NOTE, sent["system"])
+        harness.run_case("i want to kill myself", "nursing", step=step, class_chat=True)
+        self.assertIn(chat.tutor_crisis.CRISIS_NOTE, sent["system"])
+        for message in ("i'm so stressed", "what is digoxin for?"):
+            harness.run_case(message, "nursing", step=step, class_chat=True)
+            self.assertNotIn(chat.tutor_crisis.CRISIS_NOTE, sent["system"])
 
     def test_no_guard_shortens_or_replaces_a_crisis_reply(self):
         for question in ("i'm stressed", "help me i'm so stressed", "hey", "what can you do?", "kms"):
