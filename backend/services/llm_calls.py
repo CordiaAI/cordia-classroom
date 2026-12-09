@@ -66,8 +66,9 @@ def chat(client, feature: str, *, model: Optional[str] = None, max_tokens: Optio
     tutor_tool_<name>, so usage_events tells a tool decision apart from an answer."""
     model = model or models.model_for(feature)
     limit = max_tokens or models.FEATURES[feature].max_tokens
+    thinking = kwargs.pop("thinking", None)  # Claude only (e.g. {"type": "disabled"}); other providers never get it
     if models.ANTHROPIC:
-        response = _claude(client, feature, model, limit, tools=tools, **kwargs)
+        response = _claude(client, feature, model, limit, tools=tools, thinking=thinking, **kwargs)
     else:
         extra = _reasoning_options(model)
         if extra:
@@ -354,16 +355,22 @@ def agent_call(client, feature: str, *, system: list, messages: list, tools: lis
 
 
 def _claude(client, feature: str, model: str, limit: int, *, messages: list, response_format=None,
-            temperature=None, extra_body=None, timeout=None, tools=None, **_ignored):
+            temperature=None, extra_body=None, timeout=None, tools=None, thinking=None, **_ignored):
     role = models.FEATURES[feature].role if feature in models.FEATURES else models.LIGHT
     json_mode = (response_format or {}).get("type") == "json_object"
     system, turns = claude_request(messages, json_mode)
+    output_config = {"effort": models.CLAUDE_EFFORT.get(role, "medium")}
+    # OpenAI's response_format {"type": "json_schema", "json_schema": {"schema": ...}} becomes Claude's structured output,
+    # output_config.format {"type": "json_schema", "schema": ...}: the reply is then exactly one object of that schema.
+    if (response_format or {}).get("type") == "json_schema":
+        output_config["format"] = {"type": "json_schema", "schema": response_format["json_schema"]["schema"]}
     # Streamed, so long guides never hit the request timeout; get_final_message() collects it.
     # No server-side `fallbacks`: its targets are Opus models only, which Classroom never uses.
     with client.beta.messages.stream(
         model=model,
         max_tokens=limit + CLAUDE_HEADROOM.get(role, 4000),
-        output_config={"effort": models.CLAUDE_EFFORT.get(role, "medium")},
+        output_config=output_config,
+        **({"thinking": thinking} if thinking else {}),
         # As text blocks: the API answered a plain-string system prompt with
         # "system: Input should be a valid array". With no system prompt, none is sent.
         **({"system": [{"type": "text", "text": system}]} if system else {}),
@@ -384,7 +391,8 @@ def _claude(client, feature: str, model: str, limit: int, *, messages: list, res
         text, calls = "", []
     usage = message.usage
     response = SimpleNamespace(
-        choices=[SimpleNamespace(message=SimpleNamespace(content=text, tool_calls=calls or None), finish_reason=finish)],
+        choices=[SimpleNamespace(message=SimpleNamespace(content=text, tool_calls=calls or None), finish_reason=finish,
+                                 stop_reason=message.stop_reason)],
         usage=SimpleNamespace(
             prompt_tokens=(usage.input_tokens or 0) + (getattr(usage, "cache_read_input_tokens", 0) or 0),
             completion_tokens=usage.output_tokens or 0,

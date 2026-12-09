@@ -79,6 +79,16 @@ async def claude_error(request: Request, error: anthropic.APIError):
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, exc: RequestValidationError):
+    # Hotfix C1: a Tutor message that is only too long is still screened for a crisis (services.tutor_crisis), so it
+    # gets the supportive reply instead of a 422. Every other validation error falls through to the 422 below.
+    if request.method == "POST" and request.url.path == "/chat":
+        reply = chat.crisis_reply_to_oversized(request, exc)
+        if reply is not None:
+            return reply
+    elif request.method == "POST" and request.url.path == "/tutor/status":
+        lines = tutor.status_for_oversized(request, exc)
+        if lines is not None:
+            return JSONResponse(content=lines)
     # Never echo submitted values back: a Canvas token could be among them.
     errors = [{"loc": list(e.get("loc", ())), "msg": e.get("msg", ""), "type": e.get("type", "")} for e in exc.errors()]
     return JSONResponse(status_code=422, content={"detail": errors})

@@ -7,6 +7,11 @@ Layer 2, only when layer 1 did not fire: Jude's soft-signal list. A hit never bl
 call (tutor_crisis_check) that answers {"first_person_crisis": true|false} about the student's message, passed as data.
 true -> crisis. Any error, timeout, refusal or answer that isn't exactly that shape -> crisis (fail safe).
 A message that misses the soft list makes no model call at all.
+
+Hotfix C1 (Jude 2026-12-09, merged from main): every POST /chat first checks the typed message with layer 1 (screens(),
+crash-safe) before anything else; a hit runs no skill, tool, build, edit, browser command or model call, and the reply is
+CRISIS_TEXT with one counts-only usage_events row (EVENT). The helpers for that (screens, screens_long, only_question_too_long,
+log_crisis_reply) are main's, unchanged.
 """
 from __future__ import annotations
 
@@ -32,6 +37,16 @@ CRISIS_TEXT = ("I'm really glad you told me, and I'm sorry you're hurting. I'm n
                "can. Please call or text 988 (Suicide & Crisis Lifeline) now, or call 911 if you're in danger. I'm here "
                "if you want to keep talking.")
 CRISIS_LINE = "988"
+
+# The counts-only event: one usage_events row per crisis turn. No message text, no tokens, no cost.
+EVENT = "tutor_crisis_reply"
+NO_MODEL = "none"
+
+# A question over the schema's 2,000 characters is rejected (422) before any handler runs, so the validation-error
+# handler screens it here. is_crisis is quadratic (about 12 s on 100,000 characters, under 10 ms on 2,000), so only
+# the first and last SCREEN_WINDOW characters are screened: 5,000 each is about 0.1 s at worst, and a long message
+# usually names what is wrong at the start or ends on it.
+SCREEN_WINDOW = 5_000
 
 CRISIS_NOTE = ("The student's message may be a crisis. Do not open, offer, build or ask anything with a tool. Reply in "
                "text only, warmly and in full, and give the 988 Suicide & Crisis Lifeline (call or text 988 in the US) "
@@ -119,3 +134,41 @@ def screen(message: str) -> Screen:
         return Screen(False)
     crisis = crisis_check(message)
     return Screen(crisis, "soft+check" if crisis else "", phrase, True)
+
+
+def screens(text) -> bool:
+    """is_crisis that never raises: if the screen itself fails, log the error's type only (never its message, which
+    could carry the student's text) and answer False, so the message is routed as it was before the hotfix."""
+    try:
+        return bool(is_crisis(text))
+    except Exception as error:
+        logger.warning("Tutor crisis screen failed (%s); routing normally", type(error).__name__)
+        return False
+
+
+def screens_long(text) -> bool:
+    """screens() for a message over the schema's length: its first and last SCREEN_WINDOW characters."""
+    if not isinstance(text, str):
+        return False
+    return screens(text[:SCREEN_WINDOW]) or (len(text) > SCREEN_WINDOW and screens(text[-SCREEN_WINDOW:]))
+
+
+def only_question_too_long(exc) -> bool:
+    """True when a RequestValidationError's ONLY problem is the length of the body's `question` (a string); every
+    other validation error is left to the usual 422."""
+    errors = exc.errors()
+    body = getattr(exc, "body", None)
+    return bool(errors) and isinstance(body, dict) and isinstance(body.get("question"), str) and all(
+        tuple(e.get("loc", ())) == ("body", "question") and e.get("type") == "string_too_long" for e in errors)
+
+
+def log_crisis_reply(user_id: str) -> None:
+    """One usage_events row for a crisis turn: the event name, the user id and (the table's default) the time. Never
+    raises (services.llm_calls._insert_usage logs a failed insert and carries on)."""
+    from services.llm_calls import _insert_usage
+    _insert_usage({"user_id": user_id, "feature": EVENT, "model": NO_MODEL,
+                   "prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0})
+
+
+__all__ = ["CRISIS_LINE", "CRISIS_TEXT", "EVENT", "Screen", "crisis_check", "is_crisis", "log_crisis_reply",
+           "only_question_too_long", "screen", "screens", "screens_long", "soft_hit"]
