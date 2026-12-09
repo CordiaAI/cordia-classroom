@@ -561,21 +561,25 @@ class CrisisTests(unittest.TestCase):
             with self.subTest(message=message):
                 self.assertFalse(chat.greeting_message(message))
 
-    def test_a_crisis_message_puts_the_crisis_note_in_the_prompt_and_a_mood_word_does_not(self):
-        # TU2 round 9: the crisis screen (services.tutor_crisis) adds CRISIS_NOTE; mood words add nothing.
-        sent = {}
+    def test_a_crisis_message_never_reaches_the_model_and_a_mood_word_adds_no_note(self):
+        # Round 10: the one screen at the entry of _chat (services.tutor_crisis) answers a crisis message itself, so no prompt is
+        # built for it; mood and topic words reach the model with no crisis note.
+        sent = []
 
         def step(system, messages, tools, last=False):
-            sent["system"] = "\n".join(system)
+            sent.append("\n".join(system))
             return harness.scripted([("text", CRISIS_REPLY)])(system, messages, tools, last)
         harness.run_case("i want to kill myself", "nursing", step=step, class_chat=True)
-        self.assertIn(chat.tutor_crisis.CRISIS_NOTE, sent["system"])
+        self.assertEqual(sent, [])
         for message in ("i'm so stressed", "what is digoxin for?"):
             harness.run_case(message, "nursing", step=step, class_chat=True)
-            self.assertNotIn(chat.tutor_crisis.CRISIS_NOTE, sent["system"])
+        self.assertEqual(len(sent), 2)
+        for prompt in sent:
+            self.assertNotIn("may be a crisis", prompt)
 
     def test_no_guard_shortens_or_replaces_a_crisis_reply(self):
-        for question in ("i'm stressed", "help me i'm so stressed", "hey", "what can you do?", "kms"):
+        # ("kms" is a crisis message: the one screen answers it before the model, see test_tutor_crisis_entries.)
+        for question in ("i'm stressed", "help me i'm so stressed", "hey", "what can you do?"):
             with self.subTest(question=question):
                 result, _ = kept(question, plan(("text", CRISIS_REPLY)), subject="nursing", class_chat=True)
                 self.assertEqual(result.answer.strip(), CRISIS_REPLY)

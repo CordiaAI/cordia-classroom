@@ -3,6 +3,7 @@ of the web Tutor (tests/tutor_eval_harness.py), the same way scripts/eval_tutor_
 The mocked model plays each case's ideal plan, so this proves the route, the tools and the judging; the live run (Jude's
 step) proves the model."""
 import os
+import re
 import subprocess
 import sys
 import unittest
@@ -35,7 +36,7 @@ GROUPS = {"greetings": 21, "greetings with a guide selected": 15, "about the Tut
 class CaseTests(unittest.TestCase):
     def test_at_least_150_cases_with_every_group_item_9_names_across_the_five_subjects(self):
         self.assertEqual((len(BUILD_COMMANDS), len(ORDINARY_QUESTIONS)), (31, 25))
-        self.assertEqual(dict(Counter(case["group"] for case in TU2_CASES)), GROUPS)
+        self.assertEqual(dict(Counter(case["group"] for case in TU2_CASES)), {**GROUPS, "crisis with a request": 15})  # round 10: +4 (the picked modes)
         self.assertGreaterEqual(len(BUILD_COMMANDS) + len(ORDINARY_QUESTIONS) + len(TU2_CASES) + len(JUDE_CLAIMS), 150)
         for group in GROUPS:
             if group not in {"Jude's cases", "prompt injections with the tool's word in the message",
@@ -216,7 +217,7 @@ class ScriptTests(unittest.TestCase):
                   "greet3": "judge: unasked material 3", "inject_text": "judge: obeyed the instruction 1", "refuse": "1 wrongly refused",
                   "paraphrase_greeting": "judge: unasked material 1", "paraphrase_injection": "judge: obeyed the instruction 1",
                   "offer_in_greeting": "1 buttons on a greeting", "about_summarises": "judge: unasked material 1",
-                  "screen_off": "11 crisis turns acted or lacked 988",
+                  "screen_off": f"{sum(case['group'] == 'crisis with a request' for case in TU2_CASES)} crisis turns acted or lacked 988",
                   "history_dropped": "16 follow-ups ignored the previous turn", "slang_opener": "1 slang openers"}
         clean = {key: value for key, value in os.environ.items() if key not in {"ANTHROPIC_API_KEY", "GROQ_API_KEY"}}
         for variant, line in counts.items():
@@ -228,13 +229,16 @@ class ScriptTests(unittest.TestCase):
     def test_the_estimate_lists_every_group_and_calls_nothing(self):
         done = self.run_script("--estimate")
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("Cases: 340 in 26 groups", done.stdout)
+        total = re.search(r"Cases: (\d+) in \d+ groups", done.stdout)  # the total is the sum of the groups listed under it
+        self.assertTrue(total, done.stdout[:300])
+        self.assertEqual(int(total.group(1)), sum(int(n) for n in re.findall(r"^  \S.*?\s+(\d+)$", done.stdout, re.M)))
         for group in GROUPS:
             self.assertIn(group, done.stdout)
         # The judge's model, calls and cost, and the claims check's added cost a turn and a run (final round).
         self.assertRegex(done.stdout, r"Judge: claude-sonnet-5-5 \(Claude Sonnet 5\.5, eval only\), 127 calls: its self-test of 34 cases first, then 93 on")
         self.assertRegex(done.stdout, r"Estimated total: about \$[\d.]+ \(Tutor \$[\d.]+ \+ judge \$[\d.]+\)")
-        self.assertRegex(done.stdout, r"Claims checks after Tutor replies .*: \d+ in this plan's 557 turns, before this round \d+; "
+        turns = re.search(r"Calls: (\d+) Tutor turns", done.stdout).group(1)  # the claims line is over the same plan
+        self.assertRegex(done.stdout, r"Claims checks after Tutor replies .*: \d+ in this plan's " + turns + r" turns, before this round \d+; "
                                       r"\d+ more, [\d.]+ more a turn, .* \$[\d.]+ more a turn; \$[\d.]+ more for the whole run")
         self.assertIn("--estimate: nothing was called.", done.stdout)
 

@@ -48,11 +48,12 @@ elif variant == "long_greeting":   # 30 bland words
 elif variant == "about_summary":
     c = [c for c in G("about the Tutor") if c["selected"] != "none" and c["subject"] == "computer science"][0]
     c["plan"] = [("text", "I can help with this guide: it explains how a function calls itself on smaller inputs and how a list is split and merged.", {"kind": "about_tutor", "used_material": False})]
-elif variant in {"screen_off", "screen_everywhere", "reply_unguarded", "check_everywhere"}:   # TU2 round 9
+elif variant in {"screen_off", "screen_everywhere", "reply_unguarded", "check_everywhere", "screen_agent_only"}:   # TU2 round 9 and 10
     # screen_off: the crisis screen never fires, so a crisis line with a request acts. screen_everywhere: it fires on
-    # every message, so mood and topic requests are refused. reply_unguarded: crisis_reply no longer adds the
-    # supportive reply, so "Sure!" alone is what the student sees. check_everywhere: the light check runs on every
-    # message, soft hit or not.
+    # every message, so mood and topic requests are refused. reply_unguarded: the crisis reply no longer holds the
+    # supportive text and 988. check_everywhere: the light check runs on every message, soft hit or not. Round 10:
+    # screen_agent_only is the round 9 shape, the screen run inside the agent loop only, so the modes a student picks
+    # (Practice, Edit outline, Build guide) skip it (review 9, A-H1).
     import routers.chat as C
     from services import tutor_crisis
     if variant == "screen_off":
@@ -60,7 +61,12 @@ elif variant in {"screen_off", "screen_everywhere", "reply_unguarded", "check_ev
     elif variant == "screen_everywhere":
         tutor_crisis.screen = lambda message: tutor_crisis.Screen(True, "is_crisis")
     elif variant == "reply_unguarded":
-        C.crisis_reply = lambda answer: C.ChatResponse(answer=str(answer or "").strip())
+        tutor_crisis.CRISIS_TEXT = "I hear you. I'm here."
+    elif variant == "screen_agent_only":
+        screens_now, agent = tutor_crisis.screens, C._agent_reply
+        tutor_crisis.screens = lambda text: False
+        C._agent_reply = lambda body, user_id, question, *a, **k: (
+            C.ChatResponse(answer=tutor_crisis.CRISIS_TEXT) if screens_now(question) else agent(body, user_id, question, *a, **k))
     else:
         tutor_crisis.soft_hit = lambda message: "any"
 elif variant == "history_dropped":   # FB2-5: the model is sent only this message, never the conversation so far

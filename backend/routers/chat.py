@@ -1008,7 +1008,6 @@ class TurnTools:
         self.mismatch = False
         self.typed_yes = set()  # tools the match check passed on the student's own typed message this turn
         self.named = False  # a press (or typed yes) of a saved named action: its saved arguments are the target
-        self.crisis = False  # TU2 round 9: the crisis screen (services.tutor_crisis) fired on this turn's message
         self._verdicts: dict = {}
 
     # -- the student's own guides and classes, and finding one by what the student or the model called it --
@@ -1338,14 +1337,6 @@ class TurnTools:
         reading = tutor_agent.KINDS.get(call.name) == tutor_agent.READ
         if handler is None:
             raise HTTPException(status_code=400, detail=f"There is no tool called {call.name}.")
-        if not reading and self.crisis:
-            # TU2 round 9 (Jude): the crisis screen fired (services.tutor_crisis: the first-person screen, or a soft-list
-            # hit the light check confirmed or could not clear). Nothing acts, offers, asks or picks this turn. Text
-            # that already gives the crisis line is the reply; anything else ("Sure!" with the tool) sends the turn back
-            # for a text-only reply, and _agent_reply guarantees the supportive reply with 988 in what the student sees.
-            if tutor_crisis.CRISIS_LINE in text:
-                return ChatResponse(answer=text.strip(), source=GENERAL_SOURCE)
-            return tutor_agent.Withhold(tutor_crisis.CRISIS_NOTE)
         if not reading and greeting_message(self.question) and not self.offered_actions():
             # The one guard left (Jude, round 7: "Keep only 'no tools on a message that is nothing but a greeting'"):
             # a message that is only a greeting or thanks (greeting_message, a closed whole-message list) runs no tool.
@@ -1719,9 +1710,9 @@ def greeting_message(question: str) -> bool:
     return _bare(question) in BARE_GREETINGS
 
 
-# Crisis (TU2 round 9, Jude): services.tutor_crisis is the only screen, and it only ever blocks acting. Mood and topic
-# words ("stressed", "quiz me on anxiety disorders") never block: the persona asks for a brief, kind word and then
-# the thing asked for. The round 8 DISTRESS pattern is gone.
+# Crisis (TU2 round 9 and 10, Jude): services.tutor_crisis is the only screen, it runs ONCE at the top of _chat before any
+# routing, and it only ever blocks acting. Mood and topic words ("stressed", "quiz me on anxiety disorders") never block:
+# the persona asks for a brief, kind word and then the thing asked for. The round 8 DISTRESS pattern is gone.
 
 
 def reply_source(question: str, info: dict, material: Material, sources: list) -> Optional[dict]:
@@ -1752,8 +1743,7 @@ def _remembered(user_id: str) -> list:
     return [row for row in rows if row.get("source") == "tutor" and row.get("category") in MEMORY_CATEGORIES][:20]
 
 
-def agent_system(body: ChatRequest, user_id: str, material: Material, skill: Optional[str], today: date,
-                 crisis: bool = False) -> tuple[list, bool]:
+def agent_system(body: ChatRequest, user_id: str, material: Material, skill: Optional[str], today: date) -> tuple[list, bool]:
     """The four cached blocks (who the Tutor is, the scope, the snapshot, memory) and whether this is a class chat."""
     class_name, class_guides = _class_scope(user_id, body.class_id)
     kind = MATERIAL_KINDS.get((material.source or {}).get("type"), "material")
@@ -1765,8 +1755,6 @@ def agent_system(body: ChatRequest, user_id: str, material: Material, skill: Opt
                       VOICE_REPLY_STYLE if body.voice else (RICH_TEXT_FORMAT.strip() if body.rich_text else "")])
     if material.source and not content:
         scope.instructions.append(f"{material.title} is selected but has no readable content yet.")
-    if crisis:  # the crisis screen fired: text only, the supportive reply and 988
-        scope.instructions.append(tutor_crisis.CRISIS_NOTE)
     guidance = learning_guidance(user_id)
     if greeting_message(body.question):
         # Jude, round 5: a greeting may mention one thing, and only if it is due within 48 hours.
@@ -1804,15 +1792,6 @@ def with_step_text(reply, text: str):
     return reply.model_copy(update={"answer": f"{text}\n\n{reply.answer}" if reply.answer else text})
 
 
-def crisis_reply(answer: str) -> ChatResponse:
-    """A crisis turn's reply: the model's text when it gives the crisis line, else that text followed by the
-    Assistant's crisis wording with 988 (or that wording alone). Never a button, pane or action."""
-    answer = str(answer or "").strip()
-    if tutor_crisis.CRISIS_LINE not in answer:
-        answer = f"{answer}\n\n{tutor_crisis.CRISIS_TEXT}" if answer else tutor_crisis.CRISIS_TEXT
-    return ChatResponse(answer=answer, source=GENERAL_SOURCE)
-
-
 def _agent_reply(body: ChatRequest, user_id: str, question: str, material: Material, class_id: Optional[str],
                  skill: Optional[str], turn: dict, authorization: str) -> ChatResponse:
     """One turn of the web app's Tutor: the agent loop (services/tutor_agent) with this turn's tools. Counted as a
@@ -1823,19 +1802,13 @@ def _agent_reply(body: ChatRequest, user_id: str, question: str, material: Mater
     if material.source and material.content.strip():
         tutor_status.note_step(f"Reading {material.title}")
     today = _today(body)
-    crisis = tutor_crisis.screen(question).crisis  # TU2 round 9: the only thing that blocks acting
-    system, class_chat = agent_system(body, user_id, material, skill, today, crisis=crisis)
+    system, class_chat = agent_system(body, user_id, material, skill, today)
     tools = tutor_agent.tools_for(class_chat=class_chat, guide_selected=bool(material.guide))
     if body.assignment_key:  # working on an assignment: nothing is built from it (as before)
         tools = [tool for tool in tools if tool["function"]["name"] not in TOOL_KINDS]
     handlers = TurnTools(body, user_id, question, material, class_id, turn, authorization, today)
-    handlers.crisis = crisis
     earlier = (turn.get("messages") or [])[:-1]  # the session's last message is this question
     outcome = tutor_agent.run(system, tutor_agent.history_messages(earlier, question), tools, handlers.execute)
-    if crisis:  # never counted as a prompt; whatever the loop ended with, the student sees the supportive reply and 988
-        if outcome.reply is not None:
-            return crisis_reply(outcome.reply.answer)
-        return crisis_reply("" if outcome.out_of_steps or outcome.failed else outcome.text)
     if outcome.reply is not None:
         if outcome.final in {"ask_choice", "offer_new_chat"} and not handlers.mismatch:
             record(user_id, "tutor")
@@ -2004,8 +1977,11 @@ def crisis_reply_to_oversized(request: Request, exc: RequestValidationError):
 
 
 def _chat(body: ChatRequest, user_id: str, authorization: str) -> ChatResponse:
-    # Hotfix C1 (Jude 2026-12-09): the crisis screen comes before anything else, on every request (web app, extension
-    # side panel, a press). services.tutor_crisis.is_crisis is Classroom's title crisis screen, imported unchanged.
+    # The ONE crisis screen (hotfix C1 and TU2 round 10, Jude): before anything else, on every request (web app, extension
+    # side panel, a press, every skill and mode). Layer 1 is Classroom's title crisis screen, is_crisis, imported unchanged;
+    # layer 2 is the soft list and its one light check. Nothing below screens again: a fired turn never gets past this line
+    # (nothing acts, nothing is queued or offered, a pressed button's action does not run), so a route added below is
+    # screened by being below it. tests/test_tutor_crisis_entries.py fails if that stops being so.
     if tutor_crisis.screens(body.question):
         return _crisis_turn(body, user_id)
     if body.guide_id and body.note_id:

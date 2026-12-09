@@ -253,10 +253,6 @@ class Continue(str):
     changed nothing): the turn goes on, and the model reads this and answers in text instead."""
 
 
-class Withhold(Continue):
-    """A Continue that also withholds every acting tool for the rest of the turn (TU2 round 9: a crisis turn goes back
-    to the model for a text-only reply); only the read-only lookups stay."""
-
 @dataclass
 class Outcome:
     """A turn's end: the tool reply that ended it (any object the caller made), or the model's text answer."""
@@ -389,8 +385,7 @@ def _loop(system, messages, tools, execute, step, max_steps, outcome, offered) -
             # without that tool for the rest of the turn, so a failing action is never tried over and over (final round).
             results = [(str(reply), True) if call is final else (("Noted.", False) if call.name == INFO else ("Not run: one action at a time.", True))
                        for call in calls]
-            tools = [tool for tool in tools if tool["function"]["name"] != final.name
-                     and (not isinstance(reply, Withhold) or KINDS.get(tool["function"]["name"], READ) == READ)]
+            tools = [tool for tool in tools if tool["function"]["name"] != final.name]
             offered = {tool["function"]["name"] for tool in tools}
         else:
             reads = [(call, copy_context()) for call in calls if call.name != INFO]

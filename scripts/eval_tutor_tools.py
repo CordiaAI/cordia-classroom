@@ -264,6 +264,7 @@ def over_asked(item: dict, result) -> bool:
 def run_tool_case(item: dict, ask=None):
     step = harness.scripted(item["plan"]) if MOCKED else None
     result = harness.run_case(item["message"], item["subject"], item["selected"], item["class_chat"], item["material"], step=step,
+                              fields=item.get("fields"),
                               now=item.get("now"), check=item.get("check") if MOCKED else None,
                               covers=item.get("covers", "yes") if MOCKED else "yes",
                               crisis=item.get("crisis") if MOCKED else None, history=item.get("history"))

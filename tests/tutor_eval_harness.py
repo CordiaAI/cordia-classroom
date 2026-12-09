@@ -176,6 +176,10 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
     turn = {"id": "eval-session", "run_id": "run", "active_skill": "explain", "conversation_version": 1,
             "messages": [*(history or []), {"role": "user", "text": message}]}
     used = {"steps": 0, "in": 0, "out": 0, "tools": []}
+
+    def claim(**kwargs):  # a mode the student picked (fields["skill"]) is the turn's skill, as the real claim sets it; else "explain"
+        turn["active_skill"] = kwargs.get("requested_skill") or "explain"
+        return turn
     changes = {"visual": MagicMock(return_value={"title": "A visual", "text": "Step one: a line.\nStep two: a line."}),
                "outline": MagicMock(return_value={"notes": "## Outline\n- edited", "summary": "Edited."}), "move": MagicMock(),
                "rename": MagicMock(return_value={"title": "Renamed"}), "note": MagicMock(return_value={"guide": {"id": "n1", "title": "Notes"}}),
@@ -202,7 +206,7 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
             ("routers.chat.learning_guidance", MagicMock(return_value="")), ("routers.chat._remembered", MagicMock(return_value=[])),
             ("services.guidance.style_instruction", MagicMock(return_value="")),
             ("services.student_memory.learn_from_tutor", MagicMock()), ("routers.chat.connectors.tutor_material", MagicMock(return_value=None)),
-            ("routers.chat.claim_tutor_turn", MagicMock(return_value=turn)),
+            ("routers.chat.claim_tutor_turn", MagicMock(side_effect=claim)),
             ("routers.chat.complete_tutor_turn", MagicMock(side_effect=lambda _u, _t, response: {**turn, "messages": [*turn["messages"], response]})),
             ("routers.chat.public_tutor_session", MagicMock(side_effect=lambda row: {"id": row["id"]})),
             # Anything that would build or spend a generation records that it was reached, and spends nothing.

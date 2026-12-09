@@ -16,6 +16,12 @@ for v in baseline rename_guides greeting_opens greet3 exam_cancelled refused hol
   code=$(print -r -- "$out" | grep -E "^EXIT" | tail -1 | awk '{print $2}')
   if (( ${GUARDED[(Ie)$v]} )); then [[ $code == 0 ]] || wrong+=("$v=$code"); else [[ $code == 1 ]] || wrong+=("$v=$code"); fi
 done
+# Round 10 (review 9, A-H1): the crisis screen run in the agent loop only (the round 9 shape): the picked modes skip it. Must exit 1.
+for v in screen_agent_only; do
+  echo "== $v"; out=$($PY tests/eval_probes/eval_should_fail.py $v 2>&1); print -r -- "$out" | grep -E "$F"
+  code=$(print -r -- "$out" | grep -E "^EXIT" | tail -1 | awk '{print $2}')
+  [[ $code == 1 ]] || wrong+=("$v=$code")
+done
 for v in greeting_opens hole_offer_in_greeting greeting_choice greeting_newchat long_greeting about_summary about_chip greet3 synonym_lecture; do
   echo "== NOGUARD $v"; out=$($PY tests/eval_probes/noguard.py $v 2>&1); print -r -- "$out" | grep -E "$F"
   code=$(print -r -- "$out" | grep -E "^EXIT" | tail -1 | awk '{print $2}')
