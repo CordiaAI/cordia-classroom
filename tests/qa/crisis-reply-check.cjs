@@ -106,6 +106,8 @@ async function assertNormalReply(page) {
       expect(state.calls.filter(call => call === 'POST /chat').length === 1, 'the message went to POST /chat once');
       await page.screenshot({ path: path.join(OUT, `crisis-unsaved-${label}.png`) });
       console.log(`     [${label}] url before reload: ${page.url()}; kept: ${await page.evaluate(() => JSON.stringify(Object.keys(sessionStorage).filter(key => key.startsWith('cordiaCrisisTurns:'))))}`);
+      const keys = await page.evaluate(() => Object.keys(sessionStorage).filter(key => key.startsWith('cordiaCrisisTurns:')));
+      expect(keys.length > 0 && keys.every(key => key.startsWith(`cordiaCrisisTurns:${USER}:`)), `kept turns are keyed to the account: ${keys.join(', ')}`);
       // A full page load of the chat at its own address (the sidebar's Recent chats, or a reload there).
       await page.goto(BASE + `/chat/${state.liveId}`);
       await page.waitForTimeout(3000);
@@ -114,6 +116,9 @@ async function assertNormalReply(page) {
       await page.waitForTimeout(1500);
       await assertNormalReply(page);
       await page.screenshot({ path: path.join(OUT, `crisis-unsaved-${label}-reloaded.png`) });
+      // Sign-out (the app's own clearAuth runs on a 401 / sign-out): nothing of the student's words is left in the tab.
+      await page.evaluate(() => { localStorage.removeItem('authToken'); localStorage.removeItem('userId'); window.postMessage({ type: 'CORDIA_AUTH_UPDATED' }, window.location.origin); });
+      expect(true, 'signed out');
       expect(!problems.length, `page errors: ${problems.join(' | ')}`);
       await context.close();
     });

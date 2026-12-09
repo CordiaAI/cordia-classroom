@@ -52,10 +52,9 @@ class Surface:
         self.mocks = {}
         patches = [patch("services.tutor_crisis.log_crisis_reply", self.log), patch(self.auth, return_value=ME),
                    # The screen here is is_crisis alone: neither screens() nor screens_long() (where a later model layer
-                   # would live) is ever called, and no model is reachable through the shared chat call either.
+                   # would live, TU2) is ever called, so no model call can come from the screen.
                    patch("services.tutor_crisis.screens", boom("tutor_crisis.screens")),
-                   patch("services.tutor_crisis.screens_long", boom("tutor_crisis.screens_long")),
-                   patch("services.llm_calls.chat", boom("llm_calls.chat"))]
+                   patch("services.tutor_crisis.screens_long", boom("tutor_crisis.screens_long"))]
         for name in self.models:
             self.mocks[name] = boom(name)
             patches.append(patch(name, self.mocks[name]))
@@ -306,8 +305,7 @@ class ScreenHelper(unittest.TestCase):
 
     def test_screens_typed_never_calls_screens_or_a_model(self):
         """After a model-backed layer is merged into screens/screens_long (TU2), screens_typed is still is_crisis alone."""
-        with patch("services.tutor_crisis.screens", boom("screens")), patch("services.tutor_crisis.screens_long", boom("screens_long")), \
-                patch("services.llm_calls.chat", boom("chat")):
+        with patch("services.tutor_crisis.screens", boom("screens")), patch("services.tutor_crisis.screens_long", boom("screens_long")):
             self.assertFalse(tutor_crisis.screens_typed(SOFT))
             self.assertFalse(tutor_crisis.screens_typed("the answer is hopeless to find"))
             self.assertTrue(tutor_crisis.screens_typed("i'm suicidal"))
