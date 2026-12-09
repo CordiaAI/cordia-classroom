@@ -27,18 +27,11 @@ const MAKE_IT_YOURS = { key: 's-make-it-yours', kind: 'setting', icon: Palette, 
 const PUBLIC_ASK = 6;
 
 // The sidebar's Search button (the desktop rail's, or the phone top bar's: whichever is showing).
-function sidebarSearchButton() {
-  return [...document.querySelectorAll('[data-search-button]')].find(el => el.getClientRects().length) || null;
-}
-
 // ⌘K / Ctrl K: one search over study guides, flashcards, notes and lectures, then the top public
 // sets from everyone (Discover) and a link to see them all on /explore.
 // A glass search pill with the results in their own glass bubble 8px under it.
 // instant: opened from the keyboard, so it shows on the next frame with no fade or rise (DESIGN-SPEC 6.1).
-// takenOver: Search took the top from another dialog (Make it yours), so what has focus now is inside a dialog that is
-// going away: `from` is that dialog's own opener (when it is still on the page), else focus goes back to the sidebar's
-// Search button when Search closes.
-export default function SearchModal({ onClose, instant = false, takenOver = false, from = null }) {
+export default function SearchModal({ onClose, instant = false }) {
   const router = useRouter();
   const [query, setQuery] = useState('');
   // The last answer, with the query it was for: another query's rows are never read as this one's.
@@ -63,7 +56,7 @@ export default function SearchModal({ onClose, instant = false, takenOver = fals
   const debounceRef = useRef(null);
   const askRef = useRef(0); // the newest search; an older one that answers late is dropped
   // What Search was opened from: focus goes back there when it closes, and a sheet opened from here hands focus back there.
-  const openerRef = useRef(typeof document !== 'undefined' ? (takenOver ? from : document.activeElement) : null);
+  const openerRef = useRef(typeof document !== 'undefined' ? document.activeElement : null);
   const handedOffRef = useRef(false);
   // The field is focused the moment Search opens, so the pill shows the focus ring only when the
   // keyboard brings focus back to it (Shift Tab from the close button); the caret marks it otherwise.
@@ -82,7 +75,6 @@ export default function SearchModal({ onClose, instant = false, takenOver = fals
       if (handedOffRef.current) return;
       let opener = openerRef.current;
       const usable = el => el && el !== document.body && el.isConnected && typeof el.focus === 'function';
-      if (takenOver && !usable(opener)) opener = sidebarSearchButton();
       if (!usable(opener)) return;
       // Only when nothing else took focus (a link that navigates moves it on by itself).
       if (!document.activeElement || document.activeElement === document.body || document.activeElement === inputRef.current) opener.focus({ preventScroll: true });

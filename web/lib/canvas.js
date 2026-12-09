@@ -1,4 +1,4 @@
-import { apiFetch, getToken } from './api';
+import { apiFetch, getToken, getUserId } from './api';
 import { invalidateFolders } from './folders';
 
 // Canvas + class sharing need the newer API. On an older backend these routes are
@@ -24,10 +24,38 @@ export function canvasStatus() {
   return entry.promise;
 }
 
+// The status this account's screens already asked for, without asking again: the shared request's
+// promise (settled or still on its way), whatever its age, or null when none was made. It never
+// fetches and never touches the cache. A failed or empty status reads as null.
+export function latestCanvasStatus() {
+  return statusCache && statusCache.token === getToken() ? statusCache.promise : null;
+}
+
+// The home's status (lib/homeData.js): the one the app holds, at any age, with no request. Only when
+// nothing is held does it read once, through canvasStatus() above, so the read is the shared entry the
+// Canvas reminder (components/CanvasReminder.js) and every other screen use: in a tab session the home
+// and the reminder together make one request, whichever asks first.
+// The shared cache stays keyed by the access token for its other callers (unchanged). The home keeps its
+// own record, keyed by the account (the user id): the status request it last used, its own or a shared
+// one. So a refreshed token for the same account reads nothing more, another account gets its own read,
+// and a failed or empty read is never retried by the home in that session (it reads as unknown). Only a
+// status cleared on purpose (invalidateCanvasStatus) lets the home read again.
+let homeRecord = null; // { account, promise }
+export function heldCanvasStatus() {
+  const account = getUserId() || getToken() || '';
+  if (homeRecord && homeRecord.account !== account) homeRecord = null;
+  const shared = latestCanvasStatus();
+  if (shared) { homeRecord = { account, promise: shared }; return shared; }
+  if (homeRecord) return homeRecord.promise;
+  homeRecord = { account, promise: canvasStatus() };
+  return homeRecord.promise;
+}
+
 // After anything that changes the connection or its classes (which become Library classes).
 export function invalidateCanvasStatus() {
   statusCache = null;
   invalidateFolders();
+  homeRecord = null;
 }
 
 async function changed(request) {
