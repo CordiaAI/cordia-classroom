@@ -39,9 +39,20 @@ test('agent paths: every study tool on a guide, from every place', () => {
     for (const [name, place] of Object.entries(PLACES)) {
       const path = resolvePath(dest, place);
       if (path.direct) { assert.ok(alreadyThere(dest, place), `${tool} from ${name}`); continue; }
-      assert.equal(path.steps.at(-1).target, place.pathname !== '/guide/[id]' && place.layout === 'shell' && (place.query?.guideId === G) ? 'rail.' + tool : 'guide.tab.' + tool, `${tool} from ${name}`);
+      const shell = (place.layout || 'shell') === 'shell';
+      const want = tool === 'quiz' ? (shell ? 'rail.quiz' : 'learn.quiz')
+        : place.pathname !== '/guide/[id]' && shell && (place.query?.guideId === G) ? 'rail.' + tool : 'guide.tab.' + tool;
+      assert.equal(path.steps.at(-1).target, want, `${tool} from ${name}`);
     }
   }
+  // Quiz (round 5): the guide page has no Quiz tab outside a walkthrough, so the walk goes through the rail in the
+  // shell and through Learn's "Test yourself › Quiz" elsewhere.
+  const quiz = { kind: 'tool', tool: 'quiz', guideId: G, classId: C };
+  assert.deepEqual(ids(resolvePath(quiz, HOME)), [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'rail.quiz']);
+  assert.deepEqual(ids(resolvePath(quiz, { ...HOME, pathname: '/guide/[id]', query: { id: G } })), ['rail.quiz']);
+  assert.deepEqual(ids(resolvePath(quiz, PHONE)), ['tabbar.library', `library.row:guide:${G}`, 'guide.tab.learn', 'learn.quiz']);
+  assert.deepEqual(ids(resolvePath(quiz, LEGACY)), ['nav.library', `library.row:guide:${G}`, 'guide.tab.learn', 'learn.quiz']);
+  assert.deepEqual(ids(resolvePath(quiz, { ...LEGACY, pathname: '/learn/[guideId]', query: { guideId: G } })), ['learn.quiz']);
   // From Quiz on the same guide, the rail opens Learn on it (lib/shellTools.mjs toolHref).
   assert.deepEqual(ids(resolvePath(learn, { ...HOME, pathname: '/quiz/[guideId]', query: { guideId: G } })), ['rail.learn']);
   // A guide in no class, or a class past the sidebar's five: through Library.
@@ -56,9 +67,10 @@ test('round 5: a reply that would open a pane is walked to the tool\'s real page
     const dest = destinationFromReply({ action: 'navigate', pane: { tool, guide_id: G, class_id: C } }, pane);
     assert.equal(dest.kind, 'tool', tool);
     assert.equal(dest.href, pageForPane(pane));
-    // From the chat with a pane open (its own tool or another): sidebar class -> Guides -> the guide -> the tool's tab.
+    // From the chat with a pane open (its own tool or another): sidebar class -> Guides -> the guide -> the tool's tab
+    // (Quiz: the rail on the guide's page).
     for (const open of [null, { tool, guideId: G }, { tool: 'learn', guideId: G }]) {
-      assert.deepEqual(ids(resolvePath(dest, { ...PANE, pane: open })), [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.' + tool], `${tool} with ${open?.tool || 'no'} pane open`);
+      assert.deepEqual(ids(resolvePath(dest, { ...PANE, pane: open })), [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, tool === 'quiz' ? 'rail.quiz' : 'guide.tab.' + tool], `${tool} with ${open?.tool || 'no'} pane open`);
     }
   }
   // Outline is the guide's own page; Plan my week is its page.

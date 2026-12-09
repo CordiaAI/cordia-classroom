@@ -315,6 +315,7 @@ export function watchOtherTabs() {
     const switched = event.key === 'userId' && Boolean(event.newValue) && event.newValue !== event.oldValue;
     if (!signedOut && !switched) return;
     clearStudentData({ areas: ['session'] });
+    if (signedOut) dropOwner();
     resetStudentMemory();
     if (signedOut || !getToken()) window.location.assign('/');
     else window.location.reload();

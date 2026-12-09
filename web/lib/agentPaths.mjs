@@ -212,13 +212,22 @@ function resolveSteps(destination, state = {}) {
   switch (destination.kind) {
     case 'tool': {
       if (!GUIDE_TOOLS.includes(destination.tool) || !destination.guideId) return none('unknown tool');
-      const last = step('guide.tab.' + destination.tool, 'Opening ' + TOOL_NAMES[destination.tool]);
+      const name = 'Opening ' + TOOL_NAMES[destination.tool];
       const guide = pageGuide(ctx);
-      // On the guide's own page: its tab. On another tool's page of the same guide (shell, no chat pane on the page):
-      // the rail's link opens this tool's page on it, the way a person would.
-      if (ctx.pathname === '/guide/[id]' && guide === destination.guideId) return { steps: [last], direct: false };
-      if (layout === 'shell' && guide === destination.guideId && !ctx.paneHost) return { steps: [step('rail.' + destination.tool, 'Opening ' + TOOL_NAMES[destination.tool])], direct: false };
-      return { steps: [...guideSteps(destination, ctx), last], direct: false };
+      const rail = step('rail.' + destination.tool, name);
+      // On another tool's page of the same guide (shell, no chat pane on the page): the rail's link opens this tool's
+      // page on it, the way a person would.
+      if (layout === 'shell' && guide === destination.guideId && !ctx.paneHost && ctx.pathname !== '/guide/[id]') return { steps: [rail], direct: false };
+      // The guide's page has a tab for Learn, Flashcards and Practice. Quiz has none (round 5: the tab only shows in a
+      // walkthrough, so the walk missed it): in the shell the rail opens Quiz on the guide; elsewhere Learn's
+      // "Test yourself › Quiz".
+      const finish = destination.tool !== 'quiz' ? [step('guide.tab.' + destination.tool, name)]
+        : layout === 'shell' ? [rail]
+          : ctx.pathname === '/learn/[guideId]' && guide === destination.guideId ? [step('learn.quiz', name)]
+            : [step('guide.tab.learn', 'Opening Learn'), step('learn.quiz', name)];
+      if (destination.tool === 'quiz' && layout !== 'shell' && ctx.pathname === '/learn/[guideId]' && guide === destination.guideId) return { steps: finish, direct: false };
+      if (ctx.pathname === '/guide/[id]' && guide === destination.guideId) return { steps: finish, direct: false };
+      return { steps: [...guideSteps(destination, ctx), ...finish], direct: false };
     }
     case 'guide':
       return destination.guideId ? { steps: guideSteps(destination, ctx), direct: false } : none('no guide');

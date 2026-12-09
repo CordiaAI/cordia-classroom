@@ -148,10 +148,10 @@ async function main() {
 
   // ---- 10 flows ----
   await check('flow 1: Open Learn from Progress walks sidebar class, Guides tab, the guide\'s row, Learn', () => flow(browser, { start: '/progress', question: 'open learn on pledge test', ids: learnPath, end: `/learn/${G}` }));
-  await check('flow 2 (round 5): in a chat, a Quiz reply walks the real navigation to Quiz: sidebar class, Guides tab, the guide\'s row, Quiz (never the tool card or a pane)', () => flow(browser, { start: '/home', question: 'quiz me on pledge test', ids: [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.quiz'], end: `/quiz/${G}` }));
+  await check('flow 2 (round 5): in a chat, a Quiz reply walks the real navigation to Quiz: sidebar class, Guides tab, the guide\'s row, the rail\'s Quiz (never the tool card or a pane)', () => flow(browser, { start: '/home', question: 'quiz me on pledge test', ids: [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'rail.quiz'], end: `/quiz/${G}` }));
   await check('round 5: after a build, the walk also goes to the real page (Learn through the class), never the pane', () => flow(browser, { start: '/home', question: 'open learn on pledge test', ids: learnPath, end: `/learn/${G}` }));
   await check('round 5 desktop: the chat is kept: one click on it in the sidebar\'s chats returns to it, with its messages', async () => {
-    const { page, context } = await flow(browser, { start: '/home', question: 'quiz me on pledge test', ids: [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.quiz'], end: `/quiz/${G}`, keep: true });
+    const { page, context } = await flow(browser, { start: '/home', question: 'quiz me on pledge test', ids: [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'rail.quiz'], end: `/quiz/${G}`, keep: true });
     try {
       const link = page.locator('a[href^="/chat/"]').first();
       await link.waitFor({ state: 'visible', timeout: 10000 });
