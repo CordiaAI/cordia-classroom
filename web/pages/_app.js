@@ -22,7 +22,7 @@ import { installErrorReporting } from '../lib/errorReport';
 import Layout from '../components/Layout';
 import UpgradeModal from '../components/UpgradeModal';
 import AgentCursor from '../components/AgentCursor';
-import { scheduleProactiveRefresh, getToken } from '../lib/api';
+import { scheduleProactiveRefresh, getToken, watchOtherTabs } from '../lib/api';
 import { applyTheme, syncThemeFromAccount } from '../lib/theme';
 import { useProgress } from '../lib/progress';
 import { Analytics } from '@vercel/analytics/react';
@@ -47,6 +47,8 @@ export default function App({ Component, pageProps }) {
   // Authentication pages stay light; workspace routes honor the saved preference.
   useEffect(() => { applyTheme(router.pathname); }, [router.pathname]);
   useEffect(() => { installErrorReporting(); }, []);
+  // Another tab signed out (or in as someone else): this tab's student data goes too (lib/browserStore.mjs).
+  useEffect(() => watchOtherTabs(), []);
   // First-touch attribution (lib/attribution.mjs): a signed-out visitor's first landing on a public
   // page, kept in this browser and sent once with sign-up. Once per page load, from the real URL.
   useEffect(() => {

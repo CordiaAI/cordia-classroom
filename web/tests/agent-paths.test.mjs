@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { arrivalTargets, stopNote, caption, destinationFromHref, destinationFromReply, resolvePath, alreadyThere, RECORD_DESTINATION, MAX_CAPTION, TURN_CAPTIONS } from '../lib/agentPaths.mjs';
-import { isAgentTarget, isWaitTarget } from '../lib/agentTargets.mjs';
+import { CHAT_AND_PANE_IDS, pageForPane, arrivalTargets, stopNote, caption, destinationFromHref, destinationFromReply, resolvePath, alreadyThere, RECORD_DESTINATION, MAX_CAPTION, TURN_CAPTIONS } from '../lib/agentPaths.mjs';
+import { AGENT_TARGETS, AGENT_TARGET_PATTERNS, isAgentTarget, isWaitTarget } from '../lib/agentTargets.mjs';
 import { paneFromMessage } from '../lib/toolPane.mjs';
 
 const G = 'a0000000-0000-4000-8000-000000000001';
@@ -15,7 +15,7 @@ const CLASS = { ...HOME, pathname: '/folder/[id]', query: { id: C } };
 const GUIDE = { ...HOME, pathname: '/guide/[id]', query: { id: G } };
 const LEARN = { ...HOME, pathname: '/learn/[guideId]', query: { guideId: G }, folded: true };
 const FOLDED = { ...HOME, pathname: '/progress', folded: true };
-const PANE = { ...HOME, pathname: '/chat/[id]', query: { id: 'c1' }, pane: { tool: 'quiz', guideId: G } };
+const PANE = { ...HOME, pathname: '/chat/[id]', query: { id: 'c1' }, pane: { tool: 'quiz', guideId: G }, paneHost: true };
 const PHONE = { pathname: '/dashboard', query: {}, layout: 'phone', sidebarClassIds: [], pane: null };
 const LEGACY = { pathname: '/dashboard', query: {}, layout: 'legacy', sidebarClassIds: [], pane: null };
 const PLACES = { HOME, CLASS, GUIDE, LEARN, FOLDED, PANE, PHONE, LEGACY };
@@ -50,16 +50,63 @@ test('agent paths: every study tool on a guide, from every place', () => {
   assert.deepEqual(ids(resolvePath({ ...learn, classId: '' }, { ...HOME, pathname: '/library' })), [`library.row:guide:${G}`, 'guide.tab.learn']);
 });
 
-test('agent paths: a pane beside the chat opens from the reply\'s own tool card', () => {
-  for (const tool of ['learn', 'flashcards', 'quiz', 'practice', 'outline']) {
-    const path = resolvePath({ kind: 'pane', tool, guideId: G, classId: C }, { ...PANE, pane: null });
-    assert.deepEqual(ids(path), [`pane.card:${tool}:${G}`]);
+test('round 5: a reply that would open a pane is walked to the tool\'s real page, never the pane or its card', () => {
+  for (const tool of ['learn', 'flashcards', 'quiz', 'practice']) {
+    const pane = { tool, guideId: G, classId: C, query: {} };
+    const dest = destinationFromReply({ action: 'navigate', pane: { tool, guide_id: G, class_id: C } }, pane);
+    assert.equal(dest.kind, 'tool', tool);
+    assert.equal(dest.href, pageForPane(pane));
+    // From the chat with a pane open (its own tool or another): sidebar class -> Guides -> the guide -> the tool's tab.
+    for (const open of [null, { tool, guideId: G }, { tool: 'learn', guideId: G }]) {
+      assert.deepEqual(ids(resolvePath(dest, { ...PANE, pane: open })), [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.' + tool], `${tool} with ${open?.tool || 'no'} pane open`);
+    }
   }
-  assert.deepEqual(ids(resolvePath({ kind: 'pane', tool: 'week', guideId: '' }, HOME)), ['pane.card:week:']);
-  // The same pane already open: nothing to walk (the open pane takes focus, as today).
-  assert.equal(resolvePath({ kind: 'pane', tool: 'quiz', guideId: G }, PANE).direct, true);
-  // Another pane open: the card of the one asked for.
-  assert.deepEqual(ids(resolvePath({ kind: 'pane', tool: 'learn', guideId: G }, PANE)), [`pane.card:learn:${G}`]);
+  // Outline is the guide's own page; Plan my week is its page.
+  assert.deepEqual(destinationFromReply({}, { tool: 'outline', guideId: G, classId: C }), { kind: 'guide', guideId: G, classId: C, href: `/guide/${G}` });
+  assert.deepEqual(destinationFromReply({}, { tool: 'week', guideId: '' }), { kind: 'page', page: 'week', href: '/week' });
+  assert.deepEqual(ids(resolvePath({ kind: 'guide', guideId: G, classId: C }, PANE)), [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`]);
+  assert.deepEqual(ids(resolvePath({ kind: 'page', page: 'week' }, PANE)), ['rail.week']);
+  // The learn query (test date, check-in) rides along to the page.
+  assert.equal(pageForPane({ tool: 'learn', guideId: G, query: { checkin: '1' } }), `/learn/${G}?checkin=1`);
+  // On a chat page that holds the pane, the rail's study tools open panes: never a step there.
+  assert.deepEqual(ids(resolvePath(learn, { ...PANE, pathname: '/quiz/[guideId]', query: { guideId: G } })), [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.learn']);
+});
+
+// Every starting place, every destination the Tutor can open, every layout: real navigation only.
+const EVERY_DEST = [
+  ...['learn', 'flashcards', 'quiz', 'practice'].flatMap(tool => [{ kind: 'tool', tool, guideId: G, classId: C }, { kind: 'tool', tool, guideId: G, classId: OTHER_C }, { kind: 'tool', tool, guideId: G, classId: '' }]),
+  { kind: 'guide', guideId: G, classId: C }, { kind: 'guide', guideId: G, classId: '' },
+  { kind: 'class', classId: C }, { kind: 'class', classId: OTHER_C },
+  ...['library', 'calendar', 'progress', 'dashboard', 'assistant', 'week', 'settings', 'canvas'].map(page => ({ kind: 'page', page })),
+  RECORD_DESTINATION,
+  // What the panes would have held, as the replies now resolve them.
+  ...['learn', 'flashcards', 'quiz', 'practice', 'outline', 'week'].map(tool => destinationFromReply({}, { tool, guideId: tool === 'week' ? '' : G, classId: C, query: {} })),
+];
+const EVERY_PLACE = Object.entries(PLACES).flatMap(([name, place]) => [[name, place], [name + '+tutor', { ...place, tutorOpen: true }], [name + '+pane', { ...place, paneHost: true, pane: { tool: 'quiz', guideId: G } }]]);
+const CARD_FILES = ['components/ToolPane.js', 'components/TutorMessages.js'];
+
+test('round 5: every destination from every starting place resolves to real-navigation steps only', () => {
+  for (const dest of EVERY_DEST) {
+    assert.notEqual(dest.kind, 'pane');
+    for (const [name, place] of EVERY_PLACE) {
+      const path = resolvePath(dest, place);
+      for (const { target } of path.steps) {
+        assert.ok(isAgentTarget(target), `${name} -> ${dest.kind} ${dest.tool || dest.page || ''}: ${target} is registered`);
+        assert.ok(!CHAT_AND_PANE_IDS.test(target), `${name} -> ${dest.kind}: ${target} is a chat card or pane control`);
+      }
+      for (const id of arrivalTargets(dest, place.layout)) assert.ok(!CHAT_AND_PANE_IDS.test(id), `${name}: the ring never lands on ${id}`);
+    }
+  }
+});
+
+test('round 5: the guard fails on a chat card or pane id, and nothing in the chat\'s cards or the pane is registered', () => {
+  for (const id of ['pane.card:learn:g1', 'pane.close', 'pane.full', 'tool-card', 'chat.card:quiz']) assert.ok(CHAT_AND_PANE_IDS.test(id), id);
+  for (const id of ['sidebar.class:c1', 'class.tab.guides', 'guide.row:g1', 'guide.tab.learn', 'rail.week', 'tabbar.library']) assert.ok(!CHAT_AND_PANE_IDS.test(id), id);
+  for (const entry of [...AGENT_TARGETS, ...AGENT_TARGET_PATTERNS]) {
+    const id = entry.id || entry.pattern;
+    assert.ok(!CHAT_AND_PANE_IDS.test(id), `${id} may not be registered`);
+    assert.ok(!CARD_FILES.includes(entry.file), `${id} lives on a chat card or the pane (${entry.file})`);
+  }
 });
 
 test('agent paths: a guide, a class and the pages', () => {
@@ -109,7 +156,7 @@ test('agent paths: Plan my week and Record lecture', () => {
 });
 
 test('agent paths: every step is a registered clickable id, never a point-only one, and every turn is point-only', () => {
-  const dests = [learn, { ...learn, tool: 'quiz' }, { kind: 'guide', guideId: G, classId: C }, { kind: 'class', classId: OTHER_C }, { kind: 'pane', tool: 'learn', guideId: G }, { kind: 'pane', tool: 'week', guideId: '' }, RECORD_DESTINATION,
+  const dests = [learn, { ...learn, tool: 'quiz' }, { kind: 'guide', guideId: G, classId: C }, { kind: 'class', classId: OTHER_C }, RECORD_DESTINATION,
     ...['library', 'calendar', 'progress', 'dashboard', 'assistant', 'week'].map(page => ({ kind: 'page', page }))];
   for (const dest of dests) for (const place of Object.values(PLACES)) {
     for (const step of resolvePath(dest, place).steps) {
@@ -126,7 +173,8 @@ test('agent paths: destinations from the replies the Tutor sends today', () => {
   const pane = tool => ({ tool, guide_id: G, title: 'Bio', class_id: C });
   const reply = { action: 'navigate', link: { href: `/learn/${G}?checkin=1`, label: 'Learn for Bio' }, pane: pane('learn') };
   assert.deepEqual(destinationFromReply(reply), { kind: 'tool', tool: 'learn', guideId: G, classId: C, href: `/learn/${G}?checkin=1` });
-  assert.deepEqual(destinationFromReply(reply, paneFromMessage(reply)), { kind: 'pane', tool: 'learn', guideId: G, classId: C });
+  // What the chat would have opened in its pane is the tool's own page, its query kept (round 5).
+  assert.deepEqual(destinationFromReply(reply, paneFromMessage(reply)), { kind: 'tool', tool: 'learn', guideId: G, classId: C, href: `/learn/${G}?checkin=1` });
   assert.equal(destinationFromHref(`/flashcards/study?guideId=${G}`).tool, 'flashcards');
   assert.equal(destinationFromHref(`/guide/${G}`, C).kind, 'guide');
   assert.deepEqual(destinationFromHref(`/folder/${C}`), { kind: 'class', classId: C, href: `/folder/${C}` });
@@ -169,8 +217,7 @@ test('M1: on phones with the Tutor open, the walk first closes it with its own r
     assert.ok(isAgentTarget('tutor.close'));
     assert.deepEqual(steps.slice(1), resolvePath(destination, { ...phone, tutorOpen: false }).steps.map(item => item.target));
   }
-  // A pane's card is in the chat itself; wide windows keep the drawer beside the page; already there opens nothing.
-  assert.notEqual(resolvePath({ kind: 'pane', tool: 'quiz', guideId: 'g1' }, phone).steps[0]?.target, 'tutor.close');
+  // Wide windows keep the drawer beside the page; already there opens nothing.
   assert.notEqual(resolvePath({ kind: 'page', page: 'library', href: '/library' }, { layout: 'shell', tutorOpen: true }).steps[0].target, 'tutor.close');
   assert.equal(resolvePath({ kind: 'page', page: 'library', href: '/library' }, { ...phone, pathname: '/library' }).direct, true);
 });

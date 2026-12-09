@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import * as settingsModule from '../lib/themeSettings.mjs';
 import * as bootModule from '../lib/themeBoot.mjs';
+import * as browserStore from '../lib/browserStore.mjs';
 
 const { DEFAULT_SETTINGS } = settingsModule;
 
@@ -62,9 +63,10 @@ async function browser({ users = {}, store = new Map() } = {}) {
   const phone = { formatPhone: value => String(value || '') };
   const react = { useEffect() {}, useState: initial => [initial, () => {}] };
   const supabase = { SUPABASE_URL: 'https://example.invalid', SUPABASE_PUBLISHABLE_KEY: 'publishable' };
-  const progress = await load('progress.js', { react, './api': api, './supabase': supabase });
-  const apiModule = await load('api.js', { './phone.mjs': phone, './themeBoot.mjs': bootModule });
+  const progress = await load('progress.js', { './browserStore.mjs': browserStore, react, './api': api, './supabase': supabase });
+  const apiModule = await load('api.js', { './browserStore.mjs': browserStore, './phone.mjs': phone, './themeBoot.mjs': bootModule });
   const theme = await load('theme.js', {
+    './browserStore.mjs': browserStore,
     './useCases/index.mjs': { USE_CASES: [], useCasePath: page => `/${page.slug}` },
     './comparisons/index.mjs': { COMPARISONS: [], comparisonPath: page => `/${page.slug}` },
     './api': api,

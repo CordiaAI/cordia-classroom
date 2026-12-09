@@ -17,6 +17,7 @@ import AirDraw from './AirDraw';
 import SegmentedControl from './SegmentedControl';
 import { usePaneProgress, useToolPane } from '../lib/toolPaneContext';
 import { useNewShell } from '../lib/useNewShell';
+import { studentSet } from '../lib/browserStore.mjs';
 
 // Drawing in the air with the webcam is off on the live site until it tracks well enough.
 const WEBCAM_DRAWING = false;
@@ -30,7 +31,7 @@ const one = value => (Array.isArray(value) ? value[0] : value);
 const handoffKey = guideId => `practiceHandoff:${guideId}`;
 const HANDOFF_MS = 10 * 60 * 1000;
 function giveHandoff({ guideId, progress, first }) {
-  try { sessionStorage.setItem(handoffKey(guideId), JSON.stringify({ progress, first, at: Date.now() })); } catch { /* the saved copy is enough */ }
+  try { studentSet('session', handoffKey(guideId), JSON.stringify({ progress, first, at: Date.now() })); } catch { /* the saved copy is enough */ }
 }
 function takeHandoff(guideId, problems) {
   try {
@@ -359,7 +360,7 @@ export default function PracticeWorkspace() {
   }
 
   function saveDrawings() {
-    try { localStorage.setItem(drawingsKey(guideId), JSON.stringify(drawings.current)); } catch { /* storage blocked or full: drawings stay for this visit */ }
+    try { if (!studentSet('local', drawingsKey(guideId), JSON.stringify(drawings.current))) throw new Error('not saved'); } catch { /* storage blocked or full: drawings stay for this visit */ }
   }
 
   function saveSnapshot() {

@@ -3,8 +3,10 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { createExecutor, openOnFailure } from './cursorEngine.mjs';
 import { arrivalTargets, destinationFromReply, destinationLabel, resolvePath, alreadyThere, stopNote } from './agentPaths.mjs';
 import { aimPoint } from './cursorMotion.mjs';
-import { getPref, getProgress, markUsed, setPref } from './progress';
-import { getOpenPaneTool } from './toolPaneContext';
+import { getPref, getProgress, loadProgress, markUsed, progressRead, setPref } from './progress';
+import { getUserId } from './api';
+import { deviceGet, deviceSet, onStudentReset } from './browserStore.mjs';
+import { paneHost } from './toolPaneContext';
 import { openNewSheet } from './newSheet';
 
 // Cordia's cursor in the browser (docs/redesign/AGENT-CURSOR.md): the settings, the run, the student's stop, the
@@ -43,7 +45,7 @@ export function readDemoFlag() {
   if (typeof window === 'undefined') return false;
   try {
     const asked = new URLSearchParams(window.location.search).get('cursor');
-    if (asked === 'demo') sessionStorage.setItem(DEMO_KEY, '1');
+    if (asked === 'demo') deviceSet('session', DEMO_KEY, '1');
     if (asked === 'off') sessionStorage.removeItem(DEMO_KEY);
     return sessionStorage.getItem(DEMO_KEY) === '1';
   } catch { return false; }
@@ -126,13 +128,13 @@ function findRegistered(id) {
 function readState() {
   const sidebarClassIds = [...document.querySelectorAll('[data-agent-target^="sidebar.class:"]')].map(element => element.getAttribute('data-agent-target').slice('sidebar.class:'.length));
   const shell = document.documentElement.getAttribute('data-shell') === 'new' && Boolean(document.querySelector('.c-rail'));
-  const pane = getOpenPaneTool();
   return {
     pathname: Router.pathname, query: Router.query || {},
     layout: touchLayout() ? 'phone' : shell ? 'shell' : 'legacy',
     sidebarClassIds,
     folded: document.documentElement.dataset.side === 'collapsed' || 'paneFold' in document.documentElement.dataset,
-    pane: pane.tool ? pane : null,
+    // A chat page that holds the tool pane (its rail opens panes): the resolver keeps to the real pages there.
+    paneHost: Boolean(paneHost()),
     // The Tutor drawer is open when its own registered Close shows (findRegistered skips an inert, hidden drawer).
     tutorOpen: Boolean(findRegistered('tutor.close')),
   };
@@ -160,17 +162,52 @@ export function focusQuietly(element) {
 
 // The student's last input (L-a): a key, or a pointer or touch. A walk started from the keyboard ends with a visible
 // focus, as their own Tab or Enter would give; one started by a pointer or touch ends with a pointer's focus (no ring).
+// A phone's soft keyboard sends trusted keydowns too (its Return): a key counts as the keyboard only when the last
+// pointer was not a touch (round 5, L-1), so a tap-and-Return on a phone ends with no ring.
 let lastInputKey = false;
+let lastPointerType = '';
+export const keyMeansKeyboard = pointerType => pointerType !== 'touch';
 if (typeof window !== 'undefined') {
-  window.addEventListener('keydown', event => { if (event.isTrusted) lastInputKey = true; }, true);
-  window.addEventListener('pointerdown', event => { if (event.isTrusted) lastInputKey = false; }, true);
+  window.addEventListener('keydown', event => { if (event.isTrusted) lastInputKey = keyMeansKeyboard(lastPointerType); }, true);
+  window.addEventListener('pointerdown', event => { if (event.isTrusted) { lastInputKey = false; lastPointerType = event.pointerType || ''; } }, true);
 }
 function focusVisibly(element) {
   document.documentElement.removeAttribute('data-cursor-focus');
   try { element.focus({ preventScroll: true, focusVisible: true }); } catch { /* not focusable */ }
 }
 
+// ---- The first-run line (spec "The student stays in charge" 7): once per account, ever. ----
+// The flag is the account's own: "agent-cursor" in progress `used` (Supabase user metadata "cordia", the same store as
+// the cursor settings). It is read from the account before the line can show (up to 1.5s; if the account has not
+// answered by then the line waits for a later walk rather than risk a repeat) and written the first time it shows.
+// A write that fails must not make it show forever: a device flag (a short hash of the account id, never the id
+// itself) keeps it to once per device while the account cannot be written.
+export const FIRST_RUN_LINE = "That's me. Press Esc anytime to stop me.";
+const SEEN_KEY = 'cordiaCursorSeen';
+const idHash = id => { let h = 2166136261; for (const ch of String(id)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
+function seenOnDevice(id) { try { return (JSON.parse(deviceGet('local', SEEN_KEY) || '[]') || []).includes(idHash(id)); } catch { return false; } }
+function markSeenOnDevice(id) {
+  try {
+    const list = JSON.parse(deviceGet('local', SEEN_KEY) || '[]') || [];
+    if (!list.includes(idHash(id))) deviceSet('local', SEEN_KEY, JSON.stringify([...list, idHash(id)].slice(-20)));
+  } catch { /* storage blocked: the account flag still holds */ }
+}
+export async function firstRunDue({ wait = 1500 } = {}) {
+  const id = getUserId();
+  if (!id || seenOnDevice(id)) return false;
+  loadProgress();
+  const until = Date.now() + wait;
+  while (!progressRead() && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 50));
+  if (!progressRead() || getUserId() !== id) return false;
+  if ((getProgress().used || []).includes('agent-cursor')) { markSeenOnDevice(id); return false; }
+  markUsed('agent-cursor');
+  markSeenOnDevice(id);
+  return true;
+}
+
 let missLog = [];
+// Sign-out or another account: the cursor stops, its line and its misses go (lib/browserStore.mjs).
+onStudentReset(() => { stopCursor('signed-out'); missLog = []; publish({ note: null, turn: false }); });
 export function cursorMisses() { return missLog.slice(); }
 
 function environment() {
@@ -244,9 +281,13 @@ function environment() {
 // ---- The student stays in charge: any click, key press or Esc stops it (only the student's own events:
 // the cursor's are untrusted). Esc only stops the cursor while it runs. ----
 let listening = false;
+// The moment before a walk starts (the account's first-run flag is read): a stop then opens nothing, like any other.
+let preWalk = null;
 function onStudent(event) {
-  if (!event.isTrusted || !executor?.running) return;
+  if (!event.isTrusted) return;
   if (event.type === 'keydown' && ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(event.key)) return;
+  if (preWalk && !executor?.running) { preWalk.stop(event.type === 'keydown' ? (event.key === 'Escape' ? 'esc' : 'key') : 'click'); return; }
+  if (!executor?.running) return;
   // Their turn: pressing the control they were asked to press (or another point-only control of the same step, the
   // consent's tick box) is the turn itself, with no note. Esc, another key or a click anywhere else stops it like any
   // other moment, with the stop note (L1).
@@ -264,13 +305,15 @@ function listen() {
   window.addEventListener('keydown', onStudent, true);
 }
 export function stopCursor(reason = 'stop') {
+  if (preWalk && !executor?.running) { preWalk.stop(reason); return; }
   if (executor?.stop(reason)) view?.halt();
 }
 
 // ---- The one entry point (lib/useTutorChat.js) ----
-// walkTo({ reply, pane, open }): `open` is exactly what the app did before the cursor (openTool(pane) or
-// router.push(link)). The cursor only changes HOW that open happens: it walks there with real clicks, or, when it
-// is off, set to Instant, already there or has no path, calls open() as before and rings the place it opened.
+// walkTo({ reply, pane, open }): `open` goes to the real page the Tutor decided on (router.push of the reply's link,
+// or of the page for the tool it would have opened in the pane: never the pane itself). The cursor only changes HOW
+// that open happens: it walks there with real clicks, or, when it is off, set to Instant, already there or has no
+// path, calls open() and rings the place it opened.
 export async function walkTo({ reply, pane = null, open }) {
   let destination = null;
   try { destination = destinationFromReply(reply, pane); } catch { destination = null; }
@@ -295,7 +338,7 @@ async function arrivalElement(destination, gone = () => false, { onScreen = true
     let last = '';
     while (performance.now() < until && !cancelled && !gone()) {
       const state = readState();
-      const arrived = destination.kind === 'pane' ? state.pane?.tool === destination.tool : destination.kind === 'record' || alreadyThere(destination, state);
+      const arrived = destination.kind === 'record' || alreadyThere(destination, state);
       if (arrived) {
         const found = ids.map(id => [id, findRegistered(id)]).find(([, element]) => { const rect = element?.getBoundingClientRect(); if (!rect) return false; if (!onScreen) return element.getClientRects().length > 0 && !element.closest('[inert], [aria-hidden="true"]'); return rect.bottom > 0 && rect.top < window.innerHeight; });
         if (found) {
@@ -349,15 +392,23 @@ async function settleArrival(destination, held, gone, { byKey = false } = {}) {
     found = await arrivalElement(destination, gone, { onScreen: false, wait: 400 });
     if (found || gone() || performance.now() > until) break;
     const now = readState();
-    if (destination.kind === 'pane' ? now.pane?.tool === destination.tool : destination.kind === 'record' || alreadyThere(destination, now)) break;
+    if (destination.kind === 'record' || alreadyThere(destination, now)) break;
   }
   if (gone()) { lastArrival = { focused: null }; return; }
   // The field the student holds keeps focus. Wherever the cursor's own clicks left it (a sidebar link, a tab) does
   // not count as theirs: the arrival moves on to the place's heading (L-c).
   if (seen(held)) { lastArrival = { focused: 'kept' }; return; }
   // The page's own heading first (L-c: it says where the student is), on phones and desktops alike; the destination's
-  // own element (a tool card in the chat, a tab) only when there is no heading for it.
-  const target = (destination.kind !== 'pane' && pageHeading()) || found || arrivalFallback(destination);
+  // own element (a tab, a button) only when there is no heading for it.
+  // The page renders its heading a moment after its tab or row (L-2): wait for it (up to 600ms) before settling on
+  // the destination's own element.
+  let heading = pageHeading();
+  for (const end = performance.now() + 600; !heading && !gone() && performance.now() < end;) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+    heading = pageHeading();
+  }
+  if (gone()) { lastArrival = { focused: null }; return; }
+  const target = heading || found || arrivalFallback(destination);
   if (!target) { lastArrival = { focused: null }; return; }
   if (byKey) focusVisibly(target.element); else focusQuietly(target.element);
   lastArrival = { focused: target.id, byKey, held: held ? { tag: held.tagName, connected: held.isConnected, seen: seen(held) } : null };
@@ -390,8 +441,9 @@ async function runDestination(destination, open, previous) {
   if (typeof window === 'undefined' || !view || !executor || !destination) { open(); return { status: 'direct' }; }
   ringToken++; // a ring still waiting for an earlier place gives way
   // A new reply during a walk: that walk ends first, opening nothing and writing no note, then this one runs (M2).
-  if (executor.running) {
-    executor.stop('superseded');
+  if (executor.running || preWalk) {
+    preWalk?.stop('superseded');
+    if (executor.running) executor.stop('superseded');
     view?.halt();
     await previous?.catch(() => {});
   }
@@ -417,10 +469,20 @@ async function runDestination(destination, open, previous) {
       const active = document.activeElement;
       const held = active && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) ? active : null;
       const byKey = lastInputKey; // how the student asked (Enter in the box, or a tap or click on Send)
-      const first = !(getProgress().used || []).includes('agent-cursor');
-      if (first) markUsed('agent-cursor');
+      const before = { reason: '' };
+      before.stop = reason => { if (!before.reason) before.reason = reason; };
+      preWalk = before;
+      let first = false;
+      try { first = await firstRunDue(); } finally { if (preWalk === before) preWalk = null; }
+      if (before.reason) {
+        run.run = { stopped: true };
+        const stopped = { status: 'stopped', reason: before.reason, done: [], at: '' };
+        const text = stopNote(stopped, destination);
+        if (text) publish({ note: { kind: 'stopped', text } });
+        return stopped;
+      }
       started = true;
-      publish({ running: true, turn: false, note: first ? { kind: 'first', text: "That's me. Press Esc anytime to stop me." } : null });
+      publish({ running: true, turn: false, note: first ? { kind: 'first', text: FIRST_RUN_LINE } : null });
       view.configure({ settings, demo: readDemoFlag(), reduced: reducedMotion(), touch: touchLayout() });
       // Arrived? Ends at once when the run is stopped, and never carries the query over after a stop (H1).
       const arrive = async ({ stopped }) => {
@@ -428,7 +490,7 @@ async function runDestination(destination, open, previous) {
         for (;;) {
           if (stopped()) return false;
           const now = readState();
-          const there = destination.kind === 'pane' ? now.pane?.tool === destination.tool : destination.kind === 'record' ? true : alreadyThere(destination, now);
+          const there = destination.kind === 'record' ? true : alreadyThere(destination, now);
           if (there) {
             // The same page with the reply's own query (Learn's test date or check-in): carried over in place.
             if (destination.href && destination.href.includes('?') && Router.asPath !== destination.href && !stopped()) Router.replace(destination.href, undefined, { shallow: false, scroll: false });
@@ -476,7 +538,7 @@ export const cursorAim = element => aimPoint(element.getBoundingClientRect());
 export function installCursorTestHook() {
   if (typeof window === 'undefined') return;
   try {
-    if (new URLSearchParams(window.location.search).get('cursor') === 'test') sessionStorage.setItem('cordiaCursorTest', '1');
+    if (new URLSearchParams(window.location.search).get('cursor') === 'test') deviceSet('session', 'cordiaCursorTest', '1');
     if (sessionStorage.getItem('cordiaCursorTest') !== '1') return;
   } catch { return; }
   window.cordiaCursor = {

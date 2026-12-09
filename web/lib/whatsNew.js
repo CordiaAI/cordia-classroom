@@ -10,6 +10,7 @@ import { readUserValue, writeUserValue } from './userStore';
 import { getProgress, markUsed } from './progress';
 import { CLASSROOMS_ON, LEARN_LADDER_V2, PER_VIEWER_PROGRESS } from './featureFlags';
 import { EMPTY_SEEN, FEATURE_RELEASES, mergeSeen } from './featureReleases';
+import { studentSet } from './browserStore.mjs';
 
 // Flag names a release can name (featureReleases.js `flag`). Unknown names count as off.
 export const FLAGS = {
@@ -117,7 +118,7 @@ export function cardShownThisSession() {
   try { return sessionStorage.getItem(CARD_SESSION); } catch { return null; }
 }
 export function markCardShown(id) {
-  try { sessionStorage.setItem(CARD_SESSION, id); } catch { /* blocked: shows again next time */ }
+  try { studentSet('session', CARD_SESSION, id); } catch { /* blocked: shows again next time */ }
 }
 
 // Where "Show me" goes: the walkthrough when there is one, else the feature's page.

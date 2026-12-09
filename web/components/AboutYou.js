@@ -3,6 +3,7 @@ import { ArrowRight } from 'lucide-react';
 import BodyPortal from './BodyPortal';
 import { apiFetch } from '../lib/api';
 import { walkthroughEvent } from '../lib/walkthrough';
+import { studentSet } from '../lib/browserStore.mjs';
 
 const LEVELS = [{ value: 'university', label: 'University' }, { value: 'high_school', label: 'High school' }];
 // "Help me remember" hooks after a miss use these two (backend services/onboarding_questions.py).
@@ -47,7 +48,7 @@ export default function AboutYou({ index = 1, total = 4 }) {
   async function save(event) {
     event.preventDefault();
     setSaving(true);
-    try { localStorage.setItem('cordiaSchool', school.trim()); } catch { /* storage blocked */ }
+    try { studentSet('local', 'cordiaSchool', school.trim()); } catch { /* storage blocked */ }
     await apiFetch('/auth/profile', {
       method: 'PATCH',
       body: JSON.stringify({ education_level: level, university: school.trim(), major: level === 'university' ? major.trim() : '' }),

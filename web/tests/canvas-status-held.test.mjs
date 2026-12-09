@@ -11,7 +11,8 @@ import { classFacts, homeHeadlineFor } from '../lib/homeHeadline.mjs';
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const SOURCE = read('lib/canvas.js')
   .replace("import { apiFetch, getToken, getUserId } from './api';", 'const { apiFetch, getToken, getUserId } = globalThis.__canvasTest;')
-  .replace("import { invalidateFolders } from './folders';", 'const { invalidateFolders } = globalThis.__canvasTest;');
+  .replace("import { invalidateFolders } from './folders';", 'const { invalidateFolders } = globalThis.__canvasTest;')
+  .replace("from './browserStore.mjs'", `from '${new URL('../lib/browserStore.mjs', import.meta.url).href}'`);
 assert.ok(SOURCE.includes('globalThis.__canvasTest.') === false && SOURCE.split('globalThis.__canvasTest').length === 3, 'both imports replaced');
 
 const STATUS = { connected: true, status: 'connected', domain: 'school.instructure.com', courses: [{ id: 4, code: 'ENG-220-001', class_id: 'cls-eng' }] };
@@ -138,7 +139,7 @@ test('the home reads through heldCanvasStatus; canvasStatus() and the reminder a
   const canvas = read('lib/canvas.js');
   const own = canvas.slice(canvas.indexOf('export function canvasStatus('), canvas.indexOf('\n}\n', canvas.indexOf('export function canvasStatus(')));
   assert.match(own, /Date\.now\(\) - statusCache\.at < STATUS_TTL_MS\) return statusCache\.promise/);
-  assert.match(read('components/CanvasReminder.js'), /if \(seen\) return;\n    canvasStatus\(\)\.then\(status => \{\n      if \(!status\) return;\n      try \{ sessionStorage\.setItem\(SEEN, '1'\)/);
+  assert.match(read('components/CanvasReminder.js'), /if \(seen\) return;\n    canvasStatus\(\)\.then\(status => \{\n      if \(!status\) return;\n      try \{ studentSet\('session', SEEN, '1'\)/);
 });
 
 // The short check's two Lows (cards/rook-h1r6): a failed read retried once; a refreshed token read again.

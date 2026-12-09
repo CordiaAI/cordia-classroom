@@ -1,10 +1,13 @@
 import { apiFetch } from './api';
+import { onStudentReset } from './browserStore.mjs';
 
 // Recent chats for the sidebar: the Tutor's open conversation and its saved chats (GET /tutor/chats).
 // The Tutor (components/AIChatWidget.js) is always mounted, so it reports its conversation here as
 // it changes, and says when the saved list changed (a new chat started, one resumed or deleted).
 let live = [];
 const listeners = new Set();
+// Sign-out or another account: the open conversation is nobody's now (lib/browserStore.mjs).
+onStudentReset(() => { live = []; listeners.forEach(listener => listener({ saved: true })); });
 
 export function liveMessages() {
   return live;

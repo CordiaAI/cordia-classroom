@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
 import { apiFetch } from './api';
+import { onStudentReset } from './browserStore.mjs';
 
 // Study guides being built in the background. The store lives outside any page,
 // so generation keeps going while the student moves around the app.
 let jobs = [];
 const listeners = new Set();
 let nextId = 1;
+// Sign-out or another account: the guides being built belong to the old one (lib/browserStore.mjs).
+onStudentReset(() => { shownServerJobs?.clear?.(); publish([]); });
 
 function publish(next) {
   jobs = next;

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getToken, getUserId } from './api';
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from './supabase';
+import { onStudentReset, studentSet } from './browserStore.mjs';
 
 // Walkthrough, feature-use and Grove progress, saved per student on the server in
 // their Supabase account metadata (key "cordia"), with a local copy for speed and
@@ -21,6 +22,18 @@ let loadedFor = '';
 let readFor = '';
 let saveTimer = null;
 const listeners = new Set();
+
+// Signed out, or another account: the copy in memory is nobody's (lib/browserStore.mjs). A save still waiting for
+// the old account is dropped, and the next read loads the account signed in then.
+onStudentReset(() => {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  state = { ...EMPTY };
+  loadedFor = '';
+  readFor = '';
+  publish();
+});
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('cordia:auth-changed', () => { if (getUserId() && localKey() !== loadedFor) loadProgress(); });
 
 function localKey() {
   const id = getUserId();
@@ -114,7 +127,7 @@ function carryOverOldCopy(key) {
     const old = JSON.parse(localStorage.getItem(ACCOUNT_OLD) || 'null');
     if (old && old.id === getUserId() && typeof old.created === 'string') created = old.created;
     localStorage.removeItem(ACCOUNT_OLD);
-    if (created) localStorage.setItem(key, created);
+    if (created) studentSet('local', key, created);
   } catch { /* storage blocked */ }
   return created;
 }
@@ -141,17 +154,19 @@ export async function loadProgress() {
   state = merge(EMPTY, local);
   publish();
   const user = await remote('GET');
+  // Signed out or switched while the account answered: this answer is not the account signed in now.
+  if (localKey() !== key || loadedFor !== key) return state;
   readFor = key;
   const server = user?.user_metadata?.cordia;
   const id = getUserId();
   const createdKey = accountKey();
   let created = false;
   if (id && createdKey && typeof user?.created_at === 'string' && user.created_at && (!user.id || user.id === id) && accountCreatedAt() !== user.created_at) {
-    try { localStorage.setItem(createdKey, user.created_at); created = true; } catch {}
+    created = studentSet('local', createdKey, user.created_at);
   }
   if (server) {
     state = merge(state, server);
-    try { localStorage.setItem(key, JSON.stringify(state)); } catch {}
+    studentSet('local', key, JSON.stringify(state));
   } else if (created || !state.look) {
     state = { ...state }; // a new object, so the look re-reads the account it now knows (or knows has no saved look)
   }
@@ -163,10 +178,13 @@ export async function loadProgress() {
 export function updateProgress(change) {
   state = { ...state, ...change(state), at: Date.now() };
   const key = localKey();
-  try { if (key) localStorage.setItem(key, JSON.stringify(state)); } catch {}
+  if (key) studentSet('local', key, JSON.stringify(state));
   publish();
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => remote('PUT', { data: { cordia: state } }), 1500);
+  // Saved for the account it belongs to: a save still pending when the account changes is never sent with the next
+  // account's token.
+  const forKey = key;
+  saveTimer = setTimeout(() => { if (forKey && localKey() === forKey) remote('PUT', { data: { cordia: state } }); }, 1500);
 }
 
 export function useProgress() {

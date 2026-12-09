@@ -9,6 +9,7 @@ import { audioDuration, fileKind, splitAudioFile } from '../lib/lectureFile';
 import { fallbackTitle, mergedSegments, transcriptText } from '../lib/lectureText.mjs';
 import CordiaLoader from './CordiaLoader';
 import MicHelp from './MicHelp';
+import { studentSet } from '../lib/browserStore.mjs';
 
 const NOTES_EVERY_MS = 3 * 60 * 1000;
 const AUDIO_ACCEPT = '.mp3,.m4a,.wav,.webm,.ogg,audio/mpeg,audio/mp4,audio/x-m4a,audio/wav,audio/webm,audio/ogg';
@@ -23,7 +24,7 @@ const MIC_RETRY_MS = 2000;
 // Notes typed while recording stay on this device until the lecture is saved (a reload keeps them).
 const DRAFT_KEY = 'cordiaLectureNotesDraft';
 function readDraft() { try { return localStorage.getItem(DRAFT_KEY) || ''; } catch { return ''; } }
-function writeDraft(text) { try { if (text) localStorage.setItem(DRAFT_KEY, text); else localStorage.removeItem(DRAFT_KEY); } catch { /* storage blocked */ } }
+function writeDraft(text) { try { if (text) studentSet('local', DRAFT_KEY, text); else localStorage.removeItem(DRAFT_KEY); } catch { /* storage blocked */ } }
 
 // When server transcription isn't set up, the browser's own speech recognition is used instead
 // (Apple's in Safari, Google's in Chrome). Free and live, a little less accurate; no audio leaves
@@ -47,7 +48,7 @@ function newRecordingId() {
 
 function consentKey() { return `cordiaRecordConsent:${getUserId() || 'anon'}`; }
 function hasConsent() { try { return localStorage.getItem(consentKey()) === '1'; } catch { return false; } }
-function saveConsent() { try { localStorage.setItem(consentKey(), '1'); } catch { /* storage blocked */ } }
+function saveConsent() { try { studentSet('local', consentKey(), '1'); } catch { /* storage blocked */ } }
 
 async function postJson(path, body, timeoutMs) {
   const controller = new AbortController();

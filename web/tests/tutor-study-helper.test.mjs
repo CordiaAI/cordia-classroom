@@ -38,7 +38,7 @@ test('Learn runs the check-in once, sends the score back, and returns to the sam
   assert.match(learn, /query\.checkin === '1' && list\.length && !guide\?\.viewer && !checkinSeen\.current/);
   assert.match(learn, /apiFetch\('\/tutor\/session\/checkin'/);
   assert.match(learn, /delete next\.checkin/);
-  assert.match(learn, /sessionStorage\.setItem\('cordiaTutorKeep', '1'\)/);
+  assert.match(learn, /keepTutorChat\(getUserId\(\)\)/); // round 5: the kept chat is the account's (lib/tutorKept.mjs)
   // Beside the chat the score shows in the conversation and full screen won't start the check-in again.
   assert.match(learn, /const \{ checkin: _sent, \.\.\.rest \} = pane\.query;/);
 });

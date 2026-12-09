@@ -67,6 +67,17 @@ function UncheckedLine({ claims }) {
 // mark beside each reply, DESIGN-SPEC 4.3). tutor: lib/useTutorChat.js. In a chat with the tool pane
 // (tutor.pane: { open, openKey, guides }), a reply that starts a study tool shows its tool card instead of
 // the plain link.
+// Cordia's cursor's line belongs to the one reply it came with (round 5: it showed under every later reply). The
+// first reply a chat shows after the line appears anchors it; any later reply, or another chat, shows no line.
+const noteAnchors = new WeakMap();
+function noteBelongsHere(note, messages) {
+  const last = messages.at(-1);
+  if (!note || !last || last.role === 'user') return false;
+  const here = `${messages.length}\u0000${String(last.text || last.content || '').slice(0, 200)}`;
+  if (!noteAnchors.has(note)) noteAnchors.set(note, here);
+  return noteAnchors.get(note) === here;
+}
+
 export default function TutorMessages({ tutor, avatar = false }) {
   const { router, messages, canSpeak, speakingIndex, toggleSpeech, openSource, deleteFromTutor, busy, thinking, localError } = tutor;
   const cursor = useCursorState();
@@ -130,7 +141,7 @@ export default function TutorMessages({ tutor, avatar = false }) {
       );
     })}
     {/* Cordia's cursor: its one line under the reply (the first time, or where a stopped run stopped). */}
-    {cursor.note && messages.at(-1)?.role !== 'user' && <p className="cordia-cursor-note" role="status">{cursor.note.text}</p>}
+    {noteBelongsHere(cursor.note, messages) && <p className="cordia-cursor-note" role="status">{cursor.note.text}</p>}
     {busy && messages.at(-1)?.role === 'user' && (
       <div className="cordia-tutor-message ai tutor-thinking">
         <TutorThinking steps={thinking?.steps} lines={thinking?.lines} avatar={avatar} />

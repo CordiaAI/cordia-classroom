@@ -22,6 +22,7 @@ import { latestFolders, loadFolders, onFoldersChanged } from '../lib/folders';
 import { HELP_EVENT } from '../lib/help';
 import { hasOpenDialog } from '../lib/dialogFocus.mjs';
 import { openMakeItYours } from '../lib/makeItYours.mjs';
+import { deviceSet } from '../lib/browserStore.mjs';
 
 // TODAY'S NAVIGATION, restored as it is on main (git show origin/main:web/components/Sidebar.js).
 // Layout shows it when the new shell's switch is off (lib/newShell.mjs) and on every phone; the
@@ -122,7 +123,7 @@ export default function Sidebar({ timerState, setTimerState }) {
     const next = !collapsed;
     setCollapsed(next);
     document.documentElement.dataset.side = next ? 'collapsed' : 'open';
-    try { localStorage.setItem('cordiaSide', next ? 'collapsed' : 'open'); } catch { /* storage blocked */ }
+    try { deviceSet('local', 'cordiaSide', next ? 'collapsed' : 'open'); } catch { /* storage blocked */ }
   }
   // Names show as tooltips only when folded to icons; with labels showing they'd only repeat them.
   const folded = collapsed || narrow;

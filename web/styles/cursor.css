@@ -2,19 +2,21 @@
    token in styles/tokens.css. The layer never takes a click; only the top pill's Stop does. Moves are transform only,
    written per frame by the component; nothing here animates layout. */
 
-/* The fade is on the pointer and the pill themselves, never on the layer: an ancestor's opacity below 1 makes it the
+/* The fade is on the glass pieces themselves (the arrow's glass and outline, the dot, the pill), never on a parent
+   (round 5, L-3: the pointer wrapper fading made it the arrow glass's backdrop root, so the page showed sharp through
+   the arrow for the 260ms fade). Never on the layer either: an ancestor's opacity below 1 makes it the
    pill's backdrop root, and the glass would show the page sharp through it while fading (L-d). The layer only hides
    (visibility) once the fade has ended, which also keeps the ring, ripple and streak hidden while the cursor is. */
 .agent-cursor-layer { position: fixed; inset: 0; z-index: 2147483000; pointer-events: none; contain: layout style; }
 .agent-cursor-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
 .agent-cursor-layer:not(.is-shown) { visibility: hidden; }
-.agent-cursor-layer :is(.agent-cursor-pointer, .agent-cursor-pill) { opacity: 0; }
-.agent-cursor-layer.is-shown :is(.agent-cursor-pointer, .agent-cursor-pill) { opacity: 1; transition: opacity 150ms var(--ease); }
-.agent-cursor-layer.is-shown[data-phase='out'] :is(.agent-cursor-pointer, .agent-cursor-pill) { opacity: 0; transition: opacity 260ms cubic-bezier(0.55, 0, 1, 0.45); }
-.agent-cursor-layer.is-shown[data-phase='out-fast'] :is(.agent-cursor-pointer, .agent-cursor-pill) { opacity: 0; transition: opacity 180ms cubic-bezier(0.55, 0, 1, 0.45); }
+.agent-cursor-layer :is(.agent-cursor-arrow-glass, .agent-cursor-arrow-edge, .agent-cursor-dot, .agent-cursor-pill) { opacity: 0; }
+.agent-cursor-layer.is-shown :is(.agent-cursor-arrow-glass, .agent-cursor-arrow-edge, .agent-cursor-dot, .agent-cursor-pill) { opacity: 1; transition: opacity 150ms var(--ease); }
+.agent-cursor-layer.is-shown[data-phase='out'] :is(.agent-cursor-arrow-glass, .agent-cursor-arrow-edge, .agent-cursor-dot, .agent-cursor-pill) { opacity: 0; transition: opacity 260ms cubic-bezier(0.55, 0, 1, 0.45); }
+.agent-cursor-layer.is-shown[data-phase='out-fast'] :is(.agent-cursor-arrow-glass, .agent-cursor-arrow-edge, .agent-cursor-dot, .agent-cursor-pill) { opacity: 0; transition: opacity 180ms cubic-bezier(0.55, 0, 1, 0.45); }
 /* Reduced motion: the pointer appears beside each target with a short fade (no glide). */
-.agent-cursor-layer.is-shown[data-phase='blink'] .agent-cursor-pointer, .agent-cursor-layer.is-shown[data-phase='blink'] .agent-cursor-pill { opacity: 0; transition: none; }
-.agent-cursor-layer[data-phase='in'] .agent-cursor-pointer, .agent-cursor-layer[data-phase='in'] .agent-cursor-pill { transition: opacity 150ms var(--ease); }
+.agent-cursor-layer.is-shown[data-phase='blink'] :is(.agent-cursor-arrow-glass, .agent-cursor-arrow-edge, .agent-cursor-dot, .agent-cursor-pill) { opacity: 0; transition: none; }
+.agent-cursor-layer[data-phase='in'] :is(.agent-cursor-arrow-glass, .agent-cursor-arrow-edge, .agent-cursor-dot, .agent-cursor-pill) { transition: opacity 150ms var(--ease); }
 
 .agent-cursor-pointer, .agent-cursor-trail, .agent-cursor-pill, .agent-cursor-ripple, .agent-cursor-ring {
   position: absolute; left: 0; top: 0; will-change: transform; backface-visibility: hidden;
@@ -155,7 +157,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .agent-cursor-layer, .agent-cursor-pill, .agent-cursor-arrow, [data-agent-pressed], .agent-cursor-top, .cordia-cursor-note.is-floating { transition: none; animation: none; }
-  .agent-cursor-layer.is-shown :is(.agent-cursor-pointer, .agent-cursor-pill), .agent-cursor-layer[data-phase] .agent-cursor-pointer { transition: opacity 150ms linear; }
+  .agent-cursor-layer.is-shown :is(.agent-cursor-arrow-glass, .agent-cursor-arrow-edge, .agent-cursor-dot, .agent-cursor-pill), .agent-cursor-layer[data-phase] :is(.agent-cursor-arrow-glass, .agent-cursor-arrow-edge, .agent-cursor-dot, .agent-cursor-pill) { transition: opacity 150ms linear; }
   .agent-cursor-caption, .agent-cursor-ripple.is-on::after { animation: none; }
   .agent-cursor-trail { display: none; }
 }

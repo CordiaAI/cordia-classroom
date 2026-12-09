@@ -171,7 +171,6 @@ export const AGENT_TARGET_PATTERNS = [
   { pattern: 'sidebar.class:<id>', file: 'components/Sidebar.js', source: "'sidebar.class:' + item.id", what: 'Sidebar: open a class (also its dot in the folded sidebar)' },
   { pattern: 'class.tab.<tab>', file: 'components/ClassProject.js', source: "'class.tab.' + item.key", keys: ['chats', 'guides', 'files', 'deadlines', 'grades'], what: 'Class page: a tab (Files and Grades with Canvas)' },
   { pattern: 'guide.row:<id>', file: 'components/ClassProject.js', source: "'guide.row:' + guide.id", what: "Class page › Guides: open a guide's row" },
-  { pattern: 'pane.card:<tool>:<id>', file: 'components/ToolPane.js', source: "'pane.card:' + paneKey(pane)", what: "A Tutor reply's tool card: opens its tool beside the chat (pane.card:week: for Plan my week)" },
   { pattern: 'nav.<place>', file: 'components/LegacySidebar.js', source: "'nav.' + item.key", keys: ['dashboard', 'library', 'calendar', 'progress', 'assistant'], what: "Today's navigation, wide windows: a place" },
   { pattern: 'tabbar.<place>', file: 'components/LegacySidebar.js', source: "'tabbar.' + item.key", keys: ['dashboard', 'library', 'calendar', 'assistant'], what: 'Phone tab bar: a place' },
   { pattern: 'newsheet.mode:<mode>', file: 'components/NewSheet.js', source: "'newsheet.mode:' + option.mode", keys: ['upload', 'paste', 'link', 'record'], what: 'The New sheet: Upload, Paste, Link or Record' },

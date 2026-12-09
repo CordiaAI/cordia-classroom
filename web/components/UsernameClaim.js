@@ -7,6 +7,7 @@ import { getToken } from '../lib/api';
 import { currentWalkthrough } from '../lib/walkthrough';
 import { claimUsername, loadMyProfile } from '../lib/profiles';
 import useDialogFocus, { useWhenNoDialog } from '../lib/useDialogFocus';
+import { studentSet } from '../lib/browserStore.mjs';
 
 const ASKED = 'cordiaUsernameAsked';
 // Study screens and the first-run walkthrough come first; the question waits for a calm page.
@@ -28,7 +29,7 @@ export default function UsernameClaim() {
     try { if (sessionStorage.getItem(ASKED)) return; } catch { /* storage blocked: ask anyway */ }
     asking.current = true;
     loadMyProfile().then(profile => {
-      try { sessionStorage.setItem(ASKED, '1'); } catch { /* storage blocked */ }
+      try { studentSet('session', ASKED, '1'); } catch { /* storage blocked */ }
       if (profile && !profile.username) {
         setMe(profile);
         setValue(profile.suggestions?.[0] || '');

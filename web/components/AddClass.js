@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { apiFetch, apiErrorMessage } from '../lib/api';
 import { invalidateFolders } from '../lib/folders';
+import { studentSet } from '../lib/browserStore.mjs';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 
@@ -58,7 +59,7 @@ export default function AddClass({ onAdded, onCancel, folderId = '', withName = 
     setBusy(false);
     if (data?.class) {
       invalidateFolders();
-      if (schoolText.trim()) try { localStorage.setItem('cordiaSchool', school?.name || schoolText.trim()); } catch {}
+      if (schoolText.trim()) try { studentSet('local', 'cordiaSchool', school?.name || schoolText.trim()); } catch {}
       onAdded({ class: data.class, folder: data.folder || null });
     } else setError(apiErrorMessage(data?.detail, 'Use a course code like MGT 300'));
   }

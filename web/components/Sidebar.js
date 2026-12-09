@@ -33,6 +33,7 @@ import { MAX_CLASSES, recentChats, sidebarCurrent } from '../lib/shellTools.mjs'
 import SidebarChats from './SidebarChats';
 import ChatToast from './ChatToast';
 import { HOME_ROUTE } from '../lib/newShell.mjs';
+import { deviceSet } from '../lib/browserStore.mjs';
 
 // Phones (under 768px) keep the top bar and tab bar until the phone layout (T9). The top bar's
 // links and its account menu cover the places; the tab bar keeps its five.
@@ -133,7 +134,7 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
         if (collapsed) {
           setCollapsed(false);
           document.documentElement.dataset.side = 'open';
-          try { localStorage.setItem('cordiaSide', 'open'); } catch { /* storage blocked */ }
+          try { deviceSet('local', 'cordiaSide', 'open'); } catch { /* storage blocked */ }
         }
       } else onStudyFold(true);
       return;
@@ -142,7 +143,7 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
     hide();
     setCollapsed(next);
     document.documentElement.dataset.side = next ? 'collapsed' : 'open';
-    try { localStorage.setItem('cordiaSide', next ? 'collapsed' : 'open'); } catch { /* storage blocked */ }
+    try { deviceSet('local', 'cordiaSide', next ? 'collapsed' : 'open'); } catch { /* storage blocked */ }
     if (!next && paneTool) keepSideOpen(true);
   }
   // Folded for the chat's tool pane while it is open (lib/toolPaneContext.js), as if narrow.
