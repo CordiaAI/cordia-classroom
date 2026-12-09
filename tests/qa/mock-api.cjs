@@ -451,6 +451,12 @@ async function install(context, state) {
       // state.chatReply(body): a reply of its own ({ answer, study_plan, link, ... }), e.g. a study plan.
       const { answer = state.tutorReply || 'Here is a **simple** explanation from your guide.', ...extra } = state.chatReply?.(body) || {};
       state.tutor = { ...state.tutor, messages: [...state.tutor.messages, { role: 'user', text: body.question }, { role: 'ai', text: answer, ...extra }], conversation_version: state.tutor.conversation_version + 1, updated_at: new Date().toISOString() };
+      // The server files the live chat by the scope the message was sent with (backend saved_chats.remember_scope):
+      // its guide, and its class (the guide's own, or the picked one), so reopening the chat restores it.
+      if (state.chatsApi) {
+        state.tutor.active_guide_id = body.guide_id || null;
+        state.live = { ...(state.live || {}), class_id: body.class_id || guideClass(state, body.guide_id) || null };
+      }
       return json({ answer, ...extra, session: state.tutor });
     }
     // Learn's finished check-in (backend routers/tutor.py tutor_checkin): the Tutor's next steps join the chat.
