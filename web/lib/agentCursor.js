@@ -1,4 +1,5 @@
 import Router from 'next/router';
+import { liveChatHref } from './chats';
 import { useEffect, useSyncExternalStore } from 'react';
 import { createExecutor, openOnFailure } from './cursorEngine.mjs';
 import { arrivalTargets, destinationFromReply, destinationLabel, resolvePath, alreadyThere, stopNote } from './agentPaths.mjs';
@@ -425,8 +426,32 @@ export function walkDestination(destination, open) {
   return mine;
 }
 
+// The chat is kept (round 5, Jude: "one click or Back returns to it"). A walk from a chat goes through a class and a
+// guide before the tool, so the browser's Back would step back through them. After a walk that started in a chat
+// (the chat home, /chat/<id>, the full Tutor), the student's first Back from the place it arrived at goes straight to
+// that chat. Anything else the student does first (a link, another walk) ends this; it is used once.
+const CHAT_PAGES = /^\/(home|chat\/[^/]+|tutor)$/;
+let backToChat = null; // { chat, at }
+function armBackToChat(chat) {
+  backToChat = { chat, at: window.location.pathname };
+  Router.beforePopState(() => {
+    const armed = backToChat;
+    backToChat = null;
+    Router.beforePopState(() => true);
+    if (!armed || window.location.pathname === armed.chat.split('?')[0]) return true;
+    Router.replace(armed.chat);
+    return false;
+  });
+}
+if (typeof window !== 'undefined') {
+  Router.events?.on?.('routeChangeStart', url => {
+    if (backToChat && String(url).split('?')[0] !== backToChat.at && String(url) !== backToChat.chat) { backToChat = null; Router.beforePopState(() => true); }
+  });
+}
+
 async function runDestination(destination, open, previous) {
   if (typeof window === 'undefined' || !view || !executor || !destination) { open(); return { status: 'direct' }; }
+  if (backToChat) { backToChat = null; Router.beforePopState(() => true); }
   ringToken++; // a ring still waiting for an earlier place gives way
   // A new reply during a walk: that walk ends first, opening nothing and writing no note, then this one runs (M2).
   if (executor.running || preWalk) {
@@ -470,6 +495,7 @@ async function runDestination(destination, open, previous) {
         return stopped;
       }
       started = true;
+      const chat = CHAT_PAGES.test(window.location.pathname) ? window.location.pathname + window.location.search : '';
       publish({ running: true, turn: false, note: first ? { kind: 'first', text: FIRST_RUN_LINE } : null });
       view.configure({ settings, demo: readDemoFlag(), reduced: reducedMotion(), touch: touchLayout() });
       // Arrived? Ends at once when the run is stopped, and never carries the query over after a stop (H1).
@@ -497,6 +523,8 @@ async function runDestination(destination, open, previous) {
       const text = stopNote(result, destination);
       if (text) publish({ note: { kind: 'stopped', text } });
       if (result.status === 'done' || result.status === 'missed') {
+        // The chat home holds its chat at /home: Back goes to the chat's own page, which reopens it.
+        if (chat && !CHAT_PAGES.test(window.location.pathname)) armBackToChat(chat.startsWith('/home') ? liveChatHref() || chat : chat);
         const ringAt = ringToken;
         settleArrival(destination, held, () => ringAt !== ringToken || executor?.running, { byKey }).catch(() => {});
       }

@@ -150,18 +150,19 @@ async function main() {
   await check('flow 1: Open Learn from Progress walks sidebar class, Guides tab, the guide\'s row, Learn', () => flow(browser, { start: '/progress', question: 'open learn on pledge test', ids: learnPath, end: `/learn/${G}` }));
   await check('flow 2 (round 5): in a chat, a Quiz reply walks the real navigation to Quiz: sidebar class, Guides tab, the guide\'s row, the rail\'s Quiz (never the tool card or a pane)', () => flow(browser, { start: '/home', question: 'quiz me on pledge test', ids: [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'rail.quiz'], end: `/quiz/${G}` }));
   await check('round 5: after a build, the walk also goes to the real page (Learn through the class), never the pane', () => flow(browser, { start: '/home', question: 'open learn on pledge test', ids: learnPath, end: `/learn/${G}` }));
-  await check('round 5 desktop: the chat is kept: one click on it in the sidebar\'s chats returns to it, with its messages', async () => {
+  await check('round 5 desktop: the chat is kept: one Back from the tool the cursor opened returns to the chat, with its messages', async () => {
     const { page, context } = await flow(browser, { start: '/home', question: 'quiz me on pledge test', ids: [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'rail.quiz'], end: `/quiz/${G}`, keep: true });
     try {
-      const link = page.locator('a[href^="/chat/"]').first();
-      await link.waitFor({ state: 'visible', timeout: 10000 });
-      const href = await link.getAttribute('href');
-      await link.click();
-      await page.waitForFunction(want => location.pathname === want, href, { timeout: 10000 });
+      const chatPath = await page.evaluate(() => [...document.querySelectorAll('a[href^="/chat/"]')].map(a => a.getAttribute('href'))[0] || '');
+      await page.waitForTimeout(400);
+      await page.goBack();
+      await page.waitForFunction(() => /^\/(chat\/|home)/.test(location.pathname), null, { timeout: 10000 });
       await page.waitForFunction(() => [...document.querySelectorAll('.cordia-tutor-message')].some(m => /quiz me on pledge test/i.test(m.textContent)), null, { timeout: 10000 });
       const back = await page.evaluate(() => ({ path: location.pathname, messages: [...document.querySelectorAll('.cordia-tutor-message')].map(m => m.textContent.trim().slice(0, 60)) }));
-      numbers.keptChatDesktop = back;
+      // The student's own Back on the next page is the browser's again (used once).
+      numbers.keptChatDesktop = { chatPath, back };
       expect(back.messages.length >= 2, JSON.stringify(back));
+      // The sidebar's Recent chats also has it (two clicks while the sidebar is folded on a tool's page).
     } finally { await context.close(); }
   });
   await check('round 5: with the cursor off, a Quiz reply in a chat opens the real Quiz page (not the pane)', async () => {
