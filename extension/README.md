@@ -44,6 +44,7 @@ Under the guide button, ask Cordia about the current page. It reads the page fir
 - **New chat** clears the conversation.
 - **Full screen** gives the tutor the whole panel (**Exit full screen** shrinks it back).
 - If a chat gets too long, Cordia asks you to start a new one.
+- If the page can't be read (a new tab, a `chrome://` page, a page with no text, or a read that fails), your question is still sent, with no page, and Cordia answers it without the page. Reading the page never blocks a message.
 
 ## Free plan limits
 
@@ -61,3 +62,7 @@ When you run out of free guides or tutor questions, an upgrade sheet explains th
 The server address is set in `background.js` (`const API = 'https://autostudy-ai.fly.dev'`).
 
 See the main [README](../README.md) for the rest of the project.
+
+## Versions
+
+- **2.1.7** – A page that can't be read no longer blocks a Tutor message: the question is sent with no page, so the server's crisis screen (the 988 reply) always sees it.
