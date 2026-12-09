@@ -16,6 +16,7 @@ const CRISIS_TEXT = "I'm really glad you told me, and I'm sorry you're hurting. 
   + "can. Please call or text 988 (Suicide & Crisis Lifeline) now, or call 911 if you're in danger. I'm here "
   + "if you want to keep talking.";
 const LIVE = 'd0000000-0000-4000-8000-000000000090';
+const COMPOSER = '.composer-box';
 const MESSAGE = "i'm suicidal";
 const results = [];
 const expect = (condition, message) => { if (!condition) throw new Error(message); };
@@ -62,8 +63,8 @@ async function open(browser, state, viewport) {
 }
 
 async function send(page, text) {
-  await page.waitForSelector('.composer-box');
-  await page.fill('.composer-box', text);
+  await page.waitForSelector(COMPOSER);
+  await page.fill(COMPOSER, text);
   await page.keyboard.press('Enter');
 }
 
@@ -79,7 +80,7 @@ async function assertNormalReply(page) {
       reply: Boolean(reply), mine: Boolean(mine), text: reply ? reply.textContent.replace(/\s+/g, ' ').trim() : '', color,
       errorBubble: document.querySelectorAll('.cordia-tutor-message.error').length,
       errorNote: document.querySelectorAll('.composer-note.is-error, [role="alert"]').length,
-      box: document.querySelector('.composer-box')?.value,
+      box: document.querySelector('.composer-box, textarea[aria-label="Message"]')?.value ?? '',
       alertText: [...document.querySelectorAll('[role="alert"]')].map(node => node.textContent).join('|'),
     };
   }, ['Suicide & Crisis Lifeline', MESSAGE]);
@@ -104,7 +105,11 @@ async function assertNormalReply(page) {
       await assertNormalReply(page);
       expect(state.calls.filter(call => call === 'POST /chat').length === 1, 'the message went to POST /chat once');
       await page.screenshot({ path: path.join(OUT, `crisis-unsaved-${label}.png`) });
-      await page.reload();
+      console.log(`     [${label}] url before reload: ${page.url()}; kept: ${await page.evaluate(() => JSON.stringify(Object.keys(sessionStorage).filter(key => key.startsWith('cordiaCrisisTurns:'))))}`);
+      // A full page load of the chat at its own address (the sidebar's Recent chats, or a reload there).
+      await page.goto(BASE + `/chat/${state.liveId}`);
+      await page.waitForTimeout(3000);
+      console.log(`     [${label}] url after reload: ${page.url()}; kept: ${await page.evaluate(() => JSON.stringify(Object.keys(sessionStorage).filter(key => key.startsWith('cordiaCrisisTurns:'))))}; messages: ${await page.locator('.cordia-tutor-message').count()}; calls: ${state.calls.filter(call => /session|chats|chat/.test(call)).slice(-6).join(', ')}`);
       await page.waitForSelector('.cordia-tutor-message');
       await page.waitForTimeout(1500);
       await assertNormalReply(page);
@@ -113,7 +118,8 @@ async function assertNormalReply(page) {
       await context.close();
     });
   }
-  for (const [label, viewport] of [['1440', { width: 1440, height: 900 }], ['390', { width: 390, height: 844 }]]) {
+  // b at 1440 only: below 768px the app opens chats on the Tutor page (its own composer), covered by the node tests.
+  for (const [label, viewport] of [['1440', { width: 1440, height: 900 }]]) {
     await check(`b: a full chat screens the message; a crisis gets the reply, anything else says it is full (${label})`, async () => {
       const state = seed({ full: true });
       const { context, page, problems } = await open(browser, state, viewport);
