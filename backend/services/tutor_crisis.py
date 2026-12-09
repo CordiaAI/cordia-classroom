@@ -7,7 +7,11 @@ No soft-list or model layer here: that comes with TU2, which builds on this modu
 """
 from __future__ import annotations
 
+import logging
+
 from services.chat_titles import is_crisis
+
+logger = logging.getLogger(__name__)
 
 # The Assistant's crisis wording (CordiaAI/CordiaAssistant lib/inbound/crisis.ts CRISIS_TEXT), minus its line about
 # check-ins, which the Tutor doesn't send.
@@ -20,6 +24,38 @@ CRISIS_LINE = "988"
 EVENT = "tutor_crisis_reply"
 NO_MODEL = "none"
 
+# A question over the schema's 2,000 characters is rejected (422) before any handler runs, so the validation-error
+# handler screens it here. is_crisis is quadratic (about 12 s on 100,000 characters, under 10 ms on 2,000), so only
+# the first and last SCREEN_WINDOW characters are screened: 5,000 each is about 0.1 s at worst, and a long message
+# usually names what is wrong at the start or ends on it.
+SCREEN_WINDOW = 5_000
+
+
+def screens(text) -> bool:
+    """is_crisis that never raises: if the screen itself fails, log the error's type only (never its message, which
+    could carry the student's text) and answer False, so the message is routed as it was before the hotfix."""
+    try:
+        return bool(is_crisis(text))
+    except Exception as error:
+        logger.warning("Tutor crisis screen failed (%s); routing normally", type(error).__name__)
+        return False
+
+
+def screens_long(text) -> bool:
+    """screens() for a message over the schema's length: its first and last SCREEN_WINDOW characters."""
+    if not isinstance(text, str):
+        return False
+    return screens(text[:SCREEN_WINDOW]) or (len(text) > SCREEN_WINDOW and screens(text[-SCREEN_WINDOW:]))
+
+
+def only_question_too_long(exc) -> bool:
+    """True when a RequestValidationError's ONLY problem is the length of the body's `question` (a string); every
+    other validation error is left to the usual 422."""
+    errors = exc.errors()
+    body = getattr(exc, "body", None)
+    return bool(errors) and isinstance(body, dict) and isinstance(body.get("question"), str) and all(
+        tuple(e.get("loc", ())) == ("body", "question") and e.get("type") == "string_too_long" for e in errors)
+
 
 def log_crisis_reply(user_id: str) -> None:
     """One usage_events row for a crisis turn: the event name, the user id and (the table's default) the time. Never
@@ -30,22 +66,11 @@ def log_crisis_reply(user_id: str) -> None:
 
 
 # Clients other than POST /chat (hotfix C2): the answer checks, quiz and practice grading, the study-aid check and
-# the full-chat screen run the same screen on the student's typed text. The text is bounded first (the screen is
-# quadratic on hostile input), keeping both ends so a long message that ends in a crisis line still fires.
-MAX_SCREEN_CHARS = 10_000
-
-
-def screens(*texts) -> bool:
-    """True when any of the student's typed texts is a first-person crisis (is_crisis, unchanged)."""
-    for text in texts:
-        if not isinstance(text, str) or not text:
-            continue
-        if len(text) > MAX_SCREEN_CHARS:
-            half = MAX_SCREEN_CHARS // 2
-            text = text[:half] + "\n" + text[-half:]
-        if is_crisis(text):
-            return True
-    return False
+# the full-chat screen run the same screen on the student's typed text, bounded the way the oversized-/chat path is
+# (screens_long: the first and last SCREEN_WINDOW characters), and never raising.
+def screens_typed(*texts) -> bool:
+    """True when any of the student's typed texts is a first-person crisis."""
+    return any(screens_long(text) for text in texts if text)
 
 
 def crisis_response(user_id: str) -> dict:
@@ -59,4 +84,5 @@ def crisis_response(user_id: str) -> dict:
     return {"crisis": True, "reply": CRISIS_TEXT, "explanation": CRISIS_TEXT}
 
 
-__all__ = ["CRISIS_LINE", "CRISIS_TEXT", "EVENT", "MAX_SCREEN_CHARS", "crisis_response", "is_crisis", "log_crisis_reply", "screens"]
+__all__ = ["CRISIS_LINE", "CRISIS_TEXT", "EVENT", "crisis_response", "is_crisis", "log_crisis_reply", "only_question_too_long",
+           "screens", "screens_long", "screens_typed"]

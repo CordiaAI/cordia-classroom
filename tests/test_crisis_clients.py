@@ -89,7 +89,7 @@ class Surface:
         for text in ORDINARY:
             with self.subTest(text=text):
                 self.assertFalse(chat_titles.is_crisis(text))
-                self.assertFalse(tutor_crisis.screens(text))
+                self.assertFalse(tutor_crisis.screens_typed(text))
 
 
 class PracticeGrade(Surface, unittest.TestCase):
@@ -253,12 +253,12 @@ class ScreenHelper(unittest.TestCase):
     def test_bounds_hostile_input(self):
         import time
         started = time.time()
-        self.assertFalse(tutor_crisis.screens('"' * 200_000))
+        self.assertFalse(tutor_crisis.screens_typed('"' * 200_000))
         self.assertLess(time.time() - started, 3)
 
     def test_screens_is_is_crisis(self):
-        self.assertTrue(tutor_crisis.screens("", None, "i'm suicidal"))
-        self.assertFalse(tutor_crisis.screens("what is a cell"))
+        self.assertTrue(tutor_crisis.screens_typed("", None, "i'm suicidal"))
+        self.assertFalse(tutor_crisis.screens_typed("what is a cell"))
 
     def test_the_event_is_counts_only(self):
         rows = []

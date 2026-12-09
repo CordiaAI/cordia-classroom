@@ -121,7 +121,7 @@ def grade_practice(body: PracticeGradeRequest, request: Request, authorization: 
     # Hotfix C2: the student's typed answer and work get the same crisis screen as POST /chat, before the allowance
     # check and any model call. A crisis is answered with the supportive reply, not a grade; the Tutor conversation
     # gets that reply and nothing else.
-    if tutor_crisis.screens(body.student_answer, body.work):
+    if tutor_crisis.screens_typed(body.student_answer, body.work):
         try:
             append_tutor_message(user_id, tutor_crisis.CRISIS_TEXT)
         except Exception:

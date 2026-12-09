@@ -18,7 +18,7 @@ router = APIRouter(prefix="/tutor", tags=["tutor"])
 
 class CrisisScreenRequest(BaseModel):
     # Looser than POST /chat's 2,000: a long message that ends in a crisis line is still screened (the screen
-    # bounds its input, services.tutor_crisis.MAX_SCREEN_CHARS).
+    # bounds its input, services.tutor_crisis.SCREEN_WINDOW).
     question: str = Field(..., min_length=1, max_length=50_000)
 
 
@@ -26,6 +26,6 @@ class CrisisScreenRequest(BaseModel):
 @limiter.limit("30/minute")
 def crisis_screen(body: CrisisScreenRequest, request: Request, authorization: str = Header(default="")):
     user_id = get_user_id(authorization)
-    if not tutor_crisis.screens(body.question):
+    if not tutor_crisis.screens_typed(body.question):
         return {"crisis": False}
     return {"crisis": True, "reply": tutor_crisis.crisis_response(user_id)["reply"]}

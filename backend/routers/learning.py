@@ -441,7 +441,7 @@ def check_study_aid(body: StudyAidCheck, authorization: str = Header(default="")
     user_id = get_user_id(authorization)
     _require_enabled()
     # Hotfix C2: the typed attempt gets the POST /chat crisis screen before any lookup or model call.
-    if tutor_crisis.screens(body.attempt):
+    if tutor_crisis.screens_typed(body.attempt):
         return tutor_crisis.crisis_response(user_id)
     item, _ = _owned_item(user_id, body.guide_id, body.number)
     cached = _cached_aid(user_id, body.guide_id, item_key(item), body.mode) or {}

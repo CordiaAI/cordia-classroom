@@ -7,6 +7,7 @@ from typing import Optional
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -201,9 +202,21 @@ def tutor_status_lines(body: TutorStatusRequest, request: Request, authorization
     get_user_id(authorization)
     # Hotfix C1: a crisis message (services.tutor_crisis, the same screen POST /chat runs first) sends nothing to a
     # model; the web app keeps its fallback line while /chat returns the supportive reply.
-    if tutor_crisis.is_crisis(body.question):
+    if tutor_crisis.screens(body.question):
         return {"lines": []}
     return {"lines": tutor_status.status_lines(body.question, body.title or "", body.class_name or "")}
+
+
+def status_for_oversized(request: Request, exc: RequestValidationError):
+    """main.py's validation-error handler, for POST /tutor/status only: a question over the schema's length that is a
+    crisis gets no status lines (200) instead of a 422, like a short one; otherwise None and the usual 422 stands."""
+    if not tutor_crisis.only_question_too_long(exc) or not tutor_crisis.screens_long(exc.body["question"]):
+        return None
+    try:
+        get_user_id(request.headers.get("authorization", ""))
+    except HTTPException:
+        return None
+    return {"lines": []}
 
 
 # ---- The "unchecked" line under a general answer (services/llm.check_unsupported_claims) ----

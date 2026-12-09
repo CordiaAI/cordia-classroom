@@ -832,7 +832,7 @@ def grade_written(guide_id: str, body: WrittenAnswer, authorization: str = Heade
     require_uuid(guide_id, "guide ID")
     user_id = get_user_id(authorization)
     # Hotfix C2: the typed answer gets the POST /chat crisis screen before anything is read or any model is called.
-    if tutor_crisis.screens(body.answer):
+    if tutor_crisis.screens_typed(body.answer):
         return tutor_crisis.crisis_response(user_id)
     questions, _ = _questions_for(get_supabase(), guide_id, user_id)
     if body.concept >= len(questions):
@@ -858,7 +858,7 @@ def explain_miss(guide_id: str, body: MissRequest, authorization: str = Header(d
     require_uuid(guide_id, "guide ID")
     user_id = get_user_id(authorization)
     # Hotfix C2: the chosen answer text gets the POST /chat crisis screen before any lookup or model call.
-    if tutor_crisis.screens(body.chosen):
+    if tutor_crisis.screens_typed(body.chosen):
         return tutor_crisis.crisis_response(user_id)
     supabase = get_supabase()
     try:
@@ -917,7 +917,7 @@ def help_me_remember(guide_id: str, body: RememberRequest, authorization: str = 
     require_uuid(guide_id, "guide ID")
     user_id = get_user_id(authorization)
     # Hotfix C2: the text sent with the request gets the POST /chat crisis screen before any lookup or model call.
-    if tutor_crisis.screens(body.previous):
+    if tutor_crisis.screens_typed(body.previous):
         return tutor_crisis.crisis_response(user_id)
     supabase = get_supabase()
     questions, _ = _questions_for(supabase, guide_id, user_id)
