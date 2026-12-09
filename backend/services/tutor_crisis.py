@@ -25,10 +25,13 @@ EVENT = "tutor_crisis_reply"
 NO_MODEL = "none"
 
 # A question over the schema's 2,000 characters is rejected (422) before any handler runs, so the validation-error
-# handler screens it here. is_crisis is quadratic (about 12 s on 100,000 characters, under 10 ms on 2,000), so only
-# the first and last SCREEN_WINDOW characters are screened: 5,000 each is about 0.1 s at worst, and a long message
-# usually names what is wrong at the start or ends on it.
-SCREEN_WINDOW = 5_000
+# handler screens it here. Only the first SCREEN_WINDOW (4,000) and the last SCREEN_TAIL (1,000) characters are screened
+# (Jude, C1b fix round): a 5,000-character message is read whole, a longer one at its start and its end, which is where a
+# long message names what is wrong. The screen takes a few milliseconds on either (is_crisis folds the text once, no
+# character grows more than 4 times, the quotes are looked up by position, no pattern backtracks), and the handlers
+# that call it run it in a worker thread (main.py), never on the event loop, so one slow message can't hold up the others.
+SCREEN_WINDOW = 4_000
+SCREEN_TAIL = 1_000
 
 
 def screens(text) -> bool:
@@ -42,10 +45,10 @@ def screens(text) -> bool:
 
 
 def screens_long(text) -> bool:
-    """screens() for a message over the schema's length: its first and last SCREEN_WINDOW characters."""
+    """screens() for a message over the schema's length: its first SCREEN_WINDOW and last SCREEN_TAIL characters."""
     if not isinstance(text, str):
         return False
-    return screens(text[:SCREEN_WINDOW]) or (len(text) > SCREEN_WINDOW and screens(text[-SCREEN_WINDOW:]))
+    return screens(text[:SCREEN_WINDOW]) or (len(text) > SCREEN_WINDOW and screens(text[-SCREEN_TAIL:]))
 
 
 def only_question_too_long(exc) -> bool:
@@ -65,5 +68,5 @@ def log_crisis_reply(user_id: str) -> None:
                    "prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0})
 
 
-__all__ = ["CRISIS_LINE", "CRISIS_TEXT", "EVENT", "is_crisis", "log_crisis_reply", "only_question_too_long", "screens",
+__all__ = ["CRISIS_LINE", "CRISIS_TEXT", "EVENT", "SCREEN_TAIL", "SCREEN_WINDOW", "is_crisis", "log_crisis_reply", "only_question_too_long", "screens",
            "screens_long"]
