@@ -29,4 +29,34 @@ def log_crisis_reply(user_id: str) -> None:
                    "prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0})
 
 
-__all__ = ["CRISIS_LINE", "CRISIS_TEXT", "EVENT", "is_crisis", "log_crisis_reply"]
+# Clients other than POST /chat (hotfix C2): the answer checks, quiz and practice grading, the study-aid check and
+# the full-chat screen run the same screen on the student's typed text. The text is bounded first (the screen is
+# quadratic on hostile input), keeping both ends so a long message that ends in a crisis line still fires.
+MAX_SCREEN_CHARS = 10_000
+
+
+def screens(*texts) -> bool:
+    """True when any of the student's typed texts is a first-person crisis (is_crisis, unchanged)."""
+    for text in texts:
+        if not isinstance(text, str) or not text:
+            continue
+        if len(text) > MAX_SCREEN_CHARS:
+            half = MAX_SCREEN_CHARS // 2
+            text = text[:half] + "\n" + text[-half:]
+        if is_crisis(text):
+            return True
+    return False
+
+
+def crisis_response(user_id: str) -> dict:
+    """What a grading or checking endpoint returns instead of a grade: the supportive reply in `reply` (and in
+    `explanation`, the field the grading pages already show as text), flagged `crisis` so the page shows it as a normal
+    Tutor message, not a wrong-answer state. Logs the one counts-only event; never raises. No model is called."""
+    try:
+        log_crisis_reply(user_id)
+    except Exception:
+        pass
+    return {"crisis": True, "reply": CRISIS_TEXT, "explanation": CRISIS_TEXT}
+
+
+__all__ = ["CRISIS_LINE", "CRISIS_TEXT", "EVENT", "MAX_SCREEN_CHARS", "crisis_response", "is_crisis", "log_crisis_reply", "screens"]

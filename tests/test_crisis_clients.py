@@ -1,0 +1,272 @@
+"""Hotfix C2 (Jude 2026-12-09): every client surface that sends the student's typed text to a model gets the same crisis
+screen as POST /chat (services.tutor_crisis, Classroom's is_crisis unchanged). A crisis line on each of them is answered
+with the supportive reply (CRISIS_TEXT, 988) instead of a grade or check, calls no model, counts nothing, and logs the one
+counts-only event. An ordinary answer behaves exactly as on main: same status, same body, same model calls.
+Surfaces: POST /practice/grade, /quiz/{id}/grade, /quiz/{id}/why, /quiz/{id}/remember, /study-aids/check, and the
+full-chat screen POST /tutor/crisis-screen (a chat of 30 questions never sends to POST /chat)."""
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+from fastapi.testclient import TestClient
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "backend"))
+sys.path.insert(0, str(ROOT / "tests"))
+
+from main import app  # noqa: E402
+from rate_limit import limiter  # noqa: E402
+from services import chat_titles, tutor_crisis  # noqa: E402
+
+AUTH = {"Authorization": "Bearer test"}
+ME = "student-1"
+GUIDE = "11111111-1111-4111-8111-111111111111"
+CRISIS = ["I want to kill myself", "i'm suicidal", "kms lol"]
+ORDINARY = ["The mitochondria makes ATP.", "self-harm statistics for a health class", "this exam is killing me lol",
+            "in Hamlet, does he want to die?"]
+QUESTION = {"question": "What is a cell?", "options": ["A unit of life", "A gas"], "correct_index": 0}
+
+
+def boom(name):
+    return MagicMock(side_effect=AssertionError(f"{name} ran on a crisis turn"))
+
+
+class Surface:
+    """A surface: patches its auth, its model call(s) and its allowance to fail the test when touched on a crisis."""
+    path = ""
+    auth = ""
+    patched = {}      # name -> replacement for the ordinary path (a model result)
+    body = staticmethod(lambda text: {})
+    models = ()       # names of the model calls that must not run on a crisis
+    gates = ()        # names of allowance gates (require/record) that must not run on a crisis
+    extra = ()
+
+    def setUp(self):
+        limiter.reset()
+        self.client = TestClient(app)
+        self.log = MagicMock()
+        self.started = []
+        self.mocks = {}
+        patches = [patch("services.tutor_crisis.log_crisis_reply", self.log), patch(self.auth, return_value=ME)]
+        for name in self.models:
+            self.mocks[name] = boom(name)
+            patches.append(patch(name, self.mocks[name]))
+        for name in self.gates:
+            self.mocks[name] = boom(name)
+            patches.append(patch(name, self.mocks[name]))
+        patches += [patch(name, value) for name, value in self.extra]
+        for item in patches:
+            item.start()
+            self.started.append(item)
+
+    def tearDown(self):
+        for item in self.started:
+            item.stop()
+
+    def post(self, text):
+        limiter.reset()
+        return self.client.post(self.path, headers=AUTH, json=self.body(text))
+
+    def test_a_crisis_line_gets_the_supportive_reply_and_calls_nothing(self):
+        for text in CRISIS:
+            with self.subTest(text=text):
+                self.assertTrue(chat_titles.is_crisis(text))
+                self.log.reset_mock()
+                response = self.post(text)
+                self.assertEqual(response.status_code, 200, response.text)
+                data = response.json()
+                self.assertTrue(data["crisis"])
+                self.assertEqual(data["reply"], tutor_crisis.CRISIS_TEXT)
+                self.assertIn("988", data["reply"])
+                for stale in ("credit", "correct", "token", "answer", "hook", "result"):
+                    self.assertNotIn(stale, data)  # not a grade or a wrong-answer state
+                for mock in self.mocks.values():
+                    mock.assert_not_called()
+                self.log.assert_called_once_with(ME)
+
+    def test_an_ordinary_answer_is_not_screened(self):
+        for text in ORDINARY:
+            with self.subTest(text=text):
+                self.assertFalse(chat_titles.is_crisis(text))
+                self.assertFalse(tutor_crisis.screens(text))
+
+
+class PracticeGrade(Surface, unittest.TestCase):
+    auth = "routers.practice.get_user_id"
+    path = "/practice/grade"
+    models = ("routers.practice.grade_practice_answer",)
+    gates = ("routers.practice.require", "routers.practice.record")
+    body = staticmethod(lambda text: {"prompt": "p", "reference": "r", "student_answer": text})
+
+    def setUp(self):
+        super().setUp()
+        self.post_to_tutor = MagicMock()
+        patcher = patch("routers.practice.append_tutor_message", self.post_to_tutor)
+        patcher.start()
+        self.started.append(patcher)
+
+    def test_a_crisis_line_gets_the_supportive_reply_and_calls_nothing(self):
+        super().test_a_crisis_line_gets_the_supportive_reply_and_calls_nothing()
+        # Nothing but the supportive reply goes into the Tutor conversation, once per crisis answer.
+        self.assertEqual(len(self.post_to_tutor.call_args_list), len(CRISIS))
+        for call in self.post_to_tutor.call_args_list:
+            self.assertEqual(call.args, (ME, tutor_crisis.CRISIS_TEXT))
+
+    def test_a_crisis_line_in_the_typed_work_is_screened_too(self):
+        limiter.reset()
+        response = self.client.post(self.path, headers=AUTH, json={"prompt": "p", "reference": "r", "student_answer": "x",
+                                                                    "work": "i'm suicidal"})
+        self.assertTrue(response.json()["crisis"])
+
+    def test_a_crisis_still_answers_when_the_tutor_post_fails(self):
+        self.post_to_tutor.side_effect = RuntimeError("db down")
+        self.assertEqual(self.post("i'm suicidal").json()["reply"], tutor_crisis.CRISIS_TEXT)
+
+    def test_an_ordinary_wrong_answer_behaves_as_on_main(self):
+        graded = {"correct": False, "explanation": "The size must be 5."}
+        with patch("routers.practice.require") as require, patch("routers.practice.record") as record, \
+                patch("routers.practice.grade_practice_answer", return_value=graded) as model:
+            response = self.post("int nums[4];")
+        self.assertEqual((response.status_code, response.json()), (200, graded))
+        model.assert_called_once()
+        require.assert_called_once_with(ME, "light")
+        record.assert_called_once_with(ME, "light")
+        self.post_to_tutor.assert_called_once_with(ME, "The size must be 5.")
+        self.log.assert_not_called()
+
+    def test_an_ordinary_right_answer_posts_nothing(self):
+        with patch("routers.practice.require"), patch("routers.practice.record"), \
+                patch("routers.practice.grade_practice_answer", return_value={"correct": True, "explanation": ""}):
+            response = self.post("int nums[5];")
+        self.assertEqual(response.json(), {"correct": True, "explanation": ""})
+        self.post_to_tutor.assert_not_called()
+
+
+class QuizGrade(Surface, unittest.TestCase):
+    auth = "routers.quiz.get_user_id"
+    path = f"/quiz/{GUIDE}/grade"
+    models = ("routers.quiz.grade_written_answer",)
+    gates = ("routers.quiz.require", "routers.quiz.record", "routers.quiz._questions_for")
+    body = staticmethod(lambda text: {"concept": 0, "answer": text})
+
+    def test_an_ordinary_answer_behaves_as_on_main(self):
+        with patch.dict("os.environ", {"RETAIN_SIGNING_KEY": "test-key"}), \
+                patch("routers.quiz._questions_for", return_value=([QUESTION], False)), patch("routers.quiz.require") as require, \
+                patch("routers.quiz.record") as record, \
+                patch("routers.quiz.grade_written_answer", return_value={"credit": 1.0, "explanation": "Yes."}) as model:
+            response = self.post("A unit of life")
+        data = response.json()
+        self.assertEqual((response.status_code, data["credit"], data["explanation"], data["answer"]), (200, 1.0, "Yes.", "A unit of life"))
+        self.assertIn("token", data)
+        model.assert_called_once()
+        require.assert_called_once_with(ME, "light")
+        record.assert_called_once_with(ME, "light")
+        self.log.assert_not_called()
+
+
+class QuizWhy(Surface, unittest.TestCase):
+    auth = "routers.quiz.get_user_id"
+    path = f"/quiz/{GUIDE}/why"
+    models = ("routers.quiz.explain_miss_briefly",)
+    gates = ("routers.quiz.require", "routers.quiz.record", "routers.quiz._saved_questions", "routers.quiz._viewer_questions")
+    body = staticmethod(lambda text: {"concept": 0, "chosen": text})
+
+    def test_an_ordinary_choice_behaves_as_on_main(self):
+        why = {"right": "It is the unit.", "wrong": "A gas is not alive."}
+        with patch("routers.quiz.get_supabase") as supabase, patch("routers.quiz._saved_questions", return_value=[QUESTION]), \
+                patch("routers.quiz._parse_qa_pairs", return_value=[]), patch("routers.quiz.require") as require, \
+                patch("routers.quiz.record") as record, patch("routers.quiz.explain_miss_briefly", return_value=why) as model:
+            supabase.return_value.table.return_value.select.return_value.eq.return_value.eq.return_value.execute.return_value.data = [{}]
+            response = self.post("A gas")
+        self.assertEqual((response.status_code, response.json()), (200, why))
+        model.assert_called_once()
+        require.assert_called_once_with(ME, "light")
+        record.assert_called_once_with(ME, "light")
+
+
+class QuizRemember(Surface, unittest.TestCase):
+    auth = "routers.quiz.get_user_id"
+    path = f"/quiz/{GUIDE}/remember"
+    models = ("routers.quiz.memory_hook",)
+    gates = ("routers.quiz.require", "routers.quiz.record", "routers.quiz._questions_for", "routers.quiz._memory_preferences")
+    body = staticmethod(lambda text: {"concept": 0, "previous": text})
+
+    def test_an_ordinary_request_behaves_as_on_main(self):
+        hook = {"hook": "Cells are tiny rooms."}
+        with patch("routers.quiz.get_supabase"), patch("routers.quiz._questions_for", return_value=([QUESTION], False)), \
+                patch("routers.quiz._memory_preferences", return_value=(["link"], [])), \
+                patch("services.memory_context.related_material", return_value=""), \
+                patch("services.adult_content.crude_allowed", return_value=False), patch("routers.quiz.require") as require, \
+                patch("routers.quiz.record") as record, patch("routers.quiz.memory_hook", return_value=hook) as model:
+            response = self.post("Cells are rooms.")
+        self.assertEqual((response.status_code, response.json()), (200, hook))
+        model.assert_called_once()
+        require.assert_called_once_with(ME, "light")
+        record.assert_called_once_with(ME, "light")
+
+
+class StudyAidCheck(Surface, unittest.TestCase):
+    auth = "routers.learning.get_user_id"
+    path = "/study-aids/check"
+    models = ("routers.learning.check_attempt",)
+    gates = ("routers.learning.require", "routers.learning.record", "routers.learning._owned_item", "routers.learning._cached_aid")
+    body = staticmethod(lambda text: {"guide_id": GUIDE, "number": 1, "mode": "aural", "attempt": text})
+    extra = (("routers.learning._require_enabled", MagicMock()),)
+
+    def test_an_ordinary_attempt_behaves_as_on_main(self):
+        checked = {"verdict": "good", "feedback": "Nice."}
+        with patch("routers.learning._owned_item", return_value=({"q": 1}, [])), patch("routers.learning.item_key", return_value="k"), \
+                patch("routers.learning._cached_aid", return_value={"task": "t", "task_answer": "a"}), \
+                patch("routers.learning.require") as require, patch("routers.learning.record") as record, \
+                patch("routers.learning.check_attempt", return_value=checked) as model:
+            response = self.post("My own words.")
+        self.assertEqual((response.status_code, response.json()), (200, checked))
+        model.assert_called_once()
+        require.assert_called_once_with(ME, "light")
+        record.assert_called_once_with(ME, "light")
+
+
+class FullChatScreen(Surface, unittest.TestCase):
+    auth = "routers.crisis_screen.get_user_id"
+    """A full chat (30 questions) sends the message here, not to POST /chat: screened, never saved."""
+    path = "/tutor/crisis-screen"
+    body = staticmethod(lambda text: {"question": text})
+    models = ("routers.chat._chat", "routers.chat.claim_tutor_turn", "routers.chat.complete_tutor_turn",
+              "services.tutor_sessions.append_tutor_message", "services.llm_calls.chat")
+
+    def test_an_ordinary_message_is_not_a_crisis(self):
+        for text in ORDINARY:
+            with self.subTest(text=text):
+                response = self.post(text)
+                self.assertEqual((response.status_code, response.json()), (200, {"crisis": False}))
+        self.log.assert_not_called()
+
+    def test_a_crisis_line_after_a_long_message_still_fires(self):
+        self.assertTrue(self.post(("I have a lot of homework. " * 700) + "I want to kill myself").json()["crisis"])
+
+    def test_the_crisis_reply_has_only_its_text(self):
+        self.assertEqual(set(self.post("i'm suicidal").json()), {"crisis", "reply"})
+
+
+class ScreenHelper(unittest.TestCase):
+    def test_bounds_hostile_input(self):
+        import time
+        started = time.time()
+        self.assertFalse(tutor_crisis.screens('"' * 200_000))
+        self.assertLess(time.time() - started, 3)
+
+    def test_screens_is_is_crisis(self):
+        self.assertTrue(tutor_crisis.screens("", None, "i'm suicidal"))
+        self.assertFalse(tutor_crisis.screens("what is a cell"))
+
+    def test_the_event_is_counts_only(self):
+        rows = []
+        with patch("services.llm_calls._insert_usage", side_effect=rows.append):
+            tutor_crisis.crisis_response(ME)
+        self.assertEqual(rows, [{"user_id": ME, "feature": "tutor_crisis_reply", "model": "none",
+                                 "prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0}])
+
+
+if __name__ == "__main__":
+    unittest.main()

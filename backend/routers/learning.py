@@ -13,6 +13,7 @@ from access import Ctx
 from auth_utils import get_user_id
 from ids import require_uuid
 from database import get_supabase
+from services import tutor_crisis
 from services.entitlements import record, require
 from services.learning_events import valid_fingerprint, write_batch
 from services.learning_styles import (
@@ -439,6 +440,9 @@ def create_study_aid(body: StudyAidRequest, authorization: str = Header(default=
 def check_study_aid(body: StudyAidCheck, authorization: str = Header(default="")):
     user_id = get_user_id(authorization)
     _require_enabled()
+    # Hotfix C2: the typed attempt gets the POST /chat crisis screen before any lookup or model call.
+    if tutor_crisis.screens(body.attempt):
+        return tutor_crisis.crisis_response(user_id)
     item, _ = _owned_item(user_id, body.guide_id, body.number)
     cached = _cached_aid(user_id, body.guide_id, item_key(item), body.mode) or {}
     task = cached.get("task") or "Explain this idea in your own words."
