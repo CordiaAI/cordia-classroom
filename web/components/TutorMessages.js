@@ -5,7 +5,7 @@ import AcademicInfinityMark from './AcademicInfinityMark';
 import StudyPlanActions from './StudyPlanActions';
 import { ToolCard } from './ToolPane';
 import { paneFromMessage, paneKey } from '../lib/toolPane.mjs';
-import { inlineParts, parseTutorAnswer, uncheckedLine } from '../lib/tutorFormat.mjs';
+import { inlineParts, isCrisisReply, parseTutorAnswer, scopeLabel, uncheckedLine } from '../lib/tutorFormat.mjs';
 import { speakableText } from '../lib/useTutorChat';
 
 // Tutor replies may include ```mermaid blocks; render them as diagrams and keep the rest as text.
@@ -70,32 +70,34 @@ export default function TutorMessages({ tutor, avatar = false }) {
   return (
     <>
     {messages.map((message, index) => {
-      const tool = tutor.pane && message.role !== 'user' ? paneFromMessage(message) : null;
+      // A crisis reply (isCrisisReply) is only its words: no "Based on" label, link, tool card, visual, plan or evidence.
+      const crisis = isCrisisReply(message);
+      const tool = tutor.pane && message.role !== 'user' && !crisis ? paneFromMessage(message) : null;
       return (
-      <div key={`${index}-${message.role}`} className={`cordia-tutor-message ${message.role}${message.visual?.text ? ' has-visual' : ''}`}>
+      <div key={`${index}-${message.role}`} className={`cordia-tutor-message ${message.role}${!crisis && message.visual?.text ? ' has-visual' : ''}`}>
         {avatar && message.role !== 'user' && <span className="cordia-tutor-avatar" aria-hidden="true"><AcademicInfinityMark title="" /></span>}
-        {message.source?.type === 'general' ? (
+        {scopeLabel(message)?.type === 'general' ? (
           <span className="cordia-tutor-source is-general">{message.source.title}</span>
-        ) : message.source && (
+        ) : scopeLabel(message) && (
           <button type="button" className="cordia-tutor-source" onClick={() => openSource(message.source)} disabled={message.source.type === 'file'}>
             Based on {message.source.title}
           </button>
         )}
         <TutorMessageText text={message.text} plain={message.role === 'user'} />
         {/* A visual the student described: the Tutor wrote its text, Napkin draws it (cached, so reopening is free). */}
-        {message.visual?.text && (
+        {!crisis && message.visual?.text && (
           <div className="cordia-tutor-visual">
             <NapkinVisual text={message.visual.text} context={message.visual.title || ''} auto name={(message.visual.title || 'tutor-visual').replace(/[^a-z0-9]+/gi, '-').toLowerCase()} />
           </div>
         )}
         {/* A study plan's buttons come straight after it: they are the next step. */}
-        {message.study_plan && <StudyPlanActions plan={message.study_plan} tutor={tutor} latest={index === messages.length - 1} />}
+        {!crisis && message.study_plan && <StudyPlanActions plan={message.study_plan} tutor={tutor} latest={index === messages.length - 1} />}
         {canSpeak && message.role !== 'user' && message.text && (
           <button type="button" className="cordia-tutor-speak" onClick={() => toggleSpeech(index, message.text)} aria-pressed={speakingIndex === index}>
             {speakingIndex === index ? 'Stop' : 'Listen'}
           </button>
         )}
-        {(message.evidence || []).map(item => (
+        {(crisis ? [] : message.evidence || []).map(item => (
           <button key={item.url} type="button" className="cordia-tutor-evidence" onClick={() => window.open(item.url, '_blank', 'noopener,noreferrer')}>
             {item.title || item.url}
           </button>
@@ -103,7 +105,7 @@ export default function TutorMessages({ tutor, avatar = false }) {
         {tool ? (
           <ToolCard pane={tool} open={tutor.pane.openKey === paneKey(tool)} onOpen={tutor.pane.open}
             guide={tool.guideId ? (tutor.pane.guides || []).find(item => String(item.id) === tool.guideId) : null} />
-        ) : message.link ? (
+        ) : crisis ? null : message.link ? (
           <button type="button" className="cordia-tutor-guide-link" onClick={() => router.push(message.link.href)}>
             Open {message.link.label}
           </button>
@@ -113,8 +115,8 @@ export default function TutorMessages({ tutor, avatar = false }) {
           </button>
         )}
         {/* Last in the message, so when it lands a moment after the answer nothing above it moves. */}
-        {message.role !== 'user' && <UncheckedLine claims={message.unchecked} />}
-        {message.confirm?.kind === 'delete_guide' && index === messages.length - 1 && (
+        {message.role !== 'user' && !crisis && <UncheckedLine claims={message.unchecked} />}
+        {!crisis && message.confirm?.kind === 'delete_guide' && index === messages.length - 1 && (
           <button type="button" className="c-btn c-btn--secondary cordia-tutor-confirm is-danger" onClick={() => deleteFromTutor(message.confirm)} disabled={busy}>
             <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />Delete {message.confirm.title}
           </button>

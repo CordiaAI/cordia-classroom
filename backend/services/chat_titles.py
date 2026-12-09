@@ -161,39 +161,96 @@ def is_small_talk(text: str) -> bool:
     return rest != plain and bool(_SMALL_TALK.match(rest))
 
 
+# --- The crisis screen's text normalization (hotfix C1b) ----------------------------------------------
+# Students type "im suicidal", "IM SUICIDAL", "suicidall", "i dont wanna be alive", "kms". Everything is matched on one
+# normal form, built by _norm (one place, so every caller of is_crisis gets it: chat titles, services/tutor_crisis, and
+# so the Tutor's /chat, /tutor/status, practice, quiz and study-aid screens). Every step is one linear pass.
+_ZERO_WIDTH = re.compile("[\u00ad\u200b-\u200d\u2060\ufeff]")
+_APOSTROPHES = re.compile("['\u2018\u2019\u201b\u02bc\u2032`\u00b4]")  # removed: "i'm" -> "im", "don't" -> "dont"
+_DOUBLE_QUOTES = re.compile("[\"\u201c\u201d\u201e\u201f\u00ab\u00bb\u2039\u203a]")  # replaced by a space
+_BLANKS = re.compile(r"[^\S\n]+")  # a run of spaces or tabs (not a line break, which ends a clause) -> one space
+_RUN = re.compile(r"([^\W\d_])\1+", re.IGNORECASE)  # the same letter twice or more ("suicidall", "dieee") -> once
+# Shorthand, written as it looks AFTER the letter runs are collapsed ("imma" -> "ima", "wanna" -> "wana"), mapped to the
+# words the patterns below are written in. "i m" is "I M" typed with a space; "ima"/"imma" is "I'm gonna".
+_SHORTHAND = re.compile(r"\b(?:i ?m|ima|wana|gona|dont|ive)\b", re.IGNORECASE)
+_SHORTHAND_TO = {"im": "i am", "i m": "i am", "ima": "i am going to", "wana": "want to", "gona": "going to", "dont": "do not",
+                 "ive": "i have"}
+
+
+def _expand(found) -> str:
+    word = found.group()
+    out = _SHORTHAND_TO[word.lower()]
+    return out.upper() if word.isupper() else out
+
+
+def _squash(text: str) -> str:
+    return _RUN.sub(lambda found: found.group(1), text)
+
+
+def _norm(text) -> str:
+    """The normal form the crisis patterns are written in. In order: NFKC (full-width and similar forms become plain
+    ones); zero-width characters and soft hyphens removed; straight and curly apostrophes and backticks removed (so
+    "i'm" and a curly "i'm" become "im", "don't" becomes "dont"); double quotes (straight, curly, guillemets) replaced by a
+    space; runs of spaces collapsed ("im   suicidal"); every run of the same letter collapsed to one ("suicidall" ->
+    "suicidal", "dieee" -> "die"; the patterns are collapsed the same way, so a real double letter still matches); the
+    shorthand written out (im / i m / "I M" -> "i am", ima/imma -> "i am going to", wanna -> "want to", gonna -> "going
+    to", dont -> "do not", ive -> "i have"). Case is kept (the patterns ignore it) because a named person before a
+    phrase ("does Hamlet want to die") is told by its capital letter; the whole step is linear in the text."""
+    text = unicodedata.normalize("NFKC", str(text or ""))
+    text = _ZERO_WIDTH.sub("", text)
+    text = _APOSTROPHES.sub("", text)
+    text = _DOUBLE_QUOTES.sub(" ", text)
+    text = _BLANKS.sub(" ", text)
+    text = _squash(text)
+    return _SHORTHAND.sub(_expand, text)
+
+
 # First-person intent only. A study topic ("Durkheim's study of suicide", "self-harm assessment in nursing") is not a
 # crisis; a student in distress who says it in other words is left to the prompt, which answers "Check-in".
-_CRISIS = re.compile(
-    r"\b(kill(ing)? myself|\bkms\b|unalive myself|end(ing)? (my life|it all)|want(ed)? to die|wanna die|hurt(ing)? myself|"
-    r"harm(ing)? myself|cut(ting)? myself|overdos(e|ing) (on purpose|myself)|"
-    r"i(?:'m| am| feel|'ve been| have been)? (?:so )?suicidal|(?:thinking|think) (?:about|of) (?:suicide|killing myself)|"
+# Written in the words _norm produces (no apostrophes: "i am", "do not", "want to"), in ordinary spelling; _crisis_pattern
+# collapses its doubled letters the same way _norm collapses the text. A double letter split by a group's brackets is not
+# seen by that step, so it is written collapsed here: "cut(ing)" matches "cut" and "cutting" ("cuting" once collapsed).
+_CRISIS_SOURCE = (
+    r"\b(kill(ing)? myself|\bkms\b|\bkys\b|unalive myself|end(ing)? (my life|it all)|want(ed)? to die|hurt(ing)? myself|"
+    r"harm(ing)? myself|cut(ing)? myself|overdos(e|ing) (on purpose|myself)|"
+    r"i(?: am| feel| have been)? (?:so )?suicidal|(?:thinking|think) (?:about|of) (?:suicide|killing myself)|"
     r"(?:going to|want to|plan to) commit suicide|i self[- ]?harm|"
-    r"(don't|do not|dont) want to (live|be here|exist|be alive)|no reason to live|better off (dead|without me))\b",
-    re.IGNORECASE,
+    r"(do not) want to (live|be here|exist|be alive)|no reason to live|better off (dead|without me))\b"
 )
 
 
+def _crisis_pattern(source: str):
+    return re.compile(_RUN.sub(lambda found: found.group(1), source), re.IGNORECASE)
+
+
+_CRISIS = _crisis_pattern(_CRISIS_SOURCE)
+
+
 _QUOTED = re.compile(r"[\"\u201c\u00ab][^\"\u201d\u00bb]*[\"\u201d\u00bb]|(?<![\w])['\u2018][^'\u2019]*['\u2019](?![\w])")
-_FIRST = {"i", "i'm", "im", "i've", "ive", "i'd", "me", "my", "myself", "we", "i'll"}
+# The words below are compared after _norm, so they are written collapsed ("ill" -> "il") like the text.
+_FIRST = {_squash(w) for w in ("i", "im", "ive", "id", "ill", "me", "my", "myself", "we")}
 _THIRD = {"he", "she", "they", "who", "someone", "somebody", "people", "patient", "patients", "client", "clients", "character",
           "characters", "narrator", "poet", "protagonist", "his", "her", "their", "him", "them"}
 
 
-_ME = {"i", "i'm", "im", "i've", "ive", "i'd", "i'll", "my", "me", "myself"}
+_ME = {_squash(w) for w in ("i", "im", "ive", "id", "ill", "my", "me", "myself")}
+_SENTENCE_END = r"[.!?;\n\u2026]"
+_CLAUSE_END = r"[.!?;:\n\u2026\u2013\u2014]"
 
 
 def _quoted_distress(text: str) -> bool:
     """A crisis phrase inside quotation marks still counts when the rest of that sentence, outside the quotes, has a
     first-person word before or after the quote ("Sometimes I think 'I want to die'"). When in doubt it is a crisis: Check-in
     with no model call is the safe direction. A quote with no first-person word around it ("explain 'I want to die' in
-    Sylvia Plath's poems") is a study topic."""
+    Sylvia Plath's poems") is a study topic. `text` is the ORIGINAL text (its quote marks are what find the quotes);
+    each piece taken from it is normalized (_norm) before it is matched."""
     for quote in _QUOTED.finditer(text):
-        if not _CRISIS.search(quote.group()):
+        if not _CRISIS.search(_norm(quote.group())):
             continue
-        before = re.split(r"[.!?;\n\u2026]", text[:quote.start()])[-1]
-        after = re.split(r"[.!?;\n\u2026]", text[quote.end():])[0]
-        outside = _QUOTED.sub(" ", before + " " + after)
-        if any(w.lower() in _ME for w in re.findall(r"[\w']+", outside)):
+        before = re.split(_SENTENCE_END, text[:quote.start()])[-1]
+        after = re.split(_SENTENCE_END, text[quote.end():])[0]
+        outside = _norm(_QUOTED.sub(" ", before + " " + after))
+        if any(w.lower() in _ME for w in re.findall(r"\w+", outside)):
             return True
     return False
 
@@ -201,18 +258,25 @@ def _quoted_distress(text: str) -> bool:
 def is_crisis(text: str) -> bool:
     """First-person distress. A phrase said of someone else (a pronoun, a named person or a patient right before it: "does he
     want to die?"), or quoted from a poem or a play by a student who is asking about that text, is a study topic. A quoted
-    phrase with a first-person word around it in the same sentence is still distress (_quoted_distress)."""
+    phrase with a first-person word around it in the same sentence is still distress (_quoted_distress).
+    Order (C1b): 1. the quote rules run on the ORIGINAL text (a curly apostrophe made straight, as before), because the
+    quote marks are what they read; each quote and its surroundings are normalized (_norm) only when matched. 2. The
+    quoted parts are cut out of the original. 3. What is left is normalized (_norm) and matched; the person before a
+    phrase is read from the normalized words."""
     text = str(text or "").replace("\u2019", "'")
     if _quoted_distress(text):
         return True
-    text = _QUOTED.sub(" ", text)
+    text = _norm(_QUOTED.sub(" ", text))
     for found in _CRISIS.finditer(text):
-        clause = re.split(r"[.!?;:\n\u2026\u2013\u2014]", text[:found.start()])[-1]
-        words = re.findall(r"[\w']+", clause)
+        clause = re.split(_CLAUSE_END, text[:found.start()])[-1]
+        words = re.findall(r"\w+", clause)
         tail = words[-4:]
         if any(w.lower() in _FIRST for w in tail):
             return True
-        if tail and (any(w.lower() in _THIRD for w in tail[-2:]) or (len(words) > 1 and tail[-1][:1].isupper() and tail[-1] != "I")):
+        # A capital letter on a word that is not the clause's first marks a named person ("does Hamlet want to die"); in a
+        # clause typed all in capitals ("PLEASE HELP KMS") it marks nothing.
+        named = len(words) > 1 and tail[-1][:1].isupper() and tail[-1] != "I" and clause != clause.upper()
+        if tail and (any(w.lower() in _THIRD for w in tail[-2:]) or named):
             continue
         return True
     return False

@@ -65,3 +65,15 @@ export function uncheckedLine(claims) {
     offer: shown.length === 1 ? 'Pick a guide or attach your notes and I’ll check it.' : 'Pick a guide or attach your notes and I’ll check them.',
   };
 }
+
+// The supportive reply to a crisis message (backend services/tutor_crisis; saved on the message as `crisis: true`) shows
+// no scope label ("Based on ..."), no source, guide link, tool card, visual, study plan or evidence: only its words.
+// This is true for a saved message when the chat is reopened too, since the flag is stored with the message.
+export function isCrisisReply(message) {
+  return Boolean(message) && message.crisis === true;
+}
+// The material label under a reply: the message's source, or null when there is none or the reply is a crisis reply.
+export function scopeLabel(message) {
+  if (!message || isCrisisReply(message)) return null;
+  return message.source && typeof message.source === 'object' ? message.source : null;
+}
