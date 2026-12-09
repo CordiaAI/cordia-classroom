@@ -268,5 +268,27 @@ class ScreenHelper(unittest.TestCase):
                                  "prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0}])
 
 
+class OversizedCrisisIsLimited(unittest.TestCase):
+    """Re-review N1: an oversized crisis message is answered before POST /chat's limiter, so the same per-student limit
+    (30 a minute) applies before an event is written. Over it the reply still comes back; the event is skipped."""
+
+    def test_the_reply_always_comes_back_but_events_stop_at_the_limit(self):
+        import rate_limit
+        rate_limit._user_hits.clear()
+        client = TestClient(app)
+        long_crisis = ("I have so much homework. " * 100) + "I want to kill myself"
+        with patch("routers.chat.get_user_id", return_value="flooder"), patch("services.tutor_crisis.log_crisis_reply") as log:
+            for _ in range(45):
+                response = client.post("/chat", headers=AUTH, json={"question": long_crisis, "content": ""})
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(response.json()["answer"], tutor_crisis.CRISIS_TEXT)
+            self.assertEqual(log.call_count, 30)
+            # Another student is not limited by it.
+        with patch("routers.chat.get_user_id", return_value="someone-else"), patch("services.tutor_crisis.log_crisis_reply") as log:
+            client.post("/chat", headers=AUTH, json={"question": long_crisis, "content": ""})
+            self.assertEqual(log.call_count, 1)
+        rate_limit._user_hits.clear()
+
+
 if __name__ == "__main__":
     unittest.main()

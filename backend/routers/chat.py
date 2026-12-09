@@ -27,7 +27,7 @@ from fastapi.responses import JSONResponse
 from auth_utils import get_user_id
 from ids import require_uuid
 from database import get_supabase
-from rate_limit import limiter
+from rate_limit import limiter, user_allowance
 from routers import connectors, folders, guides, practice, quiz, smart_notes
 from routers.quiz import _parse_qa_pairs, start_quiz_warmup
 from schemas import ChatRequest, ChatResponse
@@ -1198,10 +1198,13 @@ def crisis_reply_to_oversized(request: Request, exc: RequestValidationError):
         user_id = get_user_id(request.headers.get("authorization", ""))
     except HTTPException:
         return None
-    try:
-        tutor_crisis.log_crisis_reply(user_id)
-    except Exception:
-        logger.warning("Tutor crisis event not logged")
+    # This handler runs before POST /chat's own 30/minute limiter, so the same per-student limit applies here before an
+    # event is written: over it, the student still gets the reply, but no further event is logged (re-review N1).
+    if user_allowance(user_id, "chat_oversized_crisis", 30, 60):
+        try:
+            tutor_crisis.log_crisis_reply(user_id)
+        except Exception:
+            logger.warning("Tutor crisis event not logged")
     return JSONResponse(content=jsonable_encoder(ChatResponse(answer=tutor_crisis.CRISIS_TEXT)))
 
 
