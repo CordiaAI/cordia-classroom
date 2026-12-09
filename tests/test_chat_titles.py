@@ -594,11 +594,19 @@ class TwoRepliesAtOnceAndTheTurnsSpeed(WithAFakeDatabase):
             self.assertEqual(done["status"], "idle")
 
     def test_the_chat_route_and_the_agent_loop_are_untouched(self):
+        # The one allowed dependency: the Tutor's crisis screen (hotfix C1). chat.py reaches chat_titles.is_crisis only
+        # through services/tutor_crisis.py, which imports it unchanged. No other chat_titles use, and no title
+        # generation or reply_saved, is allowed in the route or the agent loop.
         for name in ("backend/routers/chat.py", "backend/services/tutor_agent.py", "backend/services/llm.py", "web/lib/useTutorChat.js"):
             path = ROOT / name
             if path.exists():
                 self.assertNotIn("chat_titles", path.read_text(), name)
                 self.assertNotIn("reply_saved", path.read_text(), name)
+        crisis = (ROOT / "backend/services/tutor_crisis.py").read_text()
+        self.assertEqual([line for line in crisis.splitlines() if "chat_titles" in line and line.startswith(("from", "import"))],
+                         ["from services.chat_titles import is_crisis"])
+        for banned in ("chat_titles.start", "chat_titles.claim", "make_title", "reply_saved"):
+            self.assertNotIn(banned, crisis)
         self.assertEqual(sum(1 for line in (ROOT / "backend/services/tutor_sessions.py").read_text().splitlines() if "reply_saved" in line), 1)
 
 

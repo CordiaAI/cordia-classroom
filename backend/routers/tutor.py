@@ -7,6 +7,7 @@ from typing import Optional
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -18,7 +19,7 @@ from ids import require_uuid
 from rate_limit import ai_rate_limit, limiter
 from services.saved_chats import start_chat
 from schemas import TutorStatusRequest
-from services import tutor_speech, tutor_status
+from services import tutor_crisis, tutor_speech, tutor_status
 from services.entitlements import record, require
 from services.llm import check_unsupported_claims
 from services.study_helper import checkin_reply, learn_href
@@ -199,7 +200,23 @@ def tutor_status_lines(body: TutorStatusRequest, request: Request, authorization
     /chat by the browser, so the answer never waits for it). Not counted toward any limit: no require() or
     record(). The call is logged to usage_events as `tutor_status` by services.llm_calls. [] when it fails or is slow."""
     get_user_id(authorization)
+    # Hotfix C1: a crisis message (services.tutor_crisis, the same screen POST /chat runs first) sends nothing to a
+    # model; the web app keeps its fallback line while /chat returns the supportive reply.
+    if tutor_crisis.screens(body.question):
+        return {"lines": []}
     return {"lines": tutor_status.status_lines(body.question, body.title or "", body.class_name or "")}
+
+
+def status_for_oversized(request: Request, exc: RequestValidationError):
+    """main.py's validation-error handler, for POST /tutor/status only: a question over the schema's length that is a
+    crisis gets no status lines (200) instead of a 422, like a short one; otherwise None and the usual 422 stands."""
+    if not tutor_crisis.only_question_too_long(exc) or not tutor_crisis.screens_long(exc.body["question"]):
+        return None
+    try:
+        get_user_id(request.headers.get("authorization", ""))
+    except HTTPException:
+        return None
+    return {"lines": []}
 
 
 # ---- The "unchecked" line under a general answer (services/llm.check_unsupported_claims) ----
