@@ -12,6 +12,8 @@ const { install, createState, TOKEN, USER } = require('./mock-api.cjs');
 const BASE = process.env.BASE || 'http://localhost:3187';
 const WIDTH = Number(process.env.WIDTH) || 1440;
 const SHOTS = process.env.SHOTS || '';
+// A phone opens a saved chat on the Tutor page (web/lib/chats.js tutorPageFor), not on the chat page, so there the chats start on the home.
+const PHONE = WIDTH < 768;
 const MUS = 'f0000000-0000-4000-8000-000000000001';
 const BUS = 'f0000000-0000-4000-8000-000000000002';
 const FINAL = 'a0000000-0000-4000-8000-0000000000f1';
@@ -33,7 +35,7 @@ async function check(name, fn) {
 function seed() {
   const state = createState(true);
   state.chatsApi = 'full';
-  state.folders = [{ id: MUS, name: 'Music Appreciation', code: 'MUS 101' }, { id: BUS, name: 'Business Ethics', code: 'BUS 101' }];
+  state.folders = [{ id: MUS, name: 'MUS 101: Music Appreciation' }, { id: BUS, name: 'BUS 101: Business Ethics' }];
   state.guides = [
     { ...state.guides[0], id: FINAL, title: FINAL_TITLE, folder_id: MUS },
     { ...state.guides[0], id: BASICS, title: BASICS_TITLE, folder_id: BUS },
@@ -46,6 +48,7 @@ function seed() {
   // What the server's Tutor answers: an action has no source; a question answered from the picked guide carries it.
   state.chatReply = body => {
     if (/calendar/i.test(body.question)) return { answer: 'Opening Calendar.', action: 'navigate', link: { href: '/calendar', label: 'Calendar' } };
+    if (/^(hi|hello)\b/i.test(body.question)) return { answer: 'Hello! What shall we study?' };
     const guide = state.guides.find(item => item.id === body.guide_id);
     return guide ? { answer: `From ${guide.title}: here is the answer.`, source: { type: 'study_guide', id: guide.id, title: guide.title } } : { answer: 'A general answer.' };
   };
@@ -57,8 +60,12 @@ async function session(browser, { lastGuide = false } = {}) {
   const state = seed();
   // The dev server's badge and its "Next.js is stale" insight dialog sit over the page and take clicks: hide them on every document.
   await context.addInitScript(() => {
-    const hide = () => { if (document.getElementById('hide-next-badge')) return; const style = document.createElement('style'); style.id = 'hide-next-badge'; style.textContent = 'nextjs-portal { display: none !important; }'; (document.head || document.documentElement).appendChild(style); };
-    hide(); document.addEventListener('DOMContentLoaded', hide);
+    const hide = () => {
+      const parent = document.head || document.documentElement;
+      if (!parent || document.getElementById('hide-next-badge')) return;
+      const style = document.createElement('style'); style.id = 'hide-next-badge'; style.textContent = 'nextjs-portal { display: none !important; }'; parent.appendChild(style);
+    };
+    hide(); document.addEventListener('DOMContentLoaded', hide); new MutationObserver(hide).observe(document, { childList: true, subtree: true });
   });
   await install(context, state);
   const page = await context.newPage();
@@ -73,7 +80,12 @@ async function session(browser, { lastGuide = false } = {}) {
 }
 
 const text = (page, selector) => page.evaluate(sel => { const element = document.querySelector(sel); return element ? element.textContent.replace(/\s+/g, ' ').trim() : ''; }, selector);
-async function ready(page, url, selector = '.chat-home') { await page.goto(BASE + url); await page.waitForSelector(selector); await page.waitForTimeout(1200); }
+async function ready(page, url, selector = '.chat-home') {
+  await page.goto(BASE + url);
+  try { await page.waitForSelector(selector, { timeout: 20000 }); }
+  catch (error) { throw new Error(`${selector} never showed on ${page.url()}: ${(await page.evaluate(() => document.body.innerText).catch(() => '')).replace(/\s+/g, ' ').slice(0, 200)}`); }
+  await page.waitForTimeout(1200);
+}
 const header = page => text(page, '.chat-home-chip');
 const picked = page => page.$eval('.composer .c-class-picker', element => element.textContent.replace(/\s+/g, ' ').trim());
 const chips = page => page.$$eval('.cordia-tutor-source', elements => elements.map(element => element.textContent.replace(/\s+/g, ' ').trim()));
@@ -93,14 +105,23 @@ async function send(page, state, question) {
   while ((state.chatBodies || []).length === before && Date.now() - started < 15000) await page.waitForTimeout(100);
   await page.waitForTimeout(1200);
 }
+// A chat on the guide, with its first answer (and its chip) on screen: reopened from the list, or on a phone started from the guide.
+async function openOnGuide(page, state) {
+  if (!PHONE) { await ready(page, `/chat/${SAVED}`, '.chat-home-title'); return; }
+  await ready(page, '/home');
+  await page.evaluate(id => window.dispatchEvent(new CustomEvent('cordia:tutor-prompt', { detail: { guideId: id } })), FINAL);
+  await page.waitForTimeout(800);
+  await send(page, state, 'Explain the final');
+  await page.waitForSelector('.chat-home-title');
+}
 async function shot(page, name) { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}-${WIDTH}.png`) }); }
 
 (async () => {
   const browser = await chromium.launch({ ...(process.env.CHROME ? { executablePath: process.env.CHROME } : {}), args: ['--headless=new'] });
 
   await check('a chat opened on a guide: the picker and the header show the guide, and the earlier answer keeps its chip', async () => {
-    const { page, problems, context } = await session(browser);
-    await ready(page, `/chat/${SAVED}`, '.chat-home-title');
+    const { page, state, problems, context } = await session(browser);
+    await openOnGuide(page, state);
     same(await header(page), FINAL_TITLE, 'header');
     same(await picked(page), FINAL_TITLE, 'picker');
     same(await chips(page), [`Based on ${FINAL_TITLE}`], 'the earlier answer');
@@ -109,24 +130,28 @@ async function shot(page, name) { if (SHOTS) await page.screenshot({ path: path.
     await context.close();
   });
 
-  await check('started from a guide, then All classes: the header follows at once; the next message carries no guide and no class; earlier chips stay; an action has no chip', async () => {
+  await check('started from a guide, then All classes: the header follows at once; the next message carries no guide and no class; earlier chips stay; a greeting and an action have no chip', async () => {
     const { page, state, context } = await session(browser);
-    await ready(page, `/chat/${SAVED}`, '.chat-home-title');
+    await openOnGuide(page, state);
     await pick(page, 'All classes');
     same(await header(page), 'All classes', 'header changes with the picker, before any message');
     same(await picked(page), 'All classes', 'picker');
-    await send(page, state, 'Open my calendar');
+    await send(page, state, 'Hello');
     const body = lastBody(state);
     expect(!body.guide_id && !body.class_id && !body.note_id, `sent with no scope: ${JSON.stringify({ g: body.guide_id, c: body.class_id })}`);
-    same(await chips(page), [`Based on ${FINAL_TITLE}`], 'the old chip stays, the action has none');
+    same(await chips(page), [`Based on ${FINAL_TITLE}`], 'the old chip stays, the greeting has none');
     same(await header(page), 'All classes', 'header after the send');
-    await shot(page, '2-all-classes-action');
+    await shot(page, '2-all-classes-greeting');
+    // An action ("Open my calendar") opens the page it names: sent with no scope either, and its reply carries no source.
+    await send(page, state, 'Open my calendar');
+    expect(!lastBody(state).guide_id && !lastBody(state).class_id, 'the action is sent with no scope');
+    expect(!state.tutor.messages.at(-1).source, 'the action reply has no source');
     await context.close();
   });
 
   await check('a class mid-chat: the next message goes with that class only, then another class replaces it', async () => {
     const { page, state, context } = await session(browser);
-    await ready(page, `/chat/${SAVED}`, '.chat-home-title');
+    await openOnGuide(page, state);
     await pick(page, 'BUS 101');
     same(await header(page), 'BUS 101', 'header');
     await send(page, state, 'What is due this week?');
@@ -140,7 +165,7 @@ async function shot(page, name) { if (SHOTS) await page.screenshot({ path: path.
     await context.close();
   });
 
-  await check('a guide picked from a study screen: sent alone, the answer that used it has the chip, an action after it does not', async () => {
+  await check('a guide picked from a study screen: sent alone, the answer that used it has the chip, a greeting after it does not', async () => {
     const { page, state, context } = await session(browser);
     await ready(page, '/home');
     same(await header(page).catch(() => ''), '', 'the home has no chat header');
@@ -151,8 +176,8 @@ async function shot(page, name) { if (SHOTS) await page.screenshot({ path: path.
     same([lastBody(state).guide_id, lastBody(state).class_id], [BASICS, undefined], 'the guide alone');
     same(await chips(page), [`Based on ${BASICS_TITLE}`], 'the answer that used it');
     same(await header(page), BASICS_TITLE, 'header');
-    await send(page, state, 'Open my calendar');
-    same(await chips(page), [`Based on ${BASICS_TITLE}`], 'no chip on the action');
+    await send(page, state, 'Hello');
+    same(await chips(page), [`Based on ${BASICS_TITLE}`], 'no chip on the greeting');
     await pick(page, 'All classes');
     await send(page, state, 'And now a general thing');
     expect(!lastBody(state).guide_id && !lastBody(state).class_id, 'All classes sends neither');
@@ -165,7 +190,7 @@ async function shot(page, name) { if (SHOTS) await page.screenshot({ path: path.
     const { page, state, context } = await session(browser, { lastGuide: true });
     await ready(page, '/home');
     same(await picked(page), 'All classes', 'the picker');
-    await send(page, state, 'Open my calendar');
+    await send(page, state, 'Hello');
     expect(!lastBody(state).guide_id && !lastBody(state).class_id, `sent: ${JSON.stringify({ g: lastBody(state).guide_id, c: lastBody(state).class_id })}`);
     same(await header(page), 'All classes', 'header on the new chat');
     await context.close();
@@ -174,9 +199,10 @@ async function shot(page, name) { if (SHOTS) await page.screenshot({ path: path.
   for (const [name, steps, wanted] of [
     ['a guide', async (page, state) => { await page.evaluate(id => window.dispatchEvent(new CustomEvent('cordia:tutor-prompt', { detail: { guideId: id } })), BASICS); await page.waitForTimeout(600); await send(page, state, 'Explain it'); }, BASICS_TITLE],
     ['a class', async (page, state) => { await pick(page, 'BUS 101'); await send(page, state, 'Explain it'); }, 'BUS 101'],
-    ['All classes', async (page, state) => { await pick(page, 'All classes'); await send(page, state, 'Open my calendar'); }, 'All classes'],
+    ['All classes', async (page, state) => { await pick(page, 'All classes'); await send(page, state, 'Hello'); }, 'All classes'],
   ]) {
     await check(`reopening a chat restores the last scope sent (${name})`, async () => {
+      if (PHONE) { console.log('     (skipped: a phone reopens a chat on the Tutor page, which has its own material select)'); return; }
       const { page, state, context } = await session(browser);
       await ready(page, `/chat/${SAVED}`, '.chat-home-title');
       await steps(page, state);
@@ -199,10 +225,10 @@ async function shot(page, name) { if (SHOTS) await page.screenshot({ path: path.
   await check('a long guide title keeps the header and the composer row on one line', async () => {
     const { page, state, context } = await session(browser);
     state.guides[0].title = 'Music Appreciation Final Exam Review: Baroque, Classical and Romantic Periods in Depth';
-    await ready(page, `/chat/${SAVED}`, '.chat-home-title');
+    await openOnGuide(page, state);
     const box = await page.$eval('.chat-home-chip', element => { const rect = element.getBoundingClientRect(); return { height: rect.height, right: rect.right, width: window.innerWidth }; });
     expect(box.height <= 32 && box.right <= box.width, `header chip ${JSON.stringify(box)}`);
-    const row = await page.$eval('.composer-row', element => { const rect = element.getBoundingClientRect(); return { right: rect.right, scroll: element.scrollWidth, client: element.clientWidth, width: window.innerWidth }; });
+    const row = await page.$eval('.composer-row', element => { const rect = element.getBoundingClientRect(); return { right: rect.right, scroll: element.scrollWidth, client: element.clientWidth, width: window.innerWidth, kids: [...element.children].map(kid => `${kid.className.toString().slice(0, 24)}:${Math.round(kid.getBoundingClientRect().width)}`) }; });
     expect(row.right <= row.width && row.scroll <= row.client + 1, `composer row ${JSON.stringify(row)}`);
     await shot(page, '5-a-long-guide-title');
     await context.close();
