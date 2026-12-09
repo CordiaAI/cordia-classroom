@@ -1173,7 +1173,7 @@ def _crisis_turn(body: ChatRequest, user_id: str) -> ChatResponse:
 
 def _chat(body: ChatRequest, user_id: str, authorization: str) -> ChatResponse:
     # Hotfix C1 (Jude 2026-12-09): the crisis screen comes before anything else, on every request (web app, extension
-    # side panel, a press). services.tutor_crisis.is_crisis is services.chat_titles.is_crisis, unchanged.
+    # side panel, a press). services.tutor_crisis.is_crisis is Classroom's title crisis screen, imported unchanged.
     if tutor_crisis.is_crisis(body.question):
         return _crisis_turn(body, user_id)
     if body.guide_id and body.note_id:
