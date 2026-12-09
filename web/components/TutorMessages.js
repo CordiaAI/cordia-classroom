@@ -19,18 +19,41 @@ export function TutorMessageText({ text, plain = false }) {
     : part.trim() && <TutorAnswer key={index} text={part} />));
 }
 
+// Each inline piece as an element or a text node (FB2-5): never HTML from the model's text. A link is only ever the
+// http, https or mailto href tutorFormat checked, opened in a new tab, with its host shown when the label differs.
 function TutorInline({ text }) {
   return inlineParts(text).map((part, index) => {
+    if (part.code) return <code key={index} className="tutor-inline-code">{part.text}</code>;
+    if (part.href) {
+      return (
+        <span key={index}>
+          <a href={part.href} target="_blank" rel="noopener noreferrer" className="tutor-link">{part.text}</a>
+          {part.host && <span className="tutor-link-host"> ({part.host})</span>}
+        </span>
+      );
+    }
     const shown = part.italic ? <em key={`i${index}`}>{part.text}</em> : part.text;
     return part.bold ? <strong key={index}>{shown}</strong> : (part.italic ? <span key={index}>{shown}</span> : shown);
   });
 }
 
-const TUTOR_LINE_CLASS = { paragraph: '', bullet: 'tutor-bullet', note: 'tutor-note', work: 'tutor-work' };
+const TUTOR_LINE_CLASS = { paragraph: '', bullet: 'tutor-bullet', note: 'tutor-note', work: 'tutor-work', numbered: 'tutor-numbered' };
 
-// Bold main points, numbered steps with the work beneath, bullets, and plain-language notes.
+function TutorLine({ block }) {
+  if (block.type === 'code') {
+    return <pre className="tutor-code" data-lang={block.lang || undefined}><code>{block.text}</code></pre>;
+  }
+  const className = [TUTOR_LINE_CLASS[block.type], block.depth ? 'tutor-depth-1' : ''].filter(Boolean).join(' ');
+  return (
+    <p className={className || undefined}>
+      {block.type === 'numbered' && <span className="tutor-numbered-mark">{block.number}.</span>}
+      <TutorInline text={block.text} />
+    </p>
+  );
+}
+
+// Bold main points, numbered steps with the work beneath, bullets and nested lists, code, links, and notes.
 function TutorAnswer({ text }) {
-  const line = (block, index) => <p key={index} className={TUTOR_LINE_CLASS[block.type] || undefined}><TutorInline text={block.text} /></p>;
   return (
     <div className="cordia-tutor-answer">
       {parseTutorAnswer(text).map((block, index) => (block.type === 'step' ? (
@@ -38,10 +61,10 @@ function TutorAnswer({ text }) {
           <span className="tutor-step-number">{block.number}</span>
           <div>
             <p className="tutor-step-title"><TutorInline text={block.title} /></p>
-            {block.children.map(line)}
+            {block.children.map((child, at) => <TutorLine key={at} block={child} />)}
           </div>
         </div>
-      ) : line(block, index)))}
+      ) : <TutorLine key={index} block={block} />))}
     </div>
   );
 }

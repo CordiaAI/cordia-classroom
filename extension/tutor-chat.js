@@ -78,56 +78,204 @@
     return LATEX.reduce((value, [pattern, replacement]) => value.replace(pattern, replacement), text);
   }
 
-  // **bold** inside a line, built as DOM nodes (model text is never inserted as HTML).
-  function inline(parent, text) {
-    text.split(/(\*\*[^*]+\*\*)/g).filter(Boolean).forEach(part => {
-      const bold = part.match(/^\*\*([^*]+)\*\*$/);
-      if (bold) {
-        const strong = document.createElement('strong');
-        strong.textContent = bold[1];
-        parent.appendChild(strong);
-      } else {
-        parent.appendChild(document.createTextNode(part.replace(/`/g, '')));
+  // FB2-5: safe markdown, the same rules as web/lib/tutorFormat.mjs (tests/tutor-format-extension.test.cjs checks the
+  // two agree on the same answers). Bold, italics, nested lists, inline and fenced code, and http, https and mailto
+  // links, built as DOM elements and text nodes only: model text is never inserted as HTML, raw HTML shows as typed,
+  // images are never loaded, and every pattern is bounded.
+  const CODE_SPAN = /`([^`\n]{1,500})`/g;
+  const LINK = /(?<!!)\[([^[\]\n]{1,300})\]\(([^()\s]{1,2000})\)/g;
+  const LINK_SCHEMES = new Set(['http:', 'https:', 'mailto:']);
+  const NEST = 2;
+  const INLINE = new RegExp([
+    String.raw`\*\*\*(?=\S)([^*\n]{1,500}?)(?<=\S)\*\*\*`,
+    String.raw`\*\*(?=[^\s*])([^\n]{1,500}?)(?<=[^\s*])\*\*`,
+    String.raw`(?<![\w*])\*(?=[^\s*])([^*\n]{1,500}?)(?<=[^\s*])\*(?![\w*])`,
+    String.raw`(?<![\w_])_(?=[^\s_])([^_\n]{1,500}?)(?<=[^\s_])_(?![\w_])`,
+  ].join('|'), 'g');
+  const FENCE_OPEN = /^\s*```([\w+#.-]{0,30})\s*$/;
+  const FENCE_CLOSE = /^\s*```\s*$/;
+  const INDENTED = 2;
+
+  function mathOutsideCode(line) {
+    let out = '';
+    let at = 0;
+    for (const match of line.matchAll(CODE_SPAN)) {
+      out += readableMath(line.slice(at, match.index)) + match[0];
+      at = match.index + match[0].length;
+    }
+    return out + readableMath(line.slice(at));
+  }
+
+  function safeHref(url) {
+    let parsed;
+    try { parsed = new URL(String(url || '')); } catch { return null; }
+    return LINK_SCHEMES.has(parsed.protocol) ? parsed.href : null;
+  }
+
+  function linkHost(label, href) {
+    const url = new URL(href);
+    const named = String(label || '').trim().toLowerCase();
+    if (url.protocol === 'mailto:') {
+      let address = url.pathname;
+      try { address = decodeURIComponent(address); } catch { /* shown as written */ }
+      return named === address.toLowerCase() || named === `mailto:${address.toLowerCase()}` ? '' : address;
+    }
+    const host = url.hostname.replace(/^www\./, '');
+    const labelHost = named.replace(/^[a-z][a-z0-9+.-]*:\/\//, '').replace(/^www\./, '').split(/[/?#:\s]/)[0];
+    return labelHost === host ? '' : host;
+  }
+
+  function emphasis(source, parts, bold, italic, depth) {
+    const plain = value => { if (value) parts.push({ text: value, bold, italic }); };
+    if (depth > NEST) { plain(source); return; }
+    let at = 0;
+    for (const match of source.matchAll(INLINE)) {
+      plain(source.slice(at, match.index));
+      const [, both, strong, star, under] = match;
+      if (both !== undefined) emphasis(both, parts, true, true, depth + 1);
+      else if (strong !== undefined) emphasis(strong, parts, true, italic, depth + 1);
+      else emphasis(star ?? under, parts, bold, true, depth + 1);
+      at = match.index + match[0].length;
+    }
+    plain(source.slice(at));
+  }
+
+  function links(source, parts) {
+    let at = 0;
+    for (const match of source.matchAll(LINK)) {
+      const href = safeHref(match[2]);
+      if (!href) continue;
+      emphasis(source.slice(at, match.index), parts, false, false, 0);
+      const host = linkHost(match[1], href);
+      parts.push({ text: match[1], bold: false, italic: false, href, ...(host ? { host } : {}) });
+      at = match.index + match[0].length;
+    }
+    emphasis(source.slice(at), parts, false, false, 0);
+  }
+
+  function inlineParts(text) {
+    const source = String(text || '');
+    const parts = [];
+    let at = 0;
+    for (const match of source.matchAll(CODE_SPAN)) {
+      links(source.slice(at, match.index), parts);
+      parts.push({ text: match[1], bold: false, italic: false, code: true });
+      at = match.index + match[0].length;
+    }
+    links(source.slice(at), parts);
+    return parts.reduce((joined, part) => {
+      const last = joined[joined.length - 1];
+      const simple = value => value && !value.code && !value.href;
+      if (simple(last) && simple(part) && last.bold === part.bold && last.italic === part.italic) last.text += part.text;
+      else joined.push({ ...part });
+      return joined;
+    }, []);
+  }
+
+  function indentOf(raw) {
+    return raw.match(/^[ \t]*/)[0].replace(/\t/g, '    ').length;
+  }
+
+  function parseAnswer(text) {
+    const lines = String(text || '').split('\n');
+    let lastClose = -1;
+    lines.forEach((raw, index) => { if (FENCE_CLOSE.test(raw)) lastClose = index; });
+    const blocks = [];
+    let step = null;
+    let fence = null;
+    lines.forEach((raw, index) => {
+      if (fence) {
+        if (FENCE_CLOSE.test(raw)) {
+          (step ? step.children : blocks).push({ type: 'code', lang: fence.lang, text: fence.lines.join('\n') });
+          fence = null;
+        } else {
+          fence.lines.push(raw);
+        }
+        return;
       }
+      const open = raw.match(FENCE_OPEN);
+      if (open && lastClose > index) { fence = { lang: open[1], lines: [] }; return; }
+      const line = mathOutsideCode(raw.trim());
+      if (!line) { step = null; return; }
+      const nested = indentOf(raw) >= INDENTED;
+      const numbered = line.match(/^(\d{1,4})[.)]\s+(.*)$/);
+      const bullet = line.match(/^[-•*+]\s+(.*)$/);
+      const target = step ? step.children : blocks;
+      if (numbered && !nested) {
+        step = { type: 'step', number: numbered[1], title: numbered[2], children: [] };
+        blocks.push(step);
+      } else if (numbered) {
+        target.push({ type: 'numbered', number: numbered[1], text: numbered[2], depth: 1 });
+      } else if (line.startsWith('>')) {
+        target.push({ type: 'note', text: line.replace(/^>\s?/, '') });
+      } else if (bullet) {
+        target.push({ type: 'bullet', text: bullet[1], ...(nested ? { depth: 1 } : {}) });
+      } else {
+        target.push({ type: step ? 'work' : 'paragraph', text: line });
+      }
+    });
+    return blocks;
+  }
+
+  // One line's pieces as elements and text nodes.
+  function inline(parent, text) {
+    inlineParts(text).forEach(part => {
+      if (part.code) {
+        parent.appendChild(Object.assign(document.createElement('code'), { className: 'tutor-inline-code', textContent: part.text }));
+        return;
+      }
+      if (part.href) {
+        const link = document.createElement('a');
+        link.href = part.href;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.className = 'tutor-link';
+        link.textContent = part.text;
+        parent.appendChild(link);
+        if (part.host) parent.appendChild(Object.assign(document.createElement('span'), { className: 'tutor-link-host', textContent: ` (${part.host})` }));
+        return;
+      }
+      let node = document.createTextNode(part.text);
+      if (part.italic) { const em = document.createElement('em'); em.appendChild(node); node = em; }
+      if (part.bold) { const strong = document.createElement('strong'); strong.appendChild(node); node = strong; }
+      parent.appendChild(node);
     });
     return parent;
   }
 
-  function block(tag, className, text) {
-    const node = document.createElement(tag);
+  const LINE_CLASS = { paragraph: '', bullet: 'tutor-bullet', note: 'tutor-note', work: 'tutor-work', numbered: 'tutor-numbered' };
+
+  function line(block) {
+    if (block.type === 'code') {
+      const pre = document.createElement('pre');
+      pre.className = 'tutor-code';
+      pre.appendChild(Object.assign(document.createElement('code'), { textContent: block.text }));
+      return pre;
+    }
+    const node = document.createElement('p');
+    const className = [LINE_CLASS[block.type], block.depth ? 'tutor-depth-1' : ''].filter(Boolean).join(' ');
     if (className) node.className = className;
-    return inline(node, text);
+    if (block.type === 'numbered') {
+      node.appendChild(Object.assign(document.createElement('span'), { className: 'tutor-numbered-mark', textContent: `${block.number}.` }));
+    }
+    return inline(node, block.text);
   }
 
-  // Bold main points, numbered steps with the work beneath, and grey plain-language notes.
+  // Bold main points, numbered steps with the work beneath, bullets and nested lists, code, links, and grey notes.
   function renderAnswer(container, text) {
-    const source = readableMath(String(text || '').replace(/```mermaid[\s\S]*?```/g, '\n> Open this chat in Classroom to see the diagram.\n'));
-    let list = null;
-    source.split('\n').forEach(raw => {
-      const line = raw.trim();
-      if (!line) { list = null; return; }
-      const stepMatch = line.match(/^(\d+)[.)]\s+(.*)$/);
-      const bullet = line.match(/^[-•*]\s+(.*)$/);
-      if (stepMatch) {
-        const step = document.createElement('div');
-        step.className = 'tutor-step';
-        const number = document.createElement('span');
-        number.className = 'tutor-step-number';
-        number.textContent = stepMatch[1];
-        const body = document.createElement('div');
-        body.appendChild(block('p', 'tutor-step-title', stepMatch[2]));
-        step.append(number, body);
-        container.appendChild(step);
-        list = body;
-      } else if (line.startsWith('>')) {
-        (list || container).appendChild(block('p', 'tutor-note', line.replace(/^>\s?/, '')));
-      } else if (bullet) {
-        (list || container).appendChild(block('p', 'tutor-bullet', bullet[1]));
-      } else if (list) {
-        list.appendChild(block('p', 'tutor-work', line));
-      } else {
-        container.appendChild(block('p', '', line));
-      }
+    const source = String(text || '').replace(/```mermaid[\s\S]*?```/g, '\n> Open this chat in Classroom to see the diagram.\n');
+    parseAnswer(source).forEach(block => {
+      if (block.type !== 'step') { container.appendChild(line(block)); return; }
+      const step = document.createElement('div');
+      step.className = 'tutor-step';
+      const number = document.createElement('span');
+      number.className = 'tutor-step-number';
+      number.textContent = block.number;
+      const body = document.createElement('div');
+      body.appendChild(inline(Object.assign(document.createElement('p'), { className: 'tutor-step-title' }), block.title));
+      block.children.forEach(child => body.appendChild(line(child)));
+      step.append(number, body);
+      container.appendChild(step);
     });
   }
 
@@ -193,5 +341,5 @@
     return { add, thinking, contextFull, history: () => history.slice() };
   }
 
-  window.CordiaTutorChat = { createChat, renderAnswer, readableMath };
+  window.CordiaTutorChat = { createChat, renderAnswer, readableMath, parseAnswer, inlineParts };
 })();

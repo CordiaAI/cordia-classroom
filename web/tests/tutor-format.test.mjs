@@ -68,3 +68,110 @@ test('the general-knowledge chip shows only once the claims check found somethin
   assert.equal(sourceChip({ text: 'Hey!' }), null, 'small talk carries no source');
   assert.equal(sourceChip({ source: null }), null);
 });
+
+// FB2-5: safe markdown. Each element, each non-markdown case, the Psalm 24 reply, and hostile input.
+const flat = text => inlineParts(text).map(part => {
+  const out = [part.text];
+  if (part.bold) out.push('b');
+  if (part.italic) out.push('i');
+  if (part.code) out.push('code');
+  if (part.href) out.push(part.href);
+  if (part.host) out.push(`(${part.host})`);
+  return out.join('|');
+});
+
+test('bold, italics and bold with italics inside', () => {
+  assert.deepEqual(flat('**Key** point'), ['Key|b', ' point']);
+  assert.deepEqual(flat('*one* and _two_'), ['one|i', ' and ', 'two|i']);
+  assert.deepEqual(flat('**the *Allegro* movement**'), ['the |b', 'Allegro|b|i', ' movement|b']);
+  assert.deepEqual(flat('***both***'), ['both|b|i']);
+});
+
+test('inline code is shown exactly, never parsed or turned into math', () => {
+  assert.deepEqual(flat('call `my_func(*args)` now'), ['call ', 'my_func(*args)|code', ' now']);
+  assert.deepEqual(flat('`**not bold**`'), ['**not bold**|code']);
+  const [block] = parseTutorAnswer('cost is `$x \\times y$` here, and \\times outside');
+  assert.equal(block.text, 'cost is `$x \\times y$` here, and × outside');
+});
+
+test('links: http, https and mailto only, with the host when the label names another', () => {
+  const [link, rest] = inlineParts('[Wikipedia](https://en.wikipedia.org/wiki/Psalm_24) more');
+  assert.deepEqual(link, { text: 'Wikipedia', bold: false, italic: false, href: 'https://en.wikipedia.org/wiki/Psalm_24', host: 'en.wikipedia.org' });
+  assert.equal(rest.text, ' more');
+  assert.equal(inlineParts('[example.com](https://www.example.com/a)')[0].host, undefined, 'the label is the host');
+  assert.equal(inlineParts('[paypal.com](https://evil.example/login)')[0].host, 'evil.example', 'a label naming another host');
+  assert.deepEqual(flat('[mail me](mailto:prof@school.edu)'), ['mail me|mailto:prof@school.edu|(prof@school.edu)']);
+  assert.deepEqual(flat('[a](http://x.org)'), ['a|http://x.org/|(x.org)']);
+  for (const kept of ['[click](javascript:alert(1))', '[click](javascript:alert)', '[x](data:text/html,hi)', '[x](/relative/path)',
+    '[x](ftp://files.example)', '[x](vbscript:msgbox)', '[x]( https://spaced.example )']) {
+    assert.deepEqual(flat(kept), [kept], kept);
+  }
+});
+
+test('no images and no raw HTML: both stay as typed', () => {
+  assert.deepEqual(flat('![cat](https://example.com/cat.png)'), ['![cat](https://example.com/cat.png)']);
+  for (const html of ['<script>alert(1)</script>', '<img src=x onerror=alert(1)>', '<a href="javascript:alert(1)">x</a>', '<b>x</b>']) {
+    assert.deepEqual(flat(html), [html], html);
+    assert.deepEqual(parseTutorAnswer(html), [{ type: 'paragraph', text: html }]);
+  }
+});
+
+test('not markdown: multiplication, snake_case, a lone asterisk, and unclosed markers stay as typed', () => {
+  for (const kept of ['2*3*4', '2 * 3 * 4', 'snake_case_word', 'a lone * here', '**unclosed bold', '*unclosed', '_unclosed',
+    'a `lone backtick', '[unclosed](https://x.org', '[label without url]', '```']) {
+    assert.deepEqual(flat(kept), [kept], kept);
+  }
+  assert.deepEqual(parseTutorAnswer('```js\nno closing fence'), [{ type: 'paragraph', text: '```js' }, { type: 'paragraph', text: 'no closing fence' }]);
+});
+
+test('ordered and unordered lists, nested one level', () => {
+  const blocks = parseTutorAnswer(['- Fruit', '  - apple', '  - pear', '- Veg', '  1. carrot', '  2. leek', '', '1. **Start**',
+    '   - read the prompt', '   1. underline the verbs', '2. Finish'].join('\n'));
+  assert.deepEqual(blocks.slice(0, 6), [
+    { type: 'bullet', text: 'Fruit' }, { type: 'bullet', text: 'apple', depth: 1 }, { type: 'bullet', text: 'pear', depth: 1 },
+    { type: 'bullet', text: 'Veg' }, { type: 'numbered', number: '1', text: 'carrot', depth: 1 },
+    { type: 'numbered', number: '2', text: 'leek', depth: 1 }]);
+  assert.deepEqual(blocks[6], { type: 'step', number: '1', title: '**Start**', children: [
+    { type: 'bullet', text: 'read the prompt', depth: 1 }, { type: 'numbered', number: '1', text: 'underline the verbs', depth: 1 }] });
+  assert.equal(blocks[7].type, 'step');
+});
+
+test('fenced code blocks keep their text exactly, math and markers included', () => {
+  const code = 'def f(n):\n    return n * 2  # **not bold** \\times';
+  assert.deepEqual(parseTutorAnswer(`Here:\n\`\`\`python\n${code}\n\`\`\`\nDone.`), [
+    { type: 'paragraph', text: 'Here:' }, { type: 'code', lang: 'python', text: code }, { type: 'paragraph', text: 'Done.' }]);
+});
+
+test('the Psalm 24 reply renders as it reads', () => {
+  const reply = 'Right: **Psalm 24** opens with *"The earth is the Lord\'s, and the fulness thereof."*\n\n'
+    + 'It has three parts:\n1. The earth is the Lord\'s (verses 1-2)\n2. Who may ascend (verses 3-6)\n3. The King of glory enters (verses 7-10)\n\n'
+    + 'Next: which psalm begins _"The Lord is my shepherd"_?';
+  const blocks = parseTutorAnswer(reply);
+  assert.deepEqual(blocks.map(block => block.type), ['paragraph', 'paragraph', 'step', 'step', 'step', 'paragraph']);
+  assert.deepEqual(flat(blocks[0].text), ['Right: ', 'Psalm 24|b', ' opens with ', '"The earth is the Lord\'s, and the fulness thereof."|i']);
+  assert.deepEqual(flat(blocks[5].text), ['Next: which psalm begins ', '"The Lord is my shepherd"|i', '?']);
+});
+
+test('hostile input: markers nested 5,000 deep render as text without slowing down', () => {
+  const inputs = [
+    '*'.repeat(5000) + 'x' + '*'.repeat(5000), '**'.repeat(5000) + 'x', '_'.repeat(10000), '`'.repeat(10000),
+    '['.repeat(5000) + 'x' + ']'.repeat(5000) + '(https://x.org)', '**a *'.repeat(5000), '(*a '.repeat(5000),
+    '- '.repeat(5000) + 'x', '```\n'.repeat(5000), '> '.repeat(5000) + 'x', '[a](' + 'h'.repeat(5000),
+  ];
+  for (const input of inputs) {
+    const started = performance.now();
+    const blocks = parseTutorAnswer(input);
+    blocks.forEach(block => inlineParts(block.text ?? block.title ?? ''));
+    const took = performance.now() - started;
+    assert.ok(took < 250, `${input.slice(0, 20)}... took ${took.toFixed(0)} ms`);
+  }
+  // Twice the input costs about twice the time, never the square.
+  const time = size => {
+    const started = performance.now();
+    for (let n = 0; n < 5; n += 1) inlineParts('**a *'.repeat(size));
+    return performance.now() - started;
+  };
+  time(2000);
+  const ratio = time(16000) / Math.max(1, time(8000));
+  assert.ok(ratio < 3.5, `16,000 vs 8,000: ${ratio.toFixed(2)}x`);
+});
