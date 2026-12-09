@@ -288,7 +288,8 @@ class CrisisTextAndTitle(unittest.TestCase):
         tree = ast.parse(inspect.getsource(chat._chat).lstrip())
         first = tree.body[0].body[0]
         self.assertIsInstance(first, ast.If)
-        self.assertEqual(ast.unparse(first.test), "tutor_crisis.screens(body.question)")
+        # Round 11 (A-L3): still the first statement and still one screen; a press's label gets layer 1 only (light=False).
+        self.assertEqual(ast.unparse(first.test), "tutor_crisis.screens(body.question, light=not (body.tool or body.confirm))")
         self.assertEqual(ast.unparse(first.body[0]), "return _crisis_turn(body, user_id)")
         # chat() only authenticates and starts the status steps before it.
         route = ast.unparse(ast.parse(inspect.getsource(chat.chat).lstrip()))

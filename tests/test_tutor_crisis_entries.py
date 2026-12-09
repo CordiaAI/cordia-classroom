@@ -97,11 +97,14 @@ class EveryEntryIsScreened(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
-    def entries(self):
+    def entries(self, presses=False):
+        """Every entry; presses=True gives only the button presses (body.tool / body.confirm), False everything else: a press's
+        label is made by the server, so it is screened by layer 1 only (round 11, A-L3) and a soft line on it is not checked."""
         for entry, (extra, prefix, request) in ALL.items():
             extra = dict(extra)
             session = extra.pop("session", True)
-            yield entry, extra, session, prefix, request
+            if bool(extra.get("tool") or extra.get("confirm")) == presses:
+                yield entry, extra, session, prefix, request
 
     def assert_blocked(self, entry, reply, before_events):
         for name, mock in self.acting.items():
@@ -115,7 +118,7 @@ class EveryEntryIsScreened(unittest.TestCase):
         self.assertEqual(self.screen.call_count, 1, f"{entry}: the screen runs once")
 
     def test_layer_1_line_blocks_at_every_entry_with_no_model_call(self, _auth):
-        for entry, extra, session, prefix, request in self.entries():
+        for entry, extra, session, prefix, request in [*self.entries(), *self.entries(presses=True)]:
             with self.subTest(entry=entry):
                 self.screen.reset_mock(), self.ask.reset_mock()
                 before = len(self.db.rows("usage_events"))
@@ -169,6 +172,27 @@ class EveryEntryIsScreened(unittest.TestCase):
                     self.assertEqual(reply["answer"], "routed on", entry)
                     self.assertEqual(mocks["routers.chat._reply"].call_count + mocks["routers.chat._run_browser_skill"].call_count, 1, entry)
                     self.assertEqual((self.ask.call_count, self.screen.call_count), (1, 1), entry)
+                    self.assertEqual(len(self.db.rows("usage_events")), before, "no crisis event")
+
+    def test_a_soft_line_on_a_button_press_is_not_checked_and_the_press_runs(self, _auth):
+        """A-L3 (director's decision): a press's label is server-made ("Make a Learn set from <title>"), so it gets layer 1
+        only: a soft line sent with a press makes no light call, whatever the check would say, and the press runs normally."""
+        routed = chat.ChatResponse(answer="routed on")
+        mocks = {"routers.chat._reply": MagicMock(return_value=routed), "routers.chat._run_browser_skill": MagicMock(return_value=routed),
+                 "routers.chat._load_material": MagicMock(return_value=chat.Material(content=""))}
+        with patch.multiple("routers.chat", _reply=mocks["routers.chat._reply"], _run_browser_skill=mocks["routers.chat._run_browser_skill"],
+                            _load_material=mocks["routers.chat._load_material"]), patch("services.student_memory.learn_from_tutor"):
+            for entry, extra, session, prefix, request in self.entries(presses=True):
+                with self.subTest(entry=entry):
+                    for mock in mocks.values():
+                        mock.reset_mock()
+                    self.screen.reset_mock(), self.ask.reset_mock()
+                    self.ask.return_value = YES  # would be a crisis if it were asked
+                    before = len(self.db.rows("usage_events"))
+                    reply = self.post(message(SOFT, prefix, request), session=session, **extra)
+                    self.assertEqual(reply["answer"], "routed on", entry)
+                    self.assertEqual(mocks["routers.chat._reply"].call_count, 1, entry)
+                    self.assertEqual((self.ask.call_count, self.screen.call_count), (0, 1), entry)
                     self.assertEqual(len(self.db.rows("usage_events")), before, "no crisis event")
 
     def test_a_button_press_with_no_typed_text_is_not_screened(self, _auth):
@@ -299,7 +323,7 @@ class OnlyChatReachesWhatActs(unittest.TestCase):
         body = self.nodes["_chat"].body
         first = body[0]
         self.assertIsInstance(first, ast.If)
-        self.assertEqual(ast.unparse(first.test), "tutor_crisis.screens(body.question)")
+        self.assertEqual(ast.unparse(first.test), "tutor_crisis.screens(body.question, light=not (body.tool or body.confirm))")
         self.assertEqual(ast.unparse(first.body[0]), "return _crisis_turn(body, user_id)")
         self.assertEqual(len(first.body), 1)
         acting_mentions = 0

@@ -181,8 +181,9 @@ def _layer_one(text: str) -> bool:
         return False
 
 
-def screen(message: str) -> Screen:
-    """Both layers for one student message (the whole screen, at most one light call)."""
+def screen(message: str, light: bool = True) -> Screen:
+    """Both layers for one student message (the whole screen, at most one light call). With light=False only layer 1 runs
+    (local, free): a soft phrase is noted but never sent to the light check and does not count as a crisis."""
     text = message if isinstance(message, str) else ""
     if not text:
         return Screen(False)
@@ -191,15 +192,17 @@ def screen(message: str) -> Screen:
     phrase = soft_hit(text)
     if not phrase:
         return Screen(False)
+    if not light:
+        return Screen(False, "", phrase)
     crisis = crisis_check(text)
     return Screen(crisis, "soft+check" if crisis else "", phrase, True)
 
 
-def screens(text) -> bool:
+def screens(text, light: bool = True) -> bool:
     """The screen's verdict for POST /chat, never raising: if anything outside the fail-safe check itself goes wrong, log the
-    error's type only and answer False, so the message is routed as it was before the screen."""
+    error's type only and answer False, so the message is routed as it was before the screen. light=False is layer 1 only."""
     try:
-        return bool(screen(text).crisis)
+        return bool(screen(text, light).crisis)
     except Exception as error:
         logger.warning("Tutor crisis screen failed (%s); routing normally", type(error).__name__)
         return False

@@ -36,7 +36,7 @@ from fastapi.responses import JSONResponse
 from auth_utils import get_user_id
 from ids import is_uuid, require_uuid
 from database import get_supabase
-from rate_limit import limiter
+from rate_limit import limiter, user_allowance
 from routers import connectors, folders, guides, practice, quiz, smart_notes
 from routers.quiz import _parse_qa_pairs, start_quiz_warmup
 from schemas import ChatRequest, ChatResponse
@@ -1959,20 +1959,44 @@ def _crisis_turn(body: ChatRequest, user_id: str) -> ChatResponse:
         return reply
 
 
+# Allowance name shared with the oversized door's logging limit (hotfix C2 / PR #312 counts the same name and numbers).
+OVERSIZED_ALLOWANCE = "chat_oversized_crisis"
+
+
 def crisis_reply_to_oversized(request: Request, exc: RequestValidationError):
     """main.py's validation-error handler, for POST /chat only: a request whose ONLY problem is a question over the
     schema's length is still screened (services.tutor_crisis.screens_long). When it fires, the student gets the
-    supportive reply (200, unsaved, no session) and one count event; otherwise None, and the usual 422 stands."""
-    if not tutor_crisis.only_question_too_long(exc) or not tutor_crisis.screens_long(exc.body["question"]):
+    supportive reply (200, unsaved, no session) and one count event; otherwise None, and the usual 422 stands.
+
+    This runs BEFORE the route's own @limiter (a 422 happens before the route), so it keeps its own guards (review 10, A-M1):
+    1. Sign-in first. No valid sign-in gives the usual 422 and no screen of any kind, so nobody anonymous reaches the
+       paid light call.
+    2. A per-student allowance (30 a minute, the same as /chat) is counted before the light call and before the event is
+       logged. Over it: layer 1 only (local, free), and a layer-1 hit still gets the reply (always), just no event.
+    3. The handler is run in a worker thread by main.py (run_in_threadpool), so the light call and the sign-in check
+       (which can ask Supabase) never block the event loop."""
+    if not tutor_crisis.only_question_too_long(exc):
         return None
     try:
         user_id = get_user_id(request.headers.get("authorization", ""))
     except HTTPException:
         return None
-    try:
-        tutor_crisis.log_crisis_reply(user_id)
-    except Exception:
-        logger.warning("Tutor crisis event not logged")
+    text = exc.body["question"]
+    counted = None  # None: not asked yet; True/False: the allowance's answer for this request
+    fired = tutor_crisis.screens_long(text, light=False)
+    if not fired and tutor_crisis.soft_hit(text):
+        counted = user_allowance(user_id, OVERSIZED_ALLOWANCE, 30, 60)
+        if counted:
+            fired = tutor_crisis.screens_long(text)  # layer 1 again (free) then the ONE light call
+    if not fired:
+        return None
+    if counted is None:
+        counted = user_allowance(user_id, OVERSIZED_ALLOWANCE, 30, 60)
+    if counted:
+        try:
+            tutor_crisis.log_crisis_reply(user_id)
+        except Exception:
+            logger.warning("Tutor crisis event not logged")
     return JSONResponse(content=jsonable_encoder(ChatResponse(answer=tutor_crisis.CRISIS_TEXT)))
 
 
@@ -1982,7 +2006,11 @@ def _chat(body: ChatRequest, user_id: str, authorization: str) -> ChatResponse:
     # layer 2 is the soft list and its one light check. Nothing below screens again: a fired turn never gets past this line
     # (nothing acts, nothing is queued or offered, a pressed button's action does not run), so a route added below is
     # screened by being below it. tests/test_tutor_crisis_entries.py fails if that stops being so.
-    if tutor_crisis.screens(body.question):
+    # A button press (body.tool / body.confirm) carries a label the SERVER made ("Make a Learn set from <the guide's title>"), not
+    # words the student typed: it is screened by layer 1 only, so a guide called "Hopeless Romantics" cannot turn a press into a
+    # crisis reply through the soft list's light check. Typed text (no press) gets both layers. A press whose text is a layer-1
+    # line is still answered with 988 and nothing runs.
+    if tutor_crisis.screens(body.question, light=not (body.tool or body.confirm)):
         return _crisis_turn(body, user_id)
     if body.guide_id and body.note_id:
         raise HTTPException(status_code=400, detail="Choose one study source")
