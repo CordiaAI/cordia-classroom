@@ -1,7 +1,7 @@
 // TU4a round 6, re-review 5 L-2: the arrow's glass blurs the page under it (the soft shadow is no longer a filter on the
 // glass's parent, which made the parent the glass's backdrop root). Before/after close-ups over 2px stripes and over
 // white, and the stripes' edge energy (lower = blurred). "before" puts round 5's CSS back in the page.
-//   BASE=http://localhost:3141 OUT=dir node tests/qa/arrow-blur-check.cjs
+//   BASE=http://localhost:3141 OUT=dir node tests/qa/arrow-blur-check.cjs   (1x: headless Chromium at 2x draws the backdrop blur weaker)
 const path = require('path');
 const fs = require('fs');
 const { chromium } = require(path.join(__dirname, '../../node_modules/playwright'));
@@ -26,7 +26,7 @@ async function energy(buffer) {
   const results = {};
   let failed = false;
   for (const theme of ['light', 'dark']) {
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: theme });
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, colorScheme: theme });
     const state = createState(true);
     state.newShell = true;
     state.meta = { cordia: { v: 1, at: Date.now(), used: ['agent-cursor'], done: [], tips: [], prefs: {}, wt: null } };
@@ -49,7 +49,7 @@ async function energy(buffer) {
       await page.waitForTimeout(600);
       await page.evaluate(([px]) => window.cordiaCursor.pose({ x: px, y: 375, caption: '' }), [x]);
       await page.waitForTimeout(700);
-      const raw = await page.screenshot({ clip: { x: x - 6, y: 367, width: 34, height: 40 } });
+      const raw = await page.screenshot({ clip: { x: x - 6, y: 367, width: 34, height: 40 } }); // 1x, as re-review 5 measured
       const big = await sharp(raw).resize(272, 320, { kernel: 'nearest' }).png().toBuffer();
       fs.writeFileSync(path.join(OUT, `arrow-${theme}-${name}.png`), big);
       const value = await energy(raw);
