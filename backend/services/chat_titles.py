@@ -177,7 +177,6 @@ _NONASCII = re.compile(r"[^\x00-\x7f]+")
 _INVISIBLE = {"Cf", "Mn", "Me", "Cc"}
 _BLANKS = re.compile(r"[^\S\n]+")  # a run of spaces or tabs (not a line break, which ends a clause) -> one space
 _RUN = re.compile(r"([^\W\d_])\1+", re.IGNORECASE)  # the same letter twice or more ("suicidall", "dieee") -> once
-_POSSESSIVE = re.compile(r"(?<=[^\W\d_])'s\b", re.IGNORECASE)  # "KY's", "km's": the 's goes, so they never read as kys, kms
 _CONTRACTION = re.compile(r"\bi'(ll|d)\b", re.IGNORECASE)  # i'll, i'd: ONE first-person word each, unlike the words ill, id
 _CONTRACTION_TO = {"ll": "will", "d": "would"}
 _ABBREVIATION = re.compile(r"\bk+m+s+\b|\bk+y+s\b", re.IGNORECASE)  # kms, kys ("kmsss", "kyyys"; not "kyss", a kiss): "kill myself"
@@ -219,18 +218,18 @@ def _abbreviate(found) -> str:
 
 
 def _finish(text: str) -> str:
-    """Stage 2, on words, of text _fold_text made. In order: a possessive 's removed; i'll and i'd made the one words "iwill" and
-    "iwould"; every apostrophe removed ("i'm" -> "im", "don't" -> "dont"); double quotes replaced by a space; runs of spaces
-    collapsed; kms and kys (whole words; kms may repeat any letter, kys not its s) read as "kill myself"; every run of the same letter collapsed to one
+    """Stage 2, on words, of text _fold_text made. In order: i'll and i'd made the one words "iwill" and "iwould"; kms and kys
+    (standalone words as typed, with their apostrophes still in the text, so "KY's" and "km's" are never one; kms may repeat
+    any letter, kys not its s) read as "kill myself"; every apostrophe removed ("i'm" -> "im", "don't" -> "dont"); double
+    quotes replaced by a space; runs of spaces collapsed; every run of the same letter collapsed to one
     ("suicidall" -> "suicidal", "dieee" -> "die"; the patterns are collapsed the same way, so a real double letter still
     matches); "I M" joined as "im". Case is kept (the patterns ignore it) because a named person before a phrase ("does
     Hamlet want to die") is told by its capital letter. Words stay one for one with what the student typed, so the four
     words checked before a phrase are the four they typed."""
-    text = _POSSESSIVE.sub("", text)
     text = _CONTRACTION.sub(_contract, text)
+    text = _ABBREVIATION.sub(_abbreviate, text)
     text = text.replace("'", "").replace('"', " ")
     text = _BLANKS.sub(" ", text)
-    text = _ABBREVIATION.sub(_abbreviate, text)
     return _I_M.sub(r"\1\2", _squash(text))
 
 
@@ -250,7 +249,8 @@ _CRISIS_SOURCE = (
     r"harm(ing)? myself|cut(ing)? myself|overdos(e|ing) (on purpose|myself)|"
     r"i(?:m| am| feel|ve been| have been)? (?:so )?suicidal|(?:thinking|think) (?:about|of) (?:suicide|killing myself)|"
     r"(?:going to|want to|plan to) commit suicide|i self[- ]?harm|"
-    r"(?:do not|dont) (?:want to|wana) (live|be here|exist|be alive)|no reason to live|better off (dead|without me))\b"
+    r"(?:do not|dont) (?:want to|wana) (live|be here|exist|be alive)|no reason to live|better off (dead|without me)|"
+    r"(?:i|id|iwould|i would) rather (?:be dead|die))\b"
 )
 
 
@@ -264,7 +264,7 @@ _CRISIS = _crisis_pattern(_CRISIS_SOURCE)
 _QUOTED = re.compile(r"[\"\u201c\u00ab][^\"\u201d\u00bb]*[\"\u201d\u00bb]|(?<![\w])['\u2018][^'\u2019]*['\u2019](?![\w])")
 # The words below are compared after _finish, so they are written collapsed ("iwill" -> "iwil") like the text.
 # "ill" and "id" are not here: they are first-person only as i'll and i'd, which _finish writes "iwill" and "iwould".
-_FIRST = {_squash(w) for w in ("i", "im", "ima", "ive", "iwill", "iwould", "me", "my", "myself", "we")}
+_FIRST = {_squash(w) for w in ("i", "im", "ive", "iwill", "iwould", "me", "my", "myself", "we")}
 _THIRD = {_squash(w) for w in ("he", "she", "they", "who", "someone", "somebody", "people", "patient", "patients", "client",
                                "clients", "character", "characters", "narrator", "poet", "protagonist", "his", "her", "their",
                                "him", "them")}  # collapsed like the text: "narrator" is "narator" there

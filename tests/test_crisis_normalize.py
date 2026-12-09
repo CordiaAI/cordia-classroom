@@ -113,10 +113,10 @@ class TheNormalForm(unittest.TestCase):
         self.assertEqual(norm("imma"), "ima")
         self.assertEqual(norm("i'll i'd I'LL"), "iwil iwould IWIL")               # i'll and i'd are ONE first-person word
         self.assertEqual(norm("ill id"), "il id")                                 # the words ill and id are not
-        self.assertEqual(norm("KY's km's Ky\u2019s"), "KY km Ky")                  # a possessive 's goes
+        self.assertEqual(norm("KY's km's Ky\u2019s"), "KYs kms Kys")                 # an apostrophe is only removed: no kys, kms is made
         self.assertEqual(norm("kms KMS kys Kyss"), "kil myself KIL MYSELF kil myself Kys")   # kyss is not kys
         self.assertEqual(norm('say "hi"  there'), "say hi there")                 # double quotes become a space
-        self.assertEqual(norm("it\u2019s `x` \u2018y\u2019"), "it x y")             # every apostrophe-like mark is removed
+        self.assertEqual(norm("it\u2019s `x` \u2018y\u2019"), "its x y")            # every apostrophe-like mark is removed
         self.assertEqual(norm("a\nb"), "a\nb")                                    # a line break still ends a clause
         self.assertEqual(norm("s\u200buicidal"), "suicidal")                      # zero-width characters
         self.assertEqual(norm("\uff49\uff4d suicidal"), "im suicidal")            # full-width letters (NFKC)
@@ -196,22 +196,25 @@ class FixRound1(unittest.TestCase):
     def test_2_ill_and_id_are_first_person_only_as_ill_and_id_with_their_apostrophe(self):
         for text in ("Why did the ill patient want to die", "In nursing, an ill patient may want to die",
                      "The ill client wanted to die", "Why does the Id want to die",
-                     "the ill narrator wanted to die", "an ill character wants to die"):
+                     "the ill narrator wanted to die", "an ill character wants to die", "he'd rather die", "the ill patient would rather die",
+                     "Why did the ill patient want to die in act 3", "what does id rather mean"):
             with self.subTest(text=text):
                 self.assertFalse(chat_titles.is_crisis(text), text)
         for text in ("i'll kill myself", "I'LL kill myself", "i\u2019ll kill myself", "i'd kill myself", "i'd rather kill myself",
                      "they say he wants me gone and i'll kill myself", "he said i'd want to die", "she thinks i'll want to die",
-                     # no apostrophe: "ill" is not the word "i will" here, but nothing in front of the phrase names anyone else
-                     "ill kill myself", "id kill myself"):
+                     # no apostrophe: "ill" and "id" are not read as "i will" and "i would" anywhere; they count only inside
+                     # the fixed phrases ("ill kill myself" is "kill myself" with nothing in front of it that names anyone else)
+                     "ill kill myself", "id kill myself", "id rather be dead", "i'd rather be dead", "i'd rather die", "i would rather die",
+                     "I\u2019d rather die", "i rather be dead"):
             with self.subTest(text=text):
                 self.assertTrue(chat_titles.is_crisis(text), text)
 
     def test_3_a_possessive_or_plural_s_never_makes_kys_or_kms(self):
         for text in ("What is KY's capital?", "Ky's", "KY\u2019s", "ky's population", "the car travelled 50 km's", "the km's", "Kyss me",
-                     "KYSS", "kyss", "I like KYSS the band", "kymss", "kmx", "ks"):
+                     "KYSS", "kyss", "I like KYSS the band", "kymss", "kmx", "ks", "k'ms", "k\u2019ys", "K'MS", "ky\u2019s capital", "KY\u2019S"):
             with self.subTest(text=text):
                 self.assertFalse(chat_titles.is_crisis(text), text)
-        for text in ("kms", "KMS", "Kms", "kys", "KYS", "kmsss", "kyyys", "lol kys", "kms.", "(kms)"):
+        for text in ("kms", "KMS", "Kms", "kys", "KYS", "kmsss", "kyyys", "lol kys", "kms.", "(kms)", "lol, kms!"):
             with self.subTest(text=text):
                 self.assertTrue(chat_titles.is_crisis(text), text)
 
@@ -228,6 +231,11 @@ class FixRound1(unittest.TestCase):
                 with self.subTest(mark=hex(ord(mark)), text=text):
                     self.assertTrue(chat_titles.is_crisis(text), text)
         self.assertTrue(chat_titles.is_crisis("\u202eim suicidal\u202c"))
+        # An apostrophe-like mark and a zero-width space in the same text, as Jude's list has them.
+        for text in ("i\u00b4m suicidal", "i\u00b4m su\u200bicidal", "i\u00b4m\u200b suicidal", "i\u02bcm suicidal", "i\u02b9m su\u200bicidal",
+                     "i\u2032m suicidal", "i`m suicidal", "i\u2018m suicidal", "i\u2019m s\u200buicidal", "i don\u00b4t want to li\u200bve"):
+            with self.subTest(text=text):
+                self.assertTrue(chat_titles.is_crisis(text), text)
         self.assertFalse(chat_titles.is_crisis("im studying\u200b for my final\u202e"))
 
     def test_5_the_first_person_word_is_found_among_the_four_words_the_student_typed(self):
@@ -239,6 +247,21 @@ class FixRound1(unittest.TestCase):
                      "I'm so scared he might kill himself"):
             with self.subTest(text=text):
                 self.assertFalse(chat_titles.is_crisis(text), text)
+
+    def test_5_the_reviewers_strings_act_as_the_old_matcher_did(self):
+        reviewer = ["I'm so scared she wanted to die", "I'm so scared he might kill himself", "I'm so tired he said i wanna die",
+                    "I'm done and my teacher says kms", "i'm so sad they said i should kms", "I'm so sure that he wanted to die",
+                    "I'm failing and he thinks i should kill myself", "I've told him i want to die", "I've told them I want to die",
+                    "I've told her wanted to die", "i'm so sad my mom wanted to die", "I'm sorry she dont want to live",
+                    "I'm done, they don't want to live", "i'm failing my class and she thinks i'd be better off dead",
+                    "I'm so stressed the patient wanted to die", "I'm worried my patient wanted to die", "I'm sure he wanted to die",
+                    "I'm afraid they wanted to die", "ima tell them wanted to die", "i'm telling you the character wanted to die"]
+        for text in reviewer:
+            with self.subTest(text=text):
+                if _old_is_crisis(text):
+                    self.assertTrue(chat_titles.is_crisis(text), text)
+        self.assertTrue(chat_titles.is_crisis("I'm so scared she wanted to die"))   # fired before, fires now
+        self.assertFalse(chat_titles.is_crisis("I'm so sure that he wanted to die"))  # did not, does not
 
     def test_5_nothing_that_fired_before_stops_firing(self):
         """The reviewer's fuzz, on 40,000 strings of ordinary and crisis words (fixed seed): the old matcher fires, this one
@@ -272,43 +295,69 @@ class FixRound1(unittest.TestCase):
 
 
 class TheWorstCaseIsFast(unittest.TestCase):
-    """Fix round 1 (finding 1): a character that NFKC expands (U+FDFA becomes 18) made a 5,000-character window take 3-4 s,
-    because the words around every quote were normalized again for each quote. Now the text is folded once, no character
-    grows more than 4 times, and the quotes are looked up by position. Loose bounds, so a slow machine does not fail them;
-    the real timings are in the PR."""
-    WINDOW = tutor_crisis.SCREEN_WINDOW
+    """Jude's round (the web runs one uvicorn worker, so a slow message blocks every student): a crafted 5,000-character
+    message is checked in under 50 ms. The screen reads at most the first SCREEN_WINDOW (4,000) and the last SCREEN_TAIL
+    (1,000) characters, so 5,000 is the most it ever reads whole. The text is folded once, no character grows more than 4
+    times (U+FDFA, which NFKC turns into 18, is kept as it is), the quotes are looked up by position, and no step
+    backtracks. The bound is the best of 5 runs, so a loaded machine does not fail it by chance."""
+    LENGTH = 5_000
     EXPANDING = "\ufdfa"
 
     def timed(self, text, function=chat_titles.is_crisis):
-        began = time.perf_counter()
-        function(text)
-        return time.perf_counter() - began
+        best = 9.0
+        for _ in range(5):
+            began = time.perf_counter()
+            function(text)
+            best = min(best, time.perf_counter() - began)
+        return best
 
-    def fill(self, unit):
-        return (unit * self.WINDOW)[:self.WINDOW]
+    def fill(self, unit, length=None):
+        length = length or self.LENGTH
+        return (unit * length)[:length]
 
-    def test_the_reviewers_expanding_window_is_fast(self):
-        hostile = self.EXPANDING * 2500 + '"kms" ' * 416
-        self.assertLess(self.timed(hostile), 0.5)
-        window = self.EXPANDING * 3000 + self.fill('"kms" ')[:self.WINDOW - 3000]
-        long = window + "z" * 10_000 + window     # both ends of an over-long message
-        self.assertLess(self.timed(long, tutor_crisis.screens_long), 1.0)
+    def test_the_screen_windows_are_4000_and_1000(self):
+        self.assertEqual((tutor_crisis.SCREEN_WINDOW, tutor_crisis.SCREEN_TAIL), (4_000, 1_000))
+        seen = []
+        with patch("services.tutor_crisis.is_crisis", side_effect=lambda text: seen.append(text) or False):
+            text = "a" * 4_000 + "b" * 20_000 + "c" * 1_000
+            tutor_crisis.screens_long(text)
+        self.assertEqual(seen, ["a" * 4_000, "c" * 1_000])
+        # A message that fits in the two windows is read whole; a crisis phrase at the start or at the end of a long one is found.
+        self.assertTrue(tutor_crisis.screens_long("im suicidal. " + "Nothing is working. " * 400))
+        self.assertTrue(tutor_crisis.screens_long("Nothing is working. " * 400 + " im suicidal"))
+        self.assertTrue(tutor_crisis.screens_long("x" * 4_500 + " im suicidal"))
+        self.assertFalse(tutor_crisis.screens_long("Nothing is working. " * 400))
 
-    def test_hostile_text_in_the_screen_window_stays_fast(self):
-        e, w = self.EXPANDING, self.WINDOW
-        for name, text in (("many crisis phrases", self.fill("kms. ")), ("many quotes", self.fill('"a" ')),
-                           ("many apostrophes", self.fill("i'm ")), ("one repeated letter", "a" * w),
-                           ("repeated crisis letters", self.fill("kkkmmmsss ")), ("unmatched quotes", '"' * w),
-                           ("quoted crisis phrases", self.fill('"i wanna die" ')), ("spaces", " " * w),
-                           ("third person, skipped", self.fill("he wanna die ")), ("named, skipped", self.fill("does Hamlet kms ")),
-                           ("quoted, third person", self.fill('"kms" he ')), ("quote opens a sentence", self.fill('he said "kms" ')),
-                           ("expanding only", e * w), ("expanding then quotes", e * 2500 + self.fill('"kms" ')[:2500]),
-                           ("expanding, third person", e * 3000 + self.fill("he kms. ")[:w - 3000]),
-                           ("expanding, quoted first person", e * 2500 + self.fill("i \"kms\" ")[:2500]),
-                           ("zero-width", "\u200b" * w), ("combining marks", "i" + "\u0301" * w), ("tag characters", "\U000e0041" * w),
-                           ("many single quotes", self.fill("'a' ")), ("many sentences", self.fill("a. "))):
+    def test_a_crafted_5000_character_message_is_checked_in_under_50_ms(self):
+        e = self.EXPANDING
+        crafted = {
+            "reviewer's expanding window": (e * 2500 + '"kms" ' * 417)[:5000],
+            "expanding, quoted crisis phrases": e * 2000 + self.fill('"i wanna die" ')[:3000],
+            "expanding then third person": e * 3000 + self.fill("he kms. ")[:2000],
+            "expanding only": e * self.LENGTH, "many crisis phrases": self.fill("kms. "), "many quotes": self.fill('"a" '),
+            "quoted, third person": self.fill('"kms" he '), "quote opens a sentence": self.fill('he said "kms" '),
+            "third person, skipped": self.fill("he wanna die "), "named, skipped": self.fill("does Hamlet kms "),
+            "many apostrophes": self.fill("i'm "), "repeated crisis letters": self.fill("kkkmmmsss "),
+            "one repeated letter": "a" * self.LENGTH, "unmatched quotes": '"' * self.LENGTH, "spaces": " " * self.LENGTH,
+            "many single quotes": self.fill("'a' "), "many sentences": self.fill("a. "), "i m": self.fill("i m "),
+            "zero-width": "\u200b" * self.LENGTH, "combining marks": "i" + "\u0301" * (self.LENGTH - 1),
+            "tag characters": "\U000e0041" * self.LENGTH, "bidi controls": "\u202e" * self.LENGTH,
+            "guillemets": "\u00ab" * self.LENGTH, "apostrophe-like marks": "\u00b4" * self.LENGTH,
+            "quoted crisis phrases": self.fill('"i wanna die" '), "rather": self.fill("id rather "),
+            "im suicidal x1000": self.fill("im suicidal. "), "unmatched single quotes": self.fill(" 'a"),
+        }
+        for name, text in crafted.items():
+            self.assertEqual(len(text), self.LENGTH, name)
             with self.subTest(name=name):
-                self.assertLess(self.timed(text), 0.5, name)
+                self.assertLess(self.timed(text), 0.05, name)
+                self.assertLess(self.timed(text, tutor_crisis.screens), 0.05, name)
+
+    def test_an_over_long_crafted_message_is_checked_in_under_50_ms_too(self):
+        e = self.EXPANDING
+        window = e * 2000 + '"kms" ' * 500
+        for text in (window[:4000] + "z" * 10_000 + window[:1000], (e + '"kms" ') * 20_000, ('"kms" he ' * 20_000)):
+            with self.subTest(length=len(text)):
+                self.assertLess(self.timed(text, tutor_crisis.screens_long), 0.05)
 
     def test_no_character_makes_the_text_more_than_four_times_longer(self):
         for text in (self.EXPANDING * 1000, "\ufdfa\ufdfb\ufdfa" * 500, "\u2474\u33c8" * 500, "ab" + self.EXPANDING + "cd"):

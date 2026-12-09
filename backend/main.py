@@ -11,6 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 import anthropic
 from openai import APIError, RateLimitError
 from slowapi import _rate_limit_exceeded_handler
@@ -82,11 +83,12 @@ async def validation_error(request: Request, exc: RequestValidationError):
     # Hotfix C1: a Tutor message that is only too long is still screened for a crisis (services.tutor_crisis), so it
     # gets the supportive reply instead of a 422. Every other validation error falls through to the 422 below.
     if request.method == "POST" and request.url.path == "/chat":
-        reply = chat.crisis_reply_to_oversized(request, exc)
+        # In a worker thread: the screen, the sign-in check and the event write must never run on the event loop.
+        reply = await run_in_threadpool(chat.crisis_reply_to_oversized, request, exc)
         if reply is not None:
             return reply
     elif request.method == "POST" and request.url.path == "/tutor/status":
-        lines = tutor.status_for_oversized(request, exc)
+        lines = await run_in_threadpool(tutor.status_for_oversized, request, exc)
         if lines is not None:
             return JSONResponse(content=lines)
     # Never echo submitted values back: a Canvas token could be among them.

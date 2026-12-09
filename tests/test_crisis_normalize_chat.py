@@ -54,7 +54,7 @@ class ImSuicidalThroughChat(base.CrisisBlocksEveryEntry):
                 self.assertEqual(len(self.claimed) - calls, 1 if session else 0)
 
     def test_the_other_forms_through_the_chat_too(self):
-        for text in ("IM SUICIDAL", "im   suicidal", "i’m suicidal", "im suicidall", "kms", "kys", "i wanna die",
+        for text in ("IM SUICIDAL", "im   suicidal", "i\u2019m suicidal", "im suicidall", "kms", "kys", "i wanna die",
                      "i dont want to be alive anymore", "im going to kill myself"):
             with self.subTest(text=text):
                 before = len(self.events())
@@ -86,6 +86,55 @@ class ImSuicidalThroughChat(base.CrisisBlocksEveryEntry):
         self.assertEqual(self.events(), [], "no crisis event")
 
 
+class TheScreenNeverRunsOnTheEventLoop(unittest.TestCase):
+    """Jude's round: the web runs one uvicorn worker, so a message that takes the screen a long time must not block every
+    other student. /chat and /tutor/status are plain `def` routes (run in a worker thread by FastAPI); the oversized-question
+    handler in main.py is async, so it hands the screen, the sign-in check and the event write to a worker thread."""
+
+    def too_long_post(self, path):
+        client = base.TestClient(base.app, raise_server_exceptions=False)
+        base.limiter.reset()
+        return client.post(path, headers=base.AUTH, json={"question": "word " * 1_000, "content": ""})
+
+    def test_the_oversized_handlers_run_in_a_worker_thread(self):
+        import asyncio
+        for path, owner, name in (("/chat", "routers.chat", "crisis_reply_to_oversized"),
+                                  ("/tutor/status", "routers.tutor", "status_for_oversized")):
+            seen = []
+
+            def spy(request, exc, _seen=seen):
+                try:
+                    asyncio.get_running_loop()
+                    _seen.append("on the event loop")
+                except RuntimeError:
+                    _seen.append("in a worker thread")
+                return None
+
+            with self.subTest(path=path), patch(f"{owner}.{name}", spy):
+                self.assertEqual(self.too_long_post(path).status_code, 422)
+            self.assertEqual(seen, ["in a worker thread"], path)
+
+    def test_the_routes_themselves_are_plain_functions(self):
+        import inspect
+        from fastapi.exceptions import RequestValidationError
+        from routers import chat as chat_router, tutor as tutor_router
+        self.assertFalse(inspect.iscoroutinefunction(chat_router.chat))
+        self.assertFalse(inspect.iscoroutinefunction(tutor_router.tutor_status_lines))
+        self.assertTrue(inspect.iscoroutinefunction(base.app.exception_handlers[RequestValidationError]))
+
+    def test_a_long_crisis_message_is_still_answered_through_the_worker_thread(self):
+        db = base._db()
+        with patch("routers.chat.get_user_id", return_value=base.ME), patch("routers.chat.get_supabase", return_value=db), \
+             patch("database.get_supabase", return_value=db):
+            client = base.TestClient(base.app)
+            base.limiter.reset()
+            for text in ("im suicidal. " + "Nothing is working. " * 150, "Nothing is working. " * 150 + " IM SUICIDAL"):
+                response = client.post("/chat", headers=base.AUTH, json={"question": text, "content": ""})
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(response.json()["answer"], tutor_crisis.CRISIS_TEXT)
+        self.assertEqual([row["feature"] for row in db.rows("usage_events")], ["tutor_crisis_reply"] * 2)
+
+
 class ACrisisReplyCarriesNoScopeLabel(unittest.TestCase):
     """Item 4: the "Based on <material>" label comes from a reply's `source` (the material the chat is about), saved on the
     message and shown by web/components/TutorMessages.js. A crisis reply is saved with no source, guide, link, pane,
@@ -113,7 +162,7 @@ class ACrisisReplyCarriesNoScopeLabel(unittest.TestCase):
         return tutor_sessions.public_tutor_session(self.db.rows("tutor_sessions")[0])["messages"]
 
     def test_a_crisis_reply_is_saved_marked_and_without_any_chip_even_if_the_response_carried_them(self):
-        source = {"type": "study_guide", "id": base.GUIDE, "title": "Music Appreciation Final — 120 Key Flashcards"}
+        source = {"type": "study_guide", "id": base.GUIDE, "title": "Music Appreciation Final \u2014 120 Key Flashcards"}
         row = self.finish(base.MUST_BLOCK[1], {"answer": tutor_crisis.CRISIS_TEXT, "source": source, "guide": {"id": base.GUIDE},
                                                "link": {"href": "/guide/x", "label": "x"}, "pane": {"tool": "quiz"},
                                                "confirm": {"kind": "delete_guide"}, "visual": {"text": "t"}, "study_plan": {"x": 1}})
