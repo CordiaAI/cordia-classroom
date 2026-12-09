@@ -365,17 +365,45 @@ class GreetingTitles(unittest.TestCase):
         self.assertNotIn("cordia tutor", chat_titles._GREETING_TITLE.pattern)
         self.assertIn("cordia|cordia tutor|again", self.OLD_PATTERN)
 
+    # Run in a child process that measures CPU time, not wall time, so a busy machine cannot fail it. The child also sets a
+    # kernel CPU limit on itself, so a regression (the old pattern never returns at n=5000) is killed and fails this test
+    # instead of hanging the suite; the parent's own timeout is only a backstop (at load 24 a pinned child starved it).
+    # The bound is generous on purpose: the fixed pattern takes about 1 ms here, and the old one grows about 15 times every
+    # 4 repeats (35 ms at 18), so 2 CPU seconds still separates linear from exponential.
+    REDOS_BOUND_SECONDS = 2.0
+    REDOS_CPU_LIMIT_SECONDS = 10
+    REDOS_CHILD = """
+import json, resource, sys, time
+resource.setrlimit(resource.RLIMIT_CPU, (int(sys.argv[2]), int(sys.argv[2]) + 1))
+sys.path.insert(0, sys.argv[1])
+from services import chat_titles
+out = []
+for text in ("yo " + "cordia tutor " * 5000 + "x", "yo " + "cordia tutor " * 5000, "yo" + " cordia tutor" * 5000):
+    start = time.process_time()
+    matched = chat_titles._GREETING_TITLE.match(text)
+    out.append([time.process_time() - start, bool(matched), text.endswith("tutor")])
+start = time.process_time()
+title, _reason = chat_titles.clean_title_why("yo " + "cordia tutor " * 5000 + "x")
+out.append([time.process_time() - start, title is None, True])
+print(json.dumps(out))
+"""
+
     def test_a_long_run_of_cordia_tutor_is_fast(self):
-        for text in ("yo " + "cordia tutor " * 5000 + "x", "yo " + "cordia tutor " * 5000, "yo" + " cordia tutor" * 5000):
-            start = time.perf_counter()
-            matched = chat_titles._GREETING_TITLE.match(text)
-            took = time.perf_counter() - start
-            self.assertLess(took, 0.05, (text[-20:], took))
-            self.assertEqual(bool(matched), text.endswith("tutor"), text[-20:])
-        start = time.perf_counter()
-        title, reason = chat_titles.clean_title_why("yo " + "cordia tutor " * 5000 + "x")   # the whole cleaner, too
-        self.assertLess(time.perf_counter() - start, 0.05)
-        self.assertIsNone(title)
+        import json
+        import subprocess
+        env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+        try:
+            done = subprocess.run([sys.executable, "-c", self.REDOS_CHILD, str(ROOT / "backend"), str(self.REDOS_CPU_LIMIT_SECONDS)],
+                                  capture_output=True, text=True, timeout=300, env=env, cwd=str(ROOT / "backend"))
+        except subprocess.TimeoutExpired:
+            self.fail("the greeting-title regex did not return: catastrophic backtracking")
+        self.assertEqual(done.returncode, 0, f"the child was killed or failed (a CPU-limit kill means catastrophic backtracking): "
+                                             f"returncode {done.returncode}, {done.stderr[-2000:]}")
+        results = json.loads(done.stdout.strip().splitlines()[-1])
+        self.assertEqual(len(results), 4)
+        for took, got, expected in results:   # three matches, then the whole cleaner on the first string
+            self.assertLess(took, self.REDOS_BOUND_SECONDS, results)
+            self.assertEqual(got, expected, results)
 
     def test_old_and_new_patterns_agree_on_generated_greetings(self):
         old = re.compile(self.OLD_PATTERN)

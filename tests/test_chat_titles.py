@@ -534,7 +534,7 @@ class TwoRepliesAtOnceAndTheTurnsSpeed(WithAFakeDatabase):
 
         def slow(*args, **kwargs):
             started.set()
-            release.wait(5)
+            release.wait(30)
             return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=answered(kwargs, self.TITLE)))],
                                    usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1))
 
@@ -542,14 +542,14 @@ class TwoRepliesAtOnceAndTheTurnsSpeed(WithAFakeDatabase):
         self.patch_chat(slow)
         with patch("services.chat_titles._spawn", side_effect=lambda job: workers.append(threading.Thread(target=job)) or workers[-1].start()):
             self.reply_saved()
-            self.assertTrue(started.wait(5))
+            self.assertTrue(started.wait(30))
             self.assertTrue(chat_titles.pending(base.LIVE))
             self.reply_saved()
             self.reply_saved()
             self.assertEqual(len(workers), 1)
             release.set()
             for worker in workers:
-                worker.join(5)
+                worker.join(30)
         self.assertEqual(self.row(base.LIVE)["title"], self.TITLE)
         self.assertFalse(chat_titles.pending(base.LIVE))
 
@@ -566,7 +566,7 @@ class TwoRepliesAtOnceAndTheTurnsSpeed(WithAFakeDatabase):
 
         def slow(*args, **kwargs):
             started.set()
-            release.wait(10)
+            release.wait(30)
             raise RuntimeError("late")
 
         self.patch_chat(slow)
@@ -576,12 +576,12 @@ class TwoRepliesAtOnceAndTheTurnsSpeed(WithAFakeDatabase):
             turn = tutor_sessions.claim_tutor_turn(base.ANA, base.SESSION, None, "Explain implicit differentiation", None)
             tutor_sessions.complete_tutor_turn(base.ANA, turn, {"answer": "Differentiate both sides."})
             took = time.perf_counter() - began
-            self.assertTrue(started.wait(5), "the title call did start, in its own thread")
-            self.assertLess(took, 1.5)
+            self.assertTrue(started.wait(30), "the title call did start, in its own thread")
+            self.assertLess(took, 15)   # the title call waits 30 s; under 15 s means it never held the turn up
             self.assertFalse(release.is_set())
             release.set()
             for thread in threads:
-                thread.join(5)
+                thread.join(30)
 
     def test_an_exception_in_the_title_code_never_fails_or_delays_the_turn(self):
         self.live()
@@ -897,7 +897,7 @@ class BoundedStateAndOneCall(WithAFakeDatabase):
 
         def slow(*args, **kwargs):
             started.set()
-            release.wait(10)
+            release.wait(30)
             raise RuntimeError("late")
 
         self.patch_chat(slow)
@@ -906,11 +906,11 @@ class BoundedStateAndOneCall(WithAFakeDatabase):
             began = time.perf_counter()
             base.send("Walk me through implicit differentiation", answer="Differentiate both sides.")
             took = time.perf_counter() - began
-            self.assertTrue(started.wait(5))
-            self.assertLess(took, 1.5)
+            self.assertTrue(started.wait(30))
+            self.assertLess(took, 15)   # the title call waits 30 s; under 15 s means it never held the turn up
             release.set()
             for thread in threads:
-                thread.join(5)
+                thread.join(30)
 
 
 class FixRound3Crisis(unittest.TestCase):
