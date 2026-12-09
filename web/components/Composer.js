@@ -41,6 +41,9 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
     input, setInput, attachments, setAttachments, removeAttachment, attachFiles, extracting, attachDropActive, fileRef, combinedAttachments, contextKey,
     sendMessage, session, busy, canSubmit, remaining, Recognition, listening, interim, dictationError, toggleMic, stopDictation, localError,
   } = tutor;
+  // The picker is the chat's scope (S1): a guide it shows is dropped by picking a class or All classes.
+  const scopeGuide = tutor.scopeGuide || null;
+  const pickClass = next => { tutor.setScopeGuide?.(''); onClassChange(next); };
   // Voice mode: offered where the browser can record or recognize speech (read after mount, like the mic).
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [canVoice, setCanVoice] = useState(false);
@@ -160,7 +163,7 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
             <AudioLines size={20} strokeWidth={1.75} aria-hidden="true" />
           </button>
         )}
-        <ClassPicker classes={classes} value={classId} onChange={onClassChange} size="sm" />
+        <ClassPicker classes={classes} value={classId} onChange={pickClass} size="sm" guide={scopeGuide} />
         <span className="composer-spacer" />
         <button type="submit" className={'composer-send' + (hasSomething && !blocked ? ' is-ready' : '')} aria-label="Send" aria-disabled={!hasSomething || blocked}>
           <ArrowUp size={18} strokeWidth={1.75} aria-hidden="true" />

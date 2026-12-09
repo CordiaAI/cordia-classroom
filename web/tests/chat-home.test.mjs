@@ -77,7 +77,7 @@ test('the composer reuses the Tutor client and the New sheet; plan limits keep w
   assert.match(composer, /const MAX_HEIGHT = LINE \* 8 \+ PAD;/);
   const hook = read('lib/useTutorChat.js');
   assert.match(hook, /apiFetch\('\/chat'/);
-  assert.match(hook, /class_id: needsTargetClass \? targetClassId : scopeClassId \|\| material\?\.folder_id \|\| undefined/);
+  assert.match(hook, /class_id: requestClass\(\{ scoped, needsTarget: needsTargetClass, targetClassId, scopeClassId, guideId: scopeGuideId, material \}\)/);
   // A 402 restores the question to the box; its detail is a message object, never rendered raw.
   // (A spoken turn in voice mode, F11, never writes over what is in the box.)
   assert.match(hook, /const message = data\?\.answer \|\| apiErrorMessage\(data\?\.detail[^\n]*\n      setSession\(current\);\n      if \(!voice\) setInput\(question\);\n      setLocalError\(message\);/);

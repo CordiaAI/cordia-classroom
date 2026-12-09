@@ -3,7 +3,7 @@ import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { flushSync } from 'react-dom';
-import { CalendarCheck, FolderInput, GraduationCap, Layers, PenLine, Trash2 } from 'lucide-react';
+import { CalendarCheck, FileText, FolderInput, GraduationCap, Layers, PenLine, Trash2 } from 'lucide-react';
 import { useRequireAuth } from '../lib/auth';
 import { useCachedPage } from '../lib/pageCache';
 import { loadHome } from '../lib/homeData';
@@ -12,6 +12,7 @@ import { contextLine } from '../lib/homeContext.mjs';
 import { firstName, homeHeadlineFor, nextHeadlineChange } from '../lib/homeHeadline.mjs';
 import { getUserId, getUserName } from '../lib/api';
 import { useTutorChat } from '../lib/useTutorChat';
+import { effectiveClassId, scopeFromChat, scopeLabel } from '../lib/chatScope.mjs';
 import { refreshShell, shellActive, shellFlag, useNewShell } from '../lib/useNewShell';
 import { invalidateFolders, latestFolders, loadFolders, onFoldersChanged } from '../lib/folders';
 import { useProgress } from '../lib/progress';
@@ -139,7 +140,8 @@ function ChatScreen({ routeId, goTo, progress }) {
   const [notice, setNotice] = useState(null);
   const [renaming, setRenaming] = useState(false);
   const [planning, setPlanning] = useState(null);
-  // A chat that was opened (not one made here): its guide goes with its next questions (lib/useTutorChat.js).
+  // A chat that was opened (not one made here): the scope it was left on is the picker's first value
+  // (lib/useTutorChat.js, lib/chatScope.mjs); the picker is the student's from then on.
   const [chatContext, setChatContext] = useState(null);
   // The first message made a chat and then couldn't be sent (a plan limit, no connection): the page is
   // the home again at once, without waiting for the address to follow.
@@ -171,7 +173,8 @@ function ChatScreen({ routeId, goTo, progress }) {
 
   // A new chat for the first message (from the home, or after this chat was deleted elsewhere).
   async function startNew({ session, material, question }) {
-    const result = await startChat({ session, guideId: material?.kind === 'guide' ? material.id : null, classId: classId || null });
+    // The scope the picker shows: a guide goes alone (the server files the chat in its class), else the class.
+    const result = await startChat({ session, guideId: material?.kind === 'guide' ? material.id : null, classId: tutor.scopeGuideId ? null : classId || null });
     if (!alive.current) return { ok: false };
     if (!result.ok) {
       const stale = STALE.includes(result.reason);
@@ -261,6 +264,12 @@ function ChatScreen({ routeId, goTo, progress }) {
     // A reply that starts a tool opens it in the pane the first time, instead of leaving the chat.
     openTool: shell ? openPane : null,
   });
+  // The picker's scope (S1): a guide, else the picked class, else All classes. The page works in the guide's own
+  // class while a guide is shown (guide builder, home headline); the header chip says what the picker says.
+  const scopeClass = effectiveClassId({ guideId: tutor.scopeGuideId, guide: tutor.scopeGuide, classId });
+  const scopeClassRef = useRef(scopeClass);
+  scopeClassRef.current = scopeClass;
+  const pickClass = next => { tutor.setScopeGuide(''); setClassId(next); };
 
   // A chat at /chat/<id>: load it. Only Tutor calls on this backend: a saved chat opens by moving
   // back into the Tutor (its address becomes the live conversation's).
@@ -278,8 +287,8 @@ function ChatScreen({ routeId, goTo, progress }) {
         if (!alive.current) return 'left';
         if (opened.ok) {
           setChat(opened.chat);
-          setChatContext({ key: opened.chat.id, guideId: opened.chat.guide_id });
-          setClassId(opened.chat.class_id || '');
+          setChatContext({ key: opened.chat.id, guideId: scopeFromChat(opened.chat).guideId });
+          setClassId(scopeFromChat(opened.chat).classId);
           setNotice(null);
           setPhase('ready');
           if (opened.chat.id !== id) goTo(opened.chat.id);
@@ -296,7 +305,7 @@ function ChatScreen({ routeId, goTo, progress }) {
       }
       seen.current = null;
       setChat(result.chat);
-      if (!again) { setChatContext({ key: result.chat.id, guideId: result.chat.guide_id }); setClassId(result.chat.class_id || ''); }
+      if (!again) { setChatContext({ key: result.chat.id, guideId: scopeFromChat(result.chat).guideId }); setClassId(scopeFromChat(result.chat).classId); }
       setNotice(null);
       setPhase('ready');
       return 'ok';
@@ -369,12 +378,12 @@ function ChatScreen({ routeId, goTo, progress }) {
       const files = tutor.attachments.map(file => file.file).filter(Boolean);
       if (!files.length) return;
       event.preventDefault();
-      buildGuideFrom({ mode: 'upload' }, { files, folderId: classId });
+      buildGuideFrom({ mode: 'upload' }, { files, folderId: scopeClass });
       tutor.setAttachments([]);
     };
     window.addEventListener('cordia:make-guide', onMake);
     return () => window.removeEventListener('cordia:make-guide', onMake);
-  }, [tutor.attachments, classId]);
+  }, [tutor.attachments, scopeClass]);
 
   const chatting = !returned && (Boolean(chat) || Boolean(routeId) || (tutor.sentHere && tutor.messages.length > 0));
   const paneOn = Boolean(shell) && chatting;
@@ -445,8 +454,12 @@ function ChatScreen({ routeId, goTo, progress }) {
   }, [paneOn, openPane]);
   const row = chat ? (store.chats || []).find(item => item.id === chat.id) : null;
   const title = row?.title || chat?.title || chatTitle(messages);
-  const chipId = chat ? (row && store.editable ? row.class_id : chat.class_id) : classId;
-  const chip = classes.find(item => String(item.id) === String(chipId || ''));
+  // The class the chat is filed in (the ⋯ menu's Move to class, the rail's tools); the header's chip is the picker's scope.
+  const chipId = chat ? (row && store.editable ? row.class_id : chat.class_id) : scopeClass;
+  const scopeChip = scopeLabel({
+    guideId: tutor.scopeGuideId, guide: tutor.scopeGuide,
+    classRow: classes.find(item => String(item.id) === String(classId)) || null,
+  });
   railContext.current = { material: tutor.material, classId: chipId || '' };
 
   // A chat's class is also the class its next question is asked about, whichever menu moved it: the
@@ -457,8 +470,11 @@ function ChatScreen({ routeId, goTo, progress }) {
     const before = lastRowClass.current;
     lastRowClass.current = rowClass;
     if (before === undefined || rowClass === undefined || before === rowClass) return;
-    setClassId(rowClass);
     setChat(current => (current && (current.class_id || '') !== rowClass ? { ...current, class_id: rowClass || null } : current));
+    // The server files a chat by the picker's scope (a message was sent): that is the picker already, not a move.
+    if (rowClass === scopeClassRef.current) return;
+    tutor.setScopeGuide('');
+    setClassId(rowClass);
   }, [rowClass]);
 
   // The open chat stays in Recent chats, marked current, while it is open.
@@ -517,6 +533,7 @@ function ChatScreen({ routeId, goTo, progress }) {
     const before = chat.class_id;
     const pickedBefore = classId;
     setChat(current => ({ ...current, class_id: target }));
+    tutor.setScopeGuide('');
     setClassId(target || '');
     const result = await moveChat(chat.id, target);
     if (!alive.current) return;
@@ -569,7 +586,7 @@ function ChatScreen({ routeId, goTo, progress }) {
   // or a greeting when there is no exam this week; for a class its exam, deadline or a plain line, only
   // from items linked to it by id. Worked out from the data already loaded,
   // so a pick asks for nothing; the same for a student, class and day.
-  const picked = classes.find(item => String(item.id) === String(classId)) || null;
+  const picked = classes.find(item => String(item.id) === String(scopeClass)) || null;
   const pickedInfo = picked ? data?.byClass?.[String(picked.id)] : null;
   // ...and it follows the clock with the page open: worked out again at the next 5:00, noon, 5 PM, 11 PM,
   // midnight or deadline hour, and when the tab comes back (timers sleep in a background tab). A change
@@ -623,7 +640,14 @@ function ChatScreen({ routeId, goTo, progress }) {
                   }}
                   onBlur={event => finishRename(event.currentTarget.value)} />
               ) : <h1 className="chat-home-title c-truncate">{phase === 'ready' ? title : 'Chat'}</h1>}
-              {chip && !renaming && <span className="chat-home-chip"><span className="c-class-dot" style={{ '--dot': `var(--cover-ink-${chip.tone})` }} aria-hidden="true" />{chip.code}</span>}
+              {/* The scope the picker shows right now (S1), not the one the chat started with: a guide, a class, or All classes. */}
+              {!renaming && (
+                <span className="chat-home-chip" data-scope={scopeChip.kind}>
+                  {scopeChip.kind === 'guide' && <FileText size={14} strokeWidth={1.75} aria-hidden="true" />}
+                  {scopeChip.kind === 'class' && <span className="c-class-dot" style={{ '--dot': `var(--cover-ink-${scopeChip.tone})` }} aria-hidden="true" />}
+                  <span className="c-chip-text">{scopeChip.text}</span>
+                </span>
+              )}
               {/* Chats can be renamed, moved and deleted once the backend can (nothing greyed out before). */}
               {chat && phase === 'ready' && editable && (
                 <span className="chat-home-menu">
@@ -633,7 +657,7 @@ function ChatScreen({ routeId, goTo, progress }) {
             </>
           ) : (
             <>
-              <ClassPicker classes={classes} value={classId} onChange={setClassId} />
+              <ClassPicker classes={classes} value={classId} onChange={pickClass} guide={tutor.scopeGuide} />
               <span className="chat-home-date">{today}</span>
             </>
           )}
