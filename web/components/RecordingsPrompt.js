@@ -22,6 +22,7 @@ export default function RecordingsPrompt() {
     window.__cordiaRecordingsPromptMounted = true;
     const onAsk = event => { setDone(''); setBusy(false); setAsk({ mode: 'signout', ...event.detail }); };
     let checking = false;
+    let later = null;
     const check = async () => {
       const owner = getToken() ? getUserId() : '';
       if (!owner || checking || storeGet('session', ASKED) === owner) return;
@@ -30,6 +31,8 @@ export default function RecordingsPrompt() {
         const count = await countUnsent(owner);
         // Still the same account when the count came back, and not asked meanwhile.
         if (count > 0 && getUserId() === owner && storeGet('session', ASKED) !== owner) setAsk(current => current || { mode: 'signin', count, owner });
+        // One recorded in the last 30 s (it may still be recording in another tab): look again once it has gone quiet.
+        else if (!count && !later && (await countUnsent(owner, { quietMs: 0 })) > 0) later = setTimeout(() => { later = null; check(); }, 31000);
       } catch { /* IndexedDB blocked: nothing to ask */ }
       checking = false;
     };
@@ -43,6 +46,7 @@ export default function RecordingsPrompt() {
     check();
     return () => {
       window.__cordiaRecordingsPromptMounted = false;
+      clearTimeout(later);
       window.removeEventListener(ASK_EVENT, onAsk);
       window.removeEventListener('cordia:auth-changed', onAuth);
     };

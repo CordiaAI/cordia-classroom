@@ -61,9 +61,9 @@ function recorder() {
   requestAnimationFrame(tick);
 }
 
-async function session(browser, { width = 1440, height = 900, reduced = false, theme = 'light', shell = true, prefs = null, touch = false, video = '', scale = 1, firstRun = false } = {}) {
+async function session(browser, { width = 1440, height = 900, reduced = false, theme = 'light', shell = true, prefs = null, touch = false, video = '', scale = 1, firstRun = false, mobile = null } = {}) {
   const context = await browser.newContext({
-    viewport: { width, height }, deviceScaleFactor: scale, reducedMotion: reduced ? 'reduce' : 'no-preference', colorScheme: theme, hasTouch: touch, isMobile: touch,
+    viewport: { width, height }, deviceScaleFactor: scale, reducedMotion: reduced ? 'reduce' : 'no-preference', colorScheme: theme, hasTouch: touch, isMobile: mobile === null ? touch : mobile,
     ...(video ? { recordVideo: { dir: video, size: { width, height } } } : {}),
   });
   const state = createState(true);
@@ -503,6 +503,33 @@ async function main() {
       });
     }
   }
+  // Round 6, L-3: a touch laptop (a touch screen and a trackpad): a tap into the box, then typing and Enter on the real
+  // keyboard ends with a visible focus, as a keyboard walk does.
+  await check('round 6 L-3: a touch laptop: tap the box, type and press Enter on the keyboard: the walk ends with a visible focus', async () => {
+    const { context, page } = await session(browser, { touch: true, mobile: false });
+    // Headless Chromium with touch reports no fine pointer; a touch laptop has its trackpad: say so, as the laptop would.
+    await context.addInitScript(() => {
+      const real = window.matchMedia.bind(window);
+      window.matchMedia = query => (/any-pointer:\s*fine/.test(query) ? { matches: true, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} } : real(query));
+    });
+    try {
+      await open(page, '/progress');
+      const fine = await page.evaluate(() => matchMedia('(any-pointer: fine)').matches);
+      await page.evaluate(() => window.dispatchEvent(new Event('cordia:tutor-toggle')));
+      const box = page.locator('#cordia-tutor-drawer textarea');
+      await box.waitFor({ state: 'visible', timeout: 10000 });
+      await box.tap();
+      await page.keyboard.type('open my class');
+      await page.keyboard.press('Enter');
+      await started(page);
+      await idle(page);
+      await page.waitForTimeout(900);
+      const got = await page.evaluate(() => { const a = document.activeElement; const st = a ? getComputedStyle(a) : null; return { tag: a?.tagName, focusVisible: a?.matches(':focus-visible'), outline: st && (st.outlineStyle === 'none' || parseFloat(st.outlineWidth) === 0) ? 'none' : `${st?.outlineStyle} ${st?.outlineWidth}`, quiet: document.documentElement.hasAttribute('data-cursor-focus') }; });
+      numbers.touchLaptop = { fine, ...got };
+      expect(fine, 'this context has a fine pointer (a touch laptop)');
+      expect(got.tag === 'H1' && got.outline !== 'none' && !got.quiet, `no visible focus after tap then keyboard: ${JSON.stringify(got)}`);
+    } finally { await context.close(); }
+  });
   // L-d: the pill keeps its blur while it fades (the fade is on the pill, not on a parent).
   await check('L-d: while the cursor fades out, no ancestor of the pill has opacity below 1 (its blur stays)', async () => {
     const { context, page } = await session(browser);

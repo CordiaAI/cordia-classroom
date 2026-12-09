@@ -338,9 +338,9 @@ async function main() {
     const page = await context.newPage();
     try {
       await page.goto(BASE + '/login');
-      await page.evaluate(() => sessionStorage.setItem('cordiaCursorTest', '1'));
       await signIn(page, 'test.student@example.com');
-      await go(page, '/library');
+      await page.evaluate(() => sessionStorage.setItem('cordiaCursorTest', '1'));
+      await page.goto(BASE + '/library'); // a load with the test flag on (pages/_app.js installs the memory probe)
       await page.waitForTimeout(2000);
       await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k');
       await page.waitForTimeout(2000);
@@ -420,8 +420,8 @@ async function main() {
       await page.waitForTimeout(2000);
       out.chunksA = await chunksIn();
       expect(out.chunksA.length > 0 && out.chunksA.every(chunk => chunk.owner === USER), `A's chunks with A as owner: ${JSON.stringify(out.chunksA)}`);
-      // ---- A signs out (Settings): asked; chooses Keep ----
-      await go(page, '/settings');
+      // ---- A leaves the recording (a new page load) and signs out in Settings: asked; chooses Keep ----
+      await page.goto(BASE + '/settings');
       const button = page.getByRole('button', { name: 'Sign out' }).last();
       await button.waitFor({ state: 'visible', timeout: 20000 });
       await button.click();
@@ -449,7 +449,8 @@ async function main() {
       // ---- A signs back in: asked (Upload now / Later); Upload now sends with A's token and saves the lecture ----
       await signOut(page);
       await signIn(page, 'test.student@example.com');
-      await page.locator('[data-recordings-prompt="signin"]').waitFor({ timeout: 15000 });
+      // Asked at once, or (a recording from the last 30 s) once it has gone quiet.
+      await page.locator('[data-recordings-prompt="signin"]').waitFor({ timeout: 45000 });
       out.askedAtSignIn = await prompt();
       expect(/that hasn't uploaded|that haven't uploaded/.test(out.askedAtSignIn.text) && /Later/.test(out.askedAtSignIn.text) && /Upload now/.test(out.askedAtSignIn.text), `the sign-in question: ${out.askedAtSignIn.text}`);
       const callsBeforeUpload = calls.length;
