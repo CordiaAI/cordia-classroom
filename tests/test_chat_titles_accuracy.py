@@ -64,7 +64,7 @@ class Pipeline(unittest.TestCase):
         self.assertIn("JSON object whose one key, title, holds the title", chat_titles.RULES)
 
     def test_a_title_that_fails_the_clean_checks_makes_no_check_call(self):
-        for said in ("Hello there", "one two three four five six seven", "Chat about osmosis", "**", "of the in"):
+        for said in ("Hello there", "one two three four five six seven eight nine", "Chat about osmosis", "**", "of the in"):
             (title, why, _raw, reason), fake = report(said, "Explain osmosis", OSMOSIS, True)
             self.assertEqual((title, why), (None, chat_titles.UNUSABLE), said)
             self.assertTrue(reason.startswith("clean:"), (said, reason))

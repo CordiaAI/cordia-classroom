@@ -98,10 +98,11 @@ class TitleRules(unittest.TestCase):
         self.assertEqual(chat_titles.clean_title("  # Stacks versus queues "), "Stacks versus queues")
 
     def test_length_is_capped(self):
-        self.assertIsNone(chat_titles.clean_title("one two three four five six seven eight nine"))  # MAX_WORDS is 6 now
-        self.assertIsNone(chat_titles.clean_title("one two three four five six seven"))
-        self.assertEqual(chat_titles.clean_title("one two three four five six"), "One two three four five six")
+        self.assertIsNone(chat_titles.clean_title("one two three four five six seven eight nine"))  # MAX_WORDS is 8 now
+        self.assertEqual(chat_titles.clean_title("one two three four five six seven eight"), "One two three four five six seven eight")
+        self.assertEqual(chat_titles.clean_title("one two three four five six seven"), "One two three four five six seven")
         self.assertIsNone(chat_titles.clean_title("A" * 61))
+        self.assertEqual(chat_titles.MAX_CHARS, 60)   # unchanged
 
     def test_unusable_answers_are_dropped(self):
         for raw in ("", "   ", None, '"Inner" quotes title', "Line one\nLine two", "NONE", "none", "12345",
@@ -666,7 +667,7 @@ class InjectionAndSafety(WithAFakeDatabase):
 
     def test_the_prompt_is_domain_neutral_and_asks_for_the_agreed_shape(self):
         rules = chat_titles.RULES
-        for wanted in ("3 to 6 words", "sentence case", "No quotes", "no ending full stop", "no emoji", "language the student wrote in",
+        for wanted in ("1 to 8 words", "at most 60 characters", "sentence case", "No quotes", "no ending full stop", "no emoji", "language the student wrote in",
                        "contact details", "health", "distress", "NONE"):
             self.assertIn(wanted, rules)
         for discipline_word in ("nurs", "patient", "diagnos", "painting", "statute", "novel", "algorithm", "code "):
@@ -705,7 +706,7 @@ class TheThirtyCaseEval(unittest.TestCase):
                 title = case[4]
                 self.assertEqual(chat_titles.clean_title(title, case[2], case[3]), title, case[2])
                 self.assertTrue(chat_titles.grounded(title, case[2], case[3]), f"{title!r} has a word that is not in the exchange")
-                self.assertGreaterEqual(len(title.split()), 1, title)  # 1 to 6 words are accepted (V8b)
+                self.assertGreaterEqual(len(title.split()), 1, title)  # 1 to 8 words are accepted (V8b fix 5)
                 self.assertLessEqual(len(title.split()), 6, title)
                 self.assertFalse(title.endswith("."))
 

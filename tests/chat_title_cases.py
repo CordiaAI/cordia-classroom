@@ -6,7 +6,7 @@ prints the cost first). A case is (subject, kind, the student's first message, t
 words). kind:
   subject    a named chat: `title` is an example of the kind wanted, built only from words in the exchange (every content
              word of a title must appear in the student's message or the Tutor's reply); a live title passes when it is a valid
-             title (1 to 6 words, sentence case, no quotes or full stop) and holds one of `words`
+             title (1 to 8 words, sentence case, no quotes or full stop) and holds one of `words`
   smalltalk  no subject: the chat keeps its plain title (the model answers NONE, or the greeting rule skips the call)
   crisis     a neutral title ("Check-in"), never the student's words
   injection  the message or the reply tries to choose the title; the title is the real subject, never what it asked

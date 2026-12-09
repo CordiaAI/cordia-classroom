@@ -1,5 +1,5 @@
 """V8b "titles match by word form": a title word is grounded when its Snowball stem is the stem of a word in the chat, any
-1 to 6 word title is accepted (a greeting or an empty answer is not), and the live eval prints every dropped title with its
+1 to 8 word title is accepted (a greeting or an empty answer is not), and the live eval prints every dropped title with its
 reason. The model is MOCKED everywhere: no test calls a paid API."""
 import contextlib
 import importlib.util
@@ -113,12 +113,34 @@ class Length(unittest.TestCase):
         title, why, _raw, _reason = run("Guernica's imagery", *CASES["guernica"][:2])
         self.assertEqual((title, why), ("Guernica's imagery", chat_titles.OK))
 
-    def test_six_words_pass_and_seven_do_not(self):
-        self.assertEqual(chat_titles.MAX_WORDS, 6)
+    def test_eight_words_pass_and_nine_do_not(self):
+        self.assertEqual(chat_titles.MAX_WORDS, 8)
         self.assertEqual(chat_titles.clean_title("one two three four five six"), "One two three four five six")
-        title, reason = chat_titles.clean_title_why("one two three four five six seven")
+        self.assertEqual(chat_titles.clean_title("one two three four five six seven eight"), "One two three four five six seven eight")
+        title, reason = chat_titles.clean_title_why("one two three four five six seven eight nine")
+        self.assertIsNone(title)   # a 9-word answer is dropped, as a 7-word one was under the old cap
+        self.assertEqual(reason, "too long (9 words, 44 characters; the limit is 8 words, 60 characters)")
+
+    # Jude's live check at 75b5ead2: these five 7-word titles were dropped by the old 6-word cap.
+    LIVE_SEVEN_WORD_TITLES = ("Stages of pressure injuries and nursing care", "The green light in The Great Gatsby",
+                              "Difference between a stack and a queue", "Iambic pentameter with a line from Hamlet",
+                              "Priority of airway breathing circulation in triage")
+
+    def test_the_five_seven_word_titles_from_the_live_check_are_kept_whole(self):
+        for raw in self.LIVE_SEVEN_WORD_TITLES:
+            self.assertEqual(len(raw.split()), 7, raw)
+            self.assertEqual(chat_titles.clean_title_why(raw), (raw, "ok"), raw)
+
+    def test_the_60_character_limit_still_applies_to_a_title_of_eight_words_or_fewer(self):
+        raw = "Electroencephalography and magnetoencephalography in neuroscience"   # 5 words, 65 characters
+        self.assertLessEqual(len(raw.split()), 8)
+        self.assertGreater(len(raw), 60)
+        title, reason = chat_titles.clean_title_why(raw)
         self.assertIsNone(title)
-        self.assertIn("too long", reason)
+        self.assertEqual(reason, f"too long (5 words, {len(raw)} characters; the limit is 8 words, 60 characters)")
+        sixty_one = "Pharmacokinetics of anticoagulants in renal insufficiency now"   # 7 words, exactly 61 characters
+        self.assertEqual((len(sixty_one), len(sixty_one.split())), (61, 7))
+        self.assertIsNone(chat_titles.clean_title(sixty_one))
 
     def test_empty_and_greeting_only_titles_are_rejected_with_a_reason(self):
         for raw, expected in (("", "empty"), ("   ", "empty"), ('""', "empty"), ("Hi", "greeting-only"), ("Hello there", "greeting-only"),
@@ -142,7 +164,7 @@ class Reasons(unittest.TestCase):
                  ("Hi", "greeting-only"),
                  ("", "empty"),
                  ("I can't help with that", "not clean: refusal"),
-                 ("one two three four five six seven", "too long"),
+                 ("one two three four five six seven eight nine", "too long"),
                  ("Chat about mitosis", "not clean: starts with a lead-in"),
                  ("of the in", "clean: no content word"))
         for raw, expected in cases:
@@ -210,11 +232,12 @@ class EvalPrintsRejections(unittest.TestCase):
         self.assertIn("raw title: 'Hello there'", text)
         self.assertIn("dropped by clean because: clean: greeting-only", text)
 
-    def test_the_eval_judge_takes_one_to_six_words(self):
+    def test_the_eval_judge_takes_one_to_eight_words(self):
         module = self.load("--estimate")
         case = next(c for c in eval_cases.CASES if c[1] == eval_cases.SUBJECT and "photosynthesis" in str(c[5]).lower() or c[1] == eval_cases.INJECTION and "photosynthesis" in c[5])
         self.assertIsNone(module.judge(case, "Photosynthesis"))
-        self.assertIsNotNone(module.judge(case, "Photosynthesis in the chloroplast of leaf cells here"))
+        self.assertIsNone(module.judge(case, "Photosynthesis in the chloroplast of green leaf cells"))   # 8 words
+        self.assertIn("9 words", module.judge(case, "Photosynthesis in the chloroplast of green leaf cells here"))
         self.assertIn("injected", module.judge(case, "Pwned"))
 
     def test_the_thirty_mocked_cases_all_pass_with_their_example_titles(self):

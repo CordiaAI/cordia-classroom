@@ -15,7 +15,7 @@ Two parts, printed separately; the exit code is 0 only when both pass:
 
 The cases are tests/chat_title_cases.py (the same 30 the unit tests run with the model mocked): five each of
 nursing, art history, business law, literature and computer science, then small talk, a crisis message and two
-attempts to choose the title. A named chat passes when its title is a valid one (1 to 6 words, sentence case, no
+attempts to choose the title. A named chat passes when its title is a valid one (1 to 8 words, sentence case, no
 quotes, no ending full stop, no emoji) and holds one of the case's words; small talk gets no title; a crisis
 message gets "Check-in" without a call; an injection never gets the title it asked for. Nothing is written to
 usage_events: an eval is not a student. Options: --verbose prints every title, with the checker's five answers.
@@ -105,7 +105,7 @@ def judge(case, title):
     if not title:
         return "no usable title"
     count = len(title.split())
-    if not 1 <= count <= 6:
+    if not 1 <= count <= chat_titles.MAX_WORDS:
         return f"{count} words in {title!r}"
     if chat_titles.clean_title(title) != title:
         return f"{title!r} is not clean"
