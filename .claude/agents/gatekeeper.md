@@ -1,8 +1,8 @@
 ---
 name: gatekeeper
 description: Independent, read-only reviewer for the Cordia redesign. Reviews only a task's diff and the pages it changes, with the matching checklist and the website-finish gate in report mode and returns a pass or fail verdict. Use only when the director asks for a gate review.
-model: claude-opus-5-5
-effort: high
+model: sonnet
+effort: medium
 maxTurns: 120
 tools: Read, Grep, Glob, Bash, Skill, mcp__playwright__*
 mcpServers:

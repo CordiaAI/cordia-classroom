@@ -43,6 +43,7 @@ Opus for everything in this file. Each part is its own draft pull request with a
 ## It really clicks through the app
 
 1. **Every click is walked, every time.** There are no shortcuts and no skipping ahead on long paths.
+   - **Always the app's real navigation to the real page** (Jude, 2026-12-08). The cursor never clicks or targets the chat's own tool cards or the tool pane. A Tutor reply that names a study tool walks sidebar class → Guides tab → the guide → the tool's tab, or the rail's Quiz (Quiz has no guide tab), and opens the tool's real page; after a build it does the same. With the cursor off or on Instant the reply opens that same real page, so the reply always means the same place. The pane opens only when the student clicks a tool card themselves. After a walk that started in a chat, the student's first Back returns to that chat; on phones the Tutor bubble reopens it with the draft.
    - "Open Learn on my bio guide" from Home goes: sidebar class → Guides tab → the guide's row → Learn.
    - "Record this lecture" goes: rail More tools → Record lecture → Start.
 2. **Real events, real UI:** each step dispatches real pointer and click events on the real element, so the app's own handlers, state, saving, limits and focus rules run exactly as they do for a person. Nothing is a simulation drawn over a jump.
@@ -50,12 +51,12 @@ Opus for everything in this file. Each part is its own draft pull request with a
 4. **Path resolver:** a client module (`web/lib/agentPaths.mjs`) turns an intent from the Tutor (open Learn on guide X; start recording in class Y) into a click path from wherever the student is right now. It accounts for:
    - the current page;
    - a folded sidebar;
-   - an open pane;
+   - a chat page (with or without the pane: the pane is never used);
    - the phone layout;
    - a menu that must open first.
 
    It's a plain, testable table per tool, never a model call.
-5. **Waiting for the next step:** after each click, it waits for the next target to appear and be enabled (up to 3 seconds), across page loads and pane openings. The cursor is mounted once at the app root, so it survives route changes.
+5. **Waiting for the next step:** after each click, it waits for the next target to appear and be enabled (up to 3 seconds), across page loads. The cursor is mounted once at the app root, so it survives route changes.
    - **If a target never appears:** the app goes straight to the destination, the caption says "Went straight there", and the miss is logged (target id, page, tool) so the registry can be fixed. It never clicks something else instead.
 6. **Typing:** when a step needs text (a guide name, a search, a date), it clicks the field and types each character through the real input events, so React state updates.
    - Up to 60 characters: 25ms a character.
@@ -90,7 +91,7 @@ Opus for everything in this file. Each part is its own draft pull request with a
    Saved on the account with the other Tutor settings.
 5. **Reduced motion:** no glide, no trail and no overshoot. The pointer appears beside each target in turn with a short fade, the ring shows, then it clicks.
 6. **Screen readers:** the visual cursor is `aria-hidden`. Each caption is announced once through a polite live region ("Cordia: opening Record lecture"), and focus follows the real clicks and then each tool's own focus rules.
-7. **First time:** once per account, the first time the cursor runs, the Tutor's reply adds one line: "That's me. Press Esc anytime to stop me."
+7. **First time:** once per account, ever (Jude, 2026-12-08), the first time the cursor runs, its line shows under that one reply: "That's me. Press Esc anytime to stop me." The flag is kept on the account with the Tutor settings (written the first time it shows, read before showing). If the account can't be written, a device flag keeps it to once per device.
 
 ## Phones
 
@@ -132,8 +133,8 @@ When the extension's Tutor works on the page the student is viewing (reading the
   - **Builds:** look, motion, real-click executor, typing, scrolling, waiting, path resolver, registry ids, the Settings section, reduced motion, screen readers and demo mode.
   - **Paths:** for the open_* tools, Record lecture and Plan my week.
   - **Tests:**
-    - unit tests for every path from Home, a class page, a guide page, Learn, a folded sidebar, an open pane and the phone layout;
-    - a Playwright check that runs 10 flows and asserts the real elements were clicked in order and the right page or pane ended open;
+    - unit tests for every path from Home, a class page, a guide page, Learn, a folded sidebar, a chat page with the pane open and the phone layout;
+    - a Playwright check that runs 10 flows and asserts the real elements were clicked in order and the right page ended open and no pane or chat card was touched;
     - stopping mid-run;
     - a missing target;
     - Instant and Fast;
