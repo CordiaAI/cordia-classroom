@@ -20,6 +20,9 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 
 from auth_utils import get_user_id
 from ids import require_uuid
@@ -1185,10 +1188,27 @@ def _crisis_turn(body: ChatRequest, user_id: str) -> ChatResponse:
         return reply
 
 
+def crisis_reply_to_oversized(request: Request, exc: RequestValidationError):
+    """main.py's validation-error handler, for POST /chat only: a request whose ONLY problem is a question over the
+    schema's length is still screened (services.tutor_crisis.screens_long). When it fires, the student gets the
+    supportive reply (200, unsaved, no session) and one count event; otherwise None, and the usual 422 stands."""
+    if not tutor_crisis.only_question_too_long(exc) or not tutor_crisis.screens_long(exc.body["question"]):
+        return None
+    try:
+        user_id = get_user_id(request.headers.get("authorization", ""))
+    except HTTPException:
+        return None
+    try:
+        tutor_crisis.log_crisis_reply(user_id)
+    except Exception:
+        logger.warning("Tutor crisis event not logged")
+    return JSONResponse(content=jsonable_encoder(ChatResponse(answer=tutor_crisis.CRISIS_TEXT)))
+
+
 def _chat(body: ChatRequest, user_id: str, authorization: str) -> ChatResponse:
     # Hotfix C1 (Jude 2026-12-09): the crisis screen comes before anything else, on every request (web app, extension
     # side panel, a press). services.tutor_crisis.is_crisis is Classroom's title crisis screen, imported unchanged.
-    if tutor_crisis.is_crisis(body.question):
+    if tutor_crisis.screens(body.question):
         return _crisis_turn(body, user_id)
     if body.guide_id and body.note_id:
         raise HTTPException(status_code=400, detail="Choose one study source")
