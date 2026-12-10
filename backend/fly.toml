@@ -20,3 +20,11 @@ primary_region = 'iad'
   memory = '1gb'
   cpus = 1
   memory_mb = 1024
+
+  # Fly only routes traffic to a machine whose API answers, and restarts one that stops answering.
+  [[http_service.checks]]
+    grace_period = '20s'
+    interval = '30s'
+    timeout = '5s'
+    method = 'GET'
+    path = '/'
