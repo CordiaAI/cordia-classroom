@@ -13,9 +13,9 @@ import { openNewSheet } from '../lib/newSheet';
 import { setDeadlineDone, settleCanvasSync, syncCanvas } from '../lib/canvas';
 import { deleteLecture, updateLecture } from '../lib/lectures';
 import { CLASSROOMS_ON } from '../lib/featureFlags';
-import { UNDO_MS, useSettledLine, useUndoDelete } from '../lib/undoDelete';
-import { GUIDES_ORGANIZED, NO_CLASS, carryNotice, createLocalChanges, moveAndReport, moveGuide, removeClass, toastMs, toastStack, undoLine } from '../lib/guideActions';
-import ToastStack from './ToastStack';
+import { useUndoDelete } from '../lib/undoDelete';
+import { fromKeyboard, toasts } from '../lib/toasts';
+import { GUIDES_ORGANIZED, NO_CLASS, carryNotice, createLocalChanges, moveAndReport, moveGuide, offerMoveUndo, removeClass, undoLine } from '../lib/guideActions';
 import { useTutorChat } from '../lib/useTutorChat';
 import { chatHref, classChats, deleteChat, getChat, keepOpenChat, moveChat, onChatsChanged, openChat, renameChat, showChatMessage, startChat } from '../lib/chats';
 import { chatTitle } from '../lib/shellTools.mjs';
@@ -51,9 +51,6 @@ const MORE = 'c-icon-btn cls-more';
 const dot = tone => function ClassDot() {
   return <span className={'c-class-dot' + (tone ? '' : ' is-none')} style={tone ? { '--dot': `var(--cover-ink-${tone})` } : undefined} aria-hidden="true" />;
 };
-
-// The live Undo button in the toast stack (components/ToastStack.js).
-const UNDO_BUTTON = '.cls-toasts [data-toast="undo"] button';
 
 // Focus after the row that had it leaves or changes (F3): run once React has drawn the change.
 function focusSoon(find) {
@@ -237,36 +234,9 @@ export default function ClassProject() {
   useEffect(() => () => keepOpenChat(null), []);
   const gate = useLoadGate((Boolean(data) || Boolean(loadError)) && restore !== 'loading');
 
-  // The toasts follow the one Undo rule (lib/guideActions.mjs toastStack): a message (a confirmation, or
-  // `problem`, which wins the slot) stacks ABOVE the Undo toast and never takes its place.
-  const [toast, setToast] = useState('');
-  useEffect(() => {
-    if (!toast) return undefined;
-    const timer = setTimeout(() => setToast(''), toastMs(toast));
-    return () => clearTimeout(timer);
-  }, [toast]);
-  // Mark done's Undo: { title, text, run }. It shares the one Undo slot with a delete's: the newer action takes
-  // the slot and the older one is made final (a waiting delete is sent at once; Mark done is already saved), and
-  // the "became final" line above the new Undo names it (`settled`, lib/undoDelete.js useSettledLine), so
-  // nothing loses its Undo without a word.
-  const [doneUndo, setDoneUndo] = useState(null);
-  const doneUndoRef = useRef(null);
-  doneUndoRef.current = doneUndo;
-  const [settled, settle] = useSettledLine();
-  useEffect(() => {
-    if (!doneUndo) return undefined;
-    const timer = setTimeout(() => setDoneUndo(null), UNDO_MS);
-    return () => clearTimeout(timer);
-  }, [doneUndo]);
-  // Something that did not go through. It stacks above the Undo toast, which stays live under it.
-  const [problem, setProblem] = useState('');
-  useEffect(() => {
-    if (!problem) return undefined;
-    const timer = setTimeout(() => setProblem(''), toastMs(problem));
-    return () => clearTimeout(timer);
-  }, [problem]);
-  // Focus on a toast that times out goes back to the list, not to the page's top.
-  const toastFocus = useRef(false);
+  // Toasts go through the app's one host (lib/toasts.js): messages, failures and every Undo (a delete, Mark done,
+  // a move that made a guide private). One live Undo app-wide: a newer one makes the older final and the host's
+  // became-final line names it. This page keeps no toast state.
   const [confirm, setConfirm] = useState(null);
   const [renaming, setRenaming] = useState(null); // the class name being edited
   const [renamingRow, setRenamingRow] = useState(null); // { kind: 'guide' | 'chat', id, value }
@@ -281,42 +251,17 @@ export default function ClassProject() {
   const chatMenuButton = useRef(null);
   const renameChatDone = useRef(false); // the open chat's rename ends once (Enter, then the box's blur)
   // Delete with Undo (lib/undoDelete.js): hidden while it waits and while the server answers; then
-  // gone from the page for good, or back with the reason.
-  const pendingRef = useRef(null);
-  const undoing = useRef(false); // the slot was emptied by Undo (focus goes to the restored row instead)
-  const { pending, hidden, remove, undo, flush } = useUndoDelete({
+  // gone from the page for good, or back (the host says why).
+  const { hidden, remove } = useUndoDelete({
     source: 'class',
     onDeleted: item => {
       const ids = [item.id, ...(item.also || []).map(path => path.split('/').pop())];
       local.current.removed(ids);
       update(current => ({ guides: current.guides.filter(guide => !ids.includes(guide.id)), notes: current.notes.filter(note => !ids.includes(note.id)) }));
     },
-    // It did not go through (or only part did): say so, and read the class again so it shows what is there.
-    onFailed: (_item, message) => { setProblem(message); load(); },
-    onUndo: item => { if (item) { undoing.current = true; focusRow(item.row); } },
+    // It did not go through (or only part did): read the class again so it shows what is there.
+    onFailed: () => { if (alive.current) load(); },
   });
-  pendingRef.current = pending;
-  // A newer action sent a waiting delete at once: once the server has it, the line above the new Undo says so.
-  const settleDelete = (earlier, sent) => { if (earlier && sent) sent.then(result => { if (result?.ok && alive.current) settle(earlier.title, 'deleted'); }); };
-  // The Undo window ended (sent, or the slot taken by a newer action) with focus on the Undo that went away:
-  // focus goes to the row after the one that left (else the one before it; the list itself only when it is
-  // empty), as Library does. `next` was kept when the row left (removeWithUndo, markDone).
-  const slotOwner = pending || doneUndo;
-  const lastOwner = useRef(null);
-  useEffect(() => {
-    const before = lastOwner.current;
-    lastOwner.current = slotOwner;
-    if (!before || before === slotOwner) return;
-    if (undoing.current) { undoing.current = false; return; }
-    const active = document.activeElement;
-    if (toastFocus.current && (!active || active === document.body)) focusSoon(() => rowTarget(rowEl(before.next)) || document.querySelector(before.fallback || '#cls-panel'));
-  }, [slotOwner]);
-  useEffect(() => {
-    if (!toastFocus.current || pending || doneUndo || toast || problem) return;
-    toastFocus.current = false;
-    // Only if nothing took focus already (the effect above goes to the next row first).
-    focusSoon(() => (!document.activeElement || document.activeElement === document.body ? document.querySelector('#cls-panel') : null));
-  }, [pending, doneUndo, toast, problem]);
 
   // The Chats tab follows the saved chats: a chat started, renamed, moved or deleted anywhere shows here.
   const folderId = data?.folder?.id || '';
@@ -403,8 +348,8 @@ export default function ClassProject() {
     const previous = folder.name;
     update(current => ({ folder: { ...current.folder, name: next } }));
     const result = await apiFetch('/folders/' + folder.id, { method: 'PATCH', body: JSON.stringify({ name: next }) });
-    if (result?.folder) { invalidateFolders(); setToast('Renamed'); }
-    else { update(current => ({ folder: { ...current.folder, name: previous } })); setToast(apiErrorMessage(result?.detail, 'Could not rename this class.')); }
+    if (result?.folder) { invalidateFolders(); toasts.say('Renamed'); }
+    else { update(current => ({ folder: { ...current.folder, name: previous } })); toasts.problem(apiErrorMessage(result?.detail, 'Could not rename this class.')); }
   }
 
   function deleteClass() {
@@ -417,7 +362,7 @@ export default function ClassProject() {
         // Partly done (the class is gone, leaving its shared class failed): this page is for something that
         // no longer exists, so Library shows what is left, with the reason.
         if (result.partial) { carryNotice(result.message); router.push('/library'); return; }
-        if (!result.ok) { setProblem(result.message); return; }
+        if (!result.ok) { toasts.problem(result.message); return; }
         router.push('/library');
       },
     });
@@ -428,7 +373,7 @@ export default function ClassProject() {
     update(() => ({ showName: next }));
     const result = await apiFetch('/sharing/settings', { method: 'PUT', body: JSON.stringify({ show_first_name: next }) });
     if (typeof result?.show_first_name === 'boolean') update(() => ({ showName: result.show_first_name }));
-    setToast(next ? 'Your first name shows on sets you share' : 'Your sets are shared without your name');
+    toasts.say(next ? 'Your first name shows on sets you share' : 'Your sets are shared without your name');
   }
 
   async function chooseShare(share) {
@@ -436,9 +381,9 @@ export default function ClassProject() {
     const before = data.shareDefault;
     update(() => ({ shareDefault: share }));
     const saved = await saveShareDefault(folder.class_id, share);
-    if (saved === null) { update(() => ({ shareDefault: before })); setToast('Sharing was not changed. Try again.'); return; }
+    if (saved === null) { update(() => ({ shareDefault: before })); toasts.problem('Sharing was not changed. Try again.'); return; }
     update(() => ({ shareDefault: saved }));
-    setToast(saved ? `New guides here are shared with ${code}` : 'New guides here stay private');
+    toasts.say(saved ? `New guides here are shared with ${code}` : 'New guides here stay private');
   }
 
   async function syncNow() {
@@ -446,7 +391,8 @@ export default function ClassProject() {
     const status = await settleCanvasSync(await syncCanvas());
     setSyncing(false);
     if (status?.last_synced_at) update(() => ({ lastSynced: status.last_synced_at }));
-    setToast(status?.error ? apiErrorMessage(status.error, 'Canvas could not sync.') : 'Synced with Canvas');
+    if (status?.error) toasts.problem(apiErrorMessage(status.error, 'Canvas could not sync.'));
+    else toasts.say('Synced with Canvas');
   }
 
   // ---- Guides, notes and lectures (the same calls Library makes) ----
@@ -459,33 +405,39 @@ export default function ClassProject() {
     const result = await moveAndReport((guideId, folderId) => moveGuide(guideId, folderId, { source: 'class' }), { id: guide.id, folderId: target, className: placeName(target) });
     if (!alive.current) return;
     if (!result.ok) {
-      setProblem(result.message);
+      toasts.problem(result.message);
       // Gone, or into a class that is gone: what this page lists is out of date.
       if (result.reload) load();
       return;
     }
     local.current.removed([guide.id]);
     update(current => ({ guides: current.guides.filter(item => item.id !== guide.id) }));
-    setToast(result.message);
-    focusRow(next);
+    // A shared guide that left its class went private: the named Undo puts back the class and the same share.
+    if (result.unsharedFrom) {
+      offerMoveUndo({ id: guide.id, title: guide.title || 'Untitled guide', from: folder.id, className: placeName(target), unsharedFrom: result.unsharedFrom,
+        onBack: back => { if (back.ok && alive.current) load(); },
+        focusAfter: why => (why === 'undone' ? rowTarget(rowEl('guide:' + guide.id)) : rowTarget(rowEl(next))) || document.querySelector('#cls-panel') });
+    } else toasts.say(result.message);
+    // From the keyboard the Undo takes focus (offerMoveUndo); otherwise the next row does.
+    if (!(result.unsharedFrom && fromKeyboard())) focusRow(next);
   }
 
   async function moveNote(note, target) {
     const next = neighbourOf('note:' + note.id);
     const result = await apiFetch('/smart_notes/' + note.id, { method: 'PUT', body: JSON.stringify({ folder_id: target || '' }) });
-    if (!result?.updated) { setProblem(apiErrorMessage(result?.detail, 'Note not moved.')); return; }
+    if (!result?.updated) { toasts.problem(apiErrorMessage(result?.detail, 'Note not moved.')); return; }
     local.current.removed([note.id]);
     update(current => ({ notes: current.notes.filter(item => item.id !== note.id) }));
-    setToast('Moved to ' + placeName(target));
+    toasts.say('Moved to ' + placeName(target));
     focusRow(next);
   }
 
   async function moveLecture(lecture, target) {
     const next = neighbourOf('lecture:' + lecture.id);
     const result = await updateLecture({ id: lecture.id, folder_id: target });
-    if (result?.detail) { setProblem(apiErrorMessage(result.detail, 'Lecture not moved.')); return; }
+    if (result?.detail) { toasts.problem(apiErrorMessage(result.detail, 'Lecture not moved.')); return; }
     update(current => ({ lectures: current.lectures.filter(item => item.id !== lecture.id) }));
-    setToast('Moved to ' + placeName(target));
+    toasts.say('Moved to ' + placeName(target));
     focusRow(next);
   }
 
@@ -497,24 +449,20 @@ export default function ClassProject() {
       onConfirm: async () => {
         setConfirm(null);
         const result = await deleteLecture(lecture.id);
-        if (result?.detail) { setProblem(apiErrorMessage(result.detail, 'Lecture not deleted.')); focusRow(key); return; }
+        if (result?.detail) { toasts.problem(apiErrorMessage(result.detail, 'Lecture not deleted.')); focusRow(key); return; }
         update(current => ({ lectures: current.lectures.filter(item => item.id !== lecture.id) }));
-        setToast('Deleted');
+        toasts.say('Deleted');
         focusRow(next);
       },
     });
   }
 
-  // Delete with Undo: the row goes at once and focus goes to the toast's Undo.
+  // Delete with Undo: the row goes at once and focus goes to the host's Undo. The delete takes the one Undo slot:
+  // Mark done (already saved) or an earlier delete (sent now) become final, and the host's line names them.
+  // When the Undo leaves with focus on it: back to the row that came back, else to the row after the one that left.
   function removeWithUndo(item) {
     const next = neighbourOf(item.row);
-    // The delete takes the Undo slot. Mark done (already saved) or an earlier delete (sent now) become final,
-    // and the line above the new Undo names them.
-    const earlierDone = doneUndoRef.current;
-    if (earlierDone) { settle(earlierDone.title, 'marked done'); setDoneUndo(null); }
-    const earlier = pendingRef.current;
-    settleDelete(earlier, remove({ ...item, next }));
-    focusSoon(() => document.querySelector(UNDO_BUTTON) || rowTarget(rowEl(next)) || document.querySelector('#cls-panel'));
+    remove({ ...item, next }, { focusAfter: why => (why === 'undone' ? rowTarget(rowEl(item.row)) : rowTarget(rowEl(next))) || document.querySelector('#cls-panel') });
   }
 
   // Rename in the row: Enter saves and Escape cancels, and focus goes back to the row's ⋯; leaving the
@@ -534,7 +482,7 @@ export default function ClassProject() {
     }
     const result = await apiFetch('/guides/' + editing.id + '/rename', { method: 'PATCH', body: JSON.stringify({ title }) });
     if (result?.title) update(current => ({ guides: current.guides.map(item => (item.id === editing.id ? { ...item, title: result.title } : item)) }));
-    else setProblem(apiErrorMessage(result?.detail, 'Guide not renamed.'));
+    else toasts.problem(apiErrorMessage(result?.detail, 'Guide not renamed.'));
   }
   function cancelRowName() {
     const editing = renamingRow;
@@ -601,13 +549,14 @@ export default function ClassProject() {
   // A chat leaves this class's list (deleted, or moved to another class): focus goes to the chat
   // toast's Undo when it has one, else to the next row.
   function chatGone(next, gone = '') {
-    // The chat toast is drawn by the chat store a moment after the answer: wait for it a few frames (up to
-    // ~400ms) before falling back to the next row, so focus doesn't land on the row while Undo is coming.
+    // The chat toast is drawn by the chat store a moment after the answer, and its Undo chip takes focus only once
+    // it is fully shown (components/ToastHost.js): wait for that (up to ~900ms) before falling back to the next
+    // row, so focus doesn't land on the row while Undo is coming.
     const started = performance.now();
     const attempt = () => {
-      const undoButton = document.querySelector('.c-chat-toast button');
+      const undoButton = document.querySelector('.c-toast-host [data-toast="undo"].c-chat-toast[data-ready] button');
       if (undoButton) { undoButton.focus({ preventScroll: true }); watchChatUndo(undoButton, next, gone); return; }
-      if (performance.now() - started < 400) { requestAnimationFrame(attempt); return; }
+      if (performance.now() - started < 900) { requestAnimationFrame(attempt); return; }
       (rowTarget(rowEl(next)) || document.querySelector('#cls-panel'))?.focus({ preventScroll: true });
     };
     requestAnimationFrame(attempt);
@@ -700,22 +649,19 @@ export default function ClassProject() {
     mark(done);
     if (await setDeadlineDone(item.id, done)) {
       if (done) {
-        // This Undo takes the slot: a delete still waiting is sent now (as a second delete does), an earlier Mark
-        // done stays done, and the line above names what became final.
-        const earlier = pendingRef.current;
-        if (earlier) settleDelete(earlier, flush());
-        const earlierDone = doneUndoRef.current;
-        if (earlierDone) settle(earlierDone.title, 'marked done');
+        // This Undo takes the one slot (lib/toasts.js): a delete still waiting is sent now (as a second delete does),
+        // an earlier Mark done stays done, and the host's line names what became final.
         const title = deadlineTitle(item);
-        const mine = { title, next, fallback: '.cls-due', text: undoLine(title, 'marked done'), run: () => { undoing.current = true; setDoneUndo(current => (current === mine ? null : current)); markDone(item, false); } };
-        doneUndoRef.current = mine;
-        setDoneUndo(mine);
-        focusSoon(() => document.querySelector(UNDO_BUTTON) || rowTarget(rowEl(next)) || document.querySelector('.cls-due'));
+        toasts.undo({
+          title, verb: 'marked done', text: undoLine(title, 'marked done'), focus: true,
+          onUndo: () => markDone(item, false),
+          focusAfter: why => (why === 'undone' ? rowTarget(rowEl(key)) : rowTarget(rowEl(next))) || document.querySelector('.cls-due'),
+        });
       } else focusRow(key, '.cls-due');
       return;
     }
     mark(!done);
-    setProblem('That didn’t save. Try again.');
+    toasts.problem('That didn’t save. Try again.');
     focusRow(key, '.cls-due');
   }
 
@@ -854,8 +800,8 @@ export default function ClassProject() {
             </button>
             {setsOpen && (
               <div id="cls-sets-body" className="cls-sets-body">
-                {CLASSROOMS_ON && <CourseClassrooms classId={folder.class_id} onToast={setToast} />}
-                <ClassSets classId={folder.class_id} onToast={setToast} initial={classData} />
+                {CLASSROOMS_ON && <CourseClassrooms classId={folder.class_id} onToast={toasts.say} />}
+                <ClassSets classId={folder.class_id} onToast={toasts.say} initial={classData} />
               </div>
             )}
           </section>
@@ -885,17 +831,13 @@ export default function ClassProject() {
       {confirm && <ConfirmDialog title={confirm.title} confirmLabel="Delete" onConfirm={confirm.onConfirm} onCancel={() => setConfirm(null)} />}
       {coverOpen && (
         <ClassCoverSheet folder={folder} titles={data.guides.map(guide => guide.title)} onClose={() => setCoverOpen(false)}
-          onSaved={saved => { update(current => ({ folder: { ...current.folder, ...saved }, folders: current.folders.map(item => (item.id === saved.id ? { ...item, ...saved } : item)) })); setCoverOpen(false); invalidateFolders(); setToast('Cover saved'); }} />
+          onSaved={saved => { update(current => ({ folder: { ...current.folder, ...saved }, folders: current.folders.map(item => (item.id === saved.id ? { ...item, ...saved } : item)) })); setCoverOpen(false); invalidateFolders(); toasts.say('Cover saved'); }} />
       )}
       {classroomOpen && (
         <AddToClassroom item={{ type: 'folder', id: folder.id, title: folder.name, mine: true }}
-          onClose={() => setClassroomOpen(false)} onAdded={room => { setClassroomOpen(false); setToast(`Shared with ${room?.name || 'the classroom'}`); }} />
+          onClose={() => setClassroomOpen(false)} onAdded={room => { setClassroomOpen(false); toasts.say(`Shared with ${room?.name || 'the classroom'}`); }} />
       )}
       {planning && <AssignmentSheet item={planning} onClose={() => setPlanning(null)} />}
-      {/* One stack (toastStack): a message above, the Undo toast below it, never one in the other's place. */}
-      <div className="cls-toasts" style={{ display: 'contents' }} onFocus={() => { toastFocus.current = true; }} onBlur={event => { if (event.relatedTarget) toastFocus.current = false; }}>
-        <ToastStack stack={toastStack({ problem, settled, toast, undoPending: Boolean(pending || doneUndo), undoText: pending ? undoLine(pending.title) : doneUndo?.text })} onUndo={pending ? undo : () => doneUndo?.run()} />
-      </div>
     </>
   );
 

@@ -184,11 +184,13 @@ async function install(context, state) {
     return route.fulfill({ json: {} });
   });
   // The new shell's switch (web/pages/api/new-shell.js) checks the token with the real Classroom
-  // API on the server, which this mock can't answer. In development the page already knows (the
-  // shell is on unless CORDIA_NEW_SHELL=off). Set state.newShell to true or false to answer it here.
-  await context.route(/\/api\/new-shell$/, route => (typeof state.newShell === 'boolean'
-    ? route.fulfill({ json: { newShell: state.newShell }, headers: { 'Cache-Control': 'private, no-store' } })
-    : route.fallback()));
+  // API on the server, which this mock can't answer (on a dev server's first start the real route
+  // can hang, and the page waits on it: F3 L-d). So it is always answered here: on, as in
+  // development (unless CORDIA_NEW_SHELL=off); set state.newShell to false for today's navigation.
+  await context.route(/\/api\/new-shell$/, route => route.fulfill({
+    json: { newShell: typeof state.newShell === 'boolean' ? state.newShell : process.env.CORDIA_NEW_SHELL !== 'off' },
+    headers: { 'Cache-Control': 'private, no-store' },
+  }));
   await context.route(/localhost:8000\//, async route => {
     const req = route.request();
     const url = new URL(req.url());
@@ -233,10 +235,22 @@ async function install(context, state) {
       if (m[2] === 'bookmark') { g.is_bookmarked = !g.is_bookmarked; return json({ is_bookmarked: g.is_bookmarked }); }
       if (m[2] === 'rename') { g.title = body.title; return json({ title: g.title }); }
       if (m[2] === 'move') {
+        const was = g.folder_id;
         g.folder_id = body.folder_id;
+        (state.moveBodies = state.moveBodies || []).push(body); // what each move asked for (the checks read restore_share)
+        state.sharedWith = state.sharedWith || {};
+        // Undo of that move (restore_share): back in its class, shared with it again unless the student left it
+        // (state.leftClasses = ['MGT 300']). The server's answer is share_restored, and left_class when it was not.
+        if (body.restore_share) {
+          const lost = state.unsharedWas?.[g.id];
+          if (!lost) return json({ updated: true, folder_id: body.folder_id, share_restored: false });
+          if ((state.leftClasses || []).includes(lost)) return json({ updated: true, folder_id: body.folder_id, share_restored: false, left_class: lost });
+          state.sharedWith[g.id] = lost; delete state.unsharedWas[g.id];
+          return json({ updated: true, folder_id: body.folder_id, share_restored: true });
+        }
         // state.sharedWith = { guideId: 'MGT 300' }: a guide shared with a class goes private when moved (backend routers/guides.py).
-        const unshared = state.sharedWith?.[g.id];
-        if (unshared) delete state.sharedWith[g.id];
+        const unshared = state.sharedWith[g.id];
+        if (unshared) { delete state.sharedWith[g.id]; state.unsharedWas = { ...(state.unsharedWas || {}), [g.id]: unshared }; }
         return json({ updated: true, folder_id: body.folder_id, ...(unshared ? { unshared_from: unshared } : {}) });
       }
       if (m[2] === 'flashcard-progress') { g.flashcard_progress = body; return json({ updated: true }); }

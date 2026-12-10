@@ -20,6 +20,7 @@ import { useState, useEffect } from 'react';
 import { installErrorReporting } from '../lib/errorReport';
 import Layout from '../components/Layout';
 import UpgradeModal from '../components/UpgradeModal';
+import ToastHost from '../components/ToastHost';
 import { scheduleProactiveRefresh, getToken } from '../lib/api';
 import { applyTheme, syncThemeFromAccount } from '../lib/theme';
 import { useProgress } from '../lib/progress';
@@ -92,7 +93,7 @@ export default function App({ Component, pageProps }) {
   }
 
   if (isLoginPage) {
-    return <>{brandHead}<Component {...pageProps} /><Analytics /><SpeedInsights /></>;
+    return <>{brandHead}<Component {...pageProps} /><ToastHost /><Analytics /><SpeedInsights /></>;
   }
 
   return (
@@ -102,6 +103,8 @@ export default function App({ Component, pageProps }) {
         <Component {...pageProps} timerState={timerState} setTimerState={setTimerState} />
       </Layout>
       <UpgradeModal />
+      {/* The app's one toast host: every Undo and message goes through it, and it outlives every page. */}
+      <ToastHost />
       <Analytics />
       <SpeedInsights />
     </>

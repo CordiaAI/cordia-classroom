@@ -58,6 +58,7 @@ export const AGENT_TARGETS = [
   { id: 'practice.symbol:text', file: 'components/PracticeWorkspace.js', what: 'Add text tile' },
   { id: 'practice.clear', file: 'components/PracticeWorkspace.js', what: "Clear this problem's work (no confirm)" },
   { id: 'practice.undo', file: 'components/PracticeWorkspace.js', what: 'Undo' },
+  { id: 'toast.undo', file: 'components/ToastHost.js', what: "The toast host's Undo (the one live Undo in the app: a delete, a move that made a guide private, Mark done, a chat)" },
   { id: 'practice.more', file: 'components/PracticeWorkspace.js', what: 'Floating bar: symbols, colours and size' },
   { id: 'practice.size', file: 'components/PracticeWorkspace.js', what: 'Brush size' },
   { id: 'practice.save', file: 'components/PracticeWorkspace.js', what: 'Save drawing as PNG' },

@@ -16,6 +16,7 @@ import { generateAndSave, newRequestId } from '../../lib/guideCreate';
 import { analyzeLecture, clock, deleteLecture, dueLabel, getLecture, updateLecture, updateTodo } from '../../lib/lectures';
 import { outlineHtml } from '../../lib/lectureOutline.mjs';
 import { collapseLoops } from '../../lib/lectureText.mjs';
+import { toasts } from '../../lib/toasts';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 const WHY = { exam: 'On the exam', mistake: 'Common mistake', emphasis: 'Stressed', requirement: 'Required' };
@@ -39,7 +40,8 @@ export default function LecturePage() {
   const [find, setFind] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [merging, setMerging] = useState(false);
-  const [toast, setToast] = useState('');
+  // Messages go through the app's one toast host (lib/toasts.js); this page draws none of its own.
+  const setToast = text => toasts.say(text, { ms: 3000 });
   const [making, setMaking] = useState(false);
   const [notes, setNotes] = useState('idle'); // idle | writing | failed | unavailable
   const notesAsked = useRef(false);
@@ -69,12 +71,6 @@ export default function LecturePage() {
     notesAsked.current = true;
     writeNotes();
   }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    if (!toast) return undefined;
-    const timer = setTimeout(() => setToast(''), 3000);
-    return () => clearTimeout(timer);
-  }, [toast]);
 
   const lecture = data?.lecture;
   const analysis = lecture?.analysis || {};
@@ -342,7 +338,6 @@ export default function LecturePage() {
 
       {merging && <MergeLectures lecture={lecture} folders={folders} onCancel={() => setMerging(false)} onMerged={merged => { setMerging(false); router.push('/lecture/' + merged.id); }} />}
       {confirmDelete && <ConfirmDialog title={`Delete ${lecture.title}?`} onConfirm={remove} onCancel={() => setConfirmDelete(false)} />}
-      {toast && <div className="c-toast" role="status"><span>{toast}</span></div>}
 
       <style jsx>{`
         .lecture { gap: 16px; }

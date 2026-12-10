@@ -2,8 +2,9 @@ import { apiFetch } from './api';
 import { guidesChanged } from './chats';
 import { invalidateFolders } from './folders';
 import * as actions from './guideActions.mjs';
+import { fromKeyboard, toasts } from './toasts';
 
-export { CAUSES, NO_CLASS, SETTLED_MS, SUBJECTS, UNDO_MIN_MS, createLocalChanges, createUndoQueue, deleteItem, failureMessage, moveAndReport, movedMessage, pathsOf, settledLine, settledMs, toastMs, toastStack, undoLine } from './guideActions.mjs';
+export { CAUSES, NO_CLASS, SUBJECTS, UNDO_MIN_MS, createLocalChanges, createUndoQueue, deleteItem, failureMessage, moveAndReport, movedMessage, movedUndoText, pathsOf, toastMs, undoLine, undoName } from './guideActions.mjs';
 
 // Fired after a guide was moved to another class or deleted from any page, so what keeps its own copy
 // of the guides (the Tutor's guide list, a class's Chats tab) can catch up without asking again.
@@ -31,6 +32,25 @@ export async function moveGuide(id, folderId, { source } = {}) {
   // The class list we showed is out of date (the class was deleted somewhere else): look again next time.
   else if (result.folderMissing) invalidateFolders();
   return result;
+}
+
+// A move made a shared guide private: the host shows the named Undo ("… moved to FILM 201. Now private.") for its
+// window, in place of the plain confirmation. Undo puts back the class AND the same share (restore_share), from
+// whatever page the student is on by then; onBack(result) lets the page that made it, if it is still open, show
+// where the guide is now. A newer Undo anywhere makes this one final, and the became-final line says "… moved".
+// The Tutor never offers this (its move is a text reply in chat).
+// A move made from the keyboard puts focus on the Undo (focus: fromKeyboard()); one made with the mouse leaves focus
+// alone. focusAfter(why): where focus goes when the Undo leaves with focus on it (the row, when it is still there).
+export function offerMoveUndo({ id, title, from, className, unsharedFrom, verb = 'moved to', onBack, focusAfter }) {
+  return toasts.undo({
+    title, verb: 'moved', text: actions.movedUndoText(title, className, { verb }), focusAfter, focus: fromKeyboard(),
+    onUndo: async () => {
+      const result = await actions.undoMove(request, { id, from, unsharedFrom });
+      if (result.ok) { announce({ ids: [id], folderId: result.folderId }); toasts.say(result.message); }
+      else { if (result.folderMissing) invalidateFolders(); toasts.problem(result.message); }
+      onBack?.(result);
+    },
+  });
 }
 
 // also: more paths that go with it (the note a guide was made from).

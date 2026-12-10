@@ -27,6 +27,15 @@ function buttonShown(button) {
   return !(clip && clip.contains(hit));
 }
 
+// The toast slot's box in the window while it shows something, when it shares any of the columns [from, to] (null
+// when not). The slot never moves (components/ToastHost.js); a menu keeps clear of it when it can.
+function toastSlotBox(from, to) {
+  const boxes = [...document.querySelectorAll('.c-toast-host .c-toast:not([data-leaving])')].map(toast => toast.getBoundingClientRect())
+    .filter(box => box.width > 0 && box.right > from && box.left < to);
+  if (!boxes.length) return null;
+  return { top: Math.min(...boxes.map(box => box.top)), bottom: Math.max(...boxes.map(box => box.bottom)) };
+}
+
 // A ⋯ button with a small glass menu. items: [{ label, meta, icon, onSelect, danger, items, current, disabled }]
 // trigger and triggerClassName: a different button face (the composer's class picker).
 // An item with `items` opens a second level (e.g. Move to class), with a way back (its first row, or ←).
@@ -59,9 +68,20 @@ export default function Menu({ label = 'More', items, align = 'right', trigger, 
     const height = menu.offsetHeight;
     let left = align === 'left' ? anchor.left : anchor.right - width;
     left = Math.min(Math.max(EDGE, left), window.innerWidth - width - EDGE);
+    // The toast slot (components/ToastHost.js) does not move for a menu: the menu keeps clear of it, opening below
+    // its button when above would cover the slot. Where neither side has room it sits over the slot (its layer is
+    // above the toasts'), so its items are never under a toast.
+    const stack = toastSlotBox(left, left + width);
+    const floor = Math.min(window.innerHeight - EDGE, stack && stack.top > anchor.bottom ? stack.top - GAP : Infinity);
+    const ceiling = Math.max(EDGE, stack && stack.bottom < anchor.top ? stack.bottom + GAP : -Infinity);
     const below = anchor.bottom + GAP;
-    const fitsBelow = below + height <= window.innerHeight - EDGE;
-    const top = fitsBelow || anchor.top - GAP - height < EDGE ? below : anchor.top - GAP - height;
+    const above = anchor.top - GAP - height;
+    const fitsBelow = below + height <= floor;
+    const fitsAbove = above >= ceiling;
+    let top;
+    if (fitsBelow) top = below;
+    else if (fitsAbove) top = above;
+    else top = below + height <= window.innerHeight - EDGE || above < EDGE ? below : above;
     return { top: Math.max(EDGE, top), left };
   }
   function position() {

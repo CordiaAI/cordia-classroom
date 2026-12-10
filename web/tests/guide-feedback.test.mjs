@@ -12,7 +12,8 @@ test('15: no "turn your notes into an outline" section; notes-only and lecture n
   assert.match(page, /function outlineDue\(guide\)/);
   assert.match(page, /if \(!guide\?\.id \|\| notesAsked\.current === guide\.id \|\| !outlineDue\(guide\)\) return;/);
   assert.match(page, /const outlinePending = outlineDue\(guide\) && notesTriedFor !== guide\.id;/);
-  assert.match(page, /setUndoNotes\(before\); setToast\('Outline written from your notes'\)/);
+  // Its own words come back with the host's named Undo (lib/toasts.js).
+  assert.match(page, /if \(ownNotes && data\.notes !== before\) offerOutlineUndo\(guideId, guide\.title, before, 'written from your notes'\);/);
   // The study tabs come before the outline.
   assert.ok(page.indexOf('aria-label="Study this guide"') < page.indexOf('className="c-card guide-notes"'));
 });
