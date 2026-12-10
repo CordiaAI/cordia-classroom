@@ -1958,7 +1958,14 @@ def _chat(body: ChatRequest, user_id: str, authorization: str) -> ChatResponse:
         raise HTTPException(status_code=400, detail="Choose one study source")
     question = body.question
     material = _load_material(body, user_id)
+    # A class the request names (or a guide's own folder) is read only if it is the student's: another student's class is
+    # ignored, the chat is All classes, and one log line says so (below, once the chat's id is known).
+    foreign = False
+    if body.class_id and not saved_chats.owns_class(user_id, body.class_id, get_supabase()):
+        body.class_id, foreign = None, True
     class_id = body.class_id or material.owned.get("folder_id")
+    if class_id and class_id != body.class_id and not saved_chats.owns_class(user_id, class_id, get_supabase()):
+        class_id, foreign = None, True
 
     turn = None
     if body.session_id:
@@ -1971,6 +1978,8 @@ def _chat(body: ChatRequest, user_id: str, authorization: str) -> ChatResponse:
             guide_id=body.guide_id,
             class_id=class_id,
         )
+    if foreign:
+        saved_chats.log_foreign_scope(user_id, (turn or {}).get("live_chat_id"))
     skill = turn["active_skill"] if turn else body.skill
     try:
         if skill in BROWSER_SKILLS:

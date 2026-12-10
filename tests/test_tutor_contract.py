@@ -23,7 +23,8 @@ class TutorContractTests(unittest.TestCase):
     client = TestClient(app)
     guide_id = "11111111-1111-4111-8111-111111111111"
 
-    def guide_db(self, created=None):
+    def guide_db(self, created=None, owned=()):
+        """owned: ids of the student's classes the turn checks (a class the request names is read only if it is theirs)."""
         table = MagicMock()
         table.select.return_value = table
         table.eq.return_value = table
@@ -37,7 +38,7 @@ class TutorContractTests(unittest.TestCase):
             "notes": None,
             "source_url": "https://canvas.example/biology",
         }
-        responses = [MagicMock(data=[guide])]
+        responses = [MagicMock(data=[guide]), *(MagicMock(data=[{"id": class_id}]) for class_id in owned)]
         if created:
             responses.append(MagicMock(data=[created]))
         table.execute.side_effect = responses
@@ -95,7 +96,9 @@ class TutorContractTests(unittest.TestCase):
         db, table = self.guide_db()
         table.update.return_value = table
         table.execute.side_effect = [MagicMock(data=[{"id": self.guide_id, "title": "Biology", "folder_id": "f", "study_guide": "Q1: x\nA1: y",
-                                                      "notes": "## Tools\n- GihHub stores the files", "source_url": None}]), MagicMock(data=[{}])]
+                                                      "notes": "## Tools\n- GihHub stores the files", "source_url": None}]),
+                                    MagicMock(data=[{"id": "f"}]),  # the guide's own class is checked: it is the student's
+                                    MagicMock(data=[{}])]
         question = "Fix the spelling of GihHub"
         with patch("routers.chat.get_supabase", return_value=db), session(question), agent(Scripted(call("edit_outline", request=question))):
             response = self.client.post("/chat", headers=AUTH, json={"question": question, "content": "", "guide_id": self.guide_id,
@@ -407,8 +410,13 @@ class TutorContractTests(unittest.TestCase):
             getattr(recent, step).return_value = recent
         recent.execute.return_value = MagicMock(data=[])
         guide_table.select.return_value = recent
+        classes = MagicMock()  # the note's own class is checked: it is the student's
+        classes.select.return_value = classes
+        classes.eq.return_value = classes
+        classes.limit.return_value = classes
+        classes.execute.return_value = MagicMock(data=[{"id": "folder-2"}])
         db = MagicMock()
-        db.table.side_effect = lambda name: note_table if name == "smart_notes" else guide_table
+        db.table.side_effect = lambda name: note_table if name == "smart_notes" else classes if name == "folders" else guide_table
 
         board = {"problems": [{"prompt": str(n)} for n in range(10)], "subject_area": "Computer science"}
         # One press, one spend (review F6b round 4 part 2): the board's verified set is made from the note's text and
@@ -576,7 +584,7 @@ class TutorContractTests(unittest.TestCase):
     @patch("routers.chat.get_user_id", return_value="student-1")
     def test_organize_requires_and_uses_explicit_destination_class(self, _auth):
         target_class = "55555555-5555-4555-8555-555555555555"
-        db, _table = self.guide_db()
+        db, _table = self.guide_db(owned=(target_class,))
         turn = {
             "id": "session-1",
             "run_id": "run-4",
@@ -612,7 +620,7 @@ class TutorContractTests(unittest.TestCase):
     @patch("routers.chat.get_user_id", return_value="student-1")
     def test_organize_skill_says_when_the_guide_stopped_being_shared(self, _auth):
         target_class = "55555555-5555-4555-8555-555555555555"
-        db, _table = self.guide_db()
+        db, _table = self.guide_db(owned=(target_class,))
         turn = {"id": "session-1", "run_id": "run-4", "active_skill": "organize", "conversation_version": 11,
                 "messages": [{"role": "user", "text": "Move this guide"}]}
         completed = {**turn, "status": "idle", "conversation_version": 12}

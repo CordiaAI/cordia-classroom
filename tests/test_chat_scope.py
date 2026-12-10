@@ -6,7 +6,7 @@ shows a "Based on" chip only when the answer used the material."""
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
@@ -316,11 +316,18 @@ class FilingIsNotScopeTests(unittest.TestCase):
 class BrowserSkillTurnTests(unittest.TestCase):
     """A browser-skill turn (the extension's capture / find material) is sent with the picker's scope like any other."""
 
+    @staticmethod
+    def mine():
+        db = FakeDB()
+        db.rows("folders").extend([{"id": CLASS_A, "user_id": ME}, {"id": CLASS_B, "user_id": ME}])
+        return db
+
     def run_skill(self, **fields):
         from routers.chat import ChatRequest, ChatResponse, _chat
         body = ChatRequest(question="Capture this page", content="", session_id="s1", skill="capture", **fields)
         claimed = {"id": "s1", "active_skill": "capture", "live_chat_id": LIVE, "messages": [], "run_id": "r"}
         with patch("routers.chat._load_material", return_value=chat.Material(content="")), \
+             patch("routers.chat.get_supabase", return_value=self.mine()), \
              patch("routers.chat.claim_tutor_turn", return_value=claimed), \
              patch("routers.chat._run_browser_skill", return_value=ChatResponse(answer="Working in the browser side panel now.")), \
              patch("routers.chat.saved_chats.remember_scope") as remember:
@@ -337,6 +344,7 @@ class BrowserSkillTurnTests(unittest.TestCase):
         body = ChatRequest(question="Capture this page", content="", session_id="s1", skill="capture", class_id=CLASS_B)
         claimed = {"id": "s1", "active_skill": "capture", "live_chat_id": LIVE, "messages": [], "run_id": "r"}
         with patch("routers.chat._load_material", return_value=chat.Material(content="")), \
+             patch("routers.chat.get_supabase", return_value=self.mine()), \
              patch("routers.chat.claim_tutor_turn", return_value=claimed), \
              patch("routers.chat.fail_tutor_turn"), \
              patch("routers.chat._run_browser_skill", side_effect=RuntimeError("boom")), \
@@ -344,6 +352,108 @@ class BrowserSkillTurnTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 _chat(body, ME, "Bearer x")
         remember.assert_not_called()
+
+
+class ForeignClassTests(unittest.TestCase):
+    """Jude's condition for the migration: wherever a class is used to read for a turn, a chat, a list or a reopen, it
+    must be the signed-in student's own. Student A owns the class (the eval world); student B names it anyway."""
+
+    B = "student-b"
+    B_CLASS = "b0000000-0000-4000-8000-0000000000b1"
+    B_CHAT = "d0000000-0000-4000-8000-0000000000b2"
+
+    def world(self):
+        db = FakeDB()
+        db.rows("folders").extend([{"id": CLASS_A, "user_id": ME, "name": "NURS 210: Pharmacology"},
+                                   {"id": self.B_CLASS, "user_id": self.B, "name": "B's own class"}])
+        db.rows("study_guides").extend([{"id": GUIDE, "user_id": ME, "folder_id": CLASS_A, "title": GUIDE_TITLE},
+                                        {"id": "b-guide", "user_id": self.B, "folder_id": self.B_CLASS, "title": "B guide"}])
+        db.rows("tutor_chats").extend([
+            {"id": LIVE, "user_id": ME, "guide_id": GUIDE, "class_id": CLASS_A, "scope_class_id": CLASS_A, "scope_set": True,
+             "title": "A's chat", "messages": [{"role": "user", "text": "A's secret question"}], "updated_at": "2026-12-01", "deleted_at": None},
+            {"id": self.B_CHAT, "user_id": self.B, "guide_id": None, "class_id": None, "scope_class_id": None, "scope_set": False,
+             "title": "B's chat", "messages": [], "updated_at": "2026-12-02", "deleted_at": None}])
+        return db
+
+    def set_directly(self, db, **columns):
+        """A direct row write (not through the API): B's chat row names A's class or guide."""
+        next(row for row in db.rows("tutor_chats") if row["id"] == self.B_CHAT).update(columns)
+
+    def test_a_turn_with_another_students_class_reads_none_of_it(self):
+        def reown(db):  # the eval world is A's; the request is B's
+            for table in ("folders", "study_guides", "quiz_attempts", "study_sessions"):
+                for row in db.rows(table):
+                    row["user_id"] = "student-a"
+            db.rows("folders").append({"id": self.B_CLASS, "user_id": self.B, "name": "B's own class"})
+        sent, remember = [], MagicMock()
+        with patch.object(harness, "ME", self.B), patch("routers.chat.saved_chats.remember_scope", remember), \
+             self.assertLogs("services.saved_chats", level="INFO") as logged:
+            harness.run_case("Explain this", "nursing", step=recording(ANSWER, sent), extra=reown, fields={"class_id": CLASS_A})
+        everything = "\n".join(sent)
+        self.assertIn("Scope: a general chat", everything)
+        for a_material in (GUIDE_TITLE, "NURS 210", harness.CLASS_NAMES["nursing"]):
+            self.assertNotIn(a_material, everything.split("<snapshot>")[0])
+        remember.assert_called_once()
+        self.assertEqual(remember.call_args.args[2:], (None, None), "All classes, never A's class")
+        lines = [line for line in logged.output if "not the student's" in line]
+        self.assertEqual(len(lines), 1, logged.output)
+        self.assertNotIn(self.B, lines[0])  # the user is a hash, never the id
+        self.assertNotIn(CLASS_A, lines[0])  # and no content
+
+    def test_a_class_the_student_owns_is_still_read(self):
+        sent = []
+        harness.run_case("Explain this", "nursing", step=recording(ANSWER, sent), fields={"class_id": CLASS_A})
+        self.assertIn("a class chat", "\n".join(sent))
+
+    def test_reopening_a_chat_whose_row_names_another_students_class_opens_on_all_classes(self):
+        db = self.world()
+        self.set_directly(db, scope_class_id=CLASS_A, scope_set=True)  # a direct row write
+        with patch("services.saved_chats.get_supabase", return_value=db), self.assertLogs("services.saved_chats", level="INFO") as logged:
+            chat = saved_chats.get_chat(self.B, self.B_CHAT)["chat"]
+        self.assertEqual(chat["scope"], {"guide_id": None, "class_id": None})
+        self.assertEqual(len([line for line in logged.output if "not the student's" in line]), 1)
+        self.assertNotIn(CLASS_A, str(logged.output))
+
+    def test_reopening_with_another_students_guide_or_a_filing_in_their_class_opens_on_all_classes(self):
+        db = self.world()
+        with patch("services.saved_chats.get_supabase", return_value=db):
+            self.set_directly(db, guide_id=GUIDE, scope_set=True)  # A's guide
+            self.assertEqual(saved_chats.get_chat(self.B, self.B_CHAT)["chat"]["scope"], {"guide_id": None, "class_id": None})
+            self.set_directly(db, guide_id=None, scope_set=False, class_id=CLASS_A)  # never scoped, filed in A's class
+            self.assertEqual(saved_chats.get_chat(self.B, self.B_CHAT)["chat"]["scope"], {"guide_id": None, "class_id": None})
+
+    def test_reopening_with_the_students_own_class_or_guide_keeps_it(self):
+        db = self.world()
+        with patch("services.saved_chats.get_supabase", return_value=db):
+            self.set_directly(db, scope_class_id=self.B_CLASS, scope_set=True)
+            self.assertEqual(saved_chats.get_chat(self.B, self.B_CHAT)["chat"]["scope"], {"guide_id": None, "class_id": self.B_CLASS})
+            self.set_directly(db, guide_id="b-guide")
+            self.assertEqual(saved_chats.get_chat(self.B, self.B_CHAT)["chat"]["scope"], {"guide_id": "b-guide", "class_id": None})
+
+    def test_the_api_paths_that_set_a_class_refuse_or_drop_another_students(self):
+        db = self.world()
+        with patch("services.saved_chats.get_supabase", return_value=db):
+            saved_chats.remember_scope(self.B, {"live_chat_id": self.B_CHAT}, None, CLASS_A)  # the turn's picker
+            row = next(row for row in db.rows("tutor_chats") if row["id"] == self.B_CHAT)
+            self.assertIsNone(row["scope_class_id"], "another student's class is never kept as scope")
+            from fastapi import HTTPException
+            with self.assertRaises(HTTPException) as moved:
+                saved_chats.edit_chat(self.B, self.B_CHAT, {"class_id": CLASS_A})  # PATCH /chats/{id}: Move to class
+            self.assertEqual(moved.exception.status_code, 404)
+            with patch("services.tutor_sessions.get_supabase", return_value=db), self.assertRaises(HTTPException) as started:
+                saved_chats.start_chat(self.B, None, None, CLASS_A)  # POST /chats
+            self.assertEqual(started.exception.status_code, 404)
+
+    def test_no_list_shows_another_students_chats_class_or_scope(self):
+        db = self.world()
+        self.set_directly(db, scope_class_id=CLASS_A, scope_set=True)
+        with patch("services.saved_chats.get_supabase", return_value=db):
+            everything = saved_chats.list_chats(self.B, 30, None)["chats"]
+            by_class = saved_chats.list_chats(self.B, 30, CLASS_A)["chats"]  # GET /chats?class_id=<A's class>
+        self.assertEqual([chat["id"] for chat in everything], [self.B_CHAT])  # A's chat is not in B's list
+        self.assertTrue(all("scope" not in chat for chat in everything))  # and a list row carries no scope at all
+        self.assertNotIn("A's secret question", str(everything))
+        self.assertEqual(by_class, [])  # nothing of A's is in A's class from B's side
 
 
 class CrisisTurnTests(unittest.TestCase):
