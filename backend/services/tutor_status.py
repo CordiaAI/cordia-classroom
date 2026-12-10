@@ -91,6 +91,12 @@ def retract_step(text: str) -> None:
         _steps[key] = (steps, entry[1])
 
 
+def release(user_id: str, session_id: str) -> None:
+    """Ends a request's steps from outside its context (routers/chat's 60 s deadline, services/tutor_deadline)."""
+    with _lock:
+        _steps.pop((user_id, session_id), None)
+
+
 def end() -> None:
     """The request is over (answered or failed): its steps are no longer true."""
     key = _bound.get()

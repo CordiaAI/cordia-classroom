@@ -1,0 +1,33 @@
+name: Tutor smoke test
+
+# Signs in as the test account and runs one real Tutor turn against production (scripts/smoke_tutor.py).
+# Each run costs ONE Claude Haiku call (plus the light-tier status call): every 10 minutes is ~144 a day.
+# A failed scheduled run is emailed by GitHub to the account that last changed the cron line below; no address
+# is stored in this repo. Secrets (set by Jude in the repo's Actions secrets): CORDIA_SMOKE_EMAIL, CORDIA_SMOKE_PASSWORD.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '*/10 * * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tutor-smoke
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: pip install httpx
+      - name: Tutor smoke test
+        env:
+          CORDIA_SMOKE_EMAIL: ${{ secrets.CORDIA_SMOKE_EMAIL }}
+          CORDIA_SMOKE_PASSWORD: ${{ secrets.CORDIA_SMOKE_PASSWORD }}
+        run: python scripts/smoke_tutor.py

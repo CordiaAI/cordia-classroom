@@ -31,7 +31,8 @@ from rate_limit import limiter
 from routers import connectors, folders, guides, practice, quiz, smart_notes
 from routers.quiz import _parse_qa_pairs, start_quiz_warmup
 from schemas import ChatRequest, ChatResponse
-from services.entitlements import record, require
+from services import tutor_deadline
+from services.entitlements import record as _record_use, require
 from services.guidance import learning_guidance, style_instruction
 from services.llm import (
     TUTOR_TOOLS, ToolRequest, answer_question, edit_outline, explain_retain_answer, generate_practice_guide, generate_study_guide,
@@ -267,10 +268,19 @@ def _load_owned_material(body: ChatRequest, user_id: str) -> Material:
     return Material(sent)
 
 
+def record(user_id: str, feature: str, *args, **kwargs) -> None:
+    """Charge one use after success: never for a request that passed its 60 s cap (services/tutor_deadline)."""
+    if tutor_deadline.expired():
+        logger.warning("Late Tutor finish: not charged")
+        return
+    _record_use(user_id, feature, *args, **kwargs)
+
+
 def _finish(user_id: str, turn: Optional[dict], response: ChatResponse) -> ChatResponse:
     """Save the reply to the Tutor session (when there is one) and return it with the updated session."""
     if not turn:
         return response
+    tutor_deadline.raise_if_expired()  # a late finish must not overwrite the turn the deadline already failed
     row = complete_tutor_turn(user_id, turn, response.model_dump(exclude_none=True))
     return response.model_copy(update={"skill": turn["active_skill"], "session": public_tutor_session(row)})
 
@@ -1142,8 +1152,13 @@ def _reply(body: ChatRequest, user_id: str, question: str, material: Material, c
 def chat(body: ChatRequest, request: Request, authorization: str = Header(default="")):
     user_id = get_user_id(authorization)
     tutor_status.begin(user_id, body.session_id)
+    tutor_deadline.note_status(user_id, body.session_id)
     try:
         return _chat(body, user_id, authorization)
+    except tutor_deadline.DeadlineExpired:
+        # Past the 60 s cap: the student already has the 504 and the turn was failed. Nothing was saved or charged.
+        logger.warning("Late Tutor finish dropped: nothing saved")
+        raise HTTPException(status_code=504, detail=tutor_deadline.DETAIL)
     finally:
         tutor_status.end()
 
@@ -1176,6 +1191,7 @@ def _crisis_turn(body: ChatRequest, user_id: str) -> ChatResponse:
             guide_id=guide["id"] if guide else None,
             class_id=body.class_id or (guide or {}).get("folder_id"),
         )
+        tutor_deadline.note_turn(user_id, turn)
         return _finish(user_id, turn, reply)
     except Exception as error:
         # The error's kind only, never the message.
@@ -1227,6 +1243,7 @@ def _chat(body: ChatRequest, user_id: str, authorization: str) -> ChatResponse:
             guide_id=body.guide_id,
             class_id=class_id,
         )
+        tutor_deadline.note_turn(user_id, turn)
     skill = turn["active_skill"] if turn else body.skill
     try:
         if skill in BROWSER_SKILLS:

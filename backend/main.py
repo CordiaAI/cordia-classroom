@@ -24,7 +24,7 @@ from routers import (
 )
 from routers import canvas, classes, admin, public_forms, connectors, drive, plans, workspace, apps, mcp, jobs
 from routers import notifications, profiles, social, guide_sharing, study, classrooms, discover, reports
-from services import log_scrub, request_watch
+from services import log_scrub, request_watch, tutor_deadline
 
 # Load environment variables
 load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), '.env'))
@@ -173,6 +173,9 @@ async def add_security_headers(request: Request, call_next):
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
 
+
+# The 60 s cap on /chat and /tutor/*: inside CORSMiddleware, so its 504 carries CORS headers (services/tutor_deadline).
+app.add_middleware(tutor_deadline.TutorDeadlineMiddleware)
 
 # Added last so it is the outermost layer: the 500 and 413 replies made by the middleware above
 # carry CORS headers too. Without them the browser hides the error and the app only sees a

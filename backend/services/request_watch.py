@@ -150,6 +150,15 @@ class RequestWatchMiddleware:
                 _in_flight.pop(request_id, None)
 
 
+def current_record() -> Optional[_Request]:
+    """The watched request this code is running for (also inside its worker thread), or None."""
+    return _current.get()
+
+
+def stack_lines(record: _Request) -> List[str]:
+    return _stack_of(record)
+
+
 def _stack_of(record: _Request) -> List[str]:
     """Frames only: file, line, function and source line. Never locals."""
     frames = sys._current_frames()

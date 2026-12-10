@@ -498,7 +498,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     stopStatus.current.push(pollSteps({ call: apiFetch, sessionId: current.id, onSteps: steps => setThinking(now => ({ ...now, steps })) }));
     const data = await apiFetch('/chat', {
       method: 'POST',
-      timeoutMs: 120000,
+      timeoutMs: 75000, // a little over the server's 60 s Tutor cap, so its clean 504 arrives first
       withStatus: true,
       body: JSON.stringify({
         question,
