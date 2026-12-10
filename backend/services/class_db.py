@@ -131,7 +131,8 @@ def normalize_school_name(text: str) -> str:
 
 
 def _email_host(email: str) -> str:
-    return str(email or "").strip().lower().rpartition("@")[2]
+    email = str(email or "").strip().lower()
+    return email.rpartition("@")[2] if "@" in email else ""
 
 
 def _domain_matches(host: str, domain: str) -> bool:

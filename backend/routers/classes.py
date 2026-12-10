@@ -118,12 +118,12 @@ def resolve_my_school(authorization: str = Header(default="")):
     user_id = get_user_id(authorization)
     db = get_supabase()
     profile = (db.table("user_profiles").select("email,university").eq("id", user_id).limit(1).execute().data or [{}])[0]
-    email = profile.get("email") or ""
-    if not email:
-        try:
-            email = db.auth.admin.get_user_by_id(user_id).user.email or ""
-        except Exception:
-            email = ""
+    # The auth user's email is the verified one; the profile copy only when auth has none.
+    try:
+        email = db.auth.admin.get_user_by_id(user_id).user.email or ""
+    except Exception:
+        email = ""
+    email = email or profile.get("email") or ""
     school = resolve_school(db, email, profile.get("university") or "")
     return {"school": {"school_id": school["id"], "name": school["name"]} if school else None}
 

@@ -2,6 +2,7 @@
 import pathlib
 import sys
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -38,6 +39,13 @@ class ResolveSchoolTests(unittest.TestCase):
             self.assertEqual(resolve_school(db, "", text)["id"], south, text)
         self.assertEqual(resolve_school(db, "student@jagmail.southalabama.edu", "")["id"], south)
         self.assertEqual(resolve_school(db, "student@jagmail.southalabama.edu", "Somewhere Else")["id"], south, "email first")
+
+    def test_email_domain_spoofs_do_not_match(self):
+        db, south = production_like()
+        for email in ["a@evilsouthalabama.edu", "a@southalabama.edu.evil.com", "southalabama.edu", "a@notsouthalabama.edu"]:
+            self.assertIsNone(resolve_school(db, email, ""), email)
+        for email in ["A@JAGMAIL.SouthAlabama.EDU", "a@southalabama.edu"]:
+            self.assertEqual(resolve_school(db, email, "")["id"], south, email)
 
     def test_names_resolve_without_the_aliases_column(self):
         db, south = production_like(with_aliases=False)
@@ -76,8 +84,10 @@ class ResolveSchoolTests(unittest.TestCase):
 
 
 class RouteTests(unittest.TestCase):
-    def call(self, db, email, university):
+    def call(self, db, email, university, auth_email=None):
         db.table("user_profiles").insert({"id": "u1", "email": email, "university": university}).execute()
+        if auth_email is not None:
+            db.auth.admin.get_user_by_id = lambda _id: SimpleNamespace(user=SimpleNamespace(email=auth_email))
         with patch.object(classes, "get_user_id", return_value="u1"), patch.object(classes, "get_supabase", return_value=db):
             return classes.resolve_my_school("Bearer x")
 
@@ -87,6 +97,17 @@ class RouteTests(unittest.TestCase):
         out = self.call(db, "", "The University of South Alabama")
         self.assertEqual(out, {"school": {"school_id": south, "name": "University of South Alabama"}})
         self.assertEqual(len(db.rows("schools")), before)
+
+    def test_auth_email_beats_profile_email(self):
+        db, south = production_like()
+        out = self.call(db, "a@gmail.com", "", auth_email="s@jagmail.southalabama.edu")
+        self.assertEqual(out["school"]["school_id"], south)
+        db, _ = production_like()
+        self.assertEqual(self.call(db, "s@jagmail.southalabama.edu", "", auth_email="a@gmail.com"), {"school": None}, "profile email ignored when auth has one")
+
+    def test_profile_email_used_when_auth_has_none(self):
+        db, south = production_like()
+        self.assertEqual(self.call(db, "s@southalabama.edu", "")["school"]["school_id"], south)
 
     def test_route_null_when_nothing_matches(self):
         db, _ = production_like()
