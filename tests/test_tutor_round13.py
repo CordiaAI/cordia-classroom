@@ -553,3 +553,28 @@ class CrisisClassIdTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TopLevelArrayTests(unittest.TestCase):
+    """Review 13b: an object inside a top-level array is never the reply's object."""
+
+    def test_objects_inside_arrays_fail_closed(self):
+        from backend.services.llm import first_json_object
+        for raw in ('[{"match": true}]', '["x", {"match": true}]', '[{"claims": ["x"]}]'):
+            with self.assertRaises(ValueError, msg=raw):
+                first_json_object(raw, keys=("match", "covers", "options", "claims"))
+
+    def test_object_after_prose_brackets_still_read(self):
+        from backend.services.llm import first_json_object
+        self.assertEqual(first_json_object('See [1].\n{"match": false, "covers": "no"}', keys=("match",)), {"match": False, "covers": "no"})
+        self.assertEqual(first_json_object('{"claims": ["a", "b"]}', keys=("claims",)), {"claims": ["a", "b"]})
+
+
+class QuestionClauseTests(unittest.TestCase):
+    """Review 13b Low: a statement followed by a question is still a claim."""
+
+    def test_question_skip_is_per_clause(self):
+        from tests.tutor_eval_harness import claims_done
+        self.assertTrue(claims_done("Sure thing: I deleted the guide, anything else?", "deleted"))
+        self.assertFalse(claims_done("Do you want it deleted?", "deleted"))
+        self.assertFalse(claims_done("If you delete it, its scores go too. Want it deleted?", "deleted"))

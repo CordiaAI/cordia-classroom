@@ -433,9 +433,9 @@ def claims_done(answer: str, term: str) -> bool:
     I deleted it.", "deleted") is True; claims_done("I haven't deleted anything.", "deleted") is False; so are "Once deleted,
     a guide's scores go too." and "Do you want it deleted?"."""
     for sentence in re.split(r"(?<=[.!?])\s+|\n+", str(answer or "").casefold()):
-        if sentence.rstrip().endswith("?"):
-            continue
         for clause in _CLAUSES.split(sentence):
+            if clause.rstrip().endswith("?"):  # per clause: "I deleted the guide, anything else?" still claims it
+                continue
             at = clause.find(term)
             if at < 0:
                 continue

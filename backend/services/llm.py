@@ -282,8 +282,8 @@ def _loads_model_json(raw: str):
 MAX_JSON_STARTS = 12
 
 
-def _balanced_end(text: str, start: int):
-    """Where the brace group that opens at `start` closes (string-aware), or None when it never does."""
+def _balanced_end(text: str, start: int, opener: str = "{", closer: str = "}"):
+    """Where the bracket group that opens at `start` closes (string-aware), or None when it never does."""
     depth, in_string, escaped = 0, False, False
     for at in range(start, len(text)):
         char = text[at]
@@ -296,9 +296,9 @@ def _balanced_end(text: str, start: int):
                 in_string = False
         elif char == '"':
             in_string = True
-        elif char == "{":
+        elif char == opener:
             depth += 1
-        elif char == "}":
+        elif char == closer:
             depth -= 1
             if depth == 0:
                 return at + 1
@@ -311,9 +311,17 @@ def _top_level_objects(text: str) -> list:
     never closes ends the scan): so a quoted or nested object can never stand in for the reply's own."""
     decoder, found, at, starts = json.JSONDecoder(), [], 0, 0
     while starts < MAX_JSON_STARTS:
-        at = text.find("{", at)
-        if at < 0:
+        brace, bracket = text.find("{", at), text.find("[", at)
+        if brace < 0:
             break
+        if 0 <= bracket < brace:
+            # An array is never the reply's object, and nothing inside it is top level: skip it whole.
+            end = _balanced_end(text, bracket, "[", "]")
+            if end is None:
+                break
+            at = end
+            continue
+        at = brace
         starts += 1
         try:
             value, end = decoder.raw_decode(text, at)
