@@ -61,6 +61,14 @@ def screens_long(text) -> bool:
     return screens(text[:SCREEN_WINDOW]) or (len(text) > SCREEN_WINDOW and screens(text[-SCREEN_TAIL:]))
 
 
+def screens_pasted(pasted) -> bool:
+    """L1b (Jude 2026-12-10): True when any "Pasted text" chip the student pasted (ChatRequest.pasted_text) is a crisis.
+    Each chip is read WHOLE, by screens() exactly as a typed message is (the same screen, the same linear cost: about
+    0.2 to 1 ms per 1,000 characters, so a chip at the 500,000-character material limit takes at most about half a
+    second, in the worker thread). Uploaded files and readings never come here: course readings quote crisis lines."""
+    return any(screens(text) for text in pasted or () if isinstance(text, str))
+
+
 def only_question_too_long(exc) -> bool:
     """True when a RequestValidationError's ONLY problem is the length of the body's `question` (a string); every
     other validation error is left to the usual 422."""
@@ -81,4 +89,4 @@ def log_crisis_reply(user_id: str) -> None:
 
 
 __all__ = ["CRISIS_LINE", "CRISIS_TEXT", "EVENT", "SMOKE_EVENT", "SCREEN_TAIL", "SCREEN_WINDOW", "is_crisis", "log_crisis_reply", "only_question_too_long", "screens",
-           "screens_long"]
+           "screens_long", "screens_pasted"]

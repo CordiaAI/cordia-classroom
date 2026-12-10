@@ -49,6 +49,13 @@ export function takeLongPaste({ event, value = '', attachments = [], extracting 
   return true;
 }
 
+// The /chat field that carries the student's own pasted chips (ChatRequest.pasted_text), whole: {} when none is attached.
+// A chip is pasted only when pasteLongText made it (attachFiles sets `pasted`); the server screens these like a typed message.
+export function pastedTextField(files) {
+  const texts = (files || []).filter(file => file.pasted && file.content).map(file => file.content);
+  return texts.length ? { pasted_text: texts } : {};
+}
+
 // A message can never go over the limit: said before anything is sent. '' when it fits.
 export function messageProblem(text) {
   return String(text || '').length > MAX_MESSAGE_CHARS ? tooLongMessage() : '';

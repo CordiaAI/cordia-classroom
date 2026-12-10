@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  MAX_MESSAGE_CHARS, PASTE_TITLE, chatFailureMessage, messageProblem, pasteBecomesFile, pastedTitle, takeLongPaste, tooLongMessage,
+  MAX_MESSAGE_CHARS, PASTE_TITLE, chatFailureMessage, messageProblem, pasteBecomesFile, pastedTextField, pastedTitle, takeLongPaste, tooLongMessage,
 } from '../lib/tutorLimits.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -165,6 +165,38 @@ test('both message boxes hand a paste to the hook, and the composer says when a 
   assert.match(composer, /messageProblem\(input\)/);
   assert.match(read('components/AIChatWidget.js'), /onPaste=\{pasteLongText\}/);
   assert.match(read('components/AIChatWidget.js'), /messageProblem\(input\)/);
+});
+
+// L1b (Jude 2026-12-10): the server screens what the student PASTED for a crisis like a typed message; uploaded files and
+// readings are never screened. The marker is `pasted: true` on the chip, set only by pasteLongText, and /chat gets each
+// pasted chip's whole text in `pasted_text` (tests/test_tutor_paste_screen.py is the server half).
+test('pastedTextField sends the whole text of pasted chips only, never an uploaded file', () => {
+  const big = 'x'.repeat(30_000);
+  assert.deepEqual(pastedTextField([]), {});
+  assert.deepEqual(pastedTextField(undefined), {});
+  assert.deepEqual(pastedTextField([{ title: 'Hamlet.pdf', content: 'To be, or not to be' }]), {});
+  // a file a student uploads by hand and names "Pasted text.txt" is not a paste (no `pasted` on it)
+  assert.deepEqual(pastedTextField([{ title: 'Pasted text', content: 'a reading' }]), {});
+  assert.deepEqual(pastedTextField([{ title: 'Pasted text', content: big, pasted: true }]), { pasted_text: [big] });
+  assert.deepEqual(
+    pastedTextField([{ title: 'Pasted text', content: 'one', pasted: true }, { title: 'Hamlet.pdf', content: 'reading' },
+      { title: 'Pasted text 2', content: 'two', pasted: true }]),
+    { pasted_text: ['one', 'two'] });
+  assert.equal(pastedTextField([{ title: 'Pasted text', content: big, pasted: true }]).pasted_text[0].length, 30_000); // whole, never cut
+});
+
+test('only a paste marks its chip, and the Tutor hook sends the marked chips with the attachments', () => {
+  const hook = read('lib/useTutorChat.js');
+  // pasteLongText is the only caller that says pasted: true; the picker, the drop zone and the clip never do
+  assert.equal((hook.match(/pasted: true/g) || []).length, 3);
+  assert.match(hook, /attach: \(file, title\) => attachFiles\(\[file\], \{ title, pasted: true \}\)/);
+  assert.match(hook, /\.\.\.\(pasted \? \{ pasted: true \} : \{\}\)/);
+  assert.match(hook, /\.\.\.\(material\?\.kind === 'attachment' \? pastedTextField\(attachments\) : \{\}\),/);
+  assert.match(hook, /apiFetch\('\/chat', \{[\s\S]*?pastedTextField\(attachments\)[\s\S]*?session_id: current\.id/);
+  // the other callers of attachFiles (file input, drop) pass no `pasted`
+  for (const file of ['components/AIChatWidget.js', 'components/Composer.js', 'pages/home.js', 'components/ClassProject.js']) {
+    assert.doesNotMatch(read(file), /pasted: true/, file);
+  }
 });
 
 test('the status lines never send the model more than they did, and the web has no other cap on a message', () => {
