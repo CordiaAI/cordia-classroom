@@ -59,6 +59,10 @@ function seed() {
 async function session(browser, { lastGuide = false } = {}) {
   const context = await browser.newContext({ viewport: { width: WIDTH, height: WIDTH < 500 ? 844 : 900 } });
   const state = seed();
+  // TU2's new shell (the chat home at /home and /chat/<id>) is on for this account. A dev server turns it on by itself; a
+  // production build asks /api/new-shell, which the mock answers from state.newShell. Without it /chat/<id> hands off to the
+  // Tutor page (lib/chats.js tutorPageFor), which has none of the chat home's header or picker.
+  state.newShell = true;
   // The dev server's badge and its "Next.js is stale" insight dialog sit over the page and take clicks: hide them on every document.
   await context.addInitScript(() => {
     const hide = () => {
@@ -75,6 +79,7 @@ async function session(browser, { lastGuide = false } = {}) {
   await page.goto(BASE + '/login');
   await page.evaluate(([token, user, last]) => {
     localStorage.setItem('authToken', token); localStorage.setItem('userId', user); localStorage.setItem('refreshToken', 'r'); localStorage.setItem('theme', 'light');
+    localStorage.setItem('cordiaShell', JSON.stringify({ user, on: true }));
     if (last) localStorage.setItem(`cordiaLastGuide:${user}`, JSON.stringify({ id: last.id, title: last.title, page: 0, at: Date.now() }));
   }, [TOKEN, USER, lastGuide ? { id: FINAL, title: FINAL_TITLE } : null]);
   return { context, page, state, problems };
