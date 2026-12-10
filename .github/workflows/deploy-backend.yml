@@ -2,6 +2,9 @@ name: Deploy backend
 
 # The website already goes live on every merge (Vercel). This does the same for the API, but only
 # after the release checks pass on main, so the API never drifts behind the code or ships untested.
+# Safe by construction (D1): scripts/ci_deploy_backend.sh records the live image first, deploys, waits for healthy
+# machines, runs the signed-in Tutor smoke test, and on any failure redeploys the recorded image and fails this
+# workflow (GitHub emails the owner). Two merges can never deploy at once (concurrency group below).
 on:
   workflow_run:
     workflows: [Classroom release checks]
@@ -12,18 +15,18 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: deploy-backend
-  cancel-in-progress: false
-
 jobs:
   deploy:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     environment: production
+    # One production deploy at a time, across every run and every merge. A second run waits (it is not cancelled).
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
         with:
@@ -37,14 +40,13 @@ jobs:
           fi
       - uses: superfly/flyctl-actions/setup-flyctl@master
         if: steps.changed.outputs.deploy == 'true'
-      - name: Deploy to Fly
+      - name: Deploy, verify, roll back on failure
         if: steps.changed.outputs.deploy == 'true'
-        working-directory: backend
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          CORDIA_SMOKE_EMAIL: ${{ secrets.CORDIA_SMOKE_EMAIL }}
+          CORDIA_SMOKE_PASSWORD: ${{ secrets.CORDIA_SMOKE_PASSWORD }}
+          CORDIA_SMOKE_USER_ID: ${{ secrets.CORDIA_SMOKE_USER_ID }}
         run: |
           test -n "$FLY_API_TOKEN" || { echo "::error::Add the FLY_API_TOKEN secret to the production environment"; exit 1; }
-          flyctl deploy --remote-only --strategy rolling
-      - name: Health check
-        if: steps.changed.outputs.deploy == 'true'
-        run: curl -fsS --retry 10 --retry-delay 3 --retry-all-errors https://autostudy-ai.fly.dev/ | grep -q '"ok"'
+          bash scripts/ci_deploy_backend.sh
