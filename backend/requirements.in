@@ -17,4 +17,4 @@ python-pptx
 Pillow
 pillow-heif>=1,<2
 cryptography
-snowballstemmer==3.0.1
+snowballstemmer==3.2.1
