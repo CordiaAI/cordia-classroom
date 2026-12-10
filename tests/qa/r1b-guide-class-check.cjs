@@ -120,6 +120,31 @@ async function captureJobs(context) {
       expect(sent.length >= 2 && sent[1].folder_id === CHEM, 'changed sent ' + JSON.stringify(sent.map(j => j.folder_id)));
       await context.close();
     });
+    await check(`${width}: link mode, Enter while /folders is slow sends nothing, then works after load`, async () => {
+      const { page, context } = await session(browser, width, height);
+      const sent = await captureJobs(context);
+      await context.route(/\/r1b-notes\.html$/, route => route.fulfill({ status: 200, contentType: 'text/html', body: '<html><title>Notes</title><body><main>' + 'Cells divide by mitosis in several stages. '.repeat(10) + '</main></body></html>' }));
+      let release;
+      const gate = new Promise(resolve => { release = resolve; });
+      await context.route(/localhost:8000\/folders(\?.*)?$/, async route => { if (route.request().method() !== 'GET') return route.fallback(); await gate; return route.fallback(); });
+      await page.goto(`${BASE}/folder/${BIO}`);
+      await page.waitForSelector('.cls-v2, .cls-page', { timeout: 90000 }).catch(() => {});
+      await openSheet(page);
+      await page.getByRole('button', { name: 'Link', exact: true }).dispatchEvent('click');
+      const input = page.locator('.new-panel input[type="url"]');
+      await input.fill(`${BASE}/r1b-notes.html`);
+      await input.press('Enter');
+      await page.waitForTimeout(1500);
+      expect(sent.length === 0, 'sent while loading: ' + JSON.stringify(sent.map(j => j.folder_id)));
+      expect((await classSelect(page).evaluate(el => el.disabled)), 'select not disabled while loading');
+      release();
+      await classSelect(page).waitFor({ timeout: 30000 });
+      await page.waitForFunction(() => !document.querySelector('.new-class select')?.disabled, null, { timeout: 30000 });
+      await input.press('Enter');
+      await page.waitForTimeout(4000);
+      expect(sent.length >= 1 && sent[0].folder_id === BIO, 'after load sent ' + JSON.stringify(sent.map(j => j.folder_id)) + ' ui: ' + (await page.evaluate(() => (document.querySelector('.new-error')?.textContent || document.querySelector('.new-sheet')?.innerText || '').slice(0, 200))));
+      await context.close();
+    });
   }
   await browser.close();
   const failed = results.filter(r => !r).length;

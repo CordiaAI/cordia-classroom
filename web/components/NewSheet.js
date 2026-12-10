@@ -297,6 +297,7 @@ export default function NewSheet() {
   }
 
   async function create() {
+    if (classState === 'loading') return; // every path waits for the class list, not just the button
     setError('');
     setStatus('reading');
     try {
@@ -406,6 +407,7 @@ export default function NewSheet() {
 
   // New › Note: an empty guide that is just the student's notes, opened to type in.
   async function newNote() {
+    if (classState === 'loading') return; // every path waits for the class list, not just the button
     setError('');
     setStatus('note');
     const saved = await apiFetch('/guides', { method: 'POST', body: JSON.stringify({ title: 'Untitled notes', keep_title: true, notes: '', source_type: 'notes', ...(folderId ? { folder_id: folderId } : {}) }) });
@@ -421,6 +423,7 @@ export default function NewSheet() {
 
   // The sample needs no AI: the steps play through, then it is saved as a real guide.
   function trySample() {
+    if (classState === 'loading') return; // every path waits for the class list, not just the button
     setError('');
     setMode('sample');
     setBuildTitle(SAMPLE_GUIDE.title);

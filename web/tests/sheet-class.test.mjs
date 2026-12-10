@@ -62,3 +62,12 @@ test('wiring: Create and auto-create wait for the class list; the select says Lo
   assert.match(component, /Couldn&rsquo;t load your classes/);
   assert.match(component, /loadFolders\(\)\.then\(settle, \(\) => settle\(null\)\)/);
 });
+
+test('the loading guard is inside create, newNote and trySample, so Enter and every other path waits', async () => {
+  const component = await source('components/NewSheet.js');
+  for (const name of ['async function create()', 'async function newNote()', 'function trySample()']) {
+    const at = component.indexOf(name);
+    assert.ok(at > 0, name);
+    assert.ok(component.slice(at, at + name.length + 120).includes("if (classState === 'loading') return;"), name + ' lacks the guard');
+  }
+});
