@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { classFromPath, defaultSheetClass, ownedClass, setSheetScopeClass, getSheetScopeClass } from '../lib/sheetClass.mjs';
+import { classLoadResult, classFromPath, defaultSheetClass, ownedClass, setSheetScopeClass, getSheetScopeClass } from '../lib/sheetClass.mjs';
 
 const source = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 
@@ -38,4 +38,26 @@ test('wiring: openNewSheet defaults the class, the sheet applies and validates i
   assert.match(component, /setFolderId\(event\.detail\?\.folderId/);
   assert.match(component, /ownedClass\(current, list\)/);
   assert.match(home, /setSheetScopeClass\(chipId/);
+});
+
+test('loading window: an unvalidated URL class is dropped once the list loads without it; an owned one is kept', () => {
+  const list = { folders: [{ id: 'a' }, { id: 'b' }] };
+  assert.deepEqual(classLoadResult('zzz', list), { state: 'ready', folders: list.folders, folderId: '' });
+  assert.deepEqual(classLoadResult('b', list), { state: 'ready', folders: list.folders, folderId: 'b' });
+  assert.equal(classLoadResult('', list).folderId, '');
+});
+
+test('failure path: the default is kept and the state says failed, so the server decides', () => {
+  for (const data of [null, undefined, { detail: 'nope' }, { folders: null }]) {
+    assert.deepEqual(classLoadResult('b', data), { state: 'failed', folders: [], folderId: 'b' });
+  }
+});
+
+test('wiring: Create and auto-create wait for the class list; the select says Loading and a failure note shows', async () => {
+  const component = await source('components/NewSheet.js');
+  assert.match(component, /classState === 'loading'\) return; \/\/ held until the class is checked/);
+  assert.match(component, /classState === 'loading'\}>/);
+  assert.match(component, /Loading classes/);
+  assert.match(component, /Couldn&rsquo;t load your classes/);
+  assert.match(component, /loadFolders\(\)\.then\(settle, \(\) => settle\(null\)\)/);
 });

@@ -24,3 +24,12 @@ export function ownedClass(classId, classes = []) {
 let scopeClass = '';
 export function setSheetScopeClass(classId) { scopeClass = String(classId || ''); }
 export function getSheetScopeClass() { return scopeClass; }
+
+// What the sheet does with the answer of loadFolders(), given the class it started on.
+// state: 'loading' (nothing back yet; the select is disabled and Create waits), 'ready' (the default is
+// checked against the loaded list), 'failed' (the list did not load: keep the default and let the
+// server's ownership check decide, with a small note).
+export function classLoadResult(current, data) {
+  if (!Array.isArray(data?.folders)) return { state: 'failed', folders: [], folderId: String(current || '') };
+  return { state: 'ready', folders: data.folders, folderId: ownedClass(current, data.folders) };
+}
