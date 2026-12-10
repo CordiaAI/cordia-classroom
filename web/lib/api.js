@@ -188,6 +188,8 @@ export async function responseJson(response) {
   }
   // A plan limit's details (resets_at, upgrade_tier...) stay readable as `limit`; `detail` becomes its message.
   if (data?.detail?.code === 'limit_reached') data = { ...data, limit: data.detail };
+  // A 422's list of field errors (FastAPI) stays readable as `validation`; `detail` becomes its message.
+  if (Array.isArray(data?.detail)) data = { ...data, validation: data.detail };
   if (data?.detail) data = { ...data, detail: apiErrorMessage(data.detail) };
   return addRequestReference(data, response);
 }

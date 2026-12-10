@@ -75,12 +75,33 @@ class _FakeSupabase(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
+def refresh():
+    import schemas
+    schemas.ChatRequest.model_rebuild(force=True)
+
+
+def raise_question_limit(limit: int = 20_000):
+    """Stands in for L1 (the /chat question limit raised to 20,000 characters, on its own branch): the local app gets
+    the new limit so the smoke's long-message steps can be tested before L1 is merged. Returns an undo function."""
+    import schemas
+    field = schemas.ChatRequest.model_fields["question"]
+    old = list(field.metadata)
+    field.metadata = [type(m)(limit) if type(m).__name__ == "MaxLen" else m for m in old]
+    refresh()
+
+    def undo():
+        schemas.ChatRequest.model_fields["question"].metadata = old
+        refresh()
+    return undo
+
+
 @contextmanager
 def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0, crisis_delay: float = 0.0,
                 crisis_screen_off: bool = False, crisis_slow_once: bool = False, seed_chats: int = 0,
-                db_write_stall: float = 0.0, limit_reached: bool = False):
+                db_write_stall: float = 0.0, limit_reached: bool = False, normal_reply: str = "ready."):
     """Yields the env for smoke_tutor.py. chat_delay makes the mocked model hang that long (a hung /chat)."""
     import uvicorn
+    undo_limit = raise_question_limit()  # before main is imported: the routes are built with it
     import rate_limit
     rate_limit.limiter.reset()  # many stacks in one test process share one address; the per-address limit is not under test
     import main
@@ -122,7 +143,7 @@ def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0, crisis_delay
         CALLS["model"] += 1
         tutor_status.note_step("Reading your question")
         time.sleep(DELAY["chat"])
-        return "ready."
+        return normal_reply
 
     def slow_status(*args, **kwargs):
         time.sleep(DELAY["status"])
@@ -183,6 +204,7 @@ def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0, crisis_delay
         fake.server_close()
         for p in patches:
             p.stop()
+        undo_limit()
         if had_chat_defaults is None:
             fake_supabase.DEFAULTS.pop("tutor_chats", None)
         else:

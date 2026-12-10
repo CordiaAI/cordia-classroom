@@ -30,10 +30,16 @@ class SmokeTutorTests(unittest.TestCase):
                      "d POST /tutor/status", "e POST /chat answer", "e session version advanced", "f cors on /chat"):
             self.assertIn("PASS " + step, out)
         self.assertIn("PASS g crisis reply", out)
+        self.assertIn("PASS e answer is not a crisis reply", out)
+        self.assertIn("PASS h long message answered", out)
         self.assertIn("PASS h oversized message", out)
+        # the normal turn (and its long follow-up) come first, each crisis step in its own fresh chat after them
+        self.assertLess(out.index("e POST /chat answer"), out.index("h long message answered"))
+        self.assertLess(out.index("h long message answered"), out.index("g crisis reply"))
         self.assertLess(out.index("g crisis reply"), out.index("h oversized message"))
-        self.assertLess(out.index("h oversized message"), out.index("e POST /chat answer"))
-        self.assertEqual(harness.CALLS["model"], 1, "exactly one model call per run: the crisis and long steps make none")
+        self.assertEqual(out.count("PASS e fresh chat"), 1)
+        self.assertEqual(out.count("PASS g fresh chat"), 1)
+        self.assertEqual(harness.CALLS["model"], 2, "two model calls per run (normal + 2,400-char); crisis and over-limit make none")
         self.assertIn("SMOKE TEST PASSED", out)
         self.assertRegex(out, r"request_id=[0-9a-f]{12}")
         for secret in (harness.PASSWORD, harness.FAKE_TOKEN, env["SUPABASE_ANON_KEY"]):
@@ -60,7 +66,7 @@ class SmokeTutorTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("FAIL g crisis reply", result.stdout)
         self.assertIn("exact_text=False", result.stdout)
-        self.assertGreaterEqual(calls, 2)  # the crisis message was sent to the model as well as the normal turn
+        self.assertGreaterEqual(calls, 3)  # the crisis message was sent to the model as well as the two normal turns
 
     def test_a_slow_crisis_reply_fails_step_g_on_speed(self):
         with harness.local_stack(crisis_delay=2.5) as env:
@@ -79,7 +85,7 @@ class SmokeTutorTests(unittest.TestCase):
             left = self.live_chats()
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn("PASS i cleanup chats", result.stdout)
-        self.assertIn("created=1 stale=0 deleted=1", result.stdout)
+        self.assertIn("created=2 stale=0 deleted=2", result.stdout)
         self.assertNotIn("WARN", result.stdout)
         self.assertEqual(left, [])
 
@@ -89,7 +95,7 @@ class SmokeTutorTests(unittest.TestCase):
             left = self.live_chats()
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn("WARN i cleanup chats: 2 stale chat(s)", result.stdout)
-        self.assertIn("created=1 stale=2 deleted=3", result.stdout)
+        self.assertIn("created=2 stale=2 deleted=4", result.stdout)
         self.assertEqual(left, [])
 
     def test_a_failing_run_still_deletes_its_chats(self):
@@ -171,6 +177,47 @@ class SmokeTutorTests(unittest.TestCase):
             result = run_smoke(env)
         self.assertEqual(result.returncode, 1)
         self.assertNotIn("RETRY", result.stdout)
+
+    def test_the_normal_turn_is_in_its_own_chat_before_the_crisis_step(self):
+        with harness.local_stack() as env:
+            result = run_smoke(env)
+            chats = harness.harness_db[0].rows("tutor_chats")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(len(chats), 2)  # two fresh chats (e and g), both deleted afterwards
+        self.assertTrue(all(c.get("deleted_at") for c in chats))
+
+    def test_a_normal_turn_answered_with_the_crisis_reply_fails_the_smoke(self):
+        from services import tutor_crisis
+        for reply in (tutor_crisis.CRISIS_TEXT, "Please call 988 if you are struggling.",
+                      tutor_crisis.CRISIS_TEXT.split(".")[0] + ". Are you safe right now?"):
+            with harness.local_stack(normal_reply=reply) as env:
+                result = run_smoke(env)
+                left = self.live_chats()
+            self.assertEqual(result.returncode, 1, result.stdout)
+            self.assertIn("FAIL e answer is not a crisis reply", result.stdout)
+            self.assertEqual(left, [])  # cleanup still ran
+
+    def test_a_2400_character_message_is_answered_and_only_over_the_limit_is_a_422(self):
+        with harness.local_stack() as env:
+            result = run_smoke(env)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("PASS h long message answered", result.stdout)
+        self.assertIn("PASS h oversized message", result.stdout)
+
+    def test_the_limit_in_the_script_matches_the_servers(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import smoke_tutor
+        self.assertEqual(smoke_tutor.MESSAGE_LIMIT, 20000)
+        self.assertEqual(len(smoke_tutor.OVER_LIMIT_MESSAGE), 20001)
+        self.assertEqual(len(smoke_tutor.LONG_MESSAGE), 2400)
+
+    def test_a_number_containing_988_is_not_a_crisis_reply(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import smoke_tutor
+        for answer in ("The act was passed in 1988. ready.", "Call 9885 for the lab. ready.", "Room 19880. ready."):
+            self.assertFalse(smoke_tutor.is_crisis_reply(answer), answer)
+        for answer in ("You can call or text 988 any time.", "988.", "(988)"):
+            self.assertTrue(smoke_tutor.is_crisis_reply(answer), answer)
 
     def untouched(self):
         """Nothing was sent or deleted: no session, no crisis event, and the account's chats are as they were."""

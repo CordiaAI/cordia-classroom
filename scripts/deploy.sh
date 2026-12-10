@@ -3,7 +3,7 @@
 #   1. remembers the release that is live now (fly releases --json), so there is something to go back to
 #   2. fly deploy from backend/
 #   3. waits for every machine to be started and its checks passing
-#   4. runs scripts/smoke_tutor.py (one Haiku call; needs CORDIA_SMOKE_EMAIL and CORDIA_SMOKE_PASSWORD in the environment)
+#   4. runs scripts/smoke_tutor.py (two Haiku calls; needs CORDIA_SMOKE_EMAIL and CORDIA_SMOKE_PASSWORD in the environment)
 # On any failure it prints the exact rollback command and exits non-zero. It never rolls back by itself.
 # Before deploying it checks: CORDIA_SMOKE_EMAIL, CORDIA_SMOKE_PASSWORD and CORDIA_SMOKE_USER_ID are set (the smoke test
 # needs them; it refuses to run as any account but that id), the
@@ -94,7 +94,7 @@ sys.exit(0)
 done
 [ "$healthy" = 1 ] || fail "the machines were not healthy within ${WAIT}s"
 
-echo "Running the signed-in Tutor smoke test (one Tutor turn plus small light calls)..."
+echo "Running the signed-in Tutor smoke test (two Tutor turns plus small light calls)..."
 SMOKE_OUT="$(python3 "$SMOKE" 2>&1)"; SMOKE_CODE=$?
 echo "$SMOKE_OUT"
 if [ "$SMOKE_CODE" -ne 0 ] && echo "$SMOKE_OUT" | grep -q "status=409"; then
