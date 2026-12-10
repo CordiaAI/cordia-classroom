@@ -22,7 +22,7 @@ import urllib3
 MAX_BYTES = 5 * 1024 * 1024
 MAX_REDIRECTS = 4
 TIMEOUT_SECONDS = 15
-USER_AGENT = "CordiaClassroom/1.0 (+https://classroom.cordiacode.com)"
+USER_AGENT = "CordiaClassroom/1.0 (+https://classroom.cordiaai.io)"
 PORTS = {"http": 80, "https": 443}
 
 LMS_MESSAGE = ("Cordia can't read Canvas, Blackboard, Moodle or other LMS pages from here. "

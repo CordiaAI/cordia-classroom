@@ -8,6 +8,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 
 from database import get_supabase
+from services.tutor_crisis import CRISIS_TEXT
 
 
 TUTOR_SKILLS = {
@@ -508,11 +509,17 @@ def _posted_during(claimed: list, current: list) -> list:
 def complete_tutor_turn(user_id: str, turn: dict, response: dict):
     claimed = list(turn.get("messages") or [])
     assistant_message = {"role": "ai", "text": response.get("answer") or ""}
-    if response.get("source"):
-        assistant_message["source"] = response["source"]
-    for key in ("guide", "link", "pane", "confirm", "visual", "study_plan"):
-        if response.get(key):
-            assistant_message[key] = response[key]
+    if response.get("answer") == CRISIS_TEXT:
+        # The supportive reply to a crisis message (routers/chat._crisis_turn): marked `crisis`, and saved with no source
+        # ("Based on ..."), guide, link, pane, confirm, visual or study plan, whatever the response carried (hotfix C1b).
+        # The web shows a marked message as its words only, when the chat is reopened as well.
+        assistant_message["crisis"] = True
+    else:
+        if response.get("source"):
+            assistant_message["source"] = response["source"]
+        for key in ("guide", "link", "pane", "confirm", "visual", "study_plan"):
+            if response.get(key):
+                assistant_message[key] = response[key]
     next_version = (turn.get("conversation_version") or 0) + 1
     action_result = {
         "status": "completed",

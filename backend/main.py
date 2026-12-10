@@ -11,11 +11,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 import anthropic
 from openai import APIError, RateLimitError
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
+from body_limit import BodySizeLimit
 from rate_limit import limiter
 from routers import (
     auth, billing, calendar, chat, chats, feedback, folders, guides, learning, materials,
@@ -82,11 +84,12 @@ async def validation_error(request: Request, exc: RequestValidationError):
     # Hotfix C1: a Tutor message that is only too long is still screened for a crisis (services.tutor_crisis), so it
     # gets the supportive reply instead of a 422. Every other validation error falls through to the 422 below.
     if request.method == "POST" and request.url.path == "/chat":
-        reply = chat.crisis_reply_to_oversized(request, exc)
+        # In a worker thread: the screen, the sign-in check and the event write must never run on the event loop.
+        reply = await run_in_threadpool(chat.crisis_reply_to_oversized, request, exc)
         if reply is not None:
             return reply
     elif request.method == "POST" and request.url.path == "/tutor/status":
-        lines = tutor.status_for_oversized(request, exc)
+        lines = await run_in_threadpool(tutor.status_for_oversized, request, exc)
         if lines is not None:
             return JSONResponse(content=lines)
     # Never echo submitted values back: a Canvas token could be among them.
@@ -98,7 +101,6 @@ ALLOWED_ORIGINS = [
     "http://localhost:3000",
     "http://127.0.0.1:3000",
     "https://classroom.cordiaai.io",
-    "https://classroom.cordiacode.com",
 ]
 if os.getenv("FRONTEND_URL"):
     ALLOWED_ORIGINS.append(os.getenv("FRONTEND_URL"))
@@ -110,27 +112,16 @@ EXTENSION_IDS = ["eddmfjcnfjfbaknmeccjbjdgpeipjbaf"] + [
 ]
 ALLOWED_ORIGIN_REGEX = (
     r"chrome-extension://(" + "|".join(EXTENSION_IDS) + r")"
-    r"|https://cordia-classroom(-[a-z0-9-]+-(itzjlaughs-projects|cordia-ai))?\.vercel\.app"
+    r"|https://cordia-classroom-([a-z0-9-]+-)?(itzjlaughs-projects|cordia-ai)\.vercel\.app"
 )
 
 # Guide text compresses several-fold; small responses are left alone.
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 
-# Refuse oversized bodies before they are read into memory (1 GB machine). Uploads are
-# capped at 50 MB by read_upload; other requests carry text, never more than a few MB.
-MAX_UPLOAD_BODY = 60 * 1024 * 1024
-MAX_JSON_BODY = 8 * 1024 * 1024
-
-
-@app.middleware("http")
-async def limit_body_size(request: Request, call_next):
-    length = request.headers.get("content-length")
-    if length and length.isdigit():
-        multipart = request.headers.get("content-type", "").startswith("multipart/")
-        if int(length) > (MAX_UPLOAD_BODY if multipart else MAX_JSON_BODY):
-            return JSONResponse(status_code=413, content={"detail": "That upload is too large."})
-    return await call_next(request)
+# Refuse oversized bodies, declared or streamed (chunked), before they fill memory (1 GB machine).
+# Inside the security-headers layer, so the 413 still gets the request id and headers.
+app.add_middleware(BodySizeLimit)
 
 
 # Shared response metadata and security headers
