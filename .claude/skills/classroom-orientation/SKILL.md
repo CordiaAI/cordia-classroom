@@ -37,6 +37,10 @@ description: Use at the start of any CordiaClassroom (AutoStudyai repo) coding s
 - `backend/body_limit.py` caps request bodies on bytes received (chunked uploads included): 60 MB multipart, 8 MB otherwise.
 - Dependabot opens grouped weekly update PRs (pip, both npm trees, actions).
 
+## Client read cache (2026-12-09)
+- `web/lib/apiCache.mjs`: GETs from `apiFetch` to read-mostly paths (`CACHED` regex: guides, folders, classes, classrooms, me, stats, notes, calendar, connectors…) are reused for 60 s and de-duplicated while in flight. Polls/live data (jobs, Tutor, billing, Canvas, notifications) are never cached.
+- Any successful non-GET `apiFetch` clears the whole cache (except `/stats/log-session`); sign-in/out and a finished guide job clear it too. Pass `cache: 'no-store'` to force a server read. A new live endpoint under a cached prefix needs `cache: 'no-store'` or a regex change.
+
 ## Verify before every push (mirrors `.github/workflows/release-checks.yml`, which runs on PRs)
 ```sh
 python3 -m venv .venv && . .venv/bin/activate   # system pip can't overwrite debian PyJWT
