@@ -15,7 +15,7 @@ import os
 from datetime import date
 from typing import Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 logger = logging.getLogger(__name__)
 
@@ -37,16 +37,22 @@ class Acquisition(BaseModel):
     utm_source: Optional[str] = Field(default=None, max_length=100)
     utm_medium: Optional[str] = Field(default=None, max_length=100)
     utm_campaign: Optional[str] = Field(default=None, max_length=100)
-    ref: Optional[str] = Field(default=None, max_length=100)
+    # A ?ref= code: a short slug (lowercased), never free text such as an email.
+    ref: Optional[str] = Field(default=None, max_length=64, pattern=r"^[a-z0-9_-]{1,64}$")
     # Cordia's own ?from= value (use-case pages link to /signup?from=<slug>).
     from_: Optional[str] = Field(default=None, alias="from", max_length=64, pattern=r"^[a-z0-9-]+$")
     ai_engine: Optional[Literal[AI_ENGINES]] = None
     first_seen: Optional[date] = None
 
+    @field_validator("ref", mode="before")
+    @classmethod
+    def _lowercase_ref(cls, value):
+        return value.lower() if isinstance(value, str) else value
+
     def stored(self) -> Optional[dict]:
         """The JSON to keep: set fields only, campaign tags without control characters; None if empty."""
         data = self.model_dump(by_alias=True, exclude_none=True, mode="json")
-        for key in ("utm_source", "utm_medium", "utm_campaign", "ref"):
+        for key in ("utm_source", "utm_medium", "utm_campaign"):
             if key in data:
                 data[key] = "".join(ch for ch in data[key] if ch.isprintable()) or None
         data = {key: value for key, value in data.items() if value}

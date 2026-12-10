@@ -50,6 +50,8 @@ export function firstTouchFrom({ href, referrer = '', now = Date.now() }) {
   const query = page.searchParams;
   const utmSource = clip(query.get('utm_source'), 100);
   const fromValue = clip(query.get('from'), 64);
+  // A ?ref= code is a short slug (campus-ambassador, rep_12), never free text such as an email.
+  const refValue = (query.get('ref') || '').trim().toLowerCase();
   return {
     at: now,
     landing_path: page.pathname.slice(0, 200),
@@ -57,7 +59,7 @@ export function firstTouchFrom({ href, referrer = '', now = Date.now() }) {
     utm_source: utmSource,
     utm_medium: clip(query.get('utm_medium'), 100),
     utm_campaign: clip(query.get('utm_campaign'), 100),
-    ref: clip(query.get('ref'), 100),
+    ref: /^[a-z0-9_-]{1,64}$/.test(refValue) ? refValue : null,
     from: fromValue && /^[a-z0-9-]+$/.test(fromValue) ? fromValue : null,
     ai_engine: aiEngine({ referrerHost: referrerHost || '', referrerPath, utmSource: utmSource || '' }),
   };

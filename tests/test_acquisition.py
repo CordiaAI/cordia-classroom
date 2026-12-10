@@ -41,6 +41,9 @@ class ParseTests(unittest.TestCase):
         self.assertIsNone(acquisition.parse({"ai_engine": "someone-else"}))
         self.assertIsNone(acquisition.parse({"from": "Not A Slug!"}))
         self.assertIsNone(acquisition.parse({"referrer_host": "Bad Host"}))
+        self.assertIsNone(acquisition.parse({"ref": "someone@example.com"}), "a ref code is a slug, never an email")
+        self.assertIsNone(acquisition.parse({"ref": "a" * 65}))
+        self.assertEqual(acquisition.parse({"ref": " Rep_12 "}).stored(), {"ref": "rep_12"})
         self.assertIsNone(acquisition.parse("not an object"))
         self.assertEqual(acquisition.parse({"utm_campaign": "fall\x00\x07sale"}).stored(), {"utm_campaign": "fallsale"})
 
