@@ -5,6 +5,7 @@ import { Check, Inbox, Keyboard, Megaphone, Play, Puzzle, X } from 'lucide-react
 import { EXTENSION_STORE_URL } from '../lib/extension';
 import { setWalkthrough } from '../lib/walkthrough';
 import LearnCordia from './LearnCordia';
+import { homeRoute } from '../lib/useNewShell';
 
 export default function HelpSheet({ onClose, onFeedback, onShortcuts, canReviewFeedback }) {
   const router = useRouter();
@@ -19,7 +20,9 @@ export default function HelpSheet({ onClose, onFeedback, onShortcuts, canReviewF
 
   async function replayDayOne() {
     onClose();
-    if (router.pathname !== '/dashboard') await router.push('/dashboard');
+    // Day one starts where students land: the chat home with the new shell, the Dashboard without.
+    const start = homeRoute();
+    if (router.pathname !== start) await router.push(start);
     setWalkthrough({ id: 'day1', step: 0, sub: 0, status: 'active' });
   }
 
@@ -53,7 +56,7 @@ export default function HelpSheet({ onClose, onFeedback, onShortcuts, canReviewF
         .help-sheet :global(.learn) { box-shadow: none; }
         .help-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
         .help-installed { cursor: default; }
-        .help-links { display: flex; flex-wrap: wrap; gap: 20px; margin-top: 24px; font:600 13px/1 var(--font-sans); }
+        .help-links { display: flex; flex-wrap: wrap; gap: 20px; margin-top: 24px; font:600 0.8125rem/1 var(--font-sans); }
       `}</style>
     </div>
     </BodyPortal>

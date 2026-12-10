@@ -30,7 +30,8 @@ for (const token of ['--canvas: #EDF2F4', '--ink: #171B18', '--muted: rgba(23, 2
   assert.ok(tokens.includes(token), `missing design token ${token}`);
 }
 assert.match(system, /prefers-reduced-motion/);
-assert.match(tokens, /--lg-filter: blur\(26px\) saturate\(170%\) brightness\(1\.03\)/);
+// Glass v2 (docs/redesign/DESIGN-SPEC.md 2.2): the 36px frost.
+assert.match(tokens, /--glass-blur: blur\(36px\) saturate\(140%\);/);
 // The sidebar: four places, then classes and the Assistant, each
 // a real route; the phone tab bar keeps Dashboard, Library, New, Calendar, Assistant. The Tutor is a bubble.
 const nav = sidebar.split('const navItems = [')[1].split('];')[0];
@@ -38,7 +39,8 @@ assert.deepEqual([...nav.matchAll(/label: '([^']+)', href: '([^']+)'/g)].map(mat
 assert.match(sidebar, /const assistantItem = \{ key: 'assistant', label: 'Assistant', href: '\/assistant'/);
 const tabs = sidebar.split('const tabItems = [')[1].split('];')[0];
 assert.deepEqual([...tabs.matchAll(/label: '([^']+)', href: '([^']+)'/g)].map(match => `${match[1]} ${match[2]}`), ['Dashboard /dashboard', 'Library /library', 'Calendar /calendar', 'Assistant /assistant']);
-for (const label of ['Progress', 'Settings', 'Appearance', 'Plan', 'Help', 'Send feedback', 'Sign out']) {
+// Appearance became Make it yours (T10): the sheet holds light and dark with the rest of the look.
+for (const label of ['Progress', 'Settings', 'Make it yours', 'Plan', 'Help', 'Send feedback', 'Sign out']) {
   assert.ok(sidebar.includes(`label: '${label}'`), `missing account menu item ${label}`);
 }
 assert.match(dashboard, /notes: '\/smartnotes'/);

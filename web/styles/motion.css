@@ -1,13 +1,6 @@
 /* Motion shared across the app. Every effect here stops for people who ask their device for
    less motion (the block at the end), and none of it changes layout. */
 
-/* Backdrop drift: lib/ambientMotion.js sets --bg-x / --bg-y from the mouse or phone tilt. */
-body::before {
-  transform: translate3d(var(--bg-x, 0px), var(--bg-y, 0px), 0) scale(1.04);
-  transition: transform 900ms cubic-bezier(.2, .8, .2, 1);
-  will-change: transform;
-}
-
 /* Quiz answers: a right answer pops and sends out a green ring; a wrong one shakes (globals.css)
    and the right one then pulses in. */
 @keyframes c-ring-out {
@@ -20,13 +13,13 @@ body::before {
   100% { transform: scale(1.025); }
 }
 .quiz-option.quiz-option.quiz-option.quiz-option.correct-shine {
-  animation: c-pop 360ms cubic-bezier(.2, .8, .2, 1) forwards, c-ring-out 700ms ease-out;
+  animation: c-pop 360ms cubic-bezier(.2, .8, .2, 1) forwards, c-ring-out 700ms var(--ease);
 }
-.quiz-option.quiz-option.quiz-option.quiz-option.correct-glow { animation: c-reveal 500ms 350ms both, quiz-glow-pulse 1.6s 850ms ease-in-out infinite; }
+.quiz-option.quiz-option.quiz-option.quiz-option.correct-glow { animation: c-reveal 500ms 350ms both, quiz-glow-pulse 1.6s 850ms ease-in-out 2; }
 @keyframes c-reveal { from { transform: scale(0.97); opacity: 0.6; } to { transform: none; opacity: 1; } }
-.quiz-option.correct { animation: c-pop 360ms cubic-bezier(.2, .8, .2, 1), c-ring-out 700ms ease-out; }
+.quiz-option.correct { animation: c-pop 360ms cubic-bezier(.2, .8, .2, 1), c-ring-out 700ms var(--ease); }
 .quiz-option.wrong { animation: quiz-shake 0.5s cubic-bezier(.36, .07, .19, .97); }
-.retain-fill-input.right { animation: c-ring-out 700ms ease-out; }
+.retain-fill-input.right { animation: c-ring-out 700ms var(--ease); }
 .retain-fill-input.wrong { animation: quiz-shake 0.5s cubic-bezier(.36, .07, .19, .97); }
 .retain-feedback { animation: c-slide-in 280ms cubic-bezier(.2, .8, .2, 1); }
 @keyframes c-slide-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
@@ -61,7 +54,6 @@ body::before {
 @keyframes c-flicker-blaze { 0%, 100% { transform: scale(1.32) rotate(0); } 30% { transform: scale(1.4, 1.26) rotate(-4deg); } 60% { transform: scale(1.28, 1.4) rotate(3deg); } }
 
 @media (prefers-reduced-motion: reduce) {
-  body::before { transform: none; transition: none; }
   .quiz-option.quiz-option.quiz-option.quiz-option.correct-shine,
   .quiz-option.quiz-option.quiz-option.quiz-option.correct-glow,
   .quiz-option.correct, .quiz-option.wrong, .retain-fill-input.right, .retain-fill-input.wrong, .retain-feedback,

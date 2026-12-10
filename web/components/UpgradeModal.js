@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
 import { apiErrorMessage, apiFetch, getToken, LIMIT_EVENT, UPGRADE_EVENT } from '../lib/api';
+import useDialogFocus from '../lib/useDialogFocus';
 import { FEATURE_COPY, FREE_SUMMARY, TIERS, isPaid, resetLabel, tierName } from '../lib/plans';
 
 // One upgrade window for the whole app. It opens when:
@@ -27,6 +28,7 @@ export default function UpgradeModal() {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
+  const dialogRef = useRef(null);
 
   const loadStatus = useCallback(async () => {
     const data = await apiFetch('/billing/status');
@@ -93,6 +95,7 @@ export default function UpgradeModal() {
     if (mode === 'trial_ended') apiFetch('/billing/trial-prompt-seen', { method: 'POST' });
     setOpen(false);
   }
+  useDialogFocus(dialogRef, close, open);
 
   async function checkout() {
     setBusy('checkout');
@@ -178,9 +181,9 @@ export default function UpgradeModal() {
       )}
       {open && (
         <div className="upgrade-overlay" onClick={close}>
-          <div className="upgrade-dialog" role="dialog" aria-modal="true" aria-labelledby="upgrade-title" onClick={e => e.stopPropagation()}>
+          <div ref={dialogRef} tabIndex={-1} className="upgrade-dialog" role="dialog" aria-modal="true" aria-labelledby="upgrade-title" onClick={e => e.stopPropagation()}>
             <button className="upgrade-close" aria-label="Close" onClick={close}>×</button>
-            <h3 id="upgrade-title">{title}</h3>
+            <h3 id="upgrade-title" tabIndex={-1} data-dialog-start>{title}</h3>
             <p className="upgrade-body">{body}</p>
             {copy?.pro && !atTop && <p className="upgrade-highlight">{copy.pro}.</p>}
 
@@ -191,7 +194,7 @@ export default function UpgradeModal() {
                 </ul>
                 {error && <div className="upgrade-error">{error}</div>}
                 <div className="upgrade-actions">
-                  <button className="btn-upgrade" onClick={switchTier} disabled={Boolean(busy)}>
+                  <button className="btn-upgrade" data-agent-wait="wait.plan.switch" onClick={switchTier} disabled={Boolean(busy)}>
                     {busy === 'switch' ? 'Switching...' : `Switch to Academic Weapon · ${TIERS.weapon.price}/${TIERS.weapon.per}`}
                   </button>
                   <button className="upgrade-later" onClick={close}>Not now</button>
@@ -209,6 +212,7 @@ export default function UpgradeModal() {
                       role="radio"
                       aria-checked={tier === key}
                       className={tier === key ? 'active' : ''}
+                      data-agent-wait={'wait.upgrade.tier:' + key}
                       onClick={() => setTier(key)}
                     >
                       <strong>{option.name}</strong>
@@ -229,11 +233,11 @@ export default function UpgradeModal() {
                 )}
                 <div className="upgrade-actions">
                   {canTrial && (
-                    <button className="btn-upgrade" onClick={startTrial} disabled={Boolean(busy)}>
+                    <button className="btn-upgrade" data-agent-wait="wait.trial" onClick={startTrial} disabled={Boolean(busy)}>
                       {busy === 'trial' ? 'Starting...' : 'Start my free 7-day trial'}
                     </button>
                   )}
-                  <button className={canTrial ? 'btn-outline' : 'btn-upgrade'} onClick={checkout} disabled={Boolean(busy)}>
+                  <button className={canTrial ? 'btn-outline' : 'btn-upgrade'} data-agent-wait="wait.upgrade" onClick={checkout} disabled={Boolean(busy)}>
                     {busy === 'checkout' ? 'Opening secure checkout...' : `${canTrial ? 'Or subscribe now' : `Get ${chosen.name}`} · ${chosen.price}/${chosen.per}`}
                   </button>
                   <button className="upgrade-later" onClick={close}>Not now</button>
@@ -254,8 +258,8 @@ export default function UpgradeModal() {
       <style jsx>{`
         .upgrade-overlay { position: fixed; inset: 0; background: var(--scrim); display: flex; align-items: center; justify-content: center; z-index: 2000; padding: 16px; }
         .upgrade-dialog { position: relative; width: 100%; max-width: 440px; max-height: 92vh; overflow-y: auto; background: var(--lg-panel); -webkit-backdrop-filter: var(--lg-filter); backdrop-filter: var(--lg-filter); border: 1px solid var(--lg-edge); color: var(--ink); border-radius:20px; padding: 28px 24px 20px; box-shadow: var(--lg-highlight), var(--lg-shadow); }
-        .upgrade-close { position: absolute; top: 10px; right: 14px; border: none; background: none; font-size:28px; line-height:1; cursor: pointer; color: var(--ink); }
-        h3 { margin: 0 0 8px; font-size:20px; color: var(--ink); }
+        .upgrade-close { position: absolute; top: 10px; right: 14px; border: none; background: none; font-size:1.75rem; line-height:1; cursor: pointer; color: var(--ink); }
+        h3 { margin: 0 0 8px; font-size:1.25rem; color: var(--ink); }
         .upgrade-body { margin: 0 0 10px; color: var(--ink); }
         .upgrade-highlight { margin: 0 0 12px; font-weight:600; }
         .upgrade-benefits { margin: 0 0 16px; padding-left: 18px; }
@@ -263,15 +267,15 @@ export default function UpgradeModal() {
         .upgrade-tiers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
         .upgrade-tiers button { border: 1.5px solid var(--line); background: transparent; border-radius:12px; padding: 10px; cursor: pointer; color: inherit; text-align: left; }
         .upgrade-tiers button.active { border-color: var(--olive-ink); box-shadow: 0 0 0 2px color-mix(in srgb, var(--olive-ink) 25%, transparent); }
-        .upgrade-tiers span { display: block; font-size: 13px; color: var(--olive-ink); margin-top: 2px; }
+        .upgrade-tiers span { display: block; font-size: 0.8125rem; color: var(--olive-ink); margin-top: 2px; }
         .upgrade-pitch { margin: 0 0 8px; color: var(--muted); }
         .upgrade-actions { display: flex; flex-direction: column; gap: 8px; }
         .upgrade-actions .btn-upgrade { width: 100%; padding: 12px; border: none; border-radius:12px; background: var(--olive); color: var(--on-olive); font-weight:600; cursor: pointer; }
         .upgrade-actions .btn-outline { width: 100%; padding: 11px; }
         .upgrade-later { border: 1px solid var(--line); border-radius:12px; background: transparent; color: var(--ink); font-weight:600; cursor: pointer; padding: 6px; }
         .upgrade-error { color: var(--error); margin-bottom: 10px; }
-        .upgrade-fineprint { margin: 10px 0 0; font-size: 13px; color: var(--muted); text-align: center; }
-        .upgrade-free { margin-top: 12px; font-size:15px; }
+        .upgrade-fineprint { margin: 10px 0 0; font-size: 0.8125rem; color: var(--muted); text-align: center; }
+        .upgrade-free { margin-top: 12px; font-size:0.9375rem; }
         .upgrade-toast { z-index: 2100; cursor: pointer; }
       `}</style>
     </>

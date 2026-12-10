@@ -6,6 +6,7 @@ import UsernameField from './UsernameField';
 import { getToken } from '../lib/api';
 import { currentWalkthrough } from '../lib/walkthrough';
 import { claimUsername, loadMyProfile } from '../lib/profiles';
+import useDialogFocus, { useWhenNoDialog } from '../lib/useDialogFocus';
 
 const ASKED = 'cordiaUsernameAsked';
 // Study screens and the first-run walkthrough come first; the question waits for a calm page.
@@ -35,14 +36,13 @@ export default function UsernameClaim() {
     });
   }, [router.pathname]);
 
-  useEffect(() => {
-    if (!me) return undefined;
-    const onKey = event => { if (event.key === 'Escape') setMe(null); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [me]);
+  // It waits while another dialog is open (Make it yours, Send feedback, the shortcuts sheet...) and shows as soon as
+  // the last one closes; then it is on the dialog stack itself: focus moves in, Tab stays inside, Escape is Not now.
+  const formRef = useRef(null);
+  const showing = useWhenNoDialog(Boolean(me));
+  useDialogFocus(formRef, () => setMe(null), showing);
 
-  if (!me) return null;
+  if (!me || !showing) return null;
 
   async function save(event) {
     event.preventDefault();
@@ -58,7 +58,7 @@ export default function UsernameClaim() {
   return (
     <BodyPortal>
       <div className="c-scrim">
-        <form className="c-sheet claim" onSubmit={save} role="dialog" aria-modal="true" aria-labelledby="claim-title">
+        <form ref={formRef} className="c-sheet claim" onSubmit={save} role="dialog" aria-modal="true" aria-labelledby="claim-title">
           <h1 id="claim-title" className="c-title">Pick a username</h1>
           <p className="claim-lead">It's how classmates find you, and your profile link: <span className="claim-link">/u/{status.name || 'username'}</span></p>
           <label className="c-section-title" htmlFor="claim-username">Username</label>

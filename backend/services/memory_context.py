@@ -11,6 +11,8 @@ from __future__ import annotations
 import logging
 import re
 
+from services.text_processing import without_import_lines
+
 logger = logging.getLogger(__name__)
 
 MAX_LINKS = 3
@@ -36,10 +38,17 @@ def key_terms(question: str, answer: str, limit: int = 6) -> list:
     return sorted(terms, key=len, reverse=True)[:limit]
 
 
+_SEARCHED = 20000  # the part of a saved text that is read for a sentence
+_MARKUP_ROOM = 4 * _SEARCHED  # read before markup is removed, so tags and image markers do not eat into _SEARCHED
+# Neither alternative can run past another "<" or "[": a run of "<" or "[IMG:" is one short failed
+# attempt per character. (<[^>]+> and \[IMG:[^\]]*\] rescan the rest of the text from each one.)
+_MARKUP = re.compile(r"<[^<>]+>|\[IMG:[^\]\[]*\]")
+
+
 def _snippet(text: str, terms: list) -> tuple:
     """(hits, the sentence that shares the most key words), from plain text."""
     best, best_hits = "", 0
-    for sentence in re.split(r"(?<=[.!?])\s+|\n+", re.sub(r"<[^>]+>|\[IMG:[^\]]*\]", " ", text or "")[:20000]):
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", _MARKUP.sub(" ", (text or "")[:_MARKUP_ROOM])[:_SEARCHED]):
         low = sentence.lower()
         hits = sum(1 for term in terms if term in low)
         if hits > best_hits:
@@ -86,10 +95,10 @@ def related_material(db, user_id: str, guide_id: str, question: str, answer: str
         return []
     found = []
     try:
-        guides = _search(db, "study_guides", "id, title, notes, study_guide", user_id, terms, exclude=guide_id)
+        guides = _search(db, "study_guides", "id, title, notes, study_guide, external_source_id, created_at", user_id, terms, exclude=guide_id)
         known = _known_well(db, user_id, [g["id"] for g in guides])
         for guide in guides:
-            hits, text = _snippet(guide.get("notes") or guide.get("study_guide") or "", terms)
+            hits, text = _snippet(without_import_lines(guide.get("notes") or "", guide) or guide.get("study_guide") or "", terms)
             if hits:
                 # A guide the student already knows well is the better anchor: one bonus hit.
                 found.append({"kind": "guide", "id": guide["id"], "title": guide.get("title") or "Study guide",
@@ -105,13 +114,26 @@ def related_material(db, user_id: str, guide_id: str, question: str, answer: str
     except Exception:
         logger.warning("Memory context: lectures unavailable", exc_info=True)
     try:
-        chats = (db.table("tutor_chats").select("id, title, messages").eq("user_id", user_id)
-                 .order("updated_at", desc=True).limit(20).execute().data or [])
+        def saved(columns, live_only):
+            query = db.table("tutor_chats").select(columns).eq("user_id", user_id)
+            if live_only:
+                query = query.is_("deleted_at", "null")  # before the 20 newest are taken: deleted chats must not crowd out live ones
+            return query.order("updated_at", desc=True).limit(20).execute().data or []
+        try:
+            chats = saved("id, title, messages", True)
+        except Exception as error:
+            from services.tutor_sessions import is_missing_saved_chats_schema  # here: no LMS or class code
+            if not is_missing_saved_chats_schema(error):
+                raise  # logged below; the trick goes without Tutor chats this time
+            chats = saved("id, title, messages", False)  # before migration 20261130120000 there is no deleted_at
         for chat in chats:
-            said = " ".join(str(m.get("text") or m.get("content") or "") for m in (chat.get("messages") or []) if isinstance(m, dict))
+            messages = [m for m in (chat.get("messages") or []) if isinstance(m, dict)]
+            said = " ".join(str(m.get("text") or m.get("content") or "") for m in messages)
             hits, text = _snippet(said, terms)
             if hits >= 2:  # a passing word in a long chat is not a link
-                found.append({"kind": "tutor", "id": chat["id"], "title": chat.get("title") or "Tutor chat",
+                # Chats saved since T5 keep no title until the student names one: the first question is it.
+                first = next((str(m.get("text") or "") for m in messages if m.get("role") == "user" and m.get("text")), "")
+                found.append({"kind": "tutor", "id": chat["id"], "title": chat.get("title") or " ".join(first.split())[:80] or "Tutor chat",
                               "snippet": text, "_score": hits})
     except Exception:
         logger.warning("Memory context: Tutor chats unavailable", exc_info=True)

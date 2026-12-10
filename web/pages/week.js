@@ -7,6 +7,7 @@ import AssignmentSheet from '../components/AssignmentSheet';
 import { acceptWeek, getAnnouncements, getWeek, minutesLabel, scheduleNotice } from '../lib/studyPlans';
 import { deadlineCourse, deadlineTitle } from '../lib/formatters';
 import { walkthroughEvent } from '../lib/walkthrough';
+import { useToolPane } from '../lib/toolPaneContext';
 
 function dueLabel(value) {
   const date = new Date(value || '');
@@ -15,8 +16,11 @@ function dueLabel(value) {
 
 // The weekly review: what's due in the next 7 days and how much of it has study time, grades,
 // last week's planned vs. done, and the announcements digest. "Plan my week" schedules the picks.
+// Also the Plan my week tool in the chat's tool pane (lib/toolPaneContext.js), where the pane's header
+// names it and its close is the way back.
 export default function WeekPage() {
   const { ready } = useRequireAuth();
+  const pane = useToolPane();
   const [week, setWeek] = useState(null);
   const [news, setNews] = useState(null);
   const [picked, setPicked] = useState({});
@@ -54,10 +58,14 @@ export default function WeekPage() {
   return (
     <LoadGate ready={Boolean(week)}>
       <div className="c-page week">
-        <Link href="/dashboard" className="c-btn c-btn--quiet c-btn--sm week-back"><ChevronLeft size={18} strokeWidth={1.75} aria-hidden="true" />Dashboard</Link>
-        <header className="c-page-head">
-          <h1 className="c-title">Your week</h1>
-        </header>
+        {!pane && (
+          <>
+            <Link href="/dashboard" className="c-btn c-btn--quiet c-btn--sm week-back" data-agent-target="week.back"><ChevronLeft size={18} strokeWidth={1.75} aria-hidden="true" />Dashboard</Link>
+            <header className="c-page-head">
+              <h1 className="c-title">Your week</h1>
+            </header>
+          </>
+        )}
 
         <section className="c-section" aria-labelledby="week-due">
           <h2 id="week-due" className="c-section-title">Due in the next 7 days</h2>
@@ -66,25 +74,25 @@ export default function WeekPage() {
             <div className="c-card c-list">
               {week.due.map(item => (
                 <div key={item.id} className="c-list-row week-row">
-                  <input type="checkbox" className="week-pick" checked={Boolean(picked[item.id])} aria-label={`Plan ${item.title}`}
+                  <input type="checkbox" className="week-pick" checked={Boolean(picked[item.id])} aria-label={`Plan ${item.title}`} data-agent-target={`week.pick:${item.id}`}
                     onChange={event => setPicked(current => ({ ...current, [item.id]: event.target.checked }))} />
                   <span className="c-grow">
                     <span className="week-title">{deadlineTitle(item)}</span>
                     <span className="c-meta">{[deadlineCourse(item), dueLabel(item.due_at), item.effort_minutes && `about ${minutesLabel(item.effort_minutes)}`,
                       item.scheduled_minutes ? `${minutesLabel(item.scheduled_minutes)} scheduled` : 'no study time yet'].filter(Boolean).join(' · ')}</span>
                   </span>
-                  <button type="button" className="c-icon-btn" aria-label={`Steps for ${item.title}`} onClick={() => setPlanning(item)}><ListChecks size={18} strokeWidth={1.75} aria-hidden="true" /></button>
+                  <button type="button" className="c-icon-btn" aria-label={`Steps for ${item.title}`} onClick={() => setPlanning(item)} data-agent-target={`week.steps:${item.id}`}><ListChecks size={18} strokeWidth={1.75} aria-hidden="true" /></button>
                 </div>
               ))}
             </div>
           ) : <p className="c-meta">Nothing due in the next 7 days.</p>}
           {week?.due?.length > 0 && (
             <div className="week-actions">
-              <button type="button" className="c-btn c-btn--primary" onClick={plan} disabled={busy || !Object.values(picked).some(Boolean)}>{busy ? 'Planning…' : 'Plan my week'}</button>
+              <button type="button" className="c-btn c-btn--primary" onClick={plan} data-agent-target="week.plan" disabled={busy || !Object.values(picked).some(Boolean)}>{busy ? 'Planning…' : 'Plan my week'}</button>
               <span className="c-meta">Breaks each pick into steps and fits study time into your free time.</span>
             </div>
           )}
-          {notice && <p className="cn-notice" role="status">{notice} <Link href="/calendar">Open calendar</Link></p>}
+          {notice && <p className="cn-notice" role="status">{notice} <Link href="/calendar" data-agent-target="week.calendar">Open calendar</Link></p>}
           {error && <p className="cn-error" role="alert">{error}</p>}
         </section>
 
@@ -131,13 +139,13 @@ export default function WeekPage() {
           .week-hint { margin: -4px 0 0; }
           .week-row, .week-news { gap: 14px; }
           .week-row .c-grow, .week-news .c-grow { display: grid; gap: 2px; min-width: 0; }
-          .week-title { font: 600 15px/1.4 var(--font-sans); color: var(--ink); }
+          .week-title { font: 600 0.9375rem/1.4 var(--font-sans); color: var(--ink); }
           .week-pick { width: 20px; height: 20px; accent-color: var(--olive); flex: none; }
           .week-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 12px; }
           .week-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
           .week-stat { display: grid; gap: 2px; padding: 14px 18px; min-width: 0; }
-          .week-stat strong { font: 600 20px/1.2 var(--font-sans); font-variant-numeric: tabular-nums; }
-          .week-flag { margin-left: 8px; padding: 2px 8px; border-radius: 999px; background: var(--olive-tint); color: var(--olive-ink); font: 600 12px/1.4 var(--font-sans); }
+          .week-stat strong { font: 600 1.25rem/1.2 var(--font-sans); font-variant-numeric: tabular-nums; }
+          .week-flag { margin-left: 8px; padding: 2px 8px; border-radius: 999px; background: var(--olive-tint); color: var(--olive-ink); font: 600 0.75rem/1.4 var(--font-sans); }
         `}</style>
       </div>
     </LoadGate>

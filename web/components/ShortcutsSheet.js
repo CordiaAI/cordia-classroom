@@ -1,6 +1,8 @@
-import { useEffect } from 'react';
+import { useRef } from 'react';
 import { X } from 'lucide-react';
 import BodyPortal from './BodyPortal';
+import { isTopDialog } from '../lib/dialogFocus.mjs';
+import useDialogFocus from '../lib/useDialogFocus';
 
 const GROUPS = [
   { title: 'Anywhere', keys: [['⌘K / Ctrl K', 'Search'], ['?', 'This list'], ['Esc', 'Close a panel or window']] },
@@ -12,19 +14,18 @@ const GROUPS = [
 
 // Every keyboard shortcut in one place. Opened with "?" or from Help.
 export default function ShortcutsSheet({ onClose }) {
-  useEffect(() => {
-    const onKey = event => { if (event.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  // On the dialog stack (lib/useDialogFocus): focus moves to the title on open (an autoFocus would be taken for the
+  // opener, so focus could not go back to it), and Escape, Tab and outside clicks act only while it is the topmost dialog.
+  const dialogRef = useRef(null);
+  useDialogFocus(dialogRef, onClose);
 
   return (
     <BodyPortal>
-      <div className="c-scrim" onClick={onClose}>
-        <section className="c-sheet keys-sheet" role="dialog" aria-modal="true" aria-labelledby="keys-title" onClick={event => event.stopPropagation()}>
+      <div className="c-scrim" onClick={() => { if (isTopDialog(dialogRef.current)) onClose(); }}>
+        <section ref={dialogRef} tabIndex={-1} className="c-sheet keys-sheet" role="dialog" aria-modal="true" aria-labelledby="keys-title" onClick={event => event.stopPropagation()}>
           <header className="c-sheet-head">
-            <h2 id="keys-title" className="c-title">Keyboard shortcuts</h2>
-            <button type="button" className="c-icon-btn" onClick={onClose} aria-label="Close" autoFocus><X size={20} strokeWidth={1.75} aria-hidden="true" /></button>
+            <h2 id="keys-title" className="c-title" tabIndex={-1} data-dialog-start>Keyboard shortcuts</h2>
+            <button type="button" className="c-icon-btn" onClick={onClose} aria-label="Close"><X size={20} strokeWidth={1.75} aria-hidden="true" /></button>
           </header>
           {GROUPS.map(group => (
             <section key={group.title} className="keys-group" aria-label={group.title}>
@@ -43,7 +44,7 @@ export default function ShortcutsSheet({ onClose }) {
         dl div { display: flex; align-items: center; gap: 12px; }
         dt { flex: 0 0 150px; }
         dd { margin: 0; }
-        kbd { font: 600 13px/1 var(--font-sans); background: var(--olive-tint); border-radius: var(--r-pill); padding: 5px 8px; }
+        kbd { font: 600 0.8125rem/1 var(--font-sans); background: var(--olive-tint); border-radius: var(--r-pill); padding: 5px 8px; }
       `}</style>
     </BodyPortal>
   );

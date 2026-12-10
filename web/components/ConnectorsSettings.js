@@ -4,7 +4,7 @@ import { ChevronRight, Copy, Mail, Search, Wallet, X } from 'lucide-react';
 import BodyPortal from './BodyPortal';
 import ConfirmDialog from './ConfirmDialog';
 import { SectionLoader } from './CordiaLoader';
-import { apiFetch } from '../lib/api';
+import { AI_TIMEOUT_MS, apiErrorMessage, apiFetch } from '../lib/api';
 import { canvasStatus, disconnectCanvas, displayDate, settleCanvasSync, syncCanvas } from '../lib/canvas';
 import { loadFolders } from '../lib/folders';
 import CanvasConnectSheet from './CanvasConnectSheet';
@@ -107,23 +107,55 @@ function healthLine(health) {
     .map(([key, value]) => { const [noun, ...rest] = STAT_WORDS[key].split(' '); return [`${value} ${noun}${value === 1 ? '' : 's'}`, ...rest].join(' '); });
   return [health.last_synced_at && `Last synced ${agoLabel(health.last_synced_at)}`, ...counts].filter(Boolean).join(' · ');
 }
+// A page too long, or too slow, to bring in whole: the server says what was left out and why (note); this is for when it doesn't.
+const PARTIAL_NOTICE = 'Only part of that page came in.';
+// In the text above a pasted import the names are a sentence, so a long list is cut there; in the hub sheet every name is a button.
+const NOTICE_NAMES = 6;
+const noticeNames = names => `${names.slice(0, NOTICE_NAMES).join(', ')}${names.length > NOTICE_NAMES ? ` and ${names.length - NOTICE_NAMES} more` : ''}`;
+
+// A list that scrolls up and down: fades the edge that has more (fade-top / fade-bottom). A callback ref,
+// since the list only appears once a hub page comes back.
+function useEdgeFade() {
+  const [list, setList] = useState(null);
+  useEffect(() => {
+    if (!list) return undefined;
+    const update = () => {
+      const more = list.scrollHeight - list.clientHeight > 1;
+      list.classList.toggle('fade-top', more && list.scrollTop > 4);
+      list.classList.toggle('fade-bottom', more && list.scrollTop < list.scrollHeight - list.clientHeight - 4);
+    };
+    // The browser scrolls a focused name only just into view, under the fade: bring it clear (scroll-padding-block).
+    const reveal = event => event.target.scrollIntoView?.({ block: 'nearest' });
+    update();
+    list.addEventListener('scroll', update, { passive: true });
+    list.addEventListener('focusin', reveal);
+    window.addEventListener('resize', update);
+    return () => { list.removeEventListener('scroll', update); list.removeEventListener('focusin', reveal); window.removeEventListener('resize', update); };
+  }, [list]);
+  return setList;
+}
+
 function ImportSheet({ connector, onClose }) {
   // Where an import goes: the New sheet's Paste (to review first) or straight into a class in Library.
   const [classes, setClasses] = useState([]);
   const [target, setTarget] = useState('');
   const [added, setAdded] = useState(null);
+  const [hub, setHub] = useState(null); // a page that is only sub-pages: { id, names }
+  const setHubList = useEdgeFade();
   useEffect(() => { loadFolders().then(data => setClasses(Array.isArray(data?.folders) ? data.folders : [])); }, []);
   async function addToClass(file) {
-    setBusy(file.id); setError(''); setAdded(null);
+    setBusy(file.id); setError(''); setFailed(null); setAdded(null); setHub(null);
     const data = await addToLibrary(connector.id, { id: file.id, title: file.title, folderId: target });
     setBusy('');
-    if (data?.guide?.id) setAdded(data.guide);
-    else setError(data?.detail || "That didn't import. Try again.");
+    if (data?.guide?.id) setAdded({ ...data.guide, partial: Boolean(data.partial), kept: Boolean(data.kept), note: data.note || (data.partial ? PARTIAL_NOTICE : '') });
+    else if (Array.isArray(data?.sub_pages) && data.sub_pages.length) setHub({ id: file.id, names: data.sub_pages });
+    else setFailed({ id: file.id, text: apiErrorMessage(data?.detail, "That didn't import. Try again.") });
   }
   const [query, setQuery] = useState('');
   const [found, setFound] = useState(null);
   const [busy, setBusy] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState(''); // the search failed
+  const [failed, setFailed] = useState(null); // an import was tried and failed: { id, text }, shown on that row only
   const inputRef = useRef(null);
   useEffect(() => {
     inputRef.current?.focus();
@@ -144,12 +176,20 @@ function ImportSheet({ connector, onClose }) {
 
   async function pick(file) {
     if (target) { addToClass(file); return; }
-    setBusy(file.id); setError('');
-    const data = await apiFetch(`/connectors/${connector.id}/import`, { method: 'POST', body: JSON.stringify({ id: file.id, title: file.title }) });
-    if (!data?.text) { setBusy(''); setError(data?.detail || "That didn't import. Try again."); return; }
+    setBusy(file.id); setError(''); setFailed(null); setHub(null);
+    // A page with many nested toggles is read a few calls at a time on the server, for up to 25 s: wait as long as an AI job.
+    const data = await apiFetch(`/connectors/${connector.id}/import`, { method: 'POST', body: JSON.stringify({ id: file.id, title: file.title }), timeoutMs: AI_TIMEOUT_MS });
+    if (!data?.text) {
+      setBusy('');
+      if (Array.isArray(data?.sub_pages) && data.sub_pages.length) setHub({ id: file.id, names: data.sub_pages });
+      else setFailed({ id: file.id, text: apiErrorMessage(data?.detail, "That didn't import. Try again.") });
+      return;
+    }
     setBusy('');
     onClose();
-    openNewSheet('paste', { text: data.text, title: data.title });
+    // What was left out is said above the text, not in it: the text is only the page's own notes.
+    const also = data.sub_pages?.length ? ` It also has sub-pages (${noticeNames(data.sub_pages)}). Import those one at a time.` : '';
+    openNewSheet('paste', { text: data.text, title: data.title, notice: `${data.partial ? data.note || PARTIAL_NOTICE : ''}${also}`.trim() });
   }
 
   return (
@@ -163,13 +203,13 @@ function ImportSheet({ connector, onClose }) {
           {classes.length > 0 && (
             <label className="cn-target">
               <span className="c-meta">Add to</span>
-              <select className="c-input" value={target} onChange={event => { setTarget(event.target.value); setAdded(null); }}>
+              <select className="c-input" value={target} onChange={event => { setTarget(event.target.value); setAdded(null); setFailed(null); setHub(null); }}>
                 <option value="">New guide (review it first)</option>
                 {classes.map(folder => <option key={folder.id} value={folder.id}>{classLabel(folder.name).title} in Library</option>)}
               </select>
             </label>
           )}
-          <label className="cn-search">
+          <label className="c-search">
             <Search {...ICON} />
             <input ref={inputRef} className="c-input" type="search" placeholder={`Search ${connector.name}`} aria-label={`Search ${connector.name}`} value={query} onChange={event => setQuery(event.target.value)} />
           </label>
@@ -181,13 +221,30 @@ function ImportSheet({ connector, onClose }) {
                 <button key={file.id} type="button" className="c-list-row cn-result" onClick={() => pick(file)} disabled={Boolean(busy)}>
                   <span className="c-grow">
                     <span className="cn-row-title c-truncate">{file.title}</span>
-                    <span className="c-meta">{busy === file.id ? 'Importing…' : [file.kind, file.edited && `edited ${file.edited}`].filter(Boolean).join(' · ')}</span>
+                    {failed?.id === file.id && busy !== file.id
+                      ? <span className="cn-row-error" role="alert">{failed.text}</span>
+                      : <span className="c-meta">{busy === file.id ? 'Importing…' : [file.kind, file.edited && `edited ${file.edited}`].filter(Boolean).join(' · ')}</span>}
                   </span>
                 </button>
               ))}
             </div>
           )}
-          {added && <p className="cn-notice" role="status">Added <a href={`/guide/${added.id}`}>{added.title}</a> to Library.</p>}
+          {added && (
+            <p className="cn-notice" role="status">
+              {added.kept ? <><a href={`/guide/${added.id}`}>{added.title}</a> is already in Library.</> : <>Added <a href={`/guide/${added.id}`}>{added.title}</a> to Library.</>}
+            </p>
+          )}
+          {added?.partial && <p className="cn-warning" role="status">{added.note}</p>}
+          {hub && (
+            <div className="cn-hub" role="status">
+              <p className="c-meta">This page's notes are in its sub-pages. Search for one:</p>
+              <div className="cn-hub-names" ref={setHubList}>
+                {hub.names.map((name, index) => (
+                  <button key={`${name}-${index}`} type="button" className="c-btn c-btn--secondary cn-hub-name" onClick={() => { setHub(null); setQuery(name); inputRef.current?.focus(); }}>{name}</button>
+                ))}
+              </div>
+            </div>
+          )}
           {error && <p className="cn-error" role="alert">{error}</p>}
           <p className="c-meta">{target ? 'It goes into the class as notes, ready for cards and quizzes. Importing it again brings in changes.' : 'Imports open in New so you can check the text before making a guide.'}</p>
         </div>
@@ -245,9 +302,9 @@ export default function ConnectorsSettings() {
   function canvasActions() {
     const { status, feed } = canvas;
     const working = busy === 'canvas';
-    if (status.status === 'needs_reconnect') return <button type="button" className="c-btn c-btn--primary" onClick={() => setCanvasConnecting(true)}>Reconnect</button>;
+    if (status.status === 'needs_reconnect') return <button type="button" className="c-btn c-btn--primary" data-agent-wait="wait.connect:canvas" onClick={() => setCanvasConnecting(true)}>Reconnect</button>;
     if (!status.connected) {
-      return <button type="button" className="c-btn c-btn--primary" onClick={() => setCanvasConnecting(true)}>{feed ? 'Add access token' : 'Connect'}</button>;
+      return <button type="button" className="c-btn c-btn--primary" data-agent-wait="wait.connect:canvas" onClick={() => setCanvasConnecting(true)}>{feed ? 'Add access token' : 'Connect'}</button>;
     }
     return (
       <>
@@ -388,8 +445,8 @@ export default function ConnectorsSettings() {
     return (
       <div className="cn-uses">
         <Toggle label={busy === `watch-${connector.id}` ? 'Checking your mail…' : 'Watch for date changes'} checked={Boolean(connector.watch_dates)}
+          description="Reads only mail from your school. When a professor moves a date or gives you an extension, it shows on your Dashboard. Nothing changes until you confirm."
           disabled={busy === `watch-${connector.id}`} onChange={on => setWatch(connector, on)} />
-        <p className="c-meta cn-watch-note">Reads only mail from your school. When a professor moves a date or gives you an extension, it shows on your Dashboard. Nothing changes until you confirm.</p>
       </div>
     );
   }
@@ -408,11 +465,11 @@ export default function ConnectorsSettings() {
   function actions(connector) {
     const working = busy === connector.id;
     if (connector.id === 'apple_calendar') {
-      return <button type="button" className="c-btn c-btn--primary" disabled={working} onClick={() => subscribe(connector)}>{working ? 'Opening…' : 'Subscribe'}</button>;
+      return <button type="button" className="c-btn c-btn--primary" disabled={working} data-agent-wait={'wait.connect:' + connector.id} onClick={() => subscribe(connector)}>{working ? 'Opening…' : 'Subscribe'}</button>;
     }
     if (!connector.available) return <span className="c-meta">Coming soon</span>;
     if (!connector.connected) {
-      return <button type="button" className="c-btn c-btn--primary" disabled={working} onClick={() => connect(connector)}>{working ? 'Opening…' : 'Connect'}</button>;
+      return <button type="button" className="c-btn c-btn--primary" disabled={working} data-agent-wait={'wait.connect:' + connector.id} onClick={() => connect(connector)}>{working ? 'Opening…' : 'Connect'}</button>;
     }
     return (
       <>
@@ -436,7 +493,7 @@ export default function ConnectorsSettings() {
     const soon = connector.id !== 'apple_calendar' && !connector.available;
     return (
       <li key={connector.id}>
-        <button type="button" className={'cn-tile' + (soon ? ' is-soon' : '')} onClick={() => { walkthroughEvent('connector-opened'); setOpen(connector.id); setError(''); setNotice(''); }}>
+        <button type="button" className={'cn-tile' + (soon ? ' is-soon' : '')} data-agent-target={'settings.connector:' + connector.id} onClick={() => { walkthroughEvent('connector-opened'); setOpen(connector.id); setError(''); setNotice(''); }}>
           <ConnectorIcon id={connector.id} />
           <span className="cn-tile-text">
             <span className="cn-name">{connector.name}</span>
@@ -454,14 +511,14 @@ export default function ConnectorsSettings() {
 
   const active = open && open !== 'canvas' && connectors?.find(item => item.id === open);
   return (
-    <div className="c-card cn-card">
+    <div className="c-card settings-card cn-card">
       <h2 className="c-section-title">Connect your apps</h2>
       <p className="c-meta">Tap one to see what it does and how to connect it. Once it's connected, choose whether the Tutor and Cordia Assistant use it.</p>
       {connectors === null ? <SectionLoader label="Loading connectors" /> : (
         <ul className="cn-grid" data-spot="connectors">
           {canvas && (
             <li>
-              <button type="button" className="cn-tile" onClick={() => { walkthroughEvent('connector-opened'); setOpen('canvas'); setShowClasses(false); setError(''); setNotice(''); }}>
+              <button type="button" className="cn-tile" data-agent-target="settings.connector:canvas" onClick={() => { walkthroughEvent('connector-opened'); setOpen('canvas'); setShowClasses(false); setError(''); setNotice(''); }}>
                 <ConnectorIcon id="canvas" />
                 <span className="cn-tile-text">
                   <span className="cn-name">Canvas</span>

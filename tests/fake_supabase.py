@@ -1,6 +1,7 @@
 """A small in-memory stand-in for the supabase-py query builder, for route tests."""
 import copy
 import uuid
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 DEFAULTS = {
@@ -17,7 +18,7 @@ DEFAULTS = {
 }
 # bigserial ids: 1, 2, 3, ...
 SERIAL_TABLES = {"notifications", "social_rate_events"}
-ID_TABLES = {"schools", "classes", "class_terms", "folders", "study_guides", "shared_sets", "shared_set_reports",
+ID_TABLES = {"schools", "classes", "class_terms", "folders", "study_guides", "tutor_chats", "shared_sets", "shared_set_reports",
              "class_merge_proposals", "copyright_takedowns", "instructor_blocks", "canvas_activity",
              "assignment_steps", "study_blocks", "generation_jobs", "lectures", "classrooms", "classroom_invites"}
 
@@ -86,6 +87,11 @@ class Query:
                 query.filters.append(lambda r: not (r.get(key) is None if value in (None, "null") else r.get(key) == value))
                 return query
 
+            def in_(self, key, values):
+                values = list(values)
+                query.filters.append(lambda r: r.get(key) not in values)
+                return query
+
         return Negated()
 
     def in_(self, key, values):
@@ -137,8 +143,10 @@ class Query:
         self.op, self.payload = "update", payload
         return self
 
-    def delete(self):
-        self.op = "delete"
+    def delete(self, count=None, returning=None):
+        """returning=minimal answers no rows (only the count, when one is asked for), like PostgREST."""
+        self.op, self.count = "delete", count
+        self.minimal = str(getattr(returning, "value", returning) or "") == "minimal"
         return self
 
     def _match(self, row):
@@ -152,7 +160,10 @@ class Query:
             row["id"] = str(uuid.uuid4()) if self.name != "canvas_activity" else len(self.db.rows(self.name)) + 1
         if "created_at" not in row:
             self.db._clock += 1
-            row["created_at"] = f"2026-10-15T00:00:{self.db._clock % 60:02d}+00:00"
+            # Yesterday, not a fixed date: routes that keep "the last 30 days" would otherwise start
+            # dropping these rows once the calendar passes that date (it did on 2026-11-14).
+            day = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
+            row["created_at"] = f"{day}T00:00:{self.db._clock % 60:02d}+00:00"
         return row
 
     def execute(self):
@@ -199,7 +210,8 @@ class Query:
         if self.op == "delete":
             gone = [r for r in rows if self._match(r)]
             self.db.tables[self.name] = [r for r in rows if not self._match(r)]
-            return SimpleNamespace(data=gone)
+            return SimpleNamespace(data=[] if getattr(self, "minimal", False) else gone,
+                                   count=len(gone) if getattr(self, "count", None) else None)
         raise AssertionError(self.op)
 
 

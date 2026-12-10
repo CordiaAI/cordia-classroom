@@ -22,11 +22,13 @@ function ago(iso) {
   return `${Math.round(minutes / 1440)}d`;
 }
 
-// The bell with the unread count. variant 'side': a sidebar item (wide screens); 'top': an icon
+// The bell with the unread count. variant 'side': an icon button in the sidebar's brand row (wide
+// screens; its name shows as the sidebar's tooltip, from buttonProps); with `tip`, the labelled row
+// of the sidebar the new shell's switch leaves off (components/LegacySidebar.js); 'top': an icon
 // button in the phone top bar. Opening the panel shows What's new (new features, components/
 // WhatsNewList.js) and the latest notifications, and marks both seen. The count is unread
 // notifications plus new features not shown yet.
-export default function NotificationBell({ variant = 'top', tip }) {
+export default function NotificationBell({ variant = 'top', buttonProps = {}, tip = null }) {
   const router = useRouter();
   const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
@@ -73,9 +75,11 @@ export default function NotificationBell({ variant = 'top', tip }) {
     if (!open || !buttonRef.current) return;
     const anchor = buttonRef.current.getBoundingClientRect();
     const width = Math.min(380, window.innerWidth - EDGE * 2);
-    const left = variant === 'side' ? anchor.right + 12 : anchor.right - width;
+    // Beside the sidebar, never over it.
+    const side = buttonRef.current.closest('.c-side')?.getBoundingClientRect();
+    const left = variant !== 'side' ? anchor.right - width : tip ? anchor.right + 12 : (side?.right ?? anchor.right) + 14;
     setPlace({ top: variant === 'side' ? anchor.top : anchor.bottom + 8, left: Math.min(Math.max(EDGE, left), window.innerWidth - width - EDGE), width });
-  }, [open, variant]);
+  }, [open, variant, Boolean(tip)]);
 
   useEffect(() => { if (open && items) panelRef.current?.querySelector('a, button')?.focus(); }, [open, items]);
 
@@ -91,10 +95,14 @@ export default function NotificationBell({ variant = 'top', tip }) {
 
   return (
     <>
-      {variant === 'side' ? (
-        <button ref={buttonRef} type="button" className="c-side-item nb-side" aria-label={label} aria-expanded={open} aria-haspopup="dialog" title={tip ? tip('Notifications') : undefined} onClick={() => setOpen(value => !value)}>
+      {variant === 'side' && tip ? (
+        <button ref={buttonRef} type="button" className="c-side-item nb-side" aria-label={label} aria-expanded={open} aria-haspopup="dialog" title={tip('Notifications')} onClick={() => setOpen(value => !value)}>
           <span className="nb-icon"><Bell size={20} strokeWidth={1.75} aria-hidden="true" />{badge}</span>
           <span className="c-side-label">Notifications</span>
+        </button>
+      ) : variant === 'side' ? (
+        <button ref={buttonRef} type="button" className="c-side-icon nb-side" aria-label={label} aria-expanded={open} aria-haspopup="dialog" {...buttonProps} onClick={() => setOpen(value => !value)}>
+          <span className="nb-icon"><Bell size={20} strokeWidth={1.75} aria-hidden="true" />{badge}</span>
         </button>
       ) : (
         <button ref={buttonRef} type="button" className="c-btn c-btn--secondary c-searchbtn nb-top" aria-label={label} aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen(value => !value)}>
@@ -155,23 +163,23 @@ export default function NotificationBell({ variant = 'top', tip }) {
       <style jsx global>{`
         .nb-icon { position: relative; display: inline-flex; }
         .nb-top { position: relative; }
-        .nb-badge { position: absolute; top: -6px; right: -8px; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--olive); color: var(--on-olive); font: 700 11px/1 var(--font-sans); }
+        .nb-badge { position: absolute; top: -6px; right: -8px; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--meter); color: var(--on-meter); font: 700 0.6875rem/1 var(--font-sans); }
         .nb-top .nb-badge { top: 2px; right: 2px; }
         .nb-panel { position: fixed; z-index: 170; display: grid; gap: 8px; padding: 12px; max-height: min(480px, calc(100vh - 96px)); overflow-y: auto; }
         .nb-title { margin: 4px 8px 0; }
         .nb-empty { margin: 8px; }
-        .nb-dup { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px; border-radius: var(--r-input); color: var(--ink); font: 500 15px/1.35 var(--font-sans); }
-        .nb-review { min-height: 32px; padding: 0 2px; border: 0; background: none; color: var(--olive-ink); font: 600 14px/1 var(--font-sans); cursor: pointer; }
+        .nb-dup { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px; border-radius: var(--r-input); color: var(--ink); font: 500 0.9375rem/1.35 var(--font-sans); }
+        .nb-review { min-height: 32px; padding: 0 2px; border: 0; background: none; color: var(--olive-ink); font: 600 0.875rem/1 var(--font-sans); cursor: pointer; }
         .nb-review:hover { text-decoration: underline; }
-        .nb-sub { margin: 8px 8px 2px; font: 600 13px/1.3 var(--font-sans); color: var(--muted-ink); }
+        .nb-sub { margin: 8px 8px 2px; font: 600 0.8125rem/1.3 var(--font-sans); color: var(--muted-ink); }
         .nb-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
-        .nb-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px; border-radius: var(--r-input); color: var(--ink); text-decoration: none; font: 500 15px/1.35 var(--font-sans); }
+        .nb-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px; border-radius: var(--r-input); color: var(--ink); text-decoration: none; font: 500 0.9375rem/1.35 var(--font-sans); }
         .nb-item:hover, .nb-item:focus-visible { background: var(--lift-pane); text-decoration: none; }
-        .nb-item.is-new .nb-text strong::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--olive); vertical-align: middle; }
-        .nb-avatar { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--olive-tint); color: var(--olive-ink); font: 600 13px/1 var(--font-sans); }
+        .nb-item.is-new .nb-text strong::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--meter); vertical-align: middle; }
+        .nb-avatar { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--olive-tint); color: var(--olive-ink); font: 600 0.8125rem/1 var(--font-sans); }
         .nb-text { overflow-wrap: anywhere; }
         .nb-time { white-space: nowrap; }
-        .nb-all { justify-self: start; margin: 4px 8px; color: var(--olive-ink); font: 600 15px/1 var(--font-sans); }
+        .nb-all { justify-self: start; margin: 4px 8px; color: var(--olive-ink); font: 600 0.9375rem/1 var(--font-sans); }
       `}</style>
     </>
   );

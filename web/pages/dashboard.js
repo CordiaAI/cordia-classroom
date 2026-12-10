@@ -25,8 +25,8 @@ import { LoadGate, SectionLoader } from '../components/CordiaLoader';
 import { useCachedPage } from '../lib/pageCache';
 import { readCalendarCache, rememberCalendar } from '../lib/calendarCache';
 import { confirmedTodos, lectureCalendarItems, mergeCalendarItems } from '../lib/lectures';
-import { deadlineTitle, parseQAPairs, safeHref } from '../lib/formatters';
-import { examReadiness, nearestExam } from '../lib/examCountdown.mjs';
+import { deadlineTitle, safeHref } from '../lib/formatters';
+import { examReadiness, learnQuestions, nearestExam } from '../lib/examCountdown.mjs';
 import FirstGuide from '../components/FirstGuide';
 import { WhatsNewCard } from '../components/WhatsNew';
 import ClassroomsDue from '../components/ClassroomsDue';
@@ -37,12 +37,6 @@ const SLOW = Symbol('slow');
 const SLOW_MS = 8000;
 
 const FIRST_GUIDE_KEY = 'cordiaFirstGuideDismissed';
-
-// Learn's questions for a guide (the saved quiz), or its own questions before Learn first opens.
-function learnQuestions(guide) {
-  if (Array.isArray(guide?.quiz_questions) && guide.quiz_questions.length) return guide.quiz_questions;
-  return parseQAPairs(guide?.study_guide).map(pair => ({ question: pair.question, options: [pair.answer], correct_index: 0 }));
-}
 
 const LEGACY_VIEWS = { guides: '/library', classes: '/library', calendar: '/calendar', notes: '/smartnotes' };
 
@@ -329,7 +323,7 @@ export default function Today() {
                   <Link className="c-btn c-btn--secondary c-btn--sm" href={`/tutor?assignment=${encodeURIComponent(alert.item_key)}&title=${encodeURIComponent(alert.title || '')}&ask=${encodeURIComponent('Read my code against the instructions and help me pick the next thing to build.')}`}>Get unstuck</Link>
                 )}
                 {alert.kind === 'date_change' && (
-                  <button type="button" className="c-btn c-btn--primary c-btn--sm" disabled={Boolean(reviewing)} onClick={() => accept(alert)}>
+                  <button type="button" className="c-btn c-btn--secondary c-btn--sm" disabled={Boolean(reviewing)} onClick={() => accept(alert)}>
                     {reviewing === alert.id ? 'Updating…' : alert.change === 'cancelled' ? 'Remove it' : 'Update'}
                   </button>
                 )}
@@ -413,9 +407,16 @@ export default function Today() {
         .today-updates-head { align-items: baseline; gap: 12px; flex-wrap: wrap; }
         .today-updates-head .c-section-title { margin: 0; }
         .today-updates-head .c-meta { margin: 0; }
-        .today-alert-title { font: 600 15px/1.4 var(--font-sans); color: var(--ink); }
+        .today-alert-title { font: 600 0.9375rem/1.4 var(--font-sans); color: var(--ink); }
         .today-alert.is-grade_drop .today-alert-title, .today-alert.is-missing .today-alert-title { color: var(--error); }
         .today-alert.is-date_change .today-alert-title { font-variant-numeric: tabular-nums; }
+        /* Phones: the text and its dismiss share the first line; the action drops under the text. */
+        @media (max-width: 480px) {
+          .today-alert { flex-wrap: wrap; row-gap: 8px; }
+          .today-alert .c-grow { flex-basis: calc(100% - 56px); }
+          .today-alert :global(.c-icon-btn) { order: 1; }
+          .today-alert :global(.c-btn) { order: 2; }
+        }
         .today-continue { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 16px; padding: 14px 18px; }
         :global(.today-continue-main) { display: flex; flex: 1 1 260px; align-items: center; gap: 16px; min-width: 0; color: var(--ink); text-decoration: none; }
         :global(.today-continue-main:hover) { text-decoration: none; }
@@ -423,15 +424,15 @@ export default function Today() {
         .today-continue-study { display: flex; gap: 8px; }
         .today-exam { display: flex; align-items: center; gap: 16px; padding: 14px 18px; }
         .today-exam-days { display: grid; justify-items: center; min-width: 64px; }
-        .today-exam-days strong { font: 600 28px/1 var(--font-sans); font-variant-numeric: tabular-nums; color: var(--ink); }
+        .today-exam-days strong { font: 600 1.75rem/1 var(--font-sans); font-variant-numeric: tabular-nums; color: var(--ink); }
         .today-exam-text { display: grid; gap: 2px; flex: 1 1 auto; min-width: 0; }
         .today-due { gap: 14px; }
         .today-due .c-meta { flex: none; white-space: nowrap; }
         .today-due-link { color: var(--ink); text-decoration: none; }
         .today-due.is-done .today-due-link { color: var(--muted); text-decoration: line-through; }
-        .today-continue-title { flex: 1 1 auto; min-width: 0; font:600 17px/1.15 var(--font-sans); }
+        .today-continue-title { flex: 1 1 auto; min-width: 0; font:600 1.0625rem/1.15 var(--font-sans); }
         :global(.today-progress) { display: flex; align-items: center; gap: 20px; padding: 14px 18px; color: var(--ink); text-decoration: none; flex-wrap: wrap; }
-        .today-stat { display: inline-flex; align-items: center; gap: 6px; font:600 15px/1 var(--font-sans); font-variant-numeric: tabular-nums; }
+        .today-stat { display: inline-flex; align-items: center; gap: 6px; font:600 0.9375rem/1 var(--font-sans); font-variant-numeric: tabular-nums; }
         .today-stat :global(.today-freeze) { color: var(--olive-ink); }
         @media (max-width: 767px) {
               :global(.today-progress) { gap: 14px; }

@@ -188,10 +188,10 @@ export default function CreateGuidePage() {
     <div className="fade-in create-split-page">
       <header className="c-page-head create-head">
         <div className="c-row">
-          <button type="button" className="c-icon-btn" onClick={() => router.push(isEdit ? '/guide/' + router.query.editGuideId : '/library')} aria-label="Back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>
+          <button type="button" className="c-icon-btn" onClick={() => router.push(isEdit ? '/guide/' + router.query.editGuideId : '/library')} aria-label="Back" data-agent-target="create.back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>
           <h1 className="c-title">{isEdit ? 'Edit guide' : 'Write cards'}</h1>
         </div>
-        <button type="button" className="c-btn c-btn--primary create-split-submit" onClick={saveManualGuide} disabled={busy}>{createLabel}</button>
+        <button type="button" className="c-btn c-btn--primary create-split-submit" data-agent-target="create.save" onClick={saveManualGuide} disabled={busy}>{createLabel}</button>
       </header>
 
       {error && <div className="create-banner create-banner-error" role="alert">
@@ -203,39 +203,39 @@ export default function CreateGuidePage() {
           <div className="create-window-head">
             <h2 className="c-section-title create-window-title">Cards</h2>
             {!isEdit && (
-              <div className="c-row">
-                <button type="button" className="c-btn c-btn--quiet create-import" onClick={() => setQuizletOpen(true)}><Download size={18} strokeWidth={1.75} aria-hidden="true" />Import from Quizlet</button>
-                <button type="button" className="c-btn c-btn--quiet" onClick={() => openNewSheet('upload')}><Upload size={18} strokeWidth={1.75} aria-hidden="true" />Make from a file</button>
+              <div className="c-row c-row--wrap">
+                <button type="button" className="c-btn c-btn--quiet create-import" data-agent-target="create.import" onClick={() => setQuizletOpen(true)}><Download size={18} strokeWidth={1.75} aria-hidden="true" />Import from Quizlet</button>
+                <button type="button" className="c-btn c-btn--quiet" onClick={() => openNewSheet('upload')} data-agent-target="create.from-file"><Upload size={18} strokeWidth={1.75} aria-hidden="true" />Make from a file</button>
               </div>
             )}
           </div>
-          <div className="create-manual-header"><span className="c-meta">{completePairs.length} cards</span><label>Card slots <input className="c-input" type="number" inputMode="numeric" min="1" max="100" placeholder={String(manualPairs.length)} value={cardCount} onChange={event => setCardCount(event.target.value)} onBlur={() => applyCardCount(cardCount)} /></label></div>
+          <div className="create-manual-header"><span className="c-meta">{completePairs.length} cards</span><label>Card slots <input className="c-input" type="number" inputMode="numeric" min="1" max="100" data-agent-target="create.slots" placeholder={String(manualPairs.length)} value={cardCount} onChange={event => setCardCount(event.target.value)} onBlur={() => applyCardCount(cardCount)} /></label></div>
           <div className="create-cards-list">
             {manualPairs.map((pair, index) => (
               <div className="create-card" key={index}>
                 <div className="create-card-num">{index + 1}</div>
                 <div className="create-card-body">
                   <div className="create-card-side">
-                    <input ref={element => { termInputs.current[index] = element; }} onKeyDown={event => handleCardKey(event, index, 'term')} className="create-card-input create-card-term" value={pair.term} onChange={event => updatePair(index, 'term', event.target.value)} placeholder="Term" aria-label={`Term ${index + 1}`} />
-                    <CardPhoto value={pair.frontImage} onChange={url => updatePair(index, 'frontImage', url)} onError={setError} label={`Add photo to term ${index + 1}`} />
+                    <input ref={element => { termInputs.current[index] = element; }} onKeyDown={event => handleCardKey(event, index, 'term')} className="create-card-input create-card-term" value={pair.term} onChange={event => updatePair(index, 'term', event.target.value)} placeholder="Term" aria-label={`Term ${index + 1}`} data-agent-target={`create.term:${index}`} />
+                    <CardPhoto value={pair.frontImage} onChange={url => updatePair(index, 'frontImage', url)} onError={setError} label={`Add photo to term ${index + 1}`} target={`create.term-photo:${index}`} removeTarget={`create.term-photo.clear:${index}`} />
                   </div>
                   <div className="create-card-divider" />
                   <div className="create-card-side">
-                    <input ref={element => { answerInputs.current[index] = element; }} onKeyDown={event => handleCardKey(event, index, 'definition')} className="create-card-input create-card-def" value={pair.definition} onChange={event => updatePair(index, 'definition', event.target.value)} placeholder="Definition" aria-label={`Definition ${index + 1}`} />
-                    <CardPhoto value={pair.image} onChange={url => updatePair(index, 'image', url)} onError={setError} label={`Add photo to definition ${index + 1}`} />
+                    <input ref={element => { answerInputs.current[index] = element; }} onKeyDown={event => handleCardKey(event, index, 'definition')} className="create-card-input create-card-def" value={pair.definition} onChange={event => updatePair(index, 'definition', event.target.value)} placeholder="Definition" aria-label={`Definition ${index + 1}`} data-agent-target={`create.definition:${index}`} />
+                    <CardPhoto value={pair.image} onChange={url => updatePair(index, 'image', url)} onError={setError} label={`Add photo to definition ${index + 1}`} target={`create.definition-photo:${index}`} removeTarget={`create.definition-photo.clear:${index}`} />
                   </div>
                 </div>
-                {manualPairs.length > 1 && <button type="button" className="create-card-remove" onClick={() => setManualPairs(pairs => pairs.filter((_, pairIndex) => pairIndex !== index))} aria-label={`Remove card ${index + 1}`}><X size={18} strokeWidth={1.75} aria-hidden="true" /></button>}
+                {manualPairs.length > 1 && <button type="button" className="create-card-remove" onClick={() => setManualPairs(pairs => pairs.filter((_, pairIndex) => pairIndex !== index))} aria-label={`Remove card ${index + 1}`} data-agent-wait={`wait.delete.card:${index}`}><X size={18} strokeWidth={1.75} aria-hidden="true" /></button>}
               </div>
             ))}
           </div>
-          <button type="button" className="c-btn c-btn--quiet create-add-card" onClick={() => setManualPairs(pairs => [...pairs, { term: '', definition: '' }])}><Plus size={20} strokeWidth={1.75} aria-hidden="true" />Add card</button>
+          <button type="button" className="c-btn c-btn--quiet create-add-card" data-agent-target="create.add-card" onClick={() => setManualPairs(pairs => [...pairs, { term: '', definition: '' }])}><Plus size={20} strokeWidth={1.75} aria-hidden="true" />Add card</button>
         </section>
       </div>
 
       <section className="create-split-settings">
-        <label><span>Title</span><input className="c-input create-input" value={title} onChange={event => setTitle(event.target.value)} placeholder="Auto" disabled={busy} /></label>
-        <label><span>Class</span><select className="c-select create-select" value={selectedFolder} onChange={event => setSelectedFolder(event.target.value)} disabled={busy}><option value="">No class</option>{folders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}</select></label>
+        <label><span>Title</span><input className="c-input create-input" data-agent-target="create.title" value={title} onChange={event => setTitle(event.target.value)} placeholder="Auto" disabled={busy} /></label>
+        <label><span>Class</span><select className="c-select create-select" data-agent-target="create.class" value={selectedFolder} onChange={event => setSelectedFolder(event.target.value)} disabled={busy}><option value="">No class</option>{folders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}</select></label>
       </section>
 
       {quizletOpen && <QuizletImport initialUrl={typeof router.query.url === 'string' ? router.query.url : ''} onImport={importQuizlet} onCancel={() => setQuizletOpen(false)} />}

@@ -57,18 +57,19 @@ test('Dashboard: Continue, Due soon (Canvas when empty), progress strip; tools l
 test('Library: one list grouped by class, kind filters (no Notes: notes live in guides), Undo on delete', async () => {
   const library = await source('pages/library.js');
   const undo = await source('lib/undoDelete.js');
+  const actions = await source('lib/guideActions.mjs');
 
   assert.match(library, /<h1 className="c-title">Library<\/h1>/);
   assert.match(library, /\{ key: 'recent', label: 'Newest' \}/);
   for (const label of ['All', 'Guides', 'Lectures', 'Flashcards', 'Starred']) assert.match(library, new RegExp(`label: '${label}'`));
   assert.doesNotMatch(library, /label: 'Notes'/);
-  assert.match(library, /const MISC = 'Miscellaneous'/);
+  assert.match(library, /const MISC = NO_CLASS;/); // NO_CLASS is 'Miscellaneous' (guide-actions.test.mjs)
   assert.match(library, /name: MISC, list: unfiled/);
   assert.match(library, /<ClassCard name={MISC}/);
   assert.doesNotMatch(library, /Unfiled'/);
   assert.match(library, /href=\{'\/folder\/' \+ folder\.id\} className="lib-group-name/);
   assert.match(library, /path: '\/smart_notes\/' \+ item\.id/);
-  assert.match(undo, /item\.path \|\| '\/guides\/' \+ item\.id/);
+  assert.match(actions, /item\.path \|\| `\/guides\/\$\{item\.id\}`/);
   assert.match(library, /`\$\{item.due\} due`/);
   assert.match(undo, /export const UNDO_MS = 6000/);
 });
@@ -122,14 +123,16 @@ test('walkthrough routes put a guide id in the path only encoded', async () => {
   assert.doesNotMatch(controller, /\/(guide|quiz)\/\$\{guide\.id\}|'\/guide\/' \+ built\.guideId/);
 });
 
-test('Settings: Account (with theme), Tutor (with Explain style), Plan, Connectors; old tabs still land', async () => {
+test('Settings: Account (with Appearance, which opens Make it yours), Tutor (with Explain style), Plan, Connectors; old tabs still land', async () => {
   const settings = await source('pages/settings.js');
 
   for (const key of ['account', 'tutor', 'plan', 'connectors']) assert.match(settings, new RegExp(`\\{ key: '${key}', label: `));
   assert.doesNotMatch(settings, /key: 'study'|key: 'appearance'|key: 'learn'|<LearnCordia/);
   assert.match(settings, /study: 'tutor', appearance: 'account'/);
   assert.match(settings, /section === 'learn'\).*openHelp\(\)/);
-  assert.match(settings, /<SegmentedControl kind="group" label="Theme">/);
+  // The separate light/dark control moved into Make it yours (T10); Account › Appearance opens the sheet.
+  assert.doesNotMatch(settings, /<SegmentedControl kind="group" label="Theme">|setThemePreference/);
+  assert.match(settings, /openMakeItYours\(event\.currentTarget\)/);
   assert.match(settings, /<LearningStylePicker /);
 });
 

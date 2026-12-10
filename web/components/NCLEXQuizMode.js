@@ -155,22 +155,22 @@ export default function NCLEXQuizMode({ questions, guideId, onComplete, resume =
 
   if (done && score) {
     return (
-      <div className="quiz-result">
+      <div className="quiz-result nclex-result">
         <div className="quiz-score">{score.score}%</div>
         <div className="quiz-score-label">NCLEX Practice Score</div>
         <div className="quiz-breakdown">{score.correct} out of {score.total} correct</div>
         <div className="completion-actions" style={{ marginTop: 20, gap: 8 }}>
-          <button className="btn" onClick={retake}>Retake</button>
+          <button className="btn" onClick={retake} data-agent-target="nclex.retake">Retake</button>
           {saveStatus === 'saved' ? (
             <button className="btn" disabled style={{ opacity: 0.7 }}>Saved</button>
           ) : (
-            <button className="btn" onClick={openSaveForm} disabled={showSave}>Save as Study Guide</button>
+            <button className="btn" onClick={openSaveForm} disabled={showSave} data-agent-target="nclex.save-guide">Save as Study Guide</button>
           )}
-          <button className="btn-outline" onClick={() => window.history.back()}>Back to Guide</button>
+          <button className="btn-outline" onClick={() => window.history.back()} data-agent-target="nclex.back-to-guide">Back to Guide</button>
         </div>
 
         {showSave && saveStatus !== 'saved' && (
-          <div style={{
+          <div className="nclex-save" style={{
             marginTop: 16, padding: 16, background: 'var(--bg-secondary)',
             border: '1px solid var(--border-default)', borderRadius: 10
           }}>
@@ -180,6 +180,7 @@ export default function NCLEXQuizMode({ questions, guideId, onComplete, resume =
             <input
               type="text"
               value={saveTitle}
+              data-agent-target="nclex.save-title"
               onChange={e => setSaveTitle(e.target.value)}
               style={{ marginBottom: 10, width: '100%' }}
             />
@@ -188,6 +189,7 @@ export default function NCLEXQuizMode({ questions, guideId, onComplete, resume =
             </label>
             <select
               value={saveFolderId}
+              data-agent-target="nclex.save-class"
               onChange={e => setSaveFolderId(e.target.value)}
               style={{
                 width: '100%', padding: '8px 12px', background: 'var(--bg-deepest)',
@@ -201,10 +203,10 @@ export default function NCLEXQuizMode({ questions, guideId, onComplete, resume =
               ))}
             </select>
             <div style={{ display: 'flex', gap: 8 }}>
-              <button className="btn" onClick={saveAsGuide} disabled={saveStatus === 'saving' || !saveTitle.trim()}>
+              <button className="btn" onClick={saveAsGuide} disabled={saveStatus === 'saving' || !saveTitle.trim()} data-agent-target="nclex.save-confirm">
                 {saveStatus === 'saving' ? 'Saving...' : 'Save'}
               </button>
-              <button className="btn-outline" onClick={() => setShowSave(false)}>Cancel</button>
+              <button className="btn-outline" onClick={() => setShowSave(false)} data-agent-target="nclex.save-cancel">Cancel</button>
             </div>
             {saveStatus === 'error' && (
               <div style={{ color: 'var(--error)', fontSize: 13, marginTop: 8 }}>Failed to save. Try again.</div>
@@ -247,10 +249,11 @@ export default function NCLEXQuizMode({ questions, guideId, onComplete, resume =
       {isSata ? (
         <>
           {q.options.map((opt, i) => (
-            <label key={i} className={sataOptionClass(i)} onClick={() => !answered && toggleSata(i)}>
+            <label key={i} className={sataOptionClass(i)}>
               <input
                 type="checkbox"
                 checked={sataSelected.includes(i)}
+                data-agent-target={`nclex.choice:${i}`}
                 onChange={() => toggleSata(i)}
                 disabled={answered}
               />
@@ -262,6 +265,7 @@ export default function NCLEXQuizMode({ questions, guideId, onComplete, resume =
               className="btn"
               style={{ marginTop: 8 }}
               onClick={submitSata}
+              data-agent-target="nclex.submit"
               disabled={sataSelected.length === 0}
             >
               Submit Answer
@@ -270,7 +274,7 @@ export default function NCLEXQuizMode({ questions, guideId, onComplete, resume =
         </>
       ) : (
         q.options.map((opt, i) => (
-          <button key={i} className={mcqOptionClass(i)} onClick={() => selectMcq(i)}>
+          <button key={i} className={mcqOptionClass(i)} onClick={() => selectMcq(i)} data-agent-target={`nclex.choice:${i}`}>
             {opt}
           </button>
         ))
@@ -283,7 +287,7 @@ export default function NCLEXQuizMode({ questions, guideId, onComplete, resume =
             {q.rationale}
           </div>
           {!isLastQuestion && (
-            <button className="btn" style={{ marginTop: 16 }} onClick={nextQuestion}>
+            <button className="btn" style={{ marginTop: 16 }} onClick={nextQuestion} data-agent-target="nclex.next">
               Next Question
             </button>
           )}

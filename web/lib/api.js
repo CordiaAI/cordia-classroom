@@ -1,4 +1,6 @@
 import { formatPhone } from './phone.mjs';
+import { LOOK_KEY } from './themeBoot.mjs';
+import { cachedRead, clearApiCache, clearsCache, isCacheable } from './apiCache.mjs';
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 export const REQUEST_TIMEOUT_MS = 15000;
 // AI generation routinely takes 20-60s. Aborting early charged students for guides they
@@ -16,7 +18,9 @@ export function openUpgrade(detail = {}) {
 
 function announceLimit(resp, data) {
   if (resp.status !== 402 || typeof window === 'undefined') return;
-  const detail = data?.detail && typeof data.detail === 'object' ? data.detail : { message: data?.detail };
+  // apiFetch's data has already turned `detail` into its message: the plan limit's own details (feature, resets_at,
+  // upgrade_tier) are in `limit`, so the upgrade window gets them too.
+  const detail = data?.limit || (data?.detail && typeof data.detail === 'object' ? data.detail : { message: data?.detail });
   window.dispatchEvent(new CustomEvent(LIMIT_EVENT, { detail }));
 }
 
@@ -64,6 +68,7 @@ function tokenIdentity(token = getToken()) {
 }
 
 export function setToken(token, email, refreshToken, name = '') {
+  clearApiCache();
   const identity = tokenIdentity(token);
   localStorage.setItem('authToken', token);
   localStorage.setItem('userEmail', email || identity.email || '');
@@ -75,12 +80,28 @@ export function setToken(token, email, refreshToken, name = '') {
   notifyAuthChanged();
 }
 
+function clearLook() {
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+      const key = localStorage.key(i);
+      if (key && (key === LOOK_KEY || key.startsWith(`${LOOK_KEY}:`))) localStorage.removeItem(key);
+    }
+    localStorage.removeItem('theme');
+  } catch { /* storage blocked */ }
+}
+
 export function clearAuth() {
+  clearApiCache();
   localStorage.removeItem('authToken');
   localStorage.removeItem('userEmail');
   localStorage.removeItem('userId');
   localStorage.removeItem('userName');
   localStorage.removeItem('refreshToken');
+  // The new shell's answer for this account (lib/newShell.mjs SHELL_CACHE).
+  localStorage.removeItem('cordiaShell');
+  // The look kept on this device for the account (lib/theme.js, one key per account) and the old light/dark key
+  // that goes with it: the next account to sign in starts from the Cordia default, never this one's look.
+  clearLook();
   notifyAuthChanged();
 }
 
@@ -163,6 +184,8 @@ export async function responseJson(response) {
   } catch {
     data = { detail: response.ok ? '' : 'Classroom received an unreadable response. Please try again.' };
   }
+  // A plan limit's details (resets_at, upgrade_tier...) stay readable as `limit`; `detail` becomes its message.
+  if (data?.detail?.code === 'limit_reached') data = { ...data, limit: data.detail };
   if (data?.detail) data = { ...data, detail: apiErrorMessage(data.detail) };
   return addRequestReference(data, response);
 }
@@ -220,12 +243,13 @@ async function _doRefresh() {
 }
 
 // For binary responses (e.g. rendered PDFs) and uploads: same 401 refresh as apiFetch,
-// returns the raw Response, and applies no short timeout.
-export async function authorizedFetch(path, options = {}) {
+// returns the raw Response, and applies no short timeout. quietLimit: a 402 goes back to the caller
+// without opening the upgrade dialog (voice mode falls back to the browser's voice instead).
+export async function authorizedFetch(path, { quietLimit = false, ...options } = {}) {
   const request = () => fetch(API + path, { ...options, headers: { ...authOnlyHeaders(), ...options.headers } });
   let response = await request();
   if (response.status === 401 && await tryRefreshToken()) response = await request();
-  if (response.status === 402) {
+  if (response.status === 402 && !quietLimit) {
     response.clone().json().then(data => announceLimit(response, data)).catch(() => { /* no readable limit details: the caller still gets the 402 */ });
   }
   return response;
@@ -235,8 +259,24 @@ export async function authorizedFetch(path, options = {}) {
 // request returns { detail, failed: 'timeout' | 'network' } instead, so the caller can say which.
 // quietLimit: a plan limit (402) returns its error to the caller without opening the upgrade dialog
 // (Learn's format ladder falls back quietly instead of interrupting a round).
-export async function apiFetch(path, { reportFailure = false, quietLimit = false, ...options } = {}) {
+// withStatus: the answer also carries its HTTP status (saved chats tell 404 from 409, lib/chats.js).
+// quiet: a failure is not logged to the console (background polls that simply try again, lib/tutorStatus.mjs).
+// Reads of read-mostly screens are served from a one-minute memory cache (lib/apiCache.mjs); pass
+// cache: 'no-store' to always ask the server. A successful write clears that cache.
+export async function apiFetch(path, options = {}) {
   if (typeof window === 'undefined' || !getToken()) return null;
+  const method = options.method || 'GET';
+  if (options.cache !== 'no-store' && isCacheable(method, path)) {
+    // Shared by every screen that asks, so no one caller's abort signal may cancel it.
+    return cachedRead(`${getUserId() || ''} ${path}`, () => request(path, { ...options, signal: undefined }));
+  }
+  const { data, ok } = await request(path, options);
+  if (ok && clearsCache(method, path)) clearApiCache();
+  return data;
+}
+
+// One request with the 401 refresh; resolves to { data, ok } (ok: the server answered 2xx).
+async function request(path, { reportFailure = false, quietLimit = false, withStatus = false, quiet = false, ...options } = {}) {
   try {
     let resp = await fetchWithTimeout(API + path, {
       ...options,
@@ -254,19 +294,23 @@ export async function apiFetch(path, { reportFailure = false, quietLimit = false
       } else {
         clearAuth();
         window.location.href = '/';
-        return null;
+        return { data: null, ok: false };
       }
     }
 
     const data = await responseJson(resp);
     if (!quietLimit) announceLimit(resp, data);
     else if (resp.status === 402 && data && typeof data === 'object') data.limit_reached = true;
-    return data;
+    if (withStatus && data && typeof data === 'object' && !Array.isArray(data)) data.httpStatus = resp.status;
+    return { data, ok: resp.ok };
   } catch (e) {
-    console.error('API fetch error:', path, e);
-    if (!reportFailure) return null;
-    return e?.name === 'AbortError'
-      ? { failed: 'timeout', detail: 'Classroom took too long to answer.' }
-      : { failed: 'network', detail: "Couldn't reach Classroom. Check your connection and try again." };
+    if (!quiet) console.error('API fetch error:', path, e);
+    if (!reportFailure) return { data: null, ok: false };
+    return {
+      ok: false,
+      data: e?.name === 'AbortError'
+        ? { failed: 'timeout', detail: 'Classroom took too long to answer.' }
+        : { failed: 'network', detail: "Couldn't reach Classroom. Check your connection and try again." },
+    };
   }
 }

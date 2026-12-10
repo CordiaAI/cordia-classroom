@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { agentAttrs } from '../../lib/agentTargets.mjs';
 import CordiaLoader, { LoadingArea, Reveal, useLoadGate } from '../../components/CordiaLoader';
 import { useRouter } from 'next/router';
 import { apiFetch, openUpgrade } from '../../lib/api';
@@ -21,6 +22,7 @@ import { loadStudyGuide } from '../../lib/studyGuide';
 import UpdateAvailable, { GuideUnavailable } from '../../components/UpdateAvailable';
 import { clearResume, readResume, writeResume } from '../../lib/resume';
 import SegmentedControl from '../../components/SegmentedControl';
+import { useToolPane } from '../../lib/toolPaneContext';
 
 // Short tile names; TYPE_LABELS stays the engine's own naming.
 const MODES = {
@@ -50,11 +52,15 @@ function rememberedTypes() {
   }
 }
 
+// Also the Quiz tool in the chat's tool pane (lib/toolPaneContext.js): the pane's guide and query, and its
+// way back to the guide opens the guide's Outline in the pane.
 export default function QuizPage() {
   const router = useRouter();
-  const { guideId } = router.query;
+  const pane = useToolPane();
+  const query = pane ? pane.query : router.query;
+  const guideId = pane ? pane.guideId : router.query.guideId;
   // ?check=1: a new guide's "Check yourself", five quick questions that start on their own.
-  const check = router.query.check === '1';
+  const check = query.check === '1';
   const { ready } = useRequireAuth();
   useSessionTracker('quiz', typeof guideId === 'string' ? guideId : null); // active time only
   const [types, setTypes] = useState(['mc']);
@@ -83,7 +89,7 @@ export default function QuizPage() {
 
   useEffect(() => {
     if (!ready || !guideId) return;
-    setTypes(linkedTypes(router.query.types) || rememberedTypes());
+    setTypes(linkedTypes(query.types) || rememberedTypes());
     const pending = check ? null : readResume('quiz', guideId);
     if (pending?.page && pending.quiz) {
       setSession(pending.page);
@@ -116,14 +122,14 @@ export default function QuizPage() {
   const gate = useLoadGate(loaded);
 
   // Learn's Match opens it straight away (?mode=match).
-  useEffect(() => { if (router.query.mode === 'match') setRace(true); }, [router.query.mode]);
+  useEffect(() => { if (query.mode === 'match') setRace(true); }, [query.mode]);
 
   const proLocked = plan && !plan.pro && plan.left <= 0;
 
   // A remembered Pro type the account can no longer use is turned off rather than failing on Start.
   useEffect(() => {
     // A linked Final check without Fill in the blank left uses Written instead, as Learn does.
-    if (proLocked && linkedTypes(router.query.types)) {
+    if (proLocked && linkedTypes(query.types)) {
       setTypes(current => [...new Set(current.map(type => (type === 'fill' ? 'written' : type)).filter(type => !PRO_TYPES.includes(type)))]);
       return;
     }
@@ -148,7 +154,8 @@ export default function QuizPage() {
     start();
   }, [ready, guideId, check]);
   const guideHref = (viewer ? '/sets/' : '/guide/') + guideId;
-  const toGuide = () => router.push(guideHref);
+  // In the pane, the guide opens beside the chat too (someone else's shared set opens its page).
+  const toGuide = () => (pane && !viewer ? pane.open({ tool: 'outline' }) : router.push(guideHref));
 
   async function start() {
     setStarting(true);
@@ -161,7 +168,7 @@ export default function QuizPage() {
     const data = await apiFetch(`/quiz/${guideId}/session`, { method: 'POST', body: JSON.stringify({ types: chosen, ...(sized ? { count } : {}) }) });
     setStarting(false);
     // No questions to check (a notes page, or the quiz couldn't be built): straight to reading.
-    if (check && !data?.cards?.length) { router.replace('/guide/' + guideId); return; }
+    if (check && !data?.cards?.length) { if (pane) pane.open({ tool: 'outline' }); else router.replace('/guide/' + guideId); return; }
     if (check) data.cards = spreadCards(data.cards);
     if (data?.cards?.length) {
       // Short-answer types (Fill in, Pairs) the student picked that no question here could use.
@@ -200,19 +207,22 @@ export default function QuizPage() {
     <Reveal phase={gate}>
     <div className="c-page quiz-page">
       <header className="c-page-head">
+        {/* In the pane its header names the tool; Check yourself still says what it is. */}
+        {pane ? (check ? <p className="c-section-title">Check yourself</p> : <span />) : (
         <div className="c-row">
-          <button type="button" className="c-icon-btn" onClick={toGuide} aria-label="Back to guide"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>
+          <button type="button" className="c-icon-btn" onClick={toGuide} aria-label="Back to guide" data-agent-target="quiz.back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>
           <h1 className="c-title">{check ? 'Check yourself' : 'Quiz'}</h1>
         </div>
+        )}
         {check ? (
-          <button type="button" className="c-btn c-btn--quiet" onClick={toGuide}>Skip to reading</button>
+          <button type="button" className="c-btn c-btn--quiet" onClick={toGuide} data-agent-target="quiz.skip">Skip to reading</button>
         ) : viewer ? null : (
-          <button type="button" className="c-btn c-btn--quiet" onClick={regenerate} disabled={regenerating || starting}>
+          <button type="button" className="c-btn c-btn--quiet" onClick={regenerate} disabled={regenerating || starting} data-agent-target="quiz.regenerate">
             <RefreshCw size={20} strokeWidth={1.75} aria-hidden="true" />{regenerating ? 'Regenerating…' : 'Regenerate'}
           </button>
         )}
       </header>
-      {title && <p className="c-section-title quiz-guide">{title}</p>}
+      {title && !pane && <p className="c-section-title quiz-guide">{title}</p>}
       {viewer && !session && <UpdateAvailable guideId={guideId} viewer={viewer} onChanged={() => setReload(n => n + 1)} />}
       {check && <p className="c-meta quiz-check-note">Five quick questions before you read. It doesn't count, and mistakes help you learn.</p>}
       {error && <div className="retain-action-error" role="alert">{error}</div>}
@@ -236,7 +246,7 @@ export default function QuizPage() {
             resume={resumed?.feedback === 'submit' ? resumed : null}
             onProgress={snapshot => (snapshot ? writeResume('quiz', guideId, { page: session, quiz: snapshot }) : clearResume('quiz', guideId))}
             onRestart={() => setSession(null)}
-            onDone={() => { walkthroughEvent('guide-open'); router.push('/guide/' + guideId); }}
+            onDone={() => { walkthroughEvent('guide-open'); if (pane) pane.open({ tool: 'outline' }); else router.push('/guide/' + guideId); }}
           />
         ) : (
         <QuizMode
@@ -261,8 +271,8 @@ export default function QuizPage() {
       ) : (
         <>
           <SegmentedControl kind="tabs" label="Mode" className="quiz-switch">
-            <button type="button" role="tab" aria-selected={!race} className={!race ? 'is-active' : ''} onClick={() => setRace(false)}>Quiz</button>
-            <button type="button" role="tab" aria-selected={race} className={race ? 'is-active' : ''} data-spot="match-tab" onClick={() => { setRace(true); walkthroughEvent('match-opened'); }}>Match</button>
+            <button type="button" role="tab" aria-selected={!race} className={!race ? 'is-active' : ''} onClick={() => setRace(false)} data-agent-target="quiz.mode.quiz">Quiz</button>
+            <button type="button" role="tab" aria-selected={race} className={race ? 'is-active' : ''} data-spot="match-tab" data-agent-target="quiz.mode.match" onClick={() => { setRace(true); walkthroughEvent('match-opened'); }}>Match</button>
           </SegmentedControl>
           {!race && <div className="quiz-modes" role="group" aria-label="Question types">
             {Object.keys(TYPE_LABELS).map(type => {
@@ -270,7 +280,7 @@ export default function QuizPage() {
               const locked = PRO_TYPES.includes(type) && plan && !plan.pro && plan.left <= 0;
               const on = types.includes(type);
               return (
-                <button key={type} type="button" className={'quiz-mode' + (on ? ' is-on' : '')} aria-pressed={on} onClick={() => toggle(type)} aria-label={`${mode.label}${locked ? ', Pro' : ''}`}>
+                <button key={type} type="button" className={'quiz-mode' + (on ? ' is-on' : '')} aria-pressed={on} onClick={() => toggle(type)} aria-label={`${mode.label}${locked ? ', Pro' : ''}`} {...agentAttrs('quiz.type:' + type, locked ? 'wait.upgrade.locked:' + type : '')}>
                   <mode.icon size={28} strokeWidth={1.75} aria-hidden="true" />
                   <span>{mode.label}</span>
                   {PRO_TYPES.includes(type) && plan && !plan.pro && <Lock className="quiz-lock" size={16} strokeWidth={1.75} aria-hidden="true" />}
@@ -282,7 +292,7 @@ export default function QuizPage() {
             <div className="quiz-count" role="group" aria-labelledby="quiz-count-label">
               <span id="quiz-count-label" className="quiz-count-label">Questions</span>
               <div className="quiz-count-step">
-                <button type="button" className="c-icon-btn" onClick={() => changeCount(count - 1)} disabled={count <= 1} aria-label="Fewer questions"><Minus size={20} strokeWidth={1.75} aria-hidden="true" /></button>
+                <button type="button" className="c-icon-btn" onClick={() => changeCount(count - 1)} disabled={count <= 1} aria-label="Fewer questions" data-agent-target="quiz.count.fewer"><Minus size={20} strokeWidth={1.75} aria-hidden="true" /></button>
                 <input
                   className="c-input quiz-count-input"
                   type="number"
@@ -294,18 +304,19 @@ export default function QuizPage() {
                   onBlur={() => changeCount(countText)}
                   onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); changeCount(countText); } }}
                   aria-label={`Number of questions, 1 to ${limit}`}
+                  data-agent-target="quiz.count"
                 />
-                <button type="button" className="c-icon-btn" onClick={() => changeCount(count + 1)} disabled={count >= limit} aria-label="More questions"><Plus size={20} strokeWidth={1.75} aria-hidden="true" /></button>
+                <button type="button" className="c-icon-btn" onClick={() => changeCount(count + 1)} disabled={count >= limit} aria-label="More questions" data-agent-target="quiz.count.more"><Plus size={20} strokeWidth={1.75} aria-hidden="true" /></button>
               </div>
               <span className="c-meta">of {limit}{available > limit ? ' (the most a quiz asks)' : ''} · {minutesFor(count)}</span>
               {count === recommended
                 ? <span className="quiz-count-rec">Recommended</span>
-                : <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={() => changeCount(recommended)}>Use recommended ({recommended})</button>}
+                : <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={() => changeCount(recommended)} data-agent-target="quiz.count.recommended">Use recommended ({recommended})</button>}
             </div>
           )}
-          {!race && <FeedbackChoice value={feedback} onChange={setFeedback} id="quiz-feedback" />}
+          {!race && <FeedbackChoice value={feedback} onChange={setFeedback} id="quiz-feedback" target="quiz.feedback" />}
           <p className="quiz-note">{race ? <><Timer size={20} strokeWidth={1.75} aria-hidden="true" />Match questions to answers in 60 seconds</> : <><Repeat size={20} strokeWidth={1.75} aria-hidden="true" />{feedback === 'submit' ? 'Shuffled. Answers show when you submit; then retry your misses.' : 'Shuffled. Misses repeat.'}</>}</p>
-          <button type="button" className="c-btn c-btn--primary c-btn--lg quiz-start" data-spot="quiz-start" onClick={start} disabled={starting || !types.length || !guideId}>
+          <button type="button" className="c-btn c-btn--primary c-btn--lg quiz-start" data-spot="quiz-start" data-agent-target="quiz.start" onClick={start} disabled={starting || !types.length || !guideId}>
             {starting ? <><CordiaLoader size={20} label="Preparing" />Preparing</> : <><Play size={20} strokeWidth={1.75} aria-hidden="true" />Start</>}
           </button>
           {history.length > 0 && (
@@ -333,7 +344,7 @@ export default function QuizPage() {
         .quiz-check-note { margin: -8px 0 4px; }
         .quiz-check-wait { display: grid; justify-items: center; gap: 12px; padding: 48px 0; }
         .quiz-modes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-        .quiz-mode { position: relative; display: grid; justify-items: center; align-content: center; gap: 10px; min-height: 120px; border: 1px solid var(--line); border-radius:var(--r-card); background: var(--card); color: var(--ink); font:600 15px/1 var(--font-sans); cursor: pointer; box-shadow: var(--shadow); }
+        .quiz-mode { position: relative; display: grid; justify-items: center; align-content: center; gap: 10px; min-height: 120px; border: 1px solid var(--line); border-radius:var(--r-card); background: var(--card); color: var(--ink); font:600 0.9375rem/1 var(--font-sans); cursor: pointer; box-shadow: var(--shadow); }
         .quiz-mode :global(.lucide) { color: var(--olive-ink); }
         .quiz-mode.is-on { border-color: var(--state-select-edge); background: var(--state-select-fill); }
         .quiz-mode :global(.quiz-lock) { position: absolute; top: 12px; right: 12px; color: var(--muted); }
@@ -341,11 +352,11 @@ export default function QuizPage() {
         .quiz-note :global(.lucide) { color: var(--olive-ink); }
         .quiz-start { justify-self: start; min-width: 180px; }
         .quiz-count { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-        .quiz-count-label { font: 600 15px/1.2 var(--font-sans); color: var(--ink); }
+        .quiz-count-label { font: 600 0.9375rem/1.2 var(--font-sans); color: var(--ink); }
         .quiz-count-step { display: inline-flex; align-items: center; gap: 6px; }
         .quiz-count-input { width: 72px; text-align: center; font-variant-numeric: tabular-nums; -moz-appearance: textfield; }
         .quiz-count-input::-webkit-outer-spin-button, .quiz-count-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-        .quiz-count-rec { padding: 4px 10px; border-radius: var(--r-pill); background: var(--olive-tint); color: var(--olive-ink); font: 600 13px/1.2 var(--font-sans); }
+        .quiz-count-rec { padding: 4px 10px; border-radius: var(--r-pill); background: var(--olive-tint); color: var(--olive-ink); font: 600 0.8125rem/1.2 var(--font-sans); }
         .quiz-past-score { font-weight:600; font-variant-numeric: tabular-nums; }
         @media (max-width: 767px) { .quiz-modes { grid-template-columns: repeat(2, minmax(0, 1fr)); } .quiz-start { width: 100%; } }
       `}</style>

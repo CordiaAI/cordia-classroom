@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import useShrinkWrap from '../../lib/useShrinkWrap';
 import Head from 'next/head';
 import { pageTitle } from '../../lib/pageTitle';
 import CordiaLoader, { LoadingArea, Reveal, SectionLoader, useLoadGate } from '../../components/CordiaLoader';
@@ -16,7 +17,7 @@ import useSessionTracker from '../../lib/useSessionTracker';
 import StudyAidPanel from '../../components/StudyAidPanel';
 import StudyDocument from '../../components/StudyDocument';
 import OutlineEditor from '../../components/OutlineEditor';
-import { fileNamesOnly, makesStudySetOnOpen, needsStudySet } from '../../lib/studySet.mjs';
+import { fileNamesOnly, isPracticeSet, makesStudySetOnOpen, needsStudySet } from '../../lib/studySet.mjs';
 import { makeStudySet as makeStudySetFor } from '../../lib/autoStudySet';
 import { classLabel } from '../../lib/classLabel';
 import Menu from '../../components/Menu';
@@ -34,9 +35,20 @@ import { readUserValue, writeUserValue } from '../../lib/userStore';
 import { exportToDocs, exportToNotion } from '../../lib/studyPlans';
 import SegmentedControl from '../../components/SegmentedControl';
 import MergeSheet from '../../components/MergeSheet';
+import { carryNotice, deleteGuide as deleteGuideRequest, moveGuide, toastMs } from '../../lib/guideActions';
 import { GUIDES_CHANGED, mergedInto, restoreMerged, useDuplicates } from '../../lib/duplicates';
+import PaneLink from '../../components/PaneLink';
+import { useToolPane } from '../../lib/toolPaneContext';
+
+// The guide's study tabs that open in the chat's tool pane when the guide is there (components/ToolPane.js).
+const PANE_TABS = ['learn', 'flashcards', 'quiz', 'practice'];
 
 const NURSING_TERMS = ['nursing', 'nurse', 'nclex', 'patient', 'vital signs', 'medication administration', 'care plan', 'nursing diagnosis', 'iv therapy', 'delegation', 'scope of practice', 'sbar', 'discharge planning', 'wound care', 'fall prevention', 'infection control', 'postoperative', 'preoperative', 'lab values', 'contraindications'];
+
+// A file-name title (Chapter_12_Lecture_Notes) wraps after an underscore, not in the middle of a word.
+function breakAfterUnderscores(title) {
+  return String(title || '').split('_').flatMap((part, i, all) => (i < all.length - 1 ? [`${part}_`, <wbr key={i} />] : [part]));
+}
 
 // NCLEX Mode is offered only for nursing material.
 function isNursing(guide) {
@@ -118,7 +130,7 @@ function MakeCard({ front: initialFront, onSave, onClose }) {
           .make-card .c-sheet-head { margin-bottom: 0; }
           .make-card textarea { min-height: 88px; }
           .make-card-foot { display: flex; justify-content: flex-end; }
-          .make-card-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; font:600 15px/1.5 var(--font-sans); }
+          .make-card-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; font:600 0.9375rem/1.5 var(--font-sans); }
           .make-card-error { margin: 0; color: var(--error); font-weight: 600; }
         `}</style>
       </form>
@@ -127,9 +139,14 @@ function MakeCard({ front: initialFront, onSave, onClose }) {
   );
 }
 
+// Also a guide's Outline in the chat's tool pane (lib/toolPaneContext.js): the pane's guide and query, the
+// address and the tab's title left alone, Learn, Flashcards, Quiz and Practice opening in the pane, and the
+// pane's own header in place of the way back.
 export default function GuidePage() {
   const router = useRouter();
-  const { id } = router.query;
+  const pane = useToolPane();
+  const query = pane ? pane.query : router.query;
+  const id = pane ? pane.guideId : router.query.id;
   const { ready } = useRequireAuth();
   useSessionTracker('read', id || null);
   const [guide, setGuide] = useState(null);
@@ -167,29 +184,31 @@ export default function GuidePage() {
   const prevRevealed = useRef(0);
   const { learningStyle } = useLearningStyle();
   const gate = useLoadGate(Boolean(guide) || Boolean(loadError));
+  const titleRef = useRef(null);
+  useShrinkWrap(titleRef, [guide?.title, renaming === null, gate]);
 
   useEffect(() => {
     if (!router.isReady) return;
-    const requested = Number(router.query.page);
+    const requested = Number(query.page);
     if (requested > 0) setPage(requested - 1);
   }, [router.isReady]);
 
   // ?find=<question> (from a missed quiz question): By page, on the page that answers it.
   useEffect(() => {
-    const wanted = typeof router.query.find === 'string' ? router.query.find.trim().toLowerCase() : '';
+    const wanted = typeof query.find === 'string' ? query.find.trim().toLowerCase() : '';
     if (!wanted || !guide) return;
     const index = parseQAPairs(guide.study_guide).findIndex(pair => pair.question.trim().toLowerCase() === wanted);
     if (index < 0) return;
     setView('pages');
     setPage(Math.floor(index / 3));
-  }, [router.query.find, guide?.id]);
+  }, [query.find, guide?.id]);
 
   // ?learn=1 opens Explain on the first question.
   useEffect(() => {
-    if (router.query.learn !== '1' || !guide || !learningStyle?.enabled || openAid) return;
+    if (query.learn !== '1' || !guide || !learningStyle?.enabled || openAid) return;
     const first = parseQAPairs(guide.study_guide)[0];
     if (first) setOpenAid(first.index);
-  }, [router.query.learn, guide, learningStyle?.enabled]);
+  }, [query.learn, guide, learningStyle?.enabled]);
 
   useEffect(() => {
     if (ready && id) loadGuide();
@@ -233,7 +252,7 @@ export default function GuidePage() {
 
   useEffect(() => {
     if (!toast) return undefined;
-    const timer = setTimeout(() => { setToast(''); setUndoNotes(null); setToastAction(null); }, undoNotes === null && !toastAction ? 2500 : 8000);
+    const timer = setTimeout(() => { setToast(''); setUndoNotes(null); setToastAction(null); }, undoNotes === null && !toastAction ? toastMs(toast) : 8000);
     return () => clearTimeout(timer);
   }, [toast]);
 
@@ -323,7 +342,7 @@ export default function GuidePage() {
     if (data?.guide) {
       setGuide(data.guide);
       if (data.guide.source_type === 'canvas_module' && fileNamesOnly(data.guide.notes)) fetchCanvasFiles(data.guide.id);
-      rememberLastGuide({ id: data.guide.id, title: data.guide.title, page: Number(router.query.page) > 0 ? Number(router.query.page) - 1 : 0 });
+      rememberLastGuide({ id: data.guide.id, title: data.guide.title, page: Number(query.page) > 0 ? Number(query.page) - 1 : 0 });
       walkthroughEvent('guide-open');
     } else {
       setLoadError(apiErrorMessage(data?.detail, 'This study guide could not be loaded.'));
@@ -333,7 +352,9 @@ export default function GuidePage() {
   function changePage(next) {
     setPage(next);
     rememberGuidePage(id, next);
-    router.replace({ pathname: router.pathname, query: { ...router.query, page: next + 1 } }, undefined, { shallow: true, scroll: false });
+    // Beside the chat the address is the chat's; full screen opens on the page this one remembers.
+    if (pane) pane.setQuery({ ...pane.query, page: String(next + 1) });
+    else router.replace({ pathname: router.pathname, query: { ...router.query, page: next + 1 } }, undefined, { shallow: true, scroll: false });
   }
 
   async function toggleStar() {
@@ -390,23 +411,28 @@ export default function GuidePage() {
   }
 
   async function moveToClass(folderId) {
-    const data = await apiFetch('/guides/' + id + '/move', { method: 'PATCH', body: JSON.stringify({ folder_id: folderId }) });
-    if (data && !data.detail) {
+    const result = await moveGuide(id, folderId);
+    if (result.ok) {
       setGuide(current => ({ ...current, folder_id: folderId }));
       const name = classLabel(classes.find(item => item.id === folderId)?.name).title;
-      setToast(folderId ? `Added to ${name || 'class'}` : 'Removed from its class');
+      // A shared guide filed in another class stops being shared with the old one (the server says which).
+      const unshared = result.unsharedFrom ? ` No longer shared with ${result.unsharedFrom}.` : '';
+      setToast((folderId ? `Added to ${name || 'class'}` : 'Removed from its class') + (unshared ? '.' : '') + unshared);
       loadSharing();
-    } else setToast(apiErrorMessage(data?.detail, "That class change didn't save."));
+    } else setToast(result.message);
   }
 
   async function deleteGuide() {
     setConfirmDelete(false);
-    const data = await apiFetch('/guides/' + id, { method: 'DELETE' });
-    if (!data?.deleted) { setToast(apiErrorMessage(data?.detail, "That didn't delete. Try again.")); return; }
     // A guide moved in from an old note (pages/smartnotes.js) takes that note with it, or the note
     // would show in Library again and come back as a new guide when opened.
     const noteId = String(guide?.source_type || '').startsWith('note:') ? guide.source_type.slice(5) : '';
-    if (noteId) await apiFetch('/smart_notes/' + noteId, { method: 'DELETE' });
+    const result = await deleteGuideRequest(id, noteId ? ['/smart_notes/' + noteId] : []);
+    // Partly done (the guide is gone, its note is not): this page is for something that no longer exists,
+    // so Library shows what is left, with the reason. Deleted from the chat's tool pane, the pane closes.
+    if (result.ok && pane) { pane.close(); return; }
+    if (result.partial) { carryNotice(result.message); router.push('/library'); return; }
+    if (!result.ok) { setToast(result.message); return; }
     router.push('/library');
   }
 
@@ -513,37 +539,42 @@ export default function GuidePage() {
   // Imported notes get their questions on their own (above); their study tabs open straight away
   // and wait on that same request.
   const autoSet = makesStudySetOnOpen(guide);
+  // A practice set the Tutor made: its Practice board opens straight away; nothing is made on open.
+  const practiceOnly = isPracticeSet(guide);
+  // In the pane the guide's title sits under the pane's own heading.
+  const TitleTag = pane ? 'h3' : 'h1';
   const tabs = [
     { key: 'outline', label: 'Outline', icon: NotebookText, view: true },
     // A guide that's only notes so far shows these too: opening one makes the cards and quiz first.
     { key: 'learn', label: 'Learn', icon: GraduationCap, href: '/learn/' + id, spot: 'learn-pill', needsCards: true },
     { key: 'flashcards', label: 'Flashcards', icon: Layers, href: '/flashcards/study?guideId=' + id, count: hasMaterial ? cardCount : undefined, spot: 'cards-pill', event: 'cards-opened', needsCards: true },
     ...(quizStep ? [{ key: 'quiz', label: 'Quiz', icon: Brain, href: '/quiz/' + id, spot: 'quiz-pill', needsCards: true }] : []),
-    { key: 'practice', label: 'Practice', icon: PencilRuler, href: '/practice/' + id, needsCards: true },
+    { key: 'practice', label: 'Practice', icon: PencilRuler, href: '/practice/' + id, needsCards: !practiceOnly },
     ...(nursing ? [{ key: 'nclex', label: 'NCLEX', icon: Stethoscope, href: '/nclex/' + id }] : []),
   ];
 
   return (
     <Reveal phase={gate}>
-    <article className="c-page guide">
-      <Head><title>{pageTitle(guide.title)}</title></Head>
+    <article className={'c-page guide' + (pane ? ' is-in-pane' : '')}>
+      {!pane && <Head><title>{pageTitle(guide.title)}</title></Head>}
       <header className="guide-head">
-        <button type="button" className="c-icon-btn" onClick={() => (window.history.length > 1 ? router.back() : router.push('/library'))} aria-label="Back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>
+        {!pane && <button type="button" className="c-icon-btn" onClick={() => (window.history.length > 1 ? router.back() : router.push('/library'))} aria-label="Back" data-agent-target="guide.back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>}
         {renaming !== null ? (
           <form className="guide-rename" onSubmit={saveTitle}>
             <input className="c-input guide-title-input" value={renaming} onChange={event => setRenaming(event.target.value)} onBlur={saveTitle} onKeyDown={event => { if (event.key === 'Escape') setRenaming(null); }} aria-label="Guide title" autoFocus />
           </form>
         ) : (
-          <h1 className="c-title guide-title">
-            <button type="button" className="guide-title-btn" onClick={() => setRenaming(guide.title)}>{guide.title}</button>
-            <button type="button" className="c-icon-btn guide-rename-btn" onClick={() => setRenaming(guide.title)} aria-label="Rename guide"><Pencil size={18} strokeWidth={1.75} aria-hidden="true" /></button>
-          </h1>
+          <TitleTag className="c-title guide-title">
+            <button type="button" ref={titleRef} className="guide-title-btn" onClick={() => setRenaming(guide.title)} data-agent-target="guide.title">{breakAfterUnderscores(guide.title)}</button>
+            <span className="guide-rename-slot"><button type="button" className="c-icon-btn guide-rename-btn" onClick={() => setRenaming(guide.title)} aria-label="Rename guide" data-agent-target="guide.rename"><Pencil size={18} strokeWidth={1.75} aria-hidden="true" /></button></span>
+          </TitleTag>
         )}
-        <button type="button" className={'c-icon-btn' + (guide.is_bookmarked ? ' guide-starred' : '')} onClick={toggleStar} aria-pressed={Boolean(guide.is_bookmarked)} aria-label={guide.is_bookmarked ? 'Unstar' : 'Star'}>
+        <button type="button" className={'c-icon-btn c-star' + (guide.is_bookmarked ? ' guide-starred' : '')} onClick={toggleStar} data-agent-target="guide.star" aria-pressed={Boolean(guide.is_bookmarked)} aria-label={guide.is_bookmarked ? 'Unstar' : 'Star'}>
           <Star size={20} strokeWidth={1.75} aria-hidden="true" fill={guide.is_bookmarked ? 'currentColor' : 'none'} />
         </button>
         <Menu
           label="Guide actions"
+          target="guide.actions"
           items={[
             { label: 'Edit', icon: SquarePen, onSelect: () => router.push('/create?editGuideId=' + id) },
             ...(CLASSROOMS_ON ? [{ label: 'Add to classroom', icon: Layers, onSelect: () => setSharingToRoom(true) }] : []),
@@ -576,10 +607,10 @@ export default function GuidePage() {
                 onSelect: () => restoreSet(backup),
               })),
             }] : []),
-            { label: 'Delete', icon: Trash2, danger: true, onSelect: () => setConfirmDelete(true) },
+            { label: 'Delete', icon: Trash2, danger: true, wait: 'wait.delete', onSelect: () => setConfirmDelete(true) },
           ]}
         />
-        <Link href={'/session?guideId=' + id} className="c-btn c-btn--primary guide-study-now"><Play size={20} strokeWidth={1.75} aria-hidden="true" />Study now</Link>
+        <Link href={'/session?guideId=' + id} className="c-btn c-btn--primary guide-study-now" data-agent-target="guide.study-now"><Play size={20} strokeWidth={1.75} aria-hidden="true" />Study now</Link>
       </header>
       {printing && <PrintQuizSheet guideId={id} onClose={() => setPrinting(false)} />}
       {guide.origin === 'mcp' && <p className="c-meta guide-origin">Added from {guide.origin_client || 'a connected AI app'}</p>}
@@ -624,27 +655,36 @@ export default function GuidePage() {
 
       <div className="guide-tabs-row">
         <nav className="c-pills" aria-label="Study this guide">
-          {tabs.map(tab => {
+          {tabs.filter(tab => !(practiceOnly && !hasMaterial && ['learn', 'flashcards', 'quiz'].includes(tab.key))).map(tab => {
             const content = <><tab.icon size={20} strokeWidth={1.75} aria-hidden="true" />{tab.label}{tab.count !== undefined && <span className="c-meta">{tab.count}</span>}</>;
             if (tab.view) return <span key={tab.key} className="c-pill" aria-current="page">{content}</span>;
             if (tab.needsCards && !hasMaterial && !(autoSet && tab.key !== 'practice')) {
               const busy = opening === tab.key;
               return (
-                <button key={tab.key} type="button" className={'c-pill' + (busy ? ' is-making' : '')} data-spot={tab.spot} disabled={Boolean(making)} aria-busy={busy} title={autoSet ? 'Ready once the questions are made' : 'Makes flashcards and a quiz from your notes first'}
+                <button key={tab.key} type="button" className={'c-pill' + (busy ? ' is-making' : '')} data-spot={tab.spot} data-agent-target={'guide.tab.' + tab.key} disabled={Boolean(making)} aria-busy={busy} title={autoSet ? 'Ready once the questions are made' : 'Makes flashcards and a quiz from your notes first'}
                   onClick={async () => {
                     setOpening(tab.key);
                     const made = await makeStudySet();
                     setOpening('');
-                    if (made) { if (tab.event) walkthroughEvent(tab.event); router.push(tab.href); }
+                    if (made) { if (tab.event) walkthroughEvent(tab.event); if (pane && PANE_TABS.includes(tab.key)) pane.open({ tool: tab.key }); else router.push(tab.href); }
                   }}>
                   {busy ? <><CordiaLoader size={20} label="" />Making cards…</> : content}
                 </button>
               );
             }
-            return <Link key={tab.key} className="c-pill" href={tab.href} data-spot={tab.spot} onClick={tab.event ? () => walkthroughEvent(tab.event) : undefined}>{content}</Link>;
+            // Beside the chat, Learn, Flashcards, Quiz and Practice open in the pane; NCLEX opens its page.
+            if (pane && PANE_TABS.includes(tab.key)) return <PaneLink key={tab.key} className="c-pill" href={tab.href} tool={tab.key} data-spot={tab.spot} data-agent-target={'guide.tab.' + tab.key} onClick={tab.event ? () => walkthroughEvent(tab.event) : undefined}>{content}</PaneLink>;
+            return <Link key={tab.key} className="c-pill" href={tab.href} data-spot={tab.spot} data-agent-target={'guide.tab.' + tab.key} onClick={tab.event ? () => walkthroughEvent(tab.event) : undefined}>{content}</Link>;
           })}
         </nav>
       </div>
+      {practiceOnly && !hasMaterial && (
+        <p className="c-meta guide-practice-only">
+          Practice problems the Tutor made{guide.source_title ? ` from ${guide.source_title}` : ''}.
+          {pane ? <PaneLink className="c-btn c-btn--secondary c-btn--sm" href={'/practice/' + id} tool="practice">Open Practice</PaneLink>
+            : <Link className="c-btn c-btn--secondary c-btn--sm" href={'/practice/' + id}>Open Practice</Link>}
+        </p>
+      )}
       {making === 'cards' && (autoSet
         ? <p className="guide-making guide-auto-set" role="status"><CordiaLoader size={20} label="" />Making questions from your notes… Learn and Flashcards are ready to open; they start when this finishes.</p>
         : <p className="c-meta guide-making" role="status">Making flashcards and a quiz from your notes. This takes about a minute; it opens when it's ready.</p>)}
@@ -656,8 +696,8 @@ export default function GuidePage() {
       )}
 
       {hasMaterial && <SegmentedControl kind="tabs" label="Outline view" className="guide-view">
-        <button type="button" role="tab" aria-selected={view === 'outline'} className={view === 'outline' ? 'is-active' : ''} onClick={() => setView('outline')}>Outline</button>
-        <button type="button" role="tab" aria-selected={view === 'pages'} className={view === 'pages' ? 'is-active' : ''} onClick={() => setView('pages')}>By page</button>
+        <button type="button" role="tab" aria-selected={view === 'outline'} className={view === 'outline' ? 'is-active' : ''} onClick={() => setView('outline')} data-agent-target="guide.view.outline">Outline</button>
+        <button type="button" role="tab" aria-selected={view === 'pages'} className={view === 'pages' ? 'is-active' : ''} onClick={() => setView('pages')} data-agent-target="guide.view.pages">By page</button>
       </SegmentedControl>}
 
       {view === 'outline' || !hasMaterial ? (
@@ -710,19 +750,30 @@ export default function GuidePage() {
       <style jsx>{`
         .guide { gap: 16px; }
         .guide-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-        .guide-origin { margin: -4px 0 0 48px; font-size: 13px; }
-        .guide-dup { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0; padding: 10px 14px; border-radius: var(--r-input); background: var(--olive-tint); color: var(--ink); font: 500 15px/1.4 var(--font-sans); }
+        .guide-origin { margin: -4px 0 0 48px; font-size: 0.8125rem; }
+        .guide-dup { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0; padding: 10px 14px; border-radius: var(--r-input); background: var(--olive-tint); color: var(--ink); font: 500 0.9375rem/1.4 var(--font-sans); }
         .guide-dup :global(svg) { color: var(--olive-ink); flex: none; }
         .guide-dup span { min-width: 0; overflow-wrap: anywhere; }
-        .guide-dup-review { min-height: 32px; padding: 0 4px; border: 0; background: none; color: var(--olive-ink); font: 600 15px/1 var(--font-sans); cursor: pointer; }
+        .guide-dup-review { min-height: 32px; padding: 0 4px; border: 0; background: none; color: var(--olive-ink); font: 600 0.9375rem/1 var(--font-sans); cursor: pointer; }
         .guide-dup-review:hover { text-decoration: underline; }
-        .guide-title { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 4px; overflow-wrap: anywhere; }
-        .guide-title :global(.guide-rename-btn) { flex: 0 0 auto; color: var(--muted); }
+        /* The pencil sits one gap after the end of the title's first line and is centred on it, however many
+           lines the title wraps to: the title button is narrowed to its widest line (useShrinkWrap, with
+           balanced lines so the first is about as wide), the pencil slides back by whatever a shorter first line leaves, and its slot is exactly one title line tall. */
+        .guide-title { --guide-title-size: var(--fs-40); flex: 1 1 0; min-width: 0; display: flex; align-items: flex-start; gap: var(--space-3); overflow-wrap: anywhere; }
+        .guide-rename-slot { --guide-title-line: calc(var(--guide-title-size) * var(--lh-title)); flex: 0 0 auto; display: flex; align-items: flex-start; height: var(--guide-title-line); transform: translateX(calc(var(--first-line-slack, 0px) * -1)); /* back to one gap after a first line shorter than the widest */ }
+        .guide-title :global(.guide-rename-btn) { position: relative; width: var(--icon-btn-s); height: var(--icon-btn-s); margin-block: calc((var(--guide-title-line) - var(--icon-btn-s)) / 2); color: var(--muted); }
+        /* A finger needs 44px: the same quiet circle with a larger target around it, measured from the padding box so its border doesn't shorten it. */
+        @media (pointer: coarse) { .guide-title :global(.guide-rename-btn)::after { content: ''; position: absolute; inset: calc((var(--hit) - 100%) / -2); } }
         .guide-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin: -8px 0 0 48px; }
-        .guide-nclex { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 16px; border-radius: var(--r-row); background: var(--olive-tint); font: 600 15px/1.4 var(--font-sans); }
+        /* In the pane there is no back button to line up with, and the title is the pane's second level. */
+        .is-in-pane .guide-meta, .is-in-pane .guide-origin { margin-left: 0; }
+        .is-in-pane .guide-title, .is-in-pane :global(:is(.guide-title-btn, .guide-title-input)) { font-size: var(--fs-20) !important; }
+        .is-in-pane .guide-notes { padding: 24px 24px; }
+        .guide-nclex { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 16px; border-radius: var(--r-row); background: var(--olive-tint); font: 600 0.9375rem/1.4 var(--font-sans); }
         .guide-nclex :global(.lucide) { color: var(--olive-ink); flex: 0 0 auto; }
         .guide-making { margin: -4px 0 0; }
-        .guide-auto-set { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font: 600 15px/1.4 var(--font-sans); color: var(--ink); }
+        .guide-practice-only { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin: -4px 0 0; }
+        .guide-auto-set { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font: 600 0.9375rem/1.4 var(--font-sans); color: var(--ink); }
         .guide-auto-set.is-error { color: var(--error); }
         .guide-tabs-row :global(.c-pill.is-making) { opacity: 1; color: var(--ink); }
         .guide-tabs-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -731,12 +782,13 @@ export default function GuidePage() {
         .guide-tabs-row .c-pills :global(.c-pill) { flex: 0 0 auto; }
         .guide-tabs-row, .guide-head { min-width: 0; max-width: 100%; }
         :global(.guide-view) { justify-self: start; }
-        .guide-title-btn { max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing:-0.015em; text-align: left; cursor: text; border-radius:var(--r-input); }
+        /* min-width 0 and overflow-wrap anywhere: a title with no break points (a URL) breaks
+           inside the row instead of pushing the pencil off a phone screen; normal titles still wrap at spaces, and hyphens: auto hyphenates a word that has to break. */
+        .guide-title-btn { min-width: 0; overflow-wrap: anywhere; hyphens: auto; max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing:-0.015em; text-align: left; cursor: text; border-radius:var(--r-input); width: fit-content; text-wrap: balance; }
         .guide-title-btn:hover { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 6px; }
         .guide-rename { flex: 1 1 auto; min-width: 0; }
-        .guide-title-input { font:600 28px/1.15 var(--font-display); height: 52px; }
-        .guide-head :global(.guide-starred) { color: var(--olive-ink); }
-        .guide-src { font:600 13px/1.5 var(--font-sans); }
+        .guide-title-input { font:600 1.75rem/1.15 var(--font-display); height: 52px; }
+        .guide-src { font:600 0.8125rem/1.5 var(--font-sans); }
         .guide-src a { display: inline-flex; align-items: center; gap: 6px; }
         .guide-notes { display: grid; gap: 16px; padding: 32px 40px; }
         .guide-notes :global(.c-section-title) { margin: 0; }
@@ -750,7 +802,7 @@ export default function GuidePage() {
         .guide-notes :global(strong) { font-weight: 600; color: var(--ink); }
         .guide-overview { margin: 0; padding-bottom: 24px; border-bottom: 1px solid var(--line); font: 400 var(--fs-20)/1.5 var(--font-sans); color: var(--ink); }
         .guide-outline-num { display: inline-grid; place-items: center; width: 28px; height: 28px; margin-right: 10px; border-radius: 50%; background: var(--olive-tint); color: var(--olive-ink); font: 600 var(--fs-13)/1 var(--font-sans); vertical-align: 3px; }
-        .guide-key { display: grid; gap: 16px; padding: 24px 28px; border-radius: 16px; background: var(--olive-tint); }
+        .guide-key { display: grid; gap: 16px; padding: 24px 28px; border-radius: var(--r-row); background: var(--olive-tint); }
         @media (max-width: 767px) {
           .guide-meta { margin-left: 0; }
           .guide-notes { padding: 24px 18px; }
@@ -758,6 +810,7 @@ export default function GuidePage() {
           /* Phones: back and the actions share the top row; the title gets its own full-width row below. */
           .guide-head > :first-child { margin-right: auto; }
           .guide-title, .guide-rename { order: 4; flex: 1 1 100%; }
+          .guide-title { --guide-title-size: var(--fs-28); }
           .guide-head :global(:is(.guide-title, .guide-title-btn, .guide-title-input)) { font-size: var(--fs-28) !important; overflow-wrap: break-word; hyphens: auto; }
         }
       `}</style>
