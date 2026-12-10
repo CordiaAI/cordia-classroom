@@ -49,7 +49,7 @@ _patched = False
 
 
 class _Request:
-    __slots__ = ("request_id", "method", "path", "started", "task", "loop", "threads")
+    __slots__ = ("request_id", "method", "path", "started", "task", "loop", "threads", "reported")
 
     def __init__(self, request_id: str, method: str, path: str, task, loop=None):
         self.request_id = request_id
@@ -58,6 +58,7 @@ class _Request:
         self.started = time.monotonic()
         self.task = task
         self.loop = loop
+        self.reported = False  # the full stack is logged once; later reports are one line
         self.threads: set = set()
 
 
@@ -77,6 +78,11 @@ def user_hash(authorization: str) -> str:
         return sha256(str(subject).encode()).hexdigest()[:12] if subject else "-"
     except Exception:
         return "-"
+
+
+def safe(text: str) -> str:
+    """A value for a log line with control characters (a newline in a path could forge a log line) written as \\xNN."""
+    return "".join(c if " " <= c != "\x7f" else "\\x%02x" % ord(c) for c in str(text))
 
 
 def _wanted(method: str, path: str) -> bool:
@@ -125,7 +131,7 @@ class RequestWatchMiddleware:
             _limiter = anyio.to_thread.current_default_thread_limiter()  # one per event loop; cheap
         except Exception:
             pass
-        method, path = scope.get("method", ""), scope.get("path", "")
+        method, path = scope.get("method", ""), safe(scope.get("path", ""))
         headers = dict(scope.get("headers") or [])
         # The id the client sees (X-Request-ID, set by main.py's middleware from scope["state"]) is made here so the
         # start line, the slow-request report and the failure line all carry the same one.
@@ -225,6 +231,11 @@ def report_slow(now: Optional[float] = None, slow_after: Optional[float] = None)
     with _lock:
         slow = [r for r in _in_flight.values() if now - r.started > limit]
     for record in slow:
+        if record.reported:
+            logger.warning("Request still running request_id=%s method=%s path=%s age=%.1fs (stack: see the first report)",
+                           record.request_id, record.method, record.path, now - record.started)
+            continue
+        record.reported = True
         logger.warning("Request still running request_id=%s method=%s path=%s age=%.1fs\n%s", record.request_id,
                        record.method, record.path, now - record.started, "\n".join(_stack_of(record)))
     return len(slow)

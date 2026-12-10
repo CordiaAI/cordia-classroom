@@ -29,6 +29,7 @@ logger = logging.getLogger("tutor_deadline")
 
 DETAIL = "Cordia took too long to answer. Please try again."
 DEFAULT_CAP_SECONDS = 60.0
+DEFAULT_BUILD_CAP_SECONDS = 240.0  # a guide or practice build is a long model call by design
 RELEASE_WAIT_SECONDS = 5.0
 
 
@@ -38,6 +39,13 @@ def cap_seconds() -> float:
         return float(os.environ.get("TUTOR_REQUEST_CAP_SECONDS") or DEFAULT_CAP_SECONDS)
     except ValueError:
         return DEFAULT_CAP_SECONDS
+
+
+def build_cap_seconds() -> float:
+    try:
+        return float(os.environ.get("TUTOR_BUILD_CAP_SECONDS") or DEFAULT_BUILD_CAP_SECONDS)
+    except ValueError:
+        return DEFAULT_BUILD_CAP_SECONDS
 
 
 def capped(path: str) -> bool:
@@ -55,6 +63,8 @@ class Deadline:
         self.turn: Optional[tuple] = None  # (user_id, claimed turn)
         self.status_key: Optional[tuple] = None  # (user_id, session_id)
         self.released = False
+        self.cap = cap_seconds()
+        self.started = time.monotonic()
 
 
 _current: "contextvars.ContextVar[Optional[Deadline]]" = contextvars.ContextVar("tutor_deadline", default=None)
@@ -68,6 +78,21 @@ def expired() -> bool:
 def raise_if_expired() -> None:
     if expired():
         raise DeadlineExpired()
+
+
+def allow_build() -> None:
+    """A guide or practice build starts: this request may run up to the build cap (TUTOR_BUILD_CAP_SECONDS)."""
+    deadline = _current.get()
+    if deadline:
+        deadline.cap = max(deadline.cap, build_cap_seconds())
+
+
+def exempt() -> None:
+    """A crisis message is never answered with a 504: its reply is the 988 text, and the work around it is bounded
+    separately (routers/chat._crisis_bounded)."""
+    deadline = _current.get()
+    if deadline:
+        deadline.cap = float("inf")
 
 
 def note_status(user_id: str, session_id: Optional[str]) -> None:
@@ -119,7 +144,6 @@ class TutorDeadlineMiddleware:
         if scope["type"] != "http" or scope.get("method") == "OPTIONS" or not capped(scope.get("path", "")):
             await self.app(scope, receive, send)
             return
-        cap = cap_seconds()
         deadline = Deadline()
         token = _current.set(deadline)
         started = False
@@ -136,10 +160,16 @@ class TutorDeadlineMiddleware:
             task = asyncio.ensure_future(self.app(scope, receive, guarded_send))
         finally:
             _current.reset(token)  # the task has its own copy of the context
-        done, _ = await asyncio.wait({task}, timeout=cap)
-        if done:
-            task.result()
-            return
+        # The cap can be raised while the request runs (allow_build, exempt): look again in short slices.
+        while True:
+            remaining = deadline.cap - (time.monotonic() - deadline.started)
+            if remaining <= 0:
+                break
+            done, _ = await asyncio.wait({task}, timeout=min(remaining, 0.2))
+            if done:
+                task.result()
+                return
+        cap = deadline.cap
         if started:  # the answer is already flowing: let it finish
             await task
             return
@@ -147,7 +177,7 @@ class TutorDeadlineMiddleware:
         record = request_watch.current_record()
         request_id = (scope.get("state") or {}).get("request_id") or (record.request_id if record else "-")
         logger.error("Tutor request passed the %.0fs cap request_id=%s method=%s path=%s: answering 504\n%s", cap,
-                     request_id, scope.get("method"), scope.get("path"),
+                     request_id, scope.get("method"), request_watch.safe(scope.get("path", "")),
                      "\n".join(request_watch.stack_lines(record)) if record else "  (no stack)")
         # Release off the event loop and off the (possibly exhausted) threadpool: a plain thread, waited on briefly.
         releaser = threading.Thread(target=release, args=(deadline,), name="tutor-release", daemon=True)

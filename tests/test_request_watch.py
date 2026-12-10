@@ -172,6 +172,32 @@ class WatchdogTests(WatchCase):
         self.assertNotIn("LOCAL-VALUE-MUST-NOT-APPEAR", text.replace("secret_local = \"LOCAL-VALUE-MUST-NOT-APPEAR\"", ""))
 
 
+class LogHygieneTests(WatchCase):
+    def test_a_slow_request_logs_its_stack_once_then_one_line_updates(self):
+        thread = threading.Thread(target=lambda: self.client.get("/_o1/hang-sync"), daemon=True)
+        thread.start()
+        time.sleep(0.5)
+        with self.assertLogs("request_watch", "WARNING") as logs:
+            request_watch.report_slow(slow_after=0.0)
+            request_watch.report_slow(slow_after=0.0)
+        RELEASE_SYNC.set()
+        thread.join(5)
+        first, second = logs.output[0], logs.output[1]
+        self.assertIn("_o1_waiting_here", first)
+        self.assertIn("age=", second)
+        self.assertNotIn("_o1_waiting_here", second)
+        self.assertNotIn("\n", second)
+        self.assertIn("see the first report", second)
+
+    def test_control_characters_in_a_path_are_escaped_in_the_log(self):
+        self.assertEqual(request_watch.safe("/a\nFORGED line\x1b[0m\x7f"), "/a\\x0aFORGED line\\x1b[0m\\x7f")
+        with self.assertLogs("request_watch", "INFO") as logs:
+            self.client.post("/_o1/post%0AFORGED")
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("\\x0aFORGED", logs.output[0])
+        self.assertNotIn("\n", logs.output[0])
+
+
 class StatsTests(WatchCase):
     def test_the_periodic_line_counts_requests_in_flight_and_threadpool_use(self):
         self.client.get("/")  # the first request captures anyio's default limiter

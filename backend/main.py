@@ -149,7 +149,7 @@ async def add_security_headers(request: Request, call_next):
             "Unhandled request error request_id=%s method=%s path=%s",
             request_id,
             request.method,
-            request.url.path,
+            request_watch.safe(request.url.path),
         )
         response = JSONResponse(status_code=500, content={"detail": "Unexpected server error"})
     else:
@@ -159,7 +159,7 @@ async def add_security_headers(request: Request, call_next):
                 request_id,
                 response.status_code,
                 request.method,
-                request.url.path,
+                request_watch.safe(request.url.path),
             )
     response.headers["X-Request-ID"] = request_id
     response.headers["X-Content-Type-Options"] = "nosniff"
