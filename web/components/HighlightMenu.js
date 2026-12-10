@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { LoaderCircle } from 'lucide-react';
 import BodyPortal from './BodyPortal';
 
 // The highlight menu: one component for the Outline (Visualize, Make card, Ask) and By page (Ask, Make card).
@@ -7,7 +6,8 @@ import BodyPortal from './BodyPortal';
 // screens, where the phone's own Copy menu takes the space above, or when there is no room), centred on the
 // nearest line, inside the viewport and the reading column, with a nib pointing at the selection. It never
 // covers the selected text, appears when the selection is released, follows it on scroll and hides when it
-// scrolls away. One action leads (olive glass); the rest are quiet rows.
+// scrolls away, and stays clear of the app's own bars (the top bar, and the tab bar on phones). One action leads
+// (olive glass); the rest are quiet rows.
 
 const GAP = 10;          // between the selected line and the nib's tip
 const TOUCH_GAP = 32;    // below on touch: clears Android's teardrop handles under the line
@@ -72,18 +72,31 @@ export function useTextSelection(rootRef, { minLength = 1 } = {}) {
   return [selection, setSelection, dismiss];
 }
 
-// Where the bar goes for a selection: the bar's box, its side and the nib's x, or null when the selection is out of view.
+// The part of the viewport the menu may use: below the top bar and above the phone's tab bar, when they show.
+export function menuView() {
+  const shown = selector => [...document.querySelectorAll(selector)].map(el => el.getBoundingClientRect()).filter(rect => rect.width && rect.height);
+  const height = window.innerHeight;
+  const top = Math.max(0, ...shown('.c-topbar').filter(rect => rect.top < height / 2).map(rect => Math.min(rect.bottom, height)));
+  const bottom = Math.min(height, ...shown('.c-tabbar').filter(rect => rect.bottom > height / 2).map(rect => Math.max(rect.top, top)));
+  return { width: document.documentElement.clientWidth, top, bottom };
+}
+
+// Where the bar goes for a selection: the bar's box, its side and the nib's x, or null when the selection is out of
+// view. view: { width, top, bottom }, the viewport less the app's bars (a line behind a bar counts as out of view).
 export function placeMenu(rects, size, view, column, touch) {
   const lines = rects.filter(rect => rect.width > 0 || rect.height > 0);
-  if (!lines.length) return null;
+  const viewTop = view.top ?? 0;
+  const viewBottom = view.bottom ?? view.height;
+  // In view when some line's middle is clear of the bars: a selection scrolled under the top bar or behind the
+  // tab bar hides the menu, as one scrolled off screen does.
+  if (!lines.some(rect => { const middle = (rect.top + rect.bottom) / 2; return middle >= viewTop && middle <= viewBottom; })) return null;
   const top = Math.min(...lines.map(rect => rect.top));
   const bottom = Math.max(...lines.map(rect => rect.bottom));
-  if (bottom < 0 || top > view.height) return null;
   const nib = size.nib;
   const above = top - GAP - nib - size.height;
   const below = bottom + (touch ? TOUCH_GAP : GAP) + nib;
-  const fitsAbove = above >= EDGE;
-  const fitsBelow = below + size.height <= view.height - EDGE;
+  const fitsAbove = above >= viewTop + EDGE;
+  const fitsBelow = below + size.height <= viewBottom - EDGE;
   const side = touch ? (fitsBelow || !fitsAbove ? 'below' : 'above') : (fitsAbove || !fitsBelow ? 'above' : 'below');
   // Centred on the line nearest the bar: the first line above, the last line below.
   const line = side === 'above' ? lines.reduce((a, b) => (b.top < a.top ? b : a)) : lines.reduce((a, b) => (b.bottom > a.bottom ? b : a));
@@ -92,17 +105,21 @@ export function placeMenu(rects, size, view, column, touch) {
   const maxX = Math.min(view.width - EDGE, column ? column.right : view.width - EDGE);
   const room = maxX - minX >= size.width ? [minX, maxX] : [EDGE, view.width - EDGE];
   const left = Math.round(Math.max(room[0], Math.min(room[1] - size.width, centre - size.width / 2)));
-  const y = side === 'above' ? Math.max(EDGE, above) : Math.min(view.height - EDGE - size.height, below);
+  // Never over a bar: clamped inside the view on both sides.
+  const y = Math.max(viewTop + EDGE, Math.min(viewBottom - EDGE - size.height, side === 'above' ? above : below));
   const nibX = Math.round(Math.max(NIB_INSET, Math.min(size.width - NIB_INSET, centre - left)));
   return { left, top: Math.round(y), side, nibX };
 }
 
-// items: [{ kind, label, Icon, spot?, target? }]. lead: the kind that leads. busy: a kind in progress (it keeps its
-// width and shows progress in its icon's place). onAction(kind) runs the action; onDismiss() closes it (Escape).
-export default function HighlightMenu({ selection, items, lead, busy = null, onAction, onDismiss, columnRef }) {
+// items: [{ kind, label, Icon, spot?, target? }]. lead: the kind that leads. onAction(kind) runs the action (the menu
+// closes with it); onDismiss() closes it (Escape).
+export default function HighlightMenu({ selection, items, lead, onAction, onDismiss, columnRef }) {
   const ref = useRef(null);
   const nibRef = useRef(null);
   const returnFocus = useRef(null);
+  // Roving tabindex: the item that has (or last had) focus is the one Tab reaches.
+  const [active, setActive] = useState(0);
+  useEffect(() => { setActive(0); }, [selection]);
   const ordered = lead ? [...items.filter(item => item.kind === lead), ...items.filter(item => item.kind !== lead)] : items;
 
   // Place before paint, then follow the selection on scroll and resize (no re-render: straight to the style).
@@ -114,7 +131,7 @@ export default function HighlightMenu({ selection, items, lead, busy = null, onA
     function place() {
       const nibSize = nibRef.current?.offsetHeight / 2 || 6;
       const box = placeMenu([...selection.range.getClientRects()], { width: el.offsetWidth, height: el.offsetHeight, nib: nibSize },
-        { width: document.documentElement.clientWidth, height: window.innerHeight }, columnRef?.current?.getBoundingClientRect() || null, touch);
+        menuView(), columnRef?.current?.getBoundingClientRect() || null, touch);
       if (!box) { el.dataset.hidden = 'true'; return; }
       delete el.dataset.hidden;
       el.dataset.side = box.side;
@@ -130,12 +147,13 @@ export default function HighlightMenu({ selection, items, lead, busy = null, onA
     return () => { cancelAnimationFrame(frame); window.removeEventListener('scroll', later, true); window.removeEventListener('resize', later); };
   }, [selection, columnRef]);
 
-  // Keyboard: Tab moves into the menu from the selection; Escape closes it and gives the selection back.
+  // Keyboard: Tab moves into the menu from the selection; Escape closes it and gives the selection back. Only while
+  // the menu shows: once the selection scrolls away (or before it is placed) Tab and Escape do what they always do.
   useEffect(() => {
     if (!selection) return undefined;
     function onKey(event) {
       const el = ref.current;
-      if (!el) return;
+      if (!el || !el.dataset.placed || el.dataset.hidden) return;
       const inside = el.contains(document.activeElement);
       if (event.key === 'Escape') { event.preventDefault(); close(); return; }
       if (event.key === 'Tab' && !inside && !event.shiftKey) {
@@ -167,7 +185,7 @@ export default function HighlightMenu({ selection, items, lead, busy = null, onA
     else if (event.key === 'Home') next = buttons[0];
     else if (event.key === 'End') next = buttons[buttons.length - 1];
     else if (event.key === 'Tab') { event.preventDefault(); event.stopPropagation(); close(); return; }
-    if (next) { event.preventDefault(); next.focus(); }
+    if (next) { event.preventDefault(); setActive(buttons.indexOf(next)); next.focus(); }
   }
 
   if (!selection) return null;
@@ -176,15 +194,12 @@ export default function HighlightMenu({ selection, items, lead, busy = null, onA
       <div ref={ref} className="hl-menu" role="menu" aria-label="Selection" aria-orientation="horizontal" data-side="above"
         onMouseDown={event => event.preventDefault()} onKeyDown={onMenuKey}>
         {ordered.map((item, index) => {
-          const isBusy = busy === item.kind;
-          const off = Boolean(busy);
-          const Icon = isBusy ? LoaderCircle : item.Icon;
+          const Icon = item.Icon;
           return (
-            <button key={item.kind} type="button" role="menuitem" tabIndex={index === 0 ? 0 : -1}
-              className={'hl-item' + (item.kind === lead ? ' is-lead' : '') + (isBusy ? ' is-busy' : '')}
-              aria-disabled={off || undefined} aria-busy={isBusy || undefined}
+            <button key={item.kind} type="button" role="menuitem" tabIndex={index === active ? 0 : -1}
+              className={'hl-item' + (item.kind === lead ? ' is-lead' : '')}
               data-spot={item.spot} data-agent-target={item.target}
-              onClick={() => { if (!off) onAction(item.kind); }}>
+              onFocus={() => setActive(index)} onClick={() => onAction(item.kind)}>
               <Icon size={20} strokeWidth={1.75} aria-hidden="true" />{item.label}
             </button>
           );
@@ -211,23 +226,26 @@ export default function HighlightMenu({ selection, items, lead, busy = null, onA
           .hl-menu[data-side='below'][data-placed] { animation-name: hl-in-below; }
           @keyframes hl-in { from { opacity: 0; transform: translateY(4px) scale(0.97); } }
           @keyframes hl-in-below { from { opacity: 0; transform: translateY(-4px) scale(0.97); } }
-          /* The nib: a corner of the same glass pointing at the words. */
+          /* The nib: a corner of the same glass pointing at the words. Its two outer sides carry the bar's edge (the
+             hairline ring with the rim's weight), so it reads on a white page as well as a dark one. */
           .hl-nib {
             position: absolute; left: var(--hl-nib-x, 50%); top: 100%; width: 12px; height: 12px;
             margin: -6px 0 0 -6px; transform: rotate(45deg);
             background: var(--lg-fill-menu);
-            box-shadow: inset -1px -1px 0 var(--hairline);
+            box-shadow: inset -1px -1px 0 var(--line-strong);
             clip-path: polygon(100% 0, 100% 100%, 0 100%);
             pointer-events: none;
           }
-          .hl-menu[data-side='below'] .hl-nib { top: 0; box-shadow: inset 1px 1px 0 var(--hairline); clip-path: polygon(0 0, 100% 0, 0 100%); }
+          .hl-menu[data-side='below'] .hl-nib { top: 0; box-shadow: inset 1px 1px 0 var(--line-strong); clip-path: polygon(0 0, 100% 0, 0 100%); }
           .hl-item {
             position: relative; display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px 0 12px;
             border: 0; border-radius: var(--r-input); background: transparent; color: var(--ink);
             font: 600 0.9375rem/1 var(--font-sans); white-space: nowrap; cursor: pointer;
-            transition: background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease), transform 150ms var(--ease);
+            transition: background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease), transform var(--dur) var(--ease);
           }
           .hl-item svg { flex: none; color: var(--muted); transition: color var(--dur) var(--ease); }
+          /* Phones: tighter rows, so the Outline's three fit its 320px column (each stays 44px high). */
+          @media (max-width: 767px) { .hl-item { gap: 6px; padding: 0 10px 0 8px; } }
           @media (hover: hover) {
             .hl-item:hover { background: var(--lift-pane); box-shadow: var(--glass-inner-shadow); }
             .hl-item:hover svg { color: var(--ink); }
@@ -241,12 +259,6 @@ export default function HighlightMenu({ selection, items, lead, busy = null, onA
           @media (hover: hover) { .hl-item.is-lead:hover { background: var(--olive-glass-sheen), var(--olive); box-shadow: var(--olive-glass-shadow-hover); } .hl-item.is-lead:hover svg { color: var(--on-olive); } }
           .hl-item.is-lead:active { background: var(--olive-glass-sheen), var(--olive-glass-press); }
           .hl-item.is-lead:focus-visible { outline-offset: 2px; }
-          /* Busy: inert, the label stays (so the bar keeps its width) and the icon's place shows the progress. */
-          .hl-item[aria-disabled='true'] { cursor: default; transform: none; }
-          .hl-item[aria-disabled='true']:not(.is-lead) { color: var(--muted); }
-          @media (hover: hover) { .hl-item[aria-disabled='true']:not(.is-lead):hover { background: transparent; box-shadow: none; } }
-          .hl-item.is-busy svg { animation: hl-spin 900ms linear infinite; }
-          @keyframes hl-spin { to { transform: rotate(360deg); } }
           @media (prefers-reduced-motion: reduce) {
             .hl-menu[data-placed] { animation: none; }
             .hl-item { transition: none; }
