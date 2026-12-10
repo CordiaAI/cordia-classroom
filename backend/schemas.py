@@ -131,6 +131,14 @@ class ChatRequest(BaseModel):
     # selected now has the same one. Sent only with `tool`.
     material_hash: Optional[str] = Field(default=None, max_length=64)
 
+    @field_validator("pasted_text")
+    @classmethod
+    def validate_pasted_total(cls, chips):
+        # The chips together stay within the material limit (what the crisis screen reads whole: at most about 0.5 s).
+        if sum(len(chip) for chip in chips) > MAX_PASTED_CHARS:
+            raise ValueError(f"pasted text may total at most {MAX_PASTED_CHARS:,} characters")
+        return chips
+
     @field_validator("mode")
     @classmethod
     def validate_mode(cls, v):

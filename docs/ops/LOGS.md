@@ -107,6 +107,7 @@ only, never the student's text), adds to `crisis_screen_errors=N` on the one-min
 machine, normally 0), and writes one counts-only `usage_events` row, feature `tutor_crisis_screen_error` (no user, no
 text), so the count is shared by every Fly machine. Step `j` of the smoke test reads it through
 `GET /tutor/crisis-screen-errors`, which answers only the smoke account (`CORDIA_SMOKE_USER_ID` must be set on Fly too;
-anyone else gets 404) with `{"crisis_screen_errors_last_10m": N}`. N above 0, a 404, a 503 or no answer fails the run, and
-GitHub emails the failure. Deploy the backend before the next scheduled run: until the route exists every run fails step `j`.
+anyone else gets 404) with `{"crisis_screen_errors_last_25m": N}`. N above 0, a 404, a 503 or no answer fails the run, and
+GitHub emails the failure. The window is 25 minutes (`SCREEN_ERROR_WINDOW_MINUTES`), wider than the 10-minute cron, because GitHub runs scheduled
+workflows late and skips some: one error may fail two or three runs, but never none. Deploy the backend before the next scheduled run: until the route exists every run fails step `j`.
 Search Axiom for `Tutor crisis screen failed` to find the request.

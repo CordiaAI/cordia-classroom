@@ -218,8 +218,8 @@ def smoke_user_id() -> str:
 @router.get("/crisis-screen-errors")
 @limiter.limit("30/minute")
 def crisis_screen_errors(request: Request, authorization: str = Header(default="")):
-    """{"crisis_screen_errors_last_10m": N}: how many times the Tutor's crisis screen itself failed (and let the message
-    through unscreened) in the last 10 minutes on ANY machine (usage_events rows, services.tutor_crisis). Only the smoke
+    """{"crisis_screen_errors_last_25m": N}: how many times the Tutor's crisis screen itself failed (and let the message
+    through unscreened) in the last 25 minutes on ANY machine (usage_events rows, services.tutor_crisis). Only the smoke
     account (CORDIA_SMOKE_USER_ID) may read it: anyone else, signed in or not, and every request while the variable is
     unset gets the same 404 a route that does not exist would, so this adds no public surface. The answer is one number:
     no text, no ids. 503 when the count can't be read, so the smoke fails rather than reading a broken count as zero."""
@@ -235,7 +235,7 @@ def crisis_screen_errors(request: Request, authorization: str = Header(default="
     except Exception as error:
         logger.error("Crisis screen error count could not be read (%s)", type(error).__name__)
         raise HTTPException(status_code=503, detail="The count could not be read")
-    return {"crisis_screen_errors_last_10m": errors}
+    return {"crisis_screen_errors_last_25m": errors}
 
 
 def status_for_oversized(request: Request, exc: RequestValidationError):

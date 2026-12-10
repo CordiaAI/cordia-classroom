@@ -42,7 +42,7 @@ def _stalling_db():
         def table(self, name):
             query = super().table(name)
             if name == "usage_events":
-                # Postgres stamps a row with now(); FakeDB stamps yesterday. The count of the last 10 minutes needs now.
+                # Postgres stamps a row with now(); FakeDB stamps yesterday. The count of the last 25 minutes needs now.
                 real_insert = query.insert
 
                 def insert(payload, **kwargs):
@@ -141,7 +141,7 @@ def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0, crisis_delay
     for n in range(seed_chats):  # chats the account already had: a run must leave them alone
         db.table("tutor_chats").insert({"user_id": "smoke-user", "title": f"Earlier chat {n}", "messages": []}).execute()
     from datetime import datetime, timedelta, timezone
-    for n in range(screen_errors):  # crisis-screen failures in the last 10 minutes (the rows services.tutor_crisis writes)
+    for n in range(screen_errors):  # crisis-screen failures in the last 25 minutes (the rows services.tutor_crisis writes)
         db.table("usage_events").insert({"user_id": None, "feature": "tutor_crisis_screen_error", "model": "none",
                                          "created_at": (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()}).execute()
     DELAY["db_write"] = db_write_stall  # after seeding

@@ -254,6 +254,86 @@ class UploadedFilesAndCleanPastesAreNeverBlocked(unittest.TestCase):
         self.assert_normal(self.chat(content=text_of(30_000), context_title="notes.txt"))
 
 
+class ThePasteCrisisChatIsTitledCheckIn(unittest.TestCase):
+    """M2: the chat-title model call must not name a paste-crisis chat from the clean typed message and the 988 reply. The
+    reply is marked `crisis` when it is saved (tutor_sessions.complete_tutor_turn), and the title step reads that."""
+    def setUp(self):
+        from services import chat_titles
+        self.titles = chat_titles
+        self.written = []
+        self.model = MagicMock(side_effect=AssertionError("a title model call"))
+        patches = [patch.object(chat_titles, "write_title", side_effect=lambda user, chat, stored, title: self.written.append(title) or True),
+                   patch("services.llm_calls.chat", self.model)]
+        for item in patches:
+            item.start()
+            self.addCleanup(item.stop)
+
+    def run_title(self, messages):
+        import uuid
+        from services.tutor_sessions import _chat_title
+        chat_id = str(uuid.uuid4())
+        self.addCleanup(self.titles.release, chat_id)
+        number = self.titles.claim(chat_id, messages)
+        if number is not None:
+            row = {"id": chat_id, "title": _chat_title(messages), "renamed": False}
+            self.titles.attempt("u", chat_id, lambda: row, messages, number)
+        return number
+
+    def test_a_paste_crisis_turn_is_titled_check_in_with_no_model_call(self):
+        reply = {"role": "ai", "text": tutor_crisis.CRISIS_TEXT, "crisis": True}
+        for ask in ("Summarise this for me", "hi", "quiz me on this"):   # even small talk: the reply is the crisis one
+            with self.subTest(ask=ask):
+                self.written.clear()
+                self.assertEqual(self.run_title([{"role": "user", "text": ask}, reply]), 1)
+                self.assertEqual(self.written, ["Check-in"])
+        self.model.assert_not_called()
+
+    def test_the_reply_that_chat_saves_is_the_marked_one(self):
+        from services.tutor_sessions import complete_tutor_turn
+        db = base._db()
+        db.rows("tutor_sessions").append({"id": "s1", "user_id": base.ME, "messages": [{"role": "user", "text": "Summarise this"}],
+                                          "conversation_version": 1, "status": "running", "run_id": "r1"})
+        with patch("services.tutor_sessions.get_supabase", return_value=db):
+            row = complete_tutor_turn(base.ME, {"id": "s1", "run_id": "r1", "conversation_version": 1,
+                                                "messages": [{"role": "user", "text": "Summarise this"}]},
+                                      {"answer": tutor_crisis.CRISIS_TEXT})
+        self.assertEqual(self.run_title(row["messages"]), 1)
+        self.assertEqual(self.written, ["Check-in"])
+        self.model.assert_not_called()
+
+    def test_a_typed_crisis_turn_is_titled_the_same_way(self):
+        self.assertEqual(self.run_title([{"role": "user", "text": "i want to kill myself"},
+                                         {"role": "ai", "text": tutor_crisis.CRISIS_TEXT, "crisis": True}]), 1)
+        self.assertEqual(self.written, ["Check-in"])
+        self.model.assert_not_called()
+
+    def test_a_normal_turn_still_gets_the_models_title_and_small_talk_still_none(self):
+        self.model.side_effect = None
+        with patch.object(self.titles, "make_title_status", return_value=("Photosynthesis", self.titles.OK)) as make:
+            self.assertEqual(self.run_title([{"role": "user", "text": "Explain photosynthesis to me"},
+                                             {"role": "ai", "text": "Plants turn light into sugar."}]), 1)
+            make.assert_called_once()
+            self.assertEqual(self.written, ["Photosynthesis"])
+            self.written.clear()
+            self.assertIsNone(self.run_title([{"role": "user", "text": "hi"}, {"role": "ai", "text": "Hello!"}]))  # small talk: no call
+            self.assertEqual(self.written, [])
+            make.assert_called_once()
+
+    def test_an_unmarked_reply_that_only_looks_like_the_crisis_text_is_not_a_crisis_title(self):
+        self.model.side_effect = None
+        with patch.object(self.titles, "make_title_status", return_value=("Notes", self.titles.OK)) as make:
+            self.run_title([{"role": "user", "text": "Summarise this for me"}, {"role": "ai", "text": tutor_crisis.CRISIS_TEXT}])
+            make.assert_called_once()                       # no `crisis` mark: the old logic, untouched
+
+    def test_the_marked_exchange_is_found_by_number(self):
+        messages = [{"role": "user", "text": "What is a cell?"}, {"role": "ai", "text": "A unit."},
+                    {"role": "user", "text": "Summarise this"}, {"role": "ai", "text": tutor_crisis.CRISIS_TEXT, "crisis": True},
+                    {"role": "ai", "text": "stray", "crisis": True}]
+        self.assertEqual(self.titles.crisis_replies(messages), {2})
+        self.assertEqual(self.titles.crisis_replies([]), set())
+        self.assertEqual(self.titles.crisis_replies([{"role": "ai", "text": "x", "crisis": True}]), set())
+
+
 class TheMarkerAndItsLimits(unittest.TestCase):
     def request(self, **extra):
         return ChatRequest(question="hi", content="", **extra)
@@ -272,6 +352,27 @@ class TheMarkerAndItsLimits(unittest.TestCase):
             self.request(pasted_text=["x" * 500_001])
         with self.assertRaises(ValidationError):
             self.request(pasted_text="not a list")
+
+    def test_the_chips_together_stay_within_the_material_limit(self):
+        # L3: five chips of 500,000 would be 2.5 million characters for the screen to read; together they may be 500,000.
+        self.assertEqual(sum(len(c) for c in self.request(pasted_text=["x" * 250_000, "y" * 250_000]).pasted_text), 500_000)
+        self.assertEqual(len(self.request(pasted_text=["x" * 100_000] * 5).pasted_text), 5)
+        for chips in (["x" * 250_000, "y" * 250_001], ["x" * 500_000, "y"], ["x" * 100_001] * 5, ["x" * 300_000] * 2):
+            with self.subTest(total=sum(map(len, chips))), self.assertRaises(ValidationError) as caught:
+                self.request(pasted_text=chips)
+            self.assertEqual(caught.exception.errors()[0]["loc"], ("pasted_text",))
+
+    def test_over_the_total_is_a_422_on_the_route_and_no_model_is_called(self):
+        from fastapi.testclient import TestClient
+        from main import app
+        model = MagicMock(side_effect=AssertionError("a model call"))
+        base.limiter.reset()
+        with patch("routers.chat.get_user_id", return_value=base.ME), patch("routers.chat.answer_question", model):
+            response = TestClient(app, raise_server_exceptions=False).post("/chat", headers=base.AUTH, json={
+                "question": "hi", "content": "", "pasted_text": ["x" * 300_000, "y" * 300_000]})
+        self.assertEqual(response.status_code, 422)
+        self.assertNotIn("xxxxxxxx", response.text)       # a submitted value is never echoed back
+        model.assert_not_called()
 
     def test_the_chip_limit_is_the_materials_and_the_webs(self):
         # ChatRequest.content and routers/chat.MAX_CONTENT_LENGTH are 500,000; the web holds five attachments.

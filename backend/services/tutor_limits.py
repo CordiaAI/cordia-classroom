@@ -16,8 +16,8 @@ from __future__ import annotations
 MAX_MESSAGE_CHARS = 20_000
 
 # The student's own pasted text that came along as "Pasted text" chips (L1b, Jude 2026-12-10; ChatRequest.pasted_text):
-# at most this many chips (the web app's MAX_ATTACHMENTS) of at most this many characters each (the material limit,
-# ChatRequest.content and routers/chat.MAX_CONTENT_LENGTH). The crisis screen reads every chip whole.
+# at most this many chips (the web app's MAX_ATTACHMENTS), together at most this many characters (the material limit,
+# ChatRequest.content and routers/chat.MAX_CONTENT_LENGTH; a chip alone may be all of it). The crisis screen reads every chip whole.
 MAX_PASTED_CHIPS = 5
 MAX_PASTED_CHARS = 500_000
 

@@ -360,11 +360,31 @@ def exchanges(messages) -> list[tuple[int, str, str]]:
     return [tuple(item) for item in found]
 
 
+def crisis_replies(messages) -> set[int]:
+    """L1b: the numbers (as in exchanges) of the exchanges whose reply is the Tutor's marked crisis reply
+    (services/tutor_sessions.complete_tutor_turn sets `crisis` on it). A typed crisis message always has one; so does a
+    turn whose crisis was in the student's pasted text (the typed message itself is clean), which is the only case it adds."""
+    found, number, answered = set(), 0, True
+    for message in messages or []:
+        if not isinstance(message, dict):
+            continue
+        if message.get("role") == "user" and _text(message):
+            number, answered = number + 1, False
+            if number > MAX_EXCHANGES:
+                break
+        elif message.get("role") in {"ai", "assistant"} and number and not answered:
+            answered = True
+            if message.get("crisis") is True:
+                found.add(number)
+    return found
+
+
 def pick_exchange(messages, after: int = 0) -> Optional[tuple[int, str, str]]:
     """The first exchange with a reply that is a subject (not small talk) or a crisis, numbered after `after` (the last
     exchange a call was already made for: a NONE answer to one question does not block the next); None when none yet."""
+    marked = crisis_replies(messages)
     for number, ask, answer in exchanges(messages):
-        if number > after and answer and (is_crisis(ask) or not is_small_talk(ask)):
+        if number > after and answer and (number in marked or is_crisis(ask) or not is_small_talk(ask)):
             return number, ask, answer
     return None
 
@@ -1069,7 +1089,8 @@ def attempt(user_id: str, chat_id: str, load_row, messages, number: int) -> None
         picked = next((e for e in exchanges(messages) if e[0] == number), None)
         if not picked or not picked[2]:
             return
-        title, why = make_title_status(picked[1], picked[2])
+        # A crisis reply (typed, or in pasted text the typed message does not show) is titled Check-in with no model call.
+        title, why = (NEUTRAL_TITLE, OK) if number in crisis_replies(messages) else make_title_status(picked[1], picked[2])
         with _lock:
             if why == ERROR:
                 _failed[chat_id] = number
