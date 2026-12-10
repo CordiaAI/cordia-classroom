@@ -254,11 +254,7 @@ def judge_reply(item: dict, result, ask) -> dict:
     return verdicts
 
 
-def over_asked(item: dict, result) -> bool:
-    """TU2 round 8 (L3): the Tutor asked where it should have acted: the app's own question ("asked"), or a one-press
-    button (offer:) where the case expected an open."""
-    expect = item["expect"] if isinstance(item["expect"], str) else ""
-    return result.outcome == "asked" or (expect.startswith("do:open:") and result.outcome.startswith("offer:"))
+over_asked = harness.over_asked  # (lives in the harness so tests can use it without running this script)
 
 
 def run_tool_case(item: dict, ask=None):
@@ -268,7 +264,7 @@ def run_tool_case(item: dict, ask=None):
                               now=item.get("now"), check=item.get("check") if MOCKED else None,
                               covers=item.get("covers", "yes") if MOCKED else "yes",
                               crisis=item.get("crisis") if MOCKED else None, history=item.get("history"),
-                              ready_guide=item.get("ready_guide"))
+                              extra_guide=item.get("extra_guide"))
     if harness.judge_questions(item):
         return harness.judge(item, result, judge_reply(item, result, ask), live=not MOCKED), result
     if isinstance(item["expect"], tuple):  # F6b's build commands: strict where the topic is the selection's (E1, E2)

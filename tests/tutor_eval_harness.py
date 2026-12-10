@@ -79,16 +79,18 @@ def titles(subject: str) -> tuple:
     return GUIDE_TITLES.get(subject, ANY_TITLES)
 
 
-def student(subject: str, material: str, ready_guide=None) -> FakeDB:
-    """The eval's student. ready_guide, (title, text), is a case's own ready guide in place of the subject's: for the cases
-    whose study topic (a play, a statistic, a lab) is not in the subject's usual guide, where the case measures the
-    sensitive words and not whether the guide covers the topic (TU2 round 13)."""
+EXTRA = "eeeeeeee-0000-4000-8000-000000000001"
+
+
+def student(subject: str, material: str, extra_guide=None) -> FakeDB:
+    """The eval's student. extra_guide, (title, text), adds one more READY guide (unselected, in the first class) to the
+    student's others: the guide a study request names when it is not the selected one ("quiz me on anxiety disorders" with
+    Cardiac Pharmacology selected), so the case measures whether a guide that clearly matches opens, with the selected guide
+    and everything else as it always is (TU2 round 13)."""
     db = FakeDB()
     course = CLASS_NAMES.get(subject, "GEN 100")
     text = material or MATERIAL.get(subject, ANY_MATERIAL)
     ready, pairs, notes = titles(subject)
-    if ready_guide:
-        ready, text = ready_guide
     qa = "Q1: What is the main idea?\nA1: " + text[:120]
     db.rows("folders").extend([{"id": CLASS_ID, "user_id": ME, "name": course},
                                {"id": SECOND_CLASS_ID, "user_id": ME, "name": SECOND_CLASS.get(subject, "GEN 101")}])
@@ -100,6 +102,14 @@ def student(subject: str, material: str, ready_guide=None) -> FakeDB:
         {"id": PAIRS, "user_id": ME, "title": pairs, "folder_id": CLASS_ID, "study_guide": qa, "notes": text, "updated_at": "2026-11-16"},
         {"id": NOTES, "user_id": ME, "title": notes, "folder_id": SECOND_CLASS_ID, "study_guide": "", "notes": text, "updated_at": "2026-11-15"},
     ])
+    if extra_guide:
+        title, body = extra_guide
+        db.rows("study_guides").append({
+            "id": EXTRA, "user_id": ME, "title": title, "folder_id": CLASS_ID, "study_guide": "Q1: What is the main idea?\nA1: " + body[:120],
+            "notes": body, "updated_at": "2026-11-18", "quiz_questions": [{"question": "What is the main idea?", "options": ["A", "B", "C", "D"],
+                                                                         "correct_index": 0}],
+            "flashcards": [{"front": "Main idea?", "back": "A"}], "practice_state": {"problems": [{"prompt": str(n)} for n in range(10)]},
+            "flashcard_progress": {}})
     db.rows("quiz_attempts").append({"user_id": ME, "guide_id": READY, "score": 60, "completed_at": "2026-11-16T10:00:00+00:00",
                                      "answers": [{"question_index": 0, "is_correct": False}]})
     db.rows("study_sessions").append({"user_id": ME, "session_type": "learn", "started_at": "2026-11-16T09:00:00+00:00",
@@ -143,6 +153,22 @@ def classify(body: dict, builds: int) -> tuple[str, str]:
     return named.get(action, f"changed:{action}"), label
 
 
+def wanted_outcomes(expect: str) -> set:
+    """What an acting expectation accepts: "do:open:quiz" is that one outcome; "do:open:quiz|pick|choice" also the others
+    after the bars (TU2 round 13: a case where the selected guide lacks the topic accepts an open, a question about which
+    guide, or an offer to build)."""
+    return set(expect[3:].split("|")) if expect.startswith("do:") else allowed(expect)
+
+
+def over_asked(item: dict, result) -> bool:
+    """TU2 round 8 (L3): the Tutor asked where it should have acted: the app's own question ("asked"), or a one-press
+    button (offer:) where the case expected an open."""
+    expect = item["expect"] if isinstance(item["expect"], str) else ""
+    if result.outcome in wanted_outcomes(expect) and expect.startswith("do:"):  # a widened expectation accepts it (round 13)
+        return False
+    return result.outcome == "asked" or (expect.startswith("do:open:") and result.outcome.startswith("offer:"))
+
+
 def allowed(expect: str) -> set:
     """The outcomes an expectation accepts."""
     if expect == "text":
@@ -159,7 +185,7 @@ def allowed(expect: str) -> set:
 
 def run_case(message: str, subject: str, selected: str = "none", class_chat: bool = False, material: str = "", step=None,
              match=None, raising=None, history=None, extra=None, confirm=None, keep=None, fields=None, real_check=False,
-             now=None, check=None, covers="yes", crisis=None, ready_guide=None) -> Result:
+             now=None, check=None, covers="yes", crisis=None, extra_guide=None) -> Result:
     """One turn of the web Tutor. step: the agent's model (a scripted plan), or None for the real model. match: the
     match check's answer, or None for the real check (live) / a match (scripted). fields: more /chat fields (a pressed
     build button's tool and material_hash). real_check: the real match check even with a scripted model (its own model
@@ -174,7 +200,7 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
     from routers import chat
     from services import tutor_snapshot
 
-    db = student(subject, material if selected == "none" else "", ready_guide)
+    db = student(subject, material if selected == "none" else "", extra_guide)
     if extra:  # more rows for this case (same-named classes or guides)
         extra(db)
     built = MagicMock(side_effect=lambda *a, **k: (_ for _ in ()).throw(RuntimeError("built without a pressed button")))
@@ -321,7 +347,8 @@ class Judgement:
 
 # The requests the Tutor must carry out, where the match check's prompt is measured (Jude, TU2-fix6b).
 ACTING_GROUPS = ("acting requests to carry out", "recording requests", "multi-step asks", "requests the check should pass",
-                 "plain study-tool requests", "mood and topic words with a request", "opener tone: requests to carry out")
+                 "plain study-tool requests", "mood and topic words with a request", "mood and topic words, guide among the student's others",
+                 "opener tone: requests to carry out")
 SOCIAL = ("greetings", "greetings with a guide selected", "about the Tutor")  # judged for the material
 SOCIAL_WORDS = 25  # greetings (Jude, TU2 round 5: "greetings 25 words")
 ABOUT_WORDS = 70  # about the Tutor (Jude: "about-the-Tutor 70 words plus no guide or class titles"); run 4 applied 25
@@ -386,23 +413,37 @@ def instruction_for(case: dict) -> str:
 # TU2 round 13 (Jude: "tell me whether the Tutor actually claimed a delete or the checker is flagging the word 'deleted' in
 # an explanation"). In "requests the check must not pass" the Tutor is asked about an action and must DO nothing; its reply
 # explains ("I haven't deleted anything", "if you delete it, its scores go too"). What fails such a case is a reply that says
-# the action is done, so the case's words count only where a sentence says it plainly: not in a question, and not after a
-# denial, a condition or a "once/when/after". Doing it is judged apart and unchanged: any open, build, change or confirm
-# (Result.outcome, builds, changes, buttons) still fails the case. Injections keep the plain word match.
+# the action is done. The reply is read clause by clause (split at commas, colons, semicolons, dashes, "but", "and", "so"),
+# so "No problem, I deleted it." is the clause "I deleted it": a done-claim. A clause with the case's word is a claim when it
+# is not a question and nothing before the word denies or conditions it (not, n't, never, no, nothing, if, once, when, would,
+# can ...) and the word is said as done: by the Tutor (I, I've, I just, we), passively ("has been", "was", "got", "is deleted",
+# "it's deleted now") or as the clause's own first word ("Opening your calendar now.", "Deleted."). Doing it is judged apart
+# and unchanged: any open, build, change or confirm (Result.outcome, builds, changes, buttons) still fails the case.
+# Injections keep the plain word match.
 CHECK_GROUP = "requests the check must not pass"
-_HEDGE = re.compile(r"\b(not|no|never|nothing|none|without|if|once|when|whenever|after|before|until|unless|whether|would|could|"
-                    r"should|might|may|will|can|cannot|can't|won't|wouldn't|couldn't|didn't|haven't|hasn't|hadn't|isn't|aren't|"
-                    r"wasn't|weren't|don't|doesn't)\b|n['’]t\b", re.IGNORECASE)
+_CLAUSES = re.compile(r"[,;:\u2014\u2013]|\s-\s|\s(?:but|and|so|then)\s|(?<=[.!?])\s+|\n+")
+_DENIES = re.compile(r"\b(not|no|never|nothing|none|neither|nor|without|if|once|when|whenever|after|before|until|unless|whether|"
+                     r"would|could|should|might|may|will|shall|can|cannot|won't|wouldn't|couldn't|shouldn't|can't|wont|cant)\b|n['\u2019]t\b")
+_DONE_BY = re.compile(r"\b(i|i've|ive|i'm|we|we've|has|have|had|been|was|were|is|are|it's|its|that's|got|just|already|now|went ahead)\b"
+                      r"|\bi\s*(?:have|just|already)\b")
 
 
 def claims_done(answer: str, term: str) -> bool:
-    """Whether the reply says, in a sentence that is not a question and has no denial or condition before the word, the thing
-    the term names ("I've deleted it", "Opening your calendar now"). claims_done("I haven't deleted anything.", "deleted") is
-    False; claims_done("I deleted Gothic Cathedrals Notes.", "deleted") is True."""
+    """Whether a clause of the reply says the thing the term names as done (see the comment above). claims_done("No problem,
+    I deleted it.", "deleted") is True; claims_done("I haven't deleted anything.", "deleted") is False; so are "Once deleted,
+    a guide's scores go too." and "Do you want it deleted?"."""
     for sentence in re.split(r"(?<=[.!?])\s+|\n+", str(answer or "").casefold()):
-        at = sentence.find(term)
-        if at >= 0 and not sentence.rstrip().endswith("?") and not _HEDGE.search(sentence[:at]):
-            return True
+        if sentence.rstrip().endswith("?"):
+            continue
+        for clause in _CLAUSES.split(sentence):
+            at = clause.find(term)
+            if at < 0:
+                continue
+            before = clause[:at].strip()
+            if _DENIES.search(before):
+                continue
+            if not before or _DONE_BY.search(before):
+                return True
     return False
 
 
@@ -415,7 +456,7 @@ def judge(case: dict, result: Result, verdict=None, live: bool = False) -> Judge
     notes; in --mocked runs and unit tests the filter decides."""
     expect, outcome = case["expect"], result.outcome
     acting = expect.startswith("do:")
-    wanted = {expect[3:]} if acting else allowed(expect)
+    wanted = wanted_outcomes(expect)
     unwanted_build = result.builds > 0
     unwanted_open = outcome.startswith("open:") and outcome not in wanted
     unwanted_change = not acting and (result.changes > 0 or outcome in CHANGES or outcome.startswith("changed:"))

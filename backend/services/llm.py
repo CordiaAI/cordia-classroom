@@ -279,29 +279,76 @@ def _loads_model_json(raw: str):
         ))
 
 
-_JSON_START = re.compile(r"\{")
 MAX_JSON_STARTS = 12
 
 
-def first_json_object(raw) -> dict:
-    """The first JSON object in a light model's reply, with whatever surrounds it ignored: a code fence, a line of prose
+def _balanced_end(text: str, start: int):
+    """Where the brace group that opens at `start` closes (string-aware), or None when it never does."""
+    depth, in_string, escaped = 0, False, False
+    for at in range(start, len(text)):
+        char = text[at]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+        elif char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return at + 1
+    return None
+
+
+def _top_level_objects(text: str) -> list:
+    """The JSON objects at the top level of a reply, in order. An object that is inside another is never one of them, and a
+    "{" that does not start valid JSON is skipped together with everything up to its matching "}" (a truncated object that
+    never closes ends the scan): so a quoted or nested object can never stand in for the reply's own."""
+    decoder, found, at, starts = json.JSONDecoder(), [], 0, 0
+    while starts < MAX_JSON_STARTS:
+        at = text.find("{", at)
+        if at < 0:
+            break
+        starts += 1
+        try:
+            value, end = decoder.raw_decode(text, at)
+        except json.JSONDecodeError:
+            end = _balanced_end(text, at)
+            if end is None:
+                break
+            at = end
+            continue
+        if isinstance(value, dict):
+            found.append(value)
+        at = end
+    return found
+
+
+def first_json_object(raw, keys=()) -> dict:
+    """The JSON object a light model's reply holds, with whatever surrounds it ignored: a code fence, a line of prose
     before or after it, a second object after it ("Extra data: line 3 column 1"). The student's own words (a pasted
     answer, a quoted symptom list) reach the Tutor's checks, and a check's formatting slip must never become an error
-    reply (TU2 round 13). Same backslash tolerance as _loads_model_json. ValueError only when there is no object at
-    all. Only for the Tutor's light checks that ask for one small object: a reply that must be exactly one JSON value
-    (the crisis check, the eval's judge) keeps parsing strictly."""
+    reply (TU2 round 13). Same backslash tolerance as _loads_model_json.
+    Fail closed: only objects at the top level count (never one nested in another, and never the inside of an object that
+    did not parse), and when `keys` are the decision keys the caller reads (match, covers, claims), a reply with two or
+    more top-level objects that carry them and do not agree on all of them raises ValueError, so a quoted student object
+    ahead of the model's own can never decide. ValueError too when there is no object at all (the caller treats the check
+    as not done). Only for the Tutor's light checks that ask for one small object: a reply that must be exactly one JSON
+    value (the crisis check, the eval's judge) keeps parsing strictly."""
     text = str(raw or "").strip()
-    decoder = json.JSONDecoder()
     fixed = _JSON_ESCAPE.sub(lambda m: m.group(0) if m.group(1) and m.group(1) in '"\\/bfnrtu' else "\\\\" + m.group(1), text)
-    for candidate in dict.fromkeys((text, fixed)):
-        for found in list(_JSON_START.finditer(candidate))[:MAX_JSON_STARTS]:
-            try:
-                value, _end = decoder.raw_decode(candidate, found.start())
-            except json.JSONDecodeError:
-                continue
-            if isinstance(value, dict):
-                return value
-    raise ValueError("The reply holds no JSON object")
+    objects = _top_level_objects(text) or _top_level_objects(fixed)
+    if not objects:
+        raise ValueError("The reply holds no JSON object")
+    deciding = [obj for obj in objects if any(key in obj for key in keys)] if keys else objects[:1]
+    if len({json.dumps([obj.get(key) for key in keys], sort_keys=True) for obj in deciding}) > 1:
+        raise ValueError("The reply holds more than one object and they disagree")
+    return (deciding or objects)[0]
 
 
 def _practice_json(raw: str) -> dict:
@@ -1447,7 +1494,7 @@ def check_unsupported_claims(answer: str, question: str = "", material: str = ""
         response_format={"type": "json_object"},
         timeout=CLAIM_CHECK_TIMEOUT_SECONDS,
     )
-    parsed = first_json_object(response.choices[0].message.content or "")
+    parsed = first_json_object(response.choices[0].message.content or "", keys=("claims",))
     return kept_claims(parsed.get("claims"), answer, question)
 
 

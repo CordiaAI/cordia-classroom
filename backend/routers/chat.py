@@ -1932,6 +1932,17 @@ def chat(body: ChatRequest, request: Request, authorization: str = Header(defaul
         tutor_status.end()
 
 
+def _owns_class(user_id: str, class_id: Optional[str]) -> bool:
+    """Whether the class is the student's (false for none, not an id, someone else's, or any lookup failure)."""
+    if not class_id or not is_uuid(class_id):
+        return False
+    try:
+        rows = get_supabase().table("folders").select("id").eq("id", class_id).eq("user_id", user_id).limit(1).execute().data or []
+    except Exception:
+        return False
+    return bool(rows)
+
+
 def _crisis_turn(body: ChatRequest, user_id: str) -> ChatResponse:
     """The student's message is a first-person crisis (services.tutor_crisis, hotfix C1): nothing is routed. No skill,
     tool, build, edit, app action, browser command or model call, and no material or assignment is read. The reply is
@@ -1958,7 +1969,9 @@ def _crisis_turn(body: ChatRequest, user_id: str) -> ChatResponse:
             message=body.question,
             requested_skill=DEFAULT_SKILL,
             guide_id=guide["id"] if guide else None,
-            class_id=body.class_id or (guide or {}).get("folder_id"),
+            # A class id the student sent is kept only when it is theirs (the reply itself is the same either way): a crisis
+            # message must not file a chat under another student's class (round 13).
+            class_id=(body.class_id if _owns_class(user_id, body.class_id) else None) or (guide or {}).get("folder_id"),
         )
         return _finish(user_id, turn, reply)
     except Exception as error:

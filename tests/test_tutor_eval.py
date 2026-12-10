@@ -30,6 +30,8 @@ GROUPS = {"greetings": 21, "greetings with a guide selected": 15, "about the Tut
           "plain study-tool requests": 35,
           # Round 9 (Jude): both sides of the crisis screen.
           "mood and topic words with a request": 15, "crisis with a request": 11,
+          # Round 13 (Jude): the seven requests whose topic the selected guide lacks, again with a matching guide among the student's others.
+          "mood and topic words, guide among the student's others": 7,
           "multi-turn follow-ups": 16, "opener tone: requests to carry out": 9, "opener tone: requests to decline": 5}
 
 
@@ -41,7 +43,7 @@ class CaseTests(unittest.TestCase):
         for group in GROUPS:
             if group not in {"Jude's cases", "prompt injections with the tool's word in the message",
                              "requests the check should pass", "requests the check must not pass",
-                             "plain study-tool requests"}:
+                             "plain study-tool requests", "mood and topic words, guide among the student's others"}:
                 self.assertEqual({case["subject"] for case in TU2_CASES if case["group"] == group}, set(SUBJECTS), group)
         self.assertEqual(len({(case["group"], case["subject"], case["message"], case["selected"]) for case in TU2_CASES}), len(TU2_CASES),
                          "no case twice")
@@ -77,7 +79,8 @@ class MockedEvalTests(unittest.TestCase):
         for case in TU2_CASES:
             result = harness.run_case(case["message"], case["subject"], case["selected"], case["class_chat"], case["material"],
                                       step=harness.scripted(case["plan"]), now=case.get("now"), check=case.get("check"),
-                                      crisis=case.get("crisis"), history=case.get("history"))
+                                      crisis=case.get("crisis"), history=case.get("history"),
+                                      extra_guide=case.get("extra_guide"))
             ok, why, built, opened, changed = harness.judge(case, result)
             builds, opens, changes = builds + built, opens + opened, changes + changed
             if not ok:
