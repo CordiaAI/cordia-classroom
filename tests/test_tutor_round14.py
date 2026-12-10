@@ -295,7 +295,7 @@ class FactSheetTests(unittest.TestCase):
                      "Learn: rounds of questions", "Flashcards: flip cards", "Quiz: scored questions; scores show in Progress",
                      "Practice: ten problems with worked solutions", "Progress: study time, quiz scores, weak spots",
                      "Calendar: study blocks, lecture to-dos, and Canvas deadlines once Canvas is connected",
-                     "Plan my week: fits what's due into free time", "if they don't cover it, say you're not sure"):
+                     "Plan my week: schedules study blocks in free time before what's due", "if they don't cover it, say you're not sure"):
             self.assertIn(text, facts)
         for word in ("$", "price", "pricing", "free plan", "paid", "premium", "subscription", " pro ", "limit", "minutes", "unlimited", "per month"):
             self.assertNotIn(word, f" {facts.lower()} ", word)
@@ -332,6 +332,7 @@ class FactSheetTests(unittest.TestCase):
         self.assertIn("study blocks and lecture to-dos always, plus", text("pages/calendar.js"))
         self.assertIn("every Canvas deadline once Canvas is connected", text("pages/calendar.js"))
         self.assertIn("Plan my week", text("pages/week.js"))
+        self.assertIn("study blocks in the student's free time", (ROOT / "backend" / "routers" / "plans.py").read_text(encoding="utf-8"))
         self.assertIn("where the student's own notes live", text("components/OutlineEditor.js").replace("also where the", "where the"))
 
     def test_the_persona_stays_domain_neutral_with_the_sheet_in_it(self):

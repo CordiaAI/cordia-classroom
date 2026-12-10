@@ -191,7 +191,7 @@ FACTS = """Cordia facts (answer questions about how Cordia works only from these
 - Library lists the student's guides, lectures, flashcards and practice sets, in their classes. A guide's Outline is where their notes live.
 - Record lecture: in Library, under Lectures. A recording is saved only when the student presses Stop; it then becomes a lecture (summary, what to watch for, to-dos, transcript) in Library under Lectures. Notes typed while recording stay on the device until then.
 - Learn: rounds of questions; each idea moves from New to Learning, Familiar, Mastered. Flashcards: flip cards. Quiz: scored questions; scores show in Progress. Practice: ten problems with worked solutions.
-- Progress: study time, quiz scores, weak spots. Calendar: study blocks, lecture to-dos, and Canvas deadlines once Canvas is connected. Plan my week: fits what's due into free time."""
+- Progress: study time, quiz scores, weak spots. Calendar: study blocks, lecture to-dos, and Canvas deadlines once Canvas is connected. Plan my week: schedules study blocks in free time before what's due."""
 PERSONA = PERSONA + "\n\n" + FACTS
 
 # The data blocks' tags. Text inside them (material, a snapshot or memory line, a tool result) can't open or close one:
