@@ -213,7 +213,8 @@ class DeadlineTests(unittest.TestCase):
             with patch.object(chat, "get_supabase", return_value=db), patch.object(chat, "require"), \
                     patch.object(chat, "_readiness", return_value={"study_guide": "old", "flashcards": []}), \
                     patch.object(chat, "_record_use") as charge, \
-                    patch.object(quiz, "_guide_columns", return_value={"quiz_questions": None}), \
+                    patch.object(quiz, "_guide_columns", side_effect=[{"quiz_questions": None},
+                                                                      {"quiz_questions": [{"question": "written by the build"}]}]), \
                     patch.object(quiz, "_load_quiz", side_effect=tutor_deadline.DeadlineExpired()), \
                     patch.dict(chat.GUIDE_KINDS, {"guide": ("Study Guide", "Study guide", lambda *a: ("new", [{"front": "a", "back": "b"}]))}):
                 with self.assertRaises(tutor_deadline.DeadlineExpired):

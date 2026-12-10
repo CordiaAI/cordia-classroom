@@ -883,8 +883,16 @@ def _build_on_guide(user_id: str, source: Material, guide: dict, line: str, when
     quiz_before = None  # the quiz questions the guide had; _load_quiz writes some only when it had none
 
     def restore() -> dict:
-        """What the row held before this build, quiz questions included when the build may have written them."""
-        return {**before, **({"quiz_questions": quiz_before} if opens in {"learn", "quiz"} else {})}
+        """What the row held before this build. Quiz questions are put back only when the build wrote some (they
+        differ from what the guide had), so a build that wrote none changes nothing."""
+        if opens in {"learn", "quiz"}:
+            try:
+                now = quiz._guide_columns(get_supabase(), guide["id"], user_id, "quiz_questions").get("quiz_questions")
+            except Exception:
+                now = quiz_before
+            if now != quiz_before:
+                return {**before, "quiz_questions": quiz_before}
+        return before
     tutor_deadline.raise_if_expired()
     rows.update(built).eq("id", guide["id"]).eq("user_id", user_id).execute()
     if opens in {"learn", "quiz"}:
