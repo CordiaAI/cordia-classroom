@@ -13,7 +13,7 @@ import { classLabel } from './classLabel';
 import { pollSteps, requestStatusLines } from './tutorStatus.mjs';
 import { paneFromMessage } from './toolPane.mjs';
 import { pressFields } from './tutorPress.mjs';
-import { FULL_CHAT_MESSAGE, addTurn, continuesInNewChat, isUnsavedCrisisReply, loadTurns, screenFullChat, withTurns } from './tutorCrisis.mjs';
+import { FULL_CHAT_MESSAGE, addTurn, continuesInNewChat, isUnsavedCrisisReply, loadTurns, screenFullChat, turnsKeyFor, withTurns } from './tutorCrisis.mjs';
 
 // The Tutor client: one conversation with the server's Tutor session (GET /tutor/session,
 // POST /chat), its material, attachments, modes, saved chats, voice (dictation, read aloud and voice
@@ -73,7 +73,10 @@ const MAX_MESSAGES = 30;
 // (lib/toolPane.mjs paneFromMessage) opens there instead of moving to the tool's page.
 // startNewChat: the chat page's way to start a new chat for a message (same contract as startWith). A full chat that
 // has just given the crisis reply sends its next message to a new chat this way (or /tutor/session/new without it).
-export function useTutorChat({ guides: providedGuides = null, preferredGuideId = '', preferredNoteId = '', freshOnMount = false, resumeChatId = '', assignment = null, initialPrompt = '', freshOnSend = false, startWith = null, startMessages = null, onSendFailed = null, scopeClassId = '', chatContext = null, dropFiles = true, openTool = null, startNewChat = null } = {}) {
+// startWith and startNewChat resolve to { session, chatId }: chatId is the chat the message went to.
+// shownChatId: the id of the chat the page shows ('' for none yet). Without it (the Tutor panel and page) it is the Tutor's
+// live chat (session.live_chat_id). Crisis replies kept on this device are filed and read under it only.
+export function useTutorChat({ guides: providedGuides = null, preferredGuideId = '', preferredNoteId = '', freshOnMount = false, resumeChatId = '', assignment = null, initialPrompt = '', freshOnSend = false, startWith = null, startMessages = null, onSendFailed = null, scopeClassId = '', chatContext = null, dropFiles = true, openTool = null, startNewChat = null, shownChatId = undefined } = {}) {
   // An assignment being worked on: its instructions and rubric go with every question until cleared.
   const [working, setWorking] = useState(assignment);
   useEffect(() => { setWorking(assignment); }, [assignment?.key]);
@@ -353,9 +356,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   // Crisis replies the server returned without saving them (busy chat, a chat that moved on, a failed save), kept in
   // this chat beside its saved messages (lib/tutorCrisis.mjs): the student's words and the reply, as a normal pair.
   const [crisisTurns, setCrisisTurns] = useState([]);
-  // Kept under the chat the student is looking at: on the chat page an opened chat (its own id), else the live session.
-  const openedKey = typeof startWith === 'function' && chatContext?.key ? String(chatContext.key) : '';
-  const turnsKey = openedKey || session?.id || '';
+  // Kept under the chat the student is looking at, by its own id: never another chat's, never the shared session id.
+  const turnsKey = turnsKeyFor(shownChatId !== undefined ? shownChatId : session?.live_chat_id, session?.id);
   // The signed-in account: kept turns are read and written under it only, and drop out of view at sign-out or when
   // another account signs in (CORDIA_AUTH_UPDATED; lib/api.js clearAuth also removes them from storage).
   const [turnsUser, setTurnsUser] = useState('');
@@ -366,16 +368,18 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, []);
-  // Read from the live session's id and the opened chat's id (a chat's address and its session can differ).
+  // Each chat shows its own kept turns only: read again whenever the chat (or the account) changes.
   useEffect(() => {
     const storage = typeof window !== 'undefined' ? window.sessionStorage : null;
-    const seen = new Set();
-    setCrisisTurns([...loadTurns(storage, turnsUser, session?.id), ...loadTurns(storage, turnsUser, openedKey)].filter(turn => {
-      const id = `${turn.at}:${turn.question}`;
-      return seen.has(id) ? false : seen.add(id);
-    }));
-  }, [turnsUser, session?.id, openedKey]);
+    setCrisisTurns(loadTurns(storage, turnsUser, turnsKey));
+  }, [turnsUser, turnsKey]);
   const savedMessages = session?.messages || [];
+  // A chat with no id yet keeps its turns on this page only; when its conversation is replaced (a new chat: fewer
+  // saved messages than where a turn was written), they go with it.
+  useEffect(() => {
+    if (turnsKey) return;
+    setCrisisTurns(turns => (turns.some(turn => turn.at > savedMessages.length) ? turns.filter(turn => turn.at <= savedMessages.length) : turns));
+  }, [turnsKey, savedMessages.length]);
   const messages = withTurns(savedMessages, crisisTurns);
   useEffect(() => {
     const container = endRef.current?.closest('.cordia-tutor-messages');
@@ -517,6 +521,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       messages: [...(carryOn ? [] : starting ? startMessages || [] : current?.messages || []), asked],
     }));
     let current = session;
+    // The chat this message is in: the open one, or the one starting for it below.
+    let keyNow = turnsKey;
     if (starting) {
       const started = await starter({ session, material, question });
       if (!started?.session?.id) {
@@ -536,8 +542,13 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         return { ok: false, status: 0, message: started?.message || '' };
       }
       current = started.session;
-      // Written before the new chat becomes the open one, so it loads with the reply already in it.
-      if (lastCrisis) keepCrisisTurn(current.id, 0, lastCrisis.question, lastCrisis.answer, { show: false });
+      keyNow = turnsKeyFor(started.chatId ?? current.live_chat_id, current.id);
+      // Filed under the NEW chat, and shown again: the page may already have switched to the new chat (its startNew
+      // does) and read its kept turns before this one was filed.
+      if (lastCrisis) {
+        keepCrisisTurn(keyNow, 0, lastCrisis.question, lastCrisis.answer, { show: false });
+        setCrisisTurns([lastCrisis]);
+      }
       setSession({ ...current, status: 'running', messages: [...(current.messages || []), asked] });
     }
     const selectedContent = material?.kind === 'guide'
@@ -579,7 +590,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       // student's own message stays, nothing goes back to the box, and voice mode speaks it.
       setSession(current);
       setLocalError('');
-      keepCrisisTurn([current.id, openedKey], (current.messages || []).length, question, data.answer);
+      keepCrisisTurn(keyNow, (current.messages || []).length, question, data.answer);
       setLoading(false);
       const refreshed = await apiFetch('/tutor/session');
       if (refreshed?.id) setSession(refreshed);
@@ -633,13 +644,14 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     return { ok: true, answer: data.answer || '', action: data.action || '' };
   }
 
-  // Keeps an unsaved crisis reply in the chat it was written in, after the messages that chat has saved.
-  function keepCrisisTurn(keys, at, question, answer, { show = true } = {}) {
+  // Keeps an unsaved crisis reply in the chat it was written in (key: that chat's own id; '' keeps it on this page
+  // only), after the messages that chat has saved.
+  function keepCrisisTurn(key, at, question, answer, { show = true } = {}) {
     const storage = typeof window !== 'undefined' ? window.sessionStorage : null;
     const turn = { at, question, answer };
     const user = getUserId();
-    [...new Set([].concat(keys).filter(Boolean))].forEach(key => addTurn(storage, user, key, loadTurns(storage, user, key), turn));
-    // Shown now; a chat just started for this message loads its own when it becomes the open one.
+    if (key) addTurn(storage, user, key, loadTurns(storage, user, key), turn);
+    // Shown now; a chat just started for this message reads its own when it becomes the open one.
     if (show) setCrisisTurns(turns => [...turns, turn]);
   }
 
@@ -652,7 +664,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     });
     if (!next?.id) return { ok: false, message: apiErrorMessage(next?.detail, 'Could not start a new chat.') };
     tutorChatsChanged();
-    return { session: next };
+    return { session: next, chatId: next.live_chat_id };
   }
 
   // A general answer (no material selected) has its specific claims checked after it lands (POST

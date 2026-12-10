@@ -10,6 +10,9 @@
 //     and no answer line; Next still moves on.
 //  3. Practice after a wrong answer: a crisis answer shows the reply with the old "Not quite", Report and the revealed
 //     answer hidden, and nothing is sent to /feedback.
+//  Kept replies belong to their own chat (by its id, never the session id all chats share): a new chat, the Tutor panel
+//  and the Tutor page never show another chat's, nothing shows twice, and the chat that carried on from a full one
+//  reloads with the reply at the top and no "moved on" notice.
 // Run the app first:  npm run dev --prefix web -- -p 3109
 //   BASE=http://localhost:3109 CHROME=/path/to/chromium OUT=/tmp/shots node tests/qa/crisis-reply-check.cjs
 // Each case runs at 1440x900 and 390x844 in the light and dark looks and leaves a screenshot of each in OUT.
@@ -67,8 +70,9 @@ async function open(browser, state, viewport, look = 'light') {
   await install(context, state);
   // POST /tutor/crisis-screen (registered after install, so it answers first): state.crisisScreenAnswer when a check
   // sets one, else the mock's screen on the text. Every screened text is kept in state.screened.
-  await context.route(/localhost:8000\/tutor\/crisis-screen$/, route => {
+  await context.route(/localhost:8000\/tutor\/crisis-screen$/, async route => {
     const question = JSON.parse(route.request().postData() || '{}').question || '';
+    if (state.screenDelay) await new Promise(resolve => setTimeout(resolve, state.screenDelay));
     state.calls.push('POST /tutor/crisis-screen');
     state.screened.push(question);
     const answer = state.crisisScreenAnswer || (IS_CRISIS.test(question) ? { crisis: true, reply: CRISIS_TEXT } : { crisis: false });
@@ -131,19 +135,35 @@ async function assertNormalReply(page, question = MESSAGE) {
     const mine = messages.find(node => node.classList.contains('user') && node.textContent.includes(asked));
     const color = reply ? getComputedStyle(reply).color : '';
     return {
-      reply: Boolean(reply), mine: Boolean(mine), text: reply ? reply.textContent.replace(/\s+/g, ' ').trim() : '', color,
+      reply: Boolean(reply), mine: Boolean(mine), count: messages.filter(node => node.classList.contains('ai') && node.textContent.includes(text)).length, text: reply ? reply.textContent.replace(/\s+/g, ' ').trim() : '', color,
       errorBubble: document.querySelectorAll('.cordia-tutor-message.error').length,
       box: document.querySelector('.composer-box, textarea[aria-label="Message"]')?.value ?? '',
       alertText: [...document.querySelectorAll('[role="alert"]')].map(node => node.textContent).join('|'),
     };
   }, ['Suicide & Crisis Lifeline', question]);
   expect(found.reply, 'the crisis reply shows as a Tutor message');
+  expect(found.count === 1, `the reply shows once: ${found.count}`);
   expect(found.text.includes("I'm really glad you told me") && found.text.includes('988'), `the full reply text shows: ${found.text.slice(0, 80)}`);
   expect(found.mine, "the student's own message bubble stays");
   expect(found.errorBubble === 0, 'no error bubble');
   expect(!found.alertText.includes('988'), `no alert note carries it: ${found.alertText}`);
   expect(found.box === '', `the message is not put back in the box: "${found.box}"`);
   expect(notRed(found.color), `not red: ${found.color}`);
+}
+
+// The sidebar's New chat, then the empty home settled (its reset lands after the address changes).
+async function newChat(page, from) {
+  await page.getByText('New chat', { exact: true }).first().click();
+  await page.waitForURL(url => !url.pathname.endsWith(from), { timeout: 10000 });
+  await page.waitForFunction(() => !document.querySelector('.cordia-tutor-message') && document.querySelector('.composer-box')?.value === '', null, { timeout: 10000 });
+  await page.waitForTimeout(500);
+}
+
+// No crisis message or reply anywhere in the chat(s) on the page.
+async function assertNoCrisis(page, where) {
+  const found = await page.evaluate(() => [...document.querySelectorAll('.cordia-tutor-message')].map(node => node.textContent.replace(/\s+/g, ' ').trim()));
+  const leaked = found.filter(text => text.includes('988') || /suicid/i.test(text));
+  expect(!leaked.length, `${where} shows another chat's crisis turn: ${leaked.join(' / ').slice(0, 160)}`);
 }
 
 // The reply on a card (components/CrisisReply.js): the Tutor's mark and the text, on glass, not in a red panel.
@@ -267,7 +287,9 @@ async function assertNotMarked(page) {
       expect(after.includes('POST /chats'), `a new chat was started: ${after.join(', ')}`);
       expect(after.filter(call => call === 'POST /chat').length === 1, 'the follow-up went to POST /chat once');
       expect(state.chatBodies.at(-1).question === 'im scared', 'the follow-up is what was sent');
-      expect(!page.url().endsWith(LIVE), `the page moved to the new chat: ${page.url()}`);
+      await page.waitForURL(url => !url.pathname.endsWith(LIVE), { timeout: 10000 });
+      const followUp = state.liveId;
+      expect(page.url().endsWith(followUp), `the page is the new chat: ${page.url()}`);
       const thread = await page.evaluate(() => [...document.querySelectorAll('.cordia-tutor-message')].map(node => `${node.classList.contains('user') ? 'me' : 'tutor'}:${node.textContent.replace(/\s+/g, ' ').trim().slice(0, 30)}`));
       expect(thread.length === 4 && thread[0].startsWith("me:i'm suicidal") && thread[1].includes('really glad') && thread[2].startsWith('me:im scared'), `the new chat reads on from the reply: ${thread.join(' / ')}`);
       const noteAfter = await page.evaluate(() => [...document.querySelectorAll('.composer-note')].map(node => node.textContent).join('|'));
@@ -275,6 +297,92 @@ async function assertNotMarked(page) {
       expect(await page.inputValue(COMPOSER) === '', 'the box is empty');
       await settled(page);
       await shot(page, `crisis-full-chat-followup-1440-${look}`);
+      // A reload of the new chat: the reply still at the top, then the follow-up and its answer; no "moved on" notice.
+      await page.reload();
+      await page.waitForFunction(() => [...document.querySelectorAll('.cordia-tutor-message.ai')].some(node => node.textContent.includes("What's going on?")), null, { timeout: 20000 });
+      await page.waitForTimeout(1500); // the same-conversation check runs after the load
+      const reloaded = await page.evaluate(() => [...document.querySelectorAll('.cordia-tutor-message')].map(node => `${node.classList.contains('user') ? 'me' : 'tutor'}:${node.textContent.replace(/\s+/g, ' ').trim().slice(0, 30)}`));
+      expect(reloaded.length === 4 && reloaded[0].startsWith("me:i'm suicidal") && reloaded[1].includes('really glad') && reloaded[2].startsWith('me:im scared') && reloaded[3].includes("What's going on"), `after a reload: ${reloaded.join(' / ')}`);
+      const notice = await page.evaluate(() => [...document.querySelectorAll('.chat-notice')].map(node => node.textContent).join('|'));
+      expect(!notice, `no "moved on" notice: ${notice}`);
+      expect(page.url().endsWith(followUp), 'still the same chat');
+      await settled(page);
+      await shot(page, `crisis-full-chat-followup-reloaded-1440-${look}`);
+      // Then a new chat: none of it.
+      state.tutorReply = 'A cell is the smallest unit of life.';
+      await newChat(page, followUp);
+      await send(page, 'what is a cell');
+      await page.waitForFunction(() => [...document.querySelectorAll('.cordia-tutor-message.ai')].some(node => node.textContent.includes('smallest unit')), null, { timeout: 20000 });
+      await assertNoCrisis(page, 'a new chat');
+      await page.reload();
+      await page.waitForFunction(() => [...document.querySelectorAll('.cordia-tutor-message.ai')].some(node => node.textContent.includes('smallest unit')), null, { timeout: 20000 });
+      await page.waitForTimeout(800);
+      await assertNoCrisis(page, 'a new chat after a reload');
+      expect(!problems.length, `page errors: ${problems.join(' | ')}`);
+      await context.close();
+    });
+  }
+
+  // Item 1 of round 3: a crisis reply in one chat never shows in a later chat, the Tutor panel or the Tutor page.
+  for (const look of LOOKS) {
+    await check(`leak: a kept reply stays in its own chat: not a new home chat, not the Tutor panel (1440, ${look})`, async () => {
+      const state = seed();
+      const { context, page, problems } = await open(browser, state, { width: 1440, height: 900 }, look);
+      await page.goto(BASE + '/home');
+      await send(page, MESSAGE);
+      await assertNormalReply(page);
+      const crisisChat = state.liveId;
+      await page.waitForURL(url => url.pathname.endsWith(crisisChat), { timeout: 10000 });
+      // A new chat from the sidebar, and a question in it.
+      state.chatCrisis = false;
+      state.tutorReply = 'A cell is the smallest unit of life.';
+      await newChat(page, crisisChat);
+      await send(page, 'what is a cell');
+      await page.waitForFunction(() => [...document.querySelectorAll('.cordia-tutor-message.ai')].some(node => node.textContent.includes('smallest unit')), null, { timeout: 20000 });
+      await page.waitForURL(url => !url.pathname.endsWith(crisisChat) && /\/chat\//.test(url.pathname), { timeout: 10000 });
+      await assertNoCrisis(page, 'a new home chat');
+      await settled(page);
+      await shot(page, `crisis-leak-new-chat-1440-${look}`);
+      await page.reload();
+      await page.waitForFunction(() => [...document.querySelectorAll('.cordia-tutor-message.ai')].some(node => node.textContent.includes('smallest unit')), null, { timeout: 20000 });
+      await page.waitForTimeout(800);
+      await assertNoCrisis(page, 'a new home chat after a reload');
+      // The Tutor panel from Learn ("Ask the Tutor about this").
+      await startLearn(page, ['type']);
+      await page.getByText('Ask the Tutor about this').click();
+      await page.waitForSelector('#cordia-tutor-drawer[aria-hidden="false"]', { timeout: 10000 });
+      await page.waitForTimeout(2500); // the panel opens on a new chat
+      await assertNoCrisis(page, 'the Tutor panel');
+      await shot(page, `crisis-leak-tutor-panel-1440-${look}`);
+      expect(!problems.length, `page errors: ${problems.join(' | ')}`);
+      await context.close();
+    });
+  }
+  for (const look of LOOKS) {
+    await check(`leak: the Tutor page shows a chat's reply once, and a later chat none, after reloads (390, ${look})`, async () => {
+      const state = seed();
+      const { context, page, problems } = await open(browser, state, { width: 390, height: 844 }, look);
+      await page.goto(BASE + '/home');
+      await send(page, MESSAGE);
+      await assertNormalReply(page);
+      // The Tutor page on the same chat: its own reply, once.
+      await page.goto(BASE + '/tutor');
+      await page.waitForSelector(PHONE_BOX, { timeout: 30000 });
+      await page.waitForTimeout(2000);
+      const once = await page.evaluate(() => [...document.querySelectorAll('.cordia-tutor-message.ai')].filter(node => node.textContent.includes('988')).length);
+      expect(once <= 1, `never twice: ${once}`);
+      // A question in it, then a reload: the Tutor page opens on a new chat, with none of it.
+      state.chatCrisis = false;
+      state.tutorReply = 'A cell is the smallest unit of life.';
+      await send(page, 'what is a cell', PHONE_BOX);
+      await page.waitForFunction(() => [...document.querySelectorAll('.cordia-tutor-message.ai')].some(node => node.textContent.includes('smallest unit')), null, { timeout: 20000 });
+      const before = state.calls.length;
+      await page.reload();
+      await page.waitForSelector(PHONE_BOX, { timeout: 30000 });
+      await until(() => state.calls.slice(before).includes('POST /tutor/session/new'), 'the Tutor page to open on a new chat');
+      await page.waitForTimeout(1500);
+      await assertNoCrisis(page, 'the Tutor page after a reload');
+      await shot(page, `crisis-leak-tutor-page-390-${look}`);
       expect(!problems.length, `page errors: ${problems.join(' | ')}`);
       await context.close();
     });
@@ -320,7 +428,15 @@ async function assertNotMarked(page) {
         const missCalls = () => state.calls.filter(call => /learn-progress|\/why|\/remember|\/grade|\/chat$/.test(call)).length;
         const before = missCalls();
         await page.fill('.retain-fill-input', TYPED);
+        // While the answer is screened the button keeps its label and size, and the box its width (no layout shift).
+        const sizes = () => page.evaluate(() => ({ button: document.querySelector('.retain-fill-row button').getBoundingClientRect().width, input: document.querySelector('.retain-fill-input').getBoundingClientRect().width, label: document.querySelector('.retain-fill-row button').textContent }));
+        const resting = await sizes();
+        state.screenDelay = 600;
         await page.click('.retain-fill-row button[type="submit"]');
+        await page.waitForSelector('.retain-fill-row button[aria-busy="true"]', { timeout: 5000 });
+        const busy = await sizes();
+        state.screenDelay = 0;
+        expect(busy.label === 'Check' && busy.button === resting.button && busy.input === resting.input, `no shift while screening: ${JSON.stringify(resting)} -> ${JSON.stringify(busy)}`);
         await assertCardReply(page);
         await assertNotMarked(page);
         expect(state.screened.at(-1) === TYPED, `the typed answer was screened: ${state.screened.at(-1)}`);

@@ -66,6 +66,16 @@ class SharedTutorSessionContractTests(unittest.TestCase):
         self.assertTrue(session["browser_content_available"])
         self.assertNotIn("browser_content", session)
 
+    def test_public_session_names_its_live_chat(self):
+        # The session id is one per student for every chat; the web app keeps per-chat data (crisis replies the
+        # server returned unsaved) under the live chat's own id, so the session carries it (None before the migration).
+        import sys
+        sys.path.insert(0, str(ROOT / "backend"))
+        from services.tutor_sessions import public_tutor_session
+
+        self.assertEqual(public_tutor_session({"id": "session-1", "live_chat_id": "chat-7"})["live_chat_id"], "chat-7")
+        self.assertIsNone(public_tutor_session({"id": "session-1"})["live_chat_id"])
+
     def test_extension_does_not_run_a_background_tutor_session(self):
         worker = (ROOT / "extension" / "background.js").read_text(encoding="utf-8")
         panel = (ROOT / "extension" / "popup.js").read_text(encoding="utf-8")

@@ -56,6 +56,15 @@ export function continuesInNewChat(remaining, turns, savedCount) {
 // id nothing is read or written. This is the ONE place the key is written (the browser-store port is one declaration:
 // { name: 'cordiaCrisisTurns', area: 'session', kind: 'student' }).
 export const TURNS_PREFIX = 'cordiaCrisisTurns:';
+
+// The chat a kept turn belongs to: its own chat id (the page's chat, or the Tutor's live chat: session.live_chat_id).
+// Never the Tutor session's id, which is one per student for every chat (backend services/tutor_sessions
+// get_or_create_tutor_session): a chat the server gave no row yet is listed under that id, so it gets '' here and its
+// turns stay on the page only. '' means nothing is read or written.
+export function turnsKeyFor(chatId, sessionId) {
+  const id = chatId == null ? '' : String(chatId);
+  return id && id !== String(sessionId ?? '') ? id : '';
+}
 const MAX_TURNS = 30;
 const turnsKey = (userId, chatId) => `${TURNS_PREFIX}${userId}:${chatId}`;
 

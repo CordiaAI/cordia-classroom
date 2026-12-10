@@ -224,6 +224,9 @@ def public_tutor_session(row: dict) -> dict:
     browser_content = row.get("browser_content") or ""
     return {
         "id": row["id"],
+        # The chat this conversation is (services/saved_chats; None before its migration or until the conversation has a
+        # row). The session id is one per student for every chat, so the web app keys per-chat data by this instead.
+        "live_chat_id": row.get("live_chat_id"),
         "active_skill": row.get("active_skill") or DEFAULT_SKILL,
         "current_goal": row.get("current_goal") or "",
         "active_class_id": row.get("active_class_id"),

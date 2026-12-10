@@ -159,7 +159,7 @@ export default function ClassProject() {
     setChat(next);
     keepOpenChat({ ...next, title: chatTitle([{ role: 'user', text: question }]) });
     showChatRoute(next.id);
-    return { session: result.session };
+    return { session: result.session, chatId: next.id };
   }
   // A saved chat opened here carries on: it becomes the Tutor's conversation first (lib/chats.js openChat).
   async function openSaved({ session }) {
@@ -168,7 +168,7 @@ export default function ClassProject() {
     if (!result.ok) { if (result.reason !== 'limit') showChatMessage(result.message); return { ok: false, message: '' }; }
     setChat(result.chat);
     showChatRoute(result.chat.id);
-    return { session: result.session };
+    return { session: result.session, chatId: result.chat.id };
   }
   // The first message didn't go through (a plan limit, no connection): the class page is back as it
   // was, with the question in the box.
@@ -185,6 +185,8 @@ export default function ClassProject() {
     startMessages: starting === openSaved ? chat?.messages || [] : [], onSendFailed,
     // After a crisis reply in a full chat, the next message starts a new chat in this class (lib/useTutorChat.js carryOn).
     startNewChat: startNew,
+    // The chat shown here: crisis replies kept on this device are this chat's only.
+    shownChatId: chat?.id || '',
   });
   useEffect(() => { if (tutor.messages.some(message => message.role !== 'user')) firstSend.current = false; }, [tutor.messages]);
 
@@ -232,7 +234,7 @@ export default function ClassProject() {
   // What the conversation shows: the Tutor's while this chat is its live conversation, else the chat's
   // own saved messages until it is carried on.
   const live = !chat || chat.here || chat.live;
-  const messages = live || tutor.loading ? tutor.messages : chat.messages || [];
+  const messages = live || tutor.loading ? tutor.messages : tutor.withCrisis(chat.messages || []);
   const chatting = !closed && (Boolean(chat) || (tutor.sentHere && tutor.messages.length > 0));
   // While the chat shows here, Recent chats keeps it as the open one.
   useEffect(() => { keepOpenChat(chat && chatting ? { ...chat, title: chat.title || chatTitle(messages) } : null); }, [chat?.id, chat?.title, chatting, messages[0]?.text]);

@@ -185,7 +185,7 @@ function ChatScreen({ routeId, goTo, progress }) {
     setNotice(null);
     keepOpenChat({ ...next, title: chatTitle([{ role: 'user', text: question }]) });
     goTo(next.id);
-    return { session: result.session };
+    return { session: result.session, chatId: next.id };
   }
 
   // A saved chat carries on: it becomes the Tutor's conversation first (lib/chats.js openChat).
@@ -199,7 +199,7 @@ function ChatScreen({ routeId, goTo, progress }) {
     setChat(result.chat);
     setNotice(null);
     if (result.chat.id !== chatRef.current?.id) goTo(result.chat.id);
-    return { session: result.session };
+    return { session: result.session, chatId: result.chat.id };
   }
 
   const onSendFailed = useCallback(({ status, detail }) => {
@@ -260,6 +260,8 @@ function ChatScreen({ routeId, goTo, progress }) {
     onSendFailed,
     // After a crisis reply in a full chat, the next message starts a new chat here (lib/useTutorChat.js carryOn).
     startNewChat: startNew,
+    // The chat this page shows: crisis replies kept on this device are this chat's only.
+    shownChatId: chat?.id || '',
     // A reply that starts a tool opens it in the pane the first time, instead of leaving the chat.
     openTool: shell ? openPane : null,
   });
@@ -309,9 +311,12 @@ function ChatScreen({ routeId, goTo, progress }) {
 
   // While this chat is live its messages are the Tutor's conversation. If another tab moves the
   // Tutor to a different conversation, this chat is checked again and shown as it was saved.
+  // The check is on the saved messages only: a crisis reply kept on this device (shown in tutor.messages, at the top of
+  // a chat that carried on from a full one) is not part of the conversation the server holds.
   const sessionMessages = tutor.messages;
-  const trusted = Boolean(chat?.live) && (tutor.loading || sameConversation(seen.current || chat.messages, sessionMessages));
-  useEffect(() => { if (trusted && sessionMessages.length) seen.current = sessionMessages; }, [trusted, sessionMessages]);
+  const savedNow = tutor.session?.messages || [];
+  const trusted = Boolean(chat?.live) && (tutor.loading || sameConversation(seen.current || chat.messages, savedNow));
+  useEffect(() => { if (trusted && savedNow.length) seen.current = savedNow; }, [trusted, savedNow]);
   const checked = useRef(null);
   const version = tutor.session?.conversation_version;
   useEffect(() => {
@@ -331,7 +336,7 @@ function ChatScreen({ routeId, goTo, progress }) {
   useEffect(() => { if (createdHere.current && tutor.messages.some(message => message.role !== 'user')) createdHere.current = false; }, [tutor.messages]);
 
   const messages = !chat ? tutor.messages
-    : chat.live ? (trusted ? sessionMessages : seen.current || chat.messages || [])
+    : chat.live ? (trusted ? sessionMessages : tutor.withCrisis(seen.current || chat.messages || []))
       : tutor.loading ? sessionMessages : tutor.withCrisis(chat.messages || []);
 
   // Everything the empty home shows loads together; returning shows the saved copy at once. New

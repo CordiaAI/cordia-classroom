@@ -413,7 +413,8 @@ export function FillCard({ card, question, guideId, onResult, onNext, askSure = 
           autoFocus
           autoComplete="off"
         />
-        {typed.verdict === null && !asking && <button type="submit" className="c-btn c-btn--primary" disabled={typed.screening || !value.trim()}>{typed.screening ? 'Checking…' : 'Check'}</button>}
+        {/* The label stays "Check" while the answer is screened (aria-busy), so nothing in the row moves. */}
+        {typed.verdict === null && !asking && <button type="submit" className="c-btn c-btn--primary" disabled={typed.screening || !value.trim()} aria-busy={typed.screening || undefined}>Check</button>}
       </div>
       <CrisisReply text={typed.support} />
       {asking && <ConfidencePrompt onPick={level => { setAsking(false); typed.reveal(level); }} />}
@@ -470,7 +471,8 @@ export function ClozeCard({ card, question, guideId, onResult, onNext, askSure =
           autoFocus
           autoComplete="off"
         />
-        {typed.verdict === null && !asking && <button type="submit" className="c-btn c-btn--primary" disabled={typed.screening || !value.trim()}>{typed.screening ? 'Checking…' : 'Check'}</button>}
+        {/* The label stays "Check" while the answer is screened (aria-busy), so nothing in the row moves. */}
+        {typed.verdict === null && !asking && <button type="submit" className="c-btn c-btn--primary" disabled={typed.screening || !value.trim()} aria-busy={typed.screening || undefined}>Check</button>}
       </div>
       <CrisisReply text={typed.support} />
       {asking && <ConfidencePrompt onPick={level => { setAsking(false); typed.reveal(level); }} />}

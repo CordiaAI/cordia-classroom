@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CRISIS_TEXT, FULL_CHAT_MESSAGE, TURNS_PREFIX, addTurn, clearTurns, continuesInNewChat, crisisReply, isUnsavedCrisisReply, loadTurns, screenFullChat, screenTyped, withTurns } from '../lib/tutorCrisis.mjs';
+import { CRISIS_TEXT, FULL_CHAT_MESSAGE, TURNS_PREFIX, addTurn, clearTurns, continuesInNewChat, crisisReply, isUnsavedCrisisReply, loadTurns, screenFullChat, screenTyped, turnsKeyFor, withTurns } from '../lib/tutorCrisis.mjs';
 
 // Hotfix C2 (Jude 2026-12-09), items b and c on the web: a full chat still screens the message; the supportive reply the
 // server returns unsaved is a normal Tutor message kept in the chat.
@@ -255,4 +255,53 @@ test('the reply on a card is a Tutor message: the glass mark, 17/1.55 at 500, on
   assert.match(block, /margin: var\(--space-3\) 0;/, '12px above and below');
   assert.doesNotMatch(block, /#[0-9a-f]{3,8}\b|rgba?\(/i);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{ \.crisis-reply \{ animation: none; \} \}/);
+});
+
+// Gatekeeper round 3 on #312: kept turns belong to one chat, by its own id; the follow-up chat reloads cleanly; the
+// typed cards' Check button never changes size.
+test('a kept turn is filed under the chat’s own id, never under the session id every chat shares', () => {
+  assert.equal(turnsKeyFor('chat-7', 'session-1'), 'chat-7');
+  assert.equal(turnsKeyFor('session-1', 'session-1'), '', 'a chat listed under the session id (no row yet) keeps nothing');
+  assert.equal(turnsKeyFor(null, 'session-1'), '');
+  assert.equal(turnsKeyFor(undefined, 'session-1'), '');
+  assert.equal(turnsKeyFor('', 'session-1'), '');
+  assert.equal(turnsKeyFor('chat-7', undefined), 'chat-7');
+  // Two chats of one student (one session): each reads only its own.
+  const storage = memory();
+  addTurn(storage, 'u1', turnsKeyFor('chat-a', 's1'), [], { at: 4, question: "i'm suicidal", answer: CRISIS_TEXT });
+  assert.equal(loadTurns(storage, 'u1', turnsKeyFor('chat-a', 's1')).length, 1);
+  assert.deepEqual(loadTurns(storage, 'u1', turnsKeyFor('chat-b', 's1')), [], 'a later chat shows none of it');
+  assert.deepEqual(loadTurns(storage, 'u1', turnsKeyFor('s1', 's1')), []);
+});
+
+test('the hook reads and writes kept turns under one chat id only, and the follow-up files under the NEW chat (wiring)', () => {
+  const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
+  const hook = read('../lib/useTutorChat.js');
+  assert.match(hook, /const turnsKey = turnsKeyFor\(shownChatId !== undefined \? shownChatId : session\?\.live_chat_id, session\?\.id\);/);
+  assert.match(hook, /setCrisisTurns\(loadTurns\(storage, turnsUser, turnsKey\)\);\n\s+\}, \[turnsUser, turnsKey\]\);/);
+  assert.equal((hook.match(/loadTurns\(/g) || []).length, 2, 'one read for the chat shown, one inside the write');
+  assert.doesNotMatch(hook, /loadTurns\(storage, turnsUser, session\?\.id\)|keepCrisisTurn\(current\.id|keepCrisisTurn\(\[/);
+  assert.match(hook, /keyNow = turnsKeyFor\(started\.chatId \?\? current\.live_chat_id, current\.id\);/);
+  assert.match(hook, /if \(lastCrisis\) \{\n\s+keepCrisisTurn\(keyNow, 0, lastCrisis\.question, lastCrisis\.answer, \{ show: false \}\);\n\s+setCrisisTurns\(\[lastCrisis\]\);/);
+  assert.match(hook, /keepCrisisTurn\(keyNow, \(current\.messages \|\| \[\]\)\.length, question, data\.answer\)/);
+  assert.match(hook, /return \{ session: next, chatId: next\.live_chat_id \};/);
+  for (const file of ['../pages/home.js', '../components/ClassProject.js']) {
+    const page = read(file);
+    assert.match(page, /shownChatId: chat\?\.id \|\| '',/, `${file} names the chat it shows`);
+    assert.equal((page.match(/return \{ session: result\.session, chatId: /g) || []).length, 2, `${file} says which chat each start went to`);
+  }
+});
+
+test('the chat page checks it is the same conversation on the saved messages, not the kept turns (wiring)', () => {
+  const home = readFileSync(new URL('../pages/home.js', import.meta.url), 'utf8');
+  assert.match(home, /const savedNow = tutor\.session\?\.messages \|\| \[\];/);
+  assert.match(home, /sameConversation\(seen\.current \|\| chat\.messages, savedNow\)/);
+  assert.doesNotMatch(home, /sameConversation\([^)]*sessionMessages\)/);
+});
+
+test('the typed cards keep the Check label while the answer is screened (no layout shift)', () => {
+  const retain = readFileSync(new URL('../components/RetainCards.js', import.meta.url), 'utf8');
+  const typed = retain.slice(retain.indexOf('export function FillCard('), retain.indexOf('export function MatchingCard('));
+  assert.doesNotMatch(typed, /Checking…/);
+  assert.equal((typed.match(/aria-busy=\{typed\.screening \|\| undefined\}>Check<\/button>/g) || []).length, 2);
 });

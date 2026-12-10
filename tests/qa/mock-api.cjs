@@ -27,6 +27,12 @@ function createState(populated) {
   };
 }
 
+// The Tutor session as the backend sends it (services/tutor_sessions public_tutor_session): with its live chat's id
+// (state.liveId with 'full'; none before saved chats, as before their migration).
+function publicTutor(state) {
+  return { ...state.tutor, live_chat_id: state.chatsApi === 'full' ? state.liveId || null : null };
+}
+
 function summary(guide) {
   const { study_guide, notes, flashcards, ...rest } = guide;
   return { ...rest, flashcard_count: flashcards?.length || 0 };
@@ -109,7 +115,7 @@ function chatsRoute(state, path, method, url, body) {
     if (state.tutor.messages.length) saveLive(state);
     freshLive(state, { guide_id: body.guide_id, class_id: mode === 'full' ? body.class_id : null });
     if (mode !== 'full') state.liveId = null;
-    return { json: { chat: liveSummary(state), session: state.tutor } };
+    return { json: { chat: liveSummary(state), session: publicTutor(state) } };
   }
   if ((m = path.match(/^\/chats\/([^/]+)\/open$/)) && method === 'POST') {
     const row = saved().find(chat => chat.id === m[1]);
@@ -119,7 +125,7 @@ function chatsRoute(state, path, method, url, body) {
     state.liveId = mode === 'full' ? row.id : null;
     state.live = { class_id: row.class_id || null, title: row.title, renamed: row.renamed, created_at: row.created_at };
     state.tutor = { ...state.tutor, messages: row.messages || [], active_guide_id: row.guide_id || null, conversation_version: state.tutor.conversation_version + 1, updated_at: new Date().toISOString() };
-    return { json: { chat: liveSummary(state), session: state.tutor } };
+    return { json: { chat: liveSummary(state), session: publicTutor(state) } };
   }
   if ((m = path.match(/^\/chats\/([^/]+)\/restore$/)) && method === 'POST') {
     if (mode !== 'full') return notAvailable;
@@ -311,7 +317,7 @@ async function install(context, state) {
       ...Array.from({ length: 6 }, (_, i) => ({ id: 't' + i, title: `Reading quiz ${i + 1} [EH-102-136]`, due_at: new Date(new Date().setHours(10 + i, 0, 0, 0)).toISOString(), type: i % 2 ? 'quiz' : 'assignment' })),
     ] } : { connected: false });
     if (path === '/calendar/connection' && method === 'POST') return json({ connected: true, items: [] });
-    if (path === '/tutor/session') return json(state.tutor);
+    if (path === '/tutor/session') return json(publicTutor(state));
     if (path === '/tutor/chats') return json({ chats: (state.chats || []).filter(chat => !chat.deleted_at).map(({ id, guide_id, title, updated_at }) => ({ id, guide_id, title, updated_at })) });
     if (path === '/chats' || path.startsWith('/chats/')) {
       if (state.chatsDown) return route.abort('failed');
@@ -411,7 +417,7 @@ async function install(context, state) {
       state.liveId = state.chatsApi === 'full' ? (resumed ? resumed.id : chatId()) : null;
       state.live = resumed ? { class_id: resumed.class_id || null, title: resumed.title, renamed: resumed.renamed, created_at: resumed.created_at } : { created_at: new Date().toISOString() };
       state.tutor = { ...state.tutor, messages: resumed ? resumed.messages : [], active_guide_id: resumed ? resumed.guide_id : body.guide_id, conversation_version: state.tutor.conversation_version + 1, updated_at: new Date().toISOString() };
-      return json(state.tutor);
+      return json(publicTutor(state));
     }
     // The Tutor's thinking lines (backend routers/chat.py, T4b). state.statusLines: the lines about the question
     // ([] = the call failed); state.statusDelay: how long that call takes (ms); state.steps(now): the real steps so
@@ -451,7 +457,7 @@ async function install(context, state) {
       // state.chatReply(body): a reply of its own ({ answer, study_plan, link, ... }), e.g. a study plan.
       const { answer = state.tutorReply || 'Here is a **simple** explanation from your guide.', ...extra } = state.chatReply?.(body) || {};
       state.tutor = { ...state.tutor, messages: [...state.tutor.messages, { role: 'user', text: body.question }, { role: 'ai', text: answer, ...extra }], conversation_version: state.tutor.conversation_version + 1, updated_at: new Date().toISOString() };
-      return json({ answer, ...extra, session: state.tutor });
+      return json({ answer, ...extra, session: publicTutor(state) });
     }
     // Learn's finished check-in (backend routers/tutor.py tutor_checkin): the Tutor's next steps join the chat.
     if (path === '/tutor/session/checkin') {
@@ -459,7 +465,7 @@ async function install(context, state) {
       state.checkin = body;
       const text = `Check-in done: ${body.right} of ${body.total} right. Next: one Learn round a day, and a final check the day before.`;
       state.tutor = { ...state.tutor, messages: [...state.tutor.messages, { role: 'ai', text, link: { href: `/learn/${body.guide_id}`, label: 'Learn' } }], conversation_version: state.tutor.conversation_version + 1 };
-      return json(state.tutor);
+      return json(publicTutor(state));
     }
     if ((m = path.match(/^\/quiz\/([^/]+)\/history$/))) return json({ attempts: state.populated ? [{ id: 'q1', score: 80, correct_answers: 4, total_questions: 5, completed_at: new Date().toISOString() }] : [] });
     if ((m = path.match(/^\/quiz\/([^/]+)\/session$/))) {
