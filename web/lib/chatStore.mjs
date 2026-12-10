@@ -26,6 +26,10 @@ export const MAX_LIMIT = 100;
 // The Undo toast after a delete stays this long (at least 5 seconds; the Library's Undo uses 6).
 export const UNDO_MS = 6000;
 export const MESSAGE_MS = 5000;
+// The backend names a new chat after its first exchange (services/chat_titles.py) a moment after the reply:
+// while GET /chats says `naming`, the list is read again every NAMING_MS, at most NAMING_CHECKS times in a row.
+export const NAMING_MS = 2000;
+export const NAMING_CHECKS = 6;
 
 // What a result means for the student, in plain words. `reason` is what callers branch on.
 export const MESSAGES = {
@@ -131,7 +135,7 @@ export function sameConversation(chatMessages, sessionMessages) {
 // one account: when the id changes (another account signs in, or this one signs out) the store is
 // emptied at once, before anything is asked, and an answer to a question asked for the earlier
 // account is dropped when it arrives (never shown, never stored).
-export function createChatStore({ request: send, identify = () => '', onTutorChanged = () => {}, now = () => Date.now() }) {
+export function createChatStore({ request: send, identify = () => '', onTutorChanged = () => {}, now = () => Date.now(), namingMs = NAMING_MS }) {
   let owner = identify();
   let epoch = 0; // bumped each time the account changes
   const STALE = { failed: true, stale: true };
@@ -156,6 +160,7 @@ export function createChatStore({ request: send, identify = () => '', onTutorCha
   let toast = null;
   let toastId = 0;
   let soon = null;
+  let namingChecks = 0; // reads in a row that found a title being written
   let classMap = null;
   let classMapAt = 0;
   const removed = new Set(); // deleted here, waiting for the list to agree
@@ -174,6 +179,7 @@ export function createChatStore({ request: send, identify = () => '', onTutorCha
     open = null; toast = null; classMap = null; classMapAt = 0; limit = LIST_LIMIT;
     removed.clear(); edits.clear(); deleted.clear();
     clearTimeout(soon);
+    namingChecks = 0;
     snap = null;
     if (!silent) emit();
     return true;
@@ -254,7 +260,7 @@ export function createChatStore({ request: send, identify = () => '', onTutorCha
       if (Array.isArray(data?.chats)) {
         mode = 'chats';
         editable = data.editable === true;
-        return { ok: true, chats: newestFirst(data.chats.filter(chat => chat?.id).map(chatSummary)) };
+        return { ok: true, chats: newestFirst(data.chats.filter(chat => chat?.id).map(chatSummary)), naming: data.naming === true };
       }
       const status = Number(data?.httpStatus) || 0;
       if (mode === 'chats' || !(status === 404 || status === 405)) return failure(outcome(data));
@@ -284,6 +290,8 @@ export function createChatStore({ request: send, identify = () => '', onTutorCha
         loadedAt = now();
         // Deleted here and now gone from the server's list too: nothing left to hide.
         for (const id of [...removed]) if (!chats.some(chat => chat.id === id)) removed.delete(id);
+        // A title is being written: look again shortly, so it replaces the first message's text in place.
+        if (result.naming && namingChecks < NAMING_CHECKS) { namingChecks += 1; refreshSoon(namingMs); } else if (!result.naming) namingChecks = 0;
       } else { failed = true; lastFailure = result; }
       emit();
       return snapshot();
@@ -321,6 +329,8 @@ export function createChatStore({ request: send, identify = () => '', onTutorCha
     if (await unready()) return { chats: [], editable, failed: true };
     const result = await fetchList(String(classId || ''));
     if (!result.ok) return { chats: [], editable, failed: true };
+    // The class tab follows a title being written too (its list is read again when the sidebar's list changes).
+    if (result.naming) { if (namingChecks < NAMING_CHECKS) refreshSoon(namingMs); } else namingChecks = 0;
     return { chats: result.chats.filter(chat => !removed.has(chat.id)), editable, failed: false };
   }
 

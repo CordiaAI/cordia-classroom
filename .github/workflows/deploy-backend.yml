@@ -1,0 +1,50 @@
+name: Deploy backend
+
+# The website already goes live on every merge (Vercel). This does the same for the API, but only
+# after the release checks pass on main, so the API never drifts behind the code or ships untested.
+on:
+  workflow_run:
+    workflows: [Classroom release checks]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Skip unless the API changed
+        id: changed
+        run: |
+          git fetch --depth=2 origin "${{ github.event.workflow_run.head_sha || github.sha }}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || git diff --name-only HEAD~1 HEAD | grep -q '^backend/'; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+        if: steps.changed.outputs.deploy == 'true'
+      - name: Deploy to Fly
+        if: steps.changed.outputs.deploy == 'true'
+        working-directory: backend
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          test -n "$FLY_API_TOKEN" || { echo "::error::Add the FLY_API_TOKEN secret to the production environment"; exit 1; }
+          flyctl deploy --remote-only --strategy rolling
+      - name: Health check
+        if: steps.changed.outputs.deploy == 'true'
+        run: curl -fsS --retry 10 --retry-delay 3 --retry-all-errors https://autostudy-ai.fly.dev/ | grep -q '"ok"'

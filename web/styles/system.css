@@ -669,11 +669,13 @@ html.is-restyling :not(.miy-sheet, .miy-sheet *), html.is-restyling :not(.miy-sh
    surface in both themes). !important so no component's own outline, or outline: none, can hide it.
    The search bar draws its box on a wrapper, which takes the ring instead (SearchModal). The composer
    and the Tutor's message box show no ring at all: the caret shows focus (feedback V4). The tool pane's heading takes focus only so a screen
-   reader starts there when the pane opens; it is not a control, so it has no ring. */
-:focus-visible:not(.cordia-tutor-input textarea, .search-input, .composer-box, .tool-pane-title) {
+   reader starts there when the pane opens; it is not a control, so it has no ring. A dialog's title (data-dialog-start) and the dialog
+   itself take focus when it opens so they are read first; neither is a control, so neither draws a ring. */
+:focus-visible:not(.cordia-tutor-input textarea, .search-input, .composer-box, .tool-pane-title, [data-dialog-start], [role='dialog']) {
   outline: 2px solid var(--focus-ring) !important;
   outline-offset: 2px !important;
 }
+:is([data-dialog-start], [role='dialog']):focus-visible { outline: none; }
 
 /* Keyboard focus: the same lift as hover; the ring is the rule above. A keyboard change shows on
    the next frame (DESIGN-SPEC 6.1), so the lift doesn't ease in; pointer hover keeps its 180ms. */
@@ -1159,8 +1161,29 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
 .chat-home-stage { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 20px; padding: 0 24px 72px; }
 .chat-home-hero, .chat-home-composer, .chat-home-pills { box-sizing: border-box; width: 100%; max-width: 760px; margin-inline: auto; }
 .chat-home-hero { display: grid; gap: 8px; padding: 0 8px; }
-.chat-home-hero h1.chat-home-headline { margin: 0; color: var(--ink); font-size: 2.5rem !important; line-height: 1.12 !important; text-wrap: balance; }
-.chat-home-line { margin: 0; color: var(--muted); font: 500 1.0625rem/1.5 var(--font-sans); font-variant-numeric: tabular-nums; }
+.chat-home-hero { --hero-size: 2.5rem; }
+.chat-home-hero h1.chat-home-headline { margin: 0; color: var(--ink); font-size: var(--hero-size) !important; line-height: 1.12 !important; text-wrap: balance; }
+.chat-home-line { margin: 0; color: var(--muted); font: 500 1.0625rem/1.5 var(--font-sans); font-variant-numeric: tabular-nums; text-wrap: pretty; }
+/* The headline follows the class picker (H1), and the column keeps its place whichever class is picked:
+   the box is as tall as the longest headline and line we write at this width and text size (two lines
+   of headline and one under it on a wide screen, three and two on a phone; one more headline line at
+   Larger text), and the words sit at its foot, against the composer. A greeting leaves the room above
+   it empty. */
+.chat-home-hero--headline {
+  --hero-lines: 2; --hero-line-lines: 1; align-content: end;
+  min-height: calc(var(--hero-lines) * 1.12 * var(--hero-size) + 8px + var(--hero-line-lines) * 1.5 * 1.0625rem);
+}
+html[data-size='large'] .chat-home-hero--headline, html[data-size='larger'] .chat-home-hero--headline { --hero-lines: 3; }
+.chat-home-hero--headline .chat-home-copy { align-content: end; }
+/* The headline follows the class picker (H1): the old words and the new are laid over each other in
+   one cell and cross-fade for 150ms, so the column keeps its place. Linear, so the two add up to
+   full strength all the way through. */
+.chat-home-copy-stack { display: grid; }
+.chat-home-copy { grid-area: 1 / 1; display: grid; gap: 8px; align-content: start; min-width: 0; }
+.chat-home-copy.is-entering { animation: c-hero-in 150ms linear both; }
+.chat-home-copy.is-leaving { animation: c-hero-out 150ms linear both; pointer-events: none; }
+@keyframes c-hero-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes c-hero-out { from { opacity: 1; } to { opacity: 0; } }
 .chat-home-pills { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 4px; }
 .chat-home-pill {
   display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px 0 11px; border: 0; border-radius: var(--r-pill);
@@ -1439,15 +1462,19 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
    and its column (headline, composer, suggestions) to 860px. A chat keeps its 760px column. */
 @media (min-width: 1600px) {
   .chat-home:not(.is-chat) :is(.chat-home-hero, .chat-home-composer, .chat-home-pills) { max-width: 860px; }
-  .chat-home:not(.is-chat) .chat-home-hero h1.chat-home-headline { font-size: 3rem !important; letter-spacing: -0.02em; }
+  .chat-home:not(.is-chat) .chat-home-hero { --hero-size: 3rem; }
+  .chat-home:not(.is-chat) .chat-home-hero h1.chat-home-headline { letter-spacing: -0.02em; }
 }
 @media (max-width: 767px) {
   .chat-home-stage { padding: 0 0 24px; }
-  .chat-home-hero h1.chat-home-headline { font-size: 1.875rem !important; }
+  .chat-home-hero { --hero-size: 1.875rem; }
+  .chat-home-hero--headline { --hero-lines: 3; --hero-line-lines: 2; }
+  html[data-size='large'] .chat-home-hero--headline, html[data-size='larger'] .chat-home-hero--headline { --hero-lines: 4; }
   .chat-home-date { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .chat-home .chat-home-thread { animation: none; }
+  .chat-home-copy.is-entering, .chat-home-copy.is-leaving { animation: none; }
   .chat-home-pill:hover, .chat-home-pill:active, .composer-send.is-ready:hover, .composer-send.is-ready:active { transform: none; }
 }
 @media (prefers-reduced-transparency: reduce) {

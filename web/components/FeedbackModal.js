@@ -3,6 +3,8 @@ import { Check, ImagePlus, Monitor, X } from 'lucide-react';
 import BodyPortal from './BodyPortal';
 import { useRouter } from 'next/router';
 import { apiFetch } from '../lib/api';
+import { isTopDialog } from '../lib/dialogFocus.mjs';
+import useDialogFocus from '../lib/useDialogFocus';
 import { discardFeedbackImage, uploadFeedbackImage } from '../lib/cardImages';
 
 const MAX_SHOTS = 3;
@@ -159,40 +161,9 @@ export default function FeedbackModal({ onClose, initialCategory = 'bug', initia
     if (files.length) { event.preventDefault(); addShots(files); }
   }
 
-  useEffect(() => {
-    const previousFocus = document.activeElement;
-    const dialog = dialogRef.current;
-    dialog?.focus();
-    const focusable = () => Array.from(dialog?.querySelectorAll(
-      'button:not([disabled]), select:not([disabled]), textarea:not([disabled])'
-    ) || []);
-
-    function handleKeyDown(event) {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onClose();
-        return;
-      }
-      if (event.key !== 'Tab') return;
-      const controls = focusable();
-      if (!controls.length) return;
-      const first = controls[0];
-      const last = controls[controls.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    }
-
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown);
-      previousFocus?.focus?.();
-    };
-  }, [onClose]);
+  // On the dialog stack (lib/useDialogFocus): focus moves in, Tab stays inside, Escape closes, focus goes back to the
+  // opener, and only while it is the topmost dialog (the upgrade window can open over it on a plan limit).
+  useDialogFocus(dialogRef, onClose);
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -229,7 +200,7 @@ export default function FeedbackModal({ onClose, initialCategory = 'bug', initia
   return (
     <BodyPortal>
     <div className="feedback-overlay" data-feedback-skip="" onMouseDown={event => {
-      if (event.target === event.currentTarget) onClose();
+      if (event.target === event.currentTarget && isTopDialog(dialogRef.current)) onClose();
     }}>
       <section
         ref={dialogRef}

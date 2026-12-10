@@ -120,6 +120,9 @@ FEATURES = {
     "announcement_read": CallSpec(LIGHT, 300),
     "date_change_read": CallSpec(LIGHT, 500),
     "guide_title": CallSpec(LIGHT, 60),
+    "chat_title": CallSpec(LIGHT, 40),  # a Tutor chat's name, 1 to 8 words, after its first exchange (never counted toward limits)
+    # The second look at a proposed chat title: {"accurate": bool, "reason": str} as JSON-schema output (never counted)
+    "chat_title_check": CallSpec(LIGHT, 100),
     "duplicate_check": CallSpec(LIGHT, 120),
     # VISION
     "page_transcription": CallSpec(VISION, 1800),

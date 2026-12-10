@@ -20,7 +20,8 @@ import { classLabel } from '../lib/classLabel';
 import { coverFor } from '../lib/coverDesign.mjs';
 import { latestFolders, loadFolders, onFoldersChanged } from '../lib/folders';
 import { HELP_EVENT } from '../lib/help';
-import { closeMakeItYours, openMakeItYours } from '../lib/makeItYours.mjs';
+import { hasOpenDialog } from '../lib/dialogFocus.mjs';
+import { openMakeItYours } from '../lib/makeItYours.mjs';
 
 // TODAY'S NAVIGATION, restored as it is on main (git show origin/main:web/components/Sidebar.js).
 // Layout shows it when the new shell's switch is off (lib/newShell.mjs) and on every phone; the
@@ -91,10 +92,7 @@ export default function Sidebar({ timerState, setTimerState }) {
   const [showFeedback, setShowFeedback] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
-  const [searchOver, setSearchOver] = useState({ takenOver: false, from: null }); // set when Search took the top from Make it yours
   // The effect below runs once, so it reads whether Send feedback is open through this.
-  const feedbackOpenRef = useRef(false);
-  feedbackOpenRef.current = showFeedback;
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [timerOpen, setTimerOpen] = useState(false);
   const [canReviewFeedback, setCanReviewFeedback] = useState(false);
@@ -159,20 +157,19 @@ export default function Sidebar({ timerState, setTimerState }) {
       if (alive) setCanReviewFeedback(Boolean(result?.reviewer));
     });
     const onKey = event => {
+      // A dialog on the stack is open (the print sheet, the upgrade window, Make it yours, Send feedback, the shortcuts
+      // sheet): it has the keyboard, so no shortcut opens another over it.
+      if (hasOpenDialog()) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        // Send feedback holds a draft and uploaded screenshots that closing it would throw away: Search does not
-        // open over it.
-        if (feedbackOpenRef.current) return;
-        const taken = closeMakeItYours();
-        setSearchOver({ takenOver: taken.wasOpen, from: taken.returnTo });
+        // Over Make it yours or Send feedback (a draft and its screenshots) it opens nothing: they are on the stack
+        // (the return above).
         setShowSearch(true);
       }
       // TEMPORARY (owner request, for testing): Option+F / Alt+F opens Send feedback from anywhere,
       // even while typing. event.code, because Option+F on a Mac types "ƒ". Remove this block later.
       if (event.altKey && !event.metaKey && !event.ctrlKey && event.code === 'KeyF') {
         event.preventDefault();
-        closeMakeItYours();
         setShowSearch(false);
         setShowFeedback(true);
         return;
@@ -276,7 +273,7 @@ export default function Sidebar({ timerState, setTimerState }) {
         <button type="button" className="c-btn c-btn--primary c-side-new" data-spot="new" onClick={() => openNewSheet()} aria-label="New" title={tip('New')}>
           <Plus size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-side-label">New</span>
         </button>
-        <button type="button" className="c-side-item" onClick={() => { setSearchOver({ takenOver: false, from: null }); setShowSearch(true); }} data-search-button aria-label={`Search (${shortcut})`} title={tip(`Search (${shortcut})`)} aria-keyshortcuts={shortcut === '⌘K' ? 'Meta+K' : 'Control+K'}>
+        <button type="button" className="c-side-item" onClick={() => setShowSearch(true)} data-search-button aria-label={`Search (${shortcut})`} title={tip(`Search (${shortcut})`)} aria-keyshortcuts={shortcut === '⌘K' ? 'Meta+K' : 'Control+K'}>
           <Search size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-side-label">Search</span><kbd className="c-side-kbd" aria-hidden="true">{shortcut}</kbd>
         </button>
         <NotificationBell variant="side" tip={tip} />
@@ -339,7 +336,7 @@ export default function Sidebar({ timerState, setTimerState }) {
 
         <div className="c-bar-actions">
           {/* Search is an icon: the ⌘K / Ctrl K shortcut shows on hover. */}
-          <button type="button" className="c-btn c-btn--secondary c-searchbtn" onClick={() => { setSearchOver({ takenOver: false, from: null }); setShowSearch(true); }} data-search-button aria-label={`Search (${shortcut})`} title={`Search (${shortcut})`} aria-keyshortcuts={shortcut === '⌘K' ? 'Meta+K' : 'Control+K'}>
+          <button type="button" className="c-btn c-btn--secondary c-searchbtn" onClick={() => setShowSearch(true)} data-search-button aria-label={`Search (${shortcut})`} title={`Search (${shortcut})`} aria-keyshortcuts={shortcut === '⌘K' ? 'Meta+K' : 'Control+K'}>
             <Search size={20} strokeWidth={1.75} aria-hidden="true" />
           </button>
           <NotificationBell variant="top" />
@@ -376,7 +373,7 @@ export default function Sidebar({ timerState, setTimerState }) {
       </nav>
       <TutorBubble />
 
-      {showSearch && <SearchModal takenOver={searchOver.takenOver} from={searchOver.from || null} onClose={() => setShowSearch(false)} />}
+      {showSearch && <SearchModal onClose={() => setShowSearch(false)} />}
       {showHelp && (
         <HelpSheet
           onClose={() => setShowHelp(false)}

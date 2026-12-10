@@ -6,11 +6,18 @@
   fill in          Haiku writes one sentence per answer with 1-2 blanks; every blank must be words
                    copied from the stored answer and the sentence may say nothing the question and
                    answer don't, or the item is dropped
-  short answer     the guide's own why / how / describe questions, with the stored answer as key
+  short answer     the guide's own why / how / describe questions, with the stored answer as key.
+                   Only the guide's stored questions: nothing is written for this type
+  written          when the guide has too few ready matching terms, Haiku writes more from the same
+                   Q/A (checked like fill-in: nothing the question and answer don't say)
+
+`pairs` is one list of the guide's Q/A in guide order. A pair marked {"hidden": True} (a question the
+guide's display hides) keeps its place, so every `source` index stays the guide's own, but it is never
+picked, written or counted as a candidate.
 
 Each item names its source question (`source`, the Q/A index) so one printout never asks the same
-idea twice. Matching, short answer and fill-in are cached on the guide (study_guides.print_items)
-under a hash of the Q/A they came from.
+idea twice. Matching, fill-in and written matching are cached on the guide (study_guides.print_items)
+under a hash of the Q/A (and their hidden flags) they came from.
 """
 
 import hashlib
@@ -32,28 +39,114 @@ _STOP = {
 _EXPLAIN = re.compile(
     r"^\s*(why|how|describe|explain|compare|contrast|discuss|in what ways?|what (role|effect|impact|characterizes|are the (musical |main |key )?(characteristics|features|effects|causes)))\b",
     re.I)
+def _shown(pair: dict) -> bool:
+    return not pair.get("hidden")
 
 
 def source_hash(pairs: list) -> str:
-    text = "\n".join(f"{pair['question']}\n{pair['answer']}" for pair in pairs)
-    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
+    """Changes when any question, answer or hidden flag changes, so items cached before a pair was
+    hidden (or shown again) are rebuilt."""
+    text = "\n".join(f"{pair['question']}\n{pair['answer']}\n{'' if _shown(pair) else 'hidden'}" for pair in pairs)
+    return hashlib.sha1(text.encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
+
+
+_CANT = re.compile(r"\bcan['’]t\b", re.I)
+_WONT = re.compile(r"\bwon['’]t\b", re.I)
+_NT = re.compile(r"n['’]t\b", re.I)
 
 
 def _tokens(text: str) -> list:
+    """Lowercase words, with "doesn't" read as "does not" and "can't" as "cannot"."""
+    text = _NT.sub(" not", _WONT.sub("will not", _CANT.sub("cannot", str(text or ""))))
     return re.findall(r"[a-z0-9%]+", normalize(text))
 
 
-def _stem(word: str) -> str:
-    return word[:5] if len(word) > 5 else word
+# ---- word forms ----
+# Two words count as the same only when they differ by a plain ending (-s, -es, -ed, -ing, a final -e)
+# or are listed here. Nothing is ever cut to a fixed length, so "contract" is never "control" and
+# "influenza" is never "influence".
+_IRREGULAR = {
+    "led": "lead", "made": "make", "making": "make", "gave": "give", "given": "give", "giving": "give",
+    "became": "become", "becoming": "become", "began": "begin", "begun": "begin", "used": "use",
+    "told": "tell", "brought": "bring", "thought": "think", "taught": "teach", "caught": "catch",
+    "sought": "seek", "bought": "buy", "held": "hold", "kept": "keep", "meant": "mean", "sent": "send",
+    "spent": "spend", "built": "build", "wrote": "write", "written": "write", "took": "take",
+    "taken": "take", "chose": "choose", "chosen": "choose", "grew": "grow", "grown": "grow",
+    "knew": "know", "known": "know", "shown": "show", "went": "go", "gone": "go", "seen": "see",
+    "spoke": "speak", "spoken": "speak", "drove": "drive", "driven": "drive", "lost": "lose",
+    "paid": "pay", "said": "say", "won": "win", "using": "use", "making": "make", "taking": "take",
+    "having": "have", "doing": "do", "going": "go", "being": "be",
+}
 
 
-def _content_stems(text: str) -> set:
-    return {_stem(word) for word in _tokens(text) if word not in _STOP}
+def _undouble(stem: str) -> str:
+    """"stopp" (from "stopped") -> "stop"; "fall" and "pass" keep their double letter."""
+    if len(stem) >= 3 and stem[-1] == stem[-2] and stem[-1] not in "aeiouylsz":
+        return stem[:-1]
+    return stem
+
+
+def _unending(word: str) -> str:
+    """The word without one plain ending."""
+    if word in _IRREGULAR:
+        return _IRREGULAR[word]
+    if len(word) > 4 and word.endswith(("ies", "ied")):
+        return word[:-3] + "y"
+    # At least four letters stay, so "noted" never reads as "not" nor "doing" as "do".
+    if len(word) >= 7 and word.endswith("ing"):
+        return _undouble(word[:-3])
+    if len(word) >= 6 and word.endswith("ed") and not word.endswith("eed"):
+        return _undouble(word[:-2])
+    if len(word) >= 5 and re.search(r"(ss|sh|ch|x|z)es$", word):
+        return word[:-2]
+    if len(word) >= 4 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
+        return word[:-1]
+    return word
+
+
+def _form(word: str) -> str:
+    """One key for the plain forms of a word: cause, causes, caused and causing all give "caus".
+    Short words keep their final e, so "one" is never "on" and "note" never "not"."""
+    word = _unending(word)
+    return word[:-1] if len(word) >= 5 and word.endswith("e") else word
+
+
+# Endings that make another word from the same root, for spotting a matching definition that names
+# its own term: mitosis/mitotic, sepsis/septic, irony/ironic, liability/liable, recursion/recursive.
+_DERIVED = ("ability", "ibility", "sis", "tic", "able", "ible", "ity", "ous", "ism", "ion", "ive", "ic", "y")
+
+
+def _root(word: str) -> str:
+    word = _unending(word)
+    for ending in _DERIVED:
+        if word.endswith(ending) and len(word) - len(ending) >= 2:
+            word = word[:-len(ending)]
+            break
+    return word[:-1] if len(word) >= 3 and word.endswith("e") else word
+
+
+def _content_forms(text: str) -> set:
+    """Content words in their plain forms; "not" counts, so a sentence can't flip what the source says."""
+    return {_form(word) for word in _tokens(text) if word not in _STOP or word == "not"}
+
+
+def _content_roots(text: str) -> set:
+    return {_root(word) for word in _tokens(text) if word not in _STOP}
 
 
 def _first_sentence(text: str) -> str:
     parts = re.split(r"(?<=[a-z0-9\)\"'”’])\.\s+(?=[A-Z])", str(text or "").strip(), maxsplit=1)
     return parts[0].strip().rstrip(".").strip()
+
+
+def _gives_away(term: str, definition: str) -> bool:
+    """The definition names its own term: the whole phrase, or at least half of the term's content
+    words in a related form ("Recursion" in "A function that is recursive...", "Sepsis" in "A septic
+    response..."), but not a word that only shares its first letters ("Contract" and "control")."""
+    if normalize(term) in normalize(definition):
+        return True
+    roots = _content_roots(term)
+    return bool(roots) and len(roots & _content_roots(definition)) >= (len(roots) + 1) // 2
 
 
 def _capitalize(text: str) -> str:
@@ -121,11 +214,13 @@ def multiple_choice(quiz: list, pairs: list) -> tuple:
         correct = question.get("correct_index")
         if not text or not answer or len(options) < 3 or not isinstance(correct, int):
             continue
+        source = index_of.get(normalize(text), f"quiz:{position}")
+        if isinstance(source, int) and not _shown(pairs[source]):
+            continue
         wrong = [option for i, option in enumerate(options) if i != correct]
         if keep_valid(wrong, text, answer, others)[1]:
             flagged += 1
             continue
-        source = index_of.get(normalize(text), f"quiz:{position}")
         items.append({"id": f"mc{position}", "source": source, "question": text,
                       "options": strip_stem(text, options), "answer": correct})
     return items, flagged
@@ -150,6 +245,8 @@ def matching(pairs: list) -> list:
     writes it, the definition the answer's first sentence without its "X is" / "It is" opening."""
     items, seen = [], set()
     for index, pair in enumerate(pairs):
+        if not _shown(pair):
+            continue
         term = (_defined_term(pair["question"]) or "").strip("'‘’\"")
         if not term or len(term.split()) > 4 or len(term) > 40:
             continue
@@ -158,7 +255,7 @@ def matching(pairs: list) -> list:
         if lead:
             definition = definition[lead.end():]
         definition = _capitalize(_plain(definition))
-        if len(definition.split()) < 3 or len(definition) > 130 or normalize(term) in normalize(definition):
+        if len(definition.split()) < 3 or len(definition) > 130 or _gives_away(term, definition):
             continue
         key = normalize(definition)
         if key in seen:
@@ -175,10 +272,101 @@ def short_answer(pairs: list) -> list:
     keyed with the stored answer."""
     items = []
     for index, pair in enumerate(pairs):
-        if _EXPLAIN.search(pair["question"]) and len(pair["answer"].split()) >= 8:
+        if _shown(pair) and _EXPLAIN.search(pair["question"]) and len(pair["answer"].split()) >= 8:
             items.append({"id": f"s{index}", "source": index, "question": pair["question"].strip(),
                           "key": pair["answer"].strip(), "points": SHORT_POINTS})
     return items
+
+
+# ---- matching, written when the guide has too few ready ones ----
+
+WRITE_LIMIT = 40
+
+
+_YES_NO = re.compile(r"^\s*(is|are|was|were|do|does|did|can|could|will|would|should|has|have|had|may|might)\b", re.I)
+
+
+def _may_give_term(pair: dict) -> bool:
+    """A pair likely to give a matching term, not just any answer: a question about one thing (not
+    yes/no, not two questions in one, not a long prompt) whose answer opens with a definition-sized
+    sentence that isn't itself a yes or no."""
+    question, answer = str(pair["question"]).strip(), str(pair["answer"]).strip()
+    first = _first_sentence(answer)
+    if not 3 <= len(first.split()) <= 30 or re.match(r"(?i)^(yes|no)\b", first):
+        return False
+    if _YES_NO.match(question) or question.count("?") > 1 or re.search(r",\s*(and|or)\b", question):
+        return False
+    return 1 <= len(_content_forms(question)) <= 6
+
+
+def matching_candidates(pairs: list, limit: int = WRITE_LIMIT) -> list:
+    """Q/A indexes Haiku can turn into a matching term: an answer whose first sentence defines
+    something, not already a ready matching item."""
+    ready = {item["source"] for item in matching(pairs)}
+    fits = [index for index, pair in enumerate(pairs) if index not in ready and _shown(pair) and _may_give_term(pair)]
+    return fits[:limit]
+
+
+def _rows(pairs: list, indexes: list) -> str:
+    return "\n".join(f"{n}. Q: {pairs[i]['question']}\n   A: {pairs[i]['answer']}" for n, i in enumerate(indexes))
+
+
+def matching_prompt(pairs: list, indexes: list) -> str:
+    return f"""Turn each question and answer below into one matching item for a printed test: a short term and its definition.
+Return a JSON object {{"items": [{{"id": <number>, "term": "...", "definition": "..."}}]}}.
+
+Rules:
+1. Use only what that item's question and answer state. Add no other fact, name, date or detail.
+2. The term is the name or idea the answer defines, one to four words, written as the question or answer writes it.
+3. The definition is a phrase of 3 to 20 words from the answer that says what the term is, means or does. It never contains the term itself.
+4. Leave an item out if its answer does not define one clear term.
+
+{_rows(pairs, indexes)}"""
+
+
+def check_matching(term: str, definition: str, question: str, answer: str) -> Optional[dict]:
+    """A matching item, or None when it breaks a rule: a term of 1-4 words and a definition of 3-20
+    words that say nothing the question and answer don't, and a definition that doesn't contain
+    its own term."""
+    term = " ".join(str(term or "").strip().strip("'\u2018\u2019\"").split())
+    definition = _capitalize(_plain(" ".join(str(definition or "").split())))
+    if not term or len(term.split()) > 4 or len(term) > 40:
+        return None
+    if not 3 <= len(definition.split()) <= 20 or len(definition) > 130:
+        return None
+    if _gives_away(term, definition):
+        return None
+    allowed = _content_forms(question) | _content_forms(answer)
+    if _content_forms(term) - allowed or _content_forms(definition) - allowed:
+        return None
+    return {"term": _capitalize(term), "definition": definition}
+
+
+def matching_items(pairs: list, indexes: list, generated: list) -> list:
+    """Checked matching items from Haiku's reply ({"id", "term", "definition"} per item); failures,
+    repeated terms and repeated definitions (also against the ready items) are dropped."""
+    ready = matching(pairs)
+    seen_terms = {normalize(item["term"]) for item in ready}
+    seen_defs = {normalize(item["definition"]) for item in ready}
+    items, used = [], set()
+    for item in generated if isinstance(generated, list) else []:
+        if not isinstance(item, dict):
+            continue
+        try:
+            n = int(item.get("id"))
+        except (TypeError, ValueError):
+            continue
+        if not 0 <= n < len(indexes) or n in used:
+            continue
+        index = indexes[n]
+        checked = check_matching(item.get("term"), item.get("definition"), pairs[index]["question"], pairs[index]["answer"])
+        if not checked or normalize(checked["term"]) in seen_terms or normalize(checked["definition"]) in seen_defs:
+            continue
+        used.add(n)
+        seen_terms.add(normalize(checked["term"]))
+        seen_defs.add(normalize(checked["definition"]))
+        items.append({"id": f"am{index}", "source": index, **checked})
+    return sorted(items, key=lambda item: item["source"])
 
 
 # ---- fill in the blank ----
@@ -188,7 +376,7 @@ def fill_candidates(pairs: list, limit: int = 40) -> list:
     but short enough for one sentence. Ideas matching and short answer can't use come first, so a
     mixed printout covers more of the guide."""
     used = {item["source"] for item in matching(pairs) + short_answer(pairs)}
-    fits = [index for index, pair in enumerate(pairs) if 1 <= len(pair["answer"].split()) <= 35]
+    fits = [index for index, pair in enumerate(pairs) if _shown(pair) and 1 <= len(pair["answer"].split()) <= 35]
     ordered = [index for index in fits if index not in used] + [index for index in fits if index in used]
     return sorted(ordered[:limit])
 
@@ -229,8 +417,8 @@ def check_fill(sentence: str, question: str, answer: str) -> Optional[dict]:
     rest_words = set(_tokens(rest))
     if any(set(_tokens(blank)) - _STOP <= rest_words for blank in blanks):
         return None
-    allowed = _content_stems(question) | _content_stems(answer)
-    if _content_stems(_BLANK.sub(lambda m: m.group(1), sentence)) - allowed:
+    allowed = _content_forms(question) | _content_forms(answer)
+    if _content_forms(_BLANK.sub(lambda m: m.group(1), sentence)) - allowed:
         return None
     parts, cursor = [], 0
     for found in _BLANK.finditer(sentence):

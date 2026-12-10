@@ -4,16 +4,17 @@ import BodyPortal from './BodyPortal';
 import SegmentedControl from './SegmentedControl';
 import { defaultLook, lookSettings, saveLook } from '../lib/theme';
 import { cssVar } from '../lib/cssVar';
+import { isTopDialog } from '../lib/dialogFocus.mjs';
+import useDialogFocus from '../lib/useDialogFocus';
 import { ACCENTS, BACKGROUNDS, FONTS, SIZES, applyPreset, validateSettings, withCustomAccent } from '../lib/themeSettings.mjs';
 import {
-  ACCENT_NAMES, APPEARANCE_NAMES, BACKGROUND_NAMES, FONT_NAMES, CLOSE_MAKE_IT_YOURS_EVENT, GLASS_CHOICES, GLASS_NAMES, MAKE_IT_YOURS_EVENT, SIZE_NAMES, UNDO_MS,
+  ACCENT_NAMES, APPEARANCE_NAMES, BACKGROUND_NAMES, FONT_NAMES, GLASS_CHOICES, GLASS_NAMES, MAKE_IT_YOURS_EVENT, SIZE_NAMES, UNDO_MS,
   customAccentAdjusted, pickGlass, sameSettings, shownGlass, themeTiles,
 } from '../lib/makeItYours.mjs';
 
 const OPEN_MS = 260;
 const CLOSE_MS = 200;
 const REDUCED_TRANSPARENCY = '(prefers-reduced-transparency: reduce)';
-const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 function matches(query) {
   try { return typeof window !== 'undefined' && Boolean(window.matchMedia) && window.matchMedia(query).matches; } catch { return false; }
@@ -26,8 +27,6 @@ export default function MakeItYoursHost() {
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState('closed'); // opening | open | closing | closed
   const returnTo = useRef(null);
-  const openRef = useRef(false);
-  openRef.current = open;
   const timer = useRef(null);
   const [undo, setUndo] = useState(null); // { previous, key } while the Undo toast shows
   const undoTimer = useRef(null);
@@ -46,28 +45,16 @@ export default function MakeItYoursHost() {
     return () => { window.removeEventListener(MAKE_IT_YOURS_EVENT, onOpen); clearTimeout(timer.current); };
   }, []);
 
-  // refocus is false when another dialog took the top (Search, Send feedback): it has the focus now.
-  const close = useCallback(refocus => {
+  const close = useCallback(() => {
     clearTimeout(timer.current);
     setPhase('closing');
     timer.current = setTimeout(() => { setOpen(false); setPhase('closed'); }, matches('(prefers-reduced-motion: reduce)') ? 0 : CLOSE_MS);
-    if (refocus === false) return;
     // Focus goes back to whatever opened it: the account row, the Settings row, or what Search was opened from.
     const back = returnTo.current;
     requestAnimationFrame(() => {
       if (back && back.isConnected) back.focus({ preventScroll: true });
       else document.querySelector('.c-side-account, .c-avatar')?.focus({ preventScroll: true });
     });
-  }, []);
-  // Something else took the top: the sheet goes at once, with no slide, so it never stands under or beside it.
-  useEffect(() => {
-    const onTaken = event => {
-      // Tells whoever took the top that the sheet was open, and what opened it, so focus can go back there later.
-      if (event.detail && openRef.current) { event.detail.wasOpen = true; event.detail.returnTo = returnTo.current; }
-      clearTimeout(timer.current); setOpen(false); setPhase('closed');
-    };
-    window.addEventListener(CLOSE_MAKE_IT_YOURS_EVENT, onTaken);
-    return () => window.removeEventListener(CLOSE_MAKE_IT_YOURS_EVENT, onTaken);
   }, []);
 
   // Where the toast sits is decided once, when it appears, and the sheet never moves for it. On a window wide enough
@@ -161,24 +148,10 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
     return () => window.removeEventListener('cordia:make-it-yours-restored', onRestored);
   }, []);
 
-  // Focus moves to the dialog's heading on open (so the title is read first); Escape closes; Tab stays inside the
-  // sheet (and the Undo toast while it shows).
-  useEffect(() => {
-    const first = requestAnimationFrame(() => sheetRef.current?.querySelector('#miy-title')?.focus({ preventScroll: true }));
-    function onKey(event) {
-      if (event.key === 'Escape') { event.preventDefault(); onClose(); return; }
-      if (event.key !== 'Tab' || !sheetRef.current) return;
-      const nodes = [...sheetRef.current.querySelectorAll(FOCUSABLE), ...(toastRef.current ? toastRef.current.querySelectorAll(FOCUSABLE) : [])]
-        .filter(node => node.offsetParent !== null || node === document.activeElement);
-      if (!nodes.length) return;
-      const at = nodes.indexOf(document.activeElement);
-      const inside = at >= 0 || sheetRef.current.contains(document.activeElement);
-      if (event.shiftKey && (at <= 0 || !inside)) { event.preventDefault(); nodes[nodes.length - 1].focus(); }
-      else if (!event.shiftKey && (at === nodes.length - 1 || !inside)) { event.preventDefault(); nodes[0].focus(); }
-    }
-    document.addEventListener('keydown', onKey);
-    return () => { cancelAnimationFrame(first); document.removeEventListener('keydown', onKey); };
-  }, [onClose, toastRef]);
+  // On the dialog stack (lib/useDialogFocus): focus moves to the heading on open (so the title is read first), Tab
+  // stays inside the sheet (and the Undo toast while it shows), Escape closes, and only while it is the topmost
+  // dialog (the upgrade window can open over it). It leaves the stack as it starts to close. The host puts focus back.
+  useDialogFocus(sheetRef, onClose, phase !== 'closing', { alsoRef: toastRef, returnFocus: false });
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
 
   const look = settings.look !== 'none';
@@ -225,12 +198,12 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
 
   return (
     <BodyPortal>
-      <div className={`miy-scrim is-${phase}`} onPointerDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+      <div className={`miy-scrim is-${phase}`} onPointerDown={event => { if (event.target === event.currentTarget && isTopDialog(sheetRef.current)) onClose(); }}>
         <section ref={sheetRef} className={'miy-sheet' + (keyed ? ' is-keyed' : '')} role="dialog" aria-modal="true" aria-labelledby="miy-title" aria-describedby="miy-sub"
           onPointerDown={() => keyed && setKeyed(false)}>
           <header className="miy-head">
             <div className="miy-head-text">
-              <h2 id="miy-title" tabIndex={-1}>Make it yours</h2>
+              <h2 id="miy-title" tabIndex={-1} data-dialog-start>Make it yours</h2>
               <p id="miy-sub">Changes show up everywhere as you pick them, on every device you sign in to.</p>
             </div>
             <button type="button" className="c-icon-btn miy-close" onClick={onClose} aria-label="Close"><X size={20} strokeWidth={1.75} aria-hidden="true" /></button>
