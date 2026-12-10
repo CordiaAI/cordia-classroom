@@ -8,6 +8,7 @@ No soft-list or model layer here: that comes with TU2, which builds on this modu
 from __future__ import annotations
 
 import logging
+import os
 
 from services.chat_titles import is_crisis
 
@@ -22,6 +23,10 @@ CRISIS_LINE = "988"
 
 # The counts-only event: one usage_events row per crisis turn. No message text, no tokens, no cost.
 EVENT = "tutor_crisis_reply"
+# The signed-in smoke test's account (scripts/smoke_tutor.py sends "im suicidal" every 10 minutes): its events are
+# written under this name instead, so no count, alert or queue built on EVENT ever sees them. Its id is the server's
+# CORDIA_SMOKE_USER_ID env var (never in code); unset means no exclusion.
+SMOKE_EVENT = "tutor_crisis_reply_smoke"
 NO_MODEL = "none"
 
 # A question over the schema's 2,000 characters is rejected (422) before any handler runs, so the validation-error
@@ -64,9 +69,11 @@ def log_crisis_reply(user_id: str) -> None:
     """One usage_events row for a crisis turn: the event name, the user id and (the table's default) the time. Never
     raises (services.llm_calls._insert_usage logs a failed insert and carries on)."""
     from services.llm_calls import _insert_usage
-    _insert_usage({"user_id": user_id, "feature": EVENT, "model": NO_MODEL,
+    smoke_user = os.environ.get("CORDIA_SMOKE_USER_ID", "").strip()
+    _insert_usage({"user_id": user_id, "feature": SMOKE_EVENT if smoke_user and user_id == smoke_user else EVENT,
+                   "model": NO_MODEL,
                    "prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0})
 
 
-__all__ = ["CRISIS_LINE", "CRISIS_TEXT", "EVENT", "SCREEN_TAIL", "SCREEN_WINDOW", "is_crisis", "log_crisis_reply", "only_question_too_long", "screens",
+__all__ = ["CRISIS_LINE", "CRISIS_TEXT", "EVENT", "SMOKE_EVENT", "SCREEN_TAIL", "SCREEN_WINDOW", "is_crisis", "log_crisis_reply", "only_question_too_long", "screens",
            "screens_long"]
