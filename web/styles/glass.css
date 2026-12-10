@@ -278,14 +278,6 @@ select.c-select.c-select {
   .c-side .c-side-item { border: 1px solid transparent; }
 }
 
-/* The highlight menu over notes: frosted glass rather than a solid menu (the text under it
-   blurs away, so it still reads). */
-.c-menu:is(.ov-select, .reader-select) {
-  background: var(--glass-sheen), var(--glass-fill-strong) !important;
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-shadow) !important;
-}
 
 /* A glass card is its own stacking context, so an open menu inside one would slide under
    the next card. Lift whichever card holds the open menu. */
