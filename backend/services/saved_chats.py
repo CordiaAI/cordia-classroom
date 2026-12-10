@@ -282,11 +282,14 @@ def _name_homeless(user_id: str, session: dict) -> None:
 
 
 def remember_scope(user_id: str, turn: dict, guide_id, class_id) -> None:
-    """S1: the scope the student asked this message with (the composer's picker: a guide, a class or neither) is the
-    chat's guide and class from now on, so reopening the chat starts the picker where the student left it. Written to
-    the live chat's row only (guide_id, and class_id once the saved-chats migration has run; before it the class is
-    the guide's, as _virtual reads it). Never raises and never touches the row's messages, title or updated_at, so a
-    turn is never delayed or failed by it and no compare-and-set that reads updated_at changes (_save, _discard)."""
+    """S1: the scope the student asked this message with (the composer's picker: a guide, a class or neither) is kept on
+    the live chat's row, so reopening the chat starts the picker where the student left it. FILING IS NOT SCOPE: this
+    never writes class_id (the class the chat is filed in: set when the chat is made, from its first message, or by
+    Move to class). The scope is the row's guide_id, and, once migration 20261202120000_tutor_chat_scope.sql has run,
+    scope_class_id and scope_set (the row says it was chosen, so "All classes" is told from "never chosen"). Before it,
+    only the guide is kept, and a chat that was never scoped reopens on its guide, else the class it is filed in.
+    Never raises and never touches the row's messages, title, class or updated_at, so a turn is never delayed or failed
+    by it and no compare-and-set that reads updated_at changes (_save, _discard)."""
     chat_id = (turn or {}).get("live_chat_id")
     if not chat_id:
         return
@@ -296,10 +299,11 @@ def remember_scope(user_id: str, turn: dict, guide_id, class_id) -> None:
             mine = _db().table("study_guides").select("id").eq("id", guide_id).eq("user_id", user_id).limit(1).execute().data
             if not mine:
                 return
+            class_id = None  # a guide goes alone: it is the scope, whatever class it sits in
         if class_id and not _db().table("folders").select("id").eq("id", class_id).eq("user_id", user_id).limit(1).execute().data:
             class_id = None
         try:
-            (_chats().update({"guide_id": guide_id, "class_id": class_id})
+            (_chats().update({"guide_id": guide_id, "scope_class_id": class_id, "scope_set": True})
              .eq("id", chat_id).eq("user_id", user_id).is_("deleted_at", "null").execute())
         except Exception as error:
             if not is_missing_schema(error):
@@ -307,6 +311,16 @@ def remember_scope(user_id: str, turn: dict, guide_id, class_id) -> None:
             _chats().update({"guide_id": guide_id}).eq("id", chat_id).eq("user_id", user_id).execute()
     except Exception:
         logger.info("Saved chats: the chat's scope was not kept", exc_info=True)
+
+
+def _scope(row: dict) -> dict:
+    """The scope a chat reopens on: {"guide_id", "class_id"}, both empty = All classes. A guide wins over a class (the
+    picker shows one). A chat whose scope was chosen (scope_set) says it itself; one that never was (or the database has
+    no scope columns yet) starts on its guide, else the class it is filed in. Filing (class_id) is never changed by this."""
+    guide = row.get("guide_id") or None
+    if row.get("scope_set"):
+        return {"guide_id": guide, "class_id": None if guide else row.get("scope_class_id") or None}
+    return {"guide_id": guide, "class_id": None if guide else row.get("class_id") or None}
 
 
 def _summary(row: dict, session=None) -> dict:
@@ -318,6 +332,7 @@ def _summary(row: dict, session=None) -> dict:
         "title": _title(row, messages, live),
         "guide_id": row.get("guide_id"),
         "class_id": row.get("class_id"),
+        "scope": _scope(row),
         "live": live,
         "created_at": row.get("created_at"),
         "updated_at": (session.get("updated_at") if live and session else None) or row.get("updated_at"),

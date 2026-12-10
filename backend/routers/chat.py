@@ -1822,6 +1822,7 @@ def _agent_reply(body: ChatRequest, user_id: str, question: str, material: Mater
         tutor_status.note_step(f"Reading {material.title}")
     today = _today(body)
     crisis = tutor_crisis.screen(question).crisis  # TU2 round 9: the only thing that blocks acting
+    turn["crisis"] = bool(crisis)  # S1: a crisis message changes neither the chat's filing nor its scope (_chat)
     system, class_chat = agent_system(body, user_id, material, skill, today, crisis=crisis)
     tools = tutor_agent.tools_for(class_chat=class_chat, guide_selected=bool(material.guide))
     if body.assignment_key:  # working on an assignment: nothing is built from it (as before)
@@ -1962,13 +1963,16 @@ def _chat(body: ChatRequest, user_id: str, authorization: str) -> ChatResponse:
             guide_id=body.guide_id,
             class_id=class_id,
         )
-        # S1: the composer's picker at send time is the chat's scope from now on (reopening restores it).
-        saved_chats.remember_scope(user_id, turn, body.guide_id, class_id)
     skill = turn["active_skill"] if turn else body.skill
     try:
         if skill in BROWSER_SKILLS:
             return _run_browser_skill(user_id, turn, skill, question)
         result = _finish(user_id, turn, _reply(body, user_id, question, material, class_id, skill, turn, authorization))
+        # S1: the composer's picker at send time is the chat's scope from now on (reopening restores it). It is scope
+        # only: the class the chat is filed in is never written here. A crisis turn keeps the scope it had (its screen
+        # sets turn["crisis"]); a turn that failed above never gets here.
+        if turn and not turn.get("crisis"):
+            saved_chats.remember_scope(user_id, turn, body.guide_id, body.class_id)
         # What the student shared about themselves goes to the memory the Assistant shares (background).
         from services.student_memory import learn_from_tutor
         learn_from_tutor(user_id, question, body.session_id)
