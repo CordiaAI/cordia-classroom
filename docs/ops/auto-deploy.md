@@ -26,3 +26,30 @@ deploy; use `deploy.sh` when you need it from your laptop.
 NOTE for the O1 branch (#320, not edited here): `deploy.sh` could refuse to start when a run is active, e.g.
 `gh run list --workflow deploy-backend.yml --status in_progress --json databaseId --jq length` is non-zero. That check
 needs the `gh` CLI and a login, so make it a warning, not a hard stop.
+
+## Changes in the review pass
+- The job installs Python 3.13 and `httpx==0.28.1` (the smoke test's only third-party import; same pin as
+  `backend/requirements.txt`). The preflight imports it before deploying, so a broken setup stops the run with no deploy.
+- Preflight also checks the Fly secret names `UNLIMITED_USER_IDS` and `CORDIA_SMOKE_USER_ID` exist (names only).
+- The live image is the newest complete release. If that release has an empty image the run stops; it never falls back to an
+  older release.
+- `flyctl deploy` runs under `timeout` (12 min), the rollback under 10 min. A later step (`if: failure() || cancelled()`)
+  runs `ci_deploy_backend.sh --rollback-fallback` for a deploy step that died midway (timeout, cancel, lost runner). The
+  script records its state in `$RUNNER_TEMP`, so a normal failure (already rolled back) or a success is never rolled back twice.
+- If the deploy fails and Fly created no new release (version number unchanged) nothing is rolled back; the run fails with a
+  summary saying production was not changed.
+- "Did the API change?" compares `backend/` with the commit of the last SUCCESSFUL run of this workflow (each run's title ends
+  with its commit, set by `run-name`), via `scripts/ci_api_changed.sh` and the GitHub API (`actions: read`). If that cannot be
+  determined, it deploys. GitHub keeps only one pending run per concurrency group: when several merges queue behind a running
+  deploy, only the newest waits and the older ones are dropped. That is safe because the surviving run compares against the
+  last successful deploy, not against its parent commit.
+- `setup-flyctl` is pinned to the v1.5 commit SHA and flyctl to 0.5.31.
+
+## Known limits
+- Rollback redeploys the old image with `flyctl deploy --image`, but it also applies the CURRENT `backend/fly.toml`
+  (ports, checks, VM size, env). A deploy that changed `fly.toml` therefore keeps the new config after a rollback; revert
+  config changes by hand if they were the cause.
+- Rollback does not undo database migrations or Supabase changes made before or alongside the deploy; ship migrations that the
+  previous image can run against.
+- Between the deploy and the rollback there is a window (up to the health wait plus the smoke test, a few minutes) when the
+  new, failing release serves traffic; the rolling strategy keeps old machines serving until the new ones pass their checks.
