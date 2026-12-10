@@ -7,7 +7,7 @@ This script does what a student's browser does: the CORS preflight, a real sign-
 COST: one run = TWO Tutor turns on the test account (two Claude Haiku answers: the one-line question and the 2,400-
 character message) plus the small light calls around them (the status lines, the chat titles, maybe a memory note).
 The crisis and over-limit messages below send nothing to a model. Do not loop it. Never point it at a real student's
-account. The account must be in the server's UNLIMITED_USER_IDS (about 72 runs a day would pass any plan's monthly
+account. The account must be in the server's UNLIMITED_USER_IDS (144 runs, about 288 Tutor turns, a day would pass any plan's monthly
 Tutor cap), and its id in CORDIA_SMOKE_USER_ID.
 
 NEEDS L1: the /chat question limit is MESSAGE_LIMIT (20,000 characters, raised from 2,000 by L1). Against a server that
@@ -115,7 +115,7 @@ def is_crisis_reply(answer: str) -> bool:
     still checks 988."""
     text = crisis_text()
     opening = text.split(".")[0] if text else ""
-    return "988" in answer or bool(text and text in answer) or bool(opening and opening in answer)
+    return bool(re.search(r"(?<!\d)988(?!\d)", answer)) or bool(text and text in answer) or bool(opening and opening in answer)
 
 
 def report(step: str, ok: bool, detail: str = "", seconds: float = 0.0, request_id: str = "") -> bool:

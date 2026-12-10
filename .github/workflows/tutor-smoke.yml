@@ -1,6 +1,6 @@
 name: Tutor smoke test
 
-# Signs in as the test account and runs one real Tutor turn against production (scripts/smoke_tutor.py).
+# Signs in as the test account and runs two real Tutor turns against production (scripts/smoke_tutor.py).
 # Each run is two Tutor turns (Claude Haiku answers: a normal question and a 2,400-character message) plus small light calls (status, chat title, maybe a memory
 # note): every 10 minutes is ~288 turns a day. The smoke account must be in the backend's UNLIMITED_USER_IDS.
 # A failed scheduled run is emailed by GitHub to the account that last changed the cron line below; no address

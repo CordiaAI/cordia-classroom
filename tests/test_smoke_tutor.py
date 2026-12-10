@@ -211,6 +211,14 @@ class SmokeTutorTests(unittest.TestCase):
         self.assertEqual(len(smoke_tutor.OVER_LIMIT_MESSAGE), 20001)
         self.assertEqual(len(smoke_tutor.LONG_MESSAGE), 2400)
 
+    def test_a_number_containing_988_is_not_a_crisis_reply(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import smoke_tutor
+        for answer in ("The act was passed in 1988. ready.", "Call 9885 for the lab. ready.", "Room 19880. ready."):
+            self.assertFalse(smoke_tutor.is_crisis_reply(answer), answer)
+        for answer in ("You can call or text 988 any time.", "988.", "(988)"):
+            self.assertTrue(smoke_tutor.is_crisis_reply(answer), answer)
+
     def untouched(self):
         """Nothing was sent or deleted: no session, no crisis event, and the account's chats are as they were."""
         db = harness.harness_db[0]
