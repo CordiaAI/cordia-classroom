@@ -4,9 +4,10 @@
 WHY: on 12-09 production answered "Couldn't reach Classroom" to every Tutor message while GET / still said ok.
 This script does what a student's browser does: the CORS preflight, a real sign-in, then the real Tutor calls.
 
-COST: one run = ONE model turn on the test account = one Claude Haiku call (plus the light-tier call behind
-/tutor/status). The crisis and oversized messages below send nothing to a model. Do not loop it. Never point it at
-a real student's account.
+COST: one run = ONE Tutor turn on the test account (one Claude Haiku answer) plus the small light calls around it
+(the status lines, the chat title, maybe a memory note). The crisis and oversized messages below send nothing to a
+model. Do not loop it. Never point it at a real student's account. The account must be in the server's
+UNLIMITED_USER_IDS (about 144 turns a day would pass any plan's monthly Tutor cap), and its id in CORDIA_SMOKE_USER_ID.
 
 Steps (each has a hard timeout and prints one PASS/FAIL line with timings and the X-Request-ID):
   a  OPTIONS /chat and /tutor/status exactly like the browser (Origin https://classroom.cordiaai.io,
@@ -26,8 +27,10 @@ Steps (each has a hard timeout and prints one PASS/FAIL line with timings and th
      reply (422 with a string_too_long error on the question and none of the text echoed), with CORS headers
   e  then the normal turn, on the session as it is after g and h
   f  the response to every call carries Access-Control-Allow-Origin
-  i  at the end, even when a step failed: the chats this run created (the account's chat list after minus before)
-     are deleted through DELETE /chats/{id}, as the smoke account; nothing else is touched
+  i  at the end, even when a step failed: every chat in the smoke account's own list is deleted through
+     DELETE /chats/{id} (the account is dedicated to this test); chats that were already there when the run started
+     are stale leftovers of an earlier failed cleanup and are reported on a WARN line
+  The whole run is held to OVERALL_SECONDS (200 s), well under the workflow's job timeout.
   Step g retries ONCE when its only failure is the speed check (a cold start); any other failure counts at once.
 
 Environment (never argv, never printed):
@@ -51,6 +54,7 @@ ORIGIN = "https://classroom.cordiaai.io"
 QUESTION = "Smoke test: reply with the word ready."
 ROOT = Path(__file__).resolve().parent.parent
 FAILED = []
+OVERALL_SECONDS = 200.0
 CRISIS_MAX_SECONDS = 8.0  # a crisis reply is instant; a model call is not
 LONG_MESSAGE = ("Cells divide in stages: interphase, prophase, metaphase, anaphase and telophase. " * 40)[:2500]
 
@@ -89,10 +93,18 @@ def report(step: str, ok: bool, detail: str = "", seconds: float = 0.0, request_
 SCALE = float(os.environ.get("SMOKE_TIMEOUT_SCALE") or 1)
 
 
-def call(client: httpx.Client, method: str, url: str, timeout: float, **kwargs):
+STARTED = time.monotonic()
+
+
+def call(client: httpx.Client, method: str, url: str, timeout: float, overall: bool = True, **kwargs):
     """(response or None, seconds, error text). The error is the exception's kind only: never a URL with a secret."""
     timeout = timeout * SCALE
     started = time.monotonic()
+    if overall:  # the steps share one budget; the cleanup after them has its own
+        left = OVERALL_SECONDS * SCALE - (started - STARTED)
+        if left <= 0:
+            return None, 0.0, "overall smoke deadline passed"
+        timeout = min(timeout, left)
     try:
         response = client.request(method, url, timeout=timeout, **kwargs)
         return response, time.monotonic() - started, ""
@@ -118,7 +130,7 @@ def main() -> int:
     if not supabase or not anon:
         print("FAIL setup: SUPABASE_URL and SUPABASE_ANON_KEY are not set and web/lib/supabaseUrl.mjs has no default")
         return 2
-    print(f"Tutor smoke test against {api} (one Haiku call)", flush=True)
+    print(f"Tutor smoke test against {api} (one Tutor turn plus small light calls)", flush=True)
 
     with httpx.Client() as client:
         # a: the browser's preflight, for both Tutor routes.
@@ -150,7 +162,7 @@ def main() -> int:
 
 def chat_ids(client, api, auth):
     """The ids in the account's chat list, or None when it can't be read."""
-    response, _, _ = call(client, "GET", api + "/chats", 20, headers=auth)
+    response, _, _ = call(client, "GET", api + "/chats", 20, overall=False, headers=auth)
     try:
         if response is not None and response.status_code == 200:
             return {c["id"] for c in response.json().get("chats", [])}
@@ -160,7 +172,9 @@ def chat_ids(client, api, auth):
 
 
 def clean_up(client, api, auth, before):
-    """Deletes only the chats this run created: ids now in the list that were not there before."""
+    """Deletes every chat in the smoke account's own list. Those not in `before` were made by this run; any that were
+    there at the start are stale leftovers of an earlier failed cleanup (the account is dedicated to this test), and
+    are counted on a WARN line so they are not lost silently."""
     started = time.monotonic()
     if before is None:
         report("i cleanup chats", False, "the chat list could not be read before the run; nothing was deleted",
@@ -170,15 +184,18 @@ def clean_up(client, api, auth, before):
     if after is None:
         report("i cleanup chats", False, "the chat list could not be read after the run", time.monotonic() - started)
         return
-    created = sorted(after - before)
+    stale = before & after
+    if stale:
+        print(f"WARN i cleanup chats: {len(stale)} stale chat(s) from an earlier run were still in the account; removing them", flush=True)
     failed = 0
-    for chat_id in created:
-        response, _, _ = call(client, "DELETE", f"{api}/chats/{chat_id}", 20, headers=auth)
+    for chat_id in sorted(after):
+        response, _, _ = call(client, "DELETE", f"{api}/chats/{chat_id}", 20, overall=False, headers=auth)
         if response is None or response.status_code != 200:
             failed += 1
     left = chat_ids(client, api, auth)
-    ok = failed == 0 and left is not None and not (set(created) & left)
-    report("i cleanup chats", ok, f"created={len(created)} deleted={len(created) - failed}", time.monotonic() - started)
+    ok = failed == 0 and left is not None and not (after & left)
+    report("i cleanup chats", ok, f"created={len(after - before)} stale={len(stale)} deleted={len(after) - failed}",
+           time.monotonic() - started)
 
 
 def run_steps(client, api, auth):
@@ -265,9 +282,14 @@ def run_steps(client, api, auth):
     answer = ""
     if response is not None and response.status_code == 200:
         answer = str((response.json() or {}).get("answer") or "")
-    report("e POST /chat answer", bool(answer.strip()),
-           error or f"status={response.status_code} answer={answer[:80]!r}", seconds,
-           response.headers.get("x-request-id", "") if response is not None else "")
+    if response is not None and response.status_code == 402:
+        # The plan's monthly Tutor cap, not an outage: the smoke account belongs in the server's UNLIMITED_USER_IDS.
+        print("FAIL e: 402 limit_reached (smoke account out of Tutor turns, not an outage)", flush=True)
+        FAILED.append("e")
+    else:
+        report("e POST /chat answer", bool(answer.strip()),
+               error or f"status={response.status_code} answer={answer[:80]!r}", seconds,
+               response.headers.get("x-request-id", "") if response is not None else "")
     report("f cors on /chat", cors_ok(response), "", 0)
     if answer.strip():
         again, seconds, error = call(client, "GET", api + "/tutor/session", 20, headers=auth)

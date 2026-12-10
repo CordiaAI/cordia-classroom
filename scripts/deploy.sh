@@ -5,7 +5,13 @@
 #   3. waits for every machine to be started and its checks passing
 #   4. runs scripts/smoke_tutor.py (one Haiku call; needs CORDIA_SMOKE_EMAIL and CORDIA_SMOKE_PASSWORD in the environment)
 # On any failure it prints the exact rollback command and exits non-zero. It never rolls back by itself.
-# Env: FLY_APP (default autostudy-ai), HEALTH_WAIT_SECONDS (default 300),
+# Before deploying it checks: CORDIA_SMOKE_EMAIL and CORDIA_SMOKE_PASSWORD are set (the smoke test needs them), the
+# previous release image can be read (so a rollback command exists), and the Fly app has the secrets
+# UNLIMITED_USER_IDS and CORDIA_SMOKE_USER_ID (names only: values can't be read; the smoke account's id must be in
+# UNLIMITED_USER_IDS or it runs out of its plan's monthly Tutor turns). FORCE=1 skips the last two checks.
+# The smoke run is tried once more after RETRY_WAIT seconds (default 30) when it fails with a 409 "already working"
+# (it overlapped the scheduled run).
+# Env: FLY_APP (default autostudy-ai), HEALTH_WAIT_SECONDS (default 300), FORCE, RETRY_WAIT,
 #      SMOKE_SCRIPT (default scripts/smoke_tutor.py; tests point it at a stub).
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -31,6 +37,24 @@ for r in releases:
 }
 
 PREVIOUS="$(previous_image)"
+
+if [ -z "${CORDIA_SMOKE_EMAIL:-}" ] || [ -z "${CORDIA_SMOKE_PASSWORD:-}" ]; then
+  echo "NOT DEPLOYING: set CORDIA_SMOKE_EMAIL and CORDIA_SMOKE_PASSWORD in the environment first (the smoke test needs them)." >&2
+  exit 2
+fi
+if [ -z "$PREVIOUS" ] && [ "${FORCE:-}" != "1" ]; then
+  echo "NOT DEPLOYING: the previous release image could not be read from 'fly releases --json -a $APP', so there would be no rollback command. FORCE=1 deploys anyway." >&2
+  exit 2
+fi
+if [ "${FORCE:-}" != "1" ]; then
+  SECRETS="$(fly secrets list -a "$APP" --json 2>/dev/null)"
+  for name in UNLIMITED_USER_IDS CORDIA_SMOKE_USER_ID; do
+    case "$SECRETS" in
+      *"\"$name\""*) ;;
+      *) echo "NOT DEPLOYING: the Fly secret $name is not set on $APP (the smoke account must be in UNLIMITED_USER_IDS, and its id in CORDIA_SMOKE_USER_ID). FORCE=1 deploys anyway." >&2; exit 2 ;;
+    esac
+  done
+fi
 
 fail() {
   echo "DEPLOY NOT DONE: $1" >&2
@@ -69,6 +93,14 @@ sys.exit(0)
 done
 [ "$healthy" = 1 ] || fail "the machines were not healthy within ${WAIT}s"
 
-echo "Running the signed-in Tutor smoke test (one Haiku call)..."
-python3 "$SMOKE" || fail "the Tutor smoke test failed"
+echo "Running the signed-in Tutor smoke test (one Tutor turn plus small light calls)..."
+SMOKE_OUT="$(python3 "$SMOKE" 2>&1)"; SMOKE_CODE=$?
+echo "$SMOKE_OUT"
+if [ "$SMOKE_CODE" -ne 0 ] && echo "$SMOKE_OUT" | grep -q "status=409"; then
+  echo "The smoke test met a 409 (the Tutor was already working: probably the scheduled run). Trying once more in ${RETRY_WAIT:-30}s..."
+  sleep "${RETRY_WAIT:-30}"
+  SMOKE_OUT="$(python3 "$SMOKE" 2>&1)"; SMOKE_CODE=$?
+  echo "$SMOKE_OUT"
+fi
+[ "$SMOKE_CODE" -eq 0 ] || fail "the Tutor smoke test failed"
 echo "DEPLOY DONE: deployed, healthy, and the Tutor smoke test passed."

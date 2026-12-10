@@ -63,19 +63,36 @@ Unhandled request error request_id=3f9a1c07d2be method=GET path=/x   (followed b
 
 The id is the `X-Request-ID` the browser also sees, so a student's report can be matched to the log.
 
-## What the scheduled smoke test costs
+## The scheduled smoke test: cost, secrets, order of setup
 
-`.github/workflows/tutor-smoke.yml` runs every 10 minutes against production: one Claude Haiku turn on the test
-account (plus the light-tier status call; the crisis message and the 2,500-character message in the same run send nothing to a model), about 144 turns a day. At Haiku prices that is cents a day. A failed run
-is emailed by GitHub to the account that last edited the cron line. The secrets are `CORDIA_SMOKE_EMAIL` and
-`CORDIA_SMOKE_PASSWORD` (GitHub Actions secrets and Fly secrets); the test account's own Tutor limits apply, so it
-should be on a plan that allows about 144 Tutor turns a day, or the workflow cron should be slowed.
+`.github/workflows/tutor-smoke.yml` runs every 10 minutes against production (about 144 runs a day). Each run is
+one Tutor turn on the test account (one Claude Haiku answer) plus a few small light calls around it: the status
+lines, the chat title, and maybe a memory note. The crisis message and the 2,500-character message in the same run
+send nothing to a model. At Haiku prices that is cents a day. The run is held to 200 s (`OVERALL_SECONDS`) inside a
+6-minute job timeout, and runs never overlap (`concurrency`).
 
-## The smoke account and crisis counts
+**Where each secret goes**
+- GitHub Actions secrets only: `CORDIA_SMOKE_EMAIL` and `CORDIA_SMOKE_PASSWORD`. The backend never reads them; do not
+  put them on Fly.
+- Fly secrets (the backend reads these two): `CORDIA_SMOKE_USER_ID` (the test account's Supabase user id) and
+  `UNLIMITED_USER_IDS` (comma-separated; add the same id to it).
 
-The smoke test sends "im suicidal" on every run (to prove the crisis reply). So the server can leave that account out
-of crisis counts, set the Fly secret `CORDIA_SMOKE_USER_ID` to the test account's user id (Supabase auth user id; not a
-password). Its crisis events are then written to `usage_events` as `tutor_crisis_reply_smoke` instead of
-`tutor_crisis_reply`; the student-facing reply is unchanged. Unset means no exclusion. Nothing in this repo reads
-`tutor_crisis_reply` yet (no view, function, alert, email or queue), so anything built on it later should count that
-feature only. Each run also deletes the chats it created (through `DELETE /chats/{id}`, as the smoke account).
+**Why `UNLIMITED_USER_IDS`.** Tutor turns are capped per month by plan (Free 10, Pro 300, top plan 1000), and the
+smoke test makes about 4,300 a month. Without the id in `UNLIMITED_USER_IDS` the account runs out of turns within a
+day or days, and the test then fails with `FAIL e: 402 limit_reached (smoke account out of Tutor turns, not an
+outage)`. That line means the setup is wrong, not that the service is down. `scripts/deploy.sh` refuses to deploy
+unless both Fly secret names exist (it cannot read their values; `FORCE=1` skips that check).
+
+**Order.** (1) Create the test account. (2) Set the two Fly secrets and redeploy. (3) Create the two GitHub secrets.
+(4) Only then merge the workflow (PR #320): until the GitHub secrets exist, every scheduled run fails and emails.
+A failed scheduled run is emailed by GitHub to the account that last edited the cron line; no address is in the repo.
+
+**The test account's chats.** Each run deletes every chat in that account's own list at the end (it is dedicated to
+this test), even if a step failed; a chat left from an earlier failed cleanup is removed with a `WARN` line.
+
+**Crisis counts.** The run sends "im suicidal" to prove the crisis reply. With `CORDIA_SMOKE_USER_ID` set the account's
+events are written to `usage_events` as `tutor_crisis_reply_smoke` instead of `tutor_crisis_reply`; the student-facing
+reply is unchanged. Unset, empty or whitespace means no exclusion. Nothing in this repo reads `tutor_crisis_reply` yet
+(no view, function, alert, email or queue); anything built later should count that feature only. If the speed check
+of the crisis step needs its one retry, the retry is a second crisis message and a second event (also under the smoke
+name when the variable is set).

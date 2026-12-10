@@ -28,9 +28,27 @@ PASSWORD = "local-test-value"
 
 
 # Seconds the mocked model / status call sleep; tests change these while a stack is up.
-DELAY = {"chat": 0.0, "status": 0.0, "crisis": 0.0}
+DELAY = {"chat": 0.0, "status": 0.0, "crisis": 0.0, "db_write": 0.0}
 harness_db = [None]  # the in-memory database of the stack that is up
 CALLS = {"model": 0}  # model calls the mocked Tutor made
+
+
+def _stalling_db():
+    """A FakeDB whose writes sleep DELAY["db_write"] seconds (a stalled database)."""
+    from fake_supabase import FakeDB
+
+    class StallDB(FakeDB):
+        def table(self, name):
+            query = super().table(name)
+            real = query.execute
+
+            def execute():
+                if DELAY["db_write"] and query.op in ("insert", "update", "upsert", "delete"):
+                    time.sleep(DELAY["db_write"])
+                return real()
+            query.execute = execute
+            return query
+    return StallDB()
 
 
 def free_port() -> int:
@@ -59,10 +77,12 @@ class _FakeSupabase(BaseHTTPRequestHandler):
 
 @contextmanager
 def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0, crisis_delay: float = 0.0,
-                crisis_screen_off: bool = False, crisis_slow_once: bool = False, seed_chats: int = 0):
+                crisis_screen_off: bool = False, crisis_slow_once: bool = False, seed_chats: int = 0,
+                db_write_stall: float = 0.0, limit_reached: bool = False):
     """Yields the env for smoke_tutor.py. chat_delay makes the mocked model hang that long (a hung /chat)."""
     import uvicorn
-    from fake_supabase import FakeDB
+    import rate_limit
+    rate_limit.limiter.reset()  # many stacks in one test process share one address; the per-address limit is not under test
     import main
 
     import fake_supabase
@@ -72,7 +92,7 @@ def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0, crisis_delay
     fake_supabase.DEFAULTS["tutor_sessions"] = {"status": "idle", "conversation_version": 0, "messages": [], "live_chat_id": None}
     had_chat_defaults = fake_supabase.DEFAULTS.get("tutor_chats")  # the saved-chats migration's columns
     fake_supabase.DEFAULTS["tutor_chats"] = {"deleted_at": None, "class_id": None, "renamed": False}
-    db = FakeDB()
+    db = _stalling_db()
     harness_db[0] = db
 
     def user_of(authorization: str = "") -> str:
@@ -85,14 +105,16 @@ def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0, crisis_delay
     DELAY["crisis_once"] = crisis_slow_once  # only the first crisis reply is slow (a cold start)
     for n in range(seed_chats):  # chats the account already had: a run must leave them alone
         db.table("tutor_chats").insert({"user_id": "smoke-user", "title": f"Earlier chat {n}", "messages": []}).execute()
+    DELAY["db_write"] = db_write_stall  # after seeding
     CALLS["model"] = 0
     from services import tutor_crisis
     real_log = tutor_crisis.log_crisis_reply
 
     def slow_crisis_log(user_id):
-        time.sleep(DELAY["crisis"])  # stands in for a model call's time on the crisis path
+        wait = DELAY["crisis"]  # stands in for a model call's time on the crisis path
         if DELAY["crisis_once"]:
             DELAY["crisis"] = 0.0
+        time.sleep(wait)
         real_log(user_id)
 
     def slow_answer(*args, **kwargs):
@@ -115,10 +137,12 @@ def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0, crisis_delay
         if hasattr(module, "get_user_id") and (name.startswith("routers") or name == "access"):
             patches.append(patch.object(module, "get_user_id", side_effect=user_of))
     from routers import chat
+    from services.entitlements import LimitReached
     patches += [
         patch.object(chat, "answer_question", side_effect=slow_answer),
         patch.object(tutor_crisis, "log_crisis_reply", side_effect=slow_crisis_log),
-        patch.object(chat, "require", return_value={"used": 0}),
+        patch.object(chat, "require", **({"side_effect": LimitReached("tutor", 10, 10, "free")} if limit_reached
+                                         else {"return_value": {"used": 0}})),
         patch.object(chat, "record"),
         patch.object(chat, "learning_guidance", return_value=""),
         patch("services.tutor_status.status_lines", side_effect=slow_status),
@@ -149,6 +173,9 @@ def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0, crisis_delay
             "CORDIA_SMOKE_PASSWORD": PASSWORD,
         }
     finally:
+        for thread in threading.enumerate():  # a crisis write still running must not land in the next stack's database
+            if thread.name in ("crisis-log", "crisis-save"):
+                thread.join(10)
         server.should_exit = True
         thread.join(10)
         fake.shutdown()
@@ -165,6 +192,7 @@ def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0, crisis_delay
             fake_supabase.DEFAULTS["tutor_sessions"] = had_defaults
         if added_id_table:
             fake_supabase.ID_TABLES.discard("tutor_sessions")
+        DELAY["db_write"] = 0.0
 
 
 if __name__ == "__main__":

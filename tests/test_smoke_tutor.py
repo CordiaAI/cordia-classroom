@@ -73,23 +73,33 @@ class SmokeTutorTests(unittest.TestCase):
     def live_chats():
         return [r for r in harness.harness_db[0].rows("tutor_chats") if not r.get("deleted_at")]
 
-    def test_a_passing_run_deletes_only_its_own_chat_and_leaves_the_earlier_ones(self):
-        with harness.local_stack(seed_chats=2) as env:
+    def test_a_passing_run_deletes_its_own_chat_and_leaves_the_account_as_it_found_it(self):
+        with harness.local_stack() as env:
             result = run_smoke(env)
-            left = [r["title"] for r in self.live_chats()]
+            left = self.live_chats()
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn("PASS i cleanup chats", result.stdout)
-        self.assertIn("created=1 deleted=1", result.stdout)
-        self.assertEqual(sorted(left), ["Earlier chat 0", "Earlier chat 1"])  # the account's chat count is unchanged
+        self.assertIn("created=1 stale=0 deleted=1", result.stdout)
+        self.assertNotIn("WARN", result.stdout)
+        self.assertEqual(left, [])
+
+    def test_stale_chats_from_an_earlier_failed_cleanup_are_removed_with_a_warning(self):
+        with harness.local_stack(seed_chats=2) as env:
+            result = run_smoke(env)
+            left = self.live_chats()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("WARN i cleanup chats: 2 stale chat(s)", result.stdout)
+        self.assertIn("created=1 stale=2 deleted=3", result.stdout)
+        self.assertEqual(left, [])
 
     def test_a_failing_run_still_deletes_its_chats(self):
         with harness.local_stack(seed_chats=1, crisis_screen_off=True) as env:
             result = run_smoke(env)
-            left = [r["title"] for r in self.live_chats()]
+            left = self.live_chats()
         self.assertEqual(result.returncode, 1)
         self.assertIn("FAIL g crisis reply", result.stdout)
         self.assertIn("PASS i cleanup chats", result.stdout)
-        self.assertEqual(left, ["Earlier chat 0"])
+        self.assertEqual(left, [])  # its own chat and the one that was already there
 
     def crisis_features(self):
         return [r["feature"] for r in harness.harness_db[0].rows("usage_events") if "crisis" in r["feature"]]
@@ -100,6 +110,28 @@ class SmokeTutorTests(unittest.TestCase):
             features = self.crisis_features()
         self.assertEqual(result.returncode, 0, result.stdout)  # step g still sees exactly CRISIS_TEXT
         self.assertEqual(features, ["tutor_crisis_reply_smoke"])
+
+    def test_an_empty_or_blank_env_var_excludes_nobody(self):
+        from services import tutor_crisis
+        for value in ("", "   ", "\t"):
+            with patch.dict(os.environ, {"CORDIA_SMOKE_USER_ID": value}), \
+                    patch("services.llm_calls._insert_usage") as insert:
+                tutor_crisis.log_crisis_reply("")
+                tutor_crisis.log_crisis_reply("someone")
+            self.assertEqual([c.args[0]["feature"] for c in insert.call_args_list], ["tutor_crisis_reply"] * 2)
+
+    def test_a_402_on_the_tutor_turn_is_its_own_line_not_an_outage(self):
+        with harness.local_stack(limit_reached=True) as env:
+            result = run_smoke(env)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("FAIL e: 402 limit_reached (smoke account out of Tutor turns, not an outage)", result.stdout)
+
+    def test_the_whole_run_is_held_to_its_overall_deadline(self):
+        with harness.local_stack(chat_delay=4) as env:
+            # 200 s * 0.01 = 2 s for every step together: the slow chat and what follows must fail quickly
+            result = run_smoke(env, SMOKE_TIMEOUT_SCALE="0.01")
+        self.assertEqual(result.returncode, 1)
+        self.assertRegex(result.stdout, r"FAIL .*(overall smoke deadline|no answer within)")
 
     def test_without_the_env_var_nobody_is_excluded(self):
         with patch.dict(os.environ, {}, clear=False), harness.local_stack() as env:
@@ -121,7 +153,7 @@ class SmokeTutorTests(unittest.TestCase):
     def test_a_crisis_step_that_is_only_slow_is_retried_once_and_passes(self):
         with harness.local_stack(crisis_delay=2.5, crisis_slow_once=True) as env:
             result = run_smoke(env, SMOKE_TIMEOUT_SCALE="0.2")  # speed bound 1.6 s
-            events = self.crisis_features()
+        events = self.crisis_features()  # read after the stack's stop has let the slow first event land
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn("RETRY g crisis reply", result.stdout)
         self.assertIn("PASS g crisis reply", result.stdout)
