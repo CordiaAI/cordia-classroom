@@ -126,6 +126,7 @@ class SessionPollingTests(unittest.TestCase):
     def test_an_unknown_or_old_version_gets_the_full_session_and_a_bad_one_is_refused(self):
         with harness.local_stack() as env:
             base = env["API_URL"]
+            self.get(base)  # creates the session
             self.seed([{"role": "user", "text": "hi"}])
             full = self.get(base).json()
             for since in ("0000000000000000", "not-a-version"):
