@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { apiErrorMessage, apiFetch, authHeaders } from '../lib/api';
 import { loadFolders } from '../lib/folders';
+import { ownedClass } from '../lib/sheetClass.mjs';
 import { unsupportedFileMessage, useFileDropZone } from '../lib/fileDrop';
 import { UPLOAD_ACCEPT } from '../lib/uploadTypes.mjs';
 import { dismissGuideJob, startGuideJob, useGuideJobs } from '../lib/guideJobs';
@@ -191,7 +192,7 @@ export default function NewSheet() {
       if (event.detail?.files?.length) addFiles(event.detail.files);
       if (event.detail?.text) { setText(event.detail.text); pasteTitleRef.current = event.detail.title || ''; }
       if (event.detail?.url) setUrl(event.detail.url);
-      if (event.detail?.folderId) setFolderId(event.detail.folderId);
+      setFolderId(event.detail?.folderId ? String(event.detail.folderId) : '');
       setAutoCreate(Boolean(event.detail?.create));
       walkthroughEvent('new-opened');
     }
@@ -210,7 +211,12 @@ export default function NewSheet() {
 
   useEffect(() => {
     if (!open) return undefined;
-    loadFolders().then(data => setFolders(data?.folders || []));
+    loadFolders().then(data => {
+      const list = data?.folders || [];
+      setFolders(list);
+      // Never start on a class the student doesn't own.
+      setFolderId(current => ownedClass(current, list));
+    });
     const onKey = event => { if (event.key === 'Escape') close(); };
     window.addEventListener('keydown', onKey);
     sheetRef.current?.querySelector('button, input, textarea')?.focus();
