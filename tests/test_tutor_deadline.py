@@ -150,6 +150,81 @@ class DeadlineTests(unittest.TestCase):
         db.table.return_value.insert.assert_not_called()
         charge.assert_not_called()
 
+    def test_a_crisis_exempted_at_the_last_moment_never_gets_the_504(self):
+        """The cap looks passed, but an exemption lands just before the middleware takes the lock: it re-checks."""
+        WRITES.clear()
+        real = tutor_deadline.Deadline
+
+        class Hook:
+            def __init__(self, deadline):
+                self.deadline, self.real_lock, self.fired = deadline, __import__("threading").Lock(), False
+
+            def __enter__(self):
+                if not self.fired and self.deadline.cap != float("inf"):
+                    self.fired = True
+                    self.deadline.cap = float("inf")  # exempt() finished an instant before this check
+                return self.real_lock.__enter__()
+
+            def __exit__(self, *args):
+                return self.real_lock.__exit__(*args)
+
+        class HookedDeadline(real):
+            def __init__(self):
+                super().__init__()
+                self.lock = Hook(self)
+
+        client = TestClient(main.app, raise_server_exceptions=False)
+        with patch.object(tutor_deadline, "Deadline", HookedDeadline):
+            response = client.get("/tutor/_o1/slow")  # sleeps 2.5 s; the 1 s cap is lifted at its last moment
+        self.assertEqual(response.status_code, 200)
+
+    def test_a_quiz_whose_cap_passes_during_its_model_call_saves_and_charges_nothing(self):
+        from unittest.mock import MagicMock
+        from routers import quiz
+        deadline = tutor_deadline.Deadline()
+
+        def model(*args, **kwargs):
+            deadline.expired.set()  # the cap passes while the model works
+            return MagicMock(choices=[MagicMock(message=MagicMock(
+                content='{"items": [{"distractors": ["Cell growth", "Cell death", "Cell fusion"]}]}'))])
+        token = tutor_deadline._current.set(deadline)
+        try:
+            with patch.object(quiz, "_guide_columns", return_value={"study_guide": "Q1: What is mitosis?\nA1: Cell division."}), \
+                    patch.object(quiz, "remaining", return_value=5), patch.object(quiz, "get_openai_client"), \
+                    patch.object(quiz, "chat", side_effect=model), \
+                    patch.object(quiz, "_top_up", side_effect=lambda client, questions, others: questions), \
+                    patch.object(quiz, "_save_quiz") as save, patch.object(quiz, "record") as charge:
+                with self.assertRaises(tutor_deadline.DeadlineExpired):
+                    quiz._load_quiz(MagicMock(), "g", "u")
+        finally:
+            tutor_deadline._current.reset(token)
+        save.assert_not_called()
+        charge.assert_not_called()
+
+    def test_a_learn_build_that_passes_its_cap_restores_the_guide_and_clears_the_quiz_it_wrote(self):
+        from unittest.mock import MagicMock
+        from routers import chat, quiz
+        db = MagicMock()
+        guide = {"id": "g1"}
+        source = chat.Material("text", {"type": "file", "title": "Notes"})
+        deadline = tutor_deadline.Deadline()
+        token = tutor_deadline._current.set(deadline)
+        try:
+            with patch.object(chat, "get_supabase", return_value=db), patch.object(chat, "require"), \
+                    patch.object(chat, "_readiness", return_value={"study_guide": "old", "flashcards": []}), \
+                    patch.object(chat, "_record_use") as charge, \
+                    patch.object(quiz, "_guide_columns", return_value={"quiz_questions": None}), \
+                    patch.object(quiz, "_load_quiz", side_effect=tutor_deadline.DeadlineExpired()), \
+                    patch.dict(chat.GUIDE_KINDS, {"guide": ("Study Guide", "Study guide", lambda *a: ("new", [{"front": "a", "back": "b"}]))}):
+                with self.assertRaises(tutor_deadline.DeadlineExpired):
+                    chat._build_on_guide("u", source, guide, "Building", None, None, opens="learn")
+        finally:
+            tutor_deadline._current.reset(token)
+        updates = [c.args[0] for c in db.table.return_value.update.call_args_list]
+        self.assertEqual(updates[0]["study_guide"], "new")
+        self.assertEqual(updates[-1], {"study_guide": "old", "flashcards": [], "quiz_questions": None})
+        charge.assert_not_called()
+
     def test_a_late_finish_is_not_charged(self):
         from routers import chat
         from services import tutor_deadline

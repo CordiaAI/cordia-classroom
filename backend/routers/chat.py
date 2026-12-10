@@ -880,22 +880,28 @@ def _build_on_guide(user_id: str, source: Material, guide: dict, line: str, when
     current = _readiness(user_id, guide["id"])
     before = {"study_guide": current.get("study_guide") or "", "flashcards": current.get("flashcards") or []}
     built = {"study_guide": study_guide, **({} if before["flashcards"] else {"flashcards": cards})}
+    quiz_before = None  # the quiz questions the guide had; _load_quiz writes some only when it had none
+
+    def restore() -> dict:
+        """What the row held before this build, quiz questions included when the build may have written them."""
+        return {**before, **({"quiz_questions": quiz_before} if opens in {"learn", "quiz"} else {})}
     tutor_deadline.raise_if_expired()
     rows.update(built).eq("id", guide["id"]).eq("user_id", user_id).execute()
     if opens in {"learn", "quiz"}:
         try:
+            quiz_before = quiz._guide_columns(get_supabase(), guide["id"], user_id, "quiz_questions").get("quiz_questions")
             tutor_deadline.raise_if_expired()
             quiz._load_quiz(get_supabase(), guide["id"], user_id)
         except tutor_deadline.DeadlineExpired:  # the cap passed mid-build: the guide goes back to what it was
-            get_supabase().table("study_guides").update(before).eq("id", guide["id"]).eq("user_id", user_id).execute()
+            get_supabase().table("study_guides").update(restore()).eq("id", guide["id"]).eq("user_id", user_id).execute()
             raise
         except Exception as error:  # the questions failed: the guide goes back to exactly what it was
-            get_supabase().table("study_guides").update(before).eq("id", guide["id"]).eq("user_id", user_id).execute()
+            get_supabase().table("study_guides").update(restore()).eq("id", guide["id"]).eq("user_id", user_id).execute()
             reason = error.detail if isinstance(error, HTTPException) else "its questions could not be made. Try again."
             return ChatResponse(answer=f"I couldn't make {OPEN_MAKES[opens]} from {source.title}: {reason}", action="build_failed",
                                 source=source.source)
     if tutor_deadline.expired():  # the cap passed after the guide was written: put it back, charge nothing
-        get_supabase().table("study_guides").update(before).eq("id", guide["id"]).eq("user_id", user_id).execute()
+        get_supabase().table("study_guides").update(restore()).eq("id", guide["id"]).eq("user_id", user_id).execute()
         raise tutor_deadline.DeadlineExpired()
     record(user_id, "guide")
     if opens == "flashcards":

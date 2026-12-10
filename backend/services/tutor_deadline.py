@@ -92,7 +92,8 @@ def exempt() -> None:
     separately (routers/chat._crisis_bounded)."""
     deadline = _current.get()
     if deadline:
-        deadline.cap = float("inf")
+        with deadline.lock:  # the middleware re-checks the cap under this lock before it sets the deadline
+            deadline.cap = float("inf")
 
 
 def note_status(user_id: str, session_id: Optional[str]) -> None:
@@ -160,11 +161,20 @@ class TutorDeadlineMiddleware:
             task = asyncio.ensure_future(self.app(scope, receive, guarded_send))
         finally:
             _current.reset(token)  # the task has its own copy of the context
-        # The cap can be raised while the request runs (allow_build, exempt): look again in short slices.
+        # The cap can be raised while the request runs (allow_build, exempt): look again in short slices, and once
+        # more under the lock the moment it looks passed, so a crisis exempted at the last instant is never cut off.
         while True:
+            if task.done():
+                task.result()
+                return
             remaining = deadline.cap - (time.monotonic() - deadline.started)
             if remaining <= 0:
-                break
+                with deadline.lock:
+                    if deadline.cap - (time.monotonic() - deadline.started) <= 0:
+                        if not started:
+                            deadline.expired.set()
+                        break
+                continue
             done, _ = await asyncio.wait({task}, timeout=min(remaining, 0.2))
             if done:
                 task.result()
@@ -173,7 +183,6 @@ class TutorDeadlineMiddleware:
         if started:  # the answer is already flowing: let it finish
             await task
             return
-        deadline.expired.set()
         record = request_watch.current_record()
         request_id = (scope.get("state") or {}).get("request_id") or (record.request_id if record else "-")
         logger.error("Tutor request passed the %.0fs cap request_id=%s method=%s path=%s: answering 504\n%s", cap,
