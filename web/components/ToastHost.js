@@ -128,12 +128,15 @@ function usePageTop() {
     const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => schedule());
     function measure() {
       frame = 0;
-      const rows = [...document.querySelectorAll(BELOW)].filter(el => !el.closest('.tool-pane-slot, [hidden], [inert]') && el.getClientRects().length);
-      if (rows.length !== watched.length || rows.some((el, index) => el !== watched[index])) {
+      const all = headerRows();
+      if (changed(all)) {
+        // Each row, and its parent: a row pushed down by something added above it (a chip under the guide's title)
+        // changes its parent's size, not its own.
         sizes?.disconnect();
-        rows.forEach(el => sizes?.observe(el));
-        watched = rows;
+        new Set(all.flatMap(el => [el, el.parentElement].filter(Boolean))).forEach(el => sizes?.observe(el));
+        watched = all;
       }
+      const rows = all.filter(el => el.getClientRects().length);
       // From layout offsets, not the drawn box: a page's reveal (a short rise) must not shift where the slot goes.
       const bottom = rows.length ? Math.max(...rows.map(pageBottom)) : 0;
       const value = bottom > 0 ? `${Math.ceil(bottom)}px` : '';
@@ -142,8 +145,12 @@ function usePageTop() {
       if (value) root.style.setProperty('--toast-page-top', value);
       else root.style.removeProperty('--toast-page-top');
     }
+    const headerRows = () => [...document.querySelectorAll(BELOW)].filter(el => !el.closest('.tool-pane-slot, [hidden], [inert]'));
+    const changed = rows => rows.length !== watched.length || rows.some((el, index) => el !== watched[index]);
     function schedule() { if (!frame) frame = requestAnimationFrame(measure); }
-    const pages = new MutationObserver(() => { if (watched.length || document.querySelector(BELOW)) schedule(); });
+    // A DOM change matters only when it adds or removes a header row (a new page); a row's size or place changing is
+    // the ResizeObserver's. So most changes (a list re-rendering, the slot itself) cost one query and no layout.
+    const pages = new MutationObserver(() => { if (changed(headerRows())) schedule(); });
     pages.observe(document.body, { childList: true, subtree: true });
     window.addEventListener('resize', schedule);
     measure();
@@ -175,16 +182,22 @@ export default function ToastHost() {
   const ready = Boolean(undo) && readyId === undo.id;
   useEffect(() => {
     if (!undo) return undefined;
+    // Two conditions, waited for side by side: (1) every animation in the chip has finished (its rise, or its label
+    // changing; one still in its delay counts as running) and then a frame has been painted at full opacity; (2) the
+    // guard after a change to a newer item is over (pressableAt). Ready when both hold. Waiting for the frames only
+    // after the guard put ready two frames past it (about 390ms at 1440 in a slow renderer, against a 400ms press).
     let cancelled = false;
     let frame = 0;
-    const timer = setTimeout(() => {
-      const chip = chipRef.current;
-      const running = chip ? chip.getAnimations({ subtree: true }).filter(animation => animation.playState === 'running') : [];
-      Promise.all(running.map(animation => animation.finished.catch(() => {}))).then(() => {
-        // One painted frame at full opacity before it counts as shown.
-        frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => { if (!cancelled) setReadyId(undo.id); }); });
-      });
-    }, Math.max(0, undo.pressableAt - Date.now()));
+    let shown = false;
+    let guarded = Date.now() >= undo.pressableAt;
+    const done = () => { if (!cancelled && shown && guarded) setReadyId(undo.id); };
+    const timer = guarded ? 0 : setTimeout(() => { guarded = true; done(); }, undo.pressableAt - Date.now());
+    const chip = chipRef.current;
+    const running = chip ? chip.getAnimations({ subtree: true }).filter(animation => animation.playState === 'running') : [];
+    Promise.all(running.map(animation => animation.finished.catch(() => {}))).then(() => {
+      // One painted frame at full opacity before it counts as shown.
+      frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => { shown = true; done(); }); });
+    });
     return () => { cancelled = true; clearTimeout(timer); cancelAnimationFrame(frame); };
   }, [undo?.id]);
   const readyRef = useRef(false);
