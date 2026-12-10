@@ -115,7 +115,7 @@ def list_guide_ids(authorization: str = Header(default="")):
     ids, start = [], 0
     while True:
         rows = get_supabase().table("study_guides").select("id").eq("user_id", user_id) \
-            .range(start, start + 999).execute().data or []
+            .order("id").range(start, start + 999).execute().data or []
         ids.extend(row["id"] for row in rows)
         if len(rows) < 1000:
             return {"ids": ids}

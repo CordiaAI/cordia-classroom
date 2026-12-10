@@ -48,11 +48,14 @@ export async function syncServerCopies() {
     // One tab at a time reads, uploads and refreshes, so a second tab opening together sees the
     // first one's marker and server copy instead of uploading again.
     const done = await withUploadLock(async () => {
+      // The account may have changed while this waited for the lock: touch nothing then.
+      if (getUserId() !== userId) return false;
       const cutoff = dayKey(Date.now() - KEEP_ACTIVITY_DAYS * 86400000);
       const [misses, days] = await Promise.all([
         rest('/rest/v1/retain_misses?select=guide_id,items'),
         rest(`/rest/v1/study_days?select=day,minutes,cards,right_count,total,guides&day=gte.${cutoff}`),
       ]);
+      if (getUserId() !== userId) return false;
       if (!misses.ok || !days.ok || !Array.isArray(misses.data) || !Array.isArray(days.data)) return false;
       const serverMisses = Object.fromEntries(misses.data.map(row => [row.guide_id, Array.isArray(row.items) ? row.items : []]));
       const serverDays = Object.fromEntries(days.data.map(row => [row.day, rowToDay(row)]));
@@ -64,7 +67,7 @@ export async function syncServerCopies() {
       replaceActivity(serverDays);
       return true;
     });
-    if (!done) syncedFor = '';
+    if (!done && syncedFor === userId) syncedFor = '';
   } catch {
     syncedFor = '';
   }

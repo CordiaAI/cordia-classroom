@@ -74,3 +74,12 @@ test('serverSync sets the once-only marker only after the upload succeeded, unde
   assert.match(sync, /if \(!\(await uploadOnce\(rest, userId, serverMisses, serverDays\)\)\) return false;\n\s+writeUserValue\(UPLOADED, 1\);/);
   assert.match(sync, /navigator\.locks/);
 });
+
+test('serverSync does nothing, and sets no marker, if the signed-in user changed while it waited for the lock', () => {
+  const sync = readFileSync(new URL('../lib/serverSync.js', import.meta.url), 'utf8');
+  const body = sync.slice(sync.indexOf('withUploadLock(async () => {'));
+  assert.match(body, /async \(\) => \{\n[^\n]*\n\s+if \(getUserId\(\) !== userId\) return false;/, 'checked as soon as the lock is held');
+  const check = body.indexOf('getUserId() !== userId', body.indexOf('Promise.all'));
+  assert.ok(check > 0 && check < body.indexOf('uploadOnce(rest'), 'checked again after the reads, before any write');
+  assert.ok(body.indexOf('getUserId() !== userId') < body.indexOf('writeUserValue(UPLOADED'), 'before the marker');
+});
