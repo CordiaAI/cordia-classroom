@@ -3,8 +3,10 @@
 //  1. A reply that comes back UNSAVED (the chat was busy, moved on, or the save failed: POST /chat answers 200 with the
 //     text and no session) is shown as a normal Tutor message and kept in the chat, with the student's own message.
 //  2. A full chat (30 questions) asks POST /tutor/crisis-screen about the message; a crisis gets the same reply, anything
-//     else gets "This chat is full".
-//  3. The grading and check pages treat { crisis: true, reply } as a message, not a grade.
+//     else gets "This chat is full". After a crisis reply in a full chat, the next message carries on in a new chat
+//     (continuesInNewChat), so the student can keep talking.
+//  3. The grading and check pages treat { crisis: true, reply } as a message, not a grade. Cards that mark a typed answer
+//     on the device (Learn's fill-in and fill-the-blank) ask POST /tutor/crisis-screen first (screenTyped).
 // Pure functions with the browser's storage passed in, so node tests can run them.
 
 // Byte for byte the server's tutor_crisis.CRISIS_TEXT (tests/test_crisis_clients_web keeps the two in step).
@@ -24,15 +26,27 @@ export function crisisReply(data) {
   return data && data.crisis === true && typeof data.reply === 'string' && data.reply ? data.reply : '';
 }
 
-// Asks the server whether a message from a full chat is a crisis. Resolves to the reply text, or '' when it is not one
-// or the screen couldn't be reached (the chat then says it is full, as before).
-export async function screenFullChat(call, question) {
+// Asks the server (POST /tutor/crisis-screen: the screen alone, nothing saved, no model) whether typed text is a crisis.
+// Resolves to the reply text, or '' when it is not one or the screen couldn't be reached (the page then carries on as
+// it did before: a full chat says it is full, a card marks the answer).
+export async function screenTyped(call, text) {
   try {
-    const data = await call('/tutor/crisis-screen', { method: 'POST', quiet: true, timeoutMs: 15000, body: JSON.stringify({ question: String(question).slice(0, 50_000) }) });
+    const data = await call('/tutor/crisis-screen', { method: 'POST', quiet: true, quietLimit: true, timeoutMs: 15000, body: JSON.stringify({ question: String(text).slice(0, 50_000) }) });
     return crisisReply(data);
   } catch {
     return '';
   }
+}
+
+// A message from a full chat (30 questions).
+export function screenFullChat(call, question) {
+  return screenTyped(call, question);
+}
+
+// A full chat that has just given the crisis reply (a kept turn written after its last saved message): the next message
+// is not turned away with "This chat is full"; it starts a new chat and is sent there.
+export function continuesInNewChat(remaining, turns, savedCount) {
+  return remaining <= 0 && Array.isArray(turns) && turns.some(turn => Number.isInteger(turn?.at) && turn.at >= savedCount);
 }
 
 // ---- Unsaved crisis turns kept in the chat ----
