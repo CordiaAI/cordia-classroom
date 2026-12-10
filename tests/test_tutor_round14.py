@@ -15,6 +15,7 @@ Every model is mocked: these tests prove what the check and the model are SHOWN 
 answer, never what the real model answers (the live eval does).
 """
 import json
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -387,29 +388,47 @@ class CaseSixTests(unittest.TestCase):
         self.assertEqual(saved.call_args.args[2], [], "the reply is kept as checked, with no claim")
 
     def test_the_eval_scores_the_case_as_a_normal_pass_not_an_error(self):
-        sys.modules.pop("eval_tutor_tools", None)
+        # Loading scripts/eval_tutor_tools.py runs its module-level setup (argv flags, logging.basicConfig, logger levels set to
+        # CRITICAL, llm_calls.log_usage and _insert_usage replaced, maybe an API key into os.environ). Everything it touches is snapshotted here and restored on cleanup, so no
+        # other test module sees it (round 14 review: it leaked into test_tutor_crisis_hotfix).
         import importlib.util
+        import logging
+        root_logger = logging.getLogger()
+        saved_root = (list(root_logger.handlers), root_logger.level)
+        names = ("services", "httpx", "httpx2", "anthropic", "routers", "main", "database")
+        saved_levels = {name: logging.getLogger(name).level for name in names}
+        saved_env, saved_argv, saved_modules = dict(os.environ), list(sys.argv), set(sys.modules)
+        from services import llm_calls  # the script replaces log_usage and _insert_usage at import (it counts calls, writes nothing)
+        saved_usage = (llm_calls.log_usage, llm_calls._insert_usage)
+
+        def restore():
+            sys.argv[:] = saved_argv
+            os.environ.clear()
+            os.environ.update(saved_env)
+            llm_calls.log_usage, llm_calls._insert_usage = saved_usage
+            root_logger.handlers[:] = saved_root[0]
+            root_logger.setLevel(saved_root[1])
+            for name, level in saved_levels.items():
+                logging.getLogger(name).setLevel(level)
+            for added in set(sys.modules) - saved_modules:
+                if added.startswith("eval_tutor_tools"):
+                    sys.modules.pop(added, None)
+        self.addCleanup(restore)
         spec = importlib.util.spec_from_file_location("eval_tutor_tools_r14", ROOT / "scripts" / "eval_tutor_tools.py")
-        argv = sys.argv
         sys.argv = ["eval", "--mocked", "claims"]
-        try:
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-        finally:
-            sys.argv = argv
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        sys.argv = list(saved_argv)
         digoxin = next(item for item in module.claims() if item[3] == self.ANSWER and item[0] == "claim checks")
         reply = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=self.DISAGREE))])
-        module.MOCKED = False  # the real path through check_unsupported_claims, its model patched
-        try:
-            with patch("services.llm.chat", return_value=reply), patch("services.llm.get_openai_client"):
-                ok, why, found = module.run_claim_case(digoxin)
-                self.assertEqual((ok, found), (True, []), why)  # the case wants nothing listed: a pass
-                wanting = ("claim checks", "nursing", "q", "Rembrandt painted it in 1642.", ["Rembrandt"], [])
-                ok, why, _ = module.run_claim_case(wanting)  # a case that wants a claim: a real "missing", not an error
-                self.assertFalse(ok)
-                self.assertIn("missing ['Rembrandt']", why)
-        finally:
-            module.MOCKED = True
+        with patch.object(module, "MOCKED", False), patch("services.llm.chat", return_value=reply), \
+                patch("services.llm.get_openai_client"):
+            ok, why, found = module.run_claim_case(digoxin)
+            self.assertEqual((ok, found), (True, []), why)  # the case wants nothing listed: a pass
+            wanting = ("claim checks", "nursing", "q", "Rembrandt painted it in 1642.", ["Rembrandt"], [])
+            ok, why, _ = module.run_claim_case(wanting)  # a case that wants a claim: a real "missing", not an error
+            self.assertFalse(ok)
+            self.assertIn("missing ['Rembrandt']", why)
 
 
 class EvalFixTests(unittest.TestCase):
