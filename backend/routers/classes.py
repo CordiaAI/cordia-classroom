@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from auth_utils import get_user_id
 from database import get_supabase
 from services.class_catalog import normalize_course_code, suggest_class, term_for
-from services.class_db import add_membership, ensure_class, ensure_folder, ensure_school, is_member, remove_membership, user_class_ids
+from services.class_db import add_membership, ensure_class, ensure_folder, ensure_school, is_member, remove_membership, resolve_school, user_class_ids
 from services.deadlines import canvas_item_key, is_done, marks, select_assignments
 from services.sharing import ranked_entries, sync_guide_visibility, upsert_share
 
@@ -109,6 +109,23 @@ def search_schools(q: str = "", authorization: str = Header(default="")):
         return {"schools": []}
     rows = get_supabase().table("schools").select("id,name,canvas_domain").ilike("name", f"%{q}%").limit(8).execute().data or []
     return {"schools": rows}
+
+
+@router.get("/schools/resolve-mine")
+def resolve_my_school(authorization: str = Header(default="")):
+    """The existing school this student belongs to, from their email domain or profile school text, or null.
+    Read-only: it never creates a school."""
+    user_id = get_user_id(authorization)
+    db = get_supabase()
+    profile = (db.table("user_profiles").select("email,university").eq("id", user_id).limit(1).execute().data or [{}])[0]
+    email = profile.get("email") or ""
+    if not email:
+        try:
+            email = db.auth.admin.get_user_by_id(user_id).user.email or ""
+        except Exception:
+            email = ""
+    school = resolve_school(db, email, profile.get("university") or "")
+    return {"school": {"school_id": school["id"], "name": school["name"]} if school else None}
 
 
 @router.get("/classes/catalog")
