@@ -7,6 +7,8 @@ name: Tutor smoke test
 # is stored in this repo. Secrets (GitHub Actions secrets only; the backend never reads them): CORDIA_SMOKE_EMAIL, CORDIA_SMOKE_PASSWORD, CORDIA_SMOKE_USER_ID
 # (the script stops unless the signed-in account's id equals CORDIA_SMOKE_USER_ID).
 # Create them BEFORE merging: until they exist every scheduled run fails and emails.
+# Step j (L1b) fails the run when the crisis screen errored in the last 10 minutes (GET /tutor/crisis-screen-errors, smoke account only);
+# CORDIA_SMOKE_USER_ID must also be set on the backend (Fly), and the backend must be deployed before this runs, or step j fails.
 on:
   workflow_dispatch:
   schedule:

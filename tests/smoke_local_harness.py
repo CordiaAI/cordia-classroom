@@ -11,6 +11,7 @@ import socket
 import sys
 import threading
 import time
+from datetime import datetime, timezone
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -40,6 +41,16 @@ def _stalling_db():
     class StallDB(FakeDB):
         def table(self, name):
             query = super().table(name)
+            if name == "usage_events":
+                # Postgres stamps a row with now(); FakeDB stamps yesterday. The count of the last 10 minutes needs now.
+                real_insert = query.insert
+
+                def insert(payload, **kwargs):
+                    stamp = datetime.now(timezone.utc).isoformat()
+                    rows = payload if isinstance(payload, list) else [payload]
+                    return real_insert([{"created_at": stamp, **row} for row in rows] if isinstance(payload, list)
+                                       else {"created_at": stamp, **payload}, **kwargs)
+                query.insert = insert
             real = query.execute
 
             def execute():
@@ -98,8 +109,11 @@ def raise_question_limit(limit: int = 20_000):
 @contextmanager
 def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0, crisis_delay: float = 0.0,
                 crisis_screen_off: bool = False, crisis_slow_once: bool = False, seed_chats: int = 0,
-                db_write_stall: float = 0.0, limit_reached: bool = False, normal_reply: str = "ready."):
-    """Yields the env for smoke_tutor.py. chat_delay makes the mocked model hang that long (a hung /chat)."""
+                db_write_stall: float = 0.0, limit_reached: bool = False, normal_reply: str = "ready.",
+                server_smoke_user: bool = True, screen_errors: int = 0, screen_raises: bool = False):
+    """Yields the env for smoke_tutor.py. chat_delay makes the mocked model hang that long (a hung /chat).
+    L1b: server_smoke_user=False is a server that does not know the smoke account (or predates the route): step j gets a
+    404. screen_errors seeds that many crisis-screen failures a minute ago; screen_raises makes the real screen raise."""
     import uvicorn
     undo_limit = raise_question_limit()  # before main is imported: the routes are built with it
     import rate_limit
@@ -126,6 +140,10 @@ def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0, crisis_delay
     DELAY["crisis_once"] = crisis_slow_once  # only the first crisis reply is slow (a cold start)
     for n in range(seed_chats):  # chats the account already had: a run must leave them alone
         db.table("tutor_chats").insert({"user_id": "smoke-user", "title": f"Earlier chat {n}", "messages": []}).execute()
+    from datetime import datetime, timedelta, timezone
+    for n in range(screen_errors):  # crisis-screen failures in the last 10 minutes (the rows services.tutor_crisis writes)
+        db.table("usage_events").insert({"user_id": None, "feature": "tutor_crisis_screen_error", "model": "none",
+                                         "created_at": (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()}).execute()
     DELAY["db_write"] = db_write_stall  # after seeding
     CALLS["model"] = 0
     from services import tutor_crisis
@@ -170,6 +188,9 @@ def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0, crisis_delay
         patch("services.llm.get_openai_client", side_effect=RuntimeError("no model in the local stack")),
         patch("services.student_memory.learn_from_tutor"),  # a background model call in production
     ]
+    patches.append(patch("routers.tutor.smoke_user_id", return_value="smoke-user" if server_smoke_user else ""))
+    if screen_raises:  # the screen itself fails (it fails open: the message goes on unscreened)
+        patches.append(patch.object(tutor_crisis, "is_crisis", side_effect=RuntimeError("the screen broke")))
     if crisis_screen_off:  # a broken screen: the crisis message reaches the (mocked) model
         patches.append(patch.object(tutor_crisis, "screens", return_value=False))
     for p in patches:
@@ -196,7 +217,7 @@ def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0, crisis_delay
         }
     finally:
         for thread in threading.enumerate():  # a crisis write still running must not land in the next stack's database
-            if thread.name in ("crisis-log", "crisis-save"):
+            if thread.name in ("crisis-log", "crisis-save", "crisis-screen-error"):
                 thread.join(10)
         server.should_exit = True
         thread.join(10)
