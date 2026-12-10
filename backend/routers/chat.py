@@ -1945,6 +1945,14 @@ def chat(body: ChatRequest, request: Request, authorization: str = Header(defaul
         tutor_status.end()
 
 
+def _remember_scope(user_id: str, turn: Optional[dict], body: ChatRequest) -> None:
+    """S1: the composer's picker at send time is the chat's scope from now on (reopening restores it), after the reply.
+    It is scope only: the class the chat is filed in is never written here. A crisis turn keeps the scope it had (its
+    screen sets turn["crisis"]); a turn that failed never gets here."""
+    if turn and not turn.get("crisis"):
+        saved_chats.remember_scope(user_id, turn, body.guide_id, body.class_id)
+
+
 def _chat(body: ChatRequest, user_id: str, authorization: str) -> ChatResponse:
     if body.guide_id and body.note_id:
         raise HTTPException(status_code=400, detail="Choose one study source")
@@ -1966,13 +1974,11 @@ def _chat(body: ChatRequest, user_id: str, authorization: str) -> ChatResponse:
     skill = turn["active_skill"] if turn else body.skill
     try:
         if skill in BROWSER_SKILLS:
-            return _run_browser_skill(user_id, turn, skill, question)
+            result = _run_browser_skill(user_id, turn, skill, question)
+            _remember_scope(user_id, turn, body)  # a browser-skill turn is sent with the picker's scope too
+            return result
         result = _finish(user_id, turn, _reply(body, user_id, question, material, class_id, skill, turn, authorization))
-        # S1: the composer's picker at send time is the chat's scope from now on (reopening restores it). It is scope
-        # only: the class the chat is filed in is never written here. A crisis turn keeps the scope it had (its screen
-        # sets turn["crisis"]); a turn that failed above never gets here.
-        if turn and not turn.get("crisis"):
-            saved_chats.remember_scope(user_id, turn, body.guide_id, body.class_id)
+        _remember_scope(user_id, turn, body)
         # What the student shared about themselves goes to the memory the Assistant shares (background).
         from services.student_memory import learn_from_tutor
         learn_from_tutor(user_id, question, body.session_id)
