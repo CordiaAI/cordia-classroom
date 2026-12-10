@@ -203,6 +203,7 @@ class StatsTests(WatchCase):
             request_watch.start(watch_interval=0.1, stats_interval=0.1, slow_after=0.0)
             time.sleep(0.6)
         finally:
+            request_watch.stop()  # the 0 s limit must not outlive this test
             RELEASE_SYNC.set()
             logging.getLogger("request_watch").removeHandler(handler)
         self.assertTrue(any("Request still running" in m for m in records), records)

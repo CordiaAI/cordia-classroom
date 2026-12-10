@@ -178,13 +178,17 @@ def _stack_of(record: _Request) -> List[str]:
 
 
 def _working_task(record: _Request):
-    """The task actually running the route. Starlette's BaseHTTPMiddleware runs the app in a child task that inherits
-    this request's context, so look for the task carrying our record, deepest (newest) first; else the request's own."""
+    """The task actually running the route. Starlette's BaseHTTPMiddleware runs the app in a child task (one per
+    middleware layer) that inherits this request's context, so find the tasks carrying our record and take the one
+    whose await chain has the most frames outside site-packages (the route's own code); else the request's own task."""
     try:
-        for task in sorted(asyncio.all_tasks(record.loop), key=id, reverse=True) if record.loop else []:
-            if task is not record.task and not task.done() and task.get_context().get(_current) is record:
-                return task
-    except Exception:  # the loop's task set changed under us (we are in another thread); the outer task will do
+        candidates = [t for t in (asyncio.all_tasks(record.loop) if record.loop else ())
+                      if t is not record.task and not t.done() and t.get_context().get(_current) is record]
+        if candidates:
+            def own_frames(task):
+                return sum(1 for f in _await_chain(task) if "site-packages" not in f.f_code.co_filename)
+            return max(candidates, key=own_frames)
+    except Exception:  # the task set changed under us (another thread) or Python < 3.12 (no get_context): outer task
         pass
     return record.task
 
@@ -242,10 +246,19 @@ def log_stats() -> None:
     logger.info("Requests in flight=%d threadpool=%s", count, pool_usage())
 
 
+_stop = threading.Event()
+
+
+def stop() -> None:
+    """Stops the watchdog thread (tests)."""
+    global _started
+    _stop.set()
+    _started = False
+
+
 def _loop(watch_interval: float, stats_interval: float, slow_after: float) -> None:
     last_stats = time.monotonic()
-    while True:
-        time.sleep(watch_interval)
+    while not _stop.wait(watch_interval):
         try:
             report_slow(slow_after=slow_after)
             if time.monotonic() - last_stats >= stats_interval:
@@ -262,5 +275,6 @@ def start(watch_interval: float = WATCH_INTERVAL, stats_interval: float = STATS_
     if _started:
         return
     _started = True
+    _stop.clear()
     threading.Thread(target=_loop, args=(watch_interval, stats_interval, slow_after), name="request-watch",
                      daemon=True).start()
