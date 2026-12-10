@@ -7,6 +7,8 @@ from pydantic import BaseModel, Field, field_validator
 from typing import List, Literal, Optional
 from urllib.parse import urlparse
 
+from services.tutor_limits import MAX_MESSAGE_CHARS
+
 
 class ImageData(BaseModel):
     """Single captured image for vision analysis."""
@@ -84,12 +86,13 @@ class RetainExplanationContext(BaseModel):
 class ChatTurn(BaseModel):
     """One earlier message of a client-held conversation (the extension side panel)."""
     role: Literal["user", "assistant"]
-    text: str = Field(..., max_length=20_000)
+    text: str = Field(..., max_length=MAX_MESSAGE_CHARS)
 
 
 class ChatRequest(BaseModel):
     """Request for chat Q&A."""
-    question: str = Field(..., min_length=1, max_length=2_000)
+    # The student's message: services/tutor_limits.MAX_MESSAGE_CHARS (20,000). A longer text is attached as a file.
+    question: str = Field(..., min_length=1, max_length=MAX_MESSAGE_CHARS)
     content: str = Field(..., max_length=500_000)
     mode: str = Field(default="short", max_length=10)
     guide_id: Optional[str] = Field(default=None, max_length=36)
@@ -140,7 +143,9 @@ class ChatRequest(BaseModel):
 
 class TutorStatusRequest(BaseModel):
     """What the Tutor shows while it works (services/tutor_status): the student's message and what it is about."""
-    question: str = Field(..., min_length=1, max_length=2_000)
+    # Takes what /chat takes, so the same message never fails here when it is accepted there; the lines are made from
+    # its first 600 characters (tutor_status.status_lines).
+    question: str = Field(..., min_length=1, max_length=MAX_MESSAGE_CHARS)
     # The class and the guide or file the question is about, as the student sees them.
     class_name: Optional[str] = Field(default=None, max_length=200)
     title: Optional[str] = Field(default=None, max_length=200)

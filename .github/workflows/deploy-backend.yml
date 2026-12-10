@@ -1,0 +1,78 @@
+name: Deploy backend
+
+# The website already goes live on every merge (Vercel). This does the same for the API, but only
+# after the release checks pass on main, so the API never drifts behind the code or ships untested.
+# Safe by construction (D1): scripts/ci_deploy_backend.sh records the live image first, deploys, waits for healthy
+# machines, runs the signed-in Tutor smoke test, and on any failure redeploys the recorded image and fails this
+# workflow (GitHub emails the owner). Two merges can never deploy at once (concurrency group below).
+on:
+  workflow_run:
+    workflows: [Classroom release checks]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+# The title ends with the commit this run handles; scripts/ci_api_changed.sh reads it from the last successful run.
+run-name: Deploy backend ${{ github.event.workflow_run.head_sha || github.sha }}
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  deploy:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    # Budget: setup ~5 + deploy step 22 + fallback 15 (it must always have room after the deploy step times out).
+    timeout-minutes: 45
+    environment: production
+    # One production deploy at a time, across every run and every merge. A second run waits (it is not cancelled).
+    # GitHub keeps only ONE pending run per group (a newer one replaces an older waiting one), so the "changed?" step below
+    # compares against the last successful deploy rather than assuming every merge gets its own run.
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Skip unless the API changed since the last successful run
+        id: changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: bash scripts/ci_api_changed.sh
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6 (node24)
+        if: steps.changed.outputs.deploy == 'true'
+        with:
+          version: 0.5.31
+      - uses: actions/setup-python@v7
+        if: steps.changed.outputs.deploy == 'true'
+        with:
+          python-version: '3.13'
+      # scripts/smoke_tutor.py imports httpx; same pin as backend/requirements.txt.
+      - name: Install the smoke test's dependency
+        if: steps.changed.outputs.deploy == 'true'
+        run: pip install httpx==0.28.1
+      - name: Deploy, verify, roll back on failure
+        id: deploy
+        if: steps.changed.outputs.deploy == 'true'
+        timeout-minutes: 22
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          CORDIA_SMOKE_EMAIL: ${{ secrets.CORDIA_SMOKE_EMAIL }}
+          CORDIA_SMOKE_PASSWORD: ${{ secrets.CORDIA_SMOKE_PASSWORD }}
+          CORDIA_SMOKE_USER_ID: ${{ secrets.CORDIA_SMOKE_USER_ID }}
+        run: |
+          test -n "$FLY_API_TOKEN" || { echo "::error::Add the FLY_API_TOKEN secret to the production environment"; exit 1; }
+          bash scripts/ci_deploy_backend.sh
+      # If the step above died mid-deploy (timeout, cancel, runner loss) it never rolled back: do it here. A no-op after a
+      # normal success or after the script's own rollback (it records its state in RUNNER_TEMP).
+      - name: Roll back if the deploy step died midway
+        if: (failure() || cancelled()) && steps.changed.outputs.deploy == 'true'
+        timeout-minutes: 15
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: bash scripts/ci_deploy_backend.sh --rollback-fallback

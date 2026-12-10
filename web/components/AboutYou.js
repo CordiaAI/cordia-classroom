@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import BodyPortal from './BodyPortal';
 import { apiFetch } from '../lib/api';
@@ -20,6 +20,12 @@ const INTERESTS = [
   { value: 'art_design', label: 'Art & design' }, { value: 'fashion', label: 'Fashion' }, { value: 'tech', label: 'Tech' },
   { value: 'animals', label: 'Animals' }, { value: 'books', label: 'Books' }, { value: 'travel', label: 'Travel' },
 ];
+// Required on Continue (backend services/onboarding_questions.py "heard_from").
+const HEARD_FROM = [
+  { value: 'tiktok', label: 'TikTok' }, { value: 'instagram', label: 'Instagram' }, { value: 'reddit', label: 'Reddit' },
+  { value: 'x', label: 'X (Twitter)' }, { value: 'linkedin', label: 'LinkedIn' }, { value: 'friend', label: 'Friend' },
+  { value: 'professor_class', label: 'Professor/class' }, { value: 'discord', label: 'Discord' }, { value: 'other', label: 'Other' },
+];
 const MAX_INTERESTS = 3;
 const MAJORS = ['Nursing', 'Biology', 'Business', 'Psychology', 'Computer science', 'Engineering', 'Law', 'Education', 'History', 'Arts'];
 
@@ -33,6 +39,9 @@ export default function AboutYou({ index = 1, total = 4 }) {
   const [otherMajor, setOtherMajor] = useState(false);
   const [memoryStyles, setMemoryStyles] = useState([]);
   const [interests, setInterests] = useState([]);
+  const [heardFrom, setHeardFrom] = useState('');
+  const [heardMissing, setHeardMissing] = useState(false);
+  const heardRef = useRef(null);
   const [saving, setSaving] = useState(false);
 
   function toggleStyle(value) {
@@ -47,18 +56,28 @@ export default function AboutYou({ index = 1, total = 4 }) {
 
   async function save(event) {
     event.preventDefault();
+    // Our own required state, not the browser's bubble (the form is noValidate).
+    if (!heardFrom) {
+      setHeardMissing(true);
+      heardRef.current?.focus();
+      return;
+    }
     setSaving(true);
     try { studentSet('local', 'cordiaSchool', school.trim()); } catch { /* storage blocked */ }
     await apiFetch('/auth/profile', {
       method: 'PATCH',
       body: JSON.stringify({ education_level: level, university: school.trim(), major: level === 'university' ? major.trim() : '' }),
     });
+    // Never holds up onboarding: a hook without these answers just uses the defaults. "How did you
+    // hear about us?" goes on its own, so a rejected answer there can't lose the others (the
+    // endpoint saves all of a request or none of it).
+    const send = answers => apiFetch('/onboarding/answers', { method: 'POST', body: JSON.stringify({ answers }) }).catch(() => {});
+    send([{ question_id: 'heard_from', version: 1, answer: { value: heardFrom }, source: 'onboarding' }]);
     const answers = [
       memoryStyles.length && { question_id: 'memory_style', version: 2, answer: { value: memoryStyles }, source: 'onboarding' },
       interests.length && { question_id: 'interests', version: 1, answer: { value: interests }, source: 'onboarding' },
     ].filter(Boolean);
-    // Never holds up onboarding: a hook without these answers just uses the defaults.
-    if (answers.length) apiFetch('/onboarding/answers', { method: 'POST', body: JSON.stringify({ answers }) }).catch(() => {});
+    if (answers.length) send(answers);
     setSaving(false);
     walkthroughEvent('about-done');
   }
@@ -66,7 +85,7 @@ export default function AboutYou({ index = 1, total = 4 }) {
   return (
     <BodyPortal>
     <div className="c-scrim">
-    <form className="c-sheet about" onSubmit={save} role="dialog" aria-modal="true" aria-labelledby="about-title">
+    <form className="c-sheet about" onSubmit={save} noValidate role="dialog" aria-modal="true" aria-labelledby="about-title">
       <header className="about-head">
         <span className="c-meta">{index + 1} of {total}</span>
         <button type="button" className="c-btn c-btn--secondary about-skip" onClick={() => walkthroughEvent('about-done')}>Skip</button>
@@ -96,6 +115,24 @@ export default function AboutYou({ index = 1, total = 4 }) {
           {otherMajor && <input className="c-input about-other" value={major} onChange={event => setMajor(event.target.value)} aria-label="Major" placeholder="Major" autoFocus />}
         </fieldset>
       )}
+
+      <div className="c-field about-group">
+        <label htmlFor="about-heard" className="c-section-title">How did you hear about us? <span className="c-meta about-hint">Pick one</span></label>
+        <select
+          id="about-heard"
+          ref={heardRef}
+          className={'c-select about-select' + (heardFrom ? '' : ' is-empty') + (heardMissing ? ' is-invalid' : '')}
+          value={heardFrom}
+          onChange={event => { setHeardFrom(event.target.value); setHeardMissing(false); }}
+          required
+          aria-invalid={heardMissing ? true : undefined}
+          aria-describedby={heardMissing ? 'about-heard-error' : undefined}
+        >
+          <option value="" disabled>Choose one</option>
+          {HEARD_FROM.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+        </select>
+        {heardMissing && <p id="about-heard-error" className="about-error" role="alert">Pick one so we know where you found us.</p>}
+      </div>
 
       <fieldset className="about-group">
         <legend className="c-section-title">How do you like to remember things? <span className="c-meta about-hint">Pick any</span></legend>
@@ -136,6 +173,11 @@ export default function AboutYou({ index = 1, total = 4 }) {
         .about-group :global(.about-chip:disabled) { opacity: 0.45; cursor: default; }
         .about-hint { margin-left: 6px; font-weight: 400; }
         .about-other { margin-top: 4px; }
+        /* Empty reads like the School placeholder; the choices themselves stay in the ink. */
+        .about-select.is-empty { color: var(--muted); }
+        .about-select option { color: var(--ink); }
+        .about-select.is-invalid { border-color: var(--error); }
+        .about-error { margin: 0; color: var(--error); font: 500 0.8125rem/1.4 var(--font-sans); }
         .about-next { justify-self: start; min-width: 180px; }
         @media (max-width: 767px) { .about-next { width: 100%; } }
       `}</style>

@@ -10,15 +10,21 @@ material (tool_reply). It never builds on its own: only a pressed button (ChatRe
 starts with one line naming what it is making and the material it is making it from.
 """
 import hashlib
+import logging
 import os
 import re
 import threading
+import time
+import contextvars
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 
 from auth_utils import get_user_id
 from ids import require_uuid
@@ -27,21 +33,23 @@ from rate_limit import limiter
 from routers import connectors, folders, guides, practice, quiz, smart_notes
 from routers.quiz import _parse_qa_pairs, start_quiz_warmup
 from schemas import ChatRequest, ChatResponse
-from services.entitlements import record, require
+from services import tutor_deadline
+from services.entitlements import record as _record_use, require
 from services.guidance import learning_guidance, style_instruction
 from services.llm import (
     TUTOR_TOOLS, ToolRequest, answer_question, edit_outline, explain_retain_answer, generate_practice_guide, generate_study_guide,
     plan_app_action, write_visual_text, study_guide_is_complete, study_guide_to_flashcards,
 )
-from services import study_helper, tutor_status
+from services import study_helper, tutor_crisis, tutor_status
 from services.text_processing import chunk_text, clean_text, html_to_text, without_import_lines
 from services.tutor_voice import plain_opening
 from services.tutor_sessions import (
-    TUTOR_SAFETY_POLICY, claim_tutor_turn, complete_tutor_turn, fail_tutor_turn,
+    DEFAULT_SKILL, TUTOR_SAFETY_POLICY, claim_tutor_turn, complete_tutor_turn, fail_tutor_turn,
     public_tutor_session, queue_browser_command, tutor_skill_instruction, wait_for_browser_result,
 )
 
 router = APIRouter(tags=["tutor"])
+logger = logging.getLogger(__name__)
 
 MAX_CONTENT_LENGTH = 500_000
 TUTOR_CONTEXT_TOKENS = int(os.getenv("CLASSROOM_TUTOR_CONTEXT_TOKENS", "128000"))
@@ -262,10 +270,19 @@ def _load_owned_material(body: ChatRequest, user_id: str) -> Material:
     return Material(sent)
 
 
+def record(user_id: str, feature: str, *args, **kwargs) -> None:
+    """Charge one use after success: never for a request that passed its 60 s cap (services/tutor_deadline)."""
+    if tutor_deadline.expired():
+        logger.warning("Late Tutor finish: not charged")
+        return
+    _record_use(user_id, feature, *args, **kwargs)
+
+
 def _finish(user_id: str, turn: Optional[dict], response: ChatResponse) -> ChatResponse:
     """Save the reply to the Tutor session (when there is one) and return it with the updated session."""
     if not turn:
         return response
+    tutor_deadline.raise_if_expired()  # a late finish must not overwrite the turn the deadline already failed
     row = complete_tutor_turn(user_id, turn, response.model_dump(exclude_none=True))
     return response.model_copy(update={"skill": turn["active_skill"], "session": public_tutor_session(row)})
 
@@ -341,6 +358,7 @@ def _create_guide(user_id: str, material: Material, class_id: Optional[str], fea
                   focus: str = "") -> ChatResponse:
     """Build a guide or practice set from the selected material and save it beside its source.
     step: what the student is shown while it builds (a tool's confirm line). focus: the topic practice is on."""
+    tutor_deadline.allow_build()  # a build may run to the longer build cap (services/tutor_deadline)
     require(user_id, feature)
     suffix, saved_name, build = GUIDE_KINDS[feature]
     tutor_status.note_step(step or ("Building your study guide" if feature == "guide" else "Building your practice set"))
@@ -359,9 +377,11 @@ def _create_guide(user_id: str, material: Material, class_id: Optional[str], fea
     }
     if material.guide:
         payload["source_guide_id"] = material.guide["id"]
+    tutor_deadline.raise_if_expired()  # past the cap: the student has the 504, so nothing is saved or charged
     created = get_supabase().table("study_guides").insert(payload).execute()
     if not created.data:
         raise HTTPException(status_code=500, detail=f"{saved_name} could not be saved")
+    tutor_deadline.raise_if_expired()
     record(user_id, feature)
     saved = created.data[0]
     start_quiz_warmup(saved, user_id)
@@ -670,6 +690,7 @@ def cards_from_pairs(user_id: str, guide_id: str) -> None:
         return
     cards = [{"front": pair["question"], "back": pair["answer"]} for pair in _parse_qa_pairs(row.get("study_guide") or "")]
     if cards:
+        tutor_deadline.raise_if_expired()
         get_supabase().table("study_guides").update({"flashcards": cards}).eq("id", guide_id).eq("user_id", user_id).execute()
 
 
@@ -809,6 +830,7 @@ def _practice_from_material(user_id: str, source: Material, class_id: Optional[s
     """One press, one spend: the board's verified set of ten (routers/practice._practice_set: require, generate,
     verify, record "practice" once) is made first, then the practice guide is saved with it in one insert, so a failed
     set leaves no guide behind and Practice opens ready. A failure is said in the reply; a retry builds again."""
+    tutor_deadline.allow_build()
     tutor_status.note_step(line)
     try:
         board = practice._practice_set(user_id, source.content, source.title, None)
@@ -828,6 +850,7 @@ def _practice_from_material(user_id: str, source: Material, class_id: Optional[s
         "source_url": meta.get("url") or (source.guide or {}).get("source_url"),
         "practice_state": {**board, "title": title, "progress": {}},
     }
+    tutor_deadline.raise_if_expired()
     created = get_supabase().table("study_guides").insert(payload).execute()
     if not created.data:
         raise HTTPException(status_code=503, detail="Practice guide could not be saved")
@@ -842,6 +865,7 @@ def _build_on_guide(user_id: str, source: Material, guide: dict, line: str, when
     own row (counted as one guide build, as a new guide's build was); for Learn and Quiz its questions too
     (routers/quiz._load_quiz, as a new guide's warmup made them). Its notes are never touched. Then the tool opens on
     that same guide. A failed build leaves the guide as it was and says why."""
+    tutor_deadline.allow_build()
     require(user_id, "guide")
     tutor_status.note_step(line)
     rows = get_supabase().table("study_guides")
@@ -856,15 +880,37 @@ def _build_on_guide(user_id: str, source: Material, guide: dict, line: str, when
     current = _readiness(user_id, guide["id"])
     before = {"study_guide": current.get("study_guide") or "", "flashcards": current.get("flashcards") or []}
     built = {"study_guide": study_guide, **({} if before["flashcards"] else {"flashcards": cards})}
+    quiz_before = None  # the quiz questions the guide had; _load_quiz writes some only when it had none
+
+    def restore() -> dict:
+        """What the row held before this build. Quiz questions are put back only when the build wrote some (they
+        differ from what the guide had), so a build that wrote none changes nothing."""
+        if opens in {"learn", "quiz"}:
+            try:
+                now = quiz._guide_columns(get_supabase(), guide["id"], user_id, "quiz_questions").get("quiz_questions")
+            except Exception:
+                now = quiz_before
+            if now != quiz_before:
+                return {**before, "quiz_questions": quiz_before}
+        return before
+    tutor_deadline.raise_if_expired()
     rows.update(built).eq("id", guide["id"]).eq("user_id", user_id).execute()
     if opens in {"learn", "quiz"}:
         try:
+            quiz_before = quiz._guide_columns(get_supabase(), guide["id"], user_id, "quiz_questions").get("quiz_questions")
+            tutor_deadline.raise_if_expired()
             quiz._load_quiz(get_supabase(), guide["id"], user_id)
+        except tutor_deadline.DeadlineExpired:  # the cap passed mid-build: the guide goes back to what it was
+            get_supabase().table("study_guides").update(restore()).eq("id", guide["id"]).eq("user_id", user_id).execute()
+            raise
         except Exception as error:  # the questions failed: the guide goes back to exactly what it was
-            get_supabase().table("study_guides").update(before).eq("id", guide["id"]).eq("user_id", user_id).execute()
+            get_supabase().table("study_guides").update(restore()).eq("id", guide["id"]).eq("user_id", user_id).execute()
             reason = error.detail if isinstance(error, HTTPException) else "its questions could not be made. Try again."
             return ChatResponse(answer=f"I couldn't make {OPEN_MAKES[opens]} from {source.title}: {reason}", action="build_failed",
                                 source=source.source)
+    if tutor_deadline.expired():  # the cap passed after the guide was written: put it back, charge nothing
+        get_supabase().table("study_guides").update(restore()).eq("id", guide["id"]).eq("user_id", user_id).execute()
+        raise tutor_deadline.DeadlineExpired()
     record(user_id, "guide")
     if opens == "flashcards":
         start_quiz_warmup({**guide, "study_guide": study_guide}, user_id)
@@ -1034,6 +1080,7 @@ def _edit_outline(user_id: str, material: Material, question: str) -> Optional[C
     # Nothing changed (it wasn't really an edit): the Tutor answers it as a question instead.
     if not edited or edited["notes"].strip() == before.strip():
         return None
+    tutor_deadline.raise_if_expired()
     get_supabase().table("study_guides").update({"notes": edited["notes"]}).eq("id", guide["id"]).eq("user_id", user_id).execute()
     record(user_id, "tutor")
     summary = edited["summary"] or "Done."
@@ -1137,13 +1184,115 @@ def _reply(body: ChatRequest, user_id: str, question: str, material: Material, c
 def chat(body: ChatRequest, request: Request, authorization: str = Header(default="")):
     user_id = get_user_id(authorization)
     tutor_status.begin(user_id, body.session_id)
+    tutor_deadline.note_status(user_id, body.session_id)
     try:
         return _chat(body, user_id, authorization)
+    except tutor_deadline.DeadlineExpired:
+        # Past the 60 s cap: the student already has the 504 and the turn was failed. Nothing was saved or charged.
+        logger.warning("Late Tutor finish dropped: nothing saved")
+        raise HTTPException(status_code=504, detail=tutor_deadline.DETAIL)
     finally:
         tutor_status.end()
 
 
+def _crisis_turn(body: ChatRequest, user_id: str) -> ChatResponse:
+    """The student's message is a first-person crisis (services.tutor_crisis, hotfix C1): nothing is routed. No skill,
+    tool, build, edit, app action, browser command or model call, and no material or assignment is read. The reply is
+    the supportive text with 988, in a normal reply's shape (no source chip, button, link or pane), saved to the chat
+    like any reply (its title then follows the crisis rule, "Check-in"), never counted toward a limit, and logged as one
+    counts-only event. The extension's side panel (no session) gets the same reply.
+    The student ALWAYS gets the reply: when the chat can't take the turn (busy, a stale version, not theirs, any error)
+    or the save fails, the reply comes back unsaved (no session), and a claimed turn is failed, never left running."""
+    tutor_deadline.exempt()  # never a 504 for this message: the reply below is what the student gets
+    reply = ChatResponse(answer=tutor_crisis.CRISIS_TEXT)
+    return _crisis_bounded(user_id, lambda: _crisis_save(body, user_id, reply)) or reply
+
+
+CRISIS_DB_WAIT_SECONDS = 2.0  # how long a crisis reply waits for its database writes before it is sent without them
+
+
+def _crisis_bounded(user_id: str, save=None):
+    """Log the crisis event (always, exactly once) and run `save` (claim and save the turn), each in its own thread
+    and waited on for at most CRISIS_DB_WAIT_SECONDS in all. A stalled database never delays the reply or turns it
+    into an error: the caller sends the supportive text whatever came back (None when `save` did not finish)."""
+    out = {}
+
+    def log():
+        try:
+            tutor_crisis.log_crisis_reply(user_id)  # exactly once per fired turn, saved or not
+        except Exception:
+            logger.warning("Tutor crisis event not logged")
+
+    def run_save():
+        try:
+            out["reply"] = save()
+        except Exception as error:
+            logger.warning("Tutor crisis reply returned unsaved (%s)", type(error).__name__)
+
+    threads = [threading.Thread(target=contextvars.copy_context().run, args=(log,), name="crisis-log", daemon=True)]
+    if save:
+        threads.append(threading.Thread(target=contextvars.copy_context().run, args=(run_save,), name="crisis-save",
+                                        daemon=True))
+    for thread in threads:
+        thread.start()
+    give_up = time.monotonic() + CRISIS_DB_WAIT_SECONDS
+    for thread in threads:
+        thread.join(max(0.0, give_up - time.monotonic()))
+    if any(thread.is_alive() for thread in threads):
+        logger.warning("Tutor crisis reply sent without waiting for a slow database write")
+    return out.get("reply")
+
+
+def _crisis_save(body: ChatRequest, user_id: str, reply: ChatResponse) -> ChatResponse:
+    """The old body of _crisis_turn after its event: claim the turn and save the reply to the chat. Any failure
+    returns the reply unsaved (a claimed turn is failed, never left running)."""
+    if not body.session_id:
+        return reply
+    turn = None
+    try:
+        # The chat keeps the guide it is about (only one the student owns) and the class picked, as any turn does.
+        guide = _owned_guide(user_id, body.guide_id) if body.guide_id else None
+        turn = claim_tutor_turn(
+            user_id=user_id,
+            session_id=body.session_id,
+            expected_version=body.conversation_version,
+            message=body.question,
+            requested_skill=DEFAULT_SKILL,
+            guide_id=guide["id"] if guide else None,
+            class_id=body.class_id or (guide or {}).get("folder_id"),
+        )
+        return _finish(user_id, turn, reply)
+    except Exception as error:
+        # The error's kind only, never the message.
+        logger.warning("Tutor crisis reply returned unsaved (%s)", type(error).__name__)
+        if turn:
+            try:
+                fail_tutor_turn(user_id, turn, "The reply could not be saved")
+            except Exception:
+                logger.warning("Tutor crisis turn could not be failed")
+        return reply
+
+
+def crisis_reply_to_oversized(request: Request, exc: RequestValidationError):
+    """main.py's validation-error handler, for POST /chat only: a request whose ONLY problem is a question over the
+    schema's length is still screened (services.tutor_crisis.screens_long). When it fires, the student gets the
+    supportive reply (200, unsaved, no session) and one count event; otherwise None, and the usual 422 stands."""
+    if not tutor_crisis.only_question_too_long(exc) or not tutor_crisis.screens_long(exc.body["question"]):
+        return None
+    try:
+        user_id = get_user_id(request.headers.get("authorization", ""))
+    except HTTPException:
+        return None
+    tutor_deadline.exempt()
+    _crisis_bounded(user_id)  # the event, waited on briefly: a stalled write never delays the reply
+    return JSONResponse(content=jsonable_encoder(ChatResponse(answer=tutor_crisis.CRISIS_TEXT)))
+
+
 def _chat(body: ChatRequest, user_id: str, authorization: str) -> ChatResponse:
+    # Hotfix C1 (Jude 2026-12-09): the crisis screen comes before anything else, on every request (web app, extension
+    # side panel, a press). services.tutor_crisis.is_crisis is Classroom's title crisis screen, imported unchanged.
+    if tutor_crisis.screens(body.question):
+        return _crisis_turn(body, user_id)
     if body.guide_id and body.note_id:
         raise HTTPException(status_code=400, detail="Choose one study source")
     question = body.question
@@ -1161,6 +1310,7 @@ def _chat(body: ChatRequest, user_id: str, authorization: str) -> ChatResponse:
             guide_id=body.guide_id,
             class_id=class_id,
         )
+        tutor_deadline.note_turn(user_id, turn)
     skill = turn["active_skill"] if turn else body.skill
     try:
         if skill in BROWSER_SKILLS:

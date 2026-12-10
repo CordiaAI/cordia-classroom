@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { setSheetScopeClass } from '../lib/sheetClass.mjs';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
@@ -450,6 +451,8 @@ function ChatScreen({ routeId, goTo, progress }) {
   const chipId = chat ? (row && store.editable ? row.class_id : chat.class_id) : classId;
   const chip = classes.find(item => String(item.id) === String(chipId || ''));
   railContext.current = { material: tutor.material, classId: chipId || '' };
+  // The New sheet (rail Make guide, More tools, New) starts on this chat's class.
+  useEffect(() => { setSheetScopeClass(chipId || ''); return () => setSheetScopeClass(''); }, [chipId]);
 
   // A chat's class is also the class its next question is asked about, whichever menu moved it: the
   // chat's ⋯ (moveTo below) or its row's in Recent chats (the list changes, and this follows).

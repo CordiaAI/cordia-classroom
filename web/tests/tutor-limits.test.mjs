@@ -1,0 +1,174 @@
+// L1 (Jude 2026-12-10): a Tutor message may be 20,000 characters; a paste over it becomes an attached "Pasted text"
+// file; and a message that fails to send always says what happened. The server half is tests/test_tutor_limits.py.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import {
+  MAX_MESSAGE_CHARS, PASTE_TITLE, chatFailureMessage, messageProblem, pasteBecomesFile, pastedTitle, takeLongPaste, tooLongMessage,
+} from '../lib/tutorLimits.mjs';
+
+const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+const GENERIC = /something went wrong/i;
+
+test('the limit is 20,000 and the server says the same (tests/test_tutor_limits.py checks the number)', () => {
+  assert.equal(MAX_MESSAGE_CHARS, 20_000);
+  assert.match(tooLongMessage(), /20,000 characters/);
+  assert.match(tooLongMessage(), /Attach it as a file instead/);
+  assert.equal(messageProblem('x'.repeat(20_000)), '');
+  assert.equal(messageProblem('x'.repeat(20_001)), tooLongMessage());
+  assert.equal(messageProblem(''), '');
+});
+
+test('a paste turns into a file only when it would take the message over the limit', () => {
+  const big = 'x'.repeat(20_001);
+  assert.equal(pasteBecomesFile({ value: '', pasted: big }), true);
+  assert.equal(pasteBecomesFile({ value: '', pasted: 'x'.repeat(20_000) }), false);
+  assert.equal(pasteBecomesFile({ value: 'Summarise this: ', start: 16, end: 16, pasted: 'x'.repeat(2_400) }), false); // the 2,400-character paste of the bug
+  assert.equal(pasteBecomesFile({ value: 'x'.repeat(19_990), start: 19_990, end: 19_990, pasted: 'y'.repeat(11) }), true);
+  assert.equal(pasteBecomesFile({ value: 'x'.repeat(19_990), start: 19_990, end: 19_990, pasted: 'y'.repeat(10) }), false);
+  // The selection a paste replaces does not count: pasting 15,000 over 10,000 selected leaves 20,000 - 10,000 + 15,000.
+  assert.equal(pasteBecomesFile({ value: 'x'.repeat(20_000), start: 0, end: 10_000, pasted: 'y'.repeat(10_000) }), false);
+  assert.equal(pasteBecomesFile({ value: 'x'.repeat(20_000), start: 0, end: 10_000, pasted: 'y'.repeat(10_001) }), true);
+  assert.equal(pasteBecomesFile({ value: 'hello', pasted: '' }), false);
+});
+
+test('the chips are named "Pasted text", then "Pasted text 2"', () => {
+  assert.equal(PASTE_TITLE, 'Pasted text');
+  assert.equal(pastedTitle([]), 'Pasted text');
+  assert.equal(pastedTitle([{ title: 'notes.pdf' }]), 'Pasted text');
+  assert.equal(pastedTitle([{ title: 'Pasted text' }]), 'Pasted text 2');
+  assert.equal(pastedTitle([{ title: 'Pasted text' }, { title: 'Pasted text 2' }]), 'Pasted text 3');
+  assert.equal(pastedTitle([{ title: 'Pasted text 2' }]), 'Pasted text');
+});
+
+// A paste as the browser delivers it to a box's onPaste.
+function pasteEvent(text, start = 0, end = start) {
+  const event = { prevented: false, currentTarget: { selectionStart: start, selectionEnd: end }, clipboardData: { getData: type => (type === 'text/plain' ? text : '') } };
+  event.preventDefault = () => { event.prevented = true; };
+  return event;
+}
+
+test('a paste over 20,000 characters is taken: one text/plain file called "Pasted text", sent through attach', async () => {
+  const attached = [];
+  const said = [];
+  const text = 'Cells are the unit of life. '.repeat(1_000); // 28,000 characters
+  const event = pasteEvent(text);
+  const took = takeLongPaste({ event, value: '', attachments: [], attach: (file, title) => attached.push({ file, title }), say: line => said.push(line) });
+  assert.equal(took, true);
+  assert.equal(event.prevented, true, 'the box gets nothing');
+  assert.equal(attached.length, 1);
+  assert.equal(attached[0].title, 'Pasted text');
+  assert.equal(attached[0].file.name, 'Pasted text.txt');
+  assert.equal(attached[0].file.type, 'text/plain');
+  assert.equal(await attached[0].file.text(), text, 'every character of the paste is in the file');
+  assert.deepEqual(said, []);
+});
+
+test('a paste that fits goes in the box as usual, and so does one with nothing to paste', () => {
+  const attached = [];
+  for (const text of ['x'.repeat(2_400), 'x'.repeat(20_000), '']) {
+    const event = pasteEvent(text);
+    assert.equal(takeLongPaste({ event, value: '', attachments: [], attach: () => attached.push(1), say: () => {} }), false);
+    assert.equal(event.prevented, false);
+  }
+  assert.equal(attached.length, 0);
+});
+
+test('typed words stay in the box and the paste beside them becomes the chip', () => {
+  const attached = [];
+  const typed = 'Can you quiz me on this? ';
+  const event = pasteEvent('y'.repeat(20_000), typed.length);
+  assert.equal(takeLongPaste({ event, value: typed, attachments: [{ title: 'Pasted text' }], attach: (file, title) => attached.push(title), say: () => {} }), true);
+  assert.deepEqual(attached, ['Pasted text 2']);
+});
+
+test('a long paste that cannot be attached right now is held back with a reason, never lost into the box', () => {
+  const said = [];
+  const big = 'x'.repeat(30_000);
+  for (const [label, extra, expected] of [
+    ['a file is still being read', { extracting: true }, /Wait for the file to finish reading/],
+    ['the most files are attached', { attachments: [1, 2, 3, 4, 5].map(number => ({ title: `f${number}.pdf` })) }, /up to 5 files/],
+  ]) {
+    const event = pasteEvent(big);
+    const attached = [];
+    assert.equal(takeLongPaste({ event, value: '', attachments: [], attach: () => attached.push(1), say: line => said.push(line), ...extra }), true, label);
+    assert.equal(event.prevented, true, label);
+    assert.equal(attached.length, 0, label);
+    assert.match(said.at(-1), expected, label);
+  }
+});
+
+test('every failed send has its own words, and none of them is the generic one', () => {
+  const failed = (parts, expected) => {
+    const message = chatFailureMessage(parts);
+    assert.match(message, expected, JSON.stringify(parts));
+    assert.doesNotMatch(message, GENERIC, JSON.stringify(parts));
+    return message;
+  };
+  // 422: the message was over the limit (the server's list of field errors, kept as `validation`), or something else about it.
+  assert.equal(failed({ status: 422, detail: 'Something went wrong. Please try again.', validation: [{ loc: ['body', 'question'], type: 'string_too_long', msg: 'x' }] }, /too long/i), tooLongMessage());
+  failed({ status: 422, validation: [{ loc: ['body', 'question'], type: 'string_too_short', msg: 'x' }] }, /Write a message first/);
+  failed({ status: 422, validation: [{ loc: ['body', 'mode'], type: 'value_error', msg: 'x' }] }, /couldn't read that message/);
+  failed({ status: 422 }, /couldn't read that message/);
+  // 413: a chat that has grown too long, or a body that is too large.
+  failed({ status: 413, detail: 'context_window_full' }, /Start a new chat/);
+  failed({ status: 413, detail: 'That upload is too large.' }, /Attach it as a file instead/);
+  // 429, and the plan's cap (402, which also opens the upgrade window).
+  failed({ status: 429 }, /too quickly/);
+  assert.equal(failed({ status: 402, detail: "You've used all 10 Tutor questions this month.", limit: { message: "You've used all 10 Tutor questions this month." } }, /used all 10 Tutor questions/), "You've used all 10 Tutor questions this month.");
+  failed({ status: 402 }, /plan's Tutor limit/);
+  // The server, the model, the clock and the connection.
+  failed({ status: 500, detail: 'Classroom hit a temporary problem. Please try again.' }, /temporary problem/);
+  failed({ status: 502, detail: "Cordia's AI service had a problem. Please try again." }, /AI service had a problem/);
+  failed({ status: 503, detail: "Cordia's AI is busy right now. Please try again in a minute." }, /busy right now/);
+  failed({ status: 504, detail: 'Cordia took too long to answer. Please try again.' }, /took too long/);
+  failed({ failed: 'timeout' }, /took too long/);
+  failed({ failed: 'network' }, /reach Cordia/);
+  // Anything else still says something, and a server sentence is kept when there is one.
+  failed({ status: 400, detail: 'Choose one study source' }, /Choose one study source/);
+  failed({}, /couldn't answer that/);
+  for (let status = 400; status <= 599; status += 1) {
+    for (const detail of ['', 'Something went wrong. Please try again.']) {
+      assert.doesNotMatch(chatFailureMessage({ status, detail }), GENERIC, `${status} "${detail}"`);
+      assert.ok(chatFailureMessage({ status, detail }).length > 20);
+    }
+  }
+});
+
+test('the 422 list reaches the message: responseJson keeps it as `validation` while `detail` becomes text', () => {
+  const api = read('lib/api.js');
+  assert.match(api, /Array\.isArray\(data\?\.detail\)\) data = \{ \.\.\.data, validation: data\.detail \}/);
+  assert.ok(api.indexOf('validation: data.detail') < api.indexOf('detail: apiErrorMessage(data.detail)'), 'kept before detail is replaced');
+});
+
+test('the Tutor hook wires it: one upload path, the failure words, the limit before any send', () => {
+  const hook = read('lib/useTutorChat.js');
+  // The chip is made by attachFiles (POST /extract-file-text), the existing path; no other upload or storage.
+  assert.match(hook, /attach: \(file, title\) => attachFiles\(\[file\], \{ title, pasted: true \}\)/);
+  assert.match(hook, /fetch\(API \+ '\/extract-file-text'/);
+  assert.equal((hook.match(/\/extract-file-text/g) || []).length, 1);
+  assert.match(hook, /title: title \|\| file\.name/);
+  // /chat reports a timeout or no connection, and every failure goes through chatFailureMessage.
+  assert.match(hook, /apiFetch\('\/chat', \{[\s\S]*?reportFailure: true/);
+  assert.match(hook, /chatFailureMessage\(\{ status: data\?\.httpStatus, detail: data\?\.detail, validation: data\?\.validation, failed: data\?\.failed, limit: data\?\.limit \}\)/);
+  assert.doesNotMatch(hook, /Cordia could not answer that yet/);
+  // A message over the limit is refused before anything is sent, and stays in the box.
+  assert.match(hook, /const tooLong = messageProblem\(question\);\n\s+if \(tooLong\) \{ setLocalError\(tooLong\); return/);
+  assert.ok(hook.indexOf('messageProblem(question)') < hook.indexOf("apiFetch('/chat'"));
+  assert.match(hook, /attachFiles, pasteLongText, extracting/);
+});
+
+test('both message boxes hand a paste to the hook, and the composer says when a message is too long', () => {
+  const composer = read('components/Composer.js');
+  assert.match(composer, /onPaste=\{onPaste\}/);
+  assert.match(composer, /if \(!files\.length\) \{ pasteLongText\(event\); return; \}/);
+  assert.match(composer, /messageProblem\(input\)/);
+  assert.match(read('components/AIChatWidget.js'), /onPaste=\{pasteLongText\}/);
+  assert.match(read('components/AIChatWidget.js'), /messageProblem\(input\)/);
+});
+
+test('the status lines never send the model more than they did, and the web has no other cap on a message', () => {
+  assert.match(read('lib/tutorStatus.mjs'), /question: String\(question \|\| ''\)\.slice\(0, 2000\)/);
+  assert.doesNotMatch(read('components/Composer.js'), /maxLength|maxlength/);
+  assert.doesNotMatch(read('components/AIChatWidget.js'), /maxLength|maxlength/);
+});

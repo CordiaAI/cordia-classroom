@@ -47,7 +47,7 @@ def source_hash(pairs: list) -> str:
     """Changes when any question, answer or hidden flag changes, so items cached before a pair was
     hidden (or shown again) are rebuilt."""
     text = "\n".join(f"{pair['question']}\n{pair['answer']}\n{'' if _shown(pair) else 'hidden'}" for pair in pairs)
-    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
+    return hashlib.sha1(text.encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
 
 
 _CANT = re.compile(r"\bcan['’]t\b", re.I)

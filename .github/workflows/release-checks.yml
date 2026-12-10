@@ -8,7 +8,33 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same PR cancels the older run; main always finishes.
+concurrency:
+  group: release-checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
+  # Fast gate (about a minute): known-vulnerable dependencies and risky code patterns.
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: pip install bandit pip-audit
+      # Published vulnerabilities in the exact pinned backend versions.
+      - run: pip-audit -r backend/requirements.txt --disable-pip
+      # Shell/SQL injection, unsafe deserialization, weak crypto, etc. (medium severity and up).
+      - run: bandit -q -r backend -x backend/tests,backend/scripts -ll
+      # High or critical advisories in what ships to browsers and the extension.
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm audit --omit=dev --audit-level=high --prefix web
+
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -26,7 +52,9 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             web/package-lock.json
-      - run: pip install -r backend/requirements.txt pyflakes
+      # Exactly the versions production installs (hashes checked), then the lint tool on its own.
+      - run: pip install --require-hashes -r backend/requirements.txt
+      - run: pip install pyflakes
       # Unused imports and names shadowed by later definitions (a route once replaced the OpenAI helper it shared a name with).
       - run: python -m pyflakes backend
       - run: npm ci
@@ -51,7 +79,7 @@ jobs:
           python-version: '3.13'
           cache: pip
           cache-dependency-path: backend/requirements.txt
-      - run: pip install -r backend/requirements.txt
+      - run: pip install --require-hashes -r backend/requirements.txt
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
@@ -59,3 +87,18 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci --prefix web
       - run: bash tests/oauth/run_local_probe.sh
+
+  # The production image builds (Python, LibreOffice, pinned packages, non-root user) and boots.
+  backend-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t classroom-api backend
+      - name: Boots and answers as a non-root user
+        run: |
+          docker run -d --name api -p 8080:8080 -e SUPABASE_URL=http://localhost -e SUPABASE_KEY=test classroom-api
+          for i in $(seq 1 30); do curl -fsS http://localhost:8080/ && break; sleep 1; done
+          curl -fsS http://localhost:8080/ | grep -q '"ok"'
+          test "$(docker exec api id -u)" != "0"
+          docker rm -f api
