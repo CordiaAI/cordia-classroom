@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CLAIM_TTL_MS, claimFree, claimKey, heldElsewhere, isClaimRecord, lockName, takeWebLock } from '../lib/recordingLock.mjs';
+import { CLAIM_TTL_MS, claimFree, claimKey, heldElsewhere, isClaimRecord, lockName, takeWebLock, touchOwnClaimIn } from '../lib/recordingLock.mjs';
 import { deleteNote, keptLine, uploadedLine } from '../lib/recordingPrompt.mjs';
 import { createLectureLibrary } from '../lib/server/lectureLibrary.mjs';
 
@@ -187,4 +187,90 @@ test('recordings sheet: focus goes in, Tab stays in, Esc is Later, focus returns
   assert.match(prompt, /useEffect\(\(\) => \{ if \(ask\) firstRef\.current\?\.focus/, 'focus moves to the first button after the sheet has mounted');
   assert.match(prompt, /document\.addEventListener\('focusin', hold, true\)/, 'and is held there while the sheet is the top dialog');
   assert.match(prompt, /setDone\(keptLine\(\)\)/);
+});
+
+// ---- review 7: a marker another tab took over is not deleted by the old owner's release ----
+function fakeStore(initial) {
+  const rows = new Map(initial.map(item => [item.key, item]));
+  return {
+    rows,
+    get: key => { const request = { result: rows.get(key) }; queueMicrotask(() => request.onsuccess?.()); return request; },
+    put: item => rows.set(item.key, item),
+    delete: key => rows.delete(key),
+  };
+}
+const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+
+test('marker fallback: release deletes only this tab\'s own marker, and the heartbeat refreshes only its own', async () => {
+  const key = claimKey('rec_abcdef123456');
+  // Its own: the release removes it; the heartbeat refreshes it.
+  let store = fakeStore([{ key, tab: 'A', at: 1 }]);
+  touchOwnClaimIn(store, { recordingId: 'rec_abcdef123456', tab: 'A', drop: false, now: 99 });
+  await tick();
+  assert.deepEqual(store.rows.get(key), { key, tab: 'A', at: 99 });
+  touchOwnClaimIn(store, { recordingId: 'rec_abcdef123456', tab: 'A', drop: true, now: 100 });
+  await tick();
+  assert.equal(store.rows.has(key), false);
+  // Taken over by tab B (A slept past the TTL): A's release and heartbeat leave B's marker exactly as it is.
+  store = fakeStore([{ key, tab: 'B', at: 50 }]);
+  touchOwnClaimIn(store, { recordingId: 'rec_abcdef123456', tab: 'A', drop: true, now: 100 });
+  touchOwnClaimIn(store, { recordingId: 'rec_abcdef123456', tab: 'A', drop: false, now: 100 });
+  await tick();
+  assert.deepEqual(store.rows.get(key), { key, tab: 'B', at: 50 });
+  // No marker at all: nothing is written back by a heartbeat.
+  store = fakeStore([]);
+  touchOwnClaimIn(store, { recordingId: 'rec_abcdef123456', tab: 'A', drop: false, now: 100 });
+  await tick();
+  assert.equal(store.rows.size, 0);
+  assert.match(read('lib/lectureUploads.js'), /touchOwnClaimIn\(store, \{ recordingId, tab: TAB, drop, now: Date\.now\(\) \}\)/, 'the upload code uses it for both');
+  assert.doesNotMatch(read('lib/lectureUploads.js'), /remove\(claimKey\(/, 'no blind delete of a marker');
+});
+
+// ---- review 7: analyzing a lecture keeps its recording id ----
+test('server: a lecture saved with no AI and analysed later keeps its recording id; saving again returns it (duplicate, no second transcription)', async () => {
+  const row = { id: LECTURE, title: 'Krebs', folder_id: null, lecture_date: '2026-10-17', transcript: TEXT, segments: [], analysis: null };
+  let ai = 0;
+  const inserts = [];
+  const fetch = async (url, init = {}) => {
+    const method = init.method || 'GET';
+    if (url === 'https://api.example.com/billing/status') return json({ plan: 'free' });
+    if (url === 'https://api.example.com/folders') return json({ folders: [] });
+    if (url === 'https://api.openai.com/v1/chat/completions') {
+      ai += 1;
+      return json({ choices: [{ message: { content: JSON.stringify({ title: 'Krebs', summary: ['The Krebs cycle.'], watch_for: [], todos: [], outline: [{ heading: 'Krebs', at_ms: 0, points: ['Acetyl groups'] }], terms: [], questions: [] }) } }] });
+    }
+    if (url.startsWith('https://api.example.com/smart_notes')) return json({ note: { id: 'note-1' } });
+    if (url.startsWith('https://db.example.co/rest/v1/lectures') && method === 'POST') { const body = JSON.parse(init.body); row.analysis = body.analysis; inserts.push(body); return json([{ ...row }], 201); }
+    if (url.includes('analysis->>recording_id=eq.') || url.includes('analysis-%3E%3Erecording_id=eq.')) {
+      const id = decodeURIComponent(url.match(/recording_id=eq\.([^&]+)/)[1]);
+      return json(row.analysis?.recording_id === id ? [{ id: row.id, title: row.title }] : []);
+    }
+    if (url.startsWith('https://db.example.co/rest/v1/lecture_todos')) return method === 'POST' ? json(null, 201) : json([]);
+    if (url.startsWith(`https://db.example.co/rest/v1/lectures?id=eq.${LECTURE}`)) {
+      if (method === 'PATCH') { row.analysis = JSON.parse(init.body).analysis; return json(null, 204); }
+      return json([{ ...row }]);
+    }
+    throw new Error(`unexpected ${method} ${url}`);
+  };
+  const env = { NEXT_PUBLIC_API_URL: 'https://api.example.com', NEXT_PUBLIC_SUPABASE_URL: 'https://db.example.co', SUPABASE_SERVICE_ROLE_KEY: 'svc' };
+  const make = key => createLectureLibrary({ env: { ...env, OPENAI_API_KEY: key }, fetch, today: () => new Date('2026-10-17T15:00:00Z') });
+
+  // Saved without AI (no key): analysed false, the id is kept.
+  const saved = await make('').save(AUTH, { transcript: TEXT, recording_id: 'rec_abcdef123456', source: 'recording' });
+  assert.equal(saved.status, 200);
+  assert.equal(row.analysis.analyzed, false);
+  assert.equal(row.analysis.recording_id, 'rec_abcdef123456');
+  // Analysed later (the AI now runs): the stored analysis keeps the id.
+  const library = make('sk');
+  const analysed = await library.analyze(AUTH, { id: LECTURE });
+  assert.equal(analysed.status, 200);
+  assert.equal(row.analysis.analyzed, true, 'the AI ran and its notes are stored');
+  assert.equal(row.analysis.recording_id, 'rec_abcdef123456', 'the recording id survives analyze');
+  assert.equal(analysed.body.analysis.recording_id, 'rec_abcdef123456');
+  // A retry or a second tab saves the same recording: the same lecture, no insert, no second transcription.
+  const aiBefore = ai;
+  const again = await library.save(AUTH, { transcript: TEXT, recording_id: 'rec_abcdef123456', source: 'recording' });
+  assert.deepEqual(again.body, { lecture: { id: LECTURE, title: 'Krebs' }, duplicate: true });
+  assert.equal(inserts.length, 1, 'one lecture only');
+  assert.equal(ai, aiBefore, 'no AI call for the duplicate');
 });

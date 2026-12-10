@@ -1,5 +1,5 @@
 import { LIMIT_EVENT, authOnlyHeaders, getUserId } from './api';
-import { CLAIM_BEAT_MS, claimFree, claimKey, heldElsewhere, isClaimRecord, takeWebLock } from './recordingLock.mjs';
+import { CLAIM_BEAT_MS, claimFree, claimKey, heldElsewhere, isClaimRecord, takeWebLock, touchOwnClaimIn } from './recordingLock.mjs';
 
 const DB = 'cordia-lectures';
 const STORE = 'chunks';
@@ -59,14 +59,29 @@ async function claimInStore(recordingId) {
   });
 }
 
+async function touchOwnClaim(recordingId, drop) {
+  try {
+    const db = await openDb();
+    await new Promise(resolve => {
+      const tx = db.transaction(STORE, 'readwrite');
+      const store = tx.objectStore(STORE);
+      touchOwnClaimIn(store, { recordingId, tab: TAB, drop, now: Date.now() });
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = tx.onabort = () => { db.close(); resolve(); };
+    });
+  } catch { /* the marker goes stale by itself */ }
+}
+
 async function takeClaim(recordingId) {
   const locks = webLocks();
   if (locks) return takeWebLock(locks, recordingId);
   let granted = false;
   try { granted = await claimInStore(recordingId); } catch { granted = false; }
   if (!granted) return null;
-  const beat = setInterval(() => save({ key: claimKey(recordingId), tab: TAB, at: Date.now() }), CLAIM_BEAT_MS);
-  return () => { clearInterval(beat); remove(claimKey(recordingId)); };
+  // The heartbeat and the release act on the marker only while it is still this tab's own (one transaction: read, then
+  // write or delete). A marker another tab took over (this one was asleep past the TTL) is left alone.
+  const beat = setInterval(() => touchOwnClaim(recordingId, false), CLAIM_BEAT_MS);
+  return () => { clearInterval(beat); touchOwnClaim(recordingId, true); };
 }
 
 // Claims a recording for this tab. Resolves a release function (call it once), or null when another tab holds it.

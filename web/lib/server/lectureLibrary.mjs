@@ -363,7 +363,7 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
     if (!already && !raw && !outlineMd) return keepNote(lecture.analysis || {}, 'failed');
     const analysis = raw ? cleanAnalysis(raw, { text, starts: segments.map(item => item.start_ms), classes }) : { ...(lecture.analysis || {}), todos: [] };
     const { todos, title: _t, class_id: _c, ...stored } = analysis;
-    const next = { ...stored, analyzed: Boolean(already || raw), outline_md: outlineMd || lecture.analysis?.outline_md || '', note_id: lecture.analysis?.note_id || '', my_notes: lecture.analysis?.my_notes || '' };
+    const next = { ...stored, analyzed: Boolean(already || raw), outline_md: outlineMd || lecture.analysis?.outline_md || '', note_id: lecture.analysis?.note_id || '', my_notes: lecture.analysis?.my_notes || '', ...(lecture.analysis?.recording_id ? { recording_id: lecture.analysis.recording_id } : {}) }; // the recording id stays with the lecture (one recording, one lecture)
     await insertTodos(userId, id, todos);
     next.note_id = await syncNote(authorization, lecture, next, todos) || next.note_id;
     await saveAnalysis(userId, id, next);

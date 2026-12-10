@@ -20,6 +20,20 @@ export function claimFree(claim, { tab, now, ttl = CLAIM_TTL_MS }) {
   return !claim || claim.tab === tab || now - (Number(claim.at) || 0) > ttl;
 }
 
+// Is the stored marker this tab's own? (A release or a heartbeat must not touch a marker another tab has taken over.)
+export const ownsClaim = (claim, tab) => Boolean(claim) && claim.tab === tab;
+
+// The heartbeat (drop false) and the release (drop true) of a marker, inside one IndexedDB transaction: read it, and
+// only when it is still this tab's own refresh or delete it. A marker another tab took over is left alone.
+export function touchOwnClaimIn(store, { recordingId, tab, drop, now }) {
+  const key = claimKey(recordingId);
+  const read = store.get(key);
+  read.onsuccess = () => {
+    if (!ownsClaim(read.result, tab)) return;
+    if (drop) store.delete(key); else store.put({ key, tab, at: now });
+  };
+}
+
 // Recording ids another tab is working on right now. `lockNames`: the names Web Locks reports held (null when Web
 // Locks are not available); `items`: everything in the chunk store (markers included). Ids this tab holds itself
 // (`heldHere`) are never "elsewhere".
