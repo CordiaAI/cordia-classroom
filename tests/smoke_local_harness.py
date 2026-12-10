@@ -1,0 +1,136 @@
+"""Local stand-ins for the Tutor smoke test (scripts/smoke_tutor.py): the real backend app (`main:app`, served by
+uvicorn on a free port) with the database in memory, sign-in faked and the model mocked, plus a tiny fake Supabase
+sign-in endpoint. Nothing here reaches the network or a paid model.
+
+Run by hand:  python tests/smoke_local_harness.py   (prints the env to point smoke_tutor.py at, then waits)
+Used by tests/test_smoke_tutor.py.
+"""
+import json
+import os
+import socket
+import sys
+import threading
+import time
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "backend"))
+sys.path.insert(0, str(ROOT / "tests"))
+os.environ.setdefault("SUPABASE_URL", "http://localhost")
+os.environ.setdefault("SUPABASE_KEY", "test")
+
+FAKE_TOKEN = "fake-access-token-for-local-smoke"  # not a credential: only the local stand-ins accept it
+EMAIL = "smoke@example.test"
+PASSWORD = "local-test-value"
+
+
+def free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+class _FakeSupabase(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)) or b"{}")
+        if self.path.startswith("/auth/v1/token") and body.get("email") == EMAIL and body.get("password") == PASSWORD:
+            payload, status = {"access_token": FAKE_TOKEN, "token_type": "bearer"}, 200
+        else:
+            payload, status = {"error": "invalid_grant"}, 400
+        data = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+@contextmanager
+def local_stack(chat_delay: float = 0.0):
+    """Yields the env for smoke_tutor.py. chat_delay makes the mocked model hang that long (a hung /chat)."""
+    import uvicorn
+    from fake_supabase import FakeDB
+    import main
+
+    import fake_supabase
+    added_id_table = "tutor_sessions" not in fake_supabase.ID_TABLES
+    fake_supabase.ID_TABLES.add("tutor_sessions")  # the session row needs an id, as in Postgres
+    had_defaults = fake_supabase.DEFAULTS.get("tutor_sessions")
+    fake_supabase.DEFAULTS["tutor_sessions"] = {"status": "idle", "conversation_version": 0, "messages": []}
+    db = FakeDB()
+
+    def user_of(authorization: str = "") -> str:
+        from fastapi import HTTPException
+        if authorization != f"Bearer {FAKE_TOKEN}":
+            raise HTTPException(status_code=401, detail="Invalid token")
+        return "smoke-user"
+
+    def slow_answer(*args, **kwargs):
+        time.sleep(chat_delay)
+        return "ready."
+
+    patches = []
+    for name, module in list(sys.modules.items()):
+        if module is None or not name.split(".")[0] in ("routers", "services", "database", "main", "access", "auth_utils"):
+            continue
+        if hasattr(module, "get_supabase"):
+            patches.append(patch.object(module, "get_supabase", return_value=db))
+        if hasattr(module, "get_user_id") and name.startswith("routers"):
+            patches.append(patch.object(module, "get_user_id", side_effect=user_of))
+    from routers import chat
+    patches += [
+        patch.object(chat, "answer_question", side_effect=slow_answer),
+        patch.object(chat, "require", return_value={"used": 0}),
+        patch.object(chat, "record"),
+        patch.object(chat, "learning_guidance", return_value=""),
+        patch("services.tutor_status.status_lines", return_value=["Reading the question"]),
+        patch("services.llm.get_openai_client", side_effect=RuntimeError("no model in the local stack")),
+        patch("services.student_memory.learn_from_tutor"),  # a background model call in production
+    ]
+    for p in patches:
+        p.start()
+
+    fake_port, api_port = free_port(), free_port()
+    fake = HTTPServer(("127.0.0.1", fake_port), _FakeSupabase)
+    threading.Thread(target=fake.serve_forever, daemon=True).start()
+    server = uvicorn.Server(uvicorn.Config(main.app, host="127.0.0.1", port=api_port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    for _ in range(100):
+        if server.started:
+            break
+        time.sleep(0.1)
+    try:
+        yield {
+            "API_URL": f"http://127.0.0.1:{api_port}",
+            "SUPABASE_URL": f"http://127.0.0.1:{fake_port}",
+            "SUPABASE_ANON_KEY": "local-anon-value",
+            "CORDIA_SMOKE_EMAIL": EMAIL,
+            "CORDIA_SMOKE_PASSWORD": PASSWORD,
+        }
+    finally:
+        server.should_exit = True
+        thread.join(10)
+        fake.shutdown()
+        fake.server_close()
+        for p in patches:
+            p.stop()
+        if had_defaults is None:
+            fake_supabase.DEFAULTS.pop("tutor_sessions", None)
+        else:
+            fake_supabase.DEFAULTS["tutor_sessions"] = had_defaults
+        if added_id_table:
+            fake_supabase.ID_TABLES.discard("tutor_sessions")
+
+
+if __name__ == "__main__":
+    with local_stack() as env:
+        print("\n".join(f"{k}={v}" for k, v in env.items() if k != "CORDIA_SMOKE_PASSWORD"), flush=True)
+        print("CORDIA_SMOKE_PASSWORD=" + PASSWORD + "  (a local stand-in value)", flush=True)
+        time.sleep(3600)
