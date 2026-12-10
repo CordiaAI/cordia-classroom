@@ -39,7 +39,7 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
   const touchedRef = useRef(false); // the student has been in the box, so its caret is theirs
   const {
     input, setInput, attachments, setAttachments, removeAttachment, attachFiles, extracting, attachDropActive, fileRef, combinedAttachments, contextKey,
-    sendMessage, session, busy, canSubmit, remaining, Recognition, listening, interim, dictationError, toggleMic, stopDictation, localError,
+    sendMessage, session, busy, canSubmit, remaining, continuesInNewChat, Recognition, listening, interim, dictationError, toggleMic, stopDictation, localError,
   } = tutor;
   // Voice mode: offered where the browser can record or recognize speech (read after mount, like the mic).
   const [voiceOpen, setVoiceOpen] = useState(false);
@@ -81,7 +81,8 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
     if (!hasSomething || blocked) return;
     const action = composerAction(input, attachments.length);
     // A full chat takes only a typed question (it is screened, then says it is full): links, files and new sheets stay blocked as before.
-    if (remaining <= 0 && action.kind !== 'ask') return;
+    // After a crisis reply there, the next message starts a new chat, so it takes everything a new chat does.
+    if (remaining <= 0 && !continuesInNewChat && action.kind !== 'ask') return;
     if (action.kind === 'guide') {
       buildGuideFrom(action, { files: attachments.map(file => file.file).filter(Boolean), folderId: classId });
       setInput('');
@@ -113,6 +114,7 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
 
   const full = attachments.length >= MAX_ATTACHMENTS;
   const hint = !session ? 'Connecting to the Tutor. If this stays, refresh the page.'
+    : remaining <= 0 && continuesInNewChat ? 'Your next message starts a new chat.'
     : remaining <= 0 ? 'This chat is full. Start a new chat from the sidebar.'
       : input.trim() && !canSubmit && !attachments.length ? 'This Tutor mode needs material. Attach a file or pick a class.'
         : busy && input.trim() && !quietBusy ? 'The Tutor is still answering your last message.'

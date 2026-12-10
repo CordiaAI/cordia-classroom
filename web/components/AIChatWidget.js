@@ -20,7 +20,7 @@ export default function AIChatWidget(props) {
     rootRef, endRef, fileRef, working, setWorking, guides, notes, classes, material, general,
     contextKey, setContextKey, attachments, combinedAttachments, removeAttachment, attachFiles, extracting, attachDropActive,
     browserMaterial, session, messages, input, setInput, sendMessage, setSkillOverride, selectedSkillId,
-    needsTargetClass, targetClassId, setTargetClassId, hasRequiredContext, canSubmit, remaining, busy,
+    needsTargetClass, targetClassId, setTargetClassId, hasRequiredContext, canSubmit, remaining, continuesInNewChat, busy,
     chatsOpen, setChatsOpen, savedChats, chatsError, deletingChat, setDeletingChat, deleteSavedChat, startChat,
     Recognition, listening, interim, dictationError, toggleMic,
   } = tutor;
@@ -181,8 +181,8 @@ export default function AIChatWidget(props) {
         )}
       </div>
       <DictationLine available={Boolean(Recognition)} listening={listening} interim={interim} error={dictationError} />
-      {remaining <= 3 && <small className="c-meta cordia-tutor-limit">{Math.max(remaining, 0)} left</small>}
-      {input.trim() && !(canSubmit && !busy && remaining > 0 && session) && (
+      {remaining <= 3 && !continuesInNewChat && <small className="c-meta cordia-tutor-limit">{Math.max(remaining, 0)} left</small>}
+      {input.trim() && !(canSubmit && !busy && (remaining > 0 || continuesInNewChat) && session) && (
         <small className="c-meta cordia-tutor-limit" role="status">
           {!session ? "Connecting to the Tutor… If this stays, refresh the page."
             : busy ? 'Cordia is still answering your last message.'

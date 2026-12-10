@@ -13,7 +13,7 @@ import { classLabel } from './classLabel';
 import { pollSteps, requestStatusLines } from './tutorStatus.mjs';
 import { paneFromMessage } from './toolPane.mjs';
 import { pressFields } from './tutorPress.mjs';
-import { FULL_CHAT_MESSAGE, addTurn, isUnsavedCrisisReply, loadTurns, screenFullChat, withTurns } from './tutorCrisis.mjs';
+import { FULL_CHAT_MESSAGE, addTurn, continuesInNewChat, isUnsavedCrisisReply, loadTurns, screenFullChat, withTurns } from './tutorCrisis.mjs';
 
 // The Tutor client: one conversation with the server's Tutor session (GET /tutor/session,
 // POST /chat), its material, attachments, modes, saved chats, voice (dictation, read aloud and voice
@@ -71,7 +71,9 @@ const MAX_MESSAGES = 30;
 // dropFiles: files dropped on the page attach here (off where another Tutor takes them).
 // openTool(pane): the chat page's tool pane (components/ToolPane.js). A reply that starts a study tool
 // (lib/toolPane.mjs paneFromMessage) opens there instead of moving to the tool's page.
-export function useTutorChat({ guides: providedGuides = null, preferredGuideId = '', preferredNoteId = '', freshOnMount = false, resumeChatId = '', assignment = null, initialPrompt = '', freshOnSend = false, startWith = null, startMessages = null, onSendFailed = null, scopeClassId = '', chatContext = null, dropFiles = true, openTool = null } = {}) {
+// startNewChat: the chat page's way to start a new chat for a message (same contract as startWith). A full chat that
+// has just given the crisis reply sends its next message to a new chat this way (or /tutor/session/new without it).
+export function useTutorChat({ guides: providedGuides = null, preferredGuideId = '', preferredNoteId = '', freshOnMount = false, resumeChatId = '', assignment = null, initialPrompt = '', freshOnSend = false, startWith = null, startMessages = null, onSendFailed = null, scopeClassId = '', chatContext = null, dropFiles = true, openTool = null, startNewChat = null } = {}) {
   // An assignment being worked on: its instructions and rubric go with every question until cleared.
   const [working, setWorking] = useState(assignment);
   useEffect(() => { setWorking(assignment); }, [assignment?.key]);
@@ -396,6 +398,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   // not the Tutor's live conversation, which may belong to a different chat and be full.
   const counted = typeof startWith === 'function' ? startMessages || [] : savedMessages;
   const remaining = MAX_MESSAGES - counted.filter(message => message.role === 'user').length;
+  // A full chat that has just given the crisis reply: the student can keep talking, in a new chat.
+  const carryOn = continuesInNewChat(remaining, crisisTurns, counted.length);
   const busy = loading || freshPending || (session?.status && session.status !== 'idle');
 
   // "Explain" and "Ask why" send at once so the Tutor explains without another tap.
@@ -463,7 +467,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
 
   async function send(question, { voice = false } = {}) {
     if (!question || !canSubmit || busy || !session?.id) return { ok: false, status: 0, message: '' };
-    if (remaining <= 0) {
+    if (remaining <= 0 && !carryOn) {
       // A full chat still screens the message (POST /tutor/crisis-screen: nothing is saved, no model is called): a
       // crisis gets the supportive reply as a normal Tutor message; anything else is "This chat is full".
       if (sendingRef.current) return { ok: false, status: 0, message: '' };
@@ -499,17 +503,22 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     }));
     setSentHere(true);
     startedRef.current = true;
-    // startWith (the chat page): this message starts a new chat, or carries on a saved one, first.
-    const starting = typeof startWith === 'function';
+    // startWith (the chat page): this message starts a new chat, or carries on a saved one, first. After a crisis
+    // reply in a full chat (carryOn) it always starts a new chat, which opens with that reply so the thread reads on.
+    const starter = carryOn ? startNewChat || startOwnChat : startWith;
+    const starting = typeof starter === 'function';
     const asked = { role: 'user', text: question };
+    const turnsBefore = crisisTurns;
+    const lastCrisis = carryOn ? { ...crisisTurns.filter(turn => turn.at >= counted.length).at(-1), at: 0 } : null;
+    if (lastCrisis) setCrisisTurns([lastCrisis]);
     setSession(current => ({
       ...current,
       status: 'running',
-      messages: [...(starting ? startMessages || [] : current?.messages || []), asked],
+      messages: [...(carryOn ? [] : starting ? startMessages || [] : current?.messages || []), asked],
     }));
     let current = session;
     if (starting) {
-      const started = await startWith({ session, material, question });
+      const started = await starter({ session, material, question });
       if (!started?.session?.id) {
         // No chat was made, so nothing was sent: everything goes back as it was in one step (the
         // page stays what it was, the question back in the box), then the session is read again.
@@ -518,6 +527,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         endStatus();
         setSentHere(false);
         setSession(session);
+        if (lastCrisis) setCrisisTurns(turnsBefore);
         if (!voice) setInput(question);
         if (started?.message) setLocalError(started.message);
         setLoading(false);
@@ -526,6 +536,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         return { ok: false, status: 0, message: started?.message || '' };
       }
       current = started.session;
+      // Written before the new chat becomes the open one, so it loads with the reply already in it.
+      if (lastCrisis) keepCrisisTurn(current.id, 0, lastCrisis.question, lastCrisis.answer, { show: false });
       setSession({ ...current, status: 'running', messages: [...(current.messages || []), asked] });
     }
     const selectedContent = material?.kind === 'guide'
@@ -622,13 +634,25 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   }
 
   // Keeps an unsaved crisis reply in the chat it was written in, after the messages that chat has saved.
-  function keepCrisisTurn(keys, at, question, answer) {
+  function keepCrisisTurn(keys, at, question, answer, { show = true } = {}) {
     const storage = typeof window !== 'undefined' ? window.sessionStorage : null;
     const turn = { at, question, answer };
     const user = getUserId();
     [...new Set([].concat(keys).filter(Boolean))].forEach(key => addTurn(storage, user, key, loadTurns(storage, user, key), turn));
     // Shown now; a chat just started for this message loads its own when it becomes the open one.
-    setCrisisTurns(turns => [...turns, turn]);
+    if (show) setCrisisTurns(turns => [...turns, turn]);
+  }
+
+  // A new chat for the message after a crisis reply in a full chat, where the page has no startNewChat of its own (the
+  // side panel, the full Tutor page): the same POST /tutor/session/new as Past chats' New chat.
+  async function startOwnChat({ session: from, material: picked }) {
+    const next = await apiFetch('/tutor/session/new', {
+      method: 'POST',
+      body: JSON.stringify({ session_id: from.id, guide_id: picked?.kind === 'guide' ? picked.id : null, resume_id: null }),
+    });
+    if (!next?.id) return { ok: false, message: apiErrorMessage(next?.detail, 'Could not start a new chat.') };
+    tutorChatsChanged();
+    return { session: next };
   }
 
   // A general answer (no material selected) has its specific claims checked after it lands (POST
@@ -778,7 +802,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     contextKey, setContextKey, attachments, setAttachments, combinedAttachments, removeAttachment, attachFiles, extracting, attachDropActive,
     browserMaterial, session, messages, input, setInput, sendMessage, sendVoice, sentHere,
     savedMode, skillOverride, setSkillOverride, selectedSkillId, needsTargetClass, targetClassId, setTargetClassId,
-    hasRequiredContext, canSubmit, remaining, busy, loading, thinking, localError, setLocalError,
+    hasRequiredContext, canSubmit, remaining, continuesInNewChat: carryOn, busy, loading, thinking, localError, setLocalError,
     chatsOpen, setChatsOpen, savedChats, chatsError, deletingChat, setDeletingChat, deleteSavedChat, startChat,
     deleteFromTutor, openSource, withCrisis: list => withTurns(list, crisisTurns),
     Recognition, canSpeak, listening, interim, dictationError, toggleMic, stopDictation, speakingIndex, toggleSpeech,
