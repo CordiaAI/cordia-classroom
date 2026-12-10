@@ -4,6 +4,7 @@ All calls use the service-role client; callers have already verified the user.
 """
 from __future__ import annotations
 
+import re
 from typing import Optional
 
 from services.class_catalog import normalize_course_code, similar_codes
@@ -114,3 +115,52 @@ def remove_membership(db, user_id: str, class_id: str) -> None:
     terms = [row["id"] for row in db.table("class_terms").select("id").eq("class_id", class_id).execute().data or []]
     if terms:
         db.table("class_memberships").delete().eq("user_id", user_id).in_("class_term_id", terms).execute()
+
+
+# ---------------------------------------------------------------------------
+# Resolving a student's school to an EXISTING school (never creates one)
+# ---------------------------------------------------------------------------
+def normalize_school_name(text: str) -> str:
+    """"The University of South Alabama", "south alabama" and "University of South Alabama." all become
+    "south alabama": lowercase, no punctuation, no "the" or leading "university of"."""
+    t = re.sub(r"[^a-z0-9 ]+", " ", str(text or "").lower().replace("&", " and "))
+    t = re.sub(r"\s+", " ", t).strip()
+    t = re.sub(r"^the ", "", t)
+    t = re.sub(r"^university of ", "", t)
+    return t.strip()
+
+
+def _email_host(email: str) -> str:
+    email = str(email or "").strip().lower()
+    return email.rpartition("@")[2] if "@" in email else ""
+
+
+def _domain_matches(host: str, domain: str) -> bool:
+    domain = str(domain or "").lower().lstrip("@").strip()
+    return bool(host and domain and (host == domain or host.endswith("." + domain)))
+
+
+def _all_schools(db) -> list[dict]:
+    try:
+        rows = db.table("schools").select("id,name,email_domains,aliases").limit(2000).execute().data or []
+    except Exception:  # the aliases column arrives with migration 20261210120000: until then, no aliases
+        rows = db.table("schools").select("id,name,email_domains").limit(2000).execute().data or []
+    return rows
+
+
+def resolve_school(db, email: str, university: str) -> Optional[dict]:
+    """The one existing school for a student: (a) their email's domain against schools.email_domains, then
+    (b) their profile school text, normalized, against school names and aliases. Returns the school row, or
+    None when nothing matches or the match is ambiguous. Never creates a school."""
+    schools = _all_schools(db)
+    host = _email_host(email)
+    if host:
+        hits = {s["id"]: s for s in schools if any(_domain_matches(host, d) for d in s.get("email_domains") or [])}
+        if len(hits) == 1:
+            return next(iter(hits.values()))
+    wanted = normalize_school_name(university)
+    if wanted:
+        hits = {s["id"]: s for s in schools if wanted in {normalize_school_name(n) for n in [s.get("name"), *(s.get("aliases") or [])] if n}}
+        if len(hits) == 1:
+            return next(iter(hits.values()))
+    return None
