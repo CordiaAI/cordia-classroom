@@ -34,7 +34,8 @@ esac
         env.update({"PATH": f"{tmp}:{os.environ['PATH']}", "SMOKE_SCRIPT": str(smoke), "HEALTH_WAIT_SECONDS": "10",
                     "RETRY_WAIT": "0", **extra_env})
         if creds:
-            env.update({"CORDIA_SMOKE_EMAIL": "a@example.test", "CORDIA_SMOKE_PASSWORD": "x"})
+            env.update({"CORDIA_SMOKE_EMAIL": "a@example.test", "CORDIA_SMOKE_PASSWORD": "x",
+                        "CORDIA_SMOKE_USER_ID": "u-1"})
         result = subprocess.run(["bash", str(ROOT / "scripts" / "deploy.sh")], env=env, capture_output=True, text=True, timeout=60)
         result.deployed = (tmp / "calls").exists()
         return result
@@ -89,6 +90,12 @@ class DeployScriptTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertFalse(result.deployed)
         self.assertIn("CORDIA_SMOKE_EMAIL", result.stderr)
+
+    def test_it_refuses_to_deploy_without_the_smoke_user_id(self):
+        result = run(creds=False, CORDIA_SMOKE_EMAIL="a@example.test", CORDIA_SMOKE_PASSWORD="x")
+        self.assertEqual(result.returncode, 2)
+        self.assertFalse(result.deployed)
+        self.assertIn("CORDIA_SMOKE_USER_ID", result.stderr)
 
     def test_it_refuses_to_deploy_when_no_rollback_image_can_be_read_unless_forced(self):
         result = run(releases="[]")

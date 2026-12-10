@@ -4,7 +4,8 @@ name: Tutor smoke test
 # Each run is one Tutor turn (a Claude Haiku answer) plus small light calls (status, chat title, maybe a memory
 # note): every 10 minutes is ~144 a day. The smoke account must be in the backend's UNLIMITED_USER_IDS.
 # A failed scheduled run is emailed by GitHub to the account that last changed the cron line below; no address
-# is stored in this repo. Secrets (GitHub Actions secrets only; the backend never reads them): CORDIA_SMOKE_EMAIL, CORDIA_SMOKE_PASSWORD.
+# is stored in this repo. Secrets (GitHub Actions secrets only; the backend never reads them): CORDIA_SMOKE_EMAIL, CORDIA_SMOKE_PASSWORD, CORDIA_SMOKE_USER_ID
+# (the script stops unless the signed-in account's id equals CORDIA_SMOKE_USER_ID).
 # Create them BEFORE merging: until they exist every scheduled run fails and emails.
 on:
   workflow_dispatch:
@@ -32,4 +33,5 @@ jobs:
         env:
           CORDIA_SMOKE_EMAIL: ${{ secrets.CORDIA_SMOKE_EMAIL }}
           CORDIA_SMOKE_PASSWORD: ${{ secrets.CORDIA_SMOKE_PASSWORD }}
+          CORDIA_SMOKE_USER_ID: ${{ secrets.CORDIA_SMOKE_USER_ID }}
         run: python scripts/smoke_tutor.py

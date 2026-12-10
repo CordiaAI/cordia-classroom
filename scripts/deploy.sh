@@ -5,7 +5,8 @@
 #   3. waits for every machine to be started and its checks passing
 #   4. runs scripts/smoke_tutor.py (one Haiku call; needs CORDIA_SMOKE_EMAIL and CORDIA_SMOKE_PASSWORD in the environment)
 # On any failure it prints the exact rollback command and exits non-zero. It never rolls back by itself.
-# Before deploying it checks: CORDIA_SMOKE_EMAIL and CORDIA_SMOKE_PASSWORD are set (the smoke test needs them), the
+# Before deploying it checks: CORDIA_SMOKE_EMAIL, CORDIA_SMOKE_PASSWORD and CORDIA_SMOKE_USER_ID are set (the smoke test
+# needs them; it refuses to run as any account but that id), the
 # previous release image can be read (so a rollback command exists), and the Fly app has the secrets
 # UNLIMITED_USER_IDS and CORDIA_SMOKE_USER_ID (names only: values can't be read; the smoke account's id must be in
 # UNLIMITED_USER_IDS or it runs out of its plan's monthly Tutor turns). FORCE=1 skips the last two checks.
@@ -38,8 +39,8 @@ for r in releases:
 
 PREVIOUS="$(previous_image)"
 
-if [ -z "${CORDIA_SMOKE_EMAIL:-}" ] || [ -z "${CORDIA_SMOKE_PASSWORD:-}" ]; then
-  echo "NOT DEPLOYING: set CORDIA_SMOKE_EMAIL and CORDIA_SMOKE_PASSWORD in the environment first (the smoke test needs them)." >&2
+if [ -z "${CORDIA_SMOKE_EMAIL:-}" ] || [ -z "${CORDIA_SMOKE_PASSWORD:-}" ] || [ -z "${CORDIA_SMOKE_USER_ID:-}" ]; then
+  echo "NOT DEPLOYING: set CORDIA_SMOKE_EMAIL, CORDIA_SMOKE_PASSWORD and CORDIA_SMOKE_USER_ID in the environment first (the smoke test needs them)." >&2
   exit 2
 fi
 if [ -z "$PREVIOUS" ] && [ "${FORCE:-}" != "1" ]; then

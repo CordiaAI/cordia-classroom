@@ -64,7 +64,7 @@ class _FakeSupabase(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)) or b"{}")
         if self.path.startswith("/auth/v1/token") and body.get("email") == EMAIL and body.get("password") == PASSWORD:
-            payload, status = {"access_token": FAKE_TOKEN, "token_type": "bearer"}, 200
+            payload, status = {"access_token": FAKE_TOKEN, "token_type": "bearer", "user": {"id": "smoke-user"}}, 200
         else:
             payload, status = {"error": "invalid_grant"}, 400
         data = json.dumps(payload).encode()
@@ -171,6 +171,7 @@ def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0, crisis_delay
             "SUPABASE_ANON_KEY": "local-anon-value",
             "CORDIA_SMOKE_EMAIL": EMAIL,
             "CORDIA_SMOKE_PASSWORD": PASSWORD,
+            "CORDIA_SMOKE_USER_ID": "smoke-user",
         }
     finally:
         for thread in threading.enumerate():  # a crisis write still running must not land in the next stack's database

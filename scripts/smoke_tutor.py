@@ -33,7 +33,13 @@ Steps (each has a hard timeout and prints one PASS/FAIL line with timings and th
   The whole run is held to OVERALL_SECONDS (200 s), well under the workflow's job timeout.
   Step g retries ONCE when its only failure is the speed check (a cold start); any other failure counts at once.
 
+Guard: right after sign-in, before any other step, the signed-in account's id must equal CORDIA_SMOKE_USER_ID
+(unset or empty fails before any network call). On a mismatch it prints "signed-in account is not the configured
+smoke account" (no ids, no emails) and stops: nothing is sent and nothing is deleted. This keeps the run, and its
+cleanup that deletes every chat in the account, away from any real student's account.
+
 Environment (never argv, never printed):
+  CORDIA_SMOKE_USER_ID the test account's Supabase user id (the same value the backend has)
   SMOKE_TIMEOUT_SCALE  optional multiplier for every timeout (tests use a small one; default 1)
   CORDIA_SMOKE_EMAIL, CORDIA_SMOKE_PASSWORD   the test account
   API_URL            default https://autostudy-ai.fly.dev
@@ -42,6 +48,8 @@ Environment (never argv, never printed):
 Exit 0 only when every step passes. Prints no token, no password and at most the first 80 characters of the answer.
 """
 import ast
+import base64
+import json
 import os
 import re
 import sys
@@ -66,6 +74,15 @@ def shipped(name: str) -> str:
         match = re.search(r"export const %s = '([^']+)'" % name, text)
         return match.group(1) if match else ""
     except OSError:
+        return ""
+
+
+def token_subject(token: str) -> str:
+    """The `sub` of a JWT, read without checking the signature (this only compares it with the configured id)."""
+    try:
+        part = token.split(".")[1]
+        return str(json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))).get("sub") or "")
+    except (IndexError, ValueError):
         return ""
 
 
@@ -130,6 +147,9 @@ def main() -> int:
     if not supabase or not anon:
         print("FAIL setup: SUPABASE_URL and SUPABASE_ANON_KEY are not set and web/lib/supabaseUrl.mjs has no default")
         return 2
+    if not os.environ.get("CORDIA_SMOKE_USER_ID", "").strip():
+        print("FAIL guard: signed-in account is not the configured smoke account (CORDIA_SMOKE_USER_ID is not set)")
+        return 2
     print(f"Tutor smoke test against {api} (one Tutor turn plus small light calls)", flush=True)
 
     with httpx.Client() as client:
@@ -145,12 +165,18 @@ def main() -> int:
         # b: sign in.
         response, seconds, error = call(client, "POST", f"{supabase}/auth/v1/token?grant_type=password", 20,
                                         headers={"apikey": anon}, json={"email": email, "password": password})
-        token = ""
+        token, account = "", ""
         if response is not None and response.status_code == 200:
-            token = (response.json() or {}).get("access_token", "")
+            signed_in = response.json() or {}
+            token = signed_in.get("access_token", "")
+            account = str((signed_in.get("user") or {}).get("id") or token_subject(token))
         report("b sign-in", bool(token), error or f"status={response.status_code}", seconds)
         if not token:
             return finish()
+        if not account or account != os.environ["CORDIA_SMOKE_USER_ID"].strip():
+            # Nothing else runs: no message is sent and the cleanup (which deletes chats) must not touch this account.
+            print("FAIL guard: signed-in account is not the configured smoke account")
+            return 1
         auth = {"Authorization": f"Bearer {token}", "Origin": ORIGIN}
         before = chat_ids(client, api, auth)
         try:

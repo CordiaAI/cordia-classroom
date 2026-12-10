@@ -172,6 +172,39 @@ class SmokeTutorTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertNotIn("RETRY", result.stdout)
 
+    def untouched(self):
+        """Nothing was sent or deleted: no session, no crisis event, and the account's chats are as they were."""
+        db = harness.harness_db[0]
+        return (not db.rows("tutor_sessions") and not db.rows("usage_events")
+                and sorted(r["title"] for r in self.live_chats()) == ["Earlier chat 0"])
+
+    def test_a_different_signed_in_account_stops_the_run_before_anything_is_sent_or_deleted(self):
+        with harness.local_stack(seed_chats=1) as env:
+            result = run_smoke(env, CORDIA_SMOKE_USER_ID="someone-else")
+            clean = self.untouched()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("FAIL guard: signed-in account is not the configured smoke account", result.stdout)
+        for text in ("someone-else", "smoke-user", harness.EMAIL, "PASS c", "cleanup"):
+            self.assertNotIn(text, result.stdout)
+        self.assertTrue(clean)
+
+    def test_an_unset_or_empty_smoke_user_id_stops_the_run_before_any_call(self):
+        for value in (None, "", "  "):
+            with harness.local_stack(seed_chats=1) as env:
+                env = {k: v for k, v in env.items() if k != "CORDIA_SMOKE_USER_ID"}
+                result = run_smoke(env, **({} if value is None else {"CORDIA_SMOKE_USER_ID": value}))
+                clean = self.untouched()
+            self.assertEqual(result.returncode, 2, result.stdout)
+            self.assertIn("FAIL guard: signed-in account is not the configured smoke account", result.stdout)
+            self.assertNotIn("PASS", result.stdout)  # not even the preflight was sent
+            self.assertTrue(clean)
+
+    def test_the_matching_account_runs_normally(self):
+        with harness.local_stack() as env:
+            result = run_smoke(env)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("guard", result.stdout)
+
     def test_missing_credentials_is_a_setup_error_not_a_pass(self):
         result = run_smoke({"CORDIA_SMOKE_EMAIL": "", "CORDIA_SMOKE_PASSWORD": ""})
         self.assertEqual(result.returncode, 2)

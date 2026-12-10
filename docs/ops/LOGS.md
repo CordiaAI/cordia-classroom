@@ -72,8 +72,12 @@ send nothing to a model. At Haiku prices that is cents a day. The run is held to
 6-minute job timeout, and runs never overlap (`concurrency`).
 
 **Where each secret goes**
-- GitHub Actions secrets only: `CORDIA_SMOKE_EMAIL` and `CORDIA_SMOKE_PASSWORD`. The backend never reads them; do not
-  put them on Fly.
+- GitHub Actions secrets: `CORDIA_SMOKE_EMAIL`, `CORDIA_SMOKE_PASSWORD` and `CORDIA_SMOKE_USER_ID` (the same user id
+  the backend has). The backend never reads the email or password; do not put them on Fly. The smoke script checks,
+  right after sign-in and before anything else, that the signed-in account's id equals `CORDIA_SMOKE_USER_ID`; on a
+  mismatch, or when it is unset, it prints `FAIL guard: signed-in account is not the configured smoke account` and
+  stops with nothing sent and nothing deleted (its cleanup deletes every chat in the account, so it must never run as a
+  real student). `scripts/deploy.sh` also needs all three in its environment.
 - Fly secrets (the backend reads these two): `CORDIA_SMOKE_USER_ID` (the test account's Supabase user id) and
   `UNLIMITED_USER_IDS` (comma-separated; add the same id to it).
 
@@ -83,7 +87,7 @@ day or days, and the test then fails with `FAIL e: 402 limit_reached (smoke acco
 outage)`. That line means the setup is wrong, not that the service is down. `scripts/deploy.sh` refuses to deploy
 unless both Fly secret names exist (it cannot read their values; `FORCE=1` skips that check).
 
-**Order.** (1) Create the test account. (2) Set the two Fly secrets and redeploy. (3) Create the two GitHub secrets.
+**Order.** (1) Create the test account. (2) Set the two Fly secrets and redeploy. (3) Create the three GitHub secrets.
 (4) Only then merge the workflow (PR #320): until the GitHub secrets exist, every scheduled run fails and emails.
 A failed scheduled run is emailed by GitHub to the account that last edited the cron line; no address is in the repo.
 
