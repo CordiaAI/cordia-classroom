@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CRISIS_TEXT, FULL_CHAT_MESSAGE, TURNS_PREFIX, addTurn, clearTurns, crisisReply, isUnsavedCrisisReply, loadTurns, screenFullChat, withTurns } from '../lib/tutorCrisis.mjs';
+import { CRISIS_TEXT, FULL_CHAT_MESSAGE, TURNS_PREFIX, addTurn, clearTurns, continuesInNewChat, crisisReply, isUnsavedCrisisReply, loadTurns, screenFullChat, screenTyped, withTurns } from '../lib/tutorCrisis.mjs';
 
 // Hotfix C2 (Jude 2026-12-09), items b and c on the web: a full chat still screens the message; the supportive reply the
 // server returns unsaved is a normal Tutor message kept in the chat.
@@ -168,11 +168,91 @@ test('each grading page shows the reply as a message through the shared componen
 
 test('fix round 1 wiring: full chat blocks non-questions, answer fields are capped, no AI line over a crisis card, one screen at a time', () => {
   const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
-  assert.match(read('../components/Composer.js'), /remaining <= 0 && action\.kind !== 'ask'\) return;/);
+  // A full chat takes only a typed question, except after a crisis reply there: the next message then starts a new chat.
+  assert.match(read('../components/Composer.js'), /remaining <= 0 && !continuesInNewChat && action\.kind !== 'ask'\) return;/);
   const practice = read('../components/PracticeWorkspace.js');
   assert.match(practice, /id="practice-answer-input"\n\s+maxLength=\{4000\}/);
   assert.match(practice, /aria-label="Typed work"\n\s+maxLength=\{6000\}/);
   assert.match(read('../components/SubmitFlow.js'), /result\.unchecked\.length > 0 && !support/);
   assert.match(read('../components/TimedTest.js'), /score\.unchecked\.length > 0 && !support/);
   assert.match(read('../lib/useTutorChat.js'), /if \(sendingRef\.current\) return \{ ok: false, status: 0, message: '' \};\n\s+sendingRef\.current = true;\n\s+let reply = '';/);
+});
+
+// Gatekeeper round on #312: typed cards marked on the device, the Practice card after a wrong answer, and a full chat
+// after the crisis reply.
+test('a typed answer is screened by the same endpoint, quietly, and an unreachable screen never blocks marking', async () => {
+  const calls = [];
+  const reply = await screenTyped(async (path, options) => { calls.push({ path, options }); return { crisis: true, reply: CRISIS_TEXT }; }, 'i want to kill myself');
+  assert.equal(reply, CRISIS_TEXT);
+  assert.equal(calls[0].path, '/tutor/crisis-screen');
+  assert.equal(calls[0].options.quiet, true);
+  assert.equal(calls[0].options.quietLimit, true, 'a rate limit never opens a dialog over a card');
+  assert.equal(await screenTyped(async () => ({ crisis: false }), 'Right 1'), '');
+  assert.equal(await screenTyped(async () => ({ detail: 'Too many requests', httpStatus: 429 }), 'Right 1'), '');
+  assert.equal(await screenTyped(async () => { throw new Error('offline'); }, 'Right 1'), '');
+});
+
+test('a full chat carries on in a new chat only after a crisis reply written after its last saved message', () => {
+  const reply = { question: "i'm suicidal", answer: CRISIS_TEXT };
+  assert.equal(continuesInNewChat(0, [{ ...reply, at: 60 }], 60), true);
+  assert.equal(continuesInNewChat(-1, [{ ...reply, at: 60 }], 60), true);
+  assert.equal(continuesInNewChat(0, [], 60), false, 'a full chat with no crisis reply still says it is full');
+  assert.equal(continuesInNewChat(0, [{ ...reply, at: 12 }], 60), false, 'an older reply, before the chat filled, does not count');
+  assert.equal(continuesInNewChat(5, [{ ...reply, at: 50 }], 50), false, 'a chat with room carries on as it is');
+  assert.equal(continuesInNewChat(0, null, 60), false);
+});
+
+test('the Tutor hook sends the next message to a new chat after a crisis reply in a full chat (wiring)', () => {
+  const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
+  const hook = read('../lib/useTutorChat.js');
+  assert.match(hook, /const carryOn = continuesInNewChat\(remaining, crisisTurns, counted\.length\);/);
+  assert.match(hook, /if \(remaining <= 0 && !carryOn\) \{/);
+  assert.match(hook, /const starter = carryOn \? startNewChat \|\| startOwnChat : startWith;/);
+  assert.match(hook, /continuesInNewChat: carryOn/);
+  for (const file of ['../pages/home.js', '../components/ClassProject.js']) assert.match(read(file), /startNewChat: startNew,/, `${file} starts its own kind of new chat`);
+  const composer = read('../components/Composer.js');
+  assert.match(composer, /remaining <= 0 && continuesInNewChat \? 'Your next message starts a new chat\.'/);
+  assert.match(read('../components/AIChatWidget.js'), /\(remaining > 0 \|\| continuesInNewChat\)/);
+});
+
+test('Learn fill-in and fill-the-blank screen before marking, and a crisis is never marked, recorded or sent as a miss (wiring)', () => {
+  const retain = readFileSync(new URL('../components/RetainCards.js', import.meta.url), 'utf8');
+  const hook = retain.slice(retain.indexOf('function useTypedAnswer('), retain.indexOf('function TypedDecision('));
+  assert.match(hook, /screenTyped\(apiFetch, value\.trim\(\)\)/);
+  // Both cards: the screen comes before "How sure?" and before the verdict.
+  const checks = retain.match(/async function check\(event\) \{[\s\S]*?\n  \}/g) || [];
+  const typedChecks = checks.filter(body => body.includes('typed.'));
+  assert.equal(typedChecks.length, 2, 'FillCard and ClozeCard');
+  for (const body of typedChecks) assert.ok(body.indexOf('typed.screen()') < body.indexOf('typed.reveal()') && body.indexOf('typed.screen()') < body.indexOf('setAsking(true)'));
+  assert.equal((retain.match(/<CrisisReply text=\{typed\.support\} \/>/g) || []).length, 2);
+  // "Ask why" with a crisis: the reply stands alone, outside the error-tinted miss panel, and the card hides its verdict.
+  const miss = retain.slice(retain.indexOf('export function MissFeedback('), retain.indexOf('export function McCard('));
+  assert.match(miss, /if \(support\) return <CrisisReply text=\{support\} \/>;\n\s+return \(\n\s+<div className="retain-why"/);
+  assert.equal((retain.match(/verdictClass\(typed\.crisis \? null : typed\.verdict\)/g) || []).length, 3);
+});
+
+test('Practice hides an earlier grade while the reply shows, and a report never carries a crisis message (wiring)', () => {
+  const practice = readFileSync(new URL('../components/PracticeWorkspace.js', import.meta.url), 'utf8');
+  assert.match(practice, /\{evaluations\[problemIndex\] && !support\[problemIndex\] && \(/);
+  assert.match(practice, /\{revealed\[problemIndex\] && !support\[problemIndex\] && \(/);
+  const report = practice.slice(practice.indexOf('async function reportGrade()'), practice.indexOf("apiFetch('/feedback'"));
+  assert.match(report, /support\[problemIndex\]\) return;/);
+  assert.match(report, /gradedAnswers\.current\[index\]/);
+  assert.match(report, /screenTyped\(apiFetch, studentAnswer\)/);
+  assert.match(report, /Student answer: \$\{studentAnswer\}/);
+  assert.doesNotMatch(report, /Student answer: \$\{answers\[/);
+});
+
+test('the reply on a card is a Tutor message: the glass mark, 17/1.55 at 500, on glass-inner, tokens only', () => {
+  const component = readFileSync(new URL('../components/CrisisReply.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(component, /style=\{/, 'no inline styles');
+  assert.match(component, /className="cordia-tutor-avatar"/);
+  const css = readFileSync(new URL('../styles/system.css', import.meta.url), 'utf8');
+  const rules = css.split('\n').filter(line => line.startsWith('.crisis-reply') || line.includes('.crisis-reply {'));
+  const block = rules.join('\n');
+  assert.match(block, /background: var\(--glass-inner\)/);
+  assert.match(block, /font: 500 1\.0625rem\/1\.55 var\(--font-sans\)/);
+  assert.match(block, /margin: var\(--space-3\) 0;/, '12px above and below');
+  assert.doesNotMatch(block, /#[0-9a-f]{3,8}\b|rgba?\(/i);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{ \.crisis-reply \{ animation: none; \} \}/);
 });
