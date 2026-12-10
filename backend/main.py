@@ -24,7 +24,7 @@ from routers import (
 )
 from routers import canvas, classes, admin, public_forms, connectors, drive, plans, workspace, apps, mcp, jobs
 from routers import notifications, profiles, social, guide_sharing, study, classrooms, discover, reports
-from services import log_scrub
+from services import log_scrub, request_watch
 
 # Load environment variables
 load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), '.env'))
@@ -51,6 +51,7 @@ def _start_sync_worker() -> None:
     from services import generation_jobs, sync_worker
     sync_worker.start()
     generation_jobs.start()
+    request_watch.start()
 
 
 # Attach rate limiter
@@ -138,7 +139,8 @@ async def limit_body_size(request: Request, call_next):
 # Shared response metadata and security headers
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
-    request_id = uuid4().hex[:12]
+    # services.request_watch (outermost) already made the id and logged the start; a bare app (tests) makes its own.
+    request_id = getattr(request.state, "request_id", None) or uuid4().hex[:12]
     request.state.request_id = request_id
     try:
         response = await call_next(request)
@@ -185,6 +187,9 @@ app.add_middleware(
     expose_headers=["X-Request-ID"],
     max_age=600,
 )
+
+# Outermost of all: sees every request, including one that never finishes (O1, services/request_watch.py).
+app.add_middleware(request_watch.RequestWatchMiddleware)
 
 
 # Include Supabase-backed routers
