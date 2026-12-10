@@ -1,0 +1,222 @@
+"""O1: scripts/smoke_tutor.py against a local `main:app` (uvicorn, free port) with the database in memory, sign-in
+faked and the model mocked (tests/smoke_local_harness.py). No network, no paid model."""
+import os
+import subprocess
+import sys
+import unittest
+from unittest.mock import patch
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
+
+import smoke_local_harness as harness
+
+SCRIPT = str(ROOT / "scripts" / "smoke_tutor.py")
+
+
+def run_smoke(env, **extra):
+    clean = {k: v for k, v in os.environ.items() if not k.startswith(("CORDIA_SMOKE", "SUPABASE", "API_URL"))}
+    return subprocess.run([sys.executable, SCRIPT], env={**clean, **env, **extra}, capture_output=True, text=True, timeout=120)
+
+
+class SmokeTutorTests(unittest.TestCase):
+    def test_a_healthy_stack_passes_every_step_and_prints_no_secret(self):
+        with harness.local_stack() as env:
+            result = run_smoke(env)
+        out = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, out)
+        for step in ("a preflight /chat", "a preflight /tutor/status", "b sign-in", "c GET /tutor/session",
+                     "d POST /tutor/status", "e POST /chat answer", "e session version advanced", "f cors on /chat"):
+            self.assertIn("PASS " + step, out)
+        self.assertIn("PASS g crisis reply", out)
+        self.assertIn("PASS h oversized message", out)
+        self.assertLess(out.index("g crisis reply"), out.index("h oversized message"))
+        self.assertLess(out.index("h oversized message"), out.index("e POST /chat answer"))
+        self.assertEqual(harness.CALLS["model"], 1, "exactly one model call per run: the crisis and long steps make none")
+        self.assertIn("SMOKE TEST PASSED", out)
+        self.assertRegex(out, r"request_id=[0-9a-f]{12}")
+        for secret in (harness.PASSWORD, harness.FAKE_TOKEN, env["SUPABASE_ANON_KEY"]):
+            self.assertNotIn(secret, out)
+
+    def test_a_wrong_password_fails_at_sign_in(self):
+        with harness.local_stack() as env:
+            result = run_smoke(env, CORDIA_SMOKE_PASSWORD="wrong")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("FAIL b sign-in", result.stdout)
+        self.assertNotIn("wrong", result.stdout)
+
+    def test_a_hung_chat_fails_on_its_timeout_instead_of_hanging(self):
+        with harness.local_stack(chat_delay=6) as env:
+            result = run_smoke(env, SMOKE_TIMEOUT_SCALE="0.03")  # /chat 60 s -> 1.8 s
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("FAIL e POST /chat answer", result.stdout)
+        self.assertIn("no answer within", result.stdout)
+
+    def test_a_crisis_message_that_reaches_the_model_fails_step_g(self):
+        with harness.local_stack(crisis_screen_off=True) as env:
+            result = run_smoke(env)
+            calls = harness.CALLS["model"]
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("FAIL g crisis reply", result.stdout)
+        self.assertIn("exact_text=False", result.stdout)
+        self.assertGreaterEqual(calls, 2)  # the crisis message was sent to the model as well as the normal turn
+
+    def test_a_slow_crisis_reply_fails_step_g_on_speed(self):
+        with harness.local_stack(crisis_delay=2.5) as env:
+            result = run_smoke(env, SMOKE_TIMEOUT_SCALE="0.2")  # the speed bound 8 s -> 1.6 s
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("FAIL g crisis reply", result.stdout)
+        self.assertIn("fast=False", result.stdout)
+
+    @staticmethod
+    def live_chats():
+        return [r for r in harness.harness_db[0].rows("tutor_chats") if not r.get("deleted_at")]
+
+    def test_a_passing_run_deletes_its_own_chat_and_leaves_the_account_as_it_found_it(self):
+        with harness.local_stack() as env:
+            result = run_smoke(env)
+            left = self.live_chats()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("PASS i cleanup chats", result.stdout)
+        self.assertIn("created=1 stale=0 deleted=1", result.stdout)
+        self.assertNotIn("WARN", result.stdout)
+        self.assertEqual(left, [])
+
+    def test_stale_chats_from_an_earlier_failed_cleanup_are_removed_with_a_warning(self):
+        with harness.local_stack(seed_chats=2) as env:
+            result = run_smoke(env)
+            left = self.live_chats()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("WARN i cleanup chats: 2 stale chat(s)", result.stdout)
+        self.assertIn("created=1 stale=2 deleted=3", result.stdout)
+        self.assertEqual(left, [])
+
+    def test_a_failing_run_still_deletes_its_chats(self):
+        with harness.local_stack(seed_chats=1, crisis_screen_off=True) as env:
+            result = run_smoke(env)
+            left = self.live_chats()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("FAIL g crisis reply", result.stdout)
+        self.assertIn("PASS i cleanup chats", result.stdout)
+        self.assertEqual(left, [])  # its own chat and the one that was already there
+
+    def crisis_features(self):
+        return [r["feature"] for r in harness.harness_db[0].rows("usage_events") if "crisis" in r["feature"]]
+
+    def test_the_smoke_users_crisis_events_are_written_under_their_own_name_and_the_reply_is_unchanged(self):
+        with patch.dict(os.environ, {"CORDIA_SMOKE_USER_ID": "smoke-user"}), harness.local_stack() as env:
+            result = run_smoke(env)
+            features = self.crisis_features()
+        self.assertEqual(result.returncode, 0, result.stdout)  # step g still sees exactly CRISIS_TEXT
+        self.assertEqual(features, ["tutor_crisis_reply_smoke"])
+
+    def test_an_empty_or_blank_env_var_excludes_nobody(self):
+        from services import tutor_crisis
+        for value in ("", "   ", "\t"):
+            with patch.dict(os.environ, {"CORDIA_SMOKE_USER_ID": value}), \
+                    patch("services.llm_calls._insert_usage") as insert:
+                tutor_crisis.log_crisis_reply("")
+                tutor_crisis.log_crisis_reply("someone")
+            self.assertEqual([c.args[0]["feature"] for c in insert.call_args_list], ["tutor_crisis_reply"] * 2)
+
+    def test_a_402_on_the_tutor_turn_is_its_own_line_not_an_outage(self):
+        with harness.local_stack(limit_reached=True) as env:
+            result = run_smoke(env)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("FAIL e: 402 limit_reached (smoke account out of Tutor turns, not an outage)", result.stdout)
+
+    def test_the_whole_run_is_held_to_its_overall_deadline(self):
+        with harness.local_stack(chat_delay=4) as env:
+            # 200 s * 0.01 = 2 s for every step together: the slow chat and what follows must fail quickly
+            result = run_smoke(env, SMOKE_TIMEOUT_SCALE="0.01")
+        self.assertEqual(result.returncode, 1)
+        self.assertRegex(result.stdout, r"FAIL .*(overall smoke deadline|no answer within)")
+
+    def test_without_the_env_var_nobody_is_excluded(self):
+        with patch.dict(os.environ, {}, clear=False), harness.local_stack() as env:
+            os.environ.pop("CORDIA_SMOKE_USER_ID", None)
+            result = run_smoke(env)
+            features = self.crisis_features()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(features, ["tutor_crisis_reply"])
+
+    def test_another_user_is_not_excluded_when_the_env_var_names_someone_else(self):
+        from services import tutor_crisis
+        with patch.dict(os.environ, {"CORDIA_SMOKE_USER_ID": "someone-else"}), \
+                patch("services.llm_calls._insert_usage") as insert:
+            tutor_crisis.log_crisis_reply("smoke-user")
+            tutor_crisis.log_crisis_reply("someone-else")
+        self.assertEqual([c.args[0]["feature"] for c in insert.call_args_list],
+                         ["tutor_crisis_reply", "tutor_crisis_reply_smoke"])
+
+    def test_a_crisis_step_that_is_only_slow_is_retried_once_and_passes(self):
+        with harness.local_stack(crisis_delay=2.5, crisis_slow_once=True) as env:
+            result = run_smoke(env, SMOKE_TIMEOUT_SCALE="0.2")  # speed bound 1.6 s
+        events = self.crisis_features()  # read after the stack's stop has let the slow first event land
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("RETRY g crisis reply", result.stdout)
+        self.assertIn("PASS g crisis reply", result.stdout)
+        self.assertEqual(len(events), 2)
+
+    def test_a_crisis_step_that_is_slow_twice_fails_after_one_retry(self):
+        with harness.local_stack(crisis_delay=2.5) as env:
+            result = run_smoke(env, SMOKE_TIMEOUT_SCALE="0.2")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout.count("RETRY g crisis reply"), 1)
+        self.assertIn("FAIL g crisis reply", result.stdout)
+
+    def test_a_crisis_step_that_fails_for_any_other_reason_is_not_retried(self):
+        with harness.local_stack(crisis_screen_off=True) as env:
+            result = run_smoke(env)
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn("RETRY", result.stdout)
+
+    def untouched(self):
+        """Nothing was sent or deleted: no session, no crisis event, and the account's chats are as they were."""
+        db = harness.harness_db[0]
+        return (not db.rows("tutor_sessions") and not db.rows("usage_events")
+                and sorted(r["title"] for r in self.live_chats()) == ["Earlier chat 0"])
+
+    def test_a_different_signed_in_account_stops_the_run_before_anything_is_sent_or_deleted(self):
+        with harness.local_stack(seed_chats=1) as env:
+            result = run_smoke(env, CORDIA_SMOKE_USER_ID="someone-else")
+            clean = self.untouched()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("FAIL guard: signed-in account is not the configured smoke account", result.stdout)
+        for text in ("someone-else", "smoke-user", harness.EMAIL, "PASS c", "cleanup"):
+            self.assertNotIn(text, result.stdout)
+        self.assertTrue(clean)
+
+    def test_an_unset_or_empty_smoke_user_id_stops_the_run_before_any_call(self):
+        for value in (None, "", "  "):
+            with harness.local_stack(seed_chats=1) as env:
+                env = {k: v for k, v in env.items() if k != "CORDIA_SMOKE_USER_ID"}
+                result = run_smoke(env, **({} if value is None else {"CORDIA_SMOKE_USER_ID": value}))
+                clean = self.untouched()
+            self.assertEqual(result.returncode, 2, result.stdout)
+            self.assertIn("FAIL guard: signed-in account is not the configured smoke account", result.stdout)
+            self.assertNotIn("PASS", result.stdout)  # not even the preflight was sent
+            self.assertTrue(clean)
+
+    def test_the_matching_account_runs_normally(self):
+        with harness.local_stack() as env:
+            result = run_smoke(env)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("guard", result.stdout)
+
+    def test_missing_credentials_is_a_setup_error_not_a_pass(self):
+        result = run_smoke({"CORDIA_SMOKE_EMAIL": "", "CORDIA_SMOKE_PASSWORD": ""})
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("CORDIA_SMOKE_EMAIL", result.stdout)
+
+    def test_a_refused_preflight_fails_step_a(self):
+        with harness.local_stack() as env:
+            # 127.0.0.1:1 refuses connections: the preflight can't be answered, the run must not pass.
+            result = run_smoke(env, API_URL="http://127.0.0.1:1")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("FAIL a preflight /chat", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
