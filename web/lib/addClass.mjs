@@ -27,12 +27,12 @@ export function exactSchool(items, text) {
   return wanted ? (items || []).find(item => norm(item?.name) === wanted) || null : null;
 }
 
-// The School the form shows. The student's typing always wins; else the profile (the source of truth,
-// so a school changed on another device replaces an old copy); else this account's cached copy.
-export function prefillSchool({ current = '', touched = false, profile = '', cached = '' } = {}) {
-  if (touched) return current;
-  return String(profile || '').trim() || String(cached || '').trim() || current;
+// The list under the School field: existing schools that match the search, then, only when what was
+// typed is not exactly one of them, an explicit "Add new school: <name>" the student must choose.
+// Nothing here ever creates a school; a hand-typed one is sent only after that choice.
+export function schoolOptions(items, text) {
+  const typed = String(text || '').trim().replace(/\s+/g, ' ');
+  const existing = items || [];
+  const addNew = typed.length >= 2 && !exactSchool(existing, typed) ? { label: 'Add new school: ' + typed, name: typed } : null;
+  return { existing, addNew };
 }
-
-// The cached copy is kept per account (lib/userStore.js: the key carries the user id).
-export const SCHOOL_CACHE_KEY = 'cordiaSchool';

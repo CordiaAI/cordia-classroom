@@ -2,9 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { apiFetch, apiErrorMessage } from '../lib/api';
 import { invalidateFolders } from '../lib/folders';
-import { SCHOOL_CACHE_KEY, addClassState, exactSchool, prefillSchool } from '../lib/addClass.mjs';
-import { readUserValue, writeUserValue } from '../lib/userStore';
-import { loadMyProfile } from '../lib/profiles';
+import { addClassState, schoolOptions } from '../lib/addClass.mjs';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 
@@ -26,8 +24,9 @@ function useSuggest(path, query, enabled) {
 // class are the same thing. With `folderId`, an existing Library class gains its code.
 export default function AddClass({ onAdded, onCancel, folderId = '', withName = false }) {
   const [name, setName] = useState('');
-  const [schoolText, setSchoolText] = useState(() => readUserValue(SCHOOL_CACHE_KEY, '') || '');
-  const [school, setSchool] = useState(null);
+  const [schoolText, setSchoolText] = useState('');
+  const [school, setSchool] = useState(null); // an existing school (picked, or resolved for this student)
+  const [newSchool, setNewSchool] = useState(''); // a hand-typed school the student chose to add
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -37,32 +36,29 @@ export default function AddClass({ onAdded, onCancel, folderId = '', withName = 
   const [listFor, setListFor] = useState(null);
   const fieldFocus = key => ({ onFocus: () => setListFor(key), onBlur: event => { if (!event.currentTarget.contains(event.relatedTarget)) setListFor(null); } });
   const keepFocus = { onMouseDown: event => event.preventDefault() };
-  const schools = useSuggest(q => '/classes/schools?q=' + encodeURIComponent(q), schoolText, !school && schoolText.trim().length >= 2);
+  const schools = useSuggest(q => '/classes/schools?q=' + encodeURIComponent(q), schoolText, !school && !newSchool && schoolText.trim().length >= 2);
   const catalog = useSuggest(q => `/classes/catalog?school_id=${school?.id}&q=${encodeURIComponent(q)}`, code, Boolean(school?.id) && code.trim().length >= 1);
 
-  // The school comes from the student's profile (the source of truth), shown at once from this
-  // account's cached copy (kept per account). A fresh profile replaces the copy; typing always wins.
+  // The server finds the student's existing school (email domain, then their profile school's name or
+  // aliases; GET /schools/resolve-mine) and never creates one. No match: the student searches the list.
+  // Typing or picking always wins over a late answer.
   useEffect(() => {
     let alive = true;
-    loadMyProfile().then(profile => {
-      if (!alive || !profile?.school) return;
-      writeUserValue(SCHOOL_CACHE_KEY, profile.school);
-      setSchoolText(current => prefillSchool({ current, touched: schoolTouched.current, profile: profile.school }));
+    apiFetch('/schools/resolve-mine').then(data => {
+      if (!alive || schoolTouched.current || !data?.school?.school_id) return;
+      setSchool({ id: data.school.school_id, name: data.school.name });
     }).catch(() => {});
     return () => { alive = false; };
   }, []);
-  // A prefilled name that matches a known school exactly picks it (so classmates' sets join); any
-  // other text is sent as the school's name and the server finds or creates that school.
-  useEffect(() => {
-    const match = !school && !schoolTouched.current ? exactSchool(schools, schoolText) : null;
-    if (match) setSchool(match);
-  }, [schools]);
+  const options = schoolOptions(schools, schoolText);
+  const chooseSchool = item => { schoolTouched.current = true; setNewSchool(''); setSchool(item); codeRef.current?.focus(); };
+  const chooseNew = name => { schoolTouched.current = true; setSchool(null); setNewSchool(name); setSchoolText(name); codeRef.current?.focus(); };
 
   async function submit(event, picked) {
     event?.preventDefault();
     const value = picked?.code || code;
     if (busy || !(value.trim() || (withName && name.trim()))) return;
-    if (value.trim() && !addClassState({ code: value, hasSchool: Boolean(school || schoolText.trim()) }).canSubmit) return;
+    if (value.trim() && !addClassState({ code: value, hasSchool: Boolean(school || newSchool) }).canSubmit) return;
     setBusy(true);
     setError('');
     if (!value.trim()) {
@@ -73,7 +69,7 @@ export default function AddClass({ onAdded, onCancel, folderId = '', withName = 
       else setError(apiErrorMessage(data?.detail, 'Class not created.'));
       return;
     }
-    const where = school?.id ? { school_id: school.id } : { school_name: schoolText.trim() };
+    const where = school?.id ? { school_id: school.id } : { school_name: newSchool };
     const data = await apiFetch('/classes', {
       method: 'POST',
       body: JSON.stringify({ ...where, code: value, name: name.trim(), ...(folderId ? { folder_id: folderId } : {}) }),
@@ -81,12 +77,11 @@ export default function AddClass({ onAdded, onCancel, folderId = '', withName = 
     setBusy(false);
     if (data?.class) {
       invalidateFolders();
-      if (schoolText.trim()) writeUserValue(SCHOOL_CACHE_KEY, school?.name || schoolText.trim());
       onAdded({ class: data.class, folder: data.folder || null });
     } else setError(apiErrorMessage(data?.detail, 'Use a course code like MGT 300'));
   }
 
-  const form = addClassState({ code, name, withName, busy, hasSchool: Boolean(school || schoolText.trim()) });
+  const form = addClassState({ code, name, withName, busy, hasSchool: Boolean(school || newSchool) });
 
   return (
     <>
@@ -99,10 +94,11 @@ export default function AddClass({ onAdded, onCancel, folderId = '', withName = 
       )}
       <label className="c-field cls-field" {...fieldFocus('school')}>
         <span>School</span>
-        <input className="c-input" value={school ? school.name : schoolText} onChange={event => { schoolTouched.current = true; setSchool(null); setSchoolText(event.target.value); }} autoComplete="off" autoFocus={!withName} />
-        {listFor === 'school' && schools.length > 0 && (
+        <input className="c-input" value={school ? school.name : schoolText} onChange={event => { schoolTouched.current = true; setSchool(null); setNewSchool(''); setSchoolText(event.target.value); }} autoComplete="off" autoFocus={!withName} />
+        {listFor === 'school' && !school && !newSchool && (options.existing.length > 0 || options.addNew) && (
           <ul className="c-menu cls-suggest" role="listbox" aria-label="Schools" {...keepFocus}>
-            {schools.map(item => <li key={item.id}><button type="button" role="option" aria-selected="false" onClick={() => { setSchool(item); codeRef.current?.focus(); }}>{item.name}</button></li>)}
+            {options.existing.map(item => <li key={item.id}><button type="button" role="option" aria-selected="false" onClick={() => chooseSchool(item)}>{item.name}</button></li>)}
+            {options.addNew && <li><button type="button" role="option" aria-selected="false" className="cls-new-school" onClick={() => chooseNew(options.addNew.name)}>{options.addNew.label}</button></li>}
           </ul>
         )}
       </label>
@@ -119,6 +115,7 @@ export default function AddClass({ onAdded, onCancel, folderId = '', withName = 
         <button type="submit" className="c-btn c-btn--primary" disabled={!form.canSubmit} aria-describedby={form.hint && !error ? 'cls-add-hint' : undefined}>Add</button>
         <button type="button" className="c-icon-btn" onClick={onCancel} aria-label="Cancel"><X {...ICON} /></button>
       </div>
+      {newSchool && !error && <p className="cls-hint c-meta" role="status">New school: {newSchool} will be added.</p>}
       {form.hint && !error && <p className="cls-hint c-meta" id="cls-add-hint" role="status">{form.hint}</p>}
       {error && <p className="cls-error" role="alert">{error}</p>}
     </form>
