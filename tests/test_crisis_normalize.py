@@ -296,8 +296,8 @@ class FixRound1(unittest.TestCase):
 
 class TheWorstCaseIsFast(unittest.TestCase):
     """Jude's round (the web runs one uvicorn worker, so a slow message blocks every student): a crafted 5,000-character
-    message is checked in under 50 ms. The screen reads at most the first SCREEN_WINDOW (4,000) and the last SCREEN_TAIL
-    (1,000) characters, so 5,000 is the most it ever reads whole. The text is folded once, no character grows more than 4
+    message is checked in under 50 ms (the screen now reads up to 20,000 whole, L1: services/tutor_limits.MAX_MESSAGE_CHARS, and
+    tests/test_tutor_limits.py times that). The text is folded once, no character grows more than 4
     times (U+FDFA, which NFKC turns into 18, is kept as it is), the quotes are looked up by position, and no step
     backtracks. The bound is the best of 5 runs, so a loaded machine does not fail it by chance."""
     LENGTH = 5_000
@@ -315,18 +315,21 @@ class TheWorstCaseIsFast(unittest.TestCase):
         length = length or self.LENGTH
         return (unit * length)[:length]
 
-    def test_the_screen_windows_are_4000_and_1000(self):
-        self.assertEqual((tutor_crisis.SCREEN_WINDOW, tutor_crisis.SCREEN_TAIL), (4_000, 1_000))
+    def test_the_screen_windows_are_the_limit(self):
+        # L1: a message is read whole up to the limit (services/tutor_limits.MAX_MESSAGE_CHARS); an oversized one at its first
+        # and last 20,000 characters, so up to twice the limit is still read whole.
+        self.assertEqual((tutor_crisis.SCREEN_WINDOW, tutor_crisis.SCREEN_TAIL), (20_000, 20_000))
         seen = []
         with patch("services.tutor_crisis.is_crisis", side_effect=lambda text: seen.append(text) or False):
-            text = "a" * 4_000 + "b" * 20_000 + "c" * 1_000
+            text = "a" * 20_000 + "b" * 20_000 + "c" * 20_000
             tutor_crisis.screens_long(text)
-        self.assertEqual(seen, ["a" * 4_000, "c" * 1_000])
+        self.assertEqual(seen, ["a" * 20_000, "c" * 20_000])
         # A message that fits in the two windows is read whole; a crisis phrase at the start or at the end of a long one is found.
-        self.assertTrue(tutor_crisis.screens_long("im suicidal. " + "Nothing is working. " * 400))
-        self.assertTrue(tutor_crisis.screens_long("Nothing is working. " * 400 + " im suicidal"))
-        self.assertTrue(tutor_crisis.screens_long("x" * 4_500 + " im suicidal"))
-        self.assertFalse(tutor_crisis.screens_long("Nothing is working. " * 400))
+        self.assertTrue(tutor_crisis.screens_long("im suicidal. " + "Nothing is working. " * 2_000))
+        self.assertTrue(tutor_crisis.screens_long("Nothing is working. " * 2_000 + " im suicidal"))
+        self.assertTrue(tutor_crisis.screens_long("x" * 24_500 + " im suicidal"))
+        self.assertTrue(tutor_crisis.screens_long("x" * 20_500 + " im suicidal " + "x" * 18_000))   # in the middle of 40,000
+        self.assertFalse(tutor_crisis.screens_long("Nothing is working. " * 2_000))
 
     def test_a_crafted_5000_character_message_is_checked_in_under_50_ms(self):
         e = self.EXPANDING
@@ -352,12 +355,14 @@ class TheWorstCaseIsFast(unittest.TestCase):
                 self.assertLess(self.timed(text), 0.05, name)
                 self.assertLess(self.timed(text, tutor_crisis.screens), 0.05, name)
 
-    def test_an_over_long_crafted_message_is_checked_in_under_50_ms_too(self):
+    def test_an_over_long_crafted_message_is_checked_in_a_fifth_of_a_second_too(self):
+        # An oversized message is read at 20,000 characters at each end (40,000), whatever its length: a generous bound, since
+        # the slowest crafted text takes about 40 ms here and a loaded machine several times that.
         e = self.EXPANDING
         window = e * 2000 + '"kms" ' * 500
-        for text in (window[:4000] + "z" * 10_000 + window[:1000], (e + '"kms" ') * 20_000, ('"kms" he ' * 20_000)):
+        for text in (window[:4000] + "z" * 50_000 + window[:1000], (e + '"kms" ') * 20_000, ('"kms" he ' * 20_000)):
             with self.subTest(length=len(text)):
-                self.assertLess(self.timed(text, tutor_crisis.screens_long), 0.05)
+                self.assertLess(self.timed(text, tutor_crisis.screens_long), 0.2)
 
     def test_no_character_makes_the_text_more_than_four_times_longer(self):
         for text in (self.EXPANDING * 1000, "\ufdfa\ufdfb\ufdfa" * 500, "\u2474\u33c8" * 500, "ab" + self.EXPANDING + "cd"):

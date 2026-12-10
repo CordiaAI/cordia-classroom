@@ -11,6 +11,7 @@ import logging
 import os
 
 from services.chat_titles import is_crisis
+from services.tutor_limits import MAX_MESSAGE_CHARS
 
 logger = logging.getLogger(__name__)
 
@@ -29,14 +30,17 @@ EVENT = "tutor_crisis_reply"
 SMOKE_EVENT = "tutor_crisis_reply_smoke"
 NO_MODEL = "none"
 
-# A question over the schema's 2,000 characters is rejected (422) before any handler runs, so the validation-error
-# handler screens it here. Only the first SCREEN_WINDOW (4,000) and the last SCREEN_TAIL (1,000) characters are screened
-# (Jude, C1b fix round): a 5,000-character message is read whole, a longer one at its start and its end, which is where a
-# long message names what is wrong. The screen takes a few milliseconds on either (is_crisis folds the text once, no
-# character grows more than 4 times, the quotes are looked up by position, no pattern backtracks), and the handlers
-# that call it run it in a worker thread (main.py), never on the event loop, so one slow message can't hold up the others.
-SCREEN_WINDOW = 4_000
-SCREEN_TAIL = 1_000
+# A question over the schema's limit (services/tutor_limits.MAX_MESSAGE_CHARS, 20,000) is rejected (422) before any
+# handler runs, so the validation-error handler screens it here. L1 (Jude, 2026-12-10): the screen reads a message WHOLE
+# up to the limit (and /chat's own screen, `screens`, reads whatever the schema accepted whole), not only its first
+# 4,000 and last 1,000 characters as before. An oversized message (only a client that skips the web app's "Pasted text"
+# file sends one, and it is refused anyway) is read at its first SCREEN_WINDOW and its last SCREEN_TAIL characters, so
+# one up to twice the limit is still read whole. The screen is linear (is_crisis folds the text once, no character grows
+# more than 4 times, the quotes are looked up by position, no pattern backtracks): about 0.2 to 1 ms per 1,000 characters
+# (the slowest crafted text), so 20,000 take at most about 20 ms and the 40,000 an oversized one reads at most about 40 ms.
+# The handlers that call it run it in a worker thread (main.py), never on the event loop.
+SCREEN_WINDOW = MAX_MESSAGE_CHARS
+SCREEN_TAIL = MAX_MESSAGE_CHARS
 
 
 def screens(text) -> bool:
@@ -50,7 +54,8 @@ def screens(text) -> bool:
 
 
 def screens_long(text) -> bool:
-    """screens() for a message over the schema's length: its first SCREEN_WINDOW and last SCREEN_TAIL characters."""
+    """screens() for a message over the schema's length: its first SCREEN_WINDOW and last SCREEN_TAIL characters (all of it
+    up to the two together)."""
     if not isinstance(text, str):
         return False
     return screens(text[:SCREEN_WINDOW]) or (len(text) > SCREEN_WINDOW and screens(text[-SCREEN_TAIL:]))

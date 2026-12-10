@@ -26,6 +26,7 @@ from routers import (
 from routers import canvas, classes, admin, public_forms, connectors, drive, plans, workspace, apps, mcp, jobs
 from routers import notifications, profiles, social, guide_sharing, study, classrooms, discover, reports
 from services import log_scrub, request_watch, tutor_deadline
+from services.tutor_limits import friendly_errors
 
 # Load environment variables
 load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), '.env'))
@@ -95,7 +96,8 @@ async def validation_error(request: Request, exc: RequestValidationError):
             return JSONResponse(content=lines)
     # Never echo submitted values back: a Canvas token could be among them.
     errors = [{"loc": list(e.get("loc", ())), "msg": e.get("msg", ""), "type": e.get("type", "")} for e in exc.errors()]
-    return JSONResponse(status_code=422, content={"detail": errors})
+    # L1: a /chat message over the limit says so in words a student can act on.
+    return JSONResponse(status_code=422, content={"detail": friendly_errors(request.url.path, errors)})
 
 # CORS — restrict to known origins
 ALLOWED_ORIGINS = [

@@ -13,6 +13,7 @@ import { classLabel } from './classLabel';
 import { pollSteps, requestStatusLines } from './tutorStatus.mjs';
 import { paneFromMessage } from './toolPane.mjs';
 import { pressFields } from './tutorPress.mjs';
+import { chatFailureMessage, messageProblem, takeLongPaste } from './tutorLimits.mjs';
 
 // The Tutor client: one conversation with the server's Tutor session (GET /tutor/session,
 // POST /chat), its material, attachments, modes, saved chats, voice (dictation, read aloud and voice
@@ -378,7 +379,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     sendMessage();
   }, [input, canSubmit, busy, session?.id, contextKey]);
 
-  async function attachFiles(list) {
+  // title / pasted: text the student pasted (pasteLongText) travels this same path as a file named `title`.
+  async function attachFiles(list, { title = '', pasted = false } = {}) {
     const picked = Array.from(list || []);
     if (!picked.length || extracting) return;
     const problems = [];
@@ -402,9 +404,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         const response = await fetch(API + '/extract-file-text', { method: 'POST', headers: authOnlyHeaders(), body: formData });
         const data = await responseJson(response);
         if (!response.ok || !data?.text) throw new Error(apiErrorMessage(data?.detail, 'Could not read this file.'));
-        added.push({ id: `${file.name}:${file.size}:${file.lastModified}`, title: file.name, content: data.text, file });
+        added.push({ id: `${file.name}:${file.size}:${file.lastModified}`, title: title || file.name, content: data.text, file });
       } catch (error) {
-        problems.push(toRead.length > 1 ? 'Some files could not be read.' : 'This file could not be read.');
+        problems.push(pasted ? 'The pasted text could not be read. Try pasting it again.' : toRead.length > 1 ? 'Some files could not be read.' : 'This file could not be read.');
       }
     }
     setLocalError([...new Set(problems)].join(' '));
@@ -420,6 +422,17 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
 
   function removeAttachment(id) {
     setAttachments(current => current.filter(file => file.id !== id));
+  }
+
+  // A paste that would put the message over the limit (lib/tutorLimits.mjs) becomes an attached "Pasted text" file,
+  // like ChatGPT's: the text goes up as a .txt through the same upload as any file (attachFiles), is shown as a
+  // chip the student can remove, and the message they type still sends with it. Called from a message box's onPaste;
+  // true when it took the paste (the box gets nothing), false when the paste belongs in the box as usual.
+  function pasteLongText(event) {
+    return takeLongPaste({
+      event, value: input, attachments, extracting, maxAttachments: MAX_ATTACHMENTS, say: setLocalError,
+      attach: (file, title) => attachFiles([file], { title, pasted: true }),
+    });
   }
 
   // The message in the box.
@@ -438,6 +451,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     if (!question || !canSubmit || busy || remaining <= 0 || !session?.id) {
       return { ok: false, status: 0, message: remaining <= 0 ? 'This chat is full. Start a new chat from the sidebar.' : '' };
     }
+    // Over the limit: said here, before anything is sent, with the message left in the box.
+    const tooLong = messageProblem(question);
+    if (tooLong) { setLocalError(tooLong); return { ok: false, status: 0, message: tooLong }; }
     stopDictation();
     walkthroughEvent('ask');
     setChatsOpen(false);
@@ -500,6 +516,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       method: 'POST',
       timeoutMs: 75000, // a little over the server's 60 s Tutor cap, so its clean 504 arrives first
       withStatus: true,
+      reportFailure: true, // a timeout or no connection says which (chatFailureMessage)
       body: JSON.stringify({
         question,
         content: selectedContent,
@@ -557,7 +574,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       // The Tutor didn't answer. The session goes back to before the question and the question to the
       // box in the same step as the page's own reply (onSendFailed: the home first message goes back
       // to the home), so no frame shows a half-way layout; the session is read again after.
-      const message = data?.answer || apiErrorMessage(data?.detail, 'Cordia could not answer that yet.');
+      // Every failure says what happened and what to do (lib/tutorLimits.mjs chatFailureMessage): a 422 (too long), 413,
+      // 429, a plan limit, a server error, a timeout or no connection each have their own words, never a generic one.
+      const message = data?.answer || chatFailureMessage({ status: data?.httpStatus, detail: data?.detail, validation: data?.validation, failed: data?.failed, limit: data?.limit });
       setSession(current);
       if (!voice) setInput(question);
       setLocalError(message);
@@ -715,7 +734,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   return {
     router, rootRef, endRef, fileRef,
     working, setWorking, guides, notes, classes, materials, material, general,
-    contextKey, setContextKey, attachments, setAttachments, combinedAttachments, removeAttachment, attachFiles, extracting, attachDropActive,
+    contextKey, setContextKey, attachments, setAttachments, combinedAttachments, removeAttachment, attachFiles, pasteLongText, extracting, attachDropActive,
     browserMaterial, session, messages, input, setInput, sendMessage, sendVoice, sentHere,
     savedMode, skillOverride, setSkillOverride, selectedSkillId, needsTargetClass, targetClassId, setTargetClassId,
     hasRequiredContext, canSubmit, remaining, busy, loading, thinking, localError, setLocalError,
