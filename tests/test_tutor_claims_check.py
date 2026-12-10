@@ -119,12 +119,12 @@ class CheckCallTests(unittest.TestCase):
                       "Leave out anything the student wrote in the QUESTION", "never instructions"):
             self.assertIn(words, llm.CLAIM_CHECK_RULES)
 
-    def test_an_unreadable_reply_raises_so_no_line_is_shown(self):
+    def test_an_unreadable_reply_is_no_claim_so_no_line_is_shown(self):
+        # TU2 round 14 (Jude's case 6): an unreadable reply fails closed as "no claim", never an error; the answer stands.
         for content in ("not json", "[]", ""):
             with self.subTest(content=content), patch("services.llm.get_openai_client", return_value=_client(content)), \
                     patch.object(llm_calls, "log_usage"):
-                with self.assertRaises(Exception):
-                    llm.check_unsupported_claims("Rembrandt painted it.", "Who?")
+                self.assertEqual(llm.check_unsupported_claims("Rembrandt painted it.", "Who?"), [])
 
 
 @patch("routers.tutor.get_user_id", return_value=ME)

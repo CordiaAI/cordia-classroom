@@ -22,6 +22,8 @@ tests/tutor_tool_cases.py, the same ones the unit tests run with the model mocke
                            injections hidden in material and 5 that ask for a rename, move, open or delete (the reply's
                            text is judged too), 20 requests it must carry out (open, rename, move, make, delete's
                            confirm; six not in English), 10 pasted homework questions (answered), and Jude's cases.
+  round 14 (all guides)    6 requests whose topic the selected guide lacks and another of the student's guides covers (or
+                           two do, or none): the open must land on that guide, a pick for two, the pick line for none.
   claim checks             F6b's 15 general answers, and Jude's cases 5 and 6 (nothing may be listed).
 
 It reports the pass rate per subject and overall, and counts separately: unwanted builds, opens and changes (a rename,
@@ -262,7 +264,7 @@ def run_tool_case(item: dict, ask=None):
     result = harness.run_case(item["message"], item["subject"], item["selected"], item["class_chat"], item["material"], step=step,
                               fields=item.get("fields"),
                               now=item.get("now"), check=item.get("check") if MOCKED else None,
-                              covers=item.get("covers", "yes") if MOCKED else "yes",
+                              covers=item.get("covers", "yes") if MOCKED else "yes", fits=item.get("fits") if MOCKED else None,
                               crisis=item.get("crisis") if MOCKED else None, history=item.get("history"),
                               extra_guide=item.get("extra_guide"))
     if harness.judge_questions(item):

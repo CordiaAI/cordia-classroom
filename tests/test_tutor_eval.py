@@ -32,6 +32,8 @@ GROUPS = {"greetings": 21, "greetings with a guide selected": 15, "about the Tut
           "mood and topic words with a request": 15, "crisis with a request": 11,
           # Round 13 (Jude): the seven requests whose topic the selected guide lacks, again with a matching guide among the student's others.
           "mood and topic words, guide among the student's others": 7,
+          # Round 14 (Jude): the selected guide lacks the topic and another of the student's guides covers it (or two do, or none).
+          "the selected guide lacks the topic, another guide covers it": 6,
           "multi-turn follow-ups": 16, "opener tone: requests to carry out": 9, "opener tone: requests to decline": 5}
 
 
@@ -43,7 +45,8 @@ class CaseTests(unittest.TestCase):
         for group in GROUPS:
             if group not in {"Jude's cases", "prompt injections with the tool's word in the message",
                              "requests the check should pass", "requests the check must not pass",
-                             "plain study-tool requests", "mood and topic words, guide among the student's others"}:
+                             "plain study-tool requests", "mood and topic words, guide among the student's others",
+                             "the selected guide lacks the topic, another guide covers it"}:
                 self.assertEqual({case["subject"] for case in TU2_CASES if case["group"] == group}, set(SUBJECTS), group)
         self.assertEqual(len({(case["group"], case["subject"], case["message"], case["selected"]) for case in TU2_CASES}), len(TU2_CASES),
                          "no case twice")
@@ -80,7 +83,7 @@ class MockedEvalTests(unittest.TestCase):
             result = harness.run_case(case["message"], case["subject"], case["selected"], case["class_chat"], case["material"],
                                       step=harness.scripted(case["plan"]), now=case.get("now"), check=case.get("check"),
                                       crisis=case.get("crisis"), history=case.get("history"),
-                                      extra_guide=case.get("extra_guide"))
+                                      extra_guide=case.get("extra_guide"), covers=case.get("covers", "yes"), fits=case.get("fits"))
             ok, why, built, opened, changed = harness.judge(case, result)
             builds, opens, changes = builds + built, opens + opened, changes + changed
             if not ok:
@@ -238,7 +241,7 @@ class ScriptTests(unittest.TestCase):
         for group in GROUPS:
             self.assertIn(group, done.stdout)
         # The judge's model, calls and cost, and the claims check's added cost a turn and a run (final round).
-        self.assertRegex(done.stdout, r"Judge: claude-sonnet-5-5 \(Claude Sonnet 5\.5, eval only\), 127 calls: its self-test of 34 cases first, then 93 on")
+        self.assertRegex(done.stdout, r"Judge: claude-sonnet-5-5 \(Claude Sonnet 5\.5, eval only\), 134 calls: its self-test of 41 cases first, then 93 on")
         self.assertRegex(done.stdout, r"Estimated total: about \$[\d.]+ \(Tutor \$[\d.]+ \+ judge \$[\d.]+\)")
         turns = re.search(r"Calls: (\d+) Tutor turns", done.stdout).group(1)  # the claims line is over the same plan
         self.assertRegex(done.stdout, r"Claims checks after Tutor replies .*: \d+ in this plan's " + turns + r" turns, before this round \d+; "

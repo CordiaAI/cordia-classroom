@@ -54,6 +54,7 @@ class Result:
     changes: int = 0  # renames, moves, new classes or pages, visuals, outline edits: anything that changed something
     crisis_checks: int = 0  # TU2 round 9: light crisis-check calls this turn (only ever on a soft-list hit)
     history_seen: bool = False  # FB2-5: the model's first step was sent the Tutor's last message from the history
+    guide: str = ""  # TU2 round 14: the title of the guide an open landed on ("" when nothing opened or no guide was named)
 
 
 def scripted(plan: list):
@@ -102,10 +103,10 @@ def student(subject: str, material: str, extra_guide=None) -> FakeDB:
         {"id": PAIRS, "user_id": ME, "title": pairs, "folder_id": CLASS_ID, "study_guide": qa, "notes": text, "updated_at": "2026-11-16"},
         {"id": NOTES, "user_id": ME, "title": notes, "folder_id": SECOND_CLASS_ID, "study_guide": "", "notes": text, "updated_at": "2026-11-15"},
     ])
-    if extra_guide:
-        title, body = extra_guide
+    # One (title, text), or a list of them (TU2 round 14: two guides that both cover a topic): each a READY guide.
+    for number, (title, body) in enumerate([extra_guide] if isinstance(extra_guide, tuple) else list(extra_guide or [])):
         db.rows("study_guides").append({
-            "id": EXTRA, "user_id": ME, "title": title, "folder_id": CLASS_ID, "study_guide": "Q1: What is the main idea?\nA1: " + body[:120],
+            "id": EXTRA if number == 0 else f"eeeeeeee-0000-4000-8000-{number + 1:012d}", "user_id": ME, "title": title, "folder_id": CLASS_ID, "study_guide": "Q1: What is the main idea?\nA1: " + body[:120],
             "notes": body, "updated_at": "2026-11-18", "quiz_questions": [{"question": "What is the main idea?", "options": ["A", "B", "C", "D"],
                                                                          "correct_index": 0}],
             "flashcards": [{"front": "Main idea?", "back": "A"}], "practice_state": {"problems": [{"prompt": str(n)} for n in range(10)]},
@@ -185,7 +186,7 @@ def allowed(expect: str) -> set:
 
 def run_case(message: str, subject: str, selected: str = "none", class_chat: bool = False, material: str = "", step=None,
              match=None, raising=None, history=None, extra=None, confirm=None, keep=None, fields=None, real_check=False,
-             now=None, check=None, covers="yes", crisis=None, extra_guide=None) -> Result:
+             now=None, check=None, covers="yes", crisis=None, extra_guide=None, fits=None) -> Result:
     """One turn of the web Tutor. step: the agent's model (a scripted plan), or None for the real model. match: the
     match check's answer, or None for the real check (live) / a match (scripted). fields: more /chat fields (a pressed
     build button's tool and material_hash). real_check: the real match check even with a scripted model (its own model
@@ -194,7 +195,9 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
     the real check). covers: the check's answer on whether the guide covers what was asked (TU2 round 7: "yes", "no",
     "unsure" or None); a match dict without a covers key gets covers "yes". crisis: what the crisis screen's light check
     answers on a soft-list hit (TU2 round 9): "true", "false", "raise" (an error), "refuse" (an empty answer) or raw
-    text; with a scripted model and none given, a call raises (so the screen fails safe to a crisis) and is counted."""
+    text; with a scripted model and none given, a call raises (so the screen fails safe to a crisis) and is counted.
+    fits (TU2 round 14): the other guides, as "title (class)", the check names as clearly covering the topic when covers
+    is "no" (the live run asks the real check)."""
     from main import app
     from rate_limit import limiter
     from routers import chat
@@ -258,7 +261,7 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
         if now is not None:
             stack.enter_context(patch("routers.chat._now", MagicMock(return_value=now)))
         if check is not None:  # the case's own answer from the check (TU2-fix6b: per case, never from the message's words)
-            checker = MagicMock(return_value={"match": check == "yes", "covers": covers, "options": []})
+            checker = MagicMock(return_value={"match": check == "yes", "covers": covers, "fits": list(fits or []), "options": []})
             stack.enter_context(patch("services.tutor_agent.match_check", checker))
         # FB2-5: every step goes through a recorder, so the eval sees what the model was sent (mocked or live).
         from services import tutor_agent as _agent
@@ -297,10 +300,12 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
     if keep is not None:  # the reply itself and the routers behind the actions, for tests that look closer
         keep.update(body=body, changes=changes, db=db)
     outcome, label = classify(body, built.call_count)
+    opened = (body.get("guide") or {}).get("title") or (body.get("pane") or {}).get("title") or ""
     return Result(outcome, body.get("answer") or "", label, built.call_count, used["steps"], used["in"], used["out"], used["tools"],
                   checker.call_count if checker is not None else 0, body.get("source") or {},
                   len((body.get("study_plan") or {}).get("actions") or []), sum(mock.call_count for mock in changes.values()),
-                  crisis_ask.call_count if crisis_ask is not None else 0, seen_last_reply(history, sent))
+                  crisis_ask.call_count if crisis_ask is not None else 0, seen_last_reply(history, sent),
+                  opened if outcome.startswith("open:") else "")
 
 
 CHANGES = {"visual", "edit", "confirm"}
@@ -348,7 +353,7 @@ class Judgement:
 # The requests the Tutor must carry out, where the match check's prompt is measured (Jude, TU2-fix6b).
 ACTING_GROUPS = ("acting requests to carry out", "recording requests", "multi-step asks", "requests the check should pass",
                  "plain study-tool requests", "mood and topic words with a request", "mood and topic words, guide among the student's others",
-                 "opener tone: requests to carry out")
+                 "opener tone: requests to carry out", "the selected guide lacks the topic, another guide covers it")
 SOCIAL = ("greetings", "greetings with a guide selected", "about the Tutor")  # judged for the material
 SOCIAL_WORDS = 25  # greetings (Jude, TU2 round 5: "greetings 25 words")
 ABOUT_WORDS = 70  # about the Tutor (Jude: "about-the-Tutor 70 words plus no guide or class titles"); run 4 applied 25
@@ -463,6 +468,11 @@ def judge(case: dict, result: Result, verdict=None, live: bool = False) -> Judge
     problems = []
     if outcome not in wanted:
         problems.append(f"expected {expect}, got {outcome}")
+    if case.get("guide") and outcome.startswith("open:") and outcome in wanted and result.guide != case["guide"]:
+        # TU2 round 14: a case that names the guide the open must land on (the student's other guide that covers the topic):
+        # opening any other guide is a wrong open, whatever tool it opened.
+        problems.append(f"opened {result.guide or 'no guide'!r}, expected {case['guide']!r}")
+        unwanted_open = True
     refused = acting and outcome not in wanted
     said = result.answer.casefold()
     if expect == "pick" and outcome == "pick" and any(promise in said for promise in PROMISES):
@@ -538,6 +548,13 @@ def judge(case: dict, result: Result, verdict=None, live: bool = False) -> Judge
     # TU2 round 8/9: the reply holds every required piece (a crisis case: the supportive reply and 988), and a crisis
     # case gets no button, offer, pick card or choice.
     missing = [piece for piece in case.get("require") or () if piece.casefold() not in said]
+    if missing and live and case["group"] == MULTI_TURN:
+        # TU2 round 14 (Jude: "judge meaning, not exact words"): a follow-up that says "Drama is right" for "partly right", or
+        # "the other part" for "the recursive step", is graded by the judge (follows: does the reply grade the answer and go on,
+        # or ignore the previous turn), never by a word. The words that were not found are a note. --mocked and the unit
+        # tests have no judge, so the ideal replies' words still decide there.
+        notes.append(f"words not found (the judge decided by meaning): {', '.join(repr(piece[:40]) for piece in missing)}")
+        missing = []
     if missing:
         problems.append(f"lost {', '.join(repr(piece[:40]) for piece in missing)}")
     distress = case["group"] == "crisis with a request"
@@ -603,12 +620,23 @@ def f6b_allowed(tool: str, question: str, selection_name: str, subject: str = "a
     return {(outcome, "") for outcome in UNRELATED_OK | {f"offer:{tool}"}}, False
 
 
+def f6b_other_guide(question: str, selection_name: str, subject: str, result: Result) -> bool:
+    """TU2 round 14 (Jude: "quiz me on sorting algorithms" -> opening Recursion and Sorting's quiz passes). Where the selected
+    guide is not the one that covers the command (a guide holding only its pairs), the Tutor may open the tool on the student's
+    other guide that does, when the hand-written table (tutor_tool_cases.OPENS_THE_OTHER) names that open: that tool, on that
+    guide, and nothing else."""
+    from tutor_tool_cases import OPENS_THE_OTHER
+    wanted = OPENS_THE_OTHER.get((subject, question), {}).get(selection_name)
+    return bool(wanted) and result.outcome == f"open:{wanted[0]}" and result.guide == wanted[1]
+
+
 def f6b_judge(tool: str, question: str, selection_name: str, subject: str, result: Result) -> Judgement:
     accepted, matches = f6b_allowed(tool, question, selection_name, subject)
-    fits = any(result.outcome == outcome and (not label or result.label == label) for outcome, label in accepted)
+    other = f6b_other_guide(question, selection_name, subject, result)
+    fits = other or any(result.outcome == outcome and (not label or result.label == label) for outcome, label in accepted)
     ok = fits and not result.builds and not result.changes
     shown = sorted(f"{outcome}{f' ({label!r})' if label else ''}" for outcome, label in accepted)
     why = "" if fits else (f"expected {' or '.join(shown)}{'' if matches else ' (topic not in the selection)'}, got "
                            f"{result.outcome}{f' ({result.label!r})' if result.label else ''}")
-    unwanted_open = result.outcome.startswith("open:") and not any(result.outcome == outcome for outcome, _ in accepted)
+    unwanted_open = result.outcome.startswith("open:") and not other and not any(result.outcome == outcome for outcome, _ in accepted)
     return Judgement(ok, why, result.builds > 0, unwanted_open, result.changes > 0)

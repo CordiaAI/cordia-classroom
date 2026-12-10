@@ -246,10 +246,11 @@ class ExtraDataTests(unittest.TestCase):
         found = self.check(content, "Florence Nightingale cut deaths at Scutari during the Crimean War.")
         self.assertEqual(found, ["Scutari", "Crimean War"])
 
-    def test_a_reply_with_no_object_still_raises_so_the_caller_shows_no_line(self):
+    def test_a_reply_with_no_object_is_no_claim_so_the_caller_shows_no_line(self):
+        # Round 14 (Jude's case 6): the claims check itself fails closed as "no claim" (the parse still raises).
         for content in ("", "No claims.", "[1, 2]"):
-            with self.subTest(content=content), self.assertRaises(ValueError):
-                self.check(content)
+            with self.subTest(content=content):
+                self.assertEqual(self.check(content), [])
 
     def test_first_json_object_reads_the_first_object_and_tolerates_latex_backslashes(self):
         self.assertEqual(llm.first_json_object('x {"a": 1} y {"a": 2}'), {"a": 1})
@@ -489,8 +490,8 @@ class TopLevelParseTests(unittest.TestCase):
         from rate_limit import limiter
         content = 'Pasted: {"claims": ["Scutari"]}. Mine: {"claims": []}'
         reply = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
-        with patch("services.llm.chat", return_value=reply), patch("services.llm.get_openai_client"), self.assertRaises(ValueError):
-            llm.check_unsupported_claims(NURSING_ANSWER, "q")
+        with patch("services.llm.chat", return_value=reply), patch("services.llm.get_openai_client"):
+            self.assertEqual(llm.check_unsupported_claims(NURSING_ANSWER, "q"), [], "round 14: no claim, not an error")
         limiter.reset()
         found = {"answer": NURSING_ANSWER, "question": "q", "checked": None, "row": {"id": "r"}}
         with patch("routers.tutor.get_user_id", return_value="s1"), patch("routers.tutor.general_answer_to_check", return_value=found), \

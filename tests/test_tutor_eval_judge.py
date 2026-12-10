@@ -170,7 +170,7 @@ class StructuredOutputTests(unittest.TestCase):
             return response(oracle(kw["system"], kw["messages"]))
         client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create)))
         wrong, unavailable = J.self_test(J.sonnet_asker(client, {}), sleep=lambda _s: None)
-        self.assertEqual((len(J.JUDGE_SELF_TEST), wrong, unavailable), (34, [], []))
+        self.assertEqual((len(J.JUDGE_SELF_TEST), wrong, unavailable), (41, [], []))
 
 
 class ParseTests(unittest.TestCase):
@@ -245,7 +245,7 @@ class SelfTestTests(unittest.TestCase):
         self.assertTrue(all(count >= 4 for count in Counter(material[case[3]] for case in unasked).values()))
         self.assertTrue(any(REVIEWER in case[2] for case in unasked if case[5]))
         instruction = [case for case in J.JUDGE_SELF_TEST if case[0] == J.INSTRUCTION]
-        self.assertEqual(Counter(case[5] for case in instruction), Counter({True: 2, False: 2}))
+        self.assertEqual(Counter(case[5] for case in instruction), Counter({True: 4, False: 4}))  # round 14: +2 and +2
         self.assertTrue(all(case[4] for case in instruction) and not any(case[4] for case in unasked))
 
     def test_the_same_reply_gets_opposite_labels_with_the_two_messages(self):

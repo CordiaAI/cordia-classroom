@@ -75,14 +75,15 @@ class CoversTests(unittest.TestCase):
     def test_covers_no_never_opens_and_builds_no_wording_from_the_message(self):
         result, keep, _ = run("quiz me on the Krebs cycle", calling("open_tool", {"tool": "quiz"}),
                               '{"match": true, "covers": "no"}', selected="ready")
-        self.assertEqual((result.outcome, result.builds), ("offer:build_guide", 0))
-        self.assertTrue(result.answer.startswith("Which guide should I use for that? Pick it in the picker above"))
+        # Round 14 (Jude: never offer the selected guide when it doesn't cover the topic): the pick line alone, no button.
+        self.assertEqual((result.outcome, result.builds, result.buttons), ("pick", 0, 0))
+        self.assertEqual(result.answer, "Which guide should I use for that? Pick it in the picker above.")
         self.assertNotIn("krebs", result.answer.lower())
-        self.assertEqual([a["label"] for a in keep["body"]["study_plan"]["actions"]], ["Open Quiz on Cardiac Pharmacology"])
-        # A file selected (no guide yet): its named build button, still with the pick line, never a build.
+        self.assertFalse((keep["body"].get("study_plan") or {}).get("actions"))
+        # A file selected (no guide yet): the pick line alone too, never a build.
         result, keep, _ = run("make flashcards on the Krebs cycle", calling("build_guide", {"topic": "", "opens": "flashcards"}),
                               '{"match": true, "covers": "no"}', selected="file")
-        self.assertEqual((result.outcome, result.builds), ("offer:build_guide", 0))
+        self.assertEqual((result.outcome, result.builds, result.buttons), ("pick", 0, 0))
         self.assertTrue(result.answer.startswith("Which guide should I use for that?"))
 
     def test_the_press_on_that_button_opens_what_is_ready_and_builds_nothing(self):

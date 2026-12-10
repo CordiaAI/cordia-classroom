@@ -1488,9 +1488,10 @@ def kept_claims(claims, answer: str, question: str = "") -> list[str]:
 def check_unsupported_claims(answer: str, question: str = "", material: str = "") -> list[str]:
     """The specific claims (names, numbers, dates, quotes) in a Tutor answer that the material doesn't support;
     with no material, every one the student didn't give. One light-tier call (Haiku, low effort), logged to
-    usage_events as tutor_claims_check by services.llm_calls. Raises when the call fails or its reply holds no JSON
-    object at all, so the caller shows no line; a reply with the object plus a code fence, prose or a second object
-    around it is read (first_json_object), so the student's own words never turn a formatting slip into an error."""
+    usage_events as tutor_claims_check by services.llm_calls. Raises when the call itself fails, so the caller shows no
+    line. A reply with the object plus a code fence, prose or a second object around it is read (first_json_object); a
+    reply that holds no object, or whose objects disagree, fails closed as no claim: [] (TU2 round 14, Jude's case 6),
+    so the student's own words never turn a formatting slip into an error and the answer stands as written."""
     response = chat(get_openai_client(), "tutor_claims_check",
         messages=[
             {"role": "system", "content": CLAIM_CHECK_RULES},
@@ -1502,7 +1503,11 @@ def check_unsupported_claims(answer: str, question: str = "", material: str = ""
         response_format={"type": "json_object"},
         timeout=CLAIM_CHECK_TIMEOUT_SECONDS,
     )
-    parsed = first_json_object(response.choices[0].message.content or "", keys=("claims",))
+    try:
+        parsed = first_json_object(response.choices[0].message.content or "", keys=("claims",))
+    except ValueError:  # no object at all, or objects that disagree: fail closed, which for a claims check is no claim
+        logger.info("Tutor claims check: the reply was not one clear answer, so no claim is listed")
+        return []
     return kept_claims(parsed.get("claims"), answer, question)
 
 

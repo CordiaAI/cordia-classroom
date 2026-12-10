@@ -249,12 +249,13 @@ class BuildCheckTests(unittest.TestCase):
     def test_a_topic_the_selection_does_not_cover_never_opens_it(self):
         # Run 4: "quiz me on the Krebs cycle" with Cardiac Pharmacology selected was expected to open its quiz. Round 7:
         # the check says covers no; the pick line and the selected guide's one named button, no word from the message.
+        # Round 14 (Jude: never offer the selected guide when it doesn't cover the topic): the pick line alone, no button.
         result, keep = kept("quiz me on the Krebs cycle", calling("build_guide", {"topic": "the Krebs cycle", "opens": "quiz"}),
                             subject="nursing", selected="ready", covers="no")
-        self.assertEqual((result.outcome, result.builds), ("offer:build_guide", 0))
-        self.assertEqual(result.answer, "Which guide should I use for that? Pick it in the picker above, or use Cardiac Pharmacology:")
+        self.assertEqual((result.outcome, result.builds, result.buttons), ("pick", 0, 0))
+        self.assertEqual(result.answer, "Which guide should I use for that? Pick it in the picker above.")
         self.assertNotIn("krebs", result.answer.lower())
-        self.assertEqual(len(keep["body"]["study_plan"]["actions"]), 1)
+        self.assertFalse((keep["body"].get("study_plan") or {}).get("actions"), "no button for the guide that doesn't cover it")
         for name in ("message_topic", "topic_in_material", "GENERIC_TOPIC_WORDS", "offer_for"):
             self.assertFalse(hasattr(chat, name), name)
         self.assertFalse(hasattr(chat.TurnTools, "topic_fits"))

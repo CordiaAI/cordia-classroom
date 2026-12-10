@@ -1132,10 +1132,27 @@ class TurnTools:
         guide's class name, and the student's other guides as "title (class)", the newest first. Data, quoted by the
         check; never a word match here."""
         names = {row["id"]: row.get("name") for row in self.classes()}
-        mine = (guide or {}).get("id")
-        others = [f"{row.get('title') or 'Untitled guide'} ({names.get(row.get('folder_id')) or 'no class'})"
-                  for row in self.guides() if row["id"] != mine][:tutor_agent.OTHER_GUIDES]
+        others = [self.other_label(row, names) for row in self.other_guides(guide)]
         return {"class": names.get((guide or {}).get("folder_id")) or "", "others": others}
+
+    def other_guides(self, guide: Optional[dict]) -> list:
+        """The student's own guides but this one, newest first, as many as the check is shown (never another student's:
+        self.guides() is this caller's rows)."""
+        mine = (guide or {}).get("id")
+        return [row for row in self.guides() if row["id"] != mine][:tutor_agent.OTHER_GUIDES]
+
+    @staticmethod
+    def other_label(row: dict, names: dict) -> str:
+        """A guide as the check is shown it and copies it back in "fits": "title (class)"."""
+        return f"{row.get('title') or 'Untitled guide'} ({names.get(row.get('folder_id')) or 'no class'})"
+
+    def fitting_guides(self, fits, guide: Optional[dict]) -> list:
+        """TU2 round 14 (Jude: match across ALL the student's guides). The student's own guides, other than `guide`, that
+        the check named in "fits" as clearly covering the topic (it copies them from the list it was shown; a name that is
+        not one of them is dropped there and here), at most four. Which guide fits is the check's meaning judgement."""
+        names = {row["id"]: row.get("name") for row in self.classes()}
+        wanted = {tutor_agent.other_label(name) for name in fits or [] if isinstance(name, str)}
+        return [row for row in self.other_guides(guide) if tutor_agent.other_label(self.other_label(row, names)) in wanted][:4]
 
     def topic_guide(self, name: str, rows: dict) -> Optional[dict]:
         """The guide (or selected file) a study tool or build would use, as the check reads it: {"title", "outline",
@@ -1157,28 +1174,53 @@ class TurnTools:
                     **self.guide_match_data(self.material.guide)}
         return None
 
-    def not_covered(self, name: str, args: dict, rows: dict, covers: Optional[str]) -> ChatResponse:
+    def use_other_guide(self, tool: str, guide: dict) -> ChatResponse:
+        """A guide other than the selected one that clearly covers what was asked (TU2 round 14): the tool opens on it at
+        once when it already has what the tool uses (Flashcards from its pairs included, as any open); otherwise that
+        guide's own one-press named button, never a build."""
+        if guide_opens(self.user_id, guide["id"], tool):
+            return open_tool(tool, guide, self.when(), self.today, None, self.user_id)
+        title = _clip(guide.get("title") or "Untitled guide", CONFIRM_TITLE_CHARS)
+        owned = _load_owned_material(ChatRequest(question=self.question, content="", guide_id=guide["id"]), self.user_id)
+        request = ToolRequest("practice" if tool == "practice" else "build_guide", {} if tool == "practice" else {"opens": tool})
+        return tool_reply(request, owned, self.turn, self.user_id, self.question, self.today, tool=tool, open_ready=False,
+                          answer=f"{title} covers that. Press the button to start.")
+
+    def not_covered(self, name: str, args: dict, rows: dict, covers: Optional[str], fits=()) -> ChatResponse:
         """TU2 round 7. The check passed, but it said the guide doesn't cover what was asked ("no") or couldn't tell
         ("unsure", or no answer). Nothing opens by itself and nothing is refused. Unsure (Jude: "show the one-press
-        named button, never open and never refuse"): the named button for that tool and guide. No (the director's
-        reading; Jude didn't name it): that guide doesn't open; the pick line asks which guide, with the one-press named
-        button for the selected material. No reply here is built from the message's words."""
+        named button, never open and never refuse"): the named button for that tool and guide. No: that guide never
+        opens and is never offered (round 14, Jude: "match across ALL the student's guides ... never offer the selected
+        guide when it doesn't cover the topic"). When the check named one other guide of the student's that clearly
+        covers it, the tool opens on that guide; when it named two or more, the student picks (a named button each);
+        when none, the pick line alone, with no button. No reply here is built from the message's words."""
         target = self.topic_guide(name, rows)
         tool = args.get("tool") if name == "open_tool" else asked_tool(name, args.get("opens"))
         build = ("practice" if tool == "practice" else "build_guide") if name == "open_tool" else name
         guide = (rows.get("guide") or self.material.guide) if name == "open_tool" else self.material.guide
         title = _clip(target["title"], CONFIRM_TITLE_CHARS)
         pick = "Which guide should I use for that? Pick it in the picker above"
+        if covers == "no":
+            # Round 14 (Jude: "match across ALL the student's guides ... never offer the selected guide when it doesn't
+            # cover the topic"): the check named the student's other guides that clearly cover it. One: the tool opens on
+            # it. Two or more: which one (a pick, one named button each). None: the pick line alone, no button for the
+            # guide that doesn't cover it.
+            better = self.fitting_guides(fits, guide)
+            if len(better) == 1:
+                return self.use_other_guide(tool, better[0])
+            if len(better) > 1:
+                picked = self.which("open_tool", {"tool": tool}, Ambiguous("guide", better))
+                return picked.model_copy(update={"answer": "More than one of your guides covers that. Which one?"})
+            return ChatResponse(answer=f"{pick}.", action="needs_material")
         if target["selected"]:
             # The selected material: its one-press named button (tool, material and hash, as every offer's). A press
             # opens the tool when the guide already has it, else builds it and opens it.
-            answer = (f"{pick}, or use {title}:" if covers == "no"
-                      else f"Use {title} for that? Press the button to start.")
+            answer = f"Use {title} for that? Press the button to start."
             request = ToolRequest(build, {"opens": tool} if name == "open_tool" and build == "build_guide" else
                                   ({} if name == "open_tool" else args))
             return self.offer(request,
                               tool=tool if self.material.guide else "", open_ready=False, answer=answer)
-        if covers != "no" and guide:
+        if guide:
             # Round 8, L1: another guide the student owns, and the check couldn't tell: that guide's own one-press named
             # button (tool, material and hash, as any offer), never an open. The web selects the guide by its id on the
             # press, and the press opens what is ready or builds it.
@@ -1186,8 +1228,6 @@ class TurnTools:
             request = ToolRequest(build, {"opens": tool} if build == "build_guide" else {})
             return tool_reply(request, owned, self.turn, self.user_id, self.question, self.today, tool=tool, open_ready=False,
                               answer=f"Use {title} for that? Press the button to start.")
-        if covers == "no":
-            return ChatResponse(answer=f"{pick}.", action="needs_material")
         return ChatResponse(answer=f"Pick {title} in the picker above, and I'll open {OPEN_NAMES.get(tool, 'it')} on it.",
                             action="needs_material")
 
@@ -1293,7 +1333,7 @@ class TurnTools:
         if verdict.get("covers") != "yes" and self.topic_guide(name, rows):
             # TU2 round 7: the check decides whether the guide covers what was asked; only a clear yes acts at once.
             self.mismatch = True
-            return self.not_covered(name, args, rows, verdict.get("covers"))
+            return self.not_covered(name, args, rows, verdict.get("covers"), verdict.get("fits"))
         if not self.offered_actions():  # not a "yes" to a button or question the app showed last turn
             self.typed_yes.add(name)
         return run()
