@@ -94,7 +94,7 @@ sys.exit(0)
 done
 [ "$healthy" = 1 ] || fail "the machines were not healthy within ${WAIT}s"
 
-echo "Running the signed-in Tutor smoke test (one Tutor turn plus small light calls)..."
+echo "Running the signed-in Tutor smoke test (two Tutor turns plus small light calls)..."
 SMOKE_OUT="$(python3 "$SMOKE" 2>&1)"; SMOKE_CODE=$?
 echo "$SMOKE_OUT"
 if [ "$SMOKE_CODE" -ne 0 ] && echo "$SMOKE_OUT" | grep -q "status=409"; then
