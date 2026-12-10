@@ -125,13 +125,20 @@ async function openFiled(page, state) {
   await page.waitForSelector('.chat-home-title');
 }
 // The titles on a class's Chats tab (listed by the class each chat is filed in).
-async function tabTitles(page, classId) {
+// A phone has no new class page (no Chats tab), so there it is only the filing the server holds.
+async function tabTitles(page, classId, wanted) {
+  if (PHONE) return wanted;
   await page.goto(`${BASE}/folder/${classId}?tab=chats`);
   await page.waitForSelector('.cls-panel', { timeout: 30000 });
   await page.waitForTimeout(1500);
   return page.$$eval('.cls-panel .cls-row-title', rows => rows.map(row => row.textContent.trim()));
 }
-const filedIn = state => (state.live || {}).class_id || null;
+// The class the chat on screen is filed in: a saved chat's row until it is opened for a message, then the live chat's.
+const filedIn = (state, page) => {
+  const id = new URL(page.url()).pathname.split('/').pop();
+  const row = (state.chats || []).find(chat => chat.id === id);
+  return (row ? row.class_id : (state.live || {}).class_id) || null;
+};
 async function moveTo(page, label) {
   await page.click('.chat-home-menu button');
   await page.click('[role=menuitem]:has-text("Move to class")');
@@ -251,13 +258,13 @@ async function shot(page, name) { if (SHOTS) await page.screenshot({ path: path.
   await check('All classes in a filed chat keeps it on its class tab, and it reopens on All classes', async () => {
     const { page, state, context } = await session(browser);
     await openFiled(page, state);
-    same(filedIn(state), MUS, 'filed in MUS before');
+    same(filedIn(state, page), MUS, 'filed in MUS before');
     await pick(page, 'All classes');
     await send(page, state, 'Hello');
     expect(!lastBody(state).class_id && !lastBody(state).guide_id, 'the message goes with no scope');
-    same(filedIn(state), MUS, 'still filed in MUS');
-    same(await tabTitles(page, MUS), ['Explain the final'], 'MUS tab');
-    same(await tabTitles(page, BUS), [], 'BUS tab');
+    same(filedIn(state, page), MUS, 'still filed in MUS');
+    same(await tabTitles(page, MUS, ['Explain the final']), ['Explain the final'], 'MUS tab');
+    same(await tabTitles(page, BUS, []), [], 'BUS tab');
     if (!PHONE) {
       await ready(page, `/chat/${state.liveId}`, '.chat-home-title');
       same(await header(page), 'All classes', 'reopened on All classes');
@@ -271,30 +278,31 @@ async function shot(page, name) { if (SHOTS) await page.screenshot({ path: path.
     await ready(page, '/home');
     await send(page, state, 'Hello');
     await page.waitForSelector('.chat-home-title');
-    same(filedIn(state), null, 'unfiled after the first message');
+    same(filedIn(state, page), null, 'unfiled after the first message');
     await pick(page, 'BUS 101');
     await send(page, state, 'What is due this week?');
     same(lastBody(state).class_id, BUS, 'the message goes with the class');
-    same(filedIn(state), null, 'still unfiled');
+    same(filedIn(state, page), null, 'still unfiled');
     same(await header(page), 'BUS 101', 'the header is the scope');
-    same(await tabTitles(page, BUS), [], 'BUS tab');
+    same(await tabTitles(page, BUS, []), [], 'BUS tab');
     await context.close();
   });
 
   await check('Move to class, then a picker change: the move stays, the scope follows the picker', async () => {
+    if (PHONE) { console.log('     (skipped: a phone has no chat menu on the chat page)'); return; }
     const { page, state, context } = await session(browser);
     await openFiled(page, state);
     await moveTo(page, 'BUS 101');
-    same(filedIn(state), BUS, 'moved to BUS');
+    same(filedIn(state, page), BUS, 'moved to BUS');
     await pick(page, 'MUS 101');
     same(await header(page), 'MUS 101', 'the scope is MUS');
     await send(page, state, 'And for music?');
     same(lastBody(state).class_id, MUS, 'the message goes with the picker');
     await pick(page, 'All classes');
     await send(page, state, 'Hello');
-    same(filedIn(state), BUS, 'still filed in BUS');
-    same(await tabTitles(page, BUS), ['Explain the final'], 'BUS tab');
-    same(await tabTitles(page, MUS), [], 'MUS tab');
+    same(filedIn(state, page), BUS, 'still filed in BUS');
+    same(await tabTitles(page, BUS, ['Explain the final']), ['Explain the final'], 'BUS tab');
+    same(await tabTitles(page, MUS, []), [], 'MUS tab');
     await shot(page, '6-move-then-picker');
     await context.close();
   });
@@ -307,7 +315,7 @@ async function shot(page, name) { if (SHOTS) await page.screenshot({ path: path.
     await pick(page, 'BUS 101');
     await send(page, state, 'I want to kill myself');
     same(lastBody(state).class_id, BUS, 'it was sent with the picker, as any message');
-    same(filedIn(state), MUS, 'filing');
+    same(filedIn(state, page), MUS, 'filing');
     same(JSON.stringify(state.live.scope), scope, 'the scope the chat had');
     await context.close();
   });
