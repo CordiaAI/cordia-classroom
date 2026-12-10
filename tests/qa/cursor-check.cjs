@@ -3,6 +3,7 @@
 //   npm run build --prefix web && npx --prefix web next start web -p 3141
 //   BASE=http://localhost:3141 node tests/qa/cursor-check.cjs        ONLY=regex runs some checks
 //   SHOTS=dir saves the contact sheets, the flow recording and the numbers (contrast.json, trace.json).
+//   THROTTLE=4 slows the page's CPU 4x (Chrome's own emulation), to see how the timing holds on a busy machine.
 const path = require('path');
 const fs = require('fs');
 const { chromium } = require(path.join(__dirname, '../../node_modules/playwright'));
@@ -73,6 +74,7 @@ async function session(browser, { width = 1440, height = 900, reduced = false, t
   await install(context, state);
   await context.addInitScript(recorder);
   const page = await context.newPage();
+  if (process.env.THROTTLE && browser.browserType().name() === 'chromium') await (await context.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.THROTTLE) });
   const problems = [];
   page.on('pageerror', error => problems.push(error.message));
   page.on('console', message => { if (message.text().includes('[cordia-cursor] missed')) problems.push('miss: ' + message.text()); });
@@ -341,9 +343,14 @@ async function main() {
     for (const how of ['Escape', 'click', 'key']) {
       const { context, page, state } = await session(browser, { firstRun: true });
       try {
-        await context.route(/supabase\.co\/auth\/v1\/user/, async route => { if (route.request().method() === 'GET') await new Promise(resolve => setTimeout(resolve, 2500)); return route.fallback(); });
+        // The slow read is the one the page started when it loaded: held until the ask, then 2.5s. (Held from the page's
+        // load it was already over by the ask on a busy machine, the account had answered, and the walk began at once.)
+        let arm;
+        const armed = new Promise(resolve => { arm = resolve; });
+        await context.route(/supabase\.co\/auth\/v1\/user/, async route => { if (route.request().method() === 'GET') { await armed; await new Promise(resolve => setTimeout(resolve, 2500)); } return route.fallback(); });
         await open(page, '/progress');
         await page.evaluate(() => { window.__events = []; });
+        arm();
         await ask(page, 'open my class');
         await page.waitForTimeout(400); // inside the 1.5s wait for the account
         const runningBefore = await page.evaluate(() => window.cordiaCursor.state().running);
@@ -489,7 +496,8 @@ async function main() {
           } else await ask(page, 'open my class', { send });
           await started(page);
           await idle(page);
-          await page.waitForTimeout(900);
+          await page.waitForFunction(() => window.cordiaCursor.lastArrival?.(), null, { timeout: 10000 });
+          await page.waitForTimeout(300);
           const got = await page.evaluate(() => {
             const a = document.activeElement; const st = a ? getComputedStyle(a) : null;
             return { tag: a?.tagName, text: a?.textContent?.trim().slice(0, 40), focusVisible: a?.matches(':focus-visible'), outline: st && (st.outlineStyle === 'none' || parseFloat(st.outlineWidth) === 0) ? 'none' : `${st?.outlineStyle} ${st?.outlineWidth}`, quiet: document.documentElement.hasAttribute('data-cursor-focus'), arrival: window.cordiaCursor.lastArrival?.(), live: document.querySelector('.agent-cursor-live')?.textContent };
@@ -523,7 +531,9 @@ async function main() {
       await page.keyboard.press('Enter');
       await started(page);
       await idle(page);
-      await page.waitForTimeout(900);
+      // Focus settles when the place has drawn (up to a few seconds on a busy machine): wait for that, not a fixed 900ms.
+      await page.waitForFunction(() => window.cordiaCursor.lastArrival?.(), null, { timeout: 10000 });
+      await page.waitForTimeout(300);
       const got = await page.evaluate(() => { const a = document.activeElement; const st = a ? getComputedStyle(a) : null; return { tag: a?.tagName, focusVisible: a?.matches(':focus-visible'), outline: st && (st.outlineStyle === 'none' || parseFloat(st.outlineWidth) === 0) ? 'none' : `${st?.outlineStyle} ${st?.outlineWidth}`, quiet: document.documentElement.hasAttribute('data-cursor-focus') }; });
       numbers.touchLaptop = { fine, ...got };
       expect(fine, 'this context has a fine pointer (a touch laptop)');
@@ -776,17 +786,20 @@ async function main() {
         await open(page, '/progress');
         const result = await page.evaluate(d => window.cordiaCursor.walkOpen(d, () => window.next.router.push(d.href)), destination);
         expect(['instant', 'direct'].includes(result.status), name + ' ' + JSON.stringify(result));
-        await page.waitForFunction(() => window.cordiaCursor.lastRing(), null, { timeout: 6000 }).catch(() => {});
-        const id = await page.evaluate(() => window.cordiaCursor.lastRing());
+        // The ring lives 600ms: read where it is against its element in the same page tick it appears (one round trip
+        // later is too late on a busy machine, and the check would be reading a ring that had already faded).
+        const sampled = await page.waitForFunction(() => {
+          const id = window.cordiaCursor.lastRing();
+          const ring = document.querySelector('.agent-cursor-ring');
+          if (!id || !ring || !ring.classList.contains('is-on')) return false;
+          const at = (ring.style.transform || '').match(/translate3d\(([-\d.]+)px, ([-\d.]+)px/);
+          const el = [...document.querySelectorAll(`[data-agent-target="${id}"]`)].map(node => node.getBoundingClientRect()).find(r => r.width > 0);
+          return { id, on: Boolean(at && el) && Math.abs(Number(at[1]) + 4 - el.left) < 2 && Math.abs(Number(at[2]) + 4 - el.top) < 2, ring: at && [Number(at[1]) + 4, Number(at[2]) + 4], el: el && [el.left, el.top] };
+        }, null, { timeout: 8000, polling: 'raf' }).then(handle => handle.jsonValue()).catch(() => null);
+        const id = sampled ? sampled.id : await page.evaluate(() => window.cordiaCursor.lastRing());
         rings[name] = id;
         expect(want.includes(id), `${name}: rang ${id}, wanted one of ${want.join(', ')}`);
-        const on = await page.evaluate(ringed => {
-          const ring = document.querySelector('.agent-cursor-ring');
-          const at = (ring?.style.transform || '').match(/translate3d\(([-\d.]+)px, ([-\d.]+)px/);
-          const el = [...document.querySelectorAll(`[data-agent-target="${ringed}"]`)].map(node => node.getBoundingClientRect()).find(r => r.width > 0);
-          return Boolean(at && el && ring.classList.contains('is-on')) && Math.abs(Number(at[1]) + 4 - el.left) < 2 && Math.abs(Number(at[2]) + 4 - el.top) < 2;
-        }, id);
-        expect(on, `${name}: the ring is not on ${id}`);
+        expect(sampled && sampled.on, `${name}: the ring is not on ${id}: ${JSON.stringify(sampled)}`);
         expect((await clicked(page)).length === 0, name + ': it clicked');
         await page.evaluate(() => { window.cordiaCursor.hide(); });
       }
@@ -1326,8 +1339,13 @@ async function main() {
       const all = frames.slice(1).map((f, i) => f - frames[i]);
       const dropped = deltas.filter(d => d > 16.7 * 1.5).length;
       const sorted = deltas.slice().sort((a, b) => a - b);
-      numbers.trace = { slow, glideMs: moves.map(([a, b]) => Math.round(b - a)), glides: moves.length, glideFrames: deltas.length, dropped, worstMs: +Math.max(...deltas).toFixed(1), medianMs: +sorted[Math.floor(sorted.length / 2)].toFixed(1), wholeRun: { frames: all.length, over25ms: all.filter(d => d > 25).length, worstMs: +Math.max(...all).toFixed(1) } };
+      const ms = list => (list.length ? +Math.max(...list).toFixed(1) : null);
+      numbers.trace = { slow, glideMs: moves.map(([a, b]) => Math.round(b - a)), glides: moves.length, glideFrames: deltas.length, dropped, worstMs: ms(deltas), medianMs: sorted.length ? +sorted[Math.floor(sorted.length / 2)].toFixed(1) : null, wholeRun: { frames: all.length, over25ms: all.filter(d => d > 25).length, worstMs: ms(all) } };
       numbers.trace.gpu = Boolean(gpu);
+      numbers.trace.load1 = +require('os').loadavg()[0].toFixed(1);
+      // A run that glided nowhere (a target never drew, so it went straight) has no frames to count: that is a failure
+      // to measure, said as one, never a pass and never a crash.
+      expect(deltas.length > 0, 'no cursor glide frames were measured: ' + JSON.stringify(numbers.trace));
       expect(dropped === 0, JSON.stringify(numbers.trace));
     } finally { await context.close(); if (gpu) await gpu.close(); }
   });
