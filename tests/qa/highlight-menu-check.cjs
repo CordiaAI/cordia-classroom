@@ -287,6 +287,7 @@ async function crop(page, file) {
           await page.waitForTimeout(300);
           let at = await where();
           expect(!at.body && !at.inMenu && at.side === (hasAfter ? 1 : -1), `after Escape focus is ${JSON.stringify(at)} (a control after the selection: ${hasAfter})`);
+          if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${LABEL}-focus-after-escape-${view}-${width}-${theme}.png`), animations: 'disabled' });
           await page.keyboard.press('Tab');
           at = await where();
           expect(!at.skip && (!hasAfter || !at.body), `the Tab after Escape went to ${JSON.stringify(at)}`);
