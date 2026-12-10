@@ -323,7 +323,7 @@ def _scope(row: dict) -> dict:
     return {"guide_id": guide, "class_id": None if guide else row.get("class_id") or None}
 
 
-def _summary(row: dict, session=None) -> dict:
+def _summary(row: dict, session=None, scope: bool = False) -> dict:
     """A chat as the list and the chat page show it. The live chat's messages and last activity are the Tutor session's."""
     live = _is_live(row, session)
     messages = session.get("messages") if live and session else row.get("messages")
@@ -332,10 +332,12 @@ def _summary(row: dict, session=None) -> dict:
         "title": _title(row, messages, live),
         "guide_id": row.get("guide_id"),
         "class_id": row.get("class_id"),
-        "scope": _scope(row),
         "live": live,
         "created_at": row.get("created_at"),
         "updated_at": (session.get("updated_at") if live and session else None) or row.get("updated_at"),
+        # The scope a chat reopens on comes only with a chat that is opened (its row is read whole). A list row does not
+        # select the scope columns, so it carries none rather than one guessed from the filing.
+        **({"scope": _scope(row)} if scope else {}),
     }
 
 
@@ -450,7 +452,7 @@ def get_chat(user_id: str, chat_id: str) -> dict:
     row, session, editable = _resolve(user_id, chat_id)
     if row is None:
         raise _gone()
-    chat = _summary(row, session)
+    chat = _summary(row, session, scope=True)
     if chat["live"] and session:
         chat.update({"messages": session.get("messages") or [], "session_id": session["id"],
                      "conversation_version": session.get("conversation_version") or 0})
@@ -484,7 +486,7 @@ def edit_chat(user_id: str, chat_id: str, changes: dict) -> dict:
         raise
     if not done:
         raise _gone()
-    return {"chat": _summary(done[0], session), "editable": True}
+    return {"chat": _summary(done[0], session, scope=True), "editable": True}
 
 
 def _busy(session: dict) -> bool:
@@ -690,10 +692,10 @@ def start_chat(user_id: str, session_id=None, guide_id=None, class_id=None, resu
         # refuses to write the new columns): the old save and resume. Every new-column write comes before
         # any other write in the code above, so nothing of the new path has been written at this point.
         if resume_id and resume_id == session["id"]:
-            return _summary(_virtual(user_id, session), session), session  # the live conversation: already open
+            return _summary(_virtual(user_id, session), session, scope=True), session  # the live conversation: already open
         row = sessions.start_tutor_chat(user_id, session["id"], guide_id, resume_id)
-        return _summary(_virtual(user_id, row), row), row
-    return _summary(chat, current), current
+        return _summary(_virtual(user_id, row), row, scope=True), row
+    return _summary(chat, current, scope=True), current
 
 
 def _mark_deleted(user_id: str, chat_id: str) -> dict:

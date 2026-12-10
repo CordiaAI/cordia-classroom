@@ -277,6 +277,15 @@ class FilingIsNotScopeTests(unittest.TestCase):
         self.assertEqual(self.filed(), CLASS_B)
         self.assertEqual(self.tab(CLASS_B), [LIVE])
 
+    def test_a_list_row_carries_no_scope_and_an_opened_chat_carries_its_own(self):
+        """The list does not select the scope columns, so its rows must not carry one guessed from the filing."""
+        self.chat(CLASS_A)
+        self.send(None, None)  # scope: All classes, in a chat filed in CLASS_A
+        listed = saved_chats.list_chats(ME, 30, None)["chats"]
+        self.assertTrue(listed)
+        self.assertTrue(all("scope" not in chat for chat in listed), listed)
+        self.assertEqual(self.reopened()["scope"], {"guide_id": None, "class_id": None})
+
     def test_reopening_restores_the_last_scope_a_guide_a_class_or_all_classes(self):
         self.chat(CLASS_A)
         for guide, klass, wanted in ((GUIDE, None, {"guide_id": GUIDE, "class_id": None}),
@@ -302,6 +311,39 @@ class FilingIsNotScopeTests(unittest.TestCase):
                 self.send(guide, klass)
         self.assertEqual(len(sent), 3)
         self.assertTrue(all("class_id" not in payload and set(payload) == {"guide_id", "scope_class_id", "scope_set"} for payload in sent), sent)
+
+
+class BrowserSkillTurnTests(unittest.TestCase):
+    """A browser-skill turn (the extension's capture / find material) is sent with the picker's scope like any other."""
+
+    def run_skill(self, **fields):
+        from routers.chat import ChatRequest, ChatResponse, _chat
+        body = ChatRequest(question="Capture this page", content="", session_id="s1", skill="capture", **fields)
+        claimed = {"id": "s1", "active_skill": "capture", "live_chat_id": LIVE, "messages": [], "run_id": "r"}
+        with patch("routers.chat._load_material", return_value=chat.Material(content="")), \
+             patch("routers.chat.claim_tutor_turn", return_value=claimed), \
+             patch("routers.chat._run_browser_skill", return_value=ChatResponse(answer="Working in the browser side panel now.")), \
+             patch("routers.chat.saved_chats.remember_scope") as remember:
+            _chat(body, ME, "Bearer x")
+        return remember
+
+    def test_a_browser_skill_turn_records_its_scope(self):
+        remember = self.run_skill(guide_id=None, class_id=CLASS_B)
+        remember.assert_called_once()
+        self.assertEqual(remember.call_args.args[2:], (None, CLASS_B))
+
+    def test_a_browser_skill_turn_that_fails_records_none(self):
+        from routers.chat import ChatRequest, _chat
+        body = ChatRequest(question="Capture this page", content="", session_id="s1", skill="capture", class_id=CLASS_B)
+        claimed = {"id": "s1", "active_skill": "capture", "live_chat_id": LIVE, "messages": [], "run_id": "r"}
+        with patch("routers.chat._load_material", return_value=chat.Material(content="")), \
+             patch("routers.chat.claim_tutor_turn", return_value=claimed), \
+             patch("routers.chat.fail_tutor_turn"), \
+             patch("routers.chat._run_browser_skill", side_effect=RuntimeError("boom")), \
+             patch("routers.chat.saved_chats.remember_scope") as remember:
+            with self.assertRaises(RuntimeError):
+                _chat(body, ME, "Bearer x")
+        remember.assert_not_called()
 
 
 class CrisisTurnTests(unittest.TestCase):
