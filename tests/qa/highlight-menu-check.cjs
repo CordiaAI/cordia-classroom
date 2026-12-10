@@ -9,7 +9,9 @@
 // tip is over the selection), measures 4.5:1 for labels and 3:1 for icons, has 44px items, follows the selection
 // on scroll, works from the keyboard (Tab in, arrows, Escape gives the selection back), runs the same handlers,
 // and has no animation under reduced motion. Then every glass level, Paper & Clay and reduced transparency keep
-// an opaque fill and a visible edge.
+// an opaque fill and a visible edge. And: Tab is never caught once the selection has scrolled away; at 390 the menu
+// stays clear of the top bar and the tab bar (and hides when the selection is behind either); no menu in Outline
+// Edit mode (it would cover Heading, Bullet and Detail); the first highlight closes "Highlight to explain".
 const path = require('path');
 const fs = require('fs');
 const { chromium } = require(path.join(__dirname, '../../node_modules/playwright'));
@@ -31,6 +33,8 @@ const NOTES = [
   '- Light reactions in the thylakoid membranes capture energy from sunlight and split water.',
   '- The Calvin cycle fixes carbon dioxide into sugar using ATP and NADPH from the light reactions.',
 ].join('\n');
+// A long outline, so the page can scroll a line anywhere in the viewport (or off it).
+const LONG_NOTES = [NOTES, ...Array.from({ length: 6 }, (_, i) => NOTES.split('\n').slice(1).join('\n').replace(/^## (.*)$/gm, `## $1 (part ${i + 2})`))].join('\n');
 
 const results = [];
 const expect = (condition, message) => { if (!condition) throw new Error(message); };
@@ -40,12 +44,14 @@ async function check(name, fn) {
   catch (error) { results.push(false); console.log(`FAIL ${name}\n     ${String(error.message || error).split('\n').slice(0, 4).join(' | ').slice(0, 700)}`); }
 }
 
-async function open(browser, { width, theme = 'light', view, touch = width < 768, reduced = false, attrs = {} }) {
+async function open(browser, { width, theme = 'light', view, touch = width < 768, reduced = false, attrs = {}, long = false }) {
   const height = width < 768 ? 844 : 900;
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme, reducedMotion: reduced ? 'reduce' : 'no-preference', hasTouch: touch, isMobile: touch });
   const state = createState(true);
   const guide = state.guides.find(item => item.id === GUIDE);
-  guide.notes = NOTES;
+  guide.notes = long ? LONG_NOTES : NOTES;
+  // Long answers By page too, for the same reason.
+  if (long) guide.study_guide = guide.study_guide.replace(/^(A\d+: )(.*)$/gm, (_, label, text) => label + Array(5).fill(text).join(' '));
   await install(context, state);
   const page = await context.newPage();
   const errors = [];
@@ -242,6 +248,9 @@ async function crop(page, file) {
           const first = await page.evaluate(() => document.activeElement?.textContent.trim());
           await page.keyboard.press('ArrowRight');
           const second = await page.evaluate(() => document.activeElement?.textContent.trim());
+          // Roving tabindex: the focused item is the one in the Tab order.
+          const roving = await page.evaluate(() => [...document.querySelectorAll('.hl-menu [role="menuitem"]')].map(b => (b === document.activeElement) === (b.tabIndex === 0)));
+          expect(roving.every(Boolean), `tabIndex does not follow focus: ${roving}`);
           await page.keyboard.press('End');
           const last = await page.evaluate(() => document.activeElement?.textContent.trim());
           await page.keyboard.press('ArrowRight');
@@ -283,6 +292,128 @@ async function crop(page, file) {
     await select(ctx, 'outline', { from: 10, to: 40 });
     await ctx.page.click('.hl-menu [data-agent-target="guide.highlight.ask"]');
     await ctx.page.waitForFunction(() => [...document.querySelectorAll('textarea')].some(t => /^Explain "/.test(t.value)), null, { timeout: 5000 });
+    await ctx.context.close();
+  });
+
+  // Scroll whatever scrolls the selected text (the page, or the app's scrolling pane) by dy.
+  const scrollSelection = (page, dy) => page.evaluate(delta => {
+    let el = window.getSelection().anchorNode?.parentElement;
+    while (el && el !== document.body) {
+      const cs = getComputedStyle(el);
+      if (/(auto|scroll)/.test(cs.overflowY) && el.scrollHeight > el.clientHeight + 1) { el.scrollBy(0, delta); return; }
+      el = el.parentElement;
+    }
+    window.scrollBy(0, delta);
+  }, dy);
+
+  // Tab after the selection has scrolled out of view: nothing is caught, focus moves on as it always does.
+  for (const [view, width, theme] of ['outline', 'pages'].flatMap(v => [1440, 390].flatMap(w => ['light', 'dark'].map(t => [v, w, t])))) {
+    await check(`${view} ${width} ${theme}: Tab is not caught once the selection has scrolled away`, async () => {
+      const ctx = await open(browser, { width, theme, view, long: true });
+      const { page } = ctx;
+      await select(ctx, view);
+      expect(await menuVisible(page), 'no menu after the selection');
+      await scrollSelection(page, 2000);
+      await page.waitForTimeout(300);
+      const m = await measure(page);
+      expect(m.rects.every(r => r.bottom < 0 || r.top > m.view.height), `the selection is still in view: ${JSON.stringify(m.rects[0])}`);
+      expect(!(await menuVisible(page)), 'the menu shows for a selection out of view');
+      const before = await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 80));
+      await page.keyboard.press('Tab');
+      const after = await page.evaluate(() => ({ inMenu: Boolean(document.activeElement?.closest('.hl-menu')), tag: document.activeElement?.outerHTML.slice(0, 80) }));
+      expect(!after.inMenu, 'Tab moved focus into the hidden menu');
+      expect(after.tag !== before, `Tab did not move focus (still ${after.tag})`);
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${LABEL}-tab-scrolled-${view}-${width}-${theme}.png`), animations: 'disabled' });
+      await ctx.context.close();
+    });
+  }
+
+  // 390: the app's bars. A selection just above the tab bar gets the menu above it (never over the tab bar); one
+  // just under the top bar gets it below (never over the top bar); behind either bar the menu hides.
+  const bars = page => page.evaluate(() => {
+    const box = el => { const r = el?.getBoundingClientRect(); return r && r.width && r.height ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null; };
+    return { top: box(document.querySelector('.c-topbar')), tab: box(document.querySelector('.c-tabbar')) };
+  });
+  // Scroll the page so the selection's first line has its middle at viewport y; returns where it landed.
+  const lineTo = async (page, y) => {
+    const middle = await page.evaluate(() => { const r = [...window.getSelection().getRangeAt(0).getClientRects()].find(x => x.width && x.height); return (r.top + r.bottom) / 2; });
+    await scrollSelection(page, middle - y);
+    return page.evaluate(() => {
+    const after = [...window.getSelection().getRangeAt(0).getClientRects()].find(r => r.width && r.height);
+    return (after.top + after.bottom) / 2;
+    });
+  };
+  const LAST = { outline: '.oe-page ul:last-of-type > li:last-child', pages: 'section.reader-block:last-of-type .reader-a' };
+  for (const view of ['outline', 'pages']) {
+    for (const theme of ['light', 'dark']) {
+      await check(`${view} 390 ${theme}: clear of the top bar and the tab bar; hidden behind them`, async () => {
+        const ctx = await open(browser, { width: 390, theme, view, long: true });
+        const { page } = ctx;
+        const b = await bars(page);
+        expect(b.top && b.tab, `bars: ${JSON.stringify(b)}`);
+        // Near the tab bar: a later line, so the page can scroll it down to the bottom.
+        TARGET[`${view}-last`] = LAST[view];
+        await select(ctx, `${view}-last`, { from: 0, to: 24 });
+        const nearTab = await lineTo(page, b.tab.top - 24);
+        await page.waitForTimeout(300);
+        expect(Math.abs(nearTab - (b.tab.top - 24)) < 3, `could not scroll the line next to the tab bar (${nearTab})`);
+        let m = await measure(page);
+        expect(await menuVisible(page), 'no menu for a selection just above the tab bar');
+        expect(m.side === 'above', `placed ${m.side} with no room below`);
+        for (const bar of [b.top, b.tab]) expect(!overlaps(m.menu, bar), `menu ${JSON.stringify(m.menu)} covers a bar ${JSON.stringify(bar)}`);
+        for (const rect of m.rects) expect(!overlaps(m.menu, rect), 'covers the selection');
+        if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${LABEL}-bars-${view}-390-${theme}-near-tabbar.png`), animations: 'disabled' });
+        await lineTo(page, (b.tab.top + b.tab.bottom) / 2);
+        await page.waitForTimeout(300);
+        expect(!(await menuVisible(page)), 'the menu shows for a selection behind the tab bar');
+        // Just under the top bar, and then behind it: the first line, so the page can scroll it up to the top.
+        await select(ctx, view, { from: 0, to: 24 });
+        const nearTop = await lineTo(page, b.top.bottom + 16);
+        expect(Math.abs(nearTop - (b.top.bottom + 16)) < 3, `could not scroll the line under the top bar (${nearTop})`);
+        await page.waitForTimeout(300);
+        m = await measure(page);
+        expect(await menuVisible(page), 'no menu for a selection just under the top bar');
+        for (const bar of [b.top, b.tab]) expect(!overlaps(m.menu, bar), `menu ${JSON.stringify(m.menu)} covers a bar ${JSON.stringify(bar)}`);
+        for (const rect of m.rects) expect(!overlaps(m.menu, rect), 'covers the selection');
+        if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${LABEL}-bars-${view}-390-${theme}-under-topbar.png`), animations: 'disabled' });
+        const under = await lineTo(page, (b.top.top + b.top.bottom) / 2);
+        await page.waitForTimeout(300);
+        expect(Math.abs(under - (b.top.top + b.top.bottom) / 2) < 3, `could not scroll the line under the top bar (${under})`);
+        expect(!(await menuVisible(page)), 'the menu shows for a selection behind the top bar');
+        await ctx.context.close();
+      });
+    }
+  }
+
+  // Outline Edit mode: selecting is for Heading, Bullet and Detail, so no menu; Done brings it back.
+  for (const [width, theme] of [1440, 390].flatMap(w => ['light', 'dark'].map(t => [w, t]))) {
+    await check(`outline ${width} ${theme}: no menu in Edit mode, back after Done`, async () => {
+      const ctx = await open(browser, { width, theme, view: 'outline' });
+      const { page } = ctx;
+      await page.click('[data-agent-target="guide.edit-outline"]');
+      await page.waitForSelector('.oe-page.is-editing');
+      await select(ctx, 'outline');
+      await page.waitForTimeout(400);
+      expect((await measure(page)).text.length > 10, 'no selection in Edit mode');
+      expect(!(await menuVisible(page)), 'the highlight menu shows while editing');
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${LABEL}-edit-mode-${width}-${theme}.png`), animations: 'disabled' });
+      await page.click('.oe-tools .c-btn--primary');
+      await page.waitForSelector('.oe-page:not(.is-editing)');
+      await select(ctx, 'outline');
+      expect(await menuVisible(page), 'no menu after Done');
+      await ctx.context.close();
+    });
+  }
+
+  // The first highlight By page closes the "Highlight to explain" tip for good.
+  await check('pages: the first highlight closes "Highlight to explain"', async () => {
+    const ctx = await open(browser, { width: 1440, view: 'pages' });
+    const { page } = ctx;
+    await page.waitForSelector('.c-tip', { state: 'attached', timeout: 6000 });
+    expect(/Highlight to explain/.test(await page.textContent('.c-tip')), 'another tip showed');
+    await select(ctx, 'pages');
+    await page.waitForTimeout(400);
+    expect(!(await page.$('.c-tip')), 'the tip stayed after the first highlight');
     await ctx.context.close();
   });
 
