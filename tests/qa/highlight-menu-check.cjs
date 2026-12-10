@@ -11,7 +11,9 @@
 // and has no animation under reduced motion. Then every glass level, Paper & Clay and reduced transparency keep
 // an opaque fill and a visible edge. And: Tab is never caught once the selection has scrolled away; at 390 the menu
 // stays clear of the top bar and the tab bar (and hides when the selection is behind either); no menu in Outline
-// Edit mode (it would cover Heading, Bullet and Detail); the first highlight closes "Highlight to explain".
+// Edit mode (it would cover Heading, Bullet and Detail); the first highlight closes "Highlight to explain"; with the
+// Tutor drawer open one Escape closes only the menu; leaving the menu by keyboard (Escape, Tab, Shift+Tab) puts
+// focus on the controls next to the selection, never <body>; at 390 the menu never covers the Tutor bubble.
 const path = require('path');
 const fs = require('fs');
 const { chromium } = require(path.join(__dirname, '../../node_modules/playwright'));
@@ -91,11 +93,12 @@ const menuVisible = page => page.evaluate(sel => { const el = document.querySele
 
 // Select with the mouse (1440) or as the phone's handles do (390: set the range, no pointerup). Returns whether the
 // menu was showing mid-drag.
-async function select(ctx, view, { from = 0, to = 46 } = {}) {
+async function select(ctx, view, { from = 0, to = 46, keyboard = false } = {}) {
   const { page, touch } = ctx;
   const sel = TARGET[view];
   await page.waitForTimeout(150);
-  if (touch) {
+  // keyboard: set the range with no pointer at all (as a keyboard selection does), the way the handles do on touch.
+  if (touch || keyboard) {
     await page.evaluate(([s, a, b]) => {
       const el = document.querySelector(s);
       el.scrollIntoView({ block: 'center' });
@@ -264,6 +267,45 @@ async function crop(page, file) {
           expect(back === text && back.length > 10, `selection after Escape: "${back}" (was "${text}")`);
           expect(await page.evaluate(() => !document.activeElement?.closest('.hl-menu')), 'focus stayed in the closed menu');
         });
+        await check(`${name}: leaving the menu by keyboard never drops focus on <body>`, async () => {
+          // Where focus is, against the selection: 1 after its end, -1 before its start (comparePoint).
+          const where = () => page.evaluate(() => {
+            const el = document.activeElement;
+            const current = window.getSelection();
+            const range = current.rangeCount ? current.getRangeAt(0) : null;
+            return { body: el === document.body || !el, skip: Boolean(el?.matches?.('.workspace-skip-link')), inMenu: Boolean(el?.closest?.('.hl-menu')),
+              side: range && el && el !== document.body ? range.comparePoint(el, 0) : null, label: (el?.getAttribute?.('aria-label') || el?.textContent || '').trim().slice(0, 40) };
+          });
+          const fresh = async () => { await page.evaluate(() => { window.getSelection().removeAllRanges(); document.activeElement?.blur?.(); }); await page.mouse.click(5, 5).catch(() => {}); await select(ctx, view); };
+          // Escape: the selection comes back and focus sits on the first control after it; the next Tab moves on in the content.
+          await fresh();
+          await page.keyboard.press('Tab');
+          expect((await where()).inMenu, 'Tab did not enter the menu');
+          // Is there a control after the selection? (Not when it is in the page's last block: then the nearest before it.)
+          const hasAfter = await page.evaluate(() => { const range = window.getSelection().getRangeAt(0); return [...document.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')].some(el => !el.closest('.hl-menu') && el.tabIndex >= 0 && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden' && range.comparePoint(el, 0) > 0); });
+          await page.keyboard.press('Escape');
+          await page.waitForTimeout(300);
+          let at = await where();
+          expect(!at.body && !at.inMenu && at.side === (hasAfter ? 1 : -1), `after Escape focus is ${JSON.stringify(at)} (a control after the selection: ${hasAfter})`);
+          await page.keyboard.press('Tab');
+          at = await where();
+          expect(!at.skip && (!hasAfter || !at.body), `the Tab after Escape went to ${JSON.stringify(at)}`);
+          // Tab out of the menu: the first control after the selection.
+          await fresh();
+          await page.keyboard.press('Tab');
+          await page.keyboard.press('Tab');
+          await page.waitForTimeout(300);
+          at = await where();
+          expect(!at.body && !at.skip && !at.inMenu, `Tab out of the menu went to ${JSON.stringify(at)}`);
+          // Shift+Tab out of the menu: the last control before the selection.
+          await fresh();
+          await page.keyboard.press('Tab');
+          await page.keyboard.press('Shift+Tab');
+          await page.waitForTimeout(300);
+          at = await where();
+          expect(!at.body && !at.inMenu, `Shift+Tab out of the menu went to ${JSON.stringify(at)}`);
+          await page.evaluate(() => document.activeElement?.blur?.());
+        });
         await check(`${name}: Make card runs the same handler (the new-card sheet, with the text)`, async () => {
           await page.evaluate(() => window.getSelection().removeAllRanges());
           await page.mouse.click(5, 5).catch(() => {});
@@ -383,6 +425,65 @@ async function crop(page, file) {
         await ctx.context.close();
       });
     }
+  }
+
+  // The Tutor drawer open beside the guide: the first Escape closes the menu only, the second closes the drawer.
+  for (const [view, theme] of ['outline', 'pages'].flatMap(v => ['light', 'dark'].map(t => [v, t]))) {
+    await check(`${view} 1440 ${theme}: Escape closes the menu, not the open Tutor drawer`, async () => {
+      const ctx = await open(browser, { width: 1440, theme, view });
+      const { page } = ctx;
+      await page.click('.c-tutor-bubble');
+      await page.waitForSelector('.tutor-drawer-shell.is-open', { timeout: 5000 });
+      await page.waitForTimeout(300);
+      // No pointer: a press on the page's text is a click on empty space, which closes the drawer by design.
+      await select(ctx, view, { keyboard: true });
+      expect(await menuVisible(page), 'no menu with the Tutor open');
+      expect(await page.$('.tutor-drawer-shell.is-open'), 'selecting closed the drawer');
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${LABEL}-escape-tutor-${view}-1440-${theme}.png`), animations: 'disabled' });
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(300);
+      expect(!(await menuVisible(page)), 'Escape left the menu open');
+      expect(await page.$('.tutor-drawer-shell.is-open'), 'the same Escape closed the Tutor drawer');
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(300);
+      expect(!(await page.$('.tutor-drawer-shell.is-open')), 'a second Escape did not close the drawer');
+      await ctx.context.close();
+    });
+  }
+
+  const MIDDLE = { outline: '.oe-page ul:nth-of-type(3) > li:first-child', pages: 'section.reader-block:nth-of-type(2) .reader-a' };
+  // 390: a selection at the right end of a line, its middle at y 662, just above the floating Tutor bubble. The
+  // menu (below, on touch) slides clear of the bubble and still points at the line.
+  for (const [view, theme] of ['outline', 'pages'].flatMap(v => ['light', 'dark'].map(t => [v, t]))) {
+    await check(`${view} 390 ${theme}: never covers the Tutor bubble`, async () => {
+      const ctx = await open(browser, { width: 390, theme, view, long: true });
+      const { page } = ctx;
+      await page.evaluate(s => {
+        const el = document.querySelector(s);
+        el.scrollIntoView({ block: 'center' });
+        const node = [...el.childNodes].find(n => n.nodeType === 3 && n.textContent.trim().length > 40);
+        const top = i => { const r = document.createRange(); r.setStart(node, i); r.setEnd(node, i + 1); return r.getBoundingClientRect().top; };
+        let end = 1;
+        while (end < node.textContent.length - 1 && Math.abs(top(end) - top(0)) < 2) end++;
+        const range = document.createRange(); range.setStart(node, Math.max(0, end - 14)); range.setEnd(node, end);
+        const current = window.getSelection(); current.removeAllRanges(); current.addRange(range);
+      }, MIDDLE[view]);
+      await page.waitForTimeout(600);
+      const y = await lineTo(page, 662);
+      await page.waitForTimeout(300);
+      expect(Math.abs(y - 662) < 3, `could not scroll the line to 662 (${y})`);
+      const bubble = await page.evaluate(() => { const r = document.querySelector('.c-tutor-bubble')?.getBoundingClientRect(); return r && r.width ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null; });
+      expect(bubble, 'no Tutor bubble at 390');
+      const m = await measure(page);
+      expect(await menuVisible(page), 'no menu');
+      expect(!overlaps(m.menu, bubble), `menu ${JSON.stringify(m.menu)} covers the bubble ${JSON.stringify(bubble)}`);
+      for (const rect of m.rects) expect(!overlaps(m.menu, rect), 'covers the selection');
+      const nibX = (m.nib.left + m.nib.right) / 2;
+      const line = m.side === 'above' ? m.rects.reduce((a, b) => (b.top < a.top ? b : a)) : m.rects.reduce((a, b) => (b.bottom > a.bottom ? b : a));
+      expect(nibX >= line.left - 1 && nibX <= line.right + 1, `nib x ${nibX} is not over the line ${line.left}-${line.right}`);
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${LABEL}-bubble-${view}-390-${theme}.png`), animations: 'disabled' });
+      await ctx.context.close();
+    });
   }
 
   // Outline Edit mode: selecting is for Heading, Bullet and Detail, so no menu; Done brings it back.
