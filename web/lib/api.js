@@ -99,6 +99,8 @@ export function clearAuth() {
   localStorage.removeItem('refreshToken');
   // The new shell's answer for this account (lib/newShell.mjs SHELL_CACHE).
   localStorage.removeItem('cordiaShell');
+  // The school the old code kept for every account on this device (AboutYou still writes it for the other readers).
+  localStorage.removeItem('cordiaSchool');
   // The look kept on this device for the account (lib/theme.js, one key per account) and the old light/dark key
   // that goes with it: the next account to sign in starts from the Cordia default, never this one's look.
   clearLook();

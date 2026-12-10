@@ -26,3 +26,13 @@ export function exactSchool(items, text) {
   const wanted = norm(text);
   return wanted ? (items || []).find(item => norm(item?.name) === wanted) || null : null;
 }
+
+// The School the form shows. The student's typing always wins; else the profile (the source of truth,
+// so a school changed on another device replaces an old copy); else this account's cached copy.
+export function prefillSchool({ current = '', touched = false, profile = '', cached = '' } = {}) {
+  if (touched) return current;
+  return String(profile || '').trim() || String(cached || '').trim() || current;
+}
+
+// The cached copy is kept per account (lib/userStore.js: the key carries the user id).
+export const SCHOOL_CACHE_KEY = 'cordiaSchool';

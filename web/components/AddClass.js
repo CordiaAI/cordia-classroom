@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { apiFetch, apiErrorMessage } from '../lib/api';
 import { invalidateFolders } from '../lib/folders';
-import { addClassState, exactSchool } from '../lib/addClass.mjs';
+import { SCHOOL_CACHE_KEY, addClassState, exactSchool, prefillSchool } from '../lib/addClass.mjs';
+import { readUserValue, writeUserValue } from '../lib/userStore';
 import { loadMyProfile } from '../lib/profiles';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
@@ -25,7 +26,7 @@ function useSuggest(path, query, enabled) {
 // class are the same thing. With `folderId`, an existing Library class gains its code.
 export default function AddClass({ onAdded, onCancel, folderId = '', withName = false }) {
   const [name, setName] = useState('');
-  const [schoolText, setSchoolText] = useState(typeof window !== 'undefined' ? localStorage.getItem('cordiaSchool') || '' : '');
+  const [schoolText, setSchoolText] = useState(() => readUserValue(SCHOOL_CACHE_KEY, '') || '');
   const [school, setSchool] = useState(null);
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
@@ -39,12 +40,15 @@ export default function AddClass({ onAdded, onCancel, folderId = '', withName = 
   const schools = useSuggest(q => '/classes/schools?q=' + encodeURIComponent(q), schoolText, !school && schoolText.trim().length >= 2);
   const catalog = useSuggest(q => `/classes/catalog?school_id=${school?.id}&q=${encodeURIComponent(q)}`, code, Boolean(school?.id) && code.trim().length >= 1);
 
-  // The school comes from the student's profile (the same school About you saves; this device keeps a
-  // copy in cordiaSchool). With no copy here, ask the profile once. Typing in the field always wins.
+  // The school comes from the student's profile (the source of truth), shown at once from this
+  // account's cached copy (kept per account). A fresh profile replaces the copy; typing always wins.
   useEffect(() => {
-    if (schoolText.trim()) return undefined;
     let alive = true;
-    loadMyProfile().then(profile => { if (alive && !schoolTouched.current && profile?.school) setSchoolText(profile.school); }).catch(() => {});
+    loadMyProfile().then(profile => {
+      if (!alive || !profile?.school) return;
+      writeUserValue(SCHOOL_CACHE_KEY, profile.school);
+      setSchoolText(current => prefillSchool({ current, touched: schoolTouched.current, profile: profile.school }));
+    }).catch(() => {});
     return () => { alive = false; };
   }, []);
   // A prefilled name that matches a known school exactly picks it (so classmates' sets join); any
@@ -77,7 +81,7 @@ export default function AddClass({ onAdded, onCancel, folderId = '', withName = 
     setBusy(false);
     if (data?.class) {
       invalidateFolders();
-      if (schoolText.trim()) try { localStorage.setItem('cordiaSchool', school?.name || schoolText.trim()); } catch {}
+      if (schoolText.trim()) writeUserValue(SCHOOL_CACHE_KEY, school?.name || schoolText.trim());
       onAdded({ class: data.class, folder: data.folder || null });
     } else setError(apiErrorMessage(data?.detail, 'Use a course code like MGT 300'));
   }
@@ -112,10 +116,10 @@ export default function AddClass({ onAdded, onCancel, folderId = '', withName = 
         )}
       </label>
       <div className="cls-add-actions">
-        <button type="submit" className="c-btn c-btn--primary" disabled={!form.canSubmit} aria-describedby={form.hint ? 'cls-add-hint' : undefined}>Add</button>
+        <button type="submit" className="c-btn c-btn--primary" disabled={!form.canSubmit} aria-describedby={form.hint && !error ? 'cls-add-hint' : undefined}>Add</button>
         <button type="button" className="c-icon-btn" onClick={onCancel} aria-label="Cancel"><X {...ICON} /></button>
       </div>
-      {form.hint && !error && <p className="cls-hint c-meta" id="cls-add-hint">{form.hint}</p>}
+      {form.hint && !error && <p className="cls-hint c-meta" id="cls-add-hint" role="status">{form.hint}</p>}
       {error && <p className="cls-error" role="alert">{error}</p>}
     </form>
       <style jsx global>{`
