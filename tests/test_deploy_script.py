@@ -11,22 +11,29 @@ ROOT = Path(__file__).resolve().parents[1]
 STATUS = json.dumps({"Machines": [{"state": "started", "checks": [{"status": "passing"}]}]})
 RELEASES = json.dumps([{"Version": 5, "Status": "complete", "ImageRef": "registry.fly.io/autostudy-ai:old"},
                        {"Version": 4, "Status": "complete", "ImageRef": "registry.fly.io/autostudy-ai:older"}])
-SECRETS = json.dumps([{"Name": "UNLIMITED_USER_IDS"}, {"Name": "CORDIA_SMOKE_USER_ID"}, {"Name": "OTHER"}])
+NAMES = json.dumps([{"Name": "UNLIMITED_USER_IDS"}, {"Name": "CORDIA_SMOKE_USER_ID"}, {"Name": "OTHER"}])
 
 
 def run(smoke_script: str = "import sys\nsys.exit(0)\n", deploy_exit: int = 0, releases: str = RELEASES,
-        secrets: str = SECRETS, creds: bool = True, **extra_env):
+        names: str = NAMES, creds: bool = True, **extra_env):
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
+        # The stub fly is fixed text; its canned answers are read from fixture files that hold only release and name
+        # lists (no value of any kind).
+        (tmp / "releases.json").write_text(releases)
+        (tmp / "status.json").write_text(STATUS)
+        (tmp / "names.json").write_text(names)
         fly = tmp / "fly"
-        fly.write_text(f"""#!/bin/sh
+        fly.write_text("""#!/bin/sh
+here="$(dirname "$0")"
 case "$1" in
-  releases) echo '{releases}' ;;
-  status) echo '{STATUS}' ;;
-  secrets) echo '{secrets}' ;;
-  deploy) echo "fly deploy $@" >> "{tmp}/calls"; exit {deploy_exit} ;;
+  releases) cat "$here/releases.json" ;;
+  status) cat "$here/status.json" ;;
+  secrets) cat "$here/names.json" ;;
+  deploy) echo "fly deploy $@" >> "$here/calls"; exit "$(cat "$here/deploy_exit")" ;;
 esac
 """)
+        (tmp / "deploy_exit").write_text(str(deploy_exit))
         fly.chmod(fly.stat().st_mode | stat.S_IEXEC)
         smoke = tmp / "smoke.py"
         smoke.write_text(smoke_script.replace("COUNTER", str(tmp / "count")))
@@ -105,12 +112,12 @@ class DeployScriptTests(unittest.TestCase):
         self.assertEqual(forced.returncode, 0, forced.stderr)
         self.assertTrue(forced.deployed)
 
-    def test_it_refuses_to_deploy_when_the_smoke_secrets_are_not_on_fly_unless_forced(self):
-        result = run(secrets=json.dumps([{"Name": "OTHER"}]))
+    def test_it_refuses_to_deploy_when_the_smoke_names_are_not_on_fly_unless_forced(self):
+        result = run(names=json.dumps([{"Name": "OTHER"}]))
         self.assertEqual(result.returncode, 2)
         self.assertFalse(result.deployed)
         self.assertIn("UNLIMITED_USER_IDS", result.stderr)
-        self.assertEqual(run(secrets="[]", FORCE="1").returncode, 0)
+        self.assertEqual(run(names="[]", FORCE="1").returncode, 0)
 
 
 if __name__ == "__main__":

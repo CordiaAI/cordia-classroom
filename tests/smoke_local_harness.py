@@ -198,6 +198,7 @@ def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0, crisis_delay
 
 if __name__ == "__main__":
     with local_stack() as env:
-        print("\n".join(f"{k}={v}" for k, v in env.items() if k != "CORDIA_SMOKE_PASSWORD"), flush=True)
-        print("CORDIA_SMOKE_PASSWORD=" + PASSWORD + "  (a local stand-in value)", flush=True)
+        # Names only, never values. The local stand-in sign-in is the PASSWORD constant above in this file.
+        print("Local stack is up. Point scripts/smoke_tutor.py at it with these environment variables:", flush=True)
+        print("\n".join(sorted(env)), flush=True)
         time.sleep(3600)
