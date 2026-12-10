@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_SHOWN_CLAIMS, inlineParts, parseTutorAnswer, readableMath, uncheckedLine } from '../lib/tutorFormat.mjs';
+import { MAX_SHOWN_CLAIMS, inlineParts, isCrisisReply, parseTutorAnswer, readableMath, scopeLabel, uncheckedLine } from '../lib/tutorFormat.mjs';
 
 test('LaTeX math becomes symbols a student can read', () => {
   assert.equal(readableMath('\\(x^2 \\times 3 \\leq \\frac{a}{b}\\)'), 'x² × 3 ≤ (a)/(b)');
@@ -42,4 +42,20 @@ test('the unchecked line shows only when the check found claims, and names them'
   assert.deepEqual(many.claims, ['Rembrandt', '1642', '“The Night Watch”']);
   assert.match(many.offer, /check them\.$/);
   assert.equal(uncheckedLine(Array.from({ length: 20 }, (_, n) => `claim ${n}`)).claims.length, MAX_SHOWN_CLAIMS);
+});
+
+test('a crisis reply shows no "Based on" label, saved or reloaded, and any other reply keeps its label', () => {
+  const source = { type: 'study_guide', id: 'g1', title: 'Music Appreciation Final \u2014 120 Key Flashcards' };
+  // As saved in the chat (backend complete_tutor_turn marks it) and read again when the chat is reopened.
+  assert.equal(isCrisisReply({ role: 'ai', text: 'I\u2019m really glad you told me.', crisis: true }), true);
+  assert.equal(scopeLabel({ role: 'ai', text: 'x', crisis: true }), null);
+  // Even if a source were stored with it, the label is not shown.
+  assert.equal(scopeLabel({ role: 'ai', text: 'x', crisis: true, source }), null);
+  assert.equal(scopeLabel({ role: 'ai', text: 'x', crisis: true, source: { type: 'general', title: 'General' } }), null);
+  // Other replies are as before.
+  assert.deepEqual(scopeLabel({ role: 'ai', text: 'x', source }), source);
+  assert.equal(scopeLabel({ role: 'ai', text: 'x' }), null);
+  assert.equal(isCrisisReply({ role: 'ai', text: 'x', source }), false);
+  for (const nothing of [null, undefined, {}, { crisis: 'yes' }, { crisis: 1 }]) assert.equal(isCrisisReply(nothing), false);
+  assert.equal(scopeLabel(null), null);
 });

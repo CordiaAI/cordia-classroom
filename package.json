@@ -7,6 +7,6 @@
     "seo:check": "node web/scripts/seoCheck.mjs"
   },
   "devDependencies": {
-    "playwright": "1.63.0"
+    "playwright": "1.65.2"
   }
 }
