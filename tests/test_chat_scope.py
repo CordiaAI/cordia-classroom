@@ -48,13 +48,13 @@ USED = [("text", "Digoxin strengthens the contraction.", {"kind": "answer", "use
 class ScopeTheServerUsesTests(unittest.TestCase):
     """Criterion 1 and 2: the server reads exactly the scope each message carries, never one from earlier."""
 
-    def test_a_guide_in_the_picker_gives_the_model_that_guide_and_files_the_chat_by_it(self):
+    def test_a_guide_in_the_picker_gives_the_model_that_guide_alone(self):
         _result, sent, remember, _ = turn(ANSWER, selected="ready")
         self.assertIn("Selected material (a guide)", sent[0])
         self.assertIn(f"Title: {GUIDE_TITLE}", sent[0])
         self.assertNotIn("a class chat", sent[0])
         remember.assert_called_once()
-        self.assertEqual(remember.call_args.args[2:], (GUIDE, CLASS_A))  # the guide, and its own class
+        self.assertEqual(remember.call_args.args[2:], (GUIDE, None))  # the guide goes alone: what the picker sent
 
     def test_all_classes_after_a_guide_reads_no_guide_and_no_class(self):
         turn(ANSWER, selected="ready")
@@ -113,7 +113,8 @@ class ChipTests(unittest.TestCase):
 
 
 class RememberScopeTests(unittest.TestCase):
-    """Criterion 5: the live chat's row keeps the last scope the student sent a message with."""
+    """Criterion 5: the live chat's row keeps the last scope the student sent a message with. Scope only: the class the
+    chat is filed in (class_id) is never written by it."""
 
     def setUp(self):
         self.db = FakeDB()
@@ -132,63 +133,187 @@ class RememberScopeTests(unittest.TestCase):
     def remember(self, guide, klass, chat_id=LIVE, user=ME):
         saved_chats.remember_scope(user, {"live_chat_id": chat_id}, guide, klass)
 
+    def scope(self, chat_id=LIVE):
+        return saved_chats._scope(self.row(chat_id))
+
     def test_started_from_a_guide_then_switched_to_all_classes_reopens_on_all_classes(self):
         self.remember(None, None)
-        self.assertEqual((self.row()["guide_id"], self.row()["class_id"]), (None, None))
+        self.assertEqual(self.scope(), {"guide_id": None, "class_id": None})
+        self.assertTrue(self.row()["scope_set"])
+        self.assertEqual(self.row()["class_id"], CLASS_A, "the chat stays filed in its class")
 
-    def test_switched_to_another_class_reopens_on_it(self):
+    def test_switched_to_another_class_reopens_on_it_and_stays_filed_where_it_was(self):
         self.remember(None, CLASS_B)
-        self.assertEqual((self.row()["guide_id"], self.row()["class_id"]), (None, CLASS_B))
+        self.assertEqual(self.scope(), {"guide_id": None, "class_id": CLASS_B})
+        self.assertEqual(self.row()["class_id"], CLASS_A)
 
-    def test_switched_back_to_a_guide_reopens_on_it(self):
+    def test_switched_back_to_a_guide_reopens_on_it_alone(self):
         self.remember(None, CLASS_B)
-        self.remember(GUIDE, CLASS_A)
-        self.assertEqual((self.row()["guide_id"], self.row()["class_id"]), (GUIDE, CLASS_A))
+        self.remember(GUIDE, CLASS_B)  # a guide goes alone: a class that came with it is not kept as scope
+        self.assertEqual(self.scope(), {"guide_id": GUIDE, "class_id": None})
+        self.assertIsNone(self.row()["scope_class_id"])
+
+    def test_a_chat_that_never_had_a_scope_reopens_on_its_guide_else_the_class_it_is_filed_in(self):
+        self.assertEqual(saved_chats._scope({"guide_id": GUIDE, "class_id": CLASS_A}), {"guide_id": GUIDE, "class_id": None})
+        self.assertEqual(saved_chats._scope({"guide_id": None, "class_id": CLASS_A}), {"guide_id": None, "class_id": CLASS_A})
+        self.assertEqual(saved_chats._scope({"guide_id": None, "class_id": None}), {"guide_id": None, "class_id": None})
 
     def test_a_guide_or_class_that_is_not_the_students_is_never_kept(self):
         self.remember("theirs", CLASS_B)
-        self.assertEqual((self.row()["guide_id"], self.row()["class_id"]), (GUIDE, CLASS_A), "someone else's guide: nothing changes")
+        self.assertEqual((self.row()["guide_id"], self.row().get("scope_class_id")), (GUIDE, None), "someone else's guide: nothing changes")
         self.remember(None, "other")
-        self.assertEqual((self.row()["guide_id"], self.row()["class_id"]), (None, None), "someone else's class is dropped")
+        self.assertEqual(self.scope(), {"guide_id": None, "class_id": None}, "someone else's class is dropped")
 
     def test_a_deleted_chat_and_a_conversation_with_no_chat_are_left_alone(self):
-        self.remember(GUIDE, CLASS_A, chat_id=GONE)
-        self.assertEqual((self.row(GONE)["guide_id"], self.row(GONE)["class_id"]), (None, None))
+        self.remember(GUIDE, None, chat_id=GONE)
+        self.assertEqual(self.row(GONE)["guide_id"], None)
+        self.assertNotIn("scope_set", self.row(GONE))
         saved_chats.remember_scope(ME, {"live_chat_id": None}, GUIDE, CLASS_A)
         saved_chats.remember_scope(ME, None, GUIDE, CLASS_A)
 
     def test_another_students_chat_is_never_written(self):
         self.remember(None, CLASS_B, user=OTHER)
         self.assertEqual((self.row()["guide_id"], self.row()["class_id"]), (GUIDE, CLASS_A))
+        self.assertNotIn("scope_set", self.row())
 
-    def test_it_never_changes_the_messages_or_the_last_activity(self):
+    def test_it_never_changes_the_messages_the_last_activity_the_title_or_the_filing(self):
         before = dict(self.row())
         self.remember(None, CLASS_B)
-        for key in ("messages", "updated_at", "title"):
+        for key in ("messages", "updated_at", "title", "class_id"):
             self.assertEqual(self.row()[key], before[key])
 
-    def test_before_the_migration_only_the_guide_is_kept_and_nothing_raises(self):
+    def test_before_the_scope_migration_only_the_guide_is_kept_and_nothing_raises(self):
         class Legacy(FakeDB):
             def table(self, name):
                 query = super().table(name)
                 update = query.update
 
                 def refuse(payload):
-                    if name == "tutor_chats" and ("class_id" in payload or "deleted_at" in payload):
-                        raise Exception('{"code": "42703", "message": "column tutor_chats.class_id does not exist"}')
+                    if name == "tutor_chats" and ("scope_set" in payload or "scope_class_id" in payload):
+                        raise Exception('{"code": "42703", "message": "column tutor_chats.scope_set does not exist"}')
                     return update(payload)
                 query.update = refuse
                 return query
         legacy = Legacy()
         legacy.tables = self.db.tables
         with patch("services.saved_chats.get_supabase", return_value=legacy):
-            self.remember(GUIDE, CLASS_A)
-            self.remember(None, None)
-        self.assertEqual(self.row()["guide_id"], None)
+            self.remember(None, CLASS_B)
+        self.assertEqual((self.row()["guide_id"], self.row()["class_id"]), (None, CLASS_A))
+        self.assertNotIn("scope_set", self.row())
+        # A class-only scope is not stored yet, so the chat reopens on the class it is filed in (the guide alone survives).
+        self.assertEqual(self.scope(), {"guide_id": None, "class_id": CLASS_A})
 
     def test_a_database_error_never_fails_the_turn(self):
         with patch("services.saved_chats.get_supabase", side_effect=RuntimeError("down")):
             self.remember(GUIDE, CLASS_A)
+
+
+class FilingIsNotScopeTests(unittest.TestCase):
+    """Jude: a chat is filed once (the class of its first message, or Move to class). The picker sets scope for messages
+    only and never refiles the chat; the side panel and the Tutor page never change filing either."""
+
+    def setUp(self):
+        self.db = FakeDB()
+        self.db.rows("folders").extend([{"id": CLASS_A, "user_id": ME, "name": "A"}, {"id": CLASS_B, "user_id": ME, "name": "B"}])
+        self.db.rows("study_guides").append({"id": GUIDE, "user_id": ME, "folder_id": CLASS_A, "title": GUIDE_TITLE})
+        self.db.rows("tutor_sessions").append({
+            "id": "s1", "user_id": ME, "status": "idle", "conversation_version": 2, "active_guide_id": None, "live_chat_id": LIVE,
+            "messages": [{"role": "user", "text": "first"}, {"role": "ai", "text": "reply"}],
+            "created_at": "2026-12-01T09:00:00+00:00", "updated_at": "2026-12-01T10:00:00+00:00"})
+        for module in ("services.saved_chats", "services.tutor_sessions"):
+            patcher = patch(f"{module}.get_supabase", side_effect=lambda: self.db)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def chat(self, filed):
+        self.db.rows("tutor_chats").append({
+            "id": LIVE, "user_id": ME, "guide_id": None, "class_id": filed, "title": "first", "renamed": False, "deleted_at": None,
+            "messages": [], "created_at": "2026-12-01T09:00:00+00:00", "updated_at": "2026-12-01T09:00:00+00:00"})
+
+    def filed(self):
+        return next(row for row in self.db.rows("tutor_chats") if row["id"] == LIVE)["class_id"]
+
+    def tab(self, class_id):
+        return [chat["id"] for chat in saved_chats.list_chats(ME, 30, class_id)["chats"]]
+
+    def reopened(self):
+        return saved_chats.get_chat(ME, LIVE)["chat"]
+
+    def send(self, guide, klass):
+        saved_chats.remember_scope(ME, {"live_chat_id": LIVE}, guide, klass)
+
+    def test_all_classes_in_a_filed_chat_keeps_it_on_its_class_tab(self):
+        self.chat(CLASS_A)
+        self.send(None, None)
+        self.assertEqual(self.filed(), CLASS_A)
+        self.assertEqual(self.tab(CLASS_A), [LIVE])
+        self.assertEqual(self.tab(CLASS_B), [])
+        self.assertEqual(self.reopened()["scope"], {"guide_id": None, "class_id": None}, "and it reopens on All classes")
+
+    def test_a_chat_with_no_class_at_its_first_message_stays_unfiled_after_a_class_scoped_message(self):
+        self.chat(None)
+        self.send(None, CLASS_B)
+        self.assertIsNone(self.filed())
+        self.assertEqual(self.tab(CLASS_B), [])
+        self.assertEqual(self.reopened()["scope"], {"guide_id": None, "class_id": CLASS_B}, "the scope is the class, the filing is none")
+
+    def test_move_to_class_then_a_picker_change_does_not_undo_the_move(self):
+        self.chat(CLASS_A)
+        saved_chats.edit_chat(ME, LIVE, {"class_id": CLASS_B})
+        self.assertEqual(self.tab(CLASS_B), [LIVE])
+        self.send(None, CLASS_A)   # the picker goes to the other class
+        self.send(None, None)      # and then to All classes
+        self.send(GUIDE, None)     # and then to a guide that sits in the first class
+        self.assertEqual(self.filed(), CLASS_B)
+        self.assertEqual(self.tab(CLASS_B), [LIVE])
+        self.assertEqual(self.tab(CLASS_A), [])
+        self.assertEqual(self.reopened()["scope"], {"guide_id": GUIDE, "class_id": None})
+
+    def test_a_message_from_the_side_panel_after_move_to_class_keeps_the_move(self):
+        """The panel and the Tutor page send their own material's guide (and that guide's class), never the chat's."""
+        self.chat(CLASS_A)
+        saved_chats.edit_chat(ME, LIVE, {"class_id": CLASS_B})
+        self.send(GUIDE, CLASS_A)  # the panel's guide sits in CLASS_A
+        self.assertEqual(self.filed(), CLASS_B)
+        self.assertEqual(self.tab(CLASS_B), [LIVE])
+
+    def test_reopening_restores_the_last_scope_a_guide_a_class_or_all_classes(self):
+        self.chat(CLASS_A)
+        for guide, klass, wanted in ((GUIDE, None, {"guide_id": GUIDE, "class_id": None}),
+                                     (None, CLASS_B, {"guide_id": None, "class_id": CLASS_B}),
+                                     (None, None, {"guide_id": None, "class_id": None})):
+            self.send(guide, klass)
+            self.assertEqual(self.reopened()["scope"], wanted)
+            self.assertEqual(self.filed(), CLASS_A)
+
+    def test_the_scope_write_never_carries_the_filing(self):
+        """remember_scope's update payloads: guide_id and the scope columns, never class_id (the filing)."""
+        self.chat(CLASS_A)
+        sent = []
+        real = saved_chats._chats
+
+        def spy():
+            query = real()
+            update = query.update
+            query.update = lambda payload: (sent.append(dict(payload)), update(payload))[1]
+            return query
+        with patch("services.saved_chats._chats", side_effect=spy):
+            for guide, klass in ((GUIDE, None), (None, CLASS_B), (None, None)):
+                self.send(guide, klass)
+        self.assertEqual(len(sent), 3)
+        self.assertTrue(all("class_id" not in payload and set(payload) == {"guide_id", "scope_class_id", "scope_set"} for payload in sent), sent)
+
+
+class CrisisTurnTests(unittest.TestCase):
+    """A crisis message changes neither the chat's filing nor its scope (the filing is never written by a turn at all)."""
+
+    def test_a_crisis_message_does_not_record_a_scope(self):
+        _result, _sent, remember, _ = turn([("text", "I'm glad you told me. Please call or text 988.")], "I want to kill myself", selected="ready")
+        remember.assert_not_called()
+
+    def test_an_ordinary_message_does(self):
+        _result, _sent, remember, _ = turn(ANSWER, "What is the capital of Peru?", selected="ready")
+        remember.assert_called_once()
 
 
 if __name__ == "__main__":

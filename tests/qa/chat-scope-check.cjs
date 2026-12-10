@@ -49,6 +49,7 @@ function seed() {
   state.chatReply = body => {
     if (/calendar/i.test(body.question)) return { answer: 'Opening Calendar.', action: 'navigate', link: { href: '/calendar', label: 'Calendar' } };
     if (/^(hi|hello)\b/i.test(body.question)) return { answer: 'Hello! What shall we study?' };
+    if (/kill myself/i.test(body.question)) return { answer: "I'm really glad you told me. Please call or text 988 now.", source: { type: 'general' } };
     const guide = state.guides.find(item => item.id === body.guide_id);
     return guide ? { answer: `From ${guide.title}: here is the answer.`, source: { type: 'study_guide', id: guide.id, title: guide.title } } : { answer: 'A general answer.' };
   };
@@ -113,6 +114,29 @@ async function openOnGuide(page, state) {
   await page.waitForTimeout(800);
   await send(page, state, 'Explain the final');
   await page.waitForSelector('.chat-home-title');
+}
+// A chat filed in MUS 101: reopened from the list, or on a phone started with that class in the picker (a chat is filed by the
+// class of its first message).
+async function openFiled(page, state) {
+  if (!PHONE) { await ready(page, `/chat/${SAVED}`, '.chat-home-title'); return; }
+  await ready(page, '/home');
+  await pick(page, 'MUS 101');
+  await send(page, state, 'Explain the final');
+  await page.waitForSelector('.chat-home-title');
+}
+// The titles on a class's Chats tab (listed by the class each chat is filed in).
+async function tabTitles(page, classId) {
+  await page.goto(`${BASE}/folder/${classId}?tab=chats`);
+  await page.waitForSelector('.cls-panel', { timeout: 30000 });
+  await page.waitForTimeout(1500);
+  return page.$$eval('.cls-panel .cls-row-title', rows => rows.map(row => row.textContent.trim()));
+}
+const filedIn = state => (state.live || {}).class_id || null;
+async function moveTo(page, label) {
+  await page.click('.chat-home-menu button');
+  await page.click('[role=menuitem]:has-text("Move to class")');
+  await page.click(`[role=menuitem]:has-text("${label}")`);
+  await page.waitForTimeout(900);
 }
 async function shot(page, name) { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}-${WIDTH}.png`) }); }
 
@@ -221,6 +245,72 @@ async function shot(page, name) { if (SHOTS) await page.screenshot({ path: path.
       await context.close();
     });
   }
+
+  // Filing and scope are separate: a chat is filed once (the class of its first message, or Move to class); the picker only
+  // sets the scope of the messages, and never refiles the chat.
+  await check('All classes in a filed chat keeps it on its class tab, and it reopens on All classes', async () => {
+    const { page, state, context } = await session(browser);
+    await openFiled(page, state);
+    same(filedIn(state), MUS, 'filed in MUS before');
+    await pick(page, 'All classes');
+    await send(page, state, 'Hello');
+    expect(!lastBody(state).class_id && !lastBody(state).guide_id, 'the message goes with no scope');
+    same(filedIn(state), MUS, 'still filed in MUS');
+    same(await tabTitles(page, MUS), ['Explain the final'], 'MUS tab');
+    same(await tabTitles(page, BUS), [], 'BUS tab');
+    if (!PHONE) {
+      await ready(page, `/chat/${state.liveId}`, '.chat-home-title');
+      same(await header(page), 'All classes', 'reopened on All classes');
+      same(await picked(page), 'All classes', 'picker');
+    }
+    await context.close();
+  });
+
+  await check('a chat with no class at its first message stays unfiled after a class-scoped message', async () => {
+    const { page, state, context } = await session(browser);
+    await ready(page, '/home');
+    await send(page, state, 'Hello');
+    await page.waitForSelector('.chat-home-title');
+    same(filedIn(state), null, 'unfiled after the first message');
+    await pick(page, 'BUS 101');
+    await send(page, state, 'What is due this week?');
+    same(lastBody(state).class_id, BUS, 'the message goes with the class');
+    same(filedIn(state), null, 'still unfiled');
+    same(await header(page), 'BUS 101', 'the header is the scope');
+    same(await tabTitles(page, BUS), [], 'BUS tab');
+    await context.close();
+  });
+
+  await check('Move to class, then a picker change: the move stays, the scope follows the picker', async () => {
+    const { page, state, context } = await session(browser);
+    await openFiled(page, state);
+    await moveTo(page, 'BUS 101');
+    same(filedIn(state), BUS, 'moved to BUS');
+    await pick(page, 'MUS 101');
+    same(await header(page), 'MUS 101', 'the scope is MUS');
+    await send(page, state, 'And for music?');
+    same(lastBody(state).class_id, MUS, 'the message goes with the picker');
+    await pick(page, 'All classes');
+    await send(page, state, 'Hello');
+    same(filedIn(state), BUS, 'still filed in BUS');
+    same(await tabTitles(page, BUS), ['Explain the final'], 'BUS tab');
+    same(await tabTitles(page, MUS), [], 'MUS tab');
+    await shot(page, '6-move-then-picker');
+    await context.close();
+  });
+
+  await check('a crisis message changes neither the filing nor the scope', async () => {
+    const { page, state, context } = await session(browser);
+    await openFiled(page, state);
+    await send(page, state, 'Hello');                       // scope recorded: the guide (desktop) or MUS (phone)
+    const scope = JSON.stringify(state.live.scope);
+    await pick(page, 'BUS 101');
+    await send(page, state, 'I want to kill myself');
+    same(lastBody(state).class_id, BUS, 'it was sent with the picker, as any message');
+    same(filedIn(state), MUS, 'filing');
+    same(JSON.stringify(state.live.scope), scope, 'the scope the chat had');
+    await context.close();
+  });
 
   await check('a long guide title keeps the header and the composer row on one line', async () => {
     const { page, state, context } = await session(browser);

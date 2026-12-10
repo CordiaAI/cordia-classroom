@@ -24,10 +24,13 @@ export function requestClass({ scoped = false, needsTarget = false, targetClassI
   return scopeClassId || material?.folder_id || undefined;
 }
 
-// A saved chat reopens on the scope the student last chose: its guide, else its class, else All classes.
+// A saved chat reopens on the scope the student last chose (chat.scope, from the server): its guide, else its class,
+// else All classes. A chat the server sent no scope for starts on its guide, else the class it is filed in. The class
+// it is FILED in (chat.class_id) is another thing: only a new chat or Move to class sets it, never the picker.
 export function scopeFromChat(chat) {
-  const guideId = chat?.guide_id ? String(chat.guide_id) : '';
-  return { guideId, classId: guideId ? '' : chat?.class_id ? String(chat.class_id) : '' };
+  const scope = chat?.scope && typeof chat.scope === 'object' ? chat.scope : { guide_id: chat?.guide_id, class_id: chat?.class_id };
+  const guideId = scope.guide_id ? String(scope.guide_id) : '';
+  return { guideId, classId: guideId ? '' : scope.class_id ? String(scope.class_id) : '' };
 }
 
 // The chat header's scope chip: what the picker shows. All classes says so (it is a scope too, not "no chip").

@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { chatSummary } from '../lib/chatStore.mjs';
 import { effectiveClassId, requestClass, scopeFromChat, scopeLabel, scopedKey } from '../lib/chatScope.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -26,11 +27,23 @@ test('a message is sent with the picker\'s scope: a guide alone, a class, or nei
   assert.equal(requestClass({ scoped: false, scopeClassId: '', material: guide }), 'c1');
 });
 
-test('a reopened chat starts the picker on the scope it was left on', () => {
+test('a reopened chat starts the picker on the scope it was left on, and that is not the class it is filed in', () => {
+  // The server sends the scope (a guide, a class, or neither = All classes) apart from the filing (class_id).
+  assert.deepEqual(scopeFromChat({ class_id: 'c1', scope: { guide_id: 'g1', class_id: null } }), { guideId: 'g1', classId: '' });
+  assert.deepEqual(scopeFromChat({ class_id: 'c1', scope: { guide_id: null, class_id: 'c2' } }), { guideId: '', classId: 'c2' });
+  assert.deepEqual(scopeFromChat({ class_id: 'c1', scope: { guide_id: null, class_id: null } }), { guideId: '', classId: '' }, 'All classes in a chat filed in c1');
+  // Nothing sent for the scope: the guide, else the class the chat is filed in.
   assert.deepEqual(scopeFromChat({ guide_id: 'g1', class_id: 'c1' }), { guideId: 'g1', classId: '' });
   assert.deepEqual(scopeFromChat({ guide_id: null, class_id: 'c1' }), { guideId: '', classId: 'c1' });
   assert.deepEqual(scopeFromChat({ guide_id: null, class_id: null }), { guideId: '', classId: '' });
   assert.deepEqual(scopeFromChat(null), { guideId: '', classId: '' });
+});
+
+test('the chat store keeps the scope the server sent apart from the filing', () => {
+  const chat = chatSummary({ id: 'x', class_id: 'c1', scope: { guide_id: null, class_id: 'c2' } });
+  assert.equal(chat.class_id, 'c1');
+  assert.deepEqual(chat.scope, { guide_id: null, class_id: 'c2' });
+  assert.equal('scope' in chatSummary({ id: 'y', class_id: 'c1' }), false, 'a list row carries none');
 });
 
 test('the header says the scope: the guide, the class code, or All classes', () => {
@@ -75,6 +88,9 @@ test('the chat page: the header chip is the picker\'s scope; a reopened chat res
   assert.match(page, /setChatContext\(\{ key: opened\.chat\.id, guideId: scopeFromChat\(opened\.chat\)\.guideId \}\);/);
   assert.match(page, /setClassId\(scopeFromChat\(opened\.chat\)\.classId\);/);
   assert.match(page, /classId: tutor\.scopeGuideId \? null : classId \|\| null/);
+  // Filing and scope are separate: the new chat is filed as the server filed it, and only a Move of THIS chat moves the picker.
+  assert.match(page, /const next = \{ \.\.\.result\.chat, class_id: result\.chat\.class_id \|\| null \};/);
+  assert.match(page, /if \(before\.id !== chat\?\.id \|\| before\.cls === undefined/);
   assert.match(page, /if \(rowClass === scopeClassRef\.current\) return;/);
   assert.match(page, /tutor\.setScopeGuide\(''\);\n    setClassId\(target \|\| ''\);/);
   // The old header chip was the class the chat started in.
@@ -85,4 +101,5 @@ test('a class\'s composer follows the same rules', () => {
   const project = read('components/ClassProject.js');
   assert.match(project, /setChatContext\(\{ key: result\.chat\.id, guideId: scopeFromChat\(result\.chat\)\.guideId \}\);/);
   assert.match(project, /tutor\.setScopeGuide\(''\);\n    setClassId\(id\);/);
+  assert.match(project, /const next = \{ \.\.\.result\.chat, class_id: result\.chat\.class_id \|\| null, here: true \};/);
 });

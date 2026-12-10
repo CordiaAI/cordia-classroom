@@ -183,7 +183,8 @@ function ChatScreen({ routeId, goTo, progress }) {
     }
     createdHere.current = true;
     setReturned(false);
-    const next = { ...result.chat, class_id: result.chat.class_id || classId || null };
+    // Filed once, as the server filed it (the class of this first message, else its guide's); the picker moves only the scope.
+    const next = { ...result.chat, class_id: result.chat.class_id || null };
     setChat(next);
     setNotice(null);
     keepOpenChat({ ...next, title: chatTitle([{ role: 'user', text: question }]) });
@@ -462,20 +463,21 @@ function ChatScreen({ routeId, goTo, progress }) {
   });
   railContext.current = { material: tutor.material, classId: chipId || '' };
 
-  // A chat's class is also the class its next question is asked about, whichever menu moved it: the
-  // chat's ⋯ (moveTo below) or its row's in Recent chats (the list changes, and this follows).
+  // Filing and scope are separate. The chat is filed once (the class of its first message) or by Move to class; the picker
+  // sets the scope of the next messages and never refiles it. A Move made in another menu (this chat's ⋯ below, or its row's
+  // in Recent chats, or another tab) is also the scope of the next question, so the picker follows it. Only a move of THIS
+  // chat counts: opening another chat shows that chat's own last scope (loadChat), not the class it is filed in.
   const rowClass = row && store.editable ? row.class_id || '' : undefined;
-  const lastRowClass = useRef(rowClass);
+  const lastRow = useRef({ id: chat?.id, cls: rowClass });
   useEffect(() => {
-    const before = lastRowClass.current;
-    lastRowClass.current = rowClass;
-    if (before === undefined || rowClass === undefined || before === rowClass) return;
+    const before = lastRow.current;
+    lastRow.current = { id: chat?.id, cls: rowClass };
+    if (before.id !== chat?.id || before.cls === undefined || rowClass === undefined || before.cls === rowClass) return;
     setChat(current => (current && (current.class_id || '') !== rowClass ? { ...current, class_id: rowClass || null } : current));
-    // The server files a chat by the picker's scope (a message was sent): that is the picker already, not a move.
-    if (rowClass === scopeClassRef.current) return;
+    if (rowClass === scopeClassRef.current) return; // this chat's own Move already set the picker
     tutor.setScopeGuide('');
     setClassId(rowClass);
-  }, [rowClass]);
+  }, [chat?.id, rowClass]);
 
   // The open chat stays in Recent chats, marked current, while it is open.
   const gone = notice?.reason === 'gone';

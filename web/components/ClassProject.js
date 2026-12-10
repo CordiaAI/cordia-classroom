@@ -157,7 +157,8 @@ export default function ClassProject() {
     if (!alive.current) return { ok: false };
     if (!result.ok) return { ok: false, message: result.reason === 'limit' ? '' : result.message };
     firstSend.current = true;
-    const next = { ...result.chat, class_id: result.chat.class_id || classId || null, here: true };
+    // Filed once, as the server filed it (the class of this first message); the picker moves only the scope after it.
+    const next = { ...result.chat, class_id: result.chat.class_id || null, here: true };
     setChat(next);
     keepOpenChat({ ...next, title: chatTitle([{ role: 'user', text: question }]) });
     showChatRoute(next.id);
