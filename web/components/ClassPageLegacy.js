@@ -202,7 +202,7 @@ export default function ClassPageLegacy() {
     <Reveal phase={gate}>
     <div className="c-page cls-page" aria-busy={reading > 0 ? 'true' : undefined}>
       {confirm && <ConfirmDialog title={confirm.title} confirmLabel="Delete" onConfirm={confirm.onConfirm} onCancel={() => setConfirm(null)} />}
-      <header className="c-page-head">
+      <header className="c-page-head" data-toast-below="">
         <div className="c-row cls-title-row">
           <Link href="/library" className="c-icon-btn" aria-label="Library"><ArrowLeft {...ICON} /></Link>
           <Head><title>{pageTitle(folder.name)}</title></Head>

@@ -235,6 +235,8 @@ async function install(context, state) {
       if (m[2] === 'bookmark') { g.is_bookmarked = !g.is_bookmarked; return json({ is_bookmarked: g.is_bookmarked }); }
       if (m[2] === 'rename') { g.title = body.title; return json({ title: g.title }); }
       if (m[2] === 'move') {
+        // state.moveDelay (ms): the server answers a move that much later (the toast checks' L-1 Tab before the Undo).
+        if (state.moveDelay) await new Promise(resolve => setTimeout(resolve, state.moveDelay));
         const was = g.folder_id;
         g.folder_id = body.folder_id;
         (state.moveBodies = state.moveBodies || []).push(body); // what each move asked for (the checks read restore_share)

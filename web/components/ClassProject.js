@@ -235,8 +235,8 @@ export default function ClassProject() {
   const gate = useLoadGate((Boolean(data) || Boolean(loadError)) && restore !== 'loading');
 
   // Toasts go through the app's one host (lib/toasts.js): messages, failures and every Undo (a delete, Mark done,
-  // a move that made a guide private). One live Undo app-wide: a newer one makes the older final and the host's
-  // became-final line names it. This page keeps no toast state.
+  // a move that made a guide private). One live Undo app-wide: a newer one makes the older final. This page keeps
+  // no toast state.
   const [confirm, setConfirm] = useState(null);
   const [renaming, setRenaming] = useState(null); // the class name being edited
   const [renamingRow, setRenamingRow] = useState(null); // { kind: 'guide' | 'chat', id, value }
@@ -650,7 +650,7 @@ export default function ClassProject() {
     if (await setDeadlineDone(item.id, done)) {
       if (done) {
         // This Undo takes the one slot (lib/toasts.js): a delete still waiting is sent now (as a second delete does),
-        // an earlier Mark done stays done, and the host's line names what became final.
+        // an earlier Mark done stays done.
         const title = deadlineTitle(item);
         toasts.undo({
           title, verb: 'marked done', text: undoLine(title, 'marked done'), focus: true,
@@ -893,7 +893,7 @@ export default function ClassProject() {
     <Reveal phase={gate}>
       <div ref={tutor.rootRef} className={'cls-v2' + (tutor.attachDropActive ? ' is-drop' : '')} aria-busy={reading > 0 ? 'true' : undefined}>
         <Head><title>{pageTitle(name)}</title></Head>
-        <header className="cls-head">
+        <header className="cls-head" data-toast-below="">
           <button type="button" className="cls-cover" style={{ '--cv': `var(--cover-${tone})`, '--cv-ink': `var(--cover-ink-${tone})` }} onClick={() => setCoverOpen(true)} aria-label={`Change cover for ${name}`}>
             <CoverIcon size={28} strokeWidth={1.75} aria-hidden="true" />
           </button>
@@ -916,7 +916,7 @@ export default function ClassProject() {
           </div>
         </header>
 
-        <div className="cls-composer">
+        <div className="cls-composer" data-toast-below="">
           <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} variant="chat" showError />
         </div>
 

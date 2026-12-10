@@ -1,20 +1,22 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createAnnouncer } from '../lib/announcer.mjs';
 import { middleCut } from '../lib/middleCut.mjs';
-import { focusHold, toasts, useToastHost } from '../lib/toasts';
+import { focusHold, movedFor, toasts, useToastHost } from '../lib/toasts';
 
 // The app's one toast host (lib/toastHost.mjs has the rules). Mounted once, by the layout, so it outlives every
 // page: an Undo made on the guide page is still here, and still works, in Library. Nothing else draws a toast.
 //
 // ONE FIXED SLOT (F3, Jude 2026-12-02): at the top of the page column, where no composer, disclaimer, tab bar or
-// Tutor bubble ever is. Where it goes is pure CSS from the layout (styles/system.css, .c-toast-host): centred in the
-// column between the sidebar and the tool rail; at the chat's left when a tool pane is open beside it; over the top
-// bar on phones. Panes that would reach the top of the column (the tool pane over the chat, the Tutor panel) start
-// below it. Nothing is measured, so nothing that shows, opens or leaves can move it.
-// It holds the current message and, beside it, the "Undo <item>" chip. A newer message replaces the current one in
-// place (a short cross-fade; none with reduced motion). The chip keeps its place at the slot's end.
+// Tutor bubble ever is. Where it goes is CSS from the layout (styles/system.css, .c-toast-host): centred in the
+// column between the sidebar and the tool rail (and the Tutor panel), below the page's own header (usePageTop: the
+// only thing read is the page's header rows, never the slot); at the chat's left when a tool pane is open beside it;
+// inside the top bar on phones. Panes that would reach the top of the column (the tool pane over the chat, the Tutor
+// panel) start below it. Nothing the slot holds is measured for its place, so nothing that shows, opens or leaves in
+// it can move it. It holds the current message and, beside it, the "Undo <item>" chip. A newer message replaces the
+// current one in place (the old one fades out, then the new one in; none with reduced motion). The chip keeps its
+// place at the slot's end.
 
-const FADE_MS = 160; // the cross-fade (tokens.css --dur-exit is 200; this is shorter so a swap reads as one change)
+const FADE_MS = 160; // a swap: 80ms out, then 80ms in (styles/system.css --toast-fade; tokens.css --dur-exit is 200)
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const mac = () => typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent || '');
 // A text box that holds text keeps its own Undo (typing); an empty one has nothing to undo.
@@ -39,7 +41,7 @@ function textWidth(el, text) {
   return measuring.measureText(text).width;
 }
 const px = value => parseFloat(value) || 0;
-function ChipLabel({ text, leaving, room }) {
+function ChipLabel({ text, leaving, swapIn, room }) {
   const ref = useRef(null);
   const [cut, setCut] = useState('');
   useBrowserLayoutEffect(() => {
@@ -67,7 +69,7 @@ function ChipLabel({ text, leaving, room }) {
     return () => observer.disconnect();
   }, [text, leaving]);
   return (
-    <span ref={ref} className="c-toast-chip-label" data-leaving={leaving || undefined} data-cut={cut || undefined}>
+    <span ref={ref} className="c-toast-chip-label" data-leaving={leaving || undefined} data-swap-in={swapIn || undefined} data-cut={cut || undefined}>
       <span className="c-toast-chip-full">{text}</span>
     </span>
   );
@@ -75,15 +77,18 @@ function ChipLabel({ text, leaving, room }) {
 
 // What was just there, kept a moment for its fade. Worked out while rendering, so the old one is never missing for
 // a frame: it is the same element from its last frame to the end of its fade.
-function useFading(current, key) {
+// swapIn: the ids that came in while another was still fading out; they fade in only after it (styles/system.css
+// [data-swap-in]), so two texts are never drawn over each other (F3 review, finding 8).
+function useFading(current, key, swapIn) {
   const seen = useRef(current);
   const gone = useRef([]);
   const [, setDone] = useState(0);
   const id = current ? key(current) : null;
   if ((seen.current ? key(seen.current) : null) !== id) {
     const was = seen.current;
-    gone.current = gone.current.filter(item => key(item) !== id);
+    gone.current = gone.current.filter(item => key(item) !== id && Date.now() - item.fadingAt < FADE_MS);
     if (was && !reducedMotion()) gone.current = [...gone.current, { ...was, fadingAt: Date.now() }];
+    if (swapIn && id && gone.current.length) swapIn.current.add(id);
     seen.current = current;
   } else seen.current = current;
   const fading = gone.current;
@@ -95,11 +100,72 @@ function useFading(current, key) {
   return fading;
 }
 
+// From 768px the slot sits below the page's own header (F3 review, finding 1): a page marks its header rows
+// data-toast-below, and --toast-page-top on the root is the lowest of their bottoms, at the top of the page (so the
+// same however far the page is scrolled; the slot itself is fixed). styles/system.css uses it from 768px only, and
+// not while a tool pane covers the page. It follows the page's header (a new page, the window resized, a header row
+// growing), never what the slot holds, so a message, the chip, a menu or a press never moves the slot. Read in one
+// frame after the DOM changes; nothing is read on pages without such a header (a chat).
+// Phones (under 768px, styles/system.css): beside the chip, the Undo's own message is shown without the item's name
+// (the chip names it), so the chip has room for the whole name (F3 review, finding 3). Only the words shown are in
+// the page; the whole message is what is announced.
+const PHONE = '(max-width: 767px)';
+const watchPhone = listener => { const query = window.matchMedia(PHONE); query.addEventListener('change', listener); return () => query.removeEventListener('change', listener); };
+const usePhone = () => useSyncExternalStore(watchPhone, () => window.matchMedia(PHONE).matches, () => false);
+
+const BELOW = '[data-toast-below]';
+function pageBottom(el) {
+  let top = 0;
+  for (let node = el; node; node = node.offsetParent) top += node.offsetTop;
+  return top + el.offsetHeight;
+}
+function usePageTop() {
+  useEffect(() => {
+    const root = document.documentElement;
+    let frame = 0;
+    let last = '';
+    let watched = [];
+    const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => schedule());
+    function measure() {
+      frame = 0;
+      const rows = [...document.querySelectorAll(BELOW)].filter(el => !el.closest('.tool-pane-slot, [hidden], [inert]') && el.getClientRects().length);
+      if (rows.length !== watched.length || rows.some((el, index) => el !== watched[index])) {
+        sizes?.disconnect();
+        rows.forEach(el => sizes?.observe(el));
+        watched = rows;
+      }
+      // From layout offsets, not the drawn box: a page's reveal (a short rise) must not shift where the slot goes.
+      const bottom = rows.length ? Math.max(...rows.map(pageBottom)) : 0;
+      const value = bottom > 0 ? `${Math.ceil(bottom)}px` : '';
+      if (value === last) return;
+      last = value;
+      if (value) root.style.setProperty('--toast-page-top', value);
+      else root.style.removeProperty('--toast-page-top');
+    }
+    function schedule() { if (!frame) frame = requestAnimationFrame(measure); }
+    const pages = new MutationObserver(() => { if (watched.length || document.querySelector(BELOW)) schedule(); });
+    pages.observe(document.body, { childList: true, subtree: true });
+    window.addEventListener('resize', schedule);
+    measure();
+    return () => {
+      cancelAnimationFrame(frame);
+      pages.disconnect();
+      sizes?.disconnect();
+      window.removeEventListener('resize', schedule);
+      root.style.removeProperty('--toast-page-top');
+    };
+  }, []);
+}
+
 export default function ToastHost() {
   const { message, undo, said } = useToastHost();
-  const fadingMessages = useFading(message, item => item.id);
+  const swapIn = useRef(new Set());
+  if (swapIn.current.size > 50) swapIn.current.clear();
+  const fadingMessages = useFading(message, item => item.id, swapIn);
   const fadingChip = useFading(undo, () => 'chip'); // the chip leaves (its item changing is not a leave)
-  const chipLabels = useFading(undo, item => item.id); // its label cross-fades when it changes to a newer item
+  const chipLabels = useFading(undo, item => item.id, swapIn); // its label changes (old out, then new in) to a newer item
+  usePageTop();
+  const phone = usePhone();
   const chipRef = useRef(null);
   const roomRef = useRef(null); // the chip's grid column, empty: how much room its label has
 
@@ -128,11 +194,12 @@ export default function ToastHost() {
   // Focus goes to the chip once it is shown, when its action asked for it (made from the keyboard, F3 M5). Until then
   // lib/toasts.js holds it where it was (the row, the menu's button, or the nearest row left: review L-1). If the
   // student moved focus themselves meanwhile (a Tab, a click), it stays where they put it.
+  // "Moved" is read from the action that made the Undo (lib/toasts.js movedFor), so it holds even when the hold ended
+  // first or the Undo was made after the Tab (a move's Undo comes with the server's answer).
   useEffect(() => {
     if (!ready || !undo?.focus) return;
-    const hold = focusHold(undo.id);
-    hold?.stop();
-    if (hold?.moved) return;
+    focusHold(undo.id)?.stop();
+    if (movedFor(undo.id)) return;
     chipRef.current?.querySelector('button')?.focus({ preventScroll: true });
   }, [ready, undo?.id]);
 
@@ -168,11 +235,13 @@ export default function ToastHost() {
     return () => window.removeEventListener('keydown', onKey);
   }, [undo?.id, undo?.shortcut]);
 
-  // Escape in the slot takes focus back to the page without pressing anything; the Undo stays for its window.
+  // Escape in the slot takes focus back to the page without pressing anything; the Undo stays for its window. Focus
+  // goes where the Undo itself would send it when its window ends (the row, or the nearest row left), so the next Tab
+  // goes on from the list; the main area only when it names no place.
   function onKeyDown(event) {
     if (event.key !== 'Escape') return;
     event.stopPropagation();
-    document.getElementById('classroom-main')?.focus({ preventScroll: true });
+    toasts.leave(undo?.id);
   }
 
   const messages = [...fadingMessages.filter(item => item.id !== message?.id).map(item => ({ ...item, leaving: true })), ...(message ? [message] : [])];
@@ -192,8 +261,9 @@ export default function ToastHost() {
       <div className="c-toast-host" data-toast-slot="" onKeyDown={onKeyDown}>
         {messages.map(item => (
             <div key={item.id} data-toast-id={item.id} data-slot="message" data-toast={item.kind} className={'c-toast c-toast-message' + (item.className ? ' ' + item.className : '')}
-              data-leaving={item.leaving || undefined} inert={item.leaving || undefined} aria-hidden={item.leaving || undefined}>
-              <span className="c-toast-text">{item.text}</span>
+              data-leaving={item.leaving || undefined} data-swap-in={(!item.leaving && swapIn.current.has(item.id)) || undefined}
+              inert={item.leaving || undefined} aria-hidden={item.leaving || undefined}>
+              <span className="c-toast-text">{phone && item.short && chip && !chipLeaving ? item.short : item.text}</span>
               {item.kind === 'problem' && (
                 <button type="button" className="c-toast-dismiss" aria-label="Dismiss" onClick={() => toasts.dismiss(item.id)}>
                   <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
@@ -212,7 +282,7 @@ export default function ToastHost() {
               aria-label={undo ? undo.label : chip.label} title={undo ? undo.label : chip.label} onClick={() => undo && press(undo.id)}
               aria-keyshortcuts={undo?.shortcut ? 'Control+Z Meta+Z' : undefined}>
               <span className="c-toast-chip-labels" aria-hidden="true">
-                {labels.map(item => <ChipLabel key={item.id} text={item.label} leaving={item.leaving} room={roomRef} />)}
+                {labels.map(item => <ChipLabel key={item.id} text={item.label} leaving={item.leaving} swapIn={!item.leaving && swapIn.current.has(item.id)} room={roomRef} />)}
               </span>
             </button>
           </div>

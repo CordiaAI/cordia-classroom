@@ -24,6 +24,16 @@ export const REPLACE_GUARD_MS = 300;
 const SAID_KEEP = 20;
 
 export const chipLabel = title => `Undo ${fullName(title)}`; // whole: the chip cuts it in the middle on screen only
+// An Undo's own message without the item's name, for phones, where the chip beside it already names the item
+// ("Supply chains deleted" -> "Deleted"; "Supply chains moved to FILM 201 Cinema. Now private." -> "Moved to FILM 201
+// Cinema. Now private."), so the chip has room to show the whole name (F3 review, finding 3). '' when the message does
+// not start with the name (then the whole message shows).
+export function withoutName(text, title) {
+  const lead = undoLine(title, '');
+  if (!text || !text.startsWith(lead) || text.length <= lead.length) return '';
+  const rest = text.slice(lead.length);
+  return rest.charAt(0).toUpperCase() + rest.slice(1);
+}
 
 export function createToastHost({ setTimer = setTimeout, clearTimer = clearTimeout, now = Date.now } = {}) {
   let seq = 0;
@@ -58,10 +68,11 @@ export function createToastHost({ setTimer = setTimeout, clearTimer = clearTimeo
   }
 
   // Show a message, or only announce it when a failure holds the slot (a failure gives way only to a newer failure).
-  function show(kind, text, { ms, className = '', shortcut = false, id = `${kind}-${++seq}` } = {}) {
+  // short: the same message without the item's name (phones, beside the chip that names it); never announced.
+  function show(kind, text, { ms, className = '', shortcut = false, short = '', id = `${kind}-${++seq}` } = {}) {
     announce(id, kind === 'problem' ? 'alert' : 'polite', text, shortcut);
     if (kind !== 'problem' && message?.kind === 'problem') { publish(); return id; }
-    message = { id, kind, text, className };
+    message = { id, kind, text, className, ...(short ? { short } : {}) };
     timed('message', ms || toastMs(text), () => { if (message?.id === id) { message = null; publish(); } });
     publish();
     return id;
@@ -127,7 +138,7 @@ export function createToastHost({ setTimer = setTimeout, clearTimer = clearTimeo
       // A press meant for the item the chip named a moment ago must not undo this one.
       entry.pressableAt = earlier ? entry.since + REPLACE_GUARD_MS : entry.since;
       // What happened shows as the current message (unless a failure holds the slot); the chip sits beside it.
-      show('note', entry.text, { id: `${id}-said`, className, shortcut });
+      show('note', entry.text, { id: `${id}-said`, className, shortcut, short: withoutName(entry.text, title) });
       return id;
     },
     // The chip: the Undo leaves and its owner puts things back. Only the live one answers, and not in the moment

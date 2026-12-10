@@ -130,7 +130,7 @@ export default function LibraryPage() {
   });
 
   // Delete with Undo, from a row's ⋯: the row goes at once and focus goes to the host's Undo button, so the keyboard
-  // reaches it inside its window. A newer Undo anywhere sends this one and the became-final line names it. When the
+  // reaches it inside its window. A newer Undo anywhere sends this one. When the
   // Undo leaves with focus on it: Undo brings focus back to the row that came back; its window ending, to the row
   // after the deleted one, never the page's top.
   function deleteRow(item, payload) {
@@ -537,7 +537,7 @@ export default function LibraryPage() {
   return (
     <Reveal phase={gate}>
     <div className="c-page library" aria-busy={loading || reading > 0 ? 'true' : undefined}>
-      <header className="c-page-head">
+      <header className="c-page-head" data-toast-below="">
         <h1 className="c-title">Library</h1>
         <div className="c-row lib-head-actions">
           {filter === 'lectures' && <button type="button" className="c-btn c-btn--secondary" onClick={() => setAddingLecture(true)}><NotebookPen size={20} strokeWidth={1.75} aria-hidden="true" />Add notes</button>}

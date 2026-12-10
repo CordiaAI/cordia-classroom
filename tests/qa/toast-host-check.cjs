@@ -214,6 +214,82 @@ async function main() {
     });
   }
 
+  // 1b. F3 review findings 1 to 3. From 768px the slot never covers the page's own header (its H1 and every control in
+  // it: Library's New, the class page's Sharing, the guide page's Star, Guide actions and Study now), the Tutor panel
+  // open too. On phones it stays inside the top bar for every message, and a name of about 20 characters shows whole
+  // on the chip.
+  const HEADER = '[data-toast-below] :is(h1, button, a, input, [role="button"]), [data-toast-below] h1';
+  const headerHits = page => page.evaluate(sel => {
+    const over = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+    const toasts = [...document.querySelectorAll('.c-toast-host > .c-toast:not([data-leaving])')].map(el => el.getBoundingClientRect());
+    const heads = [...document.querySelectorAll(sel)].filter(el => !el.closest('.tool-pane-slot') && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
+    const hits = [];
+    for (const t of toasts) for (const el of heads) if (over(t, el.getBoundingClientRect())) hits.push(`${el.tagName.toLowerCase()} "${(el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 24)}"`);
+    return { hits, toasts: toasts.length, heads: heads.length };
+  }, HEADER);
+  const headerPages = [['Library', '/library', 'Spare guide 0'], ['class page', `/folder/${MGT}`, 'Supply chains'], ['guide page', `/guide/${SUPPLY}`, 'Study now']];
+  for (const [width, height] of [[1024, 768], [1440, 900]]) {
+    await check(`${width}x${height}: the slot never covers the page's header (H1, New, Sharing, Star, Guide actions, Study now) on Library, the class page and the guide page, the Tutor panel open too`, async () => {
+      const { context, page, problems } = await session(browser, { width, height });
+      const report = [];
+      for (const [name, url, ready] of headerPages) {
+        await openAt(page, url, ready);
+        await page.waitForTimeout(300);
+        for (const tutor of name === 'Library' ? [false, true] : [false]) {
+          if (tutor) { await page.click('.c-tutor-bubble'); await page.waitForSelector('.tutor-drawer-shell.is-open', { timeout: 15000 }); await page.waitForTimeout(700); }
+          for (const [kind, source] of [['move', 'toasts.undo({ title: "Supply chains", verb: "moved", text: value, onUndo: () => {} });'], ['failure', 'toasts.problem("That guide wasn’t moved: Classroom didn’t answer. Check your connection and try again.");']]) {
+            await hook(page, source, 'Supply chains moved to FILM 201 Cinema. Now private.');
+            await page.waitForTimeout(400);
+            const r = await headerHits(page);
+            report.push(`${name}${tutor ? ' + Tutor' : ''} ${kind}: ${r.hits.length ? r.hits.join(', ') : 'clear'}`);
+            expect(r.toasts && r.heads >= 2, `${name}: nothing to measure (${JSON.stringify(r)})`);
+            expect(!r.hits.length, `${name}${tutor ? ' with the Tutor panel' : ''}, ${kind}: the slot covers ${r.hits.join(', ')}`);
+            await shot(page, `header-${width}-${name.replace(/\W+/g, '-')}${tutor ? '-tutor' : ''}-${kind}`);
+            await hook(page, 'const live = toasts.live(); if (live) toasts.withdraw(live.id); toasts.say(""); toasts.problem("");');
+            await page.waitForTimeout(250);
+          }
+        }
+      }
+      console.log(`     ${report.join(' | ')}`);
+      expect(!problems.length, 'page errors: ' + problems.join(' | '));
+      await context.close();
+    });
+  }
+  await check('390x844: the slot stays inside the top bar for the move message and a failure, covers no page header, and shows "Undo <name>" whole for names up to about 20 characters', async () => {
+    const { context, page, problems } = await session(browser, { width: 390, height: 844 });
+    const report = [];
+    for (const [name, url, ready] of headerPages) {
+      await openAt(page, url, ready);
+      await page.waitForTimeout(300);
+      const cases = [['move', 'toasts.undo({ title: "Supply chains", verb: "moved", text: value, onUndo: () => {} });', 'Supply chains moved to FILM 201 Cinema. Now private.'],
+        ['failure', 'toasts.problem(value);', 'That guide wasn’t moved: Classroom didn’t answer. Check your connection and try again, or move it from Library.'],
+        ['delete, a 20-character name', 'toasts.undo({ title: value, onUndo: () => {} });', 'Cell Biology Basics!'],
+        ['delete, 20 capitals', 'toasts.undo({ title: value, onUndo: () => {} });', 'ORGANIC CHEM EXAM 3B']];
+      for (const [kind, source, value] of cases) {
+        await hook(page, source, value);
+        await page.waitForTimeout(450);
+        const r = await page.evaluate(() => {
+          const bar = document.querySelector('.c-topbar')?.getBoundingClientRect();
+          const host = [...document.querySelectorAll('.c-toast-host > .c-toast:not([data-leaving])')].map(el => el.getBoundingClientRect());
+          const label = document.querySelector('.c-toast-host [data-toast="undo"]:not([data-leaving]) .c-toast-chip-label:not([data-leaving])');
+          return { bar: bar ? Math.round(bar.bottom) : null, bottom: Math.round(Math.max(0, ...host.map(b => b.bottom))), shown: label ? (label.dataset.cut || label.textContent) : null, text: document.querySelector('.c-toast-host .c-toast-message:not([data-leaving]) .c-toast-text')?.textContent || '' };
+        });
+        const heads = await headerHits(page);
+        report.push(`${name} ${kind}: bottom ${r.bottom} (bar ${r.bar})${r.shown ? `, "${r.shown}" beside "${r.text}"` : ''}`);
+        expect(r.bar && r.bottom <= r.bar, `${name}, ${kind}: the slot reaches ${r.bottom}px, below the top bar (${r.bar}px)`);
+        expect(!heads.hits.length, `${name}, ${kind}: covers ${heads.hits.join(', ')}`);
+        if (kind.startsWith('delete')) expect(r.shown === `Undo ${value}` && r.text === 'Deleted', `${name}, ${kind}: the chip shows "${r.shown}" beside "${r.text}"`);
+        if (kind === 'move') expect(r.shown === 'Undo Supply chains' && r.text === 'Moved to FILM 201 Cinema. Now private.', `${name}: "${r.shown}" beside "${r.text}"`);
+        await shot(page, `phone-390-${name.replace(/\W+/g, '-')}-${kind.replace(/\W+/g, '-')}`);
+        await hook(page, 'const live = toasts.live(); if (live) toasts.withdraw(live.id); toasts.say(""); toasts.problem("");');
+        await page.waitForTimeout(250);
+      }
+    }
+    console.log(`     ${report.join(' | ')}`);
+    expect(!problems.length, 'page errors: ' + problems.join(' | '));
+    await context.close();
+  });
+
   // 2. The slot's box does not move; the review's S1 and S2 sequences (Library), recorded every frame.
   for (const width of [1440, 390]) {
     await check(`${width}px Library: the slot moves 0px across a menu, a message replaced, a message leaving and the chip leaving; S1${width < 768 ? ' and S2' : ''} impossible`, async () => {
@@ -261,9 +337,13 @@ async function main() {
       await page.waitForTimeout(1500);
       const r = await stopRec(page);
       const disclaimer = await page.evaluate(() => Boolean(document.querySelector('.chat-home-note')));
-      console.log(`     ${r.frames} frames; disclaimer on the page: ${disclaimer}; covered ${r.covers.length}; slot moved ${moved(r).slot}px`);
+      // From 768px the slot sits below the page's own header (finding 1), so a route change from Library (a header)
+      // to Home (none) puts it in Home's place: at most two jumps (Library's place, then Home's, with any page in
+      // between), each from one frame to the next, never a glide. On phones it never moves.
+      const places = r.slot.map(row => row.slice(2).join(',')).filter((place, index, all) => index === 0 || place !== all[index - 1]);
+      console.log(`     ${r.frames} frames; disclaimer on the page: ${disclaimer}; covered ${r.covers.length}; slot places ${places.length}: ${places.join(' > ')}`);
       expect(!r.covers.length, `covered: ${JSON.stringify(r.covers.slice(0, 3))}`);
-      expect(moved(r).slot === 0, 'the slot moved');
+      expect(width < 768 ? places.length === 1 : places.length <= 3, `the slot moved through ${places.length} places: ${places.join(' > ')}`);
       expect(!problems.length, 'page errors: ' + problems.join(' | '));
       await context.close();
     });
@@ -295,10 +375,15 @@ async function main() {
   await check('the chip outlives three replaced messages, keeps its place and name, and still undoes', async () => {
     const { context, page, state } = await session(browser);
     await openAt(page, '/library', 'Spare guide 0');
+    // Finding 6: three moves made through the row menus took up to 6.6s on a loaded machine, past the chip's 6s
+    // window, so the chip had (rightly) gone before the check pressed it. The three messages now come from the
+    // host itself, 300ms apart, well inside the window, and the check says so before it relies on it.
     await rowDelete(page, 'Supply chains');
     await page.waitForSelector(READY);
+    const t0 = Date.now();
     await startRec(page);
-    for (const index of [0, 1, 2]) { await label(page, `message ${index}`); await rowMove(page, `Spare guide ${index}`, index % 2 ? 'MGT 300' : 'FILM 201'); await page.waitForTimeout(300); }
+    for (const index of [0, 1, 2]) { await label(page, `message ${index}`); await hook(page, 'toasts.say(value);', `Moved to ${index % 2 ? 'MGT 300 Operations' : 'FILM 201 Cinema'} (${index})`); await page.waitForTimeout(300); }
+    expect(Date.now() - t0 < 4500, `the three messages took ${Date.now() - t0}ms: too close to the chip's window to prove anything`);
     await page.waitForSelector(READY);
     await label(page, 'press');
     await page.click(READY);
@@ -445,9 +530,11 @@ async function main() {
   }
 
   // 6b. Focus moves to the chip only once it is fully shown (an action made from the keyboard).
-  await check('keyboard: focus goes to the chip only once it is fully shown and pressable; Escape, Tab back, Enter restores', async () => {
+  await check('keyboard: focus goes to the chip only once it is fully shown and pressable; Escape goes to the next row and Tab on through the list; Enter restores', async () => {
     const { context, page, state } = await session(browser);
     await openAt(page, '/library', 'Supply chains');
+    // Where the Undo sends focus when its window ends (Library's focusAfter('expired')): the row after the deleted one.
+    const nextRow = await page.evaluate(id => { const row = document.querySelector(`.library [data-row="guide:${id}"]`); return [row?.nextElementSibling, row?.previousElementSibling].find(item => item?.dataset?.row)?.dataset.row || ''; }, SUPPLY);
     await startRec(page);
     await page.getByRole('button', { name: 'More for Supply chains' }).first().focus();
     await page.keyboard.press('Enter');
@@ -459,9 +546,17 @@ async function main() {
     const firstFocus = r.chip.find(row => row[8]);
     console.log(`     chip in the DOM at ${r.chip[0]?.[0]}ms, focused at ${firstFocus?.[0]}ms (opacity ${firstFocus?.[5]})`);
     expect(!focusedEarly.length, `focused before shown: ${JSON.stringify(focusedEarly.slice(0, 2))}`);
+    // Finding 4: Escape hands focus to the Undo's own place (the next row), not the main area, so the next Tab goes on
+    // from the list and not from the page's header.
     await page.keyboard.press('Escape');
-    await page.waitForFunction(() => document.activeElement?.id === 'classroom-main', null, { timeout: 2000 });
+    await page.waitForFunction(() => !document.activeElement?.closest('.c-toast-host'), null, { timeout: 2000 });
+    const afterEscape = await page.evaluate(() => ({ row: document.activeElement?.closest('[data-row]')?.dataset.row || '', id: document.activeElement?.id || document.activeElement?.tagName }));
+    expect(nextRow && afterEscape.row === nextRow, `Escape put focus on ${JSON.stringify(afterEscape)}, not the next row (${nextRow})`);
     expect(await page.$(CHIP), 'Escape removed the Undo');
+    await page.keyboard.press('Tab');
+    const afterTab = await page.evaluate(() => { const el = document.activeElement; return { inList: Boolean(el?.closest('.library [data-row], .library .lib-mine')), inHead: Boolean(el?.closest('.c-page-head, .c-side, .c-topbar')), text: (el?.getAttribute('aria-label') || el?.textContent || '').trim().slice(0, 40) }; });
+    console.log(`     Escape to ${afterEscape.row}; Tab to "${afterTab.text}"`);
+    expect(afterTab.inList && !afterTab.inHead, `the Tab after Escape went to ${JSON.stringify(afterTab)}`);
     await page.focus(READY);
     await page.keyboard.press('Enter');
     await page.waitForSelector(`.library [data-row^="guide:${SUPPLY}"]`, { timeout: 5000 });
@@ -472,17 +567,20 @@ async function main() {
 
   // 6b2. L-1: while the chip comes in, focus stays where it was (the menu's button, or the nearest row left), never the
   // page's top; a Tab in that gap goes on from the rows, and the chip then leaves focus where the Tab put it.
-  for (const [what, act] of [['delete', async page => { await page.getByRole('menuitem', { name: 'Delete' }).focus(); await page.keyboard.press('Enter'); }],
-    ['move', async page => { await page.getByRole('menuitem', { name: /Move to class/ }).focus(); await page.keyboard.press('Enter'); await page.getByRole('menuitem', { name: /FILM 201/ }).focus(); await page.keyboard.press('Enter'); }]]) {
+  // Finding 5: "the student moved focus" belongs to the action, so it holds when the move's Undo is made only after the
+  // server answers (here 900ms after the Tab), and whatever happened to the hold meanwhile.
+  const moveAct = async page => { await page.getByRole('menuitem', { name: /Move to class/ }).focus(); await page.keyboard.press('Enter'); await page.getByRole('menuitem', { name: /FILM 201/ }).focus(); await page.keyboard.press('Enter'); };
+  for (const [what, act, delay] of [['delete', async page => { await page.getByRole('menuitem', { name: 'Delete' }).focus(); await page.keyboard.press('Enter'); }, 0],
+    ['move', moveAct, 0], ['move (the server answers after 900ms)', moveAct, 900]]) {
     await check(`L-1 keyboard ${what} in Library: focus never falls to the page while the chip comes in; a Tab in the gap goes on from the rows`, async () => {
       // A move offers Undo only when it made a shared guide private: Spare guides 0 and 1 are in MGT 300 and shared there.
-      const { context, page } = await session(browser, { setup: what === 'move' ? state => { for (const i of [0, 1]) { state.guides.find(g => g.id === spareId(i)).folder_id = MGT; state.sharedWith = { ...(state.sharedWith || {}), [spareId(i)]: 'MGT 300' }; } } : undefined });
+      const { context, page } = await session(browser, { setup: what.startsWith('move') ? state => { state.moveDelay = delay; for (const i of [0, 1]) { state.guides.find(g => g.id === spareId(i)).folder_id = MGT; state.sharedWith = { ...(state.sharedWith || {}), [spareId(i)]: 'MGT 300' }; } } : undefined });
       await openAt(page, '/library', 'Spare guide 0');
       const watchFocus = () => page.evaluate(() => {
         window.__focus = []; const t0 = performance.now();
         const desc = el => (!el || el === document.body ? 'body' : `${el.tagName.toLowerCase()} ${(el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 30)}`);
         let last = '';
-        const tick = () => { const d = desc(document.activeElement); if (d !== last) { last = d; window.__focus.push([Math.round(performance.now() - t0), d, Boolean(document.activeElement?.closest('.c-toast-host'))]); } if (performance.now() - t0 < 2500) requestAnimationFrame(tick); };
+        const tick = () => { const d = desc(document.activeElement); if (d !== last) { last = d; window.__focus.push([Math.round(performance.now() - t0), d, Boolean(document.activeElement?.closest('.c-toast-host'))]); } if (performance.now() - t0 < 6000) requestAnimationFrame(tick); };
         requestAnimationFrame(tick);
       });
       // a. No Tab: focus goes from the row's button to the chip, never through the page.
@@ -490,7 +588,7 @@ async function main() {
       await page.keyboard.press('Enter');
       await watchFocus();
       await act(page);
-      await page.waitForFunction(() => Boolean(document.activeElement?.closest('.c-toast-host [data-toast="undo"]')), null, { timeout: 3000 });
+      await page.waitForFunction(() => Boolean(document.activeElement?.closest('.c-toast-host [data-toast="undo"]')), null, { timeout: 3000 + delay * 3 });
       await page.waitForTimeout(100);
       const timeline = await page.evaluate(() => window.__focus);
       console.log(`     ${what}: ${timeline.map(([t, d]) => `${t}ms ${d}`).join(' > ')}`);
@@ -511,9 +609,11 @@ async function main() {
       const gap = await page.evaluate(() => window.__gap);
       const readyAtTab = Boolean(gap.ready && gap.ready <= gap.tab);
       const afterTab = await page.evaluate(() => { const el = document.activeElement; return { text: (el?.getAttribute('aria-label') || el?.textContent || '').trim().slice(0, 40), inLibrary: Boolean(el?.closest('.library')), body: el === document.body }; });
-      await page.waitForTimeout(900);
+      // The chip for Spare guide 1 is ready (made when the server answered), and a while after that.
+      await page.waitForSelector('.c-toast-host [data-toast="undo"][data-ready]:not([data-leaving]) [aria-label="Undo Spare guide 1"]', { timeout: 5000 + delay * 3 });
+      await page.waitForTimeout(600);
       const later = await page.evaluate(() => ({ onChip: Boolean(document.activeElement?.closest('.c-toast-host')), chip: Boolean(document.querySelector('.c-toast-host [data-toast="undo"][data-ready]')) }));
-      console.log(`     ${what} + Tab in the gap (Tab at ${Math.round(gap.tab)}ms, chip ready at ${Math.round(gap.ready) || 'not yet'}ms): focus on "${afterTab.text}" (in Library: ${afterTab.inLibrary}); 900ms later on the chip: ${later.onChip}`);
+      console.log(`     ${what} + Tab in the gap (Tab at ${Math.round(gap.tab)}ms, chip ready at ${Math.round(gap.ready) || 'not yet'}ms): focus on "${afterTab.text}" (in Library: ${afterTab.inLibrary}); 600ms after the chip was ready, on the chip: ${later.onChip}`);
       expect(!readyAtTab, 'the chip was already ready when Tab was pressed (no gap tested)');
       expect(!afterTab.body && !/Skip to content/i.test(afterTab.text) && afterTab.inLibrary, `Tab went to ${JSON.stringify(afterTab)}`);
       expect(later.chip && !later.onChip, 'the chip took focus back after the student moved it');

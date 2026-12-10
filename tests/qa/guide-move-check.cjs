@@ -167,7 +167,8 @@ async function main() {
     expect(!problems.length, `page errors: ${problems.join(' | ')}`);
     await context.close();
   });
-  await undoRestores('class page (today\'s)', { width: LEGACY, open: page => openAt(page, `/folder/${MGT}`, 'Supply chains'), moveIt: page => moveFromMenu(page, 'Supply chains', 'FILM 201 Cinema'), said: 'Supply chains moved to FILM 201 Cinema. Now private.' });
+  // On phones the message beside the chip leaves out the name the chip shows (F3 review, finding 3).
+  await undoRestores('class page (today\'s)', { width: LEGACY, open: page => openAt(page, `/folder/${MGT}`, 'Supply chains'), moveIt: page => moveFromMenu(page, 'Supply chains', 'FILM 201 Cinema'), said: 'Moved to FILM 201 Cinema. Now private.' });
   await undoRestores('class page (new shell)', { open: page => openAt(page, `/folder/${MGT}`, 'Supply chains'), moveIt: page => moveFromMenu(page, 'Supply chains', 'FILM 201'), said: 'Supply chains moved to FILM 201 Cinema. Now private.' });
   await undoRestores('Library', { open: page => openAt(page, '/library', 'Supply chains'), moveIt: page => moveFromMenu(page, 'Supply chains', 'FILM 201'), said: 'Supply chains moved to FILM 201 Cinema. Now private.' });
   const guideMove = async page => {
@@ -176,7 +177,7 @@ async function main() {
     await page.getByRole('menuitem', { name: /FILM 201/ }).click();
   };
   const openGuide = async page => { await page.goto(BASE + `/guide/${SUPPLY}`); await page.getByRole('button', { name: 'Guide actions' }).waitFor({ timeout: 60000 }); await afterFocusMoves(page); };
-  await undoRestores('guide page', { open: openGuide, moveIt: guideMove, said: 'Supply chains added to FILM 201 Cinema. Now private.' });
+  await undoRestores('guide page', { open: openGuide, moveIt: guideMove, said: 'Supply chains moved to FILM 201 Cinema. Now private.' }); // it had a class: moved (finding 12)
 
   await check('Undo after leaving the class: moved back, and it says sharing could not be restored', async () => {
     const { context, page, state } = await session(browser, { width: LEGACY, setup: state => { state.sharedWith = { [SUPPLY]: 'MGT 300' }; state.leftClasses = ['MGT 300']; } });

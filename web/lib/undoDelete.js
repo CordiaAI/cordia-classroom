@@ -77,7 +77,7 @@ export function useUndoDelete({ onUndo, onDeleted, onFailed, source } = {}) {
       const mine = { ...item, source };
       // The host first: a newer Undo makes the older one final (a waiting delete is sent, and named once it is gone).
       toasts.undo({
-        title: mine.title, verb: 'deleted', text: undoLine(mine.title), ms: UNDO_MS, focus: true, focusAfter,
+        title: mine.title, verb: 'deleted', text: undoLine(mine.title), ms: UNDO_MS, focus: true, focusAfter, shortcut: true,
         onFinal: () => q.flush(),
         onUndo: () => { const back = q.undo(); if (back) pages.get(back.source)?.current.onUndo?.(back); },
       });

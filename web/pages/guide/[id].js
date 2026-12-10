@@ -411,11 +411,14 @@ export default function GuidePage() {
     if (result.ok) {
       setGuide(current => ({ ...current, folder_id: folderId }));
       const name = classLabel(classes.find(item => item.id === folderId)?.name).title;
-      const message = folderId ? `Added to ${name || 'class'}` : 'Removed from its class';
+      // A guide that had a class is MOVED to the new one (the words Library and the class page use); one with none is
+      // added to it (F3 review, finding 12).
+      const verb = !folderId ? 'removed from its class' : from ? 'moved to' : 'added to';
+      const message = folderId ? `${from ? 'Moved' : 'Added'} to ${name || 'class'}` : 'Removed from its class';
       // A shared guide filed in another class goes private (the server says which class it left): the host's named
       // Undo puts back the class and the same share, from this page or any page the student goes to next.
       if (result.unsharedFrom) {
-        offerMoveUndo({ id, title: guide?.title || 'This guide', from, className: folderId ? name || 'class' : '', verb: folderId ? 'added to' : 'removed from its class', unsharedFrom: result.unsharedFrom,
+        offerMoveUndo({ id, title: guide?.title || 'This guide', from, className: folderId ? name || 'class' : '', verb, unsharedFrom: result.unsharedFrom,
           onBack: back => { if (back.ok) { setGuide(current => (current && current.id === id ? { ...current, folder_id: back.folderId } : current)); loadSharing(); } } });
       } else toasts.say(message);
       loadSharing();
@@ -556,7 +559,7 @@ export default function GuidePage() {
     <Reveal phase={gate}>
     <article className={'c-page guide' + (pane ? ' is-in-pane' : '')}>
       {!pane && <Head><title>{pageTitle(guide.title)}</title></Head>}
-      <header className="guide-head">
+      <header className="guide-head" data-toast-below={pane ? undefined : ''}>
         {!pane && <button type="button" className="c-icon-btn" onClick={() => (window.history.length > 1 ? router.back() : router.push('/library'))} aria-label="Back" data-agent-target="guide.back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>}
         {renaming !== null ? (
           <form className="guide-rename" onSubmit={saveTitle}>
@@ -625,7 +628,7 @@ export default function GuidePage() {
         </p>
       )}
       {merging && <MergeSheet pair={merging} onClose={() => setMerging(null)} />}
-      <div className="guide-meta">
+      <div className="guide-meta" data-toast-below={pane ? undefined : ''}>
         {sourceTitle && (sourceHref || sourceTitle.trim().toLowerCase() !== (guide.title || '').trim().toLowerCase()) && (
           <span className="guide-src">
             {sourceHref

@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { MIN_LEFT_MS, REPLACE_GUARD_MS, UNDO_MS, chipLabel, createToastHost } from '../lib/toastHost.mjs';
+import { MIN_LEFT_MS, REPLACE_GUARD_MS, UNDO_MS, chipLabel, createToastHost, withoutName } from '../lib/toastHost.mjs';
 import { UNDO_MIN_MS, toastMs } from '../lib/guideActions.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -179,7 +179,13 @@ test('the host draws one fixed slot: no stack, no measuring, no became-final lin
   // Only the chip's label is measured (to cut it in the middle to its column's room); the slot's place never is.
   const label = host.slice(host.indexOf('let measuring = null;'), host.indexOf('// What was just there, kept a moment'));
   assert.match(label, /function ChipLabel/);
-  assert.doesNotMatch(host.replace(label, ''), /OBSTACLES|getBoundingClientRect|ResizeObserver|setInterval|placement\(|clipPath|toast-room/);
+  // From 768px the slot goes below the page's own header (F3 review, finding 1): usePageTop reads the page's header
+  // rows (data-toast-below, by layout offsets) and sets --toast-page-top. It never reads the slot or what it holds.
+  const pageTop = host.slice(host.indexOf("const BELOW = '[data-toast-below]';"), host.indexOf('export default function ToastHost'));
+  assert.match(pageTop, /function usePageTop/);
+  assert.match(pageTop, /setProperty\('--toast-page-top', value\)/);
+  assert.doesNotMatch(pageTop, /c-toast|getBoundingClientRect|toast-top'|toast-left|toast-w\b/);
+  assert.doesNotMatch(host.replace(label, '').replace(pageTop, ''), /OBSTACLES|getBoundingClientRect|ResizeObserver|setInterval|placement\(|clipPath|toast-room/);
   // The label tells the slot only how wide the whole label is (--chip-need, the chip column's least width); it never
   // reads or sets where the slot is.
   const need = /el\.closest\('\.c-toast-host'\)\?\.style\.setProperty\('--chip-need', [^\n]*\n/;
@@ -196,11 +202,37 @@ test('the host draws one fixed slot: no stack, no measuring, no became-final lin
   assert.doesNotMatch(actions, /SETTLED_MS|settledLine|toastStack/);
   // The slot's place is CSS from the layout alone.
   const css = read('styles/system.css');
-  assert.match(css, /\.c-toast-host \{\n  position: fixed; top: var\(--toast-top\); left: var\(--toast-left\); width: var\(--toast-w\);/);
+  assert.match(css, /\.c-toast-host \{\n(  --toast-[wl][^\n]*\n){2}  position: fixed; top: var\(--toast-top\); left: var\(--toast-left\); width: var\(--toast-w\);/);
+  // From 768px: below the page's header, except while a tool pane covers the page.
+  assert.match(css, /--toast-top: max\(var\(--toast-base-top\), calc\(var\(--toast-page-top, 0px\) \+ 8px\)\);/);
+  assert.match(css, /:root:has\(\.tool-pane-slot\.is-over\) \{ --toast-top: var\(--toast-base-top\); \}/);
+  for (const page of ['pages/library.js', 'components/ClassProject.js', 'pages/guide/[id].js']) assert.match(read(page), /data-toast-below/, page);
   assert.match(css, /\.tool-pane-slot\.is-over \.tool-pane \{ top: var\(--toast-clear-top\); \}/);
   assert.match(css, /:root \.tutor-drawer-shell \{ top: var\(--toast-clear-top\); \}/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\n  \.c-toast-host \.c-toast, \.c-toast-host \.c-toast\[data-leaving\], \.c-toast-chip-label, \.c-toast-chip-label\[data-leaving\] \{ animation: none; \}/);
   // The delete queue is the app's, not a page's: leaving a page never sends or drops its Undo.
   const undo = read('lib/undoDelete.js');
   assert.doesNotMatch(undo, /return \(\) => \{[^}]*flush/);
+});
+
+// F3 review, finding 3: on phones the chip beside an Undo's message names the item, so the message shown there leaves
+// the name out and the chip has room to show it whole. The whole message is what is announced.
+test("an Undo's message has a short form without the item's name (shown on phones beside the chip); the whole one is announced", () => {
+  assert.equal(withoutName('Supply chains deleted', 'Supply chains'), 'Deleted');
+  assert.equal(withoutName('Supply chains moved to FILM 201 Cinema. Now private.', 'Supply chains'), 'Moved to FILM 201 Cinema. Now private.');
+  assert.equal(withoutName('Midterm review marked done', 'Midterm review'), 'Marked done');
+  // A message that does not start with the name has no short form (the whole message shows).
+  assert.equal(withoutName('Moved to FILM 201', 'Supply chains'), '');
+  assert.equal(withoutName('', 'Supply chains'), '');
+  // A long name is cut at 40 characters in the message; the short form still drops it.
+  const long = '3.9 Related rates and implicit derivatives, part A';
+  const { host, said } = rig();
+  host.undo({ title: long, onUndo: () => {} });
+  const { message } = host.snapshot();
+  assert.equal(message.short, 'Deleted');
+  assert.match(message.text, /^3\.9 Related rates and implicit derivati… deleted$/);
+  assert.deepEqual(said().at(-1), ['polite', message.text]);
+  // A plain message has none.
+  host.say('Cover saved');
+  assert.equal(host.snapshot().message.short, undefined);
 });

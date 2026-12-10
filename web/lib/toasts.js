@@ -33,25 +33,32 @@ const focusSoon = find => requestAnimationFrame(() => requestAnimationFrame(() =
 // row was deleted or moved), the place its owner names (focusAfter('expired'): the nearest row left), or the main
 // area. It ends when the chip takes focus, the Undo leaves, or after 3s. A Tab or a click meanwhile is the student's
 // own move: focus goes from the held element, and the chip does not take focus after it (focusHold(id).moved).
-let held = null; // { id, last, moved, stop }
-// Some Undos are made only when the server answers (a move learns then that it made a shared guide private), so a Tab
-// can come before the hold starts. The last activation (Enter, Space, a click: the action itself) and the last Tab
-// are noted here; a Tab after the last activation, a moment ago, is the student's own move.
-const recent = { act: 0, tab: 0 };
+let held = null; // { id, last, action, stop }
+// "The student moved focus" belongs to the ACTION, not to the hold: some Undos are made only when the server answers
+// (a move learns then that it made a shared guide private), so a Tab can come before the hold starts, and the hold
+// can end (3s, or the chip appearing) before the chip is ready. Each activation (Enter, Space, a click: the action
+// itself) starts a new record; a Tab after it marks that record. An Undo keeps the record of the action that made it
+// (movedFor below), whatever happens to its hold. Records are compared by identity, never by time, so a Tab pressed
+// in the same millisecond as the Enter before it still counts (F3 review, finding 5).
+let action = { at: 0, moved: false };
+const ACTION_MS = 3000; // an Undo made later than this after its action starts a record of its own
 if (typeof window !== 'undefined') {
   window.addEventListener('keydown', event => {
-    if (event.key === 'Tab') recent.tab = Date.now();
-    else if (event.key === 'Enter' || event.key === ' ') recent.act = Date.now();
+    if (event.key === 'Tab') action.moved = true;
+    else if (event.key === 'Enter' || event.key === ' ') action = { at: Date.now(), moved: false };
   }, true);
-  window.addEventListener('pointerdown', () => { recent.act = Date.now(); }, true);
+  window.addEventListener('pointerdown', () => { action = { at: Date.now(), moved: false }; }, true);
 }
-const tabbedSinceAction = () => recent.tab > recent.act && Date.now() - recent.act < 3000;
+const actions = new Map(); // Undo id -> the record of the action that made it (until the Undo leaves)
+// Did the student move focus themselves (a Tab, a click) after the action that made this Undo?
+export const movedFor = id => Boolean(actions.get(id)?.moved);
 const usable = el => Boolean(el && el !== document.body && el.isConnected && !el.closest('[role="menu"], [inert], [hidden], .c-toast-host') && el.getClientRects().length);
 function holdFocus(id, fallback) {
   held?.stop();
   let frame = 0;
   const until = Date.now() + 3000;
-  const me = { id, last: usable(document.activeElement) ? document.activeElement : null, moved: tabbedSinceAction() };
+  const record = actions.get(id);
+  const me = { id, last: usable(document.activeElement) ? document.activeElement : null, action: record, get moved() { return record.moved; } };
   const place = () => {
     const target = [me.last].find(usable) || fallback?.('expired') || document.getElementById('classroom-main');
     if (target && target !== document.activeElement) target.focus({ preventScroll: true });
@@ -69,9 +76,9 @@ function holdFocus(id, fallback) {
   const onKey = event => {
     if (held !== me || ['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) return;
     if (!document.activeElement || document.activeElement === document.body) place();
-    if (event.key === 'Tab') me.moved = true;
+    if (event.key === 'Tab') record.moved = true;
   };
-  const onPointer = () => { if (held === me) me.moved = true; };
+  const onPointer = () => { if (held === me) record.moved = true; };
   // The row or the menu leaving the page drops focus to the body: put it back in the same task, before anything is
   // painted or a key is read (a frame later was too late: 50ms on the body).
   const watch = typeof MutationObserver === 'undefined' ? null : new MutationObserver(() => {
@@ -94,6 +101,7 @@ function holdFocus(id, fallback) {
 }
 // The hold for this Undo, if focus is still being held for it (components/ToastHost.js ends it).
 export const focusHold = id => (held && held.id === id ? held : null);
+const afters = new Map(); // Undo id -> its focusAfter (Escape uses it)
 
 export const toasts = {
   say: (text, options) => host.say(text, options),
@@ -105,17 +113,30 @@ export const toasts = {
   // Until then it is held where it was (holdFocus above).
   undo: ({ focusAfter, onGone, ...options }) => {
     let id = null;
+    // The action that made this Undo: the last activation, unless that was long ago (then a record of its own).
+    const record = Date.now() - action.at < ACTION_MS ? action : { at: Date.now(), moved: false };
     id = host.undo({
       ...options,
       onGone: why => {
         const had = typeof document !== 'undefined' && Boolean(document.activeElement?.closest?.('.c-toast-host'));
         if (id && held?.id === id) held.stop();
+        actions.delete(id);
+        afters.delete(id);
         onGone?.(why);
         if (had && why !== 'replaced') focusSoon(() => focusAfter?.(why) || null);
       },
     });
+    actions.set(id, record);
+    if (focusAfter) afters.set(id, focusAfter);
     if (options.focus && typeof window !== 'undefined') holdFocus(id, focusAfter);
     return id;
+  },
+  // Escape in the slot: focus goes back to where this Undo would send it when its window ends (its focusAfter
+  // ('expired'): the row, or the nearest row left), or to the main area when it names none. The Undo stays.
+  leave: id => {
+    const target = (id && afters.get(id)?.('expired')) || document.getElementById('classroom-main');
+    target?.focus?.({ preventScroll: true });
+    return target || null;
   },
   press: id => host.press(id),
   dismiss: id => host.dismiss(id),
