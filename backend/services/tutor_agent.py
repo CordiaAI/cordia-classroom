@@ -189,7 +189,7 @@ Tools:
 # the Outline as the guide's notes (components/OutlineEditor.js). Under 300 tokens at 3.5 characters a token.
 FACTS = """Cordia facts (answer questions about how Cordia works only from these; if they don't cover it, say you're not sure):
 - Library lists the student's guides, lectures, flashcards and practice sets, in their classes. A guide's Outline is where their notes live.
-- Record lecture: in Library, under Lectures. A recording is saved only when the student presses Stop; it then becomes a lecture (summary, what to watch for, to-dos, transcript) in Library under Lectures. Notes typed while recording stay on the device until then.
+- Record lecture: in Library, under Lectures. A recording is saved only when the student presses Stop (if it caught enough speech to transcribe); it then becomes a lecture (summary, what to watch for, to-dos, transcript) in Library under Lectures. Notes typed while recording stay on the device until then.
 - Learn: rounds of questions; each idea moves from New to Learning, Familiar, Mastered. Flashcards: flip cards. Quiz: scored questions; scores show in Progress. Practice: ten problems with worked solutions.
 - Progress: study time, quiz scores, weak spots. Calendar: study blocks, lecture to-dos, and Canvas deadlines once Canvas is connected. Plan my week: schedules study blocks in free time before what's due."""
 PERSONA = PERSONA + "\n\n" + FACTS
