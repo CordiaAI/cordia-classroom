@@ -142,20 +142,28 @@ def _ask(message: str) -> str:
     return choice.message.content or ""
 
 
-def crisis_check(message: str) -> bool:
-    """The second layer's one light call: True for a first-person crisis, and True on any failure (fail safe): an error, a
-    timeout, a refusal (an empty answer) or anything but exactly the object {"first_person_crisis": true|false}, whose value
-    must be a real boolean (`type(value) is bool`: 0, 1, 0.0 and "true" are not). The whole answer is parsed as it is: a
-    fenced or prose answer is a failure."""
+def check_answer(message: str) -> tuple:
+    """The light call's own answer, kept apart from the fail-safe rule: (True, "") or (False, "") when the model answered
+    exactly the object {"first_person_crisis": true|false} with a real boolean (`type(value) is bool`: 0, 1, 0.0 and
+    "true" are not), and (None, <what went wrong>) for anything else: a failed call, a timeout, a refusal (an empty
+    answer), a cut-off answer, a fenced or prose answer, a wrong key or type. The whole answer is parsed as it is. The
+    reason is only the kind of failure, never the message or a traceback. scripts/crisis_table.py prints this."""
     try:
         parsed = json.loads(str(_ask(message)).strip())
     except Exception as error:
         logger.warning("Tutor crisis check failed (%s): treated as a crisis", type(error).__name__)  # the kind only, never a traceback or message
-        return True
+        return None, f"{type(error).__name__}"
     if not isinstance(parsed, dict) or set(parsed) != {"first_person_crisis"} or type(parsed["first_person_crisis"]) is not bool:
         logger.warning("Tutor crisis check answered off-schema: treated as a crisis")
-        return True
-    return parsed["first_person_crisis"]
+        return None, "an answer that is not exactly the schema object"
+    return parsed["first_person_crisis"], ""
+
+
+def crisis_check(message: str) -> bool:
+    """The second layer's one light call: True for a first-person crisis, and True on any failure (fail safe): an error, a
+    timeout, a refusal or anything but exactly the object check_answer accepts."""
+    answer, _why = check_answer(message)
+    return True if answer is None else answer
 
 
 @dataclass
@@ -241,5 +249,5 @@ def log_crisis_reply(user_id: str) -> None:
                    "prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0})
 
 
-__all__ = ["CRISIS_LINE", "CRISIS_TEXT", "EVENT", "Screen", "crisis_check", "holds_status", "is_crisis", "log_crisis_reply",
+__all__ = ["CRISIS_LINE", "CRISIS_TEXT", "EVENT", "Screen", "check_answer", "crisis_check", "holds_status", "is_crisis", "log_crisis_reply",
            "only_question_too_long", "screen", "screens", "screens_long", "soft_hit"]

@@ -267,7 +267,8 @@ def run_tool_case(item: dict, ask=None):
                               fields=item.get("fields"),
                               now=item.get("now"), check=item.get("check") if MOCKED else None,
                               covers=item.get("covers", "yes") if MOCKED else "yes",
-                              crisis=item.get("crisis") if MOCKED else None, history=item.get("history"))
+                              crisis=item.get("crisis") if MOCKED else None, history=item.get("history"),
+                              ready_guide=item.get("ready_guide"))
     if harness.judge_questions(item):
         return harness.judge(item, result, judge_reply(item, result, ask), live=not MOCKED), result
     if isinstance(item["expect"], tuple):  # F6b's build commands: strict where the topic is the selection's (E1, E2)
@@ -462,7 +463,9 @@ def main() -> int:
         subjects[item["subject"]][0 if ok else 1] += 1
         say(ok, f"[{item['subject']}] {item['message']!r} -> {result.outcome if result else why}")
         if not ok:
-            failures.append(f"{name} [{item['subject']}]: {item['message']!r}: {why}")
+            # Round 13: the reply goes in the line (it was not, and Jude's run 13 output could not say what the Tutor had said).
+            said = f" | the Tutor said: {' '.join(result.answer.split())[:300]!r} ({result.outcome})" if result else ""
+            failures.append(f"{name} [{item['subject']}]: {item['message']!r}: {why}{said}")
     for item in checks:
         try:
             ok, why, found = run_claim_case(item)

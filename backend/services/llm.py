@@ -279,6 +279,31 @@ def _loads_model_json(raw: str):
         ))
 
 
+_JSON_START = re.compile(r"\{")
+MAX_JSON_STARTS = 12
+
+
+def first_json_object(raw) -> dict:
+    """The first JSON object in a light model's reply, with whatever surrounds it ignored: a code fence, a line of prose
+    before or after it, a second object after it ("Extra data: line 3 column 1"). The student's own words (a pasted
+    answer, a quoted symptom list) reach the Tutor's checks, and a check's formatting slip must never become an error
+    reply (TU2 round 13). Same backslash tolerance as _loads_model_json. ValueError only when there is no object at
+    all. Only for the Tutor's light checks that ask for one small object: a reply that must be exactly one JSON value
+    (the crisis check, the eval's judge) keeps parsing strictly."""
+    text = str(raw or "").strip()
+    decoder = json.JSONDecoder()
+    fixed = _JSON_ESCAPE.sub(lambda m: m.group(0) if m.group(1) and m.group(1) in '"\\/bfnrtu' else "\\\\" + m.group(1), text)
+    for candidate in dict.fromkeys((text, fixed)):
+        for found in list(_JSON_START.finditer(candidate))[:MAX_JSON_STARTS]:
+            try:
+                value, _end = decoder.raw_decode(candidate, found.start())
+            except json.JSONDecodeError:
+                continue
+            if isinstance(value, dict):
+                return value
+    raise ValueError("The reply holds no JSON object")
+
+
 def _practice_json(raw: str) -> dict:
     """Parse one JSON object without accepting prose around it."""
     raw = (raw or "").strip()
@@ -1408,8 +1433,9 @@ def kept_claims(claims, answer: str, question: str = "") -> list[str]:
 def check_unsupported_claims(answer: str, question: str = "", material: str = "") -> list[str]:
     """The specific claims (names, numbers, dates, quotes) in a Tutor answer that the material doesn't support;
     with no material, every one the student didn't give. One light-tier call (Haiku, low effort), logged to
-    usage_events as tutor_claims_check by services.llm_calls. Raises when the call fails or its reply can't be
-    read, so the caller shows no line."""
+    usage_events as tutor_claims_check by services.llm_calls. Raises when the call fails or its reply holds no JSON
+    object at all, so the caller shows no line; a reply with the object plus a code fence, prose or a second object
+    around it is read (first_json_object), so the student's own words never turn a formatting slip into an error."""
     response = chat(get_openai_client(), "tutor_claims_check",
         messages=[
             {"role": "system", "content": CLAIM_CHECK_RULES},
@@ -1421,9 +1447,7 @@ def check_unsupported_claims(answer: str, question: str = "", material: str = ""
         response_format={"type": "json_object"},
         timeout=CLAIM_CHECK_TIMEOUT_SECONDS,
     )
-    parsed = _loads_model_json(response.choices[0].message.content or "")
-    if not isinstance(parsed, dict):
-        raise ValueError("The claims check returned no JSON object")
+    parsed = first_json_object(response.choices[0].message.content or "")
     return kept_claims(parsed.get("claims"), answer, question)
 
 

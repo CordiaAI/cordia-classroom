@@ -1123,12 +1123,23 @@ class TurnTools:
             self._verdicts[name] = tutor_agent.match_check(
                 self.question, name, arguments, self._earlier_student(), asked,
                 selected=self.material.title if self.material.source else "",
-                guide={"title": target["title"], "outline": target["outline"]} if target else None)
+                guide={key: target[key] for key in ("title", "outline", "class", "others")} if target else None)
         return self._verdicts[name]
+
+    def guide_match_data(self, guide: Optional[dict]) -> dict:
+        """What the check is shown besides a guide's title and outline (TU2 round 13, Jude: a guide the student's words
+        clearly fit opens; the check can tell only if it knows the guide's class and what else the student has): the
+        guide's class name, and the student's other guides as "title (class)", the newest first. Data, quoted by the
+        check; never a word match here."""
+        names = {row["id"]: row.get("name") for row in self.classes()}
+        mine = (guide or {}).get("id")
+        others = [f"{row.get('title') or 'Untitled guide'} ({names.get(row.get('folder_id')) or 'no class'})"
+                  for row in self.guides() if row["id"] != mine][:tutor_agent.OTHER_GUIDES]
+        return {"class": names.get((guide or {}).get("folder_id")) or "", "others": others}
 
     def topic_guide(self, name: str, rows: dict) -> Optional[dict]:
         """The guide (or selected file) a study tool or build would use, as the check reads it: {"title", "outline",
-        "selected"}; None for any other action, or when nothing is picked (then the pick line asks)."""
+        "class", "others", "selected"}; None for any other action, or when nothing is picked (then the pick line asks)."""
         if name == "open_tool":
             guide = rows.get("guide") or self.material.guide
             if not guide:
@@ -1139,9 +1150,11 @@ class TurnTools:
             else:
                 full = _owned_guide(self.user_id, guide["id"], "id,title,study_guide,notes") or guide
                 text = full.get("study_guide") or full.get("notes") or ""
-            return {"title": guide.get("title") or "Untitled guide", "outline": guide_outline(text), "selected": selected}
+            return {"title": guide.get("title") or "Untitled guide", "outline": guide_outline(text), "selected": selected,
+                    **self.guide_match_data(guide)}
         if name in BUILD_OFFERS and self.material.source and self.material.content.strip():
-            return {"title": self.material.title, "outline": guide_outline(self.material.content), "selected": True}
+            return {"title": self.material.title, "outline": guide_outline(self.material.content), "selected": True,
+                    **self.guide_match_data(self.material.guide)}
         return None
 
     def not_covered(self, name: str, args: dict, rows: dict, covers: Optional[str]) -> ChatResponse:
