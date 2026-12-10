@@ -36,7 +36,8 @@ test('wiring: openNewSheet defaults the class, the sheet applies and validates i
   const [sheet, component, home] = await Promise.all([source('lib/newSheet.js'), source('components/NewSheet.js'), source('pages/home.js')]);
   assert.match(sheet, /defaultSheetClass\(/);
   assert.match(component, /setFolderId\(event\.detail\?\.folderId/);
-  assert.match(component, /ownedClass\(current, list\)/);
+  assert.match(component, /classLoadResult\(folderIdRef\.current, data\)/);
+  assert.match(component, /setFolderId\(result\.folderId\)/);
   assert.match(home, /setSheetScopeClass\(chipId/);
 });
 
