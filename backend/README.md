@@ -10,7 +10,7 @@ FastAPI server that processes captured content and generates study materials usi
 source .venv/bin/activate  # macOS/Linux
 
 # Install dependencies
-pip install -r requirements.txt
+pip install --require-hashes -r requirements.txt
 
 # Run server
 uvicorn main:app --reload

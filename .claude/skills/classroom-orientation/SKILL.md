@@ -29,10 +29,18 @@ description: Use at the start of any CordiaClassroom (AutoStudyai repo) coding s
 - `supabase/migrations/` — timestamped SQL; no full schema baseline exists yet.
 - `tests/` — Python `unittest` contracts + node contracts; `web/tests/*.mjs`.
 
+## CI and deploys (hardening, 2026-12-09)
+- `release-checks.yml` jobs: `security` (pip-audit on the pinned lock, bandit -ll, npm audit --audit-level=high for root and web), `verify` (tests/build), `oauth-lockdown`, `backend-image` (docker build + boots as non-root). All four should be required checks on main.
+- Backend deps: `backend/requirements.in` = what we depend on; `backend/requirements.txt` = exact versions + hashes (Docker and CI install with `--require-hashes`). Never hand-edit the .txt.
+- `deploy-backend.yml` deploys the API to Fly after release checks pass on a main push that touched `backend/` (or by hand from the Actions tab). Needs the `FLY_API_TOKEN` secret on the `production` environment.
+- Dockerfile: python:3.13-slim (same as CI), runs as uid 10001. Fly health check on `/`.
+- `backend/body_limit.py` caps request bodies on bytes received (chunked uploads included): 60 MB multipart, 8 MB otherwise.
+- Dependabot opens grouped weekly update PRs (pip, both npm trees, actions).
+
 ## Verify before every push (mirrors `.github/workflows/release-checks.yml`, which runs on PRs)
 ```sh
 python3 -m venv .venv && . .venv/bin/activate   # system pip can't overwrite debian PyJWT
-pip install -r backend/requirements.txt
+pip install --require-hashes -r backend/requirements.txt   # pinned lock; edit requirements.in, then re-run the uv compile line at the top of requirements.txt
 python -m unittest discover -s tests
 npm ci && npm ci --prefix web
 npm test                       # extension-*.test.cjs need Playwright's pinned Chromium; they fail in cloud sessions only (browser build mismatch) and pass in CI
