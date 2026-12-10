@@ -106,6 +106,22 @@ def list_guides(folder_id: Optional[str] = None, limit: int = 50, offset: int = 
     return {"guides": guides}
 
 
+@router.get("/ids")
+def list_guide_ids(authorization: str = Header(default="")):
+    """Ids only of the signed-in student's own guides (the user comes from the token). The web
+    app's one-time upload of browser-kept Retain misses uses it to skip guides that aren't theirs,
+    since the browser can't read study_guides itself (no grants, by design)."""
+    user_id = get_user_id(authorization)
+    ids, start = [], 0
+    while True:
+        rows = get_supabase().table("study_guides").select("id").eq("user_id", user_id) \
+            .range(start, start + 999).execute().data or []
+        ids.extend(row["id"] for row in rows)
+        if len(rows) < 1000:
+            return {"ids": ids}
+        start += 1000
+
+
 def _learn_fingerprint(question) -> str:
     """Learn's question fingerprint (fingerprint() in web/lib/learnEngine.mjs)."""
     return re.sub(r"[^a-z0-9]+", " ", str(question or "").lower()).strip()[:48]
