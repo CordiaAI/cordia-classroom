@@ -72,17 +72,20 @@ export function useTextSelection(rootRef, { minLength = 1 } = {}) {
   return [selection, setSelection, dismiss];
 }
 
-// The part of the viewport the menu may use: below the top bar and above the phone's tab bar, when they show.
+// The part of the viewport the menu may use: below the top bar and above the phone's tab bar, when they show, and
+// what it must not cover inside that: the floating Tutor bubble.
 export function menuView() {
   const shown = selector => [...document.querySelectorAll(selector)].map(el => el.getBoundingClientRect()).filter(rect => rect.width && rect.height);
   const height = window.innerHeight;
   const top = Math.max(0, ...shown('.c-topbar').filter(rect => rect.top < height / 2).map(rect => Math.min(rect.bottom, height)));
   const bottom = Math.min(height, ...shown('.c-tabbar').filter(rect => rect.bottom > height / 2).map(rect => Math.max(rect.top, top)));
-  return { width: document.documentElement.clientWidth, top, bottom };
+  return { width: document.documentElement.clientWidth, top, bottom, avoid: shown('.c-tutor-bubble') };
 }
 
 // Where the bar goes for a selection: the bar's box, its side and the nib's x, or null when the selection is out of
-// view. view: { width, top, bottom }, the viewport less the app's bars (a line behind a bar counts as out of view).
+// view. view: { width, top, bottom, avoid? }, the viewport less the app's bars (a line behind a bar counts as out of
+// view); avoid: boxes the bar must never cover (it slides sideways off them, still pointing at the line, or takes
+// the other side).
 export function placeMenu(rects, size, view, column, touch) {
   const lines = rects.filter(rect => rect.width > 0 || rect.height > 0);
   const viewTop = view.top ?? 0;
@@ -98,17 +101,46 @@ export function placeMenu(rects, size, view, column, touch) {
   const fitsAbove = above >= viewTop + EDGE;
   const fitsBelow = below + size.height <= viewBottom - EDGE;
   const side = touch ? (fitsBelow || !fitsAbove ? 'below' : 'above') : (fitsAbove || !fitsBelow ? 'above' : 'below');
-  // Centred on the line nearest the bar: the first line above, the last line below.
-  const line = side === 'above' ? lines.reduce((a, b) => (b.top < a.top ? b : a)) : lines.reduce((a, b) => (b.bottom > a.bottom ? b : a));
-  const centre = line.left + line.width / 2;
+  const other = side === 'above' ? 'below' : 'above';
+  const sides = (other === 'above' ? fitsAbove : fitsBelow) ? [side, other] : [side];
+  const avoid = view.avoid || [];
   const minX = Math.max(EDGE, column ? column.left : EDGE);
   const maxX = Math.min(view.width - EDGE, column ? column.right : view.width - EDGE);
-  const room = maxX - minX >= size.width ? [minX, maxX] : [EDGE, view.width - EDGE];
-  const left = Math.round(Math.max(room[0], Math.min(room[1] - size.width, centre - size.width / 2)));
-  // Never over a bar: clamped inside the view on both sides.
-  const y = Math.max(viewTop + EDGE, Math.min(viewBottom - EDGE - size.height, side === 'above' ? above : below));
-  const nibX = Math.round(Math.max(NIB_INSET, Math.min(size.width - NIB_INSET, centre - left)));
-  return { left, top: Math.round(y), side, nibX };
+  const viewport = [EDGE, view.width - EDGE];
+  const rooms = maxX - minX >= size.width ? [[minX, maxX], viewport] : [viewport];
+  const hits = (left, y) => avoid.some(box => left < box.right && box.left < left + size.width && y < box.bottom && box.top < y + size.height);
+  for (const at of sides) {
+    // Centred on the line nearest the bar: the first line above, the last line below.
+    const line = at === 'above' ? lines.reduce((a, b) => (b.top < a.top ? b : a)) : lines.reduce((a, b) => (b.bottom > a.bottom ? b : a));
+    const centre = line.left + line.width / 2;
+    // Never over a bar: clamped inside the view on both sides.
+    const y = Math.round(Math.max(viewTop + EDGE, Math.min(viewBottom - EDGE - size.height, at === 'above' ? above : below)));
+    const nibOf = left => Math.round(Math.max(NIB_INSET, Math.min(size.width - NIB_INSET, centre - left)));
+    for (const [index, room] of rooms.entries()) {
+      const clamp = left => Math.round(Math.max(room[0], Math.min(room[1] - size.width, left)));
+      const centred = clamp(centre - size.width / 2);
+      if (index === 0 && !hits(centred, y)) return { left: centred, top: y, side: at, nibX: nibOf(centred) };
+      // Slid clear of whatever it would cover, as long as the nib still points at the line.
+      for (const left of avoid.flatMap(box => [clamp(box.left - EDGE - size.width), clamp(box.right + EDGE)])) {
+        const tip = left + nibOf(left);
+        if (!hits(left, y) && tip >= line.left && tip <= line.right) return { left, top: y, side: at, nibX: nibOf(left) };
+      }
+    }
+  }
+  return null;
+}
+
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [contenteditable="true"], [tabindex]:not([tabindex="-1"])';
+
+// The first control after the range's end (backward: the last one before its start) that Tab can reach, outside the
+// menu; when there is none that way (the selection is in the last block of the page), the nearest the other way.
+function focusBeside(range, backward, menu) {
+  const all = [...document.querySelectorAll(FOCUSABLE)].filter(el => !menu?.contains(el) && el.tabIndex >= 0 && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
+  const after = el => { try { return range.comparePoint(el, 0) > 0; } catch { return false; } };
+  const before = el => { try { return range.comparePoint(el, 0) < 0 && !el.contains(range.startContainer); } catch { return false; } };
+  const first = all.find(after);
+  const last = all.filter(before).pop();
+  return backward ? last || first : first || last;
 }
 
 // items: [{ kind, label, Icon, spot?, target? }]. lead: the kind that leads. onAction(kind) runs the action (the menu
@@ -155,7 +187,8 @@ export default function HighlightMenu({ selection, items, lead, onAction, onDism
       const el = ref.current;
       if (!el || !el.dataset.placed || el.dataset.hidden) return;
       const inside = el.contains(document.activeElement);
-      if (event.key === 'Escape') { event.preventDefault(); close(); return; }
+      // Escape closes the menu only: whatever else listens for it (the Tutor drawer) waits for the next press.
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); return; }
       if (event.key === 'Tab' && !inside && !event.shiftKey) {
         event.preventDefault();
         returnFocus.current = document.activeElement;
@@ -166,12 +199,16 @@ export default function HighlightMenu({ selection, items, lead, onAction, onDism
     return () => document.removeEventListener('keydown', onKey);
   }, [selection]);
 
-  function close() {
+  // Leaving the menu by keyboard puts focus back where it was, or (after a mouse or touch selection, when that was
+  // the page itself) on the first control after the selection (Shift+Tab: the last one before it). Never on <body>,
+  // where the next Tab would start again from the top of the page.
+  function close({ backward = false } = {}) {
     const range = selection?.range;
     const back = returnFocus.current;
     returnFocus.current = null;
     onDismiss();
-    if (back && back !== document.body && document.contains(back)) back.focus({ preventScroll: true });
+    const target = back && back !== document.body && document.contains(back) ? back : range && focusBeside(range, backward, ref.current);
+    if (target) target.focus({ preventScroll: true });
     else if (ref.current?.contains(document.activeElement)) document.activeElement.blur();
     if (range) { const current = window.getSelection(); current.removeAllRanges(); current.addRange(range); }
   }
@@ -184,7 +221,13 @@ export default function HighlightMenu({ selection, items, lead, onAction, onDism
     if (step) next = buttons[(at + step + buttons.length) % buttons.length];
     else if (event.key === 'Home') next = buttons[0];
     else if (event.key === 'End') next = buttons[buttons.length - 1];
-    else if (event.key === 'Tab') { event.preventDefault(); event.stopPropagation(); close(); return; }
+    else if (event.key === 'Tab') {
+      // Out of the menu: on to the control after the selection (Shift+Tab: before it), not back to the start.
+      event.preventDefault(); event.stopPropagation();
+      if (!event.shiftKey) returnFocus.current = null;
+      close({ backward: event.shiftKey });
+      return;
+    }
     if (next) { event.preventDefault(); setActive(buttons.indexOf(next)); next.focus(); }
   }
 
