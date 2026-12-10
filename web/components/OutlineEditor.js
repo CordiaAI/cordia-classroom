@@ -286,7 +286,8 @@ export default function OutlineEditor({ guide, version = 0, onSaved, onAction, t
           ))}
         </aside>
       )}
-      <OutlineSelectMenu selection={selection} rootRef={pageRef} onAction={onMenu} onDismiss={dismissSelection} />
+      {/* Not while writing: selecting there is for Heading, Bullet and Detail, and the menu would sit over them. */}
+      <OutlineSelectMenu selection={editing ? null : selection} rootRef={pageRef} onAction={onMenu} onDismiss={dismissSelection} />
       <style jsx>{`
         .oe { position: relative; display: grid; gap: 12px 28px; align-items: start; }
         /* The Edit / formatting bar spans the outline and its visuals, so Edit and Done sit at the far right. */
