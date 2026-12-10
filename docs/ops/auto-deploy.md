@@ -39,11 +39,18 @@ needs the `gh` CLI and a login, so make it a warning, not a hard stop.
 - If the deploy fails and Fly created no new release (version number unchanged) nothing is rolled back; the run fails with a
   summary saying production was not changed.
 - "Did the API change?" compares `backend/` with the commit of the last SUCCESSFUL run of this workflow (each run's title ends
-  with its commit, set by `run-name`), via `scripts/ci_api_changed.sh` and the GitHub API (`actions: read`). If that cannot be
-  determined, it deploys. GitHub keeps only one pending run per concurrency group: when several merges queue behind a running
-  deploy, only the newest waits and the older ones are dropped. That is safe because the surviving run compares against the
-  last successful deploy, not against its parent commit.
-- `setup-flyctl` is pinned to the v1.5 commit SHA and flyctl to 0.5.31.
+  with its commit, set by `run-name`), via `scripts/ci_api_changed.sh` and the GitHub API (`actions: read`). That baseline is
+  the last successful run on any branch, manual runs included. A commit that is behind the baseline (GitHub compare status
+  `behind`) or identical to it is skipped, so older code is never deployed over newer. If the relation or the baseline cannot be
+  determined, it deploys.
+- GitHub keeps only one pending run per concurrency group: when several merges queue behind a running deploy, the older waiting
+  ones are dropped and only the newest runs. That is safe only because the surviving run diffs against the last successful
+  deploy (so a dropped run's backend change is still picked up) and the newest commit contains the older ones.
+- `setup-flyctl` is pinned to the 1.6 (node24) commit SHA and flyctl to 0.5.31.
+- Time budget: deploy step 22 min, fallback step 15 min, job 45 min; flyctl deploys have a 30 s kill grace, flyctl read calls
+  60 s, the smoke test 240 s per run (at most two).
+- An unreadable release version is "unknown", never 0: after a failed deploy it triggers the rollback rather than the
+  "no new release" conclusion. A failure to LIST Fly secrets is reported separately from a secret that is not set (both stop the run).
 
 ## Known limits
 - Rollback redeploys the old image with `flyctl deploy --image`, but it also applies the CURRENT `backend/fly.toml`
@@ -53,3 +60,8 @@ needs the `gh` CLI and a login, so make it a warning, not a hard stop.
   previous image can run against.
 - Between the deploy and the rollback there is a window (up to the health wait plus the smoke test, a few minutes) when the
   new, failing release serves traffic; the rolling strategy keeps old machines serving until the new ones pass their checks.
+- Out-of-order deploys are only blocked by the compare check. It protects against re-running an older commit; two merges that
+  deploy in the wrong order are not possible because the group runs one at a time and each run deploys its own checked-out
+  commit, but a hand-started `deploy.sh` from an older checkout can still put older code live.
+- Merge order: `scripts/smoke_tutor.py` arrives with #320. This PR merges first, so until #320 merges every run fails the
+  preflight (smoke script missing) and deploys nothing. Merge #320 promptly after this.

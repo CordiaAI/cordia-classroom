@@ -16,7 +16,7 @@
 # health, writes a summary and exits 1 (the workflow fails; GitHub emails the owner). If the deploy failed and Fly created no
 # new release, there is nothing to undo: it only fails with a summary. If the rollback itself fails: ::error:: ROLLBACK FAILED.
 # Secrets are only tested for being non-empty, never printed. The smoke script prints no ids or emails.
-# Env: FLY_APP (autostudy-ai), HEALTH_WAIT_SECONDS (300), RETRY_WAIT (30), DEPLOY_TIMEOUT (12m), ROLLBACK_TIMEOUT (10m),
+# Env: FLY_APP (autostudy-ai), HEALTH_WAIT_SECONDS (300), RETRY_WAIT (30), DEPLOY_TIMEOUT (12m), SMOKE_TIMEOUT_SECONDS (240 per run, so at most two runs), ROLLBACK_TIMEOUT (10m),
 #      SMOKE_SCRIPT, PYTHON (python3), DEPLOY_DIR (backend), STATE_DIR, GITHUB_STEP_SUMMARY.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -34,7 +34,7 @@ set_state() { mkdir -p "$STATE" && echo "$1" > "$STATE/state"; }
 
 # Image of the newest release whose status is complete. Prints it (possibly empty); prints nothing if no complete release.
 previous_image() {
-  flyctl releases --json -a "$APP" 2>/dev/null | python3 -c '
+  timeout 60 flyctl releases --json -a "$APP" 2>/dev/null | python3 -c '
 import json, sys
 try:
     releases = json.load(sys.stdin)
@@ -48,15 +48,15 @@ for r in releases:
 '
 }
 
-# Highest release version number (0 when none or unreadable).
+# Highest release version number, or the word "unknown" when the releases can't be read (never 0).
 latest_version() {
-  flyctl releases --json -a "$APP" 2>/dev/null | python3 -c '
+  timeout 60 flyctl releases --json -a "$APP" 2>/dev/null | python3 -c '
 import json, sys
 try:
-    releases = json.load(sys.stdin)
-    print(max([int(r.get("Version", r.get("version", 0)) or 0) for r in releases] or [0]))
+    versions = [int(r.get("Version", r.get("version"))) for r in json.load(sys.stdin)]
+    print(max(versions) if versions else "unknown")
 except Exception:
-    print(0)
+    print("unknown")
 '
 }
 
@@ -64,7 +64,7 @@ except Exception:
 wait_healthy() {
   local deadline=$(( $(date +%s) + WAIT ))
   while [ "$(date +%s)" -lt "$deadline" ]; do
-    if flyctl status --json -a "$APP" 2>/dev/null | python3 -c '
+    if timeout 60 flyctl status --json -a "$APP" 2>/dev/null | python3 -c '
 import json, sys
 try:
     machines = json.load(sys.stdin).get("Machines") or []
@@ -88,7 +88,7 @@ sys.exit(0)
 do_rollback() {
   local what="$1" previous="$2"
   err "DEPLOY FAILED: $what. Rolling back to $previous."
-  if ( cd "$DIR" && timeout "${ROLLBACK_TIMEOUT:-10m}" flyctl deploy --image "$previous" --strategy rolling -a "$APP" ) && wait_healthy; then
+  if ( cd "$DIR" && timeout -k 30s "${ROLLBACK_TIMEOUT:-10m}" flyctl deploy --image "$previous" --strategy rolling -a "$APP" ) && wait_healthy; then
     note "## Deploy failed, rolled back
 - What failed: $what
 - Rolled back to: \`$previous\`
@@ -109,7 +109,7 @@ do_rollback() {
 rollback_or_report() {
   local what="$1" previous="$2" before="$3" after
   after="$(latest_version)"
-  if [ "$after" = "$before" ]; then
+  if [ "$after" != "unknown" ] && [ "$before" != "unknown" ] && [ "$after" = "$before" ]; then
     set_state handled
     err "DEPLOY FAILED: $what. Fly created no new release (still version $before), so production is unchanged and nothing was rolled back."
     note "## Deploy failed, nothing to roll back
@@ -146,7 +146,11 @@ for name in CORDIA_SMOKE_EMAIL CORDIA_SMOKE_PASSWORD CORDIA_SMOKE_USER_ID; do
     exit 1
   fi
 done
-SECRETS="$(flyctl secrets list -a "$APP" --json 2>/dev/null)"
+SECRETS="$(timeout 60 flyctl secrets list -a "$APP" --json 2>/dev/null)" || SECRETS=""
+if [ -z "$SECRETS" ]; then
+  err "NOT DEPLOYING: could not list the Fly secrets on $APP (flyctl failed, timed out or the token is wrong), so the smoke account's secrets can't be checked."
+  exit 1
+fi
 for name in UNLIMITED_USER_IDS CORDIA_SMOKE_USER_ID; do
   case "$SECRETS" in
     *"\"$name\""*) ;;
@@ -164,12 +168,12 @@ note "Live image before this deploy (rollback target): \`$PREVIOUS\` (release v$
 
 # ---- 1-3. deploy, health, smoke ----
 set_state deploying
-( cd "$DIR" && timeout "${DEPLOY_TIMEOUT:-12m}" flyctl deploy --remote-only --strategy rolling -a "$APP" ) \
+( cd "$DIR" && timeout -k 30s "${DEPLOY_TIMEOUT:-12m}" flyctl deploy --remote-only --strategy rolling -a "$APP" ) \
   || rollback_or_report "flyctl deploy failed or timed out" "$PREVIOUS" "$BEFORE" || exit 1
 wait_healthy || { rollback_or_report "the machines were not started with passing checks within ${WAIT}s" "$PREVIOUS" "$BEFORE"; exit 1; }
 
 echo "Running the signed-in Tutor smoke test..."
-run_smoke() { SMOKE_OUT="$("$PY" "$SMOKE" 2>&1)"; SMOKE_CODE=$?; echo "$SMOKE_OUT"; }
+run_smoke() { SMOKE_OUT="$(timeout -k 10s "${SMOKE_TIMEOUT_SECONDS:-240}" "$PY" "$SMOKE" 2>&1)"; SMOKE_CODE=$?; echo "$SMOKE_OUT"; }
 run_smoke
 if [ "$SMOKE_CODE" -ne 0 ] && echo "$SMOKE_OUT" | grep -q "status=409"; then
   echo "The smoke test met a 409 (the Tutor was already working). Trying once more in ${RETRY_WAIT:-30}s..."

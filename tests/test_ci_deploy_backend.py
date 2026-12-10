@@ -145,6 +145,16 @@ class CiDeployTests(unittest.TestCase):
         self.assertEqual(r.rollbacks, [])
         self.assertIn("nothing to roll back", r.summary)
 
+    def test_an_unreadable_version_after_a_failed_deploy_still_rolls_back(self):
+        r = run(deploy_exit=1, releases_after="not json")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(len(r.rollbacks), 1)
+
+    def test_a_failed_secrets_list_is_reported_as_such(self):
+        r = run(names="")
+        self.assertEqual(r.calls, [])
+        self.assertIn("could not list the Fly secrets", r.stdout)
+
     def test_a_deploy_that_hangs_is_timed_out_and_rolled_back(self):
         r = run(deploy_sleep=30, DEPLOY_TIMEOUT="1")
         self.assertRolledBack(r, "timed out")
@@ -266,7 +276,9 @@ class WorkflowShapeTests(unittest.TestCase):
     def test_python_httpx_and_pinned_actions(self):
         self.assertIn("pip install httpx==0.28.1", self.text)
         self.assertIn("actions/setup-python@", self.text)
-        self.assertRegex(self.text, r"setup-flyctl@[0-9a-f]{40}")
+        self.assertRegex(self.text, r"setup-flyctl@[0-9a-f]{40} # 1\.6")
+        self.assertRegex(self.text, r"id: deploy\n\s+if: [^\n]+\n\s+timeout-minutes: 22")
+        self.assertIn("timeout-minutes: 45", self.text)
         self.assertRegex(self.text, r"version: \d+\.\d+\.\d+")
         self.assertIn("actions: read", self.text)
         self.assertRegex(self.text, r"run-name: .*sha")
@@ -311,9 +323,11 @@ class ApiChangedTests(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def decide(self, title=None, gh_fails=False, event="workflow_run"):
+    def decide(self, title=None, gh_fails=False, event="workflow_run", compare="ahead"):
         gh = self.t / "bin" / "gh"
-        gh.write_text("#!/bin/sh\n" + ("exit 1\n" if gh_fails else f"echo '{title or ''}'\n"))
+        body = "exit 1\n" if gh_fails else (
+            'case "$2" in *compare*) ' + ("exit 1" if compare is None else f"echo '{compare}'") + f' ;; *) echo \'{title or ""}\' ;; esac\n')
+        gh.write_text("#!/bin/sh\n" + body)
         gh.chmod(0o755)
         out = self.t / "out"
         out.write_text("")
@@ -334,6 +348,15 @@ class ApiChangedTests(unittest.TestCase):
         self.assertTrue(self.decide(gh_fails=True))
         self.assertTrue(self.decide(title="Deploy backend"))
         self.assertTrue(self.decide(title="Deploy backend " + "0" * 40))
+
+    def test_a_commit_behind_the_last_deployed_one_is_skipped(self):
+        self.assertFalse(self.decide(f"Deploy backend {self.shas[0]}", compare="behind"))
+        self.assertFalse(self.decide(f"Deploy backend {self.shas[0]}", compare="identical"))
+
+    def test_an_unknown_or_failed_compare_deploys(self):
+        self.assertTrue(self.decide(f"Deploy backend {self.shas[0]}", compare="weird"))
+        self.assertTrue(self.decide(f"Deploy backend {self.shas[0]}", compare=None))
+        self.assertTrue(self.decide(f"Deploy backend {self.shas[0]}", compare="diverged"))
 
     def test_a_manual_run_always_deploys(self):
         self.assertTrue(self.decide(f"Deploy backend {self.shas[2]}", event="workflow_dispatch"))
