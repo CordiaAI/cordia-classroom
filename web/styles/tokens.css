@@ -460,6 +460,11 @@
   --cursor-outline-width: 1.5px;
   --cursor-shadow: drop-shadow(0 1px 1.5px rgba(16, 24, 16, 0.30)) drop-shadow(0 4px 10px rgba(16, 24, 16, 0.22));
   --cursor-pill-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30), inset 0 -1px 0 rgba(0, 0, 0, 0.14), 0 0 0 1.5px var(--cursor-outline), 0 4px 14px -4px rgba(16, 24, 16, 0.35);
+  /* The shade under the arrow's tint (styles/cursor.css, round 7): the arrow's own shadow used to show through its glass
+     and darkened the inside; now that the shadow sits outside it (so the glass can blur the page) this layer puts that
+     darkening back, as a flat tone under the tint. Tuned on the arrow's interior over white, light and dark, against
+     round 5's look (tests/qa/arrow-blur-check.cjs). */
+  --cursor-arrow-shade: linear-gradient(rgba(16, 24, 16, 0.123), rgba(16, 24, 16, 0.123));
   --cursor-ripple: color-mix(in srgb, var(--olive) 70%, transparent);
   --cursor-ring: var(--olive);
   --cursor-ring-halo: color-mix(in srgb, var(--olive) 22%, transparent);
@@ -475,6 +480,7 @@
   --cursor-alpha: 46%;
   --cursor-shadow: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.55)) drop-shadow(0 4px 10px rgba(0, 0, 0, 0.40));
   --cursor-pill-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), inset 0 -1px 0 rgba(0, 0, 0, 0.20), 0 0 0 1.5px var(--cursor-outline), 0 4px 14px -4px rgba(0, 0, 0, 0.6);
+  --cursor-arrow-shade: linear-gradient(rgba(0, 0, 0, 0.254), rgba(0, 0, 0, 0.254));
   color-scheme: dark;
   --ink: #ECECEA;                          /* 12.2:1 on the dark card; pure white glared */
   --muted-strong: rgba(255, 255, 255, 0.82);

@@ -48,7 +48,9 @@
 .agent-cursor-arrow-glass {
   position: absolute; inset: 0; display: block;
   clip-path: path('M2 1.5 L2 22.82 L7.58 17.57 L11.27 25.5 L14.95 23.94 L11.38 16.24 L18.74 16.24 Z');
-  background: var(--cursor-sheen), var(--cursor-fill);
+  /* Top to bottom: the top light, the tint, the shade (--cursor-arrow-shade) that stands in for the old shadow under the
+     glass. The tint is wrapped as a gradient because a plain colour may only be the last layer of a background. */
+  background: var(--cursor-sheen), linear-gradient(var(--cursor-fill), var(--cursor-fill)), var(--cursor-arrow-shade);
   -webkit-backdrop-filter: var(--cursor-blur); backdrop-filter: var(--cursor-blur);
 }
 .agent-cursor-arrow-edge { position: absolute; inset: 0; overflow: visible; }

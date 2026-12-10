@@ -6,6 +6,7 @@ import { countUnsent, uploadUnsent } from '../lib/lectureResume';
 import { keepLabel, keptLine, unsentLine, uploadedLine } from '../lib/recordingPrompt.mjs';
 import { ASK_EVENT } from '../lib/signOut';
 import useDialogFocus from '../lib/useDialogFocus';
+import { isTopDialog } from '../lib/dialogFocus.mjs';
 
 // Unsent lecture recordings (TU4a round 6, Jude). Two moments, one sheet:
 //   sign-out (lib/signOut.js asks): "You have 1 recording that hasn't uploaded." Upload now / Keep it for next time I sign in
@@ -60,6 +61,18 @@ export default function RecordingsPrompt() {
   // at sign-in focus stayed on the composer behind the sheet and Tab walked the page. Uploading moves focus to the
   // sheet's heading (the buttons are disabled; the status is read), and the answer moves it to Done.
   useDialogFocus(dialogRef, () => { if (!busy) close('keep'); }, Boolean(ask));
+  // The page behind is not part of the conversation (aria-modal): something that takes focus there while the sheet is the
+  // top dialog (the home composer mounting just after a sign-in did exactly that) is sent straight back.
+  useEffect(() => {
+    if (!ask) return undefined;
+    const hold = event => {
+      const dialog = dialogRef.current;
+      if (!dialog || dialog.contains(event.target) || !isTopDialog(dialog)) return;
+      (dialog.querySelector('[data-dialog-start]:not([disabled])') || titleRef.current || dialog).focus({ preventScroll: true });
+    };
+    document.addEventListener('focusin', hold, true);
+    return () => document.removeEventListener('focusin', hold, true);
+  }, [ask]);
   useEffect(() => { if (ask && busy) titleRef.current?.focus({ preventScroll: true }); }, [ask, busy]);
   useEffect(() => { if (ask && done) doneRef.current?.focus({ preventScroll: true }); }, [ask, done]);
   // A sign-out held for the note goes on by itself after a few seconds (Done goes on at once).

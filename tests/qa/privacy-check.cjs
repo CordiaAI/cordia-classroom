@@ -532,32 +532,36 @@ async function main() {
   });
 
   // ---- Round 7 ----
-  // M-1 (review 6): the sign-in sheet takes focus; Tab never leaves it; Esc is Later and focus goes back to where it was.
-  await check('round 7 M-1: the sign-in recordings sheet takes focus, Tab stays in it, Esc is Later and focus returns', async () => {
+  // M-1 (review 6): the sign-in sheet takes focus and keeps it (the home composer mounts just after sign-in and used to
+  // keep it); Tab never leaves the sheet; Esc is Later; and when the sheet is opened from a known place, Esc puts focus back.
+  await check('round 7 M-1: the sign-in recordings sheet takes focus and keeps it, Tab stays in it, Esc is Later and focus returns', async () => {
     const { context } = await setup(recorder, layouts[0]);
     await lectureMock(context);
     const page = await context.newPage();
     try {
       await page.goto(BASE + '/login');
       await seedChunks(page, seqs('rec-key-aaaaaaaa', 1, USER));
-      // Whatever had focus before the sheet came (the composer behind it, at sign-in).
-      await page.evaluate(() => {
-        const name = el => (el ? `${el.tagName}.${el.className}#${el.id}` : '');
-        window.__outside = '';
-        setInterval(() => { if (!document.activeElement?.closest('[data-recordings-prompt]')) window.__outside = name(document.activeElement); }, 20);
-        window.__name = name;
-      });
       await signIn(page, 'test.student@example.com');
       await page.locator('[data-recordings-prompt="signin"]').waitFor({ timeout: 15000 });
+      await page.waitForTimeout(2500); // the home page has finished mounting (its composer asks for focus too)
       const keys = await keyTour(page, [/^Later$/, /^Upload now$/]);
-      expect(keys.ok, `the sheet's keyboard: ${JSON.stringify(keys.steps)}`);
-      const outside = await page.evaluate(() => window.__outside);
+      expect(keys.ok, `the sign-in sheet's keyboard: ${JSON.stringify(keys.steps)}`);
       await page.keyboard.press('Escape');
       await page.locator('[data-recordings-prompt]').waitFor({ state: 'detached', timeout: 5000 });
-      const back = await page.evaluate(() => window.__name(document.activeElement));
-      report.recordingKeys = { keys: keys.steps, outsideBefore: outside, afterEsc: back };
-      expect(back === outside && !/^BODY/.test(back), `Esc = Later and focus goes back to ${outside}: it is on ${back}`);
       expect((await chunkList(page)).length === 1, 'Later keeps the recording');
+      // Opened from a known place (the way a click sign-out opens it): Esc puts focus back there.
+      await page.locator('textarea').first().focus();
+      const name = () => page.evaluate(() => { const a = document.activeElement; return `${a?.tagName}.${a?.className}#${a?.id}`; });
+      const before = await name();
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent('cordia:ask-unsent-recordings', { detail: { count: 1, answer: () => {}, upload: async () => ({}) } })));
+      await page.locator('[data-recordings-prompt="signout"]').waitFor({ timeout: 5000 });
+      const signout = await keyTour(page, [/Keep it for next time I sign in/, /^Upload now$/]);
+      expect(signout.ok, `the sign-out sheet's keyboard: ${JSON.stringify(signout.steps)}`);
+      await page.keyboard.press('Escape');
+      await page.locator('[data-recordings-prompt]').waitFor({ state: 'detached', timeout: 5000 });
+      const after = await name();
+      report.recordingKeys = { signIn: keys.steps, signOut: signout.steps, focusedBefore: before, afterEsc: after };
+      expect(before.startsWith('TEXTAREA') && after === before, `Esc = Keep and focus goes back to ${before}: it is on ${after}`);
     } finally { await context.close(); }
   });
 
