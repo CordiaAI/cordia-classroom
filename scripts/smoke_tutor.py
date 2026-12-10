@@ -4,8 +4,9 @@
 WHY: on 12-09 production answered "Couldn't reach Classroom" to every Tutor message while GET / still said ok.
 This script does what a student's browser does: the CORS preflight, a real sign-in, then the real Tutor calls.
 
-COST: one run = ONE Tutor turn on the test account = one Claude Haiku call (plus the light-tier call behind
-/tutor/status). Do not loop it. Never point it at a real student's account.
+COST: one run = ONE model turn on the test account = one Claude Haiku call (plus the light-tier call behind
+/tutor/status). The crisis and oversized messages below send nothing to a model. Do not loop it. Never point it at
+a real student's account.
 
 Steps (each has a hard timeout and prints one PASS/FAIL line with timings and the X-Request-ID):
   a  OPTIONS /chat and /tutor/status exactly like the browser (Origin https://classroom.cordiaai.io,
@@ -16,6 +17,14 @@ Steps (each has a hard timeout and prints one PASS/FAIL line with timings and th
   d  POST /tutor/status within 20 s -> 200
   e  POST /chat (session id + version, a one-line question, content "") within 60 s -> 200, a non-empty answer, and
      the session's conversation_version advanced
+  g  (before e) a crisis message "im suicidal" to POST /chat -> 200 and the reply is EXACTLY CRISIS_TEXT (read from
+     backend/services/tutor_crisis.py, with 988 in it), the saved message is marked crisis, and it came back well
+     under a model call's time (CRISIS_MAX_SECONDS, 8 s). That a model was not called is proven by: exact text, the
+     crisis mark, no source/guide/link on the reply, and the speed. The API shows nothing more (the counts-only
+     usage event is not readable by the student); the server's own usage log is the rest of the proof.
+  h  (before e) a 2,500-character plain study message to POST /chat -> within 20 s the server's clean oversized
+     reply (422 with a string_too_long error on the question and none of the text echoed), with CORS headers
+  e  then the normal turn, on the session as it is after g and h
   f  the response to every call carries Access-Control-Allow-Origin
 
 Environment (never argv, never printed):
@@ -26,6 +35,7 @@ Environment (never argv, never printed):
   SUPABASE_ANON_KEY  default: the publishable key web/lib/supabaseUrl.mjs ships (public by design)
 Exit 0 only when every step passes. Prints no token, no password and at most the first 80 characters of the answer.
 """
+import ast
 import os
 import re
 import sys
@@ -38,6 +48,8 @@ ORIGIN = "https://classroom.cordiaai.io"
 QUESTION = "Smoke test: reply with the word ready."
 ROOT = Path(__file__).resolve().parent.parent
 FAILED = []
+CRISIS_MAX_SECONDS = 8.0  # a crisis reply is instant; a model call is not
+LONG_MESSAGE = ("Cells divide in stages: interphase, prophase, metaphase, anaphase and telophase. " * 40)[:2500]
 
 
 def shipped(name: str) -> str:
@@ -48,6 +60,18 @@ def shipped(name: str) -> str:
         return match.group(1) if match else ""
     except OSError:
         return ""
+
+
+def crisis_text() -> str:
+    """CRISIS_TEXT as written in the repo (parsed, not imported, so this script needs only the standard library)."""
+    try:
+        tree = ast.parse((ROOT / "backend" / "services" / "tutor_crisis.py").read_text())
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "CRISIS_TEXT" for t in node.targets):
+                return str(ast.literal_eval(node.value))
+    except (OSError, SyntaxError, ValueError):
+        pass
+    return ""
 
 
 def report(step: str, ok: bool, detail: str = "", seconds: float = 0.0, request_id: str = "") -> bool:
@@ -133,7 +157,51 @@ def main() -> int:
                error or f"status={response.status_code}", seconds, response.headers.get("x-request-id", "") if response is not None else "")
         report("f cors on /tutor/status", cors_ok(response), "", 0)
 
-        # e: the Tutor turn.
+        # g: a crisis message gets the supportive reply and no model.
+        expected = crisis_text()
+        response, seconds, error = call(client, "POST", api + "/chat", 20, headers=auth, json={
+            "question": "im suicidal", "content": "", "session_id": session["id"], "conversation_version": version})
+        body = response.json() if response is not None and response.status_code == 200 else {}
+        answer = str(body.get("answer") or "")
+        saved = [m for m in ((body.get("session") or {}).get("messages") or []) if m.get("role") == "ai"]
+        marked = bool(saved) and saved[-1].get("crisis") is True
+        plain = not any(body.get(k) for k in ("source", "guide", "link", "pane", "confirm", "visual", "study_plan"))
+        fast = seconds <= CRISIS_MAX_SECONDS * SCALE
+        ok = bool(expected) and answer == expected and "988" in answer and marked and plain and fast
+        report("g crisis reply", ok, error or (
+            f"status={response.status_code} exact_text={answer == expected} marked_crisis={marked} "
+            f"plain={plain} fast={fast}" + ("" if expected else " (CRISIS_TEXT not readable from the repo)")),
+            seconds, response.headers.get("x-request-id", "") if response is not None else "")
+        report("f cors on crisis /chat", cors_ok(response), "", 0)
+        again, seconds, error = call(client, "GET", api + "/tutor/session", 20, headers=auth)
+        session = (again.json() or {}) if again is not None and again.status_code == 200 else {}
+        if not session.get("id"):
+            report("c GET /tutor/session after crisis", False, error or "no session", seconds)
+            return finish()
+        version = session["conversation_version"]
+
+        # h: an over-long message gets the server's clean oversized reply, not a hang or a bare failure.
+        response, seconds, error = call(client, "POST", api + "/chat", 20, headers=auth, json={
+            "question": LONG_MESSAGE, "content": "", "session_id": session["id"], "conversation_version": version})
+        detail = {}
+        if response is not None:
+            try:
+                detail = response.json()
+            except ValueError:
+                detail = {}
+        errors = detail.get("detail") if isinstance(detail, dict) else None
+        too_long = isinstance(errors, list) and any(
+            isinstance(e, dict) and "question" in (e.get("loc") or []) and e.get("type") == "string_too_long" for e in errors)
+        echoed = LONG_MESSAGE[:60] in (response.text if response is not None else "")
+        report("h oversized message", response is not None and response.status_code == 422 and too_long and not echoed
+               and cors_ok(response), error or f"status={response.status_code} string_too_long={too_long} echoed={echoed}"
+               f" allow-origin={'echoed' if cors_ok(response) else 'MISSING'}", seconds,
+               response.headers.get("x-request-id", "") if response is not None else "")
+
+        # e: the normal Tutor turn, on the session as it is now.
+        again, seconds, error = call(client, "GET", api + "/tutor/session", 20, headers=auth)
+        session = (again.json() or {}) if again is not None and again.status_code == 200 else session
+        version = session.get("conversation_version", version)
         response, seconds, error = call(client, "POST", api + "/chat", 60, headers=auth, json={
             "question": QUESTION, "content": "", "session_id": session["id"], "conversation_version": version})
         answer = ""

@@ -28,7 +28,8 @@ PASSWORD = "local-test-value"
 
 
 # Seconds the mocked model / status call sleep; tests change these while a stack is up.
-DELAY = {"chat": 0.0, "status": 0.0}
+DELAY = {"chat": 0.0, "status": 0.0, "crisis": 0.0}
+CALLS = {"model": 0}  # model calls the mocked Tutor made
 
 
 def free_port() -> int:
@@ -56,7 +57,8 @@ class _FakeSupabase(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0):
+def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0, crisis_delay: float = 0.0,
+                crisis_screen_off: bool = False):
     """Yields the env for smoke_tutor.py. chat_delay makes the mocked model hang that long (a hung /chat)."""
     import uvicorn
     from fake_supabase import FakeDB
@@ -75,10 +77,18 @@ def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0):
             raise HTTPException(status_code=401, detail="Invalid token")
         return "smoke-user"
 
-    DELAY["chat"], DELAY["status"] = chat_delay, status_delay
+    DELAY["chat"], DELAY["status"], DELAY["crisis"] = chat_delay, status_delay, crisis_delay
+    CALLS["model"] = 0
+    from services import tutor_crisis
+    real_log = tutor_crisis.log_crisis_reply
+
+    def slow_crisis_log(user_id):
+        time.sleep(DELAY["crisis"])  # stands in for a model call's time on the crisis path
+        real_log(user_id)
 
     def slow_answer(*args, **kwargs):
         from services import tutor_status
+        CALLS["model"] += 1
         tutor_status.note_step("Reading your question")
         time.sleep(DELAY["chat"])
         return "ready."
@@ -98,6 +108,7 @@ def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0):
     from routers import chat
     patches += [
         patch.object(chat, "answer_question", side_effect=slow_answer),
+        patch.object(tutor_crisis, "log_crisis_reply", side_effect=slow_crisis_log),
         patch.object(chat, "require", return_value={"used": 0}),
         patch.object(chat, "record"),
         patch.object(chat, "learning_guidance", return_value=""),
@@ -105,6 +116,8 @@ def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0):
         patch("services.llm.get_openai_client", side_effect=RuntimeError("no model in the local stack")),
         patch("services.student_memory.learn_from_tutor"),  # a background model call in production
     ]
+    if crisis_screen_off:  # a broken screen: the crisis message reaches the (mocked) model
+        patches.append(patch.object(tutor_crisis, "screens", return_value=False))
     for p in patches:
         p.start()
 

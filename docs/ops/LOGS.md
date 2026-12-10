@@ -66,7 +66,7 @@ The id is the `X-Request-ID` the browser also sees, so a student's report can be
 ## What the scheduled smoke test costs
 
 `.github/workflows/tutor-smoke.yml` runs every 10 minutes against production: one Claude Haiku turn on the test
-account (plus the light-tier status call), about 144 turns a day. At Haiku prices that is cents a day. A failed run
+account (plus the light-tier status call; the crisis message and the 2,500-character message in the same run send nothing to a model), about 144 turns a day. At Haiku prices that is cents a day. A failed run
 is emailed by GitHub to the account that last edited the cron line. The secrets are `CORDIA_SMOKE_EMAIL` and
 `CORDIA_SMOKE_PASSWORD` (GitHub Actions secrets and Fly secrets); the test account's own Tutor limits apply, so it
 should be on a plan that allows about 144 Tutor turns a day, or the workflow cron should be slowed.
