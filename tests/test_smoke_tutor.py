@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,6 +68,77 @@ class SmokeTutorTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("FAIL g crisis reply", result.stdout)
         self.assertIn("fast=False", result.stdout)
+
+    @staticmethod
+    def live_chats():
+        return [r for r in harness.harness_db[0].rows("tutor_chats") if not r.get("deleted_at")]
+
+    def test_a_passing_run_deletes_only_its_own_chat_and_leaves_the_earlier_ones(self):
+        with harness.local_stack(seed_chats=2) as env:
+            result = run_smoke(env)
+            left = [r["title"] for r in self.live_chats()]
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("PASS i cleanup chats", result.stdout)
+        self.assertIn("created=1 deleted=1", result.stdout)
+        self.assertEqual(sorted(left), ["Earlier chat 0", "Earlier chat 1"])  # the account's chat count is unchanged
+
+    def test_a_failing_run_still_deletes_its_chats(self):
+        with harness.local_stack(seed_chats=1, crisis_screen_off=True) as env:
+            result = run_smoke(env)
+            left = [r["title"] for r in self.live_chats()]
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("FAIL g crisis reply", result.stdout)
+        self.assertIn("PASS i cleanup chats", result.stdout)
+        self.assertEqual(left, ["Earlier chat 0"])
+
+    def crisis_features(self):
+        return [r["feature"] for r in harness.harness_db[0].rows("usage_events") if "crisis" in r["feature"]]
+
+    def test_the_smoke_users_crisis_events_are_written_under_their_own_name_and_the_reply_is_unchanged(self):
+        with patch.dict(os.environ, {"CORDIA_SMOKE_USER_ID": "smoke-user"}), harness.local_stack() as env:
+            result = run_smoke(env)
+            features = self.crisis_features()
+        self.assertEqual(result.returncode, 0, result.stdout)  # step g still sees exactly CRISIS_TEXT
+        self.assertEqual(features, ["tutor_crisis_reply_smoke"])
+
+    def test_without_the_env_var_nobody_is_excluded(self):
+        with patch.dict(os.environ, {}, clear=False), harness.local_stack() as env:
+            os.environ.pop("CORDIA_SMOKE_USER_ID", None)
+            result = run_smoke(env)
+            features = self.crisis_features()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(features, ["tutor_crisis_reply"])
+
+    def test_another_user_is_not_excluded_when_the_env_var_names_someone_else(self):
+        from services import tutor_crisis
+        with patch.dict(os.environ, {"CORDIA_SMOKE_USER_ID": "someone-else"}), \
+                patch("services.llm_calls._insert_usage") as insert:
+            tutor_crisis.log_crisis_reply("smoke-user")
+            tutor_crisis.log_crisis_reply("someone-else")
+        self.assertEqual([c.args[0]["feature"] for c in insert.call_args_list],
+                         ["tutor_crisis_reply", "tutor_crisis_reply_smoke"])
+
+    def test_a_crisis_step_that_is_only_slow_is_retried_once_and_passes(self):
+        with harness.local_stack(crisis_delay=2.5, crisis_slow_once=True) as env:
+            result = run_smoke(env, SMOKE_TIMEOUT_SCALE="0.2")  # speed bound 1.6 s
+            events = self.crisis_features()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("RETRY g crisis reply", result.stdout)
+        self.assertIn("PASS g crisis reply", result.stdout)
+        self.assertEqual(len(events), 2)
+
+    def test_a_crisis_step_that_is_slow_twice_fails_after_one_retry(self):
+        with harness.local_stack(crisis_delay=2.5) as env:
+            result = run_smoke(env, SMOKE_TIMEOUT_SCALE="0.2")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout.count("RETRY g crisis reply"), 1)
+        self.assertIn("FAIL g crisis reply", result.stdout)
+
+    def test_a_crisis_step_that_fails_for_any_other_reason_is_not_retried(self):
+        with harness.local_stack(crisis_screen_off=True) as env:
+            result = run_smoke(env)
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn("RETRY", result.stdout)
 
     def test_missing_credentials_is_a_setup_error_not_a_pass(self):
         result = run_smoke({"CORDIA_SMOKE_EMAIL": "", "CORDIA_SMOKE_PASSWORD": ""})

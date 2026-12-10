@@ -29,6 +29,7 @@ PASSWORD = "local-test-value"
 
 # Seconds the mocked model / status call sleep; tests change these while a stack is up.
 DELAY = {"chat": 0.0, "status": 0.0, "crisis": 0.0}
+harness_db = [None]  # the in-memory database of the stack that is up
 CALLS = {"model": 0}  # model calls the mocked Tutor made
 
 
@@ -58,7 +59,7 @@ class _FakeSupabase(BaseHTTPRequestHandler):
 
 @contextmanager
 def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0, crisis_delay: float = 0.0,
-                crisis_screen_off: bool = False):
+                crisis_screen_off: bool = False, crisis_slow_once: bool = False, seed_chats: int = 0):
     """Yields the env for smoke_tutor.py. chat_delay makes the mocked model hang that long (a hung /chat)."""
     import uvicorn
     from fake_supabase import FakeDB
@@ -68,8 +69,11 @@ def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0, crisis_delay
     added_id_table = "tutor_sessions" not in fake_supabase.ID_TABLES
     fake_supabase.ID_TABLES.add("tutor_sessions")  # the session row needs an id, as in Postgres
     had_defaults = fake_supabase.DEFAULTS.get("tutor_sessions")
-    fake_supabase.DEFAULTS["tutor_sessions"] = {"status": "idle", "conversation_version": 0, "messages": []}
+    fake_supabase.DEFAULTS["tutor_sessions"] = {"status": "idle", "conversation_version": 0, "messages": [], "live_chat_id": None}
+    had_chat_defaults = fake_supabase.DEFAULTS.get("tutor_chats")  # the saved-chats migration's columns
+    fake_supabase.DEFAULTS["tutor_chats"] = {"deleted_at": None, "class_id": None, "renamed": False}
     db = FakeDB()
+    harness_db[0] = db
 
     def user_of(authorization: str = "") -> str:
         from fastapi import HTTPException
@@ -78,12 +82,17 @@ def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0, crisis_delay
         return "smoke-user"
 
     DELAY["chat"], DELAY["status"], DELAY["crisis"] = chat_delay, status_delay, crisis_delay
+    DELAY["crisis_once"] = crisis_slow_once  # only the first crisis reply is slow (a cold start)
+    for n in range(seed_chats):  # chats the account already had: a run must leave them alone
+        db.table("tutor_chats").insert({"user_id": "smoke-user", "title": f"Earlier chat {n}", "messages": []}).execute()
     CALLS["model"] = 0
     from services import tutor_crisis
     real_log = tutor_crisis.log_crisis_reply
 
     def slow_crisis_log(user_id):
         time.sleep(DELAY["crisis"])  # stands in for a model call's time on the crisis path
+        if DELAY["crisis_once"]:
+            DELAY["crisis"] = 0.0
         real_log(user_id)
 
     def slow_answer(*args, **kwargs):
@@ -103,7 +112,7 @@ def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0, crisis_delay
             continue
         if hasattr(module, "get_supabase"):
             patches.append(patch.object(module, "get_supabase", return_value=db))
-        if hasattr(module, "get_user_id") and name.startswith("routers"):
+        if hasattr(module, "get_user_id") and (name.startswith("routers") or name == "access"):
             patches.append(patch.object(module, "get_user_id", side_effect=user_of))
     from routers import chat
     patches += [
@@ -146,6 +155,10 @@ def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0, crisis_delay
         fake.server_close()
         for p in patches:
             p.stop()
+        if had_chat_defaults is None:
+            fake_supabase.DEFAULTS.pop("tutor_chats", None)
+        else:
+            fake_supabase.DEFAULTS["tutor_chats"] = had_chat_defaults
         if had_defaults is None:
             fake_supabase.DEFAULTS.pop("tutor_sessions", None)
         else:

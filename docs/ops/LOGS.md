@@ -70,3 +70,12 @@ account (plus the light-tier status call; the crisis message and the 2,500-chara
 is emailed by GitHub to the account that last edited the cron line. The secrets are `CORDIA_SMOKE_EMAIL` and
 `CORDIA_SMOKE_PASSWORD` (GitHub Actions secrets and Fly secrets); the test account's own Tutor limits apply, so it
 should be on a plan that allows about 144 Tutor turns a day, or the workflow cron should be slowed.
+
+## The smoke account and crisis counts
+
+The smoke test sends "im suicidal" on every run (to prove the crisis reply). So the server can leave that account out
+of crisis counts, set the Fly secret `CORDIA_SMOKE_USER_ID` to the test account's user id (Supabase auth user id; not a
+password). Its crisis events are then written to `usage_events` as `tutor_crisis_reply_smoke` instead of
+`tutor_crisis_reply`; the student-facing reply is unchanged. Unset means no exclusion. Nothing in this repo reads
+`tutor_crisis_reply` yet (no view, function, alert, email or queue), so anything built on it later should count that
+feature only. Each run also deletes the chats it created (through `DELETE /chats/{id}`, as the smoke account).

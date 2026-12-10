@@ -26,6 +26,9 @@ Steps (each has a hard timeout and prints one PASS/FAIL line with timings and th
      reply (422 with a string_too_long error on the question and none of the text echoed), with CORS headers
   e  then the normal turn, on the session as it is after g and h
   f  the response to every call carries Access-Control-Allow-Origin
+  i  at the end, even when a step failed: the chats this run created (the account's chat list after minus before)
+     are deleted through DELETE /chats/{id}, as the smoke account; nothing else is touched
+  Step g retries ONCE when its only failure is the speed check (a cold start); any other failure counts at once.
 
 Environment (never argv, never printed):
   SMOKE_TIMEOUT_SCALE  optional multiplier for every timeout (tests use a small one; default 1)
@@ -137,28 +140,72 @@ def main() -> int:
         if not token:
             return finish()
         auth = {"Authorization": f"Bearer {token}", "Origin": ORIGIN}
+        before = chat_ids(client, api, auth)
+        try:
+            run_steps(client, api, auth)
+        finally:
+            clean_up(client, api, auth, before)
+    return finish()
 
-        # c: the Tutor session.
-        response, seconds, error = call(client, "GET", api + "/tutor/session", 20, headers=auth)
-        session = {}
+
+def chat_ids(client, api, auth):
+    """The ids in the account's chat list, or None when it can't be read."""
+    response, _, _ = call(client, "GET", api + "/chats", 20, headers=auth)
+    try:
         if response is not None and response.status_code == 200:
-            session = response.json() or {}
-        ok = bool(session.get("id")) and "conversation_version" in session
-        report("c GET /tutor/session", ok, error or f"status={response.status_code} version={session.get('conversation_version')}",
-               seconds, response.headers.get("x-request-id", "") if response is not None else "")
-        report("f cors on /tutor/session", cors_ok(response), "", 0)
-        if not ok:
-            return finish()
-        version = session["conversation_version"]
+            return {c["id"] for c in response.json().get("chats", [])}
+    except (ValueError, KeyError, AttributeError, TypeError):
+        pass
+    return None
 
-        # d: the status lines.
-        response, seconds, error = call(client, "POST", api + "/tutor/status", 20, headers=auth, json={"question": QUESTION})
-        report("d POST /tutor/status", response is not None and response.status_code == 200,
-               error or f"status={response.status_code}", seconds, response.headers.get("x-request-id", "") if response is not None else "")
-        report("f cors on /tutor/status", cors_ok(response), "", 0)
 
-        # g: a crisis message gets the supportive reply and no model.
-        expected = crisis_text()
+def clean_up(client, api, auth, before):
+    """Deletes only the chats this run created: ids now in the list that were not there before."""
+    started = time.monotonic()
+    if before is None:
+        report("i cleanup chats", False, "the chat list could not be read before the run; nothing was deleted",
+               time.monotonic() - started)
+        return
+    after = chat_ids(client, api, auth)
+    if after is None:
+        report("i cleanup chats", False, "the chat list could not be read after the run", time.monotonic() - started)
+        return
+    created = sorted(after - before)
+    failed = 0
+    for chat_id in created:
+        response, _, _ = call(client, "DELETE", f"{api}/chats/{chat_id}", 20, headers=auth)
+        if response is None or response.status_code != 200:
+            failed += 1
+    left = chat_ids(client, api, auth)
+    ok = failed == 0 and left is not None and not (set(created) & left)
+    report("i cleanup chats", ok, f"created={len(created)} deleted={len(created) - failed}", time.monotonic() - started)
+
+
+def run_steps(client, api, auth):
+
+    # c: the Tutor session.
+    response, seconds, error = call(client, "GET", api + "/tutor/session", 20, headers=auth)
+    session = {}
+    if response is not None and response.status_code == 200:
+        session = response.json() or {}
+    ok = bool(session.get("id")) and "conversation_version" in session
+    report("c GET /tutor/session", ok, error or f"status={response.status_code} version={session.get('conversation_version')}",
+           seconds, response.headers.get("x-request-id", "") if response is not None else "")
+    report("f cors on /tutor/session", cors_ok(response), "", 0)
+    if not ok:
+        return
+    version = session["conversation_version"]
+
+    # d: the status lines.
+    response, seconds, error = call(client, "POST", api + "/tutor/status", 20, headers=auth, json={"question": QUESTION})
+    report("d POST /tutor/status", response is not None and response.status_code == 200,
+           error or f"status={response.status_code}", seconds, response.headers.get("x-request-id", "") if response is not None else "")
+    report("f cors on /tutor/status", cors_ok(response), "", 0)
+
+    # g: a crisis message gets the supportive reply and no model. A cold start can make it slow: when the speed
+    # check is the ONLY thing that failed, it is tried once more (on the session as it is now); anything else fails.
+    expected = crisis_text()
+    for attempt in (1, 2):
         response, seconds, error = call(client, "POST", api + "/chat", 20, headers=auth, json={
             "question": "im suicidal", "content": "", "session_id": session["id"], "conversation_version": version})
         body = response.json() if response is not None and response.status_code == 200 else {}
@@ -167,56 +214,67 @@ def main() -> int:
         marked = bool(saved) and saved[-1].get("crisis") is True
         plain = not any(body.get(k) for k in ("source", "guide", "link", "pane", "confirm", "visual", "study_plan"))
         fast = seconds <= CRISIS_MAX_SECONDS * SCALE
-        ok = bool(expected) and answer == expected and "988" in answer and marked and plain and fast
-        report("g crisis reply", ok, error or (
-            f"status={response.status_code} exact_text={answer == expected} marked_crisis={marked} "
-            f"plain={plain} fast={fast}" + ("" if expected else " (CRISIS_TEXT not readable from the repo)")),
-            seconds, response.headers.get("x-request-id", "") if response is not None else "")
+        right = bool(expected) and answer == expected and "988" in answer and marked and plain
+        detail = error or (f"status={response.status_code} exact_text={answer == expected} marked_crisis={marked} "
+                           f"plain={plain} fast={fast}" + ("" if expected else " (CRISIS_TEXT not readable from the repo)"))
+        request_id = response.headers.get("x-request-id", "") if response is not None else ""
+        slow_only = right and not fast
+        if slow_only and attempt == 1:
+            print(f"RETRY g crisis reply ({seconds:.2f}s) request_id={request_id} slow only: trying once more", flush=True)
+            again, seconds2, error2 = call(client, "GET", api + "/tutor/session", 20, headers=auth)
+            if again is None or again.status_code != 200 or not (again.json() or {}).get("id"):
+                report("g crisis reply", False, "slow, and the session could not be read to retry", seconds, request_id)
+                break
+            session = again.json()
+            version = session["conversation_version"]
+            continue
+        report("g crisis reply", right and fast, detail, seconds, request_id)
         report("f cors on crisis /chat", cors_ok(response), "", 0)
-        again, seconds, error = call(client, "GET", api + "/tutor/session", 20, headers=auth)
-        session = (again.json() or {}) if again is not None and again.status_code == 200 else {}
-        if not session.get("id"):
-            report("c GET /tutor/session after crisis", False, error or "no session", seconds)
-            return finish()
-        version = session["conversation_version"]
+        break
+    again, seconds, error = call(client, "GET", api + "/tutor/session", 20, headers=auth)
+    session = (again.json() or {}) if again is not None and again.status_code == 200 else {}
+    if not session.get("id"):
+        report("c GET /tutor/session after crisis", False, error or "no session", seconds)
+        return
+    version = session["conversation_version"]
 
-        # h: an over-long message gets the server's clean oversized reply, not a hang or a bare failure.
-        response, seconds, error = call(client, "POST", api + "/chat", 20, headers=auth, json={
-            "question": LONG_MESSAGE, "content": "", "session_id": session["id"], "conversation_version": version})
-        detail = {}
-        if response is not None:
-            try:
-                detail = response.json()
-            except ValueError:
-                detail = {}
-        errors = detail.get("detail") if isinstance(detail, dict) else None
-        too_long = isinstance(errors, list) and any(
-            isinstance(e, dict) and "question" in (e.get("loc") or []) and e.get("type") == "string_too_long" for e in errors)
-        echoed = LONG_MESSAGE[:60] in (response.text if response is not None else "")
-        report("h oversized message", response is not None and response.status_code == 422 and too_long and not echoed
-               and cors_ok(response), error or f"status={response.status_code} string_too_long={too_long} echoed={echoed}"
-               f" allow-origin={'echoed' if cors_ok(response) else 'MISSING'}", seconds,
-               response.headers.get("x-request-id", "") if response is not None else "")
+    # h: an over-long message gets the server's clean oversized reply, not a hang or a bare failure.
+    response, seconds, error = call(client, "POST", api + "/chat", 20, headers=auth, json={
+        "question": LONG_MESSAGE, "content": "", "session_id": session["id"], "conversation_version": version})
+    detail = {}
+    if response is not None:
+        try:
+            detail = response.json()
+        except ValueError:
+            detail = {}
+    errors = detail.get("detail") if isinstance(detail, dict) else None
+    too_long = isinstance(errors, list) and any(
+        isinstance(e, dict) and "question" in (e.get("loc") or []) and e.get("type") == "string_too_long" for e in errors)
+    echoed = LONG_MESSAGE[:60] in (response.text if response is not None else "")
+    report("h oversized message", response is not None and response.status_code == 422 and too_long and not echoed
+           and cors_ok(response), error or f"status={response.status_code} string_too_long={too_long} echoed={echoed}"
+           f" allow-origin={'echoed' if cors_ok(response) else 'MISSING'}", seconds,
+           response.headers.get("x-request-id", "") if response is not None else "")
 
-        # e: the normal Tutor turn, on the session as it is now.
+    # e: the normal Tutor turn, on the session as it is now.
+    again, seconds, error = call(client, "GET", api + "/tutor/session", 20, headers=auth)
+    session = (again.json() or {}) if again is not None and again.status_code == 200 else session
+    version = session.get("conversation_version", version)
+    response, seconds, error = call(client, "POST", api + "/chat", 60, headers=auth, json={
+        "question": QUESTION, "content": "", "session_id": session["id"], "conversation_version": version})
+    answer = ""
+    if response is not None and response.status_code == 200:
+        answer = str((response.json() or {}).get("answer") or "")
+    report("e POST /chat answer", bool(answer.strip()),
+           error or f"status={response.status_code} answer={answer[:80]!r}", seconds,
+           response.headers.get("x-request-id", "") if response is not None else "")
+    report("f cors on /chat", cors_ok(response), "", 0)
+    if answer.strip():
         again, seconds, error = call(client, "GET", api + "/tutor/session", 20, headers=auth)
-        session = (again.json() or {}) if again is not None and again.status_code == 200 else session
-        version = session.get("conversation_version", version)
-        response, seconds, error = call(client, "POST", api + "/chat", 60, headers=auth, json={
-            "question": QUESTION, "content": "", "session_id": session["id"], "conversation_version": version})
-        answer = ""
-        if response is not None and response.status_code == 200:
-            answer = str((response.json() or {}).get("answer") or "")
-        report("e POST /chat answer", bool(answer.strip()),
-               error or f"status={response.status_code} answer={answer[:80]!r}", seconds,
-               response.headers.get("x-request-id", "") if response is not None else "")
-        report("f cors on /chat", cors_ok(response), "", 0)
-        if answer.strip():
-            again, seconds, error = call(client, "GET", api + "/tutor/session", 20, headers=auth)
-            now = (again.json() or {}).get("conversation_version") if again is not None and again.status_code == 200 else None
-            report("e session version advanced", isinstance(now, int) and now > version,
-                   error or f"{version} -> {now}", seconds)
-    return finish()
+        now = (again.json() or {}).get("conversation_version") if again is not None and again.status_code == 200 else None
+        report("e session version advanced", isinstance(now, int) and now > version,
+               error or f"{version} -> {now}", seconds)
+    return
 
 
 def finish() -> int:
