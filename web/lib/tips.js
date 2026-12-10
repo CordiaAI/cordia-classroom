@@ -12,6 +12,7 @@ export const TIPS = {
 };
 
 export const TIP_EVENT = 'cordia:tip';
+export const TIP_DONE_EVENT = 'cordia:tip-done';
 
 // What's new adds a tip per new feature at runtime (lib/whatsNew.js): its anchor is any selector,
 // and `release` names the feature, so dismissing the tip dismisses the feature too.
@@ -29,6 +30,12 @@ export function isTipDismissed(id) {
 
 export function dismissTip(id) {
   if (!isTipDismissed(id)) updateProgress(current => ({ tips: [...current.tips, id] }));
+}
+
+// The student did what the tip teaches: dismissed for good, and closed if it is showing.
+export function finishTip(id) {
+  dismissTip(id);
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(TIP_DONE_EVENT, { detail: { id } }));
 }
 
 function shownThisSession() {

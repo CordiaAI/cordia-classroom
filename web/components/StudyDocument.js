@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, Layers, MessageCircle, Sparkles } from 'lucide-react';
 import { parseQAPairs, parseNotes } from '../lib/formatters';
 import { walkthroughEvent } from '../lib/walkthrough';
+import { finishTip } from '../lib/tips';
 import HighlightMenu, { useTextSelection } from './HighlightMenu';
 
 const PER_PAGE = 3;
@@ -32,7 +33,8 @@ export default function StudyDocument({ guide, page: controlledPage, onPageChang
   // taught as "Highlight to explain" (lib/tips.js), and Ask opens the Tutor with "Explain …" filled in.
   const [selection, setSelection, dismissSelection] = useTextSelection(paperRef);
   const selected = onSelection ? selection : null;
-  useEffect(() => { if (selected) walkthroughEvent('selection'); }, [selected]);
+  // The first highlight does what "Highlight to explain" teaches, so that tip closes for good.
+  useEffect(() => { if (selected) { walkthroughEvent('selection'); finishTip('highlight'); } }, [selected]);
 
   function act(kind) {
     const text = selected?.text;
