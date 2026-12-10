@@ -20,6 +20,7 @@ export default function RecordingsPrompt() {
   const [done, setDone] = useState('');
   const dialogRef = useRef(null);
   const titleRef = useRef(null);
+  const firstRef = useRef(null);
   const doneRef = useRef(null);
 
   useEffect(() => {
@@ -68,11 +69,13 @@ export default function RecordingsPrompt() {
     const hold = event => {
       const dialog = dialogRef.current;
       if (!dialog || dialog.contains(event.target) || !isTopDialog(dialog)) return;
-      (dialog.querySelector('[data-dialog-start]:not([disabled])') || titleRef.current || dialog).focus({ preventScroll: true });
+      (firstRef.current && !firstRef.current.disabled ? firstRef.current : titleRef.current || dialog).focus({ preventScroll: true });
     };
     document.addEventListener('focusin', hold, true);
     return () => document.removeEventListener('focusin', hold, true);
   }, [ask]);
+  // The hook above puts focus on the heading (data-dialog-start) and remembers where it came from; then on to the first button.
+  useEffect(() => { if (ask) firstRef.current?.focus({ preventScroll: true }); }, [Boolean(ask)]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (ask && busy) titleRef.current?.focus({ preventScroll: true }); }, [ask, busy]);
   useEffect(() => { if (ask && done) doneRef.current?.focus({ preventScroll: true }); }, [ask, done]);
   // A sign-out held for the note goes on by itself after a few seconds (Done goes on at once).
@@ -115,15 +118,15 @@ export default function RecordingsPrompt() {
     <BodyPortal>
       <div className="c-scrim">
         <div ref={dialogRef} tabIndex={-1} className="c-sheet rec-ask" role="alertdialog" aria-modal="true" aria-labelledby="rec-ask-title" aria-describedby="rec-ask-note" data-recordings-prompt={ask.mode}>
-          <h2 ref={titleRef} tabIndex={-1} id="rec-ask-title" className="c-section-title">{done || unsentLine(ask.count)}</h2>
+          <h2 ref={titleRef} tabIndex={-1} data-dialog-start id="rec-ask-title" className="c-section-title">{done || unsentLine(ask.count)}</h2>
           <p id="rec-ask-note" className="rec-ask-note" role="status">
             {busy ? 'Uploading. This can take a minute.' : done ? '' : 'It is saved on this device for your account only.'}
           </p>
           <div className="rec-ask-row">
             {done
-              ? <button ref={doneRef} data-dialog-start type="button" className="c-btn c-btn--primary" onClick={() => close('upload')}>Done</button>
+              ? <button ref={doneRef} type="button" className="c-btn c-btn--primary" onClick={() => close('upload')}>Done</button>
               : <>
-                <button data-dialog-start type="button" className="c-btn c-btn--secondary" disabled={busy} onClick={() => close('keep')}>{later}</button>
+                <button ref={firstRef} type="button" className="c-btn c-btn--secondary" disabled={busy} onClick={() => close('keep')}>{later}</button>
                 <button type="button" className="c-btn c-btn--primary" disabled={busy} onClick={upload}>{busy ? 'Uploading' : 'Upload now'}</button>
               </>}
           </div>

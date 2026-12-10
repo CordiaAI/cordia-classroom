@@ -182,7 +182,9 @@ test('recordings sheet: focus goes in, Tab stays in, Esc is Later, focus returns
   const prompt = read('components/RecordingsPrompt.js');
   assert.match(prompt, /useDialogFocus\(dialogRef, \(\) => \{ if \(!busy\) close\('keep'\); \}, Boolean\(ask\)\)/);
   assert.match(prompt, /ref=\{dialogRef\} tabIndex=\{-1\}/);
-  assert.match(prompt, /<button data-dialog-start type="button" className="c-btn c-btn--secondary"/, 'the first button is where focus lands');
-  assert.doesNotMatch(prompt, /firstRef/, 'no focus through a ref that is null when the portal has not mounted');
+  assert.match(prompt, /<button ref=\{firstRef\} type="button" className="c-btn c-btn--secondary"/, 'the first button is where focus lands');
+  assert.match(prompt, /data-dialog-start id="rec-ask-title"/, 'the heading is the dialog\'s start for the hook, so Tab from the first button goes on to the next');
+  assert.match(prompt, /useEffect\(\(\) => \{ if \(ask\) firstRef\.current\?\.focus/, 'focus moves to the first button after the sheet has mounted');
+  assert.match(prompt, /document\.addEventListener\('focusin', hold, true\)/, 'and is held there while the sheet is the top dialog');
   assert.match(prompt, /setDone\(keptLine\(\)\)/);
 });
