@@ -40,7 +40,7 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
   const touchedRef = useRef(false); // the student has been in the box, so its caret is theirs
   const {
     input, setInput, attachments, setAttachments, removeAttachment, attachFiles, pasteLongText, extracting, attachDropActive, fileRef, combinedAttachments, contextKey,
-    sendMessage, session, busy, canSubmit, remaining, Recognition, listening, interim, dictationError, toggleMic, stopDictation, localError,
+    sendMessage, session, busy, canSubmit, remaining, continuesInNewChat, Recognition, listening, interim, dictationError, toggleMic, stopDictation, localError,
   } = tutor;
   // The picker is the chat's scope (S1): a guide it shows is dropped by picking a class or All classes.
   const scopeGuide = tutor.scopeGuide || null;
@@ -66,7 +66,8 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
   }
   const minHeight = variant === 'home' ? 88 : 52;
   const hasSomething = Boolean(input.trim()) || attachments.length > 0;
-  const blocked = extracting || busy || !session || remaining <= 0;
+  // A full chat still sends: the message is screened for a crisis first (lib/useTutorChat.js send), then says it is full.
+  const blocked = extracting || busy || !session;
 
   // The box grows with the message up to 8 lines, then scrolls. Typing shows on the next frame.
   useLayoutEffect(() => {
@@ -83,6 +84,9 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
   function submit() {
     if (!hasSomething || blocked) return;
     const action = composerAction(input, attachments.length);
+    // A full chat takes only a typed question (it is screened, then says it is full): links, files and new sheets stay blocked as before.
+    // After a crisis reply there, the next message starts a new chat, so it takes everything a new chat does.
+    if (remaining <= 0 && !continuesInNewChat && action.kind !== 'ask') return;
     if (action.kind === 'guide') {
       buildGuideFrom(action, { files: attachments.map(file => file.file).filter(Boolean), folderId: classId });
       setInput('');
@@ -115,6 +119,7 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
 
   const full = attachments.length >= MAX_ATTACHMENTS;
   const hint = !session ? 'Connecting to the Tutor. If this stays, refresh the page.'
+    : remaining <= 0 && continuesInNewChat ? 'Your next message starts a new chat.'
     : remaining <= 0 ? 'This chat is full. Start a new chat from the sidebar.'
       : messageProblem(input) && !(showError && localError) ? messageProblem(input) // (a send that was refused shows it as the error)
       : input.trim() && !canSubmit && !attachments.length ? 'This Tutor mode needs material. Attach a file or pick a class.'

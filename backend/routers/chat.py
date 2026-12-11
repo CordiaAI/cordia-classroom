@@ -22,8 +22,6 @@ import os
 import re
 from difflib import SequenceMatcher
 import threading
-import time
-import contextvars
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -49,7 +47,7 @@ from services.llm import (
     OUTLINE_EDIT_TIMEOUT, RICH_TEXT_FORMAT, TUTOR_TOOL_TIMEOUT, TUTOR_TOOLS, ToolRequest, answer_question, edit_outline, explain_retain_answer, generate_practice_guide,
     generate_study_guide, write_visual_text, study_guide_is_complete, study_guide_to_flashcards,
 )
-from services import saved_chats, study_helper, tutor_agent, tutor_crisis, tutor_snapshot, tutor_status
+from services import crisis_events, saved_chats, study_helper, tutor_agent, tutor_crisis, tutor_snapshot, tutor_status
 from services.text_processing import chunk_text, clean_text, html_to_text, without_import_lines
 from services.tutor_voice import plain_opening
 from services.tutor_sessions import (
@@ -2212,34 +2210,10 @@ CRISIS_DB_WAIT_SECONDS = 2.0  # how long a crisis reply waits for its database w
 
 def _crisis_bounded(user_id: str, save=None):
     """Log the crisis event (always, exactly once) and run `save` (claim and save the turn), each in its own thread
-    and waited on for at most CRISIS_DB_WAIT_SECONDS in all. A stalled database never delays the reply or turns it
-    into an error: the caller sends the supportive text whatever came back (None when `save` did not finish)."""
-    out = {}
-
-    def log():
-        try:
-            tutor_crisis.log_crisis_reply(user_id)  # exactly once per fired turn, saved or not
-        except Exception:
-            logger.warning("Tutor crisis event not logged")
-
-    def run_save():
-        try:
-            out["reply"] = save()
-        except Exception as error:
-            logger.warning("Tutor crisis reply returned unsaved (%s)", type(error).__name__)
-
-    threads = [threading.Thread(target=contextvars.copy_context().run, args=(log,), name="crisis-log", daemon=True)]
-    if save:
-        threads.append(threading.Thread(target=contextvars.copy_context().run, args=(run_save,), name="crisis-save",
-                                        daemon=True))
-    for thread in threads:
-        thread.start()
-    give_up = time.monotonic() + CRISIS_DB_WAIT_SECONDS
-    for thread in threads:
-        thread.join(max(0.0, give_up - time.monotonic()))
-    if any(thread.is_alive() for thread in threads):
-        logger.warning("Tutor crisis reply sent without waiting for a slow database write")
-    return out.get("reply")
+    and waited on for at most CRISIS_DB_WAIT_SECONDS in all (services/crisis_events.bounded, shared with the grading
+    endpoints). A stalled database never delays the reply or turns it into an error: the caller sends the supportive text
+    whatever came back (None when `save` did not finish)."""
+    return crisis_events.bounded(tutor_crisis.log_crisis_reply, user_id, save, wait=CRISIS_DB_WAIT_SECONDS)
 
 
 def _crisis_save(body: ChatRequest, user_id: str, reply: ChatResponse) -> ChatResponse:
@@ -2296,6 +2270,8 @@ def crisis_reply_to_oversized(request: Request, exc: RequestValidationError):
         user_id = get_user_id(request.headers.get("authorization", ""))
     except HTTPException:
         return None
+    # This handler runs before POST /chat's own 30/minute limiter, so the same per-student limit applies here before an
+    # event is written: over it, the student still gets the reply, but no further event is logged (re-review N1).
     text = exc.body["question"]
     counted = None  # None: not asked yet; True/False: the allowance's answer for this request
     fired = tutor_crisis.screens_long(text, light=False)

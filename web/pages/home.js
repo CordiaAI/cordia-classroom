@@ -264,6 +264,8 @@ function ChatScreen({ routeId, goTo, progress }) {
     startWith: starting,
     startMessages: starting === openSaved ? chat?.messages || [] : [],
     onSendFailed,
+    // After a crisis reply in a full chat, the next message starts a new chat here (lib/useTutorChat.js carryOn).
+    startNewChat: startNew,
     // A reply that starts a tool opens it in the pane the first time, instead of leaving the chat.
     openTool: shell ? openPane : null,
   });
@@ -342,7 +344,7 @@ function ChatScreen({ routeId, goTo, progress }) {
 
   const messages = !chat ? tutor.messages
     : chat.live ? (trusted ? sessionMessages : seen.current || chat.messages || [])
-      : tutor.loading ? sessionMessages : chat.messages || [];
+      : tutor.loading ? sessionMessages : tutor.withCrisis(chat.messages || []);
 
   // Everything the empty home shows loads together; returning shows the saved copy at once. New
   // students start the day-one walkthrough here, as they did on the Dashboard.

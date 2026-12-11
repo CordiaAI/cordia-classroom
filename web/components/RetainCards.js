@@ -7,6 +7,8 @@ import { noteView, useAnswerTiming } from '../lib/learningEvents';
 import { choiceText, conceptAnswer, fillVerdict, normalize, shuffled } from '../lib/retainEngine.mjs';
 import { makeCloze } from '../lib/learnEngine.mjs';
 import { keyOutsidePane } from '../lib/toolPaneContext';
+import { crisisReply, screenTyped } from '../lib/tutorCrisis.mjs';
+import CrisisReply from './CrisisReply';
 
 // Learn's format ladder (LEARN_LADDER_V2) wraps a round in <QuietLimits.Provider value>: a plan limit
 // reached mid-round falls back quietly (Written becomes a self-check) instead of opening the upgrade
@@ -87,15 +89,18 @@ export function PickedMark() {
 export function MemoryHook({ guideId, concept, question }) {
   const quietLimit = useContext(QuietLimits);
   const [hook, setHook] = useState(null); // null: working; '': failed
+  const [support, setSupport] = useState(''); // the supportive reply, when the server screened this as a crisis
   const [linked, setLinked] = useState(null); // {kind, id, title}: the student's own material it built on
   const [round, setRound] = useState(0);
   const previous = useRef('');
   useEffect(() => {
     let active = true;
     setHook(null);
+    setSupport('');
     apiFetch(`/quiz/${guideId}/remember`, { method: 'POST', quietLimit, body: JSON.stringify({ concept, previous: previous.current || null }) })
       .then(data => {
         if (!active) return;
+        if (crisisReply(data)) { setSupport(crisisReply(data)); setHook(''); return; }
         if (data?.hook) {
           previous.current = data.hook;
           noteView(guideId, question.question, 'mnemonic');
@@ -108,6 +113,8 @@ export function MemoryHook({ guideId, concept, question }) {
       });
     return () => { active = false; };
   }, [guideId, concept, round]);
+  // A crisis reply is a Tutor message on its own, never inside the hook's panel.
+  if (support) return <CrisisReply text={support} />;
   return (
     <div className="retain-hook" role="status">
       <span className="retain-hook-title"><Lightbulb size={18} strokeWidth={1.75} aria-hidden="true" />Help me remember</span>
@@ -174,16 +181,24 @@ export function ConfidencePrompt({ onPick }) {
 
 // Under a missed question: why the right answer is right, why the choice wasn't, and where the
 // guide covers it. The two sentences come from the server (POST /quiz/{id}/why).
-export function MissFeedback({ guideId, card, question, chosen, sure }) {
+// onCrisis(): the answer was a crisis message; the card hides its verdict and the answer line.
+export function MissFeedback({ guideId, card, question, chosen, sure, onCrisis = null }) {
   const quietLimit = useContext(QuietLimits);
   const [why, setWhy] = useState(null);
+  const [support, setSupport] = useState('');
   useEffect(() => {
     let active = true;
     noteView(guideId, question.question, 'explain');
     apiFetch(`/quiz/${guideId}/why`, { method: 'POST', quietLimit, body: JSON.stringify({ concept: card.concepts[0], chosen: String(chosen).slice(0, 4000) }) })
-      .then(data => { if (active) setWhy(data?.why_right ? data : {}); });
+      .then(data => {
+        if (!active) return;
+        if (crisisReply(data)) { setSupport(crisisReply(data)); onCrisis?.(); }
+        setWhy(data?.why_right ? data : {});
+      });
     return () => { active = false; };
   }, [guideId, card.id]);
+  // A crisis reply is a Tutor message on its own: never inside the miss panel's error tint, with nothing about the miss.
+  if (support) return <CrisisReply text={support} />;
   return (
     <div className="retain-why" role="status">
       {sure && <p className="retain-why-sure">You were sure about this one. It comes back first next time, so it sticks.</p>}
@@ -277,11 +292,19 @@ export function McCard({ card, question, guideId, onResult, onNext, askSure = tr
 // Otherwise the student sees the answer and decides: a close one ("Alpha Sigma" for "Oregon Alpha
 // Sigma") asks "Count it right?"; a wrong one offers "I was right". The choice is recorded (marked
 // self_marked when they count it right) and the next question follows.
+// The answer is marked on the device, so it is screened first (POST /tutor/crisis-screen, the screen every answer the
+// server marks gets): a crisis message gets the Tutor's supportive reply and is never marked, recorded or sent to the
+// Tutor as a miss. The box stays open, as on the Written card. A screen that can't be reached marks it as before.
 function useTypedAnswer({ card, question, guideId, onResult, onNext, expected, value, timing }) {
   const [verdict, setVerdict] = useState(null); // right | close | wrong
   const [credit, setCredit] = useState(null);
   const [confidence, setConfidence] = useState('');
   const [advancing, setAdvancing] = useState(false);
+  const [screening, setScreening] = useState(false);
+  // The supportive reply from the screen (the card shows it), and whether "Ask why" got one (MissFeedback shows it).
+  // Either way the verdict and the answer line hide.
+  const [support, setSupport] = useState('');
+  const [whyCrisis, setWhyCrisis] = useState(false);
   const next = useRef(onNext);
   next.current = onNext;
   // After the render that carries the recorded answer, so the round moves on from the new state.
@@ -307,11 +330,28 @@ function useTypedAnswer({ card, question, guideId, onResult, onNext, expected, v
     record(points, confidence, selfMarked);
     setAdvancing(true);
   }
-  return { verdict, credit, confidence, reveal, decide };
+  // Resolves to true when the answer can be marked, false when it was a crisis message (the reply is showing).
+  async function screen() {
+    setSupport('');
+    setScreening(true);
+    const reply = await screenTyped(apiFetch, value.trim());
+    setScreening(false);
+    if (reply) setSupport(reply);
+    return !reply;
+  }
+  return { verdict, credit, confidence, reveal, decide, screening, screen, support, crisis: Boolean(support) || whyCrisis, onWhyCrisis: () => setWhyCrisis(true) };
 }
 
 // What shows once a typed answer is checked and isn't plainly right: the student's choice.
-function TypedDecision({ verdict, expected, label, onDecide, onExplain, onRemember }) {
+// crisis: "Ask why" got the Tutor's supportive reply. No verdict and no answer line under it; Next moves on as before.
+function TypedDecision({ verdict, expected, label, onDecide, onExplain, onRemember, crisis = false }) {
+  if (crisis) {
+    return (
+      <div className="quiz-next-row">
+        <button type="button" className="c-btn c-btn--primary quiz-next" onClick={() => onDecide(0)}>Next</button>
+      </div>
+    );
+  }
   if (verdict === 'close') {
     return (
       <>
@@ -348,10 +388,11 @@ export function FillCard({ card, question, guideId, onResult, onNext, askSure = 
   const timing = useAnswerTiming();
   const typed = useTypedAnswer({ card, question, guideId, onResult, onNext, expected: answer, value, timing });
 
-  function check(event) {
+  async function check(event) {
     event.preventDefault();
-    if (typed.verdict !== null || !value.trim()) return;
-    timing.done();
+    if (typed.verdict !== null || typed.screening || !value.trim()) return;
+    timing.done(); // the answer, not the screen's round trip
+    if (!(await typed.screen())) return;
     // First asks get "How sure?" before the answer shows; repeats go straight to it.
     if (card.reask || !askSure) typed.reveal();
     else setAsking(true);
@@ -362,25 +403,26 @@ export function FillCard({ card, question, guideId, onResult, onNext, askSure = 
       <div className="quiz-question-text">{question.question}</div>
       <div className="retain-fill-row">
         <input
-          className={'retain-fill-input' + verdictClass(typed.verdict)}
+          className={'retain-fill-input' + verdictClass(typed.crisis ? null : typed.verdict)}
           value={value}
           onChange={event => setValue(event.target.value)}
           onKeyDown={timing.key}
           placeholder="Type the answer"
           aria-label="Your answer"
-          readOnly={typed.verdict !== null || asking}
+          readOnly={typed.verdict !== null || asking || typed.screening}
           autoFocus
           autoComplete="off"
         />
-        {typed.verdict === null && !asking && <button type="submit" className="c-btn c-btn--primary" disabled={!value.trim()}>Check</button>}
+        {typed.verdict === null && !asking && <button type="submit" className="c-btn c-btn--primary" disabled={typed.screening || !value.trim()}>{typed.screening ? 'Checking…' : 'Check'}</button>}
       </div>
+      <CrisisReply text={typed.support} />
       {asking && <ConfidencePrompt onPick={level => { setAsking(false); typed.reveal(level); }} />}
       {typed.verdict === 'right' && <p className="retain-feedback right" role="status">Right: <strong>{answer}</strong></p>}
-      {explained && <MissFeedback guideId={guideId} card={card} question={question} chosen={value.trim()} sure={typed.confidence === 'sure'} />}
+      {explained && <MissFeedback guideId={guideId} card={card} question={question} chosen={value.trim()} sure={typed.confidence === 'sure'} onCrisis={typed.onWhyCrisis} />}
       {remembering && <MemoryHook guideId={guideId} concept={card.concepts[0]} question={question} />}
       {typed.verdict === 'right' && <NextButton onNext={onNext} missed={false} />}
       {(typed.verdict === 'close' || typed.verdict === 'wrong') && typed.credit === null && (
-        <TypedDecision verdict={typed.verdict} expected={answer} label="Answer" onDecide={typed.decide} onExplain={explained ? null : () => setExplained(true)} onRemember={remembering ? null : () => setRemembering(true)} />
+        <TypedDecision verdict={typed.verdict} expected={answer} label="Answer" onDecide={typed.decide} onExplain={explained ? null : () => setExplained(true)} onRemember={remembering ? null : () => setRemembering(true)} crisis={typed.crisis} />
       )}
     </form>
   );
@@ -399,10 +441,11 @@ export function ClozeCard({ card, question, guideId, onResult, onNext, askSure =
   const typed = useTypedAnswer({ card, question, guideId, onResult, onNext, expected: cloze?.missing || '', value, timing });
   if (!cloze) return <FillCard card={card} question={question} guideId={guideId} onResult={onResult} onNext={onNext} askSure={askSure} />;
 
-  function check(event) {
+  async function check(event) {
     event.preventDefault();
-    if (typed.verdict !== null || !value.trim()) return;
-    timing.done();
+    if (typed.verdict !== null || typed.screening || !value.trim()) return;
+    timing.done(); // the answer, not the screen's round trip
+    if (!(await typed.screen())) return;
     if (card.reask || !askSure) typed.reveal();
     else setAsking(true);
   }
@@ -412,30 +455,31 @@ export function ClozeCard({ card, question, guideId, onResult, onNext, askSure =
       <div className="quiz-question-text">{question.question}</div>
       <p className="retain-cloze">
         {cloze.before}
-        <span className={'retain-cloze-blank' + verdictClass(typed.verdict)}>{typed.verdict === null ? <span aria-label="missing word">______</span> : cloze.missing}</span>
+        <span className={'retain-cloze-blank' + verdictClass(typed.crisis ? null : typed.verdict)}>{typed.verdict === null || typed.crisis ? <span aria-label="missing word">______</span> : cloze.missing}</span>
         {cloze.after}
       </p>
       <div className="retain-fill-row">
         <input
-          className={'retain-fill-input' + verdictClass(typed.verdict)}
+          className={'retain-fill-input' + verdictClass(typed.crisis ? null : typed.verdict)}
           value={value}
           onChange={event => setValue(event.target.value)}
           onKeyDown={timing.key}
           placeholder={cloze.missing.includes(' ') ? 'The missing words' : 'The missing word'}
           aria-label={cloze.missing.includes(' ') ? 'The missing words' : 'The missing word'}
-          readOnly={typed.verdict !== null || asking}
+          readOnly={typed.verdict !== null || asking || typed.screening}
           autoFocus
           autoComplete="off"
         />
-        {typed.verdict === null && !asking && <button type="submit" className="c-btn c-btn--primary" disabled={!value.trim()}>Check</button>}
+        {typed.verdict === null && !asking && <button type="submit" className="c-btn c-btn--primary" disabled={typed.screening || !value.trim()}>{typed.screening ? 'Checking…' : 'Check'}</button>}
       </div>
+      <CrisisReply text={typed.support} />
       {asking && <ConfidencePrompt onPick={level => { setAsking(false); typed.reveal(level); }} />}
       {typed.verdict === 'right' && <p className="retain-feedback right" role="status">Right: <strong>{cloze.missing}</strong></p>}
-      {explained && <MissFeedback guideId={guideId} card={card} question={question} chosen={value.trim()} sure={typed.confidence === 'sure'} />}
+      {explained && <MissFeedback guideId={guideId} card={card} question={question} chosen={value.trim()} sure={typed.confidence === 'sure'} onCrisis={typed.onWhyCrisis} />}
       {remembering && <MemoryHook guideId={guideId} concept={card.concepts[0]} question={question} />}
       {typed.verdict === 'right' && <NextButton onNext={onNext} missed={false} />}
       {(typed.verdict === 'close' || typed.verdict === 'wrong') && typed.credit === null && (
-        <TypedDecision verdict={typed.verdict} expected={cloze.missing} label="The word" onDecide={typed.decide} onExplain={explained ? null : () => setExplained(true)} onRemember={remembering ? null : () => setRemembering(true)} />
+        <TypedDecision verdict={typed.verdict} expected={cloze.missing} label="The word" onDecide={typed.decide} onExplain={explained ? null : () => setExplained(true)} onRemember={remembering ? null : () => setRemembering(true)} crisis={typed.crisis} />
       )}
     </form>
   );
@@ -534,6 +578,8 @@ export function WrittenCard({ card, question, guideId, onResult, onNext, onSwitc
   const [busy, setBusy] = useState(false);
   const [grade, setGrade] = useState(null);
   const [error, setError] = useState('');
+  // The supportive reply when the answer was a crisis message: not a grade, nothing is scored or logged.
+  const [support, setSupport] = useState('');
   const [remembering, setRemembering] = useState(false);
   const timing = useAnswerTiming();
 
@@ -543,12 +589,14 @@ export function WrittenCard({ card, question, guideId, onResult, onNext, onSwitc
     const time = timing.done(); // the answer, not the grading round trip
     setBusy(true);
     setError('');
+    setSupport('');
     const data = await apiFetch(`/quiz/${guideId}/grade`, {
       method: 'POST',
       quietLimit,
       body: JSON.stringify({ concept, answer: value.trim() }),
     });
     setBusy(false);
+    if (crisisReply(data)) { setSupport(crisisReply(data)); return; }
     // Out of AI checks inside a ladder round: straight to the self-check, no dialog.
     if (quietLimit && data?.limit_reached && onSwitch) {
       onSwitch('self');
@@ -579,6 +627,7 @@ export function WrittenCard({ card, question, guideId, onResult, onNext, onSwitc
         maxLength={4000}
         autoFocus
       />
+      <CrisisReply text={support} />
       {!grade && (
         <div className="retain-written-actions">
           <button type="submit" className="c-btn c-btn--primary" disabled={busy || !value.trim()}>{busy ? 'Checking…' : 'Check'}</button>
