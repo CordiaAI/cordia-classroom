@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import re
+import weakref
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Optional
@@ -87,8 +88,7 @@ class Library:
         return next((row for row in self.guides if row["id"] == wanted), None)
 
 
-def _read(user_id: str) -> Library:
-    db = get_supabase()
+def _read(user_id: str, db) -> Library:
     classes = db.table("folders").select("id,name").eq("user_id", user_id).limit(MAX_CLASSES).execute().data or []
     classes = sorted(({"id": row["id"], "name": _one_line(row.get("name") or "Untitled class", TITLE_CHARS)} for row in classes),
                      key=lambda row: (row["name"].casefold(), row["id"]))
@@ -129,16 +129,23 @@ def _read(user_id: str) -> Library:
     return library
 
 
-def load(user_id: str) -> Library:
+def load(user_id: str, db=None) -> Library:
     """The student's library, kept for TTL_SECONDS. A failure gives an empty library (the Tutor then answers without
-    one): the index is help for the model, never a reason a turn fails."""
-    def build() -> Library:
+    one): the index is help for the model, never a reason a turn fails. `db` is the client to read (default: the app's);
+    a cached library is used only for the client it was read with."""
+    db = db if db is not None else get_supabase()
+
+    def build():
         try:
-            return _read(user_id)
+            library = _read(user_id, db)
         except Exception:
             logger.warning("Tutor library unavailable", exc_info=True)
-            return Library()
-    return tutor_cache.cached(("tutor_library", user_id), TTL_SECONDS, build)
+            library = Library()
+        return weakref.ref(db), library
+    owner, library = tutor_cache.cached(("tutor_library", user_id), TTL_SECONDS, build)
+    if owner() is not db:
+        return build()[1]
+    return library
 
 
 def invalidate(user_id: str) -> None:

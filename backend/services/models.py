@@ -111,9 +111,6 @@ FEATURES = {
     # TU2: one step of the Tutor's tool-use loop (services/tutor_agent): an answer, or the tools it calls next. A step
     # that calls a tool is logged as tutor_tool_<name> (services.llm_calls.agent_call).
     "tutor_agent": CallSpec(LIGHT, 1400),
-    # TU2 item 7: before the Tutor offers or runs a tool that creates something or costs a generation, does the
-    # student's own message ask for it? Logged, never counted toward limits.
-    "tutor_match_check": CallSpec(LIGHT, 200),
     # TU2 round 9 (Jude): the crisis screen's second layer. Only on a message that hits the soft-signal list; is it a
     # first-person crisis? Logged to usage_events as tutor_crisis_check, never counted toward limits.
     "tutor_crisis_check": CallSpec(LIGHT, 60),
@@ -140,7 +137,63 @@ FEATURES = {
 }
 
 
+# ---- The Tutor's own model and effort (TB1) ----
+# The Tutor's agent loop (feature "tutor_agent") can run on another model or effort than the other light jobs, so Jude can
+# compare Haiku 5.5 low and medium and Sonnet 5.5 low and pick. Default: the light role's model at its effort (today's
+# Haiku 5.5 / low), so nothing changes in production until one is chosen. Set with CLASSROOM_TUTOR_MODEL and
+# CLASSROOM_TUTOR_EFFORT (Fly secrets, no deploy), or in process with set_tutor (the eval and replay scripts). Claude
+# only, never Opus, effort low, medium or high, as _role_model checks.
+TUTOR_EFFORTS = ("low", "medium", "high")
+_tutor_override: dict = {}
+
+
+def _tutor_env_model() -> str:
+    chosen = os.getenv("CLASSROOM_TUTOR_MODEL", "").strip()
+    if not chosen or "opus" in chosen.lower() or chosen.lower().startswith("claude") != ANTHROPIC:
+        return LIGHT_MODEL
+    return chosen
+
+
+def _tutor_env_effort() -> str:
+    chosen = os.getenv("CLASSROOM_TUTOR_EFFORT", "").strip().lower()
+    return chosen if chosen in TUTOR_EFFORTS else CLAUDE_EFFORT[LIGHT]
+
+
+def tutor_model() -> str:
+    return _tutor_override.get("model") or _tutor_env_model()
+
+
+def tutor_effort() -> str:
+    return _tutor_override.get("effort") or _tutor_env_effort()
+
+
+def set_tutor(model: Optional[str] = None, effort: Optional[str] = None) -> None:
+    """In-process override for the eval and replay scripts (never read from a request). Refuses what the env refuses."""
+    if model is not None and ("opus" in model.lower() or not model.lower().startswith("claude")):
+        raise ValueError(f"The Tutor never runs on {model}: Claude, not Opus.")
+    if effort is not None and effort not in TUTOR_EFFORTS:
+        raise ValueError(f"effort must be one of {', '.join(TUTOR_EFFORTS)}.")
+    _tutor_override.clear()
+    _tutor_override.update({key: value for key, value in (("model", model), ("effort", effort)) if value})
+
+
+# List prices, US dollars per million tokens, for prompts up to 100K tokens (the claude-api skill's table, cached
+# 2026-11-03; the live pricing page is the check before relying on dollars). A cache read costs CACHE_READ times the input
+# price. The eval prices every turn from the API's own usage fields with this table.
+PRICES = {CLAUDE_HAIKU: (0.10, 0.50), CLAUDE_SONNET: (2.00, 10.00)}
+CACHE_READ = 0.1
+
+
+def price_for(model: str, tokens_in: int, tokens_out: int, cached: int = 0) -> float:
+    """Dollars for one call: input at list price except cache reads (CACHE_READ times it), output at list price."""
+    price_in, price_out = PRICES.get(model, PRICES[CLAUDE_SONNET])
+    fresh = max(0, tokens_in - cached)
+    return (fresh * price_in + cached * price_in * CACHE_READ + tokens_out * price_out) / 1e6
+
+
 def model_for(feature: str) -> str:
+    if feature == "tutor_agent":
+        return tutor_model()
     return ROLE_MODELS[FEATURES[feature].role]
 
 

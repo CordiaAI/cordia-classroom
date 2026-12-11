@@ -188,6 +188,9 @@ class ChatResponse(BaseModel):
     visual: Optional[dict] = None
     # A study plan for a test (services/study_helper.plan_reply): {"guide", "test_date", "exam", "actions"}.
     study_plan: Optional[dict] = None
+    # TB1 auto-scope: under All classes, the class a reply drew on, "Using Music 101 · change":
+    # {"class_id", "class_name", "guide_id", "guide_title"}. Nothing is re-scoped or refiled by it.
+    scope_note: Optional[dict] = None
     skill: Optional[str] = None
     session: Optional[dict] = None
 
