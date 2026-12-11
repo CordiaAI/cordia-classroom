@@ -78,19 +78,33 @@ def _is_question(text: str, words: list) -> bool:
     return first in QUESTION_WORDS
 
 
+_NUMBER_CHAIN = re.compile(r"\d+(?:[\s().\-]+\d+)+")
+
+
+def _identifying(text: str) -> bool:
+    """Phone and ID shapes in the WHOLE message, before it is trimmed: 7 or more digits in all, or digit groups chained by
+    spaces, dots, dashes or brackets that hold 6 or more digits (123-45-6789). "chapter 12 question 3" is neither."""
+    return sum(c.isdigit() for c in text) >= 7 or any(sum(c.isdigit() for c in m.group()) >= 6 for m in _NUMBER_CHAIN.finditer(text))
+
+
 def fallback_title(messages) -> str:
     """The display title of a chat the model has not named, from its messages (a list) or its first message (a string).
     Never the raw text, never a crisis message's text. See the module docstring."""
     text = _first_text(messages)
     if not text:
         return NO_MESSAGES
-    if chat_titles.is_crisis(text):
-        return chat_titles.NEUTRAL_TITLE
+    if chat_titles.is_crisis(text) or (not isinstance(messages, str) and chat_titles.has_crisis(messages)):
+        return chat_titles.NEUTRAL_TITLE  # a crisis on any message: the chat is Check-in (never a message's text)
+    if _identifying(text):
+        return NEW_CHAT
     if len(text) > 4 and text.isupper():
         text = text.lower()  # ALL CAPS is sentence case, as the model's titles are
     words = [_fix(w) for w in text.split()]
     question = _is_question(text, words)
+    cut = len(words) > MAX_WORDS
     words = words[:MAX_WORDS]
+    while cut and words and re.fullmatch(r"[\d\W]*\d[\d\W]*", words[-1]):
+        words = words[:-1]  # the cut must not leave the start of a longer number ("...number is 555")
     while words:
         shown = " ".join(words).strip().rstrip("?!.,;:… ")
         # the end of the cut is not punctuated; the "?" is added once, last

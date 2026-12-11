@@ -407,6 +407,12 @@ def _raw_title(messages) -> str:
     return title[:77] + "\u2026" if len(title) > 80 else title or "Tutor chat"
 
 
+def _pickable(messages) -> list:
+    """Every exchange pick_exchange could return (a reply and a subject or a crisis), in order: computed once, outside any lock."""
+    marked = crisis_replies(messages)
+    return [e for e in exchanges(messages) if e[2] and (e[0] in marked or is_crisis(e[1]) or not is_small_talk(e[1]))]
+
+
 def is_provisional(stored, messages) -> bool:
     """The title is still not a model's or the student's: empty, the start of the first message as it used to be stored, or its
     cleaned-up fallback (services/chat_title_fallback)."""
@@ -1107,18 +1113,19 @@ def claim(chat_id: str, messages, retry: bool = False) -> Optional[int]:
     chat_id = str(chat_id or "")
     if not chat_id:
         return None
+    # The crisis screen reads up to 60 messages: it runs BEFORE the process-wide lock (pending() polls take it too), once.
+    crisis = has_crisis(messages)
+    marked = crisis_replies(messages) if crisis else set()
+    crisis_number = next((n for n, ask, answer in exchanges(messages) if answer and (n in marked or is_crisis(ask))), CRISIS) if crisis else None
+    pickable = [] if crisis else _pickable(messages)
     with _lock:
         if chat_id in _pending:
             return None
-        if has_crisis(messages):
+        if crisis:
             if retry or chat_id in _crisis_done:
                 return None
             _pending.add(chat_id)
-            marked = crisis_replies(messages)
-            for number, ask, answer in exchanges(messages):  # the crisis exchange when it is one of the numbered ones, else CRISIS
-                if answer and (number in marked or is_crisis(ask)):
-                    return number
-            return CRISIS
+            return crisis_number
         if _calls.get(chat_id, 0) >= MAX_ATTEMPTS:
             return None
         if retry:
@@ -1128,7 +1135,7 @@ def claim(chat_id: str, messages, retry: bool = False) -> Optional[int]:
             _retried.add(chat_id)
         else:
             after = _tried.get(chat_id, 0)
-        picked = pick_exchange(messages, after)
+        picked = next((e for e in pickable if e[0] > after), None)
         if not picked:
             if retry:
                 _retried.discard(chat_id)

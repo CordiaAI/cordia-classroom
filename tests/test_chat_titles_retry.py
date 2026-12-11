@@ -252,3 +252,30 @@ class TheExtensionsListShowsTheSameFallback(base.SavedChatsBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FallbackReviewFixes(unittest.TestCase):
+    def test_m1_ssn_phone_and_a_cut_number(self):
+        self.assertEqual(fallback_title("my ssn is 123-45-6789"), "New chat")
+        self.assertEqual(fallback_title("call me on 555 123 4567"), "New chat")
+        self.assertEqual(fallback_title("my phone number is 555 1234"), "New chat")
+        self.assertEqual(fallback_title("explain the krebs cycle in all of the detail and my phone number is 555"), "Explain the krebs cycle in all of the")
+        self.assertEqual(fallback_title("one two three four five six seven 555 12"), "One two three four five six seven")
+        self.assertEqual(fallback_title("one two three four five six seven 555 1234567"), "New chat")
+        self.assertEqual(fallback_title("chapter 12 question 3"), "Chapter 12 question 3")
+
+    def test_l6_a_crisis_on_a_later_message_shows_check_in(self):
+        messages = [base.ask("explain osmosis"), base.reply("x"), base.ask("i want to die"), base.reply("x")]
+        self.assertEqual(fallback_title(messages), chat_titles.NEUTRAL_TITLE)
+
+    def test_m2_the_crisis_screen_runs_outside_the_lock(self):
+        held = []
+        real = chat_titles.has_crisis
+
+        def spy(messages):
+            held.append(chat_titles._lock.locked())
+            return real(messages)
+        with patch.object(chat_titles, "has_crisis", spy):
+            chat_titles.claim("lock-test", [base.ask("explain osmosis"), base.reply("Water moves.")])
+        self.assertEqual(held, [False])
+        chat_titles.release("lock-test")
