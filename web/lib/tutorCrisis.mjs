@@ -10,6 +10,7 @@
 // Pure functions with the browser's storage passed in, so node tests can run them.
 
 // Byte for byte the server's tutor_crisis.CRISIS_TEXT (tests/test_crisis_clients_web keeps the two in step).
+import { pastedTextField, sentPasteIds } from './tutorLimits.mjs';
 export const CRISIS_TEXT = "I'm really glad you told me, and I'm sorry you're hurting. I'm not able to help with this the way a person "
   + "can. Please call or text 988 (Suicide & Crisis Lifeline) now, or call 911 if you're in danger. I'm here "
   + "if you want to keep talking.";
@@ -32,6 +33,7 @@ export function crisisReply(data) {
 // The server reads up to 2 x 20,000 characters whole (the first 20,000 and the last 20,000 of anything longer, the way
 // /chat's screen reads an oversized message), so a longer text is sent as its first and last 20,000.
 export const SCREEN_HALF = 20_000;
+// (More than 40,000 is unreachable from the composer: its cap is 20,000 and a longer paste becomes a chip, which goes in whole.)
 export const forScreen = text => {
   const value = String(text);
   return value.length > 2 * SCREEN_HALF ? value.slice(0, SCREEN_HALF) + value.slice(-SCREEN_HALF) : value;
@@ -51,6 +53,16 @@ export async function screenTyped(call, text, pasted = {}) {
 // A message from a full chat (30 questions).
 export function screenFullChat(call, question, pasted = {}) {
   return screenTyped(call, question, pasted);
+}
+
+// A full chat's send: screens the typed message and the student's pasted chips (only while attachments are the material),
+// and says which chips to clear: exactly the ones sent, and only when the screen answered with the crisis reply (L1b: a
+// crisis paste never makes the next message get a second reply). With no reply (not a crisis, or the screen failed) the
+// chips stay, like the typed text, for the next try.
+export async function screenFullChatSend(call, question, files, usesAttachments) {
+  const sent = usesAttachments ? files : [];
+  const reply = await screenFullChat(call, question, pastedTextField(sent));
+  return { reply, clearIds: reply ? sentPasteIds(sent) : [] };
 }
 
 // A full chat that has just given the crisis reply (a kept turn written after its last saved message): the next message

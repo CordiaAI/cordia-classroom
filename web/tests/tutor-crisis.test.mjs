@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { pastedTextField } from '../lib/tutorLimits.mjs';
-import { CRISIS_TEXT, FULL_CHAT_MESSAGE, TURNS_PREFIX, addTurn, clearTurns, continuesInNewChat, crisisReply, isUnsavedCrisisReply, loadTurns, screenFullChat, screenTyped, withTurns } from '../lib/tutorCrisis.mjs';
+import { pastedTextField, withoutSentPastes } from '../lib/tutorLimits.mjs';
+import { CRISIS_TEXT, FULL_CHAT_MESSAGE, TURNS_PREFIX, addTurn, clearTurns, continuesInNewChat, crisisReply, isUnsavedCrisisReply, loadTurns, screenFullChat, screenFullChatSend, screenTyped, withTurns } from '../lib/tutorCrisis.mjs';
 
 // Hotfix C2 (Jude 2026-12-09), items b and c on the web: a full chat still screens the message; the supportive reply the
 // server returns unsaved is a normal Tutor message kept in the chat.
@@ -148,7 +148,8 @@ test('the Tutor hook sends a full chat to the screen, keeps the unsaved reply, a
   const hook = readFileSync(new URL('../lib/useTutorChat.js', import.meta.url), 'utf8');
   // b: a full chat no longer stops before the server.
   assert.doesNotMatch(hook, /!question \|\| !canSubmit \|\| busy \|\| remaining <= 0/);
-  assert.match(hook, /screenFullChat\(apiFetch, question, material\?\.kind === 'attachment' \? pastedTextField\(attachments\) : \{\}\)/);
+  assert.match(hook, /screenFullChatSend\(apiFetch, question, attachments, material\?\.kind === 'attachment'\)/);
+  assert.match(hook, /if \(clearIds\.length\) setAttachments\(current => withoutSentPastes\(current, clearIds\)\)/);
   // c: the unsaved reply is not an error: no localError with the reply, no question put back in the box.
   const branch = hook.slice(hook.indexOf('if (isUnsavedCrisisReply(data))'), hook.indexOf("if (data?.action === 'created_guide'"));
   assert.match(branch, /keepCrisisTurn\(/);
@@ -181,7 +182,7 @@ test('fix round 1 wiring: full chat blocks non-questions, answer fields are capp
   assert.match(practice, /aria-label="Typed work"\n\s+maxLength=\{6000\}/);
   assert.match(read('../components/SubmitFlow.js'), /result\.unchecked\.length > 0 && !support/);
   assert.match(read('../components/TimedTest.js'), /score\.unchecked\.length > 0 && !support/);
-  assert.match(read('../lib/useTutorChat.js'), /if \(sendingRef\.current\) return \{ ok: false, status: 0, message: '' \};\n\s+sendingRef\.current = true;\n\s+let reply = '';/);
+  assert.match(read('../lib/useTutorChat.js'), /if \(sendingRef\.current\) return \{ ok: false, status: 0, message: '' \};\n\s+sendingRef\.current = true;\n\s+let screened = /);
 });
 
 // Gatekeeper round on #312: typed cards marked on the device, the Practice card after a wrong answer, and a full chat
@@ -278,4 +279,30 @@ test('a full chat sends only the student\'s pasted chips to the screen, never an
   // No chips: the field is not sent at all (the body is what it was before).
   await screenFullChat(call, 'what is a cell', pastedTextField([files[1]]));
   assert.deepEqual(Object.keys(body), ['question']);
+});
+
+test('a full chat crisis paste: the reply clears exactly the sent chips, so the next message sends no pasted_text; a failed or non-crisis screen keeps them', async () => {
+  const chip = { id: 'a', name: 'Pasted text', pasted: true, content: 'notes ' + 'i want to kill myself' };
+  const upload = { id: 'b', name: 'Reading.pdf', content: 'a reading' };
+  let files = [chip, upload];
+  const bodies = [];
+  const answers = [{ crisis: true, reply: CRISIS_TEXT }];
+  const call = async (_path, options) => { bodies.push(JSON.parse(options.body)); const next = answers.shift(); if (next instanceof Error) throw next; return next || { crisis: false }; };
+  // The screen answers with the reply: the chip goes, the uploaded file stays.
+  const crisis = await screenFullChatSend(call, 'here is my note', files, true);
+  assert.equal(crisis.reply, CRISIS_TEXT);
+  assert.deepEqual(crisis.clearIds, ['a']);
+  files = withoutSentPastes(files, crisis.clearIds);
+  assert.deepEqual(files.map(file => file.id), ['b']);
+  // The next typed message carries no pasted_text.
+  await screenFullChatSend(call, 'what is a cell', files, true);
+  assert.deepEqual(Object.keys(bodies.at(-1)), ['question']);
+  // Not a crisis (answer says full) and a failed screen: the chip stays.
+  const kept = [chip];
+  assert.deepEqual((await screenFullChatSend(call, 'ok', kept, true)).clearIds, []);
+  answers.push(new Error('offline'));
+  assert.deepEqual((await screenFullChatSend(call, 'ok', kept, true)).clearIds, []);
+  // Chips are sent only while attachments are the material.
+  await screenFullChatSend(call, 'ok', kept, false);
+  assert.deepEqual(Object.keys(bodies.at(-1)), ['question']);
 });

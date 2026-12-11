@@ -14,7 +14,7 @@ import { classLabel } from './classLabel';
 import { pollSteps, requestStatusLines } from './tutorStatus.mjs';
 import { paneFromMessage } from './toolPane.mjs';
 import { pressFields } from './tutorPress.mjs';
-import { FULL_CHAT_MESSAGE, addTurn, continuesInNewChat, isUnsavedCrisisReply, loadTurns, screenFullChat, withTurns } from './tutorCrisis.mjs';
+import { FULL_CHAT_MESSAGE, addTurn, continuesInNewChat, isUnsavedCrisisReply, loadTurns, screenFullChatSend, withTurns } from './tutorCrisis.mjs';
 import { chatFailureMessage, messageProblem, pastedTextField, sendAnswered, sentPasteIds, takeLongPaste, withoutSentPastes } from './tutorLimits.mjs';
 import { sessionPollPath, sessionUnchanged } from './tutorSessionPoll.mjs';
 
@@ -497,9 +497,12 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       // crisis gets the supportive reply as a normal Tutor message; anything else is "This chat is full".
       if (sendingRef.current) return { ok: false, status: 0, message: '' };
       sendingRef.current = true;
-      let reply = '';
-      try { reply = await screenFullChat(apiFetch, question, material?.kind === 'attachment' ? pastedTextField(attachments) : {}); } finally { sendingRef.current = false; }
+      let screened = { reply: '', clearIds: [] };
+      try { screened = await screenFullChatSend(apiFetch, question, attachments, material?.kind === 'attachment'); } finally { sendingRef.current = false; }
+      const { reply, clearIds } = screened;
       if (!reply) { setLocalError(''); return { ok: false, status: 0, message: FULL_CHAT_MESSAGE }; }
+      // L1b: the pasted chips this crisis message carried clear, like the typed text, so the next message is not sent with them.
+      if (clearIds.length) setAttachments(current => withoutSentPastes(current, clearIds));
       stopDictation();
       if (!voice) setInput('');
       setLocalError('');

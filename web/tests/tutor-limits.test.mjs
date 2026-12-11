@@ -248,10 +248,12 @@ test('the Tutor hook clears the sent chips only after an answered send, and neve
   const hook = read('lib/useTutorChat.js');
   assert.match(hook, /const sentPastes = material\?\.kind === 'attachment' \? sentPasteIds\(attachments\) : \[\];\n\s+const data = await apiFetch\('\/chat'/);
   assert.match(hook, /if \(sentPastes\.length && sendAnswered\(data\)\) setAttachments\(current => withoutSentPastes\(current, sentPastes\)\);/);
-  // after the request, before the failure branch restores the question: the one place, and only one
-  assert.equal((hook.match(/withoutSentPastes\(/g) || []).length, 1);
-  assert.ok(hook.indexOf('withoutSentPastes(current') > hook.indexOf("apiFetch('/chat'"));
-  assert.ok(hook.indexOf('withoutSentPastes(current') < hook.indexOf('chatFailureMessage({ status'));
+  // after the request, before the failure branch restores the question: one place for a sent message, and one more
+  // (C2) for a full chat's crisis reply, where the chips the screen read clear when it answered with the reply
+  assert.equal((hook.match(/withoutSentPastes\(/g) || []).length, 2);
+  assert.ok(hook.lastIndexOf('withoutSentPastes(current') > hook.indexOf("apiFetch('/chat'"));
+  assert.ok(hook.lastIndexOf('withoutSentPastes(current') < hook.indexOf('chatFailureMessage({ status'));
+  assert.ok(hook.indexOf('withoutSentPastes(current') < hook.indexOf("apiFetch('/chat'"));
   // typed text today: cleared when sent, put back on a failure
   assert.match(hook, /if \(!voice\) setInput\(''\);/);
   assert.match(hook, /setSession\(current\);\n\s+if \(!voice\) setInput\(question\);/);
