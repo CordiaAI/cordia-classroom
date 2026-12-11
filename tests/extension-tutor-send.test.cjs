@@ -121,3 +121,20 @@ test('the Tutor itself failing still shows its own error, as before', async () =
 test('the manifest is the 2.1.7 release', () => {
   assert.equal(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'extension', 'manifest.json'), 'utf8')).version, '2.1.7');
 });
+
+// EX1 (H2): a question typed in a new tab has no page, and the server answers it as a general question. The extension sends it
+// as it is: the question, empty content, no skill, so the server (not the extension) decides it is a general answer.
+test('EX1: a general question from a new tab goes to POST /chat with the question, empty content and no skill', async () => {
+  const p = await panel({ ...SIGNED_IN, captureScreen: { success: false }, scrapePage: { success: false, error: 'Cannot access a chrome:// URL' }, askTutor: ANSWER });
+  await p.ask('What is a good way to study for a biology exam?');
+  const sent = p.askMessages();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].question, 'What is a good way to study for a biology exam?');
+  assert.equal(sent[0].content, '');
+  assert.equal(sent[0].skill, undefined, 'the panel names no skill');
+  const background = fs.readFileSync(path.join(__dirname, '..', 'extension', 'background.js'), 'utf8');
+  const body = background.slice(background.indexOf('async function askTutor'), background.indexOf('async function saveStudyGuide'));
+  assert.match(body, /content: message\.content,/, 'the background passes the (possibly empty) content through');
+  assert.doesNotMatch(body, /skill/, 'and adds no skill');
+  assert.doesNotMatch(body, /if \(!message\.content/, 'and never refuses an empty page');
+});
