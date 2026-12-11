@@ -68,6 +68,8 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
   const hasSomething = Boolean(input.trim()) || attachments.length > 0;
   // A full chat still sends: the message is screened for a crisis first (lib/useTutorChat.js send), then says it is full.
   const blocked = extracting || busy || !session;
+  // A message typed while the Tutor is answering is not blocked: it waits and goes out after (lib/tutorQueue.mjs, H2).
+  const cannotSend = extracting || !session;
 
   // The box grows with the message up to 8 lines, then scrolls. Typing shows on the next frame.
   useLayoutEffect(() => {
@@ -82,8 +84,9 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
   useLayoutEffect(() => { if (autoFocus) boxRef.current?.focus({ preventScroll: true }); }, [autoFocus]);
 
   function submit() {
-    if (!hasSomething || blocked) return;
+    if (!hasSomething || cannotSend) return;
     const action = composerAction(input, attachments.length);
+    if (busy && action.kind !== 'ask') return; // a new guide or sheet waits for the Tutor; a message queues
     // A full chat takes only a typed question (it is screened, then says it is full): links, files and new sheets stay blocked as before.
     // After a crisis reply there, the next message starts a new chat, so it takes everything a new chat does.
     if (remaining <= 0 && !continuesInNewChat && action.kind !== 'ask') return;
@@ -123,7 +126,7 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
     : remaining <= 0 ? 'This chat is full. Start a new chat from the sidebar.'
       : messageProblem(input) && !(showError && localError) ? messageProblem(input) // (a send that was refused shows it as the error)
       : input.trim() && !canSubmit && !attachments.length ? 'This Tutor mode needs material. Attach a file or pick a class.'
-        : busy && input.trim() && !quietBusy ? 'The Tutor is still answering your last message.'
+        : busy && input.trim() && !quietBusy ? 'The Tutor is still answering. Send it and it goes out right after.'
           : '';
 
   return (
@@ -174,7 +177,7 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
         )}
         <ClassPicker classes={classes} value={classId} onChange={pickClass} size="sm" guide={scopeGuide} />
         <span className="composer-spacer" />
-        <button type="submit" className={'composer-send' + (hasSomething && !blocked ? ' is-ready' : '')} aria-label="Send" aria-disabled={!hasSomething || blocked}>
+        <button type="submit" className={'composer-send' + (hasSomething && !cannotSend ? ' is-ready' : '')} aria-label="Send" aria-disabled={!hasSomething || cannotSend}>
           <ArrowUp size={18} strokeWidth={1.75} aria-hidden="true" />
         </button>
       </div>

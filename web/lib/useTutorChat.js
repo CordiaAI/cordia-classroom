@@ -21,6 +21,7 @@ import { requestClass, scopedKey } from './chatScope.mjs';
 import { FULL_CHAT_MESSAGE, addTurn, continuesInNewChat, isUnsavedCrisisReply, loadTurns, screenFullChatSend, withTurns } from './tutorCrisis.mjs';
 import { chatFailureMessage, messageProblem, pastedTextField, sendAnswered, sentPasteIds, takeLongPaste, withoutSentPastes } from './tutorLimits.mjs';
 import { sessionPollPath, sessionUnchanged } from './tutorSessionPoll.mjs';
+import { QUEUE_FULL, nextQueued, retry, sendWhileBusy } from './tutorQueue.mjs';
 
 // The Tutor client: one conversation with the server's Tutor session (GET /tutor/session,
 // POST /chat), its material, attachments, modes, saved chats, voice (dictation, read aloud and voice
@@ -131,6 +132,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   // While a question is in flight the server copy of the session lags behind this one,
   // so background refreshes must not replace it (that erased the student's new message).
   const sendingRef = useRef(false);
+  // H2: messages sent while a turn runs wait here (lib/tutorQueue.mjs), shown as pending, and go out when it ends. Never dropped.
+  const [queued, setQueued] = useState([]);
+  const queuedRef = useRef([]);
+  const setQueue = next => { queuedRef.current = next; setQueued(next); };
   const [extracting, setExtracting] = useState(false);
   const [localError, setLocalError] = useState('');
   // Set when the Tutor opens: the next session load starts a new chat (the last one is saved).
@@ -512,8 +517,60 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     return send(String(text || '').trim(), { voice: true });
   }
 
-  async function send(question, { voice = false } = {}) {
-    if (!question || !canSubmit || busy || !session?.id) return { ok: false, status: 0, message: '' };
+  // A message sent while the Tutor is still answering (H2). The crisis screen runs at once: a crisis shows the 988 reply right
+  // now, whatever the running turn is doing, and is never queued. Anything else is queued (up to MAX_QUEUED), the box
+  // clears, and the thread shows it as pending until it is sent. Voice mode keeps its own wait.
+  async function sendWhileTutorBusy(question) {
+    const tooLong = messageProblem(question);
+    if (tooLong) { setLocalError(tooLong); return { ok: false, status: 0, message: tooLong }; }
+    let cleared = [];
+    const outcome = await sendWhileBusy({
+      question, getQueue: () => queuedRef.current, setQueue, sessionId: session.id, chatFull: remaining <= 0 && !carryOn,
+      screen: async text => {
+        const screened = await screenFullChatSend(apiFetch, text, attachments, material?.kind === 'attachment');
+        cleared = screened.clearIds;
+        return screened.reply;
+      },
+    });
+    if (outcome.crisis) {
+      if (cleared.length) setAttachments(current => withoutSentPastes(current, cleared));
+      stopDictation();
+      setInput('');
+      setLocalError('');
+      keepCrisisTurn(turnsKey, counted.length, question, outcome.crisis);
+      return { ok: true, answer: outcome.crisis, action: '' };
+    }
+    if (outcome.full) return { ok: false, status: 0, message: FULL_CHAT_MESSAGE };
+    if (outcome.limit) { setLocalError(QUEUE_FULL); return { ok: false, status: 0, message: QUEUE_FULL }; }
+    stopDictation();
+    setInput('');
+    setLocalError('');
+    return { ok: true, queued: true, answer: '', action: '' };
+  }
+
+  // The Tutor is idle again: the first waiting message goes out, in order. A message queued in another chat goes back to the box.
+  useEffect(() => {
+    if (busy || sendingRef.current || !queued.length || !canSubmit || !session?.id) return;
+    const next = nextQueued(queued, busy);
+    if (!next) return;
+    setQueue(next.rest);
+    if (next.item.sessionId && next.item.sessionId !== session.id) {
+      setInput(current => (current.trim() ? current : next.item.question));
+      return;
+    }
+    send(next.item.question, { fromQueue: next.item });
+  }, [busy, queued, canSubmit, session?.id]);
+
+  async function send(question, { voice = false, fromQueue = null } = {}) {
+    if (!question || !canSubmit || !session?.id) return { ok: false, status: 0, message: '' };
+    if (busy && !fromQueue) return voice ? { ok: false, status: 0, message: '' } : sendWhileTutorBusy(question);
+    // A queued message that could not go out: tried again (a 409 "already working", or no connection), then back in the box.
+    const giveBack = () => {
+      if (!fromQueue) { if (!voice) setInput(question); return; }
+      const again = retry(queuedRef.current, fromQueue);
+      if (again) setQueue(again);
+      else setInput(current => (current.trim() ? current : question));
+    };
     if (remaining <= 0 && !carryOn) {
       // A full chat still screens the message (POST /tutor/crisis-screen: nothing is saved, no model is called): a
       // crisis gets the supportive reply as a normal Tutor message; anything else is "This chat is full".
@@ -544,7 +601,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     pendingTool.current = null;
     const named = pendingConfirm.current?.prompt === question ? { confirm: pendingConfirm.current.token } : {};
     pendingConfirm.current = null;
-    if (!voice) setInput('');
+    if (!voice && !fromQueue) setInput('');
     setLocalError('');
     sendingRef.current = true;
     setLoading(true);
@@ -583,7 +640,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         setSentHere(false);
         setSession(session);
         if (lastCrisis) setCrisisTurns(turnsBefore);
-        if (!voice) setInput(question);
+        giveBack();
         if (started?.message) setLocalError(started.message);
         setLoading(false);
         const refreshed = await apiFetch('/tutor/session');
@@ -692,7 +749,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       // 429, a plan limit, a server error, a timeout or no connection each have their own words, never a generic one.
       const message = data?.answer || chatFailureMessage({ status: data?.httpStatus, detail: data?.detail, validation: data?.validation, failed: data?.failed, limit: data?.limit });
       setSession(current);
-      if (!voice) setInput(question);
+      giveBack();
       setLocalError(message);
       setLoading(false);
       onSendFailed?.({ status: data?.httpStatus || 0, detail: data?.detail, failed: data?.failed, question });
@@ -883,7 +940,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     browserMaterial, session, messages, input, setInput, sendMessage, sendVoice, sentHere,
     scopeGuideId, scopeGuide, setScopeGuide: setScopeGuideId,
     savedMode, skillOverride, setSkillOverride, selectedSkillId, needsTargetClass, targetClassId, setTargetClassId,
-    hasRequiredContext, canSubmit, remaining, continuesInNewChat: carryOn, busy, loading, thinking, localError, setLocalError,
+    hasRequiredContext, canSubmit, remaining, continuesInNewChat: carryOn, busy, queued, loading, thinking, localError, setLocalError,
     chatsOpen, setChatsOpen, savedChats, chatsError, deletingChat, setDeletingChat, deleteSavedChat, startChat,
     deleteFromTutor, openSource, withCrisis: list => withTurns(list, crisisTurns),
     Recognition, canSpeak, listening, interim, dictationError, toggleMic, stopDictation, speakingIndex, toggleSpeech,
