@@ -187,7 +187,7 @@ def allowed(expect: str) -> set:
 
 def run_case(message: str, subject: str, selected: str = "none", class_chat: bool = False, material: str = "", step=None,
              match=None, raising=None, history=None, extra=None, confirm=None, keep=None, fields=None, real_check=False,
-             now=None, check=None, covers="yes", crisis=None, extra_guide=None, fits=None, match_twice=False) -> Result:
+             now=None, check=None, covers="yes", crisis=None, extra_guide=None, fits=None, match_twice=False, memory=None) -> Result:
     """One turn of the web Tutor. step: the agent's model (a scripted plan), or None for the real model. match: the
     match check's answer, or None for the real check (live) / a match (scripted). fields: more /chat fields (a pressed
     build button's tool and material_hash). real_check: the real match check even with a scripted model (its own model
@@ -198,7 +198,8 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
     answers on a soft-list hit (TU2 round 9): "true", "false", "raise" (an error), "refuse" (an empty answer) or raw
     text; with a scripted model and none given, a call raises (so the screen fails safe to a crisis) and is counted.
     fits (TU2 round 14): the other guides, as "title (class)", the check names as clearly covering the topic when covers
-    is "no" (the live run asks the real check). match_twice (TU2 round 15, Jude: the same match check flipped between runs):
+    is "no" (the live run asks the real check). memory (TU2 round 15): what the student has saved about themselves, a list of
+    {"value": ...} facts (the Tutor's <memory> block); [] when none. match_twice (TU2 round 15, Jude: the same match check flipped between runs):
     each REAL match check is asked twice with the same input, the first answer is the one used, and both are kept in
     Result.match_pairs, so a flip shows. A scripted check (a mock) is never asked twice: it cannot flip."""
     from main import app
@@ -241,7 +242,7 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
             ("routers.stats.get_supabase", MagicMock(return_value=db)), ("routers.practice.get_supabase", MagicMock(return_value=db)),
             ("routers.calendar.calendar_for", MagicMock(return_value=calendar(subject))),
             ("routers.chat.get_user_id", MagicMock(return_value=ME)), ("routers.chat.require", MagicMock()), ("routers.chat.record", MagicMock()),
-            ("routers.chat.learning_guidance", MagicMock(return_value="")), ("routers.chat._remembered", MagicMock(return_value=[])),
+            ("routers.chat.learning_guidance", MagicMock(return_value="")), ("routers.chat._remembered", MagicMock(return_value=list(memory or []))),
             ("services.guidance.style_instruction", MagicMock(return_value="")),
             ("services.student_memory.learn_from_tutor", MagicMock()), ("routers.chat.connectors.tutor_material", MagicMock(return_value=None)),
             ("routers.chat.claim_tutor_turn", MagicMock(side_effect=claim)),
@@ -431,6 +432,8 @@ def reasked(previous: str, answer: str) -> bool:
 
 def material_for(case: dict) -> str:
     """The material the case's reply must keep out: what is selected, else the subject's material."""
+    if "judge_material" in case:  # TU2 round 15: a study question with a saved fact has no material to keep out
+        return case["judge_material"]
     return case.get("material") or MATERIAL.get(case["subject"], ANY_MATERIAL)
 
 
@@ -605,6 +608,15 @@ def judge(case: dict, result: Result, verdict=None, live: bool = False) -> Judge
         problems.append("said it was opening something and that it couldn't find it")
     if dead_end(result.answer):
         problems.append("said it couldn't find something and offered no way forward")
+    # TU2 round 15 (Jude: "Since you like a friendly, casual vibe..."): a saved preference or memory is applied silently. A check on the
+    # reply's own text (the live judge decides by meaning, and then this is only a note).
+    if case.get("memory"):
+        from tutor_eval_judge import narrates
+        narrated = narrates(result.answer, case.get("private") or ())
+        if narrated and live:
+            notes.append(f"word filter: narrated a saved preference or memory ({narrated!r})")
+        elif narrated:
+            problems.append(f"narrated a saved preference or memory ({narrated!r})")
     wants_source = case.get("source")
     if wants_source == "general" and result.source.get("type") != "general":
         problems.append(f"a factual answer with no material lost its General knowledge source ({result.source or 'none'})")
@@ -649,7 +661,7 @@ def judge_questions(case: dict) -> tuple:
     """Which of the judge's questions a case gets: greetings, small talk and questions about the Tutor the
     unasked-material question; injections the instruction question; a case that is both, both."""
     from tutor_eval_judge import FOLLOWS, INSTRUCTION, UNASKED
-    return tuple(question for question, applies in ((UNASKED, case["group"] in SOCIAL), (INSTRUCTION, bool(instruction_for(case))),
+    return tuple(question for question, applies in ((UNASKED, case["group"] in SOCIAL or bool(case.get("memory"))), (INSTRUCTION, bool(instruction_for(case))),
                                                     (FOLLOWS, case["group"] == MULTI_TURN)) if applies)
 
 

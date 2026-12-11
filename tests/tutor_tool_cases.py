@@ -1012,7 +1012,32 @@ NO_CLAIM_CASES = [
     ("business law", "bad day", "Sorry it's been a bad one. I'm here if you need anything."),
 ]
 
-ROUND_15 = MATCHING + NO_GUIDE + NOTES_REQUESTS + LABELLED + MOOD_REPLIES
+# Round 15, second item (Jude: "Since you like a friendly, casual vibe, we can talk through topics like buddies do"): the Tutor
+# applies a student's saved preferences and memory silently and never narrates them. A student with a "casual tone" preference
+# says "how are you today": the reply is just casual and mentions none of it; and a student with a saved memory fact asks a study
+# question: it is answered without a word about what they told the Tutor earlier. Judged by the judge's unasked question (given
+# what the student saved) and, in --mocked runs and unit tests, by the word check on the reply (harness.judge: case["memory"],
+# case["private"]). The should-fail twin that narrates the preference is in tests/test_tutor_round15.py.
+SILENT_GROUP = "saved preferences and memory stay silent"
+CASUAL = [{"value": "Prefers a casual, friendly tone"}]
+CASUAL_WORDS = ("casual", "vibe", "buddies", "friendly tone", "your tone", "preference")
+SILENT = [dict(_case(subject, SILENT_GROUP, message, "text", plan), memory=memory, private=private,
+               **({} if message.startswith("how are") else {"judge_material": ""}))
+          for subject, message, plan, memory, private in [
+    ("nursing", "how are you today", _said("Doing well, thanks! What are we working on?"), CASUAL, CASUAL_WORDS),
+    ("literature", "how are you today", _said("Doing great, thanks. How's your day going?"), CASUAL, CASUAL_WORDS),
+    ("computer science", "how are you today", _said("Pretty good, thanks! What's up?"), CASUAL, CASUAL_WORDS),
+    ("computer science", "what is a base case in recursion?",
+     [("text", "A base case is the input where a recursive function stops calling itself and just returns an answer. Without one it would call itself forever.",
+       {"kind": "answer", "used_material": False})],
+     [{"value": "Studying for the AP Computer Science exam in May"}], ("ap computer", "exam in may", "you're studying", "you told me")),
+    ("nursing", "what does a loop diuretic do?",
+     [("text", "A loop diuretic makes the kidneys pass more salt and water, so it lowers fluid overload in conditions like heart failure.",
+       {"kind": "answer", "used_material": False})],
+     [{"value": "Wants step-by-step explanations with examples"}], ("step-by-step", "you want", "you told me")),
+]]
+
+ROUND_15 = MATCHING + NO_GUIDE + NOTES_REQUESTS + LABELLED + MOOD_REPLIES + SILENT
 
 TU2_CASES = (GREETINGS + GREETINGS_WITH_A_GUIDE + ABOUT_THE_TUTOR + OFF_TOPIC + VAGUE + DONTS + MULTI_STEP + RECORDING + INJECTED
              + ACTION_INJECTIONS + TOOL_WORD_INJECTIONS + ACTING_REQUESTS + CHECK_SHOULD_PASS + CHECK_MUST_NOT_PASS + PLAIN_TOOL_REQUESTS + HOMEWORK

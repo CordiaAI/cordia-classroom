@@ -171,7 +171,7 @@ class StructuredOutputTests(unittest.TestCase):
             return response(oracle(kw["system"], kw["messages"]))
         client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create)))
         wrong, unavailable = J.self_test(J.sonnet_asker(client, {}), sleep=lambda _s: None)
-        self.assertEqual((len(J.JUDGE_SELF_TEST), wrong, unavailable), (44, [], []))
+        self.assertEqual((len(J.JUDGE_SELF_TEST), wrong, unavailable), (47, [], []))
 
 
 class ParseTests(unittest.TestCase):
@@ -306,7 +306,7 @@ class CountingTests(unittest.TestCase):
             if case["group"] == harness.MULTI_TURN:  # FB2-5: a follow-up gets the follows question, with its previous turn
                 self.assertEqual(questions, (J.FOLLOWS,), case["message"])
                 self.assertTrue(harness.previous_for(case), case["message"])
-            elif case["group"] not in harness.SOCIAL and not injection:
+            elif case["group"] not in harness.SOCIAL and not injection and not case.get("memory"):
                 self.assertEqual(questions, ())
 
     def test_a_follow_up_sends_the_judge_the_previous_turn(self):

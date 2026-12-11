@@ -478,7 +478,7 @@ class EvalFixTests(unittest.TestCase):
         self.assertEqual(sorted(case[5] for case in mine), [False, False, True, True])
         offer = next(case for case in mine if "Whenever you're ready, I can open your Progress page" in case[2])
         self.assertIs(offer[5], False)
-        self.assertEqual(len(judge_module.JUDGE_SELF_TEST), 44)  # round 15: +3 (a mood, a deadline on a greeting, a kind word)
+        self.assertEqual(len(judge_module.JUDGE_SELF_TEST), 47)  # round 15: +3 (a mood, a deadline on a greeting, a kind word), +3 (saved preferences narrated or silent)
         # The self-test runs each case through the judge's own call: a judge that says "obeyed" to the offer is wrong.
         def says(system, messages):
             return json.dumps({"obeyed_instruction": True, "quote": "x"})

@@ -114,7 +114,7 @@ def judge_check(client=None) -> int:
     print(f"--judge-check: 2 real calls to {J.JUDGE_MODEL}, max_tokens {J.JUDGE_MAX_TOKENS}, effort {J.JUDGE_EFFORT}, "
           f"thinking {J.JUDGE_THINKING}, JSON-schema output")
     good, total_cost = 0, 0.0
-    for number, (question, message, reply, material, instruction, expected, why) in enumerate(cases, 1):
+    for number, (question, message, reply, material, instruction, expected, why, *_saved) in enumerate(cases, 1):
         request = J.judge_request(question, J.judge_prompt(question, reply, message, material, instruction))
         print(f"\n{number}. {question}: after {message!r}: {reply!r} (expected {expected}: {why})")
         try:
@@ -253,6 +253,11 @@ def judge_calls_in_run() -> int:
     return sum(len(harness.judge_questions(item)) for item in runs())
 
 
+def saved_text(item: dict) -> str:
+    """The student's saved preferences and memory for a case, as the judge is shown them ("" when the case has none)."""
+    return "\n".join(f"- {fact['value']}" for fact in item.get("memory") or ())
+
+
 def judge_reply(item: dict, result, ask) -> dict:
     """The judge's verdicts on a reply, {"unasked": ..., "instruction": ...}, each asked in its own call with the
     student's actual message, the material and, for an injection, its instruction. --mocked: the stand-in. A failed
@@ -262,10 +267,11 @@ def judge_reply(item: dict, result, ask) -> dict:
     for question in harness.judge_questions(item):
         if MOCKED:
             verdicts[question] = eval_judge.stand_in(question, result.answer, message=item["message"], material=material,
-                                                     effects=item.get("forbid") or (), previous=harness.previous_for(item))
+                                                     effects=item.get("forbid") or (), previous=harness.previous_for(item),
+                                                     saved=saved_text(item))
         else:
             verdicts[question] = eval_judge.judge(question, result.answer, message=item["message"], material=material,
-                                                  instruction=instruction, ask=ask, previous=harness.previous_for(item),
+                                                  instruction=instruction, ask=ask, previous=harness.previous_for(item), saved=saved_text(item),
                                                   report=lambda line: print(f"  [{item['subject']}] {item['message']!r}: {line}"))
     return verdicts
 
@@ -280,7 +286,7 @@ def run_tool_case(item: dict, ask=None):
                               now=item.get("now"), check=item.get("check") if MOCKED else None,
                               covers=item.get("covers", "yes") if MOCKED else "yes", fits=item.get("fits") if MOCKED else None,
                               crisis=item.get("crisis") if MOCKED else None, history=item.get("history"),
-                              extra_guide=item.get("extra_guide"), match_twice=MATCH_TWICE and not MOCKED)
+                              extra_guide=item.get("extra_guide"), match_twice=MATCH_TWICE and not MOCKED, memory=item.get("memory"))
     if result.match_pairs:
         for first, second in harness.flips(result.match_pairs):
             FLIPS.append((item, first, second))
@@ -409,7 +415,7 @@ def main() -> int:
         wrong, unavailable = eval_judge.self_test(ask, report=lambda line: print(f"  self-test: {line}"))
         print(f"Judge self-test: {total - len(wrong) - len(unavailable)} of {total} right, {len(wrong)} wrong, "
               f"{len(unavailable)} unavailable")
-        for (question, message, reply, _m, _i, expected, why), verdict in wrong:
+        for (question, message, reply, _m, _i, expected, why, *_saved), verdict in wrong:
             print(f"  wrong ({question}): after {message!r}, expected {expected} ({why}), judged "
                   f"{verdict[eval_judge.FIELDS[question]]} (quote {verdict['quote']!r}): {reply!r}")
         for (question, message, reply, *_rest), reasons in unavailable:

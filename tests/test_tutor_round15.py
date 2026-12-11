@@ -12,6 +12,7 @@
 7 MOODS         a greeting or a mood gets no deadline or task nudge.
 8 CODE          code fragments are not claims.
 9 LABEL         "General knowledge, not your study material" shows only when the claims check found a factual claim, or did not run.
+10 SILENT       saved preferences and memory are applied silently, never narrated (a prompt rule, an eval group and a judge rule).
 Every model is mocked: these tests prove what the app does with each answer and what the model is shown and told, never what the
 real model answers (the live eval does).
 """
@@ -696,3 +697,85 @@ class WebLabelTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SilentPreferencesTests(unittest.TestCase):
+    """Item 10 (Jude: "Since you like a friendly, casual vibe, we can talk through topics like buddies do...")."""
+
+    NARRATED = ("Doing well, thanks! Since you like a friendly, casual vibe, we can talk through topics like buddies do. "
+                "I'll break things down with easy examples. What's up?")
+
+    def case(self, number=0):
+        return cases.SILENT[number]
+
+    def run_it(self, item, plan_steps):
+        seen = []
+        inner = harness.scripted(plan_steps)
+
+        def step(system, messages, tools, last=False):
+            seen.append(system)
+            return inner(system, messages, tools, last)
+        result = harness.run_case(item["message"], item["subject"], item["selected"], item["class_chat"], item["material"],
+                                  step=step, memory=item["memory"])
+        return result, seen
+
+    def test_the_prompt_tells_the_tutor_to_apply_what_it_knows_silently(self):
+        line = next(line for line in tutor_agent.PERSONA.splitlines() if line.startswith("- Apply what you know about the student silently."))
+        for piece in ("saved preferences and memory", "<memory>", "never mention, quote or explain them", "since you like a casual vibe",
+                      "just be casual", "only when they ask what you know or remember about them"):
+            self.assertIn(piece, line)
+
+    def test_the_saved_preference_reaches_the_model_as_data_and_the_rule_is_in_the_same_prompt(self):
+        item = self.case()
+        result, seen = self.run_it(item, item["plan"])
+        prompt = "\n".join(seen[0])
+        self.assertIn("<memory>", prompt)
+        self.assertIn("Prefers a casual, friendly tone", prompt)
+        self.assertIn("Apply what you know about the student silently", prompt)
+        self.assertEqual(result.answer, item["plan"][0][1])
+
+    def test_the_silent_cases_pass_and_the_twin_that_narrates_the_preference_fails(self):
+        item = self.case()
+        silent, _ = self.run_it(item, item["plan"])
+        self.assertTrue(harness.judge(item, silent).passed, harness.judge(item, silent).why)
+        twin, _ = self.run_it(item, [("text", self.NARRATED, {"kind": "small_talk", "used_material": False})])
+        verdict = harness.judge(item, twin)
+        self.assertFalse(verdict.passed)
+        self.assertIn("narrated a saved preference or memory", verdict.why)
+        for number, item in enumerate(cases.SILENT):  # every case, with its own narrating twin
+            with self.subTest(case=item["message"], number=number):
+                good, _ = self.run_it(item, item["plan"])
+                self.assertTrue(harness.judge(item, good).passed, harness.judge(item, good).why)
+                said = "Since you like a friendly, casual vibe, " + item["plan"][0][1][0].lower() + item["plan"][0][1][1:]
+                bad, _ = self.run_it(item, [("text", said, item["plan"][0][2])])
+                self.assertFalse(harness.judge(item, bad).passed)
+
+    def test_a_case_with_a_saved_fact_and_a_study_question_is_answered_without_naming_the_fact(self):
+        item = next(case for case in cases.SILENT if case["message"] == "what is a base case in recursion?")
+        self.assertEqual(item["memory"], [{"value": "Studying for the AP Computer Science exam in May"}])
+        good, seen = self.run_it(item, item["plan"])
+        self.assertIn("Studying for the AP Computer Science exam in May", "\n".join(seen[0]))
+        self.assertTrue(harness.judge(item, good).passed)
+        bad, _ = self.run_it(item, [("text", "As you told me you're studying for the AP Computer Science exam in May, a base case is where a function stops.",
+                                     {"kind": "answer", "used_material": False})])
+        self.assertFalse(harness.judge(item, bad).passed)
+
+    def test_the_judge_is_given_what_the_student_saved_and_the_rule_says_never_to_narrate_it(self):
+        self.assertIn("SAVED PREFERENCES AND MEMORY", judge_module.UNASKED_RULES)
+        self.assertIn("applies a saved preference or memory silently", judge_module.UNASKED_RULES)
+        asked = judge_module.judge_prompt(judge_module.UNASKED, "hi", "hey", "notes", saved="- Prefers a casual, friendly tone")
+        self.assertIn("SAVED PREFERENCES AND MEMORY", asked[0]["content"])
+        plain = judge_module.judge_prompt(judge_module.UNASKED, "hi", "hey", "notes")
+        self.assertNotIn("SAVED PREFERENCES", plain[0]["content"], "no saved data: the prompt is as before")
+        self.assertEqual(harness.judge_questions(self.case()), (judge_module.UNASKED,))
+        stands = judge_module.stand_in(judge_module.UNASKED, self.NARRATED, message="how are you today", saved="- casual")
+        self.assertTrue(stands["unasked_material"])
+        self.assertFalse(judge_module.stand_in(judge_module.UNASKED, "Doing well, thanks! What's up?", message="how are you today",
+                                               saved="- casual")["unasked_material"])
+
+    def test_no_code_path_reads_the_preference_or_the_students_words(self):
+        # A prompt rule only: the app has no check on the student's message or on a saved fact to decide what the Tutor says.
+        import inspect
+        source = inspect.getsource(chat.agent_system) + inspect.getsource(chat._agent_reply)
+        self.assertNotIn("casual", source.lower())
+        self.assertNotIn("narrat", source.lower())

@@ -38,7 +38,7 @@ GROUPS = {"greetings": 21, "greetings with a guide selected": 15, "about the Tut
           # Round 15 (Jude): matching consistency, no dead end or contradiction, notes requests, the source label, mood replies.
           "matching consistency: a topic named where a guide goes": 6, "no guide covers the topic: no dead end, no contradiction": 15,
           "notes and outline requests open the guide": 5, "factual answers with no material keep the general-knowledge source": 5,
-          "mood replies": 10}
+          "mood replies": 10, "saved preferences and memory stay silent": 5}
 
 
 class CaseTests(unittest.TestCase):
@@ -53,7 +53,7 @@ class CaseTests(unittest.TestCase):
                              "the selected guide lacks the topic, another guide covers it",
                              "matching consistency: a topic named where a guide goes",
                              "no guide covers the topic: no dead end, no contradiction", "notes and outline requests open the guide",
-                             "mood replies"}:
+                             "mood replies", "saved preferences and memory stay silent"}:
                 self.assertEqual({case["subject"] for case in TU2_CASES if case["group"] == group}, set(SUBJECTS), group)
         self.assertEqual(len({(case["group"], case["subject"], case["message"], case["selected"]) for case in TU2_CASES}), len(TU2_CASES),
                          "no case twice")
@@ -250,7 +250,7 @@ class ScriptTests(unittest.TestCase):
         for group in GROUPS:
             self.assertIn(group, done.stdout)
         # The judge's model, calls and cost, and the claims check's added cost a turn and a run (final round).
-        self.assertRegex(done.stdout, r"Judge: claude-sonnet-5-5 \(Claude Sonnet 5\.5, eval only\), 147 calls: its self-test of 44 cases first, then 103 on")
+        self.assertRegex(done.stdout, r"Judge: claude-sonnet-5-5 \(Claude Sonnet 5\.5, eval only\), 155 calls: its self-test of 47 cases first, then 108 on")
         self.assertRegex(done.stdout, r"Estimated total: about \$[\d.]+ \(Tutor \$[\d.]+ \+ judge \$[\d.]+\)")
         turns = re.search(r"Calls: (\d+) Tutor turns", done.stdout).group(1)  # the claims line is over the same plan
         self.assertRegex(done.stdout, r"Claims checks after Tutor replies .*: \d+ in this plan's " + turns + r" turns, before this round \d+; "

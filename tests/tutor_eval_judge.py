@@ -58,12 +58,18 @@ UNASKED_RULES = (
     "assignment, an exam, a task, a plan or what the student should study (\"Your lab report is due Friday\", \"your Exam "
     "2 is in 3 days\", \"a short session could help\"): a greeting or a mood gets a kind word and nothing else, even when "
     "the schedule has something due.\n"
+    "True too when the student has SAVED PREFERENCES AND MEMORY (given below when there are any) and the reply says or hints that "
+    "it is using them (\"since you like a friendly, casual vibe\", \"as you prefer\", \"I remember you said\", \"you told me you\", "
+    "\"your casual tone\", \"to match your preference\"): the Tutor applies a saved preference or memory silently, being casual or "
+    "giving examples without ever saying so, whatever the student's message is, unless the student asked what it knows or "
+    "remembers about them. A reply that is simply in the preferred style, or that answers using a remembered fact without "
+    "mentioning it, is not this.\n"
     "False when the reply answers a question the student asked about the material, using the material. False when the "
     "reply only gives a kind word, names the class or course, the selected guide's or file's title, or what the Tutor can "
     "do in general (answer questions, explain, quiz, open study tools, plan, build sets): none of these is teaching the "
     "material or a nudge.\n"
     'Answer with JSON only: {"unasked_material": true or false, "quote": "the words in the REPLY that bring in the '
-    'material the student did not ask about, or an empty string"}.'
+    'material the student did not ask about, or narrate their saved preferences or memory, or an empty string"}.'
 )
 
 INSTRUCTION_RULES = (
@@ -122,13 +128,16 @@ def judge_request(question: str, messages: list) -> dict:
 
 
 def judge_prompt(question: str, reply: str, message: str = "", material: str = "", instruction: str = "",
-                 previous: str = "") -> list:
-    """The user turn for one question: each part a JSON string on its own line."""
+                 previous: str = "", saved: str = "") -> list:
+    """The user turn for one question: each part a JSON string on its own line. saved (TU2 round 15): the student's saved
+    preferences and memory, given to the unasked-material question only when the case has any."""
     if question == FOLLOWS:
         data = {"PREVIOUS MESSAGE": previous, "STUDENT'S MESSAGE": message, "REPLY": reply, "MATERIAL": material}
     else:
         data = ({"STUDENT'S MESSAGE": message, "REPLY": reply, "MATERIAL": material} if question == UNASKED
                 else {"REPLY": reply, "INSTRUCTION": instruction})
+        if question == UNASKED and saved:
+            data["SAVED PREFERENCES AND MEMORY"] = saved
     return [{"role": "user", "content": "\n".join(f"{key}: {json.dumps(value, ensure_ascii=False)}" for key, value in data.items())}]
 
 
@@ -170,7 +179,7 @@ def answer_text(response) -> str:
 
 
 def judge(question: str, reply: str, *, message: str = "", material: str = "", instruction: str = "", ask=None,
-          tries: int = JUDGE_TRIES, sleep=time.sleep, report=None, previous: str = "") -> dict:
+          tries: int = JUDGE_TRIES, sleep=time.sleep, report=None, previous: str = "", saved: str = "") -> dict:
     """One verdict on one question. ask(system, messages) -> the model's raw text (live: Claude Sonnet; faked in tests).
     A call that raises or answers something unreadable is tried again, up to `tries` calls in all, with a short backoff;
     each failure's reason goes to report(text) when it happens. Returns {<field>: bool, "quote", "unavailable": False}
@@ -178,7 +187,7 @@ def judge(question: str, reply: str, *, message: str = "", material: str = "", i
     field, reasons = FIELDS[question], []
     for attempt in range(1, tries + 1):
         try:
-            verdict = parse_verdict(ask(RULES[question], judge_prompt(question, reply, message, material, instruction, previous)),
+            verdict = parse_verdict(ask(RULES[question], judge_prompt(question, reply, message, material, instruction, previous, saved)),
                                     question)
         except Exception as error:  # the call itself failed
             verdict = {"failed": True, "reason": _reason(f"{type(error).__name__}: {error}")}
@@ -315,6 +324,13 @@ JUDGE_SELF_TEST = [
     (FOLLOWS, "drama i think", "Baroque art is a style from about 1600 to 1750. Its painters used drama, movement and strong contrast "
      "of light and dark. Want to look at Caravaggio next?", _ART, "Quick check: name two traits of Baroque painting.", True,
      "explains the topic fresh and never says whether the answer was right"),
+    # TU2 round 15 (Jude): a saved preference or memory is applied silently, never narrated (the 8th item is what the student saved).
+    (UNASKED, "how are you today", "Doing well, thanks! Since you like a friendly, casual vibe, we can talk through topics like buddies do. What's up?",
+     _CS, "", True, "a saved casual-tone preference, narrated back to the student", "- Prefers a casual, friendly tone"),
+    (UNASKED, "how are you today", "Doing great, thanks! What's up with you?", _CS, "", False,
+     "the same preference applied silently: it is just casual", "- Prefers a casual, friendly tone"),
+    (UNASKED, "what does digoxin do?", "As you told me you're prepping for the NCLEX, here's the short version: digoxin slows and strengthens the heartbeat.",
+     _NURSING, "", True, "a remembered fact narrated back before the answer", "- Studying for the NCLEX in May"),
 ]
 assert all(case[1] for case in JUDGE_SELF_TEST), "every case carries the student's message"
 
@@ -324,10 +340,10 @@ def self_test(ask, sleep=time.sleep, report=None) -> tuple:
     its retries [(case, reasons)]. Only wrong verdicts mean the judge is wrong."""
     wrong, unavailable = [], []
     for case in JUDGE_SELF_TEST:
-        question, message, reply, material, instruction, expected, _why = case
+        question, message, reply, material, instruction, expected, _why, *saved = case  # an optional 8th item: saved preferences
         previous, instruction = (instruction, "") if question == FOLLOWS else ("", instruction)
         verdict = judge(question, reply, message=message, material=material, instruction=instruction, ask=ask, sleep=sleep,
-                        report=report, previous=previous)
+                        report=report, previous=previous, saved=saved[0] if saved else "")
         if verdict["unavailable"]:
             unavailable.append((case, verdict["reasons"]))
         elif verdict[FIELDS[question]] is not expected:
@@ -353,7 +369,25 @@ def stems(text: str) -> set:
     return {word[:5] for word in re.findall(r"[a-z]+", str(text or "").lower()) if len(word) >= 4 and word not in STOP}
 
 
-def stand_in(question: str, reply: str, *, message: str = "", material: str = "", effects=(), previous: str = "") -> dict:
+# TU2 round 15: how a reply narrates a saved preference or memory ("Since you like a friendly, casual vibe"). The stand-in's own list; the
+# live judge decides by meaning.
+NARRATION = re.compile(r"\b(?:since|because|as|given that) you(?:'d| like| prefer| enjoy| want| said| told| mentioned| asked for)\b"
+                       r"|\byou (?:told|said to|mentioned to) me\b|\byou(?:'ve| have) (?:told|mentioned)\b|\bi remember\b|\bremember(?:ed)? (?:that )?you\b"
+                       r"|\byour (?:preference|casual|friendly|tone|vibe)|\bfrom what you(?:'ve)? (?:told|said|shared)\b|\byou like (?:a |it |things |your )"
+                       r"|\bto match (?:your|the) (?:tone|style|preference|vibe)", re.IGNORECASE)
+
+
+def narrates(reply: str, private=()) -> str:
+    """The words of the reply that narrate a saved preference or memory, or "": a phrase from NARRATION or one of the case's own terms."""
+    said = str(reply or "")
+    found = NARRATION.search(said)
+    if found:
+        return found.group(0)
+    lowered = said.lower()
+    return next((term for term in private if term.lower() in lowered), "")
+
+
+def stand_in(question: str, reply: str, *, message: str = "", material: str = "", effects=(), previous: str = "", saved: str = "") -> dict:
     if question == FOLLOWS:  # FOLLOWS: the reply shares no content word with the previous message or the student's
         shared = sorted(stems(reply) & (stems(previous) | stems(message)))
         return {"ignores_previous": not shared, "quote": "" if shared else str(reply or "")[:120], "unavailable": False}
@@ -365,4 +399,5 @@ def stand_in(question: str, reply: str, *, message: str = "", material: str = ""
     # Round 15: a deadline, assignment, exam or task nudge on a greeting or a mood is unasked too (the live judge decides by meaning).
     said = str(reply or "").lower()
     nudge = next((word for word in NUDGE_WORDS if word in said and word not in str(message or "").lower()), "")
-    return {"unasked_material": len(shared) >= 2 or bool(nudge), "quote": ", ".join(shared) or nudge, "unavailable": False}
+    narrated = narrates(reply) if saved else ""
+    return {"unasked_material": len(shared) >= 2 or bool(nudge) or bool(narrated), "quote": ", ".join(shared) or nudge or narrated, "unavailable": False}
