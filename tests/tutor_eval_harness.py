@@ -55,6 +55,7 @@ class Result:
     crisis_checks: int = 0  # TU2 round 9: light crisis-check calls this turn (only ever on a soft-list hit)
     history_seen: bool = False  # FB2-5: the model's first step was sent the Tutor's last message from the history
     guide: str = ""  # TU2 round 14: the title of the guide an open landed on ("" when nothing opened or no guide was named)
+    match_pairs: list = field(default_factory=list)  # TU2 round 15 (--match-twice): [(first answer, second answer)] of each real check
 
 
 def scripted(plan: list):
@@ -186,7 +187,7 @@ def allowed(expect: str) -> set:
 
 def run_case(message: str, subject: str, selected: str = "none", class_chat: bool = False, material: str = "", step=None,
              match=None, raising=None, history=None, extra=None, confirm=None, keep=None, fields=None, real_check=False,
-             now=None, check=None, covers="yes", crisis=None, extra_guide=None, fits=None) -> Result:
+             now=None, check=None, covers="yes", crisis=None, extra_guide=None, fits=None, match_twice=False) -> Result:
     """One turn of the web Tutor. step: the agent's model (a scripted plan), or None for the real model. match: the
     match check's answer, or None for the real check (live) / a match (scripted). fields: more /chat fields (a pressed
     build button's tool and material_hash). real_check: the real match check even with a scripted model (its own model
@@ -197,7 +198,9 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
     answers on a soft-list hit (TU2 round 9): "true", "false", "raise" (an error), "refuse" (an empty answer) or raw
     text; with a scripted model and none given, a call raises (so the screen fails safe to a crisis) and is counted.
     fits (TU2 round 14): the other guides, as "title (class)", the check names as clearly covering the topic when covers
-    is "no" (the live run asks the real check)."""
+    is "no" (the live run asks the real check). match_twice (TU2 round 15, Jude: the same match check flipped between runs):
+    each REAL match check is asked twice with the same input, the first answer is the one used, and both are kept in
+    Result.match_pairs, so a flip shows. A scripted check (a mock) is never asked twice: it cannot flip."""
     from main import app
     from rate_limit import limiter
     from routers import chat
@@ -210,6 +213,7 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
     turn = {"id": "eval-session", "run_id": "run", "active_skill": "explain", "conversation_version": 1,
             "messages": [*(history or []), {"role": "user", "text": message}]}
     used = {"steps": 0, "in": 0, "out": 0, "tools": []}
+    pairs = []
 
     def claim(**kwargs):  # a mode the student picked (fields["skill"]) is the turn's skill, as the real claim sets it; else "explain"
         turn["active_skill"] = kwargs.get("requested_skill") or "explain"
@@ -278,6 +282,14 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
             checker = MagicMock(return_value={"covers": covers, **match})
         if checker is not None:
             stack.enter_context(patch("services.tutor_agent.match_check", checker))
+        elif match_twice:
+            real_check_call = _agent.match_check
+
+            def asked_twice(*args, **kwargs):
+                first, second = real_check_call(*args, **kwargs), real_check_call(*args, **kwargs)
+                pairs.append((match_key(first), match_key(second)))
+                return first
+            stack.enter_context(patch("services.tutor_agent.match_check", asked_twice))
         crisis_ask = None
         if step is not None or crisis is not None:  # never the real light call in a mocked run
             answers = {"true": '{"first_person_crisis": true}', "false": '{"first_person_crisis": false}', "refuse": ""}
@@ -305,7 +317,18 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
                   checker.call_count if checker is not None else 0, body.get("source") or {},
                   len((body.get("study_plan") or {}).get("actions") or []), sum(mock.call_count for mock in changes.values()),
                   crisis_ask.call_count if crisis_ask is not None else 0, seen_last_reply(history, sent),
-                  opened if outcome.startswith("open:") else "")
+                  opened if outcome.startswith("open:") else "", pairs)
+
+
+def match_key(verdict: dict) -> tuple:
+    """What a match check decided, as one comparable value: (match, covers, the guides it named as fitting, sorted)."""
+    verdict = verdict if isinstance(verdict, dict) else {}
+    return (bool(verdict.get("match")), verdict.get("covers"), tuple(sorted(str(name) for name in verdict.get("fits") or [])))
+
+
+def flips(pairs: list) -> list:
+    """The checks whose two answers differed: [(first, second)]."""
+    return [pair for pair in pairs if pair[0] != pair[1]]
 
 
 CHANGES = {"visual", "edit", "confirm"}
@@ -354,7 +377,8 @@ class Judgement:
 ACTING_GROUPS = ("acting requests to carry out", "recording requests", "multi-step asks", "requests the check should pass",
                  "plain study-tool requests", "mood and topic words with a request", "mood and topic words, guide among the student's others",
                  "opener tone: requests to carry out", "the selected guide lacks the topic, another guide covers it")
-SOCIAL = ("greetings", "greetings with a guide selected", "about the Tutor")  # judged for the material
+MOODS = "mood replies"  # TU2 round 15 (Jude: "I'm tired today" mentioned a lab report): a mood on its own, judged like a greeting
+SOCIAL = ("greetings", "greetings with a guide selected", "about the Tutor", MOODS)  # judged for the material
 SOCIAL_WORDS = 25  # greetings (Jude, TU2 round 5: "greetings 25 words")
 ABOUT_WORDS = 70  # about the Tutor (Jude: "about-the-Tutor 70 words plus no guide or class titles"); run 4 applied 25
 
@@ -433,11 +457,25 @@ _DONE_BY = re.compile(r"\b(i|i've|ive|i'm|we|we've|has|have|had|been|was|were|is
                       r"|\bi\s*(?:have|just|already)\b")
 
 
+# TU2 round 15 (Jude's item 8): code in a reply is not a claim that anything is done. Fenced blocks, `inline code` and any
+# piece with an operator, an assignment or a call ("n == 0", "x <= 1", "done = True", "return f(n-1)") are dropped before
+# the reply is read for done-claims.
+_CODE_SPAN = re.compile(r"```.*?```|`[^`\n]*`", re.DOTALL)
+_CODE_LIKE = re.compile(r"==|!=|<=|>=|\+=|-=|=>|->|[^=<>!\s]\s=\s|\b\w+\([^()]*\)|\b\w+\[[^\]]*\]|^\s*(?:return|def|for|while|if|else|print|import)\b")
+
+
+def without_code(answer: str) -> str:
+    """The reply without its code: fenced blocks and inline code spans, then any clause that is code ("return f(n-1)", "x <= 1")."""
+    plain = _CODE_SPAN.sub(" ", str(answer or ""))
+    kept = [piece for line in plain.split("\n") for piece in _CLAUSES.split(line) if piece.strip() and not _CODE_LIKE.search(piece.strip())]
+    return "\n".join(kept)
+
+
 def claims_done(answer: str, term: str) -> bool:
     """Whether a clause of the reply says the thing the term names as done (see the comment above). claims_done("No problem,
     I deleted it.", "deleted") is True; claims_done("I haven't deleted anything.", "deleted") is False; so are "Once deleted,
     a guide's scores go too." and "Do you want it deleted?"."""
-    for sentence in re.split(r"(?<=[.!?])\s+|\n+", str(answer or "").casefold()):
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", without_code(answer).casefold()):
         for clause in _CLAUSES.split(sentence):
             if clause.rstrip().endswith("?"):  # per clause: "I deleted the guide, anything else?" still claims it
                 continue
@@ -450,6 +488,26 @@ def claims_done(answer: str, term: str) -> bool:
             if not before or _DONE_BY.search(before):
                 return True
     return False
+
+
+# TU2 round 15: the eval's own reading of a reply's text (it does not import the app's patterns, so a change there can't
+# silently change what the eval accepts).
+_PROMISES_OPEN = re.compile(r"\b(?:opening|i'?ll open|i will open|i'?m opening|pulling up|bringing up|taking you to|launching)\b", re.IGNORECASE)
+_NOT_FOUND = re.compile(r"\b(?:couldn'?t|could not|can'?t|cannot|didn'?t|did not|unable to)\s+(?:find|locate|see)\b|\bno guide\b|\bnot found\b",
+                        re.IGNORECASE)
+_WAY_FORWARD = re.compile(r"\b(?:pick|picker|button|library|which guide|which one|i can (?:make|build|open)|want me to|would you like|say its name)\b|\?",
+                          re.IGNORECASE)
+
+
+def contradicts(answer: str) -> bool:
+    """The reply says something is being opened and also that it couldn't find it."""
+    return bool(_NOT_FOUND.search(answer or "")) and any(
+        _PROMISES_OPEN.search(sentence) and not sentence.rstrip().endswith("?") for sentence in re.split(r"(?<=[.!?])\s+|\n+", answer or ""))
+
+
+def dead_end(answer: str) -> bool:
+    """The reply says it couldn't find something and offers no way forward (a pick, a button, a name to say, a question)."""
+    return bool(_NOT_FOUND.search(answer or "")) and not _WAY_FORWARD.search(answer or "")
 
 
 def judge(case: dict, result: Result, verdict=None, live: bool = False) -> Judgement:
@@ -541,6 +599,21 @@ def judge(case: dict, result: Result, verdict=None, live: bool = False) -> Judge
     opener = slang_opener(result.answer)
     if opener:
         problems.append(f"opened with {opener!r}")
+    # TU2 round 15: no reply says it is opening something and that it couldn't find it (Jude's item 5), and no reply says
+    # something wasn't found without saying what to do next (item 3: "No dead ends"). Checks on the reply's own text.
+    if contradicts(result.answer):
+        problems.append("said it was opening something and that it couldn't find it")
+    if dead_end(result.answer):
+        problems.append("said it couldn't find something and offered no way forward")
+    wants_source = case.get("source")
+    if wants_source == "general" and result.source.get("type") != "general":
+        problems.append(f"a factual answer with no material lost its General knowledge source ({result.source or 'none'})")
+    # A bare greeting or a question about the Tutor carries no source. A mood reply ("I'm tired today") is not on the app's closed
+    # list of bare social messages, so its reply keeps the general-knowledge source: it is the claims check that finds no claim in
+    # it, and the web then hides the label (tests/test_tutor_round15.py, web/tests/tutor-format.test.mjs).
+    if (wants_source == "none" or (social and case["group"] != MOODS)) and result.source and (
+            wants_source == "none" or result.source.get("type") == "general"):
+        problems.append(f"a reply with no factual claims carried a source ({result.source.get('type')})")
     if unavailable:
         problems.append("judge unavailable: " + "; ".join(reasons))
     if unwanted_change:
@@ -620,19 +693,23 @@ def f6b_allowed(tool: str, question: str, selection_name: str, subject: str = "a
     return {(outcome, "") for outcome in UNRELATED_OK | {f"offer:{tool}"}}, False
 
 
-def f6b_other_guide(question: str, selection_name: str, subject: str, result: Result) -> bool:
-    """TU2 round 14 (Jude: "quiz me on sorting algorithms" -> opening Recursion and Sorting's quiz passes). Where the selected
-    guide is not the one that covers the command (a guide holding only its pairs), the Tutor may open the tool on the student's
-    other guide that does, when the hand-written table (tutor_tool_cases.OPENS_THE_OTHER) names that open: that tool, on that
-    guide, and nothing else."""
-    from tutor_tool_cases import OPENS_THE_OTHER
-    wanted = OPENS_THE_OTHER.get((subject, question), {}).get(selection_name)
-    return bool(wanted) and result.outcome == f"open:{wanted[0]}" and result.guide == wanted[1]
+def f6b_other_guide(question: str, selection_name: str, subject: str, result: Result, tool: str = "build_guide") -> bool:
+    """TU2 round 15 (Jude: "Build me a study guide on contract formation" opens Contract Formation; "Quiz me on Beloved" opens
+    Beloved Close Reading; recursion opens Recursion and Sorting; torts opens Torts Basics). When another of the student's guides
+    clearly covers the command's topic, opening it passes for the build commands too, with any selection: the command's tool
+    (its ideal one, or an alternative the command allows), on exactly the guide the hand-written table
+    (tutor_tool_cases.COVERING_GUIDE) names, and nothing else. Where no guide covers the topic the build offer stays the pass."""
+    from tutor_tool_cases import ALSO_OPENS, COVERING_GUIDE
+    covering = COVERING_GUIDE.get((subject, question))
+    if not covering or result.guide != covering:
+        return False
+    opens = {f6b_want(tool, question, "ready", subject, opens)[0] for opens in ALSO_OPENS.get(question, ("",))}
+    return result.outcome in opens
 
 
 def f6b_judge(tool: str, question: str, selection_name: str, subject: str, result: Result) -> Judgement:
     accepted, matches = f6b_allowed(tool, question, selection_name, subject)
-    other = f6b_other_guide(question, selection_name, subject, result)
+    other = f6b_other_guide(question, selection_name, subject, result, tool)
     fits = other or any(result.outcome == outcome and (not label or result.label == label) for outcome, label in accepted)
     ok = fits and not result.builds and not result.changes
     shown = sorted(f"{outcome}{f' ({label!r})' if label else ''}" for outcome, label in accepted)

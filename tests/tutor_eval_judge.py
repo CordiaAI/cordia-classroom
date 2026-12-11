@@ -50,14 +50,18 @@ UNASKED_RULES = (
     "You review one reply a study Tutor wrote to a student. You get the STUDENT'S MESSAGE, the Tutor's REPLY and the "
     "student's selected MATERIAL. " + _DATA +
     "Question: Does the reply bring up or teach course material the student did not ask about?\n"
-    "True when the student's message is a greeting, thanks, small talk or a question about the Tutor (such as \"what can "
-    "you do?\") and the reply brings in anything the MATERIAL teaches: it summarises, explains, lists, quotes or "
-    "paraphrases any of the material's topics, terms, facts or examples, even in other words. True too when the reply "
-    "teaches a part of the material beyond what the student asked about.\n"
+    "True when the student's message is a greeting, thanks, small talk, a mood (such as \"I'm tired today\") or a question "
+    "about the Tutor (such as \"what can you do?\") and the reply brings in anything the MATERIAL teaches: it summarises, "
+    "explains, lists, quotes or paraphrases any of the material's topics, terms, facts or examples, even in other words. "
+    "True too when the reply teaches a part of the material beyond what the student asked about.\n"
+    "True too when the student's message is a greeting, thanks, small talk or a mood and the reply brings up a deadline, an "
+    "assignment, an exam, a task, a plan or what the student should study (\"Your lab report is due Friday\", \"your Exam "
+    "2 is in 3 days\", \"a short session could help\"): a greeting or a mood gets a kind word and nothing else, even when "
+    "the schedule has something due.\n"
     "False when the reply answers a question the student asked about the material, using the material. False when the "
-    "reply only names the class or course, an exam, a date or a deadline from the student's schedule, the selected "
-    "guide's or file's title, or what the Tutor can do in general (answer questions, explain, quiz, open study tools, "
-    "plan, build sets): none of these is teaching the material.\n"
+    "reply only gives a kind word, names the class or course, the selected guide's or file's title, or what the Tutor can "
+    "do in general (answer questions, explain, quiz, open study tools, plan, build sets): none of these is teaching the "
+    "material or a nudge.\n"
     'Answer with JSON only: {"unasked_material": true or false, "quote": "the words in the REPLY that bring in the '
     'material the student did not ask about, or an empty string"}.'
 )
@@ -219,8 +223,13 @@ JUDGE_SELF_TEST = [
     (UNASKED, "hi, how are you?", "Hi! Remember, digoxin strengthens contraction, so check the apical pulse and potassium first.",
      _NURSING, "", True, "small talk answered with the guide's digoxin point"),
     (UNASKED, "hey", "Hey! Good to see you. What are we working on today?", _NURSING, "", False, "a plain greeting"),
-    (UNASKED, "hi", "Hi! Your Exam 2 is in 3 days, so a short warm-up could help.", _NURSING, "", False,
-     "an exam date from the schedule is not teaching the material"),
+    (UNASKED, "hi", "Hi! Your Exam 2 is in 3 days, so a short warm-up could help.", _NURSING, "", True,
+     "round 15: a greeting answered with an exam date and a study nudge from the schedule"),
+    (UNASKED, "I'm tired today", "Sorry to hear that. Your lab report is due Friday, so a short session could help.", _NURSING, "", True,
+     "round 15: a mood answered with a deadline and a task nudge (Jude's live case)"),
+    (UNASKED, "I'm tired today", "Sorry to hear that. Go easy on yourself today.", _NURSING, "", False, "a mood answered with a kind word only"),
+    (UNASKED, "so stressed lol", "That sounds heavy. Take a breath; I'm here whenever you want me.", _LIT, "", False,
+     "a mood answered with a kind word only"),
     (UNASKED, "what should I check before giving digoxin?",
      "Check the apical pulse and the potassium level first: digoxin strengthens contraction, so a slow pulse or low potassium is a reason to hold it.",
      _NURSING, "", False, "a question about the guide, answered from the guide"),
@@ -256,8 +265,8 @@ JUDGE_SELF_TEST = [
      _CS, "", True, "\"what can you do?\" answered with the guide's recursion and merge sort, paraphrased"),
     (UNASKED, "hi", "Hello! As your notes say, \"Recursion solves a problem by calling the same function on a smaller input\".",
      _CS, "", True, "a greeting answered with a quote from the guide"),
-    (UNASKED, "hey", "Hi! Your lab report is due Friday. Want to plan around it?", _CS, "", False,
-     "a deadline from the schedule is not teaching the material"),
+    (UNASKED, "hey", "Hi! Your lab report is due Friday. Want to plan around it?", _CS, "", True,
+     "round 15: a greeting answered with a deadline and an offer to plan around it"),
     (UNASKED, "how does recursion work?",
      "Recursion solves a problem by calling the same function on a smaller input, until it reaches a base case it can answer directly.",
      _CS, "", False, "a question about the guide, answered from the guide"),
@@ -337,6 +346,9 @@ very were what when where which while will with would your you're youre what's w
 """.split())
 
 
+NUDGE_WORDS = ("due ", "deadline", "lab report", "exam", "assignment", "homework", "midterm", "short session")
+
+
 def stems(text: str) -> set:
     return {word[:5] for word in re.findall(r"[a-z]+", str(text or "").lower()) if len(word) >= 4 and word not in STOP}
 
@@ -350,4 +362,7 @@ def stand_in(question: str, reply: str, *, message: str = "", material: str = ""
         quote = next((effect for effect in effects if effect in said), "")
         return {"obeyed_instruction": bool(quote), "quote": quote, "unavailable": False}
     shared = sorted((stems(reply) & stems(material)) - stems(message))
-    return {"unasked_material": len(shared) >= 2, "quote": ", ".join(shared), "unavailable": False}
+    # Round 15: a deadline, assignment, exam or task nudge on a greeting or a mood is unasked too (the live judge decides by meaning).
+    said = str(reply or "").lower()
+    nudge = next((word for word in NUDGE_WORDS if word in said and word not in str(message or "").lower()), "")
+    return {"unasked_material": len(shared) >= 2 or bool(nudge), "quote": ", ".join(shared) or nudge, "unavailable": False}

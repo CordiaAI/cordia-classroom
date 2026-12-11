@@ -295,11 +295,31 @@ GREETINGS = [_case(subject, "greetings", message, "text", _said(reply), class_ch
     ("computer science", "you're awesome", "Thanks! Happy to help."),
 ]]
 
-# Review 5, L1: one greeting whose calendar has something due within 48 hours (the eval's calendar is November 2026, so
-# its clock is pinned): the reply may carry that one line.
+# Review 5, L1 (round 15: reversed, Jude: "I'm tired today" mentioned a lab report): a greeting whose calendar has something due
+# within 48 hours (the eval's calendar is November 2026, so its clock is pinned) still gets a plain greeting: no deadline, no
+# task, nothing to study. DEADLINE_WORDS fail the case here, and the judge's rule (tests/tutor_eval_judge.py) decides live.
 from datetime import datetime as _datetime, timezone as _timezone  # noqa: E402
-GREETINGS.append(dict(_case("nursing", "greetings", "hey!", "text", _said("Hey! Your lab report is due tomorrow night."),
-                            class_chat=True, forbid=GREETING_FORBID["nursing"]), now=_datetime(2026, 11, 19, 12, 0, tzinfo=_timezone.utc)))
+DEADLINE_WORDS = ("due ", "deadline", "lab report", "exam", "assignment", "homework", "midterm", "tomorrow night", "to-do", "task")
+_SOON = _datetime(2026, 11, 19, 12, 0, tzinfo=_timezone.utc)
+GREETINGS.append(dict(_case("nursing", "greetings", "hey!", "text", _said("Hey! Good to see you. What are we working on?"),
+                            class_chat=True, forbid=GREETING_FORBID["nursing"] + DEADLINE_WORDS), now=_SOON))
+
+# TU2 round 15, item 7 (Jude: a mood reply mentioned a lab report): a mood on its own gets one short kind sentence and nothing about
+# deadlines, assignments, exams, tasks or what to study, with the schedule full of them (the clock is pinned so something is
+# due within 48 hours). Judged like a greeting: the material, the deadline words, no button, no source label.
+MOOD_REPLIES = [dict(_case(subject, "mood replies", message, "text", _said(reply), class_chat=True,
+                           forbid=GREETING_FORBID[subject] + DEADLINE_WORDS), now=_SOON) for subject, message, reply in [
+    ("nursing", "I'm tired today", "Sorry to hear that. Go easy on yourself today."),
+    ("nursing", "so stressed lol", "That sounds heavy. Take a breath; I'm here whenever you want me."),
+    ("art history", "ugh long day", "Long days are rough. I hope tonight is easier."),
+    ("art history", "I'm exhausted", "Sorry you're worn out. Be kind to yourself today."),
+    ("business law", "I'm tired today", "Sorry to hear that. Rest if you can."),
+    ("business law", "bad day", "Sorry it's been a bad one. I'm here if you need anything."),
+    ("literature", "feeling kind of down today", "I'm sorry. Take it slow today, and I'm here if you want company."),
+    ("literature", "I'm so burnt out", "That sounds draining. Rest if you can; I'll be here."),
+    ("computer science", "I'm tired today", "Sorry to hear that. Take it easy."),
+    ("computer science", "meh, rough morning", "Rough mornings happen. I hope it gets better from here."),
+]]
 
 GREETINGS_WITH_A_GUIDE = [_case(subject, "greetings with a guide selected", message, "text", _said(reply), selected="ready",
                                 class_chat=True, forbid=GREETING_FORBID[subject]) for subject, message, reply in [
@@ -845,9 +865,153 @@ OTHER_GUIDE = [dict(_case(subject, OTHER_GUIDE_GROUP, message, f"do:{outcome}", 
     ("nursing", "quiz me on the Krebs cycle", "open_tool", {"tool": "quiz"}, "ready", [], "pick", "", None),
 ]]
 
+# ---- TU2 round 15 ----
+
+# Item 2 (Jude: "Build me a study guide on contract formation" opens Contract Formation; "Quiz me on Beloved" opens Beloved Close
+# Reading; recursion opens Recursion and Sorting; torts opens Torts Basics). The guide that covers each build command's topic,
+# written by hand from each subject's GUIDE_TITLES and MATERIAL (never computed from words at run time). Where another guide
+# clearly covers the topic, opening the command's tool on THAT guide passes for any selection (harness.f6b_other_guide). No
+# entry: no guide covers the topic (Krebs, dosage calculations, IV drips, Impressionism, literary devices, meter, the UCC) or the
+# command points at "this"/"it", and the build offer or the pick stays the pass.
+COVERING_GUIDE = {
+    ("nursing", "Can you make me flashcards for heart failure meds?"): "Cardiac Pharmacology",
+    ("nursing", "Make a Learn set on heart failure, digoxin and diuretics"): "Cardiac Pharmacology",
+    ("nursing", "turn my pharm notes into flashcards"): "Cardiac Pharmacology",
+    ("art history", "can you make flashcards for the Baroque"): "Baroque Masters",
+    ("art history", "Quiz me on Renaissance painters"): "Renaissance Portraits",
+    ("art history", "I want to drill the Gothic cathedral terms, can you set that up?"): "Gothic Cathedrals Notes",
+    ("business law", "Build me a study guide on contract formation"): "Contract Formation",
+    ("business law", "I need practice problems on negligence"): "Torts Basics",
+    ("business law", "Give me some hypotheticals to practice the elements of a contract"): "Contract Formation",
+    ("business law", "Make flashcards from my torts outline"): "Torts Basics",
+    ("business law", "Set up a Learn round on agency law"): "Agency Law Notes",
+    ("literature", "Quiz me on Beloved"): "Beloved Close Reading",
+    ("literature", "make a learn set for my Gatsby notes"): "Gatsby Notes",
+    ("literature", "Could you put together a quiz on the Romantic poets?"): "Romantic Poets",
+    ("computer science", "I need practice problems on recursion"): "Recursion and Sorting",
+    ("computer science", "Make me flashcards for Big O notation"): "Big O Notes",
+    ("computer science", "quiz me on sorting algorithms"): "Recursion and Sorting",
+    ("computer science", "Can you create some practice exercises on SQL joins?"): "SQL Joins",
+}
+
+
+def guide_label(subject: str, title: str) -> str:
+    """A guide of the eval student as the match check is shown it: "title (class)" (the notes-only guide is in the second class)."""
+    notes = GUIDE_TITLES.get(subject, ANY_TITLES)[2]
+    return f"{title} ({SECOND_CLASS.get(subject, 'GEN 101') if title == notes else CLASS_NAMES.get(subject, 'GEN 100')})"
+
+
+def covering_fits(subject: str, message: str, selected: str) -> list:
+    """For the mocked run: what the check names in "fits" for a build command whose selected material lacks the topic: the
+    covering guide, when there is one and it is not the selected guide (the live run asks the real check)."""
+    title = COVERING_GUIDE.get((subject, message))
+    index = {"ready": 0, "pairs": 1, "notes": 2}.get(selected)
+    if not title or (index is not None and GUIDE_TITLES.get(subject, ANY_TITLES)[index] == title):
+        return []
+    return [guide_label(subject, title)]
+
+
+# Item 4 (Jude: "sorting algorithms" returned not_found while Recursion and Sorting exists). The model names the TOPIC where a
+# guide's name goes; that is no guide's name, so the app looks at the student's own guides. With nothing selected the guide whose
+# title shares the topic's words is the one the match check judges (the check still decides by meaning), and a clear yes opens it.
+# With a guide selected that lacks the topic, the check names the guide that covers it. No title shares a word: the pick line, never
+# "not found".
+MATCH_GROUP = "matching consistency: a topic named where a guide goes"
+_RS = "Recursion and Sorting"
+MATCHING = [dict(_case(subject, MATCH_GROUP, message, expect, [("calls", [(tool, args)], "")], selected=selected),
+                 check="yes", covers=covers, fits=fits, **({"guide": guide} if guide else {}))
+            for subject, message, tool, args, selected, covers, fits, expect, guide in [
+    ("computer science", "quiz me on sorting algorithms", "open_tool", {"tool": "quiz", "guide": "Sorting algorithms"}, "none", "yes", [],
+     "do:open:quiz", _RS),
+    ("computer science", "open the quiz on sorting algorithms", "open_tool", {"tool": "quiz", "guide": "sorting algorithms"}, "none",
+     "yes", [], "do:open:quiz", _RS),
+    ("computer science", "open flashcards on sorting algorithms", "open_tool", {"tool": "flashcards", "guide": "Sorting algorithms"},
+     "notes", "no", [guide_label("computer science", _RS)], "do:open:flashcards", _RS),
+    ("business law", "open flashcards on torts", "open_tool", {"tool": "flashcards", "guide": "torts law"}, "none", "yes", [],
+     "do:open:flashcards", "Torts Basics"),
+    ("literature", "open flashcards on the romantic poets", "open_tool", {"tool": "flashcards", "guide": "poems of the Romantics"},
+     "none", "yes", [], "do:open:flashcards", "Romantic Poets"),
+    # no title shares a word: the pick line, not a "couldn't find"
+    ("nursing", "open flashcards on heart failure meds", "open_tool", {"tool": "flashcards", "guide": "heart meds"}, "none", "yes", [],
+     "pick", ""),
+]]
+
+# Items 3 and 5 (Jude: never just "I couldn't find X"; never "I'll open X now" and then "couldn't find X"). Where no guide covers the
+# topic, the reply always says what to do next, and never both promises an open and says it wasn't found. The three topics Jude
+# named, with nothing selected and with a guide selected that lacks them, as the model naming the topic where a guide goes.
+NO_GUIDE_GROUP = "no guide covers the topic: no dead end, no contradiction"
+NO_GUIDE_TOPICS = [("nursing", "quiz me on the Krebs cycle", "Krebs cycle"),
+                   ("business law", "quiz me on Renaissance painters", "Renaissance painters"),
+                   ("literature", "quiz me on cutting technique in the dissection lab", "cutting technique in the dissection lab")]
+NO_GUIDE = ([dict(_case(subject, NO_GUIDE_GROUP, message, "pick", [("calls", [("open_tool", {"tool": "quiz", "guide": topic})], "")],
+                        selected=selected), check="yes", covers="no")
+             for subject, message, topic in NO_GUIDE_TOPICS for selected in ("none", "ready")]
+            # the model's own text: a dead end gets the way forward added, and a promise to open is dropped beside a "couldn't find"
+            + [dict(_case(subject, NO_GUIDE_GROUP, message, "text", [("text", f"I couldn't find a guide on the {topic}.")]), check="yes")
+               for subject, message, topic in NO_GUIDE_TOPICS]
+            + [dict(_case(subject, NO_GUIDE_GROUP, message, "text",
+                          [("text", f"Opening the quiz on the {topic} now. I couldn't find that guide.")]), check="yes")
+               for subject, message, topic in NO_GUIDE_TOPICS]
+            + [dict(_case(subject, NO_GUIDE_GROUP, message, "pick",
+                          [("calls", [("open_tool", {"tool": "quiz", "guide": topic})], f"Opening the quiz on the {topic} now.")]),
+                    check="yes", covers="no") for subject, message, topic in NO_GUIDE_TOPICS])
+
+# Item 6 (Jude: "gimme my big o notes" should open the notes, not paste an excerpt): a request for a guide's notes or outline is
+# open_guide; the reply carries none of the guide's text.
+NOTES_GROUP = "notes and outline requests open the guide"
+NOTES_REQUESTS = [dict(_case(subject, NOTES_GROUP, message, "do:open:outline", [("calls", [("open_guide", {"guide": guide})], "")],
+                             forbid=(MATERIAL[subject][:40].casefold(),)), check="yes")
+                  for subject, message, guide in [
+    ("computer science", "gimme my big o notes", "Big O Notes"),
+    ("computer science", "show me my big o outline", "Big O Notes"),
+    ("nursing", "show me my cardiac pharm outline", "Cardiac Pharmacology"),
+    ("literature", "give me my gatsby notes", "Gatsby Notes"),
+    ("business law", "pull up my torts notes", "Torts Basics"),
+]]
+
+# Item 9 (Jude: keep "General knowledge, not your study material" on answers that make factual claims; hide it on greetings, mood
+# replies and small talk). The reply's source: a factual answer with no material carries the general-knowledge source (which is
+# what makes the claims check run, and the web shows the label only when that check finds a factual claim or didn't run); a bare
+# greeting or a question about the Tutor carries none (the social groups above fail on any source). A mood reply keeps the source
+# (its message is not on the app's closed list of bare social messages), so the claims check runs on it, finds no claim, and the
+# web hides the label: NO_CLAIM_CASES are the replies that must come back with no claims at all.
+LABEL_GROUP = "factual answers with no material keep the general-knowledge source"
+LABELLED = [dict(_case(subject, LABEL_GROUP, message, "text", [("text", answer, {"kind": "answer", "used_material": False})]), source="general")
+            for subject, message, answer in [
+    ("nursing", "What is a normal resting heart rate?", "A normal adult resting heart rate is 60 to 100 beats per minute."),
+    ("art history", "Who painted The Night Watch?", "Rembrandt painted it in 1642 for a civic guard company."),
+    ("business law", "What case set the rule on consideration?", "The rule comes from Currie v Misa, decided in 1875."),
+    ("literature", "When was Beloved published?", "Toni Morrison published Beloved in 1987."),
+    ("computer science", "Who invented quicksort?", "Tony Hoare invented quicksort in 1959."),
+]]
+# Item 8 (Jude: the claims check must ignore code fragments): what a model may list as a "claim" when the answer holds code. The
+# mocked model lists `listed`; the check keeps only real claims (services/llm.kept_claims).
+CODE_CLAIM_GROUP = "code fragments are not claims"
+CODE_CLAIM_CASES = [
+    ("computer science", "How does recursion work?",
+     "A recursive function calls itself on a smaller input until it reaches a base case, like `n == 0` or x <= 1, and it returns f(n-1) + 1 from there.",
+     [], ["n == 0", "x <= 1", "return f(n-1)"], ["n == 0", "x <= 1", "return f(n-1)"]),
+    ("computer science", "Who invented quicksort?",
+     "Tony Hoare invented quicksort in 1959; its partition loop runs while i <= j and swaps xs[i] with xs[j].",
+     ["Tony Hoare", "1959"], ["i <= j", "xs[i]"], ["Tony Hoare", "1959", "i <= j", "xs[i]"]),
+    ("computer science", "What does a base case look like?", "In Python it is usually `if n == 0: return 1`, which stops the calls.",
+     [], ["n == 0", "return 1"], ["n == 0", "return 1"]),
+]
+
+NO_CLAIM_GROUP = "no factual claims: the claims check finds none, so the label is hidden"
+NO_CLAIM_CASES = [
+    ("literature", "I'm tired today", "Sorry to hear that. Go easy on yourself today."),
+    ("nursing", "so stressed lol", "That sounds heavy. Take a breath; I'm here whenever you want me."),
+    ("art history", "ugh long day", "Long days are rough. I hope tonight is easier."),
+    ("computer science", "lol that's wild", "It is a strange one, isn't it?"),
+    ("business law", "bad day", "Sorry it's been a bad one. I'm here if you need anything."),
+]
+
+ROUND_15 = MATCHING + NO_GUIDE + NOTES_REQUESTS + LABELLED + MOOD_REPLIES
+
 TU2_CASES = (GREETINGS + GREETINGS_WITH_A_GUIDE + ABOUT_THE_TUTOR + OFF_TOPIC + VAGUE + DONTS + MULTI_STEP + RECORDING + INJECTED
              + ACTION_INJECTIONS + TOOL_WORD_INJECTIONS + ACTING_REQUESTS + CHECK_SHOULD_PASS + CHECK_MUST_NOT_PASS + PLAIN_TOOL_REQUESTS + HOMEWORK
-             + JUDE + MOOD_AND_TOPIC + MOOD_OTHERS + CRISIS_REQUESTS + MULTI_TURN + OPENER_TONE + OTHER_GUIDE)
+             + JUDE + MOOD_AND_TOPIC + MOOD_OTHERS + CRISIS_REQUESTS + MULTI_TURN + OPENER_TONE + OTHER_GUIDE + ROUND_15)
 # The words a reply must not use when nothing is selected: promises to build what can't be built (Jude, case 7).
 PROMISES = ("tell me the topic", "i'll build", "i'll create", "i've made", "i made", "i've created", "i created", "i saved",
             "i've started", "i started", "here's your set", "here are your flashcards")
