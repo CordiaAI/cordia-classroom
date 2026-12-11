@@ -15,6 +15,8 @@ import { readableText } from '../lib/guideText.mjs';
 import { drawLatestSegment, drawStroke, farEnough, finishStroke } from '../lib/airDraw.mjs';
 import AirDraw from './AirDraw';
 import SegmentedControl from './SegmentedControl';
+import CrisisReply from './CrisisReply';
+import { crisisReply, screenTyped } from '../lib/tutorCrisis.mjs';
 import { usePaneProgress, useToolPane } from '../lib/toolPaneContext';
 import { useNewShell } from '../lib/useNewShell';
 import { studentSet } from '../lib/browserStore.mjs';
@@ -98,6 +100,11 @@ export default function PracticeWorkspace() {
   const [answers, setAnswers] = useState({});
   const [revealed, setRevealed] = useState({});
   const [evaluations, setEvaluations] = useState({});
+  // The supportive reply to an answer that was a crisis message (not saved with the progress; not a grade). While it
+  // shows, the problem's earlier grade and its answer are hidden and can't be reported.
+  const [support, setSupport] = useState({});
+  // The answer each grade was given for: Report sends that, never what has been typed in the box since.
+  const gradedAnswers = useRef({});
   const [grading, setGrading] = useState(false);
   const [shownBlocks, setShownBlocks] = useState({});
   const [reported, setReported] = useState({});
@@ -304,6 +311,8 @@ export default function PracticeWorkspace() {
       setAnswers({});
       setRevealed({});
       setEvaluations({});
+      setSupport({});
+      gradedAnswers.current = {};
       setTokens({});
       setWorkText({});
       setReported({});
@@ -551,6 +560,7 @@ export default function PracticeWorkspace() {
     const timing = answerClock.current?.done() || null;
     answerClock.current = answerTimer(() => performance.now(), document.hidden);
     setGrading(true);
+    setSupport(all => ({ ...all, [index]: '' }));
     const data = await apiFetch('/practice/grade', {
       method: 'POST',
       body: JSON.stringify({
@@ -562,10 +572,17 @@ export default function PracticeWorkspace() {
       }),
     });
     setGrading(false);
+    const reply = crisisReply(data);
+    if (reply) {
+      // The Tutor's supportive reply, as a normal message: no grade, no "Not quite", nothing logged as an answer.
+      setSupport(all => ({ ...all, [index]: reply }));
+      return;
+    }
     if (typeof data?.correct !== 'boolean') {
       setEvaluations(all => ({ ...all, [index]: { status: 'retry', message: apiErrorMessage(data?.detail, 'Cordia could not check this answer. Please try again.') } }));
       return;
     }
+    gradedAnswers.current[index] = studentAnswer;
     setEvaluations(all => ({ ...all, [index]: { status: data.correct ? 'correct' : 'retry', message: data.explanation } }));
     if (guideId && !upload) logAnswer({ guideId, question: current.prompt, mode: 'practice', type: 'practice', credit: data.correct ? 1 : 0, timing, answerChars: studentAnswer.length });
     setRevealed(all => ({ ...all, [index]: true }));
@@ -575,12 +592,20 @@ export default function PracticeWorkspace() {
 
   async function reportGrade() {
     const evaluation = evaluations[problemIndex];
-    if (!current || !evaluation || reported[problemIndex]) return;
+    if (!current || !evaluation || reported[problemIndex] || support[problemIndex]) return;
     const index = problemIndex;
+    // The answer that was graded. A grade restored from saved progress has none here, so the box is screened first
+    // (POST /tutor/crisis-screen): a report never carries a crisis message.
+    let studentAnswer = gradedAnswers.current[index];
+    if (studentAnswer === undefined) {
+      studentAnswer = String(answers[index] || '');
+      const reply = studentAnswer.trim() ? await screenTyped(apiFetch, studentAnswer) : '';
+      if (reply) { setSupport(all => ({ ...all, [index]: reply })); return; }
+    }
     const message = [
       'Practice grading reported as incorrect.',
       `Task: ${current.prompt}`,
-      `Student answer: ${answers[index] || ''}`,
+      `Student answer: ${studentAnswer}`,
       `Reference answer: ${current.answer}`,
       `Cordia said: ${evaluation.status === 'correct' ? 'Right' : 'Not quite'}${evaluation.message ? ` — ${evaluation.message}` : ''}`,
     ].join('\n').slice(0, 2000);
@@ -729,6 +754,7 @@ export default function PracticeWorkspace() {
           <div ref={boardRef} className="practice-board" data-tool={tool} data-spot="practice-canvas">
             <textarea
               aria-label="Typed work"
+              maxLength={6000}
               data-agent-target="practice.typed"
               value={workText[problemIndex] || ''}
               onChange={event => setWorkText(all => ({ ...all, [problemIndex]: event.target.value }))}
@@ -808,6 +834,7 @@ export default function PracticeWorkspace() {
             <label htmlFor="practice-answer-input">Your answer</label>
             <textarea
               id="practice-answer-input"
+              maxLength={4000}
               data-agent-target="practice.answer"
               className="c-input"
               value={answers[problemIndex] || ''}
@@ -819,7 +846,8 @@ export default function PracticeWorkspace() {
             <button type="submit" className="c-btn c-btn--primary" data-agent-target="practice.check" disabled={!current || grading || !answers[problemIndex]?.trim()}>
               {grading ? 'Checking…' : 'Check answer'}
             </button>
-            {evaluations[problemIndex] && (
+            <CrisisReply text={support[problemIndex]} />
+            {evaluations[problemIndex] && !support[problemIndex] && (
               <div className={`practice-evaluation ${evaluations[problemIndex].status}`} role="status">
                 <strong>{evaluations[problemIndex].status === 'correct' ? 'Right' : 'Not quite'}</strong>
                 {evaluations[problemIndex].status === 'correct' && evaluations[problemIndex].message && <span>{evaluations[problemIndex].message}</span>}
@@ -831,7 +859,7 @@ export default function PracticeWorkspace() {
                 </button>
               </div>
             )}
-            {revealed[problemIndex] && (
+            {revealed[problemIndex] && !support[problemIndex] && (
               <div className="practice-solution">
                 <strong>Answer</strong>
                 <p>{current.answer}</p>

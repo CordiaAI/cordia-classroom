@@ -9,6 +9,7 @@ import * as settingsModule from '../lib/themeSettings.mjs';
 import * as bootModule from '../lib/themeBoot.mjs';
 import * as browserStore from '../lib/browserStore.mjs';
 import * as apiCacheModule from '../lib/apiCache.mjs';
+import * as tutorCrisisModule from '../lib/tutorCrisis.mjs';
 
 const { DEFAULT_SETTINGS } = settingsModule;
 
@@ -65,7 +66,7 @@ async function browser({ users = {}, store = new Map() } = {}) {
   const react = { useEffect() {}, useState: initial => [initial, () => {}] };
   const supabase = { SUPABASE_URL: 'https://example.invalid', SUPABASE_PUBLISHABLE_KEY: 'publishable' };
   const progress = await load('progress.js', { './browserStore.mjs': browserStore, react, './api': api, './supabase': supabase });
-  const apiModule = await load('api.js', { './browserStore.mjs': browserStore, './phone.mjs': phone, './themeBoot.mjs': bootModule, './apiCache.mjs': apiCacheModule });
+  const apiModule = await load('api.js', { './browserStore.mjs': browserStore, './phone.mjs': phone, './themeBoot.mjs': bootModule, './apiCache.mjs': apiCacheModule, './tutorCrisis.mjs': tutorCrisisModule });
   const theme = await load('theme.js', {
     './browserStore.mjs': browserStore,
     './useCases/index.mjs': { USE_CASES: [], useCasePath: page => `/${page.slug}` },
