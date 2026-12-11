@@ -172,7 +172,9 @@ function ChatScreen({ routeId, goTo, progress }) {
 
   // A new chat for the first message (from the home, or after this chat was deleted elsewhere).
   async function startNew({ session, material, question }) {
-    const result = await startChat({ session, guideId: material?.kind === 'guide' ? material.id : null, classId: classId || null });
+    // "All classes" (no class picked) files the chat under no class, even though the composer holds a guide as its
+    // material (the last one opened): the server would otherwise file it under that guide's class.
+    const result = await startChat({ session, guideId: material?.kind === 'guide' ? material.id : null, classId: classId || null, unfiled: !classId });
     if (!alive.current) return { ok: false };
     if (!result.ok) {
       const stale = STALE.includes(result.reason);

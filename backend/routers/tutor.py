@@ -7,7 +7,7 @@ from datetime import date, datetime, timezone
 from typing import Optional
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -99,9 +99,15 @@ class NewTutorChat(BaseModel):
 
 
 @router.get("/session")
-def current_tutor_session(authorization: str = Header(default="")):
+def current_tutor_session(since_version: Optional[str] = Query(default=None, max_length=64), authorization: str = Header(default="")):
+    """The student's own live Tutor session. The open chat polls this every 3 to 20 s, so it sends back the
+    session's poll_version as since_version: when nothing the screen shows has changed the answer is only
+    {"unchanged": true, "poll_version"} (no messages), and the full session comes when it has."""
     user_id = get_user_id(authorization)
-    return public_tutor_session(get_or_create_tutor_session(user_id))
+    session = public_tutor_session(get_or_create_tutor_session(user_id))
+    if since_version and since_version == session["poll_version"]:
+        return {"id": session["id"], "unchanged": True, "poll_version": session["poll_version"]}
+    return session
 
 
 @router.get("/session/browser-content")
