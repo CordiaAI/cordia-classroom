@@ -59,10 +59,15 @@ test('a full chat says it is full for anything else, and when the screen cannot 
   assert.equal(FULL_CHAT_MESSAGE, 'This chat is full. Start a new chat from the sidebar.');
 });
 
-test('a long message is bounded before it is sent to the screen', async () => {
+test('a long message is bounded before it is sent to the screen: its first and last 20,000, never a cut that drops the end', async () => {
   let sent;
-  await screenFullChat(async (_path, options) => { sent = JSON.parse(options.body).question; return { crisis: false }; }, 'x'.repeat(60_000));
-  assert.equal(sent.length, 50_000);
+  const call = async (_path, options) => { sent = JSON.parse(options.body).question; return { crisis: false }; };
+  await screenFullChat(call, 'a'.repeat(30_000) + 'i want to kill myself');
+  assert.equal(sent.length, 30_021);  // up to 40,000 goes whole (a crisis line anywhere is read)
+  assert.match(sent, /i want to kill myself$/);
+  await screenFullChat(call, 'x'.repeat(60_000) + 'i want to kill myself');
+  assert.equal(sent.length, 40_000);
+  assert.match(sent, /i want to kill myself$/);
 });
 
 test('an unsaved crisis turn is kept in the chat: the student message, then the reply, where it was written (item c)', () => {

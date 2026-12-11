@@ -66,3 +66,4 @@ See the main [README](../README.md) for the rest of the project.
 ## Versions
 
 - **2.1.7** – A page that can't be read no longer blocks a Tutor message: the question is sent with no page, so the server's crisis screen (the 988 reply) always sees it.
+- **2.1.7** also carries (from main, since 2.1.6) the Tutor reply fix in `tutor-chat.js`: a `> ` at the start of a list item or numbered step shows as a note instead of a literal `>`.

@@ -25,8 +25,9 @@ test('the background poll uses the version; sends and recoveries still read the 
   assert.match(hook, /apiFetch\(sessionPollPath\(sessionRef\.current\)\)/);
   // An unchanged answer is never put on screen, and a turn of this tab (sendingRef) still blocks a poll's answer.
   assert.match(hook, /next\?\.id && !sessionUnchanged\(next\) && !sendingRef\.current/);
-  // The reads after a failed send or a failed start are not conditional: the whole session, as before.
-  assert.equal((hook.match(/apiFetch\('\/tutor\/session'\)/g) || []).length, 2);
+  // The reads after a failed send or a failed start are not conditional: the whole session, as before. (C2: a third,
+  // after the supportive reply came back unsaved: the whole session again, so the saved turn shows with it.)
+  assert.equal((hook.match(/apiFetch\('\/tutor\/session'\)/g) || []).length, 3);
   // Status still decides the pace: 3 s while a turn runs, 20 s idle.
   assert.match(hook, /sessionStatusRef\.current === 'idle' \? 20000 : 3000/);
 });

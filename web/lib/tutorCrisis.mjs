@@ -29,9 +29,17 @@ export function crisisReply(data) {
 // Asks the server (POST /tutor/crisis-screen: the screen alone, nothing saved, no model) whether typed text is a crisis.
 // Resolves to the reply text, or '' when it is not one or the screen couldn't be reached (the page then carries on as
 // it did before: a full chat says it is full, a card marks the answer).
+// The server reads up to 2 x 20,000 characters whole (the first 20,000 and the last 20,000 of anything longer, the way
+// /chat's screen reads an oversized message), so a longer text is sent as its first and last 20,000.
+export const SCREEN_HALF = 20_000;
+export const forScreen = text => {
+  const value = String(text);
+  return value.length > 2 * SCREEN_HALF ? value.slice(0, SCREEN_HALF) + value.slice(-SCREEN_HALF) : value;
+};
+
 export async function screenTyped(call, text) {
   try {
-    const data = await call('/tutor/crisis-screen', { method: 'POST', quiet: true, quietLimit: true, timeoutMs: 15000, body: JSON.stringify({ question: String(text).slice(0, 50_000) }) });
+    const data = await call('/tutor/crisis-screen', { method: 'POST', quiet: true, quietLimit: true, timeoutMs: 15000, body: JSON.stringify({ question: forScreen(text) }) });
     return crisisReply(data);
   } catch {
     return '';
