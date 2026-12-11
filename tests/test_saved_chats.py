@@ -536,6 +536,39 @@ class AfterMigrationTests(SavedChatsBase):
         self.assertEqual(len([r for r in self.rows("tutor_chats") if r["live"]]), 1)
         self.assertIsNone(self.row(in_class["id"]))  # the empty chat nobody used is not kept
 
+    # H1 (Jude 2026-12-10): "All classes" in the composer means the chat is filed under no class, even though the
+    # composer holds a guide (the last one opened) as its material: the guide's class is a default only for a chat
+    # started about a guide with no class choice (the guide page), never for one sent with All classes.
+    def test_all_classes_files_the_chat_under_no_class_even_with_a_guide_in_the_composer(self):
+        body = self.call("POST", "/chats", json={"guide_id": GUIDE, "class_id": None, "unfiled": True}).json()
+        self.assertEqual((body["chat"]["guide_id"], body["chat"]["class_id"]), (GUIDE, None))
+        self.assertEqual(self.row(body["chat"]["id"])["class_id"], None)
+        self.assertEqual(body["session"]["active_guide_id"], GUIDE)  # the chat is still about its guide
+
+    def test_a_picked_class_files_the_chat_under_it_whatever_guide_the_composer_holds(self):
+        body = self.call("POST", "/chats", json={"guide_id": GUIDE, "class_id": ANATOMY}).json()
+        self.assertEqual(body["chat"]["class_id"], ANATOMY)  # the guide sits in CALC; the picked class wins
+        self.assertEqual(self.row(body["chat"]["id"])["class_id"], ANATOMY)
+
+    def test_a_guide_chat_with_no_class_choice_still_files_under_the_guides_class(self):
+        body = self.call("POST", "/chats", json={"guide_id": GUIDE}).json()
+        self.assertEqual(body["chat"]["class_id"], CALC)
+
+    def test_a_second_chat_with_all_classes_after_a_class_chat_is_unfiled_and_the_first_stays_filed(self):
+        first = self.call("POST", "/chats", json={"guide_id": GUIDE, "class_id": ANATOMY}).json()["chat"]
+        send("What does the vagus nerve do?")
+        second = self.call("POST", "/chats", json={"guide_id": GUIDE, "unfiled": True}).json()["chat"]
+        self.assertNotEqual(first["id"], second["id"])
+        self.assertIsNone(self.row(second["id"])["class_id"])
+        self.assertEqual(self.row(first["id"])["class_id"], ANATOMY, "an existing filed chat stays filed")
+        self.assertFalse(self.row(first["id"])["live"])
+        listed = {chat["id"]: chat["class_id"] for chat in self.call("GET", "/chats").json()["chats"]}
+        self.assertEqual(listed[first["id"]], ANATOMY)
+        self.assertEqual(self.call("GET", f"/chats?class_id={ANATOMY}").json()["chats"][0]["id"], first["id"])
+
+    def test_a_class_and_all_classes_together_are_refused_not_guessed(self):
+        self.assertEqual(self.call("POST", "/chats", json={"class_id": ANATOMY, "unfiled": True}).status_code, 400)
+
     def test_an_empty_chat_the_student_renamed_is_kept_when_they_start_another(self):
         start_live(self.db, "empty")
         self.call("PATCH", f"/chats/{LIVE}", json={"title": "Exam 3 prep"})
