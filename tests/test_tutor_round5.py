@@ -387,7 +387,10 @@ class SnapshotTests(unittest.TestCase):
             sent["system"] = system
             return harness.scripted([("text", "Hi!")])(system, messages, tools, last)
         harness.run_case("hey", "nursing", step=step, class_chat=True)
-        self.assertIn("48 hours", "\n".join(sent["system"]))
+        # Round 15 (Jude: no deadline or task nudges on a greeting): the snapshot shows none, and the persona says so.
+        self.assertIn(chat.GREETING_SNAPSHOT, "\n".join(sent["system"]))
+        self.assertNotIn("Due within", "\n".join(sent["system"]))
+        self.assertIn("nothing about deadlines, assignments, exams, tasks, plans", tutor_agent.PERSONA)
         self.assertIn("Never offer to build, open, quiz or start anything on a greeting", tutor_agent.PERSONA)
 
 

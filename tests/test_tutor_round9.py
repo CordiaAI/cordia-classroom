@@ -186,7 +186,7 @@ class StepTextTests(unittest.TestCase):
                 self.assertTrue(result.answer.startswith(text + "\n\n"), result.answer)
 
     def test_a_near_repeat_of_the_tools_line_is_shown_once(self):
-        reply = chat.ChatResponse(answer="Opening Calendar.", source=chat.GENERAL_SOURCE)
+        reply = chat.ChatResponse(answer="Opening Calendar.", action="navigate", source=chat.GENERAL_SOURCE)
         for text in ("Opening Calendar.", "opening calendar", "Opening your calendar.", "Calendar"):
             with self.subTest(text=text):
                 self.assertTrue(chat.repeats(text, reply.answer))

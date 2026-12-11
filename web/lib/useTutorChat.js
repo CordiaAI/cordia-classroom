@@ -582,28 +582,31 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
 
   // A general answer (no material selected) has its specific claims checked after it lands (POST
   // /tutor/check-claims: one light model call the server logs and never counts), so the answer never waits.
-  // The line shows under the answer when the check finds any (TutorMessages); a failed or empty check shows
-  // nothing. The server keeps the result on the message, so a reopened chat shows it too.
+  // The "General knowledge" label and the line under the answer show only when the check ran and found factual claims
+  // (TU2 round 15, Jude: hidden on a reply with none: a mood reply, small talk). A check that didn't run or failed keeps
+  // the label (the safe default). While it runs the label is held back (`checking`, never saved), so it doesn't appear
+  // and vanish. The server keeps the result on the message (`unchecked`, an empty list when there were none), so a
+  // reopened chat shows the same.
   function checkClaims(saved) {
     const index = (saved?.messages || []).length - 1;
     const last = saved?.messages?.[index];
     if (!saved?.id || last?.role === 'user' || last?.source?.type !== 'general' || Array.isArray(last.unchecked)) return;
+    const mark = change => setSession(current => {
+      const message = current?.id === saved.id ? current.messages?.[index] : null;
+      if (!message || message.text !== last.text || message.role !== last.role) return current;
+      const messages = [...current.messages];
+      messages[index] = change(message);
+      return { ...current, messages };
+    });
+    const settle = result => mark(({ checking, ...message }) => (
+      result?.checked === true && Array.isArray(result.claims) ? { ...message, unchecked: result.claims } : message));
+    mark(message => ({ ...message, checking: true }));
     apiFetch('/tutor/check-claims', {
       method: 'POST',
       timeoutMs: 30000,
       quiet: true,
       body: JSON.stringify({ session_id: saved.id, conversation_version: saved.conversation_version }),
-    }).then(result => {
-      const claims = Array.isArray(result?.claims) ? result.claims : [];
-      if (!claims.length) return;
-      setSession(current => {
-        const message = current?.id === saved.id ? current.messages?.[index] : null;
-        if (!message || message.text !== last.text || message.role !== last.role) return current;
-        const messages = [...current.messages];
-        messages[index] = { ...message, unchecked: claims };
-        return { ...current, messages };
-      });
-    });
+    }).then(settle, () => settle(null));
   }
 
   // Chats: the live conversation is saved when a new one starts, and saved chats can be reopened.

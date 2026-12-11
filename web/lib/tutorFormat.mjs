@@ -182,13 +182,17 @@ export function parseTutorAnswer(text) {
 // check_unsupported_claims). Shown only when there are any; null otherwise. Same words for every subject.
 export const MAX_SHOWN_CLAIMS = 8;
 
-// Which chip a Tutor reply shows (TU2 final round): 'material' for "Based on <material>" (the server sends that source
-// only when the answer used it), 'general' for the general-knowledge chip only once F6b's claims check has found a
-// claim to flag, and null otherwise (small talk, a question about the Tutor, or a general answer with nothing flagged).
+// Which chip a Tutor reply shows: 'material' for "Based on <material>" (the server sends that source only when the answer
+// used it); 'general' for "General knowledge, not your study material", on a general answer only when the claims check
+// ran and found a factual claim, or when it did not run or failed (the safe default, TU2 round 15); null for small talk, a
+// question about the Tutor, a general answer the check found no claim in, and while the check is running (message.checking).
 export function sourceChip(message) {
   const source = message?.source;
   if (!source) return null;
-  if (source.type === 'general') return uncheckedLine(message.unchecked) ? 'general' : null;
+  if (source.type === 'general') {
+    if (message.checking) return null;
+    return Array.isArray(message.unchecked) ? (uncheckedLine(message.unchecked) ? 'general' : null) : 'general';
+  }
   return 'material';
 }
 export function uncheckedLine(claims) {

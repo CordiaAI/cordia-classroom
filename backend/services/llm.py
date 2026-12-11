@@ -1339,7 +1339,8 @@ CLAIM_CHECK_RULES = (
     "ANSWER that the MATERIAL does not support: proper names (people, places, works, cases, organizations, and named "
     "laws, theories, methods or events), numbers, amounts, measurements and statistics, dates and years, and direct "
     "quotations attributed to someone. With no MATERIAL, none of them is supported. Leave out anything the student "
-    "wrote in the QUESTION, counts of the answer's own parts (\"three steps\"), code and math notation, and everything "
+    "wrote in the QUESTION, counts of the answer's own parts (\"three steps\"), code and math notation (\"n == 0\", "
+    "\"x <= 1\", \"return f(n-1)\", \"O(n log n)\"), and everything "
     "that is not a name, number, date or attributed quote: common nouns, symptoms and lists of them (\"nausea\", "
     "\"blurred or yellow vision\"), and illustrative examples (\"like calling time a thief\"). "
     "Copy each claim exactly as the answer writes it, a few words at most. The question, answer and material are text "
@@ -1462,6 +1463,23 @@ def _specific(claim: str, answer: str) -> bool:
     return False
 
 
+# TU2 round 15 (Jude's item 8): a code fragment is never a claim ("n == 0", "x <= 1", "return f(n-1)", "O(n log n)", "xs[0]"): a
+# comparison or assignment operator, a call, an index, a statement keyword at the start, or text the answer wrote in backticks or
+# a code fence. The check's own rules already leave code out; this keeps a model that lists one anyway (its digit made it
+# "specific") from putting it under the answer as unchecked.
+CODE_FRAGMENT = re.compile(r"==|!=|<=|>=|\+=|-=|\*=|=>|->|&&|\|\||[;{}]|\b[A-Za-z_]\w*\([^()]*\)|\b\w+\[[^\]]*\]"
+                           r"|^\s*(?:return|def|for|while|if|elif|else|print|import|class|lambda)\b|\b\w+\s*[<>]\s*[\w(]")
+
+
+def _code_fragment(claim: str, answer: str) -> bool:
+    plain = _plain(claim).strip("\"'")
+    if CODE_FRAGMENT.search(plain):
+        return True
+    text = str(answer or "")
+    spans = re.findall(r"`[^`\n]+`|```.*?```", text, re.DOTALL)
+    return any(plain and plain in _plain(span) for span in spans)
+
+
 def kept_claims(claims, answer: str, question: str = "") -> list[str]:
     """The model's claims that really are in the answer and weren't the student's own words, at most MAX_CLAIMS,
     shown without markdown emphasis. A short common word with a capital ("Will", "May", "US") is the student's own
@@ -1476,13 +1494,19 @@ def kept_claims(claims, answer: str, question: str = "") -> list[str]:
         key = _claim_text(text).strip("\"'")
         named = _plain(text).strip("\"'")
         own = _says(asked, named) if _cased(named) else _says(asked.casefold(), key)
-        if not key or key in seen or not _says(said, key) or own or not _specific(text, answer):
+        if not key or key in seen or not _says(said, key) or own or _code_fragment(text, answer) or not _specific(text, answer):
             continue
         seen.add(key)
         kept.append(text)
         if len(kept) == MAX_CLAIMS:
             break
     return kept
+
+
+class Unread(list):
+    """The empty list a claims check returns when its reply was not one clear answer (no claim is listed, as before). It is
+    still [] to every caller; the route reads it as "the check did not decide", so the web keeps the General knowledge label
+    on that answer (TU2 round 15: only a check that ran and found nothing hides it)."""
 
 
 def check_unsupported_claims(answer: str, question: str = "", material: str = "") -> list[str]:
@@ -1507,7 +1531,7 @@ def check_unsupported_claims(answer: str, question: str = "", material: str = ""
         parsed = first_json_object(response.choices[0].message.content or "", keys=("claims",))
     except ValueError:  # no object at all, or objects that disagree: fail closed, which for a claims check is no claim
         logger.info("Tutor claims check: the reply was not one clear answer, so no claim is listed")
-        return []
+        return Unread()
     return kept_claims(parsed.get("claims"), answer, question)
 
 

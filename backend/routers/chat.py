@@ -921,6 +921,29 @@ def _text(value, limit: int = 200) -> str:
     return " ".join(str(value or "").split())[:limit]
 
 
+# TU2 round 15: words that name a study tool or make a request, never a topic (candidate_guides ignores them).
+TOPIC_NOISE = frozenset("""quiz quizzes flashcard flashcards card cards learn practice study guide guides notes note outline set sets
+make build open give gimme show start drill need want please could would can you some more about from with this that these those
+what whats how does for the and into onto your mine class course unit chapter lecture problems questions exercises question
+problem terms term""".split())
+
+
+def topic_words(text) -> list:
+    """The topic words of a text: lower-case words of four or more letters that are not a tool's or a request's own word."""
+    return [word for word in dict.fromkeys(re.findall(r"[a-z0-9']+", str(text or "").casefold()))
+            if len(word) >= 4 and word not in TOPIC_NOISE]
+
+
+def same_word(a: str, b: str) -> bool:
+    """Two words that are the same up to an ending ("sorting", "sort"; "algorithm", "algorithms"): one starts with the other."""
+    return a.startswith(b) or b.startswith(a)
+
+
+def guide_headings(text: str) -> list:
+    """A study guide's own section headings (its markdown "#" lines): what the app shows as its outline."""
+    return [line.strip().lstrip("#").strip(" *_-") for line in str(text or "").splitlines() if line.strip().startswith("#")]
+
+
 class Ambiguous(Exception):
     """A name that matches two or more of the student's rows: nothing is picked for them (review M5)."""
 
@@ -1084,8 +1107,10 @@ class TurnTools:
     @staticmethod
     def not_found(name) -> ChatResponse:
         missing = "" if is_uuid(_text(name)) else _text(name, 100)  # an id the model passed is never echoed
-        return ChatResponse(answer=(f"I couldn't find “{missing}” in your guides or classes." if missing
-                                    else "I couldn't find that in your guides or classes. Say its name as it shows in Library."),
+        # TU2 round 15 (Jude: "No dead ends"): never only "I couldn't find X": the reply always says what to do next.
+        way = "Say its name as it shows in Library, or pick the guide in the picker above."
+        return ChatResponse(answer=(f"I couldn't find “{missing}” in your guides or classes. {way}" if missing
+                                    else f"I couldn't find that in your guides or classes. {way}"),
                             action="not_found")
 
     def when(self) -> Optional[date]:
@@ -1123,7 +1148,7 @@ class TurnTools:
             self._verdicts[name] = tutor_agent.match_check(
                 self.question, name, arguments, self._earlier_student(), asked,
                 selected=self.material.title if self.material.source else "",
-                guide={key: target[key] for key in ("title", "outline", "class", "others")} if target else None)
+                guide={key: target[key] for key in ("title", "outline", "class", "others", "likely") if key in target} if target else None)
         return self._verdicts[name]
 
     def guide_match_data(self, guide: Optional[dict]) -> dict:
@@ -1133,7 +1158,38 @@ class TurnTools:
         check; never a word match here."""
         names = {row["id"]: row.get("name") for row in self.classes()}
         others = [self.other_label(row, names) for row in self.other_guides(guide)]
-        return {"class": names.get((guide or {}).get("folder_id")) or "", "others": others}
+        likely = [self.other_label(row, names) for row in self.candidate_guides(self.question, guide)]
+        return {"class": names.get((guide or {}).get("folder_id")) or "", "others": others, "likely": likely}
+
+    def candidate_guides(self, text: str, guide: Optional[dict] = None, headings: bool = False) -> list:
+        """TU2 round 15 (Jude, item 4: the same case must not flip between runs). The student's own guides, other than `guide`,
+        whose title (and with headings=True, when no title does, the headings of their study guide) shares a word with `text`,
+        best first, ties by title: a fixed, repeatable candidate list from the student's own data. It only chooses WHICH guide
+        the match check is shown as a likely fit (or judged, see resolve): the check still decides by meaning whether it
+        covers the topic and whether anything opens, so no word match here ever opens, builds or changes anything."""
+        words = topic_words(text)
+        if not words:
+            return []
+        rows = self.other_guides(guide)
+
+        def scored(texts: dict) -> list:
+            found = []
+            for row in rows:
+                theirs = topic_words(texts.get(row["id"], ""))
+                score = sum(1 for word in words if any(same_word(word, other) for other in theirs))
+                if score:
+                    found.append((-score, str(row.get("title") or "").casefold(), row["id"], row))
+            return [row for *_key, row in sorted(found, key=lambda item: item[:3])]
+        found = scored({row["id"]: row.get("title") or "" for row in rows})
+        if found or not headings or not rows:
+            return found
+        try:
+            full = get_supabase().table("study_guides").select("id,study_guide").eq("user_id", self.user_id) \
+                .in_("id", [row["id"] for row in rows]).execute().data or []
+        except Exception:
+            logger.warning("Tutor guide headings unavailable", exc_info=True)
+            return []
+        return scored({row["id"]: " ".join(guide_headings(row.get("study_guide") or "")) for row in full})
 
     def other_guides(self, guide: Optional[dict]) -> list:
         """The student's own guides but this one, newest first, as many as the check is shown (never another student's:
@@ -1240,7 +1296,17 @@ class TurnTools:
             if given is not None or name != "open_tool":
                 guide = self.find_guide(given)
                 if guide is None and (_text(given) or name != "open_tool"):
-                    return None
+                    if name != "open_tool":
+                        return None
+                    # TU2 round 15 (never a dead end, item 3; "sorting algorithms" must find Recursion and Sorting, item 4): the
+                    # model named a topic where a guide's name goes. Nothing was found by that name, so it is no name: with a
+                    # guide selected the selected guide is judged as for any topic; with none selected, the student's own guide
+                    # whose title or headings share the topic's words is the one the match check is asked about (candidate
+                    # only: the check still decides by meaning whether it covers the topic, and only a clear yes opens it).
+                    # No guide at all gives the pick line.
+                    guide = None if self.material.guide else next(iter(self.candidate_guides(f"{given} {self.question}", None, headings=True)), None)
+                    if guide is None:
+                        resolved.pop("guide", None)
                 if guide:
                     resolved["guide"], rows["guide"] = guide["id"], guide
         if _text(args.get("class_name")):
@@ -1773,7 +1839,8 @@ def reply_source(question: str, info: dict, material: Material, sources: list) -
     it used it (reply_info, default: it didn't); a connected app it read; nothing for small talk or a question about
     the Tutor (the student's message is one: reply_info's kind, held to a short message with no question); otherwise
     GENERAL_SOURCE, so F6b's claims check runs on it. The web shows that chip only when the check finds something."""
-    kind = info.get("kind") if info.get("kind") in REPLY_KINDS else "answer"
+    said = info.get("kind")
+    kind = said if isinstance(said, str) and said in REPLY_KINDS else "answer"  # a kind that is not text (a list) is "answer"
     if kind != "answer" and not social_message(question):
         kind = "answer"
     if info.get("used_material") is True and material.source and material.content.strip():
@@ -1796,6 +1863,10 @@ def _remembered(user_id: str) -> list:
     return [row for row in rows if row.get("source") == "tutor" and row.get("category") in MEMORY_CATEGORIES][:20]
 
 
+GREETING_SNAPSHOT = ("The student only greeted you or said thanks, so nothing from their schedule, deadlines, tasks or plans is "
+                     "shown: reply with one short, kind sentence and mention none of them.")
+
+
 def agent_system(body: ChatRequest, user_id: str, material: Material, skill: Optional[str], today: date) -> tuple[list, bool]:
     """The four cached blocks (who the Tutor is, the scope, the snapshot, memory) and whether this is a class chat."""
     class_name, class_guides = _class_scope(user_id, body.class_id)
@@ -1810,8 +1881,9 @@ def agent_system(body: ChatRequest, user_id: str, material: Material, skill: Opt
         scope.instructions.append(f"{material.title} is selected but has no readable content yet.")
     guidance = learning_guidance(user_id)
     if greeting_message(body.question):
-        # Jude, round 5: a greeting may mention one thing, and only if it is due within 48 hours.
-        snapshot = tutor_snapshot.greeting_snapshot(user_id, _now(), _student_zone(user_id, body.time_zone))
+        # Round 15 (Jude: "no deadline or task nudges in a reply to a mood/greeting"; round 5 let a greeting mention one thing due
+        # within 48 hours): a bare greeting is shown no deadline, exam or task at all.
+        snapshot = GREETING_SNAPSHOT
     else:
         snapshot = tutor_snapshot.snapshot(user_id, today) + (f"\nQuestion style that suits this student: {guidance}" if guidance else "")
     system = [tutor_agent.PERSONA, tutor_agent.scope_block(scope), tutor_agent.snapshot_block(snapshot),
@@ -1836,8 +1908,44 @@ def repeats(text: str, line: str) -> bool:
     return bool(said) and bool(own) and (said == own or said in own or SequenceMatcher(None, said, own).ratio() >= REPEAT_RATIO)
 
 
+# TU2 round 15 (Jude: never "I'll open X now" and then "couldn't find X" in one reply). A check on OUR OWN reply text after the
+# model, never on the student's words and never deciding anything to open: a sentence of the model's that says it is opening
+# something (not a question) is dropped when nothing opened, and is never left beside a "couldn't find".
+OPEN_PROMISE = re.compile(r"\b(?:open(?:ing|s|ed)?|pull(?:ing)? up|bring(?:ing)? up|tak(?:e|ing) you to|jump(?:ing)? (?:to|into)|launch(?:ing)?)\b",
+                          re.IGNORECASE)
+NOT_FOUND_SAID = re.compile(r"\b(?:couldn'?t|could not|can'?t|cannot|can not|didn'?t|did not|unable to|not able to)\s+(?:find|locate|see)\b"
+                            r"|\b(?:no|not)\s+(?:guide|match)\b|\bnot found\b|\bdon'?t see (?:a|any|that)\b", re.IGNORECASE)
+
+
+def without_open_promises(text: str) -> str:
+    """The text without its sentences that say something is being opened (a question about opening stays)."""
+    kept = [part for part in re.split(r"(?<=[.!?])\s+|\n+", str(text or "").strip())
+            if part.strip() and (part.rstrip().endswith("?") or not OPEN_PROMISE.search(part))]
+    return " ".join(kept).strip()
+
+
+def says_not_found(text: str) -> bool:
+    return bool(NOT_FOUND_SAID.search(str(text or "")))
+
+
+PICK_LINE = "Which guide should I use for that? Pick it in the picker above."
+WAY_FORWARD = re.compile(r"\b(?:pick|picker|press the button|button|library|which guide|which one|i can (?:make|build|open)|want me to|"
+                         r"would you like|say its name)\b", re.IGNORECASE)
+
+
+def with_way_forward(text: str) -> str:
+    """A reply that says something was not found always ends with what to do next (Jude, round 15: "No dead ends"): when it
+    names no way forward (a pick, a button, a question), the pick line is added. A check on our own reply text."""
+    text = str(text or "").strip()
+    if text and says_not_found(text) and not WAY_FORWARD.search(text):
+        return f"{text} {PICK_LINE}"
+    return text
+
+
 def with_step_text(reply, text: str):
     text = str(text or "").strip()
+    if isinstance(reply, ChatResponse) and reply.action != "navigate":
+        text = without_open_promises(text)  # nothing opened: no "I'll open it now" ahead of the reply
     if not isinstance(reply, ChatResponse) or not text or repeats(text, reply.answer or ""):
         return reply
     if reply.answer and text.endswith(reply.answer.strip()):  # the model already said the tool's line itself
@@ -1865,10 +1973,16 @@ def _agent_reply(body: ChatRequest, user_id: str, question: str, material: Mater
     if outcome.reply is not None:
         if outcome.final in {"ask_choice", "offer_new_chat"} and not handlers.mismatch:
             record(user_id, "tutor")
-        return with_step_text(outcome.reply, outcome.step_text)
+        shown = with_step_text(outcome.reply, outcome.step_text)
+        if isinstance(shown, ChatResponse) and shown.answer and shown.action in {None, "not_found", "needs_material"}:
+            shown = shown.model_copy(update={"answer": with_way_forward(shown.answer)})
+        return shown
     # The model's text as written (round 7: no opener rule, trimming or replacement here; the persona says "No slang
     # or filler openers"). Only surrounding whitespace goes.
     answer = outcome.text or ""
+    if says_not_found(answer) and OPEN_PROMISE.search(answer):  # "Opening X now. I couldn't find X.": never both
+        answer = without_open_promises(answer) or PICK_LINE
+    answer = with_way_forward(answer) if answer.strip() else answer
     if not answer.strip() or outcome.out_of_steps or outcome.failed:  # out of steps, time or a provider: not counted (L3, N1)
         return ChatResponse(answer=answer.strip() or "I couldn't answer that just now. Try asking again.")
     record(user_id, "tutor")
@@ -1968,8 +2082,33 @@ def chat(body: ChatRequest, request: Request, authorization: str = Header(defaul
     tutor_status.begin(user_id, body.session_id)
     try:
         return _chat(body, user_id, authorization)
+    except HTTPException:
+        raise  # a refusal the student is meant to see (a limit, a stale chat, a bad id): its own status
+    except Exception:
+        return _unexpected_turn(body, request)
     finally:
         tutor_status.end()
+
+
+UNEXPECTED_TURN_REPLY = "I hit a snag answering that just now, so nothing was done. Try sending it again in a moment."
+
+
+def _unexpected_turn(body: ChatRequest, request: Request) -> ChatResponse:
+    """TU2 round 15 (Jude: "A Tutor turn must never 500"). Anything the turn did not expect: logged at ERROR with its
+    traceback and the request id (the same id the response's X-Request-ID header carries, so a report can be traced), and
+    the student gets a normal 200 answer in a normal reply's shape (no session, so the web shows the line and puts their
+    message back in the box). The turn itself was already marked failed by _chat when it had been claimed. Nothing runs
+    here and nothing is offered. The crisis reply is never replaced by this line: _chat screens first and answers a
+    first-person crisis itself, which never raises; and if anything did raise, a message the free layer-1 screen reads
+    as a crisis still gets the supportive reply (the screen is read here, never changed)."""
+    logger.error("Tutor turn failed unexpectedly request_id=%s path=%s", getattr(request.state, "request_id", "unknown"),
+                 request.url.path, exc_info=True)
+    try:
+        if tutor_crisis.screens(body.question, light=False):
+            return ChatResponse(answer=tutor_crisis.CRISIS_TEXT)
+    except Exception:
+        logger.warning("Tutor crisis screen failed inside the unexpected-error reply")
+    return ChatResponse(answer=UNEXPECTED_TURN_REPLY)
 
 
 def _owns_class(user_id: str, class_id: Optional[str]) -> bool:

@@ -21,7 +21,7 @@ from services.saved_chats import start_chat
 from schemas import TutorStatusRequest
 from services import tutor_crisis, tutor_speech, tutor_status
 from services.entitlements import record, require
-from services.llm import check_unsupported_claims
+from services.llm import Unread, check_unsupported_claims
 from services.study_helper import checkin_reply, learn_href
 from services.tutor_sessions import (
     append_tutor_message,
@@ -238,24 +238,27 @@ def tutor_check_claims(body: ClaimsCheckRequest, request: Request, authorization
     has landed, so the answer never waits, and shows the line only when there are claims. One light-tier call
     (Haiku, low effort), logged to usage_events as `tutor_claims_check` by services.llm_calls; not counted toward
     any limit (no require() or record()). The reply is read from the stored session, never from the request. Fails
-    safe: {"claims": []} (no line) when the call fails or the conversation has moved on."""
+    safe: {"claims": [], "checked": False} when the call fails or the conversation has moved on. "checked" says whether the
+    check ran: the web hides the "General knowledge" label only when it ran and found no claim (TU2 round 15)."""
     user_id = get_user_id(authorization)
     require_uuid(body.session_id, "session ID")
     found = general_answer_to_check(user_id, body.session_id, body.conversation_version)
     if not found:
-        return {"claims": []}
+        return {"claims": [], "checked": False}
     if found["checked"] is not None:
-        return {"claims": found["checked"]}
+        return {"claims": found["checked"], "checked": True}
     try:
         claims = check_unsupported_claims(found["answer"], found["question"])
     except Exception:
         logger.info("Tutor claims check unavailable", exc_info=True)
-        return {"claims": []}
+        return {"claims": [], "checked": False}
+    if isinstance(claims, Unread):  # no clear answer: nothing is saved as checked, and the label stays
+        return {"claims": [], "checked": False}
     try:
         save_unchecked(user_id, found["row"], claims)
     except Exception:
         logger.warning("Tutor claims check could not be saved", exc_info=True)
-    return {"claims": claims}
+    return {"claims": list(claims), "checked": True}
 
 
 # Per student: the browser polls about once a second while an answer is pending, and students sharing an address

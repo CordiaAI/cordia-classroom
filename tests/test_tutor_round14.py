@@ -384,8 +384,10 @@ class CaseSixTests(unittest.TestCase):
                 patch("services.llm.get_openai_client"):
             response = TestClient(app).post("/tutor/check-claims", json={"session_id": "11111111-1111-4111-8111-111111111111"},
                                             headers={"Authorization": "Bearer t"})
-        self.assertEqual((response.status_code, response.json()), (200, {"claims": []}))
-        self.assertEqual(saved.call_args.args[2], [], "the reply is kept as checked, with no claim")
+        # Round 15: no clear answer is "the check did not decide": no line, never an error, nothing saved as checked, and the
+        # web keeps the General knowledge label on it.
+        self.assertEqual((response.status_code, response.json()), (200, {"claims": [], "checked": False}))
+        saved.assert_not_called()
 
     def test_the_eval_scores_the_case_as_a_normal_pass_not_an_error(self):
         # Loading scripts/eval_tutor_tools.py runs its module-level setup (argv flags, logging.basicConfig, logger levels set to

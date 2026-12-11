@@ -271,7 +271,7 @@ class ExtraDataTests(unittest.TestCase):
                     content=self.SHAPES[1]))])), patch("services.llm.get_openai_client"):
             response = TestClient(app).post("/tutor/check-claims", json={"session_id": "11111111-1111-4111-8111-111111111111"},
                                             headers={"Authorization": "Bearer t"})
-        self.assertEqual((response.status_code, response.json()), (200, {"claims": []}))
+        self.assertEqual((response.status_code, response.json()), (200, {"claims": [], "checked": True}))
 
     def test_the_match_check_reads_an_object_with_extra_data_instead_of_failing_the_request(self):
         for content in ('{"match": true, "covers": "yes"}\n\nThe student asked plainly.', '```json\n{"match": true}\n```',
@@ -498,7 +498,7 @@ class TopLevelParseTests(unittest.TestCase):
                 patch("routers.tutor.save_unchecked"), patch("services.llm.chat", return_value=reply), patch("services.llm.get_openai_client"):
             response = TestClient(app).post("/tutor/check-claims", json={"session_id": "11111111-1111-4111-8111-111111111111"},
                                             headers={"Authorization": "Bearer t"})
-        self.assertEqual((response.status_code, response.json()), (200, {"claims": []}), "no line, and never an error reply")
+        self.assertEqual((response.status_code, response.json()), (200, {"claims": [], "checked": False}), "no line, and never an error reply")
 
 
 class PromptLowsTests(unittest.TestCase):
