@@ -81,8 +81,9 @@ request that never finished (the `still running` lines then show where it is stu
   read (`/chat*`, `/chats*`, `/tutor/*`, the polls such as `GET /tutor/session`) only when it takes 3 s or more.
   All POSTs were chosen over a short list so no Tutor write can be missed; the polls are left out when they are fast
   so they do not drown the log.
-- `status`: the response status. `504` is the 60 s Tutor cap. `499` is a client that left before the last byte (a
-  closed tab). An exception that reached the logging layer is `500` with `error=<ExceptionClassName>` (never its
+- `status`: the response status. `504` is the 60 s Tutor cap. `499` is a client that left while a streamed reply
+  was being sent, or a cancelled request. A client that leaves while a plain (non-streamed) reply is still being
+  worked on is not seen: that line shows the status the server produced, with the full time. An exception that reached the logging layer is `500` with `error=<ExceptionClassName>` (never its
   message; the traceback is the separate `Unhandled request error` line).
 - `duration_ms`: from the request's arrival to the last byte sent. A streamed reply is timed to its last byte, not to
   its headers.
