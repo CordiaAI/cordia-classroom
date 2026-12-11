@@ -242,7 +242,9 @@ def _title(row: dict, messages, live: bool) -> str:
     stored = row.get("title")
     # The live chat's title is its first message until the model names it (services/chat_titles.py): a stored
     # title that is not the first message's text is that name (or the student's, which `renamed` marks).
-    if stored and (row.get("renamed") or not live or not chat_titles.is_provisional(stored, messages)):
+    # V8d: a provisional title (the first message as an old row stored it, or empty) is shown as the server's cleaned-up
+    # fallback (_chat_title), on the live chat and on a saved one whose messages are at hand.
+    if stored and (row.get("renamed") or not chat_titles.is_provisional(stored, messages)):
         return stored
     return _chat_title(messages or [])
 
