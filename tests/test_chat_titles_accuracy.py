@@ -541,7 +541,9 @@ class TheEval(unittest.TestCase):
             if feature == chat_titles.CHECK_FEATURE:
                 return check(kwargs["messages"][1]["content"])
             content = kwargs["messages"][1]["content"]
-            said = next(v for k, v in examples.items() if chat_titles._data(k, 600) in content)
+            said = next((v for k, v in examples.items() if chat_titles._data(k, 600) in content), None)
+            if said is None:  # part C (V8d): whole conversations; the mock names a krebs or mitosis chat, finds no subject in the rest
+                said = "Krebs cycle" if "krebs" in content.lower() else "Mitosis" if "mitosis" in content.lower() else chat_titles.NO_SUBJECT
             return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps({"title": said})))], usage=None)
         out = io.StringIO()
         with patch("services.llm_calls.chat", title_for), patch("services.llm.get_openai_client", return_value=object()), \
@@ -585,6 +587,7 @@ class TheEval(unittest.TestCase):
         self.assertIn("PART B: the accuracy check alone", out)
         self.assertIn("MUST REJECT missed: 0 of 21", out)
         self.assertIn("PART B PASS", out)
+        self.assertIn("PART C PASS", out)  # V8d: the whole-conversation shapes
         self.assertLess(out.index("PART A PASS"), out.index("PART B:"))
         self.assertIn("(as expected)", out)  # the checker's reason is printed by the eval
         self.assertIn("'Iconic bond formation': accurate=false (as expected [alters_a_chat_word_into_a_different_word]) flags: "

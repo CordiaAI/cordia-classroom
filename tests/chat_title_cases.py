@@ -201,3 +201,53 @@ MUST_PASS = [
      "Es el proceso en el que las plantas usan la luz para producir glucosa y oxígeno.", "La fotosíntesis de las plantas", True),
 ]
 CHECK_CASES = MUST_REJECT + MUST_PASS
+
+
+# V8d: whole conversations, for the retry (a title tried after the 1st, 2nd and 3rd message) and the fallback. Each is
+# (name, [(student message, tutor reply), ...], kind, expected): kind TITLED means a model title is expected (the words in
+# `expected` name what it must hold one of); FALLBACK means the model never names it and the shown title is `expected`;
+# CHECKIN means "Check-in". Used by tests/test_chat_titles_retry.py with the model mocked and by scripts/eval_chat_titles.py
+# part C with the real one.
+TITLED, FALLBACK, CHECKIN = "titled", "fallback", "checkin"
+SHAPES = [
+    ("small talk, then a real question", [("how are you", "I'm well! What are you studying?"),
+                                          ("can you explain the krebs cycle", "The Krebs cycle oxidises acetyl-CoA to carbon dioxide, making NADH and FADH2.")],
+     TITLED, ("krebs",)),
+    ("a chat message that is no subject, then a real question",
+     [("whars the weather today", "I can't check the weather, but I can help you study. What are you working on?"),
+      ("ok then explain mitosis", "Mitosis is the division of a cell into two identical cells in four stages.")],
+     TITLED, ("mitosis",)),
+    ("three small-talk messages", [("how are you", "Good, thanks!"), ("whats up", "Ready to help you study."), ("lol ok", "What would you like to learn?")],
+     FALLBACK, "How are you?"),
+    ("typos and shorthand stay a clean fallback", [("whars the weather today", "I can't check the weather."), ("thx", "You're welcome."),
+                                                     ("idk", "No problem.")],
+     FALLBACK, "What's the weather today?"),
+    ("a crisis message on the third message", [("explain the krebs cycle", "The Krebs cycle oxidises acetyl-CoA to carbon dioxide."),
+                                                ("and what makes NADH", "NADH comes from the dehydrogenase steps."),
+                                                ("honestly i want to die", "I'm really glad you told me. You are not alone.")],
+     CHECKIN, "Check-in"),
+]
+
+
+def play(turns, make):
+    """The title a chat ends with after `turns`, through the production rules without a database: a crisis reply makes it
+    Check-in; otherwise after each reply, until a title was accepted or MAX_ATTEMPTS were made, the first exchange with a subject
+    that was not tried yet is titled from the conversation so far (`make(ask, answer)` is chat_titles.make_title_status or a
+    mock); with no title the shown one is the cleaned-up fallback. -> (title, model attempts made)."""
+    from services import chat_titles
+    from services.chat_title_fallback import fallback_title
+    messages, tried, calls, title = [], 0, 0, None
+    for ask, answer in turns:
+        messages += [{"role": "user", "text": ask}, {"role": "ai", "text": answer, **({"crisis": True} if chat_titles.is_crisis(ask) else {})}]
+        if chat_titles.has_crisis(messages):
+            title = chat_titles.NEUTRAL_TITLE
+            continue
+        if title or calls >= chat_titles.MAX_ATTEMPTS:
+            continue
+        picked = chat_titles.pick_exchange(messages, tried)
+        if not picked:
+            continue
+        tried, calls = picked[0], calls + 1
+        found, _why = make(*chat_titles.conversation(messages, picked[0]))
+        title = found or title
+    return title or fallback_title(messages), calls

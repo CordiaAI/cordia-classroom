@@ -149,7 +149,7 @@ class GreetingRule(unittest.TestCase):
         self.assertEqual(chat_titles.pick_exchange([ask("hey"), reply("Hi!"), ask("Explain osmosis"), reply("Water moves.")]),
                          (2, "Explain osmosis", "Water moves."))
         late = [ask("hi"), reply("Hi!")] + [ask("what can you do?"), reply("Lots.")] * 4 + [ask("Explain osmosis"), reply("Water moves.")]
-        self.assertIsNone(chat_titles.pick_exchange(late), "only the first four questions can name a chat")
+        self.assertIsNone(chat_titles.pick_exchange(late), "only the first three messages can name a chat (V8d)")
 
     def test_a_crisis_message_counts_even_though_it_has_no_subject(self):
         self.assertEqual(chat_titles.pick_exchange([ask("i want to die"), reply("I'm here.")])[0], 1)
@@ -235,7 +235,7 @@ class WithAFakeDatabase(base.SavedChatsBase):
     def setUp(self):
         super().setUp()
         self.client.raise_server_exceptions = False
-        for table in (chat_titles._pending, chat_titles._tried, chat_titles._failed, chat_titles._retried):
+        for table in (chat_titles._pending, chat_titles._tried, chat_titles._failed, chat_titles._retried, chat_titles._calls, chat_titles._crisis_done):
             table.clear()
         self.model = model_says(self.TITLE)
         self.patch_chat(self.model)
@@ -442,7 +442,7 @@ class GreetingChats(WithAFakeDatabase):
         self.session()["messages"] = [ask("hey"), reply("Hi! What are you studying?")]
         self.reply_saved()
         self.assertEqual(self.model.calls, [])
-        self.assertEqual(self.listed_titles()[base.LIVE], "hey")
+        self.assertEqual(self.listed_titles()[base.LIVE], "Hey", "V8d: the cleaned-up fallback, never the raw text")
         base.send("what can you do?")
         self.assertEqual(self.model.calls, [])
 
@@ -850,33 +850,41 @@ class BoundedStateAndOneCall(WithAFakeDatabase):
         self.assertNotIn(base.LIVE, chat_titles._failed)
         self.assertNotIn(base.LIVE, chat_titles._retried)
 
-    def test_l3_four_questions_with_a_rejected_title_make_one_call(self):
+    def test_l3_four_questions_with_a_rejected_title_make_three_calls_at_most(self):  # V8d: tried after messages 1, 2 and 3
         for said in ("Invented topic words", "I'm sorry, I can't title that", "Mitosis"):
             self.setUp()
             self.live()
             self.patch_chat(model_says(said))
             for question in ("Walk me through implicit differentiation", "and the chain rule?", "give me an example", "one more example"):
                 base.send(question, answer="Differentiate both sides, then solve for dy/dx.")
-            self.assertEqual(len(self.model.calls), 1, said)
+            self.assertEqual(len(self.model.calls), chat_titles.MAX_ATTEMPTS, said)
             self.assertEqual(self.row(base.LIVE)["title"], "")
             self.tearDown()
 
-    def test_l3_a_failed_call_is_not_followed_by_a_call_on_the_next_reply(self):
+    def test_l3_a_failed_call_counts_as_an_attempt_and_the_next_reply_tries_again(self):  # V8d
         self.live()
-        self.patch_chat(model_says(RuntimeError("down"), self.TITLE))
-        base.send("and the chain rule?", answer="It composes derivatives.")
-        base.send("an example please", answer="d/dx sin(x^2) = 2x cos(x^2).")
-        self.assertEqual(len(self.model.calls), 1)
+        self.patch_chat(model_says(RuntimeError("down"), RuntimeError("down"), RuntimeError("down"), self.TITLE))
+        for question in ("and the chain rule?", "an example please", "and the product rule", "and the quotient rule"):
+            base.send(question, answer="d/dx sin(x^2) = 2x cos(x^2).")
+        self.assertEqual(len(self.model.calls), 3, "three failed attempts, then no more")
+        self.assertEqual(self.row(base.LIVE)["title"], "")
 
-    def test_l3_none_answers_still_let_the_next_exchange_try_within_four_questions(self):
+    def test_l3_none_answers_still_let_the_next_exchange_try_within_three_messages(self):  # V8d: 1st, 2nd or 3rd
         self.live()
         self.patch_chat(lambda client, feature, **kw: SimpleNamespace(
             choices=[SimpleNamespace(message=SimpleNamespace(content=answered(kw, "Stages of mitosis" if "mitosis" in kw["messages"][1]["content"] else "NONE")))],
             usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1)))
         self.session()["messages"] = []
-        for question, answer in (("hello", "Hi!"), ("what can you do?", "Lots."), ("thanks", "Welcome."), ("explain mitosis", "Mitosis has four stages.")):
+        for question, answer in (("hello", "Hi!"), ("what can you do?", "Lots."), ("explain mitosis", "Mitosis has four stages.")):
             base.send(question, answer=answer)
         self.assertEqual(self.row(base.LIVE)["title"], "Stages of mitosis")
+        self.setUp()
+        self.live()
+        self.patch_chat(model_says("Stages of mitosis"))
+        self.session()["messages"] = []
+        for question, answer in (("hello", "Hi!"), ("what can you do?", "Lots."), ("thanks", "Welcome."), ("explain mitosis", "Mitosis has four stages.")):
+            base.send(question, answer=answer)
+        self.assertEqual(self.row(base.LIVE)["title"], "", "a real question on the 4th message is past the three title messages")
 
     def test_l4_a_model_title_equal_to_the_first_message_is_final(self):
         self.live()
