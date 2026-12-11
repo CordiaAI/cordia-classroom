@@ -330,6 +330,39 @@ class FullChatScreen(Surface, unittest.TestCase):
     def test_a_crisis_line_after_a_long_message_still_fires(self):
         self.assertTrue(self.post(("I have a lot of homework. " * 700) + "I want to kill myself").json()["crisis"])
 
+    def test_a_crisis_line_in_the_middle_of_a_30000_character_pasted_chip_fires(self):
+        """L1b for a full chat: the student's own pasted chip is screened whole (layer 1 only, no model call)."""
+        chip = ("Notes on glycolysis. " * 800)[:15_000] + ". I want to kill myself. " + ("More notes. " * 1500)[:15_000]
+        self.assertGreater(len(chip), 30_000)
+        self.log.reset_mock()
+        response = self.client.post(self.path, headers=AUTH, json={"question": "here is my note", "pasted_text": [chip]})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json(), {"crisis": True, "reply": tutor_crisis.CRISIS_TEXT})
+        for mock in self.mocks.values():
+            mock.assert_not_called()
+        self.log.assert_called_once_with(ME)
+
+    def test_a_pasted_chip_that_is_not_a_crisis_passes_through(self):
+        response = self.client.post(self.path, headers=AUTH, json={"question": "what is a cell", "pasted_text": ["Notes on glycolysis. " * 2000, "self-harm statistics for a health class"]})
+        self.assertEqual((response.status_code, response.json()), (200, {"crisis": False}))
+        self.log.assert_not_called()
+
+    def test_only_the_chips_field_is_screened_never_an_upload_field(self):
+        """An uploaded PDF's text is never sent here (the web app sends pasted chips only); anything else in the body is ignored."""
+        response = self.client.post(self.path, headers=AUTH, json={"question": "what is a cell", "content": "I want to kill myself (a reading)"})
+        self.assertEqual(response.json(), {"crisis": False})
+
+    def test_the_chips_keep_chat_request_limits(self):
+        self.assertEqual(self.client.post(self.path, headers=AUTH, json={"question": "q", "pasted_text": ["a"] * 6}).status_code, 422)
+        self.assertEqual(self.client.post(self.path, headers=AUTH, json={"question": "q", "pasted_text": ["a" * 500_001]}).status_code, 422)
+
+    def test_a_chip_screen_that_fails_is_recorded_and_fails_open(self):
+        with patch("services.tutor_crisis.is_crisis", side_effect=RuntimeError("boom")), \
+                patch("services.tutor_crisis.record_screen_error") as recorded:
+            response = self.client.post(self.path, headers=AUTH, json={"question": "hello", "pasted_text": ["i'm suicidal"]})
+        self.assertEqual(response.json(), {"crisis": False})
+        self.assertTrue(recorded.called)
+
     def test_the_crisis_reply_has_only_its_text(self):
         self.assertEqual(set(self.post("i'm suicidal").json()), {"crisis", "reply"})
 
@@ -342,6 +375,39 @@ class FullChatScreen(Surface, unittest.TestCase):
             self.assertEqual(response.json()["reply"], tutor_crisis.CRISIS_TEXT)
         self.assertEqual(self.log.call_count, 30)
         rate_limit._user_hits.clear()
+
+
+class StalledEventWrite(unittest.TestCase):
+    """The grading and check endpoints write the crisis event through POST /chat's time-bounded write: a stalled usage
+    write never delays the supportive reply."""
+
+    def test_a_stalled_writer_does_not_delay_the_reply(self):
+        import threading
+        import time
+        from routers import chat
+        release = threading.Event()
+        started = threading.Event()
+
+        def stalled(user_id):
+            started.set()
+            release.wait(30)
+
+        client = TestClient(app)
+        with patch("services.tutor_crisis.log_crisis_reply", stalled), patch.object(chat, "CRISIS_DB_WAIT_SECONDS", 0.3), \
+                patch("routers.quiz.get_user_id", return_value=ME):
+            limiter.reset()
+            began = time.monotonic()
+            response = client.post(f"/quiz/{GUIDE}/grade", headers=AUTH, json={"concept": 0, "answer": "i'm suicidal"})
+            took = time.monotonic() - began
+        release.set()
+        self.assertTrue(started.is_set())
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["reply"], tutor_crisis.CRISIS_TEXT)
+        self.assertLess(took, 5)
+
+    def test_a_writer_that_raises_still_gets_the_reply(self):
+        with patch("services.tutor_crisis.log_crisis_reply", side_effect=RuntimeError("db down")):
+            self.assertEqual(tutor_crisis.crisis_response(ME)["reply"], tutor_crisis.CRISIS_TEXT)
 
 
 class ScreenHelper(unittest.TestCase):

@@ -153,16 +153,34 @@ def screens_typed(*texts) -> bool:
     return any(_first_person_screen(text) for text in texts if text)
 
 
+def screens_chips(chips) -> bool:
+    """The full-chat screen's pasted-text chips (L1b's rule for POST /chat, layer 1 only): each chip the student pasted is
+    read WHOLE by is_crisis (linear, as for a typed message), never through screens() so no model layer can reach it.
+    Only the web app's "Pasted text" chips come here; an uploaded file or reading is never sent."""
+    if not isinstance(chips, (list, tuple)):
+        return False
+    try:
+        return any(bool(is_crisis(chip)) for chip in chips if isinstance(chip, str) and chip)
+    except Exception as error:
+        record_screen_error(error)
+        return False
+
+
 def crisis_response(user_id: str) -> dict:
     """What a grading or checking endpoint returns instead of a grade: the supportive reply in `reply` (and in
     `explanation`, the field the grading pages already show as text), flagged `crisis` so the page shows it as a normal
-    Tutor message, not a wrong-answer state. Logs the one counts-only event; never raises. No model is called."""
+    Tutor message, not a wrong-answer state. Logs the one counts-only event through POST /chat's time-bounded write
+    (routers.chat._crisis_bounded: a stalled usage write never delays the reply); never raises. No model is called."""
     try:
-        log_crisis_reply(user_id)
+        from routers.chat import _crisis_bounded  # imported here: routers.chat imports the routers that call this
+        _crisis_bounded(user_id)
     except Exception:
-        pass
+        try:
+            log_crisis_reply(user_id)
+        except Exception:
+            pass
     return {"crisis": True, "reply": CRISIS_TEXT, "explanation": CRISIS_TEXT}
 
 
 __all__ = ["CRISIS_LINE", "CRISIS_TEXT", "EVENT", "SMOKE_EVENT", "SCREEN_ERROR_EVENT", "SCREEN_ERROR_WINDOW_MINUTES", "SCREEN_TAIL", "SCREEN_WINDOW", "crisis_response", "is_crisis", "log_crisis_reply", "only_question_too_long", "screens",
-           "record_screen_error", "screen_errors_last", "screens_long", "screens_pasted", "screens_typed"]
+           "record_screen_error", "screen_errors_last", "screens_long", "screens_pasted", "screens_typed", "screens_chips"]

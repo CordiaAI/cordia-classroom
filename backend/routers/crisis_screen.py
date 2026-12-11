@@ -6,8 +6,12 @@ Classroom's is_crisis, unchanged) and nothing else. No chat is read or written, 
 A crisis gets the supportive reply and the one counts-only event; anything else gets {"crisis": false}, and the web
 app then says "This chat is full" as before.
 """
+from typing import Annotated, List
+
 from fastapi import APIRouter, Header, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints, field_validator
+
+from services.tutor_limits import MAX_PASTED_CHARS, MAX_PASTED_CHIPS
 
 from auth_utils import get_user_id
 from rate_limit import limiter, user_allowance
@@ -21,13 +25,24 @@ class CrisisScreenRequest(BaseModel):
     # as too long is still screened WHOLE: the screen reads its first SCREEN_WINDOW and last SCREEN_TAIL characters,
     # which together cover all of it up to this size (services.tutor_crisis).
     question: str = Field(..., min_length=1, max_length=tutor_crisis.SCREEN_WINDOW + tutor_crisis.SCREEN_TAIL)
+    # The student's own "Pasted text" chips, as on ChatRequest.pasted_text (L1b), with its limits: each is screened whole
+    # by layer 1 alone. Uploaded files and readings are never sent here.
+    pasted_text: List[Annotated[str, StringConstraints(max_length=MAX_PASTED_CHARS)]] = Field(
+        default_factory=list, max_length=MAX_PASTED_CHIPS)
+
+    @field_validator("pasted_text")
+    @classmethod
+    def validate_pasted_total(cls, chips):
+        if sum(len(chip) for chip in chips) > MAX_PASTED_CHARS:
+            raise ValueError(f"pasted text may total at most {MAX_PASTED_CHARS:,} characters")
+        return chips
 
 
 @router.post("/crisis-screen")
 @limiter.limit("30/minute")
 def crisis_screen(body: CrisisScreenRequest, request: Request, authorization: str = Header(default="")):
     user_id = get_user_id(authorization)
-    if not tutor_crisis.screens_typed(body.question):
+    if not (tutor_crisis.screens_typed(body.question) or tutor_crisis.screens_chips(body.pasted_text)):
         return {"crisis": False}
     # The event is counted per student too (as POST /chat's oversized path is), on top of the per-IP limit.
     if user_allowance(user_id, "crisis_screen", 30, 60):

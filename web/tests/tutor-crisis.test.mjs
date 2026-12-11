@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { pastedTextField } from '../lib/tutorLimits.mjs';
 import { CRISIS_TEXT, FULL_CHAT_MESSAGE, TURNS_PREFIX, addTurn, clearTurns, continuesInNewChat, crisisReply, isUnsavedCrisisReply, loadTurns, screenFullChat, screenTyped, withTurns } from '../lib/tutorCrisis.mjs';
 
 // Hotfix C2 (Jude 2026-12-09), items b and c on the web: a full chat still screens the message; the supportive reply the
@@ -147,7 +148,7 @@ test('the Tutor hook sends a full chat to the screen, keeps the unsaved reply, a
   const hook = readFileSync(new URL('../lib/useTutorChat.js', import.meta.url), 'utf8');
   // b: a full chat no longer stops before the server.
   assert.doesNotMatch(hook, /!question \|\| !canSubmit \|\| busy \|\| remaining <= 0/);
-  assert.match(hook, /screenFullChat\(apiFetch, question\)/);
+  assert.match(hook, /screenFullChat\(apiFetch, question, material\?\.kind === 'attachment' \? pastedTextField\(attachments\) : \{\}\)/);
   // c: the unsaved reply is not an error: no localError with the reply, no question put back in the box.
   const branch = hook.slice(hook.indexOf('if (isUnsavedCrisisReply(data))'), hook.indexOf("if (data?.action === 'created_guide'"));
   assert.match(branch, /keepCrisisTurn\(/);
@@ -260,4 +261,21 @@ test('the reply on a card is a Tutor message: the glass mark, 17/1.55 at 500, on
   assert.match(block, /margin: var\(--space-3\) 0;/, '12px above and below');
   assert.doesNotMatch(block, /#[0-9a-f]{3,8}\b|rgba?\(/i);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{ \.crisis-reply \{ animation: none; \} \}/);
+});
+
+test('a full chat sends only the student\'s pasted chips to the screen, never an uploaded file', async () => {
+  const files = [
+    { id: 'a', name: 'Pasted text', pasted: true, content: 'x'.repeat(30_000) + ' i want to kill myself ' + 'x'.repeat(100) },
+    { id: 'b', name: 'Reading.pdf', content: 'a course reading that quotes: I want to die' },
+  ];
+  let body;
+  const call = async (_path, options) => { body = JSON.parse(options.body); return { crisis: true, reply: CRISIS_TEXT }; };
+  assert.equal(await screenFullChat(call, 'here is my note', pastedTextField(files)), CRISIS_TEXT);
+  assert.deepEqual(Object.keys(body).sort(), ['pasted_text', 'question']);
+  assert.equal(body.pasted_text.length, 1);
+  assert.ok(body.pasted_text[0].includes('i want to kill myself'));
+  assert.ok(!JSON.stringify(body).includes('course reading'));
+  // No chips: the field is not sent at all (the body is what it was before).
+  await screenFullChat(call, 'what is a cell', pastedTextField([files[1]]));
+  assert.deepEqual(Object.keys(body), ['question']);
 });

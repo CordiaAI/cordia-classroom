@@ -37,9 +37,11 @@ export const forScreen = text => {
   return value.length > 2 * SCREEN_HALF ? value.slice(0, SCREEN_HALF) + value.slice(-SCREEN_HALF) : value;
 };
 
-export async function screenTyped(call, text) {
+// `pasted`: the student's own "Pasted text" chips (the same pastedTextField source /chat uses), screened whole there.
+export async function screenTyped(call, text, pasted = {}) {
   try {
-    const data = await call('/tutor/crisis-screen', { method: 'POST', quiet: true, quietLimit: true, timeoutMs: 15000, body: JSON.stringify({ question: forScreen(text) }) });
+    const chips = Array.isArray(pasted?.pasted_text) ? { pasted_text: pasted.pasted_text } : {};
+    const data = await call('/tutor/crisis-screen', { method: 'POST', quiet: true, quietLimit: true, timeoutMs: 15000, body: JSON.stringify({ question: forScreen(text), ...chips }) });
     return crisisReply(data);
   } catch {
     return '';
@@ -47,8 +49,8 @@ export async function screenTyped(call, text) {
 }
 
 // A message from a full chat (30 questions).
-export function screenFullChat(call, question) {
-  return screenTyped(call, question);
+export function screenFullChat(call, question, pasted = {}) {
+  return screenTyped(call, question, pasted);
 }
 
 // A full chat that has just given the crisis reply (a kept turn written after its last saved message): the next message

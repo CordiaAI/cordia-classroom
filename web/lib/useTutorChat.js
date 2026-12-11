@@ -498,7 +498,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       if (sendingRef.current) return { ok: false, status: 0, message: '' };
       sendingRef.current = true;
       let reply = '';
-      try { reply = await screenFullChat(apiFetch, question); } finally { sendingRef.current = false; }
+      try { reply = await screenFullChat(apiFetch, question, material?.kind === 'attachment' ? pastedTextField(attachments) : {}); } finally { sendingRef.current = false; }
       if (!reply) { setLocalError(''); return { ok: false, status: 0, message: FULL_CHAT_MESSAGE }; }
       stopDictation();
       if (!voice) setInput('');
