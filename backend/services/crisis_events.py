@@ -16,10 +16,12 @@ logger = logging.getLogger(__name__)
 CRISIS_DB_WAIT_SECONDS = 2.0
 
 
-def bounded(log, user_id: str, save=None, wait: float = CRISIS_DB_WAIT_SECONDS):
+def bounded(log, user_id: str, save=None, wait: float | None = None):
     """Log the crisis event (always, exactly once) with `log(user_id)` and run `save` (claim and save the turn), each in
     its own thread and waited on for at most `wait` seconds in all. A stalled database never delays the reply or turns it
     into an error: the caller sends the supportive text whatever came back (None when `save` did not finish)."""
+    if wait is None:
+        wait = CRISIS_DB_WAIT_SECONDS  # read at call time, so one constant governs every crisis surface
     out = {}
 
     def write_event():

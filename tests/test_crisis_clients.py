@@ -394,6 +394,7 @@ class StalledEventWrite(unittest.TestCase):
 
         client = TestClient(app)
         with patch("services.tutor_crisis.log_crisis_reply", stalled), patch.object(chat, "CRISIS_DB_WAIT_SECONDS", 0.3), \
+                patch("services.crisis_events.CRISIS_DB_WAIT_SECONDS", 0.3), \
                 patch("routers.quiz.get_user_id", return_value=ME):
             limiter.reset()
             began = time.monotonic()
@@ -403,7 +404,7 @@ class StalledEventWrite(unittest.TestCase):
         self.assertTrue(started.is_set())
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["reply"], tutor_crisis.CRISIS_TEXT)
-        self.assertLess(took, 5)
+        self.assertLess(took, 2)  # the 0.3 s wait governs the grading path, not the 2 s default
 
     def test_a_writer_that_raises_still_gets_the_reply(self):
         with patch("services.tutor_crisis.log_crisis_reply", side_effect=RuntimeError("db down")):
