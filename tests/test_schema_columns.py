@@ -526,7 +526,7 @@ class SchemaColumnTests(unittest.TestCase):
         """Names the scanner cannot read statically are listed in the failure of this test only when they grow, so a new
         `.table(variable)` is a decision someone makes on purpose."""
         _, unresolved = scan_backend()
-        self.assertLess(len(unresolved), 200, "more than 200 unresolved names: the scanner is not reading the code any more")
+        self.assertLess(len(unresolved), 110, "more than 110 unresolved names (101 on 2026-12-11): new query sites the scanner cannot read, so their columns go unchecked; make them literal or teach the scanner")
 
 
 if __name__ == "__main__":
