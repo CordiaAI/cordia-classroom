@@ -1,5 +1,6 @@
 """One wrapper for every chat completion: picks model/max_tokens from services.models and logs usage."""
 
+import functools
 import json
 import logging
 import threading
@@ -7,7 +8,7 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Optional
 
-from services import models
+from services import models, request_watch
 
 logger = logging.getLogger(__name__)
 
@@ -57,8 +58,8 @@ def _reasoning_options(model: str) -> dict:
     return {}
 
 
-def chat(client, feature: str, *, model: Optional[str] = None, max_tokens: Optional[int] = None,
-         tools: Optional[list] = None, **kwargs):
+def _chat(client, feature: str, *, model: Optional[str] = None, max_tokens: Optional[int] = None,
+          tools: Optional[list] = None, **kwargs):
     """client.chat.completions.create with the feature's configured model and max_tokens.
     With Anthropic the same call goes to Claude and comes back in the same shape.
     tools: OpenAI-style function tools the model may call instead of answering (the Tutor's build_guide and
@@ -88,6 +89,13 @@ def chat(client, feature: str, *, model: Optional[str] = None, max_tokens: Optio
     called = tool_calls(response) if tools else []
     log_usage(response, f"tutor_tool_{called[0].function.name}" if called else feature, model)
     return response
+
+
+@functools.wraps(_chat)
+def chat(client, feature: str, **kwargs):
+    """_chat, timed: the wall time of the call is added to the request it runs for (request_watch's end line, O2)."""
+    with request_watch.model_call(feature):
+        return _chat(client, feature, **kwargs)
 
 
 def _tool_error(error: Exception) -> bool:

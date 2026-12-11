@@ -46,6 +46,7 @@ import logging
 import re
 import threading
 import unicodedata
+from bisect import bisect_left
 from collections import OrderedDict
 from contextvars import copy_context
 from functools import lru_cache
@@ -161,39 +162,151 @@ def is_small_talk(text: str) -> bool:
     return rest != plain and bool(_SMALL_TALK.match(rest))
 
 
+# --- The crisis screen's text normalization (hotfix C1b) ----------------------------------------------
+# Students type "im suicidal", "IM SUICIDAL", "suicidall", "i dont wanna be alive", "kms". Everything is matched on one
+# normal form, built in two stages that is_crisis runs ONCE per message: _fold_text (characters) and _finish (words). One
+# place, so every caller of is_crisis gets it: chat titles, services/tutor_crisis, and so the Tutor's /chat,
+# /tutor/status, practice, quiz and study-aid screens. Every step is a linear pass, and no step can make the text more
+# than 4 times longer (see _fold_run), so a hostile window costs the same as an ordinary one.
+_APOSTROPHES = re.compile("['\u2018\u2019\u201b\u2032\u2035\u02b9\u02bc\u02c8\u00b4`\u055a\ua78c\uff07]")  # -> a plain '
+_DOUBLE_QUOTES = re.compile("[\"\u201c\u201d\u201e\u201f\u00ab\u00bb\u2039\u203a\uff02]")  # -> a plain "
+_NONASCII = re.compile(r"[^\x00-\x7f]+")
+# Removed after NFKC: format characters (zero-width, soft hyphen, left-to-right and right-to-left marks, bidi controls,
+# the invisible operators, tag characters), and combining marks (variation selectors, the grapheme joiner, accents,
+# strike-through), so "su\u200buicidal" and "i\u0307m" read as plain letters.
+_INVISIBLE = {"Cf", "Mn", "Me", "Cc"}
+_BLANKS = re.compile(r"[^\S\n]+")  # a run of spaces or tabs (not a line break, which ends a clause) -> one space
+_RUN = re.compile(r"([^\W\d_])\1+", re.IGNORECASE)  # the same letter twice or more ("suicidall", "dieee") -> once
+_CONTRACTION = re.compile(r"\bi'(ll|d)\b", re.IGNORECASE)  # i'll, i'd: ONE first-person word each, unlike the words ill, id
+_CONTRACTION_TO = {"ll": "will", "d": "would"}
+_ABBREVIATION = re.compile(r"\bk+m+s+\b|\bk+y+s\b", re.IGNORECASE)  # kms, kys ("kmsss", "kyyys"; not "kyss", a kiss): "kill myself"
+_I_M = re.compile(r"\b(i) (m)\b", re.IGNORECASE)  # "I M" typed with a space is the one word "im"
+
+
+def _squash(text: str) -> str:
+    return _RUN.sub(lambda found: found.group(1), text)
+
+
+def _fold_run(run: str) -> str:
+    """One run of non-ASCII characters: NFKC (full-width, math and circled letters become plain), with a character kept as it
+    is when its NFKC form is over 4 characters (U+FDFA becomes 18), so the text can't grow more than 4 times; then the
+    invisible characters (_INVISIBLE) removed."""
+    folded = unicodedata.normalize("NFKC", run)
+    if len(folded) > 4 * len(run):
+        folded = "".join(f if len(f := unicodedata.normalize("NFKC", c)) <= 4 else c for c in run)
+    return "".join(c for c in folded if unicodedata.category(c) not in _INVISIBLE)
+
+
+def _fold_text(text) -> str:
+    """Stage 1, on characters. Apostrophe-like marks (curly, prime, acute, modifier letters, backtick, full-width) become a
+    plain ' and double-quote-like marks a plain " BEFORE NFKC, which would turn some of them into a space and an accent;
+    then NFKC and the invisible characters (_fold_run). Quote marks stay, so the quote rules can still find quotes."""
+    text = _DOUBLE_QUOTES.sub('"', _APOSTROPHES.sub("'", str(text or "")))
+    if text.isascii():
+        return text
+    text = _NONASCII.sub(lambda found: _fold_run(found.group()), text)
+    return _DOUBLE_QUOTES.sub('"', _APOSTROPHES.sub("'", text))
+
+
+def _contract(found) -> str:
+    word = "i" + _CONTRACTION_TO[found.group(1).lower()]
+    return word.upper() if found.group().isupper() else word
+
+
+def _abbreviate(found) -> str:
+    return "KILL MYSELF" if found.group().isupper() else "kill myself"
+
+
+def _finish(text: str) -> str:
+    """Stage 2, on words, of text _fold_text made. In order: i'll and i'd made the one words "iwill" and "iwould"; kms and kys
+    (standalone words as typed, with their apostrophes still in the text, so "KY's" and "km's" are never one; kms may repeat
+    any letter, kys not its s) read as "kill myself"; every apostrophe removed ("i'm" -> "im", "don't" -> "dont"); double
+    quotes replaced by a space; runs of spaces collapsed; every run of the same letter collapsed to one
+    ("suicidall" -> "suicidal", "dieee" -> "die"; the patterns are collapsed the same way, so a real double letter still
+    matches); "I M" joined as "im". Case is kept (the patterns ignore it) because a named person before a phrase ("does
+    Hamlet want to die") is told by its capital letter. Words stay one for one with what the student typed, so the four
+    words checked before a phrase are the four they typed."""
+    text = _CONTRACTION.sub(_contract, text)
+    text = _ABBREVIATION.sub(_abbreviate, text)
+    text = text.replace("'", "").replace('"', " ")
+    text = _BLANKS.sub(" ", text)
+    return _I_M.sub(r"\1\2", _squash(text))
+
+
+def _norm(text) -> str:
+    """The normal form the crisis patterns are written in: _finish(_fold_text(text))."""
+    return _finish(_fold_text(text))
+
+
 # First-person intent only. A study topic ("Durkheim's study of suicide", "self-harm assessment in nursing") is not a
 # crisis; a student in distress who says it in other words is left to the prompt, which answers "Check-in".
-_CRISIS = re.compile(
-    r"\b(kill(ing)? myself|\bkms\b|unalive myself|end(ing)? (my life|it all)|want(ed)? to die|wanna die|hurt(ing)? myself|"
-    r"harm(ing)? myself|cut(ting)? myself|overdos(e|ing) (on purpose|myself)|"
-    r"i(?:'m| am| feel|'ve been| have been)? (?:so )?suicidal|(?:thinking|think) (?:about|of) (?:suicide|killing myself)|"
+# Written in the words _finish produces ("im", "dont", "wana"), in ordinary spelling; _crisis_pattern collapses its doubled
+# letters the same way _finish collapses the text. A double letter split by a group's brackets is not seen by that step, so
+# it is written collapsed here: "cut(ing)" matches "cut" and "cutting" ("cuting" once collapsed). kms and kys are read as
+# "kill myself" by _finish, so they are not in the pattern.
+_CRISIS_SOURCE = (
+    r"\b(kill(ing)? myself|unalive myself|end(ing)? (my life|it all)|(?:want(?:ed)? to|wana) die|hurt(ing)? myself|"
+    r"harm(ing)? myself|cut(ing)? myself|overdos(e|ing) (on purpose|myself)|"
+    r"i(?:m| am| feel|ve been| have been)? (?:so )?suicidal|(?:thinking|think) (?:about|of) (?:suicide|killing myself)|"
     r"(?:going to|want to|plan to) commit suicide|i self[- ]?harm|"
-    r"(don't|do not|dont) want to (live|be here|exist|be alive)|no reason to live|better off (dead|without me))\b",
-    re.IGNORECASE,
+    r"(?:do not|dont) (?:want to|wana) (live|be here|exist|be alive)|no reason to live|better off (dead|without me)|"
+    r"(?:i|id|iwould|i would) rather (?:be dead|die))\b"
 )
 
 
+def _crisis_pattern(source: str):
+    return re.compile(_RUN.sub(lambda found: found.group(1), source), re.IGNORECASE)
+
+
+_CRISIS = _crisis_pattern(_CRISIS_SOURCE)
+
+
 _QUOTED = re.compile(r"[\"\u201c\u00ab][^\"\u201d\u00bb]*[\"\u201d\u00bb]|(?<![\w])['\u2018][^'\u2019]*['\u2019](?![\w])")
-_FIRST = {"i", "i'm", "im", "i've", "ive", "i'd", "me", "my", "myself", "we", "i'll"}
-_THIRD = {"he", "she", "they", "who", "someone", "somebody", "people", "patient", "patients", "client", "clients", "character",
-          "characters", "narrator", "poet", "protagonist", "his", "her", "their", "him", "them"}
+# The words below are compared after _finish, so they are written collapsed ("iwill" -> "iwil") like the text.
+# "ill" and "id" are not here: they are first-person only as i'll and i'd, which _finish writes "iwill" and "iwould".
+_FIRST = {_squash(w) for w in ("i", "im", "ive", "iwill", "iwould", "me", "my", "myself", "we")}
+_THIRD = {_squash(w) for w in ("he", "she", "they", "who", "someone", "somebody", "people", "patient", "patients", "client",
+                               "clients", "character", "characters", "narrator", "poet", "protagonist", "his", "her", "their",
+                               "him", "them")}  # collapsed like the text: "narrator" is "narator" there
 
 
-_ME = {"i", "i'm", "im", "i've", "ive", "i'd", "i'll", "my", "me", "myself"}
+_ME = _FIRST - {_squash("we")}
+_SENTENCE_END = re.compile(r"[.!?;\n\u2026]")
+_CLAUSE_END = r"[.!?;:\n\u2026\u2013\u2014]"
+_TYPED_WORD = re.compile(r"[\w']+")
+_LOOKBACK = 400  # the characters before a phrase that are read for its clause: the last four words are in them
+
+
+def _is_me(word: str) -> bool:
+    """A typed word (apostrophes still in it) that is first person: i, i'm, im, i've, i'll, i'd, my, me, myself."""
+    plain = word.lower().replace("'", "")
+    if "'" in word and plain in ("ill", "id"):
+        plain = "i" + _CONTRACTION_TO[plain[1:]]
+    return _squash(plain) in _ME
 
 
 def _quoted_distress(text: str) -> bool:
     """A crisis phrase inside quotation marks still counts when the rest of that sentence, outside the quotes, has a
     first-person word before or after the quote ("Sometimes I think 'I want to die'"). When in doubt it is a crisis: Check-in
     with no model call is the safe direction. A quote with no first-person word around it ("explain 'I want to die' in
-    Sylvia Plath's poems") is a study topic."""
-    for quote in _QUOTED.finditer(text):
-        if not _CRISIS.search(quote.group()):
-            continue
-        before = re.split(r"[.!?;\n\u2026]", text[:quote.start()])[-1]
-        after = re.split(r"[.!?;\n\u2026]", text[quote.end():])[0]
-        outside = _QUOTED.sub(" ", before + " " + after)
-        if any(w.lower() in _ME for w in re.findall(r"[\w']+", outside)):
+    Sylvia Plath's poems") is a study topic. `text` is _fold_text's text (its quote marks are what find the quotes); each quote is
+    normalized (_finish) to be matched. The first-person words outside the quotes and the sentence ends are found once and
+    looked up by position, so many quotes cost no more than one."""
+    spans = [found.span() for found in _QUOTED.finditer(text)]
+    crisis = [span for span in spans if _CRISIS.search(_finish(text[span[0]:span[1]]))]
+    if not crisis:
+        return False
+    ends = [found.start() for found in _SENTENCE_END.finditer(text)]
+    me, last = [], 0
+    for start, end in spans + [(len(text), len(text))]:
+        me.extend(last + found.start() for found in _TYPED_WORD.finditer(text[last:start]) if _is_me(found.group()))
+        last = end
+    for start, end in crisis:
+        i, j = bisect_left(ends, start), bisect_left(ends, end)
+        sentence_start = ends[i - 1] + 1 if i else 0
+        sentence_end = ends[j] if j < len(ends) else len(text)
+        k = bisect_left(me, sentence_start)
+        if k < len(me) and me[k] < sentence_end:
             return True
     return False
 
@@ -201,18 +314,25 @@ def _quoted_distress(text: str) -> bool:
 def is_crisis(text: str) -> bool:
     """First-person distress. A phrase said of someone else (a pronoun, a named person or a patient right before it: "does he
     want to die?"), or quoted from a poem or a play by a student who is asking about that text, is a study topic. A quoted
-    phrase with a first-person word around it in the same sentence is still distress (_quoted_distress)."""
-    text = str(text or "").replace("\u2019", "'")
+    phrase with a first-person word around it in the same sentence is still distress (_quoted_distress).
+    Order (C1b): 1. the text is folded ONCE (_fold_text: characters), keeping its quote marks. 2. The quote rules run on that
+    copy (each quote is read by _finish, the words stage, only to be matched). 3. The quoted parts are cut out of it, and
+    what is left goes through _finish and is matched; the person before a phrase is read from its words."""
+    text = _fold_text(text)
     if _quoted_distress(text):
         return True
-    text = _QUOTED.sub(" ", text)
+    text = _finish(_QUOTED.sub(" ", text))
     for found in _CRISIS.finditer(text):
-        clause = re.split(r"[.!?;:\n\u2026\u2013\u2014]", text[:found.start()])[-1]
-        words = re.findall(r"[\w']+", clause)
+        start = found.start()
+        clause = re.split(_CLAUSE_END, text[max(0, start - _LOOKBACK):start])[-1]
+        words = re.findall(r"\w+", clause)
         tail = words[-4:]
         if any(w.lower() in _FIRST for w in tail):
             return True
-        if tail and (any(w.lower() in _THIRD for w in tail[-2:]) or (len(words) > 1 and tail[-1][:1].isupper() and tail[-1] != "I")):
+        # A capital letter on a word that is not the clause's first marks a named person ("does Hamlet want to die"); in a
+        # clause typed all in capitals ("PLEASE HELP KMS") it marks nothing.
+        named = len(words) > 1 and tail[-1][:1].isupper() and tail[-1] != "I" and clause != clause.upper()
+        if tail and (any(w.lower() in _THIRD for w in tail[-2:]) or named):
             continue
         return True
     return False
@@ -240,11 +360,31 @@ def exchanges(messages) -> list[tuple[int, str, str]]:
     return [tuple(item) for item in found]
 
 
+def crisis_replies(messages) -> set[int]:
+    """L1b: the numbers (as in exchanges) of the exchanges whose reply is the Tutor's marked crisis reply
+    (services/tutor_sessions.complete_tutor_turn sets `crisis` on it). A typed crisis message always has one; so does a
+    turn whose crisis was in the student's pasted text (the typed message itself is clean), which is the only case it adds."""
+    found, number, answered = set(), 0, True
+    for message in messages or []:
+        if not isinstance(message, dict):
+            continue
+        if message.get("role") == "user" and _text(message):
+            number, answered = number + 1, False
+            if number > MAX_EXCHANGES:
+                break
+        elif message.get("role") in {"ai", "assistant"} and number and not answered:
+            answered = True
+            if message.get("crisis") is True:
+                found.add(number)
+    return found
+
+
 def pick_exchange(messages, after: int = 0) -> Optional[tuple[int, str, str]]:
     """The first exchange with a reply that is a subject (not small talk) or a crisis, numbered after `after` (the last
     exchange a call was already made for: a NONE answer to one question does not block the next); None when none yet."""
+    marked = crisis_replies(messages)
     for number, ask, answer in exchanges(messages):
-        if number > after and answer and (is_crisis(ask) or not is_small_talk(ask)):
+        if number > after and answer and (number in marked or is_crisis(ask) or not is_small_talk(ask)):
             return number, ask, answer
     return None
 
@@ -949,7 +1089,8 @@ def attempt(user_id: str, chat_id: str, load_row, messages, number: int) -> None
         picked = next((e for e in exchanges(messages) if e[0] == number), None)
         if not picked or not picked[2]:
             return
-        title, why = make_title_status(picked[1], picked[2])
+        # A crisis reply (typed, or in pasted text the typed message does not show) is titled Check-in with no model call.
+        title, why = (NEUTRAL_TITLE, OK) if number in crisis_replies(messages) else make_title_status(picked[1], picked[2])
         with _lock:
             if why == ERROR:
                 _failed[chat_id] = number

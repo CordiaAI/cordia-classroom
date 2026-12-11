@@ -530,10 +530,11 @@ def _full_session(user_id: str, session_id: str):
     return sessions._owned_session(user_id, session_id)
 
 
-def _start_new(user_id: str, session_id: str, guide_id, class_id):
+def _start_new(user_id: str, session_id: str, guide_id, class_id, unfiled: bool = False):
     """New chat: an empty row of its own first, then save the current conversation, then point the session
-    at the new row with an empty conversation."""
-    fields = {"guide_id": guide_id, "class_id": class_id or _guide_class(user_id, guide_id)}
+    at the new row with an empty conversation. Its class: the one picked, else (a chat started about a guide,
+    nothing chosen) the guide's; unfiled (the composer said "All classes") is no class, whatever guide it holds."""
+    fields = {"guide_id": guide_id, "class_id": None if unfiled else class_id or _guide_class(user_id, guide_id)}
     made = None  # the empty row this request created and that no session points at (yet)
     try:
         for _ in range(ATTEMPTS):
@@ -622,7 +623,7 @@ def _start_open(user_id: str, session_id: str, chat_id: str):
     return after, done[0]
 
 
-def start_chat(user_id: str, session_id=None, guide_id=None, class_id=None, resume_id=None):
+def start_chat(user_id: str, session_id=None, guide_id=None, class_id=None, resume_id=None, unfiled: bool = False):
     """Start a new chat (about a guide, in a class, or general), or open a saved one, as the Tutor's
     current conversation. The conversation it replaces is saved as a chat first. Returns
     (chat summary, the Tutor session row); the chat's id is the one for the URL, so navigate to it."""
@@ -639,7 +640,7 @@ def start_chat(user_id: str, session_id=None, guide_id=None, class_id=None, resu
         if resume_id:
             chat, current = _start_open(user_id, session["id"], resume_id)
         else:
-            chat, current = _start_new(user_id, session["id"], guide_id, class_id)
+            chat, current = _start_new(user_id, session["id"], guide_id, class_id, unfiled)
     except Exception as error:
         if not is_missing_schema(error):
             raise

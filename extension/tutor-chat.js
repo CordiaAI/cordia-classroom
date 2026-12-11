@@ -175,6 +175,11 @@
     }, []);
   }
 
+  // A list item that starts with "> " ("- > text", "1. > text") is a quote inside a list: it shows as a note, like a
+  // top-level quote, and never prints the ">". A ">" later in the text ("x > 5", "->") is content and stays.
+  const QUOTE_IN_LIST = /^>\s+(.*)$/;
+  const stripQuote = value => value.replace(/^>\s+/, '');
+
   function indentOf(raw) {
     return raw.match(/^[ \t]*/)[0].replace(/\t/g, '    ').length;
   }
@@ -205,14 +210,15 @@
       const bullet = line.match(/^[-•*+]\s+(.*)$/);
       const target = step ? step.children : blocks;
       if (numbered && !nested) {
-        step = { type: 'step', number: numbered[1], title: numbered[2], children: [] };
+        step = { type: 'step', number: numbered[1], title: stripQuote(numbered[2]), children: [] };
         blocks.push(step);
       } else if (numbered) {
-        target.push({ type: 'numbered', number: numbered[1], text: numbered[2], depth: 1 });
+        target.push({ type: 'numbered', number: numbered[1], text: stripQuote(numbered[2]), depth: 1 });
       } else if (line.startsWith('>')) {
         target.push({ type: 'note', text: line.replace(/^>\s?/, '') });
       } else if (bullet) {
-        target.push({ type: 'bullet', text: bullet[1], ...(nested ? { depth: 1 } : {}) });
+        const quoted = bullet[1].match(QUOTE_IN_LIST);
+        target.push(quoted ? { type: 'note', text: quoted[1] } : { type: 'bullet', text: bullet[1], ...(nested ? { depth: 1 } : {}) });
       } else {
         target.push({ type: step ? 'work' : 'paragraph', text: line });
       }

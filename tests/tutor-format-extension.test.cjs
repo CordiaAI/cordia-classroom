@@ -111,3 +111,34 @@ test('no Tutor renderer assigns innerHTML', () => {
   const component = fs.readFileSync(path.join(ROOT, 'web', 'components', 'TutorMessages.js'), 'utf8');
   assert.doesNotMatch(component, /dangerouslySetInnerHTML/);
 });
+
+// MD1 (#329): a quote inside a list item is a note without the ">". Each rendered line as "className:text" ("" className =
+// plain paragraph); steps as their title then their children.
+function render(text) {
+  const root = new FakeNode('div');
+  load().renderAnswer(root, text);
+  const out = [];
+  const walk = node => node.children.forEach(child => {
+    if (child.className === 'tutor-step') { walk(child.children[1]); return; }
+    out.push(`${child.className}:${child.textContent}`);
+  });
+  walk(root);
+  return out;
+}
+
+test('a quote inside a list item is a note without the ">"', () => {
+  assert.deepEqual(render('- > RuBisCO attaches CO₂\n* > star\n  - > nested\n• > dot'),
+    ['tutor-note:RuBisCO attaches CO₂', 'tutor-note:star', 'tutor-note:nested', 'tutor-note:dot']);
+  assert.deepEqual(render('1. > t'), ['tutor-step-title:t']);
+});
+
+test('a ">" that is content stays literal', () => {
+  assert.deepEqual(render('- x > 5\n- a -> b\n- -> start\n- >5\n- a > b > c'),
+    ['tutor-bullet:x > 5', 'tutor-bullet:a -> b', 'tutor-bullet:-> start', 'tutor-bullet:>5', 'tutor-bullet:a > b > c']);
+  assert.deepEqual(render('- >'), ['tutor-bullet:>']);
+});
+
+test('a top-level quote is unchanged and markup stays text', () => {
+  assert.deepEqual(render('> top quote\nplain'), ['tutor-note:top quote', ':plain']);
+  assert.deepEqual(render('- > <img src=x onerror=alert(1)>'), ['tutor-note:<img src=x onerror=alert(1)>']);
+});

@@ -590,6 +590,10 @@ export function WrittenCard({ card, question, guideId, onResult, onNext, onSwitc
           )}
         </div>
       )}
+      {/* Checking failed: the student still sees the guide's answer, never a dead end. */}
+      {error && !grade && conceptAnswer(question) && (
+        <p className="retain-guide-answer"><span>Answer</span>{conceptAnswer(question)}</p>
+      )}
       {grade && (
         <div className={'retain-feedback ' + tone} role="status">
           <strong>{label}.</strong>{grade.explanation ? ` ${grade.explanation}` : ''}

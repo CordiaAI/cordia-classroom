@@ -532,40 +532,62 @@ def grade_practice_answer(prompt: str, reference: str, worked_solution: str, stu
     return {"correct": parsed["correct"], "explanation": str(parsed.get("explanation") or "").strip()[:1200]}
 
 
+GRADE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "reasoning": {"type": "string"},
+        "verdict": {"type": "string", "enum": ["right", "partial", "wrong"]},
+        "feedback": {"type": "string"},
+    },
+    "required": ["reasoning", "verdict", "feedback"],
+    "additionalProperties": False,
+}
+GRADE_TRIES = 2
+
+
 def grade_written_answer(question: str, reference: str, student_answer: str) -> dict:
-    """Mark a Retain written answer against the guide's answer: full, partial or no credit."""
+    """Mark a Retain written answer against the guide's answer: full, partial or no credit.
+    The reply is held to GRADE_SCHEMA (structured output), so it is always one object with a known verdict;
+    about 1 in 4 free-form replies came back without a usable verdict and the student got an error instead
+    of a mark (Dec 2026). An unusable reply (a refusal or an empty answer) is asked once more."""
     client = get_openai_client()
-    response = chat(client, "retain_grade",
-        messages=[
-            {"role": "system", "content": (
-                "You mark one short written answer against the study guide's answer, for any "
-                "subject. Judge meaning, not wording: paraphrases, synonyms and minor typos are "
-                "fine. Use only the guide's answer as the standard; never reward or require facts "
-                "it does not contain. Verdicts: \"right\" if the answer covers the guide answer's "
-                "essential points; \"partial\" if it gets some essential points but misses or "
-                "confuses others; \"wrong\" if it misses the main idea or is incorrect. "
-                "\"reasoning\" is your private check against the guide answer; the student never sees it. "
-                "\"feedback\" is shown to the student, spoken to them as \"you\": if right, a few words "
-                "(under 10) naming what they nailed; otherwise one sentence (under 25 words) saying what "
-                "was missing. Never restate the whole answer, add grading notes, or mention typos. "
-                'Return JSON: {"reasoning": "...", "verdict": "right"|"partial"|"wrong", "feedback": "..."}'
-            )},
-            {"role": "user", "content": (
-                f"QUESTION:\n{question[:2000]}\n\nGUIDE ANSWER:\n{reference[:3000]}"
-                f"\n\nSTUDENT ANSWER:\n{student_answer[:3000]}"
-            )},
-        ],
-        response_format={"type": "json_object"},
-        temperature=0,
-    )
-    parsed = _practice_json(response.choices[0].message.content)
-    credit = {"right": 1.0, "partial": 0.5, "wrong": 0.0}.get(str(parsed.get("verdict") or "").lower())
-    if credit is None:
-        return {}
-    note = student_feedback(parsed.get("feedback"))
-    if credit == 1.0 and len(note.split()) > 12:
-        note = ""  # a right answer gets one short line; the verdict alone beats a paragraph
-    return {"credit": credit, "explanation": note}
+    messages = [
+        {"role": "system", "content": (
+            "You mark one short written answer against the study guide's answer, for any "
+            "subject. Judge meaning, not wording: paraphrases, synonyms and minor typos are "
+            "fine. Use only the guide's answer as the standard; never reward or require facts "
+            "it does not contain. Verdicts: \"right\" if the answer covers the guide answer's "
+            "essential points; \"partial\" if it gets some essential points but misses or "
+            "confuses others; \"wrong\" if it misses the main idea or is incorrect. "
+            "\"reasoning\" is your private check against the guide answer; the student never sees it. "
+            "\"feedback\" is shown to the student, spoken to them as \"you\": if right, a few words "
+            "(under 10) naming what they nailed; otherwise one sentence (under 25 words) saying what "
+            "was missing. Never restate the whole answer, add grading notes, or mention typos. "
+            'Return JSON: {"reasoning": "...", "verdict": "right"|"partial"|"wrong", "feedback": "..."}'
+        )},
+        {"role": "user", "content": (
+            f"QUESTION:\n{question[:2000]}\n\nGUIDE ANSWER:\n{reference[:3000]}"
+            f"\n\nSTUDENT ANSWER:\n{student_answer[:3000]}"
+        )},
+    ]
+    for attempt in range(1, GRADE_TRIES + 1):
+        response = chat(client, "retain_grade",
+            messages=messages,
+            response_format={"type": "json_schema", "json_schema": {"name": "retain_grade", "strict": True, "schema": GRADE_SCHEMA}},
+            temperature=0,
+        )
+        choice = response.choices[0]
+        raw = choice.message.content or ""
+        parsed = _practice_json(raw)
+        credit = {"right": 1.0, "partial": 0.5, "wrong": 0.0}.get(str(parsed.get("verdict") or "").lower())
+        if credit is not None:
+            note = student_feedback(parsed.get("feedback"))
+            if credit == 1.0 and len(note.split()) > 12:
+                note = ""  # a right answer gets one short line; the verdict alone beats a paragraph
+            return {"credit": credit, "explanation": note}
+        logger.warning("retain_grade: no usable verdict (try %s of %s, stop=%s, reply=%r)", attempt, GRADE_TRIES,
+                       getattr(choice, "stop_reason", None) or choice.finish_reason, raw[:160])
+    return {}
 
 
 def student_feedback(text) -> str:

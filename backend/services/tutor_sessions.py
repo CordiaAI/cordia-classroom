@@ -1,5 +1,6 @@
 """Shared Cordia Tutor session state for the web app and browser side panel."""
 
+import json
 import re
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -8,6 +9,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 
 from database import get_supabase
+from services.tutor_crisis import CRISIS_TEXT
 
 
 TUTOR_SKILLS = {
@@ -219,7 +221,20 @@ def _run_is_stale(row: dict) -> bool:
         return False
 
 
+def session_poll_version(public: dict) -> str:
+    """A short fingerprint of everything the student's screens read from the session (the public copy, so time-derived
+    parts like a stale run going idle or the browser going away count too). The open chat polls GET /tutor/session
+    with the one it last got (since_version) and is sent the full session only when this has moved."""
+    body = json.dumps(public, sort_keys=True, default=str, separators=(",", ":"))
+    return sha256(body.encode()).hexdigest()[:16]
+
+
 def public_tutor_session(row: dict) -> dict:
+    public = _public_session_fields(row)
+    return {**public, "poll_version": session_poll_version(public)}
+
+
+def _public_session_fields(row: dict) -> dict:
     browser_content = row.get("browser_content") or ""
     return {
         "id": row["id"],
@@ -508,11 +523,17 @@ def _posted_during(claimed: list, current: list) -> list:
 def complete_tutor_turn(user_id: str, turn: dict, response: dict):
     claimed = list(turn.get("messages") or [])
     assistant_message = {"role": "ai", "text": response.get("answer") or ""}
-    if response.get("source"):
-        assistant_message["source"] = response["source"]
-    for key in ("guide", "link", "pane", "confirm", "visual", "study_plan"):
-        if response.get(key):
-            assistant_message[key] = response[key]
+    if response.get("answer") == CRISIS_TEXT:
+        # The supportive reply to a crisis message (routers/chat._crisis_turn): marked `crisis`, and saved with no source
+        # ("Based on ..."), guide, link, pane, confirm, visual or study plan, whatever the response carried (hotfix C1b).
+        # The web shows a marked message as its words only, when the chat is reopened as well.
+        assistant_message["crisis"] = True
+    else:
+        if response.get("source"):
+            assistant_message["source"] = response["source"]
+        for key in ("guide", "link", "pane", "confirm", "visual", "study_plan"):
+            if response.get(key):
+                assistant_message[key] = response[key]
     next_version = (turn.get("conversation_version") or 0) + 1
     action_result = {
         "status": "completed",

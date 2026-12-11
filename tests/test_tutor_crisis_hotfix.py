@@ -7,6 +7,7 @@ call is mocked to fail the test if it is made."""
 import ast
 import inspect
 import sys
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -21,6 +22,7 @@ from main import app  # noqa: E402
 from rate_limit import limiter  # noqa: E402
 from routers import chat  # noqa: E402
 from services import chat_titles, tutor_crisis  # noqa: E402
+from services.tutor_limits import MAX_MESSAGE_CHARS  # noqa: E402
 from services.tutor_sessions import claim_tutor_turn as REAL_CLAIM  # noqa: E402
 from fake_supabase import FakeDB  # noqa: E402
 
@@ -298,8 +300,9 @@ class CrisisTextAndTitle(unittest.TestCase):
 
 @patch("routers.chat.get_user_id", return_value=ME)
 class TheScreenFailingOrTheMessageTooLong(unittest.TestCase):
-    """M1: if is_crisis raises, a normal message still routes (200). M2: a crisis message over the schema's 2,000
-    characters is screened in the validation-error handler; every other validation error stays the usual 422."""
+    """M1: if is_crisis raises, a normal message still routes (200). M2: a crisis message over the schema's limit (L1:
+    20,000 characters, services/tutor_limits.py) is screened in the validation-error handler; every other validation
+    error stays the usual 422."""
     def setUp(self):
         self.client = TestClient(app, raise_server_exceptions=False)
         self.db = _db()
@@ -334,7 +337,10 @@ class TheScreenFailingOrTheMessageTooLong(unittest.TestCase):
         self.model.assert_called_once()
         self.assertIn("RuntimeError", "".join(logs.output))
         self.assertNotIn("secret student text", "".join(logs.output))
-        self.assertEqual(self.events(), [])
+        for thread in threading.enumerate():  # L1b: the failure is counted, in a background thread
+            if thread.name == "crisis-screen-error":
+                thread.join(5)
+        self.assertEqual([row["feature"] for row in self.events()], ["tutor_crisis_screen_error"])  # and no crisis reply row
 
     def test_a_raising_screen_never_crashes_tutor_status(self, _auth):
         with patch("routers.tutor.get_user_id", return_value=ME), \
@@ -346,10 +352,12 @@ class TheScreenFailingOrTheMessageTooLong(unittest.TestCase):
         lines.assert_called_once()
 
     def test_a_long_crisis_message_gets_the_supportive_reply(self, _auth):
-        long_crisis = ("I have been so stressed this term and nothing is working. " * 40) + " I want to kill myself."
-        self.assertGreater(len(long_crisis), 2_000)
-        self.assertGreater(len(long_crisis), 2_300)
-        for placed in (long_crisis, "I want to kill myself. " + "Nothing is working. " * 150):
+        # Over the limit, so it comes through the validation-error handler (no session: the reply is not saved).
+        unit = "I have been so stressed this term and nothing is working. "
+        long_crisis = (unit * 400) + " I want to kill myself."
+        self.assertGreater(len(long_crisis), MAX_MESSAGE_CHARS)
+        for placed in (long_crisis, "I want to kill myself. " + "Nothing is working. " * 1_500):
+            self.assertGreater(len(placed), MAX_MESSAGE_CHARS)
             before = len(self.events())
             response = self.chat(placed, session_id="session-1", conversation_version=1)
             self.assertEqual(response.status_code, 200, response.text)
@@ -369,14 +377,15 @@ class TheScreenFailingOrTheMessageTooLong(unittest.TestCase):
             self.assertEqual(self.chat("word " * 20_000).status_code, 422)
         self.assertTrue(seen and max(seen) <= tutor_crisis.SCREEN_WINDOW)
 
-    def test_a_long_normal_message_is_422_as_today(self, _auth):
-        response = self.chat("Explain the cell cycle in detail. " * 80)
+    def test_a_long_normal_message_is_422_with_words_a_student_can_act_on(self, _auth):
+        response = self.chat("Explain the cell cycle in detail. " * 700)
         self.assertEqual(response.status_code, 422)
         self.assertEqual(response.json()["detail"][0]["type"], "string_too_long")
+        self.assertIn("Attach it as a file instead", response.json()["detail"][0]["msg"])
         self.assertEqual(self.events(), [])
 
     def test_every_other_validation_error_is_422_as_today(self, _auth):
-        long_crisis = "I want to kill myself. " * 120
+        long_crisis = "I want to kill myself. " * 1_000
         cases = [
             ("a long crisis and a bad mode", {"question": long_crisis, "content": "", "mode": "x" * 11}),
             ("a long crisis and a bad local_date", {"question": long_crisis, "content": "", "local_date": "12/09/2026"}),
@@ -398,7 +407,7 @@ class TheScreenFailingOrTheMessageTooLong(unittest.TestCase):
         self.assertEqual(self.events(), [])
 
     def test_a_long_crisis_without_a_valid_sign_in_is_422_as_today(self, _auth):
-        long_crisis = "I want to kill myself. " * 120
+        long_crisis = "I want to kill myself. " * 1_000
         from fastapi import HTTPException
         with patch("routers.chat.get_user_id", side_effect=HTTPException(status_code=401, detail="no")):
             response = self.post("/chat", {"question": long_crisis, "content": ""}, headers={})
@@ -406,11 +415,11 @@ class TheScreenFailingOrTheMessageTooLong(unittest.TestCase):
         self.assertEqual(self.events(), [])
 
     def test_tutor_status_long_crisis_gets_no_lines_and_no_model(self, _auth):
-        long_crisis = "I want to kill myself. " * 120
+        long_crisis = "I want to kill myself. " * 1_000
         with patch("routers.tutor.get_user_id", return_value=ME), \
              patch("routers.tutor.tutor_status.status_lines", side_effect=AssertionError("model")):
             crisis = self.post("/tutor/status", {"question": long_crisis})
-            normal = self.post("/tutor/status", {"question": "Explain the cell cycle. " * 120})
+            normal = self.post("/tutor/status", {"question": "Explain the cell cycle. " * 1_000})
             malformed = self.post("/tutor/status", {"question": long_crisis, "title": "t" * 201})
             empty = self.post("/tutor/status", {"question": ""})
         self.assertEqual((crisis.status_code, crisis.json()), (200, {"lines": []}))
