@@ -870,8 +870,9 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
     /* Line height above 1, so the ellipsis clip never cuts off descenders (y, g, p). */
     .c-side-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; padding-block: 1px; }
 
-    /* The middle: Classes, then Recent chats filling the rest and scrolling inside it. When even that
-       doesn't fit (a short window), the whole middle scrolls. */
+    /* The middle: Classes (every class, with its nested chats), then Recent chats, filling the rest. It is the
+       sidebar's one scroll area: when the classes and chats don't fit, this whole middle scrolls, and nothing
+       inside it is a scroll box of its own (SB1). */
     .c-side-nav {
       flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 14px;
       /* 4px of padding keeps the first item's focus ring inside the scroll box. */
@@ -887,6 +888,36 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
     }
     .c-side-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
     .c-side-class { font-size: 0.875rem; }
+    .c-side-class-row { position: relative; min-width: 0; }
+    /* A class's subject icon takes the icon's 20px slot, in the class's ink (a class with none keeps the dot and, folded, its letters). */
+    .c-side-dot.has-icon { width: 20px; height: 20px; margin: 0; display: grid; place-items: center; border-radius: 0; background: none; box-shadow: none; color: var(--dot, var(--olive-ink)); }
+    .c-side .c-side-item[aria-current='page'] .c-side-dot.has-icon svg.lucide { color: var(--dot, var(--olive-ink)) !important; }
+    .c-side-dot.has-icon .c-side-initials { display: none !important; }
+    /* The disclosure arrow: its own 32px button at the row's right end (a 40px target), after the readiness ring; the row's link keeps
+       the room for it, so opening a list never shifts the label or the ring. */
+    .c-side-class-row.has-nest .c-side-class { padding-right: 40px; }
+    .c-side-nest-btn {
+      position: absolute; top: 2px; right: 4px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0;
+      border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); cursor: pointer;
+      transition: background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease), color var(--dur) var(--ease);
+    }
+    .c-side-nest-btn::after { content: ''; position: absolute; inset: -4px; }
+    .c-side-nest-btn .lucide { transition: transform var(--dur) var(--ease); }
+    .c-side-nest-btn[aria-expanded='true'] .lucide { transform: rotate(90deg); }
+    .c-side-nest-btn:active { transform: var(--press); }
+    .c-side-nest-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
+    @media (hover: hover) { .c-side-nest-btn:hover { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); } }
+    /* The nested chats slide open (the grid row goes 0 to 1fr); closed, they are inert. Indented to the class's label, one line each. */
+    .c-side-nest { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--dur) var(--ease); }
+    .c-side-nest.is-open { grid-template-rows: 1fr; }
+    .c-side-nest-clip { min-height: 0; overflow: hidden; margin: 0 -12px; padding: 0 12px; }
+    .c-side-nest-list { list-style: none; margin: 0; padding: 2px 0 0; display: flex; flex-direction: column; gap: 2px; min-width: 0; visibility: hidden; transition: visibility 0s linear var(--dur); }
+    .c-side-nest.is-open .c-side-nest-list { visibility: visible; transition-delay: 0s; }
+    .c-side-nested { height: 32px; padding-left: 44px; font: 500 0.8125rem/1.3 var(--font-sans); }
+    .c-side-nested-all { color: var(--muted); font-weight: 600; }
+    @media (prefers-reduced-motion: reduce) {
+      .c-side-nest, .c-side-nest-list, .c-side-nest-btn .lucide { transition: none; }
+    }
     /* The class's colour dot takes an icon's 20px slot. */
     .c-side-dot { flex: none; width: 10px; height: 10px; margin: 0 5px; border-radius: 50%; background: var(--dot, var(--olive)); box-shadow: inset 0 0 0 1px var(--hairline); }
     /* Its two letters show only when the sidebar is folded (below). */
@@ -897,8 +928,8 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
     .c-side-ready .c-ring-track { stroke: var(--ring-track); }
     .c-side-all { display: flex; align-items: center; height: 32px; padding: 0 12px 0 44px; border-radius: var(--r-input); color: var(--muted); font: 600 0.8125rem/1.3 var(--font-sans); text-decoration: none; transition: background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease); }
     .c-side-empty { margin: 0; padding: 4px 12px; color: var(--muted); font: 500 0.8125rem/1.4 var(--font-sans); white-space: normal; }
-    .c-side-chats { flex: 1 1 0; min-height: 148px; }
-    .c-side-chat-list { flex: 1 1 0; min-height: 0; margin: 0 -12px; padding: 0 12px 4px; overflow: hidden auto; overscroll-behavior: contain; }
+    .c-side-chats { flex: 1 0 auto; min-height: 148px; }
+    .c-side-chat-list { flex: none; margin: 0; padding: 0 0 4px; overflow: visible; }
     .c-side-chat { flex: none; font: 500 0.875rem/1.3 var(--font-sans); }
     /* A chat row's ⋯ sits over the row's right end, shown on hover and on keyboard focus (always on
        touch screens); the title stops short of it. Hovering the ⋯ keeps the row's hover pane. */
@@ -992,7 +1023,7 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
   @media (min-width: 768px) {
     &:is([data-side='collapsed'], [data-pane-fold], :has(.app-shell.is-study-fold)) .c-side {
       gap: var(--rail-btn-gap);
-      & :is(.c-side-label, .c-side-kbd, .c-side-heading, .c-side-all, .c-side-dots, .c-side-ready, .c-side-chats, .c-side-empty) { display: none; }
+      & :is(.c-side-label, .c-side-kbd, .c-side-heading, .c-side-all, .c-side-dots, .c-side-ready, .c-side-chats, .c-side-empty, .c-side-nest-btn, .c-side-nest) { display: none; }
       & .c-side-head { flex-direction: column; padding: 0; gap: var(--rail-btn-gap); }
       & .c-side-head-tools { flex-direction: column; margin-left: 0; gap: var(--rail-btn-gap); }
       & :is(.c-side-top, .c-side-nav, .c-side-section, .c-side-list) { align-items: center; gap: var(--rail-btn-gap); }
@@ -1020,6 +1051,8 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
          current, a 2px ring of the accent's ink. */
       & .c-side-dot { width: var(--rail-btn); height: var(--rail-btn); margin: 0; display: grid; place-items: center; background: var(--dot-wash, var(--selected-glass)); color: var(--dot, var(--olive-ink)); transition: box-shadow var(--dur) var(--ease); }
       & .c-side-initials { display: block; font: 700 0.8125rem/1 var(--font-sans); letter-spacing: 0.02em; }
+      & .c-side-dot.has-icon { width: var(--rail-btn); height: var(--rail-btn); background: var(--dot-wash, var(--selected-glass)); border-radius: 50%; }
+      & .c-side-dot.has-icon svg { width: var(--rail-icon); height: var(--rail-icon); stroke-width: var(--rail-icon-stroke); }
       @media (hover: hover) {
         & .c-side-class:not([aria-current='page']):hover .c-side-dot { box-shadow: var(--glass-control-shadow-hover), 0 0 0 2px var(--hover-edge); }
       }
@@ -1031,7 +1064,7 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
   @media (min-width: 768px) and (max-width: 1099px) {
     .c-side {
       gap: var(--rail-btn-gap);
-      & :is(.c-side-label, .c-side-kbd, .c-side-heading, .c-side-all, .c-side-dots, .c-side-ready, .c-side-chats, .c-side-empty) { display: none; }
+      & :is(.c-side-label, .c-side-kbd, .c-side-heading, .c-side-all, .c-side-dots, .c-side-ready, .c-side-chats, .c-side-empty, .c-side-nest-btn, .c-side-nest) { display: none; }
       & .c-side-head { flex-direction: column; padding: 0; gap: var(--rail-btn-gap); }
       & .c-side-head-tools { flex-direction: column; margin-left: 0; gap: var(--rail-btn-gap); }
       & :is(.c-side-top, .c-side-nav, .c-side-section, .c-side-list) { align-items: center; gap: var(--rail-btn-gap); }
@@ -1059,6 +1092,8 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
          current, a 2px ring of the accent's ink. */
       & .c-side-dot { width: var(--rail-btn); height: var(--rail-btn); margin: 0; display: grid; place-items: center; background: var(--dot-wash, var(--selected-glass)); color: var(--dot, var(--olive-ink)); transition: box-shadow var(--dur) var(--ease); }
       & .c-side-initials { display: block; font: 700 0.8125rem/1 var(--font-sans); letter-spacing: 0.02em; }
+      & .c-side-dot.has-icon { width: var(--rail-btn); height: var(--rail-btn); background: var(--dot-wash, var(--selected-glass)); border-radius: 50%; }
+      & .c-side-dot.has-icon svg { width: var(--rail-icon); height: var(--rail-icon); stroke-width: var(--rail-icon-stroke); }
       @media (hover: hover) {
         & .c-side-class:not([aria-current='page']):hover .c-side-dot { box-shadow: var(--glass-control-shadow-hover), 0 0 0 2px var(--hover-edge); }
       }

@@ -168,7 +168,9 @@ export const AGENT_TARGET_PATTERNS = [
   { pattern: 'settings.connector:<connector>', file: 'components/ConnectorsSettings.js', source: "'settings.connector:' + connector.id", what: 'Settings › Connectors: open a connector (its Connect button inside is point-only: wait.connect:<connector>)' },
   { pattern: 'settings.tab.<section>', file: 'pages/settings.js', source: "'settings.tab.' + section.key", keys: ['account', 'tutor', 'plan', 'connectors'], what: 'Settings: a tab. settings.tab.plan only opens the tab (read-only); nothing inside it that pays or changes the plan has an id' },
   // TU4a (lib/agentPaths.mjs).
-  { pattern: 'sidebar.class:<id>', file: 'components/Sidebar.js', source: "'sidebar.class:' + item.id", what: 'Sidebar: open a class (also its dot in the folded sidebar)' },
+  { pattern: 'sidebar.class:<id>', file: 'components/SidebarClasses.js', source: "'sidebar.class:' + item.id", what: 'Sidebar: open a class (every class is listed; also its icon in the folded sidebar)' },
+  { pattern: 'sidebar.class.toggle:<id>', file: 'components/SidebarClasses.js', source: "'sidebar.class.toggle:' + item.id", what: "Sidebar: open or close a class's nested chats (expanded sidebar only)" },
+  { pattern: 'sidebar.class.chat:<id>', file: 'components/SidebarClasses.js', source: "'sidebar.class.chat:' + chat.id", what: "Sidebar: open a chat nested under a class" },
   { pattern: 'class.tab.<tab>', file: 'components/ClassProject.js', source: "'class.tab.' + item.key", keys: ['chats', 'guides', 'files', 'deadlines', 'grades'], what: 'Class page: a tab (Files and Grades with Canvas)' },
   { pattern: 'guide.row:<id>', file: 'components/ClassProject.js', source: "'guide.row:' + guide.id", what: "Class page › Guides: open a guide's row" },
   { pattern: 'nav.<place>', file: 'components/LegacySidebar.js', source: "'nav.' + item.key", keys: ['dashboard', 'library', 'calendar', 'progress', 'assistant'], what: "Today's navigation, wide windows: a place" },
