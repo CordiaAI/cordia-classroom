@@ -27,6 +27,7 @@ import {
   chatHref, deleteChat, getChat, keepOpenChat, loadChats, moveChat, openChat, renameChat, showChatMessage, startChat, tutorPageFor, useChats,
 } from '../lib/chats';
 import { sidebarClasses } from '../components/Sidebar';
+import { SCOPE_EVENT } from '../lib/scopeNote.mjs';
 import { LoadGate } from '../components/CordiaLoader';
 import Composer, { buildGuideFrom } from '../components/Composer';
 import ClassPicker from '../components/ClassPicker';
@@ -277,6 +278,12 @@ function ChatScreen({ routeId, goTo, progress }) {
   const scopeClassRef = useRef(scopeClass);
   scopeClassRef.current = scopeClass;
   const pickClass = next => { tutor.setScopeGuide(''); setClassId(next); };
+  // TB1: "Using Music 101 · change" in a reply (components/TutorMessages.js) makes the picker's own change.
+  useEffect(() => {
+    const on = event => pickClass(String(event.detail?.classId || ''));
+    window.addEventListener(SCOPE_EVENT, on);
+    return () => window.removeEventListener(SCOPE_EVENT, on);
+  });
 
   // A chat at /chat/<id>: load it. Only Tutor calls on this backend: a saved chat opens by moving
   // back into the Tutor (its address becomes the live conversation's).

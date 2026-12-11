@@ -20,7 +20,6 @@ import logging
 import re
 import weakref
 from dataclasses import dataclass, field
-from datetime import date
 from typing import Optional
 
 from database import get_supabase

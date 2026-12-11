@@ -1,8 +1,9 @@
 """The Tutor's agent (TU2, backend services/tutor_agent) with its model mocked, for route tests.
 
 A test scripts what the model does each step: answer in text (`text`), or call tools (`call`, `calls`). `agent(...)`
-patches the model step, the match check (a match unless the test says otherwise), the snapshot and memory, so a
-route test reads only what it sets up. `answering(model)` turns an F6b-style mock (returning a string or a
+patches the model step, the snapshot and memory, so a route test reads only what it sets up (TB1: there is no match check
+any more; the model's call is the decision, the server only validates). Guides are named by the handles in the library
+the route builds (`handle(db, title)` finds one). `answering(model)` turns an F6b-style mock (returning a string or a
 ToolRequest) into the model's first step, so the F6b tests keep their own mocks.
 """
 from contextlib import ExitStack, contextmanager
@@ -15,8 +16,6 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 from services.llm import ToolRequest  # noqa: E402
 from services.llm_calls import AgentStep, ToolCall  # noqa: E402
-
-MATCH = {"match": True, "covers": "yes", "options": []}  # round 7: the check also says the guide covers the request
 
 
 def text(answer: str) -> AgentStep:
@@ -78,8 +77,9 @@ def answering(model):
         result = model(question=question, context=system[1] if len(system) > 1 else "", tools=tools)
         if isinstance(result, ToolRequest):
             arguments = dict(result.arguments or {})
-            if result.name == "build_guide" and "opens" not in arguments:
-                arguments["opens"] = ideal_opens(question)
+            if result.name in {"build_guide", "practice"}:  # the offer: offer_set (the selected material, or an Attach button)
+                tool = "practice" if result.name == "practice" else arguments.get("opens") or ideal_opens(question)
+                return AgentStep("", [ToolCall("call-offer_set", "offer_set", {"tool": tool, "topic": arguments.get("topic") or ""})])
             return AgentStep("", [ToolCall(f"call-{result.name}", result.name, arguments)])
         return text(str(result))
     return step
@@ -88,14 +88,28 @@ def answering(model):
 @contextmanager
 def agent(model, match=None, snapshot: str = "Nothing on record yet.", memory=None):
     """Run the web Tutor's turns with `model` as the model (a Scripted, an `answering(...)` step, or any step
-    function), the match check answering `match` (a dict, or a MagicMock), a fixed snapshot and memory."""
-    checker = match if isinstance(match, MagicMock) else MagicMock(return_value=match or MATCH)
+    function), a fixed snapshot and memory. `match` is gone (TB1) and ignored; the context manager yields None."""
+    from services import tutor_cache
+    tutor_cache.clear()  # the library index is kept per student for a minute: every test starts without one
     with ExitStack() as stack:
         stack.enter_context(patch("services.tutor_agent.model_step", model))
-        stack.enter_context(patch("services.tutor_agent.match_check", checker))
         stack.enter_context(patch("services.tutor_snapshot.snapshot", return_value=snapshot))
         stack.enter_context(patch("routers.chat._remembered", return_value=memory or []))
-        yield checker
+        yield None
+
+
+def handle(db, user: str, title: str, kind: str = "guide") -> str:
+    """The handle (g7, c2) the library index gives `user`'s guide with this title (a class: its name), as the model would
+    read it in <library>: built from the same rows the route reads."""
+    from services import tutor_cache, tutor_library
+    tutor_cache.clear()
+    library = tutor_library.load(user, db)
+    rows = library.classes if kind == "class" else library.guides
+    found = next((row for row in rows if (row.get("name") if kind == "class" else row.get("title")) == title), None)
+    tutor_cache.clear()
+    if not found:
+        raise KeyError(title)
+    return found["handle"]
 
 
 def turn(question: str, messages=None, skill: str = "explain") -> dict:

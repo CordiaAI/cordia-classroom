@@ -229,8 +229,7 @@ def _organize(material: Material, class_id: Optional[str], authorization: str) -
     return ChatResponse(
         answer=f"Moved {(material.source or {}).get('title') or 'the material'} to the selected class.{_unshared_note(moved)}",
         action="organized_material",
-        source=material.source,
-    )
+    )  # S1b: no "Based on" chip: moving a guide reads none of its text
 
 
 def _build_practice(user_id: str, material: Material, focus: str = "") -> tuple:
@@ -590,7 +589,7 @@ def tool_reply(request: ToolRequest, material: Material, turn: Optional[dict], u
             button.update({"tool": "build_guide", "open": tool})
     button.update({"label": label, "prompt": label})
     return ChatResponse(answer=answer or "I can do that. Press the button to start.", action="offer_tool",
-                        study_plan={"guide": None, "test_date": None, "exam": None, "actions": [button]}, source=material.source)
+                        study_plan={"guide": None, "test_date": None, "exam": None, "actions": [button]})  # S1b: an offer reads no passage, so no chip
 
 
 def _open_learn(guide: dict, when: Optional[date], today: date, source: Optional[dict]) -> ChatResponse:
@@ -628,7 +627,7 @@ def _run_tool(body: ChatRequest, user_id: str, question: str, request: ToolReque
         guide = source.guide
         # Ready (a second press, another chat's press): it opens, nothing is built.
         if guide_opens(user_id, guide["id"], opens):
-            return open_tool(opens, guide, when, today, source.source, user_id)
+            return open_tool(opens, guide, when, today, None, user_id)  # S1b: only opened, none of its text read: no chip
         # Practice on a guide: the board's own verified set of ten, saved on that guide (review F6b round 4, M3).
         if opens == "practice":
             _check_picked_class(user_id, body)
@@ -652,7 +651,7 @@ def _run_tool(body: ChatRequest, user_id: str, question: str, request: ToolReque
     # A double send or a second tab: the set made from this material moments ago opens instead (round 4, L4: any tool).
     recent = _recent_build(user_id, source, f"{source.title} — {GUIDE_KINDS[kind][0]}")
     if recent:
-        return open_tool(opens, recent, when, today, source.source, user_id)
+        return open_tool(opens, recent, when, today, None, user_id)  # S1b: only opened: no chip
     # Practice from a note, a file or a page: the practice guide and its board's verified set of ten, saved together in
     # this one press (round 4 part 2).
     if kind == "practice":
@@ -1104,6 +1103,8 @@ class TurnTools:
         """A change the model asked for: every guide and class it names is checked to be the caller's, then the reply is
         the Yes button for exactly that change (a delete: its own confirm). Nothing is changed here."""
         rows, resolved = {}, dict(args)
+        if name in {"create_class", "rename"} and not _text(args.get("name")):
+            return ChatResponse(answer="What should the class be called?" if name == "create_class" else "What should the new name be?")
         if name in {"move_guide", "delete_guide"} or (name == "rename" and args.get("kind") == "guide"):
             key = "ref" if name == "rename" else "guide"
             guide = self.guide_row(args.get(key))

@@ -1507,6 +1507,18 @@ def _code_fragment(claim: str, answer: str) -> bool:
     return bool(plain) and any(plain == whole for whole in fenced + spans)
 
 
+# TB1 (TU2b c, Jude: "Python isn't a claim"): the bare name of a programming language, tool or product is never a claim the
+# line shows ("Python", "Excel"). A claim that says something about one ("Python was released in 1991") is a different claim:
+# it is not the bare name, so it is kept as before. Used only to decide what the unchecked line lists, never to act.
+BARE_NAMES = frozenset("""python java javascript typescript c c++ c# ruby go rust swift kotlin php sql html css r matlab excel word
+powerpoint github git linux windows macos ios android chrome jupyter numpy pandas react node node.js docker google docs sheets slides
+canvas notion""".split())
+
+
+def _bare_name(claim: str) -> bool:
+    return _plain(claim).strip("\"'.").casefold() in BARE_NAMES
+
+
 def kept_claims(claims, answer: str, question: str = "") -> list[str]:
     """The model's claims that really are in the answer and weren't the student's own words, at most MAX_CLAIMS,
     shown without markdown emphasis. A short common word with a capital ("Will", "May", "US") is the student's own
@@ -1521,7 +1533,7 @@ def kept_claims(claims, answer: str, question: str = "") -> list[str]:
         key = _claim_text(text).strip("\"'")
         named = _plain(text).strip("\"'")
         own = _says(asked, named) if _cased(named) else _says(asked.casefold(), key)
-        if not key or key in seen or not _says(said, key) or own or _code_fragment(text, answer) or not _specific(text, answer):
+        if not key or key in seen or not _says(said, key) or own or _bare_name(text) or _code_fragment(text, answer) or not _specific(text, answer):
             continue
         seen.add(key)
         kept.append(text)
