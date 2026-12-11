@@ -699,3 +699,18 @@ test('fix8: for every path in agentPaths the executor clicks every step in order
   }
   assert.ok(walks >= 90 && steps >= 200, `${walks} walks, ${steps} steps`);
 });
+
+test('fix8: "Loading…" shows after 700ms and, once shown, stays at least 500ms (a page that lands just after never flashes it)', async () => {
+  const h = harness();
+  let clickedAt = 0;
+  const el = element({ 'data-agent-target': 'class.tab.guides' }, { onClick: () => { clickedAt = h.env.now(); } });
+  h.env.find = id => (id === 'class.tab.guides' && h.env.now() >= 800 ? el : null);
+  const result = await h.executor.walk({ steps: [{ target: 'class.tab.guides', caption: 'Opening Guides' }], open: h.open });
+  assert.equal(result.status, 'done');
+  assert.ok(h.log.captions.includes('~Loading…'));
+  assert.ok(clickedAt >= TIMING.loadingAfter + TIMING.loadingHold, `clicked at ${clickedAt}`);
+  // A page already there shows no Loading… at all.
+  const quick = harness([element({ 'data-agent-target': 'rail.library' })]);
+  await quick.executor.walk({ steps: [{ target: 'rail.library', caption: 'Opening Library' }], open: quick.open });
+  assert.ok(!quick.log.captions.includes('~Loading…'));
+});

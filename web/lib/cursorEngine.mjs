@@ -122,19 +122,22 @@ export function createExecutor(env) {
     const started = env.now();
     const until = started + ms;
     let loading = false;
+    let loadingAt = 0;
+    // Once "Loading…" shows it stays at least TIMING.loadingHold, so a page that lands just after never flashes it (charles-ux-animation).
+    const leave = async () => { if (!loading) return; const rest = loadingAt + TIMING.loadingHold - env.now(); if (rest > 0) await sleep(rest); onLoading?.(false); };
     let seen = null;
     let seenAt = 0;
     for (;;) {
       check();
       const element = env.find(id);
-      if (element && usable(element)) { if (loading) onLoading?.(false); return { element }; }
+      if (element && usable(element)) { await leave(); return { element }; }
       if (reveal) {
         const control = closedControl(reveal);
         if (!control) seen = null;
-        else if (control !== seen) { seen = control; seenAt = env.now(); } else if (env.now() - seenAt >= TIMING.revealSettle) { if (loading) onLoading?.(false); return { reveal: control }; }
+        else if (control !== seen) { seen = control; seenAt = env.now(); } else if (env.now() - seenAt >= TIMING.revealSettle) { await leave(); return { reveal: control }; }
       }
       if (env.now() >= until) return null;
-      if (onLoading && !loading && env.now() - started >= TIMING.loadingAfter) { loading = true; onLoading(true); }
+      if (onLoading && !loading && env.now() - started >= TIMING.loadingAfter) { loading = true; loadingAt = env.now(); onLoading(true); }
       await sleep(50);
     }
   }
