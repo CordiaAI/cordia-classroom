@@ -1463,12 +1463,16 @@ def _specific(claim: str, answer: str) -> bool:
     return False
 
 
-# TU2 round 15 (Jude's item 8): a code fragment is never a claim ("n == 0", "x <= 1", "return f(n-1)", "O(n log n)", "xs[0]"): a
-# comparison or assignment operator, a call, an index, a statement keyword at the start, or text the answer wrote in backticks or
-# a code fence. The check's own rules already leave code out; this keeps a model that lists one anyway (its digit made it
-# "specific") from putting it under the answer as unchecked.
-CODE_FRAGMENT = re.compile(r"==|!=|<=|>=|\+=|-=|\*=|=>|->|&&|\|\||[;{}]|\b[A-Za-z_]\w*\([^()]*\)|\b\w+\[[^\]]*\]"
-                           r"|^\s*(?:return|def|for|while|if|elif|else|print|import|class|lambda)\b|\b\w+\s*[<>]\s*[\w(]")
+# TU2 round 15 (Jude's item 8): a code fragment is never a claim ("n == 0", "x <= 1", "return f(n-1)", "O(n log n)", "xs[0]"). The
+# check's own rules already leave code out; this keeps a model that lists one anyway (its digit made it "specific") from putting
+# it under the answer as unchecked. It needs real code context, so ordinary facts that use a symbol stay claims ("BP > 140",
+# "p < 0.05", "H2O(l)"): a comparison that is code in every language (== != <= >= ->, or an assignment like +=), a statement
+# keyword ("return x", "def f", "if n: ..."), an index (xs[0]), big-O (O(n log n)), or text that is a whole backtick span or
+# code fence of the answer. A bare < or > and a plain call like f(x) are not enough, and a claim that only appears inside a
+# longer span ("Python" in `python script.py`, "5" in `n == 5`) is still a claim.
+CODE_FRAGMENT = re.compile(r"==|!=|<=|>=|->|\+=|-=|\*=|&&|\|\||\b[A-Za-z_]\w*\[[^\]]*\]|\bO\([^()]*\)"
+                           r"|^\s*return\b(?!\s+(?:on|to|of|for|from)\b)|^\s*def\s+\w|^\s*class\s+\w+\s*[:(]|^\s*lambda\b.*:"
+                           r"|^\s*(?:if|elif|while|for)\b.*:")
 
 
 def _code_fragment(claim: str, answer: str) -> bool:
@@ -1476,8 +1480,9 @@ def _code_fragment(claim: str, answer: str) -> bool:
     if CODE_FRAGMENT.search(plain):
         return True
     text = str(answer or "")
-    spans = re.findall(r"`[^`\n]+`|```.*?```", text, re.DOTALL)
-    return any(plain and plain in _plain(span) for span in spans)
+    fenced = [" ".join(block.split()) for block in re.findall(r"```(?:[\w+-]*\n)?(.*?)```", text, re.DOTALL)]
+    spans = [" ".join(span.split()) for span in re.findall(r"`([^`\n]+)`", re.sub(r"```.*?```", "", text, flags=re.DOTALL))]
+    return bool(plain) and any(plain == whole for whole in fenced + spans)
 
 
 def kept_claims(claims, answer: str, question: str = "") -> list[str]:

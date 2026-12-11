@@ -172,6 +172,33 @@ class NeverA500Tests(unittest.TestCase):
                 "/chat", headers={"Authorization": "Bearer t"}, json={"question": RECURSION, "content": ""})
         self.assertEqual((response.status_code, response.json()["answer"]), (200, chat.UNEXPECTED_TURN_REPLY))
 
+    def test_a_database_failure_while_releasing_the_turn_is_logged_and_never_raised(self):
+        with patch("routers.chat.fail_tutor_turn", side_effect=RuntimeError("db down")) as failing, \
+                self.assertLogs("routers.chat", level="ERROR") as logged:
+            chat._release_failed_turn("student-1", {"id": "t1"}, "Unexpected Tutor error")  # does not raise
+        failing.assert_called_once()
+        self.assertIn("could not be released", "\n".join(logged.output))
+        self.assertIn("db down", "\n".join(logged.output), "the traceback is logged")
+        with patch("routers.chat.fail_tutor_turn") as quiet:  # no turn claimed: nothing to release
+            chat._release_failed_turn("student-1", None, "x")
+        quiet.assert_not_called()
+
+    def test_through_the_route_a_failing_release_still_answers_200(self):
+        from main import app
+        from rate_limit import limiter
+        limiter.reset()
+        with patch("routers.chat.get_user_id", return_value="student-1"), patch("routers.chat._reply", side_effect=RuntimeError("boom")), \
+                patch("routers.chat.claim_tutor_turn", return_value={"id": "t1", "messages": [], "active_skill": None}), \
+                patch("routers.chat.fail_tutor_turn", side_effect=RuntimeError("db down")) as failing, \
+                patch("routers.chat._load_material", return_value=chat.Material("")), \
+                self.assertLogs("routers.chat", level="ERROR") as logged:
+            response = TestClient(app, raise_server_exceptions=False).post(
+                "/chat", headers={"Authorization": "Bearer t"},
+                json={"question": RECURSION, "content": "", "session_id": "11111111-1111-4111-8111-111111111111"})
+        self.assertEqual((response.status_code, response.json()["answer"]), (200, chat.UNEXPECTED_TURN_REPLY), response.text)
+        failing.assert_called_once()
+        self.assertIn("could not be released", "\n".join(logged.output))
+
     def test_the_crisis_path_files_are_not_touched_by_this_round(self):
         import subprocess
         out = subprocess.run(["git", "diff", "--name-only", "54ef45a6", "--", "backend/services/tutor_crisis.py", "tests/crisis_table.py",
@@ -225,10 +252,16 @@ class NoDeadEndTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(chat.with_way_forward(text), text)
 
-    def test_through_the_route_a_dead_end_text_answer_ends_with_the_way_forward(self):
+    def opening_run(self, message, subject, topic, text):
+        """A turn that tried to open something: the model calls open_tool (here without its tool name), the app hands the call
+        back, and the model answers in text (the only turns the contradiction drop and the pick line apply to)."""
+        return harness.run_case(message, subject, "ready", True,
+                                step=plan(("calls", [("open_tool", {"guide": topic})], ""), ("text", text)))
+
+    def test_through_the_route_a_dead_end_text_answer_after_an_open_ends_with_the_way_forward(self):
         for subject, topic in self.TOPICS:
             with self.subTest(topic=topic):
-                result = harness.run_case(f"do I have a guide on the {topic}?", subject, step=plan(("text", f"I couldn't find a guide on the {topic}.")))
+                result = self.opening_run(f"do I have a guide on the {topic}?", subject, topic, f"I couldn't find a guide on the {topic}.")
                 self.assertEqual(result.outcome, "text")
                 self.assertTrue(result.answer.endswith(chat.PICK_LINE), result.answer)
                 self.assertFalse(harness.dead_end(result.answer))
@@ -237,7 +270,7 @@ class NoDeadEndTests(unittest.TestCase):
         for subject, topic in self.TOPICS:
             said = f"Opening the quiz on the {topic} now. I couldn't find that guide."
             with self.subTest(case="text", topic=topic):
-                result = harness.run_case(f"open the quiz on the {topic}", subject, step=plan(("text", said)))
+                result = self.opening_run(f"open the quiz on the {topic}", subject, topic, said)
                 self.assertNotIn("Opening", result.answer)
                 self.assertIn("couldn't find", result.answer)
                 self.assertFalse(harness.contradicts(result.answer))
@@ -248,13 +281,41 @@ class NoDeadEndTests(unittest.TestCase):
                 self.assertEqual(result.outcome, "pick")
                 self.assertNotIn("Opening", result.answer)
 
+    def test_a_not_found_reply_from_an_open_or_find_tool_gets_the_models_promise_dropped(self):
+        result = harness.run_case("open the quiz on the Krebs cycle", "nursing", "none", True,
+                                  step=plan(("calls", [("open_guide", {"guide": "Krebs cycle"})], "Opening the guide now."), ("text", "x")))
+        self.assertNotIn("Opening the guide now", result.answer)
+        self.assertIn("Library", result.answer)
+
+    def test_ordinary_answers_come_back_exactly_as_written_when_nothing_was_opened(self):
+        # Review: a plain text answer, or another tool's text, is never rewritten. These three each tripped a guard before.
+        repros = ("A 404 error means the server could not find the page, so the resource was not found. Check the URL.",
+                  "In Python, open() raises an error if the file is not found. Open the file in a try block and catch it. Then read it.",
+                  "I don't see any upcoming deadlines.")
+        for text in repros:
+            with self.subTest(text=text, how="plain text"):
+                result = harness.run_case("tell me about that", "computer science", step=plan(("text", text)))
+                self.assertEqual((result.outcome, result.answer), ("text", text))
+            with self.subTest(text=text, how="after another tool"):
+                result = harness.run_case("what do I have coming up?", "computer science",
+                                          step=plan(("calls", [("list_guides", {})], ""), ("text", text)))
+                self.assertEqual(result.answer, text)
+        for text in repros:
+            with self.subTest(text=text, how="the step text beside an action that is not an open"):
+                reply = chat.ChatResponse(answer="Here is your plan.", action="needs_material")
+                self.assertEqual(chat.with_step_text(reply, text).answer, f"{text}\n\nHere is your plan.")
+        self.assertFalse(chat.tried_to_open(SimpleNamespace(reply=None, called=["list_guides", "get_guide_summary"])))
+        self.assertTrue(chat.tried_to_open(SimpleNamespace(reply=None, called=["list_guides", "open_tool"])))
+        self.assertTrue(chat.tried_to_open(SimpleNamespace(reply=None, called=["open_guide"])))
+        self.assertTrue(chat.tried_to_open(SimpleNamespace(reply=chat.ChatResponse(answer="x", action="not_found"), called=[])))
+
     def test_an_open_that_happened_keeps_the_models_line_and_a_question_about_opening_stays(self):
         reply = chat.ChatResponse(answer="Opening Quiz.", action="navigate")
-        self.assertEqual(chat.with_step_text(reply, "Sure thing. Opening the quiz for you.").answer,
+        self.assertEqual(chat.with_step_text(reply, "Sure thing. Opening the quiz for you.", True).answer,
                          "Sure thing. Opening the quiz for you.\n\nOpening Quiz.", "something opened: the model's line stays")
         nothing = chat.ChatResponse(answer="Pick a guide in the picker above.", action="needs_material")
-        self.assertEqual(chat.with_step_text(nothing, "Opening the quiz now.").answer, "Pick a guide in the picker above.")
-        self.assertEqual(chat.with_step_text(nothing, "Want me to open the quiz? Sure.").answer,
+        self.assertEqual(chat.with_step_text(nothing, "Opening the quiz now.", True).answer, "Pick a guide in the picker above.")
+        self.assertEqual(chat.with_step_text(nothing, "Want me to open the quiz? Sure.", True).answer,
                          "Want me to open the quiz? Sure.\n\nPick a guide in the picker above.")
         self.assertEqual(chat.without_open_promises("Opening it now. Want to open Learn? Here you go."), "Want to open Learn? Here you go.")
 
@@ -512,7 +573,7 @@ class EvalExpectationTests(unittest.TestCase):
 class ClaimsTests(unittest.TestCase):
     """Items 8 and 9."""
 
-    FRAGMENTS = ("n == 0", "x <= 1", "return f(n-1)", "O(n log n)", "xs[0]", "i >= 0", "x != y", "while i <= j", "f(n - 1) + 1", "if n == 0: return 1")
+    FRAGMENTS = ("n == 0", "x <= 1", "return f(n-1)", "O(n log n)", "xs[0]", "i >= 0", "x != y", "while i <= j", "if n == 0: return 1")
 
     def test_code_fragments_are_never_claims(self):
         for fragment in self.FRAGMENTS:
@@ -523,6 +584,22 @@ class ClaimsTests(unittest.TestCase):
         self.assertEqual(llm.kept_claims(["Tony Hoare", "1959", "i <= j", "xs[i]"], answer, "Who invented quicksort?"), ["Tony Hoare", "1959"])
         # text the answer wrote in backticks is code too
         self.assertEqual(llm.kept_claims(["base1"], "The label is `base1` in the sample.", "q"), [])
+
+    def test_only_real_code_context_makes_a_claim_a_code_fragment(self):
+        # Review: facts that use a symbol or a call-like shape stay claims; only code context drops one.
+        kept = (("BP > 140", "A reading of BP > 140 counts as high."), ("p < 0.05", "The result is significant when p < 0.05."),
+                ("H2O(l)", "Water is H2O(l) at room temperature."), ("Python", "Guido made Python in 1991. Run `python` to start."),
+                ("5", "Use `n == 5` as the check; there are 5 steps."), ("Python", "Run `python script.py` to start Python."))
+        for claim, answer in kept:
+            with self.subTest(kept=claim):
+                self.assertEqual(llm.kept_claims([claim], answer, "q"), [claim])
+        for claim in ("n == 0", "x <= 1", "return f(n-1)", "xs[0]", "O(n log n)"):
+            with self.subTest(dropped=claim):
+                self.assertEqual(llm.kept_claims([claim], f"The check is {claim} here, as of 1959.", "q"), [])
+        # a whole backtick span or code fence is code, a longer span that merely contains the claim is not
+        self.assertEqual(llm.kept_claims(["done"], "Set `done` when finished.", "q"), [])
+        self.assertEqual(llm.kept_claims(["done"], "```\ndone\n```", "q"), [])
+        self.assertEqual(llm.kept_claims(["1991"], "Python came out in 1991; try `print(1991)`.", "q"), ["1991"])
 
     def test_the_check_rules_tell_the_model_to_leave_code_out(self):
         for fragment in ("n == 0", "x <= 1", "return f(n-1)"):

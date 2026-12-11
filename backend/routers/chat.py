@@ -1942,9 +1942,21 @@ def with_way_forward(text: str) -> str:
     return text
 
 
-def with_step_text(reply, text: str):
+OPEN_TOOLS = {"open_tool", "open_guide"}
+
+
+def tried_to_open(outcome) -> bool:
+    """True only when this turn called an open tool or an open/find came back not found. The contradiction drop and
+    the pick line apply then and only then: a plain text answer, or any other tool's text, is left as written."""
+    reply = getattr(outcome, "reply", None)
+    if isinstance(reply, ChatResponse) and reply.action == "not_found":
+        return True
+    return bool(OPEN_TOOLS & set(getattr(outcome, "called", None) or []))
+
+
+def with_step_text(reply, text: str, opening: bool = False):
     text = str(text or "").strip()
-    if isinstance(reply, ChatResponse) and reply.action != "navigate":
+    if opening and isinstance(reply, ChatResponse) and reply.action != "navigate":
         text = without_open_promises(text)  # nothing opened: no "I'll open it now" ahead of the reply
     if not isinstance(reply, ChatResponse) or not text or repeats(text, reply.answer or ""):
         return reply
@@ -1973,16 +1985,18 @@ def _agent_reply(body: ChatRequest, user_id: str, question: str, material: Mater
     if outcome.reply is not None:
         if outcome.final in {"ask_choice", "offer_new_chat"} and not handlers.mismatch:
             record(user_id, "tutor")
-        shown = with_step_text(outcome.reply, outcome.step_text)
-        if isinstance(shown, ChatResponse) and shown.answer and shown.action in {None, "not_found", "needs_material"}:
+        opening = tried_to_open(outcome)
+        shown = with_step_text(outcome.reply, outcome.step_text, opening)
+        if opening and isinstance(shown, ChatResponse) and shown.answer and shown.action in {None, "not_found", "needs_material"}:
             shown = shown.model_copy(update={"answer": with_way_forward(shown.answer)})
         return shown
     # The model's text as written (round 7: no opener rule, trimming or replacement here; the persona says "No slang
     # or filler openers"). Only surrounding whitespace goes.
     answer = outcome.text or ""
-    if says_not_found(answer) and OPEN_PROMISE.search(answer):  # "Opening X now. I couldn't find X.": never both
-        answer = without_open_promises(answer) or PICK_LINE
-    answer = with_way_forward(answer) if answer.strip() else answer
+    if tried_to_open(outcome):  # only a turn that tried to open something: other text stays exactly as written
+        if says_not_found(answer) and OPEN_PROMISE.search(answer):  # "Opening X now. I couldn't find X.": never both
+            answer = without_open_promises(answer) or PICK_LINE
+        answer = with_way_forward(answer) if answer.strip() else answer
     if not answer.strip() or outcome.out_of_steps or outcome.failed:  # out of steps, time or a provider: not counted (L3, N1)
         return ChatResponse(answer=answer.strip() or "I couldn't answer that just now. Try asking again.")
     record(user_id, "tutor")
@@ -2207,6 +2221,17 @@ def crisis_reply_to_oversized(request: Request, exc: RequestValidationError):
     return JSONResponse(content=jsonable_encoder(ChatResponse(answer=tutor_crisis.CRISIS_TEXT)))
 
 
+def _release_failed_turn(user_id: str, turn, message: str) -> None:
+    """Mark the claimed turn failed so the session is free again. A database failure here is logged at ERROR and
+    swallowed: the catch path releases what it can and never raises over the error it is already handling."""
+    if not turn:
+        return
+    try:
+        fail_tutor_turn(user_id, turn, message)
+    except Exception:
+        logger.error("Tutor turn could not be released after a failure", exc_info=True)
+
+
 def _chat(body: ChatRequest, user_id: str, authorization: str) -> ChatResponse:
     # The ONE crisis screen (hotfix C1 and TU2 round 10, Jude): before anything else, on every request (web app, extension
     # side panel, a press, every skill and mode). Layer 1 is Classroom's title crisis screen, is_crisis, imported unchanged;
@@ -2246,11 +2271,9 @@ def _chat(body: ChatRequest, user_id: str, authorization: str) -> ChatResponse:
         learn_from_tutor(user_id, question, body.session_id)
         return result
     except HTTPException as error:
-        if turn:
-            fail_tutor_turn(user_id, turn, str(error.detail))
+        _release_failed_turn(user_id, turn, str(error.detail))
         raise
     except Exception:
-        # The request-id middleware logs the traceback and returns a 500 the client can quote.
-        if turn:
-            fail_tutor_turn(user_id, turn, "Unexpected Tutor error")
+        # chat() answers this with the held reply (never a 500); the turn is released here, whatever the database does.
+        _release_failed_turn(user_id, turn, "Unexpected Tutor error")
         raise

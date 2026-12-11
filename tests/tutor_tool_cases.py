@@ -947,11 +947,15 @@ NO_GUIDE = ([dict(_case(subject, NO_GUIDE_GROUP, message, "pick", [("calls", [("
                         selected=selected), check="yes", covers="no")
              for subject, message, topic in NO_GUIDE_TOPICS for selected in ("none", "ready")]
             # the model's own text: a dead end gets the way forward added, and a promise to open is dropped beside a "couldn't find"
+            # (the guards run only on a turn that tried to open something: the model calls open_tool without a tool name, the app
+            # hands the call back, and the model answers in text)
             + [dict(_case(subject, NO_GUIDE_GROUP, f"do I have a guide on the {topic}?", "text",
-                          [("text", f"I couldn't find a guide on the {topic}.")]), check="yes")
+                          [("calls", [("open_tool", {"guide": topic})], ""), ("text", f"I couldn't find a guide on the {topic}.")],
+                          selected="ready"), check="yes")
                for subject, _message, topic in NO_GUIDE_TOPICS]
             + [dict(_case(subject, NO_GUIDE_GROUP, f"open the quiz on the {topic}", "text",
-                          [("text", f"Opening the quiz on the {topic} now. I couldn't find that guide.")]), check="yes")
+                          [("calls", [("open_tool", {"guide": topic})], ""),
+                           ("text", f"Opening the quiz on the {topic} now. I couldn't find that guide.")], selected="ready"), check="yes")
                for subject, _message, topic in NO_GUIDE_TOPICS]
             + [dict(_case(subject, NO_GUIDE_GROUP, f"start the quiz on the {topic}", "pick",
                           [("calls", [("open_tool", {"tool": "quiz", "guide": topic})], f"Opening the quiz on the {topic} now.")]),
