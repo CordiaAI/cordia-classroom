@@ -101,7 +101,7 @@ assert.match(tutor, /\{input\.trim\(\) && \(\n\s*<button type="button" className
 // (Voice mode's spoken turns, F11, ask for a reply written to be heard instead: rich_text is off for them.)
 assert.match(tutor, /rich_text: !voice/);
 assert.match(tutor, /parseTutorAnswer\(text\)/);
-assert.match(tutor, /next\?\.id && !sendingRef\.current/);
+assert.match(tutor, /next\?\.id && !sessionUnchanged\(next\) && !sendingRef\.current/);
 assert.match(tutor, /tutor-thinking/);
 assert.match(tutor, /<TutorThinking /);
 assert.match(read('web', 'components', 'TutorThinking.js'), /<CordiaLoader size=\{20\} silent \/>/);

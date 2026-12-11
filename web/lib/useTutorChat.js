@@ -14,6 +14,7 @@ import { pollSteps, requestStatusLines } from './tutorStatus.mjs';
 import { paneFromMessage } from './toolPane.mjs';
 import { pressFields } from './tutorPress.mjs';
 import { chatFailureMessage, messageProblem, takeLongPaste } from './tutorLimits.mjs';
+import { sessionPollPath, sessionUnchanged } from './tutorSessionPoll.mjs';
 
 // The Tutor client: one conversation with the server's Tutor session (GET /tutor/session,
 // POST /chat), its material, attachments, modes, saved chats, voice (dictation, read aloud and voice
@@ -208,8 +209,12 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   }, [providedGuides, router.events]);
 
   // Poll fast only while a Tutor action is running; slow when idle; never while the tab is hidden.
+  // The poll sends the version of the session on screen (lib/tutorSessionPoll.mjs): the server answers
+  // "unchanged" in a few bytes and sends every message again only when something moved.
   const sessionStatusRef = useRef('idle');
   const refreshSessionRef = useRef(null);
+  const sessionRef = useRef(null);
+  sessionRef.current = session;
   useEffect(() => {
     let active = true;
     let timer = null;
@@ -217,11 +222,13 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     async function refresh() {
       window.clearTimeout(timer);
       if (document.hidden || inFlight) return;
+      // While this tab's own question is in flight the answer to a poll is never used (below): not asked for.
+      if (sendingRef.current) { timer = window.setTimeout(refresh, 3000); return; }
       inFlight = true;
-      const next = await apiFetch('/tutor/session');
+      const next = await apiFetch(sessionPollPath(sessionRef.current));
       inFlight = false;
       if (!active) return;
-      if (next?.id && !sendingRef.current) {
+      if (next?.id && !sessionUnchanged(next) && !sendingRef.current) {
         sessionStatusRef.current = next.status || 'idle';
         setSession(next);
       }
