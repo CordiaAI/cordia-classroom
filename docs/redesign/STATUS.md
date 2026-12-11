@@ -4,6 +4,13 @@ The director keeps this file current. A new session resumes from here.
 
 Integration branch: `redesign/chat-first`
 
+### Decisions 2026-12-11 night (Jude)
+- SB1 (every class in the sidebar + class icons; folds FB2-2, V7) is building as the 4th builder. TU4a-fix8 reruns its walk test after SB1 merges.
+- Builder cap 4. Queue after the current four: SB1 -> V5 (#303 revive, then tinted class pages) -> TU1 (after TB1 merges) -> G1. F3 #295: finish. V9 #306: finish if under a day, else close. V3 #294: Jude decides.
+- S1b folded into TB1. Next.js upgrade: done. T9 merged into P1.
+- Stub cards for every spec-only item (TU1, TU3S, TU5-7, AC1-3, RV1-5, V2, P1-T9) in .director/cards/*-stub.txt. The Roadmap tab of the Director runs sheet is the live copy of this list.
+- G1 (Outline "By page") added: G1-outline-one-list.txt.
+
 ## Master list (2026-12-11 night; the one list — replaces the task table below for current state)
 
 Built from: docs/redesign/*.md, every card in .director/cards/, `gh pr list` (120 PRs) and `git log origin/main` (fetched). LIVE = merged to main (auto-deploy on). Owner: Marlow (director) where a builder is on it; Jude where the next step is his. "NOT FOUND" = not in specs or cards.
