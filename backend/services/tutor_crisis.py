@@ -169,11 +169,11 @@ def screens_chips(chips) -> bool:
 def crisis_response(user_id: str) -> dict:
     """What a grading or checking endpoint returns instead of a grade: the supportive reply in `reply` (and in
     `explanation`, the field the grading pages already show as text), flagged `crisis` so the page shows it as a normal
-    Tutor message, not a wrong-answer state. Logs the one counts-only event through POST /chat's time-bounded write
-    (routers.chat._crisis_bounded: a stalled usage write never delays the reply); never raises. No model is called."""
+    Tutor message, not a wrong-answer state. Logs the one counts-only event through the time-bounded write POST /chat uses
+    (services.crisis_events: a stalled usage write never delays the reply); never raises. No model is called."""
     try:
-        from routers.chat import _crisis_bounded  # imported here: routers.chat imports the routers that call this
-        _crisis_bounded(user_id)
+        from services import crisis_events
+        crisis_events.bounded(log_crisis_reply, user_id)
     except Exception:
         try:
             log_crisis_reply(user_id)

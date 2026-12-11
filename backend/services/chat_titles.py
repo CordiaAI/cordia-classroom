@@ -46,7 +46,7 @@ import logging
 import re
 import threading
 import unicodedata
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections import OrderedDict
 from contextvars import copy_context
 from functools import lru_cache
@@ -261,7 +261,42 @@ def _crisis_pattern(source: str):
 _CRISIS = _crisis_pattern(_CRISIS_SOURCE)
 
 
-_QUOTED = re.compile(r"[\"\u201c\u00ab][^\"\u201d\u00bb]*[\"\u201d\u00bb]|(?<![\w])['\u2018][^'\u2019]*['\u2019](?![\w])")
+_QUOTED = re.compile(r"[\"\u201c\u00ab][^\"\u201d\u00bb]*[\"\u201d\u00bb]|(?<![\w])['\u2018][^'\u2019]*['\u2019](?![\w])")  # what _quoted_spans finds
+_OPENERS = re.compile("[\"\u201c\u00ab'\u2018]")
+_DOUBLE_CLOSERS = frozenset("\"\u201d\u00bb")
+_SINGLE_CLOSERS = frozenset("'\u2019")
+
+
+def _quoted_spans(text: str) -> list:
+    """The spans _QUOTED describes, found in time linear in the text (CodeQL py/polynomial-redos: the regex scanned to the
+    end of the text from every opening mark when no closing mark followed, so a text of many "«" cost n squared).
+    Exactly the regex's matches: a double quote ("  “  «) runs to the FIRST closing mark after it (" ” »); a single quote
+    (' ‘, not right after a word character) runs to the first ' or ’ after it, and only if that is not followed by a word
+    character. The closing marks are looked up by position, so no opener rescans text an earlier one has read."""
+    double = [i for i, ch in enumerate(text) if ch in _DOUBLE_CLOSERS]
+    single = [i for i, ch in enumerate(text) if ch in _SINGLE_CLOSERS]
+    spans, resume = [], 0
+    for opener in _OPENERS.finditer(text):
+        i = opener.start()
+        if i < resume:
+            continue
+        if text[i] in "\"\u201c\u00ab":
+            k = bisect_right(double, i)
+            if k == len(double):
+                continue
+            end = double[k] + 1
+        else:
+            if i and (text[i - 1].isalnum() or text[i - 1] == "_"):
+                continue
+            k = bisect_right(single, i)
+            if k == len(single):
+                continue
+            end = single[k] + 1
+            if end < len(text) and (text[end].isalnum() or text[end] == "_"):
+                continue
+        spans.append((i, end))
+        resume = end
+    return spans
 # The words below are compared after _finish, so they are written collapsed ("iwill" -> "iwil") like the text.
 # "ill" and "id" are not here: they are first-person only as i'll and i'd, which _finish writes "iwill" and "iwould".
 _FIRST = {_squash(w) for w in ("i", "im", "ive", "iwill", "iwould", "me", "my", "myself", "we")}
@@ -292,7 +327,7 @@ def _quoted_distress(text: str) -> bool:
     Sylvia Plath's poems") is a study topic. `text` is _fold_text's text (its quote marks are what find the quotes); each quote is
     normalized (_finish) to be matched. The first-person words outside the quotes and the sentence ends are found once and
     looked up by position, so many quotes cost no more than one."""
-    spans = [found.span() for found in _QUOTED.finditer(text)]
+    spans = _quoted_spans(text)
     crisis = [span for span in spans if _CRISIS.search(_finish(text[span[0]:span[1]]))]
     if not crisis:
         return False
@@ -321,7 +356,12 @@ def is_crisis(text: str) -> bool:
     text = _fold_text(text)
     if _quoted_distress(text):
         return True
-    text = _finish(_QUOTED.sub(" ", text))
+    parts, last = [], 0
+    for start, end in _quoted_spans(text):
+        parts.append(text[last:start])
+        last = end
+    parts.append(text[last:])
+    text = _finish(" ".join(parts))
     for found in _CRISIS.finditer(text):
         start = found.start()
         clause = re.split(_CLAUSE_END, text[max(0, start - _LOOKBACK):start])[-1]
