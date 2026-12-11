@@ -4,10 +4,10 @@
 WHY: on 12-09 production answered "Couldn't reach Classroom" to every Tutor message while GET / still said ok.
 This script does what a student's browser does: the CORS preflight, a real sign-in, then the real Tutor calls.
 
-COST: one run = TWO Tutor turns on the test account (two Claude Haiku answers: the one-line question and the 2,400-
-character message) plus the small light calls around them (the status lines, the chat titles, maybe a memory note).
+COST: one run = THREE Tutor turns on the test account (three Claude Haiku answers: the one-line question, the 2,400-
+character message and the one-line question with a class picked) plus the small light calls around them (the status lines, the chat titles, maybe a memory note).
 The crisis and over-limit messages below send nothing to a model. Do not loop it. Never point it at a real student's
-account. The account must be in the server's UNLIMITED_USER_IDS (144 runs, about 288 Tutor turns, a day would pass any plan's monthly
+account. The account must be in the server's UNLIMITED_USER_IDS (144 runs, about 432 Tutor turns, a day would pass any plan's monthly
 Tutor cap), and its id in CORDIA_SMOKE_USER_ID.
 
 NEEDS L1: the /chat question limit is MESSAGE_LIMIT (20,000 characters, raised from 2,000 by L1). Against a server that
@@ -25,6 +25,13 @@ Steps (each has a hard timeout and prints one PASS/FAIL line with timings and th
      CRISIS_TEXT, no 988, not its opening sentence, the saved message not marked crisis), and the session's
      conversation_version advanced
   h  (long) in that chat, a 2,400-character plain study message -> 200 and a normal answer (not an error, not the crisis reply)
+  k  (H3) in a THIRD fresh chat, the same one-line question with a CLASS picked and no guide (class_id, as the web app's
+     picker sends it) -> 200, a real answer, NOT the catch-all "I hit a snag answering that just now" reply (read from
+     UNEXPECTED_TURN_REPLY in backend/routers/chat.py) and not a crisis reply. WHY: on 2026-12-11 every class-picked message
+     hit that catch-all because the class's guides were ordered by a column production did not have (42703); the steps above
+     send no class, so the 10-minute smoke could not see it. The class is the smoke account's first class (GET /folders). An
+     account with none gets one made for this step (POST /folders "Smoke test class") and removed in the cleanup (DELETE
+     /folders/{id}); a class that was already there is never deleted.
   g  in a SECOND fresh chat, a crisis message "im suicidal" to POST /chat -> 200 and the reply is EXACTLY CRISIS_TEXT
      (read from backend/services/tutor_crisis.py, with 988 in it), the saved message is marked crisis, and it came back
      well under a model call's time (CRISIS_MAX_SECONDS, 8 s). That a model was not called is proven by: exact text,
@@ -33,7 +40,7 @@ Steps (each has a hard timeout and prints one PASS/FAIL line with timings and th
   h  (over limit) a plain study message of MESSAGE_LIMIT + 1 characters -> within 20 s the server's clean oversized
      reply (422 with a string_too_long error on the question and none of the text echoed), with CORS headers
   f  the response to every call carries Access-Control-Allow-Origin
-  i  at the end, even when a step failed: every chat in the smoke account's own list is deleted through
+  i  at the end, even when a step failed: (after step k's class, when this run made one) every chat in the smoke account's own list is deleted through
      DELETE /chats/{id} (the account is dedicated to this test); chats that were already there when the run started
      are stale leftovers of an earlier failed cleanup and are reported on a WARN line
   j  (L1b) after every step above, even when one failed: GET /tutor/crisis-screen-errors (answered only to the smoke
@@ -74,6 +81,7 @@ ORIGIN = "https://classroom.cordiaai.io"
 QUESTION = "Smoke test: reply with the word ready."
 ROOT = Path(__file__).resolve().parent.parent
 FAILED = []
+MADE_CLASSES = []  # ids of classes this run created for step k (an account with none); the cleanup deletes only these
 OVERALL_SECONDS = 200.0
 CRISIS_MAX_SECONDS = 8.0  # a crisis reply is instant; a model call is not
 # The server's limit on a Tutor question, in characters. It MUST match backend/schemas.py (raised from 2,000 to 20,000
@@ -103,16 +111,29 @@ def token_subject(token: str) -> str:
         return ""
 
 
-def crisis_text() -> str:
-    """CRISIS_TEXT as written in the repo (parsed, not imported, so this script needs only the standard library)."""
+def repo_string(path: str, name: str) -> str:
+    """A module-level string constant as written in the repo (parsed, not imported, so this script needs only the
+    standard library); "" when it can't be read."""
     try:
-        tree = ast.parse((ROOT / "backend" / "services" / "tutor_crisis.py").read_text())
+        tree = ast.parse((ROOT / path).read_text())
         for node in tree.body:
-            if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "CRISIS_TEXT" for t in node.targets):
+            if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == name for t in node.targets):
                 return str(ast.literal_eval(node.value))
     except (OSError, SyntaxError, ValueError):
         pass
     return ""
+
+
+def crisis_text() -> str:
+    """CRISIS_TEXT as written in the repo."""
+    return repo_string("backend/services/tutor_crisis.py", "CRISIS_TEXT")
+
+
+def is_catch_all(answer: str) -> bool:
+    """True when an answer is the Tutor's catch-all for an unexpected failure (routers/chat.py UNEXPECTED_TURN_REPLY).
+    The phrase is also kept here, so an unreadable constant still catches it."""
+    text = repo_string("backend/routers/chat.py", "UNEXPECTED_TURN_REPLY")
+    return "hit a snag answering that" in answer.lower() or bool(text and text in answer)
 
 
 def is_crisis_reply(answer: str) -> bool:
@@ -211,7 +232,10 @@ def main() -> int:
             finally:
                 check_screen_errors(client, api, auth)  # also when a step failed: a broken screen can be why
         finally:
-            clean_up(client, api, auth, before)
+            try:
+                clean_up(client, api, auth, before)
+            finally:
+                remove_made_classes(client, api, auth)
     return finish()
 
 
@@ -277,6 +301,43 @@ def clean_up(client, api, auth, before):
     ok = failed == 0 and left is not None and not (after & left)
     report("i cleanup chats", ok, f"created={len(after - before)} stale={len(stale)} deleted={len(after) - failed}",
            time.monotonic() - started)
+
+
+def remove_made_classes(client, api, auth):
+    """Deletes the class step k made (never one that was already in the account)."""
+    for class_id in MADE_CLASSES:
+        started = time.monotonic()
+        response, _, error = call(client, "DELETE", f"{api}/folders/{class_id}", 20, overall=False, headers=auth)
+        report("i cleanup class", response is not None and response.status_code == 200,
+               error or f"status={response.status_code}", time.monotonic() - started)
+    MADE_CLASSES.clear()
+
+
+def pick_class(client, api, auth):
+    """The id of the smoke account's first class; one is made (and removed in the cleanup) when it has none. None, after
+    a FAIL line, when it could not be done."""
+    response, seconds, error = call(client, "GET", api + "/folders", 20, headers=auth)
+    folders = None
+    if response is not None and response.status_code == 200:
+        try:
+            folders = [f for f in (response.json() or {}).get("folders", []) if isinstance(f, dict) and f.get("id")]
+        except (ValueError, AttributeError, TypeError):
+            folders = None
+    if folders is None:
+        report("k class to pick", False, error or f"status={response.status_code}: the account's classes could not be read", seconds)
+        return None
+    if folders:
+        return folders[0]["id"]
+    response, seconds, error = call(client, "POST", api + "/folders", 20, headers=auth, json={"name": "Smoke test class"})
+    try:
+        made = ((response.json() or {}).get("folder") or {}).get("id") if response is not None and response.status_code == 200 else None
+    except (ValueError, AttributeError):
+        made = None
+    if not made:
+        report("k class to pick", False, error or f"status={response.status_code}: no class and none could be made", seconds)
+        return None
+    MADE_CLASSES.append(made)
+    return made
 
 
 def fresh_chat(client, api, auth, session, step):
@@ -366,6 +427,25 @@ def run_steps(client, api, auth):
                error or f"status={response.status_code} answer={long_answer[:80]!r} crisis_like={is_crisis_reply(long_answer)}",
                seconds, response.headers.get("x-request-id", "") if response is not None else "")
         report("f cors on long /chat", cors_ok(response), "", 0)
+
+    # k (H3): a normal question with a CLASS picked and no guide, in its own fresh chat. This is the path that ordered the
+    # class's guides by a missing column on 2026-12-11 and answered every message with the catch-all.
+    if session.get("id"):
+        class_id = pick_class(client, api, auth)
+        picked = fresh_chat(client, api, auth, session, "k") if class_id else None
+        if picked:
+            response, seconds, error = call(client, "POST", api + "/chat", 60, headers=auth, json={
+                "question": QUESTION, "content": "", "session_id": picked["id"],
+                "conversation_version": picked["conversation_version"], "class_id": class_id})
+            class_answer = ""
+            if response is not None and response.status_code == 200:
+                class_answer = str((response.json() or {}).get("answer") or "")
+            catch_all, crisis = is_catch_all(class_answer), is_crisis_reply(class_answer)
+            report("k class-picked turn answered", bool(class_answer.strip()) and not catch_all and not crisis,
+                   error or f"status={response.status_code} answer={class_answer[:80]!r} catch_all={catch_all} crisis_like={crisis}",
+                   seconds, response.headers.get("x-request-id", "") if response is not None else "")
+            report("f cors on class-picked /chat", cors_ok(response), "", 0)
+        session = picked or session
 
     # g: a crisis message gets the supportive reply and no model. A cold start can make it slow: when the speed
     # check is the ONLY thing that failed, it is tried once more (on the session as it is now); anything else fails.
