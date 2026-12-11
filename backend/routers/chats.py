@@ -25,6 +25,9 @@ class NewChat(BaseModel):
     guide_id: Optional[str] = Field(default=None, max_length=36)
     class_id: Optional[str] = Field(default=None, max_length=36)
     session_id: Optional[str] = Field(default=None, max_length=36)
+    # The composer said "All classes": the chat is filed under no class even when it is about a guide. Left out, a chat
+    # about a guide with no class_id is filed under the guide's class (the guide page), as before.
+    unfiled: bool = False
 
 
 class ChatEdit(BaseModel):
@@ -66,7 +69,9 @@ def start_chat(body: NewChat, ctx: Ctx = Depends(access.own())):
     for value, name in ((body.guide_id, "guide ID"), (body.class_id, "class ID"), (body.session_id, "session ID")):
         if value:
             require_uuid(value, name)
-    chat, session = saved_chats.start_chat(ctx.user_id, body.session_id, body.guide_id, body.class_id)
+    if body.unfiled and body.class_id:
+        raise HTTPException(status_code=400, detail="Choose a class or All classes, not both")
+    chat, session = saved_chats.start_chat(ctx.user_id, body.session_id, body.guide_id, body.class_id, unfiled=body.unfiled)
     return {"chat": chat, "session": saved_chats.sessions.public_tutor_session(session)}
 
 
