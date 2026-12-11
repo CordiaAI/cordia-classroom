@@ -1322,6 +1322,13 @@ html[data-size='large'] .chat-home-hero--headline, html[data-size='larger'] .cha
 .c-class-picker .lucide { flex: none; color: var(--muted); }
 .c-class-picker[aria-expanded='true'] { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); }
 @media (hover: hover) { .c-class-picker:hover { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); } }
+/* A guide as the picker's value (S1): its title, cut to one line so the composer's row keeps its shape. */
+.c-class-picker-label { min-width: 0; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; }
+.chat-home-chip .c-chip-text { min-width: 0; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A guide's icon and long title give way before the buttons beside the picker do. */
+.composer-row > .c-menu-wrap { min-width: 0; flex: 0 1 auto; }
+.composer-row .c-class-picker { max-width: 100%; }
+@media (max-width: 480px) { .c-class-picker-label { max-width: 11ch; } .chat-home-chip .c-chip-text { max-width: 14ch; } }
 .c-class-dot { flex: none; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--dot, transparent); box-shadow: inset 0 0 0 1px var(--hairline); }
 .c-menu [role='menuitem'] > .c-class-dot { margin: 0 5px; }
 .c-class-dot.is-none { box-shadow: none; }

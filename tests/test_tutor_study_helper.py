@@ -1,11 +1,12 @@
-"""The Tutor as a study helper: a test to study for gets a plan with buttons, "make a Learn for it" builds
-the set and opens Learn (the Tutor model's build_guide tool, mocked here), and a finished check-in comes back to
-the Tutor with what to do next and when."""
+"""The Tutor as a study helper: a test to study for gets a plan with buttons (TU2: the Tutor model's study_plan tool,
+mocked here; no word pattern decides), "make a Learn for it" builds the set and opens Learn (the model's build_guide
+tool), and a finished check-in comes back to the Tutor with what to do next and when."""
 import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
 import unittest
-from unittest.mock import ANY, patch
+from contextlib import contextmanager
+from unittest.mock import ANY, MagicMock, patch
 
 from fastapi.testclient import TestClient
 
@@ -20,6 +21,7 @@ from services import study_helper  # noqa: E402
 from services.llm import ToolRequest  # noqa: E402
 from fake_supabase import FakeDB  # noqa: E402
 from press_helpers import with_material_hash  # noqa: E402
+from agent_helpers import Scripted, agent, answering, call, text  # noqa: E402
 
 AUTH = {"Authorization": "Bearer test"}
 ME, OTHER = "student-1", "student-2"
@@ -42,20 +44,9 @@ class IntentAndDateTests(unittest.TestCase):
     def test_every_discipline_reads_as_studying_for_a_test(self):
         for name, (question, title) in DISCIPLINES.items():
             with self.subTest(discipline=name):
-                self.assertTrue(study_helper.asks_to_study_for_test(question))
                 self.assertIsNotNone(study_helper.parse_test_date(question, WEDNESDAY))
                 self.assertEqual(study_helper.match_guide(question, [{"id": "x", "title": "Unrelated"}, {"id": "g", "title": title}]),
                                  {"id": "g", "title": title})
-
-    def test_questions_and_other_requests_are_not_study_plans(self):
-        for text in ("What is osmosis?", "Explain the doctrine of consideration", "make practice questions for my test",
-                     "help me learn about cells", "I have to review the reading"):
-            self.assertFalse(study_helper.asks_to_study_for_test(text), text)
-
-    def test_asking_for_a_learn_set_is_not_a_study_plan(self):
-        # It goes to the Tutor model, which decides whether to call build_guide (no word match).
-        for text in ("Make a Learn for it", "set up Learn for my exam", "can you build a learn set"):
-            self.assertFalse(study_helper.asks_to_study_for_test(text), text)
 
     def test_dates_are_the_students_days(self):
         parse = lambda text: study_helper.parse_test_date(text, WEDNESDAY)
@@ -121,7 +112,9 @@ class ChatRouteTests(unittest.TestCase):
         ])
         self.db.rows("smart_notes").append({"id": NOTE, "user_id": ME, "title": "Chem notes", "folder_id": None, "content": "<p>Moles count particles.</p>"})
         self.calendar = {"connected": False, "items": []}
+        self.model = Scripted(call("study_plan"))  # TU2: the model calls study_plan for a test to get ready for
         self.patches = [patch("routers.chat.get_supabase", return_value=self.db),
+                        patch("routers.chat.learning_guidance", return_value=""),
                         patch("routers.calendar.calendar_for", side_effect=lambda _user: self.calendar),
                         patch("services.student_memory.learn_from_tutor")]
         for item in self.patches:
@@ -141,7 +134,7 @@ class ChatRouteTests(unittest.TestCase):
         """The web app's Tutor: every message goes through the student's Tutor session."""
         turn = {"id": "session-1", "run_id": "run-1", "active_skill": "explain", "conversation_version": 1,
                 "messages": [{"role": "user", "text": question}]}
-        with patch("routers.chat.claim_tutor_turn", return_value=turn), \
+        with patch("routers.chat.claim_tutor_turn", return_value=turn), agent(self.model), \
              patch("routers.chat.complete_tutor_turn", side_effect=lambda _u, _t, response: {**turn, "messages": [*turn["messages"], response]}), \
              patch("routers.chat.public_tutor_session", side_effect=lambda row: {"id": row["id"], "messages": row["messages"]}):
             return self.post(question, session_id="session-1", conversation_version=1, **extra)
@@ -199,9 +192,14 @@ class ChatRouteTests(unittest.TestCase):
         self.assertEqual(second["link"], first["link"])
         self.assertEqual(len([row for row in self.db.rows("study_guides") if row.get("source_id") == NOTE]), 1)
 
+    @contextmanager
     def model_builds(self, topic=""):
         """The Tutor model calls its build_guide tool."""
-        return patch("routers.chat.answer_question", return_value=ToolRequest("build_guide", {"topic": topic}))
+        before, self.model = self.model, answering(MagicMock(return_value=ToolRequest("build_guide", {"topic": topic})))
+        try:
+            yield
+        finally:
+            self.model = before
 
     def test_make_a_learn_for_a_selected_guide_opens_it(self, *_):
         # The guide has its questions, so Learn opens on it at once, in the pane; nothing is built (Jude, F6b round 3).
@@ -226,7 +224,7 @@ class ChatRouteTests(unittest.TestCase):
 
     def ask_in_session(self, question, plan, **extra):
         turn = self.turn(plan, question)
-        with patch("routers.chat.claim_tutor_turn", return_value=turn), \
+        with patch("routers.chat.claim_tutor_turn", return_value=turn), agent(self.model), \
              patch("routers.chat.complete_tutor_turn", side_effect=lambda _u, _t, response: {**turn, "messages": [*turn["messages"], response]}), \
              patch("routers.chat.public_tutor_session", side_effect=lambda row: {"id": row["id"], "messages": row["messages"]}):
             return self.post(question, session_id="session-1", conversation_version=3, **extra)
@@ -252,11 +250,18 @@ class ChatRouteTests(unittest.TestCase):
         self.assertEqual(body["session"]["messages"][-1]["study_plan"]["actions"][0]["href"], f"/learn/{GUIDE}?test=2026-11-20&checkin=1")
 
     def test_ordinary_questions_still_reach_the_tutor(self, *_):
-        with patch("routers.chat.answer_question", return_value="Osmosis is water moving across a membrane.") as answer, \
-             patch("routers.chat.learning_guidance", return_value=""), patch("routers.chat.style_instruction", return_value=""):
-            body = self.ask("What is osmosis?", guide_id=GUIDE)
-        answer.assert_called_once()
+        self.model = Scripted(text("Osmosis is water moving across a membrane."))
+        body = self.ask("What is osmosis?", guide_id=GUIDE)
+        self.assertEqual(self.model.call_count, 1)
+        self.assertEqual(body["answer"], "Osmosis is water moving across a membrane.")
         self.assertIsNone(body.get("study_plan"))
+
+    def test_the_test_and_its_date_the_model_names_reach_the_plan(self, *_):
+        # The model may restate the test ("biology exam on Friday") when the message itself is short ("Friday").
+        self.model = Scripted(call("study_plan", test="bio exam on Friday"))
+        body = self.ask("help me get ready")
+        self.assertEqual((body["action"], body["study_plan"]["test_date"]), ("study_plan", "2026-11-20"))
+        self.assertEqual(body["study_plan"]["guide"], {"id": GUIDE, "title": "Biology: Cells"})
 
 
 @patch("routers.tutor.get_user_id", return_value=ME)

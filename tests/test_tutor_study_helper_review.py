@@ -1,7 +1,7 @@
 """F6 review follow-up (F6b): every probe sentence from the independent review, kept as a test.
 
-- Intent: an ordinary question that happens to contain "test", "final" or "quiz" never becomes a study
-  plan; real "I have a test" requests in every discipline still do.
+- Intent: TU2 deleted the word patterns that told a study request from a question; the Tutor model decides (its
+  study_plan and build tools, mocked here). The reviewer's probes still reach the model and build nothing.
 - Learn: whether a message asks for a Learn set is the Tutor model's call (its build_guide tool, mocked here; the
   Tutor tools redesign, tests/test_tutor_tools.py). The reviewer's questions about Learn reach the model, never the
   planner or the outline editor, and build nothing when the model answers them.
@@ -15,7 +15,8 @@ import sys
 from datetime import date
 from pathlib import Path
 import unittest
-from unittest.mock import patch
+from contextlib import contextmanager
+from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 
@@ -31,6 +32,7 @@ from services.llm import ToolRequest  # noqa: E402
 from services.tutor_voice import plain_opening  # noqa: E402
 from fake_supabase import FakeDB  # noqa: E402
 from press_helpers import with_material_hash  # noqa: E402
+from agent_helpers import agent, answering  # noqa: E402
 
 AUTH = {"Authorization": "Bearer test"}
 ME = "student-1"
@@ -113,33 +115,6 @@ LEARN_REQUESTS = ["Make a Learn for it", "make a learn for it", "set up Learn fo
                   "open Learn for biology", "ok make a Learn for it", "start a Learn round", "Learn for this, please"]
 
 
-class IntentTests(unittest.TestCase):
-    def test_ordinary_questions_in_every_discipline_are_not_study_plans(self):
-        hits = [question for questions in ORDINARY.values() for question in questions if study_helper.asks_to_study_for_test(question)]
-        self.assertEqual(sum(len(questions) for questions in ORDINARY.values()), 25)
-        self.assertEqual(hits, [])
-
-    def test_real_study_requests_in_every_discipline_are_recognised(self):
-        for discipline, questions in STUDYING.items():
-            for question in questions:
-                with self.subTest(discipline=discipline, question=question):
-                    self.assertTrue(study_helper.asks_to_study_for_test(question))
-
-    def test_a_question_asking_to_study_for_a_test_the_student_sits_is_a_plan_request(self):
-        for question in ["Can we study for my biology exam?", "Could you help me study for my contracts final?",
-                         "Will you help me prep for my art history midterm?", "Can you review for my nursing pharmacology quiz?",
-                         "Could we get ready for my literature test on Friday?", "Can we study for the CS 101 final?"]:
-            with self.subTest(question=question):
-                self.assertTrue(study_helper.asks_to_study_for_test(question))
-
-    def test_a_question_about_the_content_of_a_test_is_not(self):
-        for question in ["What will be on the test about mitosis?", "Can we review the Howey test for securities?",
-                         "Could you explain what the final exam covers?", "Can you study this practice test question with me?",
-                         "Can we go over my unit tests?"]:
-            with self.subTest(question=question):
-                self.assertFalse(study_helper.asks_to_study_for_test(question))
-
-
 # ---- Second review (F6c): questions about Learn and requests for it, now the Tutor model's to tell apart ----
 
 # The reviewer's 18 questions about Learn (rook-f6b/intent_new.py learn_q) and the planner's harder ones.
@@ -165,6 +140,10 @@ LEARN_ASKED = [
     "Please create a Learn set for data structures", "Start a Learn round on sterile technique",
     "How does it work? Make a Learn for it.", "Make a Learn set for it. My test is Friday.",
 ]
+# Topics "Biology: Cells" doesn't cover: no open on it (TU2 round 6, HIGH 2).
+OFF_TOPIC_LEARN = ["Make a Learn set for my pharm notes", "Build a Learn set from my torts outline",
+                   "Start a Learn round on the Baroque unit", "Make a Learn set for Beloved",
+                   "Please create a Learn set for data structures", "Start a Learn round on sterile technique"]
 
 
 # ---- Routes: the web Tutor (session) and the extension side panel (no session) ----
@@ -193,10 +172,10 @@ class RouteTests(unittest.TestCase):
         self.db.rows("study_guides").append({"id": NOTES_ONLY, "user_id": ME, "title": "Pharm notes", "folder_id": None,
                                              "study_guide": "", "notes": "<p>Beta blockers slow the heart.</p>", "updated_at": "2026-11-16"})
         self.db.rows("smart_notes").append({"id": NOTE, "user_id": ME, "title": "Chem notes", "folder_id": None, "content": "<p>Moles count particles.</p>"})
+        self.model = MagicMock(return_value="ANSWERED")  # the web Tutor's agent answers in text
         self.patches = [patch("routers.chat.get_supabase", return_value=self.db),
                         patch("routers.calendar.calendar_for", return_value={"connected": False, "items": []}),
-                        patch("routers.chat.answer_question", return_value="ANSWERED"),  # the model answers in text
-                        patch("routers.chat._app_action", return_value=None),
+                        patch("routers.chat.answer_question", return_value="ANSWERED"),  # the side panel's model answers in text
                         patch("routers.chat.connectors.tutor_material", return_value=None),
                         patch.dict(chat.GUIDE_KINDS, {"guide": ("Study Guide", "Study guide", lambda *_: BUILT)})]
         for item in self.patches:
@@ -209,11 +188,11 @@ class RouteTests(unittest.TestCase):
     def guides(self):
         return len(self.db.rows("study_guides"))
 
-    def in_session(self, question, **extra):
+    def in_session(self, question, match=None, **extra):
         limiter.reset()  # 30 a minute per client
         turn ={"id": "session-1", "run_id": "run-1", "active_skill": "explain", "conversation_version": 1,
                 "messages": [{"role": "user", "text": question}]}
-        with patch("routers.chat.claim_tutor_turn", return_value=turn), \
+        with patch("routers.chat.claim_tutor_turn", return_value=turn), agent(answering(lambda **asked: self.model(**asked)), match=match), \
              patch("routers.chat.complete_tutor_turn", side_effect=lambda _u, _t, response: {**turn, "messages": [*turn["messages"], response]}), \
              patch("routers.chat.public_tutor_session", side_effect=lambda row: {"id": row["id"], "messages": row["messages"]}):
             response = self.client.post("/chat", headers=AUTH, json=with_material_hash(self.db, ME, {
@@ -236,12 +215,18 @@ class RouteTests(unittest.TestCase):
                 self.assertNotEqual(body.get("action"), "navigate")
                 self.assertEqual(self.guides(), before)
 
-    def model_builds(self):
-        """The Tutor model calls its build_guide tool for the selected material."""
-        return patch("routers.chat.answer_question", return_value=ToolRequest("build_guide", {"topic": ""}))
+    @contextmanager
+    def model_builds(self, name="build_guide"):
+        """The Tutor model calls one of its tools (build_guide unless named) for the selected material."""
+        before, self.model = self.model, MagicMock(return_value=ToolRequest(name, {"topic": ""}))
+        try:
+            yield self.model
+        finally:
+            self.model = before
 
     def test_a_real_study_request_from_the_web_still_gets_a_plan(self, *_):
-        body = self.in_session("my art history final is next week, help")
+        with self.model_builds("study_plan"):
+            body = self.in_session("my art history final is next week, help")
         self.assertEqual(body["action"], "study_plan")
         # A typed request for a set from a note is one button; nothing is built (review F6b round 3).
         before = self.guides()
@@ -263,7 +248,18 @@ class RouteTests(unittest.TestCase):
     def test_a_request_for_learn_on_a_selected_guide_opens_it(self, *_):
         # Jude, F6b round 3: the guide has its questions, so Learn opens on it at once, in the pane, with no button and
         # nothing built. A guide with none yet (notes only) gets one button instead, and still nothing is built.
-        for question in LEARN_ASKED:
+        # TU2 round 6 (fix6, HIGH 2): a request that names a topic the selected guide doesn't cover opens nothing on it.
+        # Round 7: the match check decides that (covers no), not a word gate.
+        for question in OFF_TOPIC_LEARN:
+            with self.subTest(question=question), self.model_builds(), \
+                 patch("routers.chat._create_guide", side_effect=AssertionError("built")):
+                before = self.guides()
+                body = self.in_session(question, guide_id=GUIDE, match={"match": True, "covers": "no", "options": []})
+                self.assertNotEqual(body["action"], "navigate")
+                self.assertIsNone(body.get("pane"))
+                self.assertTrue(body["answer"].startswith("Which guide should I use for that?"), body["answer"])
+                self.assertEqual(self.guides(), before)
+        for question in [q for q in LEARN_ASKED if q not in OFF_TOPIC_LEARN]:
             with self.subTest(question=question), self.model_builds() as model, \
                  patch("routers.chat._create_guide", side_effect=AssertionError("built")):
                 before = self.guides()
@@ -380,9 +376,6 @@ class DateTests(unittest.TestCase):
         self.assertEqual(self.parse("the quiz’s on 12/3"), date(2026, 12, 3))
         self.assertEqual(self.parse("the test's 12/3"), date(2026, 12, 3))
         self.assertEqual(self.parse("my final is on 12/3"), date(2026, 12, 3))
-        for text in ["my exam's tomorrow", "my bio exam’s on Friday", "the midterm is next week", "my quiz’s Dec 3"]:
-            with self.subTest(text=text):
-                self.assertTrue(study_helper.asks_to_study_for_test(text))
 
     def test_the_plan_names_the_day_short(self):
         answer, _ = study_helper.plan_reply(today=WEDNESDAY, when=date(2026, 11, 23), guide={"id": GUIDE, "title": "Biology"}, exam=None)
@@ -454,57 +447,20 @@ class ThirdRouteTests(unittest.TestCase):
             for extra in ({"note_id": NOTE}, {"guide_id": GUIDE}):
                 with self.subTest(question=question, selected=list(extra)[0]), \
                         patch("routers.chat.edit_outline", return_value=None) as editor:
-                    chat._app_action.reset_mock()
                     before = self.guides()
                     body = self.in_session(question, **extra)
-                    self.assertEqual(chat._app_action.call_count, 0)
                     self.assertEqual(editor.call_count, 0)
                     self.assertIsNone(body.get("action"))
                     self.assertEqual(body["answer"], "ANSWERED")
                     self.assertEqual(self.guides(), before)
 
     def test_a_learn_set_and_flashcards_asked_for_together_go_to_the_model(self, *_):
-        # Low 5 then; now neither is a word match: the planner never sees it, the model decides, nothing is built here.
-        chat._app_action.reset_mock()
+        # Low 5 then; now neither is a word match: the model decides, nothing is built here.
         before = self.guides()
         body = self.in_session("Make a Learn set for it and make flashcards too", note_id=NOTE)
-        self.assertEqual(chat._app_action.call_count, 0)
+        self.assertEqual(self.model.call_count, 1)
         self.assertEqual(self.guides(), before)
         self.assertEqual(body["answer"], "ANSWERED")
-
-
-class AppActionTests(unittest.TestCase):
-    def test_a_question_or_a_dont_asks_for_nothing_but_a_polite_request_still_does(self):
-        for text in ["Open my calendar?", "Move this guide to Biology?", "Please don't open my calendar", "Don't delete it",
-                     "Let's not move it yet", "let’s not rename it", "Do not open the library"]:
-            with self.subTest(text=text):
-                self.assertFalse(chat._asks_for_app_action(text))
-        for text in ["Open my calendar", "Can you open my Biology class?", "Could you move this guide to Biology?",
-                     "put this guide in Biology", "make a class called Art History", "create a notes page for week 3"]:
-            with self.subTest(text=text):
-                self.assertTrue(chat._asks_for_app_action(text))
-
-
-    def test_a_question_is_not_an_outline_edit_but_a_polite_request_is(self):
-        self.assertFalse(chat._asks_to_edit_outline("Could a Learn session replace my outline for negligence?"))
-        self.assertTrue(chat._asks_to_edit_outline("Can you fix the spelling of GihHub?"))
-        self.assertTrue(chat._asks_to_edit_outline("fix the spelling of GihHub"))
-
-
-class ThirdIntentTests(unittest.TestCase):
-    def test_studying_with_me_or_together_is_a_plan_request(self):
-        # Low 6
-        for text in ["Can you review for my torts midterm with me?", "Could we prepare for the Baroque quiz together?"]:
-            with self.subTest(text=text):
-                self.assertTrue(study_helper.asks_to_study_for_test(text))
-
-    def test_a_patient_or_client_getting_ready_is_a_topic(self):
-        for text in ["How do nurses help a patient prepare for a pelvic exam tomorrow?",
-                     "How should the client prepare for the stress test on Friday?",
-                     "Explain how patients get ready for a colonoscopy exam"]:
-            with self.subTest(text=text):
-                self.assertFalse(study_helper.asks_to_study_for_test(text))
-        self.assertTrue(study_helper.asks_to_study_for_test("I have a patient care exam tomorrow"))
 
 
 class ThirdSessionTests(unittest.TestCase):
@@ -541,26 +497,16 @@ sys.path.insert(0, sys.argv[1])
 from services import study_helper as S
 from services import tutor_voice as V
 from services import llm as L
-from routers import chat as C
 N = int(sys.argv[2])
 
 def pad(prefix, unit, tail=""):
     return (prefix + unit * N)[:N - len(tail)] + tail
 
 today = date(2026, 11, 18)
-polite = lambda text: (S.POLITE_START.match(text), C._asks_for_app_action(text), C._asks_to_edit_outline(text))
-study = lambda text: (S.asks_to_study_for_test(text), S.STUDY_FOR_TEST.search(text), S.parse_test_date(text, today))
+study = lambda text: S.parse_test_date(text, today)  # TU2 deleted the routing patterns; the date reader stays
 voice = lambda text: (V.plain_opening(text), V.SLANG_OPENER.match(text))
-about = lambda text: (C._asks_for_app_action(text), C.SAYS_NOT.search(text), C.APP_MAKE.search(text), C.APP_MADE.search(text))
 claims = lambda text: L.kept_claims(text.split(" ")[:40], text, text)
 CASES = {
-    "app action: many lead words before a 'don't'": (about, pad("", "please ", "x")),
-    "app action: many 'so' then a question": (about, pad("open ", "so ", "x?")),
-    "app action: spaces after a verb": (about, pad("open", " ", "x")),
-    "polite: many lead words": (polite, pad("", "ok ", "x")),
-    "polite: many 'please'": (polite, pad("", "please ", "x")),
-    "polite: lead words with spaces": (polite, pad("so", " ", "can you x")),
-    "polite: spaces after 'can'": (polite, pad("can", " ", "x?")),
     "claims: many short words": (claims, pad("", "Ra ", "x")),
     "claims: one long word": (claims, pad("", "a", "")),
     "study: test word then spaces": (study, pad("my exam", " ", "x")),
@@ -614,7 +560,7 @@ class LinearTimeTests(unittest.TestCase):
         self.assertEqual(hung, [], f"a pattern never finished; finished so far: {times}")
         slow = {name: took for name, took in times.items() if took >= LIMIT_MS}
         self.assertEqual(slow, {})
-        self.assertGreaterEqual(len(times), 20)
+        self.assertGreaterEqual(len(times), 15)
 
     def test_doubling_the_input_at_most_about_doubles_the_time(self):
         # Linear, not quadratic or cubic: the worst cases at 4,000 characters stay within ~2x of 2,000 (plus noise).

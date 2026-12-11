@@ -91,6 +91,9 @@ export function chatSummary(raw = {}) {
     title: clean(raw.title).slice(0, 120),
     guide_id: raw.guide_id || null,
     class_id: raw.class_id || null,
+    // The scope the chat reopens on (the picker's last value: a guide, a class, or neither = All classes). It is not the
+    // filing (class_id): the server sends it with a chat that is opened, and the list does not need it.
+    ...(raw.scope && typeof raw.scope === 'object' ? { scope: { guide_id: raw.scope.guide_id || null, class_id: raw.scope.class_id || null } } : {}),
     live: Boolean(raw.live),
     created_at: raw.created_at || raw.updated_at || null,
     updated_at: raw.updated_at || raw.created_at || null,
@@ -376,11 +379,13 @@ export function createChatStore({ request: send, identify = () => '', onTutorCha
   }
 
   // A new chat from a composer. The conversation it replaces is saved. { ok, chat, session }.
-  async function startChat({ session = null, guideId = null, classId = null } = {}) {
+  // unfiled: the composer said "All classes", so the chat is filed under no class even when it holds a guide (without it
+  // a chat about a guide, and no class picked, is filed under the guide's class: the guide page).
+  async function startChat({ session = null, guideId = null, classId = null, unfiled = false } = {}) {
     const notReady = await unready();
     if (notReady) return notReady;
     if (mode === 'chats') {
-      const data = await request('/chats', { method: 'POST', body: JSON.stringify({ guide_id: guideId || null, class_id: classId || null, session_id: session?.id ? String(session.id) : null }) });
+      const data = await request('/chats', { method: 'POST', body: JSON.stringify({ guide_id: guideId || null, class_id: classId || null, ...(unfiled && !classId ? { unfiled: true } : {}), session_id: session?.id ? String(session.id) : null }) });
       if (stale(data)) return lapsed();
       const result = outcome(data);
       if (result !== 'ok' || !data?.chat?.id || !data?.session?.id) return failure(result === 'ok' ? 'error' : result);

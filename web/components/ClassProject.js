@@ -17,6 +17,7 @@ import { UNDO_MS, useSettledLine, useUndoDelete } from '../lib/undoDelete';
 import { GUIDES_ORGANIZED, NO_CLASS, carryNotice, createLocalChanges, moveAndReport, moveGuide, removeClass, toastMs, toastStack, undoLine } from '../lib/guideActions';
 import ToastStack from './ToastStack';
 import { useTutorChat } from '../lib/useTutorChat';
+import { scopeFromChat } from '../lib/chatScope.mjs';
 import { chatHref, classChats, deleteChat, getChat, keepOpenChat, moveChat, onChatsChanged, openChat, renameChat, showChatMessage, startChat } from '../lib/chats';
 import { chatTitle } from '../lib/shellTools.mjs';
 import { loadClassPage } from '../lib/classPageData';
@@ -151,11 +152,13 @@ export default function ClassProject() {
   }
 
   async function startNew({ session, material, question }) {
-    const result = await startChat({ session, guideId: material?.kind === 'guide' ? material.id : null, classId: classId || null });
+    // The scope the composer's picker shows (S1): a guide goes alone, else the class.
+    const result = await startChat({ session, guideId: material?.kind === 'guide' ? material.id : null, classId: tutor.scopeGuideId ? null : classId || null });
     if (!alive.current) return { ok: false };
     if (!result.ok) return { ok: false, message: result.reason === 'limit' ? '' : result.message };
     firstSend.current = true;
-    const next = { ...result.chat, class_id: result.chat.class_id || classId || null, here: true };
+    // Filed once, as the server filed it (the class of this first message); the picker moves only the scope after it.
+    const next = { ...result.chat, class_id: result.chat.class_id || null, here: true };
     setChat(next);
     keepOpenChat({ ...next, title: chatTitle([{ role: 'user', text: question }]) });
     showChatRoute(next.id);
@@ -207,8 +210,8 @@ export default function ClassProject() {
       }
       setClosed(false);
       setChat(result.chat);
-      setChatContext({ key: result.chat.id, guideId: result.chat.guide_id });
-      setClassId(result.chat.class_id || '');
+      setChatContext({ key: result.chat.id, guideId: scopeFromChat(result.chat).guideId });
+      setClassId(scopeFromChat(result.chat).classId);
       setRestore('');
       if (result.chat.id !== routeChat) router.replace({ pathname: router.pathname, query: { id, chat: result.chat.id } }, undefined, { shallow: true, scroll: false });
     })();
@@ -222,6 +225,7 @@ export default function ClassProject() {
     setClosed(true);
     setChat(null);
     setChatContext(null);
+    tutor.setScopeGuide('');
     setClassId(id);
     keepOpenChat(null);
     window.dispatchEvent(new Event('cordia:tutor-new'));

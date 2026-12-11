@@ -193,9 +193,10 @@ class LogHygieneTests(WatchCase):
         self.assertEqual(request_watch.safe("/a\nFORGED line\x1b[0m\x7f"), "/a\\x0aFORGED line\\x1b[0m\\x7f")
         with self.assertLogs("request_watch", "INFO") as logs:
             self.client.post("/_o1/post%0AFORGED")
-        self.assertEqual(len(logs.output), 1)
-        self.assertIn("\\x0aFORGED", logs.output[0])
-        self.assertNotIn("\n", logs.output[0])
+        self.assertEqual(len(logs.output), 2)  # the start line and the end line (O2), neither of them split by the newline
+        for line in logs.output:
+            self.assertIn("\\x0aFORGED", line)
+            self.assertNotIn("\n", line)
 
 
 class StatsTests(WatchCase):

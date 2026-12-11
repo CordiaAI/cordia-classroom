@@ -1,6 +1,12 @@
-// Turns a Tutor answer into display blocks: bold main points, numbered steps with the
-// work beneath, plain-language notes, bullets, and real math symbols. Same rules as the
-// extension side panel (extension/tutor-chat.js). Model text is never treated as HTML.
+// Turns a Tutor answer into display blocks: bold main points, numbered steps with the work beneath, plain-language
+// notes, bullets and nested lists, code, links, and real math symbols. Same rules as the extension side panel
+// (extension/tutor-chat.js; tests/tutor-format-extension.test.cjs checks they agree). FB2-5: safe markdown. The
+// result is plain data (text, flags, a checked href) that the renderers turn into elements and text nodes; model text
+// is never treated as HTML, raw HTML shows as typed, and images are never loaded (![alt](url) stays as text). Links:
+// http, https and mailto only (anything else stays as typed), opened in a new tab with rel="noopener noreferrer",
+// with the host shown when the label names a different host (or none). Not markdown: 2*3*4, snake_case, a lone *;
+// an unclosed marker stays as typed. Every pattern is bounded, so hostile input (markers nested thousands deep)
+// costs time in line with its length.
 
 const LATEX = [
   [/\\\(|\\\)|\\\[|\\\]|\$\$?/g, ''], [/\\equiv/g, '≡'], [/\\times/g, '×'], [/\\cdot/g, '·'], [/\\div/g, '÷'],
@@ -16,32 +22,160 @@ export function readableMath(text) {
   return LATEX.reduce((value, [pattern, replacement]) => value.replace(pattern, replacement), String(text || ''));
 }
 
-// "**bold** rest" -> [{ text: 'bold', bold: true }, { text: ' rest', bold: false }]
-export function inlineParts(text) {
-  return String(text || '').split(/(\*\*[^*]+\*\*)/g).filter(Boolean).map(part => {
-    const bold = part.match(/^\*\*([^*]+)\*\*$/);
-    return bold ? { text: bold[1], bold: true } : { text: part.replace(/`/g, ''), bold: false };
-  });
+const CODE_SPAN = /`([^`\n]{1,500})`/g;
+// [label](url), not ![alt](url) (no images). The url has no spaces or brackets; the label no brackets.
+const LINK = /(?<!!)\[([^[\]\n]{1,300})\]\(([^()\s]{1,2000})\)/g;
+const LINK_SCHEMES = new Set(['http:', 'https:', 'mailto:']);
+const NEST = 2; // emphasis inside bold or italic, two levels at most
+
+// Math outside inline code only: code is shown exactly as written.
+function mathOutsideCode(line) {
+  let out = '';
+  let at = 0;
+  for (const match of line.matchAll(CODE_SPAN)) {
+    out += readableMath(line.slice(at, match.index)) + match[0];
+    at = match.index + match[0].length;
+  }
+  return out + readableMath(line.slice(at));
 }
 
-// Blocks: { type: 'paragraph' | 'bullet' | 'note', text } and
-// { type: 'step', number, title, children: [{ type: 'work' | 'bullet' | 'note', text }] }.
+// The url, normalised, when it is http, https or mailto; null for anything else (javascript:, data:, a relative path).
+export function safeHref(url) {
+  let parsed;
+  try { parsed = new URL(String(url || '')); } catch { return null; }
+  return LINK_SCHEMES.has(parsed.protocol) ? parsed.href : null;
+}
+
+// What to show after a link's label: the host (or a mailto's address) when the label doesn't name it; '' when it does.
+export function linkHost(label, href) {
+  const url = new URL(href);
+  const named = String(label || '').trim().toLowerCase();
+  if (url.protocol === 'mailto:') {
+    let address = url.pathname;
+    try { address = decodeURIComponent(address); } catch { /* shown as written */ }
+    // A query (cc, bcc, subject, body) or a second address is carried into the draft: the label can't hide it, so the note is
+    // always the WHOLE target as written, even when the label is the first address (review 10, B-L1).
+    if (url.search || /[,;]/.test(address)) return `${address}${url.search}`;
+    return named === address.toLowerCase() || named === `mailto:${address.toLowerCase()}` ? '' : address;
+  }
+  const host = url.hostname.replace(/^www\./, '');
+  const labelHost = named.replace(/^[a-z][a-z0-9+.-]*:\/\//, '').replace(/^www\./, '').split(/[/?#:\s]/)[0];
+  return labelHost === host ? '' : host;
+}
+
+// Inline emphasis: ***bold italic***, **bold**, *italic* and _italic_. An italic asterisk or underscore must hug its words
+// (no space just inside) and sit outside a word, so a lone "*", multiplication ("2 * 3 * 4", "a*b*c") and snake_case
+// stay as typed (TU2 final round: "*Pierrot lunaire*" showed raw). Bold may hold italic (and the reverse), NEST deep.
+const INLINE = new RegExp([
+  String.raw`\*\*\*(?=\S)([^*\n]{1,500}?)(?<=\S)\*\*\*`,
+  String.raw`\*\*(?=[^\s*])([^\n]{1,500}?)(?<=[^\s*])\*\*`,
+  String.raw`(?<![\w*])\*(?=[^\s*])([^*\n]{1,500}?)(?<=[^\s*])\*(?![\w*])`,
+  String.raw`(?<![\w_])_(?=[^\s_])([^_\n]{1,500}?)(?<=[^\s_])_(?![\w_])`,
+].join('|'), 'g');
+
+function emphasis(source, parts, bold, italic, depth) {
+  const plain = value => { if (value) parts.push({ text: value, bold, italic }); };
+  if (depth > NEST) { plain(source); return; }
+  let at = 0;
+  for (const match of source.matchAll(INLINE)) {
+    plain(source.slice(at, match.index));
+    const [, both, strong, star, under] = match;
+    if (both !== undefined) emphasis(both, parts, true, true, depth + 1);
+    else if (strong !== undefined) emphasis(strong, parts, true, italic, depth + 1);
+    else emphasis(star ?? under, parts, bold, true, depth + 1);
+    at = match.index + match[0].length;
+  }
+  plain(source.slice(at));
+}
+
+function links(source, parts) {
+  let at = 0;
+  for (const match of source.matchAll(LINK)) {
+    const href = safeHref(match[2]);
+    if (!href) continue; // not a link we open: it stays as typed, inside the text around it
+    emphasis(source.slice(at, match.index), parts, false, false, 0);
+    const host = linkHost(match[1], href);
+    parts.push({ text: match[1], bold: false, italic: false, href, ...(host ? { host } : {}) });
+    at = match.index + match[0].length;
+  }
+  emphasis(source.slice(at), parts, false, false, 0);
+}
+
+// "**bold** and *italic* rest" -> [{ text: 'bold', bold: true, italic: false }, { text: ' and ', ... }, { text: 'italic',
+// bold: false, italic: true }, { text: ' rest', ... }]. Inline code is { text, code: true, ... } and is never parsed
+// further; a link is { text: label, href, host? }. Neighbouring plain pieces with the same style are joined.
+export function inlineParts(text) {
+  const source = String(text || '');
+  const parts = [];
+  let at = 0;
+  for (const match of source.matchAll(CODE_SPAN)) {
+    links(source.slice(at, match.index), parts);
+    parts.push({ text: match[1], bold: false, italic: false, code: true });
+    at = match.index + match[0].length;
+  }
+  links(source.slice(at), parts);
+  return parts.reduce((joined, part) => {
+    const last = joined[joined.length - 1];
+    const simple = value => value && !value.code && !value.href;
+    if (simple(last) && simple(part) && last.bold === part.bold && last.italic === part.italic) last.text += part.text;
+    else joined.push({ ...part });
+    return joined;
+  }, []);
+}
+
+const FENCE_OPEN = /^\s*```([\w+#.-]{0,30})\s*$/;
+const FENCE_CLOSE = /^\s*```\s*$/;
+const INDENTED = 2; // spaces (a tab counts 4) that make a list line a nested one
+
+function indentOf(raw) {
+  const lead = raw.match(/^[ \t]*/)[0];
+  return lead.replace(/\t/g, '    ').length;
+}
+
+// A list item that starts with "> " ("- > text", "1. > text") is a quote inside a list: it shows as a note, like a
+// top-level quote, and never prints the ">". A ">" later in the text ("x > 5", "->") is content and stays.
+const QUOTE_IN_LIST = /^>\s+(.*)$/;
+const stripQuote = value => value.replace(/^>\s+/, '');
+
+// Blocks: { type: 'paragraph' | 'note', text }, { type: 'bullet', text, depth? } and { type: 'numbered', number, text,
+// depth } (depth 1: nested), { type: 'code', lang, text } (a fenced block, exactly as written), and
+// { type: 'step', number, title, children: [{ type: 'work' | 'bullet' | 'numbered' | 'note' | 'code', ... }] }.
+// A fence with no closing line stays as typed.
 export function parseTutorAnswer(text) {
+  const lines = String(text || '').split('\n');
+  let lastClose = -1;
+  lines.forEach((raw, index) => { if (FENCE_CLOSE.test(raw)) lastClose = index; });
   const blocks = [];
   let step = null;
-  readableMath(text).split('\n').forEach(raw => {
-    const line = raw.trim();
+  let fence = null;
+  lines.forEach((raw, index) => {
+    if (fence) {
+      if (FENCE_CLOSE.test(raw)) {
+        (step ? step.children : blocks).push({ type: 'code', lang: fence.lang, text: fence.lines.join('\n') });
+        fence = null;
+      } else {
+        fence.lines.push(raw);
+      }
+      return;
+    }
+    const open = raw.match(FENCE_OPEN);
+    if (open && lastClose > index) { fence = { lang: open[1], lines: [] }; return; }
+    const line = mathOutsideCode(raw.trim());
     if (!line) { step = null; return; }
-    const numbered = line.match(/^(\d+)[.)]\s+(.*)$/);
-    const bullet = line.match(/^[-•*]\s+(.*)$/);
+    const nested = indentOf(raw) >= INDENTED;
+    const numbered = line.match(/^(\d{1,4})[.)]\s+(.*)$/);
+    const bullet = line.match(/^[-•*+]\s+(.*)$/);
     const target = step ? step.children : blocks;
-    if (numbered) {
-      step = { type: 'step', number: numbered[1], title: numbered[2], children: [] };
+    if (numbered && !nested) {
+      step = { type: 'step', number: numbered[1], title: stripQuote(numbered[2]), children: [] };
       blocks.push(step);
+    } else if (numbered) {
+      target.push({ type: 'numbered', number: numbered[1], text: stripQuote(numbered[2]), depth: 1 });
     } else if (line.startsWith('>')) {
       target.push({ type: 'note', text: line.replace(/^>\s?/, '') });
     } else if (bullet) {
-      target.push({ type: 'bullet', text: bullet[1] });
+      const quoted = bullet[1].match(QUOTE_IN_LIST);
+      target.push(quoted ? { type: 'note', text: quoted[1] } : { type: 'bullet', text: bullet[1], ...(nested ? { depth: 1 } : {}) });
     } else {
       target.push({ type: step ? 'work' : 'paragraph', text: line });
     }
@@ -53,6 +187,21 @@ export function parseTutorAnswer(text) {
 // found that the student's material doesn't support (POST /tutor/check-claims, backend services/llm.py
 // check_unsupported_claims). Shown only when there are any; null otherwise. Same words for every subject.
 export const MAX_SHOWN_CLAIMS = 8;
+
+// Which chip a Tutor reply shows: 'material' for "Based on <material>" (the server sends that source only when the answer
+// used it); 'general' for "General knowledge, not your study material", on a general answer only when the claims check
+// ran and found a factual claim, or when it did not run or failed (the safe default, TU2 round 15); null for small talk, a
+// question about the Tutor, a general answer the check found no claim in, and while the check is running (message.checking).
+export function sourceChip(message) {
+  if (!message || isCrisisReply(message)) return null; // a crisis reply shows only its words (L1b/MD1 crisis rule)
+  const source = message.source;
+  if (!source) return null;
+  if (source.type === 'general') {
+    if (message.checking) return null;
+    return Array.isArray(message.unchecked) ? (uncheckedLine(message.unchecked) ? 'general' : null) : 'general';
+  }
+  return 'material';
+}
 export function uncheckedLine(claims) {
   const shown = (Array.isArray(claims) ? claims : [])
     .filter(claim => typeof claim === 'string' && claim.trim())

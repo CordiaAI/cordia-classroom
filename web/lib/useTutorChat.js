@@ -16,7 +16,10 @@ import { pressFields } from './tutorPress.mjs';
 import { walkTo } from './agentCursor';
 import { pageForPane } from './agentPaths.mjs';
 import { takeKeptTutorChat } from './tutorKept.mjs';
-import { chatFailureMessage, messageProblem, takeLongPaste } from './tutorLimits.mjs';
+import { timeZone } from './studyPlans';
+import { requestClass, scopedKey } from './chatScope.mjs';
+import { chatFailureMessage, messageProblem, pastedTextField, sendAnswered, sentPasteIds, takeLongPaste, withoutSentPastes } from './tutorLimits.mjs';
+import { sessionPollPath, sessionUnchanged } from './tutorSessionPoll.mjs';
 
 // The Tutor client: one conversation with the server's Tutor session (GET /tutor/session,
 // POST /chat), its material, attachments, modes, saved chats, voice (dictation, read aloud and voice
@@ -68,13 +71,16 @@ const MAX_MESSAGES = 30;
 // onSendFailed({ status, detail, failed, question }): the Tutor didn't answer (a 404 or 409 from another
 // tab, a plan limit, no connection); the question is back in the box.
 // scopeClassId: the class picked in the composer ('' for all classes).
-// chatContext: { key, guideId } for a chat that was opened (not one just started here): its next
-// questions go with its own guide (or with no guide when it has none), as they did when it was
-// started, until the student picks other material.
+// freshOnSend also means the picker decides (S1, lib/chatScope.mjs): the composer's picker (a class, a guide or
+// All classes) is the scope of every message, whatever the chat was started from. The hook holds the picker's
+// guide (scopeGuideId); the page holds its class (scopeClassId). Nothing else picks material: no last-guide
+// fallback, no guide kept from when the chat began.
+// chatContext: { key, guideId } for a chat that was opened (not one just started here): the picker's first value
+// is that chat's guide (none when it has none); after that the picker is the student's.
 // dropFiles: files dropped on the page attach here (off where another Tutor takes them).
 // openTool: the chat page's tool pane (components/ToolPane.js), for the student's own tool cards. A reply that starts a study tool
 // (lib/toolPane.mjs paneFromMessage) never opens it: Cordia's cursor walks to the tool's real page (round 5).
-export function useTutorChat({ guides: providedGuides = null, preferredGuideId = '', preferredNoteId = '', freshOnMount = false, resumeChatId = '', assignment = null, initialPrompt = '', freshOnSend = false, startWith = null, startMessages = null, onSendFailed = null, scopeClassId = '', chatContext = null, dropFiles = true, openTool = null } = {}) {
+export function useTutorChat({ guides: providedGuides = null, preferredGuideId = '', preferredNoteId = '', freshOnMount = false, resumeChatId = '', assignment = null, initialPrompt = '', freshOnSend = false, startWith = null, startMessages = null, onSendFailed = null, scopeClassId = '', chatContext = null, dropFiles = true, openTool = null, startGeneral = false } = {}) {
   // An assignment being worked on: its instructions and rubric go with every question until cleared.
   const [working, setWorking] = useState(assignment);
   useEffect(() => { setWorking(assignment); }, [assignment?.key]);
@@ -83,8 +89,25 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   const [guidesLoaded, setGuidesLoaded] = useState(Boolean(providedGuides));
   const [notes, setNotes] = useState([]);
   const [classes, setClasses] = useState([]);
-  const [contextKey, setContextKey] = useState('');
+  // startGeneral: a chat that starts with nothing selected ('none' is never replaced by a fallback guide).
+  const scoped = freshOnSend;
+  const [pickedKey, setPickedKey] = useState(startGeneral ? 'none' : '');
+  // Scoped: the picker's guide, and a note or page a button named (cleared whenever the picker changes).
+  const [scopeGuideId, setScopeGuideId] = useState('');
+  const [namedKey, setNamedKey] = useState('');
   const [attachments, setAttachments] = useState([]);
+  // The material the Tutor is asked about. Scoped (the chat page, a class's composer): worked out from the picker
+  // every time, so nothing earlier can pin it. Otherwise (the panel and the Tutor page): the student's own pick.
+  const contextKey = scoped ? scopedKey({ guideId: scopeGuideId, attached: attachments.length > 0, picked: namedKey }) : pickedKey;
+  const setContextKey = scoped
+    ? key => {
+      const text = String(key || '');
+      if (text === 'attachment') return; // attached files are the material while they are attached
+      if (text.startsWith('guide:')) { setScopeGuideId(text.slice(6)); setNamedKey(''); }
+      else if (!text || text === 'none') { setScopeGuideId(''); setNamedKey(''); }
+      else setNamedKey(text);
+    }
+    : setPickedKey;
   const [browserMaterial, setBrowserMaterial] = useState(null);
   const [session, setSession] = useState(null);
   // The mode chosen in Settings › Tutor; Auto ('') picks from what the student asks.
@@ -161,6 +184,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   // A button that names a Tutor tool (a study plan's "Build the Learn set"): sent with its prompt, so it runs
   // without asking the model (backend routers/chat.py _run_tool). { prompt, tool, open, material } or null.
   const pendingTool = useRef(null);
+  const pendingConfirm = useRef(null); // a named action's token (TU2 round 2), sent only with its own prompt
 
   // The Tutor stays mounted across pages, so guides and notes made elsewhere (Create,
   // SmartNotes, the extension) are reloaded on navigation and when the tab regains focus.
@@ -211,8 +235,12 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   }, [providedGuides, router.events]);
 
   // Poll fast only while a Tutor action is running; slow when idle; never while the tab is hidden.
+  // The poll sends the version of the session on screen (lib/tutorSessionPoll.mjs): the server answers
+  // "unchanged" in a few bytes and sends every message again only when something moved.
   const sessionStatusRef = useRef('idle');
   const refreshSessionRef = useRef(null);
+  const sessionRef = useRef(null);
+  sessionRef.current = session;
   useEffect(() => {
     let active = true;
     let timer = null;
@@ -220,11 +248,13 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     async function refresh() {
       window.clearTimeout(timer);
       if (document.hidden || inFlight) return;
+      // While this tab's own question is in flight the answer to a poll is never used (below): not asked for.
+      if (sendingRef.current) { timer = window.setTimeout(refresh, 3000); return; }
       inFlight = true;
-      const next = await apiFetch('/tutor/session');
+      const next = await apiFetch(sessionPollPath(sessionRef.current));
       inFlight = false;
       if (!active) return;
-      if (next?.id && !sendingRef.current) {
+      if (next?.id && !sessionUnchanged(next) && !sendingRef.current) {
         sessionStatusRef.current = next.status || 'idle';
         setSession(next);
       }
@@ -276,7 +306,6 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   const guides = providedGuides || loadedGuides;
   // A class picked in the composer (scopeClassId): only that class's guides and notes are offered,
   // and the question goes with the class (class_id), as when a guide in that class is picked.
-  const chatGuideId = chatContext?.guideId ? String(chatContext.guideId) : '';
   const inScope = item => !scopeClassId || String(item?.folder_id || '') === String(scopeClassId);
   const combinedAttachments = combineAttachments(attachments);
   const attachedMaterial = {
@@ -284,37 +313,18 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     content: combinedAttachments.content,
   };
   const materials = [
-    // An open chat's own guide stays offered even when the chat has since moved to another class.
-    ...guides.filter(item => inScope(item) || (chatGuideId && String(item.id) === chatGuideId)).map(item => ({ ...item, kind: 'guide', key: `guide:${item.id}` })),
+    // The picker's own guide stays offered whatever class is picked beside it.
+    ...guides.filter(item => inScope(item) || (scoped && scopeGuideId && String(item.id) === scopeGuideId)).map(item => ({ ...item, kind: 'guide', key: `guide:${item.id}` })),
     ...notes.filter(inScope).map(item => ({ ...item, kind: 'note', key: `note:${item.id}` })),
     ...(attachments.length ? [{ ...attachedMaterial, kind: 'attachment', key: 'attachment' }] : []),
     ...(session?.browser_content_available ? [{ ...(browserMaterial || {}), title: browserMaterial?.title || 'Captured browser material', kind: 'browser', key: 'browser' }] : []),
   ];
 
   // The material on screen always wins: each navigation re-applies it, so the chip
-  // never keeps showing a guide from an earlier page.
+  // never keeps showing a guide from an earlier page. (The panel and the Tutor page; a scoped Tutor has the picker.)
   useEffect(() => { appliedPreferred.current = ''; }, [router.asPath, preferredGuideId, preferredNoteId]);
-  // An opened chat carries on about its own guide: set once per chat, as soon as that guide is
-  // known, or no material when it has none or the guide is gone (never another guide's content).
-  const chatKey = chatContext?.key ? String(chatContext.key) : '';
-  const appliedChat = useRef('');
-  const skipFallback = useRef(false);
-  const chatMaterial = chatGuideId ? `guide:${chatGuideId}` : 'none';
   useEffect(() => {
-    if (!chatKey || appliedChat.current === chatKey) return;
-    if (chatMaterial === 'none' || materials.some(item => item.key === chatMaterial)) {
-      appliedChat.current = chatKey;
-      skipFallback.current = true;
-      setContextKey(chatMaterial);
-    } else if (guidesLoaded) {
-      appliedChat.current = chatKey;
-      skipFallback.current = true;
-      setContextKey('none');
-    }
-  }, [chatKey, chatMaterial, guidesLoaded, materials.length]);
-  useEffect(() => {
-    if (skipFallback.current) { skipFallback.current = false; return; }
-    if (chatKey && appliedChat.current !== chatKey) return;
+    if (scoped) return;
     const preferred = preferredGuideId ? `guide:${preferredGuideId}` : preferredNoteId ? `note:${preferredNoteId}` : '';
     if (preferred && preferred !== appliedPreferred.current && materials.some(item => item.key === preferred)) {
       appliedPreferred.current = preferred;
@@ -327,6 +337,22 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       setContextKey(fallback);
     }
   }, [guides, notes, attachments.length, materials.length, contextKey, preferredGuideId, preferredNoteId, router.asPath, scopeClassId]);
+
+  // Scoped: an opened chat (its saved scope) is the picker's first value, once per chat. After that only the picker
+  // changes it, and a guide that is gone (deleted elsewhere) can't stay picked.
+  const chatKey = chatContext?.key ? String(chatContext.key) : '';
+  const appliedChat = useRef('');
+  useEffect(() => {
+    if (!scoped || !chatKey || appliedChat.current === chatKey) return;
+    appliedChat.current = chatKey;
+    setScopeGuideId(chatContext?.guideId ? String(chatContext.guideId) : '');
+    setNamedKey('');
+  }, [scoped, chatKey]);
+  useEffect(() => {
+    if (scoped && scopeGuideId && guidesLoaded && !guides.some(item => String(item.id) === scopeGuideId)) setScopeGuideId('');
+  }, [scoped, scopeGuideId, guidesLoaded, guides]);
+  // A note or page a button named stays only until the picker changes.
+  useEffect(() => { setNamedKey(''); }, [scopeClassId, scopeGuideId]);
 
   useEffect(() => {
     const prefill = event => {
@@ -345,6 +371,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         // only with it (send below), so a press never builds from anything else.
         if (detail.contextKey) setContextKey(detail.contextKey);
         pendingTool.current = detail.tool ? { prompt: detail.prompt, tool: detail.tool, open: detail.open || '', material: detail.material || null } : null;
+        // A named action's button (TU2): its token goes with that exact prompt only.
+        pendingConfirm.current = detail.confirm ? { prompt: detail.prompt, token: String(detail.confirm) } : null;
       }
     };
     window.addEventListener('cordia:tutor-prompt', prefill);
@@ -358,6 +386,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   }, [messages.length, loading, chatsOpen]);
 
   const material = materials.find(item => item.key === contextKey);
+  // The guide the picker shows (scoped only): { id, title, folder_id }, or { id } while the guides load.
+  const scopeGuide = scoped && scopeGuideId ? guides.find(item => String(item.id) === scopeGuideId) || { id: scopeGuideId } : null;
   // With no material chosen, Explain (or Auto) is a general chat answered from general knowledge.
   const general = !material && ['', 'none'].includes(contextKey);
   // Auto keeps the skill the Tutor was last using, except one-time actions (organizing into a
@@ -382,7 +412,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     sendMessage();
   }, [input, canSubmit, busy, session?.id, contextKey]);
 
-  // title / pasted: text the student pasted (pasteLongText) travels this same path as a file named `title`.
+  // title / pasted: text the student pasted (pasteLongText) travels this same path as a file named `title`. `pasted: true`
+  // is set ONLY here, from pasteLongText: a file the student picks or drops (even one named "Pasted text.txt") never has it.
   async function attachFiles(list, { title = '', pasted = false } = {}) {
     const picked = Array.from(list || []);
     if (!picked.length || extracting) return;
@@ -407,7 +438,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         const response = await fetch(API + '/extract-file-text', { method: 'POST', headers: authOnlyHeaders(), body: formData });
         const data = await responseJson(response);
         if (!response.ok || !data?.text) throw new Error(apiErrorMessage(data?.detail, 'Could not read this file.'));
-        added.push({ id: `${file.name}:${file.size}:${file.lastModified}`, title: title || file.name, content: data.text, file });
+        added.push({ id: `${file.name}:${file.size}:${file.lastModified}`, title: title || file.name, content: data.text, file, ...(pasted ? { pasted: true } : {}) });
       } catch (error) {
         problems.push(pasted ? 'The pasted text could not be read. Try pasting it again.' : toRead.length > 1 ? 'Some files could not be read.' : 'This file could not be read.');
       }
@@ -465,6 +496,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     // (lib/tutorPress.mjs), and the server checks it again: without it, nothing is built and the Tutor offers again.
     const press = pressed?.prompt === question ? pressFields(pressed, material) : {};
     pendingTool.current = null;
+    const named = pendingConfirm.current?.prompt === question ? { confirm: pendingConfirm.current.token } : {};
+    pendingConfirm.current = null;
     if (!voice) setInput('');
     setLocalError('');
     sendingRef.current = true;
@@ -515,6 +548,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         : (material?.content || '');
     // The server notes each real step as it starts; they are read while /chat is open.
     stopStatus.current.push(pollSteps({ call: apiFetch, sessionId: current.id, onSteps: steps => setThinking(now => ({ ...now, steps })) }));
+    // The pasted chips this message carries: they clear after it is answered (below), like the typed text does.
+    const sentPastes = material?.kind === 'attachment' ? sentPasteIds(attachments) : [];
     const data = await apiFetch('/chat', {
       method: 'POST',
       timeoutMs: 75000, // a little over the server's 60 s Tutor cap, so its clean 504 arrives first
@@ -527,22 +562,30 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         ...(material?.kind === 'note' ? { note_id: material.id } : {}),
         ...(['attachment', 'browser'].includes(material?.kind) ? { context_title: material.title } : {}),
         ...(material?.kind === 'browser' && material.url ? { context_url: material.url } : {}),
+        // L1b: what the student pasted, whole, so the server's crisis screen reads it as it reads a typed message (uploaded
+        // files and readings are never in it, and course readings quote crisis lines). Only while the attachments are sent.
+        ...(material?.kind === 'attachment' ? pastedTextField(attachments) : {}),
         session_id: current.id,
         conversation_version: current.conversation_version,
         skill: skillOverride || savedMode || (autoSkill !== current.active_skill ? autoSkill : null),
         retain_context: retainContext || undefined,
-        class_id: needsTargetClass ? targetClassId : scopeClassId || material?.folder_id || undefined,
+        class_id: requestClass({ scoped, needsTarget: needsTargetClass, targetClassId, scopeClassId, guideId: scopeGuideId, material }),
         assignment_key: working?.key || undefined,
         mode: 'short',
         rich_text: !voice,
         // The student's own day, so "tomorrow" and "Friday" in a study plan mean their days.
         local_date: localDay(),
+        time_zone: timeZone(),
         ...(voice ? { voice: true } : {}),
         ...press,
+        ...named,
       }),
     });
     sendingRef.current = false;
     endStatus();
+    // L1b (Jude): an answered send (a crisis reply included) clears its pasted chips, so the next message is not sent with
+    // them and a crisis paste never makes every later message get the 988 reply. A failed send keeps them to send again.
+    if (sentPastes.length && sendAnswered(data)) setAttachments(current => withoutSentPastes(current, sentPastes));
     if (data?.action === 'created_guide' && !providedGuides) {
       const refreshed = await apiFetch('/guides?fields=summary&limit=200');
       if (Array.isArray(refreshed?.guides)) {
@@ -598,28 +641,31 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
 
   // A general answer (no material selected) has its specific claims checked after it lands (POST
   // /tutor/check-claims: one light model call the server logs and never counts), so the answer never waits.
-  // The line shows under the answer when the check finds any (TutorMessages); a failed or empty check shows
-  // nothing. The server keeps the result on the message, so a reopened chat shows it too.
+  // The "General knowledge" label and the line under the answer show only when the check ran and found factual claims
+  // (TU2 round 15, Jude: hidden on a reply with none: a mood reply, small talk). A check that didn't run or failed keeps
+  // the label (the safe default). While it runs the label is held back (`checking`, never saved), so it doesn't appear
+  // and vanish. The server keeps the result on the message (`unchecked`, an empty list when there were none), so a
+  // reopened chat shows the same.
   function checkClaims(saved) {
     const index = (saved?.messages || []).length - 1;
     const last = saved?.messages?.[index];
     if (!saved?.id || last?.role === 'user' || last?.source?.type !== 'general' || Array.isArray(last.unchecked)) return;
+    const mark = change => setSession(current => {
+      const message = current?.id === saved.id ? current.messages?.[index] : null;
+      if (!message || message.text !== last.text || message.role !== last.role) return current;
+      const messages = [...current.messages];
+      messages[index] = change(message);
+      return { ...current, messages };
+    });
+    const settle = result => mark(({ checking, ...message }) => (
+      result?.checked === true && Array.isArray(result.claims) ? { ...message, unchecked: result.claims } : message));
+    mark(message => ({ ...message, checking: true }));
     apiFetch('/tutor/check-claims', {
       method: 'POST',
       timeoutMs: 30000,
       quiet: true,
       body: JSON.stringify({ session_id: saved.id, conversation_version: saved.conversation_version }),
-    }).then(result => {
-      const claims = Array.isArray(result?.claims) ? result.claims : [];
-      if (!claims.length) return;
-      setSession(current => {
-        const message = current?.id === saved.id ? current.messages?.[index] : null;
-        if (!message || message.text !== last.text || message.role !== last.role) return current;
-        const messages = [...current.messages];
-        messages[index] = { ...message, unchecked: claims };
-        return { ...current, messages };
-      });
-    });
+    }).then(settle, () => settle(null));
   }
 
   // Chats: the live conversation is saved when a new one starts, and saved chats can be reopened.
@@ -748,6 +794,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     working, setWorking, guides, notes, classes, materials, material, general,
     contextKey, setContextKey, attachments, setAttachments, combinedAttachments, removeAttachment, attachFiles, pasteLongText, extracting, attachDropActive,
     browserMaterial, session, messages, input, setInput, sendMessage, sendVoice, sentHere,
+    scopeGuideId, scopeGuide, setScopeGuide: setScopeGuideId,
     savedMode, skillOverride, setSkillOverride, selectedSkillId, needsTargetClass, targetClassId, setTargetClassId,
     hasRequiredContext, canSubmit, remaining, busy, loading, thinking, localError, setLocalError,
     chatsOpen, setChatsOpen, savedChats, chatsError, deletingChat, setDeletingChat, deleteSavedChat, startChat,

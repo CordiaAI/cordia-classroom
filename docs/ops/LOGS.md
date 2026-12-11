@@ -1,65 +1,110 @@
 # Keeping 24 hours or more of backend logs (O1)
 
 **Why.** During the 2026-12-09 outage (23:46 to 02:19 UTC) the Fly log buffer (about the last 100 lines per
-`fly logs` call, nothing kept for later) held no trace of the failing requests. The backend now writes a start line
-for every POST, `/chat` and `/tutor/status`, a stack for any request running over 90 s, a 504 with a stack at the
-60 s Tutor cap, and a traceback for every unhandled exception (see "What the log lines look like" below). Those only
-help if they are still there hours later. Jude acts on this page; nothing here has been created.
+`fly logs` call, nothing kept for later) held no trace of the failing requests. The backend writes a start line for
+every POST, `/chat` and `/tutor/status`, an end line for each (status, duration, model time against server time), a
+stack for any request running over 90 s, a 504 with a stack at the 60 s Tutor cap, and a traceback for every
+unhandled exception (see "What the log lines look like" below). Those are now kept for 30 days in Axiom.
 
-## Options
+## Current setup (live since 2026-12-11)
 
-| | Fly log shipper (`fly-log-shipper` app) to a free tier | Axiom free plan | Better Stack (Logtail) free plan |
-|---|---|---|---|
-| What it is | A small Fly app (Vector) that reads Fly's NATS log stream and forwards it to one or more sinks | A log store that the shipper (or an HTTP call) writes to | Same idea, with built-in alerting and uptime checks |
-| Retention (free) | Depends on the sink | 30 days, 500 GB/month ingest | 3 days on the free tier at the time of writing (check the pricing page) |
-| Cost | The shipper is a Fly machine: roughly $2 to 4 a month at the smallest size (`shared-cpu-1x`, 256 MB) | $0 | $0 |
-| Limits | One more app to keep up | Fair-use free plan; the backend here logs a few MB a day | Free limits are lower than Axiom's |
+```
+autostudy-ai (Fly) --NATS log stream--> cordia-log-shipper (Fly app, Vector, 256 MB)
+                    --HTTP sink--> Axiom dataset cordia-backend-logs (free plan: 30 days, 500 GB/month, $0)
+```
 
-Both free plans were checked from memory, not live: confirm the retention and limits on the vendor's pricing page
-before relying on them.
+- **Shipper app:** `cordia-log-shipper`, image `ghcr.io/superfly/fly-log-shipper`, no public port.
+- **Sink:** the shipper's generic **HTTP sink**, not its built-in Axiom sink. The built-in sink failed because this
+  Axiom org must ingest through Axiom's edge endpoint.
+- **Shipper secrets** (names only; the values stay in Fly, never in chat or a file):
+  - `ORG`: the Fly org slug.
+  - `ACCESS_TOKEN`: a Fly token that can read logs (`fly tokens create org`).
+  - `HTTP_URL=https://us-east-1.aws.edge.axiom.co/v1/ingest/cordia-backend-logs`
+  - `HTTP_TOKEN`: an Axiom API token with ingest-only access to `cordia-backend-logs`.
+- **Search:** in Axiom, dataset `cordia-backend-logs`. The saved searches are under "What the log lines look like".
 
-**Recommendation: `fly-log-shipper` to Axiom's free plan.** It is the only option with 30 days of retention for $0
-of vendor cost, and the shipper machine is a few dollars a month. Nothing in the backend changes; logs are read
-on Axiom with a search. Better Stack is a good second choice if Jude wants the paging and uptime checks in the
-same place, at the cost of keeping fewer days.
+### If it stops shipping
 
-## Steps for Axiom (Jude)
+1. Check the shipper is running: `fly status -a cordia-log-shipper` and `fly logs -a cordia-log-shipper` (an HTTP 401
+   or 403 there means the Axiom token was revoked or lacks ingest on this dataset).
+2. A new token: create it in Axiom with ingest-only access to `cordia-backend-logs`, then
+   `fly secrets set -a cordia-log-shipper HTTP_TOKEN=<token>` (typed in your own terminal), which restarts the app.
+3. Check: make one request to the backend and search `Request end` in the dataset.
 
-1. Create an Axiom account (free plan) and a dataset named `cordia-backend`.
-2. In Axiom, create an API token with ingest-only access to that dataset.
-3. Create the shipper app (it is separate from `autostudy-ai`):
-   ```
-   fly launch --image ghcr.io/superfly/fly-log-shipper:latest --name cordia-log-shipper --no-deploy --region iad
-   ```
-4. Set its secrets. Names (the values stay in Fly; do not paste them into chat or a file):
-   ```
-   fly secrets set -a cordia-log-shipper \
-     ORG=<your Fly org slug> \
-     ACCESS_TOKEN=<a Fly token that can read logs: fly tokens create org> \
-     AXIOM_TOKEN=<the ingest token> \
-     AXIOM_DATASET=cordia-backend
-   ```
-5. Deploy it: `fly deploy -a cordia-log-shipper`. It needs no public port (remove the `[http_service]` block that
-   `fly launch` writes, or leave `auto_stop_machines = false` and one machine).
-6. Check it: make a request to the backend, then search the dataset for `Request start`.
-7. Save these two searches in Axiom: `Unhandled request error` and `still running` (the 90 s watchdog).
+To rebuild from nothing: `fly launch --image ghcr.io/superfly/fly-log-shipper:latest --name cordia-log-shipper
+--no-deploy --region iad`, remove the `[http_service]` block it writes, set the four secrets above, and
+`fly deploy -a cordia-log-shipper`. Do not use `AXIOM_TOKEN` / `AXIOM_DATASET` (the built-in sink) for this org.
 
-## Steps for Better Stack (alternative)
-
-1. Create a Logtail source (type "Fly.io") in Better Stack; copy its source token.
-2. Create the shipper app as in step 3 above and set secrets `ORG`, `ACCESS_TOKEN`, `LOGTAIL_TOKEN=<source token>`.
-3. `fly deploy -a cordia-log-shipper`, then search for `Request start`.
+Better Stack's free plan was the other option considered; its 3 days is below the 7-day minimum, so it was not used.
 
 ## What the log lines look like
 
 ```
 Request start request_id=3f9a1c07d2be method=POST path=/chat user=9c1f0b2a7e44
+Request end request_id=3f9a1c07d2be method=POST path=/chat status=200 duration_ms=34512 model_ms=33901 model_calls=3 server_ms=611
+Background done request_id=3f9a1c07d2be feature=chat_title model_ms=1900 after_end_ms=1200
 Request still running request_id=3f9a1c07d2be method=POST path=/chat age=93.1s
   thread 140213: <file>:<line> in <function> ... (frames only, never local variables)
 Requests in flight=3 threadpool=2/40
 Tutor request passed the 60s cap request_id=3f9a1c07d2be method=POST path=/chat: answering 504
 Unhandled request error request_id=3f9a1c07d2be method=GET path=/x   (followed by the traceback)
 ```
+
+**The end line** is written once when a request finishes. A `Request start` with no `Request end` for the same id is a
+request that never finished (the `still running` lines then show where it is stuck).
+
+- Which requests: every one that has a start line (all POSTs, `/chat`, `/tutor/status`, so `/chat`, `/tutor/status`,
+  `/tutor/session/new`, `/tutor/session/checkin`, and the `/chats` writes), any request that ends 5xx, and a Tutor
+  read (`/chat*`, `/chats*`, `/tutor/*`, the polls such as `GET /tutor/session`) only when it takes 3 s or more.
+  All POSTs were chosen over a short list so no Tutor write can be missed; the polls are left out when they are fast
+  so they do not drown the log.
+- `status`: the response status. `504` is the 60 s Tutor cap. `499` is a client that left while a streamed reply
+  was being sent, or a cancelled request. A client that leaves while a plain (non-streamed) reply is still being
+  worked on is not seen: that line shows the status the server produced, with the full time. An exception that
+  reached the logging layer is `500` with `error=<ExceptionClassName>` (never its
+  message; the traceback is the separate `Unhandled request error` line).
+- `duration_ms`: from the request's arrival to the last byte sent. A streamed reply is timed to its last byte, not to
+  its headers.
+- `model_ms`: wall-clock time during which at least one model call was running for this request. Calls that overlap
+  in threads count their overlap once (two 0.4 s calls at the same time are about 400, not 800), so `model_ms` never
+  exceeds `duration_ms`. `model_calls` counts every call started.
+- `server_ms` = `duration_ms` - `model_ms`: everything that was not waiting on a model (database, our own code, waiting
+  for a free worker). `server_ms` high with `model_ms` low is slowness on our side.
+- Model calls are the ones made through `services/llm_calls.chat`, tied to the request by its id (a context variable),
+  so the worker threads the request starts (status lines, guide batches) are counted. The voice route's speech
+  service (`/tutor/speak`) is not a `llm_calls` call: its time is in `server_ms`.
+- A model call still running when the reply ends (the chat-title and memory tasks after a Tutor turn, or the work
+  behind a 504) is not in the end line. When it finishes it writes its own `Background done` line with the same
+  `request_id`, its `feature` (the usage name, e.g. `chat_title`, `tutor_memory`), its own `model_ms`, and
+  `after_end_ms`, how long after the end line it finished.
+- The lines hold no message text, tokens, emails, headers or query strings. `user=` (a short hash) is on the start
+  line only; join on `request_id`.
+
+Two searches to save in Axiom (dataset `cordia-backend-logs`; the field holding the log text is the one the shipper
+writes through the HTTP sink, usually `message`; adjust the name if the dataset shows another):
+
+1. Slow turns (30 s or more):
+   ```
+   ['cordia-backend-logs']
+   | where message contains "Request end"
+   | parse message with * "path=" path " status=" status:long " duration_ms=" duration_ms:long " model_ms=" model_ms:long " model_calls=" model_calls:long " server_ms=" server_ms:long *
+   | where duration_ms > 30000
+   | project _time, message, path, status, duration_ms, model_ms, server_ms
+   | sort by _time desc
+   ```
+2. Slowness on our side (not the model), 3 s or more:
+   ```
+   ['cordia-backend-logs']
+   | where message contains "Request end"
+   | parse message with * "path=" path " status=" status:long " duration_ms=" duration_ms:long " model_ms=" model_ms:long " model_calls=" model_calls:long " server_ms=" server_ms:long *
+   | where server_ms > 3000
+   | project _time, message, path, status, duration_ms, model_ms, server_ms
+   | sort by _time desc
+   ```
+
+To follow one student report, search the `request_id` from the error they saw (it is also the `X-Request-ID`).
+Both searches are written from memory of Axiom's query language (APL): paste one in and, if the `parse` line is
+rejected, search `Request end` and read the line, whose fields are plain `name=value` pairs.
 
 The id is the `X-Request-ID` the browser also sees, so a student's report can be matched to the log.
 
@@ -100,3 +145,14 @@ reply is unchanged. Unset, empty or whitespace means no exclusion. Nothing in th
 (no view, function, alert, email or queue); anything built later should count that feature only. If the speed check
 of the crisis step needs its one retry, the retry is a second crisis message and a second event (also under the smoke
 name when the variable is set).
+
+**Crisis screen errors (L1b).** The Tutor's crisis screen fails open: if it raises, the message is answered normally. That
+is now loud. Each failure logs `Tutor crisis screen failed request_id=<id> kind=<ErrorType>` at ERROR (the error type
+only, never the student's text), adds to `crisis_screen_errors=N` on the one-minute `Requests in flight=` line (per
+machine, normally 0), and writes one counts-only `usage_events` row, feature `tutor_crisis_screen_error` (no user, no
+text), so the count is shared by every Fly machine. Step `j` of the smoke test reads it through
+`GET /tutor/crisis-screen-errors`, which answers only the smoke account (`CORDIA_SMOKE_USER_ID` must be set on Fly too;
+anyone else gets 404) with `{"crisis_screen_errors_last_25m": N}`. N above 0, a 404, a 503 or no answer fails the run, and
+GitHub emails the failure. The window is 25 minutes (`SCREEN_ERROR_WINDOW_MINUTES`), wider than the 10-minute cron, because GitHub runs scheduled
+workflows late and skips some: one error may fail two or three runs, but never none. Deploy the backend before the next scheduled run: until the route exists every run fails step `j`.
+Search Axiom for `Tutor crisis screen failed` to find the request.

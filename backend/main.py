@@ -86,7 +86,7 @@ async def validation_error(request: Request, exc: RequestValidationError):
     # Hotfix C1: a Tutor message that is only too long is still screened for a crisis (services.tutor_crisis), so it
     # gets the supportive reply instead of a 422. Every other validation error falls through to the 422 below.
     if request.method == "POST" and request.url.path == "/chat":
-        # In a worker thread: the screen, the sign-in check and the event write must never run on the event loop.
+        # In a worker thread: the screen's light call, the sign-in check and the event write must never run on the event loop.
         reply = await run_in_threadpool(chat.crisis_reply_to_oversized, request, exc)
         if reply is not None:
             return reply
