@@ -58,15 +58,26 @@ test('italics (TU2 final round): *x* and _x_ render as emphasis, and bold, lists
   assert.deepEqual(parts('the *allegro* movement').map(([text, , italic]) => [text, italic]), [['the ', false], ['allegro', true], [' movement', false]]);
 });
 
-test('the general-knowledge chip shows only once the claims check found something (TU2 final round)', () => {
+test('the general-knowledge label follows the claims check (TU2 round 15)', () => {
   const general = { type: 'general', title: 'General knowledge, not your study material' };
-  assert.equal(sourceChip({ source: general }), null, 'before the check answers');
-  assert.equal(sourceChip({ source: general, unchecked: [] }), null, 'the check found nothing');
-  assert.equal(sourceChip({ source: general, unchecked: ['', ' '] }), null);
-  assert.equal(sourceChip({ source: general, unchecked: ['1642'] }), 'general');
+  // The check ran and found a factual claim: the label shows.
+  assert.equal(sourceChip({ source: general, unchecked: ['1642'] }), 'general', 'a factual claim found');
+  assert.equal(sourceChip({ source: general, unchecked: ['', '1642'] }), 'general');
+  // The check ran and found no claims (a greeting, a mood reply, small talk): the label is hidden.
+  assert.equal(sourceChip({ source: general, unchecked: [] }), null, 'no claims');
+  assert.equal(sourceChip({ source: general, unchecked: ['', ' '] }), null, 'no claims, only blanks');
+  // The check did not run or failed (no result on the message): the label stays, the safe default.
+  assert.equal(sourceChip({ source: general }), 'general', 'never ran');
+  assert.equal(sourceChip({ source: general, unchecked: undefined }), 'general', 'failed: no result kept');
+  assert.equal(sourceChip({ source: general, unchecked: null }), 'general', 'failed: a null result');
+  // While the check is in flight the label is held back, so it never appears and vanishes.
+  assert.equal(sourceChip({ source: general, checking: true }), null, 'checking');
+  assert.equal(sourceChip({ source: general, checking: true, unchecked: ['1642'] }), null, 'checking');
   assert.equal(sourceChip({ source: { type: 'guide', title: 'Cardiac Pharmacology' } }), 'material');
+  assert.equal(sourceChip({ source: { type: 'guide', title: 'Cardiac Pharmacology' }, checking: true }), 'material');
   assert.equal(sourceChip({ text: 'Hey!' }), null, 'small talk carries no source');
   assert.equal(sourceChip({ source: null }), null);
+  assert.equal(sourceChip(null), null);
 });
 
 // FB2-5: safe markdown. Each element, each non-markdown case, the Psalm 24 reply, and hostile input.

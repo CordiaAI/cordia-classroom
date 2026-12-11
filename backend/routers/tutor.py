@@ -21,7 +21,7 @@ from services.saved_chats import start_chat
 from schemas import TutorStatusRequest
 from services import tutor_crisis, tutor_speech, tutor_status
 from services.entitlements import record, require
-from services.llm import Unread, check_unsupported_claims
+from services.llm import check_unsupported_claims
 from services.study_helper import checkin_reply, learn_href
 from services.tutor_sessions import (
     append_tutor_message,
@@ -252,7 +252,7 @@ def tutor_check_claims(body: ClaimsCheckRequest, request: Request, authorization
     except Exception:
         logger.info("Tutor claims check unavailable", exc_info=True)
         return {"claims": [], "checked": False}
-    if isinstance(claims, Unread):  # no clear answer: nothing is saved as checked, and the label stays
+    if getattr(claims, "unread", False):  # no clear answer: nothing is saved as checked, and the label stays
         return {"claims": [], "checked": False}
     try:
         save_unchecked(user_id, found["row"], claims)

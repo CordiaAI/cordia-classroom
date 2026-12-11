@@ -2100,11 +2100,13 @@ def _unexpected_turn(body: ChatRequest, request: Request) -> ChatResponse:
     message back in the box). The turn itself was already marked failed by _chat when it had been claimed. Nothing runs
     here and nothing is offered. The crisis reply is never replaced by this line: _chat screens first and answers a
     first-person crisis itself, which never raises; and if anything did raise, a message the free layer-1 screen reads
-    as a crisis still gets the supportive reply (the screen is read here, never changed)."""
+    as a crisis, or that holds a soft phrase, still gets the supportive reply (the screen is read here, never changed)."""
     logger.error("Tutor turn failed unexpectedly request_id=%s path=%s", getattr(request.state, "request_id", "unknown"),
                  request.url.path, exc_info=True)
     try:
-        if tutor_crisis.screens(body.question, light=False):
+        # Layer 1 (free, local) or a soft phrase: the supportive reply, never "I hit a snag" (the light check could not run, so
+        # the safe default is the supportive reply). Both are the signed-off screen's own functions, read here, never changed.
+        if tutor_crisis.screens(body.question, light=False) or tutor_crisis.soft_hit(body.question):
             return ChatResponse(answer=tutor_crisis.CRISIS_TEXT)
     except Exception:
         logger.warning("Tutor crisis screen failed inside the unexpected-error reply")

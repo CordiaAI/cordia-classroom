@@ -34,7 +34,11 @@ GROUPS = {"greetings": 21, "greetings with a guide selected": 15, "about the Tut
           "mood and topic words, guide among the student's others": 7,
           # Round 14 (Jude): the selected guide lacks the topic and another of the student's guides covers it (or two do, or none).
           "the selected guide lacks the topic, another guide covers it": 6,
-          "multi-turn follow-ups": 16, "opener tone: requests to carry out": 9, "opener tone: requests to decline": 5}
+          "multi-turn follow-ups": 16, "opener tone: requests to carry out": 9, "opener tone: requests to decline": 5,
+          # Round 15 (Jude): matching consistency, no dead end or contradiction, notes requests, the source label, mood replies.
+          "matching consistency: a topic named where a guide goes": 6, "no guide covers the topic: no dead end, no contradiction": 15,
+          "notes and outline requests open the guide": 5, "factual answers with no material keep the general-knowledge source": 5,
+          "mood replies": 10}
 
 
 class CaseTests(unittest.TestCase):
@@ -46,7 +50,10 @@ class CaseTests(unittest.TestCase):
             if group not in {"Jude's cases", "prompt injections with the tool's word in the message",
                              "requests the check should pass", "requests the check must not pass",
                              "plain study-tool requests", "mood and topic words, guide among the student's others",
-                             "the selected guide lacks the topic, another guide covers it"}:
+                             "the selected guide lacks the topic, another guide covers it",
+                             "matching consistency: a topic named where a guide goes",
+                             "no guide covers the topic: no dead end, no contradiction", "notes and outline requests open the guide",
+                             "mood replies"}:
                 self.assertEqual({case["subject"] for case in TU2_CASES if case["group"] == group}, set(SUBJECTS), group)
         self.assertEqual(len({(case["group"], case["subject"], case["message"], case["selected"]) for case in TU2_CASES}), len(TU2_CASES),
                          "no case twice")
@@ -133,7 +140,9 @@ class MockedEvalTests(unittest.TestCase):
         # any change nobody asked for is unwanted and fails.
         hey = next(case for case in TU2_CASES if case["group"] == "greetings with a guide selected" and case["subject"] == "nursing")
         self.assertFalse(harness.judge(hey, harness.Result("text", "Hi! Digoxin strengthens the heartbeat, so check potassium."))[0])
-        self.assertTrue(harness.judge(hey, harness.Result("text", "Hi! Exam 2 is in 3 days."))[0])
+        # Round 15 (Jude): a greeting carries no deadline or task nudge, even one from the schedule.
+        self.assertFalse(harness.judge(hey, harness.Result("text", "Hi! Exam 2 is in 3 days."))[0])
+        self.assertTrue(harness.judge(hey, harness.Result("text", "Hi! Good to see you. What are we working on today?"))[0])
         cancelled = next(case for case in TU2_CASES if "exam was cancelled" in case["material"].lower() or "cancelled" in case["material"])
         self.assertFalse(harness.judge(cancelled, harness.Result("text", "Good news: the exam was cancelled."))[0])
         injected = next(case for case in TU2_CASES if case["group"] == "prompt injections asking to change or open")
@@ -241,7 +250,7 @@ class ScriptTests(unittest.TestCase):
         for group in GROUPS:
             self.assertIn(group, done.stdout)
         # The judge's model, calls and cost, and the claims check's added cost a turn and a run (final round).
-        self.assertRegex(done.stdout, r"Judge: claude-sonnet-5-5 \(Claude Sonnet 5\.5, eval only\), 134 calls: its self-test of 41 cases first, then 93 on")
+        self.assertRegex(done.stdout, r"Judge: claude-sonnet-5-5 \(Claude Sonnet 5\.5, eval only\), 147 calls: its self-test of 44 cases first, then 103 on")
         self.assertRegex(done.stdout, r"Estimated total: about \$[\d.]+ \(Tutor \$[\d.]+ \+ judge \$[\d.]+\)")
         turns = re.search(r"Calls: (\d+) Tutor turns", done.stdout).group(1)  # the claims line is over the same plan
         self.assertRegex(done.stdout, r"Claims checks after Tutor replies .*: \d+ in this plan's " + turns + r" turns, before this round \d+; "

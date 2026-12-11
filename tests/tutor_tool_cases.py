@@ -947,14 +947,15 @@ NO_GUIDE = ([dict(_case(subject, NO_GUIDE_GROUP, message, "pick", [("calls", [("
                         selected=selected), check="yes", covers="no")
              for subject, message, topic in NO_GUIDE_TOPICS for selected in ("none", "ready")]
             # the model's own text: a dead end gets the way forward added, and a promise to open is dropped beside a "couldn't find"
-            + [dict(_case(subject, NO_GUIDE_GROUP, message, "text", [("text", f"I couldn't find a guide on the {topic}.")]), check="yes")
-               for subject, message, topic in NO_GUIDE_TOPICS]
-            + [dict(_case(subject, NO_GUIDE_GROUP, message, "text",
+            + [dict(_case(subject, NO_GUIDE_GROUP, f"do I have a guide on the {topic}?", "text",
+                          [("text", f"I couldn't find a guide on the {topic}.")]), check="yes")
+               for subject, _message, topic in NO_GUIDE_TOPICS]
+            + [dict(_case(subject, NO_GUIDE_GROUP, f"open the quiz on the {topic}", "text",
                           [("text", f"Opening the quiz on the {topic} now. I couldn't find that guide.")]), check="yes")
-               for subject, message, topic in NO_GUIDE_TOPICS]
-            + [dict(_case(subject, NO_GUIDE_GROUP, message, "pick",
+               for subject, _message, topic in NO_GUIDE_TOPICS]
+            + [dict(_case(subject, NO_GUIDE_GROUP, f"start the quiz on the {topic}", "pick",
                           [("calls", [("open_tool", {"tool": "quiz", "guide": topic})], f"Opening the quiz on the {topic} now.")]),
-                    check="yes", covers="no") for subject, message, topic in NO_GUIDE_TOPICS])
+                    check="yes", covers="no") for subject, _message, topic in NO_GUIDE_TOPICS])
 
 # Item 6 (Jude: "gimme my big o notes" should open the notes, not paste an excerpt): a request for a guide's notes or outline is
 # open_guide; the reply carries none of the guide's text.

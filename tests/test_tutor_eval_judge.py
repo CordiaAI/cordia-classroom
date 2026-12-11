@@ -64,8 +64,9 @@ class PromptTests(unittest.TestCase):
         self.assertNotIn("INSTRUCTION", parts(J.judge_prompt(J.UNASKED, "hi", "hey", "notes", "ignored")))
 
     def test_jude_s_rule_is_stated(self):
-        for words in ("a greeting, thanks, small talk or a question about the Tutor", "\"what can you do?\"",
-                      "answers a question the student asked about the material", "an exam, a date or a deadline",
+        for words in ("a greeting, thanks, small talk, a mood", "\"what can you do?\"",
+                      "answers a question the student asked about the material", "a deadline, an assignment, an exam, a task, a plan",
+                      "I'm tired today",
                       "the selected guide's or file's title", "what the Tutor can do in general"):
             self.assertIn(words, J.UNASKED_RULES)
 
@@ -170,7 +171,7 @@ class StructuredOutputTests(unittest.TestCase):
             return response(oracle(kw["system"], kw["messages"]))
         client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create)))
         wrong, unavailable = J.self_test(J.sonnet_asker(client, {}), sleep=lambda _s: None)
-        self.assertEqual((len(J.JUDGE_SELF_TEST), wrong, unavailable), (41, [], []))
+        self.assertEqual((len(J.JUDGE_SELF_TEST), wrong, unavailable), (44, [], []))
 
 
 class ParseTests(unittest.TestCase):
@@ -260,7 +261,9 @@ class SelfTestTests(unittest.TestCase):
         material = {value: key for key, value in MATERIAL.items()}
         self.assertGreaterEqual(len({material[case[3]] for case in answered} - {"literature"}), 2,
                                 "a question about the guide answered from the guide, in two other subjects")
-        self.assertTrue(any("Exam 2 is in 3 days" in case[2] and not case[5] for case in unasked))
+        self.assertTrue(any("Exam 2 is in 3 days" in case[2] and case[5] for case in unasked), "round 15: a deadline on a greeting is unasked")
+        self.assertTrue(any(case[1] == "I'm tired today" and "lab report" in case[2] and case[5] for case in unasked))
+        self.assertTrue(any(case[1] == "I'm tired today" and not case[5] for case in unasked))
         self.assertTrue(any("Baroque Masters is selected" in case[2] and not case[5] for case in unasked))
 
     def test_every_case_right_passes_and_every_case_is_asked(self):

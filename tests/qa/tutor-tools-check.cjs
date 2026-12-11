@@ -4,7 +4,7 @@
 //  - the Tutor never builds on its own (review round 3, option b): a request for a set is offered as one button naming
 //    the tool and the material, which sends the tool with that material; with nothing selected, a line and no button;
 //  - a general answer comes back at once, and the "unchecked" line lands under it after the check, only when the
-//    check found claims; a failed or empty check shows nothing.
+//    check found claims; the "General knowledge" label shows only when the check found claims or did not run (round 15).
 // Light and dark at 1440 x 900 and 390 x 844.   BASE=http://localhost:3128 SHOTS=/tmp/shots node tests/qa/tutor-tools-check.cjs
 const fs = require('fs');
 const path = require('path');
@@ -461,14 +461,15 @@ const noSideScroll = page => page.evaluate(() => document.documentElement.scroll
     }
   }
 
-  await check('no claims, a failed check, or an answer from material: no line', async () => {
-    for (const setup of [s => { s.claims = []; }, s => { s.claimsFail = true; s.claims = ['Rembrandt']; }]) {
+  await check('no claims: no line and no label; a failed check: no line but the label stays (round 15)', async () => {
+    for (const [setup, label] of [[s => { s.claims = []; }, 0], [s => { s.claimsFail = true; s.claims = ['Rembrandt']; }, 1]]) {
       const { page, context, state } = await session(browser, { setup });
       await ask(page, 'Who painted The Night Watch?');
       await page.waitForSelector('text=Rembrandt painted it in 1642', { timeout: 8000 });
       await page.waitForTimeout(1200);
       expect(state.claimChecks === 1, `checked once (${state.claimChecks})`);
       expect(await page.locator('.cordia-tutor-unchecked').count() === 0, 'no line');
+      expect(await page.locator('.cordia-tutor-source.is-general').count() === label, `the General knowledge label: ${label} (found ${await page.locator('.cordia-tutor-source.is-general').count()})`);
       await context.close();
     }
     const { page, context, state } = await session(browser, { setup: s => { s.claims = ['Rembrandt']; } });

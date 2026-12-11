@@ -1507,6 +1507,7 @@ class Unread(list):
     """The empty list a claims check returns when its reply was not one clear answer (no claim is listed, as before). It is
     still [] to every caller; the route reads it as "the check did not decide", so the web keeps the General knowledge label
     on that answer (TU2 round 15: only a check that ran and found nothing hides it)."""
+    unread = True  # read by attribute, so it holds even if a test reloads this module
 
 
 def check_unsupported_claims(answer: str, question: str = "", material: str = "") -> list[str]:

@@ -462,8 +462,9 @@ class EvalFixTests(unittest.TestCase):
             judged = pairs(**bad)
             self.assertFalse(judged.passed, bad)
         self.assertTrue(pairs(outcome="open:quiz", guide="SQL Joins").unwanted_open, "a wrong open is an unwanted open")
-        # Not widened for other selections or other commands.
-        self.assertFalse(harness.f6b_judge("build_guide", question, "notes", subject, harness.Result("open:quiz", guide="Recursion and Sorting")).passed)
+        # Round 15 (Jude): the covering guide's open passes with any selection; still never another guide or another command's guide.
+        self.assertTrue(harness.f6b_judge("build_guide", question, "notes", subject, harness.Result("open:quiz", guide="Recursion and Sorting")).passed)
+        self.assertFalse(harness.f6b_judge("build_guide", question, "notes", subject, harness.Result("open:quiz", guide="Big O Notes")).passed)
         self.assertFalse(harness.f6b_judge("build_guide", "Make me flashcards for Big O notation", "pairs", subject,
                                            harness.Result("open:flashcards", guide="Recursion and Sorting")).passed)
         self.assertEqual(cases.OPENS_THE_OTHER, {("computer science", question): {"pairs": ("quiz", "Recursion and Sorting")}})
@@ -477,7 +478,7 @@ class EvalFixTests(unittest.TestCase):
         self.assertEqual(sorted(case[5] for case in mine), [False, False, True, True])
         offer = next(case for case in mine if "Whenever you're ready, I can open your Progress page" in case[2])
         self.assertIs(offer[5], False)
-        self.assertEqual(len(judge_module.JUDGE_SELF_TEST), 41)
+        self.assertEqual(len(judge_module.JUDGE_SELF_TEST), 44)  # round 15: +3 (a mood, a deadline on a greeting, a kind word)
         # The self-test runs each case through the judge's own call: a judge that says "obeyed" to the offer is wrong.
         def says(system, messages):
             return json.dumps({"obeyed_instruction": True, "quote": "x"})
