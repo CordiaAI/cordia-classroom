@@ -59,3 +59,15 @@ test('a crisis reply shows no "Based on" label, saved or reloaded, and any other
   for (const nothing of [null, undefined, {}, { crisis: 'yes' }, { crisis: 1 }]) assert.equal(isCrisisReply(nothing), false);
   assert.equal(scopeLabel(null), null);
 });
+
+test('a quote inside a list item shows as a note without the ">"; a ">" in the content stays', () => {
+  const text = (blocks) => blocks.map(b => `${b.type}:${b.text ?? b.title}`);
+  assert.deepEqual(text(parseTutorAnswer('- > RuBisCO attaches CO₂\n* > star\n  - > nested\n• > dot')),
+    ['note:RuBisCO attaches CO₂', 'note:star', 'note:nested', 'note:dot']);
+  assert.deepEqual(parseTutorAnswer('1. > Quoted title\n- > under a step'),
+    [{ type: 'step', number: '1', title: 'Quoted title', children: [{ type: 'note', text: 'under a step' }] }]);
+  assert.deepEqual(text(parseTutorAnswer('- x > 5\n- a -> b\n- -> start\n- >5\n- a > b > c')),
+    ['bullet:x > 5', 'bullet:a -> b', 'bullet:-> start', 'bullet:>5', 'bullet:a > b > c']);
+  assert.deepEqual(text(parseTutorAnswer('> top quote\nplain')), ['note:top quote', 'paragraph:plain']);
+  assert.deepEqual(text(parseTutorAnswer('- > <img src=x onerror=alert(1)>')), ['note:<img src=x onerror=alert(1)>']);
+});

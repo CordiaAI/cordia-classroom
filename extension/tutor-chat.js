@@ -115,14 +115,15 @@
         number.className = 'tutor-step-number';
         number.textContent = stepMatch[1];
         const body = document.createElement('div');
-        body.appendChild(block('p', 'tutor-step-title', stepMatch[2]));
+        body.appendChild(block('p', 'tutor-step-title', stepMatch[2].replace(/^>\s+/, '')));
         step.append(number, body);
         container.appendChild(step);
         list = body;
       } else if (line.startsWith('>')) {
         (list || container).appendChild(block('p', 'tutor-note', line.replace(/^>\s?/, '')));
       } else if (bullet) {
-        (list || container).appendChild(block('p', 'tutor-bullet', bullet[1]));
+        const quoted = bullet[1].match(/^>\s+(.*)$/);
+        (list || container).appendChild(quoted ? block('p', 'tutor-note', quoted[1]) : block('p', 'tutor-bullet', bullet[1]));
       } else if (list) {
         list.appendChild(block('p', 'tutor-work', line));
       } else {
