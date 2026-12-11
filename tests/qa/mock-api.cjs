@@ -53,11 +53,11 @@ function liveSummary(state) {
   const live = state.live || {};
   const id = state.chatsApi === 'full' ? state.liveId : state.tutor.id;
   const classId = state.chatsApi === 'full' ? (live.class_id || null) : guideClass(state, state.tutor.active_guide_id);
-  return { id, title: live.renamed ? live.title : firstQuestion(state.tutor.messages), guide_id: state.tutor.active_guide_id || null, class_id: classId, live: true, created_at: live.created_at || state.tutor.updated_at || new Date().toISOString(), updated_at: state.tutor.updated_at || new Date().toISOString() };
+  return { id, title: live.renamed ? live.title : firstQuestion(state.tutor.messages), guide_id: state.tutor.active_guide_id || null, class_id: classId, ...(live.scope ? { scope: live.scope } : {}), live: true, created_at: live.created_at || state.tutor.updated_at || new Date().toISOString(), updated_at: state.tutor.updated_at || new Date().toISOString() };
 }
 function savedSummary(state, row) {
   const classId = state.chatsApi === 'full' ? (row.class_id || null) : guideClass(state, row.guide_id);
-  return { id: row.id, title: row.title || firstQuestion(row.messages), guide_id: row.guide_id || null, class_id: classId, live: false, created_at: row.created_at || row.updated_at, updated_at: row.updated_at };
+  return { id: row.id, title: row.title || firstQuestion(row.messages), guide_id: row.guide_id || null, class_id: classId, ...(row.scope ? { scope: row.scope } : {}), live: false, created_at: row.created_at || row.updated_at, updated_at: row.updated_at };
 }
 // The live conversation becomes a saved chat (a new chat or an opened one takes its place).
 function saveLive(state) {
@@ -65,7 +65,7 @@ function saveLive(state) {
   const live = state.live || {};
   const id = state.chatsApi === 'full' && state.liveId ? state.liveId : chatId();
   state.chats = state.chats || [];
-  state.chats.unshift({ id, guide_id: state.tutor.active_guide_id || null, class_id: state.chatsApi === 'full' ? live.class_id || null : null, title: live.renamed ? live.title : firstQuestion(state.tutor.messages), renamed: Boolean(live.renamed), messages: state.tutor.messages, created_at: live.created_at, updated_at: state.tutor.updated_at || new Date().toISOString() });
+  state.chats.unshift({ id, guide_id: state.tutor.active_guide_id || null, class_id: state.chatsApi === 'full' ? live.class_id || null : null, scope: live.scope, title: live.renamed ? live.title : firstQuestion(state.tutor.messages), renamed: Boolean(live.renamed), messages: state.tutor.messages, created_at: live.created_at, updated_at: state.tutor.updated_at || new Date().toISOString() });
 }
 function freshLive(state, fields = {}) {
   state.liveId = chatId();
@@ -117,7 +117,7 @@ function chatsRoute(state, path, method, url, body) {
     saveLive(state);
     state.chats = state.chats.filter(chat => chat !== row);
     state.liveId = mode === 'full' ? row.id : null;
-    state.live = { class_id: row.class_id || null, title: row.title, renamed: row.renamed, created_at: row.created_at };
+    state.live = { class_id: row.class_id || null, scope: row.scope, title: row.title, renamed: row.renamed, created_at: row.created_at };
     state.tutor = { ...state.tutor, messages: row.messages || [], active_guide_id: row.guide_id || null, conversation_version: state.tutor.conversation_version + 1, updated_at: new Date().toISOString() };
     return { json: { chat: liveSummary(state), session: state.tutor } };
   }
@@ -451,6 +451,13 @@ async function install(context, state) {
       // state.chatReply(body): a reply of its own ({ answer, study_plan, link, ... }), e.g. a study plan.
       const { answer = state.tutorReply || 'Here is a **simple** explanation from your guide.', ...extra } = state.chatReply?.(body) || {};
       state.tutor = { ...state.tutor, messages: [...state.tutor.messages, { role: 'user', text: body.question }, { role: 'ai', text: answer, ...extra }], conversation_version: state.tutor.conversation_version + 1, updated_at: new Date().toISOString() };
+      // The server keeps the scope the message was sent with on the live chat (backend saved_chats.remember_scope): a guide
+      // alone, else the class, else neither (All classes). That is SCOPE, so it reopens there. The class the chat is FILED in
+      // (state.live.class_id: what a class's Chats tab lists) is never written by a message.
+      if (state.chatsApi) state.tutor.active_guide_id = body.guide_id || null; // the session's own (claim_tutor_turn), crisis or not
+      if (state.chatsApi === 'full' && !/kill myself/i.test(body.question || '')) { // a crisis turn keeps the scope it had
+        state.live = { ...(state.live || {}), scope: { guide_id: body.guide_id || null, class_id: body.guide_id ? null : body.class_id || null } };
+      }
       return json({ answer, ...extra, session: state.tutor });
     }
     // Learn's finished check-in (backend routers/tutor.py tutor_checkin): the Tutor's next steps join the chat.

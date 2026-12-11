@@ -4,7 +4,6 @@ import { apiErrorMessage, apiFetch, authOnlyHeaders, getUserId, responseJson } f
 import { loadFolders } from './folders';
 import { GUIDES_ORGANIZED, deleteGuide, guidesReorganized } from './guideActions';
 import { lastGuide } from './userStore';
-import { chatMaterialFields, fallbackPick } from './composerMaterial.mjs';
 import { walkthroughEvent } from './walkthrough';
 import { tutorMode } from './tutorPrefs';
 import { unsupportedFileMessage, useFileDropZone } from './fileDrop';
@@ -15,6 +14,7 @@ import { pollSteps, requestStatusLines } from './tutorStatus.mjs';
 import { paneFromMessage } from './toolPane.mjs';
 import { pressFields } from './tutorPress.mjs';
 import { timeZone } from './studyPlans';
+import { requestClass, scopedKey } from './chatScope.mjs';
 import { FULL_CHAT_MESSAGE, addTurn, continuesInNewChat, isUnsavedCrisisReply, loadTurns, screenFullChatSend, withTurns } from './tutorCrisis.mjs';
 import { chatFailureMessage, messageProblem, pastedTextField, sendAnswered, sentPasteIds, takeLongPaste, withoutSentPastes } from './tutorLimits.mjs';
 import { sessionPollPath, sessionUnchanged } from './tutorSessionPoll.mjs';
@@ -69,9 +69,12 @@ const MAX_MESSAGES = 30;
 // onSendFailed({ status, detail, failed, question }): the Tutor didn't answer (a 404 or 409 from another
 // tab, a plan limit, no connection); the question is back in the box.
 // scopeClassId: the class picked in the composer ('' for all classes).
-// chatContext: { key, guideId } for a chat that was opened (not one just started here): its next
-// questions go with its own guide (or with no guide when it has none), as they did when it was
-// started, until the student picks other material.
+// freshOnSend also means the picker decides (S1, lib/chatScope.mjs): the composer's picker (a class, a guide or
+// All classes) is the scope of every message, whatever the chat was started from. The hook holds the picker's
+// guide (scopeGuideId); the page holds its class (scopeClassId). Nothing else picks material: no last-guide
+// fallback, no guide kept from when the chat began.
+// chatContext: { key, guideId } for a chat that was opened (not one just started here): the picker's first value
+// is that chat's guide (none when it has none); after that the picker is the student's.
 // dropFiles: files dropped on the page attach here (off where another Tutor takes them).
 // openTool(pane): the chat page's tool pane (components/ToolPane.js). A reply that starts a study tool
 // (lib/toolPane.mjs paneFromMessage) opens there instead of moving to the tool's page.
@@ -86,13 +89,25 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   const [guidesLoaded, setGuidesLoaded] = useState(Boolean(providedGuides));
   const [notes, setNotes] = useState([]);
   const [classes, setClasses] = useState([]);
-  // The material the Tutor is asked about. startGeneral: a chat that starts with nothing selected ('none' is never replaced
-  // by a fallback guide). autoKey is the one the fallback below picked for the student (never one they chose): under All
-  // classes it is not kept, and nothing is picked for them (lib/composerMaterial.mjs).
-  const [contextKey, setPickedKey] = useState(startGeneral ? 'none' : '');
-  const autoKey = useRef('');
-  const setContextKey = key => { autoKey.current = ''; setPickedKey(key); };
+  // startGeneral: a chat that starts with nothing selected ('none' is never replaced by a fallback guide).
+  const scoped = freshOnSend;
+  const [pickedKey, setPickedKey] = useState(startGeneral ? 'none' : '');
+  // Scoped: the picker's guide, and a note or page a button named (cleared whenever the picker changes).
+  const [scopeGuideId, setScopeGuideId] = useState('');
+  const [namedKey, setNamedKey] = useState('');
   const [attachments, setAttachments] = useState([]);
+  // The material the Tutor is asked about. Scoped (the chat page, a class's composer): worked out from the picker
+  // every time, so nothing earlier can pin it. Otherwise (the panel and the Tutor page): the student's own pick.
+  const contextKey = scoped ? scopedKey({ guideId: scopeGuideId, attached: attachments.length > 0, picked: namedKey }) : pickedKey;
+  const setContextKey = scoped
+    ? key => {
+      const text = String(key || '');
+      if (text === 'attachment') return; // attached files are the material while they are attached
+      if (text.startsWith('guide:')) { setScopeGuideId(text.slice(6)); setNamedKey(''); }
+      else if (!text || text === 'none') { setScopeGuideId(''); setNamedKey(''); }
+      else setNamedKey(text);
+    }
+    : setPickedKey;
   const [browserMaterial, setBrowserMaterial] = useState(null);
   const [session, setSession] = useState(null);
   // The mode chosen in Settings › Tutor; Auto ('') picks from what the student asks.
@@ -291,7 +306,6 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   const guides = providedGuides || loadedGuides;
   // A class picked in the composer (scopeClassId): only that class's guides and notes are offered,
   // and the question goes with the class (class_id), as when a guide in that class is picked.
-  const chatGuideId = chatContext?.guideId ? String(chatContext.guideId) : '';
   const inScope = item => !scopeClassId || String(item?.folder_id || '') === String(scopeClassId);
   const combinedAttachments = combineAttachments(attachments);
   const attachedMaterial = {
@@ -299,48 +313,46 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     content: combinedAttachments.content,
   };
   const materials = [
-    // An open chat's own guide stays offered even when the chat has since moved to another class.
-    ...guides.filter(item => inScope(item) || (chatGuideId && String(item.id) === chatGuideId)).map(item => ({ ...item, kind: 'guide', key: `guide:${item.id}` })),
+    // The picker's own guide stays offered whatever class is picked beside it.
+    ...guides.filter(item => inScope(item) || (scoped && scopeGuideId && String(item.id) === scopeGuideId)).map(item => ({ ...item, kind: 'guide', key: `guide:${item.id}` })),
     ...notes.filter(inScope).map(item => ({ ...item, kind: 'note', key: `note:${item.id}` })),
     ...(attachments.length ? [{ ...attachedMaterial, kind: 'attachment', key: 'attachment' }] : []),
     ...(session?.browser_content_available ? [{ ...(browserMaterial || {}), title: browserMaterial?.title || 'Captured browser material', kind: 'browser', key: 'browser' }] : []),
   ];
 
   // The material on screen always wins: each navigation re-applies it, so the chip
-  // never keeps showing a guide from an earlier page.
+  // never keeps showing a guide from an earlier page. (The panel and the Tutor page; a scoped Tutor has the picker.)
   useEffect(() => { appliedPreferred.current = ''; }, [router.asPath, preferredGuideId, preferredNoteId]);
-  // An opened chat carries on about its own guide: set once per chat, as soon as that guide is
-  // known, or no material when it has none or the guide is gone (never another guide's content).
-  const chatKey = chatContext?.key ? String(chatContext.key) : '';
-  const appliedChat = useRef('');
-  const skipFallback = useRef(false);
-  const chatMaterial = chatGuideId ? `guide:${chatGuideId}` : 'none';
   useEffect(() => {
-    if (!chatKey || appliedChat.current === chatKey) return;
-    if (chatMaterial === 'none' || materials.some(item => item.key === chatMaterial)) {
-      appliedChat.current = chatKey;
-      skipFallback.current = true;
-      setContextKey(chatMaterial);
-    } else if (guidesLoaded) {
-      appliedChat.current = chatKey;
-      skipFallback.current = true;
-      setContextKey('none');
-    }
-  }, [chatKey, chatMaterial, guidesLoaded, materials.length]);
-  useEffect(() => {
-    if (skipFallback.current) { skipFallback.current = false; return; }
-    if (chatKey && appliedChat.current !== chatKey) return;
+    if (scoped) return;
     const preferred = preferredGuideId ? `guide:${preferredGuideId}` : preferredNoteId ? `note:${preferredNoteId}` : '';
     if (preferred && preferred !== appliedPreferred.current && materials.some(item => item.key === preferred)) {
       appliedPreferred.current = preferred;
       setContextKey(preferred);
       return;
     }
-    // No material is picked for the student under All classes (the chat home, with no class chosen): only where a class
-    // is picked, and then from that class's own guides. A guide opened last (cordiaLastGuide) is only that class's guide.
-    const pick = fallbackPick({ contextKey, autoKey: autoKey.current, allClasses: freshOnSend && !scopeClassId, materials, lastGuideId: lastGuide()?.id || '' });
-    if (pick) { autoKey.current = pick.auto ? pick.key : ''; setPickedKey(pick.key); }
+    if (contextKey !== 'none' && !materials.some(item => item.key === contextKey)) {
+      const last = lastGuide();
+      const fallback = last && materials.some(item => item.key === `guide:${last.id}`) ? `guide:${last.id}` : materials[0]?.key || '';
+      setContextKey(fallback);
+    }
   }, [guides, notes, attachments.length, materials.length, contextKey, preferredGuideId, preferredNoteId, router.asPath, scopeClassId]);
+
+  // Scoped: an opened chat (its saved scope) is the picker's first value, once per chat. After that only the picker
+  // changes it, and a guide that is gone (deleted elsewhere) can't stay picked.
+  const chatKey = chatContext?.key ? String(chatContext.key) : '';
+  const appliedChat = useRef('');
+  useEffect(() => {
+    if (!scoped || !chatKey || appliedChat.current === chatKey) return;
+    appliedChat.current = chatKey;
+    setScopeGuideId(chatContext?.guideId ? String(chatContext.guideId) : '');
+    setNamedKey('');
+  }, [scoped, chatKey]);
+  useEffect(() => {
+    if (scoped && scopeGuideId && guidesLoaded && !guides.some(item => String(item.id) === scopeGuideId)) setScopeGuideId('');
+  }, [scoped, scopeGuideId, guidesLoaded, guides]);
+  // A note or page a button named stays only until the picker changes.
+  useEffect(() => { setNamedKey(''); }, [scopeClassId, scopeGuideId]);
 
   useEffect(() => {
     const prefill = event => {
@@ -400,6 +412,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   }, [messages.length, loading, chatsOpen]);
 
   const material = materials.find(item => item.key === contextKey);
+  // The guide the picker shows (scoped only): { id, title, folder_id }, or { id } while the guides load.
+  const scopeGuide = scoped && scopeGuideId ? guides.find(item => String(item.id) === scopeGuideId) || { id: scopeGuideId } : null;
   // With no material chosen, Explain (or Auto) is a general chat answered from general knowledge.
   const general = !material && ['', 'none'].includes(contextKey);
   // Auto keeps the skill the Tutor was last using, except one-time actions (organizing into a
@@ -595,7 +609,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       body: JSON.stringify({
         question,
         content: selectedContent,
-        ...chatMaterialFields(material, { scopeClassId, needsTargetClass, targetClassId }),
+        ...(material?.kind === 'guide' ? { guide_id: material.id } : {}),
+        ...(material?.kind === 'note' ? { note_id: material.id } : {}),
+        ...(['attachment', 'browser'].includes(material?.kind) ? { context_title: material.title } : {}),
+        ...(material?.kind === 'browser' && material.url ? { context_url: material.url } : {}),
         // L1b: what the student pasted, whole, so the server's crisis screen reads it as it reads a typed message (uploaded
         // files and readings are never in it, and course readings quote crisis lines). Only while the attachments are sent.
         ...(material?.kind === 'attachment' ? pastedTextField(attachments) : {}),
@@ -603,6 +620,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         conversation_version: current.conversation_version,
         skill: skillOverride || savedMode || (autoSkill !== current.active_skill ? autoSkill : null),
         retain_context: retainContext || undefined,
+        class_id: requestClass({ scoped, needsTarget: needsTargetClass, targetClassId, scopeClassId, guideId: scopeGuideId, material }),
         assignment_key: working?.key || undefined,
         mode: 'short',
         rich_text: !voice,
@@ -851,6 +869,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     working, setWorking, guides, notes, classes, materials, material, general,
     contextKey, setContextKey, attachments, setAttachments, combinedAttachments, removeAttachment, attachFiles, pasteLongText, extracting, attachDropActive,
     browserMaterial, session, messages, input, setInput, sendMessage, sendVoice, sentHere,
+    scopeGuideId, scopeGuide, setScopeGuide: setScopeGuideId,
     savedMode, skillOverride, setSkillOverride, selectedSkillId, needsTargetClass, targetClassId, setTargetClassId,
     hasRequiredContext, canSubmit, remaining, continuesInNewChat: carryOn, busy, loading, thinking, localError, setLocalError,
     chatsOpen, setChatsOpen, savedChats, chatsError, deletingChat, setDeletingChat, deleteSavedChat, startChat,

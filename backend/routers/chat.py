@@ -47,7 +47,7 @@ from services.llm import (
     OUTLINE_EDIT_TIMEOUT, RICH_TEXT_FORMAT, TUTOR_TOOL_TIMEOUT, TUTOR_TOOLS, ToolRequest, answer_question, edit_outline, explain_retain_answer, generate_practice_guide,
     generate_study_guide, write_visual_text, study_guide_is_complete, study_guide_to_flashcards,
 )
-from services import crisis_events, study_helper, tutor_agent, tutor_crisis, tutor_snapshot, tutor_status
+from services import crisis_events, saved_chats, study_helper, tutor_agent, tutor_crisis, tutor_snapshot, tutor_status
 from services.text_processing import chunk_text, clean_text, html_to_text, without_import_lines
 from services.tutor_voice import plain_opening
 from services.tutor_sessions import (
@@ -594,7 +594,7 @@ def tool_reply(request: ToolRequest, material: Material, turn: Optional[dict], u
             # The test date the student gave, else the one this chat's last study plan has (never its guide).
             planned = (_last_plan(turn) or {}).get("test_date")
             when = study_helper.parse_test_date(question, today) or (date.fromisoformat(planned) if planned else None)
-            return open_tool(tool, material.guide, when, today, material.source, user_id)
+            return open_tool(tool, material.guide, when, today, None, user_id)  # S1: no passages read, so no chip
         # A guide that already opens the tool, offered without opening (TU2 round 7, the check unsure or no): the
         # button says what its press does, which is open it (_run_tool opens what is ready and builds nothing).
         label = (f"Open {OPEN_NAMES[tool]} on {title}" if not open_ready and guide_opens(user_id, material.guide["id"], tool)
@@ -1607,7 +1607,8 @@ class TurnTools:
         selected = bool(self.material.guide) and self.material.guide["id"] == guide["id"]
         # F6b: a tool opens at once only when the guide already has what it uses (nothing is generated on open).
         if guide_opens(self.user_id, guide["id"], tool):
-            return open_tool(tool, guide, self.when(), self.today, self.material.source if selected else None, self.user_id)
+            # S1: opening a tool reads none of the material's passages, so it carries no "Based on" chip.
+            return open_tool(tool, guide, self.when(), self.today, None, self.user_id)
         if selected:
             return self.offer(ToolRequest("practice" if tool == "practice" else "build_guide", {}), tool=tool)
         title = guide.get("title") or "Untitled guide"
@@ -2149,6 +2150,14 @@ def chat(body: ChatRequest, request: Request, authorization: str = Header(defaul
         tutor_status.end()
 
 
+def _remember_scope(user_id: str, turn: Optional[dict], body: ChatRequest) -> None:
+    """S1: the composer's picker at send time is the chat's scope from now on (reopening restores it), after the reply.
+    It is scope only: the class the chat is filed in is never written here. A crisis turn keeps the scope it had (_chat
+    answers it with _crisis_turn before anything is routed, so it never gets here); a turn that failed never gets here."""
+    if turn:
+        saved_chats.remember_scope(user_id, turn, body.guide_id, body.class_id)
+
+
 UNEXPECTED_TURN_REPLY = "I hit a snag answering that just now, so nothing was done. Try sending it again in a moment."
 
 
@@ -2311,7 +2320,14 @@ def _chat(body: ChatRequest, user_id: str, authorization: str) -> ChatResponse:
         raise HTTPException(status_code=400, detail="Choose one study source")
     question = body.question
     material = _load_material(body, user_id)
+    # A class the request names (or a guide's own folder) is read only if it is the student's: another student's class is
+    # ignored, the chat is All classes, and one log line says so (below, once the chat's id is known).
+    foreign = False
+    if body.class_id and not saved_chats.owns_class(user_id, body.class_id, get_supabase()):
+        body.class_id, foreign = None, True
     class_id = body.class_id or material.owned.get("folder_id")
+    if class_id and class_id != body.class_id and not saved_chats.owns_class(user_id, class_id, get_supabase()):
+        class_id, foreign = None, True
 
     turn = None
     if body.session_id:
@@ -2325,11 +2341,16 @@ def _chat(body: ChatRequest, user_id: str, authorization: str) -> ChatResponse:
             class_id=class_id,
         )
         tutor_deadline.note_turn(user_id, turn)
+    if foreign:
+        saved_chats.log_foreign_scope(user_id, (turn or {}).get("live_chat_id"))
     skill = turn["active_skill"] if turn else body.skill
     try:
         if skill in BROWSER_SKILLS:
-            return _run_browser_skill(user_id, turn, skill, question)
+            result = _run_browser_skill(user_id, turn, skill, question)
+            _remember_scope(user_id, turn, body)  # a browser-skill turn is sent with the picker's scope too
+            return result
         result = _finish(user_id, turn, _reply(body, user_id, question, material, class_id, skill, turn, authorization))
+        _remember_scope(user_id, turn, body)
         # What the student shared about themselves goes to the memory the Assistant shares (background).
         from services.student_memory import learn_from_tutor
         learn_from_tutor(user_id, question, body.session_id)

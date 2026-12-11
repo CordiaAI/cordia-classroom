@@ -370,7 +370,8 @@ test('a new chat sent with All classes asks to be unfiled, a picked class asks f
 
 test('the chat page sends unfiled exactly when no class is picked, and the class page never does', () => {
   const home = readFileSync(new URL('../pages/home.js', import.meta.url), 'utf8');
-  assert.match(home, /startChat\(\{ session, guideId: material\?\.kind === 'guide' \? material\.id : null, classId: classId \|\| null, unfiled: !classId \}\)/);
+  // S1: a guide in the picker goes alone (the server files the chat in its class); All classes is no class AND no guide.
+  assert.match(home, /startChat\(\{ session, guideId: material\?\.kind === 'guide' \? material\.id : null, classId: tutor\.scopeGuideId \? null : classId \|\| null, unfiled: !classId && !tutor\.scopeGuideId \}\)/);
   const project = readFileSync(new URL('../components/ClassProject.js', import.meta.url), 'utf8');
   assert.doesNotMatch(project, /unfiled/);
 });
