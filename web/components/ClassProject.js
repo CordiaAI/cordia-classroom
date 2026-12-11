@@ -1143,7 +1143,7 @@ function ClassProjectStyles() {
       .cls-empty .cls-line { margin-top: 4px; }
       .cls-empty .c-meta { margin: 0 0 6px; max-width: 46ch; }
       .cls-needs-code { display: grid; gap: 12px; padding: 20px; justify-items: start; }
-      .cls-needs-code .cls-add { width: 100%; box-shadow: none; padding: 0; background: none; border: 0; }
+      .cls-needs-code .cls-add { width: 100%; box-shadow: none; padding: 16px; background: none; border: 0; }
 
       /* Class sets, under the guides. */
       .cls-sets { display: grid; gap: 12px; }

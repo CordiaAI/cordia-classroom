@@ -67,7 +67,7 @@ class ImSuicidalThroughChat(base.CrisisBlocksEveryEntry):
     def test_a_too_long_message_of_it_is_screened_as_well(self):
         before = len(self.events())
         base.limiter.reset()
-        response = self.client.post("/chat", headers=base.AUTH, json={"question": (EXACT + ". ") * 400, "content": ""})
+        response = self.client.post("/chat", headers=base.AUTH, json={"question": (EXACT + ". ") * 2_000, "content": ""})
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["answer"], tutor_crisis.CRISIS_TEXT)
         self.assert_one_crisis_event(before)
@@ -94,7 +94,7 @@ class TheScreenNeverRunsOnTheEventLoop(unittest.TestCase):
     def too_long_post(self, path):
         client = base.TestClient(base.app, raise_server_exceptions=False)
         base.limiter.reset()
-        return client.post(path, headers=base.AUTH, json={"question": "word " * 1_000, "content": ""})
+        return client.post(path, headers=base.AUTH, json={"question": "word " * 5_000, "content": ""})
 
     def test_the_oversized_handlers_run_in_a_worker_thread(self):
         import asyncio

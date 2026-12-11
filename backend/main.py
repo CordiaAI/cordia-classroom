@@ -25,7 +25,8 @@ from routers import (
 )
 from routers import canvas, classes, admin, public_forms, connectors, drive, plans, workspace, apps, mcp, jobs
 from routers import notifications, profiles, social, guide_sharing, study, classrooms, discover, reports, crisis_screen
-from services import log_scrub
+from services import log_scrub, request_watch, tutor_deadline
+from services.tutor_limits import friendly_errors
 
 # Load environment variables
 load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), '.env'))
@@ -52,6 +53,7 @@ def _start_sync_worker() -> None:
     from services import generation_jobs, sync_worker
     sync_worker.start()
     generation_jobs.start()
+    request_watch.start()
 
 
 # Attach rate limiter
@@ -62,7 +64,7 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 @app.exception_handler(APIError)
 async def openai_error(request: Request, error: APIError):
     """One place that turns a failed OpenAI call into an answer the student can act on."""
-    logger.error("OpenAI call failed request_id=%s path=%s", request.state.request_id, request.url.path, exc_info=error)
+    logger.error("OpenAI call failed request_id=%s path=%s", request.state.request_id, request_watch.safe(request.url.path), exc_info=error)
     if isinstance(error, RateLimitError):
         return JSONResponse(status_code=503, content={"detail": "Cordia's AI is busy right now. Please try again in a minute."})
     return JSONResponse(status_code=502, content={"detail": "Cordia's AI service had a problem. Please try again."})
@@ -73,7 +75,7 @@ async def claude_error(request: Request, error: anthropic.APIError):
     """The same for a failed Claude call: logged with its status, answered in words the student can act on."""
     status = getattr(error, "status_code", None)
     logger.error("Claude call failed request_id=%s path=%s status=%s message=%s", request.state.request_id,
-                 request.url.path, status, str(error)[:500])
+                 request_watch.safe(request.url.path), status, str(error)[:500])
     if isinstance(error, anthropic.RateLimitError) or status == 529:
         return JSONResponse(status_code=503, content={"detail": "Cordia's AI is busy right now. Please try again in a minute."})
     return JSONResponse(status_code=502, content={"detail": "Cordia's AI service had a problem. Please try again."})
@@ -94,7 +96,8 @@ async def validation_error(request: Request, exc: RequestValidationError):
             return JSONResponse(content=lines)
     # Never echo submitted values back: a Canvas token could be among them.
     errors = [{"loc": list(e.get("loc", ())), "msg": e.get("msg", ""), "type": e.get("type", "")} for e in exc.errors()]
-    return JSONResponse(status_code=422, content={"detail": errors})
+    # L1: a /chat message over the limit says so in words a student can act on.
+    return JSONResponse(status_code=422, content={"detail": friendly_errors(request.url.path, errors)})
 
 # CORS — restrict to known origins
 ALLOWED_ORIGINS = [
@@ -127,7 +130,8 @@ app.add_middleware(BodySizeLimit)
 # Shared response metadata and security headers
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
-    request_id = uuid4().hex[:12]
+    # services.request_watch (outermost) already made the id and logged the start; a bare app (tests) makes its own.
+    request_id = getattr(request.state, "request_id", None) or uuid4().hex[:12]
     request.state.request_id = request_id
     try:
         response = await call_next(request)
@@ -136,7 +140,7 @@ async def add_security_headers(request: Request, call_next):
             "Unhandled request error request_id=%s method=%s path=%s",
             request_id,
             request.method,
-            request.url.path,
+            request_watch.safe(request.url.path),
         )
         response = JSONResponse(status_code=500, content={"detail": "Unexpected server error"})
     else:
@@ -146,7 +150,7 @@ async def add_security_headers(request: Request, call_next):
                 request_id,
                 response.status_code,
                 request.method,
-                request.url.path,
+                request_watch.safe(request.url.path),
             )
     response.headers["X-Request-ID"] = request_id
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -161,6 +165,9 @@ async def add_security_headers(request: Request, call_next):
     return response
 
 
+# The 60 s cap on /chat and /tutor/*: inside CORSMiddleware, so its 504 carries CORS headers (services/tutor_deadline).
+app.add_middleware(tutor_deadline.TutorDeadlineMiddleware)
+
 # Added last so it is the outermost layer: the 500 and 413 replies made by the middleware above
 # carry CORS headers too. Without them the browser hides the error and the app only sees a
 # failed request (a guide that "took too long" the moment it failed).
@@ -174,6 +181,9 @@ app.add_middleware(
     expose_headers=["X-Request-ID"],
     max_age=600,
 )
+
+# Outermost of all: sees every request, including one that never finishes (O1, services/request_watch.py).
+app.add_middleware(request_watch.RequestWatchMiddleware)
 
 
 # Include Supabase-backed routers

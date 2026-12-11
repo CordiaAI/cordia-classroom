@@ -13,7 +13,7 @@ const api = read('web', 'lib', 'api.js');
 const styles = read('web', 'styles', 'globals.css');
 const calendarDashboard = read('web', 'components', 'CalendarDashboard.js');
 // The Tutor panel, the conversation it shares with the chat home, and the client they both use.
-const tutor = [read('web', 'components', 'AIChatWidget.js'), read('web', 'components', 'TutorMessages.js'), read('web', 'lib', 'useTutorChat.js')].join('\n');
+const tutor = [read('web', 'components', 'AIChatWidget.js'), read('web', 'components', 'TutorMessages.js'), read('web', 'lib', 'useTutorChat.js'), read('web', 'lib', 'composerMaterial.mjs')].join('\n');
 const tutorDrawer = read('web', 'components', 'TutorDrawer.js');
 const retain = read('web', 'components', 'RetainCards.js');
 const flashcards = read('web', 'components', 'FlashcardViewer.js');
@@ -101,7 +101,7 @@ assert.match(tutor, /\{input\.trim\(\) && \(\n\s*<button type="button" className
 // (Voice mode's spoken turns, F11, ask for a reply written to be heard instead: rich_text is off for them.)
 assert.match(tutor, /rich_text: !voice/);
 assert.match(tutor, /parseTutorAnswer\(text\)/);
-assert.match(tutor, /next\?\.id && !sendingRef\.current/);
+assert.match(tutor, /next\?\.id && !sessionUnchanged\(next\) && !sendingRef\.current/);
 assert.match(tutor, /tutor-thinking/);
 assert.match(tutor, /<TutorThinking /);
 assert.match(read('web', 'components', 'TutorThinking.js'), /<CordiaLoader size=\{20\} silent \/>/);

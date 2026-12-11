@@ -324,7 +324,10 @@ class SharedTutorSessionContractTests(unittest.TestCase):
         widget = (ROOT / "web" / "lib" / "useTutorChat.js").read_text(encoding="utf-8")
         self.assertIn("browser_content_available", widget)
         self.assertIn("/tutor/session/browser-content", widget)
-        self.assertIn("material?.kind === 'browser'", widget)
+        # The /chat fields for a captured page (context_title, context_url) are built in lib/composerMaterial.mjs (H1b).
+        fields = (ROOT / "web" / "lib" / "composerMaterial.mjs").read_text(encoding="utf-8")
+        self.assertIn("chatMaterialFields(material", widget)
+        self.assertIn("material?.kind === 'browser'", fields)
 
 
 if __name__ == "__main__":

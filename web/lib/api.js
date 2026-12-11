@@ -100,6 +100,8 @@ export function clearAuth() {
   localStorage.removeItem('refreshToken');
   // The new shell's answer for this account (lib/newShell.mjs SHELL_CACHE).
   localStorage.removeItem('cordiaShell');
+  // The school the old code kept for every account on this device (AboutYou still writes it for the other readers).
+  localStorage.removeItem('cordiaSchool');
   // The look kept on this device for the account (lib/theme.js, one key per account) and the old light/dark key
   // that goes with it: the next account to sign in starts from the Cordia default, never this one's look.
   clearLook();
@@ -189,6 +191,8 @@ export async function responseJson(response) {
   }
   // A plan limit's details (resets_at, upgrade_tier...) stay readable as `limit`; `detail` becomes its message.
   if (data?.detail?.code === 'limit_reached') data = { ...data, limit: data.detail };
+  // A 422's list of field errors (FastAPI) stays readable as `validation`; `detail` becomes its message.
+  if (Array.isArray(data?.detail)) data = { ...data, validation: data.detail };
   if (data?.detail) data = { ...data, detail: apiErrorMessage(data.detail) };
   return addRequestReference(data, response);
 }

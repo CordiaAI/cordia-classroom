@@ -11,6 +11,7 @@ from database import get_supabase
 from rate_limit import ai_rate_limit, limiter
 from schemas import PracticeGradeRequest, PracticeProgressRequest, PracticeRecognizeRequest, PracticeRequest
 from services.entitlements import record, require
+from services import tutor_deadline
 from services.guidance import learning_guidance
 from services.llm import generate_verified_practice_set, grade_practice_answer, recognize_handwriting
 from services import tutor_crisis
@@ -77,6 +78,7 @@ def _practice_set(user_id: str, content: str, title: str, source) -> dict:
             status_code=502,
             detail="Cordia could not verify a complete 10-problem set from this material. Please try another source or add more detail.",
         )
+    tutor_deadline.raise_if_expired()  # a Tutor press that passed its cap is neither charged nor saved
     record(user_id, "practice")
 
     practice_set = {

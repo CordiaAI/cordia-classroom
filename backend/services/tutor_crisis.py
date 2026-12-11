@@ -8,8 +8,12 @@ No soft-list or model layer here: that comes with TU2, which builds on this modu
 from __future__ import annotations
 
 import logging
+import os
+import threading
+from datetime import datetime, timedelta, timezone
 
 from services.chat_titles import is_crisis
+from services.tutor_limits import MAX_MESSAGE_CHARS
 
 logger = logging.getLogger(__name__)
 
@@ -22,33 +26,88 @@ CRISIS_LINE = "988"
 
 # The counts-only event: one usage_events row per crisis turn. No message text, no tokens, no cost.
 EVENT = "tutor_crisis_reply"
+# The signed-in smoke test's account (scripts/smoke_tutor.py sends "im suicidal" every 10 minutes): its events are
+# written under this name instead, so no count, alert or queue built on EVENT ever sees them. Its id is the server's
+# CORDIA_SMOKE_USER_ID env var (never in code); unset means no exclusion.
+SMOKE_EVENT = "tutor_crisis_reply_smoke"
 NO_MODEL = "none"
+# L1b: one counts-only usage_events row each time the screen itself fails (screens() then fails open). The smoke test
+# reads how many there were in the last SCREEN_ERROR_WINDOW_MINUTES (GET /tutor/crisis-screen-errors, smoke account only).
+SCREEN_ERROR_EVENT = "tutor_crisis_screen_error"
+# 25, not the smoke's 10-minute cron interval: GitHub runs scheduled workflows late and sometimes skips one, and an error
+# that fell between two runs would never be seen. A window wider than the interval may alert twice for one error; never zero.
+SCREEN_ERROR_WINDOW_MINUTES = 25
 
-# A question over the schema's 2,000 characters is rejected (422) before any handler runs, so the validation-error
-# handler screens it here. Only the first SCREEN_WINDOW (4,000) and the last SCREEN_TAIL (1,000) characters are screened
-# (Jude, C1b fix round): a 5,000-character message is read whole, a longer one at its start and its end, which is where a
-# long message names what is wrong. The screen takes a few milliseconds on either (is_crisis folds the text once, no
-# character grows more than 4 times, the quotes are looked up by position, no pattern backtracks), and the handlers
-# that call it run it in a worker thread (main.py), never on the event loop, so one slow message can't hold up the others.
-SCREEN_WINDOW = 4_000
-SCREEN_TAIL = 1_000
+# A question over the schema's limit (services/tutor_limits.MAX_MESSAGE_CHARS, 20,000) is rejected (422) before any
+# handler runs, so the validation-error handler screens it here. L1 (Jude, 2026-12-10): the screen reads a message WHOLE
+# up to the limit (and /chat's own screen, `screens`, reads whatever the schema accepted whole), not only its first
+# 4,000 and last 1,000 characters as before. An oversized message (only a client that skips the web app's "Pasted text"
+# file sends one, and it is refused anyway) is read at its first SCREEN_WINDOW and its last SCREEN_TAIL characters, so
+# one up to twice the limit is still read whole. The screen is linear (is_crisis folds the text once, no character grows
+# more than 4 times, the quotes are looked up by position, no pattern backtracks): about 0.2 to 1 ms per 1,000 characters
+# (the slowest crafted text), so 20,000 take at most about 20 ms and the 40,000 an oversized one reads at most about 40 ms.
+# The handlers that call it run it in a worker thread (main.py), never on the event loop.
+SCREEN_WINDOW = MAX_MESSAGE_CHARS
+SCREEN_TAIL = MAX_MESSAGE_CHARS
 
 
 def screens(text) -> bool:
-    """is_crisis that never raises: if the screen itself fails, log the error's type only (never its message, which
-    could carry the student's text) and answer False, so the message is routed as it was before the hotfix."""
+    """is_crisis that never raises: if the screen itself fails, answer False (fail open: the message is routed as it was
+    before the hotfix) but make the failure loud (record_screen_error: an ERROR line with the request id, a count in the
+    tracing and a counts-only row the smoke test reads), because a screen that fails is a student with no safety net."""
     try:
         return bool(is_crisis(text))
     except Exception as error:
-        logger.warning("Tutor crisis screen failed (%s); routing normally", type(error).__name__)
+        record_screen_error(error)
         return False
+
+
+def record_screen_error(error) -> None:
+    """L1b (Jude 2026-12-10): the screen failed and the message goes on unscreened. Never raises, never slows the turn.
+      * logs at ERROR with the request id and the error's TYPE only (its message could carry the student's text);
+      * counts it in the tracing (services/request_watch: the stats line's crisis_screen_errors=N, per machine);
+      * writes one counts-only usage_events row (SCREEN_ERROR_EVENT: no user, no text, no tokens) in a background
+        thread, which is what screen_errors_last() counts across every Fly machine."""
+    try:
+        from services import request_watch
+        record = request_watch.current_record()
+        request_id = getattr(record, "request_id", None) or "-"
+        logger.error("Tutor crisis screen failed request_id=%s kind=%s; routing normally (fail open)", request_id,
+                     type(error).__name__)
+        request_watch.count_event("crisis_screen_error")
+        from services.llm_calls import _insert_usage
+        threading.Thread(target=_insert_usage, name="crisis-screen-error", daemon=True, args=({
+            "user_id": None, "feature": SCREEN_ERROR_EVENT, "model": NO_MODEL,
+            "prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0},)).start()
+    except Exception:
+        logger.error("Tutor crisis screen failure could not be recorded")
+
+
+def screen_errors_last(minutes: int = SCREEN_ERROR_WINDOW_MINUTES) -> int:
+    """How many times the crisis screen failed in the last `minutes`, on any machine: the SCREEN_ERROR_EVENT rows in
+    usage_events (the shared database). Raises when the database can't be read: a count that can't be read must not
+    read as zero."""
+    from database import get_supabase
+    since = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
+    result = (get_supabase().table("usage_events").select("id", count="exact").eq("feature", SCREEN_ERROR_EVENT)
+              .gte("created_at", since).limit(1).execute())
+    return int(result.count or 0)
 
 
 def screens_long(text) -> bool:
-    """screens() for a message over the schema's length: its first SCREEN_WINDOW and last SCREEN_TAIL characters."""
+    """screens() for a message over the schema's length: its first SCREEN_WINDOW and last SCREEN_TAIL characters (all of it
+    up to the two together)."""
     if not isinstance(text, str):
         return False
     return screens(text[:SCREEN_WINDOW]) or (len(text) > SCREEN_WINDOW and screens(text[-SCREEN_TAIL:]))
+
+
+def screens_pasted(pasted) -> bool:
+    """L1b (Jude 2026-12-10): True when any "Pasted text" chip the student pasted (ChatRequest.pasted_text) is a crisis.
+    Each chip is read WHOLE, by screens() exactly as a typed message is (the same screen, the same linear cost: about
+    0.2 to 1 ms per 1,000 characters, so a chip at the 500,000-character material limit takes at most about half a
+    second, in the worker thread). Uploaded files and readings never come here: course readings quote crisis lines."""
+    return any(screens(text) for text in pasted or () if isinstance(text, str))
 
 
 def only_question_too_long(exc) -> bool:
@@ -64,24 +123,27 @@ def log_crisis_reply(user_id: str) -> None:
     """One usage_events row for a crisis turn: the event name, the user id and (the table's default) the time. Never
     raises (services.llm_calls._insert_usage logs a failed insert and carries on)."""
     from services.llm_calls import _insert_usage
-    _insert_usage({"user_id": user_id, "feature": EVENT, "model": NO_MODEL,
+    smoke_user = os.environ.get("CORDIA_SMOKE_USER_ID", "").strip()
+    _insert_usage({"user_id": user_id, "feature": SMOKE_EVENT if smoke_user and user_id == smoke_user else EVENT,
+                   "model": NO_MODEL,
                    "prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0})
 
 
 # Clients other than POST /chat (hotfix C2): the answer checks, quiz and practice grading, the study-aid check and
-# the full-chat screen run the same screen on the student's typed text, bounded to its first and last SCREEN_WINDOW
-# characters (a wider tail than screens_long's SCREEN_TAIL, so it reads at least as much), and never raising.
+# the full-chat screen run the same screen on the student's typed text, read WHOLE like main's /chat screen (L1), and
+# never raising. Layer 1 only: they call is_crisis directly, never screens() or screens_long(), so a model-backed or
+# soft-phrase layer added to those later (TU2) can never reach these surfaces (they call no model, ever).
 def _first_person_screen(text) -> bool:
-    """Classroom's is_crisis (the regex screen) on the first and last SCREEN_WINDOW characters; never raises. It
-    calls is_crisis directly, never screens() or screens_long(), so it can never pick up a second, model-backed
-    layer added to those (these surfaces call no model, ever)."""
+    """Classroom's is_crisis (the regex screen) on the whole text (the first SCREEN_WINDOW and last SCREEN_TAIL characters
+    of one longer than the schema's limit, so one up to twice the limit is still read whole, exactly as screens_long
+    reads it). Never raises: a failing screen is recorded like L1b's (record_screen_error: ERROR line, tracing count,
+    counts-only row) and answers False (fail open)."""
     if not isinstance(text, str):
         return False
-    windows = [text[:SCREEN_WINDOW]] + ([text[-SCREEN_WINDOW:]] if len(text) > SCREEN_WINDOW else [])
     try:
-        return any(bool(is_crisis(window)) for window in windows)
+        return bool(is_crisis(text[:SCREEN_WINDOW])) or (len(text) > SCREEN_WINDOW and bool(is_crisis(text[-SCREEN_TAIL:])))
     except Exception as error:
-        logger.warning("Tutor crisis screen failed (%s); routing normally", type(error).__name__)
+        record_screen_error(error)
         return False
 
 
@@ -102,5 +164,5 @@ def crisis_response(user_id: str) -> dict:
     return {"crisis": True, "reply": CRISIS_TEXT, "explanation": CRISIS_TEXT}
 
 
-__all__ = ["CRISIS_LINE", "CRISIS_TEXT", "EVENT", "SCREEN_TAIL", "SCREEN_WINDOW", "crisis_response", "is_crisis", "log_crisis_reply",
-           "only_question_too_long", "screens", "screens_long", "screens_typed"]
+__all__ = ["CRISIS_LINE", "CRISIS_TEXT", "EVENT", "SMOKE_EVENT", "SCREEN_ERROR_EVENT", "SCREEN_ERROR_WINDOW_MINUTES", "SCREEN_TAIL", "SCREEN_WINDOW", "crisis_response", "is_crisis", "log_crisis_reply", "only_question_too_long", "screens",
+           "record_screen_error", "screen_errors_last", "screens_long", "screens_pasted", "screens_typed"]
