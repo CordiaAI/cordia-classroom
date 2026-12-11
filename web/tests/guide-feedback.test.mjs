@@ -21,9 +21,11 @@ test('16: highlight menus offer Ask, not Explain and Ask; the section Explain (L
   const outline = await readFile(new URL('../components/OutlineVisuals.js', import.meta.url), 'utf8');
   const reader = await readFile(new URL('../components/StudyDocument.js', import.meta.url), 'utf8');
   const page = await guide();
+  // Both menus are components/HighlightMenu.js, given their items (V9).
   for (const menu of [outline, reader]) {
-    assert.doesNotMatch(menu, /act\('explain'\)/);
-    assert.match(menu, /act\('ask'\)/);
+    assert.doesNotMatch(menu, /kind: 'explain'/);
+    assert.match(menu, /\{ kind: 'ask', label: 'Ask'/);
+    assert.match(menu, /<HighlightMenu /);
   }
   assert.match(reader, /data-spot=\{offset === 0 \? 'explain' : undefined\}/);
   assert.doesNotMatch(page, /kind === 'explain'/);

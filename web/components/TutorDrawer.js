@@ -38,7 +38,8 @@ export default function TutorDrawer({ preferredGuideId = '', preferredNoteId = '
   useEffect(() => {
     if (!open) return;
     const closeOnEscape = event => {
-      if (event.key !== 'Escape') return;
+      // An Escape something in front of the drawer already used (a menu closing) is not for the drawer.
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
       changeOpen(false);
     };
     window.addEventListener('keydown', closeOnEscape);

@@ -294,7 +294,7 @@ export default function GuidePage() {
     if (step && ['[data-spot="explain"]', '[data-spot="reader-text"]'].includes(step.target)) setView('pages');
   }, [guide?.id]);
 
-  // By page: the first time, a tip points out the highlight menu (Explain, Make card, Ask).
+  // By page: the first time, a tip points out the highlight menu (Ask, Make card).
   useEffect(() => { if (view === 'pages' && guide) requestTip('highlight'); }, [view, guide?.id]);
 
   // NCLEX practice appears only for nursing material, so say so the first time it does.
