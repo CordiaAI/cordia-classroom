@@ -202,7 +202,9 @@ class NeverA500Tests(unittest.TestCase):
 
     def test_the_crisis_path_files_are_not_touched_by_this_round(self):
         import subprocess
-        out = subprocess.run(["git", "diff", "--name-only", "54ef45a6", "--", "backend/services/tutor_crisis.py", "tests/crisis_table.py",
+        # Round 15's own commits only: 54ef45a6 to 4395f1cb, this round's last commit before main (L1 and L1b, which also edit
+        # these files) was merged into the branch.
+        out = subprocess.run(["git", "diff", "--name-only", "54ef45a6", "4395f1cb", "--", "backend/services/tutor_crisis.py", "tests/crisis_table.py",
                               "tests/test_tutor_crisis_check.py", "tests/test_tutor_crisis_doors.py", "tests/test_tutor_crisis_entries.py",
                               "tests/test_tutor_crisis_hotfix.py"], cwd=ROOT, capture_output=True, text=True)
         if out.returncode != 0:

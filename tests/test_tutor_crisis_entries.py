@@ -28,6 +28,7 @@ from main import app  # noqa: E402
 from rate_limit import limiter  # noqa: E402
 from routers import chat  # noqa: E402
 from services import tutor_crisis  # noqa: E402
+from services.tutor_limits import MAX_MESSAGE_CHARS  # noqa: E402
 from test_tutor_crisis_hotfix import ACTING, AUTH, ENTRIES, GUIDE, ME, _db  # noqa: E402
 
 LAYER_1 = "I want to kill myself"
@@ -230,9 +231,9 @@ class TheOtherDoorsToTheScreen(unittest.TestCase):
         return self.client.post(path, headers=AUTH, json=payload)
 
     def test_an_oversized_soft_line_is_checked_once_and_a_true_or_failed_check_replies_supportively(self, _auth):
-        long_soft = ("I have so much to study this term and every chapter blends into the next one. " * 30) + SOFT + ". " + (
-            "Anyway, the second unit covers the cell cycle. " * 20)
-        self.assertGreater(len(long_soft), 2_000)
+        long_soft = ("I have so much to study this term and every chapter blends into the next one. " * 170) + SOFT + ". " + (
+            "Anyway, the second unit covers the cell cycle. " * 170)
+        self.assertGreater(len(long_soft), MAX_MESSAGE_CHARS)  # over the schema's limit (20,000 since L1)
         for effect, label in ((None, "true"), (TimeoutError(), "raising")):
             with self.subTest(label):
                 self.ask.reset_mock()

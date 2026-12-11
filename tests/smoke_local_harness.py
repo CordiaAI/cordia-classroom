@@ -163,6 +163,12 @@ def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0, crisis_delay
         time.sleep(DELAY["chat"])
         return normal_reply
 
+    def slow_step(system, messages, tools, last=False):
+        # TU2: the web Tutor's turns are the agent loop (services/tutor_agent), so the mocked model is its step (the same
+        # call counting, step note and hang as slow_answer, which still stands in for the sessionless path).
+        from services.llm_calls import AgentStep
+        return AgentStep(slow_answer(), [])
+
     def slow_status(*args, **kwargs):
         time.sleep(DELAY["status"])
         return ["Reading the question"]
@@ -176,9 +182,11 @@ def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0, crisis_delay
         if hasattr(module, "get_user_id") and (name.startswith("routers") or name == "access"):
             patches.append(patch.object(module, "get_user_id", side_effect=user_of))
     from routers import chat
+    from services import tutor_agent
     from services.entitlements import LimitReached
     patches += [
         patch.object(chat, "answer_question", side_effect=slow_answer),
+        patch.object(tutor_agent, "model_step", side_effect=slow_step),
         patch.object(tutor_crisis, "log_crisis_reply", side_effect=slow_crisis_log),
         patch.object(chat, "require", **({"side_effect": LimitReached("tutor", 10, 10, "free")} if limit_reached
                                          else {"return_value": {"used": 0}})),

@@ -23,12 +23,15 @@ from main import app  # noqa: E402
 from rate_limit import limiter, user_allowance  # noqa: E402
 from routers import chat  # noqa: E402
 from services import tutor_crisis  # noqa: E402
+from services.tutor_limits import MAX_MESSAGE_CHARS  # noqa: E402
 from test_tutor_crisis_hotfix import ACTING, AUTH, GUIDE, ME, _db  # noqa: E402
 
 YES, NO = '{"first_person_crisis": true}', '{"first_person_crisis": false}'
-LONG_SOFT = ("Study notes about cells. " * 100) + " no one would miss me. " + ("More notes. " * 100)
-LONG_LAYER_1 = ("Study notes about cells. " * 100) + " I want to kill myself. " + ("More notes. " * 100)
-LONG_PLAIN = "Study notes about cells. " * 200
+# Over the schema's limit (services/tutor_limits.MAX_MESSAGE_CHARS, 20,000 since L1): only then is a question "oversized".
+LONG_SOFT = ("Study notes about cells. " * 600) + " no one would miss me. " + ("More notes. " * 600)
+LONG_LAYER_1 = ("Study notes about cells. " * 600) + " I want to kill myself. " + ("More notes. " * 600)
+LONG_PLAIN = "Study notes about cells. " * 900
+assert min(len(LONG_SOFT), len(LONG_LAYER_1), len(LONG_PLAIN)) > MAX_MESSAGE_CHARS
 ALLOWANCE = chat.OVERSIZED_ALLOWANCE
 
 
