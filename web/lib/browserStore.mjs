@@ -23,6 +23,7 @@ export const STORE_KEYS = [
   { name: 'cordiaTutorKept', area: 'session', kind: 'student', what: 'The chat (and unsent draft) Cordia\'s cursor closed on a phone, to reopen on /tutor: { user, at, draft }, 1 hour at most' },
   { name: 'cordiaTutorKeep', area: 'session', kind: 'student', what: 'Old name of cordiaTutorKept (before round 5): removed' },
   { name: 'cordiaTutorDraft', area: 'session', kind: 'student', what: 'Old unsent-draft key (before round 5): removed' },
+  { name: 'cordiaCrisisTurns', area: 'session', kind: 'student', what: 'Crisis replies the server could not save, kept in the chat they were written in: cordiaCrisisTurns:<user>:<chat> (C2); lib/tutorCrisis.mjs writes it' },
   { name: 'cordiaTutorOpen', area: 'local', kind: 'student', what: 'Whether the Tutor drawer was open (panel state)' },
   { name: 'cordiaTutorMode', area: 'local', kind: 'student', what: 'The Tutor mode chosen (Explain, Practice, ...)' },
   { name: 'cordiaTutorVoice', area: 'local', kind: 'student', what: 'The Tutor voice chosen' },
@@ -106,6 +107,7 @@ export const RAW_WRITERS = {
   'lib/attribution.mjs': ['cordiaFirstTouch'],
   'lib/newShell.mjs': ['cordiaShell'],
   'lib/lectureUploads.js': ['cordia-lectures'],
+  'lib/tutorCrisis.mjs': ['cordiaCrisisTurns'],
   // The Chrome extension's content script (no imports there): it renews the same account's token in place.
   '../extension/asai-bridge.js': ['authToken', 'refreshToken'],
 };
