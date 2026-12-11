@@ -97,7 +97,6 @@ FEATURES = {
     "tutor_detailed": CallSpec(LIGHT, 700),
     "tutor_short": CallSpec(LIGHT, 200),
     "guide_tutor_short": CallSpec(LIGHT, 400),  # Stage 10: a short answer from one guide only
-    "tutor_action": CallSpec(LIGHT, 300),
     "tutor_visual": CallSpec(LIGHT, 600),
     "practice_grade": CallSpec(LIGHT, 300),
     "retain_grade": CallSpec(LIGHT, 500),  # private reasoning first, then the verdict and a short note
@@ -109,6 +108,15 @@ FEATURES = {
     # support, for the "unchecked" line (never counted toward limits). A Tutor reply that calls one of its tools
     # (build_guide, practice) is logged as tutor_tool_<name> instead of its own feature (services.llm_calls.chat).
     "tutor_claims_check": CallSpec(LIGHT, 400),
+    # TU2: one step of the Tutor's tool-use loop (services/tutor_agent): an answer, or the tools it calls next. A step
+    # that calls a tool is logged as tutor_tool_<name> (services.llm_calls.agent_call).
+    "tutor_agent": CallSpec(LIGHT, 1400),
+    # TU2 item 7: before the Tutor offers or runs a tool that creates something or costs a generation, does the
+    # student's own message ask for it? Logged, never counted toward limits.
+    "tutor_match_check": CallSpec(LIGHT, 200),
+    # TU2 round 9 (Jude): the crisis screen's second layer. Only on a message that hits the soft-signal list; is it a
+    # first-person crisis? Logged to usage_events as tutor_crisis_check, never counted toward limits.
+    "tutor_crisis_check": CallSpec(LIGHT, 60),
     "practice_classify": CallSpec(LIGHT, 100),
     "quiz_distractors": CallSpec(LIGHT, 4096),
     "quiz_distractors_fix": CallSpec(LIGHT, 2048),

@@ -13,6 +13,12 @@ from main import app
 from routers import chat
 from services.llm import ToolRequest
 
+sys.path.insert(0, str(ROOT / "tests"))
+from agent_helpers import Scripted, agent, answer as scripted_answer, call, session, text  # noqa: E402
+from fake_supabase import FakeDB  # noqa: E402
+
+AUTH = {"Authorization": "Bearer test"}
+
 
 class TutorContractTests(unittest.TestCase):
     client = TestClient(app)
@@ -64,35 +70,22 @@ class TutorContractTests(unittest.TestCase):
     @patch("routers.chat.require", return_value={"used": 0})
     @patch("routers.chat.write_visual_text", return_value={"title": "Stages of mitosis", "text": "Prophase: chromosomes condense.\nMetaphase: they line up.\nAnaphase: they separate."})
     @patch("routers.chat.get_user_id", return_value="student-1")
-    def test_tutor_makes_a_visual_the_student_describes(self, _auth, write, _usage, _record, _guidance):
+    def test_tutor_makes_a_visual_the_student_describes(self, _auth, write, _usage, record, _guidance):
+        # TU2: the model calls make_visual; the visual is written from the student's own guide.
         db, _table = self.guide_db()
-        with patch("routers.chat.get_supabase", return_value=db):
-            response = self.client.post("/chat", headers={"Authorization": "Bearer test"},
-                                        json={"question": "Make a diagram of the stages of mitosis", "content": "", "guide_id": self.guide_id})
+        question = "Make a diagram of the stages of mitosis"
+        with patch("routers.chat.get_supabase", return_value=db), session(question), \
+             agent(Scripted(call("make_visual", request="the stages of mitosis"))) as checked:
+            response = self.client.post("/chat", headers=AUTH, json={"question": question, "content": "", "guide_id": self.guide_id,
+                                                                     "session_id": "session-1", "conversation_version": 1})
         self.assertEqual(response.status_code, 200)
         body = response.json()
         self.assertEqual(body["action"], "visual")
         self.assertEqual(body["visual"]["title"], "Stages of mitosis")
         self.assertIn("Stages of mitosis", body["answer"])
-        # Written from the student's own guide.
-        self.assertEqual(write.call_args.args, ("Make a diagram of the stages of mitosis", "Q1: What is mitosis?\nA1: Cell division."))
-
-    def test_visual_requests_are_told_apart_from_questions(self):
-        from routers.chat import VISUAL_REQUEST
-        for request in ["make a diagram of the stages of mitosis", "Visualize the water cycle", "can you draw a timeline of the civil war",
-                        "create a flowchart for contract formation", "give me a mind map of chapter 3"]:
-            self.assertTrue(VISUAL_REQUEST.search(request), request)
-        for question in ["what is a diagram", "make flashcards", "open my calendar", "explain how charts are read"]:
-            self.assertFalse(VISUAL_REQUEST.search(question), question)
-
-    def test_outline_edit_requests_are_told_apart_from_questions(self):
-        from routers.chat import _asks_to_edit_outline
-        for request in ["Fix the spelling of GihHub", "can you change GihHub to GitHub", "Add a section on Vercel to the outline",
-                        "please remove the third bullet", "correct the typo in point 2"]:
-            self.assertTrue(_asks_to_edit_outline(request), request)
-        for question in ["What does GitHub do?", "Explain how to fix a merge conflict", "how do I change my repository settings",
-                         "Make flashcards from my notes"]:
-            self.assertFalse(_asks_to_edit_outline(question), question)
+        self.assertEqual(write.call_args.args, ("the stages of mitosis", "Q1: What is mitosis?\nA1: Cell division."))
+        self.assertEqual(checked.call_args.args[:2], (question, "make_visual"), "the match check ran on the student's own words")
+        self.assertEqual([c.args[1] for c in record.call_args_list], ["tutor"], "a drawn visual counts as before")
 
     @patch("routers.chat.learning_guidance", return_value="")
     @patch("routers.chat.record")
@@ -104,103 +97,84 @@ class TutorContractTests(unittest.TestCase):
         table.update.return_value = table
         table.execute.side_effect = [MagicMock(data=[{"id": self.guide_id, "title": "Biology", "folder_id": "f", "study_guide": "Q1: x\nA1: y",
                                                       "notes": "## Tools\n- GihHub stores the files", "source_url": None}]), MagicMock(data=[{}])]
-        with patch("routers.chat.get_supabase", return_value=db):
-            response = self.client.post("/chat", headers={"Authorization": "Bearer test"},
-                                        json={"question": "Fix the spelling of GihHub", "content": "", "guide_id": self.guide_id})
+        question = "Fix the spelling of GihHub"
+        with patch("routers.chat.get_supabase", return_value=db), session(question), agent(Scripted(call("edit_outline", request=question))):
+            response = self.client.post("/chat", headers=AUTH, json={"question": question, "content": "", "guide_id": self.guide_id,
+                                                                     "session_id": "session-1", "conversation_version": 1})
         self.assertEqual(response.status_code, 200)
         body = response.json()
         self.assertEqual(body["action"], "outline_updated")
         self.assertEqual(body["guide"], {"id": self.guide_id})
         self.assertIn("Fixed GihHub to GitHub.", body["answer"])
         table.update.assert_called_once_with({"notes": "## Tools\n- GitHub stores the files"})
-        self.assertEqual(edit.call_args.args[0], "## Tools\n- GihHub stores the files")
-
-    def test_app_requests_are_told_apart_from_questions(self):
-        from routers.chat import _asks_for_app_action
-        for request in ["Open my BUS 101 class", "take me to the calendar", "put this guide in Biology",
-                        "rename this guide to Week 3", "make a class called Art History", "delete the Lecture 10/19 guide"]:
-            self.assertTrue(_asks_for_app_action(request), request)
-        for question in ["What is an open market?", "Explain this guide", "Fix the spelling of GihHub", "why did Rome fall"]:
-            self.assertFalse(_asks_for_app_action(question), question)
+        self.assertEqual(edit.call_args.args[:2], ("## Tools\n- GihHub stores the files", question))
 
     def app_db(self, guides, classes):
-        table = MagicMock()
-        for name in ("select", "eq", "order", "limit"):
-            getattr(table, name).return_value = table
-        table.execute.side_effect = [MagicMock(data=guides), MagicMock(data=classes)]
-        db = MagicMock()
-        db.table.return_value = table
+        db = FakeDB()
+        db.rows("study_guides").extend({"user_id": "student-1", **row} for row in guides)
+        db.rows("folders").extend({"user_id": "student-1", **row} for row in classes)
         return db
+
+    def ask(self, db, question, *steps):
+        with patch("routers.chat.get_supabase", return_value=db), session(question), agent(Scripted(*steps)), \
+             patch("routers.chat.require"), patch("routers.chat.record"), patch("routers.chat.learning_guidance", return_value=""):
+            response = self.client.post("/chat", headers=AUTH, json={"question": question, "content": "", "session_id": "session-1",
+                                                                     "conversation_version": 1})
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
 
     @patch("routers.chat.get_user_id", return_value="student-1")
     def test_tutor_opens_a_class_by_name(self, _auth):
         class_id = "77777777-7777-4777-8777-777777777777"
         db = self.app_db([], [{"id": class_id, "name": "BUS 101"}])
-        with patch("routers.chat.get_supabase", return_value=db), \
-             patch("routers.chat.plan_app_action", return_value={"action": "open", "class_id": class_id}) as plan:
-            response = self.client.post("/chat", headers={"Authorization": "Bearer test"},
-                                        json={"question": "Open my bus 101 class", "content": ""})
-        self.assertEqual(response.status_code, 200)
-        body = response.json()
+        body = self.ask(db, "Open my bus 101 class", call("open_class", class_name="bus 101"))
         self.assertEqual(body["action"], "navigate")
         self.assertEqual(body["link"], {"href": f"/folder/{class_id}", "label": "BUS 101"})
-        self.assertEqual(plan.call_args.args[3], [{"id": class_id, "name": "BUS 101"}])
 
     @patch("routers.chat.get_user_id", return_value="student-1")
     def test_tutor_moves_a_guide_into_a_class(self, _auth):
         class_id = "77777777-7777-4777-8777-777777777777"
         db = self.app_db([{"id": self.guide_id, "title": "Lecture 10/19", "folder_id": None}], [{"id": class_id, "name": "BUS 101"}])
-        with patch("routers.chat.get_supabase", return_value=db), \
-             patch("routers.chat.plan_app_action", return_value={"action": "move", "guide_id": self.guide_id, "class_id": class_id}), \
-             patch("routers.guides.move_guide", return_value={"updated": True}) as move:
-            response = self.client.post("/chat", headers={"Authorization": "Bearer test"},
-                                        json={"question": "Put Lecture 10/19 in BUS 101", "content": ""})
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["answer"], "Moved Lecture 10/19 to BUS 101.")
+        with patch("routers.guides.move_guide", return_value={"updated": True}) as move:
+            body = self.ask(db, "Put Lecture 10/19 in BUS 101", call("move_guide", guide="Lecture 10/19", class_name="BUS 101"))
+        self.assertEqual(body["answer"], "Moved Lecture 10/19 to BUS 101.")
         self.assertEqual(move.call_args.args[0], self.guide_id)
         self.assertEqual(move.call_args.args[1].folder_id, class_id)
 
     @patch("routers.chat.get_user_id", return_value="student-1")
     def test_tutor_move_says_when_the_guide_stopped_being_shared(self, _auth):
+        # T7 (main): the move reply says when the guide stopped being shared; TU2: through the agent's move_guide tool.
         class_id = "77777777-7777-4777-8777-777777777777"
         db = self.app_db([{"id": self.guide_id, "title": "Lecture 10/19", "folder_id": None}], [{"id": class_id, "name": "BUS 101"}])
         answered = {"updated": True, "folder_id": class_id, "unshared_from": "MGT 300"}
-        with patch("routers.chat.get_supabase", return_value=db), \
-             patch("routers.chat.plan_app_action", return_value={"action": "move", "guide_id": self.guide_id, "class_id": class_id}), \
-             patch("routers.guides.move_guide", return_value=answered):
-            response = self.client.post("/chat", headers={"Authorization": "Bearer test"},
-                                        json={"question": "Put Lecture 10/19 in BUS 101", "content": ""})
-        self.assertEqual(response.json()["answer"], "Moved Lecture 10/19 to BUS 101. No longer shared with MGT 300.")
-        self.assertEqual(response.json()["action"], "organized_material")
+        with patch("routers.guides.move_guide", return_value=answered):
+            body = self.ask(db, "Put Lecture 10/19 in BUS 101", call("move_guide", guide="Lecture 10/19", class_name="BUS 101"))
+        self.assertEqual(body["answer"], "Moved Lecture 10/19 to BUS 101. No longer shared with MGT 300.")
+        self.assertEqual(body["action"], "organized_material")
         # Taking it out of its class says it too.
         db = self.app_db([{"id": self.guide_id, "title": "Lecture 10/19", "folder_id": class_id}], [{"id": class_id, "name": "BUS 101"}])
-        with patch("routers.chat.get_supabase", return_value=db), \
-             patch("routers.chat.plan_app_action", return_value={"action": "move", "guide_id": self.guide_id}), \
-             patch("routers.guides.move_guide", return_value={"updated": True, "folder_id": None, "unshared_from": "MGT 300"}):
-            out = self.client.post("/chat", headers={"Authorization": "Bearer test"},
-                                   json={"question": "Move Lecture 10/19 out of its class", "content": ""})
-        self.assertEqual(out.json()["answer"], "Took Lecture 10/19 out of its class. No longer shared with MGT 300.")
+        with patch("routers.guides.move_guide", return_value={"updated": True, "folder_id": None, "unshared_from": "MGT 300"}):
+            out = self.ask(db, "Move Lecture 10/19 out of its class", call("move_guide", guide="Lecture 10/19"))
+        self.assertEqual(out["answer"], "Took Lecture 10/19 out of its class. No longer shared with MGT 300.")
 
     @patch("routers.chat.get_user_id", return_value="student-1")
     def test_tutor_never_acts_on_guides_the_student_does_not_own(self, _auth):
         db = self.app_db([], [])
-        with patch("routers.chat.get_supabase", return_value=db), \
-             patch("routers.chat.plan_app_action", return_value={"action": "delete_guide", "guide_id": self.guide_id}), \
-             patch("routers.guides.delete_guide") as delete:
-            response = self.client.post("/chat", headers={"Authorization": "Bearer test"},
-                                        json={"question": "delete the biology guide", "content": ""})
-        self.assertEqual(response.json()["action"], "not_found")
+        db.rows("study_guides").append({"id": self.guide_id, "user_id": "student-2", "title": "Biology", "folder_id": None})
+        with patch("routers.guides.delete_guide") as delete, patch("routers.guides.move_guide") as move:
+            for step in (call("delete_guide", guide="Biology"), call("delete_guide", guide=self.guide_id),
+                         call("move_guide", guide=self.guide_id), call("open_guide", guide="Biology")):
+                body = self.ask(db, "delete the biology guide", step)
+                self.assertEqual(body["action"], "not_found")
+                self.assertNotIn(self.guide_id, str(body))
         delete.assert_not_called()
+        move.assert_not_called()
 
     @patch("routers.chat.get_user_id", return_value="student-1")
     def test_deleting_a_guide_asks_to_confirm(self, _auth):
         db = self.app_db([{"id": self.guide_id, "title": "Biology", "folder_id": None}], [])
-        with patch("routers.chat.get_supabase", return_value=db), \
-             patch("routers.chat.plan_app_action", return_value={"action": "delete_guide", "guide_id": self.guide_id}), \
-             patch("routers.guides.delete_guide") as delete:
-            response = self.client.post("/chat", headers={"Authorization": "Bearer test"},
-                                        json={"question": "delete the biology guide", "content": ""})
-        body = response.json()
+        with patch("routers.guides.delete_guide") as delete:
+            body = self.ask(db, "delete the biology guide", call("delete_guide", guide="the biology guide"))
         self.assertEqual(body["action"], "confirm_delete")
         self.assertEqual(body["confirm"], {"kind": "delete_guide", "guide_id": self.guide_id, "title": "Biology"})
         delete.assert_not_called()
@@ -485,7 +459,7 @@ class TutorContractTests(unittest.TestCase):
             "conversation_version": 3,
             "messages": turn["messages"] + [{"role": "ai", "text": "Shared answer"}],
         }
-        with patch("routers.chat.get_supabase", return_value=db), \
+        with patch("routers.chat.get_supabase", return_value=db), agent(Scripted(text("Shared answer"))), \
              patch("routers.chat.claim_tutor_turn", return_value=turn) as claim, \
              patch("routers.chat.complete_tutor_turn", return_value=completed), \
              patch("routers.chat.public_tutor_session", return_value={"id": "session-1", "conversation_version": 3}) as public:
@@ -583,30 +557,19 @@ class TutorContractTests(unittest.TestCase):
         )
 
     @patch("routers.chat.get_user_id", return_value="student-1")
-    def test_plan_without_selected_material_points_to_calendar_dashboard(self, _auth):
-        # "Plan my week" itself opens the Plan my week tool (tests/test_tutor_tool_pane.py).
-        turn = {
-            "id": "session-1",
-            "run_id": "run-3",
-            "active_skill": "plan",
-            "conversation_version": 9,
-            "messages": [{"role": "user", "text": "Help me schedule my study time"}],
-        }
-        with patch("routers.chat.claim_tutor_turn", return_value=turn), \
-             patch("routers.chat.complete_tutor_turn", return_value={**turn, "status": "idle", "conversation_version": 10}), \
-             patch("routers.chat.public_tutor_session", return_value={"id": "session-1", "status": "idle"}):
-            response = self.client.post(
-                "/chat",
-                headers={"Authorization": "Bearer test"},
-                json={
-                    "question": "Help me schedule my study time",
-                    "content": "",
-                    "session_id": "session-1",
-                    "conversation_version": 9,
-                    "skill": "plan",
-                },
-            )
-
+    def test_plan_without_selected_material_reaches_the_model_and_the_side_panel_keeps_its_line(self, _auth):
+        # TU2: in the web app a plan request with nothing selected is the model's to answer (here it opens Plan my week).
+        question = "Help me schedule my study time"
+        with patch("routers.chat.get_supabase", return_value=FakeDB()), session(question, skill="plan"), \
+             agent(Scripted(call("open_plan_my_week"))), patch("routers.chat.require"), patch("routers.chat.record") as record, \
+             patch("routers.chat.learning_guidance", return_value=""):
+            response = self.client.post("/chat", headers=AUTH, json={"question": question, "content": "", "session_id": "session-1",
+                                                                     "conversation_version": 9, "skill": "plan"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual((response.json()["action"], response.json()["pane"]), ("navigate", {"tool": "week"}))
+        record.assert_not_called()  # opening something is not a Tutor prompt (item 8)
+        # The extension's side panel (no session) keeps its pointer to the calendar reminders.
+        response = self.client.post("/chat", headers=AUTH, json={"question": question, "content": "", "skill": "plan"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["action"], "opened_plan_help")
         self.assertIn("calendar reminders", response.json()["answer"])
@@ -783,11 +746,12 @@ class AllClassesNoGuideTests(unittest.TestCase):
     @patch("routers.chat.record")
     @patch("routers.chat.require", return_value={"used": 0})
     @patch("routers.chat.get_user_id", return_value="student-1")
-    @patch("routers.chat.answer_question")
-    def test_a_chat_with_no_guide_after_a_turn_with_one_has_no_source_and_clears_the_old_guide(self, answer, *_):
-        answer.side_effect = ["A fugue is a contrapuntal form.", "I'm doing well, thanks for asking. How are you?"]
+    def test_a_chat_with_no_guide_after_a_turn_with_one_has_no_source_and_clears_the_old_guide(self, *_):
+        # TU2: the web Tutor's turns run the agent (its model scripted here), not the old one-call answer_question.
+        model = Scripted(scripted_answer("A fugue is a contrapuntal form.", used_material=True),
+                         scripted_answer("I'm doing well, thanks for asking. How are you?", kind="small_talk"))
         with patch("routers.chat.get_supabase", return_value=self.db), patch("services.tutor_sessions.get_supabase", return_value=self.db), \
-             patch("routers.chat.complete_tutor_turn", side_effect=self.complete):
+             patch("routers.chat.complete_tutor_turn", side_effect=self.complete), agent(model):
             about_guide = self.ask("What is a fugue?", guide_id=self.guide_id)
             self.assertEqual(about_guide.status_code, 200, about_guide.text)
             self.assertEqual(about_guide.json()["source"], {"type": "study_guide", "id": self.guide_id, "title": "Music Appreciation Final"})
@@ -798,16 +762,17 @@ class AllClassesNoGuideTests(unittest.TestCase):
             self.assertEqual(greeting.status_code, 200, greeting.text)
         body = greeting.json()
         self.assertEqual(body["answer"], "I'm doing well, thanks for asking. How are you?")
-        # No "Based on <guide>": the only source is the general-knowledge one, which names no material.
-        self.assertEqual(body["source"], chat.GENERAL_SOURCE)
+        # No "Based on <guide>": small talk carries no source at all (TU2), and in no case one that names the guide.
+        self.assertIsNone(body["source"])
         self.assertNotIn(self.guide_id, str(body["source"]))
         self.assertNotIn("Music", str(body["source"]))
-        # The session's old guide and class are not reused: nothing of the guide reached the model...
-        self.assertEqual(answer.call_args.kwargs["context"], "")
+        # The session's old guide and class are not reused: nothing of the guide reached the model on the second turn...
+        self.assertNotIn("contrapuntal", str(model.sent[-1]["system"]))
+        self.assertNotIn("Music Appreciation", str(model.sent[-1]["system"]))
         # ...and the session no longer points at it.
         self.assertIsNone(self.session["active_guide_id"])
         self.assertIsNone(self.session["active_class_id"])
-        self.assertEqual(self.session["messages"][-1]["source"], chat.GENERAL_SOURCE)
+        self.assertNotIn("source", self.session["messages"][-1])
 
 
 if __name__ == "__main__":

@@ -14,6 +14,7 @@ import { classLabel } from './classLabel';
 import { pollSteps, requestStatusLines } from './tutorStatus.mjs';
 import { paneFromMessage } from './toolPane.mjs';
 import { pressFields } from './tutorPress.mjs';
+import { timeZone } from './studyPlans';
 import { FULL_CHAT_MESSAGE, addTurn, continuesInNewChat, isUnsavedCrisisReply, loadTurns, screenFullChatSend, withTurns } from './tutorCrisis.mjs';
 import { chatFailureMessage, messageProblem, pastedTextField, sendAnswered, sentPasteIds, takeLongPaste, withoutSentPastes } from './tutorLimits.mjs';
 import { sessionPollPath, sessionUnchanged } from './tutorSessionPoll.mjs';
@@ -76,7 +77,7 @@ const MAX_MESSAGES = 30;
 // (lib/toolPane.mjs paneFromMessage) opens there instead of moving to the tool's page.
 // startNewChat: the chat page's way to start a new chat for a message (same contract as startWith). A full chat that
 // has just given the crisis reply sends its next message to a new chat this way (or /tutor/session/new without it).
-export function useTutorChat({ guides: providedGuides = null, preferredGuideId = '', preferredNoteId = '', freshOnMount = false, resumeChatId = '', assignment = null, initialPrompt = '', freshOnSend = false, startWith = null, startMessages = null, onSendFailed = null, scopeClassId = '', chatContext = null, dropFiles = true, openTool = null, startNewChat = null } = {}) {
+export function useTutorChat({ guides: providedGuides = null, preferredGuideId = '', preferredNoteId = '', freshOnMount = false, resumeChatId = '', assignment = null, initialPrompt = '', freshOnSend = false, startWith = null, startMessages = null, onSendFailed = null, scopeClassId = '', chatContext = null, dropFiles = true, openTool = null, startGeneral = false, startNewChat = null } = {}) {
   // An assignment being worked on: its instructions and rubric go with every question until cleared.
   const [working, setWorking] = useState(assignment);
   useEffect(() => { setWorking(assignment); }, [assignment?.key]);
@@ -85,9 +86,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   const [guidesLoaded, setGuidesLoaded] = useState(Boolean(providedGuides));
   const [notes, setNotes] = useState([]);
   const [classes, setClasses] = useState([]);
-  // The material the Tutor is asked about. autoKey is the one the fallback below picked for the student (never one they
-  // chose): under All classes it is not kept, and nothing is picked for them (lib/composerMaterial.mjs).
-  const [contextKey, setPickedKey] = useState('');
+  // The material the Tutor is asked about. startGeneral: a chat that starts with nothing selected ('none' is never replaced
+  // by a fallback guide). autoKey is the one the fallback below picked for the student (never one they chose): under All
+  // classes it is not kept, and nothing is picked for them (lib/composerMaterial.mjs).
+  const [contextKey, setPickedKey] = useState(startGeneral ? 'none' : '');
   const autoKey = useRef('');
   const setContextKey = key => { autoKey.current = ''; setPickedKey(key); };
   const [attachments, setAttachments] = useState([]);
@@ -167,6 +169,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   // A button that names a Tutor tool (a study plan's "Build the Learn set"): sent with its prompt, so it runs
   // without asking the model (backend routers/chat.py _run_tool). { prompt, tool, open, material } or null.
   const pendingTool = useRef(null);
+  const pendingConfirm = useRef(null); // a named action's token (TU2 round 2), sent only with its own prompt
 
   // The Tutor stays mounted across pages, so guides and notes made elsewhere (Create,
   // SmartNotes, the extension) are reloaded on navigation and when the tab regains focus.
@@ -356,6 +359,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         // only with it (send below), so a press never builds from anything else.
         if (detail.contextKey) setContextKey(detail.contextKey);
         pendingTool.current = detail.tool ? { prompt: detail.prompt, tool: detail.tool, open: detail.open || '', material: detail.material || null } : null;
+        // A named action's button (TU2): its token goes with that exact prompt only.
+        pendingConfirm.current = detail.confirm ? { prompt: detail.prompt, token: String(detail.confirm) } : null;
       }
     };
     window.addEventListener('cordia:tutor-prompt', prefill);
@@ -520,6 +525,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     // (lib/tutorPress.mjs), and the server checks it again: without it, nothing is built and the Tutor offers again.
     const press = pressed?.prompt === question ? pressFields(pressed, material) : {};
     pendingTool.current = null;
+    const named = pendingConfirm.current?.prompt === question ? { confirm: pendingConfirm.current.token } : {};
+    pendingConfirm.current = null;
     if (!voice) setInput('');
     setLocalError('');
     sendingRef.current = true;
@@ -601,8 +608,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         rich_text: !voice,
         // The student's own day, so "tomorrow" and "Friday" in a study plan mean their days.
         local_date: localDay(),
+        time_zone: timeZone(),
         ...(voice ? { voice: true } : {}),
         ...press,
+        ...named,
       }),
     });
     sendingRef.current = false;
@@ -695,28 +704,31 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
 
   // A general answer (no material selected) has its specific claims checked after it lands (POST
   // /tutor/check-claims: one light model call the server logs and never counts), so the answer never waits.
-  // The line shows under the answer when the check finds any (TutorMessages); a failed or empty check shows
-  // nothing. The server keeps the result on the message, so a reopened chat shows it too.
+  // The "General knowledge" label and the line under the answer show only when the check ran and found factual claims
+  // (TU2 round 15, Jude: hidden on a reply with none: a mood reply, small talk). A check that didn't run or failed keeps
+  // the label (the safe default). While it runs the label is held back (`checking`, never saved), so it doesn't appear
+  // and vanish. The server keeps the result on the message (`unchecked`, an empty list when there were none), so a
+  // reopened chat shows the same.
   function checkClaims(saved) {
     const index = (saved?.messages || []).length - 1;
     const last = saved?.messages?.[index];
     if (!saved?.id || last?.role === 'user' || last?.source?.type !== 'general' || Array.isArray(last.unchecked)) return;
+    const mark = change => setSession(current => {
+      const message = current?.id === saved.id ? current.messages?.[index] : null;
+      if (!message || message.text !== last.text || message.role !== last.role) return current;
+      const messages = [...current.messages];
+      messages[index] = change(message);
+      return { ...current, messages };
+    });
+    const settle = result => mark(({ checking, ...message }) => (
+      result?.checked === true && Array.isArray(result.claims) ? { ...message, unchecked: result.claims } : message));
+    mark(message => ({ ...message, checking: true }));
     apiFetch('/tutor/check-claims', {
       method: 'POST',
       timeoutMs: 30000,
       quiet: true,
       body: JSON.stringify({ session_id: saved.id, conversation_version: saved.conversation_version }),
-    }).then(result => {
-      const claims = Array.isArray(result?.claims) ? result.claims : [];
-      if (!claims.length) return;
-      setSession(current => {
-        const message = current?.id === saved.id ? current.messages?.[index] : null;
-        if (!message || message.text !== last.text || message.role !== last.role) return current;
-        const messages = [...current.messages];
-        messages[index] = { ...message, unchecked: claims };
-        return { ...current, messages };
-      });
-    });
+    }).then(settle, () => settle(null));
   }
 
   // Chats: the live conversation is saved when a new one starts, and saved chats can be reopened.

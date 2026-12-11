@@ -146,6 +146,13 @@ button:not(:disabled):active, .btn:not(:disabled):active { transform: var(--pres
 .cordia-tutor-answer .tutor-step-number { display: grid; place-items: center; width: 22px; height: 22px; border-radius:50%; background: var(--accent-strong); color: var(--accent-on); font-size: 0.8125rem; font-weight:600; }
 .cordia-tutor-answer .tutor-step-title { margin-bottom: 4px; }
 .cordia-tutor-answer .tutor-work { font-family: var(--font-mono, ui-monospace, monospace); font-size:0.8125rem; white-space: pre-wrap; }
+.cordia-tutor-answer .tutor-depth-1 { margin-left: 18px; }
+.cordia-tutor-answer .tutor-numbered { display: flex; gap: 6px; }
+.cordia-tutor-answer .tutor-numbered-mark { flex: none; min-width: 1.25em; color: var(--accent-strong); font-weight:600; font-variant-numeric: tabular-nums; }
+.cordia-tutor-answer .tutor-code { margin: 8px 0; padding: 10px 12px; overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--hover-wash); font-family: var(--font-mono, ui-monospace, monospace); font-size:0.8125rem; line-height: 1.5; white-space: pre; }
+.cordia-tutor-answer .tutor-inline-code { padding: 1px 4px; border-radius: 4px; background: var(--olive-tint); font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.875em; }
+.cordia-tutor-answer .tutor-link { color: var(--accent-strong); text-decoration: underline; text-underline-offset: 2px; }
+.cordia-tutor-answer .tutor-link-host { color: var(--muted-ink); font-size: 0.875em; }
 .cordia-tutor-input { margin: 12px; padding: 8px; border: 1px solid var(--glass-edge); border-radius: var(--r-input); background: var(--reading-surface); }
 .cordia-tutor-input textarea { background: transparent; border: 0; color: var(--ink); }
 .cordia-tutor-input > button { border-radius:50%; background: var(--accent-strong); color: var(--on-olive); }
