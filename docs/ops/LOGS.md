@@ -1,64 +1,41 @@
 # Keeping 24 hours or more of backend logs (O1)
 
 **Why.** During the 2026-12-09 outage (23:46 to 02:19 UTC) the Fly log buffer (about the last 100 lines per
-`fly logs` call, nothing kept for later) held no trace of the failing requests. The backend now writes a start line
-for every POST, `/chat` and `/tutor/status`, an end line for each (status, duration, model time against server time), a stack for any request running over 90 s, a 504 with a stack at the
-60 s Tutor cap, and a traceback for every unhandled exception (see "What the log lines look like" below). Those only
-help if they are still there hours later. Jude acts on this page; nothing here has been created.
+`fly logs` call, nothing kept for later) held no trace of the failing requests. The backend writes a start line for
+every POST, `/chat` and `/tutor/status`, an end line for each (status, duration, model time against server time), a
+stack for any request running over 90 s, a 504 with a stack at the 60 s Tutor cap, and a traceback for every
+unhandled exception (see "What the log lines look like" below). Those are now kept for 30 days in Axiom.
 
-## Options
+## Current setup (live since 2026-12-11)
 
-| | Fly log shipper (`fly-log-shipper` app) to a free tier | Axiom free plan | Better Stack (Logtail) free plan |
-|---|---|---|---|
-| What it is | A small Fly app (Vector) that reads Fly's NATS log stream and forwards it to one or more sinks | A log store that the shipper (or an HTTP call) writes to | Same idea, with built-in alerting and uptime checks |
-| Retention (free) | Depends on the sink | 30 days, 500 GB/month ingest | 3 days on the free tier at the time of writing (check the pricing page) |
-| Cost | The shipper is a Fly machine: roughly $2 to 4 a month at the smallest size (`shared-cpu-1x`, 256 MB) | $0 | $0 |
-| Limits | One more app to keep up | Fair-use free plan; the backend here logs a few MB a day | Free limits are lower than Axiom's |
+```
+autostudy-ai (Fly) --NATS log stream--> cordia-log-shipper (Fly app, Vector, 256 MB)
+                    --HTTP sink--> Axiom dataset cordia-backend-logs (free plan: 30 days, 500 GB/month, $0)
+```
 
-Axiom's free plan was checked on its pricing page on 2026-12-11 (30 days retention, 500 GB/month, $0, no card);
-Better Stack's figures are from memory, so confirm them on its page before relying on them. Better Stack's 3 days is
-below the 7-day minimum Jude set (card O2), so it is not the pick.
+- **Shipper app:** `cordia-log-shipper`, image `ghcr.io/superfly/fly-log-shipper`, no public port.
+- **Sink:** the shipper's generic **HTTP sink**, not its built-in Axiom sink. The built-in sink failed because this
+  Axiom org must ingest through Axiom's edge endpoint.
+- **Shipper secrets** (names only; the values stay in Fly, never in chat or a file):
+  - `ORG`: the Fly org slug.
+  - `ACCESS_TOKEN`: a Fly token that can read logs (`fly tokens create org`).
+  - `HTTP_URL=https://us-east-1.aws.edge.axiom.co/v1/ingest/cordia-backend-logs`
+  - `HTTP_TOKEN`: an Axiom API token with ingest-only access to `cordia-backend-logs`.
+- **Search:** in Axiom, dataset `cordia-backend-logs`. The saved searches are under "What the log lines look like".
 
-**Recommendation: `fly-log-shipper` to Axiom's free plan.** It is the only option with 30 days of retention for $0
-of vendor cost, and the shipper machine is a few dollars a month. Nothing in the backend changes; logs are read
-on Axiom with a search. Better Stack is a good second choice if Jude wants the paging and uptime checks in the
-same place, at the cost of keeping fewer days.
+### If it stops shipping
 
-## The 3 steps for Axiom (Jude; each one is detailed below)
+1. Check the shipper is running: `fly status -a cordia-log-shipper` and `fly logs -a cordia-log-shipper` (an HTTP 401
+   or 403 there means the Axiom token was revoked or lacks ingest on this dataset).
+2. A new token: create it in Axiom with ingest-only access to `cordia-backend-logs`, then
+   `fly secrets set -a cordia-log-shipper HTTP_TOKEN=<token>` (typed in your own terminal), which restarts the app.
+3. Check: make one request to the backend and search `Request end` in the dataset.
 
-1. **Axiom:** create the free account, a dataset `cordia-backend`, and an ingest-only API token for it (steps 1 and 2 below).
-2. **Shipper:** create the `cordia-log-shipper` Fly app and set its four secrets: `ORG`, `ACCESS_TOKEN`, `AXIOM_TOKEN`,
-   `AXIOM_DATASET` (steps 3 and 4 below).
-3. **Deploy and check:** `fly deploy -a cordia-log-shipper`, make one Tutor request, and search the dataset for
-   `Request end`; then save the two searches under "What the log lines look like" (steps 5 to 7 below).
+To rebuild from nothing: `fly launch --image ghcr.io/superfly/fly-log-shipper:latest --name cordia-log-shipper
+--no-deploy --region iad`, remove the `[http_service]` block it writes, set the four secrets above, and
+`fly deploy -a cordia-log-shipper`. Do not use `AXIOM_TOKEN` / `AXIOM_DATASET` (the built-in sink) for this org.
 
-## Steps for Axiom in full (Jude)
-
-1. Create an Axiom account (free plan) and a dataset named `cordia-backend`.
-2. In Axiom, create an API token with ingest-only access to that dataset.
-3. Create the shipper app (it is separate from `autostudy-ai`):
-   ```
-   fly launch --image ghcr.io/superfly/fly-log-shipper:latest --name cordia-log-shipper --no-deploy --region iad
-   ```
-4. Set its secrets. Names (the values stay in Fly; do not paste them into chat or a file):
-   ```
-   fly secrets set -a cordia-log-shipper \
-     ORG=<your Fly org slug> \
-     ACCESS_TOKEN=<a Fly token that can read logs: fly tokens create org> \
-     AXIOM_TOKEN=<the ingest token> \
-     AXIOM_DATASET=cordia-backend
-   ```
-5. Deploy it: `fly deploy -a cordia-log-shipper`. It needs no public port (remove the `[http_service]` block that
-   `fly launch` writes, or leave `auto_stop_machines = false` and one machine).
-6. Check it: make a request to the backend, then search the dataset for `Request start` and `Request end`.
-7. Save these searches in Axiom: `Unhandled request error`, `still running` (the 90 s watchdog), and the two end-line
-   searches (slow turns, server-side slowness) under "What the log lines look like".
-
-## Steps for Better Stack (alternative)
-
-1. Create a Logtail source (type "Fly.io") in Better Stack; copy its source token.
-2. Create the shipper app as in step 3 above and set secrets `ORG`, `ACCESS_TOKEN`, `LOGTAIL_TOKEN=<source token>`.
-3. `fly deploy -a cordia-log-shipper`, then search for `Request start`.
+Better Stack's free plan was the other option considered; its 3 days is below the 7-day minimum, so it was not used.
 
 ## What the log lines look like
 
@@ -83,7 +60,8 @@ request that never finished (the `still running` lines then show where it is stu
   so they do not drown the log.
 - `status`: the response status. `504` is the 60 s Tutor cap. `499` is a client that left while a streamed reply
   was being sent, or a cancelled request. A client that leaves while a plain (non-streamed) reply is still being
-  worked on is not seen: that line shows the status the server produced, with the full time. An exception that reached the logging layer is `500` with `error=<ExceptionClassName>` (never its
+  worked on is not seen: that line shows the status the server produced, with the full time. An exception that
+  reached the logging layer is `500` with `error=<ExceptionClassName>` (never its
   message; the traceback is the separate `Unhandled request error` line).
 - `duration_ms`: from the request's arrival to the last byte sent. A streamed reply is timed to its last byte, not to
   its headers.
@@ -102,12 +80,12 @@ request that never finished (the `still running` lines then show where it is stu
 - The lines hold no message text, tokens, emails, headers or query strings. `user=` (a short hash) is on the start
   line only; join on `request_id`.
 
-Two searches to save in Axiom (dataset `cordia-backend`; the field holding the log text is the one the shipper
-writes, usually `message`; adjust the name if the dataset shows another):
+Two searches to save in Axiom (dataset `cordia-backend-logs`; the field holding the log text is the one the shipper
+writes through the HTTP sink, usually `message`; adjust the name if the dataset shows another):
 
 1. Slow turns (30 s or more):
    ```
-   ['cordia-backend']
+   ['cordia-backend-logs']
    | where message contains "Request end"
    | parse message with * "path=" path " status=" status:long " duration_ms=" duration_ms:long " model_ms=" model_ms:long " model_calls=" model_calls:long " server_ms=" server_ms:long *
    | where duration_ms > 30000
@@ -116,7 +94,7 @@ writes, usually `message`; adjust the name if the dataset shows another):
    ```
 2. Slowness on our side (not the model), 3 s or more:
    ```
-   ['cordia-backend']
+   ['cordia-backend-logs']
    | where message contains "Request end"
    | parse message with * "path=" path " status=" status:long " duration_ms=" duration_ms:long " model_ms=" model_ms:long " model_calls=" model_calls:long " server_ms=" server_ms:long *
    | where server_ms > 3000
