@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
 from main import app
+from routers import chat
 from services.llm import ToolRequest
 
 
@@ -712,6 +713,101 @@ class TutorContractTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["action"], "created_guide")
         self.assertEqual(table.insert.call_args.args[0]["folder_id"], class_id)
+
+
+class _Table:
+    """One table of a tiny in-memory database: select/eq/limit/update/execute over a list of rows."""
+
+    def __init__(self, rows):
+        self.rows, self.filters, self.changes = rows, [], None
+
+    def select(self, *_args):
+        self.filters, self.changes = [], None
+        return self
+
+    def update(self, changes):
+        self.filters, self.changes = [], changes
+        return self
+
+    def eq(self, column, value):
+        self.filters.append((column, value))
+        return self
+
+    def limit(self, _count):
+        return self
+
+    def execute(self):
+        rows = [row for row in self.rows if all(row.get(column) == value for column, value in self.filters)]
+        if self.changes is not None:
+            for row in rows:
+                row.update(self.changes)
+        return MagicMock(data=[dict(row) for row in rows])
+
+
+class AllClassesNoGuideTests(unittest.TestCase):
+    """Hotfix H1b: a /chat with no guide (the composer said "All classes") is answered with no material and no
+    "Based on" source, even when the session's earlier turn was about a guide. The session's old guide is not reused:
+    the turn is claimed with no guide, and the stored active_guide_id / active_class_id are cleared."""
+
+    client = TestClient(app)
+    guide_id = "11111111-1111-4111-8111-111111111111"
+    auth = {"Authorization": "Bearer test"}
+
+    def setUp(self):
+        self.session = {"id": "session-1", "user_id": "student-1", "status": "idle", "conversation_version": 0, "messages": [],
+                        "active_skill": "explain", "active_guide_id": None, "active_class_id": None, "run_id": None}
+        self.guide = {"id": self.guide_id, "user_id": "student-1", "title": "Music Appreciation Final", "folder_id": "folder-music",
+                      "study_guide": "Q1: What is a fugue?\nA1: A contrapuntal form.", "notes": None, "source_url": None}
+        self.db = MagicMock()
+        tables = {"tutor_sessions": _Table([self.session]), "study_guides": _Table([self.guide])}
+        self.db.table.side_effect = lambda name: tables[name]
+
+    def complete(self, user_id, turn, response):
+        """The real complete_tutor_turn stores the reply with its source; this keeps just that."""
+        message = {"role": "ai", "text": response.get("answer") or ""}
+        if response.get("source"):
+            message["source"] = response["source"]
+        self.session.update({"status": "idle", "conversation_version": self.session["conversation_version"] + 1,
+                             "messages": self.session["messages"] + [message]})
+        return dict(self.session)
+
+    def ask(self, question, **fields):
+        body = {"question": question, "content": "", "skill": "explain", "session_id": "session-1",
+                "conversation_version": self.session["conversation_version"], **fields}
+        return self.client.post("/chat", headers=self.auth, json=body)
+
+    @patch("services.student_memory.learn_from_tutor")
+    @patch("routers.chat.connectors.tutor_material", return_value=None)
+    @patch("routers.chat.style_instruction", return_value="")
+    @patch("routers.chat.learning_guidance", return_value="")
+    @patch("routers.chat.record")
+    @patch("routers.chat.require", return_value={"used": 0})
+    @patch("routers.chat.get_user_id", return_value="student-1")
+    @patch("routers.chat.answer_question")
+    def test_a_chat_with_no_guide_after_a_turn_with_one_has_no_source_and_clears_the_old_guide(self, answer, *_):
+        answer.side_effect = ["A fugue is a contrapuntal form.", "I'm doing well, thanks for asking. How are you?"]
+        with patch("routers.chat.get_supabase", return_value=self.db), patch("services.tutor_sessions.get_supabase", return_value=self.db), \
+             patch("routers.chat.complete_tutor_turn", side_effect=self.complete):
+            about_guide = self.ask("What is a fugue?", guide_id=self.guide_id)
+            self.assertEqual(about_guide.status_code, 200, about_guide.text)
+            self.assertEqual(about_guide.json()["source"], {"type": "study_guide", "id": self.guide_id, "title": "Music Appreciation Final"})
+            self.assertEqual(self.session["active_guide_id"], self.guide_id)
+            self.assertEqual(self.session["active_class_id"], "folder-music")
+
+            greeting = self.ask("How are you today")
+            self.assertEqual(greeting.status_code, 200, greeting.text)
+        body = greeting.json()
+        self.assertEqual(body["answer"], "I'm doing well, thanks for asking. How are you?")
+        # No "Based on <guide>": the only source is the general-knowledge one, which names no material.
+        self.assertEqual(body["source"], chat.GENERAL_SOURCE)
+        self.assertNotIn(self.guide_id, str(body["source"]))
+        self.assertNotIn("Music", str(body["source"]))
+        # The session's old guide and class are not reused: nothing of the guide reached the model...
+        self.assertEqual(answer.call_args.kwargs["context"], "")
+        # ...and the session no longer points at it.
+        self.assertIsNone(self.session["active_guide_id"])
+        self.assertIsNone(self.session["active_class_id"])
+        self.assertEqual(self.session["messages"][-1]["source"], chat.GENERAL_SOURCE)
 
 
 if __name__ == "__main__":

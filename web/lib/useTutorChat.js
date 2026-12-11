@@ -4,6 +4,7 @@ import { apiErrorMessage, apiFetch, authOnlyHeaders, responseJson } from './api'
 import { loadFolders } from './folders';
 import { GUIDES_ORGANIZED, deleteGuide, guidesReorganized } from './guideActions';
 import { lastGuide } from './userStore';
+import { chatMaterialFields, fallbackPick } from './composerMaterial.mjs';
 import { walkthroughEvent } from './walkthrough';
 import { tutorMode } from './tutorPrefs';
 import { unsupportedFileMessage, useFileDropZone } from './fileDrop';
@@ -81,7 +82,11 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   const [guidesLoaded, setGuidesLoaded] = useState(Boolean(providedGuides));
   const [notes, setNotes] = useState([]);
   const [classes, setClasses] = useState([]);
-  const [contextKey, setContextKey] = useState('');
+  // The material the Tutor is asked about. autoKey is the one the fallback below picked for the student (never one they
+  // chose): under All classes it is not kept, and nothing is picked for them (lib/composerMaterial.mjs).
+  const [contextKey, setPickedKey] = useState('');
+  const autoKey = useRef('');
+  const setContextKey = key => { autoKey.current = ''; setPickedKey(key); };
   const [attachments, setAttachments] = useState([]);
   const [browserMaterial, setBrowserMaterial] = useState(null);
   const [session, setSession] = useState(null);
@@ -325,11 +330,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       setContextKey(preferred);
       return;
     }
-    if (contextKey !== 'none' && !materials.some(item => item.key === contextKey)) {
-      const last = lastGuide();
-      const fallback = last && materials.some(item => item.key === `guide:${last.id}`) ? `guide:${last.id}` : materials[0]?.key || '';
-      setContextKey(fallback);
-    }
+    // No material is picked for the student under All classes (the chat home, with no class chosen): only where a class
+    // is picked, and then from that class's own guides. A guide opened last (cordiaLastGuide) is only that class's guide.
+    const pick = fallbackPick({ contextKey, autoKey: autoKey.current, allClasses: freshOnSend && !scopeClassId, materials, lastGuideId: lastGuide()?.id || '' });
+    if (pick) { autoKey.current = pick.auto ? pick.key : ''; setPickedKey(pick.key); }
   }, [guides, notes, attachments.length, materials.length, contextKey, preferredGuideId, preferredNoteId, router.asPath, scopeClassId]);
 
   useEffect(() => {
@@ -530,10 +534,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       body: JSON.stringify({
         question,
         content: selectedContent,
-        ...(material?.kind === 'guide' ? { guide_id: material.id } : {}),
-        ...(material?.kind === 'note' ? { note_id: material.id } : {}),
-        ...(['attachment', 'browser'].includes(material?.kind) ? { context_title: material.title } : {}),
-        ...(material?.kind === 'browser' && material.url ? { context_url: material.url } : {}),
+        ...chatMaterialFields(material, { scopeClassId, needsTargetClass, targetClassId }),
         // L1b: what the student pasted, whole, so the server's crisis screen reads it as it reads a typed message (uploaded
         // files and readings are never in it, and course readings quote crisis lines). Only while the attachments are sent.
         ...(material?.kind === 'attachment' ? pastedTextField(attachments) : {}),
@@ -541,7 +542,6 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         conversation_version: current.conversation_version,
         skill: skillOverride || savedMode || (autoSkill !== current.active_skill ? autoSkill : null),
         retain_context: retainContext || undefined,
-        class_id: needsTargetClass ? targetClassId : scopeClassId || material?.folder_id || undefined,
         assignment_key: working?.key || undefined,
         mode: 'short',
         rich_text: !voice,
