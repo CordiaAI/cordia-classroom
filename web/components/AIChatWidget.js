@@ -149,6 +149,7 @@ export default function AIChatWidget(props) {
         </button>
         <textarea
           ref={boxRef}
+          data-agent-target="composer.input"
           value={input}
           onChange={event => setInput(event.target.value)}
           onPaste={pasteLongText}

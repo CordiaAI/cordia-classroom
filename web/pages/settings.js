@@ -4,7 +4,10 @@ import { openMakeItYours } from '../lib/makeItYours.mjs';
 import { useRouter } from 'next/router';
 import { useRequireAuth } from '../lib/auth';
 import Link from 'next/link';
-import { apiErrorMessage, apiFetch, cacheUserIdentity, clearAuth, getUserEmail, getUserName, openUpgrade } from '../lib/api';
+import { apiErrorMessage, apiFetch, cacheUserIdentity, clearAuth, getUserEmail, getUserId, getUserName, openUpgrade } from '../lib/api';
+import { recordingsOf, deleteRecordingsOf } from '../lib/lectureUploads';
+import { deleteNote } from '../lib/recordingPrompt.mjs';
+import { signOut as signOutCarefully } from '../lib/signOut';
 import { EXTENSION_STORE_URL } from '../lib/extension';
 import { FEATURE_COPY, FREE_SUMMARY, METERED, TIERS, TIER_ORDER, isPaid, resetLabel, tierName } from '../lib/plans';
 import LearningStylePicker from '../components/LearningStylePicker';
@@ -54,6 +57,15 @@ export default function SettingsPage() {
   const [canvasReady, setCanvasReady] = useState(false);
   const [extensionInstalled, setExtensionInstalled] = useState(false);
   const [deleting, setDeleting] = useState(null); // null | { text, busy, error }
+  const [unsentHere, setUnsentHere] = useState(0); // this account's unsent recordings on this device (the delete confirm says so)
+  const confirming = Boolean(deleting);
+  useEffect(() => {
+    if (!confirming) return undefined;
+    let current = true;
+    const owner = getUserId();
+    recordingsOf(owner).then(ids => { if (current && getUserId() === owner) setUnsentHere(ids.length); }, () => {});
+    return () => { current = false; };
+  }, [confirming]);
   const [exporting, setExporting] = useState(''); // '' | 'busy' | 'failed'
   useEffect(() => {
     if (!ready) return;
@@ -178,9 +190,12 @@ export default function SettingsPage() {
   async function deleteAccount(event) {
     event.preventDefault();
     if (deleting.text !== 'DELETE' || deleting.busy) return;
+    const owner = getUserId();
     setDeleting(current => ({ ...current, busy: true, error: '' }));
     const data = await apiFetch('/auth/account', { method: 'DELETE', body: JSON.stringify({ confirm: 'DELETE' }) });
     if (data?.deleted) {
+      // The account is gone: its unsent recordings on this device go with it (never another account's).
+      try { await deleteRecordingsOf(owner); } catch { /* storage blocked: nothing to delete */ }
       clearAuth();
       router.replace('/?deleted=1');
     } else {
@@ -376,7 +391,7 @@ export default function SettingsPage() {
                 <strong>{profileName || 'Your account'}</strong>
                 <span className="c-meta">{email}</span>
               </div>
-              <button type="button" className="c-btn c-btn--secondary" data-agent-wait="wait.signout" onClick={() => { clearAuth(); router.push('/'); }}><LogOut size={20} strokeWidth={1.75} aria-hidden="true" />Sign out</button>
+              <button type="button" className="c-btn c-btn--secondary" data-agent-wait="wait.signout" onClick={async () => { await signOutCarefully(); router.push('/'); }}><LogOut size={20} strokeWidth={1.75} aria-hidden="true" />Sign out</button>
             </div>
             {/* Appearance: light or dark lives in Make it yours now, with the theme, accent, background, font, text size and glass. */}
             <div className="c-card settings-card settings-row">
@@ -415,6 +430,7 @@ export default function SettingsPage() {
             <form className="c-sheet delete-sheet" role="dialog" aria-modal="true" aria-labelledby="delete-title" onSubmit={deleteAccount} onClick={event => event.stopPropagation()}>
               <h2 id="delete-title" className="c-title">Delete your account?</h2>
               <p>This permanently deletes your study guides, notes, flashcards, lectures, classes, progress and Canvas connection, and cancels a paid plan. Sets you shared with a class are removed too. It can’t be undone.</p>
+              {unsentHere > 0 && <p className="delete-unsent" data-delete-unsent>{deleteNote(unsentHere)}</p>}
               <label className="c-field">
                 <span>Type DELETE to confirm</span>
                 <input className="c-input" data-agent-wait="wait.account.delete.type" value={deleting.text} onChange={event => setDeleting(current => ({ ...current, text: event.target.value }))} autoComplete="off" autoFocus />

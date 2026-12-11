@@ -38,6 +38,8 @@ import ToolPaneSlot from '../components/ToolPane';
 import { SIDEBAR_FOLD_GAIN, foldsSidebar, paneKey, paneWidth, splitFits } from '../lib/toolPane.mjs';
 import { keepSideOpen, setOpenPaneTool, setPaneFold, setPaneHost, useSideKeptOpen } from '../lib/toolPaneContext';
 import { useStickToBottom } from '../lib/stickToBottom';
+import { deviceSet } from '../lib/browserStore.mjs';
+import { keepTutorChat } from '../lib/tutorKept.mjs';
 
 const PILL_ICONS = { learn: GraduationCap, cards: Layers, plan: CalendarCheck };
 // Home to chat: the composer moves in place to the bottom (an on-screen move: ease-in-out). The
@@ -83,7 +85,7 @@ export default function ChatHome() {
   const leave = useCallback(() => {
     if (!onChat) { router.replace('/dashboard'); return; }
     tutorPageFor(routeId).then(({ href, keep }) => {
-      if (keep) try { sessionStorage.setItem('cordiaTutorKeep', '1'); } catch { /* storage blocked */ }
+      if (keep) keepTutorChat(getUserId());
       router.replace(href);
     });
   }, [onChat, routeId]);
@@ -437,7 +439,7 @@ function ChatScreen({ routeId, goTo, progress }) {
   const paneMode = splitFits(splitSpace, space.window, { folded: sideFolded }) ? 'split' : 'over';
   const resizePane = useCallback(width => {
     setWantedWidth(width);
-    try { localStorage.setItem(PANE_WIDTH_KEY, String(Math.round(width))); } catch { /* kept for this visit */ }
+    try { deviceSet('local', PANE_WIDTH_KEY, String(Math.round(width))); } catch { /* kept for this visit */ }
   }, []);
 
   // The rail shows the open pane's tool as current, and while a chat is open its Learn, Flashcards, Quiz and

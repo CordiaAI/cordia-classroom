@@ -7,6 +7,7 @@ import '../styles/tokens.css';
 import '../styles/glass.css';
 import '../styles/assistant.css';
 import '../styles/motion.css';
+import '../styles/cursor.css';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import { syncServerCopies } from '../lib/serverSync';
@@ -20,7 +21,10 @@ import { useState, useEffect } from 'react';
 import { installErrorReporting } from '../lib/errorReport';
 import Layout from '../components/Layout';
 import UpgradeModal from '../components/UpgradeModal';
-import { scheduleProactiveRefresh, getToken } from '../lib/api';
+import AgentCursor from '../components/AgentCursor';
+import RecordingsPrompt from '../components/RecordingsPrompt';
+import { storeGet } from '../lib/browserStore.mjs';
+import { scheduleProactiveRefresh, getToken, watchOtherTabs } from '../lib/api';
 import { applyTheme, syncThemeFromAccount } from '../lib/theme';
 import { useProgress } from '../lib/progress';
 import { Analytics } from '@vercel/analytics/react';
@@ -45,6 +49,31 @@ export default function App({ Component, pageProps }) {
   // Authentication pages stay light; workspace routes honor the saved preference.
   useEffect(() => { applyTheme(router.pathname); }, [router.pathname]);
   useEffect(() => { installErrorReporting(); }, []);
+  // Another tab signed out (or in as someone else): this tab's student data goes too (lib/browserStore.mjs).
+  useEffect(() => watchOtherTabs(), []);
+  // Tests only (sessionStorage cordiaCursorTest=1, tests/qa/privacy-check.cjs): what the in-memory stores hold now.
+  useEffect(() => {
+    if (storeGet('session', 'cordiaCursorTest') !== '1') return;
+    window.cordiaMemory = async () => {
+      const [search, whatsNew, napkin, retain, guideActions] = await Promise.all([
+        import('../components/SearchModal'), import('../lib/whatsNew'), import('../components/NapkinVisual'),
+        import('../components/RetainCards'), import('../lib/guideActions'),
+      ]);
+      return {
+        search: search.searchCacheSnapshot(), whatsNewUser: whatsNew.whatsNewSnapshot().user,
+        napkinUsage: napkin.napkinUsageSnapshot(), lastMiss: retain.lastMissSnapshot(), notice: guideActions.peekNotice(),
+      };
+    };
+    // Fills each store the way the app does (a miss, a carried notice, the visuals left, What's new), to test the resets.
+    window.cordiaMemoryFill = async ({ guideId, question }) => {
+      const [whatsNew, napkin, retain, guideActions] = await Promise.all([
+        import('../lib/whatsNew'), import('../components/NapkinVisual'), import('../components/RetainCards'), import('../lib/guideActions'),
+      ]);
+      retain.askTutorAboutMiss(guideId, { question, options: ['a', 'b'], correct_index: 0 }, 'b', ['a', 'b']);
+      guideActions.carryNotice(`${question} was deleted.`);
+      await Promise.all([napkin.loadVisualUsage(), whatsNew.loadWhatsNew()]);
+    };
+  }, []);
   // First-touch attribution (lib/attribution.mjs): a signed-out visitor's first landing on a public
   // page, kept in this browser and sent once with sign-up. Once per page load, from the real URL.
   useEffect(() => {
@@ -102,6 +131,10 @@ export default function App({ Component, pageProps }) {
         <Component {...pageProps} timerState={timerState} setTimerState={setTimerState} />
       </Layout>
       <UpgradeModal />
+      {/* Unsent lecture recordings: asked at a sign-out and at the owner's next sign-in (TU4a round 6). */}
+      <RecordingsPrompt />
+      {/* Cordia's cursor: mounted once at the app root, so it survives route changes (TU4a). */}
+      <AgentCursor />
       <Analytics />
       <SpeedInsights />
     </>

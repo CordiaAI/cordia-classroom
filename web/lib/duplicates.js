@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react';
 import { apiErrorMessage, apiFetch, getUserId } from './api';
 import { readUserValue, writeUserValue } from './userStore';
+import { onStudentReset } from './browserStore.mjs';
 
 const SEEN = 'cordiaDuplicatesSeen';
 // Fired after a merge or a restore, so a page listing sets (the Library) reloads.
@@ -12,6 +13,8 @@ const changed = () => { try { window.dispatchEvent(new CustomEvent(GUIDES_CHANGE
 let state = { ready: false, available: false, pairs: [] };
 let loadingFor = '';
 const listeners = new Set();
+// Sign-out or another account: the pairs found belong to the old one (lib/browserStore.mjs).
+onStudentReset(() => { state = { ready: false, available: false, pairs: [] }; loadingFor = ''; });
 
 const pairKey = pair => [pair.keep.id, pair.merge.id].sort().join('|');
 

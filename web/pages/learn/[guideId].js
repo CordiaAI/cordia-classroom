@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, Brain, X, CalendarClock, Check, GraduationCap, Layers, ListChecks, MessageCircle, NotebookPen, PenLine, Play, Repeat, Shuffle, Target, TextCursorInput, Timer } from 'lucide-react';
-import { apiFetch } from '../../lib/api';
+import { apiFetch, getUserId } from '../../lib/api';
 import { saveLearnLevels } from '../../lib/progressSave';
 import { useRequireAuth } from '../../lib/auth';
 import useSessionTracker from '../../lib/useSessionTracker';
@@ -35,6 +35,8 @@ import { latestFolders, loadFolders } from '../../lib/folders';
 import { sidebarClasses } from '../../components/Sidebar';
 import ProgressRing from '../../components/ProgressRing';
 import { examWhen, learnAskPrompt, roundDots } from '../../lib/learnShell.mjs';
+import { studentSet, deviceSet } from '../../lib/browserStore.mjs';
+import { keepTutorChat } from '../../lib/tutorKept.mjs';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 const TYPE_NAMES = { mc: 'Choose', fill: 'Type it', written: 'Type it', cloze: 'Fill the blank', self: 'Flashcard' };
@@ -241,12 +243,12 @@ export default function LearnPage() {
     const next = types.includes(type) ? types.filter(item => item !== type) : order.filter(item => item === type || types.includes(item));
     if (!next.length) return;
     setTypes(next);
-    try { localStorage.setItem(TYPES_KEY, JSON.stringify(next)); } catch { /* this visit only */ }
+    try { deviceSet('local', TYPES_KEY, JSON.stringify(next)); } catch { /* this visit only */ }
   }
 
   function changeAskSure(on) {
     setAskSure(on);
-    try { localStorage.setItem(SURE_KEY, on ? 'on' : 'off'); } catch { /* this visit only */ }
+    try { deviceSet('local', SURE_KEY, on ? 'on' : 'off'); } catch { /* this visit only */ }
   }
 
   async function load() {
@@ -344,7 +346,7 @@ export default function LearnPage() {
   const recallNoteNow = Boolean(LEARN_LADDER_V2 && recallNote && noteCard?.recall && !noteCard.practice && onlyRecognition(types));
   useEffect(() => {
     if (!recallNoteNow) return;
-    try { localStorage.setItem(RECALL_NOTE_KEY, 'seen'); } catch { /* shows again next visit */ }
+    try { deviceSet('local', RECALL_NOTE_KEY, 'seen'); } catch { /* shows again next visit */ }
   }, [recallNoteNow]);
 
   // Keeps the round in progress after every answer, so a refresh resumes it; leaving it drops it.
@@ -359,7 +361,7 @@ export default function LearnPage() {
 
   function save(nextLevels, nextDate = testDate, list = questions, nextFormat = testFormat) {
     const body = { levels: saveableLevels(list, nextLevels), test_date: nextDate || null, ...(LEARN_LADDER_V2 && nextDate ? { test_format: nextFormat } : {}) };
-    try { localStorage.setItem(localKey(guideId), JSON.stringify(body)); } catch { /* the account copy is enough */ }
+    try { studentSet('local', localKey(guideId), JSON.stringify(body)); } catch { /* the account copy is enough */ }
     const before = savedLevels.current;
     savedLevels.current = body.levels;
     const studier = viewerRef.current;
@@ -498,7 +500,7 @@ export default function LearnPage() {
 
   function backToTutor() {
     if (pane) { pane.close(); return; }
-    try { sessionStorage.setItem('cordiaTutorKeep', '1'); } catch { /* opens on a new chat instead */ }
+    keepTutorChat(getUserId());
     router.push('/tutor');
   }
 

@@ -13,6 +13,9 @@ import { classLabel } from './classLabel';
 import { pollSteps, requestStatusLines } from './tutorStatus.mjs';
 import { paneFromMessage } from './toolPane.mjs';
 import { pressFields } from './tutorPress.mjs';
+import { walkTo } from './agentCursor';
+import { pageForPane } from './agentPaths.mjs';
+import { takeKeptTutorChat } from './tutorKept.mjs';
 import { timeZone } from './studyPlans';
 import { requestClass, scopedKey } from './chatScope.mjs';
 import { FULL_CHAT_MESSAGE, addTurn, continuesInNewChat, isUnsavedCrisisReply, loadTurns, screenFullChatSend, withTurns } from './tutorCrisis.mjs';
@@ -76,8 +79,8 @@ const MAX_MESSAGES = 30;
 // chatContext: { key, guideId } for a chat that was opened (not one just started here): the picker's first value
 // is that chat's guide (none when it has none); after that the picker is the student's.
 // dropFiles: files dropped on the page attach here (off where another Tutor takes them).
-// openTool(pane): the chat page's tool pane (components/ToolPane.js). A reply that starts a study tool
-// (lib/toolPane.mjs paneFromMessage) opens there instead of moving to the tool's page.
+// openTool: the chat page's tool pane (components/ToolPane.js), for the student's own tool cards. A reply that starts a study tool
+// (lib/toolPane.mjs paneFromMessage) never opens it: Cordia's cursor walks to the tool's real page (round 5).
 // startNewChat: the chat page's way to start a new chat for a message (same contract as startWith). A full chat that
 // has just given the crisis reply sends its next message to a new chat this way (or /tutor/session/new without it).
 export function useTutorChat({ guides: providedGuides = null, preferredGuideId = '', preferredNoteId = '', freshOnMount = false, resumeChatId = '', assignment = null, initialPrompt = '', freshOnSend = false, startWith = null, startMessages = null, onSendFailed = null, scopeClassId = '', chatContext = null, dropFiles = true, openTool = null, startGeneral = false, startNewChat = null } = {}) {
@@ -660,8 +663,11 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     // The Tutor opened something in the app ("open my BUS 101 class"). A study tool opens beside the chat
     // when the page has a pane for it (new practice problems too); anything else is the page itself.
     const pane = openTool && (data?.action === 'navigate' || data?.pane) ? paneFromMessage(data) : null;
-    if (pane) openTool(pane);
-    else if (data?.action === 'navigate' && data.link?.href) router.push(data.link.href);
+    // TU4a: Cordia's cursor walks there through the real app (lib/agentCursor.js); `open` is the jump it replaces.
+    // An open the Tutor decides goes to the tool's real page, never the pane (round 5, Jude): the pane is only for
+    // the student's own click on a tool card.
+    if (pane) walkTo({ reply: data, pane, open: () => router.push(pageForPane(pane)) });
+    else if (data?.action === 'navigate' && data.link?.href) walkTo({ reply: data, open: () => router.push(data.link.href) });
     // A renamed guide that is open refreshes like an edited outline does.
     const renamedId = data?.action === 'renamed_guide' && data.link?.href?.match(/^\/guide\/([^/?]+)/)?.[1];
     if (renamedId) window.dispatchEvent(new CustomEvent('cordia:outline-updated', { detail: { guideId: renamedId } }));
@@ -763,12 +769,18 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     const readMode = () => setSavedMode(tutorMode());
     readMode();
     // Read once per mount (React's development double effects mustn't read it twice).
+    // Only a Tutor that would open on a new chat (the full Tutor page) takes the flag: one that keeps its chat anyway
+    // (the drawer, a class page, the chat home) leaves it for the next one. With it comes the draft, when Cordia's
+    // cursor closed the Tutor mid-message (components/TutorDrawer.js, M-a).
+    // Only this account's, and only within the hour (lib/tutorKept.mjs): another account's is dropped unread.
     if (keepRef.current === null) {
-      keepRef.current = sessionStorage.getItem('cordiaTutorKeep') === '1';
-      sessionStorage.removeItem('cordiaTutorKeep');
+      const kept = freshOnMount ? takeKeptTutorChat(getUserId()) : null;
+      keepRef.current = Boolean(kept);
+      if (kept?.draft && !initialPrompt) setInput(kept.draft);
     }
     if (!resumeChatId && freshOnMount && !keepRef.current) setFreshPending(true);
-    const onVisibility = event => { if (event.detail?.open) setFreshPending(true); };
+    // Reopened after Cordia's cursor closed it to show a page (detail.keep): the same chat, not a new one (M1).
+    const onVisibility = event => { if (event.detail?.open && !event.detail?.keep) setFreshPending(true); };
     // The sidebar's New chat, pressed while the full Tutor page is already open.
     const onNew = () => {
       stopDictation();

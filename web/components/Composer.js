@@ -145,6 +145,7 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
         id={id}
         ref={boxRef}
         className="composer-box"
+        data-agent-target="composer.input"
         value={input}
         onChange={event => setInput(event.target.value)}
         onKeyDown={onKeyDown}

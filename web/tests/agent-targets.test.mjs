@@ -182,7 +182,7 @@ test('point-only: every never-click control carries data-agent-wait and no data-
   has('pages/settings.js', 'onClick={() => handleSwitch(key)}', "'wait.plan.switch:' + key");
   has('pages/settings.js', "onClick={() => openUpgrade({ tier_choice: 'weapon' })}", 'wait.trial');
   has('pages/settings.js', 'onClick={() => handleUpgrade(key)}', "'wait.upgrade:' + key");
-  has('pages/settings.js', "onClick={() => { clearAuth(); router.push('/'); }}", 'wait.signout');
+  has('pages/settings.js', "onClick={async () => { await signOutCarefully(); router.push('/'); }}", 'wait.signout');
   has('pages/settings.js', 'settings-danger', 'wait.account.delete');
   has('pages/settings.js', 'delete-confirm', 'wait.account.delete.confirm');
   has('components/UpgradeModal.js', 'onClick={checkout}', 'wait.upgrade');

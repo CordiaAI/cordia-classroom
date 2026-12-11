@@ -10,6 +10,7 @@ import { answerTimer } from '../lib/learningEvents.mjs';
 import { againStep, gotItStep, roundResults, roundToSave, savedRound } from '../lib/flashcardRound.mjs';
 import { clearResume, readResume, writeResume } from '../lib/resume';
 import { keyOutsidePane, usePaneProgress, useToolPane } from '../lib/toolPaneContext';
+import { deviceSet } from '../lib/browserStore.mjs';
 
 const SHUFFLE_KEY = 'cordiaShuffle';
 // Swipe: past this many pixels the card is answered (right = Got it, left = Again).
@@ -174,7 +175,7 @@ export default function FlashcardViewer({
   function toggleShuffle() {
     const next = !shuffleOn;
     setShuffleOn(next);
-    try { localStorage.setItem(SHUFFLE_KEY, next ? 'on' : 'off'); } catch {}
+    try { deviceSet('local', SHUFFLE_KEY, next ? 'on' : 'off'); } catch {}
     setQueue(current => {
       if (!next) return [...current].sort((a, b) => a - b);
       const mixed = shuffledOrder(current.length).map(index => current[index]);

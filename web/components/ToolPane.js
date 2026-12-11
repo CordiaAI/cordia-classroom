@@ -41,7 +41,8 @@ function cardCounts(pane, guide) {
 }
 
 // A Tutor reply's tool card (DESIGN-SPEC 4.3): "<Tool> · <set>", its counts and "open beside this chat",
-// with an olive ring while its pane is open. It opens the pane, or moves focus to it when it is open.
+// with an olive ring while its pane is open. It opens the pane, or moves focus to it when it is open. It is the
+// student's own control: it carries no data-agent-target, so Cordia's cursor can never click it (round 5).
 export function ToolCard({ pane, open, guide, onOpen }) {
   const meta = [cardCounts(pane, guide), open ? 'open beside this chat' : 'opens beside this chat'].filter(Boolean).join(' · ');
   return (

@@ -1,12 +1,14 @@
 // Follows, friends and notifications (social plan, Stage 2). Everything goes through the API
 // (backend/routers/social.py, notifications.py).
 import { apiFetch } from './api';
+import { onStudentReset } from './browserStore.mjs';
 
 const SUMMARY_EVENT = 'cordia:social-summary';
 const SUMMARY_TTL = 30_000;
 let summary = null;
 let summaryAt = 0;
 let pending = null;
+onStudentReset(() => { summary = null; summaryAt = 0; pending = null; });
 
 const ok = data => Boolean(data && typeof data === 'object' && !data.detail && !data.failed);
 
