@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createExecutor, clickable, openOnFailure, typeable, waitHolder, WENT_STRAIGHT } from '../lib/cursorEngine.mjs';
-import { stopNote } from '../lib/agentPaths.mjs';
+import { stopNote, resolvePath, RECORD_DESTINATION } from '../lib/agentPaths.mjs';
 import { WAIT_TARGETS, WAIT_TARGET_PATTERNS, allWaitIds } from '../lib/agentTargets.mjs';
 import { motionProfile, typingPlan, typingTotal, moveDuration, TIMING, pillPlacement, arcControl, overshootPoint, ease, distance } from '../lib/cursorMotion.mjs';
 
@@ -142,16 +142,17 @@ test('never the student\'s turn: an element with both attributes, with neither, 
   assert.equal(clickable(element({ 'data-agent-target': 'rail.learn' }), { target: 'rail.quiz' }), false);
 });
 
-test('a missing target: after 3 seconds it goes straight there, says so, logs the miss and clicks nothing else', async () => {
+test('a genuinely missing target: after the 10 second ceiling it goes straight there, says so, logs the miss and clicks nothing else', async () => {
   const other = element({ 'data-agent-target': 'rail.quiz' });
   const h = harness([other]);
   const result = await h.executor.walk({ steps: [{ target: 'rail.learn', caption: 'Opening Learn' }], open: h.open, tool: 'learn' });
   assert.equal(result.status, 'missed');
   assert.equal(h.log.opened, 1);
-  assert.deepEqual(h.log.misses, [{ target: 'rail.learn', page: '/home', tool: 'learn' }]);
+  assert.deepEqual(h.log.misses, [{ target: 'rail.learn', page: '/home', tool: 'learn', reason: 'not found' }]);
   assert.equal(h.log.captions.at(-1), WENT_STRAIGHT);
   assert.deepEqual(other.events, []);
-  assert.ok(h.env.now() >= TIMING.waitForTarget, 'it waited the 3 seconds');
+  assert.equal(TIMING.waitForTarget, 10000, 'the ceiling is generous: a slow page is not a miss');
+  assert.ok(h.env.now() >= TIMING.waitForTarget, 'it waited the whole ceiling');
 });
 
 test('stopping mid-run: nothing after the current step happens, and it says where it stopped and what was done', async () => {
@@ -330,7 +331,7 @@ test('M1: a covered target is never pressed; it waits up to 3s for the cover to 
   assert.equal(result.status, 'missed');
   assert.deepEqual(target.events.filter(type => POINTER.test(type)), [], 'not one event through the cover');
   assert.equal(h.log.opened, 1);
-  assert.ok(h.env.now() >= TIMING.waitForTarget);
+  assert.ok(h.env.now() >= TIMING.waitUncovered);
   // The cover goes after a second: it clicks then.
   const later = element({ 'data-agent-target': 'rail.library' });
   const h2 = harness([later]);
@@ -547,4 +548,154 @@ test('L4: the click focuses through env.focus when the page supplies one', async
   await h.executor.walk({ steps: [{ target: 'rail.learn', caption: 'Opening Learn' }], open: h.open });
   assert.deepEqual(focused, [target]);
   assert.ok(!target.events.includes('focus'), 'not focused a second way');
+});
+
+
+// ---- TU4a-fix8 (Jude, 2026-12-11): the walk clicks every step; it never skips ahead on a slow page ----
+
+// A page of stand-in elements where each step's target shows only after the click on the one before it, the way the
+// real app opens a class, then its Guides tab, then the guide's row, then the tool's tab. `slow` holds each page's
+// target back that many ms after the click that opens it (a class page that loads for seconds).
+function chain(targets, { slow = 0, h = harness() } = {}) {
+  const order = [];
+  const els = targets.map(target => element({ 'data-agent-target': target }));
+  els.forEach((el, i) => {
+    el.dispatchEvent = event => {
+      el.events.push(event.type);
+      if (event.type !== 'click') return true;
+      order.push(targets[i]);
+      const next = els[i + 1];
+      if (next) { const at = h.env.now() + slow; h.env.find = id => (h.env.now() >= at || id !== targets[i + 1] ? [...h.shownNow()].find(x => x.getAttribute('data-agent-target') === id) : null); h.show(next); }
+      return true;
+    };
+  });
+  h.shownNow = () => els.filter((_, i) => i === 0 || order.includes(targets[i - 1]));
+  h.show(els[0]);
+  return { h, order, els };
+}
+
+test('fix8: a page that loads for 6 seconds is waited for: every step is clicked, "Loading…" shows while it waits, and it never goes straight there', async () => {
+  for (const slow of [0, 2000, 3500, 6000, 9000]) {
+    const targets = ['sidebar.class:c1', 'class.tab.guides', 'guide.row:g1', 'guide.tab.learn'];
+    const { h, order } = chain(targets, { slow });
+    const steps = targets.map(target => ({ target, caption: 'Opening ' + target }));
+    const result = await h.executor.walk({ steps, open: h.open, tool: 'learn' });
+    assert.equal(result.status, 'done', `slow ${slow}`);
+    assert.deepEqual(order, targets, `slow ${slow}: every step clicked, in order`);
+    assert.equal(h.log.opened, 0, `slow ${slow}: it never jumped`);
+    assert.deepEqual(h.log.misses, [], `slow ${slow}: no miss`);
+    assert.ok(!h.log.captions.includes(WENT_STRAIGHT), `slow ${slow}`);
+    if (slow >= 2000) {
+      assert.ok(h.log.captions.includes('~Loading…'), `slow ${slow}: a visible Loading… caption while the page loads`);
+      // And the step's own caption comes back before its click.
+      const loading = h.log.captions.lastIndexOf('~Loading…');
+      assert.ok(h.log.captions.slice(loading + 1).some(text => text.startsWith('Opening ')), 'the step caption returns');
+    } else assert.ok(!h.log.captions.includes('~Loading…'), 'no Loading… flash for a page that is already there');
+  }
+});
+
+test('fix8: a page slower than the ceiling is the only miss: it goes straight there, says so, and reports target, page and tool', async () => {
+  const targets = ['sidebar.class:c1', 'class.tab.guides'];
+  const { h, order } = chain(targets, { slow: TIMING.waitForTarget + 2000 });
+  const result = await h.executor.walk({ steps: targets.map(target => ({ target, caption: 'Opening ' + target })), open: h.open, tool: 'learn' });
+  assert.equal(result.status, 'missed');
+  assert.deepEqual(order, ['sidebar.class:c1']);
+  assert.equal(h.log.opened, 1);
+  assert.equal(h.log.captions.at(-1), WENT_STRAIGHT);
+  assert.deepEqual(h.log.misses, [{ target: 'class.tab.guides', page: '/home', tool: 'learn', reason: 'not found' }]);
+});
+
+test('fix8: a target hidden in a closed group is revealed by a real click on the group\'s own control, then clicked', async () => {
+  const h = harness();
+  const row = element({ 'data-agent-target': 'library.row:guide:g1' });
+  const toggle = element({ 'data-agent-target': 'library.class-toggle:none', 'aria-expanded': 'false' }, { onClick: el => { el.setAttribute('aria-expanded', 'true'); h.show(row); } });
+  h.show(toggle);
+  const step = { target: 'library.row:guide:g1', caption: 'Opening your guide', reveal: ['library.misc', 'library.class-toggle:none'] };
+  const result = await h.executor.walk({ steps: [step], open: h.open, tool: 'learn' });
+  assert.equal(result.status, 'done');
+  assert.ok(toggle.events.includes('click'), 'the group was opened with a real click');
+  assert.ok(row.events.includes('click'), 'then the row was clicked');
+  assert.equal(h.log.opened, 0);
+  assert.deepEqual(h.log.misses, []);
+  assert.equal(result.done.length, 2, 'the reveal is a step of the walk, ticked like any other');
+});
+
+test('fix8: a reveal control is clicked only when the target is not there, only while it is closed, and never a point-only one', async () => {
+  // Target already there: the control is left alone (a toggle clicked now would close the group).
+  let h = harness();
+  const row = element({ 'data-agent-target': 'library.row:guide:g1' });
+  const open = element({ 'data-agent-target': 'library.class-toggle:none', 'aria-expanded': 'true' });
+  h.show(row); h.show(open);
+  await h.executor.walk({ steps: [{ target: 'library.row:guide:g1', caption: 'Opening your guide', reveal: ['library.class-toggle:none'] }], open: h.open });
+  assert.deepEqual(open.events.filter(type => POINTER.test(type)), [], 'an open group is not toggled');
+  assert.ok(row.events.includes('click'));
+  // Target absent and the control already open (so the page is just slow): it waits, never toggles, and the row comes.
+  h = harness();
+  const late = element({ 'data-agent-target': 'library.row:guide:g1' });
+  const stillOpen = element({ 'data-agent-target': 'library.class-toggle:none', 'aria-expanded': 'true' });
+  h.show(stillOpen);
+  h.env.find = (find => id => (id === 'library.row:guide:g1' ? (h.env.now() > 4000 ? late : null) : find(id)))(h.env.find);
+  const result = await h.executor.walk({ steps: [{ target: 'library.row:guide:g1', caption: 'Opening your guide', reveal: ['library.class-toggle:none'] }], open: h.open });
+  assert.equal(result.status, 'done');
+  assert.deepEqual(stillOpen.events.filter(type => POINTER.test(type)), [], 'an open group is not toggled while the page loads');
+  // A point-only control is never a reveal.
+  h = harness();
+  const wait = element({ 'data-agent-wait': 'wait.record.mic', 'aria-expanded': 'false' });
+  h.show(wait);
+  const missed = await h.executor.walk({ steps: [{ target: 'library.row:guide:g1', caption: 'Opening your guide', reveal: ['wait.record.mic'] }], open: h.open });
+  assert.equal(missed.status, 'missed');
+  assert.deepEqual(wait.events.filter(type => POINTER.test(type)), []);
+});
+
+test('fix8: the walk ends only when the page has arrived: a slow arrival is waited for with Loading…, and only a page that never arrives is a miss', async () => {
+  const target = element({ 'data-agent-target': 'rail.library' });
+  const h = harness([target]);
+  let arrivedAt = null;
+  const result = await h.executor.walk({
+    steps: [{ target: 'rail.library', caption: 'Opening Library' }], open: h.open,
+    arrive: async ({ stopped, loading }) => { while (h.env.now() < 7000 && !stopped()) { loading?.(); await h.env.sleep(100); } arrivedAt = h.env.now(); return true; },
+  });
+  assert.equal(result.status, 'done');
+  assert.ok(arrivedAt >= 7000);
+  assert.ok(h.log.captions.includes('~Loading…'));
+  assert.equal(h.log.opened, 0);
+  assert.deepEqual(h.log.misses, []);
+});
+
+// Every path in lib/agentPaths.mjs, from every starting place: each step's target shows only after the click before it
+// (a page opens, then its tab, then the row, then the tool's tab), and the pages load for 1 to 4 seconds. The executor
+// must click every step's target, in order, with no jump and no "Went straight there". Fails on any skipped step.
+test('fix8: for every path in agentPaths the executor clicks every step in order and never goes straight there', async () => {
+  const G = 'a0000000-0000-4000-8000-000000000001', C = 'f0000000-0000-4000-8000-000000000001', OTHER = 'f0000000-0000-4000-8000-000000000009';
+  const destinations = [
+    ...['learn', 'flashcards', 'quiz', 'practice'].flatMap(tool => [C, OTHER, ''].map(classId => ({ kind: 'tool', tool, guideId: G, classId }))),
+    ...[C, OTHER, ''].map(classId => ({ kind: 'guide', guideId: G, classId })),
+    { kind: 'class', classId: C }, { kind: 'class', classId: OTHER },
+    ...['library', 'calendar', 'progress', 'dashboard', 'assistant', 'week'].map(page => ({ kind: 'page', page })),
+    RECORD_DESTINATION,
+  ];
+  const base = { query: {}, sidebarClassIds: [C], folded: false, paneHost: false, tutorOpen: false };
+  const places = [
+    { ...base, pathname: '/home', layout: 'shell' }, { ...base, pathname: '/progress', layout: 'shell', folded: true },
+    { ...base, pathname: '/folder/[id]', query: { id: C }, layout: 'shell' }, { ...base, pathname: '/guide/[id]', query: { id: G }, layout: 'shell' },
+    { ...base, pathname: '/library', layout: 'shell' }, { ...base, pathname: '/dashboard', layout: 'phone', sidebarClassIds: [] },
+    { ...base, pathname: '/dashboard', layout: 'phone', sidebarClassIds: [], tutorOpen: true }, { ...base, pathname: '/dashboard', layout: 'legacy', sidebarClassIds: [] },
+  ];
+  let walks = 0, steps = 0;
+  for (const destination of destinations) for (const place of places) {
+    const plan = resolvePath(destination, place);
+    if (plan.direct) continue;
+    const targets = plan.steps.map(step => step.target);
+    const slow = 1000 + (walks % 4) * 1000; // 1 to 4 seconds
+    const { h, order } = chain(targets, { slow });
+    const result = await h.executor.walk({ steps: plan.steps, open: h.open, tool: destination.tool || destination.page || destination.kind });
+    const where = `${destination.kind} ${destination.tool || destination.page || ''} class "${destination.classId ?? ''}" from ${place.pathname} (${place.layout})`;
+    assert.equal(result.status, 'done', where);
+    assert.deepEqual(order, targets, `${where}: every step clicked, in order`);
+    assert.equal(h.log.opened, 0, `${where}: no jump`);
+    assert.deepEqual(h.log.misses, [], `${where}: no miss`);
+    assert.ok(!h.log.captions.includes(WENT_STRAIGHT), where);
+    walks += 1; steps += targets.length;
+  }
+  assert.ok(walks >= 90 && steps >= 200, `${walks} walks, ${steps} steps`);
 });

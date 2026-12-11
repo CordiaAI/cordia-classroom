@@ -16,7 +16,9 @@ export const TIMING = {
   hover: 250, hoverFast: 80,
   press: 90, ripple: 300, ring: 600,
   reducedFade: 150, captionFade: 150,
-  waitForTarget: 3000, turnWatch: 1500,
+  // A step's target is waited for up to 10s (a class page loads its guides, Canvas and chats before it draws; TU4a-fix8),
+  // with "Loading…" shown after 700ms. Covered by a layer (a dialog's scrim) it is only waited for 3s.
+  waitForTarget: 10000, waitUncovered: 3000, loadingAfter: 700, revealSettle: 450, turnWatch: 1500,
   fadeOut: 1500, demoScale: 1.6, fastScale: 0.5,
   trailMinSpeed: 0.35, // px per ms: slower than this, no trail
 };

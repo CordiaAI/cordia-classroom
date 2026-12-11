@@ -18,6 +18,7 @@ import { TURN_CAPTIONS, caption as cleanCaption } from './agentPaths.mjs';
 import { TIMING, aimPoint, distance, moveDuration, motionProfile, offScreen, typingPlan } from './cursorMotion.mjs';
 
 export const WENT_STRAIGHT = 'Went straight there';
+export const LOADING = 'Loading…';
 
 // The point-only control that holds this element: the element itself, or an ancestor with data-agent-wait (a
 // registered button inside a confirm dialog that is the student's own). Walks parentElement in the browser and
@@ -75,7 +76,7 @@ export async function openOnFailure(work, open, { stopped = () => false } = {}) 
 //   win: the window (for PointerEvent / MouseEvent / InputEvent constructors)
 //   view: { appear(point), move({ from, to, measure, duration, overshoot }) -> Promise<point>, jump(point),
 //           caption(text, { waiting }), ripple(point), ring(element), press(element, on), turn(on), finish(), hide() }
-//   announce(text), sound(), logMiss({ target, page, tool }), page() -> string
+//   announce(text), sound(), logMiss({ target, page, tool, reason }), page() -> string
 //   start() -> point                  where the pointer appears (the message box)
 //   hitTest(element, point) -> bool   optional: is the point on this element, not on a layer over it (M1)
 //   settle() -> Promise, mayFocus(element) -> bool, focus(element)   optional (lib/agentCursor.js)
@@ -99,19 +100,47 @@ export function createExecutor(env) {
     }));
   }
 
-  // Wait for the step's element to be there and enabled (up to 3s), across page loads and panes opening.
-  async function waitFor(id, ms = TIMING.waitForTarget) {
-    const until = env.now() + ms;
+  const usable = element => agentAction(element) === 'point' || (!element.disabled && element.getAttribute('aria-disabled') !== 'true');
+
+  // A control that opens a collapsed place the target sits in (Library's closed class group, its Miscellaneous card):
+  // registered, clickable, and reporting itself closed (aria-expanded="false"). One that is open, or not a plain
+  // click target (point-only), is never a way in.
+  function closedControl(ids) {
+    for (const id of ids || []) {
+      const control = env.find(id);
+      if (control && agentAction(control) === 'click' && !waitHolder(control) && usable(control) && control.getAttribute('aria-expanded') === 'false') return control;
+    }
+    return null;
+  }
+
+  // Wait for the step's element to be there and enabled, across page loads and panes opening: up to TIMING.waitForTarget
+  // (10s: a class page draws only after its guides, Canvas and chats have loaded). After TIMING.loadingAfter with nothing
+  // yet, onLoading(true) says so ("Loading…"); onLoading(false) when it came. -> { element } | { reveal } | null.
+  // `reveal` (the step's way in, ids): a closed control that has stood on the drawn page for TIMING.revealSettle with
+  // the target still not there; the caller walks to it, clicks it, and waits again.
+  async function waitFor(id, { ms = TIMING.waitForTarget, reveal = null, onLoading = null } = {}) {
+    const started = env.now();
+    const until = started + ms;
+    let loading = false;
+    let seen = null;
+    let seenAt = 0;
     for (;;) {
       check();
       const element = env.find(id);
-      if (element && (agentAction(element) === 'point' || (!element.disabled && element.getAttribute('aria-disabled') !== 'true'))) return element;
+      if (element && usable(element)) { if (loading) onLoading?.(false); return { element }; }
+      if (reveal) {
+        const control = closedControl(reveal);
+        if (!control) seen = null;
+        else if (control !== seen) { seen = control; seenAt = env.now(); } else if (env.now() - seenAt >= TIMING.revealSettle) { if (loading) onLoading?.(false); return { reveal: control }; }
+      }
       if (env.now() >= until) return null;
+      if (onLoading && !loading && env.now() - started >= TIMING.loadingAfter) { loading = true; onLoading(true); }
       await sleep(50);
     }
   }
 
   let at = null;
+  let refusal = ''; // why the last click was refused (the miss's reason)
   // Move to the step's element. A target replaced by a new node with the same id (a re-render) is found again by
   // its id (L5): while gliding through measure(), and after the glide within the 3s wait, with a short glide on.
   // Returns { element, point } or null when it is gone.
@@ -143,7 +172,7 @@ export function createExecutor(env) {
     };
     await glide(at, to);
     if (target.isConnected === false) {
-      const again = await waitFor(id);
+      const again = (await waitFor(id))?.element;
       if (!again) return null;
       target = again;
       const end = aimPoint(env.rect(target));
@@ -179,11 +208,11 @@ export function createExecutor(env) {
   }
 
   // Is the aim point on this element, not on something over it (a dialog's scrim, the phone's full-screen Tutor)?
-  // Covered is not clickable: wait for it to clear, up to the 3s, then it is a miss (M1). Without a hit test (the
+  // Covered is not clickable: wait for it to clear, up to 3s, then it is a miss (M1). Without a hit test (the
   // unit stand-ins) it is always clear.
   async function uncovered(element, step, point) {
     if (!env.hitTest) return true;
-    const until = env.now() + TIMING.waitForTarget;
+    const until = env.now() + TIMING.waitUncovered;
     for (;;) {
       if (env.hitTest(element, point)) return true;
       if (env.now() >= until || !clickable(element, step)) return false;
@@ -197,10 +226,12 @@ export function createExecutor(env) {
   async function click(element, step, point, profile) {
     const gate = async () => {
       if (waitHolder(element)) return 'turn';
-      if (!clickable(element, step)) return 'miss';
-      if (!(await uncovered(element, step, point))) return 'miss';
+      if (!clickable(element, step)) { refusal = 'not clickable'; return 'miss'; }
+      if (!(await uncovered(element, step, point))) { refusal = 'covered'; return 'miss'; }
       if (waitHolder(element)) return 'turn';
-      return clickable(element, step) ? '' : 'miss';
+      if (clickable(element, step)) return '';
+      refusal = 'not clickable';
+      return 'miss';
     };
     let refused = await gate();
     if (refused) return refused;
@@ -227,7 +258,7 @@ export function createExecutor(env) {
       env.view.press(element, false);
     }
     if (waitHolder(element)) return 'turn';
-    if (!clickable(element, step)) return 'miss';
+    if (!clickable(element, step)) { refusal = 'not clickable'; return 'miss'; }
     fire(element, 'pointerup', point, profile);
     fire(element, 'mouseup', point, profile);
     if ((refused = await gate())) return refused;
@@ -255,8 +286,12 @@ export function createExecutor(env) {
   }
 
   // walk({ steps, open, tool, settings, arrive }) -> { status: 'done' | 'stopped' | 'missed' | 'turn', done, at, reason }
+  // Every step is walked: the app's own navigation, one real click after another, however long a page takes to load
+  // (up to TIMING.waitForTarget, with "Loading…" shown). A step may carry `reveal` (ids of a closed control that holds
+  // its target) and `revealCaption`: if the target is not there but a closed control is, that control is clicked first.
   // A stop is checked after every await and before every open(): once the student stops it, nothing more happens
-  // (no open, no event, no caption), and the status is 'stopped' (H1). arrive({ stopped }) ends when the run stops.
+  // (no open, no event, no caption), and the status is 'stopped' (H1). arrive({ stopped, loading }) ends when the run
+  // stops; it calls loading() when the destination is slow to arrive.
   // token (optional): token.run is this run, so the caller can ask afterwards whether the student stopped it.
   async function walk({ steps, open, tool = '', settings = {}, arrive, token }) {
     const profile = motionProfile(settings);
@@ -268,45 +303,20 @@ export function createExecutor(env) {
     let current = '';
     const captionsOn = settings.captions !== false;
     const show = (text, waiting) => say(captionsOn || waiting ? text : '', waiting);
+    const MAX_REVEALS = 3;
     try {
       env.view.begin?.(profile);
       for (const step of steps) {
         check();
-        current = step.caption;
-        show(step.caption);
-        const found = await waitFor(step.target);
-        if (!found) return miss(step);
-        // A page that just opened is still drawing: the glide waits for a few calm frames (at most 600ms) so it never stutters.
-        if (env.settle) { await env.settle(); check(); }
-        if (waitHolder(found)) { await studentsTurn(found, profile); return finish('turn'); }
-        const there = await moveTo(step.target, found, profile);
-        if (!there) return miss(step);
-        const { element, point } = there;
-        if (!profile.glide) { env.view.ring(element); await sleep(TIMING.ripple); }
-        // Re-read at click time: an element that turned point-only (or went away) since the aim is never clicked.
-        if (waitHolder(element)) { await studentsTurn(element, profile); return finish('turn'); }
-        const clicked = await click(element, step, point, profile);
-        if (clicked === 'done') done.push(step.caption); // it happened, even if the student stops right after
-        check();
-        if (clicked === 'turn') { await studentsTurn(element, profile); return finish('turn'); }
-        if (clicked !== 'done') return miss(step);
-        if (step.text) {
-          if (typeable(element, step)) await type(element, step.text);
-          else env.logMiss({ target: step.target, page: env.page(), tool, refused: 'not an input target' });
-        }
-        if (step.turn) {
-          const until = env.now() + TIMING.turnWatch;
-          while (env.now() < until) {
-            const waiting = step.turn.map(id => env.find(id)).find(found => found && waitHolder(found));
-            if (waiting) { await studentsTurn(waiting, profile); return finish('turn'); }
-            await sleep(100);
-          }
-        }
+        const ended = await perform(step, false);
+        if (ended) return ended;
       }
       if (arrive) {
-        const there = await arrive({ stopped: () => me.stopped });
+        let loading = false;
+        const there = await arrive({ stopped: () => me.stopped, loading: () => { if (!loading) { loading = true; show(LOADING, true); } } });
         check();
-        if (!there) return miss({ target: '(arrival)' });
+        if (!there) return miss({ target: '(arrival)' }, 'never arrived');
+        if (loading) show(current);
       }
       return finish('done');
     } catch (error) {
@@ -319,11 +329,58 @@ export function createExecutor(env) {
       try { env.view.finish(me.stopped); } catch { /* the view is gone */ }
     }
 
-    // A target that never appears (or stays covered): straight to the destination, and the miss is logged. Never
-    // something else instead, and never after a stop.
-    function miss(step) {
+    // One step: wait for its target (with "Loading…" past 700ms), open the closed place that holds it if need be,
+    // move, click, type. -> null when it is done, or the walk's result when it ends here.
+    async function perform(step, revealing) {
+      current = step.caption;
+      show(step.caption);
+      const onLoading = on => (on ? show(LOADING, true) : show(step.caption));
+      let found = null;
+      for (let opened = 0; ; opened += 1) {
+        const got = await waitFor(step.target, { reveal: !revealing && opened < MAX_REVEALS ? step.reveal : null, onLoading });
+        if (!got) return miss(step, 'not found');
+        if (got.element) { found = got.element; break; }
+        // The page has drawn, the target is not there, and the way in is closed: open it with a real click, as a person would.
+        const way = await perform({ target: got.reveal.getAttribute('data-agent-target'), caption: step.revealCaption || step.caption }, true);
+        if (way) return way;
+        current = step.caption;
+        show(step.caption);
+      }
+      // A page that just opened is still drawing: the glide waits for a few calm frames (at most 600ms) so it never stutters.
+      if (env.settle) { await env.settle(); check(); }
+      if (waitHolder(found)) { await studentsTurn(found, profile); return finish('turn'); }
+      const there = await moveTo(step.target, found, profile);
+      if (!there) return miss(step, 'gone');
+      const { element, point } = there;
+      if (!profile.glide) { env.view.ring(element); await sleep(TIMING.ripple); }
+      // Re-read at click time: an element that turned point-only (or went away) since the aim is never clicked.
+      if (waitHolder(element)) { await studentsTurn(element, profile); return finish('turn'); }
+      refusal = '';
+      const clicked = await click(element, step, point, profile);
+      if (clicked === 'done') done.push(step.caption); // it happened, even if the student stops right after
       check();
-      env.logMiss({ target: step.target, page: env.page(), tool });
+      if (clicked === 'turn') { await studentsTurn(element, profile); return finish('turn'); }
+      if (clicked !== 'done') return miss(step, refusal || 'not clickable');
+      if (step.text) {
+        if (typeable(element, step)) await type(element, step.text);
+        else env.logMiss({ target: step.target, page: env.page(), tool, reason: 'not an input target', refused: 'not an input target' });
+      }
+      if (step.turn) {
+        const until = env.now() + TIMING.turnWatch;
+        while (env.now() < until) {
+          const waiting = step.turn.map(id => env.find(id)).find(found => found && waitHolder(found));
+          if (waiting) { await studentsTurn(waiting, profile); return finish('turn'); }
+          await sleep(100);
+        }
+      }
+      return null;
+    }
+
+    // A target that never appears within the ceiling (or stays covered): straight to the destination, and the miss is
+    // logged with its reason. Never something else instead, and never after a stop.
+    function miss(step, reason) {
+      check();
+      env.logMiss({ target: step.target, page: env.page(), tool, reason });
       open();
       show(WENT_STRAIGHT);
       return finish('missed');

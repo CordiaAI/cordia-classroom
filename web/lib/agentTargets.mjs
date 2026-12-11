@@ -96,6 +96,7 @@ export const AGENT_TARGETS = [
   { id: 'library.search-clear', file: 'pages/library.js', what: 'Clear search' },
   { id: 'library.sort', file: 'pages/library.js', what: 'Sort menu' },
   { id: 'library.retry', file: 'pages/library.js', what: 'Retry after an error' },
+  { id: 'library.misc', file: 'pages/library.js', what: 'Library cards: the Miscellaneous card (opens the guides in no class in place)' },
   { id: 'nclex.back', file: 'pages/nclex/[guideId].js', what: 'Back to guide' },
   { id: 'nclex.retry', file: 'pages/nclex/[guideId].js', what: 'Retry' },
   { id: 'nclex.submit', file: 'components/NCLEXQuizMode.js', what: 'Submit a select-all answer' },
