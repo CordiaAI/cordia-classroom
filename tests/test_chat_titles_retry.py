@@ -28,6 +28,7 @@ class Retry(titles.WithAFakeDatabase):
     def setUp(self):
         super().setUp()
         chat_titles._calls.clear()
+        chat_titles._crisis_done.clear()
         self.live()
         self.session()["messages"] = []
 

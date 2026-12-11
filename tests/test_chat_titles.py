@@ -235,7 +235,7 @@ class WithAFakeDatabase(base.SavedChatsBase):
     def setUp(self):
         super().setUp()
         self.client.raise_server_exceptions = False
-        for table in (chat_titles._pending, chat_titles._tried, chat_titles._failed, chat_titles._retried, chat_titles._calls):
+        for table in (chat_titles._pending, chat_titles._tried, chat_titles._failed, chat_titles._retried, chat_titles._calls, chat_titles._crisis_done):
             table.clear()
         self.model = model_says(self.TITLE)
         self.patch_chat(self.model)

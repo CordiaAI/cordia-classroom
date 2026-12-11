@@ -412,6 +412,8 @@ def is_provisional(stored, messages) -> bool:
     cleaned-up fallback (services/chat_title_fallback)."""
     from services.tutor_sessions import _chat_title
     stored = str(stored or "")
+    if stored == NEUTRAL_TITLE:
+        return False  # Check-in is final (the fallback of a crisis message is Check-in too: it must not look unwritten)
     return not stored or stored in (_raw_title(messages), _chat_title(messages or []))
 
 
@@ -1074,6 +1076,7 @@ class _Bounded(OrderedDict):
 _lock = threading.Lock()
 _pending: set[str] = set()
 _tried = _Bounded()     # chat id -> the last exchange a call was made for; CLOSED once a title was accepted
+_crisis_done = _Bounded()   # chats whose Check-in write was made by this process (no repeat write on every later reply)
 _calls = _Bounded()     # chat id -> model title attempts made (at most MAX_ATTEMPTS; a failed call counts)
 _failed = _Bounded()    # chat id -> the exchange whose call failed (error or timeout), until it is named
 _retried = _Bounded()   # chats whose one retry from a list read has been used
@@ -1108,9 +1111,13 @@ def claim(chat_id: str, messages, retry: bool = False) -> Optional[int]:
         if chat_id in _pending:
             return None
         if has_crisis(messages):
-            if retry:
+            if retry or chat_id in _crisis_done:
                 return None
             _pending.add(chat_id)
+            marked = crisis_replies(messages)
+            for number, ask, answer in exchanges(messages):  # the crisis exchange when it is one of the numbered ones, else CRISIS
+                if answer and (number in marked or is_crisis(ask)):
+                    return number
             return CRISIS
         if _calls.get(chat_id, 0) >= MAX_ATTEMPTS:
             return None
@@ -1143,7 +1150,7 @@ def attempt(user_id: str, chat_id: str, load_row, messages, number: int) -> None
     try:
         models.current_user_id.set(user_id)
         row = load_row()
-        if number == CRISIS:
+        if number == CRISIS or has_crisis(messages):
             _title_crisis(user_id, chat_id, row)
             return
         if not _eligible(row, messages):
@@ -1177,14 +1184,18 @@ def attempt(user_id: str, chat_id: str, load_row, messages, number: int) -> None
 def _title_crisis(user_id: str, chat_id: str, row) -> None:
     """V8d: a chat with a tutor_crisis_reply is titled Check-in, whatever its title was (even a model's), unless the student
     renamed it (CRISIS_OVERRIDES_RENAME) or it already is. No model call."""
-    if not row or row.get("_virtual") or "renamed" not in row or row.get("deleted_at") or row.get("title") == NEUTRAL_TITLE:
+    if not row or row.get("_virtual") or "renamed" not in row or row.get("deleted_at"):
         return
     if row.get("renamed") and not CRISIS_OVERRIDES_RENAME:
+        with _lock:
+            _crisis_done.add(chat_id)  # nothing more to do for this chat (a rename is permanent): no read on every later reply
         return
     with _lock:
         _tried[chat_id] = CLOSED  # nothing renames Check-in
         _failed.pop(chat_id, None)
-    if write_title(user_id, chat_id, row.get("title") or "", NEUTRAL_TITLE, even_if_renamed=CRISIS_OVERRIDES_RENAME):
+        _crisis_done.add(chat_id)
+    extra = {"even_if_renamed": True} if row.get("renamed") else {}
+    if write_title(user_id, chat_id, row.get("title") or "", NEUTRAL_TITLE, **extra):
         logger.info("Chat titled feature=%s", FEATURE)
 
 

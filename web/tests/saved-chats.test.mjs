@@ -168,7 +168,7 @@ test("today's backend: the list comes from the Tutor's own calls, and /chats is 
   const first = await store.load();
   assert.equal(first.editable, false);
   assert.deepEqual(first.chats.map(chat => [chat.id, chat.live]), [['s-1', true], ['c-2', false], ['c-1', false]]);
-  assert.equal(first.chats[0].title, 'Why does the chain rule work?');
+  assert.equal(first.chats[0].title, 'New chat', "V8d: the web never shows the raw first message; this older state has no server title yet");
   await store.load({ fresh: true });
   await store.getChat('c-1');
   assert.equal(server.calls.filter(call => call.startsWith('GET /chats')).length, 1, 'the state is found once, from the first answer');
@@ -178,7 +178,8 @@ test("existing history is all there in every state: per-guide and general chats 
   for (const mode of ['tutor', 'fallback', 'full']) {
     const { store } = storeFor(mode);
     const { chats } = await store.load();
-    assert.deepEqual(chats.map(chat => chat.title).sort(), ['Career portfolio outline', 'Thesis for the EH 101 essay', 'Why does the chain rule work?'], mode);
+    const live = mode === 'tutor' ? 'New chat' : 'Why does the chain rule work?'; // the older state has no server title for the live one (V8d: never raw)
+    assert.deepEqual(chats.map(chat => chat.title).sort(), ['Career portfolio outline', live, 'Thesis for the EH 101 essay'].sort(), mode);
     assert.ok(chats.some(chat => chat.guide_id === 'g-ethics') && chats.some(chat => !chat.guide_id), mode);
   }
 });
@@ -407,13 +408,13 @@ test('the open chat is always in Recent chats and is the one current sidebar ite
   assert.ok(!store.snapshot().chats.some(chat => chat.id === 'c-new'));
 });
 
-test('the first state lists the live conversation once, newest first, titled by its first question', () => {
+test('the first state lists the live conversation once, newest first, with the placeholder until the server names it (V8d: never the raw first message)', () => {
   const list = tutorChatList(
     [{ id: 'c-1', title: 'Older', updated_at: at(1) }],
     { id: 's-1', updated_at: at(30), messages: [{ role: 'user', text: '  What   is opportunity cost? ' }] },
     {},
   );
-  assert.deepEqual(list.map(chat => [chat.id, chat.title]), [['s-1', 'What is opportunity cost?'], ['c-1', 'Older']]);
+  assert.deepEqual(list.map(chat => [chat.id, chat.title]), [['s-1', 'New chat'], ['c-1', 'Older']]);
   assert.deepEqual(tutorChatList([], { id: 's-1', messages: [] }), []);
 });
 
