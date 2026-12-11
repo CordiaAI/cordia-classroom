@@ -13,7 +13,7 @@ import { classLabel } from './classLabel';
 import { pollSteps, requestStatusLines } from './tutorStatus.mjs';
 import { paneFromMessage } from './toolPane.mjs';
 import { pressFields } from './tutorPress.mjs';
-import { chatFailureMessage, messageProblem, takeLongPaste } from './tutorLimits.mjs';
+import { chatFailureMessage, messageProblem, pastedTextField, sendAnswered, sentPasteIds, takeLongPaste, withoutSentPastes } from './tutorLimits.mjs';
 import { sessionPollPath, sessionUnchanged } from './tutorSessionPoll.mjs';
 
 // The Tutor client: one conversation with the server's Tutor session (GET /tutor/session,
@@ -386,7 +386,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     sendMessage();
   }, [input, canSubmit, busy, session?.id, contextKey]);
 
-  // title / pasted: text the student pasted (pasteLongText) travels this same path as a file named `title`.
+  // title / pasted: text the student pasted (pasteLongText) travels this same path as a file named `title`. `pasted: true`
+  // is set ONLY here, from pasteLongText: a file the student picks or drops (even one named "Pasted text.txt") never has it.
   async function attachFiles(list, { title = '', pasted = false } = {}) {
     const picked = Array.from(list || []);
     if (!picked.length || extracting) return;
@@ -411,7 +412,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         const response = await fetch(API + '/extract-file-text', { method: 'POST', headers: authOnlyHeaders(), body: formData });
         const data = await responseJson(response);
         if (!response.ok || !data?.text) throw new Error(apiErrorMessage(data?.detail, 'Could not read this file.'));
-        added.push({ id: `${file.name}:${file.size}:${file.lastModified}`, title: title || file.name, content: data.text, file });
+        added.push({ id: `${file.name}:${file.size}:${file.lastModified}`, title: title || file.name, content: data.text, file, ...(pasted ? { pasted: true } : {}) });
       } catch (error) {
         problems.push(pasted ? 'The pasted text could not be read. Try pasting it again.' : toRead.length > 1 ? 'Some files could not be read.' : 'This file could not be read.');
       }
@@ -519,6 +520,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         : (material?.content || '');
     // The server notes each real step as it starts; they are read while /chat is open.
     stopStatus.current.push(pollSteps({ call: apiFetch, sessionId: current.id, onSteps: steps => setThinking(now => ({ ...now, steps })) }));
+    // The pasted chips this message carries: they clear after it is answered (below), like the typed text does.
+    const sentPastes = material?.kind === 'attachment' ? sentPasteIds(attachments) : [];
     const data = await apiFetch('/chat', {
       method: 'POST',
       timeoutMs: 75000, // a little over the server's 60 s Tutor cap, so its clean 504 arrives first
@@ -531,6 +534,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         ...(material?.kind === 'note' ? { note_id: material.id } : {}),
         ...(['attachment', 'browser'].includes(material?.kind) ? { context_title: material.title } : {}),
         ...(material?.kind === 'browser' && material.url ? { context_url: material.url } : {}),
+        // L1b: what the student pasted, whole, so the server's crisis screen reads it as it reads a typed message (uploaded
+        // files and readings are never in it, and course readings quote crisis lines). Only while the attachments are sent.
+        ...(material?.kind === 'attachment' ? pastedTextField(attachments) : {}),
         session_id: current.id,
         conversation_version: current.conversation_version,
         skill: skillOverride || savedMode || (autoSkill !== current.active_skill ? autoSkill : null),
@@ -547,6 +553,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     });
     sendingRef.current = false;
     endStatus();
+    // L1b (Jude): an answered send (a crisis reply included) clears its pasted chips, so the next message is not sent with
+    // them and a crisis paste never makes every later message get the 988 reply. A failed send keeps them to send again.
+    if (sentPastes.length && sendAnswered(data)) setAttachments(current => withoutSentPastes(current, sentPastes));
     if (data?.action === 'created_guide' && !providedGuides) {
       const refreshed = await apiFetch('/guides?fields=summary&limit=200');
       if (Array.isArray(refreshed?.guides)) {

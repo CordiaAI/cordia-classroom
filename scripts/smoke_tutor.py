@@ -36,6 +36,12 @@ Steps (each has a hard timeout and prints one PASS/FAIL line with timings and th
   i  at the end, even when a step failed: every chat in the smoke account's own list is deleted through
      DELETE /chats/{id} (the account is dedicated to this test); chats that were already there when the run started
      are stale leftovers of an earlier failed cleanup and are reported on a WARN line
+  j  (L1b) after every step above, even when one failed: GET /tutor/crisis-screen-errors (answered only to the smoke
+     account, 404 to anyone else) -> {"crisis_screen_errors_last_25m": N}. N > 0 FAILS the run: in the last 25 minutes,
+     on some machine, the crisis screen itself failed and a message went through unscreened (it fails open, answering
+     normally, so only this check makes it visible). The count is the SCREEN_ERROR_EVENT rows in the shared database, so
+     it covers every Fly machine. A 404 (an older server without the route), a 503 or no answer also FAIL: an unreadable
+     count is never read as zero. The failing run is emailed by GitHub to whoever last changed the workflow's cron line.
   The whole run is held to OVERALL_SECONDS (200 s), well under the workflow's job timeout.
   Step g retries ONCE when its only failure is the speed check (a cold start); any other failure counts at once.
 
@@ -200,10 +206,39 @@ def main() -> int:
         auth = {"Authorization": f"Bearer {token}", "Origin": ORIGIN}
         before = chat_ids(client, api, auth)
         try:
-            run_steps(client, api, auth)
+            try:
+                run_steps(client, api, auth)
+            finally:
+                check_screen_errors(client, api, auth)  # also when a step failed: a broken screen can be why
         finally:
             clean_up(client, api, auth, before)
     return finish()
+
+
+def check_screen_errors(client, api, auth):
+    """Step j: the crisis screen must not have failed in the last 25 minutes (any machine). FAILS on N > 0, on a missing
+    route (404: the server is older than L1b), on 503 and on no answer: a count that can't be read is not zero."""
+    response, seconds, error = call(client, "GET", api + "/tutor/crisis-screen-errors", 20, overall=False, headers=auth)
+    request_id = response.headers.get("x-request-id", "") if response is not None else ""
+    count = None
+    if response is not None and response.status_code == 200:
+        try:
+            body = response.json()
+            value = body.get("crisis_screen_errors_last_25m") if isinstance(body, dict) else None  # a list or a string is no count
+            count = value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+        except ValueError:
+            count = None
+    if count is None:
+        missing = " (404: the server has no /tutor/crisis-screen-errors yet, or CORDIA_SMOKE_USER_ID is not set on it)" \
+            if response is not None and response.status_code == 404 else ""
+        report("j crisis screen errors", False, (error or f"status={response.status_code} no count{missing}"),
+               seconds, request_id)
+    elif count > 0:
+        report("j crisis screen errors", False,
+               f"the crisis screen failed {count} time(s) in the last 25 minutes: messages went through UNSCREENED "
+               "(fly logs: 'Tutor crisis screen failed request_id=')", seconds, request_id)
+    else:
+        report("j crisis screen errors", True, "crisis_screen_errors_last_25m=0", seconds, request_id)
 
 
 def chat_ids(client, api, auth):
