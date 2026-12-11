@@ -15,12 +15,33 @@ short window, see docs/ops/LOGS.md):
   * every STATS_INTERVAL seconds (60): Requests in flight=N threadpool=borrowed/total
     (anyio's default thread limiter, the pool the sync routes run in).
 
+  * one line when a request ENDS (O2, 2026-12-11), for the same requests plus a failed or slow Tutor read:
+      Request end request_id=... method=POST path=/chat status=200 duration_ms=34512 model_ms=33901 model_calls=3 server_ms=611
+    (see "The end line" below; model calls are timed from services.llm_calls.chat through model_call()).
+
+The end line (O2). Written exactly once per request, for: every request that got a start line (all POSTs, /chat,
+/tutor/status), any request that ends 5xx, and a Tutor read (/chat*, /chats*, /tutor/*; the polls) only when it takes
+3 s or more or fails with a 5xx. It says how the request ended:
+  * status is the response's status; a client that left before the last byte is status=499; an exception that reached
+    this layer is status=500 with error=<exception class name> (the message is never logged); the 60 s Tutor cap is the
+    504 it sends. A streamed reply is timed to its LAST byte (the final http.response.body), not to the headers.
+  * duration_ms is from the request's arrival here to that last byte. model_ms is the wall-clock time during which at
+    least one model call was running for this request, counted as a UNION: two calls that overlap in threads count
+    their overlap once, so model_ms never exceeds duration_ms. model_calls counts every call started. server_ms is
+    duration_ms - model_ms: everything that was not waiting on a model (database, our code, queueing).
+  * the calls are those made through services.llm_calls.chat, found by the request's context variable, so worker
+    threads started with copy_context() (title, memory, status lines, guide batches) count. A model call that is
+    still running (or starts) after the last byte is not in the end line; when it finishes it writes its own line:
+      Background done request_id=... feature=tutor_title model_ms=1900 after_end_ms=1200
+  * nothing from the request's body, headers or the exception message is ever in these lines.
+
 A request is a pure-ASGI wrapper so it sees every request, including ones the framework never answers. Sync routes
 run in anyio worker threads, so anyio.to_thread.run_sync is wrapped to note which thread is working for the
 request; an async route that is stuck on an await is reported from its task's coroutine frames.
 """
 import asyncio
 import base64
+import contextlib
 import contextvars
 import json
 import logging
@@ -40,6 +61,8 @@ SLOW_AFTER = 90.0
 WATCH_INTERVAL = 15.0
 STATS_INTERVAL = 60.0
 MAX_STACK_FRAMES = 25
+SLOW_READ_MS = 3000  # a Tutor GET (a poll) gets an end line only when it fails with a 5xx or takes this long
+CLIENT_GONE = 499  # nginx's code for "the client closed the connection first"; the line says status=499
 
 _lock = threading.Lock()
 _in_flight: Dict[str, "_Request"] = {}
@@ -49,7 +72,9 @@ _patched = False
 
 
 class _Request:
-    __slots__ = ("request_id", "method", "path", "started", "task", "loop", "threads", "reported")
+    __slots__ = ("request_id", "method", "path", "started", "task", "loop", "threads", "reported", "model_lock",
+                 "model_active", "model_since", "model_total", "model_calls", "status", "disconnected", "ended_at",
+                 "end_logged")
 
     def __init__(self, request_id: str, method: str, path: str, task, loop=None):
         self.request_id = request_id
@@ -60,6 +85,16 @@ class _Request:
         self.loop = loop
         self.reported = False  # the full stack is logged once; later reports are one line
         self.threads: set = set()
+        # The end line (O2). model_* is guarded by model_lock because model calls run in worker threads.
+        self.model_lock = threading.Lock()
+        self.model_active = 0  # model calls running right now, in any thread of this request
+        self.model_since = 0.0  # when model_active went from 0 to 1
+        self.model_total = 0.0  # seconds with at least one model call running (the UNION: overlapping calls count once)
+        self.model_calls = 0  # calls started
+        self.status: Optional[int] = None  # from the response start
+        self.disconnected = False  # the server told us the client left (http.disconnect)
+        self.ended_at: Optional[float] = None  # set once, when the end line is decided
+        self.end_logged = False  # an end line was written: only then are late model calls reported as Background done
 
 
 _current: "contextvars.ContextVar[Optional[_Request]]" = contextvars.ContextVar("request_watch_current", default=None)
@@ -87,6 +122,70 @@ def safe(text: str) -> str:
 
 def _wanted(method: str, path: str) -> bool:
     return method == "POST" or path in ("/chat", "/tutor/status")
+
+
+def _tutor_path(path: str) -> bool:
+    return path == "/chat" or path.startswith("/chat/") or path == "/chats" or path.startswith("/chats/") \
+        or path.startswith("/tutor/")
+
+
+def _end_wanted(method: str, path: str, status: int, duration_ms: int) -> bool:
+    """Which requests get an end line: every one that got a start line (so a start with no end is a request that never
+    finished), any request that ends 5xx, and a Tutor read (a poll such as GET /tutor/session) only when it is slow."""
+    return _wanted(method, path) or status >= 500 or (_tutor_path(path) and duration_ms >= SLOW_READ_MS)
+
+
+@contextlib.contextmanager
+def model_call(feature: str):
+    """Wrap one model call (services.llm_calls.chat does). Adds its wall time to the request it runs for, found through
+    the context variable: worker threads started with copy_context() (the title, memory, status and guide-batch threads)
+    carry the same record. Outside a request it does nothing. Costs two clock reads and a lock round trip per call."""
+    record = _current.get()
+    if record is None:
+        yield
+        return
+    began = time.monotonic()
+    with record.model_lock:
+        record.model_calls += 1
+        if record.model_active == 0:
+            record.model_since = began
+        record.model_active += 1
+    try:
+        yield
+    finally:
+        done = time.monotonic()
+        with record.model_lock:
+            record.model_active -= 1
+            if record.model_active == 0:
+                record.model_total += done - record.model_since
+            late = record.ended_at is not None and record.end_logged
+        if late:
+            # The request already has its end line (this call outlived the response, or started after it): own line.
+            logger.info("Background done request_id=%s feature=%s model_ms=%d after_end_ms=%d", record.request_id,
+                        safe(feature), round((done - began) * 1000), max(0, round((done - record.ended_at) * 1000)))
+
+
+def _finish(record: _Request, status: Optional[int], error: str = "") -> None:
+    """Decides the end line, once per request. status None means the app returned without answering (a 500)."""
+    now = time.monotonic()
+    with record.model_lock:
+        if record.ended_at is not None:
+            return
+        record.ended_at = now
+        calls = record.model_calls
+        model_s = record.model_total + (now - record.model_since if record.model_active else 0.0)
+    if record.disconnected:
+        status = CLIENT_GONE
+    elif status is None:
+        status, error = 500, error or "NoResponse"
+    duration_ms = round((now - record.started) * 1000)
+    model_ms = min(round(model_s * 1000), duration_ms)  # a union of intervals inside the request: never more
+    if not _end_wanted(record.method, record.path, status, duration_ms):
+        return
+    record.end_logged = True
+    logger.info("Request end request_id=%s method=%s path=%s status=%d duration_ms=%d model_ms=%d model_calls=%d "
+                "server_ms=%d%s", record.request_id, safe(record.method), record.path, status, duration_ms, model_ms,
+                calls, duration_ms - model_ms, f" error={safe(error)}" if error else "")
 
 
 def _patch_threadpool() -> None:
@@ -148,8 +247,29 @@ class RequestWatchMiddleware:
         if _wanted(method, path):
             logger.info("Request start request_id=%s method=%s path=%s user=%s", request_id, method, path,
                         user_hash(headers.get(b"authorization", b"").decode("latin-1")))
+        async def watched_receive():
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                record.disconnected = True
+            return message
+
+        async def watched_send(message):
+            kind = message["type"]
+            if kind == "http.response.start":
+                record.status = message["status"]
+            await send(message)
+            if kind == "http.response.body" and not message.get("more_body"):
+                _finish(record, record.status)  # the last byte is with the server: a streamed reply is timed to here
+
         try:
-            await self.app(scope, receive, send)
+            await self.app(scope, watched_receive, watched_send)
+            _finish(record, record.status)  # returned without sending the last byte (a stream cut short, or no reply)
+        except asyncio.CancelledError:
+            _finish(record, CLIENT_GONE)  # the server cancelled the request: the client left
+            raise
+        except BaseException as error:
+            _finish(record, 500, type(error).__name__)  # only the exception's class name, never its message
+            raise
         finally:
             _current.reset(token)
             with _lock:

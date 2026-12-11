@@ -2,7 +2,7 @@
 
 **Why.** During the 2026-12-09 outage (23:46 to 02:19 UTC) the Fly log buffer (about the last 100 lines per
 `fly logs` call, nothing kept for later) held no trace of the failing requests. The backend now writes a start line
-for every POST, `/chat` and `/tutor/status`, a stack for any request running over 90 s, a 504 with a stack at the
+for every POST, `/chat` and `/tutor/status`, an end line for each (status, duration, model time against server time), a stack for any request running over 90 s, a 504 with a stack at the
 60 s Tutor cap, and a traceback for every unhandled exception (see "What the log lines look like" below). Those only
 help if they are still there hours later. Jude acts on this page; nothing here has been created.
 
@@ -15,15 +15,24 @@ help if they are still there hours later. Jude acts on this page; nothing here h
 | Cost | The shipper is a Fly machine: roughly $2 to 4 a month at the smallest size (`shared-cpu-1x`, 256 MB) | $0 | $0 |
 | Limits | One more app to keep up | Fair-use free plan; the backend here logs a few MB a day | Free limits are lower than Axiom's |
 
-Both free plans were checked from memory, not live: confirm the retention and limits on the vendor's pricing page
-before relying on them.
+Axiom's free plan was checked on its pricing page on 2026-12-11 (30 days retention, 500 GB/month, $0, no card);
+Better Stack's figures are from memory, so confirm them on its page before relying on them. Better Stack's 3 days is
+below the 7-day minimum Jude set (card O2), so it is not the pick.
 
 **Recommendation: `fly-log-shipper` to Axiom's free plan.** It is the only option with 30 days of retention for $0
 of vendor cost, and the shipper machine is a few dollars a month. Nothing in the backend changes; logs are read
 on Axiom with a search. Better Stack is a good second choice if Jude wants the paging and uptime checks in the
 same place, at the cost of keeping fewer days.
 
-## Steps for Axiom (Jude)
+## The 3 steps for Axiom (Jude; each one is detailed below)
+
+1. **Axiom:** create the free account, a dataset `cordia-backend`, and an ingest-only API token for it (steps 1 and 2 below).
+2. **Shipper:** create the `cordia-log-shipper` Fly app and set its four secrets: `ORG`, `ACCESS_TOKEN`, `AXIOM_TOKEN`,
+   `AXIOM_DATASET` (steps 3 and 4 below).
+3. **Deploy and check:** `fly deploy -a cordia-log-shipper`, make one Tutor request, and search the dataset for
+   `Request end`; then save the two searches under "What the log lines look like" (steps 5 to 7 below).
+
+## Steps for Axiom in full (Jude)
 
 1. Create an Axiom account (free plan) and a dataset named `cordia-backend`.
 2. In Axiom, create an API token with ingest-only access to that dataset.
@@ -41,8 +50,9 @@ same place, at the cost of keeping fewer days.
    ```
 5. Deploy it: `fly deploy -a cordia-log-shipper`. It needs no public port (remove the `[http_service]` block that
    `fly launch` writes, or leave `auto_stop_machines = false` and one machine).
-6. Check it: make a request to the backend, then search the dataset for `Request start`.
-7. Save these two searches in Axiom: `Unhandled request error` and `still running` (the 90 s watchdog).
+6. Check it: make a request to the backend, then search the dataset for `Request start` and `Request end`.
+7. Save these searches in Axiom: `Unhandled request error`, `still running` (the 90 s watchdog), and the two end-line
+   searches (slow turns, server-side slowness) under "What the log lines look like".
 
 ## Steps for Better Stack (alternative)
 
@@ -54,12 +64,68 @@ same place, at the cost of keeping fewer days.
 
 ```
 Request start request_id=3f9a1c07d2be method=POST path=/chat user=9c1f0b2a7e44
+Request end request_id=3f9a1c07d2be method=POST path=/chat status=200 duration_ms=34512 model_ms=33901 model_calls=3 server_ms=611
+Background done request_id=3f9a1c07d2be feature=chat_title model_ms=1900 after_end_ms=1200
 Request still running request_id=3f9a1c07d2be method=POST path=/chat age=93.1s
   thread 140213: <file>:<line> in <function> ... (frames only, never local variables)
 Requests in flight=3 threadpool=2/40
 Tutor request passed the 60s cap request_id=3f9a1c07d2be method=POST path=/chat: answering 504
 Unhandled request error request_id=3f9a1c07d2be method=GET path=/x   (followed by the traceback)
 ```
+
+**The end line** is written once when a request finishes. A `Request start` with no `Request end` for the same id is a
+request that never finished (the `still running` lines then show where it is stuck).
+
+- Which requests: every one that has a start line (all POSTs, `/chat`, `/tutor/status`, so `/chat`, `/tutor/status`,
+  `/tutor/session/new`, `/tutor/session/checkin`, and the `/chats` writes), any request that ends 5xx, and a Tutor
+  read (`/chat*`, `/chats*`, `/tutor/*`, the polls such as `GET /tutor/session`) only when it takes 3 s or more.
+  All POSTs were chosen over a short list so no Tutor write can be missed; the polls are left out when they are fast
+  so they do not drown the log.
+- `status`: the response status. `504` is the 60 s Tutor cap. `499` is a client that left before the last byte (a
+  closed tab). An exception that reached the logging layer is `500` with `error=<ExceptionClassName>` (never its
+  message; the traceback is the separate `Unhandled request error` line).
+- `duration_ms`: from the request's arrival to the last byte sent. A streamed reply is timed to its last byte, not to
+  its headers.
+- `model_ms`: wall-clock time during which at least one model call was running for this request. Calls that overlap
+  in threads count their overlap once (two 0.4 s calls at the same time are about 400, not 800), so `model_ms` never
+  exceeds `duration_ms`. `model_calls` counts every call started.
+- `server_ms` = `duration_ms` - `model_ms`: everything that was not waiting on a model (database, our own code, waiting
+  for a free worker). `server_ms` high with `model_ms` low is slowness on our side.
+- Model calls are the ones made through `services/llm_calls.chat`, tied to the request by its id (a context variable),
+  so the worker threads the request starts (status lines, guide batches) are counted. The voice route's speech
+  service (`/tutor/speak`) is not a `llm_calls` call: its time is in `server_ms`.
+- A model call still running when the reply ends (the chat-title and memory tasks after a Tutor turn, or the work
+  behind a 504) is not in the end line. When it finishes it writes its own `Background done` line with the same
+  `request_id`, its `feature` (the usage name, e.g. `chat_title`, `tutor_memory`), its own `model_ms`, and
+  `after_end_ms`, how long after the end line it finished.
+- The lines hold no message text, tokens, emails, headers or query strings. `user=` (a short hash) is on the start
+  line only; join on `request_id`.
+
+Two searches to save in Axiom (dataset `cordia-backend`; the field holding the log text is the one the shipper
+writes, usually `message`; adjust the name if the dataset shows another):
+
+1. Slow turns (30 s or more):
+   ```
+   ['cordia-backend']
+   | where message contains "Request end"
+   | parse message with * "path=" path " status=" status:long " duration_ms=" duration_ms:long " model_ms=" model_ms:long " model_calls=" model_calls:long " server_ms=" server_ms:long *
+   | where duration_ms > 30000
+   | project _time, message, path, status, duration_ms, model_ms, server_ms
+   | sort by _time desc
+   ```
+2. Slowness on our side (not the model), 3 s or more:
+   ```
+   ['cordia-backend']
+   | where message contains "Request end"
+   | parse message with * "path=" path " status=" status:long " duration_ms=" duration_ms:long " model_ms=" model_ms:long " model_calls=" model_calls:long " server_ms=" server_ms:long *
+   | where server_ms > 3000
+   | project _time, message, path, status, duration_ms, model_ms, server_ms
+   | sort by _time desc
+   ```
+
+To follow one student report, search the `request_id` from the error they saw (it is also the `X-Request-ID`).
+Both searches are written from memory of Axiom's query language (APL): paste one in and, if the `parse` line is
+rejected, search `Request end` and read the line, whose fields are plain `name=value` pairs.
 
 The id is the `X-Request-ID` the browser also sees, so a student's report can be matched to the log.
 
