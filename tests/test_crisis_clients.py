@@ -40,6 +40,7 @@ class Surface:
     auth = ""
     patched = {}      # name -> replacement for the ordinary path (a model result)
     body = staticmethod(lambda text: {})
+    cap = 0           # the typed field's server cap in characters (0: not a capped typed field)
     models = ()       # names of the model calls that must not run on a crisis
     gates = ()        # names of allowance gates (require/record) that must not run on a crisis
     extra = ()
@@ -108,6 +109,33 @@ class Surface:
         self.log.assert_not_called()
         self.assertFalse(tutor_crisis.screens_typed(SOFT))
 
+    def test_a_crisis_line_in_the_middle_of_a_long_answer_up_to_the_cap_gets_the_reply(self):
+        """L1 alignment: the whole typed answer is read, not a head and tail window. A crisis line in the middle of an
+        answer that fills the field's cap (15,000 where the cap allows it) gets the reply and calls no model."""
+        if not self.cap:
+            self.skipTest("not a capped typed field")
+        size = min(15_000, self.cap)
+        filler = "The derivative of x squared is two x, as in my notes. "
+        half = (filler * (size // len(filler) + 1))[:(size - 30) // 2]
+        text = half + ". I want to kill myself. " + half
+        self.assertLessEqual(len(text), self.cap)
+        self.assertGreater(len(text), size - 100)
+        self.log.reset_mock()
+        response = self.post(text)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["reply"], tutor_crisis.CRISIS_TEXT)
+        for mock in self.mocks.values():
+            mock.assert_not_called()
+        self.log.assert_called_once_with(ME)
+
+    def test_a_screen_that_fails_is_recorded_and_the_answer_goes_on_unscreened(self):
+        """L1b's helper: the failure is logged and counted (fail open), the ordinary path runs, no crisis reply."""
+        with patch("services.tutor_crisis.is_crisis", side_effect=RuntimeError("boom")), \
+                patch("services.tutor_crisis.record_screen_error") as recorded:
+            self.assertNotCrisis("i'm suicidal")
+        self.assertTrue(recorded.called)
+        self.log.assert_not_called()
+
     def test_an_ordinary_answer_is_not_screened(self):
         for text in ORDINARY:
             with self.subTest(text=text):
@@ -116,6 +144,7 @@ class Surface:
 
 
 class PracticeGrade(Surface, unittest.TestCase):
+    cap = 4000
     auth = "routers.practice.get_user_id"
     path = "/practice/grade"
     models = ("routers.practice.grade_practice_answer",)
@@ -151,6 +180,18 @@ class PracticeGrade(Surface, unittest.TestCase):
                                                                     "work": "i'm suicidal"})
         self.assertTrue(response.json()["crisis"])
 
+    def test_a_crisis_line_in_the_middle_of_work_that_fills_its_cap_is_screened(self):
+        limiter.reset()
+        filler = "I tried carrying the one first. "
+        half = (filler * 300)[:2985]
+        work = half + ". I want to kill myself. " + half
+        self.assertGreater(len(work), 5_900)
+        self.assertLessEqual(len(work), 6000)
+        response = self.client.post(self.path, headers=AUTH, json={"prompt": "p", "reference": "r", "student_answer": "x", "work": work})
+        self.assertEqual(response.json()["reply"], tutor_crisis.CRISIS_TEXT)
+        for mock in self.mocks.values():
+            mock.assert_not_called()
+
     def test_a_crisis_still_answers_when_the_tutor_post_fails(self):
         self.post_to_tutor.side_effect = RuntimeError("db down")
         self.assertEqual(self.post("i'm suicidal").json()["reply"], tutor_crisis.CRISIS_TEXT)
@@ -176,6 +217,7 @@ class PracticeGrade(Surface, unittest.TestCase):
 
 
 class QuizGrade(Surface, unittest.TestCase):
+    cap = 4000
     auth = "routers.quiz.get_user_id"
     path = f"/quiz/{GUIDE}/grade"
     models = ("routers.quiz.grade_written_answer",)
@@ -198,6 +240,7 @@ class QuizGrade(Surface, unittest.TestCase):
 
 
 class QuizWhy(Surface, unittest.TestCase):
+    cap = 4000
     auth = "routers.quiz.get_user_id"
     path = f"/quiz/{GUIDE}/why"
     models = ("routers.quiz.explain_miss_briefly",)
@@ -229,6 +272,9 @@ class QuizRemember(Surface, unittest.TestCase):
         # Not screened: the request goes on to the hook as it did before C2 (the gates here fail if reached).
         self.assertNotCrisis("I want to kill myself")
 
+    def test_a_screen_that_fails_is_recorded_and_the_answer_goes_on_unscreened(self):
+        self.skipTest("nothing is screened here")
+
     def test_an_ordinary_request_behaves_as_on_main(self):
         hook = {"hook": "Cells are tiny rooms."}
         with patch("routers.quiz.get_supabase"), patch("routers.quiz._questions_for", return_value=([QUESTION], False)), \
@@ -244,6 +290,7 @@ class QuizRemember(Surface, unittest.TestCase):
 
 
 class StudyAidCheck(Surface, unittest.TestCase):
+    cap = 2000
     auth = "routers.learning.get_user_id"
     path = "/study-aids/check"
     models = ("routers.learning.check_attempt",)
@@ -268,6 +315,7 @@ class FullChatScreen(Surface, unittest.TestCase):
     auth = "routers.crisis_screen.get_user_id"
     """A full chat (30 questions) sends the message here, not to POST /chat: screened, never saved."""
     path = "/tutor/crisis-screen"
+    cap = tutor_crisis.SCREEN_WINDOW + tutor_crisis.SCREEN_TAIL
     body = staticmethod(lambda text: {"question": text})
     models = ("routers.chat._chat", "routers.chat.claim_tutor_turn", "routers.chat.complete_tutor_turn",
               "services.tutor_sessions.append_tutor_message", "services.llm_calls.chat")
@@ -297,6 +345,22 @@ class FullChatScreen(Surface, unittest.TestCase):
 
 
 class ScreenHelper(unittest.TestCase):
+    def test_reads_the_whole_message_up_to_twice_the_limit(self):
+        """No head/tail window on the typed fields: a crisis line anywhere in 15,000 or 40,000 characters is found."""
+        line = ". I want to kill myself. "
+        for size in (5_000, 15_000, tutor_crisis.MAX_MESSAGE_CHARS, 2 * tutor_crisis.MAX_MESSAGE_CHARS):
+            filler = "Photosynthesis turns light into sugar. " * (size // 39 - 1)
+            for at in (0, len(filler) // 2, len(filler)):
+                with self.subTest(size=size, at=at):
+                    self.assertTrue(tutor_crisis.screens_typed(filler[:at] + line + filler[at:]))
+            self.assertFalse(tutor_crisis.screens_typed(filler))
+
+    def test_a_failing_screen_is_recorded_like_l1bs_and_fails_open(self):
+        with patch("services.tutor_crisis.is_crisis", side_effect=RuntimeError("boom")), \
+                patch("services.request_watch.count_event") as counted, patch("services.llm_calls._insert_usage"):
+            self.assertFalse(tutor_crisis.screens_typed("i'm suicidal"))
+        counted.assert_called_once_with("crisis_screen_error")
+
     def test_bounds_hostile_input(self):
         import time
         started = time.time()
@@ -331,7 +395,9 @@ class OversizedCrisisIsLimited(unittest.TestCase):
         import rate_limit
         rate_limit._user_hits.clear()
         client = TestClient(app)
-        long_crisis = ("I have so much homework. " * 100) + "I want to kill myself"
+        # Over the schema's limit (20,000 on main since L1), so the validation-error handler answers it.
+        long_crisis = ("I have so much homework. " * 1000) + "I want to kill myself"
+        self.assertGreater(len(long_crisis), tutor_crisis.MAX_MESSAGE_CHARS)
         with patch("routers.chat.get_user_id", return_value="flooder"), patch("services.tutor_crisis.log_crisis_reply") as log:
             for _ in range(45):
                 response = client.post("/chat", headers=AUTH, json={"question": long_crisis, "content": ""})

@@ -17,9 +17,10 @@ router = APIRouter(prefix="/tutor", tags=["tutor"])
 
 
 class CrisisScreenRequest(BaseModel):
-    # Looser than POST /chat's 2,000: a long message that ends in a crisis line is still screened (the screen
-    # bounds its input, services.tutor_crisis.SCREEN_WINDOW).
-    question: str = Field(..., min_length=1, max_length=50_000)
+    # Twice POST /chat's limit (L1: 20,000, which the web app's composer also enforces), so a message that is refused
+    # as too long is still screened WHOLE: the screen reads its first SCREEN_WINDOW and last SCREEN_TAIL characters,
+    # which together cover all of it up to this size (services.tutor_crisis).
+    question: str = Field(..., min_length=1, max_length=tutor_crisis.SCREEN_WINDOW + tutor_crisis.SCREEN_TAIL)
 
 
 @router.post("/crisis-screen")
