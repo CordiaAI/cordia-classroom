@@ -78,7 +78,7 @@ export default function ClassCoverSheet({ folder, titles = [], onClose, onSaved 
             {folder.cover && <button type="button" className="c-btn c-btn--quiet" disabled={Boolean(busy)} onClick={() => finish(removeCover(folder.id))}><RotateCcw size={18} strokeWidth={1.75} aria-hidden="true" />Reset</button>}
             <span className="c-spacer" />
             <button type="button" className="c-btn c-btn--secondary" onClick={onClose}>Cancel</button>
-            <button type="button" className="c-btn c-btn--primary" disabled={Boolean(busy) || !icons.length} onClick={() => finish(saveCover(folder.id, { color, icons }))}>{busy === 'save' ? 'Saving…' : 'Save cover'}</button>
+            <button type="button" className="c-btn c-btn--primary" disabled={Boolean(busy) || !icons.length} onClick={() => finish(saveCover(folder.id, { color, icons, icon: folder.cover?.icon }))}>{busy === 'save' ? 'Saving…' : 'Save cover'}</button>
           </div>
         </section>
       </div>

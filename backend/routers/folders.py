@@ -4,7 +4,7 @@ Handles CRUD operations for class folders.
 """
 
 import re
-from typing import Literal
+from typing import Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Header
 from pydantic import BaseModel, Field, field_validator
@@ -35,6 +35,9 @@ class FolderCoverRequest(BaseModel):
     kind: Literal["design"] = "design"
     color: int = Field(default=0, ge=0, le=7)
     icons: list[str] = Field(min_length=1, max_length=3)
+    # The class's own icon in the sidebar and on its page (web/lib/classIcon.mjs): an icon name from the
+    # web app's curated set, or "letters" for the class's two letters. Absent = picked automatically.
+    icon: Optional[str] = Field(default=None, pattern=r"^(letters|[A-Z][A-Za-z0-9]{1,30})$")
 
     @field_validator("icons")
     @classmethod
@@ -113,7 +116,7 @@ def set_folder_cover(folder_id: str, request: FolderCoverRequest, authorization:
     """Save the class's cover for Library's card view."""
     require_uuid(folder_id, "folder ID")
     user_id = get_user_id(authorization)
-    return _set_cover(folder_id, user_id, request.model_dump())
+    return _set_cover(folder_id, user_id, request.model_dump(exclude_none=True))
 
 
 @router.delete("/{folder_id}/cover")
