@@ -395,9 +395,21 @@ class TheMarkerAndItsLimits(unittest.TestCase):
 
     def test_screens_pasted_reads_each_chip_whole_with_screens(self):
         calls = []
-        with patch("services.tutor_crisis.screens", side_effect=lambda t: calls.append(len(t)) or False):
+        with patch("services.tutor_crisis.screens", side_effect=lambda t, **kw: calls.append((len(t), kw)) or False):
             self.assertFalse(tutor_crisis.screens_pasted(["a" * 30_000, "b" * 500_000]))
-        self.assertEqual(calls, [30_000, 500_000])       # whole: nothing windowed or cut
+        # whole (nothing windowed or cut), and layer 1 only (Jude 2026-12-11: chips keep L1b's strict screen)
+        self.assertEqual(calls, [(30_000, {"light": False}), (500_000, {"light": False})])
+
+    def test_a_chip_gets_layer_one_only_never_the_soft_list_or_light_check(self):
+        # Jude 2026-12-11: a pasted chip is screened exactly as L1b shipped, by the strict layer only. A soft phrase in
+        # a pasted article never fires, even if the light check would say yes or fail; a layer-1 line always fires.
+        for light in (MagicMock(return_value=True), MagicMock(side_effect=RuntimeError("down"))):
+            with patch("services.tutor_crisis.crisis_check", light):
+                for soft in ("I'm a burden to everyone", "Hopeless Romantics: what is the theme?",
+                             "this problem is hopeless, I can't go on with this derivative", "honestly I feel hopeless"):
+                    self.assertFalse(tutor_crisis.screens_pasted([text_of(5_000, f" {soft}. ")]), soft)
+                self.assertTrue(tutor_crisis.screens_pasted([text_of(5_000, CRISIS_LINE)]))
+            light.assert_not_called()
         self.assertFalse(tutor_crisis.screens_pasted([]))
         self.assertFalse(tutor_crisis.screens_pasted(None))
         self.assertFalse(tutor_crisis.screens_pasted([None, 3]))

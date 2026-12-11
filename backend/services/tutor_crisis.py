@@ -294,11 +294,12 @@ def screen_errors_last(minutes: int = SCREEN_ERROR_WINDOW_MINUTES) -> int:
 
 def screens_pasted(pasted) -> bool:
     """L1b (Jude 2026-12-10): True when any "Pasted text" chip the student pasted (ChatRequest.pasted_text) is a crisis.
-    Each chip is read WHOLE (screens() reads a message in full whatever its length), by the same screen a typed message gets (layer 1, then
-    the soft list and its one light check; the same linear cost: about 0.2 to 1 ms per 1,000 characters, so a chip at the
+    Each chip is read WHOLE (screens() reads a message in full whatever its length) by LAYER 1 ONLY, as L1b shipped and Jude
+    signed off (Jude 2026-12-11: "restore main's signed-off screen (strict layer only, as L1b shipped)"): no soft list and
+    no light check on a chip, so a pasted article saying "hopeless" never gets the crisis reply (the same linear cost: about 0.2 to 1 ms per 1,000 characters, so a chip at the
     500,000-character material limit takes at most about half a second, in the worker thread). Uploaded files and readings
     never come here: course readings quote crisis lines."""
-    return any(screens(text) for text in pasted or () if isinstance(text, str))
+    return any(screens(text, light=False) for text in pasted or () if isinstance(text, str))
 
 
 def only_question_too_long(exc) -> bool:
