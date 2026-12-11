@@ -129,5 +129,58 @@ def log_crisis_reply(user_id: str) -> None:
                    "prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0})
 
 
-__all__ = ["CRISIS_LINE", "CRISIS_TEXT", "EVENT", "SMOKE_EVENT", "SCREEN_ERROR_EVENT", "SCREEN_ERROR_WINDOW_MINUTES", "SCREEN_TAIL", "SCREEN_WINDOW", "is_crisis", "log_crisis_reply", "only_question_too_long", "screens",
-           "record_screen_error", "screen_errors_last", "screens_long", "screens_pasted"]
+# Clients other than POST /chat (hotfix C2): the answer checks, quiz and practice grading, the study-aid check and
+# the full-chat screen run the same screen on the student's typed text, read WHOLE like main's /chat screen (L1), and
+# never raising. Layer 1 only: they call is_crisis directly, never screens() or screens_long(), so a model-backed or
+# soft-phrase layer added to those later (TU2) can never reach these surfaces (they call no model, ever).
+def _first_person_screen(text) -> bool:
+    """Classroom's is_crisis (the regex screen) on the whole text (the first SCREEN_WINDOW and last SCREEN_TAIL characters
+    of one longer than the schema's limit, so one up to twice the limit is still read whole, exactly as screens_long
+    reads it). Never raises: a failing screen is recorded like L1b's (record_screen_error: ERROR line, tracing count,
+    counts-only row) and answers False (fail open)."""
+    if not isinstance(text, str):
+        return False
+    try:
+        return bool(is_crisis(text[:SCREEN_WINDOW])) or (len(text) > SCREEN_WINDOW and bool(is_crisis(text[-SCREEN_TAIL:])))
+    except Exception as error:
+        record_screen_error(error)
+        return False
+
+
+def screens_typed(*texts) -> bool:
+    """True when any of the student's typed texts is a first-person crisis, by the regex screen alone: no model call,
+    no soft-phrase layer (an ordinary 'this is hopeless' about a derivative is never a crisis here)."""
+    return any(_first_person_screen(text) for text in texts if text)
+
+
+def screens_chips(chips) -> bool:
+    """The full-chat screen's pasted-text chips (L1b's rule for POST /chat, layer 1 only): each chip the student pasted is
+    read WHOLE by is_crisis (linear, as for a typed message), never through screens() so no model layer can reach it.
+    Only the web app's "Pasted text" chips come here; an uploaded file or reading is never sent."""
+    if not isinstance(chips, (list, tuple)):
+        return False
+    try:
+        return any(bool(is_crisis(chip)) for chip in chips if isinstance(chip, str) and chip)
+    except Exception as error:
+        record_screen_error(error)
+        return False
+
+
+def crisis_response(user_id: str) -> dict:
+    """What a grading or checking endpoint returns instead of a grade: the supportive reply in `reply` (and in
+    `explanation`, the field the grading pages already show as text), flagged `crisis` so the page shows it as a normal
+    Tutor message, not a wrong-answer state. Logs the one counts-only event through the time-bounded write POST /chat uses
+    (services.crisis_events: a stalled usage write never delays the reply); never raises. No model is called."""
+    try:
+        from services import crisis_events
+        crisis_events.bounded(log_crisis_reply, user_id)
+    except Exception:
+        try:
+            log_crisis_reply(user_id)
+        except Exception:
+            pass
+    return {"crisis": True, "reply": CRISIS_TEXT, "explanation": CRISIS_TEXT}
+
+
+__all__ = ["CRISIS_LINE", "CRISIS_TEXT", "EVENT", "SMOKE_EVENT", "SCREEN_ERROR_EVENT", "SCREEN_ERROR_WINDOW_MINUTES", "SCREEN_TAIL", "SCREEN_WINDOW", "crisis_response", "is_crisis", "log_crisis_reply", "only_question_too_long", "screens",
+           "record_screen_error", "screen_errors_last", "screens_long", "screens_pasted", "screens_typed", "screens_chips"]

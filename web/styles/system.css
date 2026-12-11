@@ -782,6 +782,12 @@ html.is-restyling :not(.miy-sheet, .miy-sheet *), html.is-restyling :not(.miy-sh
 @media (hover: hover) { .retain-hook-link:hover { text-decoration: underline; text-underline-offset: 3px; } }
 .retain-hook-again { justify-self: start; padding: 0; border: 0; background: none; color: var(--olive-ink); font: 600 0.875rem/1.4 var(--font-sans); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) { .retain-why, .retain-hook { animation: none; } }
+/* The Tutor's supportive reply on a card (components/CrisisReply.js): a Tutor message, not a verdict (DESIGN-SPEC 4.3:
+   the 32px glass mark, then 17/1.55 at 500), on --glass-inner; 12px from what is above and below it, like the card's rows. */
+.crisis-reply { position: relative; margin: var(--space-3) 0; padding: var(--space-3) var(--space-4) var(--space-3) calc(var(--space-4) + 32px + var(--space-3)); min-height: 32px; border-radius: var(--r-row); background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); text-align: left; animation: c-slide-in 280ms cubic-bezier(.2, .8, .2, 1); }
+.crisis-reply .cordia-tutor-avatar { left: var(--space-4); top: var(--space-3); }
+.crisis-reply p { margin: 0; font: 500 1.0625rem/1.55 var(--font-sans); }
+@media (prefers-reduced-motion: reduce) { .crisis-reply { animation: none; } }
 
 /* A minimized lecture recording: the sheet stays mounted (so it keeps recording) but hidden, and a
    small pill under the header shows the time and opens it again. */
