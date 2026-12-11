@@ -722,15 +722,17 @@ class AllClassesNoGuideTests(unittest.TestCase):
 
     client = TestClient(app)
     guide_id = "11111111-1111-4111-8111-111111111111"
+    folder_id = "22222222-2222-4222-8222-222222222222"  # S1: a class is read only if it is the student's (a folder row of theirs)
     auth = {"Authorization": "Bearer test"}
 
     def setUp(self):
         self.session = {"id": "session-1", "user_id": "student-1", "status": "idle", "conversation_version": 0, "messages": [],
                         "active_skill": "explain", "active_guide_id": None, "active_class_id": None, "run_id": None}
-        self.guide = {"id": self.guide_id, "user_id": "student-1", "title": "Music Appreciation Final", "folder_id": "folder-music",
+        self.guide = {"id": self.guide_id, "user_id": "student-1", "title": "Music Appreciation Final", "folder_id": self.folder_id,
                       "study_guide": "Q1: What is a fugue?\nA1: A contrapuntal form.", "notes": None, "source_url": None}
         self.db = MagicMock()
-        tables = {"tutor_sessions": _Table([self.session]), "study_guides": _Table([self.guide])}
+        tables = {"tutor_sessions": _Table([self.session]), "study_guides": _Table([self.guide]),
+                  "folders": _Table([{"id": self.folder_id, "user_id": "student-1"}])}
         self.db.table.side_effect = lambda name: tables[name]
 
     def complete(self, user_id, turn, response):
@@ -764,7 +766,7 @@ class AllClassesNoGuideTests(unittest.TestCase):
             self.assertEqual(about_guide.status_code, 200, about_guide.text)
             self.assertEqual(about_guide.json()["source"], {"type": "study_guide", "id": self.guide_id, "title": "Music Appreciation Final"})
             self.assertEqual(self.session["active_guide_id"], self.guide_id)
-            self.assertEqual(self.session["active_class_id"], "folder-music")
+            self.assertEqual(self.session["active_class_id"], self.folder_id)
 
             greeting = self.ask("How are you today")
             self.assertEqual(greeting.status_code, 200, greeting.text)

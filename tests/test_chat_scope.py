@@ -52,7 +52,7 @@ class ScopeTheServerUsesTests(unittest.TestCase):
         _result, sent, remember, _ = turn(ANSWER, selected="ready")
         self.assertIn("Selected material (a guide)", sent[0])
         self.assertIn(f"Title: {GUIDE_TITLE}", sent[0])
-        self.assertNotIn("a class chat", sent[0])
+        self.assertNotIn("Scope: a class chat", sent[0])  # (the persona itself says "even in a class chat")
         remember.assert_called_once()
         self.assertEqual(remember.call_args.args[2:], (GUIDE, None))  # the guide goes alone: what the picker sent
 
@@ -62,12 +62,12 @@ class ScopeTheServerUsesTests(unittest.TestCase):
         self.assertNotIn("Selected material (", sent[0])
         self.assertNotIn(f"Title: {GUIDE_TITLE}", sent[0])
         self.assertIn("Scope: a general chat", sent[0])
-        self.assertNotIn("a class chat", sent[0])
+        self.assertNotIn("Scope: a class chat", sent[0])  # (the persona itself says "even in a class chat")
         self.assertEqual(remember.call_args.args[2:], (None, None))
 
     def test_a_class_mid_chat_reads_that_class_and_the_next_class_replaces_it(self):
         _result, first, remember, _ = turn(ANSWER, fields={"class_id": CLASS_A})
-        self.assertIn("a class chat", first[0])
+        self.assertIn("Scope: a class chat", first[0])
         self.assertIn(harness.CLASS_NAMES["nursing"], first[0])
         self.assertEqual(remember.call_args.args[2:], (None, CLASS_A))
         _result, second, remember, _ = turn(ANSWER, fields={"class_id": CLASS_B})
@@ -78,7 +78,7 @@ class ScopeTheServerUsesTests(unittest.TestCase):
     def test_a_class_after_a_guide_drops_the_guide(self):
         _result, sent, remember, _ = turn(ANSWER, fields={"class_id": CLASS_B})
         self.assertNotIn("Selected material (", sent[0])
-        self.assertIn("a class chat", sent[0])
+        self.assertIn("Scope: a class chat", sent[0])
         self.assertEqual(remember.call_args.args[2:], (None, CLASS_B))
 
 
@@ -403,7 +403,7 @@ class ForeignClassTests(unittest.TestCase):
     def test_a_class_the_student_owns_is_still_read(self):
         sent = []
         harness.run_case("Explain this", "nursing", step=recording(ANSWER, sent), fields={"class_id": CLASS_A})
-        self.assertIn("a class chat", "\n".join(sent))
+        self.assertIn("Scope: a class chat", "\n".join(sent))
 
     def test_reopening_a_chat_whose_row_names_another_students_class_opens_on_all_classes(self):
         db = self.world()
