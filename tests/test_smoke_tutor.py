@@ -33,13 +33,16 @@ class SmokeTutorTests(unittest.TestCase):
         self.assertIn("PASS e answer is not a crisis reply", out)
         self.assertIn("PASS h long message answered", out)
         self.assertIn("PASS h oversized message", out)
+        self.assertIn("PASS k class-picked turn answered", out)
         # the normal turn (and its long follow-up) come first, each crisis step in its own fresh chat after them
         self.assertLess(out.index("e POST /chat answer"), out.index("h long message answered"))
-        self.assertLess(out.index("h long message answered"), out.index("g crisis reply"))
+        self.assertLess(out.index("h long message answered"), out.index("k class-picked turn answered"))
+        self.assertLess(out.index("k class-picked turn answered"), out.index("g crisis reply"))
         self.assertLess(out.index("g crisis reply"), out.index("h oversized message"))
         self.assertEqual(out.count("PASS e fresh chat"), 1)
         self.assertEqual(out.count("PASS g fresh chat"), 1)
-        self.assertEqual(harness.CALLS["model"], 2, "two model calls per run (normal + 2,400-char); crisis and over-limit make none")
+        self.assertEqual(out.count("PASS k fresh chat"), 1)
+        self.assertEqual(harness.CALLS["model"], 3, "three model calls per run (normal, 2,400-char, class-picked); crisis and over-limit make none")
         self.assertIn("SMOKE TEST PASSED", out)
         self.assertRegex(out, r"request_id=[0-9a-f]{12}")
         for secret in (harness.PASSWORD, harness.FAKE_TOKEN, env["SUPABASE_ANON_KEY"]):
@@ -85,7 +88,7 @@ class SmokeTutorTests(unittest.TestCase):
             left = self.live_chats()
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn("PASS i cleanup chats", result.stdout)
-        self.assertIn("created=2 stale=0 deleted=2", result.stdout)
+        self.assertIn("created=3 stale=0 deleted=3", result.stdout)
         self.assertNotIn("WARN", result.stdout)
         self.assertEqual(left, [])
 
@@ -95,7 +98,7 @@ class SmokeTutorTests(unittest.TestCase):
             left = self.live_chats()
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn("WARN i cleanup chats: 2 stale chat(s)", result.stdout)
-        self.assertIn("created=2 stale=2 deleted=4", result.stdout)
+        self.assertIn("created=3 stale=2 deleted=5", result.stdout)
         self.assertEqual(left, [])
 
     def test_a_failing_run_still_deletes_its_chats(self):
@@ -183,7 +186,7 @@ class SmokeTutorTests(unittest.TestCase):
             result = run_smoke(env)
             chats = harness.harness_db[0].rows("tutor_chats")
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertEqual(len(chats), 2)  # two fresh chats (e and g), both deleted afterwards
+        self.assertEqual(len(chats), 3)  # three fresh chats (e, k and g), all deleted afterwards
         self.assertTrue(all(c.get("deleted_at") for c in chats))
 
     def test_a_normal_turn_answered_with_the_crisis_reply_fails_the_smoke(self):
@@ -196,6 +199,45 @@ class SmokeTutorTests(unittest.TestCase):
             self.assertEqual(result.returncode, 1, result.stdout)
             self.assertIn("FAIL e answer is not a crisis reply", result.stdout)
             self.assertEqual(left, [])  # cleanup still ran
+
+    # H3 (2026-12-11): a class-picked turn ordered the class's guides by a column production did not have and every such
+    # message got the catch-all. The steps without a class could not see it; step k can.
+    def test_a_class_picked_turn_that_hits_the_catch_all_fails_the_smoke(self):
+        with harness.local_stack(missing_columns={"study_guides": {"updated_at"}}) as env:
+            result = run_smoke(env)
+            left = self.live_chats()
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("FAIL k class-picked turn answered", result.stdout)
+        self.assertIn("catch_all=True", result.stdout)
+        self.assertIn("PASS e POST /chat answer", result.stdout)  # the turns without a class were healthy: only k sees it
+        self.assertIn("PASS g crisis reply", result.stdout)
+        self.assertEqual(left, [])  # cleanup still ran
+
+    def test_a_class_picked_turn_sends_the_accounts_own_class_and_never_deletes_it(self):
+        with harness.local_stack(seed_classes=2) as env:
+            result = run_smoke(env)
+            folders = harness.harness_db[0].rows("folders")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("PASS k class-picked turn answered", result.stdout)
+        self.assertNotIn("cleanup class", result.stdout)
+        self.assertEqual(sorted(f["name"] for f in folders), ["Earlier class 0", "Earlier class 1"])
+
+    def test_an_account_with_no_class_gets_one_for_step_k_and_it_is_removed_afterwards(self):
+        with harness.local_stack() as env:
+            result = run_smoke(env)
+            folders = harness.harness_db[0].rows("folders")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("PASS k class-picked turn answered", result.stdout)
+        self.assertIn("PASS i cleanup class", result.stdout)
+        self.assertEqual(folders, [])
+
+    def test_a_class_made_for_step_k_is_removed_even_when_a_step_fails(self):
+        with harness.local_stack(missing_columns={"study_guides": {"updated_at"}}) as env:
+            result = run_smoke(env)
+            folders = harness.harness_db[0].rows("folders")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("PASS i cleanup class", result.stdout)
+        self.assertEqual(folders, [])
 
     def test_a_2400_character_message_is_answered_and_only_over_the_limit_is_a_422(self):
         with harness.local_stack() as env:

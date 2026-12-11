@@ -34,8 +34,13 @@ harness_db = [None]  # the in-memory database of the stack that is up
 CALLS = {"model": 0}  # model calls the mocked Tutor made
 
 
-def _stalling_db():
-    """A FakeDB whose writes sleep DELAY["db_write"] seconds (a stalled database)."""
+class MissingColumn(Exception):
+    """What postgrest-py raises when Postgres answers 42703 (the column is not in the table)."""
+
+
+def _stalling_db(missing_columns=None):
+    """A FakeDB whose writes sleep DELAY["db_write"] seconds (a stalled database). missing_columns={"study_guides":
+    {"updated_at"}} makes a select or order on that column fail at execute() like production's 42703 (H3)."""
     from fake_supabase import FakeDB
 
     class StallDB(FakeDB):
@@ -52,8 +57,13 @@ def _stalling_db():
                                        else {"created_at": stamp, **payload}, **kwargs)
                 query.insert = insert
             real = query.execute
+            absent = (missing_columns or {}).get(name, set())
 
             def execute():
+                used = {query._order[0]} if query._order else set()
+                used |= set(query.columns or ())
+                if used & absent:
+                    raise MissingColumn(f"{{'code': '42703', 'message': 'column {name}.{sorted(used & absent)[0]} does not exist'}}")
                 if DELAY["db_write"] and query.op in ("insert", "update", "upsert", "delete"):
                     time.sleep(DELAY["db_write"])
                 return real()
@@ -110,7 +120,8 @@ def raise_question_limit(limit: int = 20_000):
 def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0, crisis_delay: float = 0.0,
                 crisis_screen_off: bool = False, crisis_slow_once: bool = False, seed_chats: int = 0,
                 db_write_stall: float = 0.0, limit_reached: bool = False, normal_reply: str = "ready.",
-                server_smoke_user: bool = True, screen_errors: int = 0, screen_raises: bool = False):
+                server_smoke_user: bool = True, screen_errors: int = 0, screen_raises: bool = False,
+                seed_classes: int = 0, missing_columns: dict | None = None):
     """Yields the env for smoke_tutor.py. chat_delay makes the mocked model hang that long (a hung /chat).
     L1b: server_smoke_user=False is a server that does not know the smoke account (or predates the route): step j gets a
     404. screen_errors seeds that many crisis-screen failures a minute ago; screen_raises makes the real screen raise."""
@@ -127,7 +138,7 @@ def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0, crisis_delay
     fake_supabase.DEFAULTS["tutor_sessions"] = {"status": "idle", "conversation_version": 0, "messages": [], "live_chat_id": None}
     had_chat_defaults = fake_supabase.DEFAULTS.get("tutor_chats")  # the saved-chats migration's columns
     fake_supabase.DEFAULTS["tutor_chats"] = {"deleted_at": None, "class_id": None, "renamed": False}
-    db = _stalling_db()
+    db = _stalling_db(missing_columns)
     harness_db[0] = db
 
     def user_of(authorization: str = "") -> str:
@@ -144,6 +155,8 @@ def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0, crisis_delay
     for n in range(screen_errors):  # crisis-screen failures in the last 25 minutes (the rows services.tutor_crisis writes)
         db.table("usage_events").insert({"user_id": None, "feature": "tutor_crisis_screen_error", "model": "none",
                                          "created_at": (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()}).execute()
+    for n in range(seed_classes):  # classes the account already had: step k picks the first and must not delete it
+        db.table("folders").insert({"user_id": "smoke-user", "name": f"Earlier class {n}"}).execute()
     DELAY["db_write"] = db_write_stall  # after seeding
     CALLS["model"] = 0
     from services import tutor_crisis
