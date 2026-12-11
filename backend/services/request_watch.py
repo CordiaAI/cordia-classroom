@@ -12,8 +12,9 @@ short window, see docs/ops/LOGS.md):
     seconds (90) with its id, path, age and its current stack (frames only, never local variables):
       Request still running request_id=... method=POST path=/chat age=93.1s
       ...stack lines...
-  * every STATS_INTERVAL seconds (60): Requests in flight=N threadpool=borrowed/total
-    (anyio's default thread limiter, the pool the sync routes run in).
+  * every STATS_INTERVAL seconds (60): Requests in flight=N threadpool=borrowed/total crisis_screen_errors=M
+    (anyio's default thread limiter, the pool the sync routes run in; M is how many times the Tutor's crisis screen
+    failed on this machine since the last line, L1b: normally 0).
 
 A request is a pure-ASGI wrapper so it sees every request, including ones the framework never answers. Sync routes
 run in anyio worker threads, so anyio.to_thread.run_sync is wrapped to note which thread is working for the
@@ -251,10 +252,30 @@ def pool_usage() -> str:
         return "?/?"
 
 
+_counts: Dict[str, int] = {}
+
+
+def count_event(name: str) -> None:
+    """Counts one event of a kind (L1b: "crisis_screen_error") in this machine's tracing. The next stats line reports
+    how many happened since the last one, so a spike shows in the log; the database row (services/tutor_crisis) is
+    what is counted across machines."""
+    with _lock:
+        _counts[name] = _counts.get(name, 0) + 1
+
+
+def take_counts() -> Dict[str, int]:
+    """The counts since the last call, reset to zero."""
+    with _lock:
+        taken = dict(_counts)
+        _counts.clear()
+    return taken
+
+
 def log_stats() -> None:
     with _lock:
         count = len(_in_flight)
-    logger.info("Requests in flight=%d threadpool=%s", count, pool_usage())
+    logger.info("Requests in flight=%d threadpool=%s crisis_screen_errors=%d", count, pool_usage(),
+                take_counts().get("crisis_screen_error", 0))
 
 
 _stop = threading.Event()

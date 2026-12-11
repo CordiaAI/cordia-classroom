@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
+from datetime import datetime, timedelta, timezone
 
 from services.chat_titles import is_crisis
 from services.tutor_limits import MAX_MESSAGE_CHARS
@@ -29,6 +31,12 @@ EVENT = "tutor_crisis_reply"
 # CORDIA_SMOKE_USER_ID env var (never in code); unset means no exclusion.
 SMOKE_EVENT = "tutor_crisis_reply_smoke"
 NO_MODEL = "none"
+# L1b: one counts-only usage_events row each time the screen itself fails (screens() then fails open). The smoke test
+# reads how many there were in the last SCREEN_ERROR_WINDOW_MINUTES (GET /tutor/crisis-screen-errors, smoke account only).
+SCREEN_ERROR_EVENT = "tutor_crisis_screen_error"
+# 25, not the smoke's 10-minute cron interval: GitHub runs scheduled workflows late and sometimes skips one, and an error
+# that fell between two runs would never be seen. A window wider than the interval may alert twice for one error; never zero.
+SCREEN_ERROR_WINDOW_MINUTES = 25
 
 # A question over the schema's limit (services/tutor_limits.MAX_MESSAGE_CHARS, 20,000) is rejected (422) before any
 # handler runs, so the validation-error handler screens it here. L1 (Jude, 2026-12-10): the screen reads a message WHOLE
@@ -44,13 +52,46 @@ SCREEN_TAIL = MAX_MESSAGE_CHARS
 
 
 def screens(text) -> bool:
-    """is_crisis that never raises: if the screen itself fails, log the error's type only (never its message, which
-    could carry the student's text) and answer False, so the message is routed as it was before the hotfix."""
+    """is_crisis that never raises: if the screen itself fails, answer False (fail open: the message is routed as it was
+    before the hotfix) but make the failure loud (record_screen_error: an ERROR line with the request id, a count in the
+    tracing and a counts-only row the smoke test reads), because a screen that fails is a student with no safety net."""
     try:
         return bool(is_crisis(text))
     except Exception as error:
-        logger.warning("Tutor crisis screen failed (%s); routing normally", type(error).__name__)
+        record_screen_error(error)
         return False
+
+
+def record_screen_error(error) -> None:
+    """L1b (Jude 2026-12-10): the screen failed and the message goes on unscreened. Never raises, never slows the turn.
+      * logs at ERROR with the request id and the error's TYPE only (its message could carry the student's text);
+      * counts it in the tracing (services/request_watch: the stats line's crisis_screen_errors=N, per machine);
+      * writes one counts-only usage_events row (SCREEN_ERROR_EVENT: no user, no text, no tokens) in a background
+        thread, which is what screen_errors_last() counts across every Fly machine."""
+    try:
+        from services import request_watch
+        record = request_watch.current_record()
+        request_id = getattr(record, "request_id", None) or "-"
+        logger.error("Tutor crisis screen failed request_id=%s kind=%s; routing normally (fail open)", request_id,
+                     type(error).__name__)
+        request_watch.count_event("crisis_screen_error")
+        from services.llm_calls import _insert_usage
+        threading.Thread(target=_insert_usage, name="crisis-screen-error", daemon=True, args=({
+            "user_id": None, "feature": SCREEN_ERROR_EVENT, "model": NO_MODEL,
+            "prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0},)).start()
+    except Exception:
+        logger.error("Tutor crisis screen failure could not be recorded")
+
+
+def screen_errors_last(minutes: int = SCREEN_ERROR_WINDOW_MINUTES) -> int:
+    """How many times the crisis screen failed in the last `minutes`, on any machine: the SCREEN_ERROR_EVENT rows in
+    usage_events (the shared database). Raises when the database can't be read: a count that can't be read must not
+    read as zero."""
+    from database import get_supabase
+    since = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
+    result = (get_supabase().table("usage_events").select("id", count="exact").eq("feature", SCREEN_ERROR_EVENT)
+              .gte("created_at", since).limit(1).execute())
+    return int(result.count or 0)
 
 
 def screens_long(text) -> bool:
@@ -59,6 +100,14 @@ def screens_long(text) -> bool:
     if not isinstance(text, str):
         return False
     return screens(text[:SCREEN_WINDOW]) or (len(text) > SCREEN_WINDOW and screens(text[-SCREEN_TAIL:]))
+
+
+def screens_pasted(pasted) -> bool:
+    """L1b (Jude 2026-12-10): True when any "Pasted text" chip the student pasted (ChatRequest.pasted_text) is a crisis.
+    Each chip is read WHOLE, by screens() exactly as a typed message is (the same screen, the same linear cost: about
+    0.2 to 1 ms per 1,000 characters, so a chip at the 500,000-character material limit takes at most about half a
+    second, in the worker thread). Uploaded files and readings never come here: course readings quote crisis lines."""
+    return any(screens(text) for text in pasted or () if isinstance(text, str))
 
 
 def only_question_too_long(exc) -> bool:
@@ -80,5 +129,5 @@ def log_crisis_reply(user_id: str) -> None:
                    "prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0})
 
 
-__all__ = ["CRISIS_LINE", "CRISIS_TEXT", "EVENT", "SMOKE_EVENT", "SCREEN_TAIL", "SCREEN_WINDOW", "is_crisis", "log_crisis_reply", "only_question_too_long", "screens",
-           "screens_long"]
+__all__ = ["CRISIS_LINE", "CRISIS_TEXT", "EVENT", "SMOKE_EVENT", "SCREEN_ERROR_EVENT", "SCREEN_ERROR_WINDOW_MINUTES", "SCREEN_TAIL", "SCREEN_WINDOW", "is_crisis", "log_crisis_reply", "only_question_too_long", "screens",
+           "record_screen_error", "screen_errors_last", "screens_long", "screens_pasted"]

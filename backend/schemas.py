@@ -3,11 +3,11 @@ Pydantic models for API request/response validation.
 All inputs are constrained at the schema level (defense in depth).
 """
 
-from pydantic import BaseModel, Field, field_validator
-from typing import List, Literal, Optional
+from pydantic import BaseModel, Field, StringConstraints, field_validator
+from typing import Annotated, List, Literal, Optional
 from urllib.parse import urlparse
 
-from services.tutor_limits import MAX_MESSAGE_CHARS
+from services.tutor_limits import MAX_MESSAGE_CHARS, MAX_PASTED_CHARS, MAX_PASTED_CHIPS
 
 
 class ImageData(BaseModel):
@@ -99,6 +99,12 @@ class ChatRequest(BaseModel):
     note_id: Optional[str] = Field(default=None, max_length=36)
     context_title: Optional[str] = Field(default=None, max_length=200)
     context_url: Optional[str] = Field(default=None, max_length=2_048)
+    # L1b (Jude 2026-12-10): the whole text of each "Pasted text" chip the student pasted into the web app's message box
+    # (useTutorChat pasteLongText), sent beside `content` so the crisis screen reads what they pasted exactly as it reads
+    # what they typed. Only the web app's paste sets it; an uploaded file or reading (slides, PDFs, a file that happens to
+    # be named "Pasted text.txt") is never in it and is never screened. Nothing but the screen reads it, and it is never saved.
+    pasted_text: List[Annotated[str, StringConstraints(max_length=MAX_PASTED_CHARS)]] = Field(
+        default_factory=list, max_length=MAX_PASTED_CHIPS)
     session_id: Optional[str] = Field(default=None, max_length=36)
     conversation_version: Optional[int] = Field(default=None, ge=0)
     skill: Optional[str] = Field(default=None, max_length=30)
@@ -124,6 +130,14 @@ class ChatRequest(BaseModel):
     # The material identity the button's offer issued (routers/chat._picked "hash"): the press builds only when what is
     # selected now has the same one. Sent only with `tool`.
     material_hash: Optional[str] = Field(default=None, max_length=64)
+
+    @field_validator("pasted_text")
+    @classmethod
+    def validate_pasted_total(cls, chips):
+        # The chips together stay within the material limit (what the crisis screen reads whole: at most about 0.5 s).
+        if sum(len(chip) for chip in chips) > MAX_PASTED_CHARS:
+            raise ValueError(f"pasted text may total at most {MAX_PASTED_CHARS:,} characters")
+        return chips
 
     @field_validator("mode")
     @classmethod

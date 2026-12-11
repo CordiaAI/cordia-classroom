@@ -1293,6 +1293,10 @@ def _chat(body: ChatRequest, user_id: str, authorization: str) -> ChatResponse:
     # side panel, a press). services.tutor_crisis.is_crisis is Classroom's title crisis screen, imported unchanged.
     if tutor_crisis.screens(body.question):
         return _crisis_turn(body, user_id)
+    # L1b (Jude 2026-12-10): then what the student PASTED (the web app's "Pasted text" chips), whole, by the same screen
+    # and with the same reply. Uploaded files and readings are never screened (they quote crisis lines).
+    if tutor_crisis.screens_pasted(body.pasted_text):
+        return _crisis_turn(body, user_id)
     if body.guide_id and body.note_id:
         raise HTTPException(status_code=400, detail="Choose one study source")
     question = body.question

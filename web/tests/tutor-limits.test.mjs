@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  MAX_MESSAGE_CHARS, PASTE_TITLE, chatFailureMessage, messageProblem, pasteBecomesFile, pastedTitle, takeLongPaste, tooLongMessage,
+  MAX_MESSAGE_CHARS, PASTE_TITLE, chatFailureMessage, messageProblem, pasteBecomesFile, pastedTextField, pastedTitle, sendAnswered, sentPasteIds, takeLongPaste, tooLongMessage, withoutSentPastes,
 } from '../lib/tutorLimits.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -165,6 +165,96 @@ test('both message boxes hand a paste to the hook, and the composer says when a 
   assert.match(composer, /messageProblem\(input\)/);
   assert.match(read('components/AIChatWidget.js'), /onPaste=\{pasteLongText\}/);
   assert.match(read('components/AIChatWidget.js'), /messageProblem\(input\)/);
+});
+
+// L1b (Jude 2026-12-10): the server screens what the student PASTED for a crisis like a typed message; uploaded files and
+// readings are never screened. The marker is `pasted: true` on the chip, set only by pasteLongText, and /chat gets each
+// pasted chip's whole text in `pasted_text` (tests/test_tutor_paste_screen.py is the server half).
+test('pastedTextField sends the whole text of pasted chips only, never an uploaded file', () => {
+  const big = 'x'.repeat(30_000);
+  assert.deepEqual(pastedTextField([]), {});
+  assert.deepEqual(pastedTextField(undefined), {});
+  assert.deepEqual(pastedTextField([{ title: 'Hamlet.pdf', content: 'To be, or not to be' }]), {});
+  // a file a student uploads by hand and names "Pasted text.txt" is not a paste (no `pasted` on it)
+  assert.deepEqual(pastedTextField([{ title: 'Pasted text', content: 'a reading' }]), {});
+  assert.deepEqual(pastedTextField([{ title: 'Pasted text', content: big, pasted: true }]), { pasted_text: [big] });
+  assert.deepEqual(
+    pastedTextField([{ title: 'Pasted text', content: 'one', pasted: true }, { title: 'Hamlet.pdf', content: 'reading' },
+      { title: 'Pasted text 2', content: 'two', pasted: true }]),
+    { pasted_text: ['one', 'two'] });
+  assert.equal(pastedTextField([{ title: 'Pasted text', content: big, pasted: true }]).pasted_text[0].length, 30_000); // whole, never cut
+});
+
+test('only a paste marks its chip, and the Tutor hook sends the marked chips with the attachments', () => {
+  const hook = read('lib/useTutorChat.js');
+  // pasteLongText is the only caller that says pasted: true; the picker, the drop zone and the clip never do
+  assert.equal((hook.match(/pasted: true/g) || []).length, 3);
+  assert.match(hook, /attach: \(file, title\) => attachFiles\(\[file\], \{ title, pasted: true \}\)/);
+  assert.match(hook, /\.\.\.\(pasted \? \{ pasted: true \} : \{\}\)/);
+  assert.match(hook, /\.\.\.\(material\?\.kind === 'attachment' \? pastedTextField\(attachments\) : \{\}\),/);
+  assert.match(hook, /apiFetch\('\/chat', \{[\s\S]*?pastedTextField\(attachments\)[\s\S]*?session_id: current\.id/);
+  // the other callers of attachFiles (file input, drop) pass no `pasted`
+  for (const file of ['components/AIChatWidget.js', 'components/Composer.js', 'pages/home.js', 'components/ClassProject.js']) {
+    assert.doesNotMatch(read(file), /pasted: true/, file);
+  }
+});
+
+// L1b (Jude 2026-12-10, the crisis re-check): after a send the pasted chips clear like the typed text, so a crisis paste
+// never makes every later message get the 988 reply. A failed send keeps them. Uploaded files stay attached as they always did.
+test('a crisis paste is answered with 988, the chip clears, and the next typed message goes without any pasted text', () => {
+  const crisis = { id: 'Pasted text.txt:30000:1', title: 'Pasted text', content: 'x'.repeat(30_000), pasted: true, file: {} };
+  let attachments = [crisis];
+  // send 1: the chip travels in pasted_text; the server answers 200 with the 988 reply
+  const first = pastedTextField(attachments);
+  assert.equal(first.pasted_text.length, 1);
+  const sent = sentPasteIds(attachments);
+  assert.deepEqual(sent, [crisis.id]);
+  const crisisReply = { httpStatus: 200, answer: "I'm really glad you told me ... call or text 988 ...", session: { id: 's1' } };
+  assert.equal(sendAnswered(crisisReply), true);
+  attachments = withoutSentPastes(attachments, sent);
+  assert.deepEqual(attachments, []);
+  // send 2: a typed message, nothing attached: no pasted_text at all
+  assert.deepEqual(pastedTextField(attachments), {});
+  assert.deepEqual(sentPasteIds(attachments), []);
+});
+
+test('a paste that was not a crisis clears too, and the unsaved crisis reply (no session) counts as answered', () => {
+  const chip = { id: 'a', title: 'Pasted text', content: 'notes', pasted: true };
+  assert.equal(sendAnswered({ httpStatus: 200, answer: 'Here is a summary.', session: { id: 's' } }), true);
+  assert.equal(sendAnswered({ httpStatus: 200, answer: '988 reply, not saved' }), true);   // the extension-style reply with no session
+  assert.deepEqual(withoutSentPastes([chip], sentPasteIds([chip])), []);
+});
+
+test('a failed send keeps the chip, as it keeps the typed text, so the student can send again', () => {
+  for (const data of [null, undefined, {}, { failed: 'timeout', detail: 'x' }, { failed: 'network' }, { httpStatus: 500, detail: 'boom' },
+    { httpStatus: 422, detail: 'too long' }, { httpStatus: 402, detail: 'limit', limit_reached: true }, { httpStatus: 409, detail: 'busy' },
+    { httpStatus: 504, detail: 'took too long' }, { httpStatus: 200 }, { httpStatus: 200, answer: null }]) {
+    assert.equal(sendAnswered(data), false, JSON.stringify(data));
+  }
+});
+
+test('only the pasted chips a send carried go; uploaded files, other chips and later pastes stay', () => {
+  const paste = { id: 'p1', title: 'Pasted text', content: 'one', pasted: true };
+  const reading = { id: 'r1', title: 'Hamlet.pdf', content: 'To be, or not to be' };
+  const handNamed = { id: 'h1', title: 'Pasted text', content: 'an upload named like a paste' };   // no `pasted`
+  const later = { id: 'p2', title: 'Pasted text 2', content: 'pasted while the send was out', pasted: true };
+  const sent = sentPasteIds([paste, reading, handNamed]);
+  assert.deepEqual(sent, ['p1']);
+  assert.deepEqual(withoutSentPastes([paste, reading, handNamed, later], sent), [reading, handNamed, later]);
+  assert.deepEqual(withoutSentPastes(undefined, undefined), []);
+});
+
+test('the Tutor hook clears the sent chips only after an answered send, and never touches the typed-text handling', () => {
+  const hook = read('lib/useTutorChat.js');
+  assert.match(hook, /const sentPastes = material\?\.kind === 'attachment' \? sentPasteIds\(attachments\) : \[\];\n\s+const data = await apiFetch\('\/chat'/);
+  assert.match(hook, /if \(sentPastes\.length && sendAnswered\(data\)\) setAttachments\(current => withoutSentPastes\(current, sentPastes\)\);/);
+  // after the request, before the failure branch restores the question: the one place, and only one
+  assert.equal((hook.match(/withoutSentPastes\(/g) || []).length, 1);
+  assert.ok(hook.indexOf('withoutSentPastes(current') > hook.indexOf("apiFetch('/chat'"));
+  assert.ok(hook.indexOf('withoutSentPastes(current') < hook.indexOf('chatFailureMessage({ status'));
+  // typed text today: cleared when sent, put back on a failure
+  assert.match(hook, /if \(!voice\) setInput\(''\);/);
+  assert.match(hook, /setSession\(current\);\n\s+if \(!voice\) setInput\(question\);/);
 });
 
 test('the status lines never send the model more than they did, and the web has no other cap on a message', () => {

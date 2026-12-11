@@ -1,6 +1,7 @@
 """Shared Tutor session endpoints used by Classroom and the Chrome side panel."""
 
 import logging
+import os
 import re
 from datetime import date, datetime, timezone
 from typing import Optional
@@ -211,6 +212,36 @@ def tutor_status_lines(body: TutorStatusRequest, request: Request, authorization
     if tutor_crisis.screens(body.question):
         return {"lines": []}
     return {"lines": tutor_status.status_lines(body.question, body.title or "", body.class_name or "")}
+
+
+# ---- The crisis screen's failure count, for the scheduled smoke test only (L1b) ----
+
+def smoke_user_id() -> str:
+    """The test account's id (the server's CORDIA_SMOKE_USER_ID, never in code); '' when unset."""
+    return os.environ.get("CORDIA_SMOKE_USER_ID", "").strip()
+
+
+@router.get("/crisis-screen-errors")
+@limiter.limit("30/minute")
+def crisis_screen_errors(request: Request, authorization: str = Header(default="")):
+    """{"crisis_screen_errors_last_25m": N}: how many times the Tutor's crisis screen itself failed (and let the message
+    through unscreened) in the last 25 minutes on ANY machine (usage_events rows, services.tutor_crisis). Only the smoke
+    account (CORDIA_SMOKE_USER_ID) may read it: anyone else, signed in or not, and every request while the variable is
+    unset gets the same 404 a route that does not exist would, so this adds no public surface. The answer is one number:
+    no text, no ids. 503 when the count can't be read, so the smoke fails rather than reading a broken count as zero."""
+    try:
+        user_id = get_user_id(authorization)
+    except HTTPException as error:
+        raise HTTPException(status_code=404, detail="Not found") if error.status_code in (401, 403) else error
+    smoke = smoke_user_id()
+    if not smoke or user_id != smoke:
+        raise HTTPException(status_code=404, detail="Not found")
+    try:
+        errors = tutor_crisis.screen_errors_last(tutor_crisis.SCREEN_ERROR_WINDOW_MINUTES)
+    except Exception as error:
+        logger.error("Crisis screen error count could not be read (%s)", type(error).__name__)
+        raise HTTPException(status_code=503, detail="The count could not be read")
+    return {"crisis_screen_errors_last_25m": errors}
 
 
 def status_for_oversized(request: Request, exc: RequestValidationError):

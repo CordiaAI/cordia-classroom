@@ -7,6 +7,7 @@ call is mocked to fail the test if it is made."""
 import ast
 import inspect
 import sys
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -332,7 +333,10 @@ class TheScreenFailingOrTheMessageTooLong(unittest.TestCase):
         self.model.assert_called_once()
         self.assertIn("RuntimeError", "".join(logs.output))
         self.assertNotIn("secret student text", "".join(logs.output))
-        self.assertEqual(self.events(), [])
+        for thread in threading.enumerate():  # L1b: the failure is counted, in a background thread
+            if thread.name == "crisis-screen-error":
+                thread.join(5)
+        self.assertEqual([row["feature"] for row in self.events()], ["tutor_crisis_screen_error"])  # and no crisis reply row
 
     def test_a_raising_screen_never_crashes_tutor_status(self, _auth):
         with patch("routers.tutor.get_user_id", return_value=ME), \
