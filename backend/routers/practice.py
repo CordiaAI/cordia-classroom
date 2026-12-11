@@ -1,5 +1,6 @@
 """Practice sets: ten verified problems from a guide or uploaded text, saved per guide."""
 import json
+import hashlib
 import logging
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -13,6 +14,7 @@ from services.entitlements import record, require
 from services import tutor_deadline
 from services.guidance import learning_guidance
 from services.llm import generate_verified_practice_set, grade_practice_answer, recognize_handwriting
+from services import tutor_crisis
 from services.text_processing import html_to_text, without_import_lines
 from services.tutor_sessions import append_tutor_message
 
@@ -119,6 +121,17 @@ def save_practice_progress(guide_id: str, body: PracticeProgressRequest, request
 def grade_practice(body: PracticeGradeRequest, request: Request, authorization: str = Header(default="")):
     """Mark one answer right or wrong; a wrong answer's explanation goes to the Tutor."""
     user_id = get_user_id(authorization)
+    # Hotfix C2: the student's typed answer and work get the same crisis screen as POST /chat, before the allowance
+    # check and any model call. A crisis is answered with the supportive reply, not a grade; the Tutor conversation
+    # gets that reply and nothing else.
+    if tutor_crisis.screens_typed(body.student_answer, body.work):
+        try:
+            # Flagged crisis (no scope label) and posted at most once per answer, however often it is sent again.
+            once = "crisis:" + hashlib.sha256(f"{body.student_answer}\n{body.work}".encode("utf-8")).hexdigest()[:16]
+            append_tutor_message(user_id, tutor_crisis.CRISIS_TEXT, {"crisis": True}, once=once)
+        except Exception:
+            logger.warning("Could not post the supportive reply to the Tutor", exc_info=True)
+        return tutor_crisis.crisis_response(user_id)
     require(user_id, "light")
     result = grade_practice_answer(body.prompt, body.reference, body.worked_solution, body.student_answer, body.work)
     if not result:

@@ -1,5 +1,6 @@
 import { formatPhone } from './phone.mjs';
 import { LOOK_KEY } from './themeBoot.mjs';
+import { clearTurns } from './tutorCrisis.mjs';
 import { cachedRead, clearApiCache, clearsCache, isCacheable } from './apiCache.mjs';
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 export const REQUEST_TIMEOUT_MS = 15000;
@@ -104,6 +105,8 @@ export function clearAuth() {
   // The look kept on this device for the account (lib/theme.js, one key per account) and the old light/dark key
   // that goes with it: the next account to sign in starts from the Cordia default, never this one's look.
   clearLook();
+  // Crisis replies kept in a chat hold the student's own words: gone with the sign-in (lib/tutorCrisis.mjs).
+  try { clearTurns(sessionStorage); } catch { /* storage blocked */ }
   notifyAuthChanged();
 }
 
