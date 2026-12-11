@@ -3,6 +3,121 @@
 The director keeps this file current. A new session resumes from here.
 
 Integration branch: `redesign/chat-first`
+
+## Master list (2026-12-11 night; the one list — replaces the task table below for current state)
+
+Built from: docs/redesign/*.md, every card in .director/cards/, `gh pr list` (120 PRs) and `git log origin/main` (fetched). LIVE = merged to main (auto-deploy on). Owner: Marlow (director) where a builder is on it; Jude where the next step is his. "NOT FOUND" = not in specs or cards.
+
+Verified merged on main today (all 10 of the director's list): TU2 #301, S1 #313, TU4a #308, C2 #312, H1 #330, H1b #332, P2 #328, MD1 #329, L1b #327, O2 #331.
+
+### Live
+
+| ID | Name | Spec/card | PR | Owner | Next step | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| TU0 | Owner switches (migrations, LEARNING_EVENTS_ENABLED) | TUTOR.md TU0 | none | Jude | none, done 12-01 | STATUS.md |
+| TU2 | One agent replaces the regex routers | TUTOR.md TU2; TU2*.txt | #301 merged 12-11 | Marlow | none: run 16 passed 634/645; TB1 rebuilds its decision layer | FB2-5 (answer-first, safe markdown) shipped inside it. Superseded follow-up TU2b is replaced by TB1. |
+| TU4a | Cordia's cursor, engine on the web | AGENT-CURSOR.md; TU4a.txt | #308 merged 12-11 | Marlow | fix8 (below) | Ships to students with extension 2.2.0 only after CORE1/AC4/AC5. |
+| S1 | Chat scope follows the composer's picker | S1-chat-scope.txt | #313 merged | Marlow | none | S1 chat-scope check 13/13 at 1440 and 390 on the final combined commit (12-11). |
+| C2 | Crisis follow-up (extension, full chats, 988 reply, screens) | C2-*.txt | #312 merged | Jude | extension change waits for 2.2.0 | Manifest says 2.1.7, not published alone. |
+| H1 (hotfix) | A chat sent with All classes stays unfiled | H1-all-classes-unfiled.txt | #330 merged | Marlow | none | ID collision: H1 is also #288 (home headline, merged 12-03). |
+| H1b | All classes sends no guide | H1b card | #332 merged | Marlow | none | |
+| P2 | Open chat polls a small version | P2-session-polling.txt | #328 merged | Marlow | none | |
+| MD1 | Quote inside a list item renders as a quote | MD1-list-blockquote.txt | #329 merged | Marlow | none | |
+| L1b | Pasted-text chips screened for crisis | L1b-paste-screen.txt | #327 merged | Marlow | none | |
+| O2 | One end-of-request log line | O2-request-end-log.txt | #331 merged | Marlow | none | |
+| F11 | Voice mode (Tutor) | FEEDBACK-BATCH-1.md; AGENT-CURSOR.md "Voice mode" | #290 merged 11-30 | none | none; cursor must show in voice mode (AGENT-CURSOR.md) | Not a card in the 12-11 list; found only in batch 1 and the PR list. |
+| FB2-5 | Tutor reads the answer to its own question | FB2-5-on-TU2.txt | inside #301 | Marlow | none | Not its own PR. |
+
+### In progress
+
+| ID | Name | Spec/card | PR | Owner | Next step | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| V8d | Chat titles retry + backfill | V8d-title-retry.txt, V8d-review.txt | #333 open draft | Jude | merge when main is clear | Approved. Needs fly deploy. Renamed chats keep their name. |
+| H3 | study_guides.updated_at migration + trigger | H3-guide-updated-at.txt | #334 open draft | Marlow | finish review, then Jude merges today | Jude already added the column by hand in production. |
+| H2 | No "pick a guide" deflections + library index + EX1 + queued sends | H2-no-deflection.txt, EX1-general-questions.txt | none yet | Marlow | builder finishes, open draft PR | Branch hotfix/H2-no-deflection. Adds services/library_index.py. |
+| TB1 | Tutor brain (renamed from TU3) | TB1-tutor-brain.txt (source text of TU3-tutor-brain.txt + TU3-jude.txt) | none yet | Marlow | builder continues; merge main when H2 lands | Branch tutor/TU3-tutor-brain, worktree ~/cordia-TU3 keep the old name. Supersedes TU2b. Overlaps TUTOR.md TU3 retrieval. |
+| H2-send | Messages sent mid-turn: crisis-screened at once, then queued (never dropped) | H2-no-deflection.txt | inside H2, own commits | Marlow | ships alone if the index slips (Jude) | Found: useTutorChat.js send() returned silently while busy. |
+| TU4a-fix8 | Cursor walks every step (no "going straight there") | TU4a-fix8-walk.txt | none yet | Marlow | builder continues | Branch tutor/TU4a-fix8-walk-every-step. |
+| F3 | Moves and deletes that really take, one toast | F3-*.txt | #295 open draft | Jude | STALLED draft: decide finish (merge main + checks) or close | Draft since 11-21. |
+| V5 | Liquid glass (selection, glass slider, tinted-glass buttons) | V5.txt, v5-spec.md | #303 open draft | Jude | STALLED draft (last review 12-02: 2 High, 5 Medium): finish with V5-fix1 after merging main, then NEW-1 builds on it | Includes FB2-7 (tinted glass buttons and slider). FB2-2 and FB2-34 wait on it. |
+| V9 | Highlight menu looks designed | V9.txt, V9-fix1.txt | #306 open draft | Jude | STALLED draft (last review 12-03: 1 High, 4 Medium): finish or close | |
+| V3 | Sky follows time of day (not asked for, open) | V3-sky-only.txt | #294 open draft | Jude | STALLED draft: finish or close | Jude decided "ship the sky only". |
+
+### Not started
+
+| ID | Name | Spec/card | PR | Owner | Next step | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| CORE1 | Shared cursor core + TU4b never-click list and typing | CORE1-shared-cursor-core.txt | none | Marlow | start when TU4a-fix8 lands (same engine files; two writers on one file are never run together) | Absorbs TU4b. Order: CORE1, AC4, AC5, TU8, 2.2.0. |
+| TU4b | Rest of TUTOR.md tool catalog (paths, typing, multi-step, never-click) | AGENT-CURSOR.md; no own card | none | Marlow | folded into CORE1 | STATUS.md still lists it separately. |
+| TU4c | Extension page cursor (read-only) | AGENT-CURSOR.md | none | none | none | REPLACED by AC4 (STATUS.md). Not built. |
+| TU4d | Show me tours on the cursor | AGENT-CURSOR.md; STATUS.md (after TU5) | none | Marlow | wait for TU5 | NOT FOUND: card. |
+| AC1 | Ask Cordia: summon and marks | ASK-CORDIA.md | none | Marlow | skipped for now (Jude) | AC2 and AC3 are written as "after AC1". |
+| AC2 | Replace the old Tutor (TutorBubble/TutorDrawer, /tutor redirect) | ASK-CORDIA.md | none | Marlow | wait for AC1 or a new decision | NOT FOUND: card. |
+| AC3 | Ask Cordia inside Peer review's editor | ASK-CORDIA.md | none | Marlow | goes with RV4 | NOT FOUND: card. |
+| AC4 | Extension: summon and explain on any website | ASK-CORDIA.md; EXT-2.2.0-release.txt | none | Marlow | after CORE1 | NOT FOUND: standalone card (described inside EXT card). |
+| AC5 | Extension: doing things on any website | ASK-CORDIA.md; EXT-2.2.0-release.txt | none | Marlow | after AC4; ships with TU8 | NOT FOUND: standalone card. Jude approves the Web Store text. |
+| TU8 | Extension parity | TUTOR.md TU8; EXT-2.2.0-release.txt | none | Marlow | after AC5 | NOT FOUND: standalone card. |
+| EXT-2.2.0 | Extension release (C2 + refusal fix + cursor) | EXT-2.2.0-release.txt | none | Jude | publish after all of the above are live | Release plan, not a build card. |
+| EX1 | Extension "choose a study guide" refusal | EX1-general-questions.txt | none | Marlow | folded into H2 | |
+| TU1 | Streaming | TUTOR.md TU1; TU1-first-item-out-of-prompts.txt (notes only) | none | Marlow | write the card | Not built (the only StreamingResponse on main is TTS audio). Includes the out-of-prompts item and the `title` stream event. |
+| TU3 | A class is a project (scope, retrieval, citations, syllabus) | TUTOR.md TU3; STATUS.md | none | Marlow | write the card after TB1 | NOT FOUND: card. Migrations class_chunks, class_syllabus NOT APPLIED. ID kept for TUTOR.md's meaning. |
+| TU5 | Make your own tools | TUTOR.md TU5 | none | Marlow | wait | NOT FOUND: card. Migration user_tools. |
+| TU6 | Memory, Teach me, safety, Think harder | TUTOR.md TU6 | none | Marlow | wait | NOT FOUND: card. |
+| TU7 | Cards and math (KaTeX, Mermaid) | TUTOR.md TU7 | none | Marlow | wait | NOT FOUND: card. |
+| RV1 | Peer review: editor and live checking | REVIEW.md; STATUS.md | none | Marlow | after GP1 | NOT FOUND: card. Migration NOT APPLIED. |
+| RV2 | Peer review: deeper checks | REVIEW.md | none | Marlow | after RV1 | NOT FOUND: card. |
+| RV3 | Peer review: Grade it, Help me write | REVIEW.md | none | Marlow | after RV2 | NOT FOUND: card. |
+| RV4 | Peer review: lectures and the Tutor | REVIEW.md | none | Marlow | after TU3 | NOT FOUND: card. Goes with AC3. |
+| RV5 | Peer review: exports, retire DraftLink | REVIEW.md | none | Marlow | after RV4 | NOT FOUND: card. |
+| GP1 | GPA calculator ("GPA") | GPA.md; GP1.txt | none | Marlow | queued; says after V7, before RV1 | Sonnet. Migration NOT APPLIED. fly deploy. |
+| FB2-1 | Back goes where the student came from | FB2-1.txt | none | Marlow | start | Sonnet. |
+| FB2-2 | Class icons (folders.cover.icon) | FB2-2.txt | none | Marlow | start after #303 | Same as the new "class icons in the sidebar" item. |
+| FB2-3/4 | Glass circles, real buttons, no ring on click | FB2-34.txt | none | Marlow | start after #303 | One card and PR for both. |
+| FB2-5 | (live, in #301) | | | | | see Live |
+| FB2-6 | Feedback screenshots render glass | FB2-6.txt | none | Marlow | start | |
+| FB2-7 | Tinted glass buttons and slider | FEEDBACK-BATCH-2.md | in #303 | Jude | resolves when #303 merges | NOT FOUND: card (none needed). |
+| FB2-8 | Print quiz AI short answer and matching | FB2-8.txt | none | Marlow | start | fly deploy. |
+| FB2-9 | Practice marks 54 wrong when answer is 54 | FB2-9.txt | none | Marlow | start | Backend, fly deploy. |
+| FB2-10 | Outline editor Tab indent and dictation | FB2-10.txt | none | Marlow | start (lowest) | |
+| V8c | Why did the backfill drop these titles? | V8c-title-report.txt | none | Marlow | start (low priority) | Backend. Related to V8d #333. |
+| S1b | "Based on..." chip rule | S1b-chip-rule.txt | none | Marlow | proposed: fold into TB1 (TB1 adds the "Using Music 101" chip in the same code) | Edits chat.py and tests; merge after TB1 touches chat.py risk. |
+| P1 | New design on phones (below 768 px) | P1-phone-redesign.txt | none | Jude | Jude says when to start | Jude: "don't start yet". Duplicates the older T9 phone layout. |
+| S2 | Staging environment (Fly + Supabase + Vercel preview) | S2-staging.txt | none | Jude | Jude creates cloud resources after the card's setup steps | Starts after current queue. |
+| NEXT | Next.js upgrade | NOT FOUND in specs/cards | none | Jude | likely DONE: the 16.4.2 advisory I flagged is fixed on main (next 16.5.0); Jude to confirm or name another | Main is on next 16.5.0 (security #267 to 16.4.6; later web bump #317). |
+| NEW-1 | Tinted glass on class pages | new, no card | none | Marlow | write card | Overlaps V5 Part D (tinted-glass buttons, #303). Do after #303. |
+| NEW-2 | Class icons in the sidebar | new, no card | none | Marlow | merge with FB2-2 | Already carded as FB2-2 (duplicate). |
+| NEW-3 | All classes visible in the sidebar (no "See all" cut-off) | new, no card | none | Marlow | write card | Sidebar.js line 389 has a "See all" link. Overlaps V7 (nested classes). |
+| V5 / V9 / F3 | see In progress | | | | | |
+| V2 | Motion that makes it feel native | VISUAL-POLISH.md | none | Marlow | wait | NOT FOUND: card. |
+| V6 | Your photo as the background | V6.txt | none | Marlow | wait (after V5) | Needs a private storage bucket Jude approves. |
+| V7 | Class in the sidebar: chat-first class page, nested recent chats | V7.txt | none | Marlow | wait (after V5) | Overlaps NEW-2, NEW-3, FB2-2. |
+| T9 | Phone layout | STATUS.md | none | Marlow | wait | Duplicate of P1. Has no card file (only T9-hang-review.txt). |
+| T11 | Final sweep (+ #265 rules) | STATUS.md | #265 open | Marlow | wait | #265 still open, not draft. |
+| R1 | Redesign release verification | R1-*.txt | none | Marlow | NOT FOUND: result of the production checks | Jude set CORDIA_NEW_SHELL=all 12-10. |
+
+### NOT FOUND
+- Card files for: TU1, TU3 (TUTOR.md), TU4b/TU4d, TU5, TU6, TU7, TU8, AC1, AC2, AC3, AC4, AC5, RV1-RV5, V2, T9, T11.
+- The Next.js upgrade as a task.
+- Current state of F3 #295, V5 #303, V9 #306, V3 #294 (STATUS.md stops at 12-09).
+- R1 verification result; S1c check result.
+
+### Contradictions and duplicates
+1. TU3 vs TB1: the branch/worktree stay tutor/TU3-tutor-brain / ~/cordia-TU3; old files TU3-tutor-brain.txt and TU3-jude.txt still exist next to TB1-tutor-brain.txt (a copy).
+2. STATUS.md table is stale (12-09): shows TU2 blocked, TU4a waiting, TU4a-fix8 and H2/H3/TB1 absent.
+3. H1 used twice (#288 home headline, #330 hotfix).
+4. TU4c: AGENT-CURSOR.md still specs it; ASK-CORDIA.md and STATUS.md say AC4 replaces it.
+5. TU4b is listed alone in STATUS.md but CORE1 absorbs it.
+6. AC1 skipped, but AC2 and AC3 are written "after AC1".
+7. AC5: ASK-CORDIA.md asks for an optional <all_urls> permission; EXT card says the manifest already has it.
+8. TUTOR.md order puts TU1 and TU3 before TU4; TU4a was built first, TU1 has no card.
+9. TB1 retrieval work overlaps TUTOR.md TU3 and the library_index.py from H2.
+10. FB2-2 duplicates the new "class icons in the sidebar"; V7 overlaps NEW-2 and NEW-3; P1 duplicates T9.
+11. GP1 is queued "after V7" but V7 is not built.
+12. FB2-3 and FB2-4 share one card (FB2-34); FB2-7 has no card.
+13. FB2-5 table says "rides on TU2" and it did, so it is live without its own PR.
+14. F5 PRs #287 and #281 were closed, #275 reverted (#283); F5b card exists with no open PR.
+15. P1's "start only after R1 ships" is met (R1 shipped 12-10) but Jude said do not start.
+
 Pull request: MVP (T1 to T4 and the switch): https://github.com/CordiaAI/cordia-classroom/pull/269, MERGED by Jude on 2026-11-17 18:43 UTC (81c97e3 on `main`). Security patch #267: merged. Follow-ups are their own pull requests against `main`. The director works from `../cordia-integration` (this folder's worktree of `redesign/chat-first`); the copy of this file in `../cordia-classroom` is stale.
 
 | Task | State | Attempt | Builder agent ID | Last gate verdict | Merged commit |
