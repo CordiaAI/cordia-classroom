@@ -13,7 +13,7 @@ import { classLabel } from './classLabel';
 import { pollSteps, requestStatusLines } from './tutorStatus.mjs';
 import { paneFromMessage } from './toolPane.mjs';
 import { pressFields } from './tutorPress.mjs';
-import { chatFailureMessage, messageProblem, pastedTextField, takeLongPaste } from './tutorLimits.mjs';
+import { chatFailureMessage, messageProblem, pastedTextField, sendAnswered, sentPasteIds, takeLongPaste, withoutSentPastes } from './tutorLimits.mjs';
 
 // The Tutor client: one conversation with the server's Tutor session (GET /tutor/session,
 // POST /chat), its material, attachments, modes, saved chats, voice (dictation, read aloud and voice
@@ -513,6 +513,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         : (material?.content || '');
     // The server notes each real step as it starts; they are read while /chat is open.
     stopStatus.current.push(pollSteps({ call: apiFetch, sessionId: current.id, onSteps: steps => setThinking(now => ({ ...now, steps })) }));
+    // The pasted chips this message carries: they clear after it is answered (below), like the typed text does.
+    const sentPastes = material?.kind === 'attachment' ? sentPasteIds(attachments) : [];
     const data = await apiFetch('/chat', {
       method: 'POST',
       timeoutMs: 75000, // a little over the server's 60 s Tutor cap, so its clean 504 arrives first
@@ -544,6 +546,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     });
     sendingRef.current = false;
     endStatus();
+    // L1b (Jude): an answered send (a crisis reply included) clears its pasted chips, so the next message is not sent with
+    // them and a crisis paste never makes every later message get the 988 reply. A failed send keeps them to send again.
+    if (sentPastes.length && sendAnswered(data)) setAttachments(current => withoutSentPastes(current, sentPastes));
     if (data?.action === 'created_guide' && !providedGuides) {
       const refreshed = await apiFetch('/guides?fields=summary&limit=200');
       if (Array.isArray(refreshed?.guides)) {

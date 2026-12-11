@@ -56,6 +56,24 @@ export function pastedTextField(files) {
   return texts.length ? { pasted_text: texts } : {};
 }
 
+// L1b (Jude 2026-12-10): after a send the "Pasted text" chips it carried clear from the composer, the same as the typed
+// text does, so a crisis paste never makes every later message get the 988 reply. Typed text is cleared when the message
+// is sent and put back when the send FAILED; the chips do the same: they go only when the server ANSWERED (a 2xx with an
+// answer, which includes the unsaved crisis reply) and stay when it did not, so the student can send again.
+// Uploaded files are not touched: they stay attached after a send, as they always have (the typed text clears and the
+// files do not clear with it, so there is nothing for them to match).
+export const sentPasteIds = files => (files || []).filter(file => file.pasted && file.content).map(file => file.id);
+
+export function sendAnswered(data) {
+  const status = Number(data?.httpStatus);
+  return status >= 200 && status < 300 && typeof data?.answer === 'string';
+}
+
+export const withoutSentPastes = (files, ids) => {
+  const gone = new Set(ids || []);
+  return (files || []).filter(file => !gone.has(file.id));
+};
+
 // A message can never go over the limit: said before anything is sent. '' when it fits.
 export function messageProblem(text) {
   return String(text || '').length > MAX_MESSAGE_CHARS ? tooLongMessage() : '';

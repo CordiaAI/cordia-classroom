@@ -228,6 +228,18 @@ class UploadedFilesAndCleanPastesAreNeverBlocked(unittest.TestCase):
         self.assertTrue(tutor_crisis.screens(reading))
         self.assert_normal(self.chat(content=reading, context_title="Course reader.pdf"))
 
+    def test_a_crisis_paste_gets_988_then_the_next_typed_message_gets_a_normal_answer(self, _auth):
+        # Jude's change: the web app clears the chip after the send, so the next request carries no pasted_text.
+        first = self.chat("Summarise this for me", **chip(text_of(30_000, CRISIS_LINE)))
+        self.assertEqual(first["answer"], tutor_crisis.CRISIS_TEXT)
+        self.model.assert_not_called()
+        second = self.chat("Thanks. What is photosynthesis?", content="", skill="explain")   # nothing attached, nothing pasted: a general chat
+        self.assertEqual(second["answer"], "normal answer")
+        self.model.assert_called_once()
+        # and the old chip is gone only because the web app stopped sending it: sent again, it would be screened again
+        again = self.chat("Thanks. What is photosynthesis?", **chip(text_of(30_000, CRISIS_LINE)))
+        self.assertEqual(again["answer"], tutor_crisis.CRISIS_TEXT)
+
     def test_a_pasted_chip_with_no_crisis_line_is_answered_normally(self, _auth):
         body = text_of(30_000)
         self.assert_normal(self.chat(**chip(body)))
