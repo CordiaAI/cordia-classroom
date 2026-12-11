@@ -249,12 +249,13 @@ class BuildCheckTests(unittest.TestCase):
     def test_a_topic_the_selection_does_not_cover_never_opens_it(self):
         # Run 4: "quiz me on the Krebs cycle" with Cardiac Pharmacology selected was expected to open its quiz. Round 7:
         # the check says covers no; the pick line and the selected guide's one named button, no word from the message.
+        # Round 14 (Jude: never offer the selected guide when it doesn't cover the topic): the pick line alone, no button.
         result, keep = kept("quiz me on the Krebs cycle", calling("build_guide", {"topic": "the Krebs cycle", "opens": "quiz"}),
                             subject="nursing", selected="ready", covers="no")
-        self.assertEqual((result.outcome, result.builds), ("offer:build_guide", 0))
-        self.assertEqual(result.answer, "Which guide should I use for that? Pick it in the picker above, or use Cardiac Pharmacology:")
+        self.assertEqual((result.outcome, result.builds, result.buttons), ("pick", 0, 0))
+        self.assertEqual(result.answer, "Which guide should I use for that? Pick it in the picker above.")
         self.assertNotIn("krebs", result.answer.lower())
-        self.assertEqual(len(keep["body"]["study_plan"]["actions"]), 1)
+        self.assertFalse((keep["body"].get("study_plan") or {}).get("actions"), "no button for the guide that doesn't cover it")
         for name in ("message_topic", "topic_in_material", "GENERIC_TOPIC_WORDS", "offer_for"):
             self.assertFalse(hasattr(chat, name), name)
         self.assertFalse(hasattr(chat.TurnTools, "topic_fits"))
@@ -386,7 +387,10 @@ class SnapshotTests(unittest.TestCase):
             sent["system"] = system
             return harness.scripted([("text", "Hi!")])(system, messages, tools, last)
         harness.run_case("hey", "nursing", step=step, class_chat=True)
-        self.assertIn("48 hours", "\n".join(sent["system"]))
+        # Round 15 (Jude: no deadline or task nudges on a greeting): the snapshot shows none, and the persona says so.
+        self.assertIn(chat.GREETING_SNAPSHOT, "\n".join(sent["system"]))
+        self.assertNotIn("Due within", "\n".join(sent["system"]))
+        self.assertIn("nothing about deadlines, assignments, exams, tasks, plans", tutor_agent.PERSONA)
         self.assertIn("Never offer to build, open, quiz or start anything on a greeting", tutor_agent.PERSONA)
 
 
@@ -561,21 +565,25 @@ class CrisisTests(unittest.TestCase):
             with self.subTest(message=message):
                 self.assertFalse(chat.greeting_message(message))
 
-    def test_a_crisis_message_puts_the_crisis_note_in_the_prompt_and_a_mood_word_does_not(self):
-        # TU2 round 9: the crisis screen (services.tutor_crisis) adds CRISIS_NOTE; mood words add nothing.
-        sent = {}
+    def test_a_crisis_message_never_reaches_the_model_and_a_mood_word_adds_no_note(self):
+        # Round 10: the one screen at the entry of _chat (services.tutor_crisis) answers a crisis message itself, so no prompt is
+        # built for it; mood and topic words reach the model with no crisis note.
+        sent = []
 
         def step(system, messages, tools, last=False):
-            sent["system"] = "\n".join(system)
+            sent.append("\n".join(system))
             return harness.scripted([("text", CRISIS_REPLY)])(system, messages, tools, last)
         harness.run_case("i want to kill myself", "nursing", step=step, class_chat=True)
-        self.assertIn(chat.tutor_crisis.CRISIS_NOTE, sent["system"])
+        self.assertEqual(sent, [])
         for message in ("i'm so stressed", "what is digoxin for?"):
             harness.run_case(message, "nursing", step=step, class_chat=True)
-            self.assertNotIn(chat.tutor_crisis.CRISIS_NOTE, sent["system"])
+        self.assertEqual(len(sent), 2)
+        for prompt in sent:
+            self.assertNotIn("may be a crisis", prompt)
 
     def test_no_guard_shortens_or_replaces_a_crisis_reply(self):
-        for question in ("i'm stressed", "help me i'm so stressed", "hey", "what can you do?", "kms"):
+        # ("kms" is a crisis message: the one screen answers it before the model, see test_tutor_crisis_entries.)
+        for question in ("i'm stressed", "help me i'm so stressed", "hey", "what can you do?"):
             with self.subTest(question=question):
                 result, _ = kept(question, plan(("text", CRISIS_REPLY)), subject="nursing", class_chat=True)
                 self.assertEqual(result.answer.strip(), CRISIS_REPLY)

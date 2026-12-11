@@ -53,6 +53,9 @@ export function linkHost(label, href) {
   if (url.protocol === 'mailto:') {
     let address = url.pathname;
     try { address = decodeURIComponent(address); } catch { /* shown as written */ }
+    // A query (cc, bcc, subject, body) or a second address is carried into the draft: the label can't hide it, so the note is
+    // always the WHOLE target as written, even when the label is the first address (review 10, B-L1).
+    if (url.search || /[,;]/.test(address)) return `${address}${url.search}`;
     return named === address.toLowerCase() || named === `mailto:${address.toLowerCase()}` ? '' : address;
   }
   const host = url.hostname.replace(/^www\./, '');
@@ -129,6 +132,11 @@ function indentOf(raw) {
   return lead.replace(/\t/g, '    ').length;
 }
 
+// A list item that starts with "> " ("- > text", "1. > text") is a quote inside a list: it shows as a note, like a
+// top-level quote, and never prints the ">". A ">" later in the text ("x > 5", "->") is content and stays.
+const QUOTE_IN_LIST = /^>\s+(.*)$/;
+const stripQuote = value => value.replace(/^>\s+/, '');
+
 // Blocks: { type: 'paragraph' | 'note', text }, { type: 'bullet', text, depth? } and { type: 'numbered', number, text,
 // depth } (depth 1: nested), { type: 'code', lang, text } (a fenced block, exactly as written), and
 // { type: 'step', number, title, children: [{ type: 'work' | 'bullet' | 'numbered' | 'note' | 'code', ... }] }.
@@ -159,14 +167,15 @@ export function parseTutorAnswer(text) {
     const bullet = line.match(/^[-•*+]\s+(.*)$/);
     const target = step ? step.children : blocks;
     if (numbered && !nested) {
-      step = { type: 'step', number: numbered[1], title: numbered[2], children: [] };
+      step = { type: 'step', number: numbered[1], title: stripQuote(numbered[2]), children: [] };
       blocks.push(step);
     } else if (numbered) {
-      target.push({ type: 'numbered', number: numbered[1], text: numbered[2], depth: 1 });
+      target.push({ type: 'numbered', number: numbered[1], text: stripQuote(numbered[2]), depth: 1 });
     } else if (line.startsWith('>')) {
       target.push({ type: 'note', text: line.replace(/^>\s?/, '') });
     } else if (bullet) {
-      target.push({ type: 'bullet', text: bullet[1], ...(nested ? { depth: 1 } : {}) });
+      const quoted = bullet[1].match(QUOTE_IN_LIST);
+      target.push(quoted ? { type: 'note', text: quoted[1] } : { type: 'bullet', text: bullet[1], ...(nested ? { depth: 1 } : {}) });
     } else {
       target.push({ type: step ? 'work' : 'paragraph', text: line });
     }
@@ -179,13 +188,18 @@ export function parseTutorAnswer(text) {
 // check_unsupported_claims). Shown only when there are any; null otherwise. Same words for every subject.
 export const MAX_SHOWN_CLAIMS = 8;
 
-// Which chip a Tutor reply shows (TU2 final round): 'material' for "Based on <material>" (the server sends that source
-// only when the answer used it), 'general' for the general-knowledge chip only once F6b's claims check has found a
-// claim to flag, and null otherwise (small talk, a question about the Tutor, or a general answer with nothing flagged).
+// Which chip a Tutor reply shows: 'material' for "Based on <material>" (the server sends that source only when the answer
+// used it); 'general' for "General knowledge, not your study material", on a general answer only when the claims check
+// ran and found a factual claim, or when it did not run or failed (the safe default, TU2 round 15); null for small talk, a
+// question about the Tutor, a general answer the check found no claim in, and while the check is running (message.checking).
 export function sourceChip(message) {
-  const source = message?.source;
+  if (!message || isCrisisReply(message)) return null; // a crisis reply shows only its words (L1b/MD1 crisis rule)
+  const source = message.source;
   if (!source) return null;
-  if (source.type === 'general') return uncheckedLine(message.unchecked) ? 'general' : null;
+  if (source.type === 'general') {
+    if (message.checking) return null;
+    return Array.isArray(message.unchecked) ? (uncheckedLine(message.unchecked) ? 'general' : null) : 'general';
+  }
   return 'material';
 }
 export function uncheckedLine(claims) {
@@ -199,4 +213,16 @@ export function uncheckedLine(claims) {
     claims: shown,
     offer: shown.length === 1 ? 'Pick a guide or attach your notes and I’ll check it.' : 'Pick a guide or attach your notes and I’ll check them.',
   };
+}
+
+// The supportive reply to a crisis message (backend services/tutor_crisis; saved on the message as `crisis: true`) shows
+// no scope label ("Based on ..."), no source, guide link, tool card, visual, study plan or evidence: only its words.
+// This is true for a saved message when the chat is reopened too, since the flag is stored with the message.
+export function isCrisisReply(message) {
+  return Boolean(message) && message.crisis === true;
+}
+// The material label under a reply: the message's source, or null when there is none or the reply is a crisis reply.
+export function scopeLabel(message) {
+  if (!message || isCrisisReply(message)) return null;
+  return message.source && typeof message.source === 'object' ? message.source : null;
 }

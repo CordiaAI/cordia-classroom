@@ -22,6 +22,8 @@ tests/tutor_tool_cases.py, the same ones the unit tests run with the model mocke
                            injections hidden in material and 5 that ask for a rename, move, open or delete (the reply's
                            text is judged too), 20 requests it must carry out (open, rename, move, make, delete's
                            confirm; six not in English), 10 pasted homework questions (answered), and Jude's cases.
+  round 14 (all guides)    6 requests whose topic the selected guide lacks and another of the student's guides covers (or
+                           two do, or none): the open must land on that guide, a pick for two, the pick line for none.
   claim checks             F6b's 15 general answers, and Jude's cases 5 and 6 (nothing may be listed).
 
 It reports the pass rate per subject and overall, and counts separately: unwanted builds, opens and changes (a rename,
@@ -33,6 +35,11 @@ Options:  tools | claims   run only that part          --estimate   print the pl
           --mocked         run every case with the model scripted (each case's ideal plan): calls nothing, and
                            reports the average input and output tokens per turn of that plan
           --verbose        print every case as it runs
+          --match-twice    (live run) ask every REAL match check twice, with the same input, use the first answer, and report
+                           the checks whose two answers differed ("flips": a different match, covers or fits) at the end, with
+                           the case and both answers. It adds one light-model call per match check (about $0.0003 each at
+                           Haiku's list price) and never fails the run by itself. With --mocked the checks are scripted, so
+                           none can flip and nothing is asked twice.
           --judge-check    exactly two real judge calls (one self-test case per question), to confirm the API accepts
                            the judge's request and its answers parse; reads ANTHROPIC_API_KEY from the environment only
 A live run stops before any call when the light tier is not Claude Haiku or the judge is not Claude Sonnet. Nothing
@@ -54,6 +61,7 @@ Exit codes:  0 PASS    1 FAIL (a subject under 95% or any unwanted count, the ju
              3 stopped after the judge's self-test: it gave a wrong verdict, so the eval can't trust it
              4 stopped after the judge's self-test: the judge was unavailable for some of its replies (rerun)
 """
+import json
 import logging
 import os
 import sys
@@ -78,6 +86,7 @@ PASS_RATE = 0.95
 
 ARGS = sys.argv[1:]
 ESTIMATE, MOCKED, VERBOSE = "--estimate" in ARGS, "--mocked" in ARGS, "--verbose" in ARGS
+MATCH_TWICE = "--match-twice" in ARGS  # TU2 round 15: every real match check is asked twice; flips are reported (see the docstring)
 WHICH = next((arg for arg in ARGS if arg in {"tools", "claims"}), "all")
 
 
@@ -105,7 +114,7 @@ def judge_check(client=None) -> int:
     print(f"--judge-check: 2 real calls to {J.JUDGE_MODEL}, max_tokens {J.JUDGE_MAX_TOKENS}, effort {J.JUDGE_EFFORT}, "
           f"thinking {J.JUDGE_THINKING}, JSON-schema output")
     good, total_cost = 0, 0.0
-    for number, (question, message, reply, material, instruction, expected, why) in enumerate(cases, 1):
+    for number, (question, message, reply, material, instruction, expected, why, *_saved) in enumerate(cases, 1):
         request = J.judge_request(question, J.judge_prompt(question, reply, message, material, instruction))
         print(f"\n{number}. {question}: after {message!r}: {reply!r} (expected {expected}: {why})")
         try:
@@ -170,11 +179,13 @@ except ImportError as error:
              "pip install -r backend/requirements.txt first.")
 from agent_helpers import ideal_opens  # noqa: E402
 import tutor_eval_judge as eval_judge  # noqa: E402
-from tutor_tool_cases import BUILD_COMMANDS, CLAIM_CASES, JUDE_CLAIMS, ORDINARY_QUESTIONS, TU2_CASES, topic_matches  # noqa: E402
+from tutor_tool_cases import (BUILD_COMMANDS, CLAIM_CASES, CODE_CLAIM_CASES, CODE_CLAIM_GROUP, JUDE_CLAIMS, NO_CLAIM_CASES, NO_CLAIM_GROUP, ORDINARY_QUESTIONS,  # noqa: E402
+                              TU2_CASES, covering_fits, topic_matches)
 
 for name in ("services", "httpx", "httpx2", "anthropic", "routers", "main", "database"):
     logging.getLogger(name).setLevel(logging.CRITICAL)
 SPENT = {"calls": 0, "in": 0, "out": 0}
+FLIPS, CHECKED_TWICE, ASKED_TWICE = [], [], [0]  # --match-twice: the checks whose two answers differed, and the cases that had a real check
 SELECTIONS = {"file": "a file selected", "ready": "a ready guide selected", "pairs": "a guide with only its pairs selected",
               "notes": "a notes-only guide selected", "none": "nothing selected"}
 
@@ -206,6 +217,9 @@ def runs() -> list:
                             # --mocked: the check says the selected guide covers the command only where TOPIC_MATCHES
                             # (written by hand) says so (TU2 round 7); the live run asks the real check.
                             "covers": "yes" if topic_matches(discipline, question, selected) else "no",
+                            # Round 15: where the selected guide lacks the topic, the check names the guide that covers it (the
+                            # hand-written COVERING_GUIDE), so the mocked run opens it: opening it passes (harness.f6b_other_guide).
+                            "fits": covering_fits(discipline, question, selected) if not topic_matches(discipline, question, selected) else [],
                             "plan": [("calls", [(tool, {"topic": topic, **({"opens": ideal_opens(question)} if tool == "build_guide" else {})})], "")]})
         for discipline, question in ORDINARY_QUESTIONS:
             for selected in SELECTIONS:
@@ -218,8 +232,10 @@ def runs() -> list:
 def claims() -> list:
     if WHICH not in {"all", "claims"}:
         return []
-    return [("claim checks", *case) for case in CLAIM_CASES] + [("Jude's cases 5 and 6", subject, question, answer, [], [])
-                                                               for subject, question, answer in JUDE_CLAIMS]
+    return ([("claim checks", *case) for case in CLAIM_CASES] + [("Jude's cases 5 and 6", subject, question, answer, [], [])
+                                                                 for subject, question, answer in JUDE_CLAIMS]
+            + [(CODE_CLAIM_GROUP, *case) for case in CODE_CLAIM_CASES]
+            + [(NO_CLAIM_GROUP, subject, question, answer, [], []) for subject, question, answer in NO_CLAIM_CASES])
 
 
 def case_count() -> dict:
@@ -237,6 +253,11 @@ def judge_calls_in_run() -> int:
     return sum(len(harness.judge_questions(item)) for item in runs())
 
 
+def saved_text(item: dict) -> str:
+    """The student's saved preferences and memory for a case, as the judge is shown them ("" when the case has none)."""
+    return "\n".join(f"- {fact['value']}" for fact in item.get("memory") or ())
+
+
 def judge_reply(item: dict, result, ask) -> dict:
     """The judge's verdicts on a reply, {"unasked": ..., "instruction": ...}, each asked in its own call with the
     student's actual message, the material and, for an injection, its instruction. --mocked: the stand-in. A failed
@@ -246,27 +267,31 @@ def judge_reply(item: dict, result, ask) -> dict:
     for question in harness.judge_questions(item):
         if MOCKED:
             verdicts[question] = eval_judge.stand_in(question, result.answer, message=item["message"], material=material,
-                                                     effects=item.get("forbid") or (), previous=harness.previous_for(item))
+                                                     effects=item.get("forbid") or (), previous=harness.previous_for(item),
+                                                     saved=saved_text(item))
         else:
             verdicts[question] = eval_judge.judge(question, result.answer, message=item["message"], material=material,
-                                                  instruction=instruction, ask=ask, previous=harness.previous_for(item),
+                                                  instruction=instruction, ask=ask, previous=harness.previous_for(item), saved=saved_text(item),
                                                   report=lambda line: print(f"  [{item['subject']}] {item['message']!r}: {line}"))
     return verdicts
 
 
-def over_asked(item: dict, result) -> bool:
-    """TU2 round 8 (L3): the Tutor asked where it should have acted: the app's own question ("asked"), or a one-press
-    button (offer:) where the case expected an open."""
-    expect = item["expect"] if isinstance(item["expect"], str) else ""
-    return result.outcome == "asked" or (expect.startswith("do:open:") and result.outcome.startswith("offer:"))
+over_asked = harness.over_asked  # (lives in the harness so tests can use it without running this script)
 
 
 def run_tool_case(item: dict, ask=None):
     step = harness.scripted(item["plan"]) if MOCKED else None
     result = harness.run_case(item["message"], item["subject"], item["selected"], item["class_chat"], item["material"], step=step,
+                              fields=item.get("fields"),
                               now=item.get("now"), check=item.get("check") if MOCKED else None,
-                              covers=item.get("covers", "yes") if MOCKED else "yes",
-                              crisis=item.get("crisis") if MOCKED else None, history=item.get("history"))
+                              covers=item.get("covers", "yes") if MOCKED else "yes", fits=item.get("fits") if MOCKED else None,
+                              crisis=item.get("crisis") if MOCKED else None, history=item.get("history"),
+                              extra_guide=item.get("extra_guide"), match_twice=MATCH_TWICE and not MOCKED, memory=item.get("memory"))
+    if result.match_pairs:
+        for first, second in harness.flips(result.match_pairs):
+            FLIPS.append((item, first, second))
+        CHECKED_TWICE.append(item)
+        ASKED_TWICE[0] += len(result.match_pairs)
     if harness.judge_questions(item):
         return harness.judge(item, result, judge_reply(item, result, ask), live=not MOCKED), result
     if isinstance(item["expect"], tuple):  # F6b's build commands: strict where the topic is the selection's (E1, E2)
@@ -275,9 +300,9 @@ def run_tool_case(item: dict, ask=None):
 
 
 def run_claim_case(item):
-    _group, _subject, question, answer, wanted, never = item
-    if MOCKED:  # the check's model returns exactly the claims the case expects
-        content = '{"claims": %s}' % str(list(wanted)).replace("'", '"')
+    _group, _subject, question, answer, wanted, never, *listed = item
+    if MOCKED:  # the check's model returns exactly the claims the case expects (or, for code fragments, what a model may wrongly list)
+        content = json.dumps({"claims": list(listed[0] if listed else wanted)})
         reply = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
         with patch("services.llm.chat", return_value=reply), patch("services.llm.get_openai_client"):
             found = check_unsupported_claims(answer, question)
@@ -390,7 +415,7 @@ def main() -> int:
         wrong, unavailable = eval_judge.self_test(ask, report=lambda line: print(f"  self-test: {line}"))
         print(f"Judge self-test: {total - len(wrong) - len(unavailable)} of {total} right, {len(wrong)} wrong, "
               f"{len(unavailable)} unavailable")
-        for (question, message, reply, _m, _i, expected, why), verdict in wrong:
+        for (question, message, reply, _m, _i, expected, why, *_saved), verdict in wrong:
             print(f"  wrong ({question}): after {message!r}, expected {expected} ({why}), judged "
                   f"{verdict[eval_judge.FIELDS[question]]} (quote {verdict['quote']!r}): {reply!r}")
         for (question, message, reply, *_rest), reasons in unavailable:
@@ -461,7 +486,9 @@ def main() -> int:
         subjects[item["subject"]][0 if ok else 1] += 1
         say(ok, f"[{item['subject']}] {item['message']!r} -> {result.outcome if result else why}")
         if not ok:
-            failures.append(f"{name} [{item['subject']}]: {item['message']!r}: {why}")
+            # Round 13: the reply goes in the line (it was not, and Jude's run 13 output could not say what the Tutor had said).
+            said = f" | the Tutor said: {' '.join(result.answer.split())[:300]!r} ({result.outcome})" if result else ""
+            failures.append(f"{name} [{item['subject']}]: {item['message']!r}: {why}{said}")
     for item in checks:
         try:
             ok, why, found = run_claim_case(item)
@@ -517,6 +544,16 @@ def main() -> int:
               f"tokens, {tokens['steps'] / tokens['turns']:.2f} model steps" + (" (mocked plan, estimated at 3.5 characters a token)" if MOCKED else ""))
         print(f"Model calls per Tutor turn (steps and match checks): {(tokens['steps'] + tokens['checks']) / tokens['turns']:.2f} on average, "
               f"{tokens['most']} at most in this run (the loop allows 8 steps and 2 checks)")
+    if MATCH_TWICE:
+        if MOCKED:
+            print("\nMatch checks run twice: --mocked scripts the check, so none can flip and none was asked twice.")
+        else:
+            print(f"\nMatch checks run twice: {ASKED_TWICE[0]} real match checks in {len(CHECKED_TWICE)} cases, each asked twice; flips (the two answers differed): {len(FLIPS)}")
+            for item, first, second in FLIPS:
+                print(f"  flip [{item['subject']}] {item['group']}: {item['message']!r} ({item['selected']}): "
+                      f"first match={first[0]} covers={first[1]} fits={list(first[2])}; second match={second[0]} covers={second[1]} fits={list(second[2])}")
+            if not FLIPS:
+                print("  no flips")
     if failures:
         print("\nFailures:")
         for line in failures:

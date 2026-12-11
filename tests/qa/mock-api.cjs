@@ -439,7 +439,7 @@ async function install(context, state) {
       const general = last?.role === 'ai' && last.source?.type === 'general' && body.conversation_version === state.tutor.conversation_version;
       const claims = general ? state.claims || [] : [];
       if (general) last.unchecked = claims;
-      return json({ claims });
+      return json({ claims, checked: Boolean(general) });  // round 15: `checked` says the check ran (the web hides the label only then)
     }
     if (path === '/chat') {
       state.chatStartedAt = Date.now();

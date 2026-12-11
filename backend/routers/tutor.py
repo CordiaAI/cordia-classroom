@@ -1,12 +1,14 @@
 """Shared Tutor session endpoints used by Classroom and the Chrome side panel."""
 
 import logging
+import os
 import re
 from datetime import date, datetime, timezone
 from typing import Optional
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -18,7 +20,7 @@ from ids import require_uuid
 from rate_limit import ai_rate_limit, limiter
 from services.saved_chats import start_chat
 from schemas import TutorStatusRequest
-from services import tutor_speech, tutor_status
+from services import tutor_crisis, tutor_speech, tutor_status
 from services.entitlements import record, require
 from services.llm import check_unsupported_claims
 from services.study_helper import checkin_reply, learn_href
@@ -97,9 +99,15 @@ class NewTutorChat(BaseModel):
 
 
 @router.get("/session")
-def current_tutor_session(authorization: str = Header(default="")):
+def current_tutor_session(since_version: Optional[str] = Query(default=None, max_length=64), authorization: str = Header(default="")):
+    """The student's own live Tutor session. The open chat polls this every 3 to 20 s, so it sends back the
+    session's poll_version as since_version: when nothing the screen shows has changed the answer is only
+    {"unchanged": true, "poll_version"} (no messages), and the full session comes when it has."""
     user_id = get_user_id(authorization)
-    return public_tutor_session(get_or_create_tutor_session(user_id))
+    session = public_tutor_session(get_or_create_tutor_session(user_id))
+    if since_version and since_version == session["poll_version"]:
+        return {"id": session["id"], "unchanged": True, "poll_version": session["poll_version"]}
+    return session
 
 
 @router.get("/session/browser-content")
@@ -199,7 +207,56 @@ def tutor_status_lines(body: TutorStatusRequest, request: Request, authorization
     /chat by the browser, so the answer never waits for it). Not counted toward any limit: no require() or
     record(). The call is logged to usage_events as `tutor_status` by services.llm_calls. [] when it fails or is slow."""
     get_user_id(authorization)
+    # Hotfix C1: a crisis message (services.tutor_crisis, the screen POST /chat runs first) sends nothing to a
+    # model; the web app keeps its fallback line while /chat returns the supportive reply. TU2 round 10: a message with a
+    # soft-list phrase gets the same, and this route never makes the light check itself: /chat's one screen does (one
+    # light call per turn, not two).
+    if tutor_crisis.holds_status(body.question):
+        return {"lines": []}
     return {"lines": tutor_status.status_lines(body.question, body.title or "", body.class_name or "")}
+
+
+# ---- The crisis screen's failure count, for the scheduled smoke test only (L1b) ----
+
+def smoke_user_id() -> str:
+    """The test account's id (the server's CORDIA_SMOKE_USER_ID, never in code); '' when unset."""
+    return os.environ.get("CORDIA_SMOKE_USER_ID", "").strip()
+
+
+@router.get("/crisis-screen-errors")
+@limiter.limit("30/minute")
+def crisis_screen_errors(request: Request, authorization: str = Header(default="")):
+    """{"crisis_screen_errors_last_25m": N}: how many times the Tutor's crisis screen itself failed (and let the message
+    through unscreened) in the last 25 minutes on ANY machine (usage_events rows, services.tutor_crisis). Only the smoke
+    account (CORDIA_SMOKE_USER_ID) may read it: anyone else, signed in or not, and every request while the variable is
+    unset gets the same 404 a route that does not exist would, so this adds no public surface. The answer is one number:
+    no text, no ids. 503 when the count can't be read, so the smoke fails rather than reading a broken count as zero."""
+    try:
+        user_id = get_user_id(authorization)
+    except HTTPException as error:
+        raise HTTPException(status_code=404, detail="Not found") if error.status_code in (401, 403) else error
+    smoke = smoke_user_id()
+    if not smoke or user_id != smoke:
+        raise HTTPException(status_code=404, detail="Not found")
+    try:
+        errors = tutor_crisis.screen_errors_last(tutor_crisis.SCREEN_ERROR_WINDOW_MINUTES)
+    except Exception as error:
+        logger.error("Crisis screen error count could not be read (%s)", type(error).__name__)
+        raise HTTPException(status_code=503, detail="The count could not be read")
+    return {"crisis_screen_errors_last_25m": errors}
+
+
+def status_for_oversized(request: Request, exc: RequestValidationError):
+    """main.py's validation-error handler, for POST /tutor/status only: a question over the schema's length that is a
+    crisis (or has a soft phrase, see tutor_status_lines) gets no status lines (200) instead of a 422, like a short one;
+    otherwise None and the usual 422 stands."""
+    if not tutor_crisis.only_question_too_long(exc) or not tutor_crisis.holds_status(exc.body["question"]):
+        return None
+    try:
+        get_user_id(request.headers.get("authorization", ""))
+    except HTTPException:
+        return None
+    return {"lines": []}
 
 
 # ---- The "unchecked" line under a general answer (services/llm.check_unsupported_claims) ----
@@ -218,24 +275,27 @@ def tutor_check_claims(body: ClaimsCheckRequest, request: Request, authorization
     has landed, so the answer never waits, and shows the line only when there are claims. One light-tier call
     (Haiku, low effort), logged to usage_events as `tutor_claims_check` by services.llm_calls; not counted toward
     any limit (no require() or record()). The reply is read from the stored session, never from the request. Fails
-    safe: {"claims": []} (no line) when the call fails or the conversation has moved on."""
+    safe: {"claims": [], "checked": False} when the call fails or the conversation has moved on. "checked" says whether the
+    check ran: the web hides the "General knowledge" label only when it ran and found no claim (TU2 round 15)."""
     user_id = get_user_id(authorization)
     require_uuid(body.session_id, "session ID")
     found = general_answer_to_check(user_id, body.session_id, body.conversation_version)
     if not found:
-        return {"claims": []}
+        return {"claims": [], "checked": False}
     if found["checked"] is not None:
-        return {"claims": found["checked"]}
+        return {"claims": found["checked"], "checked": True}
     try:
         claims = check_unsupported_claims(found["answer"], found["question"])
     except Exception:
         logger.info("Tutor claims check unavailable", exc_info=True)
-        return {"claims": []}
+        return {"claims": [], "checked": False}
+    if getattr(claims, "unread", False):  # no clear answer: nothing is saved as checked, and the label stays
+        return {"claims": [], "checked": False}
     try:
         save_unchecked(user_id, found["row"], claims)
     except Exception:
         logger.warning("Tutor claims check could not be saved", exc_info=True)
-    return {"claims": claims}
+    return {"claims": list(claims), "checked": True}
 
 
 # Per student: the browser polls about once a second while an answer is pending, and students sharing an address

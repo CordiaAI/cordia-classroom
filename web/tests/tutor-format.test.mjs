@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_SHOWN_CLAIMS, inlineParts, parseTutorAnswer, readableMath, sourceChip, uncheckedLine } from '../lib/tutorFormat.mjs';
+import { MAX_SHOWN_CLAIMS, inlineParts, isCrisisReply, parseTutorAnswer, readableMath, scopeLabel, sourceChip, uncheckedLine } from '../lib/tutorFormat.mjs';
 
 test('LaTeX math becomes symbols a student can read', () => {
   assert.equal(readableMath('\\(x^2 \\times 3 \\leq \\frac{a}{b}\\)'), 'x² × 3 ≤ (a)/(b)');
@@ -58,15 +58,26 @@ test('italics (TU2 final round): *x* and _x_ render as emphasis, and bold, lists
   assert.deepEqual(parts('the *allegro* movement').map(([text, , italic]) => [text, italic]), [['the ', false], ['allegro', true], [' movement', false]]);
 });
 
-test('the general-knowledge chip shows only once the claims check found something (TU2 final round)', () => {
+test('the general-knowledge label follows the claims check (TU2 round 15)', () => {
   const general = { type: 'general', title: 'General knowledge, not your study material' };
-  assert.equal(sourceChip({ source: general }), null, 'before the check answers');
-  assert.equal(sourceChip({ source: general, unchecked: [] }), null, 'the check found nothing');
-  assert.equal(sourceChip({ source: general, unchecked: ['', ' '] }), null);
-  assert.equal(sourceChip({ source: general, unchecked: ['1642'] }), 'general');
+  // The check ran and found a factual claim: the label shows.
+  assert.equal(sourceChip({ source: general, unchecked: ['1642'] }), 'general', 'a factual claim found');
+  assert.equal(sourceChip({ source: general, unchecked: ['', '1642'] }), 'general');
+  // The check ran and found no claims (a greeting, a mood reply, small talk): the label is hidden.
+  assert.equal(sourceChip({ source: general, unchecked: [] }), null, 'no claims');
+  assert.equal(sourceChip({ source: general, unchecked: ['', ' '] }), null, 'no claims, only blanks');
+  // The check did not run or failed (no result on the message): the label stays, the safe default.
+  assert.equal(sourceChip({ source: general }), 'general', 'never ran');
+  assert.equal(sourceChip({ source: general, unchecked: undefined }), 'general', 'failed: no result kept');
+  assert.equal(sourceChip({ source: general, unchecked: null }), 'general', 'failed: a null result');
+  // While the check is in flight the label is held back, so it never appears and vanishes.
+  assert.equal(sourceChip({ source: general, checking: true }), null, 'checking');
+  assert.equal(sourceChip({ source: general, checking: true, unchecked: ['1642'] }), null, 'checking');
   assert.equal(sourceChip({ source: { type: 'guide', title: 'Cardiac Pharmacology' } }), 'material');
+  assert.equal(sourceChip({ source: { type: 'guide', title: 'Cardiac Pharmacology' }, checking: true }), 'material');
   assert.equal(sourceChip({ text: 'Hey!' }), null, 'small talk carries no source');
   assert.equal(sourceChip({ source: null }), null);
+  assert.equal(sourceChip(null), null);
 });
 
 // FB2-5: safe markdown. Each element, each non-markdown case, the Psalm 24 reply, and hostile input.
@@ -102,6 +113,16 @@ test('links: http, https and mailto only, with the host when the label names ano
   assert.equal(inlineParts('[paypal.com](https://evil.example/login)')[0].host, 'evil.example', 'a label naming another host');
   assert.deepEqual(flat('[mail me](mailto:prof@school.edu)'), ['mail me|mailto:prof@school.edu|(prof@school.edu)']);
   assert.deepEqual(flat('[a](http://x.org)'), ['a|http://x.org/|(x.org)']);
+  // A query or a second address rides into the draft, so the note is the whole target, even when the label is the address
+  // (review 10, B-L1).
+  assert.deepEqual(flat('[a@b.edu](mailto:a@b.edu?bcc=evil@x.com)'), ['a@b.edu|mailto:a@b.edu?bcc=evil@x.com|(a@b.edu?bcc=evil@x.com)']);
+  assert.equal(inlineParts('[a@b.edu](mailto:a@b.edu?bcc=evil@x.com&subject=hi)')[0].host, 'a@b.edu?bcc=evil@x.com&subject=hi');
+  for (const target of ['a@b.edu?cc=c@d.org', 'a@b.edu?subject=Hello', 'a@b.edu?body=hi', 'a@b.edu,evil@x.com', 'a@b.edu%2Cevil@x.com',
+    'a@b.edu;evil@x.com', 'a@b.edu?BCC=evil@x.com']) {
+    const part = inlineParts(`[a@b.edu](mailto:${target})`)[0];
+    assert.ok(part.host && part.host !== 'a@b.edu' && /evil|c@d|Hello|hi/.test(part.host), `${target} -> ${part.host}`);
+  }
+  assert.equal(inlineParts('[a@b.edu](mailto:a@b.edu)')[0].host, undefined, 'one plain address named by its label: no note');
   for (const kept of ['[click](javascript:alert(1))', '[click](javascript:alert)', '[x](data:text/html,hi)', '[x](/relative/path)',
     '[x](ftp://files.example)', '[x](vbscript:msgbox)', '[x]( https://spaced.example )']) {
     assert.deepEqual(flat(kept), [kept], kept);
@@ -174,4 +195,36 @@ test('hostile input: markers nested 5,000 deep render as text without slowing do
   time(2000);
   const ratio = time(16000) / Math.max(1, time(8000));
   assert.ok(ratio < 3.5, `16,000 vs 8,000: ${ratio.toFixed(2)}x`);
+});
+
+test('a crisis reply shows no "Based on" label, saved or reloaded, and any other reply keeps its label', () => {
+  const source = { type: 'study_guide', id: 'g1', title: 'Music Appreciation Final \u2014 120 Key Flashcards' };
+  // As saved in the chat (backend complete_tutor_turn marks it) and read again when the chat is reopened.
+  assert.equal(isCrisisReply({ role: 'ai', text: 'I\u2019m really glad you told me.', crisis: true }), true);
+  assert.equal(scopeLabel({ role: 'ai', text: 'x', crisis: true }), null);
+  // Even if a source were stored with it, the label is not shown.
+  assert.equal(scopeLabel({ role: 'ai', text: 'x', crisis: true, source }), null);
+  assert.equal(scopeLabel({ role: 'ai', text: 'x', crisis: true, source: { type: 'general', title: 'General' } }), null);
+  // Other replies are as before.
+  assert.deepEqual(scopeLabel({ role: 'ai', text: 'x', source }), source);
+  assert.equal(scopeLabel({ role: 'ai', text: 'x' }), null);
+  assert.equal(isCrisisReply({ role: 'ai', text: 'x', source }), false);
+  for (const nothing of [null, undefined, {}, { crisis: 'yes' }, { crisis: 1 }]) assert.equal(isCrisisReply(nothing), false);
+  assert.equal(scopeLabel(null), null);
+  // The general-knowledge chip follows the same rule (TU2 round 15 merged with the crisis rule): none on a crisis reply.
+  assert.equal(sourceChip({ role: 'ai', text: 'x', crisis: true, source }), null);
+  assert.equal(sourceChip({ role: 'ai', text: 'x', crisis: true, source: { type: 'general', title: 'General' } }), null);
+  assert.equal(sourceChip({ role: 'ai', text: 'x', source }), 'material');
+});
+
+test('a quote inside a list item shows as a note without the ">"; a ">" in the content stays', () => {
+  const text = (blocks) => blocks.map(b => `${b.type}:${b.text ?? b.title}`);
+  assert.deepEqual(text(parseTutorAnswer('- > RuBisCO attaches CO₂\n* > star\n  - > nested\n• > dot')),
+    ['note:RuBisCO attaches CO₂', 'note:star', 'note:nested', 'note:dot']);
+  assert.deepEqual(parseTutorAnswer('1. > Quoted title\n- > under a step'),
+    [{ type: 'step', number: '1', title: 'Quoted title', children: [{ type: 'note', text: 'under a step' }] }]);
+  assert.deepEqual(text(parseTutorAnswer('- x > 5\n- a -> b\n- -> start\n- >5\n- a > b > c')),
+    ['bullet:x > 5', 'bullet:a -> b', 'bullet:-> start', 'bullet:>5', 'bullet:a > b > c']);
+  assert.deepEqual(text(parseTutorAnswer('> top quote\nplain')), ['note:top quote', 'paragraph:plain']);
+  assert.deepEqual(text(parseTutorAnswer('- > <img src=x onerror=alert(1)>')), ['note:<img src=x onerror=alert(1)>']);
 });

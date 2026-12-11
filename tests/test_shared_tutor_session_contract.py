@@ -324,6 +324,7 @@ class SharedTutorSessionContractTests(unittest.TestCase):
         widget = (ROOT / "web" / "lib" / "useTutorChat.js").read_text(encoding="utf-8")
         self.assertIn("browser_content_available", widget)
         self.assertIn("/tutor/session/browser-content", widget)
+        # S1 (H1b's PR notes): the /chat fields for a captured page (context_title, context_url) are built in the hook itself.
         self.assertIn("material?.kind === 'browser'", widget)
 
 

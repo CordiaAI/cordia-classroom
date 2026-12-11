@@ -6,6 +6,7 @@ import CordiaLoader from './CordiaLoader';
 import DictationLine from './DictationLine';
 import TutorMessages from './TutorMessages';
 import { UPLOAD_ACCEPT } from '../lib/uploadTypes.mjs';
+import { messageProblem } from '../lib/tutorLimits.mjs';
 import { MAX_ATTACHMENTS, useTutorChat } from '../lib/useTutorChat';
 
 // The Tutor as a panel: the side panel (TutorDrawer) and the full Tutor page. Its logic, and the
@@ -18,7 +19,7 @@ export default function AIChatWidget(props) {
   const touchedRef = useRef(false); // the student has been in the box, so its caret is theirs
   const {
     rootRef, endRef, fileRef, working, setWorking, guides, notes, classes, material, general,
-    contextKey, setContextKey, attachments, combinedAttachments, removeAttachment, attachFiles, extracting, attachDropActive,
+    contextKey, setContextKey, attachments, combinedAttachments, removeAttachment, attachFiles, pasteLongText, extracting, attachDropActive,
     browserMaterial, session, messages, input, setInput, sendMessage, setSkillOverride, selectedSkillId,
     needsTargetClass, targetClassId, setTargetClassId, hasRequiredContext, canSubmit, remaining, busy,
     chatsOpen, setChatsOpen, savedChats, chatsError, deletingChat, setDeletingChat, deleteSavedChat, startChat,
@@ -150,6 +151,7 @@ export default function AIChatWidget(props) {
           ref={boxRef}
           value={input}
           onChange={event => setInput(event.target.value)}
+          onPaste={pasteLongText}
           onFocus={() => { touchedRef.current = true; }}
           onKeyDown={event => {
             if (event.key === 'Enter' && !event.shiftKey) {
@@ -182,6 +184,7 @@ export default function AIChatWidget(props) {
       </div>
       <DictationLine available={Boolean(Recognition)} listening={listening} interim={interim} error={dictationError} />
       {remaining <= 3 && <small className="c-meta cordia-tutor-limit">{Math.max(remaining, 0)} left</small>}
+      {messageProblem(input) && <small className="c-meta cordia-tutor-limit" role="status">{messageProblem(input)}</small>}
       {input.trim() && !(canSubmit && !busy && remaining > 0 && session) && (
         <small className="c-meta cordia-tutor-limit" role="status">
           {!session ? "Connecting to the Tutor… If this stays, refresh the page."

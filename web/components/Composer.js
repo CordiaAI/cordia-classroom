@@ -8,6 +8,7 @@ import { UPLOAD_ACCEPT } from '../lib/uploadTypes.mjs';
 import { MAX_ATTACHMENTS } from '../lib/useTutorChat';
 import { openNewSheet } from '../lib/newSheet';
 import { composerAction } from '../lib/homeText.mjs';
+import { messageProblem } from '../lib/tutorLimits.mjs';
 
 const LINE = 25.5; // 17px at 1.5
 const PAD = 14; // 10px above the text, 4px below
@@ -38,7 +39,7 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
   const boxRef = useRef(null);
   const touchedRef = useRef(false); // the student has been in the box, so its caret is theirs
   const {
-    input, setInput, attachments, setAttachments, removeAttachment, attachFiles, extracting, attachDropActive, fileRef, combinedAttachments, contextKey,
+    input, setInput, attachments, setAttachments, removeAttachment, attachFiles, pasteLongText, extracting, attachDropActive, fileRef, combinedAttachments, contextKey,
     sendMessage, session, busy, canSubmit, remaining, Recognition, listening, interim, dictationError, toggleMic, stopDictation, localError,
   } = tutor;
   // The picker is the chat's scope (S1): a guide it shows is dropped by picking a class or All classes.
@@ -103,10 +104,11 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
     }
   }
 
-  // Pasted files attach; pasted text and links go in the box as they are.
+  // Pasted files attach; pasted text and links go in the box as they are, unless the text would take the message
+  // over its limit: then it attaches as a "Pasted text" file (useTutorChat pasteLongText).
   function onPaste(event) {
     const files = Array.from(event.clipboardData?.files || []);
-    if (!files.length) return;
+    if (!files.length) { pasteLongText(event); return; }
     event.preventDefault();
     attachFiles(files);
   }
@@ -114,6 +116,7 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
   const full = attachments.length >= MAX_ATTACHMENTS;
   const hint = !session ? 'Connecting to the Tutor. If this stays, refresh the page.'
     : remaining <= 0 ? 'This chat is full. Start a new chat from the sidebar.'
+      : messageProblem(input) && !(showError && localError) ? messageProblem(input) // (a send that was refused shows it as the error)
       : input.trim() && !canSubmit && !attachments.length ? 'This Tutor mode needs material. Attach a file or pick a class.'
         : busy && input.trim() && !quietBusy ? 'The Tutor is still answering your last message.'
           : '';

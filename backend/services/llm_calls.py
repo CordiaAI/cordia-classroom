@@ -1,5 +1,6 @@
 """One wrapper for every chat completion: picks model/max_tokens from services.models and logs usage."""
 
+import functools
 import json
 import logging
 import threading
@@ -7,7 +8,7 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Optional
 
-from services import models
+from services import models, request_watch
 
 logger = logging.getLogger(__name__)
 
@@ -57,8 +58,8 @@ def _reasoning_options(model: str) -> dict:
     return {}
 
 
-def chat(client, feature: str, *, model: Optional[str] = None, max_tokens: Optional[int] = None,
-         tools: Optional[list] = None, **kwargs):
+def _chat(client, feature: str, *, model: Optional[str] = None, max_tokens: Optional[int] = None,
+          tools: Optional[list] = None, **kwargs):
     """client.chat.completions.create with the feature's configured model and max_tokens.
     With Anthropic the same call goes to Claude and comes back in the same shape.
     tools: OpenAI-style function tools the model may call instead of answering (the Tutor's build_guide and
@@ -66,8 +67,9 @@ def chat(client, feature: str, *, model: Optional[str] = None, max_tokens: Optio
     tutor_tool_<name>, so usage_events tells a tool decision apart from an answer."""
     model = model or models.model_for(feature)
     limit = max_tokens or models.FEATURES[feature].max_tokens
+    thinking = kwargs.pop("thinking", None)  # Claude only (e.g. {"type": "disabled"}); other providers never get it
     if models.ANTHROPIC:
-        response = _claude(client, feature, model, limit, tools=tools, **kwargs)
+        response = _claude(client, feature, model, limit, tools=tools, thinking=thinking, **kwargs)
     else:
         extra = _reasoning_options(model)
         if extra:
@@ -87,6 +89,13 @@ def chat(client, feature: str, *, model: Optional[str] = None, max_tokens: Optio
     called = tool_calls(response) if tools else []
     log_usage(response, f"tutor_tool_{called[0].function.name}" if called else feature, model)
     return response
+
+
+@functools.wraps(_chat)
+def chat(client, feature: str, **kwargs):
+    """_chat, timed: the wall time of the call is added to the request it runs for (request_watch's end line, O2)."""
+    with request_watch.model_call(feature):
+        return _chat(client, feature, **kwargs)
 
 
 def _tool_error(error: Exception) -> bool:
@@ -354,16 +363,22 @@ def agent_call(client, feature: str, *, system: list, messages: list, tools: lis
 
 
 def _claude(client, feature: str, model: str, limit: int, *, messages: list, response_format=None,
-            temperature=None, extra_body=None, timeout=None, tools=None, **_ignored):
+            temperature=None, extra_body=None, timeout=None, tools=None, thinking=None, **_ignored):
     role = models.FEATURES[feature].role if feature in models.FEATURES else models.LIGHT
     json_mode = (response_format or {}).get("type") == "json_object"
     system, turns = claude_request(messages, json_mode)
+    output_config = {"effort": models.CLAUDE_EFFORT.get(role, "medium")}
+    # OpenAI's response_format {"type": "json_schema", "json_schema": {"schema": ...}} becomes Claude's structured output,
+    # output_config.format {"type": "json_schema", "schema": ...}: the reply is then exactly one object of that schema.
+    if (response_format or {}).get("type") == "json_schema":
+        output_config["format"] = {"type": "json_schema", "schema": response_format["json_schema"]["schema"]}
     # Streamed, so long guides never hit the request timeout; get_final_message() collects it.
     # No server-side `fallbacks`: its targets are Opus models only, which Classroom never uses.
     with client.beta.messages.stream(
         model=model,
         max_tokens=limit + CLAUDE_HEADROOM.get(role, 4000),
-        output_config={"effort": models.CLAUDE_EFFORT.get(role, "medium")},
+        output_config=output_config,
+        **({"thinking": thinking} if thinking else {}),
         # As text blocks: the API answered a plain-string system prompt with
         # "system: Input should be a valid array". With no system prompt, none is sent.
         **({"system": [{"type": "text", "text": system}]} if system else {}),
@@ -384,7 +399,8 @@ def _claude(client, feature: str, model: str, limit: int, *, messages: list, res
         text, calls = "", []
     usage = message.usage
     response = SimpleNamespace(
-        choices=[SimpleNamespace(message=SimpleNamespace(content=text, tool_calls=calls or None), finish_reason=finish)],
+        choices=[SimpleNamespace(message=SimpleNamespace(content=text, tool_calls=calls or None), finish_reason=finish,
+                                 stop_reason=message.stop_reason)],
         usage=SimpleNamespace(
             prompt_tokens=(usage.input_tokens or 0) + (getattr(usage, "cache_read_input_tokens", 0) or 0),
             completion_tokens=usage.output_tokens or 0,

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { setSheetScopeClass } from '../lib/sheetClass.mjs';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
@@ -173,8 +174,9 @@ function ChatScreen({ routeId, goTo, progress }) {
 
   // A new chat for the first message (from the home, or after this chat was deleted elsewhere).
   async function startNew({ session, material, question }) {
-    // The scope the picker shows: a guide goes alone (the server files the chat in its class), else the class.
-    const result = await startChat({ session, guideId: material?.kind === 'guide' ? material.id : null, classId: tutor.scopeGuideId ? null : classId || null });
+    // The scope the picker shows: a guide goes alone (the server files the chat in its class), else the class. "All classes" (no
+    // class and no guide in the picker) files the chat under no class, whatever guide was last opened (H1/H1b): `unfiled`.
+    const result = await startChat({ session, guideId: material?.kind === 'guide' ? material.id : null, classId: tutor.scopeGuideId ? null : classId || null, unfiled: !classId && !tutor.scopeGuideId });
     if (!alive.current) return { ok: false };
     if (!result.ok) {
       const stale = STALE.includes(result.reason);
@@ -462,6 +464,8 @@ function ChatScreen({ routeId, goTo, progress }) {
     classRow: classes.find(item => String(item.id) === String(classId)) || null,
   });
   railContext.current = { material: tutor.material, classId: chipId || '' };
+  // The New sheet (rail Make guide, More tools, New) starts on this chat's class.
+  useEffect(() => { setSheetScopeClass(chipId || ''); return () => setSheetScopeClass(''); }, [chipId]);
 
   // Filing and scope are separate. The chat is filed once (the class of its first message) or by Move to class; the picker
   // sets the scope of the next messages and never refiles it. A Move made in another menu (this chat's ⋯ below, or its row's

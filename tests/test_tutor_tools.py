@@ -225,12 +225,18 @@ class RouteTests(unittest.TestCase):
             for tool, what in (("build_guide", "a Learn set"), ("practice", "practice problems")):
                 with self.subTest(tool=tool, selected=title):
                     # The topic and a guide the model names never change what the button is for. Round 7: the match
-                    # check says the selection doesn't cover it (covers no): the pick line, and the button is the same one.
+                    # check can't tell (covers unsure): the same one button. Round 14: when it says the selection doesn't
+                    # cover it (covers no) there is no button for it (see below).
                     body = self.in_session("make flashcards on the Baroque",
                                            MagicMock(return_value=ToolRequest(tool, {"topic": "the Baroque", "source_guide": "Biology"})),
-                                           match={"match": True, "covers": "no", "options": []}, **extra)
+                                           match={"match": True, "covers": "unsure", "options": []}, **extra)
                     label = f"Make {what} from {title}"
-                    self.assertEqual(body["answer"], f"Which guide should I use for that? Pick it in the picker above, or use {title}:")
+                    self.assertEqual(body["answer"], f"Use {title} for that? Press the button to start.")
+                    nope = self.in_session("make flashcards on the Baroque",
+                                           MagicMock(return_value=ToolRequest(tool, {"topic": "the Baroque", "source_guide": "Biology"})),
+                                           match={"match": True, "covers": "no", "options": []}, **extra)
+                    self.assertEqual(nope["answer"], "Which guide should I use for that? Pick it in the picker above.")
+                    self.assertIsNone(nope.get("study_plan"), "round 14: no button for the selection that doesn't cover it")
                     self.assertEqual(body["action"], "offer_tool")
                     self.assertEqual(body["study_plan"]["actions"],
                                      [{"kind": "build", "label": label, "prompt": label, "tool": tool,

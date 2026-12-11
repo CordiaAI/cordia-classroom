@@ -18,7 +18,7 @@ from services.llm_calls import chat
 from services.models import current_user_id
 from auth_utils import get_user_id
 from ids import require_uuid
-from services import print_items, retain
+from services import print_items, retain, tutor_deadline
 from services import blanks
 from services.choice_shapes import conform, is_value, repair, shape
 from services.distractor_check import keep_valid
@@ -514,10 +514,12 @@ def _load_quiz(supabase, guide_id: str, user_id: str, regenerate: bool = False) 
     questions = [{**q, "choices_v": CHOICES_VERSION} for q in _top_up(client, questions, others)]
     if not questions:
         raise HTTPException(status_code=502, detail="Could not create balanced Retain options")
+    tutor_deadline.raise_if_expired()  # a Tutor press past its cap saves and charges nothing (no-op elsewhere)
     _save_quiz(supabase, guide_id, user_id, questions)
 
     # A guide's first quiz is charged once, even if the save-time warm-up and a first Learn race.
     if counted:
+        tutor_deadline.raise_if_expired()
         record(user_id, "ai_quiz", None if regenerate else f"first:{guide_id}")
     return questions, True
 

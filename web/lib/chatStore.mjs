@@ -379,11 +379,13 @@ export function createChatStore({ request: send, identify = () => '', onTutorCha
   }
 
   // A new chat from a composer. The conversation it replaces is saved. { ok, chat, session }.
-  async function startChat({ session = null, guideId = null, classId = null } = {}) {
+  // unfiled: the composer said "All classes", so the chat is filed under no class even when it holds a guide (without it
+  // a chat about a guide, and no class picked, is filed under the guide's class: the guide page).
+  async function startChat({ session = null, guideId = null, classId = null, unfiled = false } = {}) {
     const notReady = await unready();
     if (notReady) return notReady;
     if (mode === 'chats') {
-      const data = await request('/chats', { method: 'POST', body: JSON.stringify({ guide_id: guideId || null, class_id: classId || null, session_id: session?.id ? String(session.id) : null }) });
+      const data = await request('/chats', { method: 'POST', body: JSON.stringify({ guide_id: guideId || null, class_id: classId || null, ...(unfiled && !classId ? { unfiled: true } : {}), session_id: session?.id ? String(session.id) : null }) });
       if (stale(data)) return lapsed();
       const result = outcome(data);
       if (result !== 'ok' || !data?.chat?.id || !data?.session?.id) return failure(result === 'ok' ? 'error' : result);

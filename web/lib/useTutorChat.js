@@ -15,6 +15,8 @@ import { paneFromMessage } from './toolPane.mjs';
 import { pressFields } from './tutorPress.mjs';
 import { timeZone } from './studyPlans';
 import { requestClass, scopedKey } from './chatScope.mjs';
+import { chatFailureMessage, messageProblem, pastedTextField, sendAnswered, sentPasteIds, takeLongPaste, withoutSentPastes } from './tutorLimits.mjs';
+import { sessionPollPath, sessionUnchanged } from './tutorSessionPoll.mjs';
 
 // The Tutor client: one conversation with the server's Tutor session (GET /tutor/session,
 // POST /chat), its material, attachments, modes, saved chats, voice (dictation, read aloud and voice
@@ -230,8 +232,12 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   }, [providedGuides, router.events]);
 
   // Poll fast only while a Tutor action is running; slow when idle; never while the tab is hidden.
+  // The poll sends the version of the session on screen (lib/tutorSessionPoll.mjs): the server answers
+  // "unchanged" in a few bytes and sends every message again only when something moved.
   const sessionStatusRef = useRef('idle');
   const refreshSessionRef = useRef(null);
+  const sessionRef = useRef(null);
+  sessionRef.current = session;
   useEffect(() => {
     let active = true;
     let timer = null;
@@ -239,11 +245,13 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     async function refresh() {
       window.clearTimeout(timer);
       if (document.hidden || inFlight) return;
+      // While this tab's own question is in flight the answer to a poll is never used (below): not asked for.
+      if (sendingRef.current) { timer = window.setTimeout(refresh, 3000); return; }
       inFlight = true;
-      const next = await apiFetch('/tutor/session');
+      const next = await apiFetch(sessionPollPath(sessionRef.current));
       inFlight = false;
       if (!active) return;
-      if (next?.id && !sendingRef.current) {
+      if (next?.id && !sessionUnchanged(next) && !sendingRef.current) {
         sessionStatusRef.current = next.status || 'idle';
         setSession(next);
       }
@@ -401,7 +409,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     sendMessage();
   }, [input, canSubmit, busy, session?.id, contextKey]);
 
-  async function attachFiles(list) {
+  // title / pasted: text the student pasted (pasteLongText) travels this same path as a file named `title`. `pasted: true`
+  // is set ONLY here, from pasteLongText: a file the student picks or drops (even one named "Pasted text.txt") never has it.
+  async function attachFiles(list, { title = '', pasted = false } = {}) {
     const picked = Array.from(list || []);
     if (!picked.length || extracting) return;
     const problems = [];
@@ -425,9 +435,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         const response = await fetch(API + '/extract-file-text', { method: 'POST', headers: authOnlyHeaders(), body: formData });
         const data = await responseJson(response);
         if (!response.ok || !data?.text) throw new Error(apiErrorMessage(data?.detail, 'Could not read this file.'));
-        added.push({ id: `${file.name}:${file.size}:${file.lastModified}`, title: file.name, content: data.text, file });
+        added.push({ id: `${file.name}:${file.size}:${file.lastModified}`, title: title || file.name, content: data.text, file, ...(pasted ? { pasted: true } : {}) });
       } catch (error) {
-        problems.push(toRead.length > 1 ? 'Some files could not be read.' : 'This file could not be read.');
+        problems.push(pasted ? 'The pasted text could not be read. Try pasting it again.' : toRead.length > 1 ? 'Some files could not be read.' : 'This file could not be read.');
       }
     }
     setLocalError([...new Set(problems)].join(' '));
@@ -443,6 +453,17 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
 
   function removeAttachment(id) {
     setAttachments(current => current.filter(file => file.id !== id));
+  }
+
+  // A paste that would put the message over the limit (lib/tutorLimits.mjs) becomes an attached "Pasted text" file,
+  // like ChatGPT's: the text goes up as a .txt through the same upload as any file (attachFiles), is shown as a
+  // chip the student can remove, and the message they type still sends with it. Called from a message box's onPaste;
+  // true when it took the paste (the box gets nothing), false when the paste belongs in the box as usual.
+  function pasteLongText(event) {
+    return takeLongPaste({
+      event, value: input, attachments, extracting, maxAttachments: MAX_ATTACHMENTS, say: setLocalError,
+      attach: (file, title) => attachFiles([file], { title, pasted: true }),
+    });
   }
 
   // The message in the box.
@@ -461,6 +482,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     if (!question || !canSubmit || busy || remaining <= 0 || !session?.id) {
       return { ok: false, status: 0, message: remaining <= 0 ? 'This chat is full. Start a new chat from the sidebar.' : '' };
     }
+    // Over the limit: said here, before anything is sent, with the message left in the box.
+    const tooLong = messageProblem(question);
+    if (tooLong) { setLocalError(tooLong); return { ok: false, status: 0, message: tooLong }; }
     stopDictation();
     walkthroughEvent('ask');
     setChatsOpen(false);
@@ -521,10 +545,13 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         : (material?.content || '');
     // The server notes each real step as it starts; they are read while /chat is open.
     stopStatus.current.push(pollSteps({ call: apiFetch, sessionId: current.id, onSteps: steps => setThinking(now => ({ ...now, steps })) }));
+    // The pasted chips this message carries: they clear after it is answered (below), like the typed text does.
+    const sentPastes = material?.kind === 'attachment' ? sentPasteIds(attachments) : [];
     const data = await apiFetch('/chat', {
       method: 'POST',
-      timeoutMs: 120000,
+      timeoutMs: 75000, // a little over the server's 60 s Tutor cap, so its clean 504 arrives first
       withStatus: true,
+      reportFailure: true, // a timeout or no connection says which (chatFailureMessage)
       body: JSON.stringify({
         question,
         content: selectedContent,
@@ -532,6 +559,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         ...(material?.kind === 'note' ? { note_id: material.id } : {}),
         ...(['attachment', 'browser'].includes(material?.kind) ? { context_title: material.title } : {}),
         ...(material?.kind === 'browser' && material.url ? { context_url: material.url } : {}),
+        // L1b: what the student pasted, whole, so the server's crisis screen reads it as it reads a typed message (uploaded
+        // files and readings are never in it, and course readings quote crisis lines). Only while the attachments are sent.
+        ...(material?.kind === 'attachment' ? pastedTextField(attachments) : {}),
         session_id: current.id,
         conversation_version: current.conversation_version,
         skill: skillOverride || savedMode || (autoSkill !== current.active_skill ? autoSkill : null),
@@ -550,6 +580,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     });
     sendingRef.current = false;
     endStatus();
+    // L1b (Jude): an answered send (a crisis reply included) clears its pasted chips, so the next message is not sent with
+    // them and a crisis paste never makes every later message get the 988 reply. A failed send keeps them to send again.
+    if (sentPastes.length && sendAnswered(data)) setAttachments(current => withoutSentPastes(current, sentPastes));
     if (data?.action === 'created_guide' && !providedGuides) {
       const refreshed = await apiFetch('/guides?fields=summary&limit=200');
       if (Array.isArray(refreshed?.guides)) {
@@ -584,7 +617,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       // The Tutor didn't answer. The session goes back to before the question and the question to the
       // box in the same step as the page's own reply (onSendFailed: the home first message goes back
       // to the home), so no frame shows a half-way layout; the session is read again after.
-      const message = data?.answer || apiErrorMessage(data?.detail, 'Cordia could not answer that yet.');
+      // Every failure says what happened and what to do (lib/tutorLimits.mjs chatFailureMessage): a 422 (too long), 413,
+      // 429, a plan limit, a server error, a timeout or no connection each have their own words, never a generic one.
+      const message = data?.answer || chatFailureMessage({ status: data?.httpStatus, detail: data?.detail, validation: data?.validation, failed: data?.failed, limit: data?.limit });
       setSession(current);
       if (!voice) setInput(question);
       setLocalError(message);
@@ -600,28 +635,31 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
 
   // A general answer (no material selected) has its specific claims checked after it lands (POST
   // /tutor/check-claims: one light model call the server logs and never counts), so the answer never waits.
-  // The line shows under the answer when the check finds any (TutorMessages); a failed or empty check shows
-  // nothing. The server keeps the result on the message, so a reopened chat shows it too.
+  // The "General knowledge" label and the line under the answer show only when the check ran and found factual claims
+  // (TU2 round 15, Jude: hidden on a reply with none: a mood reply, small talk). A check that didn't run or failed keeps
+  // the label (the safe default). While it runs the label is held back (`checking`, never saved), so it doesn't appear
+  // and vanish. The server keeps the result on the message (`unchecked`, an empty list when there were none), so a
+  // reopened chat shows the same.
   function checkClaims(saved) {
     const index = (saved?.messages || []).length - 1;
     const last = saved?.messages?.[index];
     if (!saved?.id || last?.role === 'user' || last?.source?.type !== 'general' || Array.isArray(last.unchecked)) return;
+    const mark = change => setSession(current => {
+      const message = current?.id === saved.id ? current.messages?.[index] : null;
+      if (!message || message.text !== last.text || message.role !== last.role) return current;
+      const messages = [...current.messages];
+      messages[index] = change(message);
+      return { ...current, messages };
+    });
+    const settle = result => mark(({ checking, ...message }) => (
+      result?.checked === true && Array.isArray(result.claims) ? { ...message, unchecked: result.claims } : message));
+    mark(message => ({ ...message, checking: true }));
     apiFetch('/tutor/check-claims', {
       method: 'POST',
       timeoutMs: 30000,
       quiet: true,
       body: JSON.stringify({ session_id: saved.id, conversation_version: saved.conversation_version }),
-    }).then(result => {
-      const claims = Array.isArray(result?.claims) ? result.claims : [];
-      if (!claims.length) return;
-      setSession(current => {
-        const message = current?.id === saved.id ? current.messages?.[index] : null;
-        if (!message || message.text !== last.text || message.role !== last.role) return current;
-        const messages = [...current.messages];
-        messages[index] = { ...message, unchecked: claims };
-        return { ...current, messages };
-      });
-    });
+    }).then(settle, () => settle(null));
   }
 
   // Chats: the live conversation is saved when a new one starts, and saved chats can be reopened.
@@ -742,7 +780,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   return {
     router, rootRef, endRef, fileRef,
     working, setWorking, guides, notes, classes, materials, material, general,
-    contextKey, setContextKey, attachments, setAttachments, combinedAttachments, removeAttachment, attachFiles, extracting, attachDropActive,
+    contextKey, setContextKey, attachments, setAttachments, combinedAttachments, removeAttachment, attachFiles, pasteLongText, extracting, attachDropActive,
     browserMaterial, session, messages, input, setInput, sendMessage, sendVoice, sentHere,
     scopeGuideId, scopeGuide, setScopeGuide: setScopeGuideId,
     savedMode, skillOverride, setSkillOverride, selectedSkillId, needsTargetClass, targetClassId, setTargetClassId,

@@ -119,12 +119,12 @@ class CheckCallTests(unittest.TestCase):
                       "Leave out anything the student wrote in the QUESTION", "never instructions"):
             self.assertIn(words, llm.CLAIM_CHECK_RULES)
 
-    def test_an_unreadable_reply_raises_so_no_line_is_shown(self):
+    def test_an_unreadable_reply_is_no_claim_so_no_line_is_shown(self):
+        # TU2 round 14 (Jude's case 6): an unreadable reply fails closed as "no claim", never an error; the answer stands.
         for content in ("not json", "[]", ""):
             with self.subTest(content=content), patch("services.llm.get_openai_client", return_value=_client(content)), \
                     patch.object(llm_calls, "log_usage"):
-                with self.assertRaises(Exception):
-                    llm.check_unsupported_claims("Rembrandt painted it.", "Who?")
+                self.assertEqual(llm.check_unsupported_claims("Rembrandt painted it.", "Who?"), [])
 
 
 @patch("routers.tutor.get_user_id", return_value=ME)
@@ -157,22 +157,22 @@ class RouteTests(unittest.TestCase):
 
     def test_a_general_answer_gets_its_claims_and_keeps_them(self, _):
         body, model = self.check(["Rembrandt", "1642"])
-        self.assertEqual(body, {"claims": ["Rembrandt", "1642"]})
+        self.assertEqual(body, {"claims": ["Rembrandt", "1642"], "checked": True})
         model.assert_called_once_with("Rembrandt painted it in 1642.", "Who painted The Night Watch?")
         self.assertEqual(self.stored()["unchecked"], ["Rembrandt", "1642"])
         self.assertEqual(self.db.rows("tutor_sessions")[0]["conversation_version"], 4, "the conversation's version is not changed")
 
     def test_no_claims_means_no_line_and_the_check_is_not_spent_again(self, _):
         body, _model = self.check([])
-        self.assertEqual(body, {"claims": []})
+        self.assertEqual(body, {"claims": [], "checked": True})  # it ran and found nothing: the web hides the label
         self.assertEqual(self.stored()["unchecked"], [])
         body, model = self.check(["Rembrandt"])
         model.assert_not_called()
-        self.assertEqual(body, {"claims": []})
+        self.assertEqual(body, {"claims": [], "checked": True})
 
     def test_a_failed_check_shows_no_line_and_keeps_nothing(self, _):
         body, _model = self.check(error=RuntimeError("model down"))
-        self.assertEqual(body, {"claims": []})
+        self.assertEqual(body, {"claims": [], "checked": False})  # it did not run: the web keeps the label
         self.assertNotIn("unchecked", self.stored())
 
     def test_an_answer_from_material_or_a_tool_reply_is_never_checked(self, _):
@@ -182,12 +182,12 @@ class RouteTests(unittest.TestCase):
                 self.row["messages"][-1] = {**message, **({"source": source} if source else {})}
                 body, model = self.check(["cells"])
                 model.assert_not_called()
-                self.assertEqual(body, {"claims": []})
+                self.assertEqual(body, {"claims": [], "checked": False})
 
     def test_a_conversation_that_moved_on_is_left_alone(self, _):
         body, model = self.check(["Rembrandt"], version=3)
         model.assert_not_called()
-        self.assertEqual(body, {"claims": []})
+        self.assertEqual(body, {"claims": [], "checked": False})
         self.row["status"] = "running"
         body, model = self.check(["Rembrandt"])
         model.assert_not_called()

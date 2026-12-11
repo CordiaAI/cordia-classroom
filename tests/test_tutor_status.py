@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 from main import app
 from routers import chat
+from services import tutor_agent
 from services import tutor_status
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -609,7 +610,10 @@ class RealStepTests(unittest.TestCase):
         with patch("routers.chat.fail_tutor_turn"):
             client = TestClient(app, raise_server_exceptions=False)
             response = client.post("/chat", headers=AUTH, json={"question": "q", "content": "c", "context_title": "File", "session_id": SESSION})
-        self.assertEqual(response.status_code, 500)
+        # Round 15 (a Tutor turn never 500s): the failure is a friendly 200 with no session (the web shows the line and puts
+        # the question back), and the steps are cleared as before.
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["answer"], tutor_agent.TRY_AGAIN)  # a model step that breaks ends the turn politely
         self.assertEqual(tutor_status.steps_for("student-1", SESSION), [])
 
     def test_the_extension_without_a_session_notes_nothing_and_its_reply_is_unchanged(self, *_):

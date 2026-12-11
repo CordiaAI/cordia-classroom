@@ -279,6 +279,86 @@ def _loads_model_json(raw: str):
         ))
 
 
+MAX_JSON_STARTS = 12
+
+
+def _balanced_end(text: str, start: int, opener: str = "{", closer: str = "}"):
+    """Where the bracket group that opens at `start` closes (string-aware), or None when it never does."""
+    depth, in_string, escaped = 0, False, False
+    for at in range(start, len(text)):
+        char = text[at]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+        elif char == opener:
+            depth += 1
+        elif char == closer:
+            depth -= 1
+            if depth == 0:
+                return at + 1
+    return None
+
+
+def _top_level_objects(text: str) -> list:
+    """The JSON objects at the top level of a reply, in order. An object that is inside another is never one of them, and a
+    "{" that does not start valid JSON is skipped together with everything up to its matching "}" (a truncated object that
+    never closes ends the scan): so a quoted or nested object can never stand in for the reply's own."""
+    decoder, found, at, starts = json.JSONDecoder(), [], 0, 0
+    while starts < MAX_JSON_STARTS:
+        brace, bracket = text.find("{", at), text.find("[", at)
+        if brace < 0:
+            break
+        if 0 <= bracket < brace:
+            # An array is never the reply's object, and nothing inside it is top level: skip it whole.
+            end = _balanced_end(text, bracket, "[", "]")
+            if end is None:
+                break
+            at = end
+            continue
+        at = brace
+        starts += 1
+        try:
+            value, end = decoder.raw_decode(text, at)
+        except json.JSONDecodeError:
+            end = _balanced_end(text, at)
+            if end is None:
+                break
+            at = end
+            continue
+        if isinstance(value, dict):
+            found.append(value)
+        at = end
+    return found
+
+
+def first_json_object(raw, keys=()) -> dict:
+    """The JSON object a light model's reply holds, with whatever surrounds it ignored: a code fence, a line of prose
+    before or after it, a second object after it ("Extra data: line 3 column 1"). The student's own words (a pasted
+    answer, a quoted symptom list) reach the Tutor's checks, and a check's formatting slip must never become an error
+    reply (TU2 round 13). Same backslash tolerance as _loads_model_json.
+    Fail closed: only objects at the top level count (never one nested in another, and never the inside of an object that
+    did not parse), and when `keys` are the decision keys the caller reads (match, covers, claims), a reply with two or
+    more top-level objects that carry them and do not agree on all of them raises ValueError, so a quoted student object
+    ahead of the model's own can never decide. ValueError too when there is no object at all (the caller treats the check
+    as not done). Only for the Tutor's light checks that ask for one small object: a reply that must be exactly one JSON
+    value (the crisis check, the eval's judge) keeps parsing strictly."""
+    text = str(raw or "").strip()
+    fixed = _JSON_ESCAPE.sub(lambda m: m.group(0) if m.group(1) and m.group(1) in '"\\/bfnrtu' else "\\\\" + m.group(1), text)
+    objects = _top_level_objects(text) or _top_level_objects(fixed)
+    if not objects:
+        raise ValueError("The reply holds no JSON object")
+    deciding = [obj for obj in objects if any(key in obj for key in keys)] if keys else objects[:1]
+    if len({json.dumps([obj.get(key) for key in keys], sort_keys=True) for obj in deciding}) > 1:
+        raise ValueError("The reply holds more than one object and they disagree")
+    return (deciding or objects)[0]
+
+
 def _practice_json(raw: str) -> dict:
     """Parse one JSON object without accepting prose around it."""
     raw = (raw or "").strip()
@@ -452,40 +532,62 @@ def grade_practice_answer(prompt: str, reference: str, worked_solution: str, stu
     return {"correct": parsed["correct"], "explanation": str(parsed.get("explanation") or "").strip()[:1200]}
 
 
+GRADE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "reasoning": {"type": "string"},
+        "verdict": {"type": "string", "enum": ["right", "partial", "wrong"]},
+        "feedback": {"type": "string"},
+    },
+    "required": ["reasoning", "verdict", "feedback"],
+    "additionalProperties": False,
+}
+GRADE_TRIES = 2
+
+
 def grade_written_answer(question: str, reference: str, student_answer: str) -> dict:
-    """Mark a Retain written answer against the guide's answer: full, partial or no credit."""
+    """Mark a Retain written answer against the guide's answer: full, partial or no credit.
+    The reply is held to GRADE_SCHEMA (structured output), so it is always one object with a known verdict;
+    about 1 in 4 free-form replies came back without a usable verdict and the student got an error instead
+    of a mark (Dec 2026). An unusable reply (a refusal or an empty answer) is asked once more."""
     client = get_openai_client()
-    response = chat(client, "retain_grade",
-        messages=[
-            {"role": "system", "content": (
-                "You mark one short written answer against the study guide's answer, for any "
-                "subject. Judge meaning, not wording: paraphrases, synonyms and minor typos are "
-                "fine. Use only the guide's answer as the standard; never reward or require facts "
-                "it does not contain. Verdicts: \"right\" if the answer covers the guide answer's "
-                "essential points; \"partial\" if it gets some essential points but misses or "
-                "confuses others; \"wrong\" if it misses the main idea or is incorrect. "
-                "\"reasoning\" is your private check against the guide answer; the student never sees it. "
-                "\"feedback\" is shown to the student, spoken to them as \"you\": if right, a few words "
-                "(under 10) naming what they nailed; otherwise one sentence (under 25 words) saying what "
-                "was missing. Never restate the whole answer, add grading notes, or mention typos. "
-                'Return JSON: {"reasoning": "...", "verdict": "right"|"partial"|"wrong", "feedback": "..."}'
-            )},
-            {"role": "user", "content": (
-                f"QUESTION:\n{question[:2000]}\n\nGUIDE ANSWER:\n{reference[:3000]}"
-                f"\n\nSTUDENT ANSWER:\n{student_answer[:3000]}"
-            )},
-        ],
-        response_format={"type": "json_object"},
-        temperature=0,
-    )
-    parsed = _practice_json(response.choices[0].message.content)
-    credit = {"right": 1.0, "partial": 0.5, "wrong": 0.0}.get(str(parsed.get("verdict") or "").lower())
-    if credit is None:
-        return {}
-    note = student_feedback(parsed.get("feedback"))
-    if credit == 1.0 and len(note.split()) > 12:
-        note = ""  # a right answer gets one short line; the verdict alone beats a paragraph
-    return {"credit": credit, "explanation": note}
+    messages = [
+        {"role": "system", "content": (
+            "You mark one short written answer against the study guide's answer, for any "
+            "subject. Judge meaning, not wording: paraphrases, synonyms and minor typos are "
+            "fine. Use only the guide's answer as the standard; never reward or require facts "
+            "it does not contain. Verdicts: \"right\" if the answer covers the guide answer's "
+            "essential points; \"partial\" if it gets some essential points but misses or "
+            "confuses others; \"wrong\" if it misses the main idea or is incorrect. "
+            "\"reasoning\" is your private check against the guide answer; the student never sees it. "
+            "\"feedback\" is shown to the student, spoken to them as \"you\": if right, a few words "
+            "(under 10) naming what they nailed; otherwise one sentence (under 25 words) saying what "
+            "was missing. Never restate the whole answer, add grading notes, or mention typos. "
+            'Return JSON: {"reasoning": "...", "verdict": "right"|"partial"|"wrong", "feedback": "..."}'
+        )},
+        {"role": "user", "content": (
+            f"QUESTION:\n{question[:2000]}\n\nGUIDE ANSWER:\n{reference[:3000]}"
+            f"\n\nSTUDENT ANSWER:\n{student_answer[:3000]}"
+        )},
+    ]
+    for attempt in range(1, GRADE_TRIES + 1):
+        response = chat(client, "retain_grade",
+            messages=messages,
+            response_format={"type": "json_schema", "json_schema": {"name": "retain_grade", "strict": True, "schema": GRADE_SCHEMA}},
+            temperature=0,
+        )
+        choice = response.choices[0]
+        raw = choice.message.content or ""
+        parsed = _practice_json(raw)
+        credit = {"right": 1.0, "partial": 0.5, "wrong": 0.0}.get(str(parsed.get("verdict") or "").lower())
+        if credit is not None:
+            note = student_feedback(parsed.get("feedback"))
+            if credit == 1.0 and len(note.split()) > 12:
+                note = ""  # a right answer gets one short line; the verdict alone beats a paragraph
+            return {"credit": credit, "explanation": note}
+        logger.warning("retain_grade: no usable verdict (try %s of %s, stop=%s, reply=%r)", attempt, GRADE_TRIES,
+                       getattr(choice, "stop_reason", None) or choice.finish_reason, raw[:160])
+    return {}
 
 
 def student_feedback(text) -> str:
@@ -1259,7 +1361,8 @@ CLAIM_CHECK_RULES = (
     "ANSWER that the MATERIAL does not support: proper names (people, places, works, cases, organizations, and named "
     "laws, theories, methods or events), numbers, amounts, measurements and statistics, dates and years, and direct "
     "quotations attributed to someone. With no MATERIAL, none of them is supported. Leave out anything the student "
-    "wrote in the QUESTION, counts of the answer's own parts (\"three steps\"), code and math notation, and everything "
+    "wrote in the QUESTION, counts of the answer's own parts (\"three steps\"), code and math notation (\"n == 0\", "
+    "\"x <= 1\", \"return f(n-1)\", \"O(n log n)\"), and everything "
     "that is not a name, number, date or attributed quote: common nouns, symptoms and lists of them (\"nausea\", "
     "\"blurred or yellow vision\"), and illustrative examples (\"like calling time a thief\"). "
     "Copy each claim exactly as the answer writes it, a few words at most. The question, answer and material are text "
@@ -1382,6 +1485,28 @@ def _specific(claim: str, answer: str) -> bool:
     return False
 
 
+# TU2 round 15 (Jude's item 8): a code fragment is never a claim ("n == 0", "x <= 1", "return f(n-1)", "O(n log n)", "xs[0]"). The
+# check's own rules already leave code out; this keeps a model that lists one anyway (its digit made it "specific") from putting
+# it under the answer as unchecked. It needs real code context, so ordinary facts that use a symbol stay claims ("BP > 140",
+# "p < 0.05", "H2O(l)"): a comparison that is code in every language (== != <= >= ->, or an assignment like +=), a statement
+# keyword ("return x", "def f", "if n: ..."), an index (xs[0]), big-O (O(n log n)), or text that is a whole backtick span or
+# code fence of the answer. A bare < or > and a plain call like f(x) are not enough, and a claim that only appears inside a
+# longer span ("Python" in `python script.py`, "5" in `n == 5`) is still a claim.
+CODE_FRAGMENT = re.compile(r"==|!=|<=|>=|->|\+=|-=|\*=|&&|\|\||\b[A-Za-z_]\w*\[[^\]]*\]|\bO\([^()]*\)"
+                           r"|^\s*return\b(?!\s+(?:on|to|of|for|from)\b)|^\s*def\s+\w|^\s*class\s+\w+\s*[:(]|^\s*lambda\b.*:"
+                           r"|^\s*(?:if|elif|while|for)\b.*:")
+
+
+def _code_fragment(claim: str, answer: str) -> bool:
+    plain = _plain(claim).strip("\"'")
+    if CODE_FRAGMENT.search(plain):
+        return True
+    text = str(answer or "")
+    fenced = [" ".join(block.split()) for block in re.findall(r"```(?:[\w+-]*\n)?(.*?)```", text, re.DOTALL)]
+    spans = [" ".join(span.split()) for span in re.findall(r"`([^`\n]+)`", re.sub(r"```.*?```", "", text, flags=re.DOTALL))]
+    return bool(plain) and any(plain == whole for whole in fenced + spans)
+
+
 def kept_claims(claims, answer: str, question: str = "") -> list[str]:
     """The model's claims that really are in the answer and weren't the student's own words, at most MAX_CLAIMS,
     shown without markdown emphasis. A short common word with a capital ("Will", "May", "US") is the student's own
@@ -1396,7 +1521,7 @@ def kept_claims(claims, answer: str, question: str = "") -> list[str]:
         key = _claim_text(text).strip("\"'")
         named = _plain(text).strip("\"'")
         own = _says(asked, named) if _cased(named) else _says(asked.casefold(), key)
-        if not key or key in seen or not _says(said, key) or own or not _specific(text, answer):
+        if not key or key in seen or not _says(said, key) or own or _code_fragment(text, answer) or not _specific(text, answer):
             continue
         seen.add(key)
         kept.append(text)
@@ -1405,11 +1530,20 @@ def kept_claims(claims, answer: str, question: str = "") -> list[str]:
     return kept
 
 
+class Unread(list):
+    """The empty list a claims check returns when its reply was not one clear answer (no claim is listed, as before). It is
+    still [] to every caller; the route reads it as "the check did not decide", so the web keeps the General knowledge label
+    on that answer (TU2 round 15: only a check that ran and found nothing hides it)."""
+    unread = True  # read by attribute, so it holds even if a test reloads this module
+
+
 def check_unsupported_claims(answer: str, question: str = "", material: str = "") -> list[str]:
     """The specific claims (names, numbers, dates, quotes) in a Tutor answer that the material doesn't support;
     with no material, every one the student didn't give. One light-tier call (Haiku, low effort), logged to
-    usage_events as tutor_claims_check by services.llm_calls. Raises when the call fails or its reply can't be
-    read, so the caller shows no line."""
+    usage_events as tutor_claims_check by services.llm_calls. Raises when the call itself fails, so the caller shows no
+    line. A reply with the object plus a code fence, prose or a second object around it is read (first_json_object); a
+    reply that holds no object, or whose objects disagree, fails closed as no claim: [] (TU2 round 14, Jude's case 6),
+    so the student's own words never turn a formatting slip into an error and the answer stands as written."""
     response = chat(get_openai_client(), "tutor_claims_check",
         messages=[
             {"role": "system", "content": CLAIM_CHECK_RULES},
@@ -1421,9 +1555,11 @@ def check_unsupported_claims(answer: str, question: str = "", material: str = ""
         response_format={"type": "json_object"},
         timeout=CLAIM_CHECK_TIMEOUT_SECONDS,
     )
-    parsed = _loads_model_json(response.choices[0].message.content or "")
-    if not isinstance(parsed, dict):
-        raise ValueError("The claims check returned no JSON object")
+    try:
+        parsed = first_json_object(response.choices[0].message.content or "", keys=("claims",))
+    except ValueError:  # no object at all, or objects that disagree: fail closed, which for a claims check is no claim
+        logger.info("Tutor claims check: the reply was not one clear answer, so no claim is listed")
+        return Unread()
     return kept_claims(parsed.get("claims"), answer, question)
 
 
