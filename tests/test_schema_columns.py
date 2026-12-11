@@ -187,10 +187,49 @@ def or_columns(text):
     return out
 
 
+# Functions that take a column list and run the select themselves: (module, name) -> (table or ("arg", index), index of the
+# columns argument, default columns or None). A call with a literal columns argument is checked like a .select() there.
+HELPERS = {
+    ("access", "_profile_row"): ("user_profiles", 2, None),
+    ("quiz", "_guide_columns"): ("study_guides", 3, None),
+    ("practice", "_owned_guide"): ("study_guides", 2, None),
+    ("chat", "_owned_guide"): ("study_guides", 2, "id,title,folder_id"),
+    ("chat", "_owned_row"): (("arg", 0), 1, None),
+    ("guide_access", "load"): ("study_guides", 2, ("guide_access", "GUIDE_COLUMNS")),
+    ("discover", "_by_id"): (("arg", 1), 2, None),
+    ("account_export", "_rows"): (("arg", 1), 2, None),
+    ("memory_context", "_search"): (("arg", 1), 2, None),
+}
+
+
+def _imported_strings(tree, by_module):
+    """String constants this module imports from another backend module (matched on the module's last name)."""
+    out = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            source = by_module.get(node.module.split(".")[-1], {})
+            for alias in node.names:
+                if alias.name in source:
+                    out[alias.asname or alias.name] = source[alias.name]
+    return out
+
+
 class Scanner(ast.NodeVisitor):
-    def __init__(self, path, tree):
+    def __init__(self, path, tree, by_module=None):
         self.path = path
-        self.names = _module_strings(tree)
+        self.module_names = {**_imported_strings(tree, by_module or {}), **_module_strings(tree)}
+        self.names = self.module_names
+        self.tree = tree
+        self.by_module = by_module or {}
+        self.accessors = {}  # def _chats(): return db().table("tutor_chats")  ->  {"_chats": "tutor_chats"}
+        for fn in ast.walk(tree):
+            if isinstance(fn, ast.FunctionDef) and not fn.args.args:
+                body = [b for b in fn.body if not (isinstance(b, ast.Expr) and isinstance(b.value, ast.Constant))]
+                if len(body) == 1 and isinstance(body[0], ast.Return) and isinstance(body[0].value, ast.Call):
+                    inner = body[0].value
+                    if isinstance(inner.func, ast.Attribute) and inner.func.attr == "table" and inner.args \
+                            and isinstance(inner.args[0], ast.Constant) and isinstance(inner.args[0].value, str):
+                        self.accessors[fn.name] = inner.args[0].value
         self.found = []        # (table, column, kind, line)
         self.unresolved = []   # (line, what)
         self.parents = {}
@@ -256,16 +295,107 @@ class Scanner(ast.NodeVisitor):
             return keys if seen else None
         return None
 
+    def _local_strings(self, scope):
+        """Names the function assigns exactly one constant string to (module and imported constants are the base)."""
+        seen, out = {}, dict(self.module_names)
+        for n in ast.walk(scope):
+            if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name):
+                seen.setdefault(n.targets[0].id, []).append(_const_str(n.value, out))
+        for name, values in seen.items():
+            if len(values) == 1 and values[0] is not None:
+                out[name] = values[0]
+            elif name in out:
+                del out[name]
+        return out
+
+    def _loop_tables(self, node, call):
+        """Strings the enclosing `for table in (...)` / `for table, x in ((...), ...)` loop gives the name; None when not literal."""
+        if not isinstance(node, ast.Name):
+            return None
+        enclosing, cursor = [], call
+        while cursor in self.parents:
+            cursor = self.parents[cursor]
+            if isinstance(cursor, ast.For):
+                enclosing.append(cursor)
+        for n in enclosing:
+            targets = n.target.elts if isinstance(n.target, ast.Tuple) else [n.target]
+            index = next((i for i, t in enumerate(targets) if isinstance(t, ast.Name) and t.id == node.id), None)
+            if index is None:
+                continue
+            seq = n.iter
+            if isinstance(seq, ast.Name):  # a module-level literal list / tuple
+                seq = next((m.value for m in self.tree.body if isinstance(m, ast.Assign) and len(m.targets) == 1
+                            and isinstance(m.targets[0], ast.Name) and m.targets[0].id == seq.id), None)
+            if not isinstance(seq, (ast.List, ast.Tuple)):
+                return None
+            out = []
+            for item in seq.elts:
+                cell = item.elts[index] if isinstance(item, (ast.Tuple, ast.List)) and len(targets) > 1 and index < len(item.elts) \
+                    else item if len(targets) == 1 else None
+                value = _const_str(cell, self.names) if cell is not None else None
+                if value is None:
+                    return None
+                out.append(value)
+            return out
+        return None
+
+    def _helper_call(self, call):
+        f = call.func
+        if isinstance(f, ast.Name):
+            key = (self.path.stem, f.id)
+        elif isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name):
+            key = (f.value.id, f.attr)
+        else:
+            return
+        if key not in HELPERS or (isinstance(f, ast.Name) and self.path.stem != key[0]):
+            return
+        table_spec, index, default = HELPERS[key]
+        scope = self._scope(call)
+        self.names = self._local_strings(scope)
+
+        def arg(i):
+            return call.args[i] if i < len(call.args) else next((k.value for k in call.keywords if k.arg is None), None)
+        columns_node = call.args[index] if index < len(call.args) else None
+        if columns_node is None:
+            if default is None:
+                return
+            text = default if isinstance(default, str) else self.by_module[default[0]][default[1]]
+        else:
+            text = _const_str(columns_node, self.names)
+        tables = [table_spec] if isinstance(table_spec, str) else None
+        if tables is None:
+            node = arg(table_spec[1])
+            name = _const_str(node, self.names) if node is not None else None
+            tables = [name] if name else self._loop_tables(node, call)
+        if text is None or not tables:
+            self.unresolved.append((call.lineno, f"{key[1]}() columns or table in a variable"))
+            return
+        for table in tables:
+            self._select(table, text, call.lineno)
+
     def visit_Call(self, call):
         self.generic_visit(call)
         f = call.func
+        self._helper_call(call)
+        if isinstance(f, ast.Name) and f.id in self.accessors and not call.args:
+            self.names = self._local_strings(self._scope(call))
+            self._chain(call, self.accessors[f.id], self._scope(call))
+            return
         if not (isinstance(f, ast.Attribute) and f.attr == "table" and call.args):
             return
+        scope = self._scope(call)
+        self.names = self._local_strings(scope)
         table = _const_str(call.args[0], self.names)
         if table is None:
-            self.unresolved.append((call.lineno, "table name in a variable"))
+            candidates = self._loop_tables(call.args[0], call)
+            if not candidates:
+                self.unresolved.append((call.lineno, "table name in a variable"))
+            for candidate in candidates or ():
+                self._chain(call, candidate, scope)
             return
-        scope = self._scope(call)
+        self._chain(call, table, scope)
+
+    def _chain(self, call, table, scope):
         node = call
         while True:  # follow .method(...) and .attr chains outward
             parent = self.parents.get(node)
@@ -330,11 +460,11 @@ class Scanner(ast.NodeVisitor):
 
 def scan_backend():
     found, unresolved = [], []
-    for path in sorted(BACKEND.rglob("*.py")):
-        if "__pycache__" in path.parts or ".venv" in path.parts:
-            continue
-        tree = ast.parse(path.read_text(), filename=str(path))
-        scanner = Scanner(path, tree)
+    paths = [p for p in sorted(BACKEND.rglob("*.py")) if "__pycache__" not in p.parts and ".venv" not in p.parts]
+    trees = {p: ast.parse(p.read_text(), filename=str(p)) for p in paths}
+    by_module = {p.stem: _module_strings(t) for p, t in trees.items()}
+    for path in paths:
+        scanner = Scanner(path, trees[path], by_module)
         rel = str(path.relative_to(ROOT))
         found += [(t, c, k, rel, line) for t, c, k, line in scanner.found]
         unresolved += [(rel, line, what) for line, what in scanner.unresolved]
