@@ -14,8 +14,6 @@ import logging
 import os
 import re
 import threading
-import time
-import contextvars
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
