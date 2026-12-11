@@ -267,6 +267,7 @@ async function assertNotMarked(page) {
       expect(after.includes('POST /chats'), `a new chat was started: ${after.join(', ')}`);
       expect(after.filter(call => call === 'POST /chat').length === 1, 'the follow-up went to POST /chat once');
       expect(state.chatBodies.at(-1).question === 'im scared', 'the follow-up is what was sent');
+      await page.waitForFunction(live => !location.href.endsWith(live), LIVE, { timeout: 10000 }).catch(() => {}); // the route follows the new chat a moment after its reply
       expect(!page.url().endsWith(LIVE), `the page moved to the new chat: ${page.url()}`);
       const thread = await page.evaluate(() => [...document.querySelectorAll('.cordia-tutor-message')].map(node => `${node.classList.contains('user') ? 'me' : 'tutor'}:${node.textContent.replace(/\s+/g, ' ').trim().slice(0, 30)}`));
       expect(thread.length === 4 && thread[0].startsWith("me:i'm suicidal") && thread[1].includes('really glad') && thread[2].startsWith('me:im scared'), `the new chat reads on from the reply: ${thread.join(' / ')}`);
