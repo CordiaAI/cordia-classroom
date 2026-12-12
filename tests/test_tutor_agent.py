@@ -34,6 +34,7 @@ from rate_limit import limiter  # noqa: E402
 from routers import chat  # noqa: E402
 from services import llm_calls, models, tutor_agent, tutor_snapshot  # noqa: E402
 from services.llm_calls import AgentStep, ToolCall  # noqa: E402
+from services.tutor_agent import Continue  # noqa: E402
 from fake_supabase import FakeDB  # noqa: E402
 from agent_helpers import Scripted, agent, answer, call, calls, session, text  # noqa: E402
 
@@ -300,17 +301,21 @@ class NavigationToolTests(DBTest):
     def test_open_tool_opens_only_a_ready_guide_of_the_callers_and_otherwise_asks(self):
         opened = self.tools().tool_open_tool({"tool": "quiz", "guide": "Biology"})
         self.assertEqual((opened.action, opened.pane["guide_id"]), ("navigate", MINE))
-        self.assertEqual(self.tools().tool_open_tool({"tool": "quiz", "guide": "Torts Outline"}).action, "not_found")
-        self.assertEqual(self.tools().tool_open_tool({"tool": "quiz", "guide": "Chemistry"}).action, "not_found")
-        self.assertEqual(self.tools().tool_open_tool({"tool": "quiz"}).action, "needs_material")
+        # H2: a guide that is not the student's, or no guide at all, hands the turn back to the model (Continue), never a pick line
+        self.assertIsInstance(self.tools().tool_open_tool({"tool": "quiz", "guide": "Torts Outline"}), Continue)
+        self.assertIsInstance(self.tools().tool_open_tool({"tool": "quiz", "guide": "Chemistry"}), Continue)
+        self.assertIsInstance(self.tools().tool_open_tool({"tool": "quiz"}), Continue)
         self.assertIsNone(self.tools().tool_open_tool({"tool": "settings"}).action)  # a bad input: a plain line
-        self.assertEqual(self.tools().tool_open_tool({"tool": "learn", "guide": "Pharm notes"}).action, "needs_material")
+        # a guide of the caller's that is not ready: its own build button, never a build and never a pick line
+        offered = self.tools().tool_open_tool({"tool": "learn", "guide": "Pharm notes"})
+        self.assertEqual(offered.action, "offer_tool")
+        self.assertEqual(offered.study_plan["actions"][0]["material"]["id"], NOTES_ONLY)
 
     def test_open_guide_class_page_week_and_record(self):
         self.assertEqual(self.tools().tool_open_guide({"guide": "biology cells"}).link["href"], f"/guide/{MINE}")
-        self.assertEqual(self.tools().tool_open_guide({"guide": "Torts Outline"}).action, "not_found")
+        self.assertIsInstance(self.tools().tool_open_guide({"guide": "Torts Outline"}), Continue)  # H2: back to the model
         self.assertEqual(self.tools().tool_open_class({"class_name": "bio 201"}).link["href"], f"/folder/{BIO}")
-        self.assertEqual(self.tools().tool_open_class({"class_name": "LAW 300"}).action, "not_found")
+        self.assertIsInstance(self.tools().tool_open_class({"class_name": "LAW 300"}), Continue)
         self.assertEqual(self.tools().tool_open_page({"page": "calendar"}).link, {"href": "/calendar", "label": "Calendar"})
         self.assertIsNone(self.tools().tool_open_page({"page": "admin"}).link)
         self.assertEqual(self.tools().tool_open_plan_my_week({}).pane, {"tool": "week"})
@@ -385,7 +390,10 @@ class ActionToolTests(DBTest):
         write.assert_not_called()
         edit.assert_not_called()
         with patch("services.tutor_agent.match_check", return_value={"match": True, "covers": "yes", "options": []}):
-            self.assertEqual(self.run_tool("edit_outline", {"request": "fix it"}).answer, "Pick a guide above, then tell me what to change in its outline.")
+            # H2: no guide selected: the turn goes back to the model, which can open or name a guide; no "pick a guide above"
+            sent_back = self.run_tool("edit_outline", {"request": "fix it"})
+            self.assertIsInstance(sent_back, Continue)
+            self.assertNotRegex(str(sent_back), r"(?i)pick a guide|picker")
 
     def test_a_choice_has_two_to_four_options_and_new_chat_carries_the_message(self):
         choice = self.tools().tool_ask_choice({"question": "Which unit?", "options": ["Unit 1", "Unit 2", "Unit 2", "Unit 3", "Unit 4", "Unit 5"]})
@@ -510,8 +518,9 @@ class RouteTalkTests(DBTest):
         for question in ["Help me memorize these artworks with flashcards", "Turn this lecture into a study guide", "make a learn set for it",
                          "I have a test Friday, make me flashcards for it"]:
             body = self.say(question, Scripted(call("build_guide", topic="")))
-            self.assertEqual(body["answer"], "Pick a guide in the picker above, and I'll make a Learn set from it.")
+            self.assertNotRegex(body["answer"], r"(?i)picker|pick a guide")  # H2: never sent to a picker
             self.assertIsNone(body.get("study_plan"))
+            self.assertNotIn("Opening", body["answer"])
         scope = Scripted(text("x"))
         self.say("make flashcards", scope)
         self.assertIn("never promise to build from a topic", scope.sent[0]["system"][1])

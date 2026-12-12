@@ -257,7 +257,8 @@ def scope_block(scope: Scope) -> str:
         lines.append(f"<material>\nTitle: {as_data(scope.material_title) or 'Untitled'}\n\n{as_data(scope.material[:MATERIAL_CHARS])}\n</material>")
     else:
         lines.append("Nothing is selected: no guide, note or file is picked. Nothing is built or opened without the student's press, "
-                     "and you never tell them to pick material: find the guide that fits in the library, or answer directly.")
+                     "and you never tell them to pick material: find the guide that fits in the library, or answer directly. You never promise to "
+                     "build from a topic: a build is offered as a button on a guide or notes they have.")
     lines.extend(text for text in scope.instructions if text)
     return "\n".join(lines)
 
