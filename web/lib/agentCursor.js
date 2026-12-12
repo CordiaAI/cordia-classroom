@@ -3,7 +3,8 @@ import { liveChatHref } from './chats';
 import { useEffect, useSyncExternalStore } from 'react';
 import { createExecutor, openOnFailure } from './cursorEngine.mjs';
 import { arrivalTargets, destinationFromReply, destinationLabel, resolvePath, alreadyThere, stopNote } from './agentPaths.mjs';
-import { aimPoint } from './cursorMotion.mjs';
+import { TIMING, aimPoint } from './cursorMotion.mjs';
+import { reportCursorMiss } from './errorReport';
 import { getPref, getProgress, loadProgress, markUsed, progressRead, setPref } from './progress';
 import { getUserId } from './api';
 import { deviceGet, deviceSet, onStudentReset } from './browserStore.mjs';
@@ -271,6 +272,9 @@ function environment() {
       // So the registry can be fixed: the miss, with its target id, page and tool.
       console.info('[cordia-cursor] missed target', info);
       window.dispatchEvent(new CustomEvent('cordia:cursor-miss', { detail: info }));
+      // And to the server's log (Vercel runtime logs, shipped to Axiom), so a miss in production is seen and the
+      // registry or the path can be fixed: target (ids stripped), route pattern, tool, reason. No personal data.
+      reportCursorMiss({ ...info, page: Router.pathname || info.page, layout: readState().layout });
     },
     get view() { return view; },
   };
@@ -508,8 +512,11 @@ async function runDestination(destination, open, previous) {
       publish({ running: true, turn: false, note: first ? { kind: 'first', text: FIRST_RUN_LINE } : null });
       view.configure({ settings, demo: readDemoFlag(), reduced: reducedMotion(), touch: touchLayout() });
       // Arrived? Ends at once when the run is stopped, and never carries the query over after a stop (H1).
-      const arrive = async ({ stopped }) => {
-        const until = performance.now() + 3000;
+      // A slow page is waited for as long as a slow step is (TIMING.waitForTarget), with "Loading…" after a moment: a
+      // destination that is still loading is not a miss (TU4a-fix8). Only one that never comes is.
+      const arrive = async ({ stopped, loading }) => {
+        const began = performance.now();
+        const until = began + TIMING.waitForTarget;
         for (;;) {
           if (stopped()) return false;
           const now = readState();
@@ -520,6 +527,7 @@ async function runDestination(destination, open, previous) {
             return true;
           }
           if (performance.now() > until) return false;
+          if (performance.now() - began > TIMING.loadingAfter) loading?.();
           await new Promise(resolve => setTimeout(resolve, 80));
         }
       };
@@ -568,6 +576,8 @@ export function installCursorTestHook() {
   } catch { return; }
   window.cordiaCursor = {
     walk: (destination, href) => walkDestination(destination, () => (destination.kind === 'record' ? openNewSheet('record') : href ? Router.push(href) : undefined)),
+    // The click path the resolver gives for a destination from where the page is now (what the walk will click).
+    plan: destination => resolvePath(destination, readState()).steps.map(step => step.target),
     steps: steps => {
       if (!executor) return Promise.resolve(null);
       listen();

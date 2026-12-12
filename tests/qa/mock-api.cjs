@@ -196,6 +196,8 @@ async function install(context, state) {
     const method = req.method();
     const body = req.postData() ? (() => { try { return JSON.parse(req.postData()); } catch { return {}; } })() : {};
     state.calls.push(`${method} ${path}`);
+    // A slow production API: state.latency = ms | (method, path) => ms (the cursor's walk waits for pages that load this slowly).
+    if (state.latency) { const wait = typeof state.latency === 'function' ? state.latency(method, path) : state.latency; if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait)); }
     const json = data => route.fulfill({ json: data });
     let m;
     if (path === '/auth/me') return json({ user_id: USER, email: 'test.student@example.com', name: 'Test Student' });
