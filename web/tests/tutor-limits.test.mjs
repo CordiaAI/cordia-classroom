@@ -249,14 +249,17 @@ test('the Tutor hook clears the sent chips only after an answered send, and neve
   assert.match(hook, /const sentPastes = material\?\.kind === 'attachment' \? sentPasteIds\(attachments\) : \[\];\n\s+const data = await apiFetch\('\/chat'/);
   assert.match(hook, /if \(sentPastes\.length && sendAnswered\(data\)\) setAttachments\(current => withoutSentPastes\(current, sentPastes\)\);/);
   // after the request, before the failure branch restores the question: one place for a sent message, and one more
-  // (C2) for a full chat's crisis reply, where the chips the screen read clear when it answered with the reply
-  assert.equal((hook.match(/withoutSentPastes\(/g) || []).length, 2);
+  // (C2) for a full chat's crisis reply, where the chips the screen read clear when it answered with the reply, and one
+  // (H2) for a crisis reply to a message typed while the Tutor was busy
+  assert.equal((hook.match(/withoutSentPastes\(/g) || []).length, 3);
   assert.ok(hook.lastIndexOf('withoutSentPastes(current') > hook.indexOf("apiFetch('/chat'"));
   assert.ok(hook.lastIndexOf('withoutSentPastes(current') < hook.indexOf('chatFailureMessage({ status'));
   assert.ok(hook.indexOf('withoutSentPastes(current') < hook.indexOf("apiFetch('/chat'"));
   // typed text today: cleared when sent, put back on a failure
-  assert.match(hook, /if \(!voice\) setInput\(''\);/);
-  assert.match(hook, /setSession\(current\);\n\s+if \(!voice\) setInput\(question\);/);
+  // (H2: a message sent from the queue leaves the box alone, and a failure of one is handed back by giveBack)
+  assert.match(hook, /if \(!voice && !fromQueue\) setInput\(''\);/);
+  assert.match(hook, /setSession\(current\);\n\s+giveBack\(\);/);
+  assert.match(hook, /if \(!fromQueue\) \{ if \(!voice\) setInput\(question\); return; \}/);
 });
 
 test('the status lines never send the model more than they did, and the web has no other cap on a message', () => {
