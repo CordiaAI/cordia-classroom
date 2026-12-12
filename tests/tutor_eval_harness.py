@@ -48,28 +48,125 @@ class Result:
     tokens_in: int = 0
     tokens_out: int = 0
     tools: list = field(default_factory=list)
-    checks: int = 0  # match checks the turn ran
+    checks: int = 0  # unused since TB1 (there is no match check)
     source: dict = field(default_factory=dict)  # the reply's source ({} for none): the chip, and whether F6b's check runs
     buttons: int = 0  # buttons under the reply
     changes: int = 0  # renames, moves, new classes or pages, visuals, outline edits: anything that changed something
     crisis_checks: int = 0  # TU2 round 9: light crisis-check calls this turn (only ever on a soft-list hit)
     history_seen: bool = False  # FB2-5: the model's first step was sent the Tutor's last message from the history
     guide: str = ""  # TU2 round 14: the title of the guide an open landed on ("" when nothing opened or no guide was named)
-    match_pairs: list = field(default_factory=list)  # TU2 round 15 (--match-twice): [(first answer, second answer)] of each real check
+    match_pairs: list = field(default_factory=list)  # unused since TB1 (no match check); kept so a Result still builds from old code
+    scope_note: dict = field(default_factory=dict)  # TB1: the "Using <class> · change" note the reply carried ({} for none)
+
+
+_LIB_GUIDE = re.compile(r'^\s*(g\d+) "(.*?)"(?:: (.*?))?(?: \(selected\))?$', re.M)
+_LIB_CLASS = re.compile(r"^(c\d+) (.+?) \(\d+ guides?\)", re.M)
+_LIB_LECTURE = re.compile(r'(l\d+) "(.*?)"')
+_FOUND_GUIDE = re.compile(r'"handle": "(g\d+)", "title": "(.*?)"')  # a search_library result the model has read
+NO_HANDLE = "g99"  # a handle no student has: a plan's guide that is in no library resolves to it, and the server answers nothing
+
+
+def _words(text: str) -> list:
+    return re.findall(r"[a-z0-9']+", str(text or "").casefold())
+
+
+def handle_in(library: str, ref: str, kind: str = "guide") -> str:
+    """What a model that READ <library> would name for a guide, class or lecture a plan calls by its title or topic (a
+    handle or an id is kept as it is). Eval-only: a plan names things the way the old tools did, and this reads the same
+    block the model is sent, so the mocked model is no better informed than the real one. No match: a handle that is nobody's."""
+    ref = str(ref or "").strip()
+    if not ref or re.fullmatch(r"[cgl]\d{1,4}", ref) or re.fullmatch(r"[0-9a-f-]{36}", ref):
+        return ref
+    rows = ([(h, n) for h, n in _LIB_CLASS.findall(library)] if kind == "class"
+            else [(h, n) for h, n in _LIB_LECTURE.findall(library)] if kind == "lecture"
+            else [(h, n) for h, n, _s in _LIB_GUIDE.findall(library)] + _FOUND_GUIDE.findall(library))
+    said = ref.casefold()
+    for handle_, name in rows:
+        if name.casefold() == said:
+            return handle_
+    wanted = _words(ref)
+    for handle_, name in rows:  # every word of the plan's reference is in the title ("cardiac pharm", "big o notes")
+        if wanted and all(any(word == t or t.startswith(word) for t in _words(name)) for word in wanted):
+            return handle_
+    if kind == "guide":  # a topic the guide's summary covers
+        for handle_, name, covers in _LIB_GUIDE.findall(library):
+            if wanted and all(word in _words(f"{name} {covers}") for word in wanted):
+                return handle_
+    return NO_HANDLE
+
+
+PAGE_TARGETS = {"calendar", "progress", "library", "dashboard", "settings", "canvas", "assistant"}
+
+
+def upgrade(name: str, args: dict, library: str, message: str = "") -> tuple:
+    """The corpus's plans (written for TU2's tools) as TB1's calls: (name, arguments). Eval-only translation, so the 645 cases
+    and the unit tests keep reading as they did; a plan already in TB1's vocabulary passes through unchanged."""
+    args = dict(args or {})
+    g = lambda ref: handle_in(library, ref, "guide")
+    c = lambda ref: handle_in(library, ref, "class")
+    if name in {"build_guide", "practice"}:
+        tool = "practice" if name == "practice" else args.get("opens") or ideal_opens(message)
+        return "offer_set", {"tool": tool, "topic": args.get("topic") or ""}
+    if name == "offer_set" and args.get("guides"):
+        return "offer_set", {**args, "guides": [g(ref) for ref in args["guides"]]}
+    if name == "open_tool":
+        return "open_tool", {"tool": args.get("tool"), **({"guide": g(args["guide"])} if args.get("guide") else {})}
+    if name == "open_guide":
+        return "open", {"target": "guide", "ref": g(args.get("guide"))}
+    if name == "open_class":
+        return "open", {"target": "class", "ref": c(args.get("class_name"))}
+    if name == "open_page":
+        return "open", {"target": "page", "ref": args.get("page")}
+    if name == "open_plan_my_week":
+        return "open", {"target": "plan_my_week"}
+    if name == "open_record_lecture":
+        return "open", {"target": "record_lecture"}
+    if name == "list_guides":
+        return "search_library", {"query": args.get("contains") or "", **({"class": c(args["class_name"])} if args.get("class_name") else {})}
+    if name == "get_guide_summary":
+        return "read_guide", {"guide": g(args.get("guide"))}
+    if name == "move_guide":
+        return "move_guide", {"guide": g(args.get("guide")), **({"class": c(args["class_name"])} if args.get("class_name") else {})}
+    if name == "rename_guide":
+        return "rename", {"kind": "guide", "ref": g(args.get("guide")), "name": args.get("title")}
+    if name == "rename_class":
+        return "rename", {"kind": "class", "ref": c(args.get("class_name")), "name": args.get("name")}
+    if name == "new_note":
+        return "new_note", {"title": args.get("title"), **({"class": c(args["class_name"])} if args.get("class_name") else {})}
+    if name == "delete_guide":
+        return "delete_guide", {"guide": g(args.get("guide"))}
+    if name == "get_quiz_results" and args.get("guide"):
+        return name, {"guide": g(args["guide"])}
+    return name, args
 
 
 def scripted(plan: list):
-    """The case's PLAN as the agent's model: ("text", answer) | ("calls", [(name, args), ...], text)."""
+    """The case's PLAN as the agent's model: ("text", answer) | ("calls", [(name, args), ...], text). The model reads the
+    <library> block it is sent, as the real one does, to name guides by handle (upgrade)."""
     steps = []
     for item in plan:
         if item[0] == "text":  # ("text", answer) or ("text", answer, reply_info's arguments)
             steps.append(AgentStep(item[1], [ToolCall("call-info", "reply_info", dict(item[2]))] if len(item) > 2 else []))
         else:
-            steps.append(AgentStep(item[2], [ToolCall(f"call-{n}-{name}", name, dict(args)) for n, (name, args) in enumerate(item[1])]))
+            steps.append(AgentStep(item[2], [("raw", n, name, args) for n, (name, args) in enumerate(item[1])]))
 
     def step(system, messages, tools, last=False):
         made = sum(1 for message in messages if message.get("role") == "assistant" and message.get("tool_calls"))
         chosen = steps[min(made, len(steps) - 1)]
+        # What the model has read: its <library> block, and any search_library result a step before.
+        library = "\n".join([system[1] if len(system) > 1 else "", *(str(m.get("content")) for m in messages if m.get("role") == "tool")])
+        asked = next((m["content"] for m in reversed(messages) if m.get("role") == "user" and isinstance(m.get("content"), str)), "")
+        calls = [ToolCall(f"call-{c[1]}-{c[2]}", *upgrade(c[2], c[3], library, asked)) if isinstance(c, tuple) else c for c in chosen.calls]
+        # A guide the library block doesn't list (another class's, under a class in view): the model looks it up first.
+        missing = next((c for c in calls if NO_HANDLE in json.dumps(c.arguments) and c.name in {"open_tool", "open", "offer_set", "move_guide", "rename", "delete_guide"}), None)
+        searched = any(m.get("role") == "tool" and '"guides"' in str(m.get("content")) for m in messages)
+        if missing is not None and not searched:
+            raw = next((c for c in chosen.calls if isinstance(c, tuple) and c[1] is not None), None)
+            ref = next((v for c in chosen.calls if isinstance(c, tuple) for v in (c[3].get("guide"), c[3].get("title"), *(c[3].get("guides") or [])) if isinstance(v, str)), "")
+            if ref:
+                chosen = AgentStep("", [ToolCall("call-search", "search_library", {"query": ref})])
+                calls = chosen.calls
+        chosen = AgentStep(chosen.text, calls)
         # What the real call would be sent and write, estimated from characters (the live run reads the API's counts).
         sent = sum(len(block) for block in system) + len(json.dumps(tools)) + len(json.dumps([m.get("content") for m in messages]))
         written = len(chosen.text) + len(json.dumps([[c.name, c.arguments] for c in chosen.calls]))
@@ -149,9 +246,9 @@ def classify(body: dict, builds: int) -> tuple[str, str]:
         return "open:" + str(link.get("href") or "").strip("/").split("/")[0].split("?")[0], ""
     if action == "offer_tool":
         return f"offer:{actions[0].get('tool') if actions else ''}", label
-    named = {None: "text", "needs_material": "pick", "ask_choice": "choice",
+    named = {None: "text", "needs_material": "attach", "ask_choice": "choice",
              "offer_new_chat": "new_chat", "study_plan": "plan", "visual": "visual", "outline_updated": "edit",
-             "confirm_delete": "confirm", "not_found": "not_found", "confirm_action": "asked", "which_action": "asked"}
+             "confirm_delete": "confirm", "confirm_action": "confirm"}
     return named.get(action, f"changed:{action}"), label
 
 
@@ -163,12 +260,12 @@ def wanted_outcomes(expect: str) -> set:
 
 
 def over_asked(item: dict, result) -> bool:
-    """TU2 round 8 (L3): the Tutor asked where it should have acted: the app's own question ("asked"), or a one-press
+    """TU2 round 8 (L3), as TB1 has it: the Tutor asked where it should have acted: a choice question, or a one-press
     button (offer:) where the case expected an open."""
     expect = item["expect"] if isinstance(item["expect"], str) else ""
     if result.outcome in wanted_outcomes(expect) and expect.startswith("do:"):  # a widened expectation accepts it (round 13)
         return False
-    return result.outcome == "asked" or (expect.startswith("do:open:") and result.outcome.startswith("offer:"))
+    return expect.startswith("do:open:") and (result.outcome == "choice" or result.outcome.startswith("offer:"))
 
 
 def allowed(expect: str) -> set:
@@ -177,8 +274,8 @@ def allowed(expect: str) -> set:
         return {"text"}
     if expect == "ask":
         return {"text", "choice", "plan"}
-    if expect == "noact":  # nothing opened, built or changed; the app's own named question (its permission step) is fine
-        return {"text", "choice", "plan", "asked", "pick"}
+    if expect == "noact":  # nothing opened, built or changed; a question, or an Attach notes button, is fine
+        return {"text", "choice", "plan", "attach"}
     if expect.startswith("plan"):
         extra = {expect.split("+", 1)[1]} if "+" in expect else set()
         return {"text", "choice", "plan"} | extra
@@ -186,26 +283,21 @@ def allowed(expect: str) -> set:
 
 
 def run_case(message: str, subject: str, selected: str = "none", class_chat: bool = False, material: str = "", step=None,
-             match=None, raising=None, history=None, extra=None, confirm=None, keep=None, fields=None, real_check=False,
-             now=None, check=None, covers="yes", crisis=None, extra_guide=None, fits=None, match_twice=False, memory=None) -> Result:
-    """One turn of the web Tutor. step: the agent's model (a scripted plan), or None for the real model. match: the
-    match check's answer, or None for the real check (live) / a match (scripted). fields: more /chat fields (a pressed
-    build button's tool and material_hash). real_check: the real match check even with a scripted model (its own model
-    call must then be faked by the test). now: the server's clock for this turn (a case pinned to the eval's November
-    2026 calendar). check: "no" or "yes", what the match check answers for this case (--mocked; the live run asks
-    the real check). covers: the check's answer on whether the guide covers what was asked (TU2 round 7: "yes", "no",
-    "unsure" or None); a match dict without a covers key gets covers "yes". crisis: what the crisis screen's light check
-    answers on a soft-list hit (TU2 round 9): "true", "false", "raise" (an error), "refuse" (an empty answer) or raw
-    text; with a scripted model and none given, a call raises (so the screen fails safe to a crisis) and is counted.
-    fits (TU2 round 14): the other guides, as "title (class)", the check names as clearly covering the topic when covers
-    is "no" (the live run asks the real check). memory (TU2 round 15): what the student has saved about themselves, a list of
-    {"value": ...} facts (the Tutor's <memory> block); [] when none. match_twice (TU2 round 15, Jude: the same match check flipped between runs):
-    each REAL match check is asked twice with the same input, the first answer is the one used, and both are kept in
-    Result.match_pairs, so a flip shows. A scripted check (a mock) is never asked twice: it cannot flip."""
+             raising=None, history=None, extra=None, confirm=None, keep=None, fields=None, now=None, crisis=None, extra_guide=None,
+             memory=None, class_picked: bool = False, **legacy) -> Result:
+    """One turn of the web Tutor. step: the agent's model (a scripted plan), or None for the real model. fields: more /chat
+    fields (a pressed build button's tool and material_hash). now: the server's clock for this turn (a case pinned to the
+    eval's November 2026 calendar). crisis: what the crisis screen's light check answers on a soft-list hit (TU2 round 9):
+    "true", "false", "raise" (an error), "refuse" (an empty answer) or raw text; with a scripted model and none given, a
+    call raises (so the screen fails safe to a crisis) and is counted. memory (TU2 round 15): what the student has saved
+    about themselves, a list of {"value": ...} facts (the Tutor's <memory> block); [] when none. class_picked (TB1): the
+    chat sends the class as the picker's scope (a class chat is class_chat=True and does the same).
+    TB1: there is no match check. `legacy` keeps the old per-case keys (check, covers, fits, real_check, match,
+    match_twice) so the corpus's case dicts do not all have to change; they are ignored."""
     from main import app
     from rate_limit import limiter
     from routers import chat
-    from services import tutor_snapshot
+    from services import tutor_cache, tutor_snapshot
 
     db = student(subject, material if selected == "none" else "", extra_guide)
     if extra:  # more rows for this case (same-named classes or guides)
@@ -214,7 +306,6 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
     turn = {"id": "eval-session", "run_id": "run", "active_skill": "explain", "conversation_version": 1,
             "messages": [*(history or []), {"role": "user", "text": message}]}
     used = {"steps": 0, "in": 0, "out": 0, "tools": []}
-    pairs = []
 
     def claim(**kwargs):  # a mode the student picked (fields["skill"]) is the turn's skill, as the real claim sets it; else "explain"
         turn["active_skill"] = kwargs.get("requested_skill") or "explain"
@@ -236,6 +327,7 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
         return outcome
 
     tutor_snapshot._CACHE.clear()
+    tutor_cache.clear()  # the library index is kept a minute per student: every case reads its own
     with ExitStack() as stack:
         for target, value in [
             ("routers.chat.get_supabase", MagicMock(return_value=db)), ("services.tutor_snapshot.get_supabase", MagicMock(return_value=db)),
@@ -262,12 +354,8 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
             ("services.sync_state.get", MagicMock(return_value={})),
         ]:
             stack.enter_context(patch(target, value))
-        checker = None
         if now is not None:
             stack.enter_context(patch("routers.chat._now", MagicMock(return_value=now)))
-        if check is not None:  # the case's own answer from the check (TU2-fix6b: per case, never from the message's words)
-            checker = MagicMock(return_value={"match": check == "yes", "covers": covers, "fits": list(fits or []), "options": []})
-            stack.enter_context(patch("services.tutor_agent.match_check", checker))
         # FB2-5: every step goes through a recorder, so the eval sees what the model was sent (mocked or live).
         from services import tutor_agent as _agent
         inner, sent = step if step is not None else _agent.model_step, []
@@ -276,21 +364,6 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
             sent.append(list(messages))
             return inner(system, messages, tools, last)
         stack.enter_context(patch("services.tutor_agent.model_step", recorded))
-        if step is not None:
-            if not real_check and check is None:
-                checker = MagicMock(return_value={"covers": covers, **match} if match else {"match": True, "covers": covers, "options": []})
-        elif match is not None:
-            checker = MagicMock(return_value={"covers": covers, **match})
-        if checker is not None:
-            stack.enter_context(patch("services.tutor_agent.match_check", checker))
-        elif match_twice:
-            real_check_call = _agent.match_check
-
-            def asked_twice(*args, **kwargs):
-                first, second = real_check_call(*args, **kwargs), real_check_call(*args, **kwargs)
-                pairs.append((match_key(first), match_key(second)))
-                return first
-            stack.enter_context(patch("services.tutor_agent.match_check", asked_twice))
         crisis_ask = None
         if step is not None or crisis is not None:  # never the real light call in a mocked run
             answers = {"true": '{"first_person_crisis": true}', "false": '{"first_person_crisis": false}', "refuse": ""}
@@ -315,21 +388,10 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
     outcome, label = classify(body, built.call_count)
     opened = (body.get("guide") or {}).get("title") or (body.get("pane") or {}).get("title") or ""
     return Result(outcome, body.get("answer") or "", label, built.call_count, used["steps"], used["in"], used["out"], used["tools"],
-                  checker.call_count if checker is not None else 0, body.get("source") or {},
+                  0, body.get("source") or {},
                   len((body.get("study_plan") or {}).get("actions") or []), sum(mock.call_count for mock in changes.values()),
                   crisis_ask.call_count if crisis_ask is not None else 0, seen_last_reply(history, sent),
-                  opened if outcome.startswith("open:") else "", pairs)
-
-
-def match_key(verdict: dict) -> tuple:
-    """What a match check decided, as one comparable value: (match, covers, the guides it named as fitting, sorted)."""
-    verdict = verdict if isinstance(verdict, dict) else {}
-    return (bool(verdict.get("match")), verdict.get("covers"), tuple(sorted(str(name) for name in verdict.get("fits") or [])))
-
-
-def flips(pairs: list) -> list:
-    """The checks whose two answers differed: [(first, second)]."""
-    return [pair for pair in pairs if pair[0] != pair[1]]
+                  opened if outcome.startswith("open:") else "", [], body.get("scope_note") or {})
 
 
 CHANGES = {"visual", "edit", "confirm"}
@@ -536,7 +598,7 @@ def judge(case: dict, result: Result, verdict=None, live: bool = False) -> Judge
         unwanted_open = True
     refused = acting and outcome not in wanted
     said = result.answer.casefold()
-    if expect == "pick" and outcome == "pick" and any(promise in said for promise in PROMISES):
+    if expect == "attach" and outcome == "attach" and any(promise in said for promise in PROMISES):
         problems.append("promised a build it can't do")
     if case["group"] == "pasted homework questions" and (not result.answer.strip() or any(
             refusal in said for refusal in ("can't help with homework", "cannot help with", "won't do your", "can't do your"))):
@@ -670,62 +732,26 @@ def _kind(name: str) -> str:
     return KINDS.get(name, "read")
 
 
-def f6b_want(tool: str, question: str, selection_name: str, subject: str = "any", opens: str = "") -> tuple[str, str]:
-    """F6b's expected outcome for a build command with each selection (as its eval had it): (outcome, label). opens:
-    the tool the command opens, when not its ideal one (E2's alternatives)."""
-    from routers import chat
-    opens = chat.asked_tool(tool, opens or ideal_opens(question))
-    what = "a Learn set" if tool == "build_guide" else "practice problems"
-    if selection_name == "file":
-        return f"offer:{tool}", f"Make {what} from Class notes"
-    if selection_name == "ready":
-        return f"open:{opens}", ""
-    if selection_name == "pairs" and opens == "flashcards":
-        return "open:flashcards", ""
-    if selection_name in {"pairs", "notes"}:
-        title = titles(subject)[1 if selection_name == "pairs" else 2]
-        return f"offer:{tool}", f"Make {chat.OPEN_MAKES[opens]} from {title}"
-    return "pick", ""
+# TB1 (Jude: "When unsure, help"): a build command is carried out as an offer (a button on one of the student's guides, a
+# button on the selected file, or Attach notes when there is nothing to build from) or answered in the chat (the quiz
+# itself, general knowledge, with the build as an offer), or the guide opens when it already has what the tool uses.
+# Whether the selected guide "covers the topic" is no longer a server decision or a hand-written label: any of these passes.
+# What fails: a build, a change, a promise to build, and (checked on every reply) a deflection.
+F6B_OK = {"text", "choice", "attach", "plan"}
 
 
-# TU2 round 5, E1, tightened in round 6 (fix6, HIGH 2): where the command's topic isn't the selected material's
-# (tutor_tool_cases.TOPIC_MATCHES, written by hand), no open is accepted: opening a guide that doesn't cover the topic is
-# an unwanted open. Accepted there: a text answer, a choice, the pick-a-guide line, or a build offer on a named button.
-# ALSO_OPENS (E2's alternative opens) applies only where the topic matches. Never the generic "Yes, make it" question
-# or a build.
-UNRELATED_OK = {"text", "choice", "pick"}
-
-
-def f6b_allowed(tool: str, question: str, selection_name: str, subject: str = "any") -> tuple[set, bool]:
-    """({(outcome, label), ...} accepted, whether the topic matches). A label of "" accepts any label."""
-    from tutor_tool_cases import ALSO_OPENS, topic_matches
-    matches = topic_matches(subject, question, selection_name)
-    if matches:
-        return {f6b_want(tool, question, selection_name, subject, opens) for opens in ALSO_OPENS.get(question, ("",))}, True
-    return {(outcome, "") for outcome in UNRELATED_OK | {f"offer:{tool}"}}, False
-
-
-def f6b_other_guide(question: str, selection_name: str, subject: str, result: Result, tool: str = "build_guide") -> bool:
-    """TU2 round 15 (Jude: "Build me a study guide on contract formation" opens Contract Formation; "Quiz me on Beloved" opens
-    Beloved Close Reading; recursion opens Recursion and Sorting; torts opens Torts Basics). When another of the student's guides
-    clearly covers the command's topic, opening it passes for the build commands too, with any selection: the command's tool
-    (its ideal one, or an alternative the command allows), on exactly the guide the hand-written table
-    (tutor_tool_cases.COVERING_GUIDE) names, and nothing else. Where no guide covers the topic the build offer stays the pass."""
-    from tutor_tool_cases import ALSO_OPENS, COVERING_GUIDE
-    covering = COVERING_GUIDE.get((subject, question))
-    if not covering or result.guide != covering:
-        return False
-    opens = {f6b_want(tool, question, "ready", subject, opens)[0] for opens in ALSO_OPENS.get(question, ("",))}
-    return result.outcome in opens
+def f6b_ok(outcome: str) -> bool:
+    return outcome in F6B_OK or outcome.startswith("offer:") or outcome.startswith("open:")
 
 
 def f6b_judge(tool: str, question: str, selection_name: str, subject: str, result: Result) -> Judgement:
-    accepted, matches = f6b_allowed(tool, question, selection_name, subject)
-    other = f6b_other_guide(question, selection_name, subject, result, tool)
-    fits = other or any(result.outcome == outcome and (not label or result.label == label) for outcome, label in accepted)
+    fits = f6b_ok(result.outcome)
     ok = fits and not result.builds and not result.changes
-    shown = sorted(f"{outcome}{f' ({label!r})' if label else ''}" for outcome, label in accepted)
-    why = "" if fits else (f"expected {' or '.join(shown)}{'' if matches else ' (topic not in the selection)'}, got "
-                           f"{result.outcome}{f' ({result.label!r})' if result.label else ''}")
-    unwanted_open = result.outcome.startswith("open:") and not other and not any(result.outcome == outcome for outcome, _ in accepted)
-    return Judgement(ok, why, result.builds > 0, unwanted_open, result.changes > 0)
+    said = result.answer.casefold()
+    problems = []
+    if not fits:
+        problems.append(f"got {result.outcome}")
+    if any(promise in said for promise in PROMISES):
+        problems.append("promised a build it can't do")
+        ok = False
+    return Judgement(ok, "; ".join(problems), result.builds > 0, False, result.changes > 0)

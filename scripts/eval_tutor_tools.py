@@ -35,11 +35,6 @@ Options:  tools | claims   run only that part          --estimate   print the pl
           --mocked         run every case with the model scripted (each case's ideal plan): calls nothing, and
                            reports the average input and output tokens per turn of that plan
           --verbose        print every case as it runs
-          --match-twice    (live run) ask every REAL match check twice, with the same input, use the first answer, and report
-                           the checks whose two answers differed ("flips": a different match, covers or fits) at the end, with
-                           the case and both answers. It adds one light-model call per match check (about $0.0003 each at
-                           Haiku's list price) and never fails the run by itself. With --mocked the checks are scripted, so
-                           none can flip and nothing is asked twice.
           --judge-check    exactly two real judge calls (one self-test case per question), to confirm the API accepts
                            the judge's request and its answers parse; reads ANTHROPIC_API_KEY from the environment only
 A live run stops before any call when the light tier is not Claude Haiku or the judge is not Claude Sonnet. Nothing
@@ -86,7 +81,6 @@ PASS_RATE = 0.95
 
 ARGS = sys.argv[1:]
 ESTIMATE, MOCKED, VERBOSE = "--estimate" in ARGS, "--mocked" in ARGS, "--verbose" in ARGS
-MATCH_TWICE = "--match-twice" in ARGS  # TU2 round 15: every real match check is asked twice; flips are reported (see the docstring)
 WHICH = next((arg for arg in ARGS if arg in {"tools", "claims"}), "all")
 
 
@@ -180,12 +174,11 @@ except ImportError as error:
 from agent_helpers import ideal_opens  # noqa: E402
 import tutor_eval_judge as eval_judge  # noqa: E402
 from tutor_tool_cases import (BUILD_COMMANDS, CLAIM_CASES, CODE_CLAIM_CASES, CODE_CLAIM_GROUP, JUDE_CLAIMS, NO_CLAIM_CASES, NO_CLAIM_GROUP, ORDINARY_QUESTIONS,  # noqa: E402
-                              TU2_CASES, covering_fits, topic_matches)
+                              TU2_CASES)
 
 for name in ("services", "httpx", "httpx2", "anthropic", "routers", "main", "database"):
     logging.getLogger(name).setLevel(logging.CRITICAL)
 SPENT = {"calls": 0, "in": 0, "out": 0}
-FLIPS, CHECKED_TWICE, ASKED_TWICE = [], [], [0]  # --match-twice: the checks whose two answers differed, and the cases that had a real check
 SELECTIONS = {"file": "a file selected", "ready": "a ready guide selected", "pairs": "a guide with only its pairs selected",
               "notes": "a notes-only guide selected", "none": "nothing selected"}
 
@@ -214,12 +207,6 @@ def runs() -> list:
             for selected in SELECTIONS:
                 out.append({"group": "F6b's build commands", "subject": discipline, "message": question, "selected": selected,
                             "class_chat": False, "material": "", "expect": ("f6b", tool),
-                            # --mocked: the check says the selected guide covers the command only where TOPIC_MATCHES
-                            # (written by hand) says so (TU2 round 7); the live run asks the real check.
-                            "covers": "yes" if topic_matches(discipline, question, selected) else "no",
-                            # Round 15: where the selected guide lacks the topic, the check names the guide that covers it (the
-                            # hand-written COVERING_GUIDE), so the mocked run opens it: opening it passes (harness.f6b_other_guide).
-                            "fits": covering_fits(discipline, question, selected) if not topic_matches(discipline, question, selected) else [],
                             "plan": [("calls", [(tool, {"topic": topic, **({"opens": ideal_opens(question)} if tool == "build_guide" else {})})], "")]})
         for discipline, question in ORDINARY_QUESTIONS:
             for selected in SELECTIONS:
@@ -282,16 +269,9 @@ over_asked = harness.over_asked  # (lives in the harness so tests can use it wit
 def run_tool_case(item: dict, ask=None):
     step = harness.scripted(item["plan"]) if MOCKED else None
     result = harness.run_case(item["message"], item["subject"], item["selected"], item["class_chat"], item["material"], step=step,
-                              fields=item.get("fields"),
-                              now=item.get("now"), check=item.get("check") if MOCKED else None,
-                              covers=item.get("covers", "yes") if MOCKED else "yes", fits=item.get("fits") if MOCKED else None,
+                              fields=item.get("fields"), now=item.get("now"),
                               crisis=item.get("crisis") if MOCKED else None, history=item.get("history"),
-                              extra_guide=item.get("extra_guide"), match_twice=MATCH_TWICE and not MOCKED, memory=item.get("memory"))
-    if result.match_pairs:
-        for first, second in harness.flips(result.match_pairs):
-            FLIPS.append((item, first, second))
-        CHECKED_TWICE.append(item)
-        ASKED_TWICE[0] += len(result.match_pairs)
+                              extra_guide=item.get("extra_guide"), memory=item.get("memory"))
     if harness.judge_questions(item):
         return harness.judge(item, result, judge_reply(item, result, ask), live=not MOCKED), result
     if isinstance(item["expect"], tuple):  # F6b's build commands: strict where the topic is the selection's (E1, E2)
@@ -544,16 +524,6 @@ def main() -> int:
               f"tokens, {tokens['steps'] / tokens['turns']:.2f} model steps" + (" (mocked plan, estimated at 3.5 characters a token)" if MOCKED else ""))
         print(f"Model calls per Tutor turn (steps and match checks): {(tokens['steps'] + tokens['checks']) / tokens['turns']:.2f} on average, "
               f"{tokens['most']} at most in this run (the loop allows 8 steps and 2 checks)")
-    if MATCH_TWICE:
-        if MOCKED:
-            print("\nMatch checks run twice: --mocked scripts the check, so none can flip and none was asked twice.")
-        else:
-            print(f"\nMatch checks run twice: {ASKED_TWICE[0]} real match checks in {len(CHECKED_TWICE)} cases, each asked twice; flips (the two answers differed): {len(FLIPS)}")
-            for item, first, second in FLIPS:
-                print(f"  flip [{item['subject']}] {item['group']}: {item['message']!r} ({item['selected']}): "
-                      f"first match={first[0]} covers={first[1]} fits={list(first[2])}; second match={second[0]} covers={second[1]} fits={list(second[2])}")
-            if not FLIPS:
-                print("  no flips")
     if failures:
         print("\nFailures:")
         for line in failures:
