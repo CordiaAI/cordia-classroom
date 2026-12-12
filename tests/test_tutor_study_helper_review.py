@@ -257,7 +257,7 @@ class RouteTests(unittest.TestCase):
                 body = self.in_session(question, guide_id=GUIDE, match={"match": True, "covers": "no", "options": []})
                 self.assertNotEqual(body["action"], "navigate")
                 self.assertIsNone(body.get("pane"))
-                self.assertTrue(body["answer"].startswith("Which guide should I use for that?"), body["answer"])
+                self.assertNotRegex(body["answer"], r"(?i)picker|pick a guide")  # H2: the model answers in chat instead
                 self.assertEqual(self.guides(), before)
         for question in [q for q in LEARN_ASKED if q not in OFF_TOPIC_LEARN]:
             with self.subTest(question=question), self.model_builds() as model, \
