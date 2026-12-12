@@ -252,8 +252,9 @@ class BuildCheckTests(unittest.TestCase):
         # Round 14 (Jude: never offer the selected guide when it doesn't cover the topic): the pick line alone, no button.
         result, keep = kept("quiz me on the Krebs cycle", calling("build_guide", {"topic": "the Krebs cycle", "opens": "quiz"}),
                             subject="nursing", selected="ready", covers="no")
-        self.assertEqual((result.outcome, result.builds, result.buttons), ("pick", 0, 0))
-        self.assertEqual(result.answer, "Which guide should I use for that? Pick it in the picker above.")
+        # H2: no pick line: the turn goes back to the model, which answers in chat (text), with no button for that guide
+        self.assertEqual((result.outcome, result.builds, result.buttons), ("text", 0, 0))
+        self.assertNotRegex(result.answer, r"(?i)picker|pick a guide")
         self.assertNotIn("krebs", result.answer.lower())
         self.assertFalse((keep["body"].get("study_plan") or {}).get("actions"), "no button for the guide that doesn't cover it")
         for name in ("message_topic", "topic_in_material", "GENERIC_TOPIC_WORDS", "offer_for"):
@@ -280,7 +281,7 @@ class NoHashNoBuildTests(unittest.TestCase):
                     result, _ = kept("Yes, make it", MagicMock(side_effect=AssertionError("no model")), selected=selected,
                                      history=self.offered([yes, {"kind": "choice", "label": "No", "prompt": "No"}]), confirm=token)
                     self.assertEqual(result.builds, 0)
-                    self.assertIn(result.outcome.split(":")[0], {"offer", "open", "pick"})
+                    self.assertIn(result.outcome.split(":")[0], {"offer", "open", "pick", "text"})  # H2: with nothing selected the Tutor answers in chat
 
     def test_a_typed_yes_to_a_build_reaches_only_the_offer(self):
         token = secrets.token_urlsafe(9)
@@ -459,7 +460,7 @@ class EvalLabelTests(unittest.TestCase):
         accepted, matches = harness.f6b_allowed("build_guide", "Quiz me on Beloved", "ready", "literature")
         self.assertTrue(matches)
         self.assertEqual(accepted, {("open:quiz", "")})
-        self.assertEqual(harness.f6b_allowed("build_guide", "Quiz me on Beloved", "none", "literature")[0], {("pick", "")})
+        self.assertEqual(harness.f6b_allowed("build_guide", "Quiz me on Beloved", "none", "literature")[0], {("text", "")})  # H2
 
     def test_an_unrelated_topic_accepts_asking_or_pick_and_never_the_generic_question(self):
         accepted, matches = harness.f6b_allowed("build_guide", "quiz me on the Krebs cycle", "pairs", "nursing")

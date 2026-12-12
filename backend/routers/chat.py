@@ -1370,6 +1370,7 @@ class TurnTools:
         """(arguments with every guide and class named by its row id, the rows) or None when a name matches none of the
         caller's rows (the tool then says so and changes nothing). Raises Ambiguous for two or more."""
         resolved, rows = dict(args), {}
+        self.by_candidate = False  # H2: set when the guide is a word-match candidate, not one the model named
         if name in GUIDE_TARGET:
             given = args.get("guide")
             if given is not None or name != "open_tool":
@@ -1384,6 +1385,7 @@ class TurnTools:
                     # only: the check still decides by meaning whether it covers the topic, and only a clear yes opens it).
                     # No guide at all gives the pick line.
                     guide = None if self.material.guide else next(iter(self.candidate_guides(f"{given} {self.question}", None, headings=True)), None)
+                    self.by_candidate = guide is not None
                     if guide is None:
                         resolved.pop("guide", None)
                 if guide:
@@ -1489,7 +1491,8 @@ class TurnTools:
         the server has checked it is the student's (resolve) and no second model veto overrules it. The match check still
         has to say the student's words ask for the action (that is what keeps material from opening things)."""
         guide = rows.get("guide") if name == "open_tool" else None
-        return bool(guide) and not (self.material.guide and self.material.guide["id"] == guide["id"])
+        # a guide found by word match (the model named a topic, not a guide) is only a candidate: the check still decides
+        return bool(guide) and not getattr(self, "by_candidate", False) and not (self.material.guide and self.material.guide["id"] == guide["id"])
 
     def ask_build(self, name: str, args: dict, rows: dict, lead: str = "", failed: bool = False):
         """A build offer the match check didn't tie to the student's words (Jude, TU2 round 5: never a generic "Yes" that

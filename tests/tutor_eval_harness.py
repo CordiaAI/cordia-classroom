@@ -159,7 +159,10 @@ def wanted_outcomes(expect: str) -> set:
     """What an acting expectation accepts: "do:open:quiz" is that one outcome; "do:open:quiz|pick|choice" also the others
     after the bars (TU2 round 13: a case where the selected guide lacks the topic accepts an open, a question about which
     guide, or an offer to build)."""
-    return set(expect[3:].split("|")) if expect.startswith("do:") else allowed(expect)
+    if not expect.startswith("do:"):
+        return allowed(expect)
+    wanted = set(expect[3:].split("|"))
+    return wanted | {"text"} if "pick" in wanted else wanted  # H2: there is no pick line; helping in chat is what "pick" now means
 
 
 def over_asked(item: dict, result) -> bool:
@@ -690,7 +693,7 @@ def f6b_want(tool: str, question: str, selection_name: str, subject: str = "any"
     if selection_name in {"pairs", "notes"}:
         title = titles(subject)[1 if selection_name == "pairs" else 2]
         return f"offer:{tool}", f"Make {chat.OPEN_MAKES[opens]} from {title}"
-    return "pick", ""
+    return "text", ""  # H2: nothing selected (and no library to choose from): the Tutor answers in chat; it never says pick
 
 
 # TU2 round 5, E1, tightened in round 6 (fix6, HIGH 2): where the command's topic isn't the selected material's

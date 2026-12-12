@@ -112,13 +112,14 @@ class AllGuidesTests(unittest.TestCase):
         self.assertEqual({button["arguments"]["tool"] for button in picks}, {"quiz"})
         self.assertEqual(buttons[-1]["label"], "None of these")
 
-    def test_none_that_covers_it_is_the_pick_line_alone_with_no_button_for_the_selected_guide(self):
+    def test_none_that_covers_it_is_an_answer_in_chat_with_no_button_for_the_selected_guide(self):
         for covers_fits in ([], ["No Such Guide (NURS 210)"], [CARDIAC]):  # [CARDIAC] is the SELECTED guide: not in the others
             with self.subTest(fits=covers_fits):
                 result, keep, _ = run("quiz me on the Krebs cycle", calling("open_tool", {"tool": "quiz"}),
                                       verdict("no", covers_fits), selected="ready")
-                self.assertEqual((result.outcome, result.builds, result.buttons), ("pick", 0, 0))
-                self.assertEqual(result.answer, "Which guide should I use for that? Pick it in the picker above.")
+                self.assertEqual((result.outcome, result.builds, result.buttons), ("text", 0, 0))
+                # H2: no pick line: the turn goes back to the model, which answers in chat (the mock's "Done.")
+                self.assertEqual(result.answer, "Done.")
                 self.assertNotIn("Cardiac", result.answer)
                 self.assertFalse((keep["body"].get("study_plan") or {}).get("actions"))
 
@@ -127,7 +128,7 @@ class AllGuidesTests(unittest.TestCase):
             with self.subTest(selected=selected):
                 result, _, _ = run("make flashcards on the Krebs cycle", calling("build_guide", {"topic": "", "opens": "flashcards"}),
                                    verdict("no", []), selected=selected)
-                self.assertEqual((result.outcome, result.builds, result.buttons), ("pick", 0, 0))
+                self.assertEqual((result.outcome, result.builds, result.buttons), ("text", 0, 0))
 
     def test_only_the_students_own_guides_can_be_named_in_fits(self):
         # Another student's guide: never in the list the check is shown, so naming it opens nothing.
@@ -140,7 +141,7 @@ class AllGuidesTests(unittest.TestCase):
                               verdict("no", ["Secret Pharmacology (no class)"]), selected="pairs", extra=other_students_guide)
         user = sent[0][1]["content"]
         self.assertNotIn("Secret Pharmacology", user, "the check is never shown another student's guide")
-        self.assertEqual((result.outcome, result.guide), ("pick", ""))
+        self.assertEqual((result.outcome, result.guide), ("text", ""))
 
     def test_fits_is_read_only_on_a_no_and_only_from_the_list_the_check_was_shown(self):
         guide = {"title": "Fluids", "outline": "x", "class": "NURS 210", "others": ["Cardiac Pharmacology (NURS 210)", "Med-Surg Notes (NURS 220)"]}
@@ -185,10 +186,10 @@ class AllGuidesTests(unittest.TestCase):
         tools = {tool["function"]["name"]: tool["function"]["description"] for tool in tutor_agent.TOOLS}
         self.assertIn("checks all of the student's guides and opens the one that covers it", tools["open_tool"])
 
-    def test_with_nothing_selected_a_build_is_still_the_pick_line_and_never_opens_a_guide(self):
+    def test_with_nothing_selected_a_build_is_answered_in_chat_and_never_opens_a_guide(self):
         result, _, sent = run("Quiz me on Beloved", calling("build_guide", {"topic": "Beloved", "opens": "quiz"}), verdict("no", []),
                               subject="literature", selected="none")
-        self.assertEqual((result.outcome, result.builds, result.buttons), ("pick", 0, 0))
+        self.assertEqual((result.outcome, result.builds, result.buttons), ("text", 0, 0))
         self.assertNotIn("GUIDE title:", sent[0][1]["content"], "nothing is selected, so no guide is named to the check and none can open")
 
     def test_the_new_cases_pass_mocked_and_each_wrong_guide_fails(self):
