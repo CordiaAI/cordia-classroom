@@ -9,6 +9,8 @@ import { ToolCard } from './ToolPane';
 import { paneFromMessage, paneKey } from '../lib/toolPane.mjs';
 import { inlineParts, isCrisisReply, parseTutorAnswer, sourceChip, uncheckedLine } from '../lib/tutorFormat.mjs';
 import { speakableText } from '../lib/useTutorChat';
+import Menu from './Menu';
+import { pickScopeClass, scopeNoteItems, scopeNoteText } from '../lib/scopeNote.mjs';
 
 // Tutor replies may include ```mermaid blocks; render them as diagrams and keep the rest as text.
 // A reply's diagram is drawn by Napkin from the reply's explanation.
@@ -105,6 +107,16 @@ function noteBelongsHere(note, messages) {
   return noteAnchors.get(note) === here;
 }
 
+// TB1: "Using Music 101 · change" under All classes. A menu, not a re-scope: the student's choice is the picker's own change.
+function ScopeNote({ note }) {
+  const text = scopeNoteText(note);
+  if (!text) return null;
+  return (
+    <Menu label={`${text}. Change the class`} align="left" items={scopeNoteItems(note, pickScopeClass)} triggerClassName="cordia-tutor-source cordia-tutor-scope"
+      trigger={<span>{text} · change</span>} />
+  );
+}
+
 export default function TutorMessages({ tutor, avatar = false }) {
   const { router, messages, canSpeak, speakingIndex, toggleSpeech, openSource, deleteFromTutor, busy, thinking, localError } = tutor;
   const cursor = useCursorState();
@@ -130,6 +142,7 @@ export default function TutorMessages({ tutor, avatar = false }) {
             Based on {message.source.title}
           </button>
         )}
+        {!crisis && message.role !== 'user' && <ScopeNote note={message.scope_note} />}
         <TutorMessageText text={message.text} plain={message.role === 'user'} />
         {/* A visual the student described: the Tutor wrote its text, Napkin draws it (cached, so reopening is free). */}
         {!crisis && message.visual?.text && (

@@ -122,6 +122,7 @@ def tool_calls(response) -> list:
 
 # Claude thinks before it answers, and the thinking counts against max_tokens.
 CLAUDE_HEADROOM = {models.BUILD: 16000, models.LIGHT: 4000, models.VISION: 8000}
+TUTOR_HEADROOM = {"low": 4000, "medium": 8000, "high": 12000}  # the Tutor's thinking room by effort (TB1)
 JSON_ONLY = "Respond with only the JSON object: no code fences and no other text."
 
 
@@ -302,10 +303,13 @@ def agent_call(client, feature: str, *, system: list, messages: list, tools: lis
         role = models.FEATURES[feature].role
         blocks = [{"type": "text", "text": block, "cache_control": {"type": "ephemeral"}}
                   for block in system if block][:MAX_CACHED_BLOCKS]
+        # The Tutor's effort is its own (models.tutor_effort): thinking counts toward max_tokens, so more effort, more headroom.
+        effort = models.tutor_effort() if feature == "tutor_agent" else models.CLAUDE_EFFORT.get(role, "medium")
+        headroom = TUTOR_HEADROOM[effort] if feature == "tutor_agent" else CLAUDE_HEADROOM.get(role, 4000)
         with client.beta.messages.stream(
             model=model,
-            max_tokens=limit + CLAUDE_HEADROOM.get(role, 4000),
-            output_config={"effort": models.CLAUDE_EFFORT.get(role, "medium")},
+            max_tokens=limit + headroom,
+            output_config={"effort": effort},
             **({"system": blocks} if blocks else {}),
             messages=claude_agent_turns(messages),
             **({"tools": claude_tools(tools), "tool_choice": {"type": tool_choice}} if tools else {}),
