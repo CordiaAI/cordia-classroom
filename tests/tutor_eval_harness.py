@@ -162,7 +162,8 @@ def wanted_outcomes(expect: str) -> set:
     if not expect.startswith("do:"):
         return allowed(expect)
     wanted = set(expect[3:].split("|"))
-    return wanted | {"text"} if "pick" in wanted else wanted  # H2: there is no pick line; helping in chat is what "pick" now means
+    # H2: there is no pick line; where "pick" was the whole answer, helping in chat is what it now means
+    return wanted | {"text"} if wanted == {"pick"} else wanted
 
 
 def over_asked(item: dict, result) -> bool:
