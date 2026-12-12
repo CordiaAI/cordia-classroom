@@ -18,8 +18,10 @@ export async function pickIcons(name, titles = []) {
   }
 }
 
-export async function saveCover(folderId, { color, icons }) {
-  const data = await apiFetch(`/folders/${folderId}/cover`, { method: 'PUT', body: JSON.stringify({ kind: 'design', color, icons }) });
+// `icon` is the class's own icon (lib/classIcon.mjs); left out, the class keeps picking one automatically.
+export async function saveCover(folderId, { color, icons, icon }) {
+  const body = { kind: 'design', color, icons, ...(icon ? { icon } : {}) };
+  const data = await apiFetch(`/folders/${folderId}/cover`, { method: 'PUT', body: JSON.stringify(body) });
   if (data?.folder) invalidateFolders({ notify: false });
   return data?.folder ? { folder: data.folder } : { error: data?.detail || 'Cover not saved' };
 }
@@ -37,4 +39,11 @@ export async function designCover(folder, titles) {
   const cover = { kind: 'design', color: first.color, icons };
   await saveCover(folder.id, cover);
   return cover;
+}
+
+// Change a class's icon: an icon key, or 'letters', or null to go back to the automatic pick. The cover's colour and
+// icons stay as they are (a class with no saved cover gets the one it shows now, so nothing on the page changes).
+export async function saveClassIcon(folder, icon, titles = []) {
+  const current = coverFor(folder, titles);
+  return saveCover(folder.id, { color: current.color, icons: current.icons, icon: icon || undefined });
 }

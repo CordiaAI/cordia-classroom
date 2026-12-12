@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { ArrowLeft, ArrowUpRight, AudioLines, BookOpen, CalendarCheck, Check, ChevronDown, FileText, FolderInput, Hash, Image as ImageIcon, Lock, MessageCircle, NotebookPen, PenLine, Pencil, Play, Plus, RefreshCw, Star, Trash2, UserRound, Users } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, AudioLines, BookOpen, CalendarCheck, Check, ChevronDown, FileText, FolderInput, Hash, Image as ImageIcon, Shapes, Lock, MessageCircle, NotebookPen, PenLine, Pencil, Play, Plus, RefreshCw, Star, Trash2, UserRound, Users } from 'lucide-react';
 import { apiErrorMessage, apiFetch } from '../lib/api';
 import { useRequireAuth } from '../lib/auth';
 import { pageTitle } from '../lib/pageTitle';
@@ -22,10 +22,13 @@ import { chatHref, classChats, deleteChat, getChat, keepOpenChat, moveChat, onCh
 import { chatTitle } from '../lib/shellTools.mjs';
 import { loadClassPage } from '../lib/classPageData';
 import { saveShareDefault } from '../lib/classShare';
-import { DEFAULT_TAB, classTabs, dueSoon, dueWhen, gradeEstimate, guideMeta, isReviewSet, masteredLine, masteryParts, orderGuides, pickTab, shortDay, syncAgo, syncLine } from '../lib/classPage.mjs';
+import { CHAT_ROWS, DEFAULT_TAB, classTabs, dueSoon, dueWhen, gradeEstimate, guideMeta, isReviewSet, masteredLine, masteryParts, orderGuides, pickTab, visibleChats, shortDay, syncAgo, syncLine } from '../lib/classPage.mjs';
 import { deadlineTitle } from '../lib/formatters';
 import { LoadingArea, Reveal, useLoadGate } from './CordiaLoader';
 import { COVER_ICON_COMPONENTS } from './CoverArt';
+import ClassIcon from './ClassIcon';
+import ClassIconSheet from './ClassIconSheet';
+import { LETTERS, chosenIcon } from '../lib/classIcon.mjs';
 import { sidebarClasses } from './Sidebar';
 import Composer, { buildGuideFrom } from './Composer';
 import TutorMessages from './TutorMessages';
@@ -55,6 +58,15 @@ const dot = tone => function ClassDot() {
 
 // The live Undo button in the toast stack (components/ToastStack.js).
 const UNDO_BUTTON = '.cls-toasts [data-toast="undo"] button';
+
+// Whether the class page may put the cursor in its composer when it opens: a screen with a mouse (not a phone or tablet, where it raises
+// the keyboard), not while the student is typing somewhere or a dialog is open, and not when the address asks for something else.
+function canFocusComposer(query) {
+  if (typeof window === 'undefined' || !window.matchMedia('(hover: hover) and (pointer: fine)').matches) return false;
+  if (query.rename || query.chat || query.tab) return false;
+  const active = document.activeElement;
+  return !(active && active !== document.body && active.closest?.('input, textarea, select, [contenteditable="true"], [role="dialog"]'));
+}
 
 // Focus after the row that had it leaves or changes (F3): run once React has drawn the change.
 function focusSoon(find) {
@@ -242,6 +254,9 @@ export default function ClassProject() {
   useEffect(() => { keepOpenChat(chat && chatting ? { ...chat, title: chat.title || chatTitle(messages) } : null); }, [chat?.id, chat?.title, chatting, messages[0]?.text]);
   useEffect(() => () => keepOpenChat(null), []);
   const gate = useLoadGate((Boolean(data) || Boolean(loadError)) && restore !== 'loading');
+  // Once the class has drawn, this visit has had its focus (the composer below asks for it only on the first draw).
+  const shownId = data?.folder?.id || '';
+  useEffect(() => { if (shownId && gate !== 'waiting' && gate !== 'loader') focusedFor.current = shownId; }, [shownId, gate]);
 
   // The toasts follow the one Undo rule (lib/guideActions.mjs toastStack): a message (a confirmation, or
   // `problem`, which wins the slot) stacks ABOVE the Undo toast and never takes its place.
@@ -279,11 +294,16 @@ export default function ClassProject() {
   const [renamingChat, setRenamingChat] = useState(false); // the open chat's title, in its header
   const [addingCode, setAddingCode] = useState(false);
   const [coverOpen, setCoverOpen] = useState(false);
+  const [iconOpen, setIconOpen] = useState(false);
+  const [allChats, setAllChats] = useState(false); // the chat list under the composer shows them all (See all)
   const [classroomOpen, setClassroomOpen] = useState(false);
   const [planning, setPlanning] = useState(null); // a deadline whose assignment sheet is open
   const [setsOpen, setSetsOpen] = useState(router.query.tab === 'sets');
   const [syncing, setSyncing] = useState(false);
   const classMenuButton = useRef(null);
+  // Chat-first: the composer takes focus once per visit to a class, on a screen with a mouse or keyboard (not on a phone, where it
+  // would raise the keyboard), and never when the page was opened for something else (renaming, a chat, a named tab).
+  const focusedFor = useRef('');
   const chatMenuButton = useRef(null);
   const renameChatDone = useRef(false); // the open chat's rename ends once (Enter, then the box's blur)
   // Delete with Undo (lib/undoDelete.js): hidden while it waits and while the server answers; then
@@ -380,6 +400,10 @@ export default function ClassProject() {
   const CoverIcon = COVER_ICON_COMPONENTS[cover.icons[0]] || BookOpen;
   const classes = sidebarClasses(folders);
   const picked = classes.find(item => String(item.id) === String(classId));
+  // This class's own icon (its choice, else picked from its code and name; null = letters or, with none chosen, the cover's icon).
+  const own = classes.find(item => String(item.id) === String(folder.id));
+  const lettersChosen = chosenIcon(folder) === LETTERS;
+  const focusComposer = focusedFor.current !== folder.id && canFocusComposer(router.query);
   const meta = course ? syncLine(code, syncAgo(data.lastSynced)) : [code && code !== name ? code : '', cls?.school].filter(Boolean).join(' · ');
   const tab = pickTab(router.query.tab, Boolean(course));
   const guides = orderGuides(data.guides.filter(guide => !hidden.has(guide.id)), exam?.guideId && isReviewSet(data.guides.find(guide => guide.id === exam.guideId)) ? exam.guideId : '');
@@ -731,6 +755,7 @@ export default function ClassProject() {
     ...(data.guides.length && UUID.test(folder.id) ? [{ key: 'mix', label: 'Study a mix from this class', icon: Play, onSelect: () => router.push('/session?scope=folder&id=' + folder.id) }] : []),
     { key: 'rename', label: 'Rename class', icon: Pencil, onSelect: () => setRenaming(name) },
     { key: 'cover', label: 'Change cover and colour', icon: ImageIcon, onSelect: () => setCoverOpen(true) },
+    { key: 'icon', label: 'Change icon', icon: Shapes, onSelect: () => setIconOpen(true) },
     ...(folder.class_id ? [] : [{ key: 'code', label: 'Add course code', icon: Hash, onSelect: () => { setTab('deadlines'); setAddingCode(true); } }]),
     { key: 'delete', label: 'Delete class', icon: Trash2, danger: true, onSelect: deleteClass },
   ];
@@ -825,9 +850,17 @@ export default function ClassProject() {
   }
 
   const setCount = classData?.sets?.length || 0;
+  const shownChats = visibleChats(chats, allChats);
   const panels = {
     chats: chats.length ? (
-      <ul className="cls-pane cls-rows">{chats.map(chatRow)}</ul>
+      <>
+        <ul className="cls-pane cls-rows">{shownChats.rows.map(chatRow)}</ul>
+        {shownChats.more && (
+          <button type="button" className="c-btn c-btn--quiet cls-chats-all" aria-expanded={allChats} aria-controls="cls-panel" onClick={() => setAllChats(open => !open)}>
+            {allChats ? 'Show fewer' : `See all ${shownChats.total}`}
+          </button>
+        )}
+      </>
     ) : (
       <div className="cls-pane cls-empty">
         <MessageCircle size={24} strokeWidth={1.75} aria-hidden="true" />
@@ -892,6 +925,10 @@ export default function ClassProject() {
       {coverOpen && (
         <ClassCoverSheet folder={folder} titles={data.guides.map(guide => guide.title)} onClose={() => setCoverOpen(false)}
           onSaved={saved => { update(current => ({ folder: { ...current.folder, ...saved }, folders: current.folders.map(item => (item.id === saved.id ? { ...item, ...saved } : item)) })); setCoverOpen(false); invalidateFolders(); setToast('Cover saved'); }} />
+      )}
+      {iconOpen && (
+        <ClassIconSheet folder={{ ...folder, title: name }} titles={data.guides.map(guide => guide.title)} initials={own?.initials || ''} tone={tone} current={chosenIcon(folder)} onClose={() => setIconOpen(false)}
+          onSaved={saved => { update(current => ({ folder: { ...current.folder, ...saved }, folders: current.folders.map(item => (item.id === saved.id ? { ...item, ...saved } : item)) })); setIconOpen(false); invalidateFolders(); setToast('Icon saved'); }} />
       )}
       {classroomOpen && (
         <AddToClassroom item={{ type: 'folder', id: folder.id, title: folder.name, mine: true }}
@@ -959,7 +996,7 @@ export default function ClassProject() {
         <Head><title>{pageTitle(name)}</title></Head>
         <header className="cls-head">
           <button type="button" className="cls-cover" style={{ '--cv': `var(--cover-${tone})`, '--cv-ink': `var(--cover-ink-${tone})` }} onClick={() => setCoverOpen(true)} aria-label={`Change cover for ${name}`}>
-            <CoverIcon size={28} strokeWidth={1.75} aria-hidden="true" />
+            {own?.icon ? <ClassIcon name={own.icon} size={28} /> : lettersChosen ? <span className="cls-cover-letters" aria-hidden="true">{own?.initials}</span> : <CoverIcon size={28} strokeWidth={1.75} aria-hidden="true" />}
           </button>
           <div className="cls-head-text">
             {renaming !== null ? (
@@ -981,7 +1018,7 @@ export default function ClassProject() {
         </header>
 
         <div className="cls-composer">
-          <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} variant="chat" showError />
+          <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} variant="chat" showError autoFocus={focusComposer} />
         </div>
 
         <div className="cls-cols">
@@ -1063,6 +1100,8 @@ function ClassProjectStyles() {
       }
       @media (hover: hover) { .cls-cover:hover { transform: var(--lift); box-shadow: var(--glass-inner-shadow), var(--lift-shadow); } }
       .cls-cover:active { transform: var(--press); }
+      .cls-cover-letters { font: 700 1.25rem/1 var(--font-sans); letter-spacing: 0.02em; }
+      .cls-chats-all { margin-top: 8px; }
       .cls-head-text { flex: 1 1 280px; display: grid; gap: 4px; min-width: 0; }
       .cls-head h1.cls-name { margin: 0; color: var(--ink); font: 600 2.5rem/1.12 var(--font-display) !important; letter-spacing: -0.015em !important; text-wrap: balance; overflow-wrap: anywhere; }
       .cls-head .cls-name-input { height: 52px; width: min(640px, 100%); font: 600 1.75rem/1.15 var(--font-display); }

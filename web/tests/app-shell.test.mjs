@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { MAX_CLASSES, MORE_TOOL, MORE_TOOLS, RAIL_TOOLS, chatTitle, moreTools, pageGuideId, railCurrent, recentChats, sidebarCurrent, toolHref } from '../lib/shellTools.mjs';
+import { MORE_TOOL, MORE_TOOLS, RAIL_TOOLS, chatTitle, moreTools, pageGuideId, railCurrent, recentChats, sidebarCurrent, toolHref } from '../lib/shellTools.mjs';
 import { classExams } from '../lib/examCountdown.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -62,7 +62,6 @@ test('one sidebar item is current: the class, the open chat or New chat, or the 
   assert.equal(sidebarCurrent('/home'), 'new');
   assert.equal(sidebarCurrent('/settings'), 'account');
   assert.equal(sidebarCurrent('/library'), '');
-  assert.equal(MAX_CLASSES, 5);
 });
 
 test('Recent chats: the rows the saved-chats store gives, newest first, each opening at its own address', () => {
@@ -106,7 +105,7 @@ test('the shell wiring: the sidebar has no tools, the rail is mounted, popovers 
   assert.match(read('components/Layout.js'), /<\/main>\s*\{shell && <ToolRail \/>\}/);
   assert.doesNotMatch(sidebar, /<ToolRail/);
   assert.match(sidebar, /aria-label="New chat"/);
-  assert.match(sidebar, /readiness for the next exam|ready for the next exam/);
+  assert.match(read('components/SidebarClasses.js'), /readiness for the next exam|ready for the next exam/);
   assert.match(rail, /'aria-describedby': tipId\(tool\.key\)/);
   assert.match(rail, /aria-haspopup="menu"/);
   assert.match(tips, /role=\{describes \? 'tooltip' : undefined\}/);

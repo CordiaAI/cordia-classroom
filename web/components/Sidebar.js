@@ -13,14 +13,12 @@ import AccountMenu from './AccountMenu';
 import ShortcutsSheet from './ShortcutsSheet';
 import TutorBubble from './TutorBubble';
 import NotificationBell from './NotificationBell';
-import ProgressRing from './ProgressRing';
+import SidebarClasses from './SidebarClasses';
 import ShellMenu from './ShellMenu';
 import { ShellTipLayer, useShellTips } from './ShellTips';
 import { loadSocialSummary, onSocialSummary } from '../lib/social';
 import { openNewSheet } from '../lib/newSheet';
-import { classLabel } from '../lib/classLabel';
-import { classInitials } from '../lib/classInitials.mjs';
-import { coverFor } from '../lib/coverDesign.mjs';
+import { sidebarClasses } from '../lib/sidebarClasses.mjs';
 import { latestFolders, loadFolders, onFoldersChanged } from '../lib/folders';
 import { HELP_EVENT } from '../lib/help';
 import { hasOpenDialog } from '../lib/dialogFocus.mjs';
@@ -30,7 +28,7 @@ import { loadClassReadiness } from '../lib/classReadiness';
 import { useChats } from '../lib/chats';
 import { keepSideOpen, useOpenPaneTool, usePaneFold } from '../lib/toolPaneContext';
 import { MAX_LIMIT } from '../lib/chatStore.mjs';
-import { MAX_CLASSES, recentChats, sidebarCurrent } from '../lib/shellTools.mjs';
+import { recentChats, sidebarCurrent } from '../lib/shellTools.mjs';
 import SidebarChats from './SidebarChats';
 import ChatToast from './ChatToast';
 import { HOME_ROUTE } from '../lib/newShell.mjs';
@@ -54,14 +52,7 @@ const tabItems = [
   { label: 'Assistant', href: '/assistant', icon: MessageCircle, spot: 'nav-assistant' },
 ];
 
-// Classes: the first five by what the sidebar shows (course code, else name), each with its cover colour
-// and the two letters its dot carries in the folded sidebar (lib/classInitials.mjs).
-export function sidebarClasses(folders) {
-  return (folders || []).map(folder => {
-    const { title, code } = classLabel(folder.name);
-    return { id: folder.id, name: title || 'Class', code: code || title || 'Class', tone: (coverFor(folder).color % 8) + 1, initials: classInitials(code, title || folder.name) || 'CL' };
-  }).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
-}
+export { sidebarClasses };
 
 // Guides, notes, lectures, classes and every study screen live inside Library (the phone tab bar).
 const LIBRARY_PATHS = ['/library', '/guide', '/flashcards', '/quiz', '/practice', '/nclex', '/learn', '/folder', '/create', '/session', '/class', '/smartnotes', '/lecture'];
@@ -80,8 +71,8 @@ function isMac() {
 }
 
 // The sidebar (DESIGN-SPEC 3.2), from 768px up: the mark and "cordia" with the bell and the fold
-// toggle; New chat and Search; Classes (up to five, with a readiness ring when an exam is coming);
-// Recent chats, which fill the rest and scroll; the account row. No tools: those are in the rail
+// toggle; New chat and Search; Classes (every class, with its icon, a readiness ring when an exam is coming and its
+// chats nested under it); Recent chats, which follow them in the same scroll area; the account row. No tools: those are in the rail
 // (components/ToolRail.js, after the page in Layout so the keyboard reaches the page first). Folded, it is 72px of icons, each with a tooltip and a name.
 export default function Sidebar({ studyFold = false, onStudyFold = null }) {
   const router = useRouter();
@@ -165,7 +156,8 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
     const off = onFoldersChanged(load);
     return () => { live = false; off(); };
   }, []);
-  const shownClasses = (classes || []).slice(0, MAX_CLASSES);
+  // Every class is listed, with no cut-off and no "See all" (the Library still lists them too).
+  const shownClasses = classes || [];
   const classKey = shownClasses.map(item => item.id).join(',');
 
   // Readiness rings: Learn's own number for each class's next exam (lib/classReadiness.js). Asked
@@ -361,32 +353,7 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
                 <Plus size={16} strokeWidth={2} aria-hidden="true" />
               </Link>
             </div>
-            {shownClasses.length > 0 && (
-              <ul className="c-side-list">
-                {shownClasses.map(item => {
-                  const ready = readiness[item.id];
-                  return (
-                    <li key={item.id}>
-                      <Link className="c-side-item c-side-class" href={`/folder/${item.id}`} data-agent-target={'sidebar.class:' + item.id} aria-current={current === 'class:' + item.id ? 'page' : undefined}
-                        aria-label={[item.code === item.name ? item.name : `${item.code}, ${item.name}`, ready && `${ready.percent}% ready for the next exam`].filter(Boolean).join(', ')}
-                        {...tipFor('class:' + item.id)}>
-                        <span className="c-side-dot" style={{ '--dot': `var(--cover-ink-${item.tone})`, '--dot-wash': `var(--cover-${item.tone})` }} aria-hidden="true">
-                          <span className="c-side-initials">{item.initials}</span>
-                        </span>
-                        <span className="c-side-label">{item.code}</span>
-                        {ready && (
-                          <span className="c-side-ready" aria-hidden="true">
-                            <span className="c-side-label">{ready.percent}%</span>
-                            <ProgressRing value={ready.percent / 100} size={16} stroke={2.25} label={false} title={`${ready.percent}% ready for the next exam`} />
-                          </span>
-                        )}
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            {classes && classes.length > 0 && <Link className="c-side-all" href="/library">See all</Link>}
+            {shownClasses.length > 0 && <SidebarClasses classes={shownClasses} chats={chats} current={current} readiness={readiness} tipFor={tipFor} />}
             {classes && classes.length === 0 && <p className="c-side-empty c-side-label">No classes yet</p>}
           </div>
 
