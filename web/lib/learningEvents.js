@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
-import { getToken, tryRefreshToken } from './api';
+import { getToken, getUserId, tryRefreshToken } from './api';
 import { readUserValue, writeUserValue } from './userStore';
-import { answerTimer, confidenceFor, createQueue, formatFor, itemFingerprint, optionCount, outcomeFor } from './learningEvents.mjs';
+import { onStudentReset, storeGet, studentSet } from './browserStore.mjs';
+import { answerTimer, confidenceFor, createOwnedQueue, flushWithin, formatFor, itemFingerprint, optionCount, outcomeFor } from './learningEvents.mjs';
 
 // Sends what students answer to POST /learning-events (see lib/learningEvents.mjs). Every call
 // here is fire-and-forget: nothing on a study screen waits for it or shows its errors.
@@ -56,22 +57,47 @@ async function send(body, keepalive = false) {
   return { status: response.status, data };
 }
 
+// The queue belongs to the account signed in when it was made (createOwnedQueue): it sends and saves only while that
+// account is signed in, under that account's key. Sign-out (a click) sends it first for 2 s at most
+// (flushLearningEvents); any sign-out, an expired token, another tab's sign-out or an account change then drops it
+// (onStudentReset), so nothing of A's is ever sent with B's token.
 function getQueue() {
   if (typeof window === 'undefined') return null;
-  if (!queue) {
+  const owner = getUserId() || '';
+  if (queue && queue.owner !== owner) dropQueue();
+  if (!queue && owner) {
     let keepalive = false;
-    queue = createQueue({
+    const key = `${QUEUE_KEY}:${owner}`;
+    const made = createOwnedQueue({
+      owner,
+      currentUser: () => getUserId() || '',
       send: body => send(body, keepalive),
-      load: () => readUserValue(QUEUE_KEY, []),
-      save: items => writeUserValue(QUEUE_KEY, items),
+      load: () => { try { return JSON.parse(storeGet('local', key) || '[]'); } catch { return []; } },
+      save: items => studentSet('local', key, JSON.stringify(items)),
       tzOffset: () => -new Date().getTimezoneOffset(),
     });
-    const flushNow = () => { keepalive = true; queue.flush().finally(() => { keepalive = false; }); };
+    const flushNow = () => { if (made.isDropped()) return; keepalive = true; made.flush().finally(() => { keepalive = false; }); };
     document.addEventListener('visibilitychange', () => { if (document.hidden) flushNow(); });
     window.addEventListener('pagehide', flushNow);
+    queue = made;
     if (queue.pending()) schedule();
   }
   return queue;
+}
+
+function dropQueue() {
+  queue?.drop();
+  queue = null;
+  if (timer) { clearTimeout(timer); timer = null; }
+}
+if (typeof window !== 'undefined') onStudentReset(dropQueue);
+
+// A click sign-out (lib/signOut.js): send what is queued with this account's token, 2 s at most, before the token goes.
+export async function flushLearningEvents(ms = 2000) {
+  const current = typeof window === 'undefined' ? null : getQueue();
+  if (!current) return { sent: 0, left: 0 };
+  if (timer) { clearTimeout(timer); timer = null; }
+  return flushWithin(current, ms);
 }
 
 function schedule() {
@@ -79,7 +105,8 @@ function schedule() {
   timer = setTimeout(() => {
     timer = null;
     const current = getQueue();
-    current.flush().finally(() => { if (current.pending() && !current.isOff()) schedule(); });
+    if (!current) return;
+    current.flush().finally(() => { if (current === queue && current.pending() && !current.isOff()) schedule(); });
   }, SEND_DELAY_MS);
 }
 

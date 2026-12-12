@@ -3,6 +3,10 @@ import AIChatWidget from './AIChatWidget';
 import Link from 'next/link';
 import { Maximize2, X } from 'lucide-react';
 import { walkthroughEvent } from '../lib/walkthrough';
+import { cursorRunning } from '../lib/agentCursor';
+import { deviceSet, studentSet } from '../lib/browserStore.mjs';
+import { dropKeptTutorChat, keepTutorChat } from '../lib/tutorKept.mjs';
+import { getUserId } from '../lib/api';
 
 const MIN_WIDTH = 300;
 const MAX_WIDTH = 520;
@@ -13,6 +17,7 @@ export default function TutorDrawer({ preferredGuideId = '', preferredNoteId = '
   const [width, setWidth] = useState(360);
   const toggleRef = useRef(null);
   const openerRef = useRef(null);
+  const keptRef = useRef(false);
   const shellRef = useRef(null);
 
   useEffect(() => {
@@ -68,19 +73,31 @@ export default function TutorDrawer({ preferredGuideId = '', preferredNoteId = '
     return () => document.removeEventListener('pointerdown', closeOnEmptyClick);
   }, [open]);
 
-  function changeOpen(next) {
+  // byCursor: Cordia's cursor pressed Close Tutor on a phone to show the page (M1). That is not the student closing
+  // the Tutor: the same chat (the reply that started the walk, any draft) is there when it is next opened, the
+  // walkthrough does not count it, and focus is left to the walk (lib/agentCursor.js settleArrival).
+  function changeOpen(next, { byCursor = false } = {}) {
     if (next && !open) openerRef.current = document.activeElement;
-    if (!next && open) setTimeout(() => openerRef.current?.focus?.(), 0);
+    if (!next && open && !byCursor) setTimeout(() => openerRef.current?.focus?.(), 0);
     setOpen(next);
-    if (!next) walkthroughEvent('tutor-closed');
-    localStorage.setItem(OPEN_KEY, String(next));
-    window.dispatchEvent(new CustomEvent('cordia:tutor-visibility', { detail: { open: next } }));
+    if (!next && !byCursor) walkthroughEvent('tutor-closed');
+    if (!next) keptRef.current = byCursor;
+    const keep = next && keptRef.current;
+    if (next) keptRef.current = false;
+    // One source of truth (M-a): the chat the cursor closed stays the current chat wherever the Tutor next opens:
+    // this drawer (keep, above) or the full Tutor page a phone's Tutor bubble opens, which reads these. Any other
+    // close or open clears them, so a student's own close still starts fresh.
+    // Kept for this account only, for an hour at most (lib/tutorKept.mjs); sign-out clears it.
+    if (!next && byCursor) keepTutorChat(getUserId(), shellRef.current?.querySelector('textarea')?.value || '');
+    else dropKeptTutorChat();
+    studentSet('local', OPEN_KEY, String(next));
+    window.dispatchEvent(new CustomEvent('cordia:tutor-visibility', { detail: { open: next, keep } }));
   }
 
   function changeWidth(next) {
     const clamped = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, next));
     setWidth(clamped);
-    localStorage.setItem('cordiaTutorWidth', String(clamped));
+    deviceSet('local', 'cordiaTutorWidth', String(clamped));
   }
 
   function startResize(event) {
@@ -115,8 +132,8 @@ export default function TutorDrawer({ preferredGuideId = '', preferredNoteId = '
       {open && <button type="button" className="tutor-backdrop" aria-label="Close Tutor" tabIndex={-1} onClick={() => changeOpen(false)} />}
       <div ref={shellRef} className={`tutor-drawer-shell${open ? ' is-open' : ''}`} style={{ '--tutor-width': `${width}px` }}>
       <aside id="cordia-tutor-drawer" className="tutor-drawer c-glass" aria-label="Tutor" aria-hidden={!open} inert={!open}>
-        <Link href="/tutor" className="c-icon-btn tutor-expand" aria-label="Open Tutor full page" onClick={() => { sessionStorage.setItem('cordiaTutorKeep', '1'); changeOpen(false); }}><Maximize2 size={18} strokeWidth={1.75} aria-hidden="true" /></Link>
-        <button ref={toggleRef} type="button" className="c-icon-btn tutor-close" data-spot="tutor-close" aria-label="Close Tutor" onClick={() => changeOpen(false)}><X size={20} strokeWidth={1.75} aria-hidden="true" /></button>
+        <Link href="/tutor" className="c-icon-btn tutor-expand" aria-label="Open Tutor full page" onClick={() => { changeOpen(false); keepTutorChat(getUserId()); }}><Maximize2 size={18} strokeWidth={1.75} aria-hidden="true" /></Link>
+        <button ref={toggleRef} type="button" className="c-icon-btn tutor-close" data-spot="tutor-close" data-agent-target="tutor.close" aria-label="Close Tutor" onClick={event => changeOpen(false, { byCursor: !event.nativeEvent.isTrusted && cursorRunning() })}><X size={20} strokeWidth={1.75} aria-hidden="true" /></button>
         <AIChatWidget preferredGuideId={preferredGuideId} preferredNoteId={preferredNoteId} />
         <div className="tutor-resize-handle" role="separator" aria-label="Resize Tutor" aria-orientation="vertical" aria-valuemin={MIN_WIDTH} aria-valuemax={MAX_WIDTH} aria-valuenow={width} tabIndex="0" onKeyDown={resizeWithKeyboard} onPointerDown={startResize} />
       </aside>

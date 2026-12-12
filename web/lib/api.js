@@ -1,5 +1,8 @@
 import { formatPhone } from './phone.mjs';
 import { LOOK_KEY } from './themeBoot.mjs';
+import { authSet, clearStudentData, dropOwner, ensureOwner, resetStudentMemory } from './browserStore.mjs';
+import { clearTurns } from './tutorCrisis.mjs';
+import { cachedRead, clearApiCache, clearsCache, isCacheable } from './apiCache.mjs';
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 export const REQUEST_TIMEOUT_MS = 15000;
 // AI generation routinely takes 20-60s. Aborting early charged students for guides they
@@ -17,7 +20,9 @@ export function openUpgrade(detail = {}) {
 
 function announceLimit(resp, data) {
   if (resp.status !== 402 || typeof window === 'undefined') return;
-  const detail = data?.detail && typeof data.detail === 'object' ? data.detail : { message: data?.detail };
+  // apiFetch's data has already turned `detail` into its message: the plan limit's own details (feature, resets_at,
+  // upgrade_tier) are in `limit`, so the upgrade window gets them too.
+  const detail = data?.limit || (data?.detail && typeof data.detail === 'object' ? data.detail : { message: data?.detail });
   window.dispatchEvent(new CustomEvent(LIMIT_EVENT, { detail }));
 }
 
@@ -50,6 +55,7 @@ function tokenPayload(token = getToken()) {
 
 function notifyAuthChanged() {
   window.postMessage({ type: 'CORDIA_AUTH_UPDATED' }, window.location.origin);
+  if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') window.dispatchEvent(new CustomEvent('cordia:auth-changed'));
 }
 
 function tokenIdentity(token = getToken()) {
@@ -65,14 +71,17 @@ function tokenIdentity(token = getToken()) {
 }
 
 export function setToken(token, email, refreshToken, name = '') {
+  clearApiCache();
   const identity = tokenIdentity(token);
-  localStorage.setItem('authToken', token);
-  localStorage.setItem('userEmail', email || identity.email || '');
-  if (identity.userId) localStorage.setItem('userId', identity.userId);
+  authSet('local', 'authToken', token);
+  authSet('local', 'userEmail', email || identity.email || '');
+  if (identity.userId) authSet('local', 'userId', identity.userId);
   const resolvedName = name || identity.name;
-  if (resolvedName) localStorage.setItem('userName', resolvedName);
+  if (resolvedName) authSet('local', 'userName', resolvedName);
   else localStorage.removeItem('userName');
-  if (refreshToken) localStorage.setItem('refreshToken', refreshToken);
+  if (refreshToken) authSet('local', 'refreshToken', refreshToken);
+  // Another account's student data in this browser goes before anything of this one is read (lib/browserStore.mjs).
+  ensureOwner(identity.userId || getUserId());
   notifyAuthChanged();
 }
 
@@ -87,6 +96,7 @@ function clearLook() {
 }
 
 export function clearAuth() {
+  clearApiCache();
   localStorage.removeItem('authToken');
   localStorage.removeItem('userEmail');
   localStorage.removeItem('userId');
@@ -94,9 +104,18 @@ export function clearAuth() {
   localStorage.removeItem('refreshToken');
   // The new shell's answer for this account (lib/newShell.mjs SHELL_CACHE).
   localStorage.removeItem('cordiaShell');
+  // The school the old code kept for every account on this device (AboutYou still writes it for the other readers).
+  localStorage.removeItem('cordiaSchool');
   // The look kept on this device for the account (lib/theme.js, one key per account) and the old light/dark key
   // that goes with it: the next account to sign in starts from the Cordia default, never this one's look.
   clearLook();
+  // Everything of the student's kept in this browser (lib/browserStore.mjs STORE_KEYS, kind student: chats, drafts,
+  // scope, Tutor and cursor state, caches), in both storage areas, and every in-memory store. This is every sign-out:
+  // the menus, Settings, an expired token (apiFetch below), and another tab's (watchOtherTabs).
+  clearStudentData();
+  dropOwner();
+  // Crisis replies kept in a chat hold the student's own words: gone with the sign-in (lib/tutorCrisis.mjs).
+  try { clearTurns(sessionStorage); } catch { /* storage blocked */ }
   notifyAuthChanged();
 }
 
@@ -128,9 +147,9 @@ export function getUserName() {
 
 export function cacheUserIdentity(identity = {}) {
   if (typeof window === 'undefined') return;
-  if (identity.user_id) localStorage.setItem('userId', identity.user_id);
-  if (identity.email) localStorage.setItem('userEmail', identity.email);
-  if (identity.name) localStorage.setItem('userName', identity.name);
+  if (identity.user_id) { authSet('local', 'userId', identity.user_id); ensureOwner(identity.user_id); }
+  if (identity.email) authSet('local', 'userEmail', identity.email);
+  if (identity.name) authSet('local', 'userName', identity.name);
 }
 
 export function authHeaders() {
@@ -179,6 +198,10 @@ export async function responseJson(response) {
   } catch {
     data = { detail: response.ok ? '' : 'Classroom received an unreadable response. Please try again.' };
   }
+  // A plan limit's details (resets_at, upgrade_tier...) stay readable as `limit`; `detail` becomes its message.
+  if (data?.detail?.code === 'limit_reached') data = { ...data, limit: data.detail };
+  // A 422's list of field errors (FastAPI) stays readable as `validation`; `detail` becomes its message.
+  if (Array.isArray(data?.detail)) data = { ...data, validation: data.detail };
   if (data?.detail) data = { ...data, detail: apiErrorMessage(data.detail) };
   return addRequestReference(data, response);
 }
@@ -226,8 +249,8 @@ async function _doRefresh() {
     });
     const data = await resp.json();
     if (resp.ok && data.access_token) {
-      localStorage.setItem('authToken', data.access_token);
-      if (data.refresh_token) localStorage.setItem('refreshToken', data.refresh_token);
+      authSet('local', 'authToken', data.access_token);
+      if (data.refresh_token) authSet('local', 'refreshToken', data.refresh_token);
       notifyAuthChanged();
       return true;
     }
@@ -254,8 +277,22 @@ export async function authorizedFetch(path, { quietLimit = false, ...options } =
 // (Learn's format ladder falls back quietly instead of interrupting a round).
 // withStatus: the answer also carries its HTTP status (saved chats tell 404 from 409, lib/chats.js).
 // quiet: a failure is not logged to the console (background polls that simply try again, lib/tutorStatus.mjs).
-export async function apiFetch(path, { reportFailure = false, quietLimit = false, withStatus = false, quiet = false, ...options } = {}) {
+// Reads of read-mostly screens are served from a one-minute memory cache (lib/apiCache.mjs); pass
+// cache: 'no-store' to always ask the server. A successful write clears that cache.
+export async function apiFetch(path, options = {}) {
   if (typeof window === 'undefined' || !getToken()) return null;
+  const method = options.method || 'GET';
+  if (options.cache !== 'no-store' && isCacheable(method, path)) {
+    // Shared by every screen that asks, so no one caller's abort signal may cancel it.
+    return cachedRead(`${getUserId() || ''} ${path}`, () => request(path, { ...options, signal: undefined }));
+  }
+  const { data, ok } = await request(path, options);
+  if (ok && clearsCache(method, path)) clearApiCache();
+  return data;
+}
+
+// One request with the 401 refresh; resolves to { data, ok } (ok: the server answered 2xx).
+async function request(path, { reportFailure = false, quietLimit = false, withStatus = false, quiet = false, ...options } = {}) {
   try {
     let resp = await fetchWithTimeout(API + path, {
       ...options,
@@ -273,7 +310,7 @@ export async function apiFetch(path, { reportFailure = false, quietLimit = false
       } else {
         clearAuth();
         window.location.href = '/';
-        return null;
+        return { data: null, ok: false };
       }
     }
 
@@ -281,12 +318,38 @@ export async function apiFetch(path, { reportFailure = false, quietLimit = false
     if (!quietLimit) announceLimit(resp, data);
     else if (resp.status === 402 && data && typeof data === 'object') data.limit_reached = true;
     if (withStatus && data && typeof data === 'object' && !Array.isArray(data)) data.httpStatus = resp.status;
-    return data;
+    return { data, ok: resp.ok };
   } catch (e) {
     if (!quiet) console.error('API fetch error:', path, e);
-    if (!reportFailure) return null;
-    return e?.name === 'AbortError'
-      ? { failed: 'timeout', detail: 'Classroom took too long to answer.' }
-      : { failed: 'network', detail: "Couldn't reach Classroom. Check your connection and try again." };
+    if (!reportFailure) return { data: null, ok: false };
+    return {
+      ok: false,
+      data: e?.name === 'AbortError'
+        ? { failed: 'timeout', detail: 'Classroom took too long to answer.' }
+        : { failed: 'network', detail: "Couldn't reach Classroom. Check your connection and try again." },
+    };
   }
 }
+
+// Another tab signed out, or signed in as someone else: this tab's own session storage and memory go too, and it
+// leaves for the sign-in page (signed out) or reloads as the new account (pages/_app.js installs it once).
+export function watchOtherTabs() {
+  if (typeof window === 'undefined') return () => {};
+  const onStorage = event => {
+    if (event.storageArea && event.storageArea !== window.localStorage) return;
+    const cleared = event.key === null;
+    const signedOut = cleared || (event.key === 'authToken' && !event.newValue);
+    const switched = event.key === 'userId' && Boolean(event.newValue) && event.newValue !== event.oldValue;
+    if (!signedOut && !switched) return;
+    clearStudentData({ areas: ['session'] });
+    if (signedOut) dropOwner();
+    resetStudentMemory();
+    if (signedOut || !getToken()) window.location.assign('/');
+    else window.location.reload();
+  };
+  window.addEventListener('storage', onStorage);
+  return () => window.removeEventListener('storage', onStorage);
+}
+
+// At load: the student data in this browser belongs to whoever is signed in, or it goes (lib/browserStore.mjs).
+if (typeof window !== 'undefined') { try { if (getToken()) ensureOwner(getUserId()); } catch { /* storage blocked */ } }

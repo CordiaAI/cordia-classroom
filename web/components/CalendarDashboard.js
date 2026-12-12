@@ -27,6 +27,7 @@ import { loadFolders } from '../lib/folders';
 import { loadBlocks, loadExamReadiness } from '../lib/calendarData';
 import { buildBlocks, buildDeadlines, classIndex, needsStudyTime } from '../lib/calendarViews.mjs';
 import CalendarViews from './calendar/CalendarViews';
+import { studentSet } from '../lib/browserStore.mjs';
 
 const FEED_KEY = 'cordiaCanvasCalendarFeed';
 const REMINDER_KEY = 'cordiaCalendarReminders';
@@ -64,7 +65,7 @@ function notifyDueToday(items, userId) {
     const key = `cordiaCalendarNotified:${userId}:${item.id}:${new Date().toDateString()}`;
     if (localStorage.getItem(key)) return;
     new Notification('Due today in Canvas', { body: item.title, tag: key });
-    localStorage.setItem(key, '1');
+    studentSet('local', key, '1');
   });
 }
 
@@ -237,7 +238,7 @@ export default function CalendarDashboard({ compact = false, onOpenCalendar = ()
       setError('Desktop reminders were not allowed. You can still review deadlines on this dashboard.');
       return;
     }
-    localStorage.setItem(reminderKey, 'on');
+    studentSet('local', reminderKey, 'on');
     setReminders(true);
     notifyDueToday(dueToday, userId);
   }

@@ -152,6 +152,13 @@ body > .card { margin: 0; }
 .tutor-message.assistant p.tutor-note { margin: 0 0 6px; color: var(--muted); font-size: 13px; }
 .tutor-message.assistant p.tutor-bullet { position: relative; padding-left: 14px; }
 .tutor-message.assistant p.tutor-bullet::before { position: absolute; left: 2px; content: "•"; color: var(--olive-ink); }
+.tutor-message.assistant .tutor-depth-1 { margin-left: 16px; }
+.tutor-message.assistant p.tutor-numbered { display: flex; gap: 6px; }
+.tutor-numbered-mark { flex: none; min-width: 1.25em; color: var(--olive-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.tutor-message.assistant pre.tutor-code { margin: 6px 0 8px; padding: 8px 10px; overflow-x: auto; border: 1px solid var(--hairline); border-radius: 8px; background: var(--olive-tint); font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.5; white-space: pre; }
+.tutor-inline-code { padding: 1px 4px; border-radius: 4px; background: var(--olive-tint); font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.875em; }
+.tutor-link { color: var(--olive-ink); text-decoration: underline; text-underline-offset: 2px; }
+.tutor-link-host { color: var(--muted); font-size: 0.875em; }
 .tutor-message.tutor-thinking { display: flex; width: 132px; padding: 10px 14px; }
 .tutor-loader { width: 100%; height: auto; overflow: visible; color: var(--olive-ink); }
 .tutor-loader-wave { fill: none; stroke: currentColor; stroke-width: 40; stroke-linecap: round; opacity: .55; stroke-dasharray: 110 890; }

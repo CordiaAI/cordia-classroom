@@ -8,6 +8,7 @@ import { pairsToCards, pairsToGuide } from '../lib/guideCreate';
 import { openNewSheet } from '../lib/newSheet';
 import QuizletImport from '../components/QuizletImport';
 import CardPhoto from '../components/CardPhoto';
+import { studentSet } from '../lib/browserStore.mjs';
 
 // Write cards by hand, edit a guide's cards, or import a Quizlet set. Guides from files, pasted
 // text and links are made in the New sheet.
@@ -56,7 +57,7 @@ export default function CreateGuidePage() {
     if (isEdit) return;
     try {
       if (manualPairs.some(pair => pair.term.trim() || pair.definition.trim())) {
-        localStorage.setItem(MANUAL_DRAFT_KEY, JSON.stringify({ title, pairs: manualPairs }));
+        studentSet('local', MANUAL_DRAFT_KEY, JSON.stringify({ title, pairs: manualPairs }));
       } else {
         localStorage.removeItem(MANUAL_DRAFT_KEY);
       }

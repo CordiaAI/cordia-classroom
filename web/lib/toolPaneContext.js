@@ -45,6 +45,11 @@ export function setPaneHost(next) {
   emit();
 }
 
+// The open pane's tool for Cordia's cursor (lib/agentCursor.js), read outside React.
+export function getOpenPaneTool() {
+  return { tool: openTool, guideId: '' };
+}
+
 export function paneHost() {
   return host;
 }

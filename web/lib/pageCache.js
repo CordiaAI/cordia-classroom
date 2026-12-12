@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getUserId } from './api';
+import { onStudentReset, studentSet } from './browserStore.mjs';
 
 // Page data cache (stale-while-revalidate): a page shows its last data instantly, refreshes in
 // the background, and updates values in place. Kept in memory and in sessionStorage per account.
 const memory = new Map();
+// Sign-out or another account: the copies in memory go with the stored ones (lib/browserStore.mjs).
+onStudentReset(() => memory.clear());
 
 function storageKey(key) {
   return `cordiaPage:${getUserId() || 'anon'}:${key}`;
@@ -26,7 +29,7 @@ export function readPageCache(key) {
 export function writePageCache(key, value) {
   const full = storageKey(key);
   memory.set(full, value);
-  try { sessionStorage.setItem(full, JSON.stringify(value)); } catch { /* full or blocked */ }
+  studentSet('session', full, JSON.stringify(value));
 }
 
 // load() resolves to the page's whole data object at once. Returns { data, ready, refresh, update }.

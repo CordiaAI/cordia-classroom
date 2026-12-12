@@ -1,3 +1,4 @@
+import { authSet } from './browserStore.mjs';
 // Sign-in round trips: Cordia Assistant, which Classroom serves at /assistant (a separate
 // Next.js app behind a rewrite in next.config.js), and the consent page a connected app (Claude,
 // say) opens. Both send signed-out students to /login?next=...; after sign-in they go back there
@@ -14,7 +15,7 @@ export function safeReturnTo(value) {
 // Kept in sessionStorage so it survives the Google OAuth redirect.
 export function rememberReturnTo(value) {
   const path = safeReturnTo(value);
-  if (path) sessionStorage.setItem(KEY, path);
+  if (path) authSet('session', KEY, path);
   return path;
 }
 

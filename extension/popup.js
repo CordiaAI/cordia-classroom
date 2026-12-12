@@ -251,14 +251,12 @@ async function askTutor(event) {
   announce('Cordia is reading the current material…', 'working');
   const stopThinking = tutorChat.thinking();
   try {
-    await ensureTutorContext();
+    // 2.1.7: reading the page never blocks a message; on any failure the question goes with no page (server screens it).
+    try { await ensureTutorContext(); } catch (_) { state.sections = []; resetSteps(); }
+    const page = studyContext() ? state.source : null;
     const response = await runtime({
-      action: 'askTutor',
-      question,
-      history,
-      content: studyContext(),
-      contextTitle: state.source?.title || 'Current study material',
-      contextUrl: state.source?.url || '',
+      action: 'askTutor', question, history,
+      content: studyContext(), contextTitle: page?.title || 'Current study material', contextUrl: page?.url || '',
     });
     if (!response?.success) throw new Error(response?.error || 'Cordia Tutor could not answer that question.');
     stopThinking();

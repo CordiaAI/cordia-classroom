@@ -1,8 +1,9 @@
-"""The Tutor as a study helper: a student who says they have a test to study for gets a short plan with
-buttons instead of a lecture, and a finished check-in in Learn comes back as what to do next and when.
+"""The Tutor as a study helper: a student getting ready for a test gets a short plan with buttons instead of a
+lecture, and a finished check-in in Learn comes back as what to do next and when.
 
-Everything here is worked out from the student's own rows (guides, calendar exams) and the dates they
-give, with no model call, so a plan never states a fact the student's material doesn't hold.
+Whether a message is about a test is the Tutor model's call (its study_plan tool, routers/chat.py; TU2): nothing
+here detects it. The plan itself is worked out from the student's own rows (guides, calendar exams) and the dates
+they give, with no model call, so a plan never states a fact the student's material doesn't hold.
 """
 import re
 from datetime import date, timedelta
@@ -14,97 +15,8 @@ def _one_line(text: Optional[str]) -> str:
     """The text with every whitespace run as one space, so no pattern ever meets a long run of spaces."""
     return " ".join((text or "").split())
 
-# ---- Is the student asking for help with a test they sit? ----
-# The test is a noun the student sits ("my bio test", "the midterm", "an art history final"), never part of a
-# compound ("unit tests", "t-test", "test tube", "quiz question", "final answer", "the Howey test for…"):
-# the word after it has to end the phrase, and "final" counts only as that noun or before exam/test.
-_WEEKDAY = r"(?:mon|tues|wednes|thurs|fri|satur|sun)day"
-_MONTH = (r"(?:jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec|january|february|march|april|june|july|august|"
-          r"september|october|november|december)")
-_TEST = r"(?<![-\w])(?:tests?|exams?|midterms?|quiz(?:zes)?|finals?(?:\s+(?:exams?|tests?))?)"
-TEST_WORD = re.compile(_TEST, re.IGNORECASE)
-# Linear time: every pattern here runs on whitespace-normalised text (one space between words, see _one_line),
-# and a space run is taken whole (\s++, possessive) wherever the next part starts with a word, so no two
-# neighbouring parts can trade the same characters back and forth.
-_ENDS = (r"(?=\s*+(?:$|[,.!?;:—–])|\s++(?:is|are|was|'s|on|in|at|by|due|about|covering|over|and|but|so|that|which|"
-         r"i|i'm|i've|we|can|could|would|please|help|any|what|how|where|today|tonight|tomorrow|tmrw|tmr|next|this|"
-         rf"coming|soon|with|together|{_WEEKDAY}|{_MONTH}|\d+)\b)")
-# What may follow the test word before its date: "exam is today", "exam's today" (straight or curly), "exam today".
+# What may follow a test word before its date: "exam is today", "exam's today" (straight or curly), "exam today".
 _IS = r"(?:\s++is\s++|['’]s\s++|\s++)"
-# When the test is: "tomorrow", "on Friday", "next week", "in 5 days", "Dec 3", "12/3".
-_WHEN = (rf"(?:today|tonight|tomorrow|tmrw|tmr|(?:on\s+|this\s+|next\s+)?{_WEEKDAY}|next\s+week|"
-         rf"in\s+\w+\s+(?:days?|weeks?)|(?:on\s+)?{_MONTH}\.?\s+\d|(?:on\s+)?\d{{1,2}}/\d{{1,2}})\b")
-# Words naming the class between the article and the test ("my art history final", "the CS 101 quiz"), never
-# a word that makes the test the topic of something else ("a question about the final exam").
-_COURSE = r"(?:(?!(?:about|of|with|on|in|to|for|from|question|questions|answer|answers|the|a|an|my|and|or)\b)[\w&.'+-]++\s++){0,4}?"
-_OWNER = r"(?:(?:a|an|my|our|the|this|that|next|another|tomorrow's|today's)\s++)?"
-STUDY_FOR_TEST = re.compile(
-    # "I need to study for my bio test", "help me prep for the midterm", "get ready for my exam".
-    r"\b(?:study|studying|prep|prepping|prepare|preparing|review|reviewing|revise|revising|cram|cramming|ready)\s++"
-    rf"(?:\w++\s++){{0,2}}?for\s++{_OWNER}{_COURSE}{_TEST}{_ENDS}"
-    # "I have an exam on Friday", "I've got a quiz Thursday in CS 101", "there's a test tomorrow".
-    rf"|\b(?:have|has|got|there's|there\s++is)\s++(?:a|an|my|our|another)\s++{_COURSE}{_TEST}{_ENDS}"
-    # "my art history final is next week", "test tomorrow on contracts", "exam on Friday".
-    rf"|{_TEST}{_IS}{_WHEN}",
-    re.IGNORECASE,
-)
-# Named tests and methods that are topics, not something the student sits ("the Allen test", "unit tests").
-COMPOUND_TESTS = {"unit", "t", "z", "f", "chi", "chi-square", "allen", "howey", "romberg", "turing", "rinne", "weber",
-                  "patch", "blood", "drug", "pregnancy", "stress", "litmus", "smoke", "regression", "integration", "load",
-                  "acid", "skin", "screening", "hearing", "vision", "eye", "urine", "lab", "ab", "a/b", "beta", "alpha"}
-# A question about something ("what will be on the test?", "why was question 2 wrong?") is not a plan
-# request, unless it asks for help getting ready ("can you help me get ready?", "where do I start?").
-ASKS_ABOUT = re.compile(r"^\s*(?:what|why|how|who|when|where|which|explain|describe|define|is|are|does|do|did)\b", re.IGNORECASE)
-ASKS_FOR_HELP = re.compile(
-    r"\b(?:help|what\s+(?:should|do|can)\s+i\s+(?:do|study|start)|where\s+(?:do|should)\s+i\s+(?:start|begin)|"
-    r"how\s+(?:do|should|can)\s+i\s+(?:study|prep|prepare|get\s+ready|start)|plan|"
-    # An offer to study together: "can we study for my biology exam?", "could you review for my final?".
-    r"(?:can|could|will|would)\s++(?:we|you)\s++(?:please\s++)?(?:study|prep|prepare|review|revise|cram|get\s++ready))\b",
-    re.IGNORECASE,
-)
-# A polite request ("can you open my Biology class?"), which routers/chat.py still treats as a request, not a question.
-# Linear time (security review): each space run is taken whole (\s++) and the lead words too (*+).
-_LEAD = r"(?:(?:ok(?:ay)?|alright|great|cool|sure|yes|yeah|yep|so|and|now|then|please|thanks|hey|hi)[,!.]?\s++)*+"
-_POLITE = r"(?:can|could|would|will)\s++(?:you|we)\s++(?:please\s++)?"
-POLITE_START = re.compile(rf"^\s*+{_LEAD}{_POLITE}", re.IGNORECASE)
-
-
-# Someone else getting ready ("help a patient prepare for a pelvic exam", "the client studies for the
-# driving test"): the test is a topic, not one the student sits.
-OTHER_PERSON = {"patient", "patients", "client", "clients"}
-
-
-def _words_before(sentence: str, end: int) -> list:
-    """The last few words before end (a short window, so many matches can't each rescan the sentence)."""
-    window = sentence[max(0, end - 48):end].lower()
-    words = re.findall(r"[\w/-]+", window)
-    if end > 48 and words and re.match(r"[\w/-]", window) and re.match(r"[\w/-]", sentence[end - 49]):
-        words = words[1:]  # the window's first word was cut short
-    return words
-
-
-def _sits_a_test(sentence: str) -> bool:
-    for match in STUDY_FOR_TEST.finditer(sentence):
-        start = match.start() + TEST_WORD.search(match.group(0)).start()
-        before = _words_before(sentence, start)
-        if before and before[-1].rstrip("-") in COMPOUND_TESTS:
-            continue
-        if set(_words_before(sentence, match.start())[-3:]) & OTHER_PERSON:
-            continue
-        return True
-    return False
-
-
-def asks_to_study_for_test(text: str) -> bool:
-    """The student says they have a test to get ready for. A question about something else that mentions a
-    test, an exam word inside a compound ("unit tests", "final answer") or a topic test ("the Howey test") is not."""
-    for sentence in re.split(r"(?<=[.?!;]) ", _one_line(text)):
-        if not _sits_a_test(sentence):
-            continue
-        if (ASKS_ABOUT.search(sentence) or sentence.rstrip().endswith("?")) and not ASKS_FOR_HELP.search(sentence):
-            continue
-        return True
-    return False
 
 
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]

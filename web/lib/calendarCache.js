@@ -1,4 +1,5 @@
 import { getUserId } from './api';
+import { studentSet } from './browserStore.mjs';
 
 // The last calendar feed this account loaded, kept on this device. The server reads the whole
 // Canvas feed on every request (several seconds), so pages show this at once and refresh quietly.
@@ -23,7 +24,7 @@ export function rememberCalendar(data, userId = getUserId()) {
   const key = keyFor(userId);
   if (!key) return;
   try {
-    if (data?.connected && Array.isArray(data.items)) localStorage.setItem(key, JSON.stringify({ items: data.items, at: Date.now() }));
+    if (data?.connected && Array.isArray(data.items)) studentSet('local', key, JSON.stringify({ items: data.items, at: Date.now() }));
     else if (data && !data.detail && data.connected === false) localStorage.removeItem(key);
   } catch { /* storage full or blocked */ }
 }

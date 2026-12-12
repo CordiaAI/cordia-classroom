@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { CalendarDays, ChartNoAxesColumn, CircleHelp, CreditCard, Ellipsis, FolderPlus, House, Library, Link2, LogOut, MessageCircle, Megaphone, Palette, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, User, Users } from 'lucide-react';
-import { apiFetch, cacheUserIdentity, clearAuth, getUserEmail, getUserName } from '../lib/api';
+import { apiFetch, cacheUserIdentity, getUserEmail, getUserName } from '../lib/api';
+import { signOut as signOutCarefully } from '../lib/signOut';
 import FeedbackModal from './FeedbackModal';
 import AcademicInfinityMark from './AcademicInfinityMark';
 import BrandName from './BrandName';
@@ -20,7 +21,9 @@ import { classLabel } from '../lib/classLabel';
 import { coverFor } from '../lib/coverDesign.mjs';
 import { latestFolders, loadFolders, onFoldersChanged } from '../lib/folders';
 import { HELP_EVENT } from '../lib/help';
-import { closeMakeItYours, openMakeItYours } from '../lib/makeItYours.mjs';
+import { hasOpenDialog } from '../lib/dialogFocus.mjs';
+import { openMakeItYours } from '../lib/makeItYours.mjs';
+import { deviceSet } from '../lib/browserStore.mjs';
 
 // TODAY'S NAVIGATION, restored as it is on main (git show origin/main:web/components/Sidebar.js).
 // Layout shows it when the new shell's switch is off (lib/newShell.mjs) and on every phone; the
@@ -42,10 +45,10 @@ const assistantItem = { key: 'assistant', label: 'Assistant', href: '/assistant'
 
 // The phone tab bar keeps its five: Dashboard, Library, New (between them), Calendar, Assistant.
 const tabItems = [
-  { label: 'Dashboard', href: '/dashboard', icon: House, spot: 'nav-today' },
-  { label: 'Library', href: '/library', icon: Library, spot: 'nav-library' },
-  { label: 'Calendar', href: '/calendar', icon: CalendarDays, spot: 'nav-calendar' },
-  { label: 'Assistant', href: '/assistant', icon: MessageCircle, spot: 'nav-assistant' },
+  { key: 'dashboard', label: 'Dashboard', href: '/dashboard', icon: House, spot: 'nav-today' },
+  { key: 'library', label: 'Library', href: '/library', icon: Library, spot: 'nav-library' },
+  { key: 'calendar', label: 'Calendar', href: '/calendar', icon: CalendarDays, spot: 'nav-calendar' },
+  { key: 'assistant', label: 'Assistant', href: '/assistant', icon: MessageCircle, spot: 'nav-assistant' },
 ];
 
 // Classes: the first five by what the sidebar shows (course code, else name), each with its cover colour.
@@ -91,10 +94,7 @@ export default function Sidebar({ timerState, setTimerState }) {
   const [showFeedback, setShowFeedback] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
-  const [searchOver, setSearchOver] = useState({ takenOver: false, from: null }); // set when Search took the top from Make it yours
   // The effect below runs once, so it reads whether Send feedback is open through this.
-  const feedbackOpenRef = useRef(false);
-  feedbackOpenRef.current = showFeedback;
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [timerOpen, setTimerOpen] = useState(false);
   const [canReviewFeedback, setCanReviewFeedback] = useState(false);
@@ -124,7 +124,7 @@ export default function Sidebar({ timerState, setTimerState }) {
     const next = !collapsed;
     setCollapsed(next);
     document.documentElement.dataset.side = next ? 'collapsed' : 'open';
-    try { localStorage.setItem('cordiaSide', next ? 'collapsed' : 'open'); } catch { /* storage blocked */ }
+    try { deviceSet('local', 'cordiaSide', next ? 'collapsed' : 'open'); } catch { /* storage blocked */ }
   }
   // Names show as tooltips only when folded to icons; with labels showing they'd only repeat them.
   const folded = collapsed || narrow;
@@ -159,20 +159,19 @@ export default function Sidebar({ timerState, setTimerState }) {
       if (alive) setCanReviewFeedback(Boolean(result?.reviewer));
     });
     const onKey = event => {
+      // A dialog on the stack is open (the print sheet, the upgrade window, Make it yours, Send feedback, the shortcuts
+      // sheet): it has the keyboard, so no shortcut opens another over it.
+      if (hasOpenDialog()) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        // Send feedback holds a draft and uploaded screenshots that closing it would throw away: Search does not
-        // open over it.
-        if (feedbackOpenRef.current) return;
-        const taken = closeMakeItYours();
-        setSearchOver({ takenOver: taken.wasOpen, from: taken.returnTo });
+        // Over Make it yours or Send feedback (a draft and its screenshots) it opens nothing: they are on the stack
+        // (the return above).
         setShowSearch(true);
       }
       // TEMPORARY (owner request, for testing): Option+F / Alt+F opens Send feedback from anywhere,
       // even while typing. event.code, because Option+F on a Mac types "ƒ". Remove this block later.
       if (event.altKey && !event.metaKey && !event.ctrlKey && event.code === 'KeyF') {
         event.preventDefault();
-        closeMakeItYours();
         setShowSearch(false);
         setShowFeedback(true);
         return;
@@ -235,8 +234,9 @@ export default function Sidebar({ timerState, setTimerState }) {
     ...accountItems.filter(item => item.key === 'signout'),
   ];
 
-  function signOut() {
-    clearAuth();
+  // Sends unsent learning events and asks about unsent recordings first (lib/signOut.js), then signs out.
+  async function signOut() {
+    await signOutCarefully();
     router.push('/');
   }
 
@@ -254,7 +254,7 @@ export default function Sidebar({ timerState, setTimerState }) {
   const clock = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 
   const sideLink = item => (
-    <Link key={item.key} className="c-side-item" href={item.href} aria-current={current === item.key ? 'page' : undefined} data-tip={item.tip} data-spot={item.spot} title={tip(item.label)}>
+    <Link key={item.key} className="c-side-item" href={item.href} data-agent-target={'nav.' + item.key} aria-current={current === item.key ? 'page' : undefined} data-tip={item.tip} data-spot={item.spot} title={tip(item.label)}>
       <item.icon size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-side-label">{item.label}</span>
     </Link>
   );
@@ -273,10 +273,10 @@ export default function Sidebar({ timerState, setTimerState }) {
             {collapsed ? <PanelLeftOpen size={20} strokeWidth={1.75} aria-hidden="true" /> : <PanelLeftClose size={20} strokeWidth={1.75} aria-hidden="true" />}
           </button>
         </div>
-        <button type="button" className="c-btn c-btn--primary c-side-new" data-spot="new" onClick={() => openNewSheet()} aria-label="New" title={tip('New')}>
+        <button type="button" className="c-btn c-btn--primary c-side-new" data-spot="new" onClick={() => openNewSheet()} data-agent-target="nav.new" aria-label="New" title={tip('New')}>
           <Plus size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-side-label">New</span>
         </button>
-        <button type="button" className="c-side-item" onClick={() => { setSearchOver({ takenOver: false, from: null }); setShowSearch(true); }} data-search-button aria-label={`Search (${shortcut})`} title={tip(`Search (${shortcut})`)} aria-keyshortcuts={shortcut === '⌘K' ? 'Meta+K' : 'Control+K'}>
+        <button type="button" className="c-side-item" onClick={() => setShowSearch(true)} data-search-button aria-label={`Search (${shortcut})`} title={tip(`Search (${shortcut})`)} aria-keyshortcuts={shortcut === '⌘K' ? 'Meta+K' : 'Control+K'}>
           <Search size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-side-label">Search</span><kbd className="c-side-kbd" aria-hidden="true">{shortcut}</kbd>
         </button>
         <NotificationBell variant="side" tip={tip} />
@@ -339,7 +339,7 @@ export default function Sidebar({ timerState, setTimerState }) {
 
         <div className="c-bar-actions">
           {/* Search is an icon: the ⌘K / Ctrl K shortcut shows on hover. */}
-          <button type="button" className="c-btn c-btn--secondary c-searchbtn" onClick={() => { setSearchOver({ takenOver: false, from: null }); setShowSearch(true); }} data-search-button aria-label={`Search (${shortcut})`} title={`Search (${shortcut})`} aria-keyshortcuts={shortcut === '⌘K' ? 'Meta+K' : 'Control+K'}>
+          <button type="button" className="c-btn c-btn--secondary c-searchbtn" onClick={() => setShowSearch(true)} data-search-button aria-label={`Search (${shortcut})`} title={`Search (${shortcut})`} aria-keyshortcuts={shortcut === '⌘K' ? 'Meta+K' : 'Control+K'}>
             <Search size={20} strokeWidth={1.75} aria-hidden="true" />
           </button>
           <NotificationBell variant="top" />
@@ -358,17 +358,17 @@ export default function Sidebar({ timerState, setTimerState }) {
 
       <nav className="c-tabbar" aria-label="Primary">
         {tabItems.slice(0, 2).map(item => (
-          <Link key={item.href} href={item.href} aria-current={active === item.href ? 'page' : undefined} data-spot={item.spot}>
+          <Link key={item.href} href={item.href} aria-current={active === item.href ? 'page' : undefined} data-spot={item.spot} data-agent-target={'tabbar.' + item.key}>
             <item.icon size={20} strokeWidth={1.75} aria-hidden="true" />
             {item.label}
           </Link>
         ))}
-        <button type="button" className="c-tab-new" data-spot="new" onClick={() => openNewSheet()} aria-label="New">
+        <button type="button" className="c-tab-new" data-spot="new" data-agent-target="tabbar.new" onClick={() => openNewSheet()} aria-label="New">
           <span className="c-tab-new-dot"><Plus size={22} strokeWidth={2} aria-hidden="true" /></span>
           New
         </button>
         {tabItems.slice(2).map(item => (
-          <Link key={item.href} href={item.href} aria-current={active === item.href ? 'page' : undefined} data-spot={item.spot}>
+          <Link key={item.href} href={item.href} aria-current={active === item.href ? 'page' : undefined} data-spot={item.spot} data-agent-target={'tabbar.' + item.key}>
             <item.icon size={20} strokeWidth={1.75} aria-hidden="true" />
             {item.label}
           </Link>
@@ -376,7 +376,7 @@ export default function Sidebar({ timerState, setTimerState }) {
       </nav>
       <TutorBubble />
 
-      {showSearch && <SearchModal takenOver={searchOver.takenOver} from={searchOver.from || null} onClose={() => setShowSearch(false)} />}
+      {showSearch && <SearchModal onClose={() => setShowSearch(false)} />}
       {showHelp && (
         <HelpSheet
           onClose={() => setShowHelp(false)}

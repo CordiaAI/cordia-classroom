@@ -52,7 +52,7 @@ const shorten = (text, max = 40) => {
 // of the Plan label, since the label reads as a sentence.
 const WORK_NOUNS = new Set(['assignment', 'bibliography', 'discussion', 'draft', 'essay', 'exam', 'final', 'homework', 'journal', 'lab', 'memo', 'midterm', 'outline', 'paper', 'portfolio', 'post', 'presentation', 'project', 'proposal', 'quiz', 'reading', 'reflection', 'report', 'response', 'review', 'summary', 'test', 'worksheet']);
 // Small words that stay lowercase in a Title Case title ("Hadley v. Baxendale", "Ethics of Care").
-const MINOR_WORDS = new Set(['a', 'an', 'and', 'as', 'at', 'by', 'for', 'in', 'of', 'on', 'or', 'the', 'to', 'v', 'vs', 'with']);
+export const MINOR_WORDS = new Set(['a', 'an', 'and', 'as', 'at', 'by', 'for', 'in', 'of', 'on', 'or', 'the', 'to', 'v', 'vs', 'with']);
 
 const TERMS = new Set(['FA', 'FALL', 'SP', 'SPR', 'SPRNG', 'SPRING', 'SU', 'SUM', 'SUMR', 'WI', 'WIN', 'WINT']);
 // Words that sit before a number without naming a department ("Sec 02", "Week 5", "COVID 19"), and
@@ -129,8 +129,8 @@ export function withoutTrailingBracket(text) {
 // An assignment's title in plain words for the Plan label: the Canvas section code, ids ("A05",
 // "PA3:"), "#12" and "(1 of 2)" go; the meaning stays, numbers included ("Quiz 4", "Lab 3", "Problem
 // Set 4"). The last word is lowercased when it is a work noun and the whole title is in Title Case,
-// since the label reads as a sentence. "" if only codes are left ("NUR-210-01 [A05]").
-export function planTitle(raw) {
+// since the label reads as a sentence (lowerLast: false keeps the title's own case). "" if only codes are left ("NUR-210-01 [A05]").
+export function planTitle(raw, { lowerLast = true } = {}) {
   let title = withoutTrailingBracket(cut(raw))
     .replace(/\s*\(\s*\d+\s*(?:of|\/)\s*\d+\s*\)/gi, '')
     .replace(/\s*#\s*\d+[A-Za-z]?/g, '')
@@ -145,7 +145,7 @@ export function planTitle(raw) {
     .replace(/\s+/g, ' ')
     .replace(/^[\s:,;.–—-]+|[\s:,;.–—-]+$/g, '');
   const last = title.match(/[A-Za-z]+$/)?.[0];
-  if (last && WORK_NOUNS.has(last.toLowerCase()) && last !== last.toUpperCase() && isTitleCase(title)) title = title.slice(0, -last.length) + last.toLowerCase();
+  if (lowerLast && last && WORK_NOUNS.has(last.toLowerCase()) && last !== last.toUpperCase() && isTitleCase(title)) title = title.slice(0, -last.length) + last.toLowerCase();
   return title;
 }
 

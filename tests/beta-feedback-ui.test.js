@@ -21,8 +21,11 @@ for (const category of ['bug', 'suggestion', 'incorrect_content', 'account_payme
 }
 assert.match(modal, /role="dialog"/);
 assert.match(modal, /aria-modal="true"/);
-assert.match(modal, /event\.key === 'Escape'/);
-assert.match(modal, /event\.key !== 'Tab'/);
+// Escape and Tab come from the shared dialog stack (only the topmost dialog acts on them).
+assert.match(modal, /useDialogFocus\(dialogRef, onClose\)/);
+const dialogHook = read('web', 'lib', 'useDialogFocus.js');
+assert.match(dialogHook, /event\.key === 'Escape'/);
+assert.match(dialogHook, /event\.key !== 'Tab'/);
 assert.match(modal, /maxLength=\{2000\}/);
 assert.match(modal, /requestIdRef/);
 assert.match(modal, /submittingRef/);

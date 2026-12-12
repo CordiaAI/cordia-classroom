@@ -1,4 +1,5 @@
 import { getProgress, updateProgress } from './progress';
+import { studentSet } from './browserStore.mjs';
 
 // One-time tips (glass pill, a few words), each at the moment a feature is useful. A tap
 // dismisses it for good; at most one per session, never during a walkthrough.
@@ -44,5 +45,5 @@ export function requestTip(id, text) {
 }
 
 export function markTipShown(id) {
-  try { sessionStorage.setItem('cordiaTipShown', id); } catch {}
+  try { studentSet('session', 'cordiaTipShown', id); } catch {}
 }

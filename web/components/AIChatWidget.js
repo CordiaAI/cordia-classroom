@@ -6,6 +6,7 @@ import CordiaLoader from './CordiaLoader';
 import DictationLine from './DictationLine';
 import TutorMessages from './TutorMessages';
 import { UPLOAD_ACCEPT } from '../lib/uploadTypes.mjs';
+import { messageProblem } from '../lib/tutorLimits.mjs';
 import { MAX_ATTACHMENTS, useTutorChat } from '../lib/useTutorChat';
 
 // The Tutor as a panel: the side panel (TutorDrawer) and the full Tutor page. Its logic, and the
@@ -18,9 +19,9 @@ export default function AIChatWidget(props) {
   const touchedRef = useRef(false); // the student has been in the box, so its caret is theirs
   const {
     rootRef, endRef, fileRef, working, setWorking, guides, notes, classes, material, general,
-    contextKey, setContextKey, attachments, combinedAttachments, removeAttachment, attachFiles, extracting, attachDropActive,
+    contextKey, setContextKey, attachments, combinedAttachments, removeAttachment, attachFiles, pasteLongText, extracting, attachDropActive,
     browserMaterial, session, messages, input, setInput, sendMessage, setSkillOverride, selectedSkillId,
-    needsTargetClass, targetClassId, setTargetClassId, hasRequiredContext, canSubmit, remaining, busy,
+    needsTargetClass, targetClassId, setTargetClassId, hasRequiredContext, canSubmit, remaining, continuesInNewChat, busy,
     chatsOpen, setChatsOpen, savedChats, chatsError, deletingChat, setDeletingChat, deleteSavedChat, startChat,
     Recognition, listening, interim, dictationError, toggleMic,
   } = tutor;
@@ -148,8 +149,10 @@ export default function AIChatWidget(props) {
         </button>
         <textarea
           ref={boxRef}
+          data-agent-target="composer.input"
           value={input}
           onChange={event => setInput(event.target.value)}
+          onPaste={pasteLongText}
           onFocus={() => { touchedRef.current = true; }}
           onKeyDown={event => {
             if (event.key === 'Enter' && !event.shiftKey) {
@@ -159,7 +162,7 @@ export default function AIChatWidget(props) {
           }}
           aria-label="Message"
           placeholder={!hasRequiredContext ? 'Pick material' : needsTargetClass && !targetClassId ? 'Pick a class' : 'Ask'}
-          disabled={!canSubmit || busy || remaining <= 0 || !session}
+          disabled={!canSubmit || busy || !session}
           rows="2"
         />
         {Recognition && (
@@ -167,7 +170,7 @@ export default function AIChatWidget(props) {
             type="button"
             className={`cordia-tutor-mic${listening ? ' is-listening' : ''}`}
             onClick={() => toggleMic(touchedRef.current && boxRef.current ? { start: boxRef.current.selectionStart, end: boxRef.current.selectionEnd } : {})}
-            disabled={!canSubmit || busy || remaining <= 0 || !session}
+            disabled={!canSubmit || busy || !session}
             aria-label={listening ? 'Stop listening' : 'Ask by voice'}
             aria-pressed={listening}
           >
@@ -175,14 +178,15 @@ export default function AIChatWidget(props) {
           </button>
         )}
         {input.trim() && (
-          <button type="button" className="cordia-tutor-send" onClick={sendMessage} disabled={!canSubmit || busy || remaining <= 0 || !session} aria-label="Send">
+          <button type="button" className="cordia-tutor-send" onClick={sendMessage} disabled={!canSubmit || busy || !session} aria-label="Send">
             <ArrowUp size={20} strokeWidth={1.75} aria-hidden="true" />
           </button>
         )}
       </div>
       <DictationLine available={Boolean(Recognition)} listening={listening} interim={interim} error={dictationError} />
-      {remaining <= 3 && <small className="c-meta cordia-tutor-limit">{Math.max(remaining, 0)} left</small>}
-      {input.trim() && !(canSubmit && !busy && remaining > 0 && session) && (
+      {remaining <= 3 && !continuesInNewChat && <small className="c-meta cordia-tutor-limit">{Math.max(remaining, 0)} left</small>}
+      {messageProblem(input) && <small className="c-meta cordia-tutor-limit" role="status">{messageProblem(input)}</small>}
+      {input.trim() && !(canSubmit && !busy && (remaining > 0 || continuesInNewChat) && session) && (
         <small className="c-meta cordia-tutor-limit" role="status">
           {!session ? "Connecting to the Tutor… If this stays, refresh the page."
             : busy ? 'Cordia is still answering your last message.'

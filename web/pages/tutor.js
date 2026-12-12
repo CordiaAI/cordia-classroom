@@ -13,6 +13,8 @@ export default function TutorPage() {
   const assignment = useMemo(() => (key ? { key, title: typeof query.title === 'string' ? query.title.slice(0, 200) : '' } : null), [key, query.title]);
   // ?ask=... fills the box with a first question (e.g. "Check my draft against the rubric").
   const ask = typeof query.ask === 'string' ? query.ask.slice(0, 500) : '';
+  // ?general=1: a clean General chat with nothing selected (the Tutor's "Continue in a new chat", backend TU2).
+  const general = query.general === '1';
   // ?chat=<id>: a saved chat opened from the sidebar's Recent chats.
   const chat = typeof query.chat === 'string' && /^[\w-]{1,64}$/.test(query.chat) ? query.chat : '';
   // Wait for the address to be read, so a chat from Recent chats isn't preceded by a fresh one.
@@ -21,7 +23,7 @@ export default function TutorPage() {
     <div className="tutor-page">
       <h1 className="sr-only">Tutor</h1>
       <div className="c-glass tutor-page-panel">
-        <AIChatWidget preferredGuideId={assignment ? '' : lastGuide()?.id || ''} freshOnMount resumeChatId={chat} assignment={assignment} initialPrompt={ask} />
+        <AIChatWidget preferredGuideId={assignment || general ? '' : lastGuide()?.id || ''} freshOnMount resumeChatId={chat} assignment={assignment} initialPrompt={ask} startGeneral={general} />
       </div>
       <style jsx>{`
         .tutor-page { display: grid; justify-items: center; }
