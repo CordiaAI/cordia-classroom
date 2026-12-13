@@ -3,7 +3,7 @@ import { useRouter } from 'next/router';
 import { CalendarDays, ChartColumn, Compass, Gauge, Globe, GraduationCap, Highlighter, Keyboard, Lightbulb, MessageCircle, Timer, X } from 'lucide-react';
 
 const ICONS = { CalendarDays, ChartColumn, Compass, Gauge, Globe, GraduationCap, Highlighter, Keyboard, MessageCircle, Timer };
-import { TIPS, TIP_EVENT, dismissTip, markTipShown, tipSelector } from '../lib/tips';
+import { TIPS, TIP_DONE_EVENT, TIP_EVENT, dismissTip, isTipDismissed, markTipShown, tipSelector } from '../lib/tips';
 import { claimSurface, dismissFeature, markAnnounced, releaseSurface } from '../lib/whatsNew';
 
 const WAIT_MS = 4000;
@@ -37,6 +37,8 @@ export default function TipHost() {
         const target = document.querySelector(tipSelector(id));
         if (target && target.getClientRects().length) {
           clearInterval(timer.current);
+          // Done before it could show (finishTip): nothing to teach.
+          if (isTipDismissed(id)) return;
           // A What's new tip waits its turn: never at the same moment as the Dashboard card.
           const release = TIPS[id].release;
           if (release && !claimSurface('tip')) return;
@@ -46,8 +48,11 @@ export default function TipHost() {
         } else if (Date.now() - started > WAIT_MS) clearInterval(timer.current);
       }, 150);
     }
+    // The student did what the tip teaches: it goes.
+    const onDone = event => setTip(current => (current && current.id === event.detail?.id ? null : current));
     window.addEventListener(TIP_EVENT, onTip);
-    return () => { window.removeEventListener(TIP_EVENT, onTip); clearInterval(timer.current); };
+    window.addEventListener(TIP_DONE_EVENT, onDone);
+    return () => { window.removeEventListener(TIP_EVENT, onTip); window.removeEventListener(TIP_DONE_EVENT, onDone); clearInterval(timer.current); };
   }, []);
 
   useEffect(() => {
