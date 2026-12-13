@@ -603,9 +603,10 @@ MAX_SAVED_CHATS = 30
 
 
 def _chat_title(messages: list) -> str:
-    first = next((m.get("text") for m in messages if m.get("role") == "user" and m.get("text")), "")
-    title = " ".join(str(first).split())
-    return title[:77] + "…" if len(title) > 80 else title or "Tutor chat"
+    """The title a chat shows until the model names it: the server's cleaned-up first message (V8d), never the raw text.
+    The web app and the extension both read this one value."""
+    from services.chat_title_fallback import fallback_title
+    return fallback_title(messages or [])
 
 
 def _chats_table():
