@@ -1,3 +1,4 @@
+import { studentSet } from './browserStore.mjs';
 // The Tutor's settings that live on this device (Settings › Tutor).
 const MODE_KEY = 'cordiaTutorMode';
 
@@ -19,7 +20,7 @@ export function tutorMode() {
 
 export function setTutorMode(id) {
   try {
-    if (id) localStorage.setItem(MODE_KEY, id);
+    if (id) studentSet('local', MODE_KEY, id);
     else localStorage.removeItem(MODE_KEY);
   } catch {}
   window.dispatchEvent(new CustomEvent('cordia:tutor-mode', { detail: { mode: id } }));
@@ -45,7 +46,7 @@ export function tutorVoice() {
 
 export function setTutorVoice(id) {
   try {
-    if (id && id !== DEFAULT_TUTOR_VOICE) localStorage.setItem(VOICE_KEY, id);
+    if (id && id !== DEFAULT_TUTOR_VOICE) studentSet('local', VOICE_KEY, id);
     else localStorage.removeItem(VOICE_KEY);
   } catch {}
 }

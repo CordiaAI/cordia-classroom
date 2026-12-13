@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import useShrinkWrap from '../../lib/useShrinkWrap';
 import Head from 'next/head';
 import { pageTitle } from '../../lib/pageTitle';
 import CordiaLoader, { LoadingArea, Reveal, SectionLoader, useLoadGate } from '../../components/CordiaLoader';
@@ -16,7 +17,7 @@ import useSessionTracker from '../../lib/useSessionTracker';
 import StudyAidPanel from '../../components/StudyAidPanel';
 import StudyDocument from '../../components/StudyDocument';
 import OutlineEditor from '../../components/OutlineEditor';
-import { fileNamesOnly, makesStudySetOnOpen, needsStudySet } from '../../lib/studySet.mjs';
+import { fileNamesOnly, isPracticeSet, makesStudySetOnOpen, needsStudySet } from '../../lib/studySet.mjs';
 import { makeStudySet as makeStudySetFor } from '../../lib/autoStudySet';
 import { classLabel } from '../../lib/classLabel';
 import Menu from '../../components/Menu';
@@ -34,6 +35,8 @@ import { readUserValue, writeUserValue } from '../../lib/userStore';
 import { exportToDocs, exportToNotion } from '../../lib/studyPlans';
 import SegmentedControl from '../../components/SegmentedControl';
 import MergeSheet from '../../components/MergeSheet';
+import { carryNotice, deleteGuide as deleteGuideRequest, moveGuide, offerMoveUndo } from '../../lib/guideActions';
+import { toasts } from '../../lib/toasts';
 import { GUIDES_CHANGED, mergedInto, restoreMerged, useDuplicates } from '../../lib/duplicates';
 import PaneLink from '../../components/PaneLink';
 import { useToolPane } from '../../lib/toolPaneContext';
@@ -42,6 +45,11 @@ import { useToolPane } from '../../lib/toolPaneContext';
 const PANE_TABS = ['learn', 'flashcards', 'quiz', 'practice'];
 
 const NURSING_TERMS = ['nursing', 'nurse', 'nclex', 'patient', 'vital signs', 'medication administration', 'care plan', 'nursing diagnosis', 'iv therapy', 'delegation', 'scope of practice', 'sbar', 'discharge planning', 'wound care', 'fall prevention', 'infection control', 'postoperative', 'preoperative', 'lab values', 'contraindications'];
+
+// A file-name title (Chapter_12_Lecture_Notes) wraps after an underscore, not in the middle of a word.
+function breakAfterUnderscores(title) {
+  return String(title || '').split('_').flatMap((part, i, all) => (i < all.length - 1 ? [`${part}_`, <wbr key={i} />] : [part]));
+}
 
 // NCLEX Mode is offered only for nursing material.
 function isNursing(guide) {
@@ -164,19 +172,16 @@ export default function GuidePage() {
   const studySetAsked = useRef('');
   const [studySetError, setStudySetError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [toast, setToast] = useState('');
+  // Toasts go through the app's one host (lib/toasts.js): messages, the outline's Undo, and the Undo of a move that
+  // made this guide private. The page keeps no toast state, so an Undo outlives it (it still works in Library).
   const [printing, setPrinting] = useState(false);
-  // The outline before "Regenerate outline", so the toast can put it back.
-  const [undoNotes, setUndoNotes] = useState(null);
-  // Read when a request finishes: an outline's Undo toast is not replaced by "Questions ready".
-  const undoRef = useRef(null);
-  undoRef.current = undoNotes;
   const [sharing, setSharing] = useState(null);
-  const [toastAction, setToastAction] = useState(null); // { label, run } shown beside the toast
   const [sharingToRoom, setSharingToRoom] = useState(false);
   const prevRevealed = useRef(0);
   const { learningStyle } = useLearningStyle();
   const gate = useLoadGate(Boolean(guide) || Boolean(loadError));
+  const titleRef = useRef(null);
+  useShrinkWrap(titleRef, [guide?.title, renaming === null, gate]);
 
   useEffect(() => {
     if (!router.isReady) return;
@@ -225,9 +230,9 @@ export default function GuidePage() {
   async function restoreSet(backup) {
     try {
       const result = await restoreMerged(backup.id);
-      setToast(`${result.title} is back in your Library`);
+      toasts.say(`${result.title} is back in your Library`);
     } catch (caught) {
-      setToast(caught.message);
+      toasts.problem(caught.message);
     }
   }
 
@@ -241,11 +246,11 @@ export default function GuidePage() {
     setGuide(current => ({ ...current, read_progress: Math.max(current.read_progress || 0, progress) }));
   }, [revealed]);
 
-  useEffect(() => {
-    if (!toast) return undefined;
-    const timer = setTimeout(() => { setToast(''); setUndoNotes(null); setToastAction(null); }, undoNotes === null && !toastAction ? 2500 : 8000);
-    return () => clearTimeout(timer);
-  }, [toast]);
+  // The outline was written again: a named Undo in the host puts the one before it back (it was `before`).
+  function offerOutlineUndo(guideId, title, before, verb) {
+    // The Undo names the guide too ("Supply chains outline regenerated"): every Undo names its item.
+    toasts.undo({ title: `${String(title || '').trim() || 'Untitled guide'} outline`, verb, ms: 8000, onUndo: () => undoRegenerate(guideId, title, before) });
+  }
 
   // A guide without outline notes gets them written when it opens (once per visit); a loader shows
   // meanwhile. That includes lecture notes and guides that are only the student's notes (feedback
@@ -262,7 +267,7 @@ export default function GuidePage() {
         if (!data?.notes) return;
         setGuide(current => (current && current.id === guideId ? { ...current, notes: data.notes } : current));
         setNotesVersion(value => value + 1);
-        if (ownNotes && data.notes !== before) { setUndoNotes(before); setToast('Outline written from your notes'); }
+        if (ownNotes && data.notes !== before) offerOutlineUndo(guideId, guide.title, before, 'written from your notes');
       })
       .catch(() => {})
       .finally(() => setNotesTriedFor(guideId));
@@ -273,7 +278,7 @@ export default function GuidePage() {
     async function onUpdated(event) {
       if (event.detail?.guideId !== id) return;
       const data = await apiFetch('/guides/' + id);
-      if (data?.guide) { setGuide(current => ({ ...current, notes: data.guide.notes })); setNotesVersion(value => value + 1); setToast('Outline updated'); }
+      if (data?.guide) { setGuide(current => ({ ...current, notes: data.guide.notes })); setNotesVersion(value => value + 1); toasts.say('Outline updated'); }
     }
     window.addEventListener('cordia:outline-updated', onUpdated);
     return () => window.removeEventListener('cordia:outline-updated', onUpdated);
@@ -285,7 +290,7 @@ export default function GuidePage() {
     if (step && ['[data-spot="explain"]', '[data-spot="reader-text"]'].includes(step.target)) setView('pages');
   }, [guide?.id]);
 
-  // By page: the first time, a tip points out the highlight menu (Explain, Make card, Ask).
+  // By page: the first time, a tip points out the highlight menu (Ask, Make card).
   useEffect(() => { if (view === 'pages' && guide) requestTip('highlight'); }, [view, guide?.id]);
 
   // NCLEX practice appears only for nursing material, so say so the first time it does.
@@ -312,18 +317,18 @@ export default function GuidePage() {
 
   async function pullUpdate() {
     const data = await apiFetch(`/sharing/guides/${id}/update`, { method: 'POST' });
-    if (data?.ok) { await loadGuide(); setSharing(current => ({ ...current, update_available: false })); setToast('Updated'); }
+    if (data?.ok) { await loadGuide(); setSharing(current => ({ ...current, update_available: false })); toasts.say('Updated'); }
   }
 
   // A Canvas page that only links to its slides came in as just the file names: read the files.
   async function fetchCanvasFiles(guideId) {
-    setToast('Getting the slides from Canvas…');
+    toasts.say('Getting the slides from Canvas…');
     const data = await apiFetch('/canvas/guides/' + guideId + '/refresh', { method: 'POST' });
     if (data?.refreshed && data.notes) {
       setGuide(current => (current && current.id === guideId ? { ...current, notes: data.notes } : current));
       setNotesVersion(value => value + 1);
-      setToast('Slides added');
-    } else setToast("Couldn't read the slides from Canvas");
+      toasts.say('Slides added');
+    } else toasts.problem("Couldn't read the slides from Canvas");
   }
 
   async function loadGuide() {
@@ -368,59 +373,67 @@ export default function GuidePage() {
   // replaces the last copy.
   async function sendTo(where) {
     const name = where === 'docs' ? 'Google Docs' : 'Notion';
-    setToast(`Exporting to ${name}…`);
+    toasts.say(`Exporting to ${name}…`);
     const data = where === 'docs'
       ? await exportToDocs({ guideId: id, title: guide.title, markdown: guideMarkdown(guide) })
       : await exportToNotion({ guideId: id, title: guide.title, outline: guide.notes || '', pairs: parseQAPairs(guide.study_guide).map(pair => ({ question: pair.question, answer: pair.answer })) });
     if (data?.url) {
-      setToast(`Exported to ${name}`);
+      toasts.say(`Exported to ${name}`);
       walkthroughEvent(where === 'docs' ? 'docs-exported' : 'notion-used');
       window.open(data.url, '_blank', 'noopener,noreferrer');
-    } else setToast(apiErrorMessage(data?.detail, `Couldn't export to ${name}.`) + (/connect/i.test(data?.detail || '') ? ` Connect ${name} in Settings › Connectors.` : ''));
+    } else toasts.problem(apiErrorMessage(data?.detail, `Couldn't export to ${name}.`) + (/connect/i.test(data?.detail || '') ? ` Connect ${name} in Settings › Connectors.` : ''));
   }
 
   // A copy in the student's Cordia folder in Google Drive; saving again replaces it.
   async function saveToDrive() {
-    setToast('Saving to Drive…');
+    toasts.say('Saving to Drive…');
     const data = await apiFetch('/drive/save', {
       method: 'POST', timeoutMs: 60000,
       body: JSON.stringify({ guide_id: id, kind: 'guide', title: guide.title, content: guideMarkdown(guide) }),
     });
-    if (data?.file_id) setToast(`Saved to Drive: Cordia / ${data.name}`);
-    else setToast(apiErrorMessage(data?.detail, "Couldn't save to Drive.") + (/connect/i.test(data?.detail || '') ? ' Connect Google Drive in Settings › Connectors.' : ''));
+    if (data?.file_id) toasts.say(`Saved to Drive: Cordia / ${data.name}`);
+    else toasts.problem(apiErrorMessage(data?.detail, "Couldn't save to Drive.") + (/connect/i.test(data?.detail || '') ? ' Connect Google Drive in Settings › Connectors.' : ''));
   }
 
   // Wrong choices that turned out to be another question's answer are replaced; the rest stay.
   async function refreshChoices() {
-    setToastAction(null);
-    setToast('Checking answer choices…');
+    toasts.say('Checking answer choices…');
     const data = await apiFetch('/quiz/' + id + '/refresh-choices', { method: 'POST', timeoutMs: 60000 });
-    if (typeof data?.changed !== 'number') setToast(apiErrorMessage(data?.detail, "Couldn't refresh the answer choices."));
-    else if (data.changed) setToast(data.changed === 1 ? 'Answer choices refreshed on 1 question' : `Answer choices refreshed on ${data.changed} questions`);
-    else if (data.flagged) setToast("Some choices need replacing, but new ones couldn't be written. Try again later.");
-    else setToast('Answer choices already check out');
+    if (typeof data?.changed !== 'number') toasts.problem(apiErrorMessage(data?.detail, "Couldn't refresh the answer choices."));
+    else if (data.changed) toasts.say(data.changed === 1 ? 'Answer choices refreshed on 1 question' : `Answer choices refreshed on ${data.changed} questions`);
+    else if (data.flagged) toasts.problem("Some choices need replacing, but new ones couldn't be written. Try again later.");
+    else toasts.say('Answer choices already check out');
   }
 
   async function moveToClass(folderId) {
-    const data = await apiFetch('/guides/' + id + '/move', { method: 'PATCH', body: JSON.stringify({ folder_id: folderId }) });
-    if (data && !data.detail) {
+    const from = guide?.folder_id || null;
+    const result = await moveGuide(id, folderId);
+    if (result.ok) {
       setGuide(current => ({ ...current, folder_id: folderId }));
       const name = classLabel(classes.find(item => item.id === folderId)?.name).title;
-      setToast(folderId ? `Added to ${name || 'class'}` : 'Removed from its class');
+      const message = folderId ? `Added to ${name || 'class'}` : 'Removed from its class';
+      // A shared guide filed in another class goes private (the server says which class it left): the host's named
+      // Undo puts back the class and the same share, from this page or any page the student goes to next.
+      if (result.unsharedFrom) {
+        offerMoveUndo({ id, title: guide?.title || 'This guide', from, className: folderId ? name || 'class' : '', verb: folderId ? 'added to' : 'removed from its class', unsharedFrom: result.unsharedFrom,
+          onBack: back => { if (back.ok) { setGuide(current => (current && current.id === id ? { ...current, folder_id: back.folderId } : current)); loadSharing(); } } });
+      } else toasts.say(message);
       loadSharing();
-    } else setToast(apiErrorMessage(data?.detail, "That class change didn't save."));
+    } else toasts.problem(result.message);
   }
 
   async function deleteGuide() {
     setConfirmDelete(false);
-    const data = await apiFetch('/guides/' + id, { method: 'DELETE' });
-    if (!data?.deleted) { setToast(apiErrorMessage(data?.detail, "That didn't delete. Try again.")); return; }
     // A guide moved in from an old note (pages/smartnotes.js) takes that note with it, or the note
     // would show in Library again and come back as a new guide when opened.
     const noteId = String(guide?.source_type || '').startsWith('note:') ? guide.source_type.slice(5) : '';
-    if (noteId) await apiFetch('/smart_notes/' + noteId, { method: 'DELETE' });
-    if (pane) pane.close();
-    else router.push('/library');
+    const result = await deleteGuideRequest(id, noteId ? ['/smart_notes/' + noteId] : []);
+    // Partly done (the guide is gone, its note is not): this page is for something that no longer exists,
+    // so Library shows what is left, with the reason. Deleted from the chat's tool pane, the pane closes.
+    if (result.ok && pane) { pane.close(); return; }
+    if (result.partial) { carryNotice(result.message); router.push('/library'); return; }
+    if (!result.ok) { toasts.problem(result.message); return; }
+    router.push('/library');
   }
 
   async function saveCard(card) {
@@ -429,9 +442,9 @@ export default function GuidePage() {
     if (data?.guide) {
       setGuide(current => ({ ...current, flashcards: data.guide.flashcards || flashcards }));
       setCardDraft(null);
-      setToast('Card added');
+      toasts.say('Card added');
       walkthroughEvent('card-made');
-    } else setToast(apiErrorMessage(data?.detail, 'Card not saved.'));
+    } else toasts.problem(apiErrorMessage(data?.detail, 'Card not saved.'));
   }
 
   // Notes the student typed (or any outline) rewritten as a tidy outline; their words are the source.
@@ -445,36 +458,35 @@ export default function GuidePage() {
     if (data?.notes) {
       setGuide(current => ({ ...current, notes: data.notes }));
       setNotesVersion(value => value + 1);
-      setUndoNotes(before.trim() ? before : null);
-      setToast(hasMaterial ? 'Outline regenerated' : 'Outline written');
+      const verb = hasMaterial ? 'regenerated' : 'written';
+      if (before.trim()) offerOutlineUndo(guide.id, guide.title, before, verb);
+      else toasts.say(`Outline ${verb}`);
     }
-    else setToast(data?.reason === 'empty' ? 'Write a few more notes first' : "The outline wasn't written. Try again.");
+    else if (data?.reason === 'empty') toasts.say('Write a few more notes first');
+    else toasts.problem("The outline wasn't written. Try again.");
   }
 
-  async function undoRegenerate() {
-    const notes = undoNotes;
-    setUndoNotes(null);
-    setToast('');
-    const data = await apiFetch('/guides/' + guide.id, { method: 'PATCH', body: JSON.stringify({ title: guide.title, notes }) });
-    if (data?.guide) { setGuide(current => ({ ...current, notes })); setNotesVersion(value => value + 1); setToast('Outline put back'); }
-    else setToast(apiErrorMessage(data?.detail, "The old outline wasn't put back."));
+  async function undoRegenerate(guideId, title, notes) {
+    const data = await apiFetch('/guides/' + guideId, { method: 'PATCH', body: JSON.stringify({ title, notes }) });
+    if (data?.guide) { setGuide(current => (current && current.id === guideId ? { ...current, notes } : current)); setNotesVersion(value => value + 1); toasts.say('Outline put back'); }
+    else toasts.problem(apiErrorMessage(data?.detail, "The old outline wasn't put back."));
   }
 
   // Flashcards and questions from the notes (lib/autoStudySet.js): on the student's tap for their
   // own notes, on its own for material that came in as notes only (Canvas, Drive, review sets).
   async function makeStudySet({ auto = false } = {}) {
-    if (!needsStudySet(guide)) { setToast('Write a few more notes first'); return false; }
+    if (!needsStudySet(guide)) { toasts.say('Write a few more notes first'); return false; }
     setMaking('cards');
     setStudySetError('');
     const made = await makeStudySetFor(guide);
     setMaking('');
     if (made.guide) {
       setGuide(current => (current && current.id === made.guide.id ? { ...current, study_guide: made.guide.study_guide, flashcards: made.guide.flashcards } : current));
-      if (!(auto && undoRef.current !== null)) setToast(auto ? 'Questions ready' : 'Flashcards and quiz ready');
+      toasts.say(auto ? 'Questions ready' : 'Flashcards and quiz ready');
       return true;
     }
     if (auto) setStudySetError(made.error);
-    else setToast(made.error);
+    else toasts.problem(made.error);
     return false;
   }
 
@@ -526,6 +538,8 @@ export default function GuidePage() {
   // Imported notes get their questions on their own (above); their study tabs open straight away
   // and wait on that same request.
   const autoSet = makesStudySetOnOpen(guide);
+  // A practice set the Tutor made: its Practice board opens straight away; nothing is made on open.
+  const practiceOnly = isPracticeSet(guide);
   // In the pane the guide's title sits under the pane's own heading.
   const TitleTag = pane ? 'h3' : 'h1';
   const tabs = [
@@ -534,7 +548,7 @@ export default function GuidePage() {
     { key: 'learn', label: 'Learn', icon: GraduationCap, href: '/learn/' + id, spot: 'learn-pill', needsCards: true },
     { key: 'flashcards', label: 'Flashcards', icon: Layers, href: '/flashcards/study?guideId=' + id, count: hasMaterial ? cardCount : undefined, spot: 'cards-pill', event: 'cards-opened', needsCards: true },
     ...(quizStep ? [{ key: 'quiz', label: 'Quiz', icon: Brain, href: '/quiz/' + id, spot: 'quiz-pill', needsCards: true }] : []),
-    { key: 'practice', label: 'Practice', icon: PencilRuler, href: '/practice/' + id, needsCards: true },
+    { key: 'practice', label: 'Practice', icon: PencilRuler, href: '/practice/' + id, needsCards: !practiceOnly },
     ...(nursing ? [{ key: 'nclex', label: 'NCLEX', icon: Stethoscope, href: '/nclex/' + id }] : []),
   ];
 
@@ -543,22 +557,23 @@ export default function GuidePage() {
     <article className={'c-page guide' + (pane ? ' is-in-pane' : '')}>
       {!pane && <Head><title>{pageTitle(guide.title)}</title></Head>}
       <header className="guide-head">
-        {!pane && <button type="button" className="c-icon-btn" onClick={() => (window.history.length > 1 ? router.back() : router.push('/library'))} aria-label="Back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>}
+        {!pane && <button type="button" className="c-icon-btn" onClick={() => (window.history.length > 1 ? router.back() : router.push('/library'))} aria-label="Back" data-agent-target="guide.back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>}
         {renaming !== null ? (
           <form className="guide-rename" onSubmit={saveTitle}>
             <input className="c-input guide-title-input" value={renaming} onChange={event => setRenaming(event.target.value)} onBlur={saveTitle} onKeyDown={event => { if (event.key === 'Escape') setRenaming(null); }} aria-label="Guide title" autoFocus />
           </form>
         ) : (
           <TitleTag className="c-title guide-title">
-            <button type="button" className="guide-title-btn" onClick={() => setRenaming(guide.title)}>{guide.title}</button>
-            <button type="button" className="c-icon-btn guide-rename-btn" onClick={() => setRenaming(guide.title)} aria-label="Rename guide"><Pencil size={18} strokeWidth={1.75} aria-hidden="true" /></button>
+            <button type="button" ref={titleRef} className="guide-title-btn" onClick={() => setRenaming(guide.title)} data-agent-target="guide.title">{breakAfterUnderscores(guide.title)}</button>
+            <span className="guide-rename-slot"><button type="button" className="c-icon-btn guide-rename-btn" onClick={() => setRenaming(guide.title)} aria-label="Rename guide" data-agent-target="guide.rename"><Pencil size={18} strokeWidth={1.75} aria-hidden="true" /></button></span>
           </TitleTag>
         )}
-        <button type="button" className={'c-icon-btn c-star' + (guide.is_bookmarked ? ' guide-starred' : '')} onClick={toggleStar} aria-pressed={Boolean(guide.is_bookmarked)} aria-label={guide.is_bookmarked ? 'Unstar' : 'Star'}>
+        <button type="button" className={'c-icon-btn c-star' + (guide.is_bookmarked ? ' guide-starred' : '')} onClick={toggleStar} data-agent-target="guide.star" aria-pressed={Boolean(guide.is_bookmarked)} aria-label={guide.is_bookmarked ? 'Unstar' : 'Star'}>
           <Star size={20} strokeWidth={1.75} aria-hidden="true" fill={guide.is_bookmarked ? 'currentColor' : 'none'} />
         </button>
         <Menu
           label="Guide actions"
+          target="guide.actions"
           items={[
             { label: 'Edit', icon: SquarePen, onSelect: () => router.push('/create?editGuideId=' + id) },
             ...(CLASSROOMS_ON ? [{ label: 'Add to classroom', icon: Layers, onSelect: () => setSharingToRoom(true) }] : []),
@@ -591,17 +606,17 @@ export default function GuidePage() {
                 onSelect: () => restoreSet(backup),
               })),
             }] : []),
-            { label: 'Delete', icon: Trash2, danger: true, onSelect: () => setConfirmDelete(true) },
+            { label: 'Delete', icon: Trash2, danger: true, wait: 'wait.delete', onSelect: () => setConfirmDelete(true) },
           ]}
         />
-        <Link href={'/session?guideId=' + id} className="c-btn c-btn--primary guide-study-now"><Play size={20} strokeWidth={1.75} aria-hidden="true" />Study now</Link>
+        <Link href={'/session?guideId=' + id} className="c-btn c-btn--primary guide-study-now" data-agent-target="guide.study-now"><Play size={20} strokeWidth={1.75} aria-hidden="true" />Study now</Link>
       </header>
       {printing && <PrintQuizSheet guideId={id} onClose={() => setPrinting(false)} />}
       {guide.origin === 'mcp' && <p className="c-meta guide-origin">Added from {guide.origin_client || 'a connected AI app'}</p>}
       {sharing?.update_available && (
         <button type="button" className="c-chip guide-update" onClick={pullUpdate}><RefreshCw size={16} strokeWidth={1.75} aria-hidden="true" />Update available</button>
       )}
-      {!sharing?.linked && <ClassChip guideId={id} onFiled={() => loadSharing()} />}
+      {!sharing?.linked && <ClassChip guideId={id} title={guide.title} onFiled={() => loadSharing()} />}
       {dupOther && (
         <p className="guide-dup">
           <Copy size={16} strokeWidth={1.75} aria-hidden="true" />
@@ -623,7 +638,7 @@ export default function GuidePage() {
           course={sharing?.class || null}
           copy={Boolean(sharing?.linked || guide.linked_set_id || guide.forked_from_guide_id)}
           onChange={onVisibility}
-          onToast={message => { setToastAction(null); setToast(message); }}
+          onToast={toasts.say}
         />
       </div>
 
@@ -639,13 +654,13 @@ export default function GuidePage() {
 
       <div className="guide-tabs-row">
         <nav className="c-pills" aria-label="Study this guide">
-          {tabs.map(tab => {
+          {tabs.filter(tab => !(practiceOnly && !hasMaterial && ['learn', 'flashcards', 'quiz'].includes(tab.key))).map(tab => {
             const content = <><tab.icon size={20} strokeWidth={1.75} aria-hidden="true" />{tab.label}{tab.count !== undefined && <span className="c-meta">{tab.count}</span>}</>;
             if (tab.view) return <span key={tab.key} className="c-pill" aria-current="page">{content}</span>;
             if (tab.needsCards && !hasMaterial && !(autoSet && tab.key !== 'practice')) {
               const busy = opening === tab.key;
               return (
-                <button key={tab.key} type="button" className={'c-pill' + (busy ? ' is-making' : '')} data-spot={tab.spot} disabled={Boolean(making)} aria-busy={busy} title={autoSet ? 'Ready once the questions are made' : 'Makes flashcards and a quiz from your notes first'}
+                <button key={tab.key} type="button" className={'c-pill' + (busy ? ' is-making' : '')} data-spot={tab.spot} data-agent-target={'guide.tab.' + tab.key} data-agent-builds="" disabled={Boolean(making)} aria-busy={busy} title={autoSet ? 'Ready once the questions are made' : 'Makes flashcards and a quiz from your notes first'}
                   onClick={async () => {
                     setOpening(tab.key);
                     const made = await makeStudySet();
@@ -657,11 +672,18 @@ export default function GuidePage() {
               );
             }
             // Beside the chat, Learn, Flashcards, Quiz and Practice open in the pane; NCLEX opens its page.
-            if (pane && PANE_TABS.includes(tab.key)) return <PaneLink key={tab.key} className="c-pill" href={tab.href} tool={tab.key} data-spot={tab.spot} onClick={tab.event ? () => walkthroughEvent(tab.event) : undefined}>{content}</PaneLink>;
-            return <Link key={tab.key} className="c-pill" href={tab.href} data-spot={tab.spot} onClick={tab.event ? () => walkthroughEvent(tab.event) : undefined}>{content}</Link>;
+            if (pane && PANE_TABS.includes(tab.key)) return <PaneLink key={tab.key} className="c-pill" href={tab.href} tool={tab.key} data-spot={tab.spot} data-agent-target={'guide.tab.' + tab.key} onClick={tab.event ? () => walkthroughEvent(tab.event) : undefined}>{content}</PaneLink>;
+            return <Link key={tab.key} className="c-pill" href={tab.href} data-spot={tab.spot} data-agent-target={'guide.tab.' + tab.key} onClick={tab.event ? () => walkthroughEvent(tab.event) : undefined}>{content}</Link>;
           })}
         </nav>
       </div>
+      {practiceOnly && !hasMaterial && (
+        <p className="c-meta guide-practice-only">
+          Practice problems the Tutor made{guide.source_title ? ` from ${guide.source_title}` : ''}.
+          {pane ? <PaneLink className="c-btn c-btn--secondary c-btn--sm" href={'/practice/' + id} tool="practice">Open Practice</PaneLink>
+            : <Link className="c-btn c-btn--secondary c-btn--sm" href={'/practice/' + id}>Open Practice</Link>}
+        </p>
+      )}
       {making === 'cards' && (autoSet
         ? <p className="guide-making guide-auto-set" role="status"><CordiaLoader size={20} label="" />Making questions from your notes… Learn and Flashcards are ready to open; they start when this finishes.</p>
         : <p className="c-meta guide-making" role="status">Making flashcards and a quiz from your notes. This takes about a minute; it opens when it's ready.</p>)}
@@ -673,8 +695,8 @@ export default function GuidePage() {
       )}
 
       {hasMaterial && <SegmentedControl kind="tabs" label="Outline view" className="guide-view">
-        <button type="button" role="tab" aria-selected={view === 'outline'} className={view === 'outline' ? 'is-active' : ''} onClick={() => setView('outline')}>Outline</button>
-        <button type="button" role="tab" aria-selected={view === 'pages'} className={view === 'pages' ? 'is-active' : ''} onClick={() => setView('pages')}>By page</button>
+        <button type="button" role="tab" aria-selected={view === 'outline'} className={view === 'outline' ? 'is-active' : ''} onClick={() => setView('outline')} data-agent-target="guide.view.outline">Outline</button>
+        <button type="button" role="tab" aria-selected={view === 'pages'} className={view === 'pages' ? 'is-active' : ''} onClick={() => setView('pages')} data-agent-target="guide.view.pages">By page</button>
       </SegmentedControl>}
 
       {view === 'outline' || !hasMaterial ? (
@@ -713,16 +735,9 @@ export default function GuidePage() {
       {sharingToRoom && (
         <AddToClassroom item={{ type: 'guide', id, title: guide.title, mine: true, private: (guide.visibility || 'private') === 'private' }}
           onClose={() => setSharingToRoom(false)}
-          onAdded={room => { setSharingToRoom(false); setGuide(current => ({ ...current, visibility: current.visibility === 'private' || !current.visibility ? 'classroom' : current.visibility })); setToast(`Added to ${room?.name || 'the classroom'}`); }} />
+          onAdded={room => { setSharingToRoom(false); setGuide(current => ({ ...current, visibility: current.visibility === 'private' || !current.visibility ? 'classroom' : current.visibility })); toasts.say(`Added to ${room?.name || 'the classroom'}`); }} />
       )}
       {confirmDelete && <ConfirmDialog title={`Delete ${guide.title}?`} onConfirm={deleteGuide} onCancel={() => setConfirmDelete(false)} />}
-      {toast && (
-        <div className="c-toast" role="status">
-          <span>{toast}</span>
-          {undoNotes !== null && <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={undoRegenerate}>Undo</button>}
-          {toastAction && <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={toastAction.run}>{toastAction.label}</button>}
-        </div>
-      )}
 
       <style jsx>{`
         .guide { gap: 16px; }
@@ -733,8 +748,14 @@ export default function GuidePage() {
         .guide-dup span { min-width: 0; overflow-wrap: anywhere; }
         .guide-dup-review { min-height: 32px; padding: 0 4px; border: 0; background: none; color: var(--olive-ink); font: 600 0.9375rem/1 var(--font-sans); cursor: pointer; }
         .guide-dup-review:hover { text-decoration: underline; }
-        .guide-title { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 4px; overflow-wrap: anywhere; }
-        .guide-title :global(.guide-rename-btn) { flex: 0 0 auto; color: var(--muted); }
+        /* The pencil sits one gap after the end of the title's first line and is centred on it, however many
+           lines the title wraps to: the title button is narrowed to its widest line (useShrinkWrap, with
+           balanced lines so the first is about as wide), the pencil slides back by whatever a shorter first line leaves, and its slot is exactly one title line tall. */
+        .guide-title { --guide-title-size: var(--fs-40); flex: 1 1 0; min-width: 0; display: flex; align-items: flex-start; gap: var(--space-3); overflow-wrap: anywhere; }
+        .guide-rename-slot { --guide-title-line: calc(var(--guide-title-size) * var(--lh-title)); flex: 0 0 auto; display: flex; align-items: flex-start; height: var(--guide-title-line); transform: translateX(calc(var(--first-line-slack, 0px) * -1)); /* back to one gap after a first line shorter than the widest */ }
+        .guide-title :global(.guide-rename-btn) { position: relative; width: var(--icon-btn-s); height: var(--icon-btn-s); margin-block: calc((var(--guide-title-line) - var(--icon-btn-s)) / 2); color: var(--muted); }
+        /* A finger needs 44px: the same quiet circle with a larger target around it, measured from the padding box so its border doesn't shorten it. */
+        @media (pointer: coarse) { .guide-title :global(.guide-rename-btn)::after { content: ''; position: absolute; inset: calc((var(--hit) - 100%) / -2); } }
         .guide-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin: -8px 0 0 48px; }
         /* In the pane there is no back button to line up with, and the title is the pane's second level. */
         .is-in-pane .guide-meta, .is-in-pane .guide-origin { margin-left: 0; }
@@ -743,6 +764,7 @@ export default function GuidePage() {
         .guide-nclex { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 16px; border-radius: var(--r-row); background: var(--olive-tint); font: 600 0.9375rem/1.4 var(--font-sans); }
         .guide-nclex :global(.lucide) { color: var(--olive-ink); flex: 0 0 auto; }
         .guide-making { margin: -4px 0 0; }
+        .guide-practice-only { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin: -4px 0 0; }
         .guide-auto-set { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font: 600 0.9375rem/1.4 var(--font-sans); color: var(--ink); }
         .guide-auto-set.is-error { color: var(--error); }
         .guide-tabs-row :global(.c-pill.is-making) { opacity: 1; color: var(--ink); }
@@ -752,7 +774,9 @@ export default function GuidePage() {
         .guide-tabs-row .c-pills :global(.c-pill) { flex: 0 0 auto; }
         .guide-tabs-row, .guide-head { min-width: 0; max-width: 100%; }
         :global(.guide-view) { justify-self: start; }
-        .guide-title-btn { max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing:-0.015em; text-align: left; cursor: text; border-radius:var(--r-input); }
+        /* min-width 0 and overflow-wrap anywhere: a title with no break points (a URL) breaks
+           inside the row instead of pushing the pencil off a phone screen; normal titles still wrap at spaces, and hyphens: auto hyphenates a word that has to break. */
+        .guide-title-btn { min-width: 0; overflow-wrap: anywhere; hyphens: auto; max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing:-0.015em; text-align: left; cursor: text; border-radius:var(--r-input); width: fit-content; text-wrap: balance; }
         .guide-title-btn:hover { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 6px; }
         .guide-rename { flex: 1 1 auto; min-width: 0; }
         .guide-title-input { font:600 1.75rem/1.15 var(--font-display); height: 52px; }
@@ -778,6 +802,7 @@ export default function GuidePage() {
           /* Phones: back and the actions share the top row; the title gets its own full-width row below. */
           .guide-head > :first-child { margin-right: auto; }
           .guide-title, .guide-rename { order: 4; flex: 1 1 100%; }
+          .guide-title { --guide-title-size: var(--fs-28); }
           .guide-head :global(:is(.guide-title, .guide-title-btn, .guide-title-input)) { font-size: var(--fs-28) !important; overflow-wrap: break-word; hyphens: auto; }
         }
       `}</style>

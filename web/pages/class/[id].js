@@ -8,6 +8,7 @@ import { loadFolders } from '../../lib/folders';
 import { LoadingArea, Reveal, useLoadGate } from '../../components/CordiaLoader';
 import { ClassDeadlines, ClassSets } from '../../components/ClassSets';
 import SegmentedControl from '../../components/SegmentedControl';
+import { toasts } from '../../lib/toasts';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 
@@ -22,7 +23,8 @@ export default function SharedClassPage() {
   const [error, setError] = useState('');
   const [tab, setTab] = useState('sets');
   const [deadlines, setDeadlines] = useState(null);
-  const [toast, setToast] = useState('');
+  // Messages go through the app's one toast host (lib/toasts.js); this page draws none of its own.
+  const setToast = text => toasts.say(text, { ms: 2400 });
   const gate = useLoadGate(Boolean(info || error));
 
   useEffect(() => {
@@ -38,12 +40,6 @@ export default function SharedClassPage() {
   useEffect(() => {
     if (tab === 'deadlines' && !deadlines && id) apiFetch(`/classes/${id}/deadlines`).then(result => setDeadlines(result?.deadlines || []));
   }, [tab, id, deadlines]);
-
-  useEffect(() => {
-    if (!toast) return undefined;
-    const timer = setTimeout(() => setToast(''), 2400);
-    return () => clearTimeout(timer);
-  }, [toast]);
 
   if (!ready) return null;
   if (gate === 'waiting' || gate === 'loader') return <LoadingArea phase={gate} label="Loading class" />;
@@ -70,7 +66,6 @@ export default function SharedClassPage() {
           {tab === 'sets' ? <ClassSets classId={id} onToast={setToast} initial={classData} /> : <ClassDeadlines classId={id} deadlines={deadlines} />}
         </>
       )}
-      {toast && <div className="c-toast" role="status"><span>{toast}</span></div>}
       <style jsx global>{`
         .cp-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
         .cp-heading { min-width: 0; overflow-wrap: anywhere; }

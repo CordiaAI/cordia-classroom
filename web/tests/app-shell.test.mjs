@@ -78,7 +78,7 @@ test('Recent chats: the rows the saved-chats store gives, newest first, each ope
   assert.equal(chats[0].classId, 'c-ma125');
   assert.deepEqual(recentChats(null), []);
   assert.equal(recentChats(stored, 2).length, 2);
-  assert.equal(chatTitle([{ role: 'user', text: 'x'.repeat(100) }]).length, 78);
+  assert.equal(chatTitle([{ role: 'user', text: 'whars the weather today' }]), 'New chat', 'never the raw first message: the server names it');
 });
 
 test('a class shows readiness only for an exam in the next 14 days that has a review set', () => {

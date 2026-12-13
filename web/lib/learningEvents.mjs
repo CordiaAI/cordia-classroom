@@ -131,3 +131,45 @@ export function createQueue({ send, load = () => [], save = () => {}, tzOffset =
     isOff: () => off,
   };
 }
+
+// One account's queue (TU4a round 6, re-review 5 M-1): it only sends, and only saves, while that account is the one
+// signed in. A queue made for A never sends A's events with B's token, and never writes them where B's are kept.
+//   owner         the account id the queue belongs to
+//   currentUser() the account signed in now
+//   send / load / save as for createQueue; save(items) writes under the owner's key.
+export function createOwnedQueue({ owner, currentUser, send, load = () => [], save = () => {}, tzOffset }) {
+  let dropped = false;
+  const mine = () => !dropped && Boolean(owner) && currentUser() === owner;
+  const queue = createQueue({
+    send: body => (mine() ? send(body) : Promise.resolve({ status: 0 })),
+    load: () => (owner ? load() : []),
+    save: items => { if (mine()) save(items); },
+    tzOffset,
+  });
+  return {
+    ...queue,
+    owner,
+    // Sign-out, an expired token, another tab: nothing of this queue is sent or saved again.
+    drop() { dropped = true; },
+    isDropped: () => dropped,
+  };
+}
+
+// Sends what is queued, batch after batch, for at most `ms` (a click sign-out: Jude, "try to send them first
+// (2-second timeout), then clear"). Resolves { sent, left } and never waits longer than `ms`.
+export async function flushWithin(queue, ms = 2000, { wait = delay => new Promise(resolve => setTimeout(resolve, delay)) } = {}) {
+  if (!queue) return { sent: 0, left: 0 };
+  const before = queue.pending();
+  let timedOut = false;
+  const timer = wait(ms).then(() => { timedOut = true; });
+  const drain = (async () => {
+    let last = -1;
+    while (!timedOut && queue.pending() && !queue.isOff() && queue.pending() !== last) {
+      last = queue.pending();
+      await queue.flush();
+    }
+  })();
+  await Promise.race([drain, timer]);
+  const left = queue.pending();
+  return { sent: Math.max(0, before - left), left };
+}

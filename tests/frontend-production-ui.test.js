@@ -30,7 +30,8 @@ const authCard = read('web', 'components', 'AuthCard.js');
 const publicPage = read('web', 'components', 'PublicPage.js');
 const guideCreate = read('web', 'lib', 'guideCreate.js');
 const guidePage = read('web', 'pages', 'guide', '[id].js');
-const folderPage = read('web', 'pages', 'folder', '[id].js');
+// The class page: today's page (the switch off, phones) and the redesigned one (pages/folder/[id].js picks).
+const folderPages = [read('web', 'components', 'ClassPageLegacy.js'), read('web', 'components', 'ClassProject.js')];
 const nextConfig = read('web', 'next.config.js');
 const retainPage = read('web', 'pages', 'quiz', '[guideId].js');
 const practicePage = read('web', 'components', 'PracticeWorkspace.js');
@@ -100,7 +101,7 @@ assert.match(tutor, /\{input\.trim\(\) && \(\n\s*<button type="button" className
 // (Voice mode's spoken turns, F11, ask for a reply written to be heard instead: rich_text is off for them.)
 assert.match(tutor, /rich_text: !voice/);
 assert.match(tutor, /parseTutorAnswer\(text\)/);
-assert.match(tutor, /next\?\.id && !sendingRef\.current/);
+assert.match(tutor, /next\?\.id && !sessionUnchanged\(next\) && !sendingRef\.current/);
 assert.match(tutor, /tutor-thinking/);
 assert.match(tutor, /<TutorThinking /);
 assert.match(read('web', 'components', 'TutorThinking.js'), /<CordiaLoader size=\{20\} silent \/>/);
@@ -112,6 +113,12 @@ assert.match(tutor, /\/extract-file-text/);
 assert.match(tutor, /Browser unavailable\. Open the Chrome side panel/);
 assert.match(tutor, /choose an existing guide or note, or attach a file/);
 assert.match(tutor, /Based on \{message\.source\.title\}/);
+// Hotfix C1b: a crisis reply (saved with `crisis: true`) shows no "Based on" label and none of the chips under a reply.
+assert.match(tutor, /const crisis = isCrisisReply\(message\)/);
+assert.match(tutor, /sourceChip\(message\) === 'general'/); // TU2 round 15: the chip follows the claims check (tutorFormat sourceChip, which is also null for a crisis reply)
+assert.match(tutor, /!crisis && message\.visual\?\.text/);
+assert.match(tutor, /!crisis && message\.study_plan/);
+assert.match(tutor, /\{crisis \? null : tool \? \(/);
 assert.match(tutor, /retain_context: retainContext/);
 assert.doesNotMatch(createPage, /externalSourceId\.startsWith\('canvas:'\)/);
 assert.match(nclex, /source_type: 'study_guide'/);
@@ -143,7 +150,8 @@ assert.match(retain, /correct_answer: conceptAnswer\(question\)/);
 assert.match(retainPage, /'Regenerating…' : 'Regenerate'/);
 assert.match(retainPage, /\/quiz\/.*\/regenerate/);
 assert.match(retainPage, /method: 'POST'/);
-assert.match(guidePage, /\{ key: 'practice', label: 'Practice', icon: PencilRuler, href: '\/practice\/' \+ id, needsCards: true \}/);
+// A guide's Practice waits for its cards, except a practice set the Tutor made, whose board is ready (review F6b J1).
+assert.match(guidePage, /\{ key: 'practice', label: 'Practice', icon: PencilRuler, href: '\/practice\/' \+ id, needsCards: !practiceOnly \}/);
 assert.match(practicePage, /'Regenerate' : 'Generate'/);
 assert.match(practicePage, /Drawing workspace/);
 assert.match(practicePage, /Source material/);
@@ -154,10 +162,10 @@ assert.match(flashcards, /Got it <kbd>2<\/kbd>/);
 assert.doesNotMatch(retain, /Chatbot being created|requestExplanation/);
 assert.doesNotMatch([dashboard, calendarDashboard, createPage, library].join('\n'), /editorial-kicker|dashboard-rail-kicker/);
 assert.match(guidePage, /Study guide unavailable/);
-assert.match(folderPage, /Class unavailable/);
+for (const folderPage of folderPages) assert.match(folderPage, /Class unavailable/);
 assert.match(guidePage, /role="alert"/);
-assert.match(folderPage, /role="alert"/);
-assert.doesNotMatch(folderPage, /Unknown Folder/);
+for (const folderPage of folderPages) assert.match(folderPage, /role="alert"/);
+for (const folderPage of folderPages) assert.doesNotMatch(folderPage, /Unknown Folder/);
 assert.match(layout, /!pageOwnsTutor && <TutorDrawer preferredGuideId=\{activeGuideId\} preferredNoteId=\{activeNoteId\} \/>/);
 assert.match(layout, /<Walkthrough \/>/);
 assert.match(tutorDrawer, /tutor-drawer-shell/);

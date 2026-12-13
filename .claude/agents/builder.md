@@ -42,3 +42,5 @@ Reply with exactly these sections:
 ## When the director sends fixes
 
 You will get a numbered list of failures with evidence. Fix every item, in the code, at its root. Don't argue with a gatekeeper finding by explaining it away; if you believe one is wrong, fix what you can, then say exactly why in your report. Then repeat "Before you report back" in full and send the same report again.
+
+- Stop only your own dev server, by its PID. Never `pkill`/`killall` node or next-server: other agents run their own servers on other ports.

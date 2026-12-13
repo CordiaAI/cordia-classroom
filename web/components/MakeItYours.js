@@ -2,20 +2,24 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pipette, X } from 'lucide-react';
 import BodyPortal from './BodyPortal';
 import SegmentedControl from './SegmentedControl';
+import LevelSlider from './LevelSlider';
 import Toggle from './Toggle';
+import { toasts } from '../lib/toasts';
 import { defaultLook, lookSettings, saveLook } from '../lib/theme';
 import { cssVar } from '../lib/cssVar';
+import { isTopDialog } from '../lib/dialogFocus.mjs';
+import useDialogFocus from '../lib/useDialogFocus';
 import { ACCENTS, BACKGROUNDS, FONTS, SIZES, applyPreset, validateSettings, withCustomAccent } from '../lib/themeSettings.mjs';
 import {
-  ACCENT_NAMES, APPEARANCE_NAMES, BACKGROUND_NAMES, FONT_NAMES, CLOSE_MAKE_IT_YOURS_EVENT, GLASS_CHOICES, GLASS_NAMES, MAKE_IT_YOURS_EVENT, SIZE_NAMES, UNDO_MS,
-  SKY_HINTS, customAccentAdjusted, pickGlass, sameSettings, shownGlass, showsMatchDeviceHint, themeTiles,
+  ACCENT_NAMES, APPEARANCE_NAMES, BACKGROUND_NAMES, FONT_NAMES, GLASS_NAMES, MAKE_IT_YOURS_EVENT, SIZE_NAMES, UNDO_MS,
+  SKY_HINTS, customAccentAdjusted, pickGlassLevel, sameSettings, shownGlassLevel, showsMatchDeviceHint, themeTiles,
 } from '../lib/makeItYours.mjs';
+import { GLASS_PAGE, GLASS_STEP, GLASS_STOPS, GLASS_TRACK_LABELS, glassValueText } from '../lib/glassLevel.mjs';
 import { skyBlockedBy } from '../lib/skyTime.mjs';
 
 const OPEN_MS = 260;
 const CLOSE_MS = 200;
 const REDUCED_TRANSPARENCY = '(prefers-reduced-transparency: reduce)';
-const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 function matches(query) {
   try { return typeof window !== 'undefined' && Boolean(window.matchMedia) && window.matchMedia(query).matches; } catch { return false; }
@@ -25,18 +29,16 @@ function canFrost() {
 }
 
 // The host: mounted once in the signed-in Layout (both shells, every width), so the sheet opens from the
-// account menus, Settings and Search alike (lib/makeItYours.mjs openMakeItYours). It owns the Undo toast so the
-// toast outlives the sheet when the student closes it straight after Reset.
+// account menus, Settings and Search alike (lib/makeItYours.mjs openMakeItYours). Reset's Undo goes through the
+// app's one toast host (lib/toasts.js), so it outlives the sheet when the student closes it straight after Reset.
 export default function MakeItYoursHost() {
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState('closed'); // opening | open | closing | closed
   const returnTo = useRef(null);
-  const openRef = useRef(false);
-  openRef.current = open;
   const timer = useRef(null);
-  const [undo, setUndo] = useState(null); // { previous, key } while the Undo toast shows
-  const undoTimer = useRef(null);
+  // The sheet's Tab loop takes in the host's toasts (Reset's Undo shows there while the sheet is open).
   const toastRef = useRef(null);
+  useEffect(() => { toastRef.current = document.querySelector('.c-toast-host'); });
 
   useEffect(() => {
     function onOpen(event) {
@@ -51,12 +53,10 @@ export default function MakeItYoursHost() {
     return () => { window.removeEventListener(MAKE_IT_YOURS_EVENT, onOpen); clearTimeout(timer.current); };
   }, []);
 
-  // refocus is false when another dialog took the top (Search, Send feedback): it has the focus now.
-  const close = useCallback(refocus => {
+  const close = useCallback(() => {
     clearTimeout(timer.current);
     setPhase('closing');
     timer.current = setTimeout(() => { setOpen(false); setPhase('closed'); }, matches('(prefers-reduced-motion: reduce)') ? 0 : CLOSE_MS);
-    if (refocus === false) return;
     // Focus goes back to whatever opened it: the account row, the Settings row, or what Search was opened from.
     const back = returnTo.current;
     requestAnimationFrame(() => {
@@ -64,63 +64,20 @@ export default function MakeItYoursHost() {
       else document.querySelector('.c-side-account, .c-avatar')?.focus({ preventScroll: true });
     });
   }, []);
-  // Something else took the top: the sheet goes at once, with no slide, so it never stands under or beside it.
-  useEffect(() => {
-    const onTaken = event => {
-      // Tells whoever took the top that the sheet was open, and what opened it, so focus can go back there later.
-      if (event.detail && openRef.current) { event.detail.wasOpen = true; event.detail.returnTo = returnTo.current; }
-      clearTimeout(timer.current); setOpen(false); setPhase('closed');
-    };
-    window.addEventListener(CLOSE_MAKE_IT_YOURS_EVENT, onTaken);
-    return () => window.removeEventListener(CLOSE_MAKE_IT_YOURS_EVENT, onTaken);
-  }, []);
 
-  // Where the toast sits is decided once, when it appears, and the sheet never moves for it. On a window wide enough
-  // for the sheet to float in it, the toast goes in the middle of the sheet's footer, between Reset and Done (the
-  // gap there is wider than the toast), centred on the footer's row. On a phone the sheet is the whole window and
-  // the gap is too narrow, so the toast sits just above the footer (the style below).
-  const showUndo = useCallback((previous, resetButton) => {
-    clearTimeout(undoTimer.current);
-    let place = null;
-    if (resetButton && !matches('(max-width: 767px)')) {
-      const row = resetButton.getBoundingClientRect(); // the buttons' own row: the footer's padding is not even
-      const foot = resetButton.parentElement.getBoundingClientRect();
-      place = { left: `${Math.round(foot.left + foot.width / 2)}px`, bottom: `calc(${Math.round(window.innerHeight - (row.top + row.bottom) / 2)}px - var(--toast-h) / 2)` };
-    }
-    setUndo({ previous, key: Date.now(), place });
-    undoTimer.current = setTimeout(() => setUndo(null), UNDO_MS);
+  // Reset's named Undo, in the host: the host keeps it clear of the sheet's footer (Reset and Done), on every width.
+  const showUndo = useCallback(previous => {
+    toasts.undo({
+      title: 'Your look', verb: 'reset', text: 'Your look reset to Cordia’s default', ms: UNDO_MS,
+      onUndo: () => { saveLook(previous); window.dispatchEvent(new CustomEvent('cordia:make-it-yours-restored')); },
+    });
   }, []);
-  useEffect(() => () => clearTimeout(undoTimer.current), []);
-
-  function onUndo() {
-    if (!undo) return;
-    clearTimeout(undoTimer.current);
-    saveLook(undo.previous);
-    window.dispatchEvent(new CustomEvent('cordia:make-it-yours-restored'));
-    setUndo(null);
-  }
 
   return (
     <>
       {open && <MakeItYoursSheet phase={phase} onClose={close} onReset={showUndo} toastRef={toastRef} />}
-      {undo && (
-        <BodyPortal>
-          <div key={undo.key} ref={toastRef} className="c-toast miy-toast" role="status" style={undo.place || undefined}>
-            <span>Back to Cordia</span>
-            <button type="button" className="c-btn c-btn--quiet" onClick={onUndo}>Undo</button>
-          </div>
-        </BodyPortal>
-      )}
       <style jsx global>{`
-        /* Reset happens in the sheet, so its Undo toast is born over it, and nothing moves when it comes or goes: it
-           sits in the footer's gap between Reset and Done (placed above, in showUndo) or, on a phone, just above the
-           footer, so it never covers Reset, Done or the title. It keeps that place for its six seconds, even if the
-           sheet closes first. */
         :root { --miy-foot-h: 70px; }
-        .c-toast.miy-toast { width: max-content; max-width: calc(100vw - 32px); }
-        @media (max-width: 767px) {
-          .c-toast.miy-toast { bottom: calc(var(--miy-foot-h) + env(safe-area-inset-bottom) + var(--toast-gap)) !important; }
-        }
       `}</style>
     </>
   );
@@ -167,34 +124,30 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
     return () => window.removeEventListener('cordia:make-it-yours-restored', onRestored);
   }, []);
 
-  // Focus moves to the dialog's heading on open (so the title is read first); Escape closes; Tab stays inside the
-  // sheet (and the Undo toast while it shows).
-  useEffect(() => {
-    const first = requestAnimationFrame(() => sheetRef.current?.querySelector('#miy-title')?.focus({ preventScroll: true }));
-    function onKey(event) {
-      if (event.key === 'Escape') { event.preventDefault(); onClose(); return; }
-      if (event.key !== 'Tab' || !sheetRef.current) return;
-      const nodes = [...sheetRef.current.querySelectorAll(FOCUSABLE), ...(toastRef.current ? toastRef.current.querySelectorAll(FOCUSABLE) : [])]
-        .filter(node => node.offsetParent !== null || node === document.activeElement);
-      if (!nodes.length) return;
-      const at = nodes.indexOf(document.activeElement);
-      const inside = at >= 0 || sheetRef.current.contains(document.activeElement);
-      if (event.shiftKey && (at <= 0 || !inside)) { event.preventDefault(); nodes[nodes.length - 1].focus(); }
-      else if (!event.shiftKey && (at === nodes.length - 1 || !inside)) { event.preventDefault(); nodes[0].focus(); }
-    }
-    document.addEventListener('keydown', onKey);
-    return () => { cancelAnimationFrame(first); document.removeEventListener('keydown', onKey); };
-  }, [onClose, toastRef]);
+  // On the dialog stack (lib/useDialogFocus): focus moves to the heading on open (so the title is read first), Tab
+  // stays inside the sheet (and the Undo toast while it shows), Escape closes, and only while it is the topmost
+  // dialog (the upgrade window can open over it). It leaves the stack as it starts to close. The host puts focus back.
+  useDialogFocus(sheetRef, onClose, phase !== 'closing', { alsoRef: toastRef, returnFocus: false });
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
 
   const look = settings.look !== 'none';
   const atDefault = sameSettings(settings, defaultLook());
   const adjusted = customAccentAdjusted(settings);
-  const glass = shownGlass(settings, reduceGlass);
+  const glass = shownGlassLevel(settings, reduceGlass);
   // The theme drawn right now (not the device's): the line only promises a dark that is not here yet.
   const drawnDark = document.documentElement.getAttribute('data-theme') === 'dark';
   // "Sky follows the time" works only on Clouds with see-through glass; anywhere else the switch says why it is off.
   const skyBlocked = skyBlockedBy(settings, { reducedTransparency: reduceGlass, canFrost: frosts });
+  const sizeIndex = Math.max(0, SIZES.indexOf(settings.size));
+
+  // The sliders apply live as they move, once per frame (the whole app restyles behind the sheet).
+  const live = useRef({ frame: 0, next: null });
+  const liveCommit = useCallback(next => {
+    live.current.next = next;
+    if (live.current.frame) return;
+    live.current.frame = requestAnimationFrame(() => { live.current.frame = 0; if (live.current.next) commit(live.current.next); });
+  }, [commit]);
+  useEffect(() => () => cancelAnimationFrame(live.current.frame), []);
   const swatchAccent = accent => (accent === 'custom' ? settings.customAccent : `var(--swatch-accent-${accent})`);
 
   // The colour picker fires on every move; apply once per frame.
@@ -235,12 +188,12 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
 
   return (
     <BodyPortal>
-      <div className={`miy-scrim is-${phase}`} onPointerDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+      <div className={`miy-scrim is-${phase}`} onPointerDown={event => { if (event.target === event.currentTarget && isTopDialog(sheetRef.current)) onClose(); }}>
         <section ref={sheetRef} className={'miy-sheet' + (keyed ? ' is-keyed' : '')} role="dialog" aria-modal="true" aria-labelledby="miy-title" aria-describedby="miy-sub"
           onPointerDown={() => keyed && setKeyed(false)}>
           <header className="miy-head">
             <div className="miy-head-text">
-              <h2 id="miy-title" tabIndex={-1}>Make it yours</h2>
+              <h2 id="miy-title" tabIndex={-1} data-dialog-start>Make it yours</h2>
               <p id="miy-sub">Changes show up everywhere as you pick them, on every device you sign in to.</p>
             </div>
             <button type="button" className="c-icon-btn miy-close" onClick={onClose} aria-label="Close"><X size={20} strokeWidth={1.75} aria-hidden="true" /></button>
@@ -331,11 +284,10 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
 
             <div className="miy-row" role="group" aria-labelledby="miy-l-size">
               <div className="miy-label"><span id="miy-l-size">Text size</span></div>
-              <SegmentedControl kind="radio" labelledBy="miy-l-size" className="miy-seg">
-                {SIZES.map(size => (
-                  <button key={size} type="button" role="radio" aria-checked={settings.size === size} onClick={() => commit({ ...settings, size })}>{SIZE_NAMES[size]}</button>
-                ))}
-              </SegmentedControl>
+              <LevelSlider className="miy-slider is-size" labelledBy="miy-l-size" min={0} max={SIZES.length - 1} steps={SIZES.map((_, i) => i)}
+                value={sizeIndex} valueText={i => SIZE_NAMES[SIZES[i]]} showValue
+                start={<span className="miy-size-a is-small">A</span>} end={<span className="miy-size-a is-large">A</span>}
+                onChange={i => liveCommit({ ...settings, size: SIZES[i] })} />
             </div>
 
             <div className="miy-row" role="group" aria-labelledby="miy-l-appearance">
@@ -348,12 +300,11 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
             </div>
 
             <div className="miy-row" role="group" aria-labelledby="miy-l-glass">
-              <div className="miy-label"><span id="miy-l-glass">Glass</span><span className="miy-hint" id="miy-glass-hint">{look ? 'Paper & Clay is always solid.' : 'Solid is easier to read on busy backgrounds.'}</span></div>
-              <SegmentedControl kind="radio" labelledBy="miy-l-glass" className={'miy-seg' + (look ? ' is-locked' : '')} aria-describedby={look ? 'miy-glass-hint' : undefined}>
-                {GLASS_CHOICES.map(choice => (
-                  <button key={choice} type="button" role="radio" aria-checked={glass === choice} disabled={look} onClick={() => commit(pickGlass(settings, choice, reduceGlass))}>{GLASS_NAMES[choice]}</button>
-                ))}
-              </SegmentedControl>
+              <div className="miy-label"><span id="miy-l-glass">Glass</span><span className="miy-hint" id="miy-glass-hint">{look ? 'Paper & Clay is always solid.' : reduceGlass ? 'Your device asks for less transparency, so glass past Frosted stays solid.' : 'Solid is easier to read on busy backgrounds.'}</span></div>
+              <LevelSlider className="miy-slider is-glass" labelledBy="miy-l-glass" describedBy="miy-glass-hint" min={0} max={100} step={GLASS_STEP} pageStep={GLASS_PAGE}
+                value={glass} valueText={glassValueText} disabled={look} snapWithin={4}
+                stops={GLASS_TRACK_LABELS.map(name => ({ value: GLASS_STOPS[name], label: GLASS_NAMES[name] }))}
+                onChange={position => liveCommit(pickGlassLevel(settings, position, reduceGlass))} />
             </div>
           </div>
 
@@ -409,12 +360,13 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
         .miy-themes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
         .miy-tiles { display: flex; flex-wrap: wrap; gap: 10px; }
         .miy-tile {
-          display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 5px 5px 6px; margin: 0;
+          display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 5px 5px 11px; margin: 0;
           border: 0; border-radius: var(--r-row); background: var(--glass-inner); color: var(--ink);
           box-shadow: var(--glass-inner-shadow); cursor: pointer; text-align: center;
           transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
         }
-        .miy-tile[aria-checked='true'] { box-shadow: var(--tile-ring); cursor: default; }
+        /* The chosen tile is lit, not ringed (styles/glass.css, "Where you are, on glass"); the accent dots keep their gap ring. */
+        .miy-tile[aria-checked='true'] { cursor: default; }
         .miy-small { width: 92px; }
         .miy-art { position: relative; display: block; height: 44px; border-radius: var(--r-input); overflow: hidden; box-shadow: var(--swatch-dot-edge); }
         .miy-art-bg { height: 52px; }
@@ -467,6 +419,12 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
         .miy-sky-line { display: block; text-wrap: balance; }
 
         .miy-row > .miy-seg { justify-self: start; max-width: 100%; }
+        /* The sliders (components/LevelSlider.js): Glass runs dense to clear; Text size has a small and a large A. */
+        .miy-row > .miy-slider { justify-self: start; }
+        .miy-sheet .miy-slider.is-glass { --slider-track: var(--slider-track-glass); --slider-fill: transparent; }
+        .miy-size-a { color: var(--muted); font-family: var(--font-sans); font-weight: 600; }
+        .miy-size-a.is-small { font-size: 0.8125rem; }
+        .miy-size-a.is-large { font-size: 1.375rem; }
         .miy-seg.is-locked { opacity: .6; }
         .miy-seg.is-locked > button { cursor: not-allowed; }
 

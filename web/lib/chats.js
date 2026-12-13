@@ -47,6 +47,8 @@ export function useChats() {
 }
 
 export const chatHref = id => `/chat/${encodeURIComponent(id)}`;
+// The chat the Tutor is in now (the live one), as its page: '' when there is none.
+export const liveChatHref = () => { const live = (store.snapshot().chats || []).find(chat => chat.live); return live ? chatHref(live.id) : ''; };
 
 export const loadChats = options => store.load(options);
 export const getChat = id => store.getChat(id);
@@ -62,6 +64,8 @@ export const showChatMessage = text => store.say(text);
 export const showMoreChats = () => store.showMore();
 export const dismissChatToast = id => store.dismiss(id);
 export const onChatsChanged = listener => store.subscribe(listener);
+// A guide moved to another class or was deleted (lib/guideActions.js): chats are filed by their guide's class.
+export const guidesChanged = () => store.guidesChanged();
 
 // Where a chat opens without the new shell (switch off, or a phone): the Tutor page with that chat.
 // The live conversation reopens as it is; a saved one through the Tutor page's own resume

@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { Check, X } from 'lucide-react';
 import AcademicInfinityMark from '../../components/AcademicInfinityMark';
 import BrandName from '../../components/BrandName';
-import { clearAuth, getToken, getUserEmail, tryRefreshToken } from '../../lib/api';
+import { getToken, getUserEmail, tryRefreshToken } from '../../lib/api';
+import { signOut as signOutCarefully } from '../../lib/signOut';
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '../../lib/supabase';
 import { PRIVACY_PATH, SUPPORT_EMAIL } from '../../lib/mcp/config.mjs';
 import { clientName, oauthApi, redirectAllowed, redirectHostOf, redirectHosts } from '../../lib/oauthConsent.mjs';
@@ -25,8 +26,8 @@ export default function OAuthConsent() {
   const [busy, setBusy] = useState('');
   const api = useMemo(() => oauthApi({ supabaseUrl: SUPABASE_URL, publishableKey: SUPABASE_PUBLISHABLE_KEY, getToken, refresh: tryRefreshToken }), []);
 
-  function signIn(authorizationId) {
-    clearAuth();
+  async function signIn(authorizationId) {
+    await signOutCarefully(); // a click: unsent events are sent first and unsent recordings asked about (lib/signOut.js)
     window.location.replace(`/login?next=${encodeURIComponent(`/oauth/consent?authorization_id=${authorizationId}`)}`);
   }
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import CordiaLoader from './CordiaLoader';
-import { firstLine, holdFor, LINE_MS, nextLine, pendingSteps } from '../lib/tutorStatus.mjs';
+import { firstLine, holdFor, isConfirmLine, LINE_MS, nextLine, pendingSteps } from '../lib/tutorStatus.mjs';
 
 // While the Tutor works: one breathing Cordia mark and one status line in the Tutor's text style, with a
 // shimmer and no second icon. The line cross-fades to the next every LINE_MS (lib/tutorStatus.mjs says which);
@@ -9,6 +9,9 @@ import { firstLine, holdFor, LINE_MS, nextLine, pendingSteps } from '../lib/tuto
 // A screen reader hears only the first line (the live region is set once); the changing lines are for the eyes.
 // avatar: the chat home's thinking row, where the mark sits in the Tutor's avatar place (DESIGN-SPEC 4.3).
 // mark: false where the page already shows the breathing mark (voice mode, where the line is a caption).
+// A build's confirm line is never cut to two lines: it says what is being made, ending "Starting now."
+const whole = text => (isConfirmLine(text) ? ' is-whole' : '');
+
 export default function TutorThinking({ steps = [], lines = [], avatar = false, mark = true }) {
   // sizes: every line shown so far. The row is as tall as the tallest of them, so it never shrinks back as the lines change.
   const [view, setView] = useState(() => {
@@ -76,9 +79,9 @@ export default function TutorThinking({ steps = [], lines = [], avatar = false, 
       <span className={`tutor-line-stack${avatar ? ' is-beside-avatar' : ''}`} aria-hidden="true">
         {/* The lines shown so far, unseen and stacked in one place: the row is as tall as the tallest, so it never
             jumps back down when a shorter line follows a long one that wrapped. */}
-        {view.sizes.map(text => <span key={`size-${text}`} className="tutor-line-size">{text}</span>)}
-        {view.prev && <span key={`out-${view.prev}`} className="tutor-line is-out">{view.prev}</span>}
-        <span key={view.text} className={`tutor-line ${view.n ? 'is-in' : 'is-first'}`}>{view.text}</span>
+        {view.sizes.map(text => <span key={`size-${text}`} className={`tutor-line-size${whole(text)}`}>{text}</span>)}
+        {view.prev && <span key={`out-${view.prev}`} className={`tutor-line is-out${whole(view.prev)}`}>{view.prev}</span>}
+        <span key={view.text} className={`tutor-line ${view.n ? 'is-in' : 'is-first'}${whole(view.text)}`}>{view.text}</span>
       </span>
       <span className="sr-only" aria-live="polite" aria-atomic="true">{announced}</span>
       <style jsx global>{`
@@ -87,8 +90,10 @@ export default function TutorThinking({ steps = [], lines = [], avatar = false, 
         .tutor-thinking-mark { display: inline-grid; place-items: center; flex: 0 0 auto; height: 1.5em; height: 1lh; }
         .tutor-line-stack { display: grid; flex: 1 1 auto; min-width: 0; align-items: start; }
         .tutor-line-stack.is-beside-avatar { padding-top: 3px; padding-top: max(0px, calc((32px - 1lh) / 2)); }
-        /* Up to two lines, wrapped, never clipped by a narrow Tutor. */
+        /* Up to two lines, wrapped, never clipped by a narrow Tutor. A build's confirm line is shown whole (its hidden
+           size copy too, so the row is already as tall as it and stays put). */
         .tutor-line-stack > span { grid-area: 1 / 1; align-self: start; min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+        .tutor-line-stack > span.is-whole { display: block; -webkit-line-clamp: none; }
         .tutor-line-stack > .tutor-line-size { visibility: hidden; pointer-events: none; }
         .tutor-line-stack > .tutor-line { color: var(--muted-strong); }
         /* The shimmer: ink sweeping across the muted line. Both are the text colours, so the line reads 4.5:1 or better at every point of the sweep. */

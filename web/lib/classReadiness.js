@@ -1,12 +1,14 @@
 import { apiFetch, getToken } from './api';
 import { classExams, examReadiness, learnQuestions } from './examCountdown.mjs';
 import { readCalendarCache, rememberCalendar } from './calendarCache';
+import { onStudentReset } from './browserStore.mjs';
 
 // Readiness for the sidebar's classes (DESIGN-SPEC 3.3): Learn's own number for the review set tied
 // to each class's next exam in the next 14 days, worked out the same way as the Dashboard's exam
 // countdown (lib/examCountdown.mjs). Kept for two minutes; leaving Learn asks again.
 const TTL_MS = 2 * 60 * 1000;
 let cached = null; // { at, token, key, promise }
+onStudentReset(() => { cached = null; });
 
 const REVIEW = /: review$/i;
 const safe = promise => promise.catch(() => null);

@@ -3,6 +3,7 @@ import { accountCreatedAt, getProgress, progressLoaded, progressRead, updateProg
 import { DEFAULT_SETTINGS, accountSettings, applySettings, bootCache, defaultAppearance, defaultSettingsFor, resolveAppearance } from './themeSettings.mjs';
 import { KEEPS_SIZE, LOOK_KEY, isLightPath, lookKeyFor } from './themeBoot.mjs';
 import { SKY_FADE_MS, SKY_PERIODS, msUntilNextPeriod, skyAllowed, skyFor, skyPeriod } from './skyTime.mjs';
+import { deviceSet } from './browserStore.mjs';
 
 // The look: light/dark and every "Make it yours" setting (lib/themeSettings.mjs). The account is the
 // one source of truth (progress.look, saved in Supabase user metadata next to the old progress.theme,
@@ -46,7 +47,7 @@ function carryOverOldLook(key) {
     const raw = JSON.parse(old);
     if (!raw || typeof raw !== 'object' || (typeof raw.u === 'string' && raw.u && raw.u !== getUserId()) || !raw.s || typeof raw.s !== 'object') return null;
     const carried = bootCache(raw.s); // rebuilt from the settings alone: nothing else of the old value is kept
-    localStorage.setItem(key, JSON.stringify(carried));
+    deviceSet('local', key, JSON.stringify(carried));
     return carried;
   } catch {
     return null;
@@ -225,7 +226,7 @@ function holdTransitions() {
 function cache(settings) {
   const key = lookKeyFor(getUserId());
   if (!key) return;
-  try { localStorage.setItem(key, JSON.stringify(bootCache(settings))); } catch { /* storage blocked */ }
+  try { deviceSet('local', key, JSON.stringify(bootCache(settings))); } catch { /* storage blocked */ }
 }
 
 // Saves a look (any shape; it is validated) on this device and on the account, and applies it.
@@ -236,7 +237,7 @@ export function saveLook(next) {
   holdTransitions();
   cache(settings);
   const explicit = settings.appearance === 'system' ? null : settings.appearance;
-  if (explicit) { try { localStorage.setItem(KEY, explicit); } catch { /* storage blocked */ } }
+  if (explicit) { try { deviceSet('local', KEY, explicit); } catch { /* storage blocked */ } }
   updateProgress(() => (explicit ? { look: settings, theme: explicit } : { look: settings }));
   applyTheme(lastPath);
   return settings;

@@ -17,7 +17,7 @@ export default function ConfirmDialog({ title, message, confirmLabel = 'Delete',
         {message && <p className="confirm-message">{message}</p>}
         <div className="confirm-row">
           <button ref={cancelRef} type="button" className="c-btn c-btn--secondary" onClick={onCancel}>Cancel</button>
-          <button type="button" className="c-btn c-btn--primary confirm-danger" onClick={onConfirm}>{confirmLabel}</button>
+          <button type="button" className="c-btn c-btn--primary confirm-danger" data-agent-wait="wait.delete.confirm" onClick={onConfirm}>{confirmLabel}</button>
         </div>
       </div>
       <style jsx>{`

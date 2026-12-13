@@ -23,7 +23,7 @@ export function SectionTabs({ section, onChange }) {
     <>
     <SegmentedControl kind="tabs" label="Library" className="lib-sections" scroller={SECTIONS.length > 3}>
       {SECTIONS.map(item => (
-        <button key={item.key} id={`lsec-${item.key}`} type="button" role="tab" aria-selected={section === item.key}
+        <button key={item.key} id={`lsec-${item.key}`} type="button" role="tab" aria-selected={section === item.key} data-agent-target={'library.tab.' + item.key}
           aria-controls={`lsec-panel-${item.key}`} tabIndex={section === item.key ? 0 : -1}
           className={section === item.key ? 'is-active' : ''} onClick={() => onChange(item.key)}>
           {item.label}

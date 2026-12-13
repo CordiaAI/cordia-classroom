@@ -30,7 +30,7 @@ export default function OutlineEditor({ guide, version = 0, onSaved, onAction, t
   const [canUndo, setCanUndo] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [pending, setPending] = useState(null); // { key, text, section }
-  const [selection, setSelection] = useOutlineSelection(pageRef);
+  const [selection, setSelection, dismissSelection] = useOutlineSelection(pageRef);
   const visuals = useGuideVisuals(guide.id);
   const hasSide = Boolean(pending || visuals.visuals.length);
 
@@ -257,7 +257,7 @@ export default function OutlineEditor({ guide, version = 0, onSaved, onAction, t
         <div className="oe-tools oe-tools--read">
           <span className="c-spacer" />
           <span className="c-meta oe-status" role="status">{saving}</span>
-          <button type="button" className="c-btn c-btn--secondary c-btn--sm" onClick={() => { setEditing(true); setSaving(''); requestAnimationFrame(() => pageRef.current?.focus()); }}><Pencil size={16} strokeWidth={1.75} aria-hidden="true" />Edit</button>
+          <button type="button" className="c-btn c-btn--secondary c-btn--sm" data-agent-target="guide.edit-outline" onClick={() => { setEditing(true); setSaving(''); requestAnimationFrame(() => pageRef.current?.focus()); }}><Pencil size={16} strokeWidth={1.75} aria-hidden="true" />Edit</button>
         </div>
       )}
       <div className="oe-main">
@@ -286,7 +286,8 @@ export default function OutlineEditor({ guide, version = 0, onSaved, onAction, t
           ))}
         </aside>
       )}
-      <OutlineSelectMenu selection={selection} onAction={onMenu} />
+      {/* Not while writing: selecting there is for Heading, Bullet and Detail, and the menu would sit over them. */}
+      <OutlineSelectMenu selection={editing ? null : selection} rootRef={pageRef} onAction={onMenu} onDismiss={dismissSelection} />
       <style jsx>{`
         .oe { position: relative; display: grid; gap: 12px 28px; align-items: start; }
         /* The Edit / formatting bar spans the outline and its visuals, so Edit and Done sit at the far right. */

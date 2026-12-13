@@ -138,7 +138,7 @@ export default function CanvasConnectSheet({ school = '', initialDomain = '', on
               <span>I understand</span>
             </label>
             {error && <p className="ccs-error" role="alert">{error}</p>}
-            <button type="submit" className="c-btn c-btn--primary c-btn--block" disabled={!host || !token.trim() || !understood || busy}>{busy ? 'Connecting…' : 'Connect'}</button>
+            <button type="submit" className="c-btn c-btn--primary c-btn--block" data-agent-wait="wait.connect:canvas" disabled={!host || !token.trim() || !understood || busy}>{busy ? 'Connecting…' : 'Connect'}</button>
           </form>
         )}
 

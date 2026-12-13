@@ -46,7 +46,7 @@ def new_id() -> str:
 def stable_id(question) -> str:
     """An idea's first id, made from its question, so a guide whose ids were never saved gets the
     same ids on every read (no backfill needed); once saved, ids are carried through edits."""
-    return hashlib.sha1(("idea:" + normalize(question)).encode()).hexdigest()[:10]
+    return hashlib.sha1(("idea:" + normalize(question)).encode(), usedforsecurity=False).hexdigest()[:10]
 
 
 def valid_id(value) -> bool:

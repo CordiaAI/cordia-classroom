@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { agentAttrs } from '../lib/agentTargets.mjs';
 import { Mic, Pause, Play, RefreshCw, Square, Upload } from 'lucide-react';
 import { walkthroughEvent } from '../lib/walkthrough';
 import { apiFetch, authHeaders, authOnlyHeaders, getUserId, openUpgrade } from '../lib/api';
@@ -8,6 +9,7 @@ import { audioDuration, fileKind, splitAudioFile } from '../lib/lectureFile';
 import { fallbackTitle, mergedSegments, transcriptText } from '../lib/lectureText.mjs';
 import CordiaLoader from './CordiaLoader';
 import MicHelp from './MicHelp';
+import { studentSet } from '../lib/browserStore.mjs';
 
 const NOTES_EVERY_MS = 3 * 60 * 1000;
 const AUDIO_ACCEPT = '.mp3,.m4a,.wav,.webm,.ogg,audio/mpeg,audio/mp4,audio/x-m4a,audio/wav,audio/webm,audio/ogg';
@@ -22,7 +24,7 @@ const MIC_RETRY_MS = 2000;
 // Notes typed while recording stay on this device until the lecture is saved (a reload keeps them).
 const DRAFT_KEY = 'cordiaLectureNotesDraft';
 function readDraft() { try { return localStorage.getItem(DRAFT_KEY) || ''; } catch { return ''; } }
-function writeDraft(text) { try { if (text) localStorage.setItem(DRAFT_KEY, text); else localStorage.removeItem(DRAFT_KEY); } catch { /* storage blocked */ } }
+function writeDraft(text) { try { if (text) studentSet('local', DRAFT_KEY, text); else localStorage.removeItem(DRAFT_KEY); } catch { /* storage blocked */ } }
 
 // When server transcription isn't set up, the browser's own speech recognition is used instead
 // (Apple's in Safari, Google's in Chrome). Free and live, a little less accurate; no audio leaves
@@ -46,7 +48,7 @@ function newRecordingId() {
 
 function consentKey() { return `cordiaRecordConsent:${getUserId() || 'anon'}`; }
 function hasConsent() { try { return localStorage.getItem(consentKey()) === '1'; } catch { return false; } }
-function saveConsent() { try { localStorage.setItem(consentKey(), '1'); } catch { /* storage blocked */ } }
+function saveConsent() { try { studentSet('local', consentKey(), '1'); } catch { /* storage blocked */ } }
 
 async function postJson(path, body, timeoutMs) {
   const controller = new AbortController();
@@ -370,6 +372,7 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
   }
 
   async function build() {
+    const recordingId = uploader.current?.recordingId || '';
     uploader.current?.dispose();
     const transcript = transcriptText(segmentsRef.current);
     if (transcript.length < 40) {
@@ -388,6 +391,7 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
       durationMs: Math.max(elapsed, timed.length ? timed[timed.length - 1].start_ms + 20000 : 0),
       source: source.current,
       myNotes: myNotesRef.current,
+      recordingId,
     });
     writeDraft('');
   }
@@ -432,12 +436,12 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
         <h3 className="c-section-title">Before you record</h3>
         <p className="rec-note">Many schools require the instructor's permission to record a class.</p>
         <label className="rec-check">
-          <input type="checkbox" checked={consentChecked} onChange={event => setConsentChecked(event.target.checked)} />
+          <input type="checkbox" data-agent-wait="wait.record.consent.check" checked={consentChecked} onChange={event => setConsentChecked(event.target.checked)} />
           <span>I have permission to record this lecture</span>
         </label>
         <div className="rec-row">
           <button type="button" className="c-btn c-btn--secondary" onClick={() => setPhase('start')}>Back</button>
-          <button type="button" className="c-btn c-btn--primary" disabled={!consentChecked} onClick={() => { saveConsent(); begin(); }}><Mic aria-hidden="true" />Continue</button>
+          <button type="button" className="c-btn c-btn--primary" data-agent-wait="wait.record.consent" disabled={!consentChecked} onClick={() => { saveConsent(); begin(); }}><Mic aria-hidden="true" />Continue</button>
         </div>
         <RecorderStyle />
       </div>
@@ -543,7 +547,7 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
   // Start (and "asking" while the browser shows its microphone prompt)
   return (
     <div className="rec">
-      <button type="button" className="rec-start" data-spot="rec-start" onClick={outOfMinutes ? () => openUpgrade({ feature: 'lecture_minute' }) : begin} disabled={phase === 'asking'}>
+      <button type="button" className="rec-start" data-spot="rec-start" {...agentAttrs('record.start', outOfMinutes ? 'wait.upgrade.record' : phase === 'asking' ? 'wait.record.mic' : '')} onClick={outOfMinutes ? () => openUpgrade({ feature: 'lecture_minute' }) : begin} disabled={phase === 'asking'}>
         <Mic aria-hidden="true" />
         <span>{phase === 'asking' ? 'Allow the microphone' : 'Record'}</span>
       </button>

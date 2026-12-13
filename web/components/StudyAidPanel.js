@@ -7,6 +7,8 @@ import NapkinVisual from './NapkinVisual';
 import SegmentedControl from './SegmentedControl';
 import DictationLine from './DictationLine';
 import useDictation from '../lib/useDictation';
+import CrisisReply from './CrisisReply';
+import { crisisReply } from '../lib/tutorCrisis.mjs';
 
 const ATTEMPT_MAX = 2000; // what the answer box holds, typed or spoken
 
@@ -90,6 +92,7 @@ function CheckedAttempt({ guideId, number, mode, task, placeholder, allowSpeech 
       timeoutMs: 30000,
     });
     setBusy(false);
+    if (crisisReply(data)) { setResult({ support: crisisReply(data) }); return; }
     setResult(data?.verdict ? data : { error: apiErrorMessage(data?.detail, 'Cordia could not check this right now.') });
   }
 
@@ -108,6 +111,7 @@ function CheckedAttempt({ guideId, number, mode, task, placeholder, allowSpeech 
         )}
       </div>
       {result?.error && <p className="study-aid-error" role="alert">{result.error}</p>}
+      {result?.support && <CrisisReply text={result.support} />}
       {result?.verdict && (
         <p className={`study-aid-feedback ${result.verdict}`} role="status">
           <strong>{result.verdict === 'got_it' ? 'Got it. ' : result.verdict === 'partly' ? 'Almost. ' : 'Not yet. '}</strong>

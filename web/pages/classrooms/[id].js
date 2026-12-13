@@ -21,6 +21,7 @@ import {
 } from '../../lib/classrooms';
 import { dueCards, learnIdeas } from '../../lib/studyQueue';
 import SegmentedControl from '../../components/SegmentedControl';
+import { toasts } from '../../lib/toasts';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -57,7 +58,8 @@ export default function ClassroomPage() {
   const tabs = TABS.filter(item => !item.staffOfInstructorClass || (room && room.kind === 'instructor_class' && room.can?.manage));
   const [inviting, setInviting] = useState(false);
   const [reporting, setReporting] = useState(''); // '' | 'sheet' | 'feedback' (before the server's update)
-  const [toast, setToast] = useState('');
+  // Messages go through the app's one toast host (lib/toasts.js); this page draws none of its own.
+  const setToast = text => toasts.say(text, { ms: 3200 });
   const gate = useLoadGate(Boolean(room) || missing);
 
   async function load() {
@@ -66,11 +68,6 @@ export default function ClassroomPage() {
     else setMissing(true);
   }
   useEffect(() => { if (ready && id) load(); }, [ready, id]);
-  useEffect(() => {
-    if (!toast) return undefined;
-    const timer = setTimeout(() => setToast(''), 3200);
-    return () => clearTimeout(timer);
-  }, [toast]);
 
   function onTabKey(event) {
     const index = tabs.findIndex(item => item.key === tab);
@@ -146,7 +143,6 @@ export default function ClassroomPage() {
         {inviting && <InviteDialog classroom={room} onClose={() => setInviting(false)} />}
         {reporting === 'sheet' && <ReportSheet targetType="classroom" targetId={room.id} name={room.name} onClose={() => setReporting('')} onUnavailable={() => setReporting('feedback')} />}
         {reporting === 'feedback' && <FeedbackModal initialCategory="other" initialMessage={`Report classroom ${room.name}: `} onClose={() => setReporting('')} />}
-        {toast && <div className="c-toast" role="status"><span>{toast}</span></div>}
       </div>
       <style jsx>{`
         .cr { display: grid; gap: 12px; }

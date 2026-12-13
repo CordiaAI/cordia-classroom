@@ -88,11 +88,12 @@ export function sidebarCurrent(pathname, query = {}, { classIds = [], liveChatId
   return '';
 }
 
-// A chat's title, the way the server names a saved chat: the first thing the student asked.
-export function chatTitle(messages) {
-  const first = (messages || []).find(message => message?.role === 'user' && message.text);
-  const title = String(first?.text || '').split(/\s+/).filter(Boolean).join(' ');
-  return title.length > 80 ? title.slice(0, 77) + '…' : title || 'Tutor chat';
+// What a chat is called before the server has named it (V8d). The server writes the title: the model's, else a
+// cleaned-up version of the first message (backend services/chat_title_fallback.py). The web does no cleaning of its own and
+// never shows the raw text, so until the list answers with the server's title this is a plain placeholder.
+export const NEW_CHAT_TITLE = 'New chat';
+export function chatTitle() {
+  return NEW_CHAT_TITLE;
 }
 
 // Recent chats, as the saved-chats store gives them (lib/chats.js: newest first, the live

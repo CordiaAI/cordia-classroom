@@ -34,13 +34,17 @@ answers with a 503 body the UI can recognise.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from datetime import datetime, timedelta, timezone
+
+from typing import Optional
 
 from fastapi import HTTPException
 from postgrest.types import CountMethod, ReturnMethod
 
 from database import get_supabase
+from services import chat_titles
 from services import tutor_sessions as sessions
 from services.tutor_sessions import _chat_title, _run_is_stale
 
@@ -238,12 +242,136 @@ def _is_live(row: dict, session) -> bool:
 
 def _title(row: dict, messages, live: bool) -> str:
     """The student's title, else a saved title, else the first message."""
-    if row.get("title") and (row.get("renamed") or not live):
-        return row["title"]
+    stored = row.get("title")
+    # The live chat's title is its first message until the model names it (services/chat_titles.py): a stored
+    # title that is not the first message's text is that name (or the student's, which `renamed` marks).
+    # V8d: a provisional title (the first message as an old row stored it, or empty) is shown as the server's cleaned-up
+    # fallback (_chat_title), on the live chat and on a saved one whose messages are at hand.
+    if stored and (row.get("renamed") or not chat_titles.is_provisional(stored, messages)):
+        return stored
     return _chat_title(messages or [])
 
 
-def _summary(row: dict, session=None) -> dict:
+def _retry_live(user_id: str, row, session) -> None:
+    """A list read of the live chat: the one retry for a chat whose title attempt failed. Any other read starts no
+    model call (the title is started by reply_saved, right after a reply is stored)."""
+    if row and session and _is_live(row, session):
+        chat_titles.retry_failed(user_id, row, session.get("messages") or [], busy=_busy(session))
+
+
+def reply_saved(user_id: str, session: dict) -> None:
+    """Called by tutor_sessions.complete_tutor_turn right after it stored a reply (session: the updated row). Starts the
+    chat's title in a background thread when this reply is its first with a subject; returns at once, never raises, so a
+    turn is never delayed or failed by it. The web app's live chat only. A conversation with no pointer yet (a new
+    student's first chat, or one whose chat was deleted) gets its row found or made inside the background job, then starts."""
+    try:
+        chat_id = (session or {}).get("live_chat_id")
+        if chat_id:
+            chat_titles.start(user_id, chat_id, lambda: _row(user_id, chat_id), list(session.get("messages") or []))
+        elif session and session.get("messages"):
+            chat_titles._spawn(lambda: _name_homeless(user_id, session))
+    except Exception:
+        logger.info("Saved chats: chat title not started", exc_info=True)
+
+
+def _name_homeless(user_id: str, session: dict) -> None:
+    """The background job for a reply saved on a conversation with no live chat row: the same path a list read uses
+    (_live_row) finds or makes the row, then the title starts as for any chat. Never raises."""
+    try:
+        row, fresh = _live_row(user_id, _session(user_id) or session)
+        if row and fresh:
+            chat_id = row["id"]
+            chat_titles.start(user_id, chat_id, lambda: _row(user_id, chat_id), list(fresh.get("messages") or []))
+    except Exception:
+        logger.info("Saved chats: chat title not started", exc_info=True)
+
+
+def _who(user_id: str) -> str:
+    """A student as a log line may name them: a short hash, never the id."""
+    return hashlib.sha256(str(user_id).encode()).hexdigest()[:10]
+
+
+def owns_class(user_id: str, class_id, db=None) -> bool:
+    """Is this class (a folder) the student's own? The one check every read by class goes through (the Tutor's class
+    context, the picker's scope on reopen). A class is a per-student folder (a shared class joins a student through a
+    membership that makes their own folder), so another student's class id never passes."""
+    if not class_id:
+        return False
+    try:
+        return bool((db or _db()).table("folders").select("id").eq("id", class_id).eq("user_id", user_id).limit(1).execute().data)
+    except Exception:
+        logger.warning("Saved chats: could not check a class", exc_info=True)
+        return False  # when it cannot be checked, it is not used
+
+
+def log_foreign_scope(user_id: str, chat_id) -> None:
+    """One line when a scope that is not the student's was ignored (All classes was used): who (hashed) and which chat; no content."""
+    logger.info("Saved chats: a scope that is not the student's was ignored, All classes used (user %s, chat %s)",
+                _who(user_id), chat_id or "none")
+
+
+def _own_scope(user_id: str, row: dict) -> dict:
+    """The scope a chat reopens on, only if it is the student's: a guide and a class that are theirs. A row can name
+    someone else's class or guide (a direct write, an old bug); then the chat opens on All classes and says so in the log."""
+    scope = _scope(row)
+    try:
+        mine = (
+            (not scope["guide_id"] or bool(_db().table("study_guides").select("id").eq("id", scope["guide_id"])
+                                           .eq("user_id", user_id).limit(1).execute().data))
+            and (not scope["class_id"] or owns_class(user_id, scope["class_id"]))
+        )
+    except Exception:
+        logger.warning("Saved chats: could not check a chat's scope", exc_info=True)
+        mine = False
+    if mine:
+        return scope
+    log_foreign_scope(user_id, row.get("id"))
+    return {"guide_id": None, "class_id": None}
+
+
+def remember_scope(user_id: str, turn: dict, guide_id, class_id) -> None:
+    """S1: the scope the student asked this message with (the composer's picker: a guide, a class or neither) is kept on
+    the live chat's row, so reopening the chat starts the picker where the student left it. FILING IS NOT SCOPE: this
+    never writes class_id (the class the chat is filed in: set when the chat is made, from its first message, or by
+    Move to class). The scope is the row's guide_id, and, once migration 20261202120000_tutor_chat_scope.sql has run,
+    scope_class_id and scope_set (the row says it was chosen, so "All classes" is told from "never chosen"). Before it,
+    only the guide is kept, and a chat that was never scoped reopens on its guide, else the class it is filed in.
+    Never raises and never touches the row's messages, title, class or updated_at, so a turn is never delayed or failed
+    by it and no compare-and-set that reads updated_at changes (_save, _discard)."""
+    chat_id = (turn or {}).get("live_chat_id")
+    if not chat_id:
+        return
+    try:
+        guide_id = guide_id or None
+        if guide_id:  # a guide that is not the student's is never kept
+            mine = _db().table("study_guides").select("id").eq("id", guide_id).eq("user_id", user_id).limit(1).execute().data
+            if not mine:
+                return
+            class_id = None  # a guide goes alone: it is the scope, whatever class it sits in
+        if class_id and not owns_class(user_id, class_id):
+            class_id = None
+        try:
+            (_chats().update({"guide_id": guide_id, "scope_class_id": class_id, "scope_set": True})
+             .eq("id", chat_id).eq("user_id", user_id).is_("deleted_at", "null").execute())
+        except Exception as error:
+            if not is_missing_schema(error):
+                raise
+            _chats().update({"guide_id": guide_id}).eq("id", chat_id).eq("user_id", user_id).execute()
+    except Exception:
+        logger.info("Saved chats: the chat's scope was not kept", exc_info=True)
+
+
+def _scope(row: dict) -> dict:
+    """The scope a chat reopens on: {"guide_id", "class_id"}, both empty = All classes. A guide wins over a class (the
+    picker shows one). A chat whose scope was chosen (scope_set) says it itself; one that never was (or the database has
+    no scope columns yet) starts on its guide, else the class it is filed in. Filing (class_id) is never changed by this."""
+    guide = row.get("guide_id") or None
+    if row.get("scope_set"):
+        return {"guide_id": guide, "class_id": None if guide else row.get("scope_class_id") or None}
+    return {"guide_id": guide, "class_id": None if guide else row.get("class_id") or None}
+
+
+def _summary(row: dict, session=None, scope_for: Optional[str] = None) -> dict:
     """A chat as the list and the chat page show it. The live chat's messages and last activity are the Tutor session's."""
     live = _is_live(row, session)
     messages = session.get("messages") if live and session else row.get("messages")
@@ -255,6 +383,10 @@ def _summary(row: dict, session=None) -> dict:
         "live": live,
         "created_at": row.get("created_at"),
         "updated_at": (session.get("updated_at") if live and session else None) or row.get("updated_at"),
+        # The scope a chat reopens on comes only with a chat that is opened (its row is read whole), for that student
+        # (scope_for) and only if it is theirs. A list row does not select the scope columns, so it carries none rather
+        # than one guessed from the filing.
+        **({"scope": _own_scope(scope_for, row)} if scope_for else {}),
     }
 
 
@@ -317,10 +449,15 @@ def list_chats(user_id: str, limit: int = DEFAULT_LIMIT, class_id=None) -> dict:
     chats = [_summary(row) for row in rows]
     if live and session and (session.get("messages") or []):
         chats.append(_summary(live, session))
+        _retry_live(user_id, live, session)
     if class_id:
         chats = [chat for chat in chats if chat["class_id"] == class_id]
     chats.sort(key=lambda chat: _when(chat["updated_at"]), reverse=True)
-    return {"chats": chats[:limit], "editable": editable}
+    # naming: a title is being written for the live chat; the web asks again in a moment (lib/chatStore.mjs).
+    answer = {"chats": chats[:limit], "editable": editable}
+    if live and chat_titles.pending(live.get("id")):
+        answer["naming"] = True  # only while it is true: the answer is otherwise exactly what it was
+    return answer
 
 
 def _legacy_resolve(user_id: str, chat_id: str):
@@ -364,7 +501,7 @@ def get_chat(user_id: str, chat_id: str) -> dict:
     row, session, editable = _resolve(user_id, chat_id)
     if row is None:
         raise _gone()
-    chat = _summary(row, session)
+    chat = _summary(row, session, scope_for=user_id)
     if chat["live"] and session:
         chat.update({"messages": session.get("messages") or [], "session_id": session["id"],
                      "conversation_version": session.get("conversation_version") or 0})
@@ -398,7 +535,7 @@ def edit_chat(user_id: str, chat_id: str, changes: dict) -> dict:
         raise
     if not done:
         raise _gone()
-    return {"chat": _summary(done[0], session), "editable": True}
+    return {"chat": _summary(done[0], session, scope_for=user_id), "editable": True}
 
 
 def _busy(session: dict) -> bool:
@@ -487,10 +624,11 @@ def _full_session(user_id: str, session_id: str):
     return sessions._owned_session(user_id, session_id)
 
 
-def _start_new(user_id: str, session_id: str, guide_id, class_id):
+def _start_new(user_id: str, session_id: str, guide_id, class_id, unfiled: bool = False):
     """New chat: an empty row of its own first, then save the current conversation, then point the session
-    at the new row with an empty conversation."""
-    fields = {"guide_id": guide_id, "class_id": class_id or _guide_class(user_id, guide_id)}
+    at the new row with an empty conversation. Its class: the one picked, else (a chat started about a guide,
+    nothing chosen) the guide's; unfiled (the composer said "All classes") is no class, whatever guide it holds."""
+    fields = {"guide_id": guide_id, "class_id": None if unfiled else class_id or _guide_class(user_id, guide_id)}
     made = None  # the empty row this request created and that no session points at (yet)
     try:
         for _ in range(ATTEMPTS):
@@ -579,7 +717,7 @@ def _start_open(user_id: str, session_id: str, chat_id: str):
     return after, done[0]
 
 
-def start_chat(user_id: str, session_id=None, guide_id=None, class_id=None, resume_id=None):
+def start_chat(user_id: str, session_id=None, guide_id=None, class_id=None, resume_id=None, unfiled: bool = False):
     """Start a new chat (about a guide, in a class, or general), or open a saved one, as the Tutor's
     current conversation. The conversation it replaces is saved as a chat first. Returns
     (chat summary, the Tutor session row); the chat's id is the one for the URL, so navigate to it."""
@@ -596,7 +734,7 @@ def start_chat(user_id: str, session_id=None, guide_id=None, class_id=None, resu
         if resume_id:
             chat, current = _start_open(user_id, session["id"], resume_id)
         else:
-            chat, current = _start_new(user_id, session["id"], guide_id, class_id)
+            chat, current = _start_new(user_id, session["id"], guide_id, class_id, unfiled)
     except Exception as error:
         if not is_missing_schema(error):
             raise
@@ -604,10 +742,10 @@ def start_chat(user_id: str, session_id=None, guide_id=None, class_id=None, resu
         # refuses to write the new columns): the old save and resume. Every new-column write comes before
         # any other write in the code above, so nothing of the new path has been written at this point.
         if resume_id and resume_id == session["id"]:
-            return _summary(_virtual(user_id, session), session), session  # the live conversation: already open
+            return _summary(_virtual(user_id, session), session, scope_for=user_id), session  # the live conversation: already open
         row = sessions.start_tutor_chat(user_id, session["id"], guide_id, resume_id)
-        return _summary(_virtual(user_id, row), row), row
-    return _summary(chat, current), current
+        return _summary(_virtual(user_id, row), row, scope_for=user_id), row
+    return _summary(chat, current, scope_for=user_id), current
 
 
 def _mark_deleted(user_id: str, chat_id: str) -> dict:

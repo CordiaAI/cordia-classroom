@@ -1,5 +1,6 @@
 """Practice sets: ten verified problems from a guide or uploaded text, saved per guide."""
 import json
+import hashlib
 import logging
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -10,8 +11,10 @@ from database import get_supabase
 from rate_limit import ai_rate_limit, limiter
 from schemas import PracticeGradeRequest, PracticeProgressRequest, PracticeRecognizeRequest, PracticeRequest
 from services.entitlements import record, require
+from services import tutor_deadline
 from services.guidance import learning_guidance
 from services.llm import generate_verified_practice_set, grade_practice_answer, recognize_handwriting
+from services import tutor_crisis
 from services.text_processing import html_to_text, without_import_lines
 from services.tutor_sessions import append_tutor_message
 
@@ -46,15 +49,23 @@ def create_practice_set(body: PracticeRequest, request: Request, authorization: 
     """Generate ten practice problems from a guide or uploaded text."""
     user_id = get_user_id(authorization)
     if body.guide_id:
-        guide = _owned_guide(body.guide_id, user_id, "id,title,study_guide,notes,external_source_id,created_at")
-        notes = html_to_text(without_import_lines(guide.get("notes") or "", guide))
-        content = "\n\n".join(filter(None, [notes, guide.get("study_guide") or ""]))
-        title = guide.get("title") or "Study Guide"
-        source = {"type": "study_guide", "id": guide["id"], "title": title}
-    else:
-        content = body.content or ""
-        title = (body.title or "").strip() or "Uploaded study material"
-        source = {"type": "upload", "title": title}
+        return practice_set_for_guide(user_id, body.guide_id)
+    return _practice_set(user_id, body.content or "", (body.title or "").strip() or "Uploaded study material", None)
+
+
+def practice_set_for_guide(user_id: str, guide_id: str) -> dict:
+    """The board's set for one of the caller's own guides, built, verified and saved as its practice_state (replacing
+    any earlier set). Also the Tutor's Practice button (routers/chat._run_tool), so the board opens ready."""
+    guide = _owned_guide(guide_id, user_id, "id,title,study_guide,notes,external_source_id,created_at")
+    notes = html_to_text(without_import_lines(guide.get("notes") or "", guide))
+    content = "\n\n".join(filter(None, [notes, guide.get("study_guide") or ""]))
+    title = guide.get("title") or "Study Guide"
+    return _practice_set(user_id, content, title, {"type": "study_guide", "id": guide["id"], "title": title})
+
+
+def _practice_set(user_id: str, content: str, title: str, source) -> dict:
+    guide_id = (source or {}).get("id")
+    source = source or {"type": "upload", "title": title}
     content = content[:MAX_CONTENT_LENGTH]
     if not content.strip():
         raise HTTPException(status_code=400, detail="Add a study guide or upload readable study material first.")
@@ -67,6 +78,7 @@ def create_practice_set(body: PracticeRequest, request: Request, authorization: 
             status_code=502,
             detail="Cordia could not verify a complete 10-problem set from this material. Please try another source or add more detail.",
         )
+    tutor_deadline.raise_if_expired()  # a Tutor press that passed its cap is neither charged nor saved
     record(user_id, "practice")
 
     practice_set = {
@@ -77,9 +89,9 @@ def create_practice_set(body: PracticeRequest, request: Request, authorization: 
         "truth_note": practice.get("truth_note"),
         "problems": problems,
     }
-    if body.guide_id:
+    if guide_id:
         # A new set replaces the guide's saved set and clears its progress.
-        _save_practice_state(source["id"], user_id, {**practice_set, "progress": {}})
+        _save_practice_state(guide_id, user_id, {**practice_set, "progress": {}})
     return practice_set
 
 
@@ -109,6 +121,17 @@ def save_practice_progress(guide_id: str, body: PracticeProgressRequest, request
 def grade_practice(body: PracticeGradeRequest, request: Request, authorization: str = Header(default="")):
     """Mark one answer right or wrong; a wrong answer's explanation goes to the Tutor."""
     user_id = get_user_id(authorization)
+    # Hotfix C2: the student's typed answer and work get the same crisis screen as POST /chat, before the allowance
+    # check and any model call. A crisis is answered with the supportive reply, not a grade; the Tutor conversation
+    # gets that reply and nothing else.
+    if tutor_crisis.screens_typed(body.student_answer, body.work):
+        try:
+            # Flagged crisis (no scope label) and posted at most once per answer, however often it is sent again.
+            once = "crisis:" + hashlib.sha256(f"{body.student_answer}\n{body.work}".encode("utf-8")).hexdigest()[:16]
+            append_tutor_message(user_id, tutor_crisis.CRISIS_TEXT, {"crisis": True}, once=once)
+        except Exception:
+            logger.warning("Could not post the supportive reply to the Tutor", exc_info=True)
+        return tutor_crisis.crisis_response(user_id)
     require(user_id, "light")
     result = grade_practice_answer(body.prompt, body.reference, body.worked_solution, body.student_answer, body.work)
     if not result:

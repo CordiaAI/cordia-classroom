@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react';
 import { apiFetch } from './api';
+import { onStudentReset } from './browserStore.mjs';
+import { clearApiCache } from './apiCache.mjs';
 
 // Study guides being built in the background. The store lives outside any page,
 // so generation keeps going while the student moves around the app.
 let jobs = [];
 const listeners = new Set();
 let nextId = 1;
+// Sign-out or another account: the guides being built belong to the old one (lib/browserStore.mjs).
+onStudentReset(() => { shownServerJobs?.clear?.(); publish([]); });
 
 function publish(next) {
   jobs = next;
@@ -13,6 +17,8 @@ function publish(next) {
 }
 
 function update(id, changes) {
+  // A finished guide appears in lists the cache may be holding.
+  if (changes.status === 'done') clearApiCache();
   publish(jobs.map(job => (job.id === id ? { ...job, ...changes } : job)));
 }
 
@@ -76,6 +82,7 @@ export async function showConnectedAppSets() {
     shownServerJobs.add(job.id);
     const id = `app-${job.id}`;
     const entry = { id, serverId: job.id, title: job.title || 'Study set', from: job.client_name || 'a connected app' };
+    if (job.status === 'done') clearApiCache();
     if (job.status === 'done') publish([...jobs, { ...entry, status: 'done', guideId: job.study_set_id }]);
     else if (job.status === 'failed') publish([...jobs, { ...entry, status: 'error', error: job.error || 'The study set could not be made.' }]);
     else {

@@ -41,11 +41,12 @@ export default function VisibilityChip({ guide, course, copy = false, onChange, 
   const label = chipLabel(visibility, course);
   const pick = (value, text) => () => apply({ visibility: value }, () => text);
   const items = [
-    { key: 'public', label: 'Public', meta: 'Anyone can find it', icon: Globe, current: visibility === 'public', onSelect: pick('public', 'Public') },
-    { key: 'link', label: 'Link', meta: 'Only people with the link', icon: Link2, current: visibility === 'link', onSelect: pick('link', 'Anyone with the link can see it') },
+    { key: 'public', label: 'Public', meta: 'Anyone can find it', icon: Globe, current: visibility === 'public', wait: 'wait.share.confirm:public', onSelect: pick('public', 'Public') },
+    { key: 'link', label: 'Link', meta: 'Only people with the link', icon: Link2, current: visibility === 'link', wait: 'wait.share.confirm:link', onSelect: pick('link', 'Anyone with the link can see it') },
     {
       key: 'classroom', label: 'Classroom', icon: Users, current: visibility === 'classroom', disabled: !course || course.sharing_blocked,
       meta: !course ? 'Add it to a class first' : course.sharing_blocked ? `Sharing is off for ${course.code}` : `Classmates in ${course.code}`,
+      wait: 'wait.share.confirm:classroom',
       onSelect: pick('classroom', `Shared with ${course?.code || 'your class'}`),
     },
     { key: 'private', label: 'Private', meta: 'Only you', icon: Lock, current: visibility === 'private', onSelect: pick('private', 'Private') },
@@ -62,6 +63,7 @@ export default function VisibilityChip({ guide, course, copy = false, onChange, 
       ) : (
         <Menu
           label={`Who can see this: ${label}`}
+          target="guide.visibility"
           align="left"
           trigger={<span className="vis-label"><Icon size={16} strokeWidth={1.75} aria-hidden="true" />{label}</span>}
           items={items}

@@ -1,5 +1,6 @@
 """Shared Cordia Tutor session state for the web app and browser side panel."""
 
+import json
 import re
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -8,6 +9,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 
 from database import get_supabase
+from services.tutor_crisis import CRISIS_TEXT
 
 
 TUTOR_SKILLS = {
@@ -140,12 +142,11 @@ def _history_entry(result: dict) -> dict:
 
 
 def infer_tutor_skill(message: str) -> str:
+    """The skill a message runs when the student picked none. Never build_guide or practice: whether a message asks
+    for a set to study with is the Tutor model's call (its tools, routers/chat.py), not a word match. Those skills
+    run only when picked (Settings › Tutor's Practice mode, or a client that sends the skill)."""
     text = (message or "").lower()
-    if any(term in text for term in ("practice problem", "practice question", "practice guide")):
-        return "practice"
-    if "guide" in text and any(term in text for term in ("create", "make", "build", "generate", "turn this into")):
-        return "build_guide"
-    if any(term in text for term in ("flashcard", "retain", "remember this")):
+    if any(term in text for term in ("retain", "remember this")):
         return "retain"
     if any(term in text for term in ("schedule", "study plan", "calendar", "deadline")):
         return "plan"
@@ -220,7 +221,20 @@ def _run_is_stale(row: dict) -> bool:
         return False
 
 
+def session_poll_version(public: dict) -> str:
+    """A short fingerprint of everything the student's screens read from the session (the public copy, so time-derived
+    parts like a stale run going idle or the browser going away count too). The open chat polls GET /tutor/session
+    with the one it last got (since_version) and is sent the full session only when this has moved."""
+    body = json.dumps(public, sort_keys=True, default=str, separators=(",", ":"))
+    return sha256(body.encode()).hexdigest()[:16]
+
+
 def public_tutor_session(row: dict) -> dict:
+    public = _public_session_fields(row)
+    return {**public, "poll_version": session_poll_version(public)}
+
+
+def _public_session_fields(row: dict) -> dict:
     browser_content = row.get("browser_content") or ""
     return {
         "id": row["id"],
@@ -373,6 +387,46 @@ def append_tutor_message(user_id: str, text: str, extra: dict | None = None, onc
     return None
 
 
+def general_answer_to_check(user_id: str, session_id: str, version: int | None) -> dict | None:
+    """The session's latest reply, when it is a general answer (no material selected; routers/chat.GENERAL_SOURCE),
+    with the question it answers: {"row", "question", "answer", "checked"}. "checked" holds the claims already found
+    for it (or None). None when the latest reply is anything else, or the conversation moved on (another version, a
+    turn running), so a check never lands on the wrong reply."""
+    row = _owned_session(user_id, session_id)
+    if version is not None and (row.get("conversation_version") or 0) != version:
+        return None
+    if row.get("status") not in (None, "idle"):
+        return None
+    messages = list(row.get("messages") or [])
+    last = messages[-1] if messages else {}
+    if last.get("role") not in {"ai", "assistant"} or (last.get("source") or {}).get("type") != "general":
+        return None
+    question = next((str(message.get("text") or "") for message in reversed(messages[:-1]) if message.get("role") == "user"), "")
+    checked = last.get("unchecked")
+    return {"row": row, "question": question, "answer": str(last.get("text") or ""),
+            "checked": list(checked) if isinstance(checked, list) else None}
+
+
+def save_unchecked(user_id: str, row: dict, claims: list) -> bool:
+    """Keep the claims check's result on the reply it checked (the latest message), so the line is there when the chat
+    is reopened. Written only to the conversation that was read (same version, idle, same updated_at); False when it
+    moved on, and the line then shows only until the page reloads."""
+    messages = list(row.get("messages") or [])
+    if not messages:
+        return False
+    messages[-1] = {**messages[-1], "unchecked": list(claims)}
+    query = (
+        get_supabase().table("tutor_sessions")
+        .update({"messages": messages, "updated_at": datetime.now(timezone.utc).isoformat()})
+        .eq("id", row["id"])
+        .eq("user_id", user_id)
+        .eq("conversation_version", row.get("conversation_version") or 0)
+        .eq("status", "idle")
+    )
+    query = query.eq("updated_at", row["updated_at"]) if row.get("updated_at") else query.is_("updated_at", "null")
+    return bool(query.execute().data)
+
+
 def wait_for_browser_result(user_id: str, turn: dict, answer: str):
     messages = list(turn.get("messages") or [])
     messages.append({"role": "ai", "text": answer})
@@ -469,11 +523,17 @@ def _posted_during(claimed: list, current: list) -> list:
 def complete_tutor_turn(user_id: str, turn: dict, response: dict):
     claimed = list(turn.get("messages") or [])
     assistant_message = {"role": "ai", "text": response.get("answer") or ""}
-    if response.get("source"):
-        assistant_message["source"] = response["source"]
-    for key in ("guide", "link", "pane", "confirm", "visual", "study_plan"):
-        if response.get(key):
-            assistant_message[key] = response[key]
+    if response.get("answer") == CRISIS_TEXT:
+        # The supportive reply to a crisis message (routers/chat._crisis_turn): marked `crisis`, and saved with no source
+        # ("Based on ..."), guide, link, pane, confirm, visual or study plan, whatever the response carried (hotfix C1b).
+        # The web shows a marked message as its words only, when the chat is reopened as well.
+        assistant_message["crisis"] = True
+    else:
+        if response.get("source"):
+            assistant_message["source"] = response["source"]
+        for key in ("guide", "link", "pane", "confirm", "visual", "study_plan"):
+            if response.get(key):
+                assistant_message[key] = response[key]
     next_version = (turn.get("conversation_version") or 0) + 1
     action_result = {
         "status": "completed",
@@ -509,6 +569,11 @@ def complete_tutor_turn(user_id: str, turn: dict, response: dict):
         query = query.eq("updated_at", current[0]["updated_at"]) if current[0].get("updated_at") else query.is_("updated_at", "null")
         result = query.execute()
         if result.data:
+            try:  # V8: name the chat now that its reply is stored (a background thread; never raises, never waits)
+                from services import saved_chats
+                saved_chats.reply_saved(user_id, result.data[0])
+            except Exception:
+                pass
             return result.data[0]
     raise HTTPException(status_code=409, detail="Tutor response could not be synchronized")
 
@@ -538,9 +603,10 @@ MAX_SAVED_CHATS = 30
 
 
 def _chat_title(messages: list) -> str:
-    first = next((m.get("text") for m in messages if m.get("role") == "user" and m.get("text")), "")
-    title = " ".join(str(first).split())
-    return title[:77] + "…" if len(title) > 80 else title or "Tutor chat"
+    """The title a chat shows until the model names it: the server's cleaned-up first message (V8d), never the raw text.
+    The web app and the extension both read this one value."""
+    from services.chat_title_fallback import fallback_title
+    return fallback_title(messages or [])
 
 
 def _chats_table():

@@ -97,7 +97,7 @@ export default function FeatureOnboarding() {
         .fo :global(.fo-body) { margin: 0; color: var(--muted); font: 500 var(--fs-15)/1.45 var(--font-sans); }
         .fo :global(.fo-choices) { display: flex; flex-wrap: wrap; gap: var(--space-2); }
         /* Chosen chips take a soft olive tint (glass.css paints every chip with !important). */
-        .fo :global(.fo-choices .c-chip:is([aria-pressed='true'], [aria-checked='true'])) { background: var(--olive-tint) !important; border-color: var(--olive) !important; color: var(--olive-ink) !important; font-weight: 600; box-shadow: none !important; }
+        .fo :global(.fo-choices .c-chip:is([aria-pressed='true'], [aria-checked='true'])) { background: var(--olive-tint) !important; color: var(--olive-ink) !important; font-weight: 700; }
         .fo :global(.fo-actions) { display: flex; justify-content: flex-end; }
         @media (max-width: 767px) { .fo { bottom: calc(var(--tabbar-h, 64px) + 12px + 48px + var(--space-3) + env(safe-area-inset-bottom, 0px)); max-height: calc(100dvh - var(--tabbar-h, 64px) - 60px - 2 * var(--space-3)); } }
       `}</style>

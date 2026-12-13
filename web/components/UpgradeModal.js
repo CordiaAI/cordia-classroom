@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
 import { apiErrorMessage, apiFetch, getToken, LIMIT_EVENT, UPGRADE_EVENT } from '../lib/api';
+import useDialogFocus from '../lib/useDialogFocus';
 import { FEATURE_COPY, FREE_SUMMARY, TIERS, isPaid, resetLabel, tierName } from '../lib/plans';
+import { toasts } from '../lib/toasts';
 
 // One upgrade window for the whole app. It opens when:
 //   - any API call returns 402 limit_reached (lib/api.js fires LIMIT_EVENT)
@@ -26,7 +28,9 @@ export default function UpgradeModal() {
   const [tier, setTier] = useState('pro');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
-  const [toast, setToast] = useState('');
+  // Plan news goes through the app's one toast host (lib/toasts.js), long enough to read.
+  const setToast = text => toasts.say(text, { ms: 8000 });
+  const dialogRef = useRef(null);
 
   const loadStatus = useCallback(async () => {
     const data = await apiFetch('/billing/status');
@@ -93,6 +97,7 @@ export default function UpgradeModal() {
     if (mode === 'trial_ended') apiFetch('/billing/trial-prompt-seen', { method: 'POST' });
     setOpen(false);
   }
+  useDialogFocus(dialogRef, close, open);
 
   async function checkout() {
     setBusy('checkout');
@@ -173,14 +178,11 @@ export default function UpgradeModal() {
 
   return (
     <>
-      {toast && (
-        <div className="c-toast upgrade-toast" role="status" onClick={() => setToast('')}>{toast}</div>
-      )}
       {open && (
         <div className="upgrade-overlay" onClick={close}>
-          <div className="upgrade-dialog" role="dialog" aria-modal="true" aria-labelledby="upgrade-title" onClick={e => e.stopPropagation()}>
+          <div ref={dialogRef} tabIndex={-1} className="upgrade-dialog" role="dialog" aria-modal="true" aria-labelledby="upgrade-title" onClick={e => e.stopPropagation()}>
             <button className="upgrade-close" aria-label="Close" onClick={close}>×</button>
-            <h3 id="upgrade-title">{title}</h3>
+            <h3 id="upgrade-title" tabIndex={-1} data-dialog-start>{title}</h3>
             <p className="upgrade-body">{body}</p>
             {copy?.pro && !atTop && <p className="upgrade-highlight">{copy.pro}.</p>}
 
@@ -191,7 +193,7 @@ export default function UpgradeModal() {
                 </ul>
                 {error && <div className="upgrade-error">{error}</div>}
                 <div className="upgrade-actions">
-                  <button className="btn-upgrade" onClick={switchTier} disabled={Boolean(busy)}>
+                  <button className="btn-upgrade" data-agent-wait="wait.plan.switch" onClick={switchTier} disabled={Boolean(busy)}>
                     {busy === 'switch' ? 'Switching...' : `Switch to Academic Weapon · ${TIERS.weapon.price}/${TIERS.weapon.per}`}
                   </button>
                   <button className="upgrade-later" onClick={close}>Not now</button>
@@ -209,6 +211,7 @@ export default function UpgradeModal() {
                       role="radio"
                       aria-checked={tier === key}
                       className={tier === key ? 'active' : ''}
+                      data-agent-wait={'wait.upgrade.tier:' + key}
                       onClick={() => setTier(key)}
                     >
                       <strong>{option.name}</strong>
@@ -229,11 +232,11 @@ export default function UpgradeModal() {
                 )}
                 <div className="upgrade-actions">
                   {canTrial && (
-                    <button className="btn-upgrade" onClick={startTrial} disabled={Boolean(busy)}>
+                    <button className="btn-upgrade" data-agent-wait="wait.trial" onClick={startTrial} disabled={Boolean(busy)}>
                       {busy === 'trial' ? 'Starting...' : 'Start my free 7-day trial'}
                     </button>
                   )}
-                  <button className={canTrial ? 'btn-outline' : 'btn-upgrade'} onClick={checkout} disabled={Boolean(busy)}>
+                  <button className={canTrial ? 'btn-outline' : 'btn-upgrade'} data-agent-wait="wait.upgrade" onClick={checkout} disabled={Boolean(busy)}>
                     {busy === 'checkout' ? 'Opening secure checkout...' : `${canTrial ? 'Or subscribe now' : `Get ${chosen.name}`} · ${chosen.price}/${chosen.per}`}
                   </button>
                   <button className="upgrade-later" onClick={close}>Not now</button>
@@ -262,7 +265,6 @@ export default function UpgradeModal() {
         .upgrade-benefits li { margin: 4px 0; }
         .upgrade-tiers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
         .upgrade-tiers button { border: 1.5px solid var(--line); background: transparent; border-radius:12px; padding: 10px; cursor: pointer; color: inherit; text-align: left; }
-        .upgrade-tiers button.active { border-color: var(--olive-ink); box-shadow: 0 0 0 2px color-mix(in srgb, var(--olive-ink) 25%, transparent); }
         .upgrade-tiers span { display: block; font-size: 0.8125rem; color: var(--olive-ink); margin-top: 2px; }
         .upgrade-pitch { margin: 0 0 8px; color: var(--muted); }
         .upgrade-actions { display: flex; flex-direction: column; gap: 8px; }
@@ -272,7 +274,6 @@ export default function UpgradeModal() {
         .upgrade-error { color: var(--error); margin-bottom: 10px; }
         .upgrade-fineprint { margin: 10px 0 0; font-size: 0.8125rem; color: var(--muted); text-align: center; }
         .upgrade-free { margin-top: 12px; font-size:0.9375rem; }
-        .upgrade-toast { z-index: 2100; cursor: pointer; }
       `}</style>
     </>
   );

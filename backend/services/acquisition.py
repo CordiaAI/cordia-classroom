@@ -1,7 +1,7 @@
 """First-touch attribution saved with sign-up (web/lib/attribution.mjs sends it with POST /auth/age).
 
 Where a new student first came from: the public page they landed on, the referring host, campaign
-tags, Cordia's own ?from= value and the AI assistant that sent them, if any. No personal data.
+tags, a ?ref= code, Cordia's own ?from= value and the AI assistant that sent them, if any. No personal data.
 
 Only the keys below are kept (anything else is dropped), each with a type and a length cap, and the
 whole object is capped again in the database. The write needs user_profiles.acquisition
@@ -15,7 +15,7 @@ import os
 from datetime import date
 from typing import Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 logger = logging.getLogger(__name__)
 
@@ -37,10 +37,17 @@ class Acquisition(BaseModel):
     utm_source: Optional[str] = Field(default=None, max_length=100)
     utm_medium: Optional[str] = Field(default=None, max_length=100)
     utm_campaign: Optional[str] = Field(default=None, max_length=100)
+    # A ?ref= code: a short slug (lowercased), never free text such as an email.
+    ref: Optional[str] = Field(default=None, max_length=64, pattern=r"^[a-z0-9_-]{1,64}$")
     # Cordia's own ?from= value (use-case pages link to /signup?from=<slug>).
     from_: Optional[str] = Field(default=None, alias="from", max_length=64, pattern=r"^[a-z0-9-]+$")
     ai_engine: Optional[Literal[AI_ENGINES]] = None
     first_seen: Optional[date] = None
+
+    @field_validator("ref", mode="before")
+    @classmethod
+    def _lowercase_ref(cls, value):
+        return value.lower() if isinstance(value, str) else value
 
     def stored(self) -> Optional[dict]:
         """The JSON to keep: set fields only, campaign tags without control characters; None if empty."""
@@ -52,7 +59,7 @@ class Acquisition(BaseModel):
         return data or None
 
 
-FIELDS = ("landing_path", "referrer_host", "utm_source", "utm_medium", "utm_campaign", "from", "ai_engine", "first_seen")
+FIELDS = ("landing_path", "referrer_host", "utm_source", "utm_medium", "utm_campaign", "ref", "from", "ai_engine", "first_seen")
 
 
 def parse(raw) -> Optional[Acquisition]:

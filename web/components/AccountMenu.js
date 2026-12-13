@@ -109,6 +109,7 @@ export default function AccountMenu({ open, onClose, anchorRef, items, placement
             role="menuitem"
             tabIndex={-1}
             className={'acct-bubble' + (item.separated ? ' is-separated' : '')}
+            data-agent-wait={item.wait}
             style={{
               '--from': above ? `${span - offsets[index]}px` : `${-offsets[index]}px`,
               '--open-delay': `${(above ? count - 1 - index : index) * 40}ms`,

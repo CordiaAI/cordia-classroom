@@ -17,13 +17,13 @@ export function useFeedbackChoice(mode) {
   return [value, choose];
 }
 
-export default function FeedbackChoice({ value, onChange, id = 'feedback-choice' }) {
+export default function FeedbackChoice({ value, onChange, id = 'feedback-choice', target = '' }) {
   return (
     <div className="fb-choice">
       <span id={id} className="fb-label">Show if I&rsquo;m right</span>
       <SegmentedControl kind="radio" labelledBy={id} className="fb-seg">
         {Object.entries(FEEDBACK).map(([key, label]) => (
-          <button key={key} type="button" role="radio" aria-checked={value === key} className={value === key ? 'is-active' : ''} onClick={() => onChange(key)}>{label}</button>
+          <button key={key} type="button" role="radio" aria-checked={value === key} className={value === key ? 'is-active' : ''} onClick={() => onChange(key)} data-agent-target={target ? `${target}:${key}` : undefined}>{label}</button>
         ))}
       </SegmentedControl>
       <style jsx>{`

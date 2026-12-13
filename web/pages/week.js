@@ -60,7 +60,7 @@ export default function WeekPage() {
       <div className="c-page week">
         {!pane && (
           <>
-            <Link href="/dashboard" className="c-btn c-btn--quiet c-btn--sm week-back"><ChevronLeft size={18} strokeWidth={1.75} aria-hidden="true" />Dashboard</Link>
+            <Link href="/dashboard" className="c-btn c-btn--quiet c-btn--sm week-back" data-agent-target="week.back"><ChevronLeft size={18} strokeWidth={1.75} aria-hidden="true" />Dashboard</Link>
             <header className="c-page-head">
               <h1 className="c-title">Your week</h1>
             </header>
@@ -74,25 +74,25 @@ export default function WeekPage() {
             <div className="c-card c-list">
               {week.due.map(item => (
                 <div key={item.id} className="c-list-row week-row">
-                  <input type="checkbox" className="week-pick" checked={Boolean(picked[item.id])} aria-label={`Plan ${item.title}`}
+                  <input type="checkbox" className="week-pick" checked={Boolean(picked[item.id])} aria-label={`Plan ${item.title}`} data-agent-target={`week.pick:${item.id}`}
                     onChange={event => setPicked(current => ({ ...current, [item.id]: event.target.checked }))} />
                   <span className="c-grow">
                     <span className="week-title">{deadlineTitle(item)}</span>
                     <span className="c-meta">{[deadlineCourse(item), dueLabel(item.due_at), item.effort_minutes && `about ${minutesLabel(item.effort_minutes)}`,
                       item.scheduled_minutes ? `${minutesLabel(item.scheduled_minutes)} scheduled` : 'no study time yet'].filter(Boolean).join(' · ')}</span>
                   </span>
-                  <button type="button" className="c-icon-btn" aria-label={`Steps for ${item.title}`} onClick={() => setPlanning(item)}><ListChecks size={18} strokeWidth={1.75} aria-hidden="true" /></button>
+                  <button type="button" className="c-icon-btn" aria-label={`Steps for ${item.title}`} onClick={() => setPlanning(item)} data-agent-target={`week.steps:${item.id}`}><ListChecks size={18} strokeWidth={1.75} aria-hidden="true" /></button>
                 </div>
               ))}
             </div>
           ) : <p className="c-meta">Nothing due in the next 7 days.</p>}
           {week?.due?.length > 0 && (
             <div className="week-actions">
-              <button type="button" className="c-btn c-btn--primary" onClick={plan} disabled={busy || !Object.values(picked).some(Boolean)}>{busy ? 'Planning…' : 'Plan my week'}</button>
+              <button type="button" className="c-btn c-btn--primary" onClick={plan} data-agent-target="week.plan" disabled={busy || !Object.values(picked).some(Boolean)}>{busy ? 'Planning…' : 'Plan my week'}</button>
               <span className="c-meta">Breaks each pick into steps and fits study time into your free time.</span>
             </div>
           )}
-          {notice && <p className="cn-notice" role="status">{notice} <Link href="/calendar">Open calendar</Link></p>}
+          {notice && <p className="cn-notice" role="status">{notice} <Link href="/calendar" data-agent-target="week.calendar">Open calendar</Link></p>}
           {error && <p className="cn-error" role="alert">{error}</p>}
         </section>
 

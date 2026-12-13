@@ -6,7 +6,7 @@ import { logAnswer } from '../lib/learningEvents';
 import { Repeat } from 'lucide-react';
 import SessionFinish from './SessionFinish';
 import { PrintQuizButton } from './PrintQuizSheet';
-import { FillCard, MatchingCard, McCard, WrittenCard } from './RetainCards';
+import { AgentTargetPrefix, FillCard, MatchingCard, McCard, WrittenCard } from './RetainCards';
 import { rememberRetainMisses } from '../lib/userStore';
 import { conceptAnswer } from '../lib/retainEngine.mjs';
 import { walkthroughEvent } from '../lib/walkthrough';
@@ -114,10 +114,13 @@ export default function QuizMode({ questions, cards, types, guideId, onRestart, 
       {card.reask && !answered && (
         <div className="quiz-reask"><Repeat size={20} strokeWidth={1.75} aria-hidden="true" />Repeat · {session.concepts[card.concepts[0]].needs} left</div>
       )}
+      {/* Cordia's cursor names the answer controls quiz.choice:<n>, quiz.sure:<level>, quiz.next (web/lib/agentTargets.mjs). */}
+      <AgentTargetPrefix.Provider value="quiz">
       {card.type === 'matching' && <MatchingCard key={card.id} {...props} questions={questions} />}
       {card.type === 'fill' && <FillCard key={card.id} {...props} question={questions[card.concepts[0]]} />}
       {card.type === 'written' && <WrittenCard key={card.id} {...props} question={questions[card.concepts[0]]} onSwitch={switchType} />}
       {card.type === 'mc' && <McCard key={card.id} {...props} question={questions[card.concepts[0]]} />}
+      </AgentTargetPrefix.Provider>
     </div>
   );
 }

@@ -48,7 +48,7 @@ export default function NCLEXPage() {
   const head = (
     <header className="c-page-head">
       <div className="c-row">
-        <button type="button" className="c-icon-btn" onClick={() => router.push('/guide/' + guideId)} aria-label="Back to guide"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>
+        <button type="button" className="c-icon-btn" onClick={() => router.push('/guide/' + guideId)} aria-label="Back to guide" data-agent-target="nclex.back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>
         <h1 className="c-title">NCLEX</h1>
       </div>
     </header>
@@ -61,7 +61,7 @@ export default function NCLEXPage() {
       <div className="c-page">
         {head}
         <p className="retain-action-error" role="alert">{error}</p>
-        <button type="button" className="c-btn c-btn--primary" onClick={loadNCLEX}>Retry</button>
+        <button type="button" className="c-btn c-btn--primary" onClick={loadNCLEX} data-agent-target="nclex.retry">Retry</button>
       </div>
     );
   }

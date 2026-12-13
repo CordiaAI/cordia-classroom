@@ -1,6 +1,6 @@
 // The Dashboard's exam countdown: the nearest exam in the next two weeks that has a Learn guide,
 // and how ready the student is for it (Learn's own readiness).
-import { counts, dayKey, readiness, restoreLevels } from './learnEngine.mjs';
+import { counts, dayKey, readiness, restoreLevels, testPlan } from './learnEngine.mjs';
 import { parseQAPairs } from './guideText.mjs';
 
 export const COUNTDOWN_DAYS = 14;
@@ -42,6 +42,18 @@ export function nearestExam(guides, exams, today = dayKey()) {
 export function examReadiness(questions, learn, today = dayKey()) {
   const list = Array.isArray(questions) ? questions : [];
   return readiness(counts(list, restoreLevels(list, learn?.levels || {}), today));
+}
+
+// Where a full guide stands in Learn: Learn's own tally (new, learning, familiar, mastered, of
+// total ideas) from its questions and saved levels.
+export function guideTally(guide, today = dayKey()) {
+  const questions = learnQuestions(guide);
+  return counts(questions, restoreLevels(questions, guide?.flashcard_progress?.learn?.levels || {}), today);
+}
+
+// Learn's pace to an exam date for a full guide: { daysLeft, remaining, perDay, past }, or null.
+export function examPlan(guide, date, today = dayKey()) {
+  return testPlan(guideTally(guide, today), date, today);
 }
 
 // Learn's questions for a guide (the saved quiz), or its own questions before Learn first opens.

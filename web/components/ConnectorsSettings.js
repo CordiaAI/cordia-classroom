@@ -302,9 +302,9 @@ export default function ConnectorsSettings() {
   function canvasActions() {
     const { status, feed } = canvas;
     const working = busy === 'canvas';
-    if (status.status === 'needs_reconnect') return <button type="button" className="c-btn c-btn--primary" onClick={() => setCanvasConnecting(true)}>Reconnect</button>;
+    if (status.status === 'needs_reconnect') return <button type="button" className="c-btn c-btn--primary" data-agent-wait="wait.connect:canvas" onClick={() => setCanvasConnecting(true)}>Reconnect</button>;
     if (!status.connected) {
-      return <button type="button" className="c-btn c-btn--primary" onClick={() => setCanvasConnecting(true)}>{feed ? 'Add access token' : 'Connect'}</button>;
+      return <button type="button" className="c-btn c-btn--primary" data-agent-wait="wait.connect:canvas" onClick={() => setCanvasConnecting(true)}>{feed ? 'Add access token' : 'Connect'}</button>;
     }
     return (
       <>
@@ -465,11 +465,11 @@ export default function ConnectorsSettings() {
   function actions(connector) {
     const working = busy === connector.id;
     if (connector.id === 'apple_calendar') {
-      return <button type="button" className="c-btn c-btn--primary" disabled={working} onClick={() => subscribe(connector)}>{working ? 'Opening…' : 'Subscribe'}</button>;
+      return <button type="button" className="c-btn c-btn--primary" disabled={working} data-agent-wait={'wait.connect:' + connector.id} onClick={() => subscribe(connector)}>{working ? 'Opening…' : 'Subscribe'}</button>;
     }
     if (!connector.available) return <span className="c-meta">Coming soon</span>;
     if (!connector.connected) {
-      return <button type="button" className="c-btn c-btn--primary" disabled={working} onClick={() => connect(connector)}>{working ? 'Opening…' : 'Connect'}</button>;
+      return <button type="button" className="c-btn c-btn--primary" disabled={working} data-agent-wait={'wait.connect:' + connector.id} onClick={() => connect(connector)}>{working ? 'Opening…' : 'Connect'}</button>;
     }
     return (
       <>
@@ -493,7 +493,7 @@ export default function ConnectorsSettings() {
     const soon = connector.id !== 'apple_calendar' && !connector.available;
     return (
       <li key={connector.id}>
-        <button type="button" className={'cn-tile' + (soon ? ' is-soon' : '')} onClick={() => { walkthroughEvent('connector-opened'); setOpen(connector.id); setError(''); setNotice(''); }}>
+        <button type="button" className={'cn-tile' + (soon ? ' is-soon' : '')} data-agent-target={'settings.connector:' + connector.id} onClick={() => { walkthroughEvent('connector-opened'); setOpen(connector.id); setError(''); setNotice(''); }}>
           <ConnectorIcon id={connector.id} />
           <span className="cn-tile-text">
             <span className="cn-name">{connector.name}</span>
@@ -518,7 +518,7 @@ export default function ConnectorsSettings() {
         <ul className="cn-grid" data-spot="connectors">
           {canvas && (
             <li>
-              <button type="button" className="cn-tile" onClick={() => { walkthroughEvent('connector-opened'); setOpen('canvas'); setShowClasses(false); setError(''); setNotice(''); }}>
+              <button type="button" className="cn-tile" data-agent-target="settings.connector:canvas" onClick={() => { walkthroughEvent('connector-opened'); setOpen('canvas'); setShowClasses(false); setError(''); setNotice(''); }}>
                 <ConnectorIcon id="canvas" />
                 <span className="cn-tile-text">
                   <span className="cn-name">Canvas</span>

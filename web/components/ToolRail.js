@@ -48,7 +48,7 @@ export default function ToolRail() {
     record: () => { walkthroughEvent('record-opened'); openNewSheet('record'); },
   };
   const moreItems = moreTools({ nursing: Boolean(whatsNew.user?.nursing) }).map(item => ({
-    key: item.key, label: item.label, meta: item.meta, icon: ICONS[item.icon],
+    key: item.key, label: item.label, meta: item.meta, icon: ICONS[item.icon], target: 'rail.' + item.key,
     href: MORE_ACTIONS[item.key] ? null : toolHref(item.key, router.pathname, query),
     onSelect: MORE_ACTIONS[item.key],
     current: railCurrent(router.pathname) === 'more' && toolHref(item.key, router.pathname, query) === router.asPath.split(/[?#]/)[0],
@@ -63,7 +63,7 @@ export default function ToolRail() {
           const Icon = ICONS[tool.icon];
           const common = {
             className: 'c-rail-btn', 'aria-label': tool.label, 'aria-describedby': tipId(tool.key),
-            'aria-current': current === tool.key ? 'page' : undefined, ...bind(tool.key),
+            'aria-current': current === tool.key ? 'page' : undefined, 'data-agent-target': 'rail.' + tool.key, ...bind(tool.key),
           };
           return (
             <li key={tool.key}>
@@ -88,7 +88,7 @@ export default function ToolRail() {
         })}
       </ul>
       <button ref={moreRef} type="button" className="c-rail-btn c-rail-more" aria-label={MORE_TOOL.label} aria-describedby={tipId('more')}
-        aria-haspopup="menu" aria-expanded={moreOpen} aria-current={current === 'more' ? 'page' : undefined} {...bind('more')}
+        aria-haspopup="menu" aria-expanded={moreOpen} aria-current={current === 'more' ? 'page' : undefined} data-agent-target="rail.more" {...bind('more')}
         onClick={event => { hide(); setMoreInstant(event.detail === 0); setMoreOpen(open => !open); }}>
         <Ellipsis size={20} strokeWidth={1.75} aria-hidden="true" />
       </button>

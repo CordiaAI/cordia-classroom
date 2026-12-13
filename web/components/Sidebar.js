@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { CalendarDays, ChartNoAxesColumn, CircleHelp, CreditCard, Ellipsis, House, Library, Link2, LogOut, MessageCircle, MessagesSquare, Megaphone, PanelLeftClose, PanelLeftOpen, Palette, Plus, Search, Settings, SquarePen, User, Users } from 'lucide-react';
-import { apiFetch, cacheUserIdentity, clearAuth, getUserEmail, getUserName } from '../lib/api';
+import { apiFetch, cacheUserIdentity, getUserEmail, getUserName } from '../lib/api';
+import { signOut as signOutCarefully } from '../lib/signOut';
 import FeedbackModal from './FeedbackModal';
 import AcademicInfinityMark from './AcademicInfinityMark';
 import BrandName from './BrandName';
@@ -22,7 +23,8 @@ import { classInitials } from '../lib/classInitials.mjs';
 import { coverFor } from '../lib/coverDesign.mjs';
 import { latestFolders, loadFolders, onFoldersChanged } from '../lib/folders';
 import { HELP_EVENT } from '../lib/help';
-import { closeMakeItYours, openMakeItYours } from '../lib/makeItYours.mjs';
+import { hasOpenDialog } from '../lib/dialogFocus.mjs';
+import { openMakeItYours } from '../lib/makeItYours.mjs';
 import { tierName } from '../lib/plans';
 import { loadClassReadiness } from '../lib/classReadiness';
 import { useChats } from '../lib/chats';
@@ -32,6 +34,7 @@ import { MAX_CLASSES, recentChats, sidebarCurrent } from '../lib/shellTools.mjs'
 import SidebarChats from './SidebarChats';
 import ChatToast from './ChatToast';
 import { HOME_ROUTE } from '../lib/newShell.mjs';
+import { deviceSet } from '../lib/browserStore.mjs';
 
 // Phones (under 768px) keep the top bar and tab bar until the phone layout (T9). The top bar's
 // links and its account menu cover the places; the tab bar keeps its five.
@@ -80,7 +83,7 @@ function isMac() {
 // toggle; New chat and Search; Classes (up to five, with a readiness ring when an exam is coming);
 // Recent chats, which fill the rest and scroll; the account row. No tools: those are in the rail
 // (components/ToolRail.js, after the page in Layout so the keyboard reaches the page first). Folded, it is 72px of icons, each with a tooltip and a name.
-export default function Sidebar() {
+export default function Sidebar({ studyFold = false, onStudyFold = null }) {
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
@@ -89,10 +92,8 @@ export default function Sidebar() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
-  const [search, setSearch] = useState(null); // null, or { instant, takenOver, from } while Search is open
+  const [search, setSearch] = useState(null); // null, or { instant } while Search is open
   // The effect below runs once, so it reads whether Send feedback is open through this.
-  const feedbackOpenRef = useRef(false);
-  feedbackOpenRef.current = showFeedback;
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [canReviewFeedback, setCanReviewFeedback] = useState(false);
   // Friend and follow requests waiting on you: the badge on Friends in the account menu.
@@ -124,16 +125,33 @@ export default function Sidebar() {
   // pane covers the chat until it closes (lib/toolPaneContext.js keepSideOpen).
   const paneTool = useOpenPaneTool();
   function toggleSide() {
+    // A study screen (Learn, Flashcards, Quiz, NCLEX, Practice, Study now) opens folded (components/Layout.js):
+    // the toggle brings the sidebar back for this visit, and folds it again, without changing the saved choice
+    // (unless the saved choice was folded and the student opens it here).
+    if (onStudyFold) {
+      hide();
+      if (studyFold) {
+        onStudyFold(false);
+        if (collapsed) {
+          setCollapsed(false);
+          document.documentElement.dataset.side = 'open';
+          try { deviceSet('local', 'cordiaSide', 'open'); } catch { /* storage blocked */ }
+        }
+      } else onStudyFold(true);
+      return;
+    }
     const next = !collapsed;
     hide();
     setCollapsed(next);
     document.documentElement.dataset.side = next ? 'collapsed' : 'open';
-    try { localStorage.setItem('cordiaSide', next ? 'collapsed' : 'open'); } catch { /* storage blocked */ }
+    try { deviceSet('local', 'cordiaSide', next ? 'collapsed' : 'open'); } catch { /* storage blocked */ }
     if (!next && paneTool) keepSideOpen(true);
   }
   // Folded for the chat's tool pane while it is open (lib/toolPaneContext.js), as if narrow.
   const paneFold = usePaneFold();
-  const folded = collapsed || narrow || paneFold;
+  const folded = collapsed || narrow || paneFold || studyFold;
+  // Folded by its own toggle or for a study screen: the toggle says Expand.
+  const shut = collapsed || studyFold;
   // Folded, every item shows its name as a tooltip; open, the labels already say it.
   const tipFor = key => (folded ? bind(key) : {});
   const active = activeNavHref(router.pathname);
@@ -197,22 +215,19 @@ export default function Sidebar() {
       if (alive) setCanReviewFeedback(Boolean(result?.reviewer));
     });
     const onKey = event => {
+      // A dialog on the stack is open (the print sheet, the upgrade window, Make it yours, Send feedback, the shortcuts
+      // sheet): it has the keyboard, so no shortcut opens another over it.
+      if (hasOpenDialog()) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        // Send feedback holds a draft and uploaded screenshots that closing it would throw away, so Search does
-        // not open over it: it stays on top until the student closes it (Escape).
-        if (feedbackOpenRef.current) return;
-        // From the keyboard: Search shows on the next frame, with no rise (DESIGN-SPEC 6.1).
-        // Search takes the top alone: Make it yours closes (its choices saved as they were picked) and Search hands
-        // focus back to what opened the sheet when it closes.
-        const taken = closeMakeItYours();
-        setSearch({ instant: true, takenOver: taken.wasOpen, from: taken.returnTo });
+        // From the keyboard: Search shows on the next frame, with no rise (DESIGN-SPEC 6.1). Over Make it yours or
+        // Send feedback (a draft and its screenshots) it opens nothing: they are on the stack (the return above).
+        setSearch({ instant: true });
       }
       // TEMPORARY (owner request, for testing): Option+F / Alt+F opens Send feedback from anywhere,
       // even while typing. event.code, because Option+F on a Mac types "ƒ". Remove this block later.
       if (event.altKey && !event.metaKey && !event.ctrlKey && event.code === 'KeyF') {
         event.preventDefault();
-        closeMakeItYours();
         setSearch(null);
         setShowFeedback(true);
         return;
@@ -260,7 +275,7 @@ export default function Sidebar() {
     { key: 'connectors', label: 'Connectors', icon: Link2, onSelect: () => router.push('/settings?section=connectors') },
     { key: 'help', label: 'Help', icon: CircleHelp, onSelect: () => setShowHelp(true) },
     { key: 'feedback', label: 'Send feedback', icon: Megaphone, onSelect: () => setShowFeedback(true) },
-    { key: 'signout', label: 'Sign out', icon: LogOut, separated: true, onSelect: () => signOut() },
+    { key: 'signout', label: 'Sign out', icon: LogOut, separated: true, wait: 'wait.signout', onSelect: () => signOut() },
   ];
   // Make it yours holds the light/dark choice now (with the theme, accent, background, font, text size and glass).
   const themeItem = accountItems.find(item => item.key === 'appearance');
@@ -271,8 +286,9 @@ export default function Sidebar() {
     ...accountItems.filter(item => item.key === 'signout'),
   ];
 
-  function signOut() {
-    clearAuth();
+  // Sends unsent learning events and asks about unsent recordings first (lib/signOut.js), then signs out.
+  async function signOut() {
+    await signOutCarefully();
     router.push('/');
   }
 
@@ -297,7 +313,7 @@ export default function Sidebar() {
   }
   const sideTips = [
     { key: 'home', title: 'Home' },
-    { key: 'toggle', title: collapsed ? 'Expand sidebar' : 'Collapse sidebar' },
+    { key: 'toggle', title: shut ? 'Expand sidebar' : 'Collapse sidebar' },
     { key: 'bell', title: 'Notifications' },
     { key: 'new', title: 'New chat' },
     { key: 'search', title: `Search (${shortcut})` },
@@ -314,7 +330,7 @@ export default function Sidebar() {
   return (
     <>
       <a className="workspace-skip-link" href="#classroom-main">Skip to content</a>
-      <aside className={'c-side' + (collapsed ? ' is-collapsed' : '')} aria-label="Sidebar">
+      <aside className={'c-side' + (shut ? ' is-collapsed' : '')} aria-label="Sidebar">
         <div className="c-side-head">
           <Link className="c-side-brand" href={HOME_ROUTE} aria-label="Cordia Classroom, home" {...tipFor('home')}>
             <AcademicInfinityMark className="top-navigation-mark" title="" />
@@ -322,8 +338,8 @@ export default function Sidebar() {
           </Link>
           <span className="c-side-head-tools">
             <NotificationBell variant="side" buttonProps={bind('bell')} />
-            <button type="button" className="c-side-icon c-side-toggle" onClick={toggleSide} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!collapsed} {...bind('toggle')}>
-              {collapsed ? <PanelLeftOpen size={20} strokeWidth={1.75} aria-hidden="true" /> : <PanelLeftClose size={20} strokeWidth={1.75} aria-hidden="true" />}
+            <button type="button" className="c-side-icon c-side-toggle" onClick={toggleSide} aria-label={shut ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!shut} data-agent-target="sidebar.toggle" {...bind('toggle')}>
+              {shut ? <PanelLeftOpen size={20} strokeWidth={1.75} aria-hidden="true" /> : <PanelLeftClose size={20} strokeWidth={1.75} aria-hidden="true" />}
             </button>
           </span>
         </div>
@@ -351,7 +367,7 @@ export default function Sidebar() {
                   const ready = readiness[item.id];
                   return (
                     <li key={item.id}>
-                      <Link className="c-side-item c-side-class" href={`/folder/${item.id}`} aria-current={current === 'class:' + item.id ? 'page' : undefined}
+                      <Link className="c-side-item c-side-class" href={`/folder/${item.id}`} data-agent-target={'sidebar.class:' + item.id} aria-current={current === 'class:' + item.id ? 'page' : undefined}
                         aria-label={[item.code === item.name ? item.name : `${item.code}, ${item.name}`, ready && `${ready.percent}% ready for the next exam`].filter(Boolean).join(', ')}
                         {...tipFor('class:' + item.id)}>
                         <span className="c-side-dot" style={{ '--dot': `var(--cover-ink-${item.tone})`, '--dot-wash': `var(--cover-${item.tone})` }} aria-hidden="true">
@@ -452,7 +468,7 @@ export default function Sidebar() {
       </nav>
       <TutorBubble />
 
-      {search && <SearchModal instant={search.instant} takenOver={Boolean(search.takenOver)} from={search.from || null} onClose={() => setSearch(null)} />}
+      {search && <SearchModal instant={search.instant} onClose={() => setSearch(null)} />}
       {showHelp && (
         <HelpSheet
           onClose={() => setShowHelp(false)}
