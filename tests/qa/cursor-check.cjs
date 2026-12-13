@@ -57,12 +57,20 @@ function recorder() {
       }
     }, true);
   }
+  // The cursor's misses (its own event) and every caption it showed, in order (TU4a-fix8: a walk must never say "Went straight there").
+  window.__misses = [];
+  window.__captions = [];
+  window.addEventListener('cordia:cursor-miss', event => window.__misses.push(event.detail));
+  new MutationObserver(() => {
+    const text = document.querySelector('.agent-cursor-caption')?.getAttribute('data-text');
+    if (text && window.__captions[window.__captions.length - 1] !== text) window.__captions.push(text);
+  }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-text'] });
   window.__frames = [];
   const tick = now => { window.__frames.push(now); requestAnimationFrame(tick); };
   requestAnimationFrame(tick);
 }
 
-async function session(browser, { width = 1440, height = 900, reduced = false, theme = 'light', shell = true, prefs = null, touch = false, video = '', scale = 1, firstRun = false, mobile = null } = {}) {
+async function session(browser, { width = 1440, height = 900, reduced = false, theme = 'light', shell = true, prefs = null, touch = false, video = '', scale = 1, firstRun = false, mobile = null, setup = null, local = null } = {}) {
   const context = await browser.newContext({
     viewport: { width, height }, deviceScaleFactor: scale, reducedMotion: reduced ? 'reduce' : 'no-preference', colorScheme: theme, hasTouch: touch, isMobile: mobile === null ? touch : mobile,
     ...(video ? { recordVideo: { dir: video, size: { width, height } } } : {}),
@@ -70,6 +78,7 @@ async function session(browser, { width = 1440, height = 900, reduced = false, t
   const state = createState(true);
   state.newShell = shell;
   state.chatReply = reply;
+  if (setup) setup(state);
   state.meta = { cordia: { v: 1, at: Date.now(), used: firstRun ? [] : ['agent-cursor'], done: [], tips: [], prefs: prefs ? { cursor: prefs } : {}, wt: null } };
   await install(context, state);
   await context.addInitScript(recorder);
@@ -79,11 +88,12 @@ async function session(browser, { width = 1440, height = 900, reduced = false, t
   page.on('pageerror', error => problems.push(error.message));
   page.on('console', message => { if (message.text().includes('[cordia-cursor] missed')) problems.push('miss: ' + message.text()); });
   await page.goto(BASE + '/login');
-  await page.evaluate(([token, user, look, on]) => {
+  await page.evaluate(([token, user, look, on, extra]) => {
     localStorage.setItem('authToken', token); localStorage.setItem('userId', user); localStorage.setItem('refreshToken', 'r');
     localStorage.setItem('theme', look); localStorage.setItem('cordiaShell', JSON.stringify({ user, on }));
     sessionStorage.setItem('cordiaCursorTest', '1');
-  }, [TOKEN, USER, theme, shell]);
+    for (const [key, value] of Object.entries(extra || {})) localStorage.setItem(key, value);
+  }, [TOKEN, USER, theme, shell, local]);
   return { context, page, state, problems };
 }
 
@@ -144,6 +154,81 @@ async function flow(browser, { start, question, ids, end, ...options }) {
   } finally { if (!options.keep) await context.close(); }
 }
 
+
+// ---- TU4a-fix8: every step of every walk is clicked, on a realistic account on a slow API ----
+// Jude, 2026-12-11: the cursor clicked the first one or two steps, then went straight to the target. The account that
+// shows it: more classes than the sidebar lists (it shows five, by course code), a class with a dozen guides, and an
+// API that takes a second or two to answer. Music 101 sorts sixth, so it is in Library only.
+const CLASS_IDS = Array.from({ length: 7 }, (_, i) => `f0000000-0000-4000-8000-00000000000${i + 1}`);
+const MUSIC = CLASS_IDS[5];
+const ANTHRO = CLASS_IDS[1];
+const MUSIC_TITLES = ['Music 101: Rhythm, Meter and Tempo', 'Music 101: Intervals and Scales', 'Music 101: Triads and Seventh Chords', 'Music 101: Major and Minor Keys', 'Music 101: Cadences and Phrase Structure',
+  'Music 101: Reading Treble and Bass Clef', 'Music 101: Dynamics and Articulation', 'Music 101: Form, Binary and Ternary', 'Music 101: Baroque to Classical Listening List', 'Music 101: Midterm Review', 'Music 101: Ear Training Drills', 'Music 101: Final Exam Review'];
+const MG = i => `a0000000-0000-4000-8000-0000000002${String(i + 1).padStart(2, '0')}`;
+const MUSIC_GUIDE = MG(7); // the eighth: far down the class's list
+const slowApi = (method, route) => (/^\/guides\/[^/?]+$/.test(route) ? 700 : route === '/calendar/coursework' ? 1500 : route === '/calendar/connection' ? 1200 : 350);
+function realAccount(state, { latency = slowApi } = {}) {
+  const names = ['Biology 101', 'Anthropology 101', 'Art 110', 'Chemistry 201', 'English 102', 'Music 101', 'Psychology 200'];
+  state.folders = CLASS_IDS.map((id, i) => ({ id, name: names[i] }));
+  const base = state.guides[0];
+  const mine = MUSIC_TITLES.map((title, i) => ({ ...base, id: MG(i), title, folder_id: MUSIC, created_at: new Date(Date.now() - 86400000 * (i + 1)).toISOString(), read_progress: 0 }));
+  const anthro = ['Fieldwork Methods', 'Kinship Systems'].map((title, i) => ({ ...base, id: `a0000000-0000-4000-8000-0000000003${String(i + 1).padStart(2, '0')}`, title, folder_id: ANTHRO }));
+  state.guides = [...state.guides, ...mine, ...anthro];
+  state.latency = latency;
+}
+const ANTHRO_GUIDE = 'a0000000-0000-4000-8000-000000000301';
+const TOOL_HREF = { learn: id => `/learn/${id}`, quiz: id => `/quiz/${id}`, flashcards: id => `/flashcards/study?guideId=${id}`, practice: id => `/practice/${id}` };
+// Every destination the resolver (lib/agentPaths.mjs) has a path for: each study tool on a guide in a sidebar class, in a class
+// only Library lists, and in no class; each guide's page; each class; each page; Record lecture.
+function everyDestination() {
+  const list = [];
+  for (const [where, guideId, classId] of [['a sidebar class', G, C], ['a second sidebar class', ANTHRO_GUIDE, ANTHRO], ['a class beyond the sidebar', MUSIC_GUIDE, MUSIC], ['no class', G2, '']]) {
+    for (const tool of ['learn', 'flashcards', 'quiz', 'practice']) list.push({ label: `${tool} on a guide in ${where}`, destination: { kind: 'tool', tool, guideId, classId, href: TOOL_HREF[tool](guideId) }, href: TOOL_HREF[tool](guideId), end: TOOL_HREF[tool](guideId).split('?')[0] });
+    list.push({ label: `the page of a guide in ${where}`, destination: { kind: 'guide', guideId, classId, href: `/guide/${guideId}` }, href: `/guide/${guideId}`, end: `/guide/${guideId}` });
+  }
+  for (const [where, id] of [['a sidebar class', C], ['a class beyond the sidebar', MUSIC]]) list.push({ label: `${where}`, destination: { kind: 'class', classId: id, href: `/folder/${id}` }, href: `/folder/${id}`, end: `/folder/${id}` });
+  for (const page of ['library', 'calendar', 'progress', 'week', 'dashboard', 'assistant']) list.push({ label: `the ${page} page`, destination: { kind: 'page', page, href: '/' + page }, href: '/' + page, end: '/' + page, start: page === 'progress' ? '/calendar' : '/progress' });
+  list.push({ label: 'Record lecture', destination: { kind: 'record' }, href: '', end: null });
+  return list;
+}
+let resolver = null;
+async function agentPaths() { resolver ||= await import(require('url').pathToFileURL(path.join(process.env.WEB_LIB || path.join(__dirname, '../../web/lib'), 'agentPaths.mjs')).href); return resolver; }
+// The page's own state for the resolver (what lib/agentCursor.js readState reads).
+const pageState = page => page.evaluate(() => ({
+  pathname: window.next.router.pathname, query: window.next.router.query,
+  layout: window.matchMedia('(max-width: 767px)').matches ? 'phone' : document.documentElement.getAttribute('data-shell') === 'new' && document.querySelector('.c-rail') ? 'shell' : 'legacy',
+  sidebarClassIds: [...document.querySelectorAll('[data-agent-target^="sidebar.class:"]')].map(el => el.getAttribute('data-agent-target').slice('sidebar.class:'.length)),
+  folded: false, paneHost: false, tutorOpen: false,
+}));
+// Walk one destination from a page and say what happened: the ids it clicked, in order, its misses and its captions.
+async function walkOne(page, entry, start) {
+  const { resolvePath } = await agentPaths();
+  await open(page, entry.start || start);
+  await page.evaluate(() => { window.__misses = []; window.__captions = []; });
+  const plan = resolvePath(entry.destination, await pageState(page));
+  const result = await Promise.race([
+    page.evaluate(([destination, href]) => window.cordiaCursor.walk(destination, href), [entry.destination, entry.href]),
+    new Promise(resolve => setTimeout(() => resolve({ status: 'timeout' }), 120000)),
+  ]);
+  await page.waitForTimeout(300);
+  const now = await page.evaluate(() => ({ clicked: window.__events.filter(e => e.type === 'click' && !e.trusted).map(e => e.id), misses: window.__misses, captions: window.__captions, at: location.pathname }));
+  return { label: entry.label, wanted: plan.steps.map(step => step.target), direct: plan.direct, status: result?.status, ...now, end: entry.end };
+}
+// The closed places a walk may open on the way (a real click each, a step of the walk): Library's Miscellaneous card and group fold.
+const REVEALS = new Set(['library.misc', 'library.class-toggle:none']);
+// A walk fails on any skipped step: it clicked exactly the resolver's steps in order (plus any closed place it had to
+// open), nothing missed, never "Went straight there".
+function walkProblem(r, { expectReveal = false } = {}) {
+  if (r.direct) return '';
+  const core = r.clicked.filter(id => !REVEALS.has(id));
+  if (JSON.stringify(core) !== JSON.stringify(r.wanted)) return `clicked ${JSON.stringify(r.clicked)}, wanted ${JSON.stringify(r.wanted)}${r.misses.length ? ', missed ' + JSON.stringify(r.misses) : ''}`;
+  if (r.misses.length) return 'missed ' + JSON.stringify(r.misses);
+  if (r.captions.includes('Went straight there')) return 'said "Went straight there"';
+  if (r.status !== 'done') return 'status ' + r.status;
+  if (r.end && r.at !== r.end) return `ended at ${r.at}, wanted ${r.end}`;
+  if (expectReveal && !r.clicked.some(id => REVEALS.has(id))) return 'the closed place was never opened with a click: ' + JSON.stringify(r.clicked);
+  return '';
+}
 async function main() {
   const browser = await chromium.launch();
   const learnPath = [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.learn'];
@@ -1349,6 +1434,34 @@ async function main() {
       expect(dropped === 0, JSON.stringify(numbers.trace));
     } finally { await context.close(); if (gpu) await gpu.close(); }
   });
+
+
+  // ---- TU4a-fix8: a walk clicks every step, on every path, on a realistic slow account ----
+  // The full matrix at 1440 and 390; then the Library's other states (Cards view, closed groups) for the places only Library reaches.
+  const beyond = entry => (entry.destination.classId === MUSIC || entry.destination.classId === '' || entry.destination.kind === 'record') && (entry.destination.kind !== 'tool' || ['learn', 'quiz'].includes(entry.destination.tool));
+  for (const [name, options, subset, local, reveals] of [
+    ['1440 (the shell)', { width: 1440, height: 900 }, null, null],
+    ['390 (the phone)', { width: 390, height: 844, touch: true }, null, null],
+    ['1440, Library in Cards view', { width: 1440, height: 900 }, beyond, { cordiaLibraryView: 'cards' }, true],
+    ['1440, Library groups closed', { width: 1440, height: 900 }, beyond, { cordiaClosedClasses: JSON.stringify([MUSIC, 'none']) }, true],
+    ['1440, Library in Cards view with Miscellaneous closed', { width: 1440, height: 900 }, beyond, { cordiaLibraryView: 'cards', cordiaClosedClasses: JSON.stringify(['none']) }, true],
+    ['390, Library in Cards view', { width: 390, height: 844, touch: true }, beyond, { cordiaLibraryView: 'cards' }, true],
+    ['1440, today\'s navigation (switch off)', { width: 1440, height: 900, shell: false }, beyond, null],
+  ]) {
+    await check(`fix8 ${name}: every path in the resolver is walked step by step on a slow account with 7 classes and a 12-guide class, never "Went straight there"`, async () => {
+      const { context, page } = await session(browser, { ...options, setup: realAccount, local });
+      const problems = [];
+      try {
+        for (const entry of everyDestination().filter(item => item.destination.kind !== 'record' && (!subset || subset(item)))) {
+          const got = await walkOne(page, entry, '/progress');
+          numbers.sweep = { ...(numbers.sweep || {}), [name]: [...(numbers.sweep?.[name] || []), { label: got.label, wanted: got.wanted, clicked: got.clicked, misses: got.misses, ended: got.at }] };
+          const problem = walkProblem(got, { expectReveal: Boolean(reveals) && entry.destination.classId === '' && ['tool', 'guide'].includes(entry.destination.kind) });
+          if (problem) problems.push(`${got.label}: ${problem}`);
+        }
+        expect(!problems.length, `${problems.length} walks skipped a step:\n${problems.join('\n')}`);
+      } finally { await context.close(); }
+    });
+  }
 
   if (SHOTS) await check('recording: flow-open-learn (4 clicks from Progress)', async () => {
     const dir = path.join(SHOTS, 'video');

@@ -146,21 +146,39 @@ function placeSteps(page, layout) {
   return null;
 }
 
-// To a guide's page (its Outline): through its class when the class is one click away, else through Library.
+// To a class page: the sidebar's own link when the class is listed there (it lists five), else Library's link to it
+// (Library lists every class, in its rows and in its cards).
+function classSteps(classId, state) {
+  const layout = state.layout;
+  if (layout === 'shell' && (state.sidebarClassIds || []).includes(classId)) return [step('sidebar.class:' + classId, 'Opening your class')];
+  const library = placeSteps('library', layout) || [];
+  return [...(state.pathname === '/library' ? [] : library), step('library.class:' + classId, 'Opening your class')];
+}
+
+// To a guide's page (its Outline). TU4a-fix8 (Jude, 2026-12-11): every click is walked, no shortcut. A guide in a class
+// goes class -> Guides tab -> the guide's row, whichever way the class is reached (the sidebar, or Library for the
+// classes the sidebar does not list, and on phones and today's navigation, which have no sidebar list). Only a guide
+// in no class opens from Library's own row, which may sit in a collapsed group (Miscellaneous): `reveal` lists the
+// closed controls that hold it, opened with a real click when the page has drawn and the row is not there.
 function guideSteps(destination, state) {
   const { guideId, classId } = destination;
-  const layout = state.layout;
   const onClass = classId && state.pathname === '/folder/[id]' && String(one(state.query?.id) || '') === classId;
-  if (layout === 'shell' && classId && (onClass || (state.sidebarClassIds || []).includes(classId))) {
+  if (classId) {
     return [
-      ...(onClass ? [] : [step('sidebar.class:' + classId, 'Opening your class')]),
+      ...(onClass ? [] : classSteps(classId, state)),
       step('class.tab.guides', 'Opening Guides'),
       step('guide.row:' + guideId, 'Opening your guide'),
     ];
   }
-  const library = placeSteps('library', layout) || [];
-  return [...(state.pathname === '/library' ? [] : library), step(`library.row:guide:${guideId}`, 'Opening your guide')];
+  const library = placeSteps('library', state.layout) || [];
+  return [
+    ...(state.pathname === '/library' ? [] : library),
+    step(`library.row:guide:${guideId}`, 'Opening your guide', { reveal: LIBRARY_UNFILED_WAYS, revealCaption: caption('Opening Miscellaneous') }),
+  ];
 }
+// The controls that hold Library's guides that are in no class when closed: the Miscellaneous card (cards view) and its
+// group's fold (rows view).
+export const LIBRARY_UNFILED_WAYS = ['library.misc', 'library.class-toggle:none'];
 
 // resolvePath(destination, state) -> { steps: [{ target, caption, turn? }], direct: bool, reason }
 // state: { pathname, query, layout: 'shell' | 'legacy' | 'phone', sidebarClassIds, folded, paneHost, tutorOpen }
@@ -232,10 +250,7 @@ function resolveSteps(destination, state = {}) {
     case 'guide':
       return destination.guideId ? { steps: guideSteps(destination, ctx), direct: false } : none('no guide');
     case 'class': {
-      const id = destination.classId;
-      if (layout === 'shell' && (ctx.sidebarClassIds || []).includes(id)) return { steps: [step('sidebar.class:' + id, 'Opening your class')], direct: false };
-      const library = ctx.pathname === '/library' ? [] : placeSteps('library', layout) || [];
-      return { steps: [...library, step('library.class:' + id, 'Opening your class')], direct: false };
+      return { steps: classSteps(destination.classId, ctx), direct: false };
     }
     case 'page': {
       const steps = placeSteps(destination.page, layout);

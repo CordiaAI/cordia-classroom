@@ -29,8 +29,8 @@ test('agent paths: Open Learn on my guide, from every starting place (the spec\'
   assert.deepEqual(ids(resolvePath(learn, GUIDE)), ['guide.tab.learn']);
   assert.equal(resolvePath(learn, LEARN).direct, true, 'already on Learn for this guide');
   assert.deepEqual(ids(resolvePath(learn, PANE)), [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.learn']);
-  assert.deepEqual(ids(resolvePath(learn, PHONE)), ['tabbar.library', `library.row:guide:${G}`, 'guide.tab.learn']);
-  assert.deepEqual(ids(resolvePath(learn, LEGACY)), ['nav.library', `library.row:guide:${G}`, 'guide.tab.learn']);
+  assert.deepEqual(ids(resolvePath(learn, PHONE)), ['tabbar.library', `library.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.learn']);
+  assert.deepEqual(ids(resolvePath(learn, LEGACY)), ['nav.library', `library.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.learn']);
 });
 
 test('agent paths: every study tool on a guide, from every place', () => {
@@ -50,14 +50,16 @@ test('agent paths: every study tool on a guide, from every place', () => {
   const quiz = { kind: 'tool', tool: 'quiz', guideId: G, classId: C };
   assert.deepEqual(ids(resolvePath(quiz, HOME)), [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'rail.quiz']);
   assert.deepEqual(ids(resolvePath(quiz, { ...HOME, pathname: '/guide/[id]', query: { id: G } })), ['rail.quiz']);
-  assert.deepEqual(ids(resolvePath(quiz, PHONE)), ['tabbar.library', `library.row:guide:${G}`, 'guide.tab.learn', 'learn.quiz']);
-  assert.deepEqual(ids(resolvePath(quiz, LEGACY)), ['nav.library', `library.row:guide:${G}`, 'guide.tab.learn', 'learn.quiz']);
+  assert.deepEqual(ids(resolvePath(quiz, PHONE)), ['tabbar.library', `library.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.learn', 'learn.quiz']);
+  assert.deepEqual(ids(resolvePath(quiz, LEGACY)), ['nav.library', `library.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.learn', 'learn.quiz']);
   assert.deepEqual(ids(resolvePath(quiz, { ...LEGACY, pathname: '/learn/[guideId]', query: { guideId: G } })), ['learn.quiz']);
   // From Quiz on the same guide, the rail opens Learn on it (lib/shellTools.mjs toolHref).
   assert.deepEqual(ids(resolvePath(learn, { ...HOME, pathname: '/quiz/[guideId]', query: { guideId: G } })), ['rail.learn']);
-  // A guide in no class, or a class past the sidebar's five: through Library.
+  // A guide in no class: Library's own row. A class past the sidebar's five (TU4a-fix8: it used to shortcut to Library's
+  // row for the guide and skip the class and its Guides tab): Library's link to the class, then its Guides tab, the row, the tool.
   assert.deepEqual(ids(resolvePath({ ...learn, classId: '' }, HOME)), ['rail.library', `library.row:guide:${G}`, 'guide.tab.learn']);
-  assert.deepEqual(ids(resolvePath({ ...learn, classId: OTHER_C }, HOME)), ['rail.library', `library.row:guide:${G}`, 'guide.tab.learn']);
+  assert.deepEqual(ids(resolvePath({ ...learn, classId: OTHER_C }, HOME)), ['rail.library', `library.class:${OTHER_C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.learn']);
+  assert.deepEqual(ids(resolvePath({ ...learn, classId: OTHER_C }, { ...HOME, pathname: '/library' })), [`library.class:${OTHER_C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.learn']);
   assert.deepEqual(ids(resolvePath({ ...learn, classId: '' }, { ...HOME, pathname: '/library' })), [`library.row:guide:${G}`, 'guide.tab.learn']);
 });
 
@@ -127,7 +129,7 @@ test('agent paths: a guide, a class and the pages', () => {
   assert.deepEqual(ids(resolvePath(guide, CLASS)), ['class.tab.guides', `guide.row:${G}`]);
   assert.equal(resolvePath(guide, GUIDE).direct, true);
   assert.deepEqual(ids(resolvePath(guide, LEARN)), [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`]);
-  assert.deepEqual(ids(resolvePath(guide, PHONE)), ['tabbar.library', `library.row:guide:${G}`]);
+  assert.deepEqual(ids(resolvePath(guide, PHONE)), ['tabbar.library', `library.class:${C}`, 'class.tab.guides', `guide.row:${G}`]);
 
   const cls = { kind: 'class', classId: C };
   for (const place of [HOME, GUIDE, LEARN, FOLDED, PANE]) assert.deepEqual(ids(resolvePath(cls, place)), [`sidebar.class:${C}`]);
@@ -257,4 +259,38 @@ test('the stop note: every stop by the student; none for their own turn or a rep
   assert.equal(stopNote({ status: 'stopped', reason: 'turn', done: [], at: 'x' }), null);
   assert.equal(stopNote({ status: 'stopped', reason: 'superseded', done: [], at: 'x' }), null);
   assert.equal(stopNote({ status: 'done', done: [], at: 'x' }), null);
+});
+
+// TU4a-fix8 (Jude, 2026-12-11: "walks don't go through every click"): the spec's path is class -> Guides tab -> the guide's
+// row -> the tool, for every guide that is in a class, from every starting place and layout, however the class is reached.
+// Only a guide in no class opens from Library's own row. A shortcut that skips a step the spec names fails here.
+test('fix8: a guide in a class is never opened from a shortcut: every plan walks class, Guides tab, the guide\'s row, then the tool', () => {
+  const starts = Object.entries(PLACES).flatMap(([name, place]) => [[name, place], [name + ' (class past the sidebar)', { ...place, sidebarClassIds: [] }]]);
+  let checked = 0;
+  for (const tool of ['learn', 'flashcards', 'quiz', 'practice']) for (const classId of [C, OTHER_C]) {
+    const dest = { kind: 'tool', tool, guideId: G, classId };
+    for (const [name, place] of starts) {
+      const plan = resolvePath(dest, place);
+      if (plan.direct) continue;
+      const list = ids(plan);
+      const where = `${tool} (class ${classId === C ? 'in sidebar' : 'beyond it'}) from ${name}`;
+      assert.ok(!list.some(id => id === `library.row:guide:${G}`), `${where}: no shortcut through Library's guide row: ${list}`);
+      const row = list.indexOf(`guide.row:${G}`);
+      const onGuide = place.pathname === '/guide/[id]' && place.query?.id === G;
+      const sameToolFamily = list.length === 1; // the rail's link on the guide's own pages
+      if (!onGuide && !sameToolFamily) {
+        assert.ok(row > 0, `${where}: the guide's row is a step: ${list}`);
+        const tab = list.indexOf('class.tab.guides');
+        const onClassPage = place.pathname === '/folder/[id]' && place.query?.id === classId;
+        if (!onClassPage) assert.ok(tab > -1 && tab < row, `${where}: the Guides tab comes before the row: ${list}`);
+        assert.ok(list.findIndex(id => id === `sidebar.class:${classId}` || id === `library.class:${classId}`) < tab || onClassPage, `${where}: the class comes first: ${list}`);
+      }
+      checked += 1;
+    }
+  }
+  assert.ok(checked >= 60, `${checked} plans checked`);
+  // A guide in no class: Library's row, which names the closed places it may sit in so the walk can open them.
+  const unfiled = resolvePath({ kind: 'tool', tool: 'learn', guideId: G, classId: '' }, HOME).steps.find(item => item.target === `library.row:guide:${G}`);
+  assert.deepEqual(unfiled.reveal, ['library.misc', 'library.class-toggle:none']);
+  for (const id of unfiled.reveal) assert.ok(isAgentTarget(id), `${id} is registered`);
 });
