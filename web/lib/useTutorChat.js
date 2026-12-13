@@ -126,6 +126,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   // What the Tutor shows while it works (lib/tutorStatus.mjs): the real steps the server is on and the
   // lines about the question. Both start empty with each question and stop when the answer is in.
   const [thinking, setThinking] = useState({ steps: [], lines: [] });
+  // The answer as the model writes it (POST /chat streamed, lib/tutorStream.mjs): a preview shown in place of
+  // "thinking" until the saved reply replaces it. '' while nothing is written (or the model turned to a tool).
+  const [streamText, setStreamText] = useState('');
   const stopStatus = useRef([]);
   const endStatus = () => { stopStatus.current.forEach(stop => stop()); stopStatus.current = []; setThinking({ steps: [], lines: [] }); };
   useEffect(() => () => stopStatus.current.forEach(stop => stop()), []);
@@ -659,11 +662,13 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         : (material?.content || '');
     // The server notes each real step as it starts; they are read while /chat is open.
     stopStatus.current.push(pollSteps({ call: apiFetch, sessionId: current.id, onSteps: steps => setThinking(now => ({ ...now, steps })) }));
+    setStreamText('');
     // The pasted chips this message carries: they clear after it is answered (below), like the typed text does.
     const sentPastes = material?.kind === 'attachment' ? sentPasteIds(attachments) : [];
     const data = await apiFetch('/chat', {
       method: 'POST',
       timeoutMs: 75000, // a little over the server's 60 s Tutor cap, so its clean 504 arrives first
+      onStream: setStreamText,
       withStatus: true,
       reportFailure: true, // a timeout or no connection says which (chatFailureMessage)
       body: JSON.stringify({
@@ -940,7 +945,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     browserMaterial, session, messages, input, setInput, sendMessage, sendVoice, sentHere,
     scopeGuideId, scopeGuide, setScopeGuide: setScopeGuideId,
     savedMode, skillOverride, setSkillOverride, selectedSkillId, needsTargetClass, targetClassId, setTargetClassId,
-    hasRequiredContext, canSubmit, remaining, continuesInNewChat: carryOn, busy, queued, loading, thinking, localError, setLocalError,
+    hasRequiredContext, canSubmit, remaining, continuesInNewChat: carryOn, busy, queued, loading, thinking, streamText, localError, setLocalError,
     chatsOpen, setChatsOpen, savedChats, chatsError, deletingChat, setDeletingChat, deleteSavedChat, startChat,
     deleteFromTutor, openSource, withCrisis: list => withTurns(list, crisisTurns),
     Recognition, canSpeak, listening, interim, dictationError, toggleMic, stopDictation, speakingIndex, toggleSpeech,

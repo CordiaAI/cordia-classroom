@@ -3152,6 +3152,10 @@ input:focus, textarea:focus, select:focus { border-color: var(--olive); box-shad
 .study-aid-feedback { line-height:1.5; }
 .study-aid-mix { display: grid; gap: 18px; }
 .cordia-tutor-text { display: block; white-space: pre-wrap; }
+/* The Tutor's answer while it is written (TutorMessages StreamingReply). */
+.tutor-typing-caret { display: inline-block; width: 2px; height: 1em; margin-left: 2px; vertical-align: text-bottom; background: currentColor; animation: tutor-caret 1s steps(1) infinite; }
+@keyframes tutor-caret { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .tutor-typing-caret { animation: none; } }
 
 /* === Learning-style examples ========================================== */
 .style-example { display: grid; min-height: 72px; place-items: center; margin: 6px 0 2px; padding: 8px; border-radius:12px; background: var(--surface-muted); color: var(--olive); }

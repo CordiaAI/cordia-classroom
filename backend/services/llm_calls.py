@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Optional
 
-from services import models, request_watch
+from services import models, request_watch, tutor_stream
 
 logger = logging.getLogger(__name__)
 
@@ -286,6 +286,17 @@ def _whole_call_cap(stream, seconds: float) -> threading.Event:
     return capped
 
 
+def _stream_event(event) -> None:
+    """One Claude stream event to the Tutor's live answer (services/tutor_stream): text as it is written; a tool call that
+    starts (other than reply_info, which only reports on an answer) means the text so far was not the answer."""
+    kind = getattr(event, "type", "")
+    if kind == "content_block_delta" and getattr(event.delta, "type", "") == "text_delta":
+        tutor_stream.delta(event.delta.text)
+    elif kind == "content_block_start" and getattr(event.content_block, "type", "") == "tool_use" \
+            and getattr(event.content_block, "name", "") != "reply_info":
+        tutor_stream.reset()
+
+
 def agent_call(client, feature: str, *, system: list, messages: list, tools: list, model: Optional[str] = None,
                max_tokens: Optional[int] = None, tool_choice: str = "auto", timeout: Optional[float] = None,
                max_retries: int = 1) -> AgentStep:
@@ -313,19 +324,23 @@ def agent_call(client, feature: str, *, system: list, messages: list, tools: lis
         ) as stream:
             # The SDK's timeout bounds each network read, not the whole streamed answer; this bounds the whole call
             # (TU2 final round): at `timeout` seconds a timer closes the stream, even one stalled between events, and
-            # the call counts as a timeout.
-            if timeout:
-                capped = _whole_call_cap(stream, timeout)
+            # the call counts as a timeout. A turn sent to POST /chat/stream also gets its text as it is written.
+            live = tutor_stream.streaming(feature)
+            if timeout or live:
+                capped = _whole_call_cap(stream, timeout) if timeout else None
                 try:
-                    for _event in stream:
-                        if capped.is_set():
+                    for event in stream:
+                        if capped and capped.is_set():
                             break
+                        if live:
+                            _stream_event(event)
                 except Exception:
-                    if not capped.is_set():
+                    if not (capped and capped.is_set()):
                         raise
                 finally:
-                    capped.timer.cancel()
-                if capped.is_set():
+                    if capped:
+                        capped.timer.cancel()
+                if capped and capped.is_set():
                     raise TimeoutError(f"{feature}: the stream ran past {timeout:.1f}s")
             message = stream.get_final_message()
         if message.stop_reason == "refusal":
