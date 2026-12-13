@@ -102,7 +102,10 @@ test('the sheet is a labelled modal dialog with real radio controls, and never s
   const sheet = await source('components/MakeItYours.js');
   assert.match(sheet, /role="dialog" aria-modal="true" aria-labelledby="miy-title"/);
   for (const group of ['theme', 'accent', 'bg', 'font']) assert.match(sheet, new RegExp(`role="radiogroup" aria-labelledby="miy-l-${group}"`));
-  for (const label of ['size', 'appearance', 'glass']) assert.match(sheet, new RegExp(`<SegmentedControl kind="radio" labelledBy="miy-l-${label}"`));
+  assert.match(sheet, /<SegmentedControl kind="radio" labelledBy="miy-l-appearance"/);
+  // Text size and Glass are sliders (V5): the shared LevelSlider, a role="slider" labelled by the row.
+  for (const label of ['size', 'glass']) assert.match(sheet, new RegExp(`<LevelSlider className="miy-slider is-${label}" labelledBy="miy-l-${label}"`));
+  assert.match(await source('components/LevelSlider.js'), /role="slider"[^>]*aria-valuemin=\{min\} aria-valuemax=\{max\} aria-valuenow=\{value\} aria-valuetext=\{text\}/);
   assert.doesNotMatch(sheet, /Claude|Anthropic/);
   assert.doesNotMatch(sheet, /transition:\s*all/);
 });

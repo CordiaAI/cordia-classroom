@@ -23,6 +23,7 @@ import UpdateAvailable, { GuideUnavailable } from '../../components/UpdateAvaila
 import { clearResume, readResume, writeResume } from '../../lib/resume';
 import SegmentedControl from '../../components/SegmentedControl';
 import { useToolPane } from '../../lib/toolPaneContext';
+import { studentSet } from '../../lib/browserStore.mjs';
 
 // Short tile names; TYPE_LABELS stays the engine's own naming.
 const MODES = {
@@ -143,7 +144,7 @@ export default function QuizPage() {
     }
     const next = types.includes(type) ? types.filter(item => item !== type) : [...types, type];
     setTypes(next);
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(next)); } catch { /* remembering is optional */ }
+    try { studentSet('local', STORAGE_KEY, JSON.stringify(next)); } catch { /* remembering is optional */ }
   }
 
   useEffect(() => { if (ready && guideId) walkthroughEvent('quiz-opened'); }, [ready, guideId]);

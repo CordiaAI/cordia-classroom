@@ -1,4 +1,5 @@
 import { apiFetch } from './api';
+import { onStudentReset } from './browserStore.mjs';
 import { guidesChanged } from './chats';
 import { invalidateFolders } from './folders';
 import * as actions from './guideActions.mjs';
@@ -60,5 +61,7 @@ export const sendDelete = sendDeleteFrom(undefined);
 // A sentence to show on the page the student lands on next (a class deleted from its own page goes to
 // Library; a partly done delete there still needs saying). Read once, by that page.
 let carried = '';
+onStudentReset(() => { carried = ''; }); // a notice about this account's guide is not the next account's (L-4)
 export const carryNotice = message => { carried = message || ''; };
+export const peekNotice = () => carried; // tests (tests/qa/privacy-check.cjs)
 export const takeNotice = () => { const message = carried; carried = ''; return message; };

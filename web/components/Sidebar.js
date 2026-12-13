@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { CalendarDays, ChartNoAxesColumn, CircleHelp, CreditCard, Ellipsis, House, Library, Link2, LogOut, MessageCircle, MessagesSquare, Megaphone, PanelLeftClose, PanelLeftOpen, Palette, Plus, Search, Settings, SquarePen, User, Users } from 'lucide-react';
-import { apiFetch, cacheUserIdentity, clearAuth, getUserEmail, getUserName } from '../lib/api';
+import { apiFetch, cacheUserIdentity, getUserEmail, getUserName } from '../lib/api';
+import { signOut as signOutCarefully } from '../lib/signOut';
 import FeedbackModal from './FeedbackModal';
 import AcademicInfinityMark from './AcademicInfinityMark';
 import BrandName from './BrandName';
@@ -33,6 +34,7 @@ import { MAX_CLASSES, recentChats, sidebarCurrent } from '../lib/shellTools.mjs'
 import SidebarChats from './SidebarChats';
 import ChatToast from './ChatToast';
 import { HOME_ROUTE } from '../lib/newShell.mjs';
+import { deviceSet } from '../lib/browserStore.mjs';
 
 // Phones (under 768px) keep the top bar and tab bar until the phone layout (T9). The top bar's
 // links and its account menu cover the places; the tab bar keeps its five.
@@ -133,7 +135,7 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
         if (collapsed) {
           setCollapsed(false);
           document.documentElement.dataset.side = 'open';
-          try { localStorage.setItem('cordiaSide', 'open'); } catch { /* storage blocked */ }
+          try { deviceSet('local', 'cordiaSide', 'open'); } catch { /* storage blocked */ }
         }
       } else onStudyFold(true);
       return;
@@ -142,7 +144,7 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
     hide();
     setCollapsed(next);
     document.documentElement.dataset.side = next ? 'collapsed' : 'open';
-    try { localStorage.setItem('cordiaSide', next ? 'collapsed' : 'open'); } catch { /* storage blocked */ }
+    try { deviceSet('local', 'cordiaSide', next ? 'collapsed' : 'open'); } catch { /* storage blocked */ }
     if (!next && paneTool) keepSideOpen(true);
   }
   // Folded for the chat's tool pane while it is open (lib/toolPaneContext.js), as if narrow.
@@ -284,8 +286,9 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
     ...accountItems.filter(item => item.key === 'signout'),
   ];
 
-  function signOut() {
-    clearAuth();
+  // Sends unsent learning events and asks about unsent recordings first (lib/signOut.js), then signs out.
+  async function signOut() {
+    await signOutCarefully();
     router.push('/');
   }
 
@@ -364,7 +367,7 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
                   const ready = readiness[item.id];
                   return (
                     <li key={item.id}>
-                      <Link className="c-side-item c-side-class" href={`/folder/${item.id}`} aria-current={current === 'class:' + item.id ? 'page' : undefined}
+                      <Link className="c-side-item c-side-class" href={`/folder/${item.id}`} data-agent-target={'sidebar.class:' + item.id} aria-current={current === 'class:' + item.id ? 'page' : undefined}
                         aria-label={[item.code === item.name ? item.name : `${item.code}, ${item.name}`, ready && `${ready.percent}% ready for the next exam`].filter(Boolean).join(', ')}
                         {...tipFor('class:' + item.id)}>
                         <span className="c-side-dot" style={{ '--dot': `var(--cover-ink-${item.tone})`, '--dot-wash': `var(--cover-${item.tone})` }} aria-hidden="true">

@@ -371,7 +371,8 @@ test('a new chat sent with All classes asks to be unfiled, a picked class asks f
 
 test('the chat page sends unfiled exactly when no class is picked, and the class page never does', () => {
   const home = readFileSync(new URL('../pages/home.js', import.meta.url), 'utf8');
-  assert.match(home, /startChat\(\{ session, guideId: material\?\.kind === 'guide' \? material\.id : null, classId: classId \|\| null, unfiled: !classId \}\)/);
+  // S1: a guide in the picker goes alone (the server files the chat in its class); All classes is no class AND no guide.
+  assert.match(home, /startChat\(\{ session, guideId: material\?\.kind === 'guide' \? material\.id : null, classId: tutor\.scopeGuideId \? null : classId \|\| null, unfiled: !classId && !tutor\.scopeGuideId \}\)/);
   const project = readFileSync(new URL('../components/ClassProject.js', import.meta.url), 'utf8');
   assert.doesNotMatch(project, /unfiled/);
 });
@@ -512,7 +513,7 @@ test('the chat page answers a failed send from the same words, keeps the typed t
   assert.match(home, /const STALE = \['gone', 'moved', 'busy', 'missing'\]/);
   const hook = read('lib/useTutorChat.js');
   assert.match(hook, /onSendFailed\?\.\(\{ status: data\?\.httpStatus \|\| 0, detail: data\?\.detail/);
-  assert.match(hook, /if \(!voice\) setInput\(question\);\n      setLocalError\(message\);/, 'the question goes back in the box (a typed one; a spoken turn leaves the box alone)');
+  assert.match(hook, /giveBack\(\);\n      setLocalError\(message\);/, 'the question goes back in the box (giveBack: a typed one; a spoken turn leaves the box alone; H2: a queued one is retried)');
   assert.match(home, /goTo\(''\)/, 'a first message that fails (a plan limit) goes back to the home');
   assert.match(home, /moving\.current\?\.cancel\(\)/, 'the move back starts from where the composer is');
 });

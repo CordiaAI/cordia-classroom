@@ -207,9 +207,11 @@ def tutor_status_lines(body: TutorStatusRequest, request: Request, authorization
     /chat by the browser, so the answer never waits for it). Not counted toward any limit: no require() or
     record(). The call is logged to usage_events as `tutor_status` by services.llm_calls. [] when it fails or is slow."""
     get_user_id(authorization)
-    # Hotfix C1: a crisis message (services.tutor_crisis, the same screen POST /chat runs first) sends nothing to a
-    # model; the web app keeps its fallback line while /chat returns the supportive reply.
-    if tutor_crisis.screens(body.question):
+    # Hotfix C1: a crisis message (services.tutor_crisis, the screen POST /chat runs first) sends nothing to a
+    # model; the web app keeps its fallback line while /chat returns the supportive reply. TU2 round 10: a message with a
+    # soft-list phrase gets the same, and this route never makes the light check itself: /chat's one screen does (one
+    # light call per turn, not two).
+    if tutor_crisis.holds_status(body.question):
         return {"lines": []}
     return {"lines": tutor_status.status_lines(body.question, body.title or "", body.class_name or "")}
 
@@ -246,8 +248,9 @@ def crisis_screen_errors(request: Request, authorization: str = Header(default="
 
 def status_for_oversized(request: Request, exc: RequestValidationError):
     """main.py's validation-error handler, for POST /tutor/status only: a question over the schema's length that is a
-    crisis gets no status lines (200) instead of a 422, like a short one; otherwise None and the usual 422 stands."""
-    if not tutor_crisis.only_question_too_long(exc) or not tutor_crisis.screens_long(exc.body["question"]):
+    crisis (or has a soft phrase, see tutor_status_lines) gets no status lines (200) instead of a 422, like a short one;
+    otherwise None and the usual 422 stands."""
+    if not tutor_crisis.only_question_too_long(exc) or not tutor_crisis.holds_status(exc.body["question"]):
         return None
     try:
         get_user_id(request.headers.get("authorization", ""))
@@ -272,24 +275,27 @@ def tutor_check_claims(body: ClaimsCheckRequest, request: Request, authorization
     has landed, so the answer never waits, and shows the line only when there are claims. One light-tier call
     (Haiku, low effort), logged to usage_events as `tutor_claims_check` by services.llm_calls; not counted toward
     any limit (no require() or record()). The reply is read from the stored session, never from the request. Fails
-    safe: {"claims": []} (no line) when the call fails or the conversation has moved on."""
+    safe: {"claims": [], "checked": False} when the call fails or the conversation has moved on. "checked" says whether the
+    check ran: the web hides the "General knowledge" label only when it ran and found no claim (TU2 round 15)."""
     user_id = get_user_id(authorization)
     require_uuid(body.session_id, "session ID")
     found = general_answer_to_check(user_id, body.session_id, body.conversation_version)
     if not found:
-        return {"claims": []}
+        return {"claims": [], "checked": False}
     if found["checked"] is not None:
-        return {"claims": found["checked"]}
+        return {"claims": found["checked"], "checked": True}
     try:
         claims = check_unsupported_claims(found["answer"], found["question"])
     except Exception:
         logger.info("Tutor claims check unavailable", exc_info=True)
-        return {"claims": []}
+        return {"claims": [], "checked": False}
+    if getattr(claims, "unread", False):  # no clear answer: nothing is saved as checked, and the label stays
+        return {"claims": [], "checked": False}
     try:
         save_unchecked(user_id, found["row"], claims)
     except Exception:
         logger.warning("Tutor claims check could not be saved", exc_info=True)
-    return {"claims": claims}
+    return {"claims": list(claims), "checked": True}
 
 
 # Per student: the browser polls about once a second while an answer is pending, and students sharing an address

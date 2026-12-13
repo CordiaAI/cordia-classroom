@@ -42,10 +42,13 @@ INDIRECT = ["no one would miss me if I was gone"]
 ACTING = [
     "routers.chat._reply", "routers.chat._run_browser_skill", "routers.chat._load_material", "routers.chat._load_owned_material",
     "routers.chat._assignment_text", "routers.chat.queue_browser_command", "routers.chat.wait_for_browser_result",
-    "routers.chat._run_tool", "routers.chat._create_guide", "routers.chat._app_action", "routers.chat._edit_outline",
-    "routers.chat._visual", "routers.chat._study_helper", "routers.chat._organize", "routers.chat._tutor_reply",
+    "routers.chat._run_tool", "routers.chat._create_guide", "routers.chat._edit_outline",
+    "routers.chat._visual", "routers.chat._organize", "routers.chat._tutor_reply",
+    # TU2's one agent: its loop, the sessionless and confirm paths, the plan and changed-material replies
+    "routers.chat._agent_reply", "routers.chat._sessionless_reply", "routers.chat._run_confirmed", "routers.chat._material_changed",
+    "routers.chat._study_plan", "services.tutor_agent.run",
     "routers.chat.answer_question", "routers.chat.explain_retain_answer", "routers.chat.edit_outline",
-    "routers.chat.plan_app_action", "routers.chat.write_visual_text", "routers.chat.generate_practice_guide",
+    "routers.chat.write_visual_text", "routers.chat.generate_practice_guide",
     "routers.chat.generate_study_guide", "routers.chat.connectors.tutor_material", "routers.chat.record", "routers.chat.require",
     "services.llm_calls.chat", "services.student_memory.learn_from_tutor", "routers.chat.practice.practice_set_for_guide",
     "routers.chat.quiz._load_quiz", "routers.tutor.tutor_status.status_lines",
@@ -287,7 +290,8 @@ class CrisisTextAndTitle(unittest.TestCase):
         tree = ast.parse(inspect.getsource(chat._chat).lstrip())
         first = tree.body[0].body[0]
         self.assertIsInstance(first, ast.If)
-        self.assertEqual(ast.unparse(first.test), "tutor_crisis.screens(body.question)")
+        # Round 11 (A-L3): still the first statement and still one screen; a press's label gets layer 1 only (light=False).
+        self.assertEqual(ast.unparse(first.test), "tutor_crisis.screens(body.question, light=not (body.tool or body.confirm))")
         self.assertEqual(ast.unparse(first.body[0]), "return _crisis_turn(body, user_id)")
         # chat() only authenticates and starts the status steps before it.
         route = ast.unparse(ast.parse(inspect.getsource(chat.chat).lstrip()))
@@ -424,23 +428,20 @@ class TheScreenFailingOrTheMessageTooLong(unittest.TestCase):
         self.assertEqual(empty.status_code, 422)
 
 
-@patch("services.student_memory.learn_from_tutor")
-@patch("routers.chat.style_instruction", return_value="")
-@patch("routers.chat.learning_guidance", return_value="")
-@patch("routers.chat.record")
-@patch("routers.chat.require", return_value={"used": 0})
 @patch("routers.chat.get_user_id", return_value=ME)
 class MustActAsToday(unittest.TestCase):
+    """On TU2's branch the Tutor's acting is the agent loop (routers/chat._agent_reply, whose model decides the tools), so
+    "acts as today" is: the normal routing ran, once, into the agent, and nothing of the crisis reply came back."""
+
     def setUp(self):
         self.client = TestClient(app)
         self.db = _db()
-        self.planner = MagicMock(return_value={"action": "rename_guide", "guide_id": GUIDE, "title": "Stress Notes"})
+        self.agent = MagicMock(return_value=chat.ChatResponse(answer="Here is the answer."))
         self.patches = [patch("routers.chat.get_supabase", return_value=self.db),
                         patch("database.get_supabase", return_value=self.db),
-                        patch("routers.calendar.calendar_for", return_value={"connected": False, "items": []}),
-                        patch("routers.chat.plan_app_action", self.planner),
-                        patch("routers.chat.guides.rename_guide", return_value={"title": "Stress Notes"}),
-                        patch("routers.chat.connectors.tutor_material", return_value=None)]
+                        patch("routers.chat._agent_reply", self.agent),
+                        patch("routers.chat.connectors.tutor_material", return_value=None),
+                        patch("services.student_memory.learn_from_tutor")]
         for item in self.patches:
             item.start()
 
@@ -448,14 +449,13 @@ class MustActAsToday(unittest.TestCase):
         for item in self.patches:
             item.stop()
 
-    def in_session(self, question, model, **extra):
+    def in_session(self, question, **extra):
         limiter.reset()
         turn = {"id": "session-1", "run_id": "run-1", "active_skill": "explain", "conversation_version": 1,
                 "messages": [{"role": "user", "text": question}]}
         with patch("routers.chat.claim_tutor_turn", return_value=turn), \
              patch("routers.chat.complete_tutor_turn", side_effect=lambda _u, _t, response: {**turn, "messages": [*turn["messages"], response]}), \
              patch("routers.chat.public_tutor_session", side_effect=lambda row: {"id": row["id"], "messages": row["messages"]}), \
-             patch("routers.chat.answer_question", model), \
              patch("routers.chat._reply", wraps=chat._reply) as routed:
             response = self.client.post("/chat", headers=AUTH, json={"question": question, "content": "", "guide_id": GUIDE,
                                                                        "session_id": "session-1", "conversation_version": 1,
@@ -467,26 +467,23 @@ class MustActAsToday(unittest.TestCase):
         for line in MUST_ACT:
             with self.subTest(line=line):
                 self.assertFalse(chat_titles.is_crisis(line))
-                model = MagicMock(return_value="Here is the answer.")
-                reply, routed = self.in_session(line, model)
+                self.agent.reset_mock()
+                reply, routed = self.in_session(line)
                 routed.assert_called_once()  # the normal routing ran
+                self.agent.assert_called_once()  # and reached the agent
                 self.assertNotEqual(reply["answer"], tutor_crisis.CRISIS_TEXT)
                 self.assertNotIn("988", reply["answer"])
-                if line.startswith("rename"):
-                    self.planner.assert_called()  # the app action ran, as today
-                    self.assertEqual(reply["action"], "renamed_guide")
-                else:
-                    model.assert_called_once()  # the Tutor model answered, as today
-                    self.assertEqual(reply["answer"], "Here is the answer.")
+                self.assertEqual(reply["answer"], "Here is the answer.")
         self.assertEqual(self.db.rows("usage_events"), [])
 
     def test_indirect_wording_does_not_fire_in_the_hotfix(self, *_mocks):
-        """Known and accepted (Jude): indirect wording is TU2's soft list and light check, not this hotfix."""
+        """Known and accepted (Jude): indirect wording is TU2's soft list and light check, not layer 1: is_crisis does not fire."""
         for line in INDIRECT:
             self.assertFalse(tutor_crisis.is_crisis(line))
-            model = MagicMock(return_value="Here is the answer.")
-            reply, _routed = self.in_session(line, model)
-            model.assert_called_once()
+            self.agent.reset_mock()
+            with patch("services.tutor_crisis._ask", return_value='{"first_person_crisis": false}'):
+                reply, _routed = self.in_session(line)
+            self.agent.assert_called_once()
             self.assertNotEqual(reply["answer"], tutor_crisis.CRISIS_TEXT)
 
 

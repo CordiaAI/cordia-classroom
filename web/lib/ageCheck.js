@@ -1,6 +1,7 @@
 import { apiFetch, clearAuth, getToken } from './api';
 import { AGE_BLOCK_KEY, PENDING_AGE_KEY } from './age.mjs';
 import { firstTouchForSignup } from './attribution.mjs';
+import { authSet } from './browserStore.mjs';
 
 // Sending the sign-up age to the server (POST /auth/age; social plan, Stage 9). Under 13, the server
 // deletes the account; this browser then remembers it and signs out. Storage can be blocked
@@ -10,7 +11,7 @@ function read(key) {
 }
 
 function write(key, value) {
-  try { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value); } catch { /* storage blocked */ }
+  try { if (value === null) localStorage.removeItem(key); else authSet('local', key, value); } catch { /* storage blocked */ }
 }
 
 export function ageBlocked() {

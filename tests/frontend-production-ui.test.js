@@ -13,7 +13,7 @@ const api = read('web', 'lib', 'api.js');
 const styles = read('web', 'styles', 'globals.css');
 const calendarDashboard = read('web', 'components', 'CalendarDashboard.js');
 // The Tutor panel, the conversation it shares with the chat home, and the client they both use.
-const tutor = [read('web', 'components', 'AIChatWidget.js'), read('web', 'components', 'TutorMessages.js'), read('web', 'lib', 'useTutorChat.js'), read('web', 'lib', 'composerMaterial.mjs')].join('\n');
+const tutor = [read('web', 'components', 'AIChatWidget.js'), read('web', 'components', 'TutorMessages.js'), read('web', 'lib', 'useTutorChat.js')].join('\n');
 const tutorDrawer = read('web', 'components', 'TutorDrawer.js');
 const retain = read('web', 'components', 'RetainCards.js');
 const flashcards = read('web', 'components', 'FlashcardViewer.js');
@@ -115,7 +115,7 @@ assert.match(tutor, /choose an existing guide or note, or attach a file/);
 assert.match(tutor, /Based on \{message\.source\.title\}/);
 // Hotfix C1b: a crisis reply (saved with `crisis: true`) shows no "Based on" label and none of the chips under a reply.
 assert.match(tutor, /const crisis = isCrisisReply\(message\)/);
-assert.match(tutor, /scopeLabel\(message\)\?\.type === 'general'/);
+assert.match(tutor, /sourceChip\(message\) === 'general'/); // TU2 round 15: the chip follows the claims check (tutorFormat sourceChip, which is also null for a crisis reply)
 assert.match(tutor, /!crisis && message\.visual\?\.text/);
 assert.match(tutor, /!crisis && message\.study_plan/);
 assert.match(tutor, /\{crisis \? null : tool \? \(/);

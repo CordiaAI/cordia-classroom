@@ -4,6 +4,7 @@ import PublicPage from '../components/PublicPage';
 import { publicFetch } from '../lib/publicApi';
 import { supabaseAuth } from '../lib/supabase';
 import { getToken } from '../lib/api';
+import { authSet } from '../lib/browserStore.mjs';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 const PENDING = 'cordiaInstructorPending';
@@ -59,7 +60,7 @@ export default function Instructors() {
     if (!school || !email.trim()) return;
     setBusy(true);
     setError('');
-    try { sessionStorage.setItem(PENDING, JSON.stringify({ school, email: email.trim() })); } catch { /* storage blocked */ }
+    try { authSet('session', PENDING, JSON.stringify({ school, email: email.trim() })); } catch { /* storage blocked */ }
     const { error: failed } = await supabaseAuth().signInWithOtp({ email: email.trim(), options: { emailRedirectTo: window.location.origin + '/instructors', shouldCreateUser: true } });
     setBusy(false);
     if (failed) setError('Could not send the email');

@@ -12,7 +12,7 @@ from database import get_supabase
 from services.llm import guide_title
 from services.sharing import on_guide_changed, sync_guide_visibility
 from routers.quiz import start_quiz_warmup
-from services import guide_versions, ideas
+from services import guide_versions, ideas, library_index
 from auth_utils import get_user_id
 from ids import is_uuid, require_uuid
 from rate_limit import ai_rate_limit
@@ -195,6 +195,7 @@ def create_guide(user_id: str, request: SaveGuideRequest, extra: Optional[dict] 
 
     if result.data:
         row = result.data[0]
+        library_index.invalidate(user_id)  # the Tutor's library list has a new guide
         start_quiz_warmup(row, user_id)
         return row
     raise HTTPException(status_code=500, detail="Failed to save guide")
@@ -444,6 +445,7 @@ def delete_guide(guide_id: str, authorization: str = Header(default="")):
     if not result.data:
         raise HTTPException(status_code=404, detail="Guide not found")
 
+    library_index.invalidate(user_id)
     return {"deleted": True}
 
 
@@ -482,6 +484,7 @@ def rename_guide(guide_id: str, request: RenameGuideRequest, authorization: str 
         .eq("user_id", user_id) \
         .execute()
 
+    library_index.invalidate(user_id)
     on_guide_changed(supabase, user_id, guide_id)
     _new_version(supabase, user_id, guide_id)
     return {"title": request.title}
@@ -716,6 +719,7 @@ def move_guide(guide_id: str, request: MoveGuideRequest, authorization: str = He
     if not result.data:
         raise HTTPException(status_code=404, detail="Guide not found")
 
+    library_index.invalidate(user_id)
     # The move is done; a sharing hiccup must not turn it into an error (the guide stays shared, as before).
     unshared_from = None
     try:

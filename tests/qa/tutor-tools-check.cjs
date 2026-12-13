@@ -4,7 +4,7 @@
 //  - the Tutor never builds on its own (review round 3, option b): a request for a set is offered as one button naming
 //    the tool and the material, which sends the tool with that material; with nothing selected, a line and no button;
 //  - a general answer comes back at once, and the "unchecked" line lands under it after the check, only when the
-//    check found claims; a failed or empty check shows nothing.
+//    check found claims; the "General knowledge" label shows only when the check found claims or did not run (round 15).
 // Light and dark at 1440 x 900 and 390 x 844.   BASE=http://localhost:3128 SHOTS=/tmp/shots node tests/qa/tutor-tools-check.cjs
 const fs = require('fs');
 const path = require('path');
@@ -39,7 +39,28 @@ async function check(name, fn) {
   catch (error) { results.push(false); console.log(`FAIL ${name}\n     ${String(error.message || error).split('\n').slice(0, 3).join(' | ').slice(0, 500)}`); }
 }
 
+// TU2: the Tutor asks a choice question (routers/chat._choice), and an off-topic ask in a class chat gets one short
+// answer and "Continue in a new chat" (TurnTools.tool_offer_new_chat).
+const CHOICES = ['Cell respiration', 'Photosynthesis'];
+const OFF_TOPIC = "what's the best pizza topping?";
 function reply(body) {
+  if (/which unit should we review/i.test(body.question)) {
+    return { action: 'ask_choice', answer: 'Which one should we start with?',
+      study_plan: { guide: null, test_date: null, exam: null, actions: CHOICES.map(label => ({ kind: 'choice', label, prompt: label })) } };
+  }
+  // TU2 round 2: a named Yes or No question; its Yes carries a token, and the press sends it (backend _run_confirmed).
+  if (/open my calendar maybe/i.test(body.question)) {
+    return { action: 'confirm_action', answer: 'Open Calendar?', study_plan: { guide: null, test_date: null, exam: null, actions: [
+      { kind: 'do', label: 'Yes, open Calendar', prompt: 'Yes, open Calendar', token: 'tok-cal-1', tool: 'open_page', arguments: { page: 'calendar' } },
+      { kind: 'choice', label: 'No', prompt: "No, don't" }] } };
+  }
+  if (body.confirm === 'tok-cal-1') return { action: 'navigate', answer: 'Opening Calendar.', link: { href: '/calendar', label: 'Calendar' } };
+  if (CHOICES.includes(body.question)) return { answer: `Let's start with ${body.question}.`, source: GENERAL };
+  if (body.question === OFF_TOPIC) {
+    return { action: 'offer_new_chat', answer: 'Plenty of people swear by pepperoni.', source: GENERAL,
+      study_plan: { guide: null, test_date: null, exam: null,
+        actions: [{ kind: 'link', label: 'Continue in a new chat', href: `/tutor?ask=${encodeURIComponent(OFF_TOPIC).replace(/'/g, '%27')}&general=1` }] } };
+  }
   if (/night watch/i.test(body.question)) return { answer: 'Rembrandt painted it in 1642 for a civic guard company.', source: GENERAL };
   if (/how do flashcards/i.test(body.question)) return { answer: 'Flashcards make you pull the answer from memory, which strengthens it.', source: GENERAL };
   if (!body.tool && /practice problems/i.test(body.question)) {
@@ -246,6 +267,63 @@ const noSideScroll = page => page.evaluate(() => document.documentElement.scroll
         await context.close();
       });
 
+      await check(`${theme} ${size}: TU2 a choice question is plain buttons; pressing one sends its label as the reply, with no tool`, async () => {
+        const { page, context, state, problems } = await session(browser, { width, height, theme });
+        await ask(page, 'which unit should we review?');
+        const first = page.locator('.plan-btn', { hasText: CHOICES[1] });
+        await first.waitFor({ timeout: 8000 });
+        expect(await page.locator('.cordia-tutor-message.ai .plan-btn').count() === 2, 'two choices');
+        const look = await first.evaluate(node => ({ tag: node.tagName, cls: node.className, right: node.getBoundingClientRect().right, height: node.getBoundingClientRect().height, width: window.innerWidth }));
+        expect(look.tag === 'BUTTON' && /\bc-btn\b/.test(look.cls) && look.right <= look.width, `button: ${JSON.stringify(look)}`);
+        if (width < 768) expect(look.height >= 44, `tap target ${look.height}px`);
+        await shot(page, `${theme}-${size}-tu2-choice`);
+        await first.click();
+        await page.waitForFunction(text => document.body.textContent.includes(text), `Let's start with ${CHOICES[1]}.`, { timeout: 8000 });
+        const sent = state.chatBodies.at(-1);
+        expect(state.chatBodies.length === 2 && sent.question === CHOICES[1] && !sent.tool && !sent.material_hash,
+          `sent ${JSON.stringify({ count: state.chatBodies.length, question: sent.question, tool: sent.tool })}`);
+        expect(await noSideScroll(page), 'no sideways scroll');
+        expect(problems.length === 0, `page errors ${problems}`);
+        await context.close();
+      });
+
+      await check(`${theme} ${size}: TU2 round 2: a named question's Yes sends its token with its label, and nothing else does`, async () => {
+        const { page, context, state, problems } = await session(browser, { width, height, theme });
+        await ask(page, 'open my calendar maybe');
+        const yes = page.locator('.plan-btn', { hasText: 'Yes, open Calendar' });
+        await yes.waitFor({ timeout: 8000 });
+        expect(state.chatBodies.length === 1 && !state.chatBodies[0].confirm, 'the typed message sent no token');
+        await yes.click();
+        await page.waitForTimeout(1500);
+        const sent = state.chatBodies.at(-1);
+        expect(state.chatBodies.length === 2 && sent.question === 'Yes, open Calendar' && sent.confirm === 'tok-cal-1' && !sent.tool,
+          `sent ${JSON.stringify({ count: state.chatBodies.length, question: sent.question, confirm: sent.confirm })}`);
+        expect(problems.length === 0, `page errors ${problems}`);
+        await context.close();
+      });
+
+      await check(`${theme} ${size}: TU2 off topic in a class chat: one short answer, and Continue in a new chat carries the message over`, async () => {
+        const { page, context, state, problems } = await session(browser, { width, height, theme });
+        await ask(page, OFF_TOPIC);
+        const link = page.locator('.plan-btn', { hasText: 'Continue in a new chat' });
+        await link.waitFor({ timeout: 8000 });
+        expect(await link.evaluate(node => node.tagName) === 'A', 'a link inside the app');
+        await shot(page, `${theme}-${size}-tu2-new-chat`);
+        await link.click();
+        await page.waitForURL(url => url.pathname === '/tutor', { timeout: 8000 });
+        await page.waitForFunction(text => [...document.querySelectorAll('textarea')].some(box => box.value === text), OFF_TOPIC, { timeout: 8000 });
+        // Review L8: a clean General chat: sent from there, the message names no guide or note.
+        const sentBefore = state.chatBodies.length;
+        await page.waitForTimeout(900);
+        await page.locator('textarea').first().press('Enter');
+        await page.waitForTimeout(1500);
+        const carried = state.chatBodies.slice(sentBefore).at(-1);
+        expect(carried && carried.question === OFF_TOPIC && !carried.guide_id && !carried.note_id && !carried.class_id,
+          `the new chat sent ${JSON.stringify(carried && { question: carried.question, guide: carried.guide_id, note: carried.note_id, cls: carried.class_id })}`);
+        expect(problems.length === 0, `page errors ${problems}`);
+        await context.close();
+      });
+
       if (theme === 'light') {
         await check(`${size}: H1 an attachment swapped after the offer: the button is disabled and nothing is sent as a build`, async () => {
           const { page, context, state, problems } = await session(browser, { width, height });
@@ -383,14 +461,15 @@ const noSideScroll = page => page.evaluate(() => document.documentElement.scroll
     }
   }
 
-  await check('no claims, a failed check, or an answer from material: no line', async () => {
-    for (const setup of [s => { s.claims = []; }, s => { s.claimsFail = true; s.claims = ['Rembrandt']; }]) {
+  await check('no claims: no line and no label; a failed check: no line but the label stays (round 15)', async () => {
+    for (const [setup, label] of [[s => { s.claims = []; }, 0], [s => { s.claimsFail = true; s.claims = ['Rembrandt']; }, 1]]) {
       const { page, context, state } = await session(browser, { setup });
       await ask(page, 'Who painted The Night Watch?');
       await page.waitForSelector('text=Rembrandt painted it in 1642', { timeout: 8000 });
       await page.waitForTimeout(1200);
       expect(state.claimChecks === 1, `checked once (${state.claimChecks})`);
       expect(await page.locator('.cordia-tutor-unchecked').count() === 0, 'no line');
+      expect(await page.locator('.cordia-tutor-source.is-general').count() === label, `the General knowledge label: ${label} (found ${await page.locator('.cordia-tutor-source.is-general').count()})`);
       await context.close();
     }
     const { page, context, state } = await session(browser, { setup: s => { s.claims = ['Rembrandt']; } });

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { deviceSet } from './browserStore.mjs';
 
 // Rows or cards, one choice for every list (Library, a class's material), kept in this browser.
 const KEY = 'cordiaLibraryView';
@@ -10,7 +11,7 @@ export function useListView() {
   }, []);
   function choose(next) {
     setView(next);
-    try { localStorage.setItem(KEY, next); } catch { /* storage blocked */ }
+    try { deviceSet('local', KEY, next); } catch { /* storage blocked */ }
   }
   return [view, choose];
 }

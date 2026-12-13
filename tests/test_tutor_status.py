@@ -16,7 +16,12 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 from main import app
 from routers import chat
+from services import tutor_agent
 from services import tutor_status
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from agent_helpers import agent, call  # noqa: E402
+from agent_helpers import text as answer_text  # noqa: E402
 
 AUTH = {"Authorization": "Bearer test"}
 SESSION = "11111111-1111-4111-8111-111111111111"
@@ -467,18 +472,31 @@ class RealStepTests(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)
         self.seen = []
+        self.script = []  # the tools the agent's model calls first (TU2), then it answers
+        self.failing = None
         self.patches = [
             patch("routers.chat.claim_tutor_turn", return_value=_turn()),
             patch("routers.chat.complete_tutor_turn", return_value={"id": SESSION}),
             patch("routers.chat.public_tutor_session", return_value={"id": SESSION}),
             patch("services.student_memory.learn_from_tutor"),
+            patch("routers.chat.require"), patch("routers.chat.record"), patch("routers.chat.learning_guidance", return_value=""),
+            agent(self.model),
         ]
         for item in self.patches:
-            item.start()
-        self.addCleanup(lambda: [item.stop() for item in self.patches])
+            item.__enter__() if hasattr(item, "gen") else item.start()
+        self.addCleanup(lambda: [item.__exit__(None, None, None) if hasattr(item, "gen") else item.stop() for item in self.patches])
 
     def snapshot(self, *_args, **_kwargs):
         self.seen.append(tutor_status.steps_for("student-1", SESSION))
+
+    def model(self, system, messages, tools, last=False):
+        """The agent's model: the scripted tool calls first; then, with the steps as they are, an answer."""
+        if self.failing:
+            raise self.failing
+        if self.script:
+            return self.script.pop(0)
+        self.snapshot()
+        return answer_text("**Answer.**")
 
     def post(self, **fields):
         body = {"question": "Explain the Krebs cycle", "content": "The Krebs cycle makes ATP.", "session_id": SESSION, **fields}
@@ -491,33 +509,35 @@ class RealStepTests(unittest.TestCase):
         return "**Answer.**"
 
     def test_reading_the_selected_file_is_a_step_while_the_tutor_reads_it(self, *_):
-        with patch("routers.chat.answer_question", side_effect=self.answer):
-            self.post(context_title="Krebs lecture.pdf")
+        self.post(context_title="Krebs lecture.pdf")
         self.assertEqual(self.seen, [["Reading Krebs lecture.pdf"]])
 
     def test_a_general_question_has_no_real_step(self, *_):
-        with patch("routers.chat.answer_question", side_effect=self.answer):
-            self.post(content="")
+        self.post(content="")
         self.assertEqual(self.seen, [[]])
 
     def test_a_diagram_request_shows_drawing_a_diagram(self, *_):
-        def written(question, material):
+        def written(question, material, **_call):
             self.snapshot()
             return {"title": "Krebs cycle", "text": "Cycle of steps"}
 
+        self.script = [call("make_visual", request="the Krebs cycle")]
         with patch("routers.chat.write_visual_text", side_effect=written):
-            self.post(question="Draw a diagram of the Krebs cycle")
+            self.post(question="Draw a diagram of the Krebs cycle", content="")
         self.assertEqual(self.seen, [["Drawing a diagram"]])
 
     def test_a_diagram_that_cannot_be_written_is_not_left_as_a_step(self, *_):
-        # Review fix: the answer carries on as text, so nobody is told about a diagram that was never drawn.
-        def nothing(question, material):
+        # Review fix: the answer carries on as text (TU2: the model answers after the tool says it couldn't), so nobody
+        # is told about a diagram that was never drawn.
+        def nothing(question, material, **_call):
             self.snapshot()  # while the Tutor really is trying to draw
             return None
 
-        with patch("routers.chat.write_visual_text", side_effect=nothing), patch("routers.chat.answer_question", side_effect=self.answer):
-            self.post(question="Draw a diagram of the Krebs cycle", content="")
+        self.script = [call("make_visual", request="the Krebs cycle")]
+        with patch("routers.chat.write_visual_text", side_effect=nothing):
+            response = self.post(question="Draw a diagram of the Krebs cycle", content="")
         self.assertEqual(self.seen, [["Drawing a diagram"], []])
+        self.assertEqual(response.json()["answer"], "**Answer.**")
 
     def test_retracting_a_step_takes_back_only_the_newest_one(self, *_):
         tutor_status.begin("u", SESSION)
@@ -562,8 +582,7 @@ class RealStepTests(unittest.TestCase):
 
     def test_a_canvas_assignment_shows_checking_canvas_then_reading_it(self, *_):
         source = {"type": "assignment", "id": "canvas-1", "title": "Lab report"}
-        with patch("routers.chat._assignment_text", side_effect=lambda *a: (self.snapshot(), ("ASSIGNMENT: Lab report", source))[1]), \
-                patch("routers.chat.answer_question", side_effect=self.answer):
+        with patch("routers.chat._assignment_text", side_effect=lambda *a: (self.snapshot(), ("ASSIGNMENT: Lab report", source))[1]):
             self.post(assignment_key="canvas-1", content="")
         self.assertEqual(self.seen, [["Checking Canvas for your assignment"], ["Checking Canvas for your assignment", "Reading Lab report"]])
 
@@ -575,22 +594,26 @@ class RealStepTests(unittest.TestCase):
                 patch.object(connectors.connector_settings, "uses", return_value={"tutor": True}), \
                 patch.object(connectors.composio, "run", side_effect=lambda *a, **k: (self.snapshot(), {"results": [{"id": "p1", "object": "page", "properties": {"title": {"title": [{"plain_text": "Week 3 notes"}]}}}]})[1]), \
                 patch.object(connectors, "_notion_title", return_value="Week 3 notes"), \
-                patch.object(connectors.notion_text, "read_page", return_value=found), \
-                patch("routers.chat.answer_question", side_effect=self.answer):
+                patch.object(connectors.notion_text, "read_page", return_value=found):
+            # TU2: the model calls read_connected_app (no word match), then answers.
+            self.script = [call("read_connected_app", request='What does my Notion page "Week 3 notes" say?')]
             self.post(question='What does my Notion page "Week 3 notes" say?', content="")
         self.assertEqual(self.seen[0], ['Checking Notion for Week 3 notes'])
         self.assertEqual(self.seen[-1], ["Checking Notion for Week 3 notes", "Reading Notion: Week 3 notes"])
 
     def test_the_steps_are_gone_once_the_answer_is_sent(self, *_):
-        with patch("routers.chat.answer_question", side_effect=self.answer):
-            self.post(context_title="Krebs lecture.pdf")
+        self.post(context_title="Krebs lecture.pdf")
         self.assertEqual(tutor_status.steps_for("student-1", SESSION), [])
 
     def test_a_failed_answer_clears_the_steps_too(self, *_):
-        with patch("routers.chat.answer_question", side_effect=RuntimeError("boom")), patch("routers.chat.fail_tutor_turn"):
+        self.failing = RuntimeError("boom")
+        with patch("routers.chat.fail_tutor_turn"):
             client = TestClient(app, raise_server_exceptions=False)
             response = client.post("/chat", headers=AUTH, json={"question": "q", "content": "c", "context_title": "File", "session_id": SESSION})
-        self.assertEqual(response.status_code, 500)
+        # Round 15 (a Tutor turn never 500s): the failure is a friendly 200 with no session (the web shows the line and puts
+        # the question back), and the steps are cleared as before.
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["answer"], tutor_agent.TRY_AGAIN)  # a model step that breaks ends the turn politely
         self.assertEqual(tutor_status.steps_for("student-1", SESSION), [])
 
     def test_the_extension_without_a_session_notes_nothing_and_its_reply_is_unchanged(self, *_):

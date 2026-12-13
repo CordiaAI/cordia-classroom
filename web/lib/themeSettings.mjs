@@ -3,6 +3,7 @@
 // styles/tokens.css; this file only picks which attributes (and, for a custom accent, which runtime
 // variables) are on <html>.
 import { ACCENT_VARIABLES, accentVariables, deriveAccent, parseHex, toHex } from './accentMath.mjs';
+import { cleanGlassValue, glassAttribute, glassVariables } from './glassLevel.mjs';
 
 export const ACCENTS = ['olive', 'ocean', 'indigo', 'clay', 'rose', 'plum', 'graphite', 'teal'];
 export const BACKGROUNDS = ['clouds', 'dusk', 'paper', 'meadow'];
@@ -22,8 +23,11 @@ export const LOOK_ACCENT = 'paperclay';
 export const SIZES = ['small', 'default', 'large', 'larger'];
 export const SIZE_SCALE = { small: 0.9, default: 1, large: 1.125, larger: 1.25 };
 export const APPEARANCES = ['light', 'dark', 'system'];
-// 'auto' follows the device: frosted, or solid when it asks for less transparency.
-export const GLASS_LEVELS = ['auto', 'frosted', 'clearer', 'solid'];
+// 'auto' follows the device: frosted, or solid when it asks for less transparency. The Glass slider (lib/glassLevel.mjs)
+// saves one of these names when it lands on a named place, or a whole number 0..100 anywhere else.
+export const GLASS_LEVELS = ['auto', 'frosted', 'clearer', 'solid', 'clear'];
+// Runtime variables on <html> besides a custom accent's: the glass level between the named places.
+export const LEVEL_VARIABLES = ['--glass-level'];
 
 // Each preset is an accent plus a background (DESIGN-SPEC 3.5); the seventh, Paper & Clay, is a full look: it
 // also sets the look, the font pair and Solid glass. Cordia is the default.
@@ -93,7 +97,8 @@ export function validateSettings(raw) {
     settings.font = pick(input.font, [...FONTS, LOOK_FONT], DEFAULT_SETTINGS.font);
     settings.size = pick(input.size, SIZES, DEFAULT_SETTINGS.size);
     settings.appearance = pick(input.appearance, APPEARANCES, DEFAULT_SETTINGS.appearance);
-    settings.glass = pick(input.glass, GLASS_LEVELS, DEFAULT_SETTINGS.glass);
+    const glass = cleanGlassValue(input.glass);
+    settings.glass = glass === null ? DEFAULT_SETTINGS.glass : glass;
     if (input.accent === LOOK_ACCENT) {
       if (settings.look === 'paper-clay') settings.accent = LOOK_ACCENT; // anywhere else it would sit on glass it was not made for
     } else if (input.accent === 'custom') {
@@ -196,6 +201,7 @@ export function attributesFor(settings) {
   const clean = validateSettings(settings);
   const out = {};
   for (const [key, attribute, fallback] of ATTRIBUTES) out[attribute] = clean[key] === fallback ? null : clean[key];
+  out['data-glass'] = glassAttribute(clean.glass);
   // A look supplies its own accent, background and font pair when those attributes are absent, so while it
   // is on: its own values write nothing, and a student's pick of what would otherwise be the default
   // (Olive, Clouds, the Cordia pair) is written out so it shows over the look.
@@ -220,13 +226,19 @@ export function customAccentVariables(settings) {
   return clean.accent === 'custom' ? accentVariables(deriveAccent(clean.customAccent)) : {};
 }
 
+// Every runtime variable a look writes on <html>: a custom accent's seeds and the glass level between named places.
+export function lookVariables(settings) {
+  const clean = validateSettings(settings);
+  return { ...customAccentVariables(clean), ...glassVariables(clean.glass) };
+}
+
 // What the first-paint script needs, so it can apply the saved look with no maths: the attributes
 // that are set, the appearance, the custom accent's variables and the font files to preload.
 export function bootCache(settings) {
   const clean = validateSettings(settings);
   const attributes = {};
   for (const [attribute, value] of Object.entries(attributesFor(clean))) if (value) attributes[attribute] = value;
-  return { s: clean, a: attributes, ap: clean.appearance, v: customAccentVariables(clean), f: FONT_FILES[clean.font] || [] };
+  return { s: clean, a: attributes, ap: clean.appearance, v: lookVariables(clean), f: FONT_FILES[clean.font] || [] };
 }
 
 // Puts a look on <html>: sets or removes the data attributes, writes (or clears) the custom accent's
@@ -237,13 +249,13 @@ export function applySettings(settings, { root, deviceIsDark = false, publicPage
   // A public page keeps the student's text size when it is asked to (`keepSize`): that is for reading, not looks.
   const clean = publicPage ? { ...DEFAULT_SETTINGS, appearance: 'light', ...(keepSize ? { size: validateSettings(settings).size } : {}) } : validateSettings(settings);
   const attributes = attributesFor(clean);
-  const variables = customAccentVariables(clean);
+  const variables = lookVariables(clean);
   const theme = resolveAppearance(clean.appearance, deviceIsDark);
   if (target) {
     for (const [attribute, value] of Object.entries(attributes)) {
       if (value) { if (target.getAttribute(attribute) !== value) target.setAttribute(attribute, value); } else target.removeAttribute(attribute);
     }
-    for (const name of ACCENT_VARIABLES) {
+    for (const name of [...ACCENT_VARIABLES, ...LEVEL_VARIABLES]) {
       if (variables[name]) target.style.setProperty(name, variables[name]); else target.style.removeProperty(name);
     }
     if (target.getAttribute('data-theme') !== theme) target.setAttribute('data-theme', theme);

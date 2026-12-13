@@ -1,5 +1,6 @@
 import { apiFetch, getToken, getUserId } from './api';
 import { invalidateFolders } from './folders';
+import { onStudentReset } from './browserStore.mjs';
 
 // Canvas + class sharing need the newer API. On an older backend these routes are
 // missing, so every entry point hides itself instead of showing a broken screen.
@@ -41,6 +42,7 @@ export function latestCanvasStatus() {
 // and a failed or empty read is never retried by the home in that session (it reads as unknown). Only a
 // status cleared on purpose (invalidateCanvasStatus) lets the home read again.
 let homeRecord = null; // { account, promise }
+onStudentReset(() => { statusCache = null; homeRecord = null; });
 export function heldCanvasStatus() {
   const account = getUserId() || getToken() || '';
   if (homeRecord && homeRecord.account !== account) homeRecord = null;

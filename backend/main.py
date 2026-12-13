@@ -24,7 +24,7 @@ from routers import (
     nclex, practice, quiz, search, smart_notes, stats, tutor,
 )
 from routers import canvas, classes, admin, public_forms, connectors, drive, plans, workspace, apps, mcp, jobs
-from routers import notifications, profiles, social, guide_sharing, study, classrooms, discover, reports
+from routers import notifications, profiles, social, guide_sharing, study, classrooms, discover, reports, crisis_screen
 from services import log_scrub, request_watch, tutor_deadline
 from services.tutor_limits import friendly_errors
 
@@ -86,7 +86,7 @@ async def validation_error(request: Request, exc: RequestValidationError):
     # Hotfix C1: a Tutor message that is only too long is still screened for a crisis (services.tutor_crisis), so it
     # gets the supportive reply instead of a 422. Every other validation error falls through to the 422 below.
     if request.method == "POST" and request.url.path == "/chat":
-        # In a worker thread: the screen, the sign-in check and the event write must never run on the event loop.
+        # In a worker thread: the screen's light call, the sign-in check and the event write must never run on the event loop.
         reply = await run_in_threadpool(chat.crisis_reply_to_oversized, request, exc)
         if reply is not None:
             return reply
@@ -203,6 +203,7 @@ app.include_router(calendar.router)
 app.include_router(connectors.router)
 app.include_router(tutor.router)
 app.include_router(chat.router)
+app.include_router(crisis_screen.router)  # hotfix C2: the full-chat crisis screen
 app.include_router(chats.router)
 app.include_router(materials.router)
 app.include_router(practice.router)

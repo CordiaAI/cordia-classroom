@@ -4,6 +4,7 @@ import { useRouter } from 'next/router';
 import { ArrowRight, BookOpen, CalendarDays, Compass, Globe, Layers, Library, Mic, NotebookPen, Palette, Search, Settings, X } from 'lucide-react';
 import { matchesMakeItYours, openMakeItYours } from '../lib/makeItYours.mjs';
 import { apiFetch } from '../lib/api';
+import { onStudentReset } from '../lib/browserStore.mjs';
 import { supabaseRest } from '../lib/serverCopies';
 import { actionableRow, ownedGuideIds, screenList, searchRows, uniqueRows } from '../lib/searchResults.mjs';
 import { discoverGuides, publicSetRows } from '../lib/discover';
@@ -14,6 +15,9 @@ function plain(html) {
 }
 
 let cache = null; // { guides, notes }: the last copy loaded, shown while Search loads a fresh one
+// Another account never sees this one's titles (re-review 5, M-2): the copy goes on sign-out and on an account change.
+onStudentReset(() => { cache = null; });
+export const searchCacheSnapshot = () => cache; // tests (tests/qa/privacy-check.cjs)
 
 const JUMPS = [
   { key: 'j-library', kind: 'jump', icon: Library, title: 'Library', href: '/library' },
