@@ -214,7 +214,7 @@ class ChatRouteTests(unittest.TestCase):
     def test_make_a_learn_with_nothing_selected_asks_for_material(self, *_):
         with self.model_builds():
             body = self.ask("Make a Learn for it")
-        self.assertEqual(body["answer"], "Pick a guide in the picker above, and I'll make a Learn set from it.")
+        self.assertEqual(body["answer"], "Done.")  # H2: no pick line; the model's own next message answers
         self.assertIsNone(body.get("study_plan"))
 
     def turn(self, plan, question):
@@ -240,7 +240,7 @@ class ChatRouteTests(unittest.TestCase):
         with self.model_builds():
             body = self.ask_in_session("ok make a Learn for it", plan)
         self.assertIsNone(body.get("link"))
-        self.assertEqual(body["action"], "needs_material")
+        self.assertIsNone(body["action"])  # H2: answered in chat, no picker and no build
 
     def test_the_date_asked_for_completes_the_plan(self, *_):
         plan = {"guide": {"id": GUIDE, "title": "Biology: Cells"}, "test_date": None, "exam": None, "actions": []}

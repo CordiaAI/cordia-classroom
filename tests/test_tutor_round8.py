@@ -50,10 +50,11 @@ class OtherGuideTests(unittest.TestCase):
                 self.assertTrue(material["hash"])
                 self.assertEqual((actions[0]["tool"], actions[0].get("open")), ("build_guide", "quiz"))
 
-    def test_covers_no_keeps_the_pick_line(self):
+    def test_a_guide_the_model_names_is_offered_even_when_the_check_says_covers_no(self):
+        # H2: the model chose that guide by id/name from the library; the covers veto is for the selected guide only.
         result, _ = run("quiz me on fluids", [("calls", [("open_tool", {"tool": "quiz", "guide": "Fluids and Electrolytes"})], ""),
                                               ("text", "ok")], '{"match": true, "covers": "no"}', selected="ready")
-        self.assertEqual(result.outcome, "pick")
+        self.assertEqual(result.outcome, "offer:build_guide")
         self.assertEqual(result.builds, 0)
 
 

@@ -204,7 +204,7 @@ class BuildAsTextTests(unittest.TestCase):
                     result, _ = run(message, calling("build_guide", {"topic": "", "opens": "learn"}),
                                     '{"match": true, "covers": "yes"}', subject=subject, selected=selected)
                     self.assertEqual(result.builds, 0)
-                    want = {"none": "pick", "file": "offer:build_guide", "ready": "open:learn", "pairs": "offer:build_guide",
+                    want = {"none": "text", "file": "offer:build_guide", "ready": "open:learn", "pairs": "offer:build_guide",
                             "notes": "offer:build_guide"}[selected]
                     self.assertEqual(result.outcome, want)
 
