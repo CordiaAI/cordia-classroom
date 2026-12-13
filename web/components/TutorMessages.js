@@ -10,6 +10,7 @@ import { paneFromMessage, paneKey } from '../lib/toolPane.mjs';
 import { inlineParts, isCrisisReply, parseTutorAnswer, sourceChip, uncheckedLine } from '../lib/tutorFormat.mjs';
 import { speakableText } from '../lib/useTutorChat';
 import { QUEUED_NOTE } from '../lib/tutorQueue.mjs';
+import useTypedText from '../lib/useTypedText';
 
 // Tutor replies may include ```mermaid blocks; render them as diagrams and keep the rest as text.
 // A reply's diagram is drawn by Napkin from the reply's explanation.
@@ -106,6 +107,20 @@ function noteBelongsHere(note, messages) {
   return noteAnchors.get(note) === here;
 }
 
+// The answer while the model writes it (lib/useTutorChat.js streamText), typed out; the saved reply replaces it.
+// aria-busy: a screen reader reads the finished reply once, not every piece.
+// A diagram is drawn only from the saved reply, so the preview stops where one starts.
+function StreamingReply({ text, avatar }) {
+  const shown = useTypedText(text.split('```mermaid')[0]);
+  return (
+    <div className="cordia-tutor-message ai is-streaming" aria-busy="true">
+      {avatar && <span className="cordia-tutor-avatar" aria-hidden="true"><AcademicInfinityMark title="" /></span>}
+      <TutorMessageText text={shown} />
+      <span className="tutor-typing-caret" aria-hidden="true" />
+    </div>
+  );
+}
+
 export default function TutorMessages({ tutor, avatar = false }) {
   const { router, messages, canSpeak, speakingIndex, toggleSpeech, openSource, deleteFromTutor, busy, thinking, localError } = tutor;
   const cursor = useCursorState();
@@ -174,11 +189,11 @@ export default function TutorMessages({ tutor, avatar = false }) {
     })}
     {/* Cordia's cursor: its one line under the reply (the first time, or where a stopped run stopped). */}
     {noteBelongsHere(cursor.note, messages) && <p className="cordia-cursor-note" role="status">{cursor.note.text}</p>}
-    {busy && messages.at(-1)?.role === 'user' && (
+    {busy && messages.at(-1)?.role === 'user' && (tutor.streamText ? <StreamingReply text={tutor.streamText} avatar={avatar} /> : (
       <div className="cordia-tutor-message ai tutor-thinking">
         <TutorThinking steps={thinking?.steps} lines={thinking?.lines} avatar={avatar} />
       </div>
-    )}
+    ))}
     {/* H2: messages sent while the Tutor was answering wait here, in order, and go out after it (lib/tutorQueue.mjs). */}
     {(tutor.queued || []).map(item => (
       <div key={item.id} className="cordia-tutor-message user is-queued">

@@ -47,7 +47,7 @@ from services.llm import (
     OUTLINE_EDIT_TIMEOUT, PANEL_TOOLS, RICH_TEXT_FORMAT, TUTOR_TOOL_TIMEOUT, TUTOR_TOOLS, ToolRequest, answer_question, edit_outline, explain_retain_answer, generate_practice_guide,
     generate_study_guide, write_visual_text, study_guide_is_complete, study_guide_to_flashcards,
 )
-from services import crisis_events, library_index, saved_chats, study_helper, tutor_agent, tutor_crisis, tutor_snapshot, tutor_status
+from services import crisis_events, library_index, saved_chats, study_helper, tutor_agent, tutor_crisis, tutor_snapshot, tutor_status, tutor_stream
 from services.text_processing import chunk_text, clean_text, html_to_text, without_import_lines
 from services.tutor_voice import plain_opening
 from services.tutor_sessions import (
@@ -2227,6 +2227,14 @@ def _reply(body: ChatRequest, user_id: str, question: str, material: Material, c
 @limiter.limit("30/minute")
 def chat(body: ChatRequest, request: Request, authorization: str = Header(default="")):
     user_id = get_user_id(authorization)
+    # The web app asks for the answer as it is written (Accept: text/event-stream): the same turn, in services/tutor_stream.
+    if tutor_stream.wants_stream(request.headers.get("accept", "")):
+        return tutor_stream.response(lambda: _turn(body, request, user_id, authorization),
+                                     getattr(request.state, "request_id", ""))
+    return _turn(body, request, user_id, authorization)
+
+
+def _turn(body: ChatRequest, request: Request, user_id: str, authorization: str) -> ChatResponse:
     tutor_status.begin(user_id, body.session_id)
     tutor_deadline.note_status(user_id, body.session_id)
     try:

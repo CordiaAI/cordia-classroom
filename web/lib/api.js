@@ -3,6 +3,7 @@ import { LOOK_KEY } from './themeBoot.mjs';
 import { authSet, clearStudentData, dropOwner, ensureOwner, resetStudentMemory } from './browserStore.mjs';
 import { clearTurns } from './tutorCrisis.mjs';
 import { cachedRead, clearApiCache, clearsCache, isCacheable } from './apiCache.mjs';
+import { STREAM_ACCEPT, isEventStream, readTutorStream } from './tutorStream.mjs';
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 export const REQUEST_TIMEOUT_MS = 15000;
 // AI generation routinely takes 20-60s. Aborting early charged students for guides they
@@ -292,8 +293,11 @@ export async function apiFetch(path, options = {}) {
 }
 
 // One request with the 401 refresh; resolves to { data, ok } (ok: the server answered 2xx).
-async function request(path, { reportFailure = false, quietLimit = false, withStatus = false, quiet = false, ...options } = {}) {
+// onStream(text): ask for the answer as it is written (the Tutor's POST /chat, lib/tutorStream.mjs); the resolved data
+// is the same as without it. A server that does not stream answers JSON as before.
+async function request(path, { reportFailure = false, quietLimit = false, withStatus = false, quiet = false, onStream = null, ...options } = {}) {
   try {
+    if (onStream) options = { ...options, headers: { Accept: STREAM_ACCEPT, ...options.headers } };
     let resp = await fetchWithTimeout(API + path, {
       ...options,
       headers: { ...authHeaders(), ...options.headers }
@@ -314,6 +318,7 @@ async function request(path, { reportFailure = false, quietLimit = false, withSt
       }
     }
 
+    if (onStream && isEventStream(resp)) resp = await readTutorStream(resp, { onText: onStream, timeoutMs: options.timeoutMs });
     const data = await responseJson(resp);
     if (!quietLimit) announceLimit(resp, data);
     else if (resp.status === 402 && data && typeof data === 'object') data.limit_reached = true;
