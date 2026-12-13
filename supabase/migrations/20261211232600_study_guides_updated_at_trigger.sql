@@ -1,4 +1,4 @@
--- NOT APPLIED: waiting for Jude. Run after 20261211232500_study_guides_updated_at.sql (already live).
+-- APPLIED in production (verified 2026-12-13: trigger and function match this file). Runs after 20261211232500_study_guides_updated_at.sql.
 --
 -- Keeps study_guides.updated_at true on EVERY path that changes a guide (the backend's many update calls, merges, the
 -- Tutor's edits and undo, restores, SQL-editor fixes), without each of them having to remember to set it: one BEFORE UPDATE
