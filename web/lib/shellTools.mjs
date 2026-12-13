@@ -103,6 +103,3 @@ export function recentChats(chats, limit = 30) {
     href: '/chat/' + encodeURIComponent(chat.id), live: Boolean(chat.live), classId: chat.class_id || null,
   }));
 }
-
-// Classes in the sidebar: up to five, by course code (DESIGN-SPEC 3.2).
-export const MAX_CLASSES = 5;

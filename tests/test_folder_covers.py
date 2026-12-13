@@ -30,6 +30,18 @@ class FolderCoverTests(unittest.TestCase):
         self.assertEqual(query.update.call_args.args[0]["cover"], {"kind": "design", "color": 3, "icons": ["Music", "Piano"]})
         self.assertEqual([call.args for call in query.eq.call_args_list], [("id", FOLDER), ("user_id", "user-1")])
 
+    def test_the_class_icon_is_saved_with_the_cover_and_left_out_when_absent(self):
+        database, query = database_returning([{"id": FOLDER, "cover": {}}])
+        with patch.object(folders, "get_user_id", return_value="user-1"), patch.object(folders, "get_supabase", return_value=database):
+            folders.set_folder_cover(FOLDER, folders.FolderCoverRequest(color=1, icons=["Music"], icon="Briefcase"), "Bearer t")
+            self.assertEqual(query.update.call_args.args[0]["cover"], {"kind": "design", "color": 1, "icons": ["Music"], "icon": "Briefcase"})
+            folders.set_folder_cover(FOLDER, folders.FolderCoverRequest(color=1, icons=["Music"], icon="letters"), "Bearer t")
+            self.assertEqual(query.update.call_args.args[0]["cover"]["icon"], "letters")
+        for bad in ("<svg onload=x>", "a b", "briefcase", "x" * 40):
+            from pydantic import ValidationError
+            with self.assertRaises(ValidationError):
+                folders.FolderCoverRequest(color=1, icons=["Music"], icon=bad)
+
     def test_only_icon_names_and_a_known_colour(self):
         from pydantic import ValidationError
         for bad in ({"color": 9, "icons": ["Music"]}, {"icons": []}, {"icons": ["<svg onload=x>"]}, {"icons": ["a", "b", "c", "d"]}, {"kind": "image", "icons": ["Music"]}):

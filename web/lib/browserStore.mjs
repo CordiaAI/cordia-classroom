@@ -46,6 +46,7 @@ export const STORE_KEYS = [
   { name: 'cordiaLectureNotesDraft', area: 'local', kind: 'student', what: 'Record lecture: typed notes not yet saved' },
   { name: 'cordiaRecordConsent', area: 'local', kind: 'student', what: 'Record lecture: consent given, per account' },
   { name: 'cordiaSchool', area: 'local', kind: 'student', what: 'The student\'s school name' },
+  { name: 'cordiaOpenClasses', area: 'local', kind: 'student', what: 'Sidebar: classes whose nested chats are open (a JSON list of class ids), per account' },
   { name: 'cordiaClosedClasses', area: 'local', kind: 'student', what: 'Library: classes folded shut' },
   { name: 'cordiaCanvasCalendarFeed', area: 'local', kind: 'student', what: 'The Canvas calendar feed address, per account' },
   { name: 'cordiaCalendarReminders', area: 'local', kind: 'student', what: 'Due-today reminders on, per account' },

@@ -19,13 +19,22 @@ export const CLASS_TABS = [
   { key: 'deadlines', label: 'Deadlines' },
   { key: 'grades', label: 'Grades', canvas: true },
 ];
-export const DEFAULT_TAB = 'guides';
+// Chat-first (SB1, V7): a class opens on its chats, which are the list under the composer. The other tabs and the
+// exam card are where they were.
+export const DEFAULT_TAB = 'chats';
+
+// The chat list under the composer shows this many, then "See all N".
+export const CHAT_ROWS = 8;
+export function visibleChats(chats, all = false, limit = CHAT_ROWS) {
+  const list = Array.isArray(chats) ? chats : [];
+  return { rows: all ? list : list.slice(0, limit), total: list.length, more: list.length > limit };
+}
 
 export function classTabs(canvas) {
   return CLASS_TABS.filter(tab => !tab.canvas || canvas);
 }
 
-// The tab in the address (?tab=), when the class has it; Guides otherwise.
+// The tab in the address (?tab=), when the class has it; Chats otherwise.
 export function pickTab(wanted, canvas) {
   return classTabs(canvas).some(tab => tab.key === wanted) ? wanted : DEFAULT_TAB;
 }
