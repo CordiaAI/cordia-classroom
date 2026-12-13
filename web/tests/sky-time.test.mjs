@@ -12,6 +12,7 @@ import { SKY_FADE_MS, SKY_PERIODS, msUntilNextPeriod, nightIsDark, skyActive, sk
 import * as settingsModule from '../lib/themeSettings.mjs';
 import * as bootModule from '../lib/themeBoot.mjs';
 import * as skyModule from '../lib/skyTime.mjs';
+import * as browserStore from '../lib/browserStore.mjs';
 import { SURFACES, contrast, luminance, over, toHex } from '../lib/accentMath.mjs';
 
 const { DEFAULT_SETTINGS, applyPreset, applySettings, bootCache, validateSettings } = settingsModule;
@@ -185,6 +186,7 @@ async function page({ reducedMotion = false, look = DEFAULT_SETTINGS, root = fak
     './themeSettings.mjs': settingsModule,
     './themeBoot.mjs': bootModule,
     './skyTime.mjs': skyModule,
+    './browserStore.mjs': browserStore,
   });
   return { root, theme, listeners };
 }
