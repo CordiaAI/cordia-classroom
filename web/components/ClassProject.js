@@ -129,7 +129,7 @@ export default function ClassProject() {
   // The chat open here: one the composer started, or the one at ?chat=<id> (a reload, Forward).
   // { ...summary, messages } as lib/chats.js gives it; null on the class view.
   const [chat, setChat] = useState(null);
-  const chats = useChats(); // the server's titles (chatRow below)
+  const allChats = useChats(); // the server's titles (savedChat below)
   const chatRef = useRef(null);
   chatRef.current = chat;
   const [chatContext, setChatContext] = useState(null);
@@ -909,8 +909,8 @@ export default function ClassProject() {
   // ---- A chat started or opened here (DESIGN-SPEC 4.3): the conversation scrolls, the composer sits under it ----
   // A chat started here is named by its first question until it is renamed (a new chat's own title is a placeholder).
   // The server's title (the model's, else its cleaned-up fallback) once the list has it; never the raw first message.
-  const chatRow = chat ? (chats.chats || []).find(item => item.id === chat.id) : null;
-  const chatName = chat && chat.renamed && chat.title ? chat.title : chatRow?.title || (chat && !chat.here && chat.title) || chatTitle(messages);
+  const savedChat = chat ? (allChats.chats || []).find(item => item.id === chat.id) : null;
+  const chatName = chat && chat.renamed && chat.title ? chat.title : savedChat?.title || (chat && !chat.here && chat.title) || chatTitle(messages);
   const shownTutor = messages === tutor.messages ? tutor : { ...tutor, messages };
   if (chatting) {
     return (

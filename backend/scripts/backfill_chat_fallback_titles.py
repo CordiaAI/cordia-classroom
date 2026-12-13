@@ -97,7 +97,6 @@ def main(argv=None, db=None) -> int:
             if bucket not in ("no_title", "raw_title"):
                 continue
             totals["to_change"] += 1
-            text = first_text(row.get("messages"))
             line = f"  {str(row['id'])[:8]} {str(row.get('user_id'))[:8]}: {shown(row, owners, row.get('title') or '') if row.get('title') else '(no title)'} -> {new!r}"
             (mine if row.get("user_id") in owners else others).append(line)
             if args.apply:
