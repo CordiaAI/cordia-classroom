@@ -9,7 +9,7 @@ import { isTopDialog } from '../lib/dialogFocus.mjs';
 import useDialogFocus from '../lib/useDialogFocus';
 import { ACCENTS, BACKGROUNDS, FONTS, SIZES, applyPreset, validateSettings, withCustomAccent } from '../lib/themeSettings.mjs';
 import {
-  ACCENT_NAMES, APPEARANCE_NAMES, BACKGROUND_NAMES, FONT_NAMES, CLOSE_MAKE_IT_YOURS_EVENT, GLASS_NAMES, MAKE_IT_YOURS_EVENT, SIZE_NAMES, UNDO_MS,
+  ACCENT_NAMES, APPEARANCE_NAMES, BACKGROUND_NAMES, FONT_NAMES, GLASS_NAMES, MAKE_IT_YOURS_EVENT, SIZE_NAMES, UNDO_MS,
   customAccentAdjusted, pickGlassLevel, sameSettings, shownGlassLevel, themeTiles,
 } from '../lib/makeItYours.mjs';
 import { GLASS_PAGE, GLASS_STEP, GLASS_STOPS, GLASS_TRACK_LABELS, glassValueText } from '../lib/glassLevel.mjs';
