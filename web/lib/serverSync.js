@@ -3,12 +3,12 @@
 // time (per browser) it uploads what this browser kept before the server had it, merged with what
 // the server already has from other devices. Until the migration that adds these tables has run,
 // every call fails quietly and the browser's copy stays as it was.
-import { getToken, getUserId } from './api';
+import { apiFetch, getToken, getUserId } from './api';
 import { readUserValue, replaceRetainMisses, retainMisses, writeUserValue } from './userStore';
 import { KEEP_ACTIVITY_DAYS, dayKey, readActivity, replaceActivity } from './activity';
-import { mergeRetainMisses } from './retainMisses.mjs';
-import { dayToRow, mergeDay, rowToDay } from './studyDays.mjs';
+import { rowToDay } from './studyDays.mjs';
 import { UPSERT, supabaseRest } from './serverCopies';
+import { ownedIdsFrom, uploadBrowserCopies } from './serverUpload.mjs';
 
 const UPLOADED = 'cordiaServerCopies';
 const ZONE_SENT = 'cordiaTimeZoneSent';
@@ -24,30 +24,18 @@ async function sendTimeZone(rest) {
 
 // What this browser had before the server kept it, merged into the server's copy.
 async function uploadOnce(rest, userId, serverMisses, serverDays) {
-  const owned = await rest('/rest/v1/study_guides?select=id');
-  if (!owned.ok || !Array.isArray(owned.data)) return false;
-  const guideIds = new Set(owned.data.map(row => row.id));
-  const missRows = [];
-  for (const [guideId, items] of Object.entries(retainMisses())) {
-    if (!guideIds.has(guideId) || !Array.isArray(items) || !items.length) continue;
-    const merged = mergeRetainMisses(serverMisses[guideId] || [], items);
-    serverMisses[guideId] = merged;
-    missRows.push({ user_id: userId, guide_id: guideId, items: merged, updated_at: new Date().toISOString() });
-  }
-  const dayRows = [];
-  const cutoff = dayKey(Date.now() - KEEP_ACTIVITY_DAYS * 86400000);
-  for (const [day, entry] of Object.entries(readActivity())) {
-    if (day < cutoff || !/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
-    serverDays[day] = mergeDay(serverDays[day], entry);
-    dayRows.push(dayToRow(userId, day, serverDays[day]));
-  }
-  for (const [table, rows] of [['retain_misses', missRows], ['study_days', dayRows]]) {
-    for (let start = 0; start < rows.length; start += 200) {
-      const { ok } = await rest(`/rest/v1/${table}`, { method: 'POST', headers: UPSERT, body: rows.slice(start, start + 200) });
-      if (!ok) return false;
-    }
-  }
-  return true;
+  const ownedIds = ownedIdsFrom(await apiFetch('/guides/ids', { cache: 'no-store', quiet: true }));
+  return uploadBrowserCopies({
+    rest, userId, ownedIds, serverMisses, serverDays,
+    localMisses: retainMisses(), localActivity: readActivity(),
+    cutoffDay: dayKey(Date.now() - KEEP_ACTIVITY_DAYS * 86400000), upsertHeaders: UPSERT,
+  });
+}
+
+// Two tabs opening together: the second waits for the first, then sees its marker and skips.
+async function withUploadLock(work) {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : null;
+  return locks?.request ? locks.request('cordia-server-upload', work) : work();
 }
 
 export async function syncServerCopies() {
@@ -57,20 +45,29 @@ export async function syncServerCopies() {
   const rest = supabaseRest();
   try {
     await sendTimeZone(rest);
-    const cutoff = dayKey(Date.now() - KEEP_ACTIVITY_DAYS * 86400000);
-    const [misses, days] = await Promise.all([
-      rest('/rest/v1/retain_misses?select=guide_id,items'),
-      rest(`/rest/v1/study_days?select=day,minutes,cards,right_count,total,guides&day=gte.${cutoff}`),
-    ]);
-    if (!misses.ok || !days.ok || !Array.isArray(misses.data) || !Array.isArray(days.data)) { syncedFor = ''; return; }
-    const serverMisses = Object.fromEntries(misses.data.map(row => [row.guide_id, Array.isArray(row.items) ? row.items : []]));
-    const serverDays = Object.fromEntries(days.data.map(row => [row.day, rowToDay(row)]));
-    if (!readUserValue(UPLOADED)) {
-      if (!(await uploadOnce(rest, userId, serverMisses, serverDays))) { syncedFor = ''; return; }
-      writeUserValue(UPLOADED, 1);
-    }
-    replaceRetainMisses(serverMisses);
-    replaceActivity(serverDays);
+    // One tab at a time reads, uploads and refreshes, so a second tab opening together sees the
+    // first one's marker and server copy instead of uploading again.
+    const done = await withUploadLock(async () => {
+      // The account may have changed while this waited for the lock: touch nothing then.
+      if (getUserId() !== userId) return false;
+      const cutoff = dayKey(Date.now() - KEEP_ACTIVITY_DAYS * 86400000);
+      const [misses, days] = await Promise.all([
+        rest('/rest/v1/retain_misses?select=guide_id,items'),
+        rest(`/rest/v1/study_days?select=day,minutes,cards,right_count,total,guides&day=gte.${cutoff}`),
+      ]);
+      if (getUserId() !== userId) return false;
+      if (!misses.ok || !days.ok || !Array.isArray(misses.data) || !Array.isArray(days.data)) return false;
+      const serverMisses = Object.fromEntries(misses.data.map(row => [row.guide_id, Array.isArray(row.items) ? row.items : []]));
+      const serverDays = Object.fromEntries(days.data.map(row => [row.day, rowToDay(row)]));
+      if (!readUserValue(UPLOADED)) {
+        if (!(await uploadOnce(rest, userId, serverMisses, serverDays))) return false;
+        writeUserValue(UPLOADED, 1);
+      }
+      replaceRetainMisses(serverMisses);
+      replaceActivity(serverDays);
+      return true;
+    });
+    if (!done && syncedFor === userId) syncedFor = '';
   } catch {
     syncedFor = '';
   }

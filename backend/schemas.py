@@ -3,9 +3,11 @@ Pydantic models for API request/response validation.
 All inputs are constrained at the schema level (defense in depth).
 """
 
-from pydantic import BaseModel, Field, field_validator
-from typing import List, Literal, Optional
+from pydantic import BaseModel, Field, StringConstraints, field_validator
+from typing import Annotated, List, Literal, Optional
 from urllib.parse import urlparse
+
+from services.tutor_limits import MAX_MESSAGE_CHARS, MAX_PASTED_CHARS, MAX_PASTED_CHIPS
 
 
 class ImageData(BaseModel):
@@ -84,18 +86,25 @@ class RetainExplanationContext(BaseModel):
 class ChatTurn(BaseModel):
     """One earlier message of a client-held conversation (the extension side panel)."""
     role: Literal["user", "assistant"]
-    text: str = Field(..., max_length=20_000)
+    text: str = Field(..., max_length=MAX_MESSAGE_CHARS)
 
 
 class ChatRequest(BaseModel):
     """Request for chat Q&A."""
-    question: str = Field(..., min_length=1, max_length=2_000)
+    # The student's message: services/tutor_limits.MAX_MESSAGE_CHARS (20,000). A longer text is attached as a file.
+    question: str = Field(..., min_length=1, max_length=MAX_MESSAGE_CHARS)
     content: str = Field(..., max_length=500_000)
     mode: str = Field(default="short", max_length=10)
     guide_id: Optional[str] = Field(default=None, max_length=36)
     note_id: Optional[str] = Field(default=None, max_length=36)
     context_title: Optional[str] = Field(default=None, max_length=200)
     context_url: Optional[str] = Field(default=None, max_length=2_048)
+    # L1b (Jude 2026-12-10): the whole text of each "Pasted text" chip the student pasted into the web app's message box
+    # (useTutorChat pasteLongText), sent beside `content` so the crisis screen reads what they pasted exactly as it reads
+    # what they typed. Only the web app's paste sets it; an uploaded file or reading (slides, PDFs, a file that happens to
+    # be named "Pasted text.txt") is never in it and is never screened. Nothing but the screen reads it, and it is never saved.
+    pasted_text: List[Annotated[str, StringConstraints(max_length=MAX_PASTED_CHARS)]] = Field(
+        default_factory=list, max_length=MAX_PASTED_CHIPS)
     session_id: Optional[str] = Field(default=None, max_length=36)
     conversation_version: Optional[int] = Field(default=None, ge=0)
     skill: Optional[str] = Field(default=None, max_length=30)
@@ -109,6 +118,8 @@ class ChatRequest(BaseModel):
     rich_text: bool = False
     # The student's own calendar day, so "tomorrow" and "Friday" mean their days, not the server's.
     local_date: Optional[str] = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    # The browser's time zone (the same one the study-plan routes take), for the greeting's 48-hour line.
+    time_zone: Optional[str] = Field(default=None, max_length=64)
     # The web app's voice mode: the reply is written to be heard (routers/chat.py VOICE_REPLY_STYLE).
     # The same endpoint, models, skills and limits; the extension never sends it.
     voice: bool = False
@@ -121,6 +132,17 @@ class ChatRequest(BaseModel):
     # The material identity the button's offer issued (routers/chat._picked "hash"): the press builds only when what is
     # selected now has the same one. Sent only with `tool`.
     material_hash: Optional[str] = Field(default=None, max_length=64)
+    # A pressed button that names an action (TU2 round 2: the Tutor's named Yes, or one row of "Which one?"): its token.
+    # The server runs only what it saved with that reply under this token. Sent only by such a press.
+    confirm: Optional[str] = Field(default=None, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
+
+    @field_validator("pasted_text")
+    @classmethod
+    def validate_pasted_total(cls, chips):
+        # The chips together stay within the material limit (what the crisis screen reads whole: at most about 0.5 s).
+        if sum(len(chip) for chip in chips) > MAX_PASTED_CHARS:
+            raise ValueError(f"pasted text may total at most {MAX_PASTED_CHARS:,} characters")
+        return chips
 
     @field_validator("mode")
     @classmethod
@@ -140,7 +162,9 @@ class ChatRequest(BaseModel):
 
 class TutorStatusRequest(BaseModel):
     """What the Tutor shows while it works (services/tutor_status): the student's message and what it is about."""
-    question: str = Field(..., min_length=1, max_length=2_000)
+    # Takes what /chat takes, so the same message never fails here when it is accepted there; the lines are made from
+    # its first 600 characters (tutor_status.status_lines).
+    question: str = Field(..., min_length=1, max_length=MAX_MESSAGE_CHARS)
     # The class and the guide or file the question is about, as the student sees them.
     class_name: Optional[str] = Field(default=None, max_length=200)
     title: Optional[str] = Field(default=None, max_length=200)

@@ -10,11 +10,17 @@ chat list or a chat never starts a model call, with one exception: a chat whose 
 a timeout; not "no subject", not a rejected title) is tried once more from a list read, once per chat.
 
 Rules, in one place:
-  * Only the live chat's first MAX_EXCHANGES questions, and only while the title is still provisional: empty, or
-    the first message's text. A model title is final: never rewritten, no refresh. ONE model call per chat, except
-    that a NONE answer (no subject in that exchange) lets the next exchange with a subject try, and one retry from a
-    list read after a FAILED call. A rejected title (unusable, or not grounded) closes the chat: no further call.
-  * A greeting or small talk is not a subject: the chat keeps its plain title until an exchange has one.
+  * V8d (retry): a chat is titled after its 1st, 2nd or 3rd message (MAX_EXCHANGES) and the model is asked at most MAX_ATTEMPTS = 3
+    times per chat, ever; a failed call, a NONE and a rejected title each use one attempt. The attempt for message 2 or 3 is
+    given the conversation so far (conversation(): the earlier exchanges that have a subject, bounded like one exchange), through
+    the same pipeline (clean, guard, checker). It stops at the first title the checker accepts: that title is final, never
+    rewritten, no refresh. A chat with a title is never touched again, except by a crisis (next rule). A chat whose title
+    attempt FAILED is also tried once more from a list read (that retry uses one of the three).
+  * V8d (crisis): a chat with a tutor_crisis_reply (or a first-person crisis in what the student typed), on ANY message, is
+    titled Check-in with no model call, even if it already had a model title; the retry never overwrites Check-in. A chat the
+    STUDENT renamed keeps its name (renamed=true wins), behind CRISIS_OVERRIDES_RENAME.
+  * A greeting or small talk is not a subject: no call is made for it. While untitled the chat shows the server's cleaned-up
+    fallback (services/chat_title_fallback.py), never the raw first message.
   * The student's own name wins. The write only applies to a row that is not renamed, not deleted and still has
     the provisional title it was read with; it never touches updated_at.
   * The student's text and the Tutor's reply are DATA to the call. A title that only repeats an instruction found
@@ -46,7 +52,7 @@ import logging
 import re
 import threading
 import unicodedata
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections import OrderedDict
 from contextvars import copy_context
 from functools import lru_cache
@@ -57,7 +63,11 @@ from services import models
 logger = logging.getLogger(__name__)
 
 TITLE_TIMEOUT_SECONDS = 8
-MAX_EXCHANGES = 4        # a chat can be named by its first four questions; after that it keeps its plain title
+MAX_EXCHANGES = 3        # V8d: a chat is titled after its 1st, 2nd or 3rd message, at most one try each (MAX_ATTEMPTS); after that it keeps its fallback title
+MAX_ATTEMPTS = 3         # model title attempts per chat, ever (a failed call counts)
+# V8d, an open question for Jude (decided: no). A chat the STUDENT renamed keeps its name even after a later crisis: renamed=true
+# wins. Set this to True and a crisis reply retitles a renamed chat to "Check-in" too.
+CRISIS_OVERRIDES_RENAME = False
 MAX_WORDS = 8            # 1 to 8 words are accepted (the prompt asks for 1 to 8 too); MAX_WORDS is the hard ceiling, a long answer is not a title
 MAX_CHARS = 60
 MESSAGE_CHARS = 600
@@ -141,7 +151,7 @@ _SMALL_TALK = re.compile(
     r"hey,? how are you|what can you help me with|(can|could) you help me (study|learn)|help me (study|learn)|"
     r"(can|could) you help( me)?|i need help|(please )?help me out|"
     r"what (can|do) you do|what('s| is) this|what are you|who are you|are you (there|a (bot|robot|ai))|"
-    r"how are you|how('s| is) it going|how does (this|it) work|what('s| is) up|"
+    r"how are you|how('?s| is) it going|how does (this|it) work|what('?s| is) up|"
     r"(can|could) you (tell me )?(what you can do|what you do)|what can i (ask|do)( you| here)?|"
     r"tell me what you can do|what are you able to do|how can you help( me)?|what do you do)$"
 )
@@ -261,7 +271,42 @@ def _crisis_pattern(source: str):
 _CRISIS = _crisis_pattern(_CRISIS_SOURCE)
 
 
-_QUOTED = re.compile(r"[\"\u201c\u00ab][^\"\u201d\u00bb]*[\"\u201d\u00bb]|(?<![\w])['\u2018][^'\u2019]*['\u2019](?![\w])")
+_QUOTED = re.compile(r"[\"\u201c\u00ab][^\"\u201d\u00bb]*[\"\u201d\u00bb]|(?<![\w])['\u2018][^'\u2019]*['\u2019](?![\w])")  # what _quoted_spans finds
+_OPENERS = re.compile("[\"\u201c\u00ab'\u2018]")
+_DOUBLE_CLOSERS = frozenset("\"\u201d\u00bb")
+_SINGLE_CLOSERS = frozenset("'\u2019")
+
+
+def _quoted_spans(text: str) -> list:
+    """The spans _QUOTED describes, found in time linear in the text (CodeQL py/polynomial-redos: the regex scanned to the
+    end of the text from every opening mark when no closing mark followed, so a text of many "«" cost n squared).
+    Exactly the regex's matches: a double quote ("  “  «) runs to the FIRST closing mark after it (" ” »); a single quote
+    (' ‘, not right after a word character) runs to the first ' or ’ after it, and only if that is not followed by a word
+    character. The closing marks are looked up by position, so no opener rescans text an earlier one has read."""
+    double = [i for i, ch in enumerate(text) if ch in _DOUBLE_CLOSERS]
+    single = [i for i, ch in enumerate(text) if ch in _SINGLE_CLOSERS]
+    spans, resume = [], 0
+    for opener in _OPENERS.finditer(text):
+        i = opener.start()
+        if i < resume:
+            continue
+        if text[i] in "\"\u201c\u00ab":
+            k = bisect_right(double, i)
+            if k == len(double):
+                continue
+            end = double[k] + 1
+        else:
+            if i and (text[i - 1].isalnum() or text[i - 1] == "_"):
+                continue
+            k = bisect_right(single, i)
+            if k == len(single):
+                continue
+            end = single[k] + 1
+            if end < len(text) and (text[end].isalnum() or text[end] == "_"):
+                continue
+        spans.append((i, end))
+        resume = end
+    return spans
 # The words below are compared after _finish, so they are written collapsed ("iwill" -> "iwil") like the text.
 # "ill" and "id" are not here: they are first-person only as i'll and i'd, which _finish writes "iwill" and "iwould".
 _FIRST = {_squash(w) for w in ("i", "im", "ive", "iwill", "iwould", "me", "my", "myself", "we")}
@@ -292,7 +337,7 @@ def _quoted_distress(text: str) -> bool:
     Sylvia Plath's poems") is a study topic. `text` is _fold_text's text (its quote marks are what find the quotes); each quote is
     normalized (_finish) to be matched. The first-person words outside the quotes and the sentence ends are found once and
     looked up by position, so many quotes cost no more than one."""
-    spans = [found.span() for found in _QUOTED.finditer(text)]
+    spans = _quoted_spans(text)
     crisis = [span for span in spans if _CRISIS.search(_finish(text[span[0]:span[1]]))]
     if not crisis:
         return False
@@ -321,7 +366,12 @@ def is_crisis(text: str) -> bool:
     text = _fold_text(text)
     if _quoted_distress(text):
         return True
-    text = _finish(_QUOTED.sub(" ", text))
+    parts, last = [], 0
+    for start, end in _quoted_spans(text):
+        parts.append(text[last:start])
+        last = end
+    parts.append(text[last:])
+    text = _finish(" ".join(parts))
     for found in _CRISIS.finditer(text):
         start = found.start()
         clause = re.split(_CLAUSE_END, text[max(0, start - _LOOKBACK):start])[-1]
@@ -360,20 +410,81 @@ def exchanges(messages) -> list[tuple[int, str, str]]:
     return [tuple(item) for item in found]
 
 
+def crisis_replies(messages) -> set[int]:
+    """L1b: the numbers (as in exchanges) of the exchanges whose reply is the Tutor's marked crisis reply
+    (services/tutor_sessions.complete_tutor_turn sets `crisis` on it). A typed crisis message always has one; so does a
+    turn whose crisis was in the student's pasted text (the typed message itself is clean), which is the only case it adds."""
+    found, number, answered = set(), 0, True
+    for message in messages or []:
+        if not isinstance(message, dict):
+            continue
+        if message.get("role") == "user" and _text(message):
+            number, answered = number + 1, False
+            if number > MAX_EXCHANGES:
+                break
+        elif message.get("role") in {"ai", "assistant"} and number and not answered:
+            answered = True
+            if message.get("crisis") is True:
+                found.add(number)
+    return found
+
+
 def pick_exchange(messages, after: int = 0) -> Optional[tuple[int, str, str]]:
     """The first exchange with a reply that is a subject (not small talk) or a crisis, numbered after `after` (the last
     exchange a call was already made for: a NONE answer to one question does not block the next); None when none yet."""
+    marked = crisis_replies(messages)
     for number, ask, answer in exchanges(messages):
-        if number > after and answer and (is_crisis(ask) or not is_small_talk(ask)):
+        if number > after and answer and (number in marked or is_crisis(ask) or not is_small_talk(ask)):
             return number, ask, answer
     return None
 
 
+def _raw_title(messages) -> str:
+    """What a chat used to be titled until the model named it: the start of the first message, as typed (V8d: still how an
+    old row's provisional title is recognised, now that the shown title is the cleaned-up fallback)."""
+    first = next((m.get("text") for m in messages or [] if isinstance(m, dict) and m.get("role") == "user" and m.get("text")), "")
+    title = " ".join(str(first).split())
+    return title[:77] + "\u2026" if len(title) > 80 else title or "Tutor chat"
+
+
+def _pickable(messages) -> list:
+    """Every exchange pick_exchange could return (a reply and a subject or a crisis), in order: computed once, outside any lock."""
+    marked = crisis_replies(messages)
+    return [e for e in exchanges(messages) if e[2] and (e[0] in marked or is_crisis(e[1]) or not is_small_talk(e[1]))]
+
+
 def is_provisional(stored, messages) -> bool:
-    """The title is still today's: empty, or the start of the first message."""
+    """The title is still not a model's or the student's: empty, the start of the first message as it used to be stored, or its
+    cleaned-up fallback (services/chat_title_fallback)."""
     from services.tutor_sessions import _chat_title
     stored = str(stored or "")
-    return not stored or stored == _chat_title(messages or [])
+    if stored == NEUTRAL_TITLE:
+        return False  # Check-in is final (the fallback of a crisis message is Check-in too: it must not look unwritten)
+    return not stored or stored in (_raw_title(messages), _chat_title(messages or []))
+
+
+def has_crisis(messages) -> bool:
+    """V8d: a tutor_crisis_reply is anywhere in the chat (any message, not only the first MAX_EXCHANGES): the Tutor's marked
+    reply, or a first-person crisis in what the student typed. Such a chat is titled Check-in."""
+    for message in messages or []:
+        if not isinstance(message, dict):
+            continue
+        if message.get("role") in {"ai", "assistant"} and message.get("crisis") is True:
+            return True
+        if message.get("role") == "user" and _text(message) and is_crisis(_text(message)):
+            return True
+    return False
+
+
+def conversation(messages, number: int) -> tuple[str, str]:
+    """(ask, answer) for the title call at exchange `number`: that exchange alone when it is the only one with a subject, else
+    the exchanges so far that have a subject and a reply (not small talk, not a crisis), oldest first, joined, each cut so the
+    whole stays inside MESSAGE_CHARS / REPLY_CHARS like a single exchange (the call and the guard see the same text)."""
+    upto = [e for e in exchanges(messages) if e[0] <= number and e[2] and (e[0] == number or (not is_small_talk(e[1]) and not is_crisis(e[1])))]
+    if len(upto) <= 1:
+        return (upto[0][1], upto[0][2]) if upto else ("", "")
+    ask_cap, reply_cap = MESSAGE_CHARS // len(upto) - 3, REPLY_CHARS // len(upto) - 3
+    return (" / ".join(_data(e[1], ask_cap) for e in upto), " / ".join(_data(e[2], reply_cap) for e in upto))
 
 
 # --- Cleaning what the model says -----------------------------------------------------------------
@@ -975,12 +1086,15 @@ def make_title(ask: str, answer: str) -> Optional[str]:
     return make_title_status(ask, answer)[0]
 
 
-def write_title(user_id: str, chat_id: str, stored, title: str) -> bool:
+def write_title(user_id: str, chat_id: str, stored, title: str, even_if_renamed: bool = False) -> bool:
     """Set the title on one of the student's own chats, only while it is not renamed, not deleted and still the
-    provisional title it was read with. updated_at is left alone (a save compares it). True when it was written."""
+    title it was read with. updated_at is left alone (a save compares it). True when it was written.
+    even_if_renamed: only the crisis title, and only when CRISIS_OVERRIDES_RENAME says so."""
     from database import get_supabase
-    query = (get_supabase().table("tutor_chats").update({"title": title}).eq("id", chat_id).eq("user_id", user_id)
-             .eq("renamed", False).is_("deleted_at", "null"))
+    query = get_supabase().table("tutor_chats").update({"title": title}).eq("id", chat_id).eq("user_id", user_id)
+    if not even_if_renamed:
+        query = query.eq("renamed", False)
+    query = query.is_("deleted_at", "null")
     query = query.eq("title", stored or "")
     return bool(query.execute().data)
 
@@ -1007,7 +1121,9 @@ class _Bounded(OrderedDict):
 
 _lock = threading.Lock()
 _pending: set[str] = set()
-_tried = _Bounded()     # chat id -> the last exchange a call was made for; CLOSED once that call was answered (not NONE)
+_tried = _Bounded()     # chat id -> the last exchange a call was made for; CLOSED once a title was accepted
+_crisis_done = _Bounded()   # chats whose Check-in write was made by this process (no repeat write on every later reply)
+_calls = _Bounded()     # chat id -> model title attempts made (at most MAX_ATTEMPTS; a failed call counts)
 _failed = _Bounded()    # chat id -> the exchange whose call failed (error or timeout), until it is named
 _retried = _Bounded()   # chats whose one retry from a list read has been used
 
@@ -1027,14 +1143,30 @@ def _eligible(row, messages) -> bool:
         and is_provisional(row.get("title"), messages)
 
 
+CRISIS = -1              # claim()'s answer for a chat with a crisis reply: the title is Check-in, no model call
+
+
 def claim(chat_id: str, messages, retry: bool = False) -> Optional[int]:
-    """Reserve the one call this chat may make now: the exchange number, or None. A reply saved twice at once, or a read
-    while a call is out, gets None. retry: the failed exchange again, once."""
+    """Reserve the one job this chat may run now: the exchange number to title, CRISIS, or None. A reply saved twice at once,
+    or a read while a call is out, gets None. retry: the failed exchange again, once. A chat that has had MAX_ATTEMPTS model
+    attempts gets no more (V8d); a chat with a crisis reply is never sent to the model."""
     chat_id = str(chat_id or "")
     if not chat_id:
         return None
+    # The crisis screen reads up to 60 messages: it runs BEFORE the process-wide lock (pending() polls take it too), once.
+    crisis = has_crisis(messages)
+    marked = crisis_replies(messages) if crisis else set()
+    crisis_number = next((n for n, ask, answer in exchanges(messages) if answer and (n in marked or is_crisis(ask))), CRISIS) if crisis else None
+    pickable = [] if crisis else _pickable(messages)
     with _lock:
         if chat_id in _pending:
+            return None
+        if crisis:
+            if retry or chat_id in _crisis_done:
+                return None
+            _pending.add(chat_id)
+            return crisis_number
+        if _calls.get(chat_id, 0) >= MAX_ATTEMPTS:
             return None
         if retry:
             if chat_id not in _failed or chat_id in _retried:
@@ -1043,12 +1175,13 @@ def claim(chat_id: str, messages, retry: bool = False) -> Optional[int]:
             _retried.add(chat_id)
         else:
             after = _tried.get(chat_id, 0)
-        picked = pick_exchange(messages, after)
+        picked = next((e for e in pickable if e[0] > after), None)
         if not picked:
             if retry:
                 _retried.discard(chat_id)
             return None
         _tried[chat_id] = max(_tried.get(chat_id, 0), picked[0])
+        _calls[chat_id] = _calls.get(chat_id, 0) + 1
         _pending.add(chat_id)
         return picked[0]
 
@@ -1064,27 +1197,53 @@ def attempt(user_id: str, chat_id: str, load_row, messages, number: int) -> None
     try:
         models.current_user_id.set(user_id)
         row = load_row()
+        if number == CRISIS or has_crisis(messages):
+            _title_crisis(user_id, chat_id, row)
+            return
         if not _eligible(row, messages):
             return
         picked = next((e for e in exchanges(messages) if e[0] == number), None)
         if not picked or not picked[2]:
             return
-        title, why = make_title_status(picked[1], picked[2])
+        # A crisis reply (typed, or in pasted text the typed message does not show) is titled Check-in with no model call.
+        if number in crisis_replies(messages):
+            title, why = NEUTRAL_TITLE, OK
+        else:
+            ask, answer = conversation(messages, number)  # the conversation so far (V8d), bounded like one exchange
+            title, why = make_title_status(ask, answer)
         with _lock:
             if why == ERROR:
                 _failed[chat_id] = number
             else:
                 _failed.pop(chat_id, None)
-            if why != NONE:
-                _tried[chat_id] = CLOSED  # the one call has been answered (or failed: the read retry is the only other)
             if why == OK:
+                _tried[chat_id] = CLOSED  # a title was accepted: nothing more is asked of the model, nothing renames it
                 _retried.pop(chat_id, None)  # titled: all that is kept is "closed"
+            # NONE, an unusable title and a failed call each used one attempt (_calls); the next message may try again
         if title and write_title(user_id, chat_id, row.get("title") or "", title):
             logger.info("Chat titled feature=%s", FEATURE)  # a count of events only
     except Exception:
         logger.info("Chat title could not be saved", exc_info=True)
     finally:
         release(chat_id)
+
+
+def _title_crisis(user_id: str, chat_id: str, row) -> None:
+    """V8d: a chat with a tutor_crisis_reply is titled Check-in, whatever its title was (even a model's), unless the student
+    renamed it (CRISIS_OVERRIDES_RENAME) or it already is. No model call."""
+    if not row or row.get("_virtual") or "renamed" not in row or row.get("deleted_at"):
+        return
+    if row.get("renamed") and not CRISIS_OVERRIDES_RENAME:
+        with _lock:
+            _crisis_done.add(chat_id)  # nothing more to do for this chat (a rename is permanent): no read on every later reply
+        return
+    with _lock:
+        _tried[chat_id] = CLOSED  # nothing renames Check-in
+        _failed.pop(chat_id, None)
+        _crisis_done.add(chat_id)
+    extra = {"even_if_renamed": True} if row.get("renamed") else {}
+    if write_title(user_id, chat_id, row.get("title") or "", NEUTRAL_TITLE, **extra):
+        logger.info("Chat titled feature=%s", FEATURE)
 
 
 def start(user_id: str, chat_id: str, load_row, messages, retry: bool = False) -> bool:

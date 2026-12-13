@@ -17,7 +17,8 @@ import { useUndoDelete } from '../lib/undoDelete';
 import { fromKeyboard, toasts } from '../lib/toasts';
 import { GUIDES_ORGANIZED, NO_CLASS, carryNotice, createLocalChanges, moveAndReport, moveGuide, offerMoveUndo, removeClass, undoLine } from '../lib/guideActions';
 import { useTutorChat } from '../lib/useTutorChat';
-import { chatHref, classChats, deleteChat, getChat, keepOpenChat, moveChat, onChatsChanged, openChat, renameChat, showChatMessage, startChat } from '../lib/chats';
+import { scopeFromChat } from '../lib/chatScope.mjs';
+import { chatHref, classChats, deleteChat, getChat, keepOpenChat, moveChat, onChatsChanged, openChat, renameChat, showChatMessage, startChat, useChats } from '../lib/chats';
 import { chatTitle } from '../lib/shellTools.mjs';
 import { loadClassPage } from '../lib/classPageData';
 import { saveShareDefault } from '../lib/classShare';
@@ -125,6 +126,7 @@ export default function ClassProject() {
   // The chat open here: one the composer started, or the one at ?chat=<id> (a reload, Forward).
   // { ...summary, messages } as lib/chats.js gives it; null on the class view.
   const [chat, setChat] = useState(null);
+  const allChats = useChats(); // the server's titles (savedChat below)
   const chatRef = useRef(null);
   chatRef.current = chat;
   const [chatContext, setChatContext] = useState(null);
@@ -148,11 +150,13 @@ export default function ClassProject() {
   }
 
   async function startNew({ session, material, question }) {
-    const result = await startChat({ session, guideId: material?.kind === 'guide' ? material.id : null, classId: classId || null });
+    // The scope the composer's picker shows (S1): a guide goes alone, else the class.
+    const result = await startChat({ session, guideId: material?.kind === 'guide' ? material.id : null, classId: tutor.scopeGuideId ? null : classId || null });
     if (!alive.current) return { ok: false };
     if (!result.ok) return { ok: false, message: result.reason === 'limit' ? '' : result.message };
     firstSend.current = true;
-    const next = { ...result.chat, class_id: result.chat.class_id || classId || null, here: true };
+    // Filed once, as the server filed it (the class of this first message); the picker moves only the scope after it.
+    const next = { ...result.chat, class_id: result.chat.class_id || null, here: true };
     setChat(next);
     keepOpenChat({ ...next, title: chatTitle([{ role: 'user', text: question }]) });
     showChatRoute(next.id);
@@ -180,6 +184,8 @@ export default function ClassProject() {
   const tutor = useTutorChat({
     freshOnSend: true, scopeClassId: classId, chatContext, startWith: starting,
     startMessages: starting === openSaved ? chat?.messages || [] : [], onSendFailed,
+    // After a crisis reply in a full chat, the next message starts a new chat in this class (lib/useTutorChat.js carryOn).
+    startNewChat: startNew,
   });
   useEffect(() => { if (tutor.messages.some(message => message.role !== 'user')) firstSend.current = false; }, [tutor.messages]);
 
@@ -204,8 +210,8 @@ export default function ClassProject() {
       }
       setClosed(false);
       setChat(result.chat);
-      setChatContext({ key: result.chat.id, guideId: result.chat.guide_id });
-      setClassId(result.chat.class_id || '');
+      setChatContext({ key: result.chat.id, guideId: scopeFromChat(result.chat).guideId });
+      setClassId(scopeFromChat(result.chat).classId);
       setRestore('');
       if (result.chat.id !== routeChat) router.replace({ pathname: router.pathname, query: { id, chat: result.chat.id } }, undefined, { shallow: true, scroll: false });
     })();
@@ -219,6 +225,7 @@ export default function ClassProject() {
     setClosed(true);
     setChat(null);
     setChatContext(null);
+    tutor.setScopeGuide('');
     setClassId(id);
     keepOpenChat(null);
     window.dispatchEvent(new Event('cordia:tutor-new'));
@@ -713,7 +720,7 @@ export default function ClassProject() {
           ? <span className="cls-row-ring"><ProgressRing value={exam.percent / 100} size={36} stroke={3.5} label={false} title={`${exam.percent}% ready for the next exam`} /></span>
           : <span className="cls-tile"><FileText {...ICON} /></span>}
         {renamingRow?.kind === 'guide' && renamingRow.id === guide.id ? renameField('Guide title') : (
-          <Link href={'/guide/' + guide.id} className="cls-row-main">
+          <Link href={'/guide/' + guide.id} className="cls-row-main" data-agent-target={'guide.row:' + guide.id}>
             <span className="cls-row-title">{guide.title || 'Untitled guide'}</span>
             <span className="c-meta c-truncate">{guideMeta(guide, tally)}</span>
           </Link>
@@ -843,7 +850,9 @@ export default function ClassProject() {
 
   // ---- A chat started or opened here (DESIGN-SPEC 4.3): the conversation scrolls, the composer sits under it ----
   // A chat started here is named by its first question until it is renamed (a new chat's own title is a placeholder).
-  const chatName = chat && (!chat.here || chat.renamed) && chat.title ? chat.title : chatTitle(messages);
+  // The server's title (the model's, else its cleaned-up fallback) once the list has it; never the raw first message.
+  const savedChat = chat ? (allChats.chats || []).find(item => item.id === chat.id) : null;
+  const chatName = chat && chat.renamed && chat.title ? chat.title : savedChat?.title || (chat && !chat.here && chat.title) || chatTitle(messages);
   const shownTutor = messages === tutor.messages ? tutor : { ...tutor, messages };
   if (chatting) {
     return (
@@ -924,7 +933,7 @@ export default function ClassProject() {
           <section className="cls-main" aria-label="Class material">
             <SegmentedControl kind="tabs" label="Class sections" className="cls-tabs" scroller>
               {classTabs(Boolean(course)).map(item => (
-                <button key={item.key} id={'cls-tab-' + item.key} type="button" role="tab" aria-selected={tab === item.key} aria-controls="cls-panel" className={tab === item.key ? 'is-active' : ''} onClick={() => setTab(item.key)}>
+                <button key={item.key} id={'cls-tab-' + item.key} type="button" role="tab" aria-selected={tab === item.key} aria-controls="cls-panel" className={tab === item.key ? 'is-active' : ''} data-agent-target={'class.tab.' + item.key} onClick={() => setTab(item.key)}>
                   {item.label}{item.key === 'guides' && <span className="cls-count">{guides.length + others.length}</span>}
                 </button>
               ))}
@@ -1083,7 +1092,7 @@ function ClassProjectStyles() {
       .cls-empty .cls-line { margin-top: 4px; }
       .cls-empty .c-meta { margin: 0 0 6px; max-width: 46ch; }
       .cls-needs-code { display: grid; gap: 12px; padding: 20px; justify-items: start; }
-      .cls-needs-code .cls-add { width: 100%; box-shadow: none; padding: 0; background: none; border: 0; }
+      .cls-needs-code .cls-add { width: 100%; box-shadow: none; padding: 16px; background: none; border: 0; }
 
       /* Class sets, under the guides. */
       .cls-sets { display: grid; gap: 12px; }

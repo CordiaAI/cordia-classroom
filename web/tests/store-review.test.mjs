@@ -51,5 +51,5 @@ test('the wording and link are exactly as agreed, and the extension links to the
   const popup = await read('../../extension/popup.html');
   assert.ok(popup.includes(`<a class="quiet-link" href="${STORE_REVIEWS_URL}" target="_blank" rel="noopener">Rate on Chrome Web Store</a>`));
   const manifest = JSON.parse(await read('../../extension/manifest.json'));
-  assert.equal(manifest.version, '2.1.6');
+  assert.equal(manifest.version, '2.1.7');
 });

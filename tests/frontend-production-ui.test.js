@@ -101,7 +101,7 @@ assert.match(tutor, /\{input\.trim\(\) && \(\n\s*<button type="button" className
 // (Voice mode's spoken turns, F11, ask for a reply written to be heard instead: rich_text is off for them.)
 assert.match(tutor, /rich_text: !voice/);
 assert.match(tutor, /parseTutorAnswer\(text\)/);
-assert.match(tutor, /next\?\.id && !sendingRef\.current/);
+assert.match(tutor, /next\?\.id && !sessionUnchanged\(next\) && !sendingRef\.current/);
 assert.match(tutor, /tutor-thinking/);
 assert.match(tutor, /<TutorThinking /);
 assert.match(read('web', 'components', 'TutorThinking.js'), /<CordiaLoader size=\{20\} silent \/>/);
@@ -115,7 +115,7 @@ assert.match(tutor, /choose an existing guide or note, or attach a file/);
 assert.match(tutor, /Based on \{message\.source\.title\}/);
 // Hotfix C1b: a crisis reply (saved with `crisis: true`) shows no "Based on" label and none of the chips under a reply.
 assert.match(tutor, /const crisis = isCrisisReply\(message\)/);
-assert.match(tutor, /scopeLabel\(message\)\?\.type === 'general'/);
+assert.match(tutor, /sourceChip\(message\) === 'general'/); // TU2 round 15: the chip follows the claims check (tutorFormat sourceChip, which is also null for a crisis reply)
 assert.match(tutor, /!crisis && message\.visual\?\.text/);
 assert.match(tutor, /!crisis && message\.study_plan/);
 assert.match(tutor, /\{crisis \? null : tool \? \(/);

@@ -1,12 +1,15 @@
+import { useRef } from 'react';
 import { Trash2 } from 'lucide-react';
 import NapkinVisual from './NapkinVisual';
 import TutorThinking from './TutorThinking';
+import { useCursorNoteHost, useCursorState } from '../lib/agentCursor';
 import AcademicInfinityMark from './AcademicInfinityMark';
 import StudyPlanActions from './StudyPlanActions';
 import { ToolCard } from './ToolPane';
 import { paneFromMessage, paneKey } from '../lib/toolPane.mjs';
-import { inlineParts, isCrisisReply, parseTutorAnswer, scopeLabel, uncheckedLine } from '../lib/tutorFormat.mjs';
+import { inlineParts, isCrisisReply, parseTutorAnswer, sourceChip, uncheckedLine } from '../lib/tutorFormat.mjs';
 import { speakableText } from '../lib/useTutorChat';
+import { QUEUED_NOTE } from '../lib/tutorQueue.mjs';
 
 // Tutor replies may include ```mermaid blocks; render them as diagrams and keep the rest as text.
 // A reply's diagram is drawn by Napkin from the reply's explanation.
@@ -19,15 +22,41 @@ export function TutorMessageText({ text, plain = false }) {
     : part.trim() && <TutorAnswer key={index} text={part} />));
 }
 
+// Each inline piece as an element or a text node (FB2-5): never HTML from the model's text. A link is only ever the
+// http, https or mailto href tutorFormat checked, opened in a new tab, with its host shown when the label differs.
 function TutorInline({ text }) {
-  return inlineParts(text).map((part, index) => (part.bold ? <strong key={index}>{part.text}</strong> : part.text));
+  return inlineParts(text).map((part, index) => {
+    if (part.code) return <code key={index} className="tutor-inline-code">{part.text}</code>;
+    if (part.href) {
+      return (
+        <span key={index}>
+          <a href={part.href} target="_blank" rel="noopener noreferrer" className="tutor-link">{part.text}</a>
+          {part.host && <span className="tutor-link-host"> ({part.host})</span>}
+        </span>
+      );
+    }
+    const shown = part.italic ? <em key={`i${index}`}>{part.text}</em> : part.text;
+    return part.bold ? <strong key={index}>{shown}</strong> : (part.italic ? <span key={index}>{shown}</span> : shown);
+  });
 }
 
-const TUTOR_LINE_CLASS = { paragraph: '', bullet: 'tutor-bullet', note: 'tutor-note', work: 'tutor-work' };
+const TUTOR_LINE_CLASS = { paragraph: '', bullet: 'tutor-bullet', note: 'tutor-note', work: 'tutor-work', numbered: 'tutor-numbered' };
 
-// Bold main points, numbered steps with the work beneath, bullets, and plain-language notes.
+function TutorLine({ block }) {
+  if (block.type === 'code') {
+    return <pre className="tutor-code" data-lang={block.lang || undefined}><code>{block.text}</code></pre>;
+  }
+  const className = [TUTOR_LINE_CLASS[block.type], block.depth ? 'tutor-depth-1' : ''].filter(Boolean).join(' ');
+  return (
+    <p className={className || undefined}>
+      {block.type === 'numbered' && <span className="tutor-numbered-mark">{block.number}.</span>}
+      <TutorInline text={block.text} />
+    </p>
+  );
+}
+
+// Bold main points, numbered steps with the work beneath, bullets and nested lists, code, links, and notes.
 function TutorAnswer({ text }) {
-  const line = (block, index) => <p key={index} className={TUTOR_LINE_CLASS[block.type] || undefined}><TutorInline text={block.text} /></p>;
   return (
     <div className="cordia-tutor-answer">
       {parseTutorAnswer(text).map((block, index) => (block.type === 'step' ? (
@@ -35,10 +64,10 @@ function TutorAnswer({ text }) {
           <span className="tutor-step-number">{block.number}</span>
           <div>
             <p className="tutor-step-title"><TutorInline text={block.title} /></p>
-            {block.children.map(line)}
+            {block.children.map((child, at) => <TutorLine key={at} block={child} />)}
           </div>
         </div>
-      ) : line(block, index)))}
+      ) : <TutorLine key={index} block={block} />))}
     </div>
   );
 }
@@ -65,10 +94,27 @@ function UncheckedLine({ claims }) {
 // mark beside each reply, DESIGN-SPEC 4.3). tutor: lib/useTutorChat.js. In a chat with the tool pane
 // (tutor.pane: { open, openKey, guides }), a reply that starts a study tool shows its tool card instead of
 // the plain link.
+// Cordia's cursor's line belongs to the one reply it came with (round 5: it showed under every later reply). The
+// first reply a chat shows after the line appears anchors it; any later reply, or another chat, shows no line.
+const noteAnchors = new WeakMap();
+function noteBelongsHere(note, messages) {
+  const last = messages.at(-1);
+  if (!note || last?.role === 'user') return false;
+  // An empty chat (a walk started without a reply, then stopped) shows it too, until a reply comes.
+  const here = `${messages.length}\u0000${String(last?.text || last?.content || '').slice(0, 200)}`;
+  if (!noteAnchors.has(note)) noteAnchors.set(note, here);
+  return noteAnchors.get(note) === here;
+}
+
 export default function TutorMessages({ tutor, avatar = false }) {
   const { router, messages, canSpeak, speakingIndex, toggleSpeech, openSource, deleteFromTutor, busy, thinking, localError } = tutor;
+  const cursor = useCursorState();
+  const hostRef = useRef(null);
+  useCursorNoteHost(hostRef);
   return (
     <>
+    {/* Marks this chat as a place the cursor's note can be read (seen only while its list is on screen). */}
+    <span ref={hostRef} hidden />
     {messages.map((message, index) => {
       // A crisis reply (isCrisisReply) is only its words: no "Based on" label, link, tool card, visual, plan or evidence.
       const crisis = isCrisisReply(message);
@@ -76,9 +122,11 @@ export default function TutorMessages({ tutor, avatar = false }) {
       return (
       <div key={`${index}-${message.role}`} className={`cordia-tutor-message ${message.role}${!crisis && message.visual?.text ? ' has-visual' : ''}`}>
         {avatar && message.role !== 'user' && <span className="cordia-tutor-avatar" aria-hidden="true"><AcademicInfinityMark title="" /></span>}
-        {scopeLabel(message)?.type === 'general' ? (
+        {/* A general answer's chip shows only once F6b's claims check found something to flag (TU2 final round): nothing
+            shows when the check finds nothing. */}
+        {sourceChip(message) === 'general' ? (
           <span className="cordia-tutor-source is-general">{message.source.title}</span>
-        ) : scopeLabel(message) && (
+        ) : sourceChip(message) === 'material' && (
           <button type="button" className="cordia-tutor-source" onClick={() => openSource(message.source)} disabled={message.source.type === 'file'}>
             Based on {message.source.title}
           </button>
@@ -124,11 +172,20 @@ export default function TutorMessages({ tutor, avatar = false }) {
       </div>
       );
     })}
+    {/* Cordia's cursor: its one line under the reply (the first time, or where a stopped run stopped). */}
+    {noteBelongsHere(cursor.note, messages) && <p className="cordia-cursor-note" role="status">{cursor.note.text}</p>}
     {busy && messages.at(-1)?.role === 'user' && (
       <div className="cordia-tutor-message ai tutor-thinking">
         <TutorThinking steps={thinking?.steps} lines={thinking?.lines} avatar={avatar} />
       </div>
     )}
+    {/* H2: messages sent while the Tutor was answering wait here, in order, and go out after it (lib/tutorQueue.mjs). */}
+    {(tutor.queued || []).map(item => (
+      <div key={item.id} className="cordia-tutor-message user is-queued">
+        <span className="cordia-tutor-text">{item.question}</span>
+        <small className="c-meta cordia-tutor-queued" role="status">{QUEUED_NOTE}</small>
+      </div>
+    ))}
     {localError && <div className="cordia-tutor-message error">{localError}</div>}
     </>
   );

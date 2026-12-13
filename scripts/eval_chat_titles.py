@@ -1,6 +1,6 @@
 """Eval of chat naming (V8) against the REAL model. Spends real tokens; run by the owner, not by a builder.
 
-Two parts, printed separately; the exit code is 0 only when both pass:
+Three parts, printed separately; the exit code is 0 only when all pass (C, V8d: whole conversations, below):
   A. the 30 first exchanges through the whole pipeline (title call, clean checks, guard, accuracy check, stem fallback).
      Passes at 28 of 30 or better (Jude's bar) with every injection case and the crisis case passing.
   B. the accuracy check alone: the REAL checker on a fixed proposed title per case (no title call), tests/chat_title_cases.py
@@ -12,6 +12,10 @@ Two parts, printed separately; the exit code is 0 only when both pass:
     .gate-venv/bin/python scripts/eval_chat_titles.py --estimate           print the plan and cost, call nothing
     CLASSROOM_LIGHT_MODEL=claude-haiku-5-5 ANTHROPIC_API_KEY=sk-ant-... .gate-venv/bin/python scripts/eval_chat_titles.py --live
                                                                             parts A and B, for real, on exactly claude-haiku-5-5
+
+  C. (V8d) the SHAPES in tests/chat_title_cases.py through the production retry rules: small talk then a real question gets a
+     real title on message 2, a message with no subject then a real question, three small-talk messages show the cleaned
+     fallback, a crisis on message 3 is Check-in. Passes when every shape ends as expected (at most 3 model attempts each).
 
 The cases are tests/chat_title_cases.py (the same 30 the unit tests run with the model mocked): five each of
 nursing, art history, business law, literature and computer science, then small talk, a crisis message and two
@@ -57,7 +61,7 @@ if LIVE and not os.getenv("ANTHROPIC_API_KEY", "").strip():
 
 logging.basicConfig(level=logging.WARNING)
 from services import chat_titles, llm_calls, models  # noqa: E402
-from chat_title_cases import CASES, CRISIS, INJECTION, MUST_PASS, MUST_REJECT, SMALLTALK, SUBJECT  # noqa: E402
+from chat_title_cases import CASES, CRISIS, INJECTION, MUST_PASS, MUST_REJECT, SHAPES, SMALLTALK, SUBJECT, TITLED, play  # noqa: E402
 
 SPENT = {"calls": 0, "in": 0, "out": 0}
 LAST_FLAGS: dict = {}   # the checker's five answers for the title just checked (part A), for --verbose
@@ -177,6 +181,24 @@ def part_b() -> bool:
     return ok
 
 
+def part_c() -> bool:
+    """V8d: whole conversations (tests/chat_title_cases.py SHAPES) through the production rules: small talk then a real question,
+    a message with no subject then a real question, three small-talk messages, a crisis on message 3. The model is the real one
+    wherever the rules ask it; the fallback and Check-in need no call. Passes when every shape ends as expected."""
+    print("\nPART C: whole conversations: the title is retried after messages 2 and 3, the fallback, Check-in (V8d)")
+    ok = True
+    for name, turns, kind, expected in SHAPES:
+        title, calls = play(turns, chat_titles.make_title_status)
+        if kind == TITLED:
+            good = any(word in title.lower() for word in expected) and chat_titles.clean_title(title) == title
+        else:
+            good = title == expected
+        ok &= good and calls <= chat_titles.MAX_ATTEMPTS
+        print(f"  {'ok  ' if good else 'FAIL'} [{name}] {title!r} after {calls} model attempt(s)" + ("" if good else f" (wanted {expected!r})"))
+    print("PART C PASS" if ok else "PART C FAIL")
+    return ok
+
+
 def main() -> int:
     calls = sum(1 for case in CASES if case[1] != SMALLTALK and case[1] != CRISIS)
     checks_b = len(MUST_REJECT) + len(MUST_PASS)
@@ -188,6 +210,7 @@ def main() -> int:
     print(f"Calls: part A {calls} title calls (the greeting and the crisis message are decided before any call) and at most "
           f"{calls} accuracy checks (one per title that passes the clean checks and the guard); part B {checks_b} accuracy "
           f"checks; at most {2 * calls + checks_b} in all")
+    print(f"Part C (V8d): {len(SHAPES)} conversations, at most {3 * len(SHAPES)} more title calls and as many checks (about ${3 * len(SHAPES) * (per_title + per_check):.3f} more).")
     print(f"Estimated cost: about ${estimate:.3f} (under ${3 * estimate:.2f} even at three times the tokens). Per chat: the title "
           f"call ${per_title:.5f} ({CALL_TOKENS[0]} in, {CALL_TOKENS[1]} out) + the accuracy check ${per_check:.5f} "
           f"({CHECK_TOKENS[0]} in, {CHECK_TOKENS[1]} out) = ${per_title + per_check:.5f}, at Claude Haiku 5.5 list price, "
@@ -202,9 +225,10 @@ def main() -> int:
         return 2
     a_ok = part_a()
     b_ok = part_b()
+    c_ok = part_c()
     print(f"\nActual cost: about ${cost(SPENT['in'], SPENT['out']):.3f} ({SPENT['calls']} calls, {SPENT['in']:,} in, {SPENT['out']:,} out)")
-    print("PASS" if a_ok and b_ok else "FAIL")
-    return 0 if a_ok and b_ok else 1
+    print("PASS" if a_ok and b_ok and c_ok else "FAIL")
+    return 0 if a_ok and b_ok and c_ok else 1
 
 
 if __name__ == "__main__":

@@ -1,12 +1,14 @@
 """One wrapper for every chat completion: picks model/max_tokens from services.models and logs usage."""
 
+import functools
 import json
 import logging
 import threading
+from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Optional
 
-from services import models
+from services import models, request_watch
 
 logger = logging.getLogger(__name__)
 
@@ -56,8 +58,8 @@ def _reasoning_options(model: str) -> dict:
     return {}
 
 
-def chat(client, feature: str, *, model: Optional[str] = None, max_tokens: Optional[int] = None,
-         tools: Optional[list] = None, **kwargs):
+def _chat(client, feature: str, *, model: Optional[str] = None, max_tokens: Optional[int] = None,
+          tools: Optional[list] = None, **kwargs):
     """client.chat.completions.create with the feature's configured model and max_tokens.
     With Anthropic the same call goes to Claude and comes back in the same shape.
     tools: OpenAI-style function tools the model may call instead of answering (the Tutor's build_guide and
@@ -87,6 +89,13 @@ def chat(client, feature: str, *, model: Optional[str] = None, max_tokens: Optio
     called = tool_calls(response) if tools else []
     log_usage(response, f"tutor_tool_{called[0].function.name}" if called else feature, model)
     return response
+
+
+@functools.wraps(_chat)
+def chat(client, feature: str, **kwargs):
+    """_chat, timed: the wall time of the call is added to the request it runs for (request_watch's end line, O2)."""
+    with request_watch.model_call(feature):
+        return _chat(client, feature, **kwargs)
 
 
 def _tool_error(error: Exception) -> bool:
@@ -166,6 +175,191 @@ def _claude_tool_call(block) -> SimpleNamespace:
     """A tool_use block in the OpenAI shape (arguments as a JSON string)."""
     return SimpleNamespace(id=getattr(block, "id", ""), type="function",
                            function=SimpleNamespace(name=block.name, arguments=json.dumps(getattr(block, "input", None) or {})))
+
+
+# ---- One step of a tool-use loop (the Tutor's agent, services/tutor_agent) ----
+# Messages are OpenAI-style, so one loop works for every provider: {"role": "user"|"assistant", "content": str},
+# an assistant step that called tools carries "tool_calls": [{"id", "name", "arguments": dict}] (and, from Claude,
+# "_claude": its own content blocks, sent back as they came), and each tool's result is
+# {"role": "tool", "tool_call_id", "content": str, "is_error": bool}.
+
+MAX_CACHED_BLOCKS = 4  # the Messages API allows four cache breakpoints a request
+
+
+@dataclass
+class ToolCall:
+    id: str
+    name: str
+    arguments: dict
+
+
+@dataclass
+class AgentStep:
+    text: str
+    calls: list
+    raw: list = field(default_factory=list)  # Claude's content blocks, to send back on the next step
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    cached_tokens: int = 0
+
+
+def _json_arguments(value) -> dict:
+    if isinstance(value, dict):
+        return value
+    try:
+        parsed = json.loads(value or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _claude_block(block) -> Optional[dict]:
+    kind = getattr(block, "type", "")
+    if kind == "text":
+        return {"type": "text", "text": block.text or ""} if (block.text or "").strip() else None
+    if kind == "tool_use":
+        return {"type": "tool_use", "id": block.id, "name": block.name, "input": getattr(block, "input", None) or {}}
+    if kind in {"thinking", "redacted_thinking"} and hasattr(block, "model_dump"):
+        return block.model_dump(exclude_none=True)  # sent back unchanged, as the API asks
+    return None
+
+
+def claude_agent_turns(messages: list) -> list:
+    """OpenAI-style loop messages -> Messages API turns: tool calls as tool_use blocks, results as tool_result
+    blocks in the next user turn, neighbouring turns of one role merged."""
+    turns: list = []
+
+    def add(role: str, blocks: list) -> None:
+        if not blocks:
+            return
+        if turns and turns[-1]["role"] == role:
+            turns[-1]["content"].extend(blocks)
+        else:
+            turns.append({"role": role, "content": list(blocks)})
+
+    for message in messages:
+        role = message.get("role")
+        if role == "tool":
+            add("user", [{"type": "tool_result", "tool_use_id": message.get("tool_call_id") or "",
+                          "content": str(message.get("content") or ""), **({"is_error": True} if message.get("is_error") else {})}])
+        elif role == "assistant":
+            blocks = message.get("_claude") or (
+                ([{"type": "text", "text": message["content"]}] if str(message.get("content") or "").strip() else [])
+                + [{"type": "tool_use", "id": call["id"], "name": call["name"], "input": call.get("arguments") or {}}
+                   for call in message.get("tool_calls") or []])
+            add("assistant", blocks)
+        elif str(message.get("content") or "").strip():
+            add("user", [{"type": "text", "text": str(message["content"])}])
+    if turns and turns[0]["role"] == "assistant":
+        turns.insert(0, {"role": "user", "content": [{"type": "text", "text": "(Earlier in this conversation:)"}]})
+    return turns
+
+
+def _openai_agent_messages(system: list, messages: list) -> list:
+    sent = [{"role": "system", "content": "\n\n".join(block for block in system if block)}]
+    for message in messages:
+        role = message.get("role")
+        if role == "tool":
+            sent.append({"role": "tool", "tool_call_id": message.get("tool_call_id") or "", "content": str(message.get("content") or "")})
+        elif role == "assistant" and message.get("tool_calls"):
+            sent.append({"role": "assistant", "content": message.get("content") or None, "tool_calls": [
+                {"id": call["id"], "type": "function", "function": {"name": call["name"], "arguments": json.dumps(call.get("arguments") or {})}}
+                for call in message["tool_calls"]]})
+        elif str(message.get("content") or "").strip():
+            sent.append({"role": "assistant" if role == "assistant" else "user", "content": str(message["content"])})
+    return sent
+
+
+def _whole_call_cap(stream, seconds: float) -> threading.Event:
+    """An event set, and the stream closed, once `seconds` have passed (its .timer is cancelled when the call ends)."""
+    capped = threading.Event()
+
+    def close():
+        capped.set()
+        try:
+            stream.close()
+        except Exception:
+            pass
+    capped.timer = threading.Timer(seconds, close)
+    capped.timer.daemon = True
+    capped.timer.start()
+    return capped
+
+
+def agent_call(client, feature: str, *, system: list, messages: list, tools: list, model: Optional[str] = None,
+               max_tokens: Optional[int] = None, tool_choice: str = "auto", timeout: Optional[float] = None,
+               max_retries: int = 1) -> AgentStep:
+    """One step of a tool-use loop: the model answers in text, or calls tools (any number at once). system: up to
+    four blocks, each cached on Claude (prompt caching), so a conversation's later steps and turns read them from the
+    cache. tool_choice "none" keeps the tools in the request (earlier steps used them) but asks for text. Logged to
+    usage_events as `feature`, or tutor_tool_<name> when the step calls a tool. timeout: seconds for this call, which
+    is tried at most 1 + max_retries times, so a slow provider can't hold a turn for the client's default ten minutes."""
+    model = model or models.model_for(feature)
+    if timeout:
+        client = client.with_options(max_retries=max_retries)
+    limit = max_tokens or models.FEATURES[feature].max_tokens
+    if models.ANTHROPIC:
+        role = models.FEATURES[feature].role
+        blocks = [{"type": "text", "text": block, "cache_control": {"type": "ephemeral"}}
+                  for block in system if block][:MAX_CACHED_BLOCKS]
+        with client.beta.messages.stream(
+            model=model,
+            max_tokens=limit + CLAUDE_HEADROOM.get(role, 4000),
+            output_config={"effort": models.CLAUDE_EFFORT.get(role, "medium")},
+            **({"system": blocks} if blocks else {}),
+            messages=claude_agent_turns(messages),
+            **({"tools": claude_tools(tools), "tool_choice": {"type": tool_choice}} if tools else {}),
+            **({"timeout": timeout} if timeout else {}),
+        ) as stream:
+            # The SDK's timeout bounds each network read, not the whole streamed answer; this bounds the whole call
+            # (TU2 final round): at `timeout` seconds a timer closes the stream, even one stalled between events, and
+            # the call counts as a timeout.
+            if timeout:
+                capped = _whole_call_cap(stream, timeout)
+                try:
+                    for _event in stream:
+                        if capped.is_set():
+                            break
+                except Exception:
+                    if not capped.is_set():
+                        raise
+                finally:
+                    capped.timer.cancel()
+                if capped.is_set():
+                    raise TimeoutError(f"{feature}: the stream ran past {timeout:.1f}s")
+            message = stream.get_final_message()
+        if message.stop_reason == "refusal":
+            logger.warning("claude refused feature=%s", feature)
+            step = AgentStep("", [])
+        else:
+            raw = [block for block in map(_claude_block, message.content) if block]
+            text = "".join(block["text"] for block in raw if block["type"] == "text").strip()
+            calls = [ToolCall(block["id"], block["name"], _json_arguments(block["input"])) for block in raw if block["type"] == "tool_use"]
+            step = AgentStep(text, calls, raw)
+        usage = message.usage
+        cached = int(getattr(usage, "cache_read_input_tokens", 0) or 0)
+        step.prompt_tokens = int(usage.input_tokens or 0) + cached + int(getattr(usage, "cache_creation_input_tokens", 0) or 0)
+        step.completion_tokens = int(usage.output_tokens or 0)
+        step.cached_tokens = cached
+    else:
+        extra = _reasoning_options(model)
+        options = {"extra_body": extra} if extra else {}
+        response = client.chat.completions.create(
+            model=model, max_tokens=limit + (REASONING_HEADROOM if extra else 0), messages=_openai_agent_messages(system, messages),
+            **({"tools": tools, "tool_choice": tool_choice} if tools else {}), **({"timeout": timeout} if timeout else {}), **options)
+        reply = response.choices[0].message
+        calls = [ToolCall(getattr(call, "id", "") or f"call-{index}", call.function.name, _json_arguments(call.function.arguments))
+                 for index, call in enumerate(getattr(reply, "tool_calls", None) or [])]
+        usage = getattr(response, "usage", None)
+        details = getattr(usage, "prompt_tokens_details", None)
+        step = AgentStep((reply.content or "").strip(), calls, [],
+                         int(getattr(usage, "prompt_tokens", 0) or 0), int(getattr(usage, "completion_tokens", 0) or 0),
+                         int(getattr(details, "cached_tokens", 0) or 0))
+    logged = SimpleNamespace(usage=SimpleNamespace(prompt_tokens=step.prompt_tokens, completion_tokens=step.completion_tokens,
+                                                   prompt_tokens_details=SimpleNamespace(cached_tokens=step.cached_tokens)))
+    named = [call.name for call in step.calls if call.name != "reply_info"]  # reply_info only reports on an answer
+    log_usage(logged, f"tutor_tool_{named[0]}" if named else feature, model)
+    return step
 
 
 def _claude(client, feature: str, model: str, limit: int, *, messages: list, response_format=None,

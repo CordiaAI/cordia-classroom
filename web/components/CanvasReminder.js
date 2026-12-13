@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import { X } from 'lucide-react';
 import { canvasStatus } from '../lib/canvas';
+import { studentSet } from '../lib/browserStore.mjs';
 
 const SEEN = 'cordiaCanvasReminder';
 
@@ -17,7 +18,7 @@ export default function CanvasReminder() {
     if (seen) return;
     canvasStatus().then(status => {
       if (!status) return;
-      try { sessionStorage.setItem(SEEN, '1'); } catch { /* storage blocked */ }
+      try { studentSet('session', SEEN, '1'); } catch { /* storage blocked */ }
       if (status.status === 'needs_reconnect') setNote({ text: 'Reconnect Canvas' });
       else if (status.connected && status.remind) setNote({ text: status.expires_in_days === 0 ? 'Canvas token expires today' : `Canvas token expires in ${status.expires_in_days} day${status.expires_in_days === 1 ? '' : 's'}` });
     });

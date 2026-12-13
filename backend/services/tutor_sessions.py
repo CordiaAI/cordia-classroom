@@ -1,5 +1,6 @@
 """Shared Cordia Tutor session state for the web app and browser side panel."""
 
+import json
 import re
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -220,7 +221,20 @@ def _run_is_stale(row: dict) -> bool:
         return False
 
 
+def session_poll_version(public: dict) -> str:
+    """A short fingerprint of everything the student's screens read from the session (the public copy, so time-derived
+    parts like a stale run going idle or the browser going away count too). The open chat polls GET /tutor/session
+    with the one it last got (since_version) and is sent the full session only when this has moved."""
+    body = json.dumps(public, sort_keys=True, default=str, separators=(",", ":"))
+    return sha256(body.encode()).hexdigest()[:16]
+
+
 def public_tutor_session(row: dict) -> dict:
+    public = _public_session_fields(row)
+    return {**public, "poll_version": session_poll_version(public)}
+
+
+def _public_session_fields(row: dict) -> dict:
     browser_content = row.get("browser_content") or ""
     return {
         "id": row["id"],
@@ -589,9 +603,10 @@ MAX_SAVED_CHATS = 30
 
 
 def _chat_title(messages: list) -> str:
-    first = next((m.get("text") for m in messages if m.get("role") == "user" and m.get("text")), "")
-    title = " ".join(str(first).split())
-    return title[:77] + "…" if len(title) > 80 else title or "Tutor chat"
+    """The title a chat shows until the model names it: the server's cleaned-up first message (V8d), never the raw text.
+    The web app and the extension both read this one value."""
+    from services.chat_title_fallback import fallback_title
+    return fallback_title(messages or [])
 
 
 def _chats_table():

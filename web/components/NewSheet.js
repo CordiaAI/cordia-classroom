@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { apiErrorMessage, apiFetch, authHeaders } from '../lib/api';
 import { loadFolders } from '../lib/folders';
+import { classLoadResult } from '../lib/sheetClass.mjs';
 import { unsupportedFileMessage, useFileDropZone } from '../lib/fileDrop';
 import { UPLOAD_ACCEPT } from '../lib/uploadTypes.mjs';
 import { dismissGuideJob, startGuideJob, useGuideJobs } from '../lib/guideJobs';
@@ -97,7 +98,7 @@ export function NewOptions({ onPick, onSample }) {
   return (
     <div className="new-options" data-spot="new-options">
       {NEW_OPTIONS.map(option => (
-        <button key={option.mode} type="button" className="new-option" onClick={() => onPick(option.mode)}>
+        <button key={option.mode} type="button" className="new-option" data-agent-target={'newsheet.mode:' + option.mode} onClick={() => onPick(option.mode)}>
           <option.icon size={28} strokeWidth={1.75} aria-hidden="true" />
           <span>{option.label}</span>
         </button>
@@ -155,6 +156,7 @@ export default function NewSheet() {
   const [text, setText] = useState('');
   const [url, setUrl] = useState('');
   const [folders, setFolders] = useState([]);
+  const [classState, setClassState] = useState('loading'); // loading | ready | failed (see lib/sheetClass.mjs)
   const [folderId, setFolderId] = useState('');
   const [status, setStatus] = useState('idle'); // idle | reading | building | note
   const [error, setError] = useState('');
@@ -165,6 +167,8 @@ export default function NewSheet() {
   // While recording, the sheet can shrink to a pill under the header so notes can be taken anywhere.
   const [minimized, setMinimized] = useState(false);
   const [recStatus, setRecStatus] = useState({ phase: '', elapsed: 0 });
+  const folderIdRef = useRef('');
+  folderIdRef.current = folderId;
   const fileInput = useRef(null);
   const dropRef = useRef(null);
   const sheetRef = useRef(null);
@@ -191,7 +195,7 @@ export default function NewSheet() {
       if (event.detail?.files?.length) addFiles(event.detail.files);
       if (event.detail?.text) { setText(event.detail.text); pasteTitleRef.current = event.detail.title || ''; }
       if (event.detail?.url) setUrl(event.detail.url);
-      if (event.detail?.folderId) setFolderId(event.detail.folderId);
+      setFolderId(event.detail?.folderId ? String(event.detail.folderId) : '');
       setAutoCreate(Boolean(event.detail?.create));
       walkthroughEvent('new-opened');
     }
@@ -200,21 +204,31 @@ export default function NewSheet() {
   }, []);
 
   useEffect(() => {
-    if (!autoCreate || !open || status !== 'idle') return;
+    if (!autoCreate || !open || status !== 'idle' || classState === 'loading') return; // held until the class is checked
     setAutoCreate(false);
     if (mode === 'upload' ? files.length > 0 : mode === 'link' ? /^https?:\/\/\S+\.\S+/.test(url.trim()) : text.trim().length >= 10) create();
-  }, [autoCreate, open, status, mode, files, url, text]);
+  }, [autoCreate, open, status, mode, files, url, text, classState]);
 
   // The sheet closes when a recording ends (it becomes a lecture), so the pill never outlives it.
   useEffect(() => { if (!open) setMinimized(false); }, [open]);
 
   useEffect(() => {
     if (!open) return undefined;
-    loadFolders().then(data => setFolders(data?.folders || []));
+    let live = true;
+    setClassState('loading');
+    const settle = data => {
+      if (!live) return;
+      // Never start on a class the student doesn't own; if the list can't load, the server decides.
+      const result = classLoadResult(folderIdRef.current, data);
+      setFolders(result.folders);
+      setFolderId(result.folderId);
+      setClassState(result.state);
+    };
+    loadFolders().then(settle, () => settle(null));
     const onKey = event => { if (event.key === 'Escape') close(); };
     window.addEventListener('keydown', onKey);
     sheetRef.current?.querySelector('button, input, textarea')?.focus();
-    return () => window.removeEventListener('keydown', onKey);
+    return () => { live = false; window.removeEventListener('keydown', onKey); };
   }, [open, mode]);
 
   // The steps move on while the guide is written; the last one stays until it is saved.
@@ -283,6 +297,7 @@ export default function NewSheet() {
   }
 
   async function create() {
+    if (classState === 'loading') return; // every path waits for the class list, not just the button
     setError('');
     setStatus('reading');
     try {
@@ -359,7 +374,7 @@ export default function NewSheet() {
 
   // A finished recording is saved as a lecture (summary, what to watch for, to-dos, transcript)
   // and opens its page. Until Lectures storage is set up, it becomes a study guide instead.
-  async function buildFromRecording({ title, transcript, folderId: classId, segments = [], durationMs = 0, source = 'recording', myNotes = '' }) {
+  async function buildFromRecording({ title, transcript, folderId: classId, segments = [], durationMs = 0, source = 'recording', myNotes = '', recordingId = '' }) {
     const name = sensibleTitle(title, transcript) || `Lecture ${new Date().toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
     setRecording(false);
     setError('');
@@ -367,7 +382,7 @@ export default function NewSheet() {
     setBuildTitle(name);
     setStep(0);
     setStatus('building');
-    const saved = await saveLecture({ title: name, transcript, segments, duration_ms: durationMs, source, my_notes: myNotes, folder_id: classId || folderId || '', lecture_date: localDate(), classes: folders.map(folder => ({ id: folder.id, name: folder.name })) });
+    const saved = await saveLecture({ title: name, transcript, segments, duration_ms: durationMs, source, my_notes: myNotes, ...(recordingId ? { recording_id: recordingId } : {}), folder_id: classId || folderId || '', lecture_date: localDate(), classes: folders.map(folder => ({ id: folder.id, name: folder.name })) });
     if (saved?.lecture?.id) {
       reset();
       setOpen(false);
@@ -392,6 +407,7 @@ export default function NewSheet() {
 
   // New › Note: an empty guide that is just the student's notes, opened to type in.
   async function newNote() {
+    if (classState === 'loading') return; // every path waits for the class list, not just the button
     setError('');
     setStatus('note');
     const saved = await apiFetch('/guides', { method: 'POST', body: JSON.stringify({ title: 'Untitled notes', keep_title: true, notes: '', source_type: 'notes', ...(folderId ? { folder_id: folderId } : {}) }) });
@@ -407,6 +423,7 @@ export default function NewSheet() {
 
   // The sample needs no AI: the steps play through, then it is saved as a real guide.
   function trySample() {
+    if (classState === 'loading') return; // every path waits for the class list, not just the button
     setError('');
     setMode('sample');
     setBuildTitle(SAMPLE_GUIDE.title);
@@ -515,13 +532,15 @@ export default function NewSheet() {
             {mode === 'record' && (
               <LectureRecorder folders={folders} folderId={folderId} onFolder={setFolderId} onActiveChange={setRecording} onStatus={setRecStatus} onDone={buildFromRecording} />
             )}
-            {folders.length > 0 && mode !== 'record' && (
+            {mode !== 'record' && (classState === 'loading' || folders.length > 0 || (classState === 'failed' && folderId)) && (
               <label className="c-field new-class">
                 <span>Class</span>
-                <select className="c-select" value={folderId} onChange={event => setFolderId(event.target.value)}>
-                  <option value="">None</option>
+                <select className="c-select" value={classState === 'loading' ? '' : folderId} disabled={classState === 'loading'} onChange={event => setFolderId(event.target.value)}>
+                  {classState === 'loading' ? <option value="">Loading classes…</option> : <option value="">None</option>}
+                  {classState === 'failed' && folderId && <option value={folderId}>This class</option>}
                   {folders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
                 </select>
+                {classState === 'failed' && <span className="c-meta" role="status">Couldn&rsquo;t load your classes.</span>}
               </label>
             )}
           </div>
@@ -532,7 +551,7 @@ export default function NewSheet() {
         {mode && mode !== 'sample' && mode !== 'record' && status !== 'building' && (
           <div className="new-foot">
             <button type="button" className="c-btn c-btn--quiet" onClick={() => { close(); router.push('/create'); }}>Write cards</button>
-            <button type="button" className="c-btn c-btn--primary" onClick={create} disabled={!ready || status !== 'idle'}>
+            <button type="button" className="c-btn c-btn--primary" onClick={create} disabled={!ready || status !== 'idle' || classState === 'loading'}>
               {option && <option.icon size={20} strokeWidth={1.75} aria-hidden="true" />}
               {status === 'reading' ? 'Reading…' : 'Create'}
             </button>

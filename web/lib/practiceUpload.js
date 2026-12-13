@@ -1,11 +1,13 @@
 import { apiErrorMessage, authOnlyHeaders, responseJson } from './api';
 import { unsupportedFileMessage } from './fileDrop';
+import { onStudentReset } from './browserStore.mjs';
 
 // Practice from a file: Library's Practice filter reads the file, then the workspace picks it up.
 // It's never saved, so it's handed over in memory for the one in-app navigation (a reload of
 // /practice simply goes back to Library). Kept out of web storage on purpose.
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 let handed = null;
+onStudentReset(() => { handed = null; });
 
 export async function readPracticeFile(file) {
   // The picker offers the upload types only, but "All files" in the system dialog can pick anything.

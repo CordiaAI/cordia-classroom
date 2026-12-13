@@ -12,7 +12,7 @@ from database import get_supabase
 from services.llm import guide_title
 from services.sharing import on_guide_changed, sync_guide_visibility
 from routers.quiz import start_quiz_warmup
-from services import guide_versions, ideas
+from services import guide_versions, ideas, library_index
 from auth_utils import get_user_id
 from ids import is_uuid, require_uuid
 from rate_limit import ai_rate_limit
@@ -106,6 +106,22 @@ def list_guides(folder_id: Optional[str] = None, limit: int = 50, offset: int = 
     return {"guides": guides}
 
 
+@router.get("/ids")
+def list_guide_ids(authorization: str = Header(default="")):
+    """Ids only of the signed-in student's own guides (the user comes from the token). The web
+    app's one-time upload of browser-kept Retain misses uses it to skip guides that aren't theirs,
+    since the browser can't read study_guides itself (no grants, by design)."""
+    user_id = get_user_id(authorization)
+    ids, start = [], 0
+    while True:
+        rows = get_supabase().table("study_guides").select("id").eq("user_id", user_id) \
+            .order("id").range(start, start + 999).execute().data or []
+        ids.extend(row["id"] for row in rows)
+        if len(rows) < 1000:
+            return {"ids": ids}
+        start += 1000
+
+
 def _learn_fingerprint(question) -> str:
     """Learn's question fingerprint (fingerprint() in web/lib/learnEngine.mjs)."""
     return re.sub(r"[^a-z0-9]+", " ", str(question or "").lower()).strip()[:48]
@@ -179,6 +195,7 @@ def create_guide(user_id: str, request: SaveGuideRequest, extra: Optional[dict] 
 
     if result.data:
         row = result.data[0]
+        library_index.invalidate(user_id)  # the Tutor's library list has a new guide
         start_quiz_warmup(row, user_id)
         return row
     raise HTTPException(status_code=500, detail="Failed to save guide")
@@ -428,6 +445,7 @@ def delete_guide(guide_id: str, authorization: str = Header(default="")):
     if not result.data:
         raise HTTPException(status_code=404, detail="Guide not found")
 
+    library_index.invalidate(user_id)
     return {"deleted": True}
 
 
@@ -466,6 +484,7 @@ def rename_guide(guide_id: str, request: RenameGuideRequest, authorization: str 
         .eq("user_id", user_id) \
         .execute()
 
+    library_index.invalidate(user_id)
     on_guide_changed(supabase, user_id, guide_id)
     _new_version(supabase, user_id, guide_id)
     return {"title": request.title}
@@ -694,6 +713,7 @@ def set_folder(supabase, user_id: str, guide_id: str, folder_id: Optional[str]) 
     result = supabase.table("study_guides").update({"folder_id": folder_id}).eq("id", guide_id).eq("user_id", user_id).execute()
     if not result.data:
         raise HTTPException(status_code=404, detail="Guide not found")
+    library_index.invalidate(user_id)
     return {"updated": True, "folder_id": folder_id}
 
 

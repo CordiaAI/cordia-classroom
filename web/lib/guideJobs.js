@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { apiFetch } from './api';
+import { onStudentReset } from './browserStore.mjs';
 import { clearApiCache } from './apiCache.mjs';
 
 // Study guides being built in the background. The store lives outside any page,
@@ -7,6 +8,8 @@ import { clearApiCache } from './apiCache.mjs';
 let jobs = [];
 const listeners = new Set();
 let nextId = 1;
+// Sign-out or another account: the guides being built belong to the old one (lib/browserStore.mjs).
+onStudentReset(() => { shownServerJobs?.clear?.(); publish([]); });
 
 function publish(next) {
   jobs = next;
