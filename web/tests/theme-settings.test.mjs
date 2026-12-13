@@ -139,7 +139,8 @@ test('a custom accent writes its variables on <html>, and says when it adjusted'
   const root = fakeRoot();
   applySettings(picked.settings, { root });
   assert.equal(root.getAttribute('data-accent'), 'custom');
-  for (const name of ACCENT_VARIABLES) assert.match(root.styleMap.get(name), /^\d{1,3}, \d{1,3}, \d{1,3}$/, name);
+  // Colour seeds are channels; the tinted-glass alpha (V5) is a number.
+  for (const name of ACCENT_VARIABLES) assert.match(root.styleMap.get(name), name === '--ca-l-tint-a' ? /^(0(\.\d+)?|1)$/ : /^\d{1,3}, \d{1,3}, \d{1,3}$/, name);
   applySettings(applyPreset(picked.settings, 'ocean'), { root });
   assert.equal(root.getAttribute('data-accent'), 'ocean');
   assert.equal(root.styleMap.size, 0, 'leaving custom clears the variables');

@@ -537,16 +537,17 @@ const shellState = page => page.evaluate(() => {
     expect(/matrix\(0\.97, 0, 0, 0\.97/.test(pressed), `pressed transform ${pressed}`);
   });
 
-  // L1: the current round dot's ring is 3:1 or better against what is around it, light and dark.
+  // L1: the current round dot stands 3:1 or better against what is around it, light and dark. (V5: it is told by shape,
+  // a short accent bar, not a ring, so the bar's own pixels are measured against the pane beside it.)
   for (const theme of ['light', 'dark']) {
-    await check(`L1 Learn (${theme}): the current dot's ring is at least 3:1`, async () => {
+    await check(`L1 Learn (${theme}): the current dot is at least 3:1 against what is around it`, async () => {
       const s = await session(browser, { theme });
       await open(s.page, `/learn/${GUIDE}`);
       if (!(await s.page.$('.learn-shell-top'))) await s.page.click('[data-agent-target="learn.start"]');
       await s.page.waitForSelector('.learn-shell-pip.is-current');
       await s.page.waitForTimeout(300);
       const pip = await s.page.locator('.learn-shell-pip.is-current').boundingBox();
-      const png = await s.page.screenshot({ clip: { x: Math.round(pip.x) - 7, y: Math.round(pip.y + pip.height / 2), width: 6, height: 1 }, scale: 'css' });
+      const png = await s.page.screenshot({ clip: { x: Math.round(pip.x) - 7, y: Math.round(pip.y + pip.height / 2), width: 7 + Math.round(pip.width / 2), height: 1 }, scale: 'css' });
       const ratio = await s.page.evaluate(async data => {
         const img = new Image(); img.src = 'data:image/png;base64,' + data; await img.decode();
         const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0);
@@ -557,7 +558,7 @@ const shellState = page => page.evaluate(() => {
         return (Math.max(a, b2) + 0.05) / (Math.min(a, b2) + 0.05);
       }, png.toString('base64'));
       await s.context.close();
-      expect(ratio >= 3, `ring ${ratio.toFixed(2)}:1`);
+      expect(ratio >= 3, `current dot ${ratio.toFixed(2)}:1`);
     });
   }
 
