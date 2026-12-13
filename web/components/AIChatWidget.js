@@ -162,7 +162,7 @@ export default function AIChatWidget(props) {
           }}
           aria-label="Message"
           placeholder={!hasRequiredContext ? 'Pick material' : needsTargetClass && !targetClassId ? 'Pick a class' : 'Ask'}
-          disabled={!canSubmit || busy || !session}
+          disabled={!canSubmit || !session}
           rows="2"
         />
         {Recognition && (
@@ -178,7 +178,7 @@ export default function AIChatWidget(props) {
           </button>
         )}
         {input.trim() && (
-          <button type="button" className="cordia-tutor-send" onClick={sendMessage} disabled={!canSubmit || busy || !session} aria-label="Send">
+          <button type="button" className="cordia-tutor-send" onClick={sendMessage} disabled={!canSubmit || !session} aria-label="Send">
             <ArrowUp size={20} strokeWidth={1.75} aria-hidden="true" />
           </button>
         )}
@@ -186,11 +186,10 @@ export default function AIChatWidget(props) {
       <DictationLine available={Boolean(Recognition)} listening={listening} interim={interim} error={dictationError} />
       {remaining <= 3 && !continuesInNewChat && <small className="c-meta cordia-tutor-limit">{Math.max(remaining, 0)} left</small>}
       {messageProblem(input) && <small className="c-meta cordia-tutor-limit" role="status">{messageProblem(input)}</small>}
-      {input.trim() && !(canSubmit && !busy && (remaining > 0 || continuesInNewChat) && session) && (
+      {input.trim() && !(canSubmit && (remaining > 0 || continuesInNewChat) && session) && (
         <small className="c-meta cordia-tutor-limit" role="status">
           {!session ? "Connecting to the Tutor… If this stays, refresh the page."
-            : busy ? 'Cordia is still answering your last message.'
-              : remaining <= 0 ? 'This chat is full. Start a new chat in Past chats.'
+            : remaining <= 0 ? 'This chat is full. Start a new chat in Past chats.'
                 : needsTargetClass ? 'Pick the class to put it in.'
                   : 'Pick a guide or attach a file above.'}
         </small>

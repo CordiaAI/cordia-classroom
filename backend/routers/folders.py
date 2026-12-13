@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, field_validator
 from database import get_supabase
 from auth_utils import get_user_id
 from ids import require_uuid
+from services import library_index
 
 
 router = APIRouter(prefix="/folders", tags=["folders"])
@@ -86,6 +87,7 @@ def create_folder(request: FolderNameRequest, authorization: str = Header(defaul
     }).execute()
 
     if result.data:
+        library_index.invalidate(user_id)
         return {"folder": result.data[0]}
     raise HTTPException(status_code=500, detail="Failed to create folder")
 
@@ -105,6 +107,7 @@ def rename_folder(folder_id: str, request: FolderNameRequest, authorization: str
 
     if not result.data:
         raise HTTPException(status_code=404, detail="Class not found")
+    library_index.invalidate(user_id)
     return {"folder": result.data[0]}
 
 
@@ -138,4 +141,5 @@ def delete_folder(folder_id: str, authorization: str = Header(default="")):
 
     if not result.data:
         raise HTTPException(status_code=404, detail="Class not found")
+    library_index.invalidate(user_id)
     return {"deleted": True}

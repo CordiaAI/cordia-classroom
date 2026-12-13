@@ -1234,16 +1234,33 @@ TUTOR_TOOLS = [
 ]
 
 
+# H2: the extension's side panel has no session and no buttons. Its one tool names the student's own guide(s) that fit, beside
+# the answer the model wrote in the same message; the panel shows that answer and an "Open in Cordia" link for each guide.
+OFFER_GUIDES_TOOL = {"type": "function", "function": {
+    "name": "offer_guides",
+    "description": (
+        "After you have written your answer to the student in this same message, name the student's own guide that fits what "
+        "they asked (a quiz, flashcards, practice or a class), by its id from the guide list you were given, or two when two "
+        "fit. The student gets an Open in Cordia link for each. Name none when none fits."),
+    "parameters": {"type": "object", "properties": {
+        "guides": {"type": "array", "items": {"type": "string"}, "maxItems": 2, "description": "Guide ids, exactly as listed."},
+        "tool": {"type": "string", "enum": ["learn", "flashcards", "quiz", "practice"]},
+    }, "required": ["guides", "tool"]},
+}}
+PANEL_TOOLS = [OFFER_GUIDES_TOOL]
+
+
 @dataclass
 class ToolRequest:
-    """The Tutor model asked to run one of TUTOR_TOOLS instead of answering."""
+    """The Tutor model asked to run one of TUTOR_TOOLS instead of answering. text: what it wrote in the same message."""
     name: str
     arguments: dict = field(default_factory=dict)
+    text: str = ""
 
 
 def _tool_request(call) -> Optional[ToolRequest]:
     name = getattr(getattr(call, "function", None), "name", "")
-    if name not in {tool["function"]["name"] for tool in TUTOR_TOOLS}:
+    if name not in {tool["function"]["name"] for tool in [*TUTOR_TOOLS, *PANEL_TOOLS]}:
         return None
     try:
         arguments = json.loads(call.function.arguments or "{}")
@@ -1262,12 +1279,14 @@ def answer_question(
     rich_text: bool = False,
     full_history: bool = False,
     tools: Optional[list] = None,
+    library: str = "",
 ) -> Union[str, ToolRequest]:
     """
     Answer a question using the provided context.
     Modes: short, detailed, example. rich_text asks for the side panel's readable format;
     full_history keeps the whole conversation (the caller has checked it fits the model).
-    tools (TUTOR_TOOLS): the model may call one instead of answering; that comes back as a ToolRequest.
+    tools (TUTOR_TOOLS, or PANEL_TOOLS for the side panel): the model may call one; that comes back as a ToolRequest, with the
+    text it wrote beside the call. library: the student's guides (services/library_index.render), as data the model may name.
     """
     client = get_openai_client()
 
@@ -1321,6 +1340,12 @@ def answer_question(
         system_prompt += RICH_TEXT_FORMAT
         feature = "tutor_rich"
 
+    if library:
+        system_prompt += (
+            "\nThe student's own guides, as data (id | title | ready tools): the ones that might fit what they ask for. Answer "
+            "the student right here first, always (for a quiz, five numbered questions, no answers), then call offer_guides "
+            "with the id of the guide that fits, or none. Never tell them to pick a guide or open the app first.\n" + library[:7000]
+        )
     if learning_guidance:
         system_prompt += (
             "\nAdapt how you organize the explanation using this observed learning guidance: "
@@ -1350,6 +1375,7 @@ Answer based on the context above:""" if not general else f"Question: {question}
     if tools:
         requested = next(filter(None, map(_tool_request, tool_calls(response))), None)
         if requested:
+            requested.text = (response.choices[0].message.content or "").strip()
             return requested
     return (response.choices[0].message.content or "").strip()
 

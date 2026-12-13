@@ -9,6 +9,7 @@ import { ToolCard } from './ToolPane';
 import { paneFromMessage, paneKey } from '../lib/toolPane.mjs';
 import { inlineParts, isCrisisReply, parseTutorAnswer, sourceChip, uncheckedLine } from '../lib/tutorFormat.mjs';
 import { speakableText } from '../lib/useTutorChat';
+import { QUEUED_NOTE } from '../lib/tutorQueue.mjs';
 
 // Tutor replies may include ```mermaid blocks; render them as diagrams and keep the rest as text.
 // A reply's diagram is drawn by Napkin from the reply's explanation.
@@ -178,6 +179,13 @@ export default function TutorMessages({ tutor, avatar = false }) {
         <TutorThinking steps={thinking?.steps} lines={thinking?.lines} avatar={avatar} />
       </div>
     )}
+    {/* H2: messages sent while the Tutor was answering wait here, in order, and go out after it (lib/tutorQueue.mjs). */}
+    {(tutor.queued || []).map(item => (
+      <div key={item.id} className="cordia-tutor-message user is-queued">
+        <span className="cordia-tutor-text">{item.question}</span>
+        <small className="c-meta cordia-tutor-queued" role="status">{QUEUED_NOTE}</small>
+      </div>
+    ))}
     {localError && <div className="cordia-tutor-message error">{localError}</div>}
     </>
   );
