@@ -69,6 +69,7 @@ function backend(mode) {
       return ok({ chats: chats.slice(0, Number(query.get('limit')) || 30), editable });
     }
     if (route === '/chats' && method === 'POST') {
+      (server.posted ||= []).push(body);
       server.session = { ...server.session, messages: [], conversation_version: server.session.conversation_version + 1 };
       server.liveId = 'c-new';
       return ok({ chat: { ...liveSummary(), class_id: body.class_id }, session: { ...server.session } });
@@ -344,6 +345,37 @@ test('opening a saved chat: with /chats it is read first; with only the Tutor it
   assert.equal(live.chat.conversation_version, 5);
 });
 
+// H1 (Jude 2026-12-10): "All classes" files a new chat under no class even when the composer holds a guide (the last one
+// opened); a picked class files it there; a chat about a guide with no class choice (the guide page) sends neither.
+test('a new chat sent with All classes asks to be unfiled, a picked class asks for that class, a guide page asks for neither', async () => {
+  const sent = async options => {
+    const { store, server } = storeFor('full');
+    await store.start({ session: server.session, ...options });
+    return server.posted[0];
+  };
+  const all = await sent({ guideId: 'g-derivs', classId: null, unfiled: true });
+  assert.equal(all.unfiled, true);
+  assert.equal(all.class_id, null);
+  assert.equal(all.guide_id, 'g-derivs', 'it is still about its guide');
+  const bio = await sent({ guideId: 'g-derivs', classId: 'c-bio', unfiled: false });
+  assert.equal(bio.class_id, 'c-bio');
+  assert.equal('unfiled' in bio, false);
+  const both = await sent({ guideId: null, classId: 'c-bio', unfiled: true });
+  assert.equal(both.class_id, 'c-bio');
+  assert.equal('unfiled' in both, false, 'a picked class is never sent together with unfiled');
+  const guidePage = await sent({ guideId: 'g-derivs' });
+  assert.equal(guidePage.class_id, null);
+  assert.equal('unfiled' in guidePage, false, 'the server then files it under the guide\'s class, as before');
+});
+
+test('the chat page sends unfiled exactly when no class is picked, and the class page never does', () => {
+  const home = readFileSync(new URL('../pages/home.js', import.meta.url), 'utf8');
+  // S1: a guide in the picker goes alone (the server files the chat in its class); All classes is no class AND no guide.
+  assert.match(home, /startChat\(\{ session, guideId: material\?\.kind === 'guide' \? material\.id : null, classId: tutor\.scopeGuideId \? null : classId \|\| null, unfiled: !classId && !tutor\.scopeGuideId \}\)/);
+  const project = readFileSync(new URL('../components/ClassProject.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(project, /unfiled/);
+});
+
 test('starting a chat: /chats when it exists; otherwise the Tutor saves the conversation and the session is the chat', async () => {
   const full = storeFor('full');
   const started = await full.store.start({ session: full.server.session, classId: CALC });
@@ -480,7 +512,7 @@ test('the chat page answers a failed send from the same words, keeps the typed t
   assert.match(home, /const STALE = \['gone', 'moved', 'busy', 'missing'\]/);
   const hook = read('lib/useTutorChat.js');
   assert.match(hook, /onSendFailed\?\.\(\{ status: data\?\.httpStatus \|\| 0, detail: data\?\.detail/);
-  assert.match(hook, /if \(!voice\) setInput\(question\);\n      setLocalError\(message\);/, 'the question goes back in the box (a typed one; a spoken turn leaves the box alone)');
+  assert.match(hook, /giveBack\(\);\n      setLocalError\(message\);/, 'the question goes back in the box (giveBack: a typed one; a spoken turn leaves the box alone; H2: a queued one is retried)');
   assert.match(home, /goTo\(''\)/, 'a first message that fails (a plan limit) goes back to the home');
   assert.match(home, /moving\.current\?\.cancel\(\)/, 'the move back starts from where the composer is');
 });

@@ -18,7 +18,7 @@ from services.llm_calls import chat
 from services.models import current_user_id
 from auth_utils import get_user_id
 from ids import require_uuid
-from services import print_items, retain
+from services import print_items, retain, tutor_crisis, tutor_deadline
 from services import blanks
 from services.choice_shapes import conform, is_value, repair, shape
 from services.distractor_check import keep_valid
@@ -514,10 +514,12 @@ def _load_quiz(supabase, guide_id: str, user_id: str, regenerate: bool = False) 
     questions = [{**q, "choices_v": CHOICES_VERSION} for q in _top_up(client, questions, others)]
     if not questions:
         raise HTTPException(status_code=502, detail="Could not create balanced Retain options")
+    tutor_deadline.raise_if_expired()  # a Tutor press past its cap saves and charges nothing (no-op elsewhere)
     _save_quiz(supabase, guide_id, user_id, questions)
 
     # A guide's first quiz is charged once, even if the save-time warm-up and a first Learn race.
     if counted:
+        tutor_deadline.raise_if_expired()
         record(user_id, "ai_quiz", None if regenerate else f"first:{guide_id}")
     return questions, True
 
@@ -831,6 +833,9 @@ def grade_written(guide_id: str, body: WrittenAnswer, authorization: str = Heade
     """Mark one written answer with full, partial or no credit, signed so the score can be trusted."""
     require_uuid(guide_id, "guide ID")
     user_id = get_user_id(authorization)
+    # Hotfix C2: the typed answer gets the POST /chat crisis screen before anything is read or any model is called.
+    if tutor_crisis.screens_typed(body.answer):
+        return tutor_crisis.crisis_response(user_id)
     questions, _ = _questions_for(get_supabase(), guide_id, user_id)
     if body.concept >= len(questions):
         raise HTTPException(status_code=400, detail="Unknown question")
@@ -854,6 +859,9 @@ def explain_miss(guide_id: str, body: MissRequest, authorization: str = Header(d
     """Feedback under a missed question: why the answer is right and why the choice was not."""
     require_uuid(guide_id, "guide ID")
     user_id = get_user_id(authorization)
+    # Hotfix C2: the chosen answer text gets the POST /chat crisis screen before any lookup or model call.
+    if tutor_crisis.screens_typed(body.chosen):
+        return tutor_crisis.crisis_response(user_id)
     supabase = get_supabase()
     try:
         questions, content = _saved_questions(supabase, guide_id, user_id), None
@@ -910,6 +918,7 @@ def help_me_remember(guide_id: str, body: RememberRequest, authorization: str = 
     """A memory hook for a missed question, in the student's style ("Help me remember")."""
     require_uuid(guide_id, "guide ID")
     user_id = get_user_id(authorization)
+    # `previous` is the server's own earlier hook, not student typing, so it is not crisis-screened (hotfix C2).
     supabase = get_supabase()
     questions, _ = _questions_for(supabase, guide_id, user_id)
     if body.concept >= len(questions):
@@ -977,6 +986,8 @@ def submit_quiz(guide_id: str, submission: QuizSubmission, authorization: str = 
         "metadata": {"feedback": submission.feedback},
     }).execute()
     attempt_id = (saved.data or [{}])[0].get("id")
+    from services.tutor_cache import forget
+    forget(user_id)  # the Tutor's snapshot reads quiz results (TU2 review L4)
 
     # Log study session
     supabase.table("study_sessions").insert({

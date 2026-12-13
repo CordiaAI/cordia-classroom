@@ -661,7 +661,7 @@ export default function GuidePage() {
             if (tab.needsCards && !hasMaterial && !(autoSet && tab.key !== 'practice')) {
               const busy = opening === tab.key;
               return (
-                <button key={tab.key} type="button" className={'c-pill' + (busy ? ' is-making' : '')} data-spot={tab.spot} data-agent-target={'guide.tab.' + tab.key} disabled={Boolean(making)} aria-busy={busy} title={autoSet ? 'Ready once the questions are made' : 'Makes flashcards and a quiz from your notes first'}
+                <button key={tab.key} type="button" className={'c-pill' + (busy ? ' is-making' : '')} data-spot={tab.spot} data-agent-target={'guide.tab.' + tab.key} data-agent-builds="" disabled={Boolean(making)} aria-busy={busy} title={autoSet ? 'Ready once the questions are made' : 'Makes flashcards and a quiz from your notes first'}
                   onClick={async () => {
                     setOpening(tab.key);
                     const made = await makeStudySet();

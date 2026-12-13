@@ -12,6 +12,7 @@ import WeekView from './WeekView';
 import BoardView from './BoardView';
 import MonthView from './MonthView';
 import AgendaView from './AgendaView';
+import { deviceSet } from '../../lib/browserStore.mjs';
 
 const VIEW_KEY = 'cordiaCalendarView';
 const UNDO_MS = 6000;
@@ -26,7 +27,7 @@ function savedView() {
   try { return localStorage.getItem(VIEW_KEY); } catch { return null; }
 }
 function saveView(view) {
-  try { localStorage.setItem(VIEW_KEY, view); } catch { /* private window: the default next time */ }
+  try { deviceSet('local', VIEW_KEY, view); } catch { /* private window: the default next time */ }
 }
 
 // Wide (768px and up) shows the four views; a phone shows Agenda only.
@@ -170,7 +171,7 @@ export default function CalendarViews({ deadlines = [], blocks = [], needs = [],
               ))}
             </SegmentedControl>
           )}
-          <Link href="/week" className="c-btn c-btn--primary cal-plan"><CalendarCheck {...ICON} />Plan my week</Link>
+          <Link href="/week" className="c-btn c-btn--primary cal-plan" data-agent-target="calendar.week"><CalendarCheck {...ICON} />Plan my week</Link>
         </div>}
       </header>
 

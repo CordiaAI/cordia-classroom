@@ -11,6 +11,15 @@ export default function handler(req, res) {
   if (typeof body === 'string') {
     try { body = JSON.parse(body); } catch { body = {}; }
   }
+  // Cordia's cursor went straight to a place instead of clicking a step (lib/errorReport.js reportCursorMiss): its own
+  // line, so production misses can be counted and the registry fixed. Target ids are already stripped; no user content.
+  if (body?.kind === 'cursor-miss') {
+    console.error('Cursor miss', JSON.stringify({
+      target: clip(body.target, 60), page: clip(body.page, 80).split('?')[0], tool: clip(body.tool, 30),
+      reason: clip(body.reason, 40), layout: clip(body.layout, 10), version: clip(body.version, 40),
+    }));
+    return res.status(204).end();
+  }
   console.error('Client error', JSON.stringify({
     message: clip(body?.message, 300),
     page: clip(body?.page, 200).split('?')[0],

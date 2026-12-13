@@ -8,7 +8,8 @@ import { readFileSync } from 'node:fs';
 import { NAMING_CHECKS, createChatStore } from '../lib/chatStore.mjs';
 
 // The real lib/tutorChats.js (only its './api' import, which needs the browser, is dropped).
-const source = readFileSync(new URL('../lib/tutorChats.js', import.meta.url), 'utf8').replace(/^import .*\n/m, '');
+const source = readFileSync(new URL('../lib/tutorChats.js', import.meta.url), 'utf8').replace(/^import .*'\.\/api';\n/m, '')
+  .replace("from './browserStore.mjs'", `from '${new URL('../lib/browserStore.mjs', import.meta.url).href}'`);
 const tutorChats = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');

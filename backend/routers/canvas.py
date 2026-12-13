@@ -147,6 +147,8 @@ def _import_course(db, user_id: str, client: CanvasClient, row: dict, school: di
     # Updated in place, not replaced, so first_seen_at keeps the day Cordia first saw each one.
     if rows:
         db.table("canvas_assignments").upsert(rows, on_conflict="user_id,canvas_assignment_id").execute()
+        from services.tutor_cache import forget
+        forget(user_id)  # deadlines and grade estimates in the Tutor's snapshot (TU2 review L4)
     current = {row["canvas_assignment_id"] for row in rows}
     stale = [row["canvas_assignment_id"] for row in db.table("canvas_assignments").select("canvas_assignment_id")
              .eq("user_id", user_id).eq("canvas_course_id", course_id).execute().data or [] if row["canvas_assignment_id"] not in current]

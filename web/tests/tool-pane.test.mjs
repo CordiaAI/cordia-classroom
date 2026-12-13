@@ -156,7 +156,12 @@ test('the pane is only there in the new shell: phones, the switch off and the Tu
   assert.match(home, /openTool: shell \? openPane : null,/);
   const chat = read('lib/useTutorChat.js');
   assert.match(chat, /const pane = openTool && \(data\?\.action === 'navigate' \|\| data\?\.pane\) \? paneFromMessage\(data\) : null;/);
-  assert.match(chat, /else if \(data\?\.action === 'navigate' && data\.link\?\.href\) router\.push\(data\.link\.href\);/);
+  // TU4a round 5 (Jude): a reply never opens the pane. Cordia's cursor walks to the tool's real page, and with the
+  // cursor off or Instant the open goes to that same page (lib/agentPaths.mjs pageForPane). The pane is only the
+  // student's own: a tool card they click.
+  assert.match(chat, /if \(pane\) walkTo\(\{ reply: data, pane, open: \(\) => router\.push\(pageForPane\(pane\)\) \}\);/);
+  assert.doesNotMatch(chat, /openTool\(pane\)/);
+  assert.match(chat, /else if \(data\?\.action === 'navigate' && data\.link\?\.href\) walkTo\(\{ reply: data, open: \(\) => router\.push\(data\.link\.href\) \}\);/);
   const messages = read('components/TutorMessages.js');
   assert.match(messages, /const tool = tutor\.pane && message\.role !== 'user' \? paneFromMessage\(message\) : null;/);
   // Outside the pane every tool reads its guide from the address, as before.

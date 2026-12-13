@@ -1,4 +1,5 @@
 import { apiFetch, getToken } from './api';
+import { onStudentReset } from './browserStore.mjs';
 
 // The student's classes (/folders), read by many screens. Callers at the same time share one
 // request, and the answer is kept for a minute (per signed-in account). Anything that adds,
@@ -8,6 +9,7 @@ const TTL_MS = 60 * 1000;
 let cached = null; // { at, token, promise }
 let latest = null; // { token, folders }: the last list that loaded, so a remounted sidebar doesn't flash empty
 const listeners = new Set();
+onStudentReset(() => { cached = null; latest = null; });
 
 // Resolves like apiFetch('/folders'): { folders } or, on failure, the error body or null.
 export function loadFolders() {

@@ -782,6 +782,12 @@ html.is-restyling :not(.miy-sheet, .miy-sheet *), html.is-restyling :not(.miy-sh
 @media (hover: hover) { .retain-hook-link:hover { text-decoration: underline; text-underline-offset: 3px; } }
 .retain-hook-again { justify-self: start; padding: 0; border: 0; background: none; color: var(--olive-ink); font: 600 0.875rem/1.4 var(--font-sans); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) { .retain-why, .retain-hook { animation: none; } }
+/* The Tutor's supportive reply on a card (components/CrisisReply.js): a Tutor message, not a verdict (DESIGN-SPEC 4.3:
+   the 32px glass mark, then 17/1.55 at 500), on --glass-inner; 12px from what is above and below it, like the card's rows. */
+.crisis-reply { position: relative; margin: var(--space-3) 0; padding: var(--space-3) var(--space-4) var(--space-3) calc(var(--space-4) + 32px + var(--space-3)); min-height: 32px; border-radius: var(--r-row); background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); text-align: left; animation: c-slide-in 280ms cubic-bezier(.2, .8, .2, 1); }
+.crisis-reply .cordia-tutor-avatar { left: var(--space-4); top: var(--space-3); }
+.crisis-reply p { margin: 0; font: 500 1.0625rem/1.55 var(--font-sans); }
+@media (prefers-reduced-motion: reduce) { .crisis-reply { animation: none; } }
 
 /* A minimized lecture recording: the sheet stays mounted (so it keeps recording) but hidden, and a
    small pill under the header shows the time and opens it again. */
@@ -1322,6 +1328,13 @@ html[data-size='large'] .chat-home-hero--headline, html[data-size='larger'] .cha
 .c-class-picker .lucide { flex: none; color: var(--muted); }
 .c-class-picker[aria-expanded='true'] { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); }
 @media (hover: hover) { .c-class-picker:hover { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); } }
+/* A guide as the picker's value (S1): its title, cut to one line so the composer's row keeps its shape. */
+.c-class-picker-label { min-width: 0; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; }
+.chat-home-chip .c-chip-text { min-width: 0; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A guide's icon and long title give way before the buttons beside the picker do. */
+.composer-row > .c-menu-wrap { min-width: 0; flex: 0 1 auto; }
+.composer-row .c-class-picker { max-width: 100%; }
+@media (max-width: 480px) { .c-class-picker-label { max-width: 11ch; } .chat-home-chip .c-chip-text { max-width: 14ch; } }
 .c-class-dot { flex: none; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--dot, transparent); box-shadow: inset 0 0 0 1px var(--hairline); }
 .c-menu [role='menuitem'] > .c-class-dot { margin: 0 5px; }
 .c-class-dot.is-none { box-shadow: none; }

@@ -1,3 +1,4 @@
+import { studentSet } from './browserStore.mjs';
 // A Learn round, quiz or NCLEX set in progress, kept in this browser after every answer so a
 // refresh (or closing the tab by accident) picks up at the same question instead of starting over.
 // One per screen per guide; it's dropped when the session finishes, and a day-old one is ignored.
@@ -14,7 +15,7 @@ export function readResume(kind, guideId) {
 }
 
 export function writeResume(kind, guideId, data) {
-  try { localStorage.setItem(key(kind, guideId), JSON.stringify({ ...data, savedAt: Date.now() })); } catch { /* full or blocked: this visit only */ }
+  try { studentSet('local', key(kind, guideId), JSON.stringify({ ...data, savedAt: Date.now() })); } catch { /* full or blocked: this visit only */ }
 }
 
 export function clearResume(kind, guideId) {

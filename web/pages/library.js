@@ -35,6 +35,7 @@ import useScrollerTabs from '../lib/useScrollerTabs';
 import { ClassSetList, SECTIONS, SavedGuides, SectionTabs, VisibilityNote } from '../components/LibrarySections';
 import ClassroomList from '../components/ClassroomList';
 import SegmentedControl from '../components/SegmentedControl';
+import { studentSet } from '../lib/browserStore.mjs';
 
 const SORTS = [
   { key: 'recent', label: 'Newest' },
@@ -300,7 +301,7 @@ export default function LibraryPage() {
     setClosed(current => {
       const next = new Set(current);
       if (next.has(id)) next.delete(id); else next.add(id);
-      try { localStorage.setItem('cordiaClosedClasses', JSON.stringify([...next])); } catch {}
+      studentSet('local', 'cordiaClosedClasses', JSON.stringify([...next]));
       return next;
     });
   }
@@ -615,13 +616,13 @@ export default function LibraryPage() {
           {view === 'cards' && !narrowed && (groups.length > 0 || looseClasses.length > 0 || unfiled.length > 0) && (
             <div className="lib-cards">
               {groups.map(({ folder, list }) => (
-                <ClassCard key={folder.id} folder={folder} name={folder.name} href={'/folder/' + folder.id} count={list.length} titles={classTitles(folder.id)}
+                <ClassCard key={folder.id} folder={folder} name={folder.name} href={'/folder/' + folder.id} agentTarget={`library.class:${folder.id}`} count={list.length} titles={classTitles(folder.id)}
                   menuItems={classMenu(folder)} dropProps={dropProps(folder.id)} isDrop={dropId === folder.id} />
               ))}
               {looseClasses.map(item => <ClassCard key={item.id} name={`${item.code}${item.name ? `: ${item.name}` : ''}`} href={'/class/' + item.id} count={0} />)}
               {/* Items in no class: a class card like the rest (feedback 13), opening its items below. */}
               {unfiled.length > 0 && (
-                <ClassCard name={MISC} count={unfiled.length} titles={unfiled.map(item => item.title)} onOpen={() => setMiscOpen(value => !value)} open={miscOpen}
+                <ClassCard name={MISC} count={unfiled.length} titles={unfiled.map(item => item.title)} onOpen={() => setMiscOpen(value => !value)} open={miscOpen} agentTarget={'library.misc'}
                   dropProps={dropProps(null)} isDrop={dropId === 'none'} />
               )}
             </div>

@@ -427,10 +427,60 @@
   --block-shade: rgba(0, 0, 0, 0.12); --block-shine: rgba(255, 255, 255, 0.28);
   /* The arrow on dropdowns (select.c-select), drawn in the muted ink. */
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235F655F' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  /* Cordia's cursor (docs/redesign/AGENT-CURSOR.md, "The look"; styles/cursor.css). Built from the accent tokens, so
+     it follows the eight swatches, a custom accent and Paper & Clay's clay, in light and dark (--olive and --on-olive
+     are remapped per theme and accent below). It is liquid glass tinted with the accent: the tint (the accent a step
+     deeper in light, a step lighter in dark) at --cursor-alpha over a backdrop blur, light enough that the backdrop
+     shows through the pill and the pointer, with the glass v2 top light and rim. The caption keeps 4.5:1 on the text
+     side, not by filling the pill: an edge of the solid tint hugs the glyphs only (#cordia-glyph-bed), measured
+     against white, black and the photo backdrop's extremes behind the pill (tests/qa/cursor-check.cjs). While it
+     glides the blur is lighter (--cursor-blur-moving), never opaque. The touch dot is the same glass, thinner.
+     Solid accent under reduced transparency and without backdrop-filter. */
+  --cursor-tint-mix: #000000;
+  --cursor-tint-amount: 22%;
+  --cursor-alpha: 46%;
+  --cursor-tint: color-mix(in srgb, var(--olive), var(--cursor-tint-mix) var(--cursor-tint-amount));
+  --cursor-fill: color-mix(in srgb, var(--cursor-tint) var(--cursor-alpha), transparent);
+  /* The caption's text side: one continuous band of the solid tint round each glyph, about 2.5px out (2px at the
+     thinnest, nearly 3px in a letter's crook), then a soft fade. It is drawn by the SVG filter #cordia-glyph-bed
+     (components/AgentCursor.js) on a copy of the caption under the letters (styles/cursor.css): the copy dilated 2px,
+     rounded by a 0.8px blur and cut back to solid, so the band is smooth with no notches. A -webkit-text-stroke cannot
+     do this: Quicksand's overlapping contours and the small ones (an i's dot) turn a thick stroke inside out and punch
+     pinholes of backdrop through it. Only behind the letters: the pads stay see-through. */
+  --cursor-dot-fill: color-mix(in srgb, var(--olive) 34%, transparent);
+  --cursor-fill-solid: var(--olive);
+  --cursor-on: var(--on-olive);
+  --cursor-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0) 25%);
+  --cursor-rim: linear-gradient(155deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.22) 30%, rgba(255, 255, 255, 0) 58%, rgba(255, 255, 255, 0.42));
+  --cursor-blur: blur(12px) saturate(140%);
+  --cursor-blur-moving: blur(4px) saturate(140%);
+  --cursor-dot-blur: blur(0.5px) saturate(140%);
+  --cursor-streak: color-mix(in srgb, var(--olive) 55%, transparent);
+  --cursor-outline: #FFFFFF;
+  --cursor-outline-width: 1.5px;
+  --cursor-shadow: drop-shadow(0 1px 1.5px rgba(16, 24, 16, 0.30)) drop-shadow(0 4px 10px rgba(16, 24, 16, 0.22));
+  --cursor-pill-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30), inset 0 -1px 0 rgba(0, 0, 0, 0.14), 0 0 0 1.5px var(--cursor-outline), 0 4px 14px -4px rgba(16, 24, 16, 0.35);
+  /* The shade under the arrow's tint (styles/cursor.css, round 7): the arrow's own shadow used to show through its glass
+     and darkened the inside; now that the shadow sits outside it (so the glass can blur the page) this layer puts that
+     darkening back, as a flat tone under the tint. Tuned on the arrow's interior over white, light and dark, against
+     round 5's look (tests/qa/arrow-blur-check.cjs). */
+  --cursor-arrow-shade: linear-gradient(rgba(16, 24, 16, 0.126), rgba(16, 24, 16, 0.126));
+  --cursor-ripple: color-mix(in srgb, var(--olive) 70%, transparent);
+  --cursor-ring: var(--olive);
+  --cursor-ring-halo: color-mix(in srgb, var(--olive) 22%, transparent);
+  --cursor-top-fill: var(--lg-fill-menu);
+  --cursor-top-ink: var(--ink);
+  --cursor-top-shadow: var(--lg-depth-float);
 }
 @media (max-width: 767px) { :root { --settings-pad: 1.25rem; } }
 
 [data-theme='dark'] {
+  --cursor-tint-mix: #FFFFFF;
+  --cursor-tint-amount: 16%;
+  --cursor-alpha: 46%;
+  --cursor-shadow: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.55)) drop-shadow(0 4px 10px rgba(0, 0, 0, 0.40));
+  --cursor-pill-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), inset 0 -1px 0 rgba(0, 0, 0, 0.20), 0 0 0 1.5px var(--cursor-outline), 0 4px 14px -4px rgba(0, 0, 0, 0.6);
+  --cursor-arrow-shade: linear-gradient(rgba(0, 0, 0, 0.27), rgba(0, 0, 0, 0.27));
   color-scheme: dark;
   --ink: #ECECEA;                          /* 12.2:1 on the dark card; pure white glared */
   --muted-strong: rgba(255, 255, 255, 0.82);
@@ -776,6 +826,7 @@ html[data-size='larger'] { font-size: 125%; --text-scale: 1.25; }
   --ca-d-fill: 217, 119, 87; --ca-d-ink: 232, 145, 111; --ca-d-on: 26, 25, 24; --ca-d-glass-press: 227, 138, 107; --ca-d-tint: 232, 145, 111;
 }
 :root[data-look='paper-clay'] {
+  --cursor-tint-amount: 30%;  /* clay is the lightest accent: its cursor tint goes a step deeper */
   --ink: #141413; --text-secondary: #3D3D3A; --muted: #6B6A64; --muted-strong: #55544E; --text-disabled: #9C9A92;
   --hairline: rgba(31, 30, 29, 0.10); --line-strong: rgba(31, 30, 29, 0.20);
   /* Control borders: the spec's #8F8C82 moved the smallest step (9 per channel, darker) that holds 3:1 on the
@@ -833,6 +884,7 @@ html[data-size='larger'] { font-size: 125%; --text-scale: 1.25; }
   --r-pane: 16px;
 }
 [data-theme='dark'][data-look='paper-clay'] {
+  --cursor-tint-amount: 10%;
   --ink: #FAF9F5; --text-secondary: #C2C0B6; --muted: #A6A39A; --muted-strong: #BDBAB1; --text-disabled: #85837B;
   --hairline: rgba(250, 249, 245, 0.12); --line-strong: rgba(250, 249, 245, 0.20);
   /* Control borders: the spec's #8A877E moved the smallest step that passes (8 per channel; lighter, the passing

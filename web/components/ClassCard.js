@@ -7,7 +7,8 @@ import { coverFor } from '../lib/coverDesign.mjs';
 // A class in Library's card view: its cover (colour and subject icons), name, and how much is in
 // it. The whole card opens the class; the menu holds the rest.
 // onOpen (instead of href): a card that opens in place, like Miscellaneous (aria-expanded = open).
-export default function ClassCard({ folder, name, href, onOpen, open, count, meta, titles = [], menuItems, dropProps = {}, isDrop = false }) {
+// agentTarget: the id Cordia's cursor finds the card by (lib/agentTargets.mjs).
+export default function ClassCard({ folder, name, href, onOpen, open, count, meta, titles = [], menuItems, dropProps = {}, isDrop = false, agentTarget = undefined }) {
   const { title, code } = classLabel(name);
   const cover = coverFor(folder || { name }, titles);
   const body = (
@@ -23,8 +24,8 @@ export default function ClassCard({ folder, name, href, onOpen, open, count, met
   );
   return (
     <article className={'c-card cc cc-card' + (isDrop ? ' is-drop' : '')} {...dropProps} aria-label={name}>
-      {href ? <Link href={href} className="cc-link">{body}</Link>
-        : onOpen ? <button type="button" className="cc-link cc-open" onClick={onOpen} aria-expanded={Boolean(open)}>{body}</button>
+      {href ? <Link href={href} className="cc-link" data-agent-target={agentTarget}>{body}</Link>
+        : onOpen ? <button type="button" className="cc-link cc-open" onClick={onOpen} aria-expanded={Boolean(open)} data-agent-target={agentTarget}>{body}</button>
           : <div className="cc-link">{body}</div>}
       {menuItems?.length > 0 && <div className="cc-menu"><Menu label={`More for ${name}`} items={menuItems} /></div>}
       <style jsx global>{`

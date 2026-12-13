@@ -132,7 +132,7 @@ test('the page: one switch picks today\'s page or the project page, with no flas
 
 test('the class composer starts a saved chat in this class; the Chats tab reads the same saved chats', async () => {
   const project = await source('components/ClassProject.js');
-  assert.match(project, /startChat\(\{ session, guideId: material\?\.kind === 'guide' \? material\.id : null, classId: classId \|\| null \}\)/);
+  assert.match(project, /startChat\(\{ session, guideId: material\?\.kind === 'guide' \? material\.id : null, classId: tutor\.scopeGuideId \? null : classId \|\| null \}\)/);
   // A new chat for the first message; a saved chat opened here (?chat=<id>) carries on through openChat.
   assert.match(project, /const starting = !chat \? startNew : !chat\.live && !chat\.here \? openSaved : null;/);
   assert.match(project, /useTutorChat\(\{\s*freshOnSend: true, scopeClassId: classId, chatContext, startWith: starting,/);

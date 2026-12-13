@@ -37,7 +37,7 @@ jobs:
 
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30  # the Python suite alone takes about 14 minutes on a hosted runner; main's deploy waits on this job
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
