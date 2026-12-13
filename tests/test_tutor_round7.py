@@ -76,15 +76,16 @@ class CoversTests(unittest.TestCase):
         result, keep, _ = run("quiz me on the Krebs cycle", calling("open_tool", {"tool": "quiz"}),
                               '{"match": true, "covers": "no"}', selected="ready")
         # Round 14 (Jude: never offer the selected guide when it doesn't cover the topic): the pick line alone, no button.
-        self.assertEqual((result.outcome, result.builds, result.buttons), ("pick", 0, 0))
-        self.assertEqual(result.answer, "Which guide should I use for that? Pick it in the picker above.")
+        # H2: no pick line: the model answers in chat instead (text), no button for the guide that doesn't cover it
+        self.assertEqual((result.outcome, result.builds, result.buttons), ("text", 0, 0))
+        self.assertNotRegex(result.answer, r"(?i)picker|pick a guide")
         self.assertNotIn("krebs", result.answer.lower())
         self.assertFalse((keep["body"].get("study_plan") or {}).get("actions"))
         # A file selected (no guide yet): the pick line alone too, never a build.
         result, keep, _ = run("make flashcards on the Krebs cycle", calling("build_guide", {"topic": "", "opens": "flashcards"}),
                               '{"match": true, "covers": "no"}', selected="file")
-        self.assertEqual((result.outcome, result.builds, result.buttons), ("pick", 0, 0))
-        self.assertTrue(result.answer.startswith("Which guide should I use for that?"))
+        self.assertEqual((result.outcome, result.builds, result.buttons), ("text", 0, 0))
+        self.assertNotRegex(result.answer, r"(?i)picker|pick a guide")  # H2: answered in chat, no pick line
 
     def test_the_press_on_that_button_opens_what_is_ready_and_builds_nothing(self):
         _, keep, _ = run("quiz me on furosemide", calling("open_tool", {"tool": "quiz"}), '{"match": true, "covers": "unsure"}',

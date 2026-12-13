@@ -169,7 +169,9 @@ class RouteTests(unittest.TestCase):
                         self.assertEqual(self.guides(), before)
                         self.assertNotEqual(body.get("action"), "created_guide")
                         self.assertEqual(model.call_count, 1)  # TU2: no word match answers before the model
-                        self.assertIn(body["action"], {"offer_tool", "needs_material", "navigate"})
+                        # H2: with nothing to build from the turn goes back to the model, which answers in chat (action None)
+                        self.assertIn(body["action"], {"offer_tool", "needs_material", "navigate", None})
+                        self.assertNotRegex(body["answer"], r"(?i)picker|pick a guide|choose a study guide")
                         if body.get("action") == "navigate":  # a tool opened on a selected guide that has what it uses
                             self.assertIn(extra.get("guide_id"), {GUIDE, CARDIO})
                             self.assertEqual(body["pane"]["guide_id"], extra["guide_id"])
@@ -235,7 +237,9 @@ class RouteTests(unittest.TestCase):
                     nope = self.in_session("make flashcards on the Baroque",
                                            MagicMock(return_value=ToolRequest(tool, {"topic": "the Baroque", "source_guide": "Biology"})),
                                            match={"match": True, "covers": "no", "options": []}, **extra)
-                    self.assertEqual(nope["answer"], "Which guide should I use for that? Pick it in the picker above.")
+                    # H2: no pick line; the turn goes back to the model, which answers in chat ("Done." from the mock)
+                    self.assertEqual(nope["answer"], "Done.")
+                    self.assertIsNone(nope.get("action"))
                     self.assertIsNone(nope.get("study_plan"), "round 14: no button for the selection that doesn't cover it")
                     self.assertEqual(body["action"], "offer_tool")
                     self.assertEqual(body["study_plan"]["actions"],
@@ -560,7 +564,7 @@ class RouteTests(unittest.TestCase):
 
     def test_an_old_build_button_with_no_material_identity_builds_nothing_and_offers_again(self, *_):
         # A button saved before round 4 ({kind, label, prompt, tool}, no material): its press comes with no hash.
-        for selected, expected in (({"note_id": NOTE}, "offer_tool"), ({}, "needs_material")):
+        for selected, expected in (({"note_id": NOTE}, "offer_tool"), ({}, None)):  # H2: nothing selected is a plain line, no picker
             with self.subTest(selected=list(selected)):
                 before = self.guides()
                 model = MagicMock(side_effect=AssertionError("no model"))
@@ -570,6 +574,7 @@ class RouteTests(unittest.TestCase):
                 model.assert_not_called()
                 self.assertEqual(body["action"], expected)
                 self.assertTrue(body["answer"].startswith("That button is from an earlier chat, so I made nothing. "))
+                self.assertNotRegex(body["answer"], r"(?i)picker|pick a guide")
                 self.assertNotIn("changed", body["answer"])
                 if expected == "offer_tool":
                     self.assertEqual(body["study_plan"]["actions"][0]["material"]["key"], "note")
@@ -672,10 +677,12 @@ class RouteTests(unittest.TestCase):
         with agent(MagicMock()):
             for tab in ("flashcards", "quiz", "practice"):
                 with self.subTest(tab=tab):
-                    # Not ready and not the selected guide: a line to pick it, no button.
+                    # Not ready and not the selected guide (H2): that guide's own button to build it (nothing builds without a press).
                     body = tools(chat.Material("")).tool_open_tool({"tool": tab, "guide": "Pharm notes"})
-                    self.assertEqual(body.answer, f"Pick Pharm notes in the picker above, and I'll make {chat.OPEN_MAKES[tab]} from it.")
-                    self.assertIsNone(body.study_plan)
+                    self.assertEqual(body.action, "offer_tool")
+                    self.assertEqual(body.study_plan["actions"][0]["material"]["id"], PHARM)
+                    self.assertEqual(body.study_plan["actions"][0]["label"], f"Make {chat.OPEN_MAKES[tab]} from Pharm notes")
+                    self.assertNotRegex(body.answer, r"(?i)picker|pick ")
                     self.assertIsNone(body.link)
                     # Not ready and selected: the offer's one button for that build and that guide.
                     body = tools(selected(PHARM)).tool_open_tool({"tool": tab})
@@ -686,7 +693,8 @@ class RouteTests(unittest.TestCase):
                     body = tools(chat.Material("")).tool_open_tool({"tool": tab, "guide": "Biology: Cells"})
                     self.assertEqual((body.action, body.pane["tool"], body.pane["guide_id"]), ("navigate", tab, GUIDE))
             # Another student's guide is never found by name.
-            self.assertEqual(tools(chat.Material("")).tool_open_tool({"tool": "quiz", "guide": "Torts Outline"}).action, "not_found")
+            # (H2: the turn goes back to the model, which answers; no id of another student's is ever opened or offered)
+            self.assertIsInstance(tools(chat.Material("")).tool_open_tool({"tool": "quiz", "guide": "Torts Outline"}), chat.tutor_agent.Continue)
         self.assertEqual(self.guides(), 4)  # the four guides set up above: nothing added
         self.practice_model.assert_not_called()
 
@@ -702,7 +710,7 @@ class RouteTests(unittest.TestCase):
         self.assertTrue(body["answer"].startswith("Making practice problems from Chem notes. Starting now.\n\nOpening Practice for Chem notes — Practice Problems"))
         self.assertEqual(body["pane"]["guide_id"], made["id"])
 
-    def test_with_nothing_selected_the_tutor_says_to_pick_a_guide_and_offers_no_button(self, *_):
+    def test_with_nothing_selected_the_tutor_answers_in_chat_and_offers_no_button(self, *_):
         # No lookup: not a guide whose title names the topic, not the guide the model named, not the last plan's guide.
         plan = {"role": "ai", "text": "Plan", "study_plan": {"guide": {"id": GUIDE, "title": "Biology: Cells"}, "test_date": None,
                                                               "exam": None, "actions": []}}
@@ -712,11 +720,12 @@ class RouteTests(unittest.TestCase):
                     before = self.guides()
                     body = self.in_session("practice problems on heart failure", MagicMock(return_value=ToolRequest(tool, args)), messages=[plan])
                     self.assertEqual(self.guides(), before)
-                    self.assertEqual(body["answer"], f"Pick a guide in the picker above, and I'll make {what} from it.")
-                    self.assertEqual(body["action"], "needs_material")
+                    # H2: the turn goes back to the model (no pick line); its next message ("Done." from the mock) is the answer
+                    self.assertEqual(body["answer"], "Done.")
+                    self.assertIsNone(body["action"])
                     self.assertIsNone(body.get("study_plan"))
                     self.assertIsNone(body.get("link"))
-                    self.assertIsNone(body.get("source"), "a tool's reply is never marked as a general answer")
+                    self.assertEqual(body.get("source", {}).get("type"), "general", "H2: answered in chat from general knowledge, and marked so")
                     self.assertNotIn("focused on", body["answer"])
                     self.assertNotIn("heart failure", body["answer"])
 
@@ -741,7 +750,8 @@ class RouteTests(unittest.TestCase):
             before = self.guides()
             body = self.post("practice problems on the Baroque", MagicMock(return_value=ToolRequest("practice", {"topic": "the Baroque"})), **extra)
             self.assertEqual(self.guides(), before)
-            self.assertEqual(body["answer"], "To make practice problems, open the Tutor in the Cordia web app and pick a guide in the picker.")
+            # H2: no "pick a guide in the picker": the extension is told where practice is made, and nothing else is promised
+            self.assertEqual(body["answer"], "I make practice problems in the Cordia web app, from your guides and notes. Ask me there and I'll set it up.")
             self.assertIsNone(body.get("study_plan"))
             self.assertEqual(set(body) - {"answer", "action", "guide", "source", "link", "confirm", "visual", "study_plan", "skill", "session", "pane"}, set())
 
@@ -789,9 +799,9 @@ class RouteTests(unittest.TestCase):
         before = self.guides()
         body = self.in_session("Make it", MagicMock(side_effect=AssertionError("no model")), messages=[plan], tool="practice")
         self.assertEqual(self.guides(), before)
-        self.assertEqual(body["action"], "needs_material")
+        self.assertIsNone(body["action"])
         self.assertEqual(body["answer"], "That button is from an earlier chat, so I made nothing. "
-                                         "Pick a guide in the picker above, and I'll make practice problems from it.")
+                                         "There's nothing in that to make practice problems from yet, so I made nothing.")
 
     def test_the_same_learn_set_pressed_twice_is_built_once(self, *_):
         first = self.press("build_guide", note_id=NOTE)
@@ -822,7 +832,7 @@ class RouteTests(unittest.TestCase):
                      "content": "Moles count particles. Avogadro's number relates moles to particles. " * 5}
         model = MagicMock(return_value="An answer.")
         body = self.post("make a learn set for this", model, **extension)
-        self.assertEqual(_names(model.call_args.kwargs["tools"]), ["practice"])
+        self.assertEqual(_names(model.call_args.kwargs["tools"]), ["offer_guides"])  # H2: the panel's one tool offers the matching guide
         self.assertEqual(body["answer"], "An answer.")
         self.assertEqual(set(body) - {"answer", "action", "guide", "source", "link", "confirm", "visual", "study_plan", "skill", "session", "pane"}, set())
         body = self.post("I need practice problems on moles", MagicMock(return_value=ToolRequest("practice", {"topic": "moles"})), **extension)

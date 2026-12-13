@@ -168,7 +168,9 @@ class TutorContractTests(unittest.TestCase):
             for step in (call("delete_guide", guide="Biology"), call("delete_guide", guide=self.guide_id),
                          call("move_guide", guide=self.guide_id), call("open_guide", guide="Biology")):
                 body = self.ask(db, "delete the biology guide", step)
-                self.assertEqual(body["action"], "not_found")
+                # H2: another student's guide is not found: the turn goes back to the model, nothing opens or changes, no id leaks
+                self.assertNotIn(body.get("action"), {"navigate", "confirm_delete", "confirm_action", "offer_tool"})
+                self.assertIsNone(body.get("link"))
                 self.assertNotIn(self.guide_id, str(body))
         delete.assert_not_called()
         move.assert_not_called()
@@ -350,7 +352,7 @@ class TutorContractTests(unittest.TestCase):
                 json={"question": "Create practice problems from this guide", "content": "", "guide_id": self.guide_id},
             )
             self.assertEqual(typed.status_code, 200)
-            self.assertEqual([tool["function"]["name"] for tool in model.call_args.kwargs["tools"]], ["practice"])
+            self.assertEqual([tool["function"]["name"] for tool in model.call_args.kwargs["tools"]], ["offer_guides"])  # H2: the panel's one tool
             self.assertEqual(typed.json()["action"], "needs_material")
             typed_table.insert.assert_not_called()
         model.reset_mock()

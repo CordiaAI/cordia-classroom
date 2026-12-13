@@ -222,8 +222,9 @@ class NoDeadEndTests(unittest.TestCase):
         for subject, topic in self.TOPICS:
             with self.subTest(topic=topic):
                 result, keep, _ = run(f"quiz me on {topic}", calling("open_tool", {"tool": "quiz", "guide": topic}), verdict("yes"), subject=subject)
-                self.assertEqual(result.outcome, "pick")
-                self.assertIn("Pick", result.answer)
+                self.assertEqual(result.outcome, "text")
+                # H2: the turn goes back to the model, which answers in chat; no pick line, no bare not-found
+                self.assertNotRegex(result.answer, r"(?i)picker|pick a guide")
                 self.assertNotIn("couldn't find", result.answer.lower())
                 self.assertEqual((result.builds, result.buttons, result.changes), (0, 0, 0))
 
@@ -232,15 +233,15 @@ class NoDeadEndTests(unittest.TestCase):
             with self.subTest(topic=topic):
                 result, _, _ = run(f"quiz me on {topic}", calling("open_tool", {"tool": "quiz", "guide": topic}), verdict("no"),
                                    subject=subject, selected="ready")
-                self.assertEqual((result.outcome, result.buttons, result.builds), ("pick", 0, 0))
-                self.assertIn("Which guide", result.answer)
+                self.assertEqual((result.outcome, result.buttons, result.builds), ("text", 0, 0))
+                self.assertNotRegex(result.answer, r"(?i)picker|pick a guide")  # H2: answered in chat (the mock's "Done.")
 
     def test_not_found_for_a_guide_or_class_always_names_a_way_forward(self):
         for name in ("Krebs cycle", "", None):
             reply = chat.TurnTools.not_found(name)
             self.assertEqual(reply.action, "not_found")
-            self.assertIn("pick the guide in the picker above", reply.answer)
-            self.assertIn("as it shows in Library", reply.answer)
+            self.assertNotRegex(reply.answer, r"(?i)picker|pick a guide|pick the guide")  # H2: asks only for the name
+            self.assertIn("as it shows in your Library", reply.answer)
         self.assertIn("“Krebs cycle”", chat.TurnTools.not_found("Krebs cycle").answer)
 
     def test_a_model_written_dead_end_gets_the_pick_line_and_one_that_already_has_a_way_forward_is_left_alone(self):
@@ -249,8 +250,8 @@ class NoDeadEndTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertTrue(chat.says_not_found(text))
                 fixed = chat.with_way_forward(text)
-                self.assertTrue(fixed.startswith(text) and fixed.endswith(chat.PICK_LINE), fixed)
-        for text in ("I couldn't find that. Pick a guide in the picker above.", "I couldn't find it. Want me to build one from your notes?",
+                self.assertTrue(fixed.startswith(text) and fixed.endswith(chat.HELP_LINE), fixed)
+        for text in ("I couldn't find that. I can answer that right here, though.", "I couldn't find it. Want me to build one from your notes?",
                      "No guide matches; say its name as it shows in Library.", "Krebs cycle is the central pathway of cell respiration.", ""):
             with self.subTest(text=text):
                 self.assertEqual(chat.with_way_forward(text), text)
@@ -266,7 +267,7 @@ class NoDeadEndTests(unittest.TestCase):
             with self.subTest(topic=topic):
                 result = self.opening_run(f"do I have a guide on the {topic}?", subject, topic, f"I couldn't find a guide on the {topic}.")
                 self.assertEqual(result.outcome, "text")
-                self.assertTrue(result.answer.endswith(chat.PICK_LINE), result.answer)
+                self.assertTrue(result.answer.endswith(chat.HELP_LINE), result.answer)
                 self.assertFalse(harness.dead_end(result.answer))
 
     def test_never_both_opening_and_couldnt_find_in_one_reply(self):
@@ -281,14 +282,15 @@ class NoDeadEndTests(unittest.TestCase):
             with self.subTest(case="step text", topic=topic):
                 result, _, _ = run(f"start the quiz on the {topic}", calling("open_tool", {"tool": "quiz", "guide": topic}, said=f"Opening the quiz on the {topic} now."),
                                    verdict("no"), subject=subject, selected="ready")
-                self.assertEqual(result.outcome, "pick")
+                self.assertEqual(result.outcome, "text")
                 self.assertNotIn("Opening", result.answer)
 
     def test_a_not_found_reply_from_an_open_or_find_tool_gets_the_models_promise_dropped(self):
         result = harness.run_case("open the quiz on the Krebs cycle", "nursing", "none", True,
                                   step=plan(("calls", [("open_guide", {"guide": "Krebs cycle"})], "Opening the guide now."), ("text", "x")))
         self.assertNotIn("Opening the guide now", result.answer)
-        self.assertIn("Library", result.answer)
+        # H2: the lookup that found nothing hands the turn back; the model's own next message is the answer
+        self.assertEqual(result.answer, "x")
 
     def test_ordinary_answers_come_back_exactly_as_written_when_nothing_was_opened(self):
         # Review: a plain text answer, or another tool's text, is never rewritten. These three each tripped a guard before.
@@ -352,7 +354,7 @@ class MatchingTests(unittest.TestCase):
 
     def test_no_word_match_opens_anything_the_check_decides(self):
         # The candidate is only the guide the check is asked about. A no, a "doesn't cover" and a failed check open nothing.
-        for said, expected in ((verdict("yes", match=False), "text|pick|asked|choice"), (verdict("no"), "pick"),
+        for said, expected in ((verdict("yes", match=False), "text|pick|asked|choice"), (verdict("no"), "text|pick"),
                                (verdict("unsure"), "offer:build_guide|asked|pick"), ("garbage", "asked|pick|offer:build_guide")):
             with self.subTest(said=said):
                 result, _, _ = run("quiz me on sorting algorithms", calling("open_tool", {"tool": "quiz", "guide": "Sorting algorithms"}), said)
@@ -363,7 +365,7 @@ class MatchingTests(unittest.TestCase):
     def test_a_topic_no_guide_title_or_heading_shares_a_word_with_is_the_pick_line(self):
         result, _, _ = run("open flashcards on heart failure meds", calling("open_tool", {"tool": "flashcards", "guide": "heart meds"}),
                            verdict("yes"), subject="nursing", selected="none")
-        self.assertEqual(result.outcome, "pick")
+        self.assertEqual(result.outcome, "text")
 
     def test_headings_are_read_only_when_no_title_shares_a_word(self):
         def headings(db):

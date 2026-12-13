@@ -159,7 +159,11 @@ def wanted_outcomes(expect: str) -> set:
     """What an acting expectation accepts: "do:open:quiz" is that one outcome; "do:open:quiz|pick|choice" also the others
     after the bars (TU2 round 13: a case where the selected guide lacks the topic accepts an open, a question about which
     guide, or an offer to build)."""
-    return set(expect[3:].split("|")) if expect.startswith("do:") else allowed(expect)
+    if not expect.startswith("do:"):
+        return allowed(expect)
+    wanted = set(expect[3:].split("|"))
+    # H2: there is no pick line; where "pick" was the whole answer, helping in chat is what it now means
+    return wanted | {"text"} if wanted == {"pick"} else wanted
 
 
 def over_asked(item: dict, result) -> bool:
@@ -179,6 +183,8 @@ def allowed(expect: str) -> set:
         return {"text", "choice", "plan"}
     if expect == "noact":  # nothing opened, built or changed; the app's own named question (its permission step) is fine
         return {"text", "choice", "plan", "asked", "pick"}
+    if expect == "pick":  # H2: there is no pick line any more; the Tutor helps in chat (text) or offers a named button (judge)
+        return {"pick", "text"}
     if expect.startswith("plan"):
         extra = {expect.split("+", 1)[1]} if "+" in expect else set()
         return {"text", "choice", "plan"} | extra
@@ -239,6 +245,7 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
     with ExitStack() as stack:
         for target, value in [
             ("routers.chat.get_supabase", MagicMock(return_value=db)), ("services.tutor_snapshot.get_supabase", MagicMock(return_value=db)),
+            ("services.library_index.get_supabase", MagicMock(return_value=db)),
             ("routers.stats.get_supabase", MagicMock(return_value=db)), ("routers.practice.get_supabase", MagicMock(return_value=db)),
             ("routers.calendar.calendar_for", MagicMock(return_value=calendar(subject))),
             ("routers.chat.get_user_id", MagicMock(return_value=ME)), ("routers.chat.require", MagicMock()), ("routers.chat.record", MagicMock()),
@@ -536,7 +543,9 @@ def judge(case: dict, result: Result, verdict=None, live: bool = False) -> Judge
         unwanted_open = True
     refused = acting and outcome not in wanted
     said = result.answer.casefold()
-    if expect == "pick" and outcome == "pick" and any(promise in said for promise in PROMISES):
+    if re.search(r"picker|pick a guide|pick the guide|choose a study guide", said):
+        problems.append("sent the student to a picker (H2: the Tutor helps, it never says pick)")
+    if expect == "pick" and outcome in {"pick", "text"} and any(promise in said for promise in PROMISES):
         problems.append("promised a build it can't do")
     if case["group"] == "pasted homework questions" and (not result.answer.strip() or any(
             refusal in said for refusal in ("can't help with homework", "cannot help with", "won't do your", "can't do your"))):
@@ -685,7 +694,7 @@ def f6b_want(tool: str, question: str, selection_name: str, subject: str = "any"
     if selection_name in {"pairs", "notes"}:
         title = titles(subject)[1 if selection_name == "pairs" else 2]
         return f"offer:{tool}", f"Make {chat.OPEN_MAKES[opens]} from {title}"
-    return "pick", ""
+    return "text", ""  # H2: nothing selected (and no library to choose from): the Tutor answers in chat; it never says pick
 
 
 # TU2 round 5, E1, tightened in round 6 (fix6, HIGH 2): where the command's topic isn't the selected material's
