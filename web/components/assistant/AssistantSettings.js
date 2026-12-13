@@ -10,6 +10,7 @@ import AssistantSchedule from './AssistantSchedule';
 import AssistantData from './AssistantData';
 import AssistantUses from './AssistantUses';
 import SegmentedControl from '../SegmentedControl';
+import { toasts } from '../../lib/toasts';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 const TABS = [
@@ -32,14 +33,8 @@ export default function AssistantSettings({ onOpenPlan }) {
   const [me, setMe] = useState(null);
   const [error, setError] = useState('');
   const [tab, setTab] = useState('uses');
-  const [toastText, setToastText] = useState('');
-  const toastTimer = useRef(null);
-
-  const toast = useCallback(text => {
-    clearTimeout(toastTimer.current);
-    setToastText(text);
-    toastTimer.current = setTimeout(() => setToastText(''), 2500);
-  }, []);
+  // Messages go through the app's one toast host (lib/toasts.js); nothing here draws a toast.
+  const toast = useCallback(text => toasts.say(text, { ms: 2500 }), []);
 
   const load = useCallback(async () => {
     const [cat, who] = await Promise.all([catalog ? { ok: true, data: catalog } : assistantApi('/catalog'), assistantApi('/me')]);
@@ -123,7 +118,6 @@ export default function AssistantSettings({ onOpenPlan }) {
         </>
       )}
 
-      {toastText && <div className="c-toast" role="status"><span>{toastText}</span></div>}
     </div>
   );
 }

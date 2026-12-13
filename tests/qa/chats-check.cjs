@@ -344,7 +344,7 @@ async function ready(page, url, selector = '.chat-home') { await page.goto(BASE 
     };
     await del();
     const heard = await text(page, '.sr-only[role=status]');
-    expect(/Chat deleted/.test(heard) && /Press (Control|Command) Z to undo/.test(heard), `announced: ${heard}`);
+    expect(/ deleted/.test(heard) && /Press (Control|Command) Z to undo/.test(heard), `announced: ${heard}`);
     expect(await page.getAttribute('.c-chat-toast button', 'aria-keyshortcuts') === 'Control+Z Meta+Z', 'the shortcut is declared');
     await page.keyboard.press('Control+z');
     await page.waitForTimeout(700);

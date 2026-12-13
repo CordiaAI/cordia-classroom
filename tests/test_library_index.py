@@ -146,7 +146,8 @@ class Caching(Base):
 
     def test_the_routes_that_change_a_guide_or_class_drop_the_cache(self):
         import re
-        for name, functions in (("guides", ("create_guide", "delete_guide", "rename_guide", "move_guide")),
+        # A move and its Undo both file the guide through guides.set_folder, so that is where the move drops it.
+        for name, functions in (("guides", ("create_guide", "delete_guide", "rename_guide", "set_folder")),
                                 ("folders", ("create_folder", "rename_folder", "delete_folder"))):
             source = (ROOT / "backend" / "routers" / f"{name}.py").read_text(encoding="utf-8")
             for function in functions:

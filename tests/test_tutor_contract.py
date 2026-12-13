@@ -150,9 +150,12 @@ class TutorContractTests(unittest.TestCase):
         class_id = "77777777-7777-4777-8777-777777777777"
         db = self.app_db([{"id": self.guide_id, "title": "Lecture 10/19", "folder_id": None}], [{"id": class_id, "name": "BUS 101"}])
         answered = {"updated": True, "folder_id": class_id, "unshared_from": "MGT 300"}
-        with patch("routers.guides.move_guide", return_value=answered):
+        with patch("routers.guides.move_guide", return_value=answered) as move:
             body = self.ask(db, "Put Lecture 10/19 in BUS 101", call("move_guide", guide="Lecture 10/19", class_name="BUS 101"))
         self.assertEqual(body["answer"], "Moved Lecture 10/19 to BUS 101. No longer shared with MGT 300.")
+        # A text reply, no Undo button in chat: the Tutor's move never asks for sharing to be restored, and the reply carries no undo.
+        self.assertFalse(move.call_args.args[1].restore_share)
+        self.assertNotIn("undo", {key.lower() for key in body})
         self.assertEqual(body["action"], "organized_material")
         # Taking it out of its class says it too.
         db = self.app_db([{"id": self.guide_id, "title": "Lecture 10/19", "folder_id": class_id}], [{"id": class_id, "name": "BUS 101"}])

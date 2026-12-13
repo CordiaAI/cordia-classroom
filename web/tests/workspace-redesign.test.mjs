@@ -71,7 +71,8 @@ test('Library: one list grouped by class, kind filters (no Notes: notes live in 
   assert.match(library, /path: '\/smart_notes\/' \+ item\.id/);
   assert.match(actions, /item\.path \|\| `\/guides\/\$\{item\.id\}`/);
   assert.match(library, /`\$\{item.due\} due`/);
-  assert.match(undo, /export const UNDO_MS = 6000/);
+  assert.match(undo, /export \{ UNDO_MS \};/);
+  assert.match(await source('lib/toastHost.mjs'), /export const UNDO_MS = 6000/);
 });
 
 test('create is only for writing cards and Quizlet import; uploads go through the New sheet', async () => {

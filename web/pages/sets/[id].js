@@ -16,6 +16,7 @@ import { VISIBILITY_LABELS, copyGuide, guideLink, loadPublicGuide, saveForLater 
 import { outlineLine } from '../../lib/guideVisibility.mjs';
 import { CLASSROOMS_ON, PER_VIEWER_PROGRESS } from '../../lib/featureFlags';
 import AddToClassroom from '../../components/AddToClassroom';
+import { toasts } from '../../lib/toasts';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 const VISIBILITY_ICONS = { public: Globe, link: Link2, classroom: Users, private: Lock };
@@ -30,7 +31,8 @@ export default function SetPage() {
   const [signedIn, setSignedIn] = useState(null);
   const [result, setResult] = useState(null); // { guide } | { missing } | { error }
   const [busy, setBusy] = useState('');
-  const [toast, setToast] = useState('');
+  // Messages go through the app's one toast host (lib/toasts.js); this page draws none of its own.
+  const setToast = text => toasts.say(text, { ms: 2600 });
   const [reporting, setReporting] = useState(''); // '' | 'sheet' | 'feedback' (before the server's update)
   const [adding, setAdding] = useState(false);
 
@@ -43,12 +45,6 @@ export default function SetPage() {
     loadPublicGuide(id).then(data => { if (active) setResult(data); });
     return () => { active = false; };
   }, [id, signedIn]);
-
-  useEffect(() => {
-    if (!toast) return undefined;
-    const timer = setTimeout(() => setToast(''), 2600);
-    return () => clearTimeout(timer);
-  }, [toast]);
 
   const gate = useLoadGate(Boolean(result));
   const guide = result?.guide;
@@ -194,7 +190,6 @@ export default function SetPage() {
           </article>
         )}
       </div>
-      {toast && <div className="c-toast" role="status"><span>{toast}</span></div>}
       {adding && guide && (
         <AddToClassroom item={{ type: 'guide', id: guide.id, title: guide.title, mine: guide.is_owner, private: guide.visibility === 'private' }}
           onClose={() => setAdding(false)} onAdded={room => { setAdding(false); setToast(`Added to ${room?.name || 'the classroom'}`); }} />

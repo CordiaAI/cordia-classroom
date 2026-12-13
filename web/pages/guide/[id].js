@@ -35,7 +35,8 @@ import { readUserValue, writeUserValue } from '../../lib/userStore';
 import { exportToDocs, exportToNotion } from '../../lib/studyPlans';
 import SegmentedControl from '../../components/SegmentedControl';
 import MergeSheet from '../../components/MergeSheet';
-import { carryNotice, deleteGuide as deleteGuideRequest, moveGuide, toastMs } from '../../lib/guideActions';
+import { carryNotice, deleteGuide as deleteGuideRequest, moveGuide, offerMoveUndo } from '../../lib/guideActions';
+import { toasts } from '../../lib/toasts';
 import { GUIDES_CHANGED, mergedInto, restoreMerged, useDuplicates } from '../../lib/duplicates';
 import PaneLink from '../../components/PaneLink';
 import { useToolPane } from '../../lib/toolPaneContext';
@@ -171,15 +172,10 @@ export default function GuidePage() {
   const studySetAsked = useRef('');
   const [studySetError, setStudySetError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [toast, setToast] = useState('');
+  // Toasts go through the app's one host (lib/toasts.js): messages, the outline's Undo, and the Undo of a move that
+  // made this guide private. The page keeps no toast state, so an Undo outlives it (it still works in Library).
   const [printing, setPrinting] = useState(false);
-  // The outline before "Regenerate outline", so the toast can put it back.
-  const [undoNotes, setUndoNotes] = useState(null);
-  // Read when a request finishes: an outline's Undo toast is not replaced by "Questions ready".
-  const undoRef = useRef(null);
-  undoRef.current = undoNotes;
   const [sharing, setSharing] = useState(null);
-  const [toastAction, setToastAction] = useState(null); // { label, run } shown beside the toast
   const [sharingToRoom, setSharingToRoom] = useState(false);
   const prevRevealed = useRef(0);
   const { learningStyle } = useLearningStyle();
@@ -234,9 +230,9 @@ export default function GuidePage() {
   async function restoreSet(backup) {
     try {
       const result = await restoreMerged(backup.id);
-      setToast(`${result.title} is back in your Library`);
+      toasts.say(`${result.title} is back in your Library`);
     } catch (caught) {
-      setToast(caught.message);
+      toasts.problem(caught.message);
     }
   }
 
@@ -250,11 +246,11 @@ export default function GuidePage() {
     setGuide(current => ({ ...current, read_progress: Math.max(current.read_progress || 0, progress) }));
   }, [revealed]);
 
-  useEffect(() => {
-    if (!toast) return undefined;
-    const timer = setTimeout(() => { setToast(''); setUndoNotes(null); setToastAction(null); }, undoNotes === null && !toastAction ? toastMs(toast) : 8000);
-    return () => clearTimeout(timer);
-  }, [toast]);
+  // The outline was written again: a named Undo in the host puts the one before it back (it was `before`).
+  function offerOutlineUndo(guideId, title, before, verb) {
+    // The Undo names the guide too ("Supply chains outline regenerated"): every Undo names its item.
+    toasts.undo({ title: `${String(title || '').trim() || 'Untitled guide'} outline`, verb, ms: 8000, onUndo: () => undoRegenerate(guideId, title, before) });
+  }
 
   // A guide without outline notes gets them written when it opens (once per visit); a loader shows
   // meanwhile. That includes lecture notes and guides that are only the student's notes (feedback
@@ -271,7 +267,7 @@ export default function GuidePage() {
         if (!data?.notes) return;
         setGuide(current => (current && current.id === guideId ? { ...current, notes: data.notes } : current));
         setNotesVersion(value => value + 1);
-        if (ownNotes && data.notes !== before) { setUndoNotes(before); setToast('Outline written from your notes'); }
+        if (ownNotes && data.notes !== before) offerOutlineUndo(guideId, guide.title, before, 'written from your notes');
       })
       .catch(() => {})
       .finally(() => setNotesTriedFor(guideId));
@@ -282,7 +278,7 @@ export default function GuidePage() {
     async function onUpdated(event) {
       if (event.detail?.guideId !== id) return;
       const data = await apiFetch('/guides/' + id);
-      if (data?.guide) { setGuide(current => ({ ...current, notes: data.guide.notes })); setNotesVersion(value => value + 1); setToast('Outline updated'); }
+      if (data?.guide) { setGuide(current => ({ ...current, notes: data.guide.notes })); setNotesVersion(value => value + 1); toasts.say('Outline updated'); }
     }
     window.addEventListener('cordia:outline-updated', onUpdated);
     return () => window.removeEventListener('cordia:outline-updated', onUpdated);
@@ -321,18 +317,18 @@ export default function GuidePage() {
 
   async function pullUpdate() {
     const data = await apiFetch(`/sharing/guides/${id}/update`, { method: 'POST' });
-    if (data?.ok) { await loadGuide(); setSharing(current => ({ ...current, update_available: false })); setToast('Updated'); }
+    if (data?.ok) { await loadGuide(); setSharing(current => ({ ...current, update_available: false })); toasts.say('Updated'); }
   }
 
   // A Canvas page that only links to its slides came in as just the file names: read the files.
   async function fetchCanvasFiles(guideId) {
-    setToast('Getting the slides from Canvas…');
+    toasts.say('Getting the slides from Canvas…');
     const data = await apiFetch('/canvas/guides/' + guideId + '/refresh', { method: 'POST' });
     if (data?.refreshed && data.notes) {
       setGuide(current => (current && current.id === guideId ? { ...current, notes: data.notes } : current));
       setNotesVersion(value => value + 1);
-      setToast('Slides added');
-    } else setToast("Couldn't read the slides from Canvas");
+      toasts.say('Slides added');
+    } else toasts.problem("Couldn't read the slides from Canvas");
   }
 
   async function loadGuide() {
@@ -377,49 +373,53 @@ export default function GuidePage() {
   // replaces the last copy.
   async function sendTo(where) {
     const name = where === 'docs' ? 'Google Docs' : 'Notion';
-    setToast(`Exporting to ${name}…`);
+    toasts.say(`Exporting to ${name}…`);
     const data = where === 'docs'
       ? await exportToDocs({ guideId: id, title: guide.title, markdown: guideMarkdown(guide) })
       : await exportToNotion({ guideId: id, title: guide.title, outline: guide.notes || '', pairs: parseQAPairs(guide.study_guide).map(pair => ({ question: pair.question, answer: pair.answer })) });
     if (data?.url) {
-      setToast(`Exported to ${name}`);
+      toasts.say(`Exported to ${name}`);
       walkthroughEvent(where === 'docs' ? 'docs-exported' : 'notion-used');
       window.open(data.url, '_blank', 'noopener,noreferrer');
-    } else setToast(apiErrorMessage(data?.detail, `Couldn't export to ${name}.`) + (/connect/i.test(data?.detail || '') ? ` Connect ${name} in Settings › Connectors.` : ''));
+    } else toasts.problem(apiErrorMessage(data?.detail, `Couldn't export to ${name}.`) + (/connect/i.test(data?.detail || '') ? ` Connect ${name} in Settings › Connectors.` : ''));
   }
 
   // A copy in the student's Cordia folder in Google Drive; saving again replaces it.
   async function saveToDrive() {
-    setToast('Saving to Drive…');
+    toasts.say('Saving to Drive…');
     const data = await apiFetch('/drive/save', {
       method: 'POST', timeoutMs: 60000,
       body: JSON.stringify({ guide_id: id, kind: 'guide', title: guide.title, content: guideMarkdown(guide) }),
     });
-    if (data?.file_id) setToast(`Saved to Drive: Cordia / ${data.name}`);
-    else setToast(apiErrorMessage(data?.detail, "Couldn't save to Drive.") + (/connect/i.test(data?.detail || '') ? ' Connect Google Drive in Settings › Connectors.' : ''));
+    if (data?.file_id) toasts.say(`Saved to Drive: Cordia / ${data.name}`);
+    else toasts.problem(apiErrorMessage(data?.detail, "Couldn't save to Drive.") + (/connect/i.test(data?.detail || '') ? ' Connect Google Drive in Settings › Connectors.' : ''));
   }
 
   // Wrong choices that turned out to be another question's answer are replaced; the rest stay.
   async function refreshChoices() {
-    setToastAction(null);
-    setToast('Checking answer choices…');
+    toasts.say('Checking answer choices…');
     const data = await apiFetch('/quiz/' + id + '/refresh-choices', { method: 'POST', timeoutMs: 60000 });
-    if (typeof data?.changed !== 'number') setToast(apiErrorMessage(data?.detail, "Couldn't refresh the answer choices."));
-    else if (data.changed) setToast(data.changed === 1 ? 'Answer choices refreshed on 1 question' : `Answer choices refreshed on ${data.changed} questions`);
-    else if (data.flagged) setToast("Some choices need replacing, but new ones couldn't be written. Try again later.");
-    else setToast('Answer choices already check out');
+    if (typeof data?.changed !== 'number') toasts.problem(apiErrorMessage(data?.detail, "Couldn't refresh the answer choices."));
+    else if (data.changed) toasts.say(data.changed === 1 ? 'Answer choices refreshed on 1 question' : `Answer choices refreshed on ${data.changed} questions`);
+    else if (data.flagged) toasts.problem("Some choices need replacing, but new ones couldn't be written. Try again later.");
+    else toasts.say('Answer choices already check out');
   }
 
   async function moveToClass(folderId) {
+    const from = guide?.folder_id || null;
     const result = await moveGuide(id, folderId);
     if (result.ok) {
       setGuide(current => ({ ...current, folder_id: folderId }));
       const name = classLabel(classes.find(item => item.id === folderId)?.name).title;
-      // A shared guide filed in another class stops being shared with the old one (the server says which).
-      const unshared = result.unsharedFrom ? ` No longer shared with ${result.unsharedFrom}.` : '';
-      setToast((folderId ? `Added to ${name || 'class'}` : 'Removed from its class') + (unshared ? '.' : '') + unshared);
+      const message = folderId ? `Added to ${name || 'class'}` : 'Removed from its class';
+      // A shared guide filed in another class goes private (the server says which class it left): the host's named
+      // Undo puts back the class and the same share, from this page or any page the student goes to next.
+      if (result.unsharedFrom) {
+        offerMoveUndo({ id, title: guide?.title || 'This guide', from, className: folderId ? name || 'class' : '', verb: folderId ? 'added to' : 'removed from its class', unsharedFrom: result.unsharedFrom,
+          onBack: back => { if (back.ok) { setGuide(current => (current && current.id === id ? { ...current, folder_id: back.folderId } : current)); loadSharing(); } } });
+      } else toasts.say(message);
       loadSharing();
-    } else setToast(result.message);
+    } else toasts.problem(result.message);
   }
 
   async function deleteGuide() {
@@ -432,7 +432,7 @@ export default function GuidePage() {
     // so Library shows what is left, with the reason. Deleted from the chat's tool pane, the pane closes.
     if (result.ok && pane) { pane.close(); return; }
     if (result.partial) { carryNotice(result.message); router.push('/library'); return; }
-    if (!result.ok) { setToast(result.message); return; }
+    if (!result.ok) { toasts.problem(result.message); return; }
     router.push('/library');
   }
 
@@ -442,9 +442,9 @@ export default function GuidePage() {
     if (data?.guide) {
       setGuide(current => ({ ...current, flashcards: data.guide.flashcards || flashcards }));
       setCardDraft(null);
-      setToast('Card added');
+      toasts.say('Card added');
       walkthroughEvent('card-made');
-    } else setToast(apiErrorMessage(data?.detail, 'Card not saved.'));
+    } else toasts.problem(apiErrorMessage(data?.detail, 'Card not saved.'));
   }
 
   // Notes the student typed (or any outline) rewritten as a tidy outline; their words are the source.
@@ -458,36 +458,35 @@ export default function GuidePage() {
     if (data?.notes) {
       setGuide(current => ({ ...current, notes: data.notes }));
       setNotesVersion(value => value + 1);
-      setUndoNotes(before.trim() ? before : null);
-      setToast(hasMaterial ? 'Outline regenerated' : 'Outline written');
+      const verb = hasMaterial ? 'regenerated' : 'written';
+      if (before.trim()) offerOutlineUndo(guide.id, guide.title, before, verb);
+      else toasts.say(`Outline ${verb}`);
     }
-    else setToast(data?.reason === 'empty' ? 'Write a few more notes first' : "The outline wasn't written. Try again.");
+    else if (data?.reason === 'empty') toasts.say('Write a few more notes first');
+    else toasts.problem("The outline wasn't written. Try again.");
   }
 
-  async function undoRegenerate() {
-    const notes = undoNotes;
-    setUndoNotes(null);
-    setToast('');
-    const data = await apiFetch('/guides/' + guide.id, { method: 'PATCH', body: JSON.stringify({ title: guide.title, notes }) });
-    if (data?.guide) { setGuide(current => ({ ...current, notes })); setNotesVersion(value => value + 1); setToast('Outline put back'); }
-    else setToast(apiErrorMessage(data?.detail, "The old outline wasn't put back."));
+  async function undoRegenerate(guideId, title, notes) {
+    const data = await apiFetch('/guides/' + guideId, { method: 'PATCH', body: JSON.stringify({ title, notes }) });
+    if (data?.guide) { setGuide(current => (current && current.id === guideId ? { ...current, notes } : current)); setNotesVersion(value => value + 1); toasts.say('Outline put back'); }
+    else toasts.problem(apiErrorMessage(data?.detail, "The old outline wasn't put back."));
   }
 
   // Flashcards and questions from the notes (lib/autoStudySet.js): on the student's tap for their
   // own notes, on its own for material that came in as notes only (Canvas, Drive, review sets).
   async function makeStudySet({ auto = false } = {}) {
-    if (!needsStudySet(guide)) { setToast('Write a few more notes first'); return false; }
+    if (!needsStudySet(guide)) { toasts.say('Write a few more notes first'); return false; }
     setMaking('cards');
     setStudySetError('');
     const made = await makeStudySetFor(guide);
     setMaking('');
     if (made.guide) {
       setGuide(current => (current && current.id === made.guide.id ? { ...current, study_guide: made.guide.study_guide, flashcards: made.guide.flashcards } : current));
-      if (!(auto && undoRef.current !== null)) setToast(auto ? 'Questions ready' : 'Flashcards and quiz ready');
+      toasts.say(auto ? 'Questions ready' : 'Flashcards and quiz ready');
       return true;
     }
     if (auto) setStudySetError(made.error);
-    else setToast(made.error);
+    else toasts.problem(made.error);
     return false;
   }
 
@@ -617,7 +616,7 @@ export default function GuidePage() {
       {sharing?.update_available && (
         <button type="button" className="c-chip guide-update" onClick={pullUpdate}><RefreshCw size={16} strokeWidth={1.75} aria-hidden="true" />Update available</button>
       )}
-      {!sharing?.linked && <ClassChip guideId={id} onFiled={() => loadSharing()} />}
+      {!sharing?.linked && <ClassChip guideId={id} title={guide.title} onFiled={() => loadSharing()} />}
       {dupOther && (
         <p className="guide-dup">
           <Copy size={16} strokeWidth={1.75} aria-hidden="true" />
@@ -639,7 +638,7 @@ export default function GuidePage() {
           course={sharing?.class || null}
           copy={Boolean(sharing?.linked || guide.linked_set_id || guide.forked_from_guide_id)}
           onChange={onVisibility}
-          onToast={message => { setToastAction(null); setToast(message); }}
+          onToast={toasts.say}
         />
       </div>
 
@@ -736,16 +735,9 @@ export default function GuidePage() {
       {sharingToRoom && (
         <AddToClassroom item={{ type: 'guide', id, title: guide.title, mine: true, private: (guide.visibility || 'private') === 'private' }}
           onClose={() => setSharingToRoom(false)}
-          onAdded={room => { setSharingToRoom(false); setGuide(current => ({ ...current, visibility: current.visibility === 'private' || !current.visibility ? 'classroom' : current.visibility })); setToast(`Added to ${room?.name || 'the classroom'}`); }} />
+          onAdded={room => { setSharingToRoom(false); setGuide(current => ({ ...current, visibility: current.visibility === 'private' || !current.visibility ? 'classroom' : current.visibility })); toasts.say(`Added to ${room?.name || 'the classroom'}`); }} />
       )}
       {confirmDelete && <ConfirmDialog title={`Delete ${guide.title}?`} onConfirm={deleteGuide} onCancel={() => setConfirmDelete(false)} />}
-      {toast && (
-        <div className="c-toast" role="status">
-          <span>{toast}</span>
-          {undoNotes !== null && <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={undoRegenerate}>Undo</button>}
-          {toastAction && <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={toastAction.run}>{toastAction.label}</button>}
-        </div>
-      )}
 
       <style jsx>{`
         .guide { gap: 16px; }

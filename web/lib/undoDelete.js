@@ -1,70 +1,87 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { getToken } from './api';
-import { createUndoQueue, pathsOf, sendDeleteFrom, settledLine, settledMs } from './guideActions';
+import { createUndoQueue, pathsOf, sendDeleteFrom, undoLine } from './guideActions';
+import { UNDO_MS, toasts } from './toasts';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
-export const UNDO_MS = 6000;
+export { UNDO_MS };
 
 const NONE = { pending: null, hidden: new Set() };
 
-// Delete with a 6-second Undo: the item disappears at once, the request is sent only when the toast
-// runs out (or right away if the page closes first). The item stays hidden until the server answers:
-// then onDeleted(item) says it is gone for good, or onFailed(item, message) says why it is back.
-// pending: { id, title, path?, also? } (path defaults to the guide; also: more paths deleted with it)
-// hidden: ids to leave out of the list (the one waiting and the ones being deleted)
-// source: the page that owns the queue; it is named in the announcement so that page does not read its own lists again.
+// Delete with a 6-second Undo, app-wide: ONE queue for the whole app, whose Undo lives in the toast host
+// (lib/toasts.js), so it outlives the page that made it. The item disappears at once (from every page: `hidden`),
+// and the request goes when its Undo window ends, when a newer Undo anywhere takes the slot, or when the tab closes.
+// The item stays hidden until the server answers: then the page that made it hears onDeleted(item), or the host
+// says why it is back (and onFailed(item, message) lets that page read its lists again).
+// An item: { id, title, path?, also? } (path defaults to the guide; also: more paths deleted with it).
+const pages = new Map(); // source -> the mounted page's callbacks
+// What the server took stays hidden for the session, on every page: a page mounted after the delete (the student
+// went from Library to the class page) may have read its list before the delete went, and must not show the item
+// again for a moment when it commits (F3 r4).
+const committed = new Set();
+let queue = null;
+function theQueue() {
+  if (queue) return queue;
+  const subscribers = new Set();
+  const made = createUndoQueue({
+    send: async item => {
+      const result = await sendDeleteFrom(item.source)(item);
+      if (result?.ok || result?.partial) committed.add(item.id);
+      return result;
+    },
+    delay: UNDO_MS,
+    // The host owns the window (lib/toastHost.mjs): it sends the item (flush) when its Undo leaves.
+    setTimer: () => 0,
+    clearTimer: () => {},
+    onChange: () => subscribers.forEach(listener => listener()),
+    onDeleted: item => pages.get(item.source)?.current.onDeleted?.(item),
+    onFailed: (item, message) => { toasts.problem(message); pages.get(item.source)?.current.onFailed?.(item, message); },
+  });
+  // The queue's own hidden set (waiting and sending) plus what was committed, as one stable snapshot.
+  let seen = null;
+  let merged = NONE;
+  const snapshot = () => {
+    const own = made.snapshot();
+    if (own !== seen) { seen = own; merged = { ...own, hidden: new Set([...own.hidden, ...committed]) }; }
+    return merged;
+  };
+  queue = { ...made, snapshot, subscribe: listener => { subscribers.add(listener); return () => subscribers.delete(listener); } };
+  if (typeof window !== 'undefined') {
+    // The tab is closing with a delete waiting: it is sent now (keepalive), as it would have been.
+    window.addEventListener('pagehide', () => {
+      const item = queue.leave();
+      if (!item) return;
+      for (const path of pathsOf(item)) fetch(API + path, { method: 'DELETE', keepalive: true, headers: { Authorization: 'Bearer ' + getToken() } });
+    });
+  }
+  return queue;
+}
+
+// source: the page using it ('library', 'class'); its callbacks are heard while it is mounted.
+// remove(item, { focusAfter }) hides the item and shows its named Undo, with focus on it; focusAfter(why) says where
+// focus goes when that Undo leaves with focus on it ('undone': the row that came back; 'expired': the next row).
 export function useUndoDelete({ onUndo, onDeleted, onFailed, source } = {}) {
   const callbacks = useRef({});
   callbacks.current = { onUndo, onDeleted, onFailed };
-  const queue = useMemo(() => {
-    const subscribers = new Set();
-    const made = createUndoQueue({
-      send: sendDeleteFrom(source),
-      delay: UNDO_MS,
-      onChange: () => subscribers.forEach(listener => listener()),
-      onDeleted: item => callbacks.current.onDeleted?.(item),
-      onFailed: (item, message) => callbacks.current.onFailed?.(item, message),
-    });
-    return { ...made, subscribe: listener => { subscribers.add(listener); return () => subscribers.delete(listener); } };
-  }, [source]);
-  const state = useSyncExternalStore(queue.subscribe, queue.snapshot, () => NONE);
-
+  const q = theQueue();
   useEffect(() => {
-    const onUnload = () => {
-      const item = queue.leave();
-      if (!item) return;
-      for (const path of pathsOf(item)) {
-        fetch(API + path, { method: 'DELETE', keepalive: true, headers: { Authorization: 'Bearer ' + getToken() } });
-      }
-    };
-    window.addEventListener('pagehide', onUnload);
-    return () => { window.removeEventListener('pagehide', onUnload); queue.flush(); };
-  }, [queue]);
+    pages.set(source, callbacks);
+    return () => { if (pages.get(source) === callbacks) pages.delete(source); };
+  }, [source]);
+  const state = useSyncExternalStore(q.subscribe, q.snapshot, () => NONE);
 
   return {
     pending: state.pending,
     hidden: state.hidden,
-    remove: queue.remove,
-    // Send what is waiting now: another Undo is taking its place (the class page's Mark done).
-    flush: queue.flush,
-    undo() {
-      const item = queue.undo();
-      callbacks.current.onUndo?.(item);
+    remove(item, { focusAfter } = {}) {
+      const mine = { ...item, source };
+      // The host first: a newer Undo makes the older one final (a waiting delete is sent, and named once it is gone).
+      toasts.undo({
+        title: mine.title, verb: 'deleted', text: undoLine(mine.title), ms: UNDO_MS, focus: true, focusAfter,
+        onFinal: () => q.flush(),
+        onUndo: () => { const back = q.undo(); if (back) pages.get(back.source)?.current.onUndo?.(back); },
+      });
+      q.remove(mine);
     },
   };
-}
-
-// The "became final" line of a page with Undo (lib/guideActions.mjs settledLine): settle(title, verb) when a newer
-// action took an Undo away from something that is now done for good. Entries made while the line shows join it;
-// it stays SETTLED_MS (4s) from the last one, longer for a long line. Returns [line, settle].
-export function useSettledLine() {
-  const [entries, setEntries] = useState([]);
-  const line = settledLine(entries);
-  useEffect(() => {
-    if (!entries.length) return undefined;
-    const timer = setTimeout(() => setEntries([]), settledMs(line));
-    return () => clearTimeout(timer);
-  }, [entries]);
-  const settle = useCallback((title, verb = 'deleted') => setEntries(current => [...current, { title, verb }]), []);
-  return [line, settle];
 }

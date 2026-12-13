@@ -23,6 +23,7 @@ import Layout from '../components/Layout';
 import UpgradeModal from '../components/UpgradeModal';
 import AgentCursor from '../components/AgentCursor';
 import RecordingsPrompt from '../components/RecordingsPrompt';
+import ToastHost from '../components/ToastHost';
 import { storeGet } from '../lib/browserStore.mjs';
 import { scheduleProactiveRefresh, getToken, watchOtherTabs } from '../lib/api';
 import { applyTheme, syncThemeFromAccount } from '../lib/theme';
@@ -121,7 +122,7 @@ export default function App({ Component, pageProps }) {
   }
 
   if (isLoginPage) {
-    return <>{brandHead}<Component {...pageProps} /><Analytics /><SpeedInsights /></>;
+    return <>{brandHead}<Component {...pageProps} /><ToastHost /><Analytics /><SpeedInsights /></>;
   }
 
   return (
@@ -131,6 +132,8 @@ export default function App({ Component, pageProps }) {
         <Component {...pageProps} timerState={timerState} setTimerState={setTimerState} />
       </Layout>
       <UpgradeModal />
+      {/* The app's one toast host: every Undo and message goes through it, and it outlives every page. */}
+      <ToastHost />
       {/* Unsent lecture recordings: asked at a sign-out and at the owner's next sign-in (TU4a round 6). */}
       <RecordingsPrompt />
       {/* Cordia's cursor: mounted once at the app root, so it survives route changes (TU4a). */}

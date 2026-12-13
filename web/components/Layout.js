@@ -60,7 +60,7 @@ export default function Layout({ children, timerState, setTimerState }) {
         <div className="c-glass c-shell-ghost is-side" aria-hidden="true" />
         <div className="c-glass c-shell-ghost is-rail" aria-hidden="true" />
       </>}
-      <main id="classroom-main" className="main-content">
+      <main id="classroom-main" className="main-content" tabIndex={-1}>
         <div key={routeKey} className={'workspace-route' + (WIDE.includes(router.pathname) && !(router.pathname === '/smartnotes' && !router.query.id) ? ' is-wide' : '')}>
           {children}
         </div>

@@ -13,6 +13,7 @@ import FriendButton from '../../components/FriendButton';
 import { blockUser, loadProfile } from '../../lib/profiles';
 import VerifiedBadge from '../../components/VerifiedBadge';
 import SegmentedControl from '../../components/SegmentedControl';
+import { toasts } from '../../lib/toasts';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 const TABS = [
@@ -32,13 +33,8 @@ export default function ProfilePage() {
   const [confirmBlock, setConfirmBlock] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [reporting, setReporting] = useState(''); // '' | 'sheet' | 'feedback' (before the server's update)
-  const [toast, setToast] = useState('');
-
-  useEffect(() => {
-    if (!toast) return undefined;
-    const timer = setTimeout(() => setToast(''), 2600);
-    return () => clearTimeout(timer);
-  }, [toast]);
+  // Messages go through the app's one toast host (lib/toasts.js); this page draws none of its own.
+  const setToast = text => toasts.say(text, { ms: 2600 });
 
   useEffect(() => {
     if (!ready || !username) return undefined;
@@ -214,7 +210,6 @@ export default function ProfilePage() {
             onCancel={() => setConfirmBlock(false)}
           />
         )}
-        {toast && <div className="c-toast" role="status"><span>{toast}</span></div>}
         {reporting === 'sheet' && (
           <ReportSheet targetType="profile" targetId={profile.id} name={`@${profile.username}`} onClose={() => setReporting('')} onUnavailable={() => setReporting('feedback')} />
         )}
