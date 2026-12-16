@@ -5,6 +5,7 @@ import '../styles/legacy-shell.css';
 import '../styles/refine.css';
 import '../styles/tokens.css';
 import '../styles/glass.css';
+import '../styles/glass-buttons.css';
 import '../styles/assistant.css';
 import '../styles/motion.css';
 import '../styles/cursor.css';

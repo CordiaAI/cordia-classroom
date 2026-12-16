@@ -12,7 +12,7 @@ export default function CordiaLoader({ size = 48, label = 'Loading', className =
       <style jsx global>{`
         .c-loader { display: inline-grid; place-items: center; width: var(--loader-size); height: var(--loader-size); flex: 0 0 auto; }
         .c-loader-mark { width: 100%; height: auto; animation: c-breathe 1.2s var(--ease) infinite; }
-        [data-theme='dark'] .c-loader-mark, :is(.c-btn--primary, .btn) .c-loader-mark { filter: brightness(0) invert(1); }
+        [data-theme='dark'] .c-loader-mark, :root[data-look] :is(.c-btn--primary, .btn) .c-loader-mark, :is(.confirm-danger, .delete-confirm, .asst-delete-confirm) .c-loader-mark { filter: brightness(0) invert(1); }
         @keyframes c-breathe { 0%, 100% { opacity: .4; } 50% { opacity: 1; } }
         @media (prefers-reduced-motion: reduce) { .c-loader-mark { animation: none; opacity: .6; } }
       `}</style>

@@ -220,12 +220,33 @@
   --glass-control: linear-gradient(180deg, rgba(255, 255, 255, 0.50), rgba(255, 255, 255, 0) 60%), rgba(250, 251, 249, 0.56);
   --glass-control-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.80), 0 0 0 0.5px rgba(23, 27, 24, 0.11), 0 1px 2px rgba(16, 24, 16, 0.06);
   --glass-control-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 0 0 0.5px rgba(23, 27, 24, 0.12), 0 10px 24px -12px rgba(34, 48, 30, 0.38);
+  /* GL-BTN (glass-buttons.css): every button's glass edge and depth, the Tutor pill's light at button size. */
+  /* The segmented thumb: the pill base, see-through like a button where glass is see-through, solid where it isn't. */
+  --glass-control-raised: color-mix(in srgb, var(--seg-pill-base) 80%, transparent);
+  --gl-btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.80), inset 0 0 0 0.5px rgba(255, 255, 255, 0.10), 0 0 0 0.5px rgba(23, 27, 24, 0.08), 0 1px 2px rgba(16, 24, 16, 0.06), 0 8px 20px -10px rgba(34, 48, 30, 0.22);
+  --gl-btn-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.85), inset 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 0 0 0.5px rgba(23, 27, 24, 0.10), 0 2px 4px rgba(16, 24, 16, 0.06), 0 12px 26px -10px rgba(34, 48, 30, 0.32);
+  /* Glyph lift (GLASS.md section 4): a hair above the glass, never embossed. Pressed, it sinks. */
+  --glyph-lift: 0 1px 0 rgba(255, 255, 255, 0.45), 0 1px 2px rgba(0, 0, 0, 0.12);
+  --glyph-lift-icon: 0 1px 1px rgba(0, 0, 0, 0.14);
+  --glyph-lift-on-tint: 0 1px 1px rgba(0, 0, 0, 0.22);  /* under the white label of a red (danger) button */
+  /* The main action is sea glass (GLASS.md section 3): the accent tinted into the control glass, lighter at the top
+     and deeper at the bottom, with the ink label. A light custom accent tints with the colour picked (--ca-btn-rgb),
+     not its darkened fill. Pressed, the tint deepens. */
+  --sea-rgb: var(--ca-btn-rgb, var(--accent-rgb));
+  --sea-top: rgba(var(--sea-rgb), 0.14);
+  --sea-bottom: rgba(var(--sea-rgb), 0.24);
+  --sea-top-press: rgba(var(--sea-rgb), 0.24);
+  --sea-bottom-press: rgba(var(--sea-rgb), 0.34);
+  --glyph-sink: 0 0.5px 1px rgba(0, 0, 0, 0.10);
+  --glyph-sink-icon: 0 0.5px 1px rgba(0, 0, 0, 0.10);
+  /* Keyboard focus and a focused field: a soft accent glow, not a stroke (FB2-4). */
+  --focus-glow: rgba(var(--accent-rgb), 0.42);
   /* Primary buttons: olive glass. */
   --olive-glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 55%);
   --olive-glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30), inset 0 -1px 0 rgba(0, 0, 0, 0.18), 0 0 0 0.5px rgba(var(--accent-edge-rgb), 0.40), 0 8px 20px -8px rgba(var(--accent-deep-rgb), 0.65);
   --olive-glass-shadow-hover: var(--olive-glass-shadow), 0 0 0 4px rgba(var(--accent-rgb), 0.14), 0 12px 26px -8px rgba(var(--accent-deep-rgb), 0.70);
   /* Selected items (the current place, a pressed chip, the chosen segment): olive tint over raised glass. */
-  --selected-glass: linear-gradient(rgba(var(--accent-rgb), 0.13), rgba(var(--accent-rgb), 0.13)), rgba(250, 251, 249, 0.74);
+  --selected-glass: linear-gradient(rgba(var(--sea-rgb), 0.08), rgba(var(--sea-rgb), 0.08)), rgba(250, 251, 249, 0.86);
   --selected-glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 0 0 0.5px rgba(23, 27, 24, 0.07), 0 4px 12px -6px rgba(34, 48, 30, 0.25);
   /* Selection draws no ring (V5 Part A): kept as a name so the shadows that list it resolve, but it paints nothing. */
   --selected-glass-ring: 0 0 0 0 rgba(0, 0, 0, 0);
@@ -651,6 +672,18 @@
   --glass-control: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 60%), rgba(52, 56, 62, 0.62);
   --glass-control-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 0.5px rgba(0, 0, 0, 0.40), 0 1px 2px rgba(0, 0, 0, 0.30);
   --glass-control-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 0 0 0.5px rgba(0, 0, 0, 0.45), 0 10px 24px -12px rgba(0, 0, 0, 0.60);
+  --gl-btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), inset 0 0 0 0.5px rgba(255, 255, 255, 0.06), 0 0 0 0.5px rgba(0, 0, 0, 0.40), 0 1px 2px rgba(0, 0, 0, 0.30), 0 8px 20px -10px rgba(0, 0, 0, 0.45);
+  --gl-btn-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 0 0 0.5px rgba(0, 0, 0, 0.45), 0 2px 4px rgba(0, 0, 0, 0.32), 0 12px 26px -10px rgba(0, 0, 0, 0.60);
+  --glyph-lift: 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 2px rgba(0, 0, 0, 0.45);
+  --sea-rgb: var(--ca-btn-rgb, var(--accent-tint-rgb));
+  --sea-top: rgba(var(--sea-rgb), 0.16);
+  --sea-bottom: rgba(var(--sea-rgb), 0.26);
+  --sea-top-press: rgba(var(--sea-rgb), 0.22);
+  --sea-bottom-press: rgba(var(--sea-rgb), 0.27);  /* a white pick keeps the light label 4.5:1 */
+  --glyph-lift-icon: 0 1px 1.5px rgba(0, 0, 0, 0.45);
+  --glyph-sink: 0 0.5px 1px rgba(0, 0, 0, 0.30);
+  --glyph-sink-icon: 0 0.5px 1px rgba(0, 0, 0, 0.30);
+  --focus-glow: rgba(var(--accent-tint-rgb), 0.55);
   --olive-glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0) 55%);
   --olive-glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(0, 0, 0, 0.25), 0 0 0 0.5px rgba(0, 0, 0, 0.4), 0 8px 20px -8px rgba(0, 0, 0, 0.6);
   --olive-glass-shadow-hover: var(--olive-glass-shadow), 0 0 0 4px rgba(var(--accent-tint-rgb), 0.14), 0 12px 26px -8px rgba(0, 0, 0, 0.65);
@@ -762,6 +795,7 @@
 }
 :root[data-glass='solid'] {
   --glass-fill: var(--glass-solid); --glass-fill-strong: var(--glass-solid); --glass-control: var(--glass-solid);
+  --gl-btn-shadow: var(--glass-control-shadow); --gl-btn-shadow-hover: var(--glass-control-shadow-hover);
   --surface-raised: var(--glass-solid); --lg-fill-field: var(--glass-solid);
   --glass-inner: var(--glass-inner-solid); --seg-track: var(--seg-track-solid); --seg-pill-base: var(--seg-pill-base-solid);
   --selected-glass: linear-gradient(var(--olive-tint), var(--olive-tint)), var(--glass-solid);
@@ -855,6 +889,7 @@
   :root:is([data-glass='level'], [data-glass='clear']) { --glass-level: 0 !important; }
   :root[data-glass='clearer'] {
     --glass-fill: var(--glass-solid); --glass-fill-strong: var(--glass-solid); --glass-control: var(--glass-solid);
+  --gl-btn-shadow: var(--glass-control-shadow); --gl-btn-shadow-hover: var(--glass-control-shadow-hover);
     --surface-raised: var(--glass-solid); --lg-fill-field: var(--glass-solid); --surface-card: var(--glass-solid);
     --glass-inner: var(--glass-inner-solid); --seg-track: var(--seg-track-solid); --seg-pill-base: var(--seg-pill-base-solid);
     --glass-blur: none;
@@ -1017,6 +1052,7 @@ html[data-size='largest'] { font-size: 135.3%; --text-scale: 1.353; }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   :root, :root[data-glass], [data-theme='dark'], [data-theme='dark'][data-glass] {
     --glass-fill: var(--glass-solid); --glass-fill-strong: var(--glass-solid); --glass-control: var(--glass-solid);
+  --gl-btn-shadow: var(--glass-control-shadow); --gl-btn-shadow-hover: var(--glass-control-shadow-hover);
     --surface-raised: var(--glass-solid); --lg-fill-field: var(--glass-solid);
     --glass-inner: var(--glass-inner-solid); --seg-track: var(--seg-track-solid); --seg-pill-base: var(--seg-pill-base-solid);
     --pill-current-base: var(--pill-current-base-solid);
@@ -1026,6 +1062,7 @@ html[data-size='largest'] { font-size: 135.3%; --text-scale: 1.353; }
 @media (prefers-reduced-transparency: reduce) {
   :root:not([data-glass]), [data-theme='dark']:not([data-glass]) {
     --glass-fill: var(--glass-solid); --glass-fill-strong: var(--glass-solid); --glass-control: var(--glass-solid);
+  --gl-btn-shadow: var(--glass-control-shadow); --gl-btn-shadow-hover: var(--glass-control-shadow-hover);
     --surface-raised: var(--glass-solid); --lg-fill-field: var(--glass-solid);
     --glass-inner: var(--glass-inner-solid); --seg-track: var(--seg-track-solid); --seg-pill-base: var(--seg-pill-base-solid);
     --pill-current-base: var(--pill-current-base-solid);
