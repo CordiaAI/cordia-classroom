@@ -53,13 +53,13 @@ export function bootScript(lightSignedOut = LIGHT_SIGNED_OUT) {
     // the device: with no cache and no account yet, an existing student never flashes dark.
     + "var ap=c&&c.ap;if(ap!=='light'&&ap!=='dark'&&ap!=='system'){var t=other?null:ls.getItem('theme');ap=t==='dark'||t==='light'?t:'light'}"
     // The time-of-day sky (lib/skyTime.mjs, the same hours as skyPeriod): only off a public page, only when the saved
-    // settings allow it (`k`; a cache from before it existed is read from its settings; with no cache it is the
-    // default, on), and not when the device asks for less transparency or cannot frost. Set here, before first paint,
-    // so the right sky is the first one drawn; at night it turns a Match device page dark. Never without an account
-    // (no authToken): an address the script cannot place (an unknown URL, a page that sends a visitor to sign in)
+    // settings allow it (read from the settings themselves, the same rule as skyAllowed, so a cache written before
+    // V3b let every background take the tint still paints it; with no cache it is the default, on), and not when the
+    // device asks for less transparency or cannot frost. Set here, before first paint, so the right sky is the first
+    // one drawn; at night it turns a Match device page dark. Never without an account (no authToken): an address the script cannot place (an unknown URL, a page that sends a visitor to sign in)
     // shows a signed-out visitor no sky.
     + "var sky=null,s=c&&c.s||{};"
-    + "var sk=c?(typeof c.k==='number'?c.k===1:(s.bg||'clouds')==='clouds'&&(s.look||'none')==='none'&&s.glass!=='solid'&&s.skyTime!==false):true;"
+    + "var sk=c?((s.look||'none')==='none'&&s.glass!=='solid'&&s.skyTime!==false):true;"
     + "if(!light&&sk&&ls.getItem('authToken')){var rt=!!window.matchMedia&&matchMedia('(prefers-reduced-transparency: reduce)').matches;"
     + "var fr=!window.CSS||!CSS.supports||CSS.supports('backdrop-filter','blur(1px)')||CSS.supports('-webkit-backdrop-filter','blur(1px)');"
     + "if(!rt&&fr){var h=new Date().getHours();sky=h>=20||h<6?'night':h>=17?'evening':h>=11?'day':'morning';d.setAttribute('data-sky',sky)}}"

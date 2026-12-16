@@ -151,7 +151,7 @@ function pageLoad() {
   }
   return bootSky;
 }
-// A pick that makes the sky available (Make it yours: Clouds, Sky on, Frosted...) shows it at once: the student asked.
+// A pick that makes the sky available (Make it yours: Sky on, Frosted...) shows it at once: the student asked.
 let skyPicked = false;
 
 export function applyTheme(pathname = typeof window !== 'undefined' ? window.location.pathname : '/') {

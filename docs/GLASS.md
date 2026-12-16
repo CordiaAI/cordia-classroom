@@ -67,7 +67,7 @@ Applies to every icon, label and drawing inside a control.
 2. **GlassIconButton:** a circle. The star, ⋯, close X, arrows, mic and attach buttons all use it. (This also delivers feedback item FB2-3, glass circles on X and arrows.)
 3. **GlassSegmented:** a recessed track with a raised **glass** thumb that slides between items (spring, about 220 ms). Used for Mine/Saved…, All/Guides…, the list/grid view toggle, and Outline/By page (until G1 removes By page).
 4. **GlassSelect:** **one** dropdown for the whole app: a glass pill trigger with a chevron, opening a GlassMenu. The composer's class picker ("All classes ▾"), the drawer's guide picker, sort and filters all use it. Fixes "the right picker doesn't look like the left dropdown."
-5. **GlassMenu:** one glass panel holding rows; rows highlight with a tint on hover. **The account menu becomes one panel**, not a stack of separate white pills. More tools uses the same component.
+5. **GlassMenu:** one glass panel holding rows; rows highlight with a tint on hover. More tools uses it. **The account menu is the exception (Jude, 2026-12-16): its items are see-through glass pills**, never white ones.
 6. **GlassChip:** a 32-high pill for filters and tool shortcuts.
 7. **GlassTabs:** the guide's Outline / Learn / Flashcards / Practice. Unselected tabs are glass; the selected one is a raised glass thumb, the same depth as GlassSegmented.
 8. **GlassCard and ClassCard:** a ClassCard is **one tinted sea-glass surface in the class color, edge to edge**. No white lower half and no border. The raised class icon sits in a slightly deeper tinted glass disc; the course code and name sit on the same glass with glyph lift; the "N items" count is a GlassChip; ⋯ is a GlassIconButton.
@@ -93,6 +93,8 @@ Applies to every icon, label and drawing inside a control.
 - **Sidebar:** every class is visible with its class icon (a small tinted glass disc). Remove "See all" and the "+" add-class button from the sidebar (adding a class stays in the Library, plus a row in "+ New"). Recent chats move below the classes and scroll if needed. This is FB2-2 + V7.
 - **The Tutor drawer goes away** (ASK-CORDIA AC1–AC3). Chats live on the chat home. On any other page, the floating Tutor glass pill, or ⌘/, summons the cursor with a small glass prompt. The drawer's chips (Explain / Make guide / Practice / Flashcards / Edit outline) become suggestions in that prompt.
 - **No focus/click ring** that looks like a border on click (FB2-4). Keyboard focus shows as a soft accent glow, not a white stroke.
+- **No underlines, ever.** Nothing shows a hyperlink-style underline, on hover, focus or anywhere else (Jude, 2026-12-16). The G1 guardrail checks for it.
+- **Only clickable things look raised.** A surface that can't be clicked (an info tile) gets a hair less shadow than a control (Jude, 2026-12-16).
 
 ## 8. Build order
 
