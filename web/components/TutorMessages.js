@@ -109,7 +109,7 @@ function noteBelongsHere(note, messages) {
 
 export default function TutorMessages({ tutor, avatar = false }) {
   // A pending or unsent message shows only in the chat it was sent in (H2b 8).
-  const here = item => !item.sessionId || item.sessionId === tutor.session?.id;
+  const here = item => !item.sessionId || item.sessionId === tutor.queueKey;
   const waiting = (tutor.queued || []).filter(here);
   const unsent = (tutor.unsent || []).filter(here);
   const { router, messages, canSpeak, speakingIndex, toggleSpeech, openSource, deleteFromTutor, busy, thinking, localError } = tutor;
@@ -125,7 +125,7 @@ export default function TutorMessages({ tutor, avatar = false }) {
       const crisis = isCrisisReply(message);
       const tool = tutor.pane && message.role !== 'user' ? paneFromMessage(message) : null;
       return (
-      <div key={`${index}-${message.role}`} className={`cordia-tutor-message ${message.role}${!crisis && message.visual?.text ? ' has-visual' : ''}`}>
+      <div key={`${index}-${message.role}`} data-crisis={crisis ? 'true' : undefined} className={`cordia-tutor-message ${message.role}${!crisis && message.visual?.text ? ' has-visual' : ''}`}>
         {avatar && message.role !== 'user' && <span className="cordia-tutor-avatar" aria-hidden="true"><AcademicInfinityMark title="" /></span>}
         {/* A general answer's chip shows only once F6b's claims check found something to flag (TU2 final round): nothing
             shows when the check finds nothing. */}
@@ -191,13 +191,6 @@ export default function TutorMessages({ tutor, avatar = false }) {
         <small className="c-meta cordia-tutor-queued" role="status">{QUEUED_NOTE}</small>
       </div>
     ))}
-    {/* H2b 5: the crisis screen could not be reached for a message here (waiting, unsent, or turned away because the queue or
-        the chat is full), so the standing 988 reply (the same words the server gives) is shown, once. */}
-    {showsStandingReply(waiting, unsent, tutor.unscreened) && (
-      <div className="cordia-tutor-message ai is-crisis" role="status">
-        <TutorMessageText text={CRISIS_TEXT} plain />
-      </div>
-    )}
     {/* H2b 2, 3: a message that could not be sent stays here with its text until the student puts it back or lets it go. */}
     {unsent.map(item => (
       <div key={item.id} className="cordia-tutor-message user is-unsent">
@@ -210,6 +203,13 @@ export default function TutorMessages({ tutor, avatar = false }) {
       </div>
     ))}
     {localError && <div className="cordia-tutor-message error">{localError}</div>}
+    {/* H2b 5: the crisis screen could not be reached for a message here (waiting, unsent, or turned away because the queue or
+        the chat is full), so the standing 988 reply (the same words the server gives) is shown, once. */}
+    {showsStandingReply(waiting, unsent, tutor.unscreened) && (
+      <div className="cordia-tutor-message ai is-crisis" role="status">
+        <TutorMessageText text={CRISIS_TEXT} plain />
+      </div>
+    )}
     </>
   );
 }

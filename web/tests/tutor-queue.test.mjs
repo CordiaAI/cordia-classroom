@@ -21,7 +21,7 @@ globalThis.sessionStorage = new FakeStorage();
 
 const queueModule = await import('../lib/tutorQueue.mjs');
 const { BACKOFF_MS, MAX_ATTEMPTS, MAX_QUEUED, NOT_SENT, NOT_SENT_FULL, STORE_PREFIX, applyResult, busyHint, createSendQueue,
-  queuedItem, queueKey, screenWhileBusy, sendWhileBusy, showsStandingReply, withRestored } = queueModule;
+  queuedItem, queueKey, anchorOf, chatKeyFor, refusedShown, screenWhileBusy, sendWhileBusy, showsStandingReply, withRestored } = queueModule;
 const { CRISIS_TEXT } = await import('../lib/tutorCrisis.mjs');
 const browserStore = await import('../lib/browserStore.mjs');
 
@@ -358,7 +358,7 @@ test('H2b 5: the 988 line also shows when the screen fails and the message is tu
   assert.equal(showsStandingReply(after.queued, after.failed), true);
   assert.equal(showsStandingReply([], [], true), true);
   assert.equal(showsStandingReply([queuedItem('y', 's1')], []), false);
-  assert.match(read('lib/useTutorChat.js'), /setUnscreened\(Boolean\(outcome\.screenFailed && \(outcome\.full \|\| outcome\.limit\)\)\)/);
+  assert.match(read('lib/useTutorChat.js'), /setRefused\(outcome\.screenFailed && \(outcome\.full \|\| outcome\.limit\) \? question : ''\)/);
 });
 
 // ---- Items 7 and 8 ----
@@ -372,6 +372,89 @@ test('H2b 7: the line under the box does not promise a guide or sheet "goes out 
 
 test('H2b 8: pending and unsent bubbles show only in their own chat', () => {
   const thread = read('components/TutorMessages.js');
-  assert.match(thread, /item\.sessionId === tutor\.session\?\.id/);
+  assert.match(thread, /item\.sessionId === tutor\.queueKey/);
   assert.match(thread, /\(tutor\.queued \|\| \[\]\)\.filter\(here\)/);
+});
+
+// ---- Found in the browser (tests/qa/send-queue-check.cjs) ----
+
+test('QA: Enter pressed twice while the crisis screen is still out queues the message once, not twice', async () => {
+  const student = tab();
+  student.busy = true;
+  const [first, second] = await Promise.all([student.send('sent twice'), student.send('sent twice')]);
+  assert.equal(first.queued, true);
+  assert.deepEqual(second, { duplicate: true });
+  assert.deepEqual(student.queue.getSnapshot().queued.map(item => item.question), ['sent twice']);
+  assert.deepEqual(student.fake.state.screens, ['sent twice'], 'and the screen was asked once');
+  // once it has been queued the same words are a new message (the box emptied; the student chose to send them again)
+  assert.equal((await student.send('sent twice')).queued, true);
+  await student.endTurn();
+  assert.deepEqual(student.delivered, ['sent twice', 'sent twice']);
+});
+
+test('QA: the 988 line for a turned-away message shows only while its text is still in the box', () => {
+  assert.equal(refusedShown('fourth message', 'fourth message'), true);
+  assert.equal(refusedShown('fourth message', '  fourth message \n'), true);
+  assert.equal(refusedShown('fourth message', ''), false, 'the box emptied: the line goes');
+  assert.equal(refusedShown('fourth message', 'something else'), false);
+  assert.equal(refusedShown('', ''), false);
+  assert.match(read('lib/useTutorChat.js'), /unscreened: refusedShown\(refused, input\)/);
+});
+
+test('QA: the server has one Tutor session per account, so a chat page queue is keyed by the chat', () => {
+  assert.equal(chatKeyFor({ sessionId: 's1' }), 's1');
+  assert.equal(chatKeyFor({ pageChat: 'chatB', sessionId: 's1' }), 'chatB');
+  assert.equal(anchorOf([{ role: 'ai', text: 'hi' }, { role: 'user', text: '  What is   a fugue?  ' }]), 'What is a fugue?');
+  assert.equal(anchorOf([{ role: 'user', text: 'x' }], 'chatB'), '', 'a chat page has the chat itself: no anchor');
+  assert.equal(anchorOf([]), '');
+  const student = tab({ chat: chatKeyFor({ pageChat: 'chatA', sessionId: 's1' }) });
+  student.busy = true;
+  return student.send('for chat A').then(async () => {
+    student.queue.attach(chatKeyFor({ pageChat: 'chatB', sessionId: 's1' }));
+    assert.equal(student.queue.getSnapshot().queued.length, 0, "chat A's message is not shown in chat B");
+    await student.endTurn();
+    assert.deepEqual(student.delivered, [], 'and is not sent into chat B');
+    student.queue.attach('chatA');
+    await tick();
+    assert.deepEqual(student.delivered, ['for chat A']);
+  });
+});
+
+test('QA: on the Tutor page and panel (one session for every chat) a message waits for the conversation it was sent in', async () => {
+  // both chats share the session key; the anchor is what tells them apart
+  const storage = new FakeStorage();
+  const student = tab({ chat: 's1', storage });
+  student.queue.attach('s1', 'Question about fugues');
+  student.busy = true;
+  await student.send('a follow-up about fugues');
+  student.queue.attach('s1', 'A different chat entirely');
+  assert.equal(student.queue.getSnapshot().queued.length, 0, "chat A's message is not shown in chat B");
+  await student.send('a message for chat B');
+  assert.deepEqual(student.queue.getSnapshot().queued.map(item => item.question), ['a message for chat B']);
+  const kept = JSON.parse(storage.getItem(queueKey('u1', 's1')));
+  assert.deepEqual(kept.queued.map(item => item.question).sort(), ['a follow-up about fugues', 'a message for chat B'], "both stay stored, each under its own conversation");
+  student.queue.attach('s1', 'Question about fugues');
+  assert.deepEqual(student.queue.getSnapshot().queued.map(item => item.question), ['a follow-up about fugues'], 'back in chat A: its message is there again');
+  await student.endTurn();
+  assert.deepEqual(student.delivered, ['a follow-up about fugues'], "and only chat A's message is sent");
+  const left = JSON.parse(storage.getItem(queueKey('u1', 's1')));
+  assert.deepEqual(left.queued.map(item => item.question), ['a message for chat B'], "chat B's stays for chat B");
+});
+
+test('QA: the hook gives the queue that key', () => {
+  const hook = read('lib/useTutorChat.js');
+  assert.match(hook, /const queueKey = chatKeyFor\(\{ pageChat: chatContext\?\.key, sessionId: session\?\.id \}\)/);
+  assert.match(hook, /const queueAnchor = anchorOf\(session\?\.messages, chatContext\?\.key\)/);
+  assert.match(hook, /queue\.attach\(session\?\.id \? queueKey : '', queueAnchor\)/);
+});
+
+test('QA: the thread scrolls to a pending or unsent message and the 988 line under it (they showed below the fold on a phone)', () => {
+  const hook = read('lib/useTutorChat.js');
+  assert.match(hook, /\[messages\.length, loading, chatsOpen, waiting\.queued\.length, waiting\.failed\.length, standingShown, localError\]/);
+});
+
+test('QA: a crisis reply with messages waiting under it is scrolled to from its first line', () => {
+  const hook = read('lib/useTutorChat.js');
+  assert.match(hook, /isCrisisReply\(messages\.at\(-1\)\) \? \[\.\.\.container\.querySelectorAll\('\[data-crisis="true"\]'\)\]\.at\(-1\)/);
+  assert.match(read('components/TutorMessages.js'), /data-crisis=\{crisis \? 'true' : undefined\}/);
 });

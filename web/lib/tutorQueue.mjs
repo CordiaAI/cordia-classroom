@@ -79,11 +79,26 @@ export async function screenWhileBusy(apiFetch, text, attachments = [], attached
 }
 
 const own = item => ({ id: item.id, question: item.question, sessionId: item.sessionId || '', attempts: item.attempts || 0,
-  notBefore: item.notBefore || 0, screenFailed: Boolean(item.screenFailed) });
+  notBefore: item.notBefore || 0, screenFailed: Boolean(item.screenFailed), anchor: String(item.anchor || '') });
 
 // Whether the standing 988 reply shows: some message on screen was never screened because the screen could not be reached. It
 // may be waiting, unsent (its chat filled up, or its tries ran out: the server never saw it), or turned away with the
 // text still in the box (`refused`).
+// Which chat the queue belongs to. The server has ONE Tutor session per account (its id never changes between chats), so the
+// session id alone would show chat A's waiting messages in chat B and send them there. The chat page knows the chat it opened
+// (`pageChat`): that is the key. The Tutor page and the panel only know the live conversation, so their key is the session and
+// each message also carries an `anchor`, the words that open its conversation (anchorOf): it is shown, and sent, only in the
+// chat that starts with them.
+export const chatKeyFor = ({ pageChat = '', sessionId = '' } = {}) => (pageChat ? String(pageChat) : String(sessionId || ''));
+export const anchorOf = (messages, pageChat = '') => {
+  if (pageChat) return '';
+  const first = (messages || []).find(message => message?.role === 'user');
+  return String(first?.text || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+};
+
+// The turned-away message (queue or chat full, screen unreachable) keeps the 988 reply showing only while its text is still in the box.
+export const refusedShown = (refused, box) => Boolean(refused) && String(box || '').trim() === refused;
+
 export const showsStandingReply = (waiting, unsent, refused = false) => Boolean(refused)
   || [...(waiting || []), ...(unsent || [])].some(item => item.screenFailed);
 
@@ -129,20 +144,27 @@ export function applyResult({ queued, failed }, id, result, at = Date.now()) {
 export function createSendQueue({ screen, deliver, isIdle, store = null, userId = () => '', now = () => Date.now(),
   schedule = (run, ms) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer); }, max = MAX_QUEUED } = {}) {
   let chat = '';
+  let anchor = ''; // which conversation under this key (see anchorOf); '' where the key is the chat itself
   let queued = []; // [{ id, question, sessionId, attempts, notBefore, screenFailed, sending? }]
   let failed = []; // [{ ..., reason: 'full' | 'failed' }]
   let inflight = null; // { id, chat } while a message is being delivered
   let cancelWake = null;
+  const screening = new Set(); // texts whose crisis screen is out
   let snapshot = { queued: [], failed: [] };
   const listeners = new Set();
 
   const keyFor = chatId => queueKey(userId(), chatId);
-  const write = (chatId, lists) => {
+  // `mine`: the anchor whose messages `lists` holds; what the key stores for other anchors is kept. null: `lists` is everything.
+  const write = (chatId, lists, mine = anchor) => {
     const where = keyFor(chatId);
     if (!store || !where) return;
     try {
-      if (!lists.queued.length && !lists.failed.length) store.remove(where);
-      else store.set(where, JSON.stringify({ v: 1, queued: lists.queued, failed: lists.failed }));
+      const others = mine === null ? { queued: [], failed: [] } : parseStored(store.get(where));
+      const keep = list => list.filter(item => (item.anchor || '') !== mine);
+      const queuedAll = [...(mine === null ? [] : keep(others.queued)), ...lists.queued];
+      const failedAll = [...(mine === null ? [] : keep(others.failed)), ...lists.failed];
+      if (!queuedAll.length && !failedAll.length) store.remove(where);
+      else store.set(where, JSON.stringify({ v: 1, queued: queuedAll, failed: failedAll }));
     } catch { /* storage blocked: the queue still works in memory */ }
   };
   const read = chatId => {
@@ -163,35 +185,25 @@ export function createSendQueue({ screen, deliver, isIdle, store = null, userId 
   const stopWake = () => { if (cancelWake) { cancelWake(); cancelWake = null; } };
 
   // Moves the queue to a chat: its stored messages come back; the chat it leaves keeps its own stored copy.
-  function attach(chatId) {
+  function attach(chatId, nextAnchor = '') {
     const next = chatId || '';
-    if (next === chat) { pump(); return; }
+    if (next === chat && nextAnchor === anchor) { pump(); return; }
     stopWake();
     chat = next;
+    anchor = nextAnchor;
     const stored = read(chat);
-    queued = stored.queued.filter(item => !item.sessionId || item.sessionId === chat);
-    failed = stored.failed.filter(item => !item.sessionId || item.sessionId === chat);
+    const mine = item => (!item.sessionId || item.sessionId === chat) && (item.anchor || '') === anchor;
+    queued = stored.queued.filter(mine);
+    failed = stored.failed.filter(mine);
     publish();
     pump();
-  }
-
-  // The chat this queue follows got a new id because the message that is being sent started it (the chat page's first message):
-  // what is waiting goes with the student to the new chat.
-  function rekey(chatId) {
-    if (!chatId || chatId === chat) return;
-    const from = chat;
-    queued = queued.map(item => ({ ...item, sessionId: chatId }));
-    failed = failed.map(item => ({ ...item, sessionId: chatId }));
-    if (inflight && inflight.chat === from) inflight = { ...inflight, chat: chatId };
-    if (from) write(from, { queued: [], failed: [] });
-    chat = chatId;
-    changed();
   }
 
   // Sign-out or a change of account: everything in memory goes (storage is cleared by sign-out itself: a declared student key).
   function reset() {
     stopWake();
     chat = '';
+    anchor = '';
     queued = [];
     failed = [];
     inflight = null;
@@ -202,17 +214,27 @@ export function createSendQueue({ screen, deliver, isIdle, store = null, userId 
   //   { crisis: reply, clearIds }  the screen said crisis: shown at once, never queued (screened before anything else)
   //   { full: true }               the chat is full and it was not a crisis
   //   { limit: true }              three are already waiting
+  //   { duplicate: true }          the same text is already being screened: nothing happens (the first send carries it)
   //   { switched: true }           the student moved to another chat while it was screened: nothing queued, text stays in the box
   //   { queued: true, screenFailed }
   async function submit(question, { chatFull = false } = {}) {
+    // The same text sent again while its crisis screen is still out (Enter pressed twice before the box emptied) is the same
+    // message: it is not queued twice.
+    if (screening.has(question)) return { duplicate: true };
+    screening.add(question);
+    try { return await take(question, chatFull); } finally { screening.delete(question); }
+  }
+
+  async function take(question, chatFull) {
     const startedIn = chat;
+    const startedAnchor = anchor;
     let details = {};
     let switched = false;
     const outcome = await sendWhileBusy({
       question, chatFull, sessionId: startedIn, max,
       // Read and written after the screen: if the student moved to another chat meanwhile, nothing joins that chat's list.
-      getQueue: () => { switched = chat !== startedIn || !chat; return switched ? [] : queued; },
-      setQueue: next => { if (!switched) queued = next; },
+      getQueue: () => { switched = chat !== startedIn || anchor !== startedAnchor || !chat; return switched ? [] : queued; },
+      setQueue: next => { if (!switched) queued = next.map(item => (item.anchor === undefined ? { ...item, anchor } : item)); },
       screen: async text => { const screened = await screen(text); details = screened || {}; return screened; },
     });
     if (outcome.queued) {
@@ -229,7 +251,7 @@ export function createSendQueue({ screen, deliver, isIdle, store = null, userId 
     const item = queued[0];
     const wait = (item.notBefore || 0) - now();
     if (wait > 0) { wake(wait); return; }
-    inflight = { id: item.id, chat };
+    inflight = { id: item.id, chat, anchor };
     queued = queued.map((each, position) => (position === 0 ? { ...each, sending: true } : each));
     changed();
     const sent = inflight;
@@ -241,14 +263,15 @@ export function createSendQueue({ screen, deliver, isIdle, store = null, userId 
 
   function settle(id, result) {
     const where = inflight?.chat;
+    const sameAnchor = inflight?.anchor === anchor;
     inflight = null;
-    if (where === chat) {
+    if (where === chat && sameAnchor) {
       ({ queued, failed } = applyResult({ queued, failed }, id, result, now()));
       changed();
     } else if (where) {
       // The student left that chat while it was being sent: its stored copy is brought up to date too.
       const stored = read(where);
-      write(where, applyResult(stored, id, result, now()));
+      write(where, applyResult(stored, id, result, now()), null);
     }
     pump();
   }
@@ -269,7 +292,7 @@ export function createSendQueue({ screen, deliver, isIdle, store = null, userId 
   }
 
   return {
-    attach, rekey, reset, submit, pump, restore, dismiss,
+    attach, reset, submit, pump, restore, dismiss,
     subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); },
     getSnapshot: () => snapshot,
     get chat() { return chat; },

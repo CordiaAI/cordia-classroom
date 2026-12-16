@@ -21,7 +21,8 @@ import { requestClass, scopedKey } from './chatScope.mjs';
 import { FULL_CHAT_MESSAGE, addTurn, continuesInNewChat, isUnsavedCrisisReply, loadTurns, screenFullChatSend, withTurns } from './tutorCrisis.mjs';
 import { chatFailureMessage, messageProblem, pastedTextField, sendAnswered, sentPasteIds, takeLongPaste, withoutSentPastes } from './tutorLimits.mjs';
 import { sessionPollPath, sessionUnchanged } from './tutorSessionPoll.mjs';
-import { QUEUE_FULL, createSendQueue, screenWhileBusy, withRestored } from './tutorQueue.mjs';
+import { isCrisisReply } from './tutorFormat.mjs';
+import { QUEUE_FULL, anchorOf, chatKeyFor, createSendQueue, refusedShown, screenWhileBusy, showsStandingReply, withRestored } from './tutorQueue.mjs';
 import { onStudentReset, storeGet, storeRemove, studentSet } from './browserStore.mjs';
 
 // The Tutor client: one conversation with the server's Tutor session (GET /tutor/session,
@@ -153,7 +154,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   const queue = queueRef.current;
   const waiting = useSyncExternalStore(queue.subscribe, queue.getSnapshot, queue.getSnapshot);
   // H2b 5: a message was turned away (queue or chat full) while the crisis screen could not be reached: the standing 988 reply shows.
-  const [unscreened, setUnscreened] = useState(false);
+  // Which chat the queue is in (lib/tutorQueue.mjs chatKeyFor, anchorOf): the chat page's own chat, else the live conversation.
+  const queueKey = chatKeyFor({ pageChat: chatContext?.key, sessionId: session?.id });
+  const queueAnchor = anchorOf(session?.messages, chatContext?.key);
+  const [refused, setRefused] = useState('');
   const [extracting, setExtracting] = useState(false);
   const [localError, setLocalError] = useState('');
   // Set when the Tutor opens: the next session load starts a new chat (the last one is saved).
@@ -432,10 +436,25 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   }, [turnsUser, session?.id, openedKey]);
   const savedMessages = session?.messages || [];
   const messages = withTurns(savedMessages, crisisTurns);
+  // The thread follows its newest line, and that includes a pending or unsent message and the standing 988 reply under them
+  // (H2b: on a phone they were added below the fold, where the student could not see them).
+  const lastLength = useRef(0);
+  const standingShown = showsStandingReply(waiting.queued, waiting.failed, refusedShown(refused, input));
   useEffect(() => {
     const container = endRef.current?.closest('.cordia-tutor-messages');
-    container?.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
-  }, [messages.length, loading, chatsOpen]);
+    if (!container) return;
+    // A crisis reply is read from its first line: with messages waiting under it, the end of the thread would show only their
+    // bubbles and its last words (on a phone, not the 988 line itself).
+    const grew = messages.length !== lastLength.current;
+    lastLength.current = messages.length;
+    const reply = grew && isCrisisReply(messages.at(-1)) ? [...container.querySelectorAll('[data-crisis="true"]')].at(-1) : null;
+    if (reply) {
+      const top = container.scrollTop + reply.getBoundingClientRect().top - container.getBoundingClientRect().top - 8;
+      container.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+      return;
+    }
+    container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
+  }, [messages.length, loading, chatsOpen, waiting.queued.length, waiting.failed.length, standingShown, localError]);
 
   const material = materials.find(item => item.key === contextKey);
   // The guide the picker shows (scoped only): { id, title, folder_id }, or { id } while the guides load.
@@ -543,7 +562,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     const tooLong = messageProblem(question);
     if (tooLong) { setLocalError(tooLong); return { ok: false, status: 0, message: tooLong }; }
     const outcome = await queue.submit(question, { chatFull: remaining <= 0 && !carryOn });
-    setUnscreened(Boolean(outcome.screenFailed && (outcome.full || outcome.limit)));
+    if (outcome.duplicate) return { ok: false, status: 0, message: '' }; // the same text is already being sent
+    setRefused(outcome.screenFailed && (outcome.full || outcome.limit) ? question : '');
     if (outcome.crisis) {
       if (outcome.clearIds?.length) setAttachments(current => withoutSentPastes(current, outcome.clearIds));
       stopDictation();
@@ -571,9 +591,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
 
   // The queue follows the open chat (its stored messages come back after a reload), is emptied at sign-out, and sends the next
   // waiting message each time the Tutor becomes idle.
-  useEffect(() => { queue.attach(session?.id || ''); }, [session?.id, turnsUser]);
-  useEffect(() => onStudentReset(() => { queue.reset(); setUnscreened(false); }), []);
-  useEffect(() => { setUnscreened(false); }, [session?.id]);
+  useEffect(() => { queue.attach(session?.id ? queueKey : '', queueAnchor); }, [queueKey, queueAnchor, turnsUser]);
+  useEffect(() => onStudentReset(() => { queue.reset(); setRefused(''); }), []);
+  useEffect(() => { setRefused(''); }, [queueKey, queueAnchor]);
   useEffect(() => { queue.pump(); }, [busy, canSubmit, session?.id]);
 
   // "Didn't send" messages: back into the box after whatever was typed since, or dismissed by the student.
@@ -666,7 +686,6 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         return { ok: false, status: 0, message: started?.message || '' };
       }
       current = started.session;
-      if (fromQueue) queue.rekey(current.id); // what is still waiting goes with the student to the chat this message started
       // Written before the new chat becomes the open one, so it loads with the reply already in it.
       if (lastCrisis) keepCrisisTurn(current.id, 0, lastCrisis.question, lastCrisis.answer, { show: false });
       setSession({ ...current, status: 'running', messages: [...(current.messages || []), asked] });
@@ -959,7 +978,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     browserMaterial, session, messages, input, setInput, sendMessage, sendVoice, sentHere,
     scopeGuideId, scopeGuide, setScopeGuide: setScopeGuideId,
     savedMode, skillOverride, setSkillOverride, selectedSkillId, needsTargetClass, targetClassId, setTargetClassId,
-    hasRequiredContext, canSubmit, remaining, continuesInNewChat: carryOn, busy, queued: waiting.queued, unsent: waiting.failed, unscreened, restoreUnsent, dismissUnsent, loading, thinking, localError, setLocalError,
+    hasRequiredContext, canSubmit, remaining, continuesInNewChat: carryOn, busy, queued: waiting.queued, unsent: waiting.failed, queueKey, unscreened: refusedShown(refused, input), restoreUnsent, dismissUnsent, loading, thinking, localError, setLocalError,
     chatsOpen, setChatsOpen, savedChats, chatsError, deletingChat, setDeletingChat, deleteSavedChat, startChat,
     deleteFromTutor, openSource, withCrisis: list => withTurns(list, crisisTurns),
     Recognition, canSpeak, listening, interim, dictationError, toggleMic, stopDictation, speakingIndex, toggleSpeech,
