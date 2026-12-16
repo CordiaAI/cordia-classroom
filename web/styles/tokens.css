@@ -291,8 +291,10 @@
 
   /* The backdrop (DESIGN-SPEC 2.1): the cloud photo, blurred a little, under a white light from
      the top left and a faint olive tint from the bottom right. Dark lays the clouds at 18% over
-     the olive and charcoal field. */
-  --backdrop-sky: url('/classroom-clouds.webp');
+     the olive and charcoal field. Under the photo sits the same clouds at 160px, inline, so a photo that fails to
+     load (or hasn't arrived yet) still shows clouds, never the flat canvas. */
+  --backdrop-sky: url('/classroom-clouds.webp'), var(--backdrop-sky-still);
+  --backdrop-sky-still: url('data:image/webp;base64,UklGRowCAABXRUJQVlA4IIACAAAQHACdASqgAFoAPrVMnksnMCKqLfYsAgAWiWcBIq3eQ1+39dGC5/09wJf4Mg6lyZ7JBg3012JkgLI5eZRFcpWxbEllGaywOl3Q2elIEAITdINY40h7QPdWMOo8BMgIqu46fii5faXq+FI3qSAjvYQ3DqfqNkbpjqfPFdGseq3WdGOX5K3spXTB+AnW1tSsZo2j4i99gLgO9jzJfsi9GTV1ezV23oTeyESFDgrTP8kZsseNKr0tiT+Mdrnw44Ek3l2t+aP8YIn6G4ZVh4t4nYBmwauFNJ5720y6vt/cXq1/cmlrXaQk0SZ8AAD+9bIMlJj9RNXSeX7kk0vPAeTgre6+1ioNicz5grhLJrRtI+mdwviYy2DsM4hnFagC2mJANatQXKjD8PRIa6L1P7/rlYPxhWfhf0PL7dPn/Ml340F6jzizpuDEWJA0Fl2Ms0JJNoNimgAHgDOSe98gT955Yj7E3GoSPuzQqMKlG8F9V0X2slkyt+NbIYkzWbmrBtaolexvmvCBF07SQwS4xkPaB/MAcEH1x47HanQ6whcQ5hpvwrayaWg6WHhbRW/w1vNVD+4iY8YjspUnRffX0/cATkOzKioc5pskgn2ua3vhyp1sZiBJsOdwHP5D4kxuUMi8BG88SZIhoJqYc6+wA+LbdKQemAitEfaGpaUDutt56ETdnbSNFhGt96+ZyGEpDpHEXAVTvqrafBLSt6vGiHiEbVGEqk2YpUF2m0wCiq+q+EyNUuSuNR5w6oU9mX/lezM3OoLsz15LV9fHRvn/XRwksAEQQGHi2ZEq4V2cIPLnYF54t1LHmp3cfWVY78+hNJpXrgmnjd81EQ27Wm0aGu9xcAAA');
   --backdrop-sky-opacity: 0.92;
   --backdrop-sky-filter: blur(4px) saturate(110%);
   --backdrop-wash: radial-gradient(900px 620px at 6% -10%, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0) 64%), radial-gradient(1100px 760px at 104% 112%, rgba(var(--accent-wash-rgb), 0.20), rgba(var(--accent-wash-rgb), 0) 62%);
@@ -316,7 +318,7 @@
      accents as the light-mode fill, and each background as the tile art shows it. */
   --swatch-accent-olive: #536149; --swatch-accent-ocean: #2F5F86; --swatch-accent-indigo: #4A55A2; --swatch-accent-clay: #865122;
   --swatch-accent-rose: #8E3E62; --swatch-accent-plum: #6A4A7E; --swatch-accent-graphite: #3F4650; --swatch-accent-teal: #2A685B;
-  --swatch-bg-clouds: linear-gradient(170deg, #CFDDE4 0%, #E9EEEA 60%, #E3E7DC 100%);
+  --swatch-bg-clouds: url('/classroom-clouds.webp') center / cover no-repeat, var(--backdrop-sky-still) center / cover no-repeat;
   --swatch-bg-dusk: linear-gradient(170deg, #C9C3DA 0%, #E9DCE0 55%, #F1E3D3 100%);
   --swatch-bg-paper: #F3F1EA;
   --swatch-bg-meadow: linear-gradient(170deg, #D6E3DA, #EDF1EA 55%, #DCE5D6);
@@ -767,6 +769,8 @@
 :root:is([data-sky='night'], [data-sky-from='night'])[data-glass='clearer']:not([data-theme='dark']) {
   --glass-fill: rgba(248, 250, 247, 0.54); --surface-card: rgba(255, 255, 252, 0.54); --lg-fill-field: rgba(250, 251, 249, 0.56);
   --glass-control: linear-gradient(180deg, rgba(255, 255, 255, 0.50), rgba(255, 255, 255, 0) 60%), rgba(250, 251, 249, 0.54);
+}
+
 /* ---- The Glass slider (V5 Part B, lib/glassLevel.mjs): one level from Solid (0) through Frosted (0.5) and Clearer
    (0.75) to Clear (1), in --glass-level. The named places keep their own blocks (no attribute is Frosted; 'clearer'
    and 'solid' above), so a saved choice looks exactly as it did; a level between them is <html data-glass="level"
@@ -1157,7 +1161,8 @@ body::before, body::after, [data-theme='dark']::before {
 }
 body::before {
   inset: -48px; /* past every edge, so the blur never shows one */
-  background: var(--backdrop-sky) center / cover no-repeat;
+  background-image: var(--backdrop-sky); /* longhands: the size, place and no-repeat apply to every layer in it */
+  background-position: center; background-size: cover; background-repeat: no-repeat;
   opacity: var(--backdrop-sky-opacity);
   filter: var(--backdrop-sky-filter);
 }
