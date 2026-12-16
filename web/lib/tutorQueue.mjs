@@ -171,7 +171,7 @@ export function applyResult({ queued, failed }, id, result, at = Date.now(), cha
   if (result?.ok) return { queued: rest, failed };
   if (result?.full) return { queued: rest, failed: [...failed, record({ reason: 'full' })] };
   const attempts = (item.attempts || 0) + 1;
-  if (attempts >= MAX_ATTEMPTS) return { queued: rest, failed: [...failed, record({ attempts, reason: 'failed' })] };
+  if (result?.final || attempts >= MAX_ATTEMPTS) return { queued: rest, failed: [...failed, record({ attempts, reason: 'failed' })] };
   return { queued: [{ ...item, attempts, notBefore: at + BACKOFF_MS[Math.min(attempts - 1, BACKOFF_MS.length - 1)] }, ...rest], failed };
 }
 
@@ -245,8 +245,10 @@ export function createSendQueue({ screen, deliver, isIdle, store = null, userId 
     const stored = readStore();
     let moved = false;
     for (const [kind, list] of [['queued', stored.queued], ['failed', stored.failed]]) {
-      for (const item of list) {
-        if (known.has(item.id)) continue;
+      for (const each of list) {
+        if (known.has(each.id)) continue;
+        // Stored under the id this chat had before it was carried on: the same chat.
+        const item = where.from && each.chatId === where.from ? { ...each, chatId: where.chatId } : each;
         const verdict = placement(item, kind, where);
         if (verdict === 'keep' || verdict === 'hold') continue;
         known.add(item.id);
@@ -261,15 +263,19 @@ export function createSendQueue({ screen, deliver, isIdle, store = null, userId 
   // The open chat, as the page knows it: its real id ('' when it has none, or it is not known) and whether it has loaded. Called
   // whenever either changes. Messages in memory stay with the open conversation whatever this says (rule A); this only decides
   // what is taken in from storage, and what a message is recorded under (once, when the chat first has an id).
-  function open({ chatId = '', loaded = false } = {}) {
+  // `from` is the id this same chat had before (a saved chat carried on gets a new one); `started` says a message sent here made it.
+  // Any other change of id is the student opening a different chat, and ends the conversation like switchConversation does.
+  function open({ chatId = '', loaded = false, from = '', started = false } = {}) {
     const account = userId() || '';
     if (account !== user) { clearMemory(); user = account; publish(); }
-    const next = { chatId: chatId ? String(chatId) : '', loaded: Boolean(loaded) };
+    const next = { chatId: chatId ? String(chatId) : '', loaded: Boolean(loaded), from: from ? String(from) : '' };
+    const continues = started || (Boolean(next.from) && next.from === where.chatId);
+    if (next.chatId && next.chatId !== where.chatId && !continues) switchConversation();
     const same = next.chatId === where.chatId && next.loaded === where.loaded;
     // A waiting message records the chat it was sent in as soon as that chat has a real id, and keeps it: the page falling back to
-    // the home when a first message fails (no id) does not take it away, so a reload still sends it in its own chat. A chat that
-    // changed its id (a saved chat carried on) takes its messages with it.
-    if (next.chatId) queued = queued.map(item => (!item.chatId || item.chatId === where.chatId ? { ...item, chatId: next.chatId } : item));
+    // the home when a first message fails (no id) does not take it away, so a reload still sends it in its own chat. What is
+    // still here after the check above is this conversation's, so it goes with the chat when its id changes.
+    if (next.chatId && next.chatId !== where.chatId) queued = queued.map(item => (item.sending && inflight?.convo !== convo ? item : { ...item, chatId: next.chatId }));
     where = next;
     const claimed = claim();
     if (claimed || (!same && (queued.length || failed.length))) { persist(); publish(); }
@@ -283,12 +289,11 @@ export function createSendQueue({ screen, deliver, isIdle, store = null, userId 
     convo += 1;
     const waiting = queued.filter(item => !item.sending);
     if (waiting.length) {
-      if (where.chatId) {
-        persist();
-        waiting.forEach(item => known.delete(item.id));
-      } else {
-        failed = [...failed, ...waiting.map(item => ({ ...own(item), reason: 'failed' }))];
-      }
+      persist(); // each is stored under its own chat's id, when that is known
+      const placed = waiting.filter(item => item.chatId || where.chatId);
+      const unplaced = waiting.filter(item => !item.chatId && !where.chatId);
+      placed.forEach(item => known.delete(item.id));
+      failed = [...failed, ...unplaced.map(item => ({ ...own(item), reason: 'failed' }))];
       queued = queued.filter(item => item.sending);
       persist();
     }
@@ -328,6 +333,8 @@ export function createSendQueue({ screen, deliver, isIdle, store = null, userId 
   //   { duplicate: true }          the same text is already being screened: nothing happens (the first send carries it)
   //   { switched: true }           the student moved to another chat while it was screened: nothing queued, text stays in the box
   //   { held: true, screenFailed } moved on AND the screen could not be reached: it shows as "Didn't send" in the chat they are in now
+  //   { accountChanged: true }     someone signed out (or another account signed in) while it was screened: the words, the verdict
+  //                                and the reply belong to the first account, so nothing is kept or shown
   //   { queued: true, screenFailed }
   async function submit(question, { chatFull = false } = {}) {
     // The same text sent again while its crisis screen is still out (Enter pressed twice before the box emptied) is the same
@@ -340,6 +347,7 @@ export function createSendQueue({ screen, deliver, isIdle, store = null, userId 
   async function take(question, chatFull) {
     const startedConvo = convo;
     const startedUser = user;
+    const startedAccount = userId() || '';
     const here = () => convo === startedConvo && user === startedUser && !gone;
     let details = {};
     const outcome = await sendWhileBusy({
@@ -349,6 +357,7 @@ export function createSendQueue({ screen, deliver, isIdle, store = null, userId 
       setQueue: next => { if (here()) queued = next.map(item => (item.chatId || !where.chatId ? item : { ...item, chatId: where.chatId })); },
       screen: async text => { const screened = await limited(text); details = screened || {}; return screened; },
     });
+    if ((userId() || '') !== startedAccount) return { accountChanged: true };
     if (outcome.crisis) return { ...outcome, clearIds: details.clearIds || [], ...(here() ? {} : { switched: true, gone }) };
     if (outcome.queued) {
       if (!here()) {
@@ -385,7 +394,7 @@ export function createSendQueue({ screen, deliver, isIdle, store = null, userId 
     const item = queued[0];
     const wait = (item.notBefore || 0) - now();
     if (wait > 0) { wake(wait); return; }
-    const sent = { id: item.id };
+    const sent = { id: item.id, convo };
     inflight = sent;
     queued = queued.map((each, position) => (position === 0 ? { ...each, sending: true } : each));
     changed();
@@ -398,7 +407,9 @@ export function createSendQueue({ screen, deliver, isIdle, store = null, userId 
   function settle(sent, result) {
     if (inflight !== sent) return; // the queue was cleared meanwhile (sign-out)
     inflight = null;
-    ({ queued, failed } = applyResult({ queued, failed }, sent.id, result, now(), where.chatId));
+    // It failed after the student moved to another chat: shown as "Didn't send", never tried again in the chat open now.
+    const moved = sent.convo !== convo;
+    ({ queued, failed } = applyResult({ queued, failed }, sent.id, moved ? { ...result, final: true } : result, now(), moved ? '' : where.chatId));
     changed();
     pump();
   }

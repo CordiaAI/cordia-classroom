@@ -424,7 +424,7 @@ test('H-1: the first message fails with a second waiting: the second stays visib
 test('H-1: on the chat page the first message makes a chat, fails and the page returns to the home: the second still goes out', async () => {
   const student = tab(); // the home: no chat yet
   student.busy = true;
-  student.queue.open({ chatId: 'chatNew', loaded: true }); // the first message made a chat
+  student.queue.open({ chatId: 'chatNew', loaded: true, started: true }); // the first message made a chat
   await student.send('second');
   assert.equal(JSON.parse(student.storage.getItem(queueKey('u1'))).queued[0].chatId, 'chatNew');
   student.queue.open({ chatId: '', loaded: true }); // it failed: setChat(null), the home again
@@ -450,10 +450,10 @@ test('no identity is worked out from the words of a chat (the first message chan
   assert.equal(queueModule.chatKeyFor, undefined);
   const hook = read('lib/useTutorChat.js');
   assert.doesNotMatch(hook, /anchorOf|chatKeyFor|queueAnchor/);
-  assert.match(hook, /queue\.open\(\{ chatId: realId, loaded: realLoaded \}\)/);
+  assert.match(hook, /queue\.open\(\{ chatId: realId, loaded: realLoaded, from: realChat\?\.from \|\| '', started: Boolean\(realChat\?\.started\) \}\)/);
   assert.match(hook, /queue\.switchConversation\(\);/);
-  assert.match(read('pages/home.js'), /realChat: \{ id: chat\?\.id \|\| '', loaded: phase === 'ready' \}/);
-  assert.match(read('components/ClassProject.js'), /realChat: \{ id: chat\?\.id \|\| '', loaded: restore !== 'loading' \}/);
+  assert.match(read('pages/home.js'), /realChat: \{ id: chat\?\.id \|\| '', loaded: phase === 'ready', from: chat\?\.from \|\| '', started: Boolean\(chat\?\.started\) \}/);
+  assert.match(read('components/ClassProject.js'), /realChat: \{ id: chat\?\.id \|\| '', loaded: restore !== 'loading', from: chat\?\.from \|\| '', started: Boolean\(chat\?\.started\) \}/);
 });
 
 test('C: a student starting a new chat in the panel keeps the waiting message: "Didn\'t send" there, never sent, never hidden', async () => {
@@ -677,6 +677,91 @@ test('when the page the message was sent from is gone, the unscreened message sh
   assert.deepEqual(now.queue.getSnapshot().failed.map(item => [item.question, item.screenFailed]), [['i do not know what to do', true]]);
   assert.equal(showsStandingReply([], now.queue.getSnapshot().failed), true);
   assert.deepEqual(now.delivered, []);
+});
+
+test('re-review M-1: a verdict that arrives after another account signed in is neither shown nor kept, crisis or not', async () => {
+  for (const [line, down] of [[CRISIS_LINE, false], ['i do not know what to do', true], ['what is a fugue', false]]) {
+    for (const next of ['u2', '']) {
+      const student = tab({ chat: 'chatA', busy: true });
+      let release;
+      student.fake.state.gate = new Promise(resolve => { release = resolve; });
+      student.fake.state.down = down;
+      const pending = student.send(line);
+      student.user = next; // u1 signed out; u2 (or nobody) is here now
+      release();
+      assert.deepEqual(await pending, { accountChanged: true }, `${line} / ${next}`);
+      assert.equal(student.storage.dump().length, 0);
+      assert.deepEqual(student.queue.getSnapshot(), { queued: [], failed: [] });
+    }
+  }
+  // the hook stops there, before it keeps a crisis turn, sets the standing line or touches the box
+  const hook = read('lib/useTutorChat.js');
+  const branch = hook.slice(hook.indexOf('async function sendWhileTutorBusy'));
+  assert.ok(branch.indexOf('outcome.accountChanged') < branch.indexOf('setRefused('));
+  assert.ok(branch.indexOf('outcome.accountChanged') < branch.indexOf('keepCrisisTurn('));
+});
+
+test('re-review M-2: another chat opened on the same page (no new-chat event) never takes or sends this chat\'s messages', async () => {
+  const student = tab({ chat: 'chatA', busy: true });
+  await student.send('for chat A');
+  student.queue.open({ chatId: 'chatB', loaded: true });
+  assert.deepEqual(student.queue.getSnapshot(), { queued: [], failed: [] }, 'not shown in B');
+  await student.endTurn();
+  assert.deepEqual(student.delivered, [], 'not sent in B');
+  student.queue.open({ chatId: 'chatA', loaded: true });
+  await tick();
+  assert.deepEqual(student.delivered, ['for chat A'], 'it goes out in its own chat');
+});
+
+test('re-review M-2: a saved chat carried on under a new id keeps its messages, waiting or stored', async () => {
+  const student = tab({ chat: 'old', busy: true });
+  await student.send('second');
+  student.queue.open({ chatId: 'new', loaded: true, from: 'old' });
+  assert.deepEqual(questions(student.queue.getSnapshot().queued), ['second']);
+  const reload = reopen(student, { chat: '', loaded: false });
+  reload.queue.open({ chatId: 'newer', loaded: true, from: 'new' });
+  await tick();
+  assert.deepEqual(reload.delivered, ['second']);
+});
+
+test('re-review M-2: a class page\'s Back leaves what waits with its chat; the next new chat does not get it', async () => {
+  const student = tab({ chat: 'chatA', busy: true });
+  await student.send('for chat A');
+  student.queue.switchConversation(); // cordia:tutor-new, sent by Back
+  student.queue.open({ chatId: '', loaded: true });
+  // the class view has no chat: C of the rules, visible as "Didn't send" and never sent by itself
+  await student.endTurn();
+  student.queue.open({ chatId: 'chatC', loaded: true, started: true });
+  await tick();
+  assert.deepEqual(student.delivered, []);
+  const hook = read('lib/useTutorChat.js');
+  assert.match(hook.slice(hook.indexOf('const onNew = () =>'), hook.indexOf("addEventListener('cordia:tutor-visibility'")), /queue\.switchConversation\(\)/);
+});
+
+test('re-review M-2: a message being sent when the student opens another chat, and then fails, is not tried again there', async () => {
+  let fail;
+  const student = tab({ chat: 'chatA', outcome: () => new Promise(resolve => { fail = () => resolve({ ok: false }); }) });
+  student.busy = true;
+  await student.send('for chat A');
+  await student.endTurn(); // it is on its way
+  student.queue.open({ chatId: 'chatB', loaded: true });
+  fail();
+  await tick();
+  await student.advance(60_000);
+  assert.deepEqual(student.delivered, ['for chat A'], 'tried once, in its own chat only');
+  assert.deepEqual(student.queue.getSnapshot().failed.map(item => [item.question, item.chatId]), [['for chat A', 'chatA']], 'and shown as "Didn\'t send"');
+});
+
+test('re-review M-2: several waiting when a first message fails all follow the conversation into the chat the next one starts', async () => {
+  const student = tab();
+  student.busy = true;
+  student.queue.open({ chatId: 'chat1', loaded: true, started: true });
+  await student.send('second');
+  await student.send('third');
+  student.queue.open({ chatId: '', loaded: true });
+  student.queue.open({ chatId: 'chat2', loaded: true, started: true });
+  await student.endTurn();
+  assert.deepEqual(student.delivered, ['second', 'third']);
 });
 
 test('an account change clears what is in memory and never shows one account\'s messages to another', async () => {

@@ -20,6 +20,8 @@
 //   13. (switch) the student opens another chat while the screen is out: a crisis verdict, and a failed screen, show where they are now.
 //   14. (M-3, M-4) a chat's three waiting messages do not fill another chat; nothing is sent while the chat is still loading.
 //   15. the "Didn't send" note is at least 4.5:1 on its bubble.
+//   16. (privacy) another student signs in while the screen is out: nothing of the first one's is shown or kept.
+//   17. a class page opens another chat in place: a waiting message stays with its own chat.
 // Run (build first: npm run build --prefix web; then serve it: cd web && npx next start -p 3157):
 //   BASE=http://localhost:3157 SHOTS=/path/to/shots node tests/qa/send-queue-check.cjs     (ONLY=regex runs some cases)
 const path = require('path');
@@ -714,6 +716,66 @@ async function assertCrisisReply(page, question) {
         control.screenDelay = 0;
         release(control);
         expect(!problems.length, `page errors: ${problems.join(' | ')}`);
+        await context.close();
+      });
+    }
+
+    // ---- 16 (privacy): the account changes while the crisis screen is out ----
+    if (label === '1440') {
+      for (const [kind, text, mode] of [['a crisis verdict', CRISIS_LINE, ''], ['a failed screen', 'i do not know what to do', '500']]) {
+        await check(`16: ${kind} that arrives after another student signed in is not shown to them or kept (${label})`, async () => {
+          const B = '99999999-2222-4333-8444-555555555555';
+          const state = seed();
+          const { context, page, control } = await open(browser, state, viewport);
+          const part = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+          const tokenB = `${part({ alg: 'HS256' })}.${part({ sub: B, email: 'b@example.com', exp: Math.floor(Date.now() / 1000) + 86400, user_metadata: { name: 'Student B' } })}.sig`;
+          await load(page, surface);
+          await runTurn(page, control, surface);
+          control.screenDelay = 9000;
+          if (mode) control.screenMode = mode;
+          await send(page, surface, text);
+          await wait(300);
+          await page.evaluate(() => window.next.router.push('/settings'));
+          const out = page.getByRole('button', { name: 'Sign out' }).last();
+          await out.waitFor({ state: 'visible', timeout: 20000 });
+          await out.click();
+          await page.waitForFunction(() => !localStorage.getItem('authToken'), null, { timeout: 15000 });
+          // Student B signs in, in the same tab: the server says B from here on.
+          await context.route(/localhost:8000\/auth\/me/, route => route.fulfill({ json: { user_id: B, email: 'b@example.com', name: 'Student B' }, headers: { 'access-control-allow-origin': '*' } }));
+          await page.evaluate(([token, user]) => { localStorage.setItem('authToken', token); localStorage.setItem('userId', user); window.next.router.push('/tutor'); }, [tokenB, B]);
+          await wait(11000); // past the verdict
+          const now = await page.evaluate(() => ({ user: localStorage.getItem('userId'), stored: Object.entries(sessionStorage).filter(([key]) => /^cordia(CrisisTurns|TutorQueue):/.test(key)), text: document.body.innerText }));
+          expect(now.user === B, `B is signed in: ${now.user}`);
+          expect(control.screens === undefined || control.screens.length >= 1, 'the screen was asked');
+          expect(now.stored.length === 0, `nothing of A's is stored: ${JSON.stringify(now.stored)}`);
+          expect(!now.text.includes(text) && !now.text.includes('988'), "B sees none of A's words, nor the reply to them");
+          await context.close();
+        });
+      }
+    }
+
+    // ---- 17: a class page opens another chat without remounting ----
+    if (label === '1440') {
+      await check(`17: on a class page, a waiting message stays with its chat when another chat opens there (${label})`, async () => {
+        const CLASS = 'f0000000-0000-4000-8000-000000000001';
+        const state = seed();
+        const { context, page, control } = await open(browser, state, viewport);
+        const onClass = { url: `/folder/${CLASS}?chat=${LIVE}`, box: '.composer-box:visible' };
+        await page.goto(BASE + onClass.url);
+        await page.locator(onClass.box).first().waitFor({ state: 'visible', timeout: 30000 });
+        await wait(1500);
+        await runTurn(page, control, onClass);
+        await queueOne(page, onClass, 'for chat A');
+        await page.evaluate(([id, chat]) => window.next.router.push({ pathname: '/folder/[id]', query: { id, chat } }), [CLASS, OTHER]);
+        await wait(2500); // the running answer stays on screen until it is done
+        control.holdNext = 0;
+        release(control);
+        await wait(8000);
+        expect(page.url().includes(OTHER), `the other chat is the open one: ${page.url()}`);
+        expect(control.posts.join('|') === 'first question', `not sent into the other chat: ${control.posts.join('|')}`);
+        expect((await queuedBubbles(page)).length === 0, 'nor shown waiting there');
+        const kept = await page.evaluate(() => Object.entries(sessionStorage).filter(([key]) => key.startsWith('cordiaTutorQueue:')).map(([, value]) => value).join());
+        expect(kept.includes('for chat A'), 'and not lost: it is stored for its own chat');
         await context.close();
       });
     }

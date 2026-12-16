@@ -188,7 +188,7 @@ function ChatScreen({ routeId, goTo, progress }) {
     createdHere.current = true;
     setReturned(false);
     // Filed once, as the server filed it (the class of this first message, else its guide's); the picker moves only the scope.
-    const next = { ...result.chat, class_id: result.chat.class_id || null };
+    const next = { ...result.chat, class_id: result.chat.class_id || null, started: true };
     setChat(next);
     setNotice(null);
     keepOpenChat({ ...next, title: chatTitle([{ role: 'user', text: question }]) });
@@ -198,13 +198,14 @@ function ChatScreen({ routeId, goTo, progress }) {
 
   // A saved chat carries on: it becomes the Tutor's conversation first (lib/chats.js openChat).
   async function openSaved({ session }) {
-    const result = await openChat(chatRef.current.id, { session });
+    const from = chatRef.current.id;
+    const result = await openChat(from, { session });
     if (!alive.current) return { ok: false };
     if (!result.ok) {
       report(result);
       return { ok: false, message: [...STALE, 'limit'].includes(result.reason) ? '' : result.message };
     }
-    setChat(result.chat);
+    setChat({ ...result.chat, from });
     setNotice(null);
     if (result.chat.id !== chatRef.current?.id) goTo(result.chat.id);
     return { session: result.session };
@@ -263,7 +264,7 @@ function ChatScreen({ routeId, goTo, progress }) {
     freshOnSend: true,
     scopeClassId: classId,
     chatContext,
-    realChat: { id: chat?.id || '', loaded: phase === 'ready' },
+    realChat: { id: chat?.id || '', loaded: phase === 'ready', from: chat?.from || '', started: Boolean(chat?.started) },
     startWith: starting,
     startMessages: starting === openSaved ? chat?.messages || [] : [],
     onSendFailed,
@@ -294,7 +295,7 @@ function ChatScreen({ routeId, goTo, progress }) {
         const opened = await openChat(id, {});
         if (!alive.current) return 'left';
         if (opened.ok) {
-          setChat(opened.chat);
+          setChat({ ...opened.chat, from: id });
           setChatContext({ key: opened.chat.id, guideId: scopeFromChat(opened.chat).guideId });
           setClassId(scopeFromChat(opened.chat).classId);
           setNotice(null);

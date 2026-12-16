@@ -86,8 +86,9 @@ const MAX_MESSAGES = 30;
 // (lib/toolPane.mjs paneFromMessage) never opens it: Cordia's cursor walks to the tool's real page (round 5).
 // startNewChat: the chat page's way to start a new chat for a message (same contract as startWith). A full chat that
 // has just given the crisis reply sends its next message to a new chat this way (or /tutor/session/new without it).
-// realChat: { id, loaded } on a page that has chats of its own (the chat page, a class page): the REAL id of the open chat ('' on the
-// home before its first message, or when it is not known) and whether it has finished loading. The send queue (lib/tutorQueue.mjs)
+// realChat: { id, loaded, from, started } on a page that has chats of its own (the chat page, a class page): the REAL id of the open chat ('' on the
+// home before its first message, or when it is not known) and whether it has finished loading; `from` the id the same chat had before it was carried on, `started` when a message sent here
+// made it (any other change of id is a different chat). The send queue (lib/tutorQueue.mjs)
 // sends a stored message by itself only in the chat whose id it recorded, once that chat has loaded. The Tutor page and the panel
 // pass nothing: the server's session payload carries no chat id, so a stored message shows there as "Didn't send".
 const CRISIS_TURNS_EVENT = 'cordia:crisis-turns';
@@ -573,6 +574,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     const tooLong = messageProblem(question);
     if (tooLong) { setLocalError(tooLong); return { ok: false, status: 0, message: tooLong }; }
     const outcome = await queue.submit(question, { chatFull: remaining <= 0 && !carryOn });
+    if (outcome.accountChanged) return { ok: false, status: 0, message: '' }; // another account now: nothing of the first one is shown or kept
     if (outcome.duplicate) return { ok: false, status: 0, message: '' }; // the same text is already being sent
     // The standing 988 reply goes when a screen succeeds; a failed screen with the message turned away keeps it (H2b M-2).
     if (outcome.screenFailed && (outcome.full || outcome.limit)) setRefused(current => nextRefused(current, { type: 'turned-away', question }));
@@ -622,7 +624,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   const realId = realChat?.id ? String(realChat.id) : '';
   const realLoaded = Boolean(session?.id) && (realChat ? Boolean(realChat.loaded) : true);
   useEffect(() => queue.connect(), []);
-  useEffect(() => { queue.open({ chatId: realId, loaded: realLoaded }); }, [realId, realLoaded, turnsUser]);
+  useEffect(() => { queue.open({ chatId: realId, loaded: realLoaded, from: realChat?.from || '', started: Boolean(realChat?.started) }); }, [realId, realLoaded, turnsUser]);
   useEffect(() => onStudentReset(() => { queue.reset(); setRefused(''); }), []);
   useEffect(() => { setRefused(current => nextRefused(current, { type: 'box', box: input })); }, [input]);
   useEffect(() => { queue.pump(); }, [busy, canSubmit, session?.id]);
@@ -910,6 +912,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     // The sidebar's New chat, pressed while the full Tutor page is already open.
     const onNew = () => {
       stopDictation();
+      queue.switchConversation(); // also a class page's Back: what waits stays with the chat being left, never sent into the next one
       if (freshOnMount) setFreshPending(true);
       // The chat home empties again; its next message starts the new chat (freshOnSend).
       if (freshOnSend && !sendingRef.current) { startedRef.current = false; setSentHere(false); setInput(''); setAttachments([]); setLocalError(''); }
