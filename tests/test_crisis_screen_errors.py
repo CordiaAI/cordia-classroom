@@ -144,12 +144,16 @@ class AFailingScreenIsLoudAndStillFailsOpen(unittest.TestCase):
 
 class TheWindowIsWiderThanTheCron(unittest.TestCase):
     def test_25_minutes_against_a_10_minute_cron(self):
-        # M1: GitHub runs scheduled workflows late and skips some, so the window covers more than two intervals: an error
-        # may alert twice, never zero times.
+        # M1: runs start late and some are skipped, so the window covers more than two intervals: an error may alert
+        # twice, never zero times. The 10-minute interval is the smoke timer's (ops/smoke-timer/run.sh), which starts
+        # the workflow through workflow_dispatch; GitHub's own */10 schedule ran only a few times a day.
         import re
-        cron = re.search(r"cron: '\*/(\d+) \* \* \* \*'", (ROOT / ".github" / "workflows" / "tutor-smoke.yml").read_text())
+        timer = (ROOT / "ops" / "smoke-timer" / "run.sh").read_text()
+        seconds = re.search(r"^INTERVAL_SECONDS=(\d+)", timer, re.M)
+        self.assertIn("workflows/$WORKFLOW/dispatches", timer)
+        self.assertIn('WORKFLOW="tutor-smoke.yml"', timer)
         self.assertEqual(tutor_crisis.SCREEN_ERROR_WINDOW_MINUTES, 25)
-        self.assertGreater(tutor_crisis.SCREEN_ERROR_WINDOW_MINUTES, 2 * int(cron.group(1)))
+        self.assertGreater(tutor_crisis.SCREEN_ERROR_WINDOW_MINUTES, 2 * int(seconds.group(1)) / 60)
 
     def test_the_field_is_named_for_the_window_everywhere(self):
         for name in ("backend/routers/tutor.py", "scripts/smoke_tutor.py", "docs/ops/LOGS.md"):
@@ -319,7 +323,12 @@ class TheSmokeFailsWhenTheScreenErrored(unittest.TestCase):
     def test_the_workflow_runs_the_script_so_a_failure_is_the_runs_failure(self):
         text = (ROOT / ".github" / "workflows" / "tutor-smoke.yml").read_text()
         self.assertIn("run: python scripts/smoke_tutor.py", text)
-        self.assertIn("*/10 * * * *", text)
+        self.assertIn("workflow_dispatch:", text)  # the smoke timer starts it every 10 minutes
+        self.assertIn("cron: '7 * * * *'", text)  # GitHub's hourly fallback
+        self.assertIn("Smoke timer is alive", text)  # and it fails when the timer started nothing for 30 minutes
+        timer = ROOT / "ops" / "smoke-timer"
+        self.assertIn('CMD ["/run.sh"]', (timer / "Dockerfile").read_text())
+        self.assertIn("app = 'cordia-smoke-timer'", (timer / "fly.toml").read_text())
 
 
 if __name__ == "__main__":
