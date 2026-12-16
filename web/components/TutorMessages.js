@@ -9,7 +9,8 @@ import { ToolCard } from './ToolPane';
 import { paneFromMessage, paneKey } from '../lib/toolPane.mjs';
 import { inlineParts, isCrisisReply, parseTutorAnswer, sourceChip, uncheckedLine } from '../lib/tutorFormat.mjs';
 import { speakableText } from '../lib/useTutorChat';
-import { QUEUED_NOTE } from '../lib/tutorQueue.mjs';
+import { NOT_SENT, NOT_SENT_FULL, QUEUED_NOTE } from '../lib/tutorQueue.mjs';
+import { CRISIS_TEXT } from '../lib/tutorCrisis.mjs';
 
 // Tutor replies may include ```mermaid blocks; render them as diagrams and keep the rest as text.
 // A reply's diagram is drawn by Napkin from the reply's explanation.
@@ -107,6 +108,10 @@ function noteBelongsHere(note, messages) {
 }
 
 export default function TutorMessages({ tutor, avatar = false }) {
+  // A pending or unsent message shows only in the chat it was sent in (H2b 8).
+  const here = item => !item.sessionId || item.sessionId === tutor.session?.id;
+  const waiting = (tutor.queued || []).filter(here);
+  const unsent = (tutor.unsent || []).filter(here);
   const { router, messages, canSpeak, speakingIndex, toggleSpeech, openSource, deleteFromTutor, busy, thinking, localError } = tutor;
   const cursor = useCursorState();
   const hostRef = useRef(null);
@@ -179,11 +184,29 @@ export default function TutorMessages({ tutor, avatar = false }) {
         <TutorThinking steps={thinking?.steps} lines={thinking?.lines} avatar={avatar} />
       </div>
     )}
-    {/* H2: messages sent while the Tutor was answering wait here, in order, and go out after it (lib/tutorQueue.mjs). */}
-    {(tutor.queued || []).map(item => (
+    {/* H2: messages sent while the Tutor was answering wait here, in order, and go out after it (lib/tutorQueue.mjs). Only this chat's own. */}
+    {waiting.map(item => (
       <div key={item.id} className="cordia-tutor-message user is-queued">
         <span className="cordia-tutor-text">{item.question}</span>
         <small className="c-meta cordia-tutor-queued" role="status">{QUEUED_NOTE}</small>
+      </div>
+    ))}
+    {/* H2b 5: the crisis screen could not be reached for a waiting message, so the standing 988 reply (the same words the server
+        gives) is shown with it, once, until those messages have gone out. */}
+    {waiting.some(item => item.screenFailed) && (
+      <div className="cordia-tutor-message ai is-crisis" role="status">
+        <TutorMessageText text={CRISIS_TEXT} plain />
+      </div>
+    )}
+    {/* H2b 2, 3: a message that could not be sent stays here with its text until the student puts it back or lets it go. */}
+    {unsent.map(item => (
+      <div key={item.id} className="cordia-tutor-message user is-unsent">
+        <span className="cordia-tutor-text">{item.question}</span>
+        <small className="c-meta cordia-tutor-queued" role="alert">{item.reason === 'full' ? NOT_SENT_FULL : NOT_SENT}</small>
+        <span className="cordia-tutor-unsent-actions">
+          <button type="button" className="cordia-tutor-unsent-action" onClick={() => tutor.restoreUnsent?.(item.id)}>Put back in the box</button>
+          <button type="button" className="cordia-tutor-unsent-action" onClick={() => tutor.dismissUnsent?.(item.id)}>Dismiss</button>
+        </span>
       </div>
     ))}
     {localError && <div className="cordia-tutor-message error">{localError}</div>}

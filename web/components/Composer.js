@@ -8,6 +8,7 @@ import { UPLOAD_ACCEPT } from '../lib/uploadTypes.mjs';
 import { MAX_ATTACHMENTS } from '../lib/useTutorChat';
 import { openNewSheet } from '../lib/newSheet';
 import { composerAction } from '../lib/homeText.mjs';
+import { busyHint } from '../lib/tutorQueue.mjs';
 import { messageProblem } from '../lib/tutorLimits.mjs';
 
 const LINE = 25.5; // 17px at 1.5
@@ -126,7 +127,7 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
     : remaining <= 0 ? 'This chat is full. Start a new chat from the sidebar.'
       : messageProblem(input) && !(showError && localError) ? messageProblem(input) // (a send that was refused shows it as the error)
       : input.trim() && !canSubmit && !attachments.length ? 'This Tutor mode needs material. Attach a file or pick a class.'
-        : busy && input.trim() && !quietBusy ? 'The Tutor is still answering. Send it and it goes out right after.'
+        : busy && input.trim() && !quietBusy ? busyHint(composerAction(input, attachments.length).kind)
           : '';
 
   return (
