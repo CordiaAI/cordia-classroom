@@ -32,7 +32,7 @@ export default function UpdateAvailable({ guideId, viewer, onChanged }) {
         {open && <ChangesDialog guideId={guideId} viewer={viewer} busy={busy} onAccept={() => run(acceptUpdate)} onStay={() => setOpen(false)} onClose={() => setOpen(false)} />}
         <style jsx>{`
           .update-quiet { margin: 0 0 12px; }
-          .update-link { padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+          .update-link { padding: 0; border: 0; background: none; color: var(--olive-ink); font: inherit; font-weight: 600; cursor: pointer; }
         `}</style>
       </p>
     );

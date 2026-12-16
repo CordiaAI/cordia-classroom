@@ -193,7 +193,7 @@ export default function Admin() {
         .adm-confirm input { width: 18px; height: 18px; accent-color: var(--olive); }
         .adm-danger { color: var(--error); }
         .adm-filters { margin-bottom: 4px; }
-        .adm-main a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+        .adm-main a { color: var(--olive-ink); font-weight: 600; }
         .adm-line { margin: 0; font: 600 0.9375rem/1.4 var(--font-sans); }
         .adm-add { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto auto; gap: 8px; align-items: center; padding-top: 12px; border-top: 1px solid var(--line); }
         @media (max-width: 767px) { .adm-add { grid-template-columns: minmax(0, 1fr); } }

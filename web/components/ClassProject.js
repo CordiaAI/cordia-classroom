@@ -1035,7 +1035,7 @@ function ClassProjectStyles() {
       /* A resting pane of glass (DESIGN-SPEC 2.3): 20px corners, 8px inside. */
       .cls-pane {
         position: relative; isolation: isolate; box-sizing: border-box; margin: 0; padding: 8px; list-style: none; border-radius: 20px;
-        background: var(--glass-sheen), var(--glass-fill); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow);
+        background: var(--glass-sheen), var(--glass-fill); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow-rest);
       }
       .cls-pane::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; background: var(--glass-grain) repeat; background-size: 180px 180px; opacity: var(--glass-grain-opacity); }
       .cls-pane::after { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none; background: var(--glass-rim); -webkit-mask: var(--glass-rim-mask-webkit); -webkit-mask-composite: xor; mask: var(--glass-rim-mask); }

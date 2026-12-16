@@ -1,0 +1,13 @@
+# Deploy from this folder: cd ops/smoke-timer && fly deploy. Steps and the token are in README.md.
+app = 'cordia-smoke-timer'
+primary_region = 'iad'
+
+[build]
+  dockerfile = 'Dockerfile'
+
+[[vm]]
+  size = 'shared-cpu-1x'
+  memory = '256mb'
+
+[[restart]]
+  policy = 'always'

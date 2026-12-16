@@ -747,7 +747,7 @@ export default function GuidePage() {
         .guide-dup :global(svg) { color: var(--olive-ink); flex: none; }
         .guide-dup span { min-width: 0; overflow-wrap: anywhere; }
         .guide-dup-review { min-height: 32px; padding: 0 4px; border: 0; background: none; color: var(--olive-ink); font: 600 0.9375rem/1 var(--font-sans); cursor: pointer; }
-        .guide-dup-review:hover { text-decoration: underline; }
+        .guide-dup-review:hover { color: var(--ink); }
         /* The pencil sits one gap after the end of the title's first line and is centred on it, however many
            lines the title wraps to: the title button is narrowed to its widest line (useShrinkWrap, with
            balanced lines so the first is about as wide), the pencil slides back by whatever a shorter first line leaves, and its slot is exactly one title line tall. */
@@ -777,7 +777,7 @@ export default function GuidePage() {
         /* min-width 0 and overflow-wrap anywhere: a title with no break points (a URL) breaks
            inside the row instead of pushing the pencil off a phone screen; normal titles still wrap at spaces, and hyphens: auto hyphenates a word that has to break. */
         .guide-title-btn { min-width: 0; overflow-wrap: anywhere; hyphens: auto; max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing:-0.015em; text-align: left; cursor: text; border-radius:var(--r-input); width: fit-content; text-wrap: balance; }
-        .guide-title-btn:hover { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 6px; }
+        .guide-title-btn:hover { color: var(--olive-ink); }
         .guide-rename { flex: 1 1 auto; min-width: 0; }
         .guide-title-input { font:600 1.75rem/1.15 var(--font-display); height: 52px; }
         .guide-src { font:600 0.8125rem/1.5 var(--font-sans); }

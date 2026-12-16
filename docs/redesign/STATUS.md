@@ -2,31 +2,61 @@
 
 A new session resumes from here: read `docs/CORDIA-HANDOFF.md`, then this section, then the Roadmap tab. Everything below "Older records" is history and is out of date where it disagrees with this section.
 
-## True state, 2026-12-16 (director wound down; one build session takes over)
+## True state, 2026-12-16 evening (one build session owns the repo)
 
-### Waiting on Jude
-- **H2b, #343 (first priority):** the mid-turn send queue that went live broken with #338. Web only. Safety review PASSED at 342a9c43 after three failed rounds. Needs Jude's crisis sign-off, then merge. Check live afterwards: three quick messages while the Tutor is answering, then reload once.
-- **Docs, #341:** CORDIA-HANDOFF.md, GLASS.md and this file. #342 edits an older copy of the handoff and would undo the 12-16 text; its one rule is already in #341, so it can be closed.
-- **V8d backfill:** the code is live (#333). Jude runs the dry run, then the apply (`.director/cards/V8d-backfill.md`).
-- **Branch protection:** not on when checked on 2026-12-16. Jude is adding `verify`, `CodeQL` and `director-review` as required checks. `director-review` is a status set by hand on the exact head commit, only after that commit's review passes; a new push needs it again.
+### Live
+The crisis screen (C1, C1b, C2, L1b: pasted-text chips get the strict layer), the TU2 Tutor with class scope (S1), the website cursor (TU4a), H2 #338 (no "pick a guide" deflections, library index, EX1), and everything else in the 12-13 batch (V3 #294, F3 #295, V5 #303, V9 #306, V8d #333, H3 #334, TU4a-fix8 #337), plus H2b #343 and the docs #341 (both merged 2026-12-16). `main` has a ruleset: a pull request is required, and `verify`, `CodeQL` and `director-review` must pass.
+- **H2b #343:** checked live on 2026-12-16. With three messages waiting, a crisis message got the 988 reply first, and the three were then answered in order.
+- **TU4a-fix8 #337:** checked live on 2026-12-16 on the smoke account. Two walks (home to class to guide; guide to Library to guide to Flashcards) clicked every step, waited with "Loading…" where a page was slow, and never showed "Went straight there". Not tested: a class hidden under "See all" (the smoke account has one class); SB1 removes "See all".
 
-### Merged 2026-12-13
-V3 #294, F3 #295, V5 #303, V9 #306, V8d #333, H3 #334, TU4a-fix8 #337, H2 #338 (includes EX1 and the library index).
-- **TU4a-fix8 #337 was merged from a stopped draft** and was never built or browser-checked by its builder. Verify the cursor live before building on it.
-- **H2 #338 was merged at the commit that failed its safety review.** H2b is the fix.
+### Urgent
+- **Background:** fixed by #344 (merged 2026-12-16): a missing `}` in `web/styles/tokens.css` had nested every later rule inside the night + Clearer + light rule.
+- **Smoke schedule:** `tutor-smoke.yml` asks for every 10 minutes, but GitHub has run it 9 times since 2026-12-11. A Fly timer that starts it every 10 minutes is in #345 (`ops/smoke-timer`).
 
 ### Stopped part-way (drafts, both conflict with main)
-- **SB1 #335**, branch `feedback/SB1-sidebar-classes`: every class in the sidebar, class icons, chat-first class page. Code written; the full tests, build and browser checks never ran. Needs a backend deploy. Note: `.director/cards/SB1-STOPPED.md`.
-- **TB1 #336**, branch `tutor/TU3-tutor-brain`: Tutor brain. Mocked eval passes; many older tests still need rewriting. Its own library adapter overlaps `services/library_index.py`, now live from H2. Note: `.director/cards/TB1-STOPPED.md`.
+- **SB1 #335**, branch `feedback/SB1-sidebar-classes`: every class in the sidebar, class icons, chat-first class page. Needs a backend deploy.
+- **TB1 #336**, branch `tutor/TU3-tutor-brain`: Tutor brain. Its own library adapter overlaps `services/library_index.py` (live from H2). Also for TB1, from the H2b live test: (1) drop the "Unchecked: … Pick a guide or attach your notes" offer (`web/lib/tutorFormat.mjs`, `uncheckedLine`); (2) `history_messages` in `backend/services/tutor_agent.py` cuts each earlier turn to `HISTORY_CHARS` (2,000) with no marker, so after a long answer the model says its last message "cut off". Mark a shortened turn as shortened.
 
 ### Open, started by others
-- **#339** Tutor streaming (web): edits the same send code as H2b, so H2b merges first.
-- **#340** orientation doc.
-- **#265** website finish, second pass: conflicts with main.
+- **#339** Tutor streaming (web): rebase now that H2b is merged.
+- **#340** orientation doc. **#265** website finish, second pass: conflicts with main.
 
-### Next, in order
-H2b, verify the TU4a-fix8 cursor live, TB1, SB1, GLASS G0 to G5 (audit the merged V5 first), TU1 streaming (#339), G1 Outline "By page", then the rest of the Roadmap.
-- **GLASS G0 to G5 are steps in `docs/GLASS.md`.** They are not card **G1**, which removes the guide's "By page" view. G1's questions are answered; mockups come before building.
+### Next, in priority order (the docket, set by Jude 2026-12-16)
+1. **CONN1:** "Connecting to the Tutor" shows on every new chat and refresh (in progress).
+2. **BTN1:** restore the buttons, fix the text-size slider snap, add 12 Dynamic Type sizes (in progress).
+3. **SMOKE-T:** the smoke test every 10 minutes (#345).
+4. **CI-DOCKER:** the `backend-image` check fails because Docker Hub refuses the `python` base image pull (401).
+5. **SEC1:** security quick fixes from SCALE1: the five callable database functions and leaked-password protection.
+6. **TB1** (#336), with the two additions above.
+7. **SB1** (#335).
+8. **GLASS G0 to G5**, with every button in glass and the GL rows (audit the merged V5 first). These are steps in `docs/GLASS.md`, not card **G1**.
+9. **V3b:** sky tint on all backgrounds, plus a warm dawn.
+10. **ONB1:** onboarding audit and redesign (after TB1 and SB1, which change what a new student first sees).
+11. **TU1** streaming (#339).
+12. **G1:** Outline "By page" removal (mockups first).
+13. **SCALE1:** the rest of the scale and Canvas plan: load test, performance, moving servers west, Canvas, readiness.
+
+Then the backlog below, in its current order.
+
+### Not started (after the docket)
+- **AC1 to AC3:** the Tutor drawer becomes ⌘/ plus the cursor on every page (also GLASS G4).
+- **Extension cursor:** CORE1, then AC4, then AC5 (Jude approves the never-list first), then TU8, then extension 2.2.0.
+- **TU4c** (cursor on phones: a touch dot), **TU4d** (demo mode), **TU3-syllabus** (a class is a project, syllabus pull), **TU5** (make your own tools), **TU6** (memory, Teach me, Think harder), **TU7** (cards and math).
+- **RV1 to RV5** (peer review), **GP1** (GPA calculator), **VOICE** (voice mode's open questions; F11 is live).
+- **FB2-1** (Back goes where you came from), **FB2-3/4** (glass circles, no ring on click), **FB2-6** (feedback screenshots render glass), **FB2-7** (full markdown formatter), **FB2-8** (printed quiz short answers), **FB2-9** (exact and numeric grading in practice), **FB2-10** (Outline Tab indent and dictation).
+- **W1** (custom wallpaper): "Your own" next to Clouds, Dusk, Paper and Meadow in Make it yours, Background. Upload JPG, PNG, HEIC or WebP up to 10 MB, converted to WebP at most 2560 px wide; stored per account in a private Supabase bucket with owner-only access, synced like the other settings; crop and position (fill, centered, drag), and Remove; an automatic dim and blur under the glass so text stays at 4.5:1 or better, plus a small Dim slider; "Sky follows the time" tints on top of it; if it fails to load, Clouds shows, never a flat colour. GLASS.md, the finish gate and a browser test in light and dark. The bucket and its access rules go to Jude as SQL before the build. Absorbs V6.
+- **NO-UNDERLINE** (standing rule): nothing in the app ever shows a hyperlink-style underline (a sidebar class item underlined on hover or focus was seen 2026-12-16). Ships with the next small UI pull request (the account-menu glass pills, GL-MENU) as quick polish, and goes into `docs/GLASS.md` and the GLASS G1 guardrail.
+- **GLASS rows** (each its own Roadmap row): GL-BTN (glass on every button), GL-PRIMARY (accent-tinted primary buttons), GL-ICON (glass circle icon buttons), GL-THUMB (glass toggle thumb), GL-SELECT (one matching dropdown), GL-MENU (account menu as one panel), GL-CHIP, GL-TABS, GL-CARD (no white border or white half on class cards), GL-LIFT (raised icons and text), GL-TILE (one tile radius), GL-COMPOSER (recessed input well), GL-RING (no click ring), GL-BORDER (no white borders anywhere), GL-DRAWER (drawer removal, with AC1 to AC3).
+- **SB1 parts:** all classes visible (NEW-3), class icons (FB2-2), no "See all" or "+" (SB1-c), chats below the classes (SB1-d).
+- **CHIP-RULE** ("Based on…" only when the guide's text was read; S1b, in TB1) and **GREY-LABEL** (never on greetings; only when the claims check finds factual claims).
+- **P1** (the new design on phones), **S2** (staging), **THINK** (thinking-budget experiment), **REC-IDX** (unique index on recording id, needs a migration), **D1b** (deploy workflow follow-ups).
+
+### Waiting on Jude
+- **V8d backfill:** Jude runs the dry run, then the apply.
+- **FB2 numbering:** the card files and Jude's list number feedback batch 2 differently; and what "the review loop" is.
+- **Extension 2.1.7:** publish now (crisis reply on unreadable pages) or hold for 2.2.0.
+- **Three feedback items** to check by hand (ids in the Roadmap tab).
+- **Repo visibility:** whether the repo stays public.
 
 ### H2b: known limits, left for later
 - A message waiting in a chat the student has left is hidden until they reopen that chat, with no notice. If that chat is deleted, it stays hidden on the chat page (the Tutor page still shows it).
@@ -34,11 +64,8 @@ H2b, verify the TU4a-fix8 cursor live, TB1, SB1, GLASS G0 to G5 (audit the merge
 - A message in flight during a reload or a timeout can be sent twice (already so before H2b).
 - With browser storage blocked, a message waiting in a chat the student leaves is lost.
 - Sending in a full chat when no answer is running and the crisis screen can't be reached still says only "This chat is full" (unchanged by H2b).
-- On the Tutor page and side panel a waiting message shows as "Didn't send" after a reload, because the server's session has no chat id. Adding one would let it send by itself.
+- On the Tutor page and side panel a waiting message shows as "Didn't send" after a reload, because the server's session has no chat id.
 - Not tested: the real backend, Safari and Firefox.
-
-### CI
-`verify` failed on every pull request from 2026-12-13 because a sample chat in `tests/test_saved_chats.py` had a fixed deletion date and aged past the 30-day limit. Fixed in #343 and #341 (the same change in both).
 
 # Older records
 

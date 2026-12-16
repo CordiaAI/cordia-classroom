@@ -159,7 +159,7 @@ export default function ClassGrades({ courseId, guides = [], onMakeGuide }) {
         .cg-main { flex: 1; min-width: 0; display: grid; gap: 4px; }
         .cg-name { font: 600 1.0625rem/1.3 var(--font-sans); overflow-wrap: anywhere; }
         a.cg-name { color: var(--ink); text-decoration: none; }
-        a.cg-name:hover { text-decoration: underline; text-underline-offset: 3px; }
+        a.cg-name:hover { color: var(--olive-ink); }
         a.cg-name :global(.lucide) { margin-left: 6px; vertical-align: -2px; color: var(--muted); }
         .cg-goal { font: 500 0.9375rem/1.4 var(--font-sans); color: var(--ink); }
         .cg-goal.is-up { color: var(--olive-ink); font-weight: 600; }

@@ -170,7 +170,7 @@ export default function NotificationBell({ variant = 'top', buttonProps = {}, ti
         .nb-empty { margin: 8px; }
         .nb-dup { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px; border-radius: var(--r-input); color: var(--ink); font: 500 0.9375rem/1.35 var(--font-sans); }
         .nb-review { min-height: 32px; padding: 0 2px; border: 0; background: none; color: var(--olive-ink); font: 600 0.875rem/1 var(--font-sans); cursor: pointer; }
-        .nb-review:hover { text-decoration: underline; }
+        .nb-review:hover { color: var(--ink); }
         .nb-sub { margin: 8px 8px 2px; font: 600 0.8125rem/1.3 var(--font-sans); color: var(--muted-ink); }
         .nb-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
         .nb-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px; border-radius: var(--r-input); color: var(--ink); text-decoration: none; font: 500 0.9375rem/1.35 var(--font-sans); }

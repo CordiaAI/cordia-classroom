@@ -87,7 +87,7 @@ export default function ConnectedApps() {
         .ca-row .c-meta { grid-area: meta; }
         .ca-disconnect { grid-area: action; }
         .ca-status:empty { display: none; }
-        .ca-retry { padding: 0; border: 0; background: none; color: var(--olive-ink); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; }
+        .ca-retry { padding: 0; border: 0; background: none; color: var(--olive-ink); font: inherit; font-weight: 600; cursor: pointer; }
       `}</style>
     </section>
   );

@@ -110,7 +110,7 @@ The id is the `X-Request-ID` the browser also sees, so a student's report can be
 
 ## The scheduled smoke test: cost, secrets, order of setup
 
-`.github/workflows/tutor-smoke.yml` runs every 10 minutes against production (about 144 runs a day). Each run is
+`.github/workflows/tutor-smoke.yml` runs every 10 minutes against production, started by the smoke timer (`ops/smoke-timer`), with an hourly GitHub schedule as fallback. Each run is
 one Tutor turn on the test account (one Claude Haiku answer) plus a few small light calls around it: the status
 lines, the chat title, and maybe a memory note. The crisis message and the 2,500-character message in the same run
 send nothing to a model. At Haiku prices that is cents a day. The run is held to 200 s (`OVERALL_SECONDS`) inside a

@@ -15,7 +15,7 @@ export default function UsedUpNote({ types, fresh, resetsAt, upgradeTier, classN
       {resets ? ` Resets ${resets}.` : ''}
       {upgradeTier !== null && <>{' '}<button type="button" className="used-up-upgrade" onClick={() => openUpgrade({ feature: 'ai_quiz', upgrade_tier: upgradeTier })}>Upgrade</button></>}
       <style jsx>{`
-        .used-up-upgrade { min-height: 0; padding: 0; border: 0; background: none; color: var(--upgrade-link, var(--olive-ink)); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; border-radius: var(--r-input); }
+        .used-up-upgrade { min-height: 0; padding: 0; border: 0; background: none; color: var(--upgrade-link, var(--olive-ink)); font: inherit; font-weight: 600; cursor: pointer; border-radius: var(--r-input); }
       `}</style>
     </p>
   );

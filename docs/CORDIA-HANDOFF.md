@@ -12,7 +12,7 @@ A study platform for college students: classes, guides (Outline / Learn / Flashc
 - **Database and storage:** Supabase project `xoolkofwihjasrvjpbrs`.
 - **Extension:** `extension/` (MV3). Store version 2.1.6; 2.1.7 is built, not published (Jude holds it for the cursor release, 2.2.0).
 - **Logs:** Fly → `cordia-log-shipper` → Axiom dataset `cordia-backend-logs` (30 days). Every request logs start and end lines with `duration_ms`, `model_ms`, `server_ms`; errors log a full traceback.
-- **Roadmap (the single source of truth for what's done and what's left):** the "Roadmap" tab of the Director runs sheet (Jude has the link; it isn't kept in this public repo), mirrored at the top of `STATUS.md`. **Update both after every merge.**
+- **Roadmap (the single source of truth for what's done and what's left):** the "Roadmap" tab of the Director runs sheet (Jude has the link; it isn't kept in this public repo), mirrored at the top of `docs/redesign/STATUS.md`. **Update both after every merge.**
 
 ## How shipping works (already built, use it)
 - Merging to `main` auto-deploys the backend through `.github/workflows/deploy-backend.yml` (D1): it records the live image, deploys, waits for healthy machines, runs `scripts/smoke_tutor.py`, and **rolls back automatically** on any failure, then emails Jude.
@@ -37,7 +37,7 @@ A study platform for college students: classes, guides (Outline / Learn / Flashc
 - **Tests:** run only the affected test files while building; run the full suite once before the PR.
 - **Live evals are Jude's step.** Give him the exact command, with `-u` and `tee` to a file and the key read hidden.
 - **Don't poll and don't send "still waiting" messages.** Report when something finishes, fails or needs a decision.
-- **Start each session** by reading this file, `STATUS.md` and the Roadmap tab, then pick the next card.
+- **Start each session** by reading this file, `docs/redesign/STATUS.md` and the Roadmap tab, then pick the next card.
 
 ## Merge rules (added 2026-12-16 after #338)
 - **Never mark ready, or ask anyone to merge, a PR whose review failed or hasn't finished, or a stopped/WIP draft.** Every merge message says "review passed" explicitly, plus what to check live.
@@ -47,6 +47,8 @@ A study platform for college students: classes, guides (Outline / Learn / Flashc
 - **This repo is public.** Never put links to private docs or sheets, other people's names, keys, account ids or student data in repo files.
 
 ## State as of 2026-12-16
+_Superseded: H2b #343 and this doc (#341) merged on 2026-12-16, and both H2b and TU4a-fix8 were checked live. The current state is at the top of `docs/redesign/STATUS.md`._
+
 **Live:** the crisis screen (C1, C1b, C2, L1b); the new Tutor (TU2) with class scope (S1); the website cursor (TU4a); the redesign for everyone; H1/H1b; L1 (20k paste); P2; MD1; O1/O2/D1; R1a/R1b/R1e; school matching; `study_guides.updated_at` plus its trigger (applied by Jude). Merged 12-13: V3 #294 (sky follows time of day), F3 #295, V5 #303 (liquid glass), V9 #306, V8d #333 (title retry; Jude still runs the backfill), H3 #334, **TU4a-fix8 #337 (merged from a stopped draft, never browser-checked; verify live)**, and **H2 #338 (merged at the head that FAILED its safety review)**.
 
 **Live safety hole from #338, fixed by H2b (in progress, FIRST PRIORITY, needs Jude's crisis sign-off before merge):** the mid-turn send queue.
