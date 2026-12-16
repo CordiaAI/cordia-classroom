@@ -1,5 +1,47 @@
 # Redesign run status
 
+A new session resumes from here: read `docs/CORDIA-HANDOFF.md`, then this section, then the Roadmap tab. Everything below "Older records" is history and is out of date where it disagrees with this section.
+
+## True state, 2026-12-16 (director wound down; one build session takes over)
+
+### Waiting on Jude
+- **H2b, #343 (first priority):** the mid-turn send queue that went live broken with #338. Web only. Safety review PASSED at 342a9c43 after three failed rounds. Needs Jude's crisis sign-off, then merge. Check live afterwards: three quick messages while the Tutor is answering, then reload once.
+- **Docs, #341:** CORDIA-HANDOFF.md, GLASS.md and this file. #342 edits an older copy of the handoff and would undo the 12-16 text; its one rule is already in #341, so it can be closed.
+- **V8d backfill:** the code is live (#333). Jude runs the dry run, then the apply (`.director/cards/V8d-backfill.md`).
+- **Branch protection is not on.** GitHub reports `main` as not protected; the only rules block deletion and force-push. The handoff doc says otherwise. To turn it on: a ruleset on `main` requiring a pull request and the `verify` and `CodeQL` checks.
+
+### Merged 2026-12-13
+V3 #294, F3 #295, V5 #303, V9 #306, V8d #333, H3 #334, TU4a-fix8 #337, H2 #338 (includes EX1 and the library index).
+- **TU4a-fix8 #337 was merged from a stopped draft** and was never built or browser-checked by its builder. Verify the cursor live before building on it.
+- **H2 #338 was merged at the commit that failed its safety review.** H2b is the fix.
+
+### Stopped part-way (drafts, both conflict with main)
+- **SB1 #335**, branch `feedback/SB1-sidebar-classes`: every class in the sidebar, class icons, chat-first class page. Code written; the full tests, build and browser checks never ran. Needs a backend deploy. Note: `.director/cards/SB1-STOPPED.md`.
+- **TB1 #336**, branch `tutor/TU3-tutor-brain`: Tutor brain. Mocked eval passes; many older tests still need rewriting. Its own library adapter overlaps `services/library_index.py`, now live from H2. Note: `.director/cards/TB1-STOPPED.md`.
+
+### Open, started by others
+- **#339** Tutor streaming (web): edits the same send code as H2b, so H2b merges first.
+- **#340** orientation doc.
+- **#265** website finish, second pass: conflicts with main.
+
+### Next, in order
+H2b, verify the TU4a-fix8 cursor live, TB1, SB1, GLASS G0 to G5 (audit the merged V5 first), TU1 streaming (#339), G1 Outline "By page", then the rest of the Roadmap.
+- **GLASS G0 to G5 are steps in `docs/GLASS.md`.** They are not card **G1**, which removes the guide's "By page" view. G1's questions are answered; mockups come before building.
+
+### H2b: known limits, left for later
+- A message waiting in a chat the student has left is hidden until they reopen that chat, with no notice. If that chat is deleted, it stays hidden on the chat page (the Tutor page still shows it).
+- A crisis reply that arrives after the student left the page can show again at the end of a later chat.
+- A message in flight during a reload or a timeout can be sent twice (already so before H2b).
+- With browser storage blocked, a message waiting in a chat the student leaves is lost.
+- Sending in a full chat when no answer is running and the crisis screen can't be reached still says only "This chat is full" (unchanged by H2b).
+- On the Tutor page and side panel a waiting message shows as "Didn't send" after a reload, because the server's session has no chat id. Adding one would let it send by itself.
+- Not tested: the real backend, Safari and Firefox.
+
+### CI
+`verify` failed on every pull request from 2026-12-13 because a sample chat in `tests/test_saved_chats.py` had a fixed deletion date and aged past the 30-day limit. Fixed in #343 and #341 (the same change in both).
+
+# Older records
+
 The director keeps this file current. A new session resumes from here.
 
 Integration branch: `redesign/chat-first`
