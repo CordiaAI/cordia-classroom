@@ -5,6 +5,7 @@
 set -u
 REPO="CordiaAI/cordia-classroom"
 WORKFLOW="tutor-smoke.yml"
+INTERVAL_SECONDS=600   # tests/test_crisis_screen_errors.py checks the crisis-error window against this
 URL="https://api.github.com/repos/$REPO/actions/workflows/$WORKFLOW/dispatches"
 
 if [ -z "${GH_DISPATCH_TOKEN:-}" ]; then
@@ -15,7 +16,7 @@ fi
 
 while true; do
   now=$(date -u +%s)
-  sleep $(( 600 - now % 600 ))
+  sleep $(( INTERVAL_SECONDS - now % INTERVAL_SECONDS ))
   code=$(curl -sS -o /tmp/resp -w '%{http_code}' --max-time 30 -X POST "$URL" \
     -H "Authorization: Bearer $GH_DISPATCH_TOKEN" \
     -H "Accept: application/vnd.github+json" \

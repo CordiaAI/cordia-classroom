@@ -26,10 +26,11 @@ The crisis screen (C1, C1b, C2, L1b: pasted-text chips get the strict layer), th
 2. Roadmap tab and this file up to date (#345).
 3. **TB1** (#336), with the two additions above.
 4. **SB1** (#335).
-5. **GLASS G0 to G5** (audit the merged V5 first). These are steps in `docs/GLASS.md`, not card **G1**.
-6. **TU1** streaming (#339).
-7. **G1**: Outline "By page" removal (mockups first).
-8. **SCALE1**: the scale and Canvas plan (approved; servers move west).
+5. **ONB1**: onboarding audit and redesign. Audit today's first-run flow, list what's wrong, then design and build a better one. It comes after TB1 and SB1 because both change what a new student first sees.
+6. **GLASS G0 to G5** (audit the merged V5 first). These are steps in `docs/GLASS.md`, not card **G1**.
+7. **TU1** streaming (#339).
+8. **G1**: Outline "By page" removal (mockups first).
+9. **SCALE1**: the scale and Canvas plan (approved; servers move west).
 - Alongside: **SMOKE-T**, the smoke timer (#345).
 
 ### Not started (after the docket)
