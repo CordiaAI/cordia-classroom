@@ -43,6 +43,7 @@ A study platform for college students: classes, guides (Outline / Learn / Flashc
 - **Never mark ready, or ask anyone to merge, a PR whose review failed or hasn't finished, or a stopped/WIP draft.** Every merge message says "review passed" explicitly, plus what to check live.
 - **One merger: Jude.** Anyone else (including Jackson's account) coordinates with Jude before merging.
 - `main` has branch protection: required checks (verify, CodeQL) and no merging of drafts.
+- **Set the director-review status to success only after the review passes; never set it on a PR whose review failed or is pending.**
 
 ## State as of 2026-12-16
 **Live:** the crisis screen (C1, C1b, C2, L1b); the new Tutor (TU2) with class scope (S1); the website cursor (TU4a); the redesign for everyone; H1/H1b; L1 (20k paste); P2; MD1; O1/O2/D1; R1a/R1b/R1e; school matching; `study_guides.updated_at` plus its trigger (applied by Jude). Merged 12-13 (by Jackson's account): V3 #294 (sky follows time of day), F3 #295, V5 #303 (liquid glass), V9 #306, V8d #333 (title retry; Jude still runs the backfill), H3 #334, **TU4a-fix8 #337 (merged from a stopped draft, never browser-checked; verify live)**, and **H2 #338 (merged at the head that FAILED its safety review)**.
