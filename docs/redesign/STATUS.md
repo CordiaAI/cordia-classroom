@@ -8,7 +8,7 @@ A new session resumes from here: read `docs/CORDIA-HANDOFF.md`, then this sectio
 - **H2b, #343 (first priority):** the mid-turn send queue that went live broken with #338. Web only. Safety review PASSED at 342a9c43 after three failed rounds. Needs Jude's crisis sign-off, then merge. Check live afterwards: three quick messages while the Tutor is answering, then reload once.
 - **Docs, #341:** CORDIA-HANDOFF.md, GLASS.md and this file. #342 edits an older copy of the handoff and would undo the 12-16 text; its one rule is already in #341, so it can be closed.
 - **V8d backfill:** the code is live (#333). Jude runs the dry run, then the apply (`.director/cards/V8d-backfill.md`).
-- **Branch protection is not on.** GitHub reports `main` as not protected; the only rules block deletion and force-push. The handoff doc says otherwise. To turn it on: a ruleset on `main` requiring a pull request and the `verify` and `CodeQL` checks.
+- **Branch protection:** not on when checked on 2026-12-16. Jude is adding `verify`, `CodeQL` and `director-review` as required checks. `director-review` is a status set by hand on the exact head commit, only after that commit's review passes; a new push needs it again.
 
 ### Merged 2026-12-13
 V3 #294, F3 #295, V5 #303, V9 #306, V8d #333, H3 #334, TU4a-fix8 #337, H2 #338 (includes EX1 and the library index).
