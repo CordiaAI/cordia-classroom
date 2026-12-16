@@ -124,7 +124,7 @@ export default function CourseWork({ data, extraUpcoming = [], onPlan, actions }
         .cw-date.is-late { background: var(--error-bg); color: var(--error); }
         .cw-main { display: grid; flex: 1; gap: 3px; min-width: 0; }
         .cw-title { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; color: var(--ink); font: 600 0.9375rem/1.35 var(--font-sans); text-decoration: none; }
-        .cw-title:hover { text-decoration: underline; }
+        .cw-title:hover { color: var(--olive-ink); }
         .cw-title :global(.lucide) { flex: none; color: var(--muted); opacity: 0; transition: opacity var(--dur) var(--ease); }
         .cw-row:hover .cw-title :global(.lucide), .cw-title:focus-visible :global(.lucide) { opacity: 1; }
         .cw-row.is-done .cw-title { color: var(--muted); text-decoration: line-through; }

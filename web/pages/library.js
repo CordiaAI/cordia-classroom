@@ -645,7 +645,7 @@ export default function LibraryPage() {
         .library .lib-group-toggle .lucide { transition: transform var(--dur) var(--ease); }
         .library .lib-group-toggle .is-closed { transform: rotate(-90deg); }
         .library .lib-group-name { min-width: 0; color: var(--ink); font:600 1.25rem/1.15 var(--font-sans); text-decoration: none; }
-        .library a.lib-group-name:hover { text-decoration: underline; }
+        .library a.lib-group-name:hover { color: var(--olive-ink); }
         .library .lib-group-count { flex: none; display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: var(--r-pill); background: var(--olive-tint); color: var(--meter-ink); font: 600 0.8125rem/1 var(--font-sans); font-variant-numeric: tabular-nums; white-space: nowrap; }
         .library .lib-group-count.is-empty { background: transparent; color: var(--muted); font-weight: 500; }
         .library .lib-loose { display: flex; align-items: center; gap: 12px; padding: 16px 18px; text-decoration: none; }

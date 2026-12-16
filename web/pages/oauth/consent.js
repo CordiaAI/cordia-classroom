@@ -162,7 +162,7 @@ export default function OAuthConsent() {
         .consent-warn { margin: 0; color: var(--error); font: 600 0.875rem/1.5 var(--font-sans); overflow-wrap: anywhere; }
         .consent-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
         .consent-actions .c-btn { height: 48px; justify-content: center; }
-        .consent-link { padding: 0; border: 0; background: none; color: var(--olive-ink); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+        .consent-link { padding: 0; border: 0; background: none; color: var(--olive-ink); font: inherit; font-weight: 600; cursor: pointer; }
         .consent-foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 4px 0 0; padding-top: 14px; border-top: 1px solid var(--hairline); color: var(--muted); font: 500 0.8125rem/1.4 var(--font-sans); }
         .consent-foot a { color: var(--olive-ink); }
         @media (max-width: 480px) { .consent { padding: 22px 18px; } .consent-title { font-size: 1.4375rem; } }

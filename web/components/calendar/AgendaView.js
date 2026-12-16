@@ -157,7 +157,7 @@ export default function AgendaView({ deadlines, blocks, needs, readiness, readin
         .ag-main :global(.ag-title) { min-width: 0; overflow: hidden; color: var(--ink); font: 600 1.0625rem/1.35 var(--font-sans); text-overflow: ellipsis; white-space: nowrap; text-decoration: none; }
         /* The title link is 44px tall (2.75rem) without moving the row: padding out, margin back in. */
         .ag-main :global(a.ag-title) { display: block; padding-block: 0.6875rem; margin-block: -0.6875rem; border-radius: 0.25rem; }
-        @media (hover: hover) { .ag-main :global(a.ag-title:hover) { text-decoration: underline; text-underline-offset: 0.2em; } }
+        @media (hover: hover) { .ag-main :global(a.ag-title:hover) { color: var(--olive-ink); } }
         .ag-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; color: var(--muted); font: 500 0.875rem/1.3 var(--font-sans); }
         .ag-ready { display: inline-flex; align-items: center; gap: 0.375rem; color: var(--ink); font-variant-numeric: tabular-nums; }
         .ag-action { display: flex; justify-content: flex-end; min-width: 6.5rem; }

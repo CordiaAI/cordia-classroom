@@ -39,7 +39,7 @@ test('copy is sentence case with no exclamation marks, "Lorem" or "Acme"', () =>
   }
 });
 
-test('review fixes: the filter row is always there, the clear button and the panel keep focus visibly, titles underline on hover', () => {
+test('review fixes: the filter row is always there, the clear button and the panel keep focus visibly, titles never underline', () => {
   assert.doesNotMatch(files.page, /filtersOn|FiltersOn/, 'the row never depends on what loaded');
   assert.match(files.page, /^\s*<div className="exg-filters" aria-label="Filters" role="group">/m);
   assert.match(files.page, /\.ex-panel:focus-visible \{ border-radius: var\(--r-card\); \}/);
@@ -47,7 +47,7 @@ test('review fixes: the filter row is always there, the clear button and the pan
   assert.match(files.page, /\.exf-wide \{ grid-column: 1 \/ -1; \}/, 'Made by and Length take the whole row on a phone');
   assert.match(files.page, /className="c-search-clear"[^>]*onClick=\{\(\) => \{.*getElementById\('ex-q'\)\?\.focus\(\)/);
   assert.doesNotMatch(files.page, /\.ex-panel \{[^}]*outline/, 'the panel keeps the shared keyboard focus ring');
-  assert.match(files.parts, /@media \(hover: hover\) \{ \.exg-card :global\(\.exg-title\):hover \{ text-decoration: underline;/);
+  assert.doesNotMatch(files.parts, /underline/, 'nothing is ever underlined (tests/no-underline.test.mjs)');
 });
 
 test('review fixes: suggestions are fetched once for the open page, and "Verified instructor" is said once per card', () => {

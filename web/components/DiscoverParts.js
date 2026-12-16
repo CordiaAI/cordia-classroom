@@ -90,7 +90,6 @@ export function SetCard({ guide, compact = false }) {
       <style jsx>{`
         .exg-card { display: grid; gap: 8px; padding: 16px; min-width: 0; }
         .exg-card :global(.exg-title) { font: 600 var(--fs-17)/1.3 var(--font-sans); color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
-        @media (hover: hover) { .exg-card :global(.exg-title):hover { text-decoration: underline; text-underline-offset: 3px; } }
         .exg-outline { margin: 0; color: var(--muted-ink); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
         .exg-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
         .exg-facts { margin: 0; overflow-wrap: anywhere; }

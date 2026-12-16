@@ -141,7 +141,7 @@ button:not(:disabled):active, .btn:not(:disabled):active { transform: var(--pres
 /* The "Didn't send" note is read at full strength, in the bubble's own text colour: the .c-meta grey and the queued note's fade fell short of 4.5:1 on the bubble (H2b review). */
 .cordia-tutor-message.user.is-unsent .cordia-tutor-queued { opacity: 1; color: inherit; font-size: 0.8125rem; }
 .cordia-tutor-unsent-actions { display: flex; gap: 12px; flex-wrap: wrap; }
-.cordia-tutor-unsent-action { background: none; border: 0; padding: 0; color: inherit; font: inherit; font-size: 0.75rem; text-decoration: underline; cursor: pointer; }
+.cordia-tutor-unsent-action { background: none; border: 0; padding: 0; color: inherit; font: inherit; font-size: 0.75rem; font-weight: 600; cursor: pointer; }
 /* One fixed width, so a longer line never makes the bubble grow or shrink as the lines change. */
 .cordia-tutor-message.tutor-thinking { display: flex; align-items: flex-start; gap: 10px; width: min(92%, 22rem); }
 .cordia-tutor-answer p { margin: 0 0 8px; }
@@ -159,7 +159,7 @@ button:not(:disabled):active, .btn:not(:disabled):active { transform: var(--pres
 .cordia-tutor-answer .tutor-numbered-mark { flex: none; min-width: 1.25em; color: var(--accent-strong); font-weight:600; font-variant-numeric: tabular-nums; }
 .cordia-tutor-answer .tutor-code { margin: 8px 0; padding: 10px 12px; overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--hover-wash); font-family: var(--font-mono, ui-monospace, monospace); font-size:0.8125rem; line-height: 1.5; white-space: pre; }
 .cordia-tutor-answer .tutor-inline-code { padding: 1px 4px; border-radius: 4px; background: var(--olive-tint); font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.875em; }
-.cordia-tutor-answer .tutor-link { color: var(--accent-strong); text-decoration: underline; text-underline-offset: 2px; }
+.cordia-tutor-answer .tutor-link { color: var(--accent-strong); font-weight: 600; }
 .cordia-tutor-answer .tutor-link-host { color: var(--muted-ink); font-size: 0.875em; }
 .cordia-tutor-input { margin: 12px; padding: 8px; border: 1px solid var(--glass-edge); border-radius: var(--r-input); background: var(--reading-surface); }
 .cordia-tutor-input textarea { background: transparent; border: 0; color: var(--ink); }
@@ -569,7 +569,7 @@ button:not(:disabled):active, .btn:not(:disabled):active { transform: var(--pres
 .setup-wizard-help { margin-top: 14px; color: var(--text-secondary); font-size:0.8125rem; line-height:1.5; }
 .setup-wizard-help summary { cursor: pointer; }
 .setup-wizard-help p { margin-top: 6px; }
-.setup-wizard-link { padding: 10px 0; background: none; border: 0; color: var(--text-secondary); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.setup-wizard-link { padding: 10px 0; background: none; border: 0; color: var(--text-secondary); font-weight: 600; cursor: pointer; }
 .setup-wizard-features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .setup-wizard-features article { display: flex; flex-direction: column; gap: 8px; padding: 18px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--reading-surface); box-shadow: var(--shadow-sm); }
 .setup-wizard-features strong { font-weight:600; line-height:1.5; }

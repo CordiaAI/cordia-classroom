@@ -852,8 +852,8 @@ html.is-restyling :not(.miy-sheet, .miy-sheet *, .c-sky, .c-sky *), html.is-rest
 .retain-hook-title { display: inline-flex; align-items: center; gap: 6px; color: var(--olive-ink); font: 600 0.8125rem/1 var(--font-sans); }
 .retain-hook-cue { color: var(--muted); font: 500 0.8125rem/1.4 var(--font-sans); }
 .retain-hook-link { justify-self: start; display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 var(--space-3); border-radius: var(--r-pill); background: var(--surface-raised); color: var(--olive-ink); font: 600 0.8125rem/1.2 var(--font-sans); text-decoration: none; overflow-wrap: anywhere; }
-@media (hover: hover) { .retain-hook-link:hover { text-decoration: underline; text-underline-offset: 3px; } }
-.retain-hook-again { justify-self: start; padding: 0; border: 0; background: none; color: var(--olive-ink); font: 600 0.875rem/1.4 var(--font-sans); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+@media (hover: hover) { .retain-hook-link:hover { color: var(--olive-ink); } }
+.retain-hook-again { justify-self: start; padding: 0; border: 0; background: none; color: var(--olive-ink); font: 600 0.875rem/1.4 var(--font-sans); cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .retain-why, .retain-hook { animation: none; } }
 /* The Tutor's supportive reply on a card (components/CrisisReply.js): a Tutor message, not a verdict (DESIGN-SPEC 4.3:
    the 32px glass mark, then 17/1.55 at 500), on --glass-inner; 12px from what is above and below it, like the card's rows. */
@@ -1002,7 +1002,7 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
       background: var(--lg-fill-field); box-shadow: var(--glass-inner-shadow); color: var(--ink); font: 500 0.875rem/1.3 var(--font-sans);
     }
     .c-side-chat-rename:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-    .c-side-retry { padding: 0; border: 0; background: none; color: var(--olive-ink); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
+    .c-side-retry { padding: 0; border: 0; background: none; color: var(--olive-ink); font: inherit; font-weight: 600; cursor: pointer; }
     .c-side-chats-icon { display: none; }
 
     /* The account row, under the one hairline: a 36px avatar (initials in --meter-ink, olive or ink under Paper & Clay, on selected glass),

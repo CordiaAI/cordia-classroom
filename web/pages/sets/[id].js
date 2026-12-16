@@ -220,7 +220,7 @@ export default function SetPage() {
         .sets-outline li { color: var(--ink); overflow-wrap: anywhere; }
         .sets-outline li.is-heading { font: 600 1rem/1.4 var(--font-sans); margin-top: 6px; }
         .sets-report { margin: 0; }
-        .sets-report :global(a) { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+        .sets-report :global(a) { color: var(--olive-ink); font-weight: 600; }
         @media (max-width: 560px) {
           .sets-card { padding: 18px; }
           .sets-actions :global(.c-btn) { flex: 1 1 auto; justify-content: center; }
