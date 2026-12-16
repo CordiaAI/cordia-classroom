@@ -94,7 +94,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - run: docker build -t classroom-api backend
+      # The official python image through Google's Docker Hub mirror: anonymous Docker Hub pulls from shared runners
+      # hit its rate limit (429) and failed this job.
+      - run: docker build --build-arg BASE_IMAGE=mirror.gcr.io/library/python:3.13-slim -t classroom-api backend
       - name: Boots and answers as a non-root user
         run: |
           docker run -d --name api -p 8080:8080 -e SUPABASE_URL=http://localhost -e SUPABASE_KEY=test classroom-api

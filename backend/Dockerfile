@@ -1,5 +1,8 @@
-# Same Python as CI (release-checks.yml), so what passes there is what runs here.
-FROM python:3.13-slim
+# Same Python as CI (release-checks.yml), so what passes there is what runs here. CI pulls the same official image
+# through Google's Docker Hub mirror (BASE_IMAGE), because anonymous Docker Hub pulls from shared runners hit its rate
+# limit; fly deploy keeps the default.
+ARG BASE_IMAGE=python:3.13-slim
+FROM ${BASE_IMAGE}
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
