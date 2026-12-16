@@ -214,6 +214,21 @@
   --glass-control: linear-gradient(180deg, rgba(255, 255, 255, 0.50), rgba(255, 255, 255, 0) 60%), rgba(250, 251, 249, 0.56);
   --glass-control-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.80), 0 0 0 0.5px rgba(23, 27, 24, 0.11), 0 1px 2px rgba(16, 24, 16, 0.06);
   --glass-control-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 0 0 0.5px rgba(23, 27, 24, 0.12), 0 10px 24px -12px rgba(34, 48, 30, 0.38);
+  /* GL-BTN (glass-buttons.css): every button's glass edge and depth, the Tutor pill's light at button size. */
+  /* The segmented thumb: the pill base, see-through like a button where glass is see-through, solid where it isn't. */
+  --glass-control-raised: color-mix(in srgb, var(--seg-pill-base) 80%, transparent);
+  --gl-btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.80), inset 0 0 0 0.5px rgba(255, 255, 255, 0.10), 0 0 0 0.5px rgba(23, 27, 24, 0.08), 0 1px 2px rgba(16, 24, 16, 0.06), 0 8px 20px -10px rgba(34, 48, 30, 0.22);
+  --gl-btn-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.85), inset 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 0 0 0.5px rgba(23, 27, 24, 0.10), 0 2px 4px rgba(16, 24, 16, 0.06), 0 12px 26px -10px rgba(34, 48, 30, 0.32);
+  /* Glyph lift (GLASS.md section 4): a hair above the glass, never embossed. Pressed, it sinks. */
+  --glyph-lift: 0 1px 0 rgba(255, 255, 255, 0.45), 0 1px 2px rgba(0, 0, 0, 0.12);
+  --glyph-lift-icon: 0 1px 1px rgba(0, 0, 0, 0.14);
+  --glyph-lift-light: 0 1px 0 rgba(255, 255, 255, 0.45);
+  --glyph-lift-on-tint: var(--ca-btn-lift, 0 1px 1px rgba(0, 0, 0, 0.22));
+  --glyph-lift-on-tint-icon: var(--ca-btn-lift, 0 1px 1px rgba(0, 0, 0, 0.22));
+  --glyph-sink: 0 0.5px 1px rgba(0, 0, 0, 0.10);
+  --glyph-sink-icon: 0 0.5px 1px rgba(0, 0, 0, 0.10);
+  /* Keyboard focus and a focused field: a soft accent glow, not a stroke (FB2-4). */
+  --focus-glow: rgba(var(--accent-rgb), 0.42);
   /* Primary buttons: olive glass. */
   --olive-glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 55%);
   --olive-glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30), inset 0 -1px 0 rgba(0, 0, 0, 0.18), 0 0 0 0.5px rgba(var(--accent-edge-rgb), 0.40), 0 8px 20px -8px rgba(var(--accent-deep-rgb), 0.65);
@@ -259,7 +274,8 @@
      --tint-glass-a, so the page shows through around it. Pressed adds --tint-glass-deepen. At Solid and with reduced
      transparency it is the solid accent fill again. Destructive buttons use the same recipe in red. */
   /* A light custom accent (white, cream, pastel; lib/accentMath.mjs isPale) is the exception: the glass is the colour
-     the student picked, with the dark label (--ca-btn-*, set only for such an accent). */
+     the student picked, with the dark label (--ca-btn-*, set only for such an accent). A very dark one (black, charcoal;
+     isDeep) is too: a dense, even glass of the pick with the white label, where the usual tint would show it grey. */
   --tint-glass-rgb: var(--ca-btn-rgb, var(--accent-deep-rgb));
   --tint-glass-a: var(--ca-l-btn-a, var(--ca-l-tint-a, 0.76));
   /* A light accent's glass stays even (--ca-btn-thin: 0): thinned toward the edges, a pale wash over a dark page shows
@@ -644,6 +660,13 @@
   --glass-control: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 60%), rgba(52, 56, 62, 0.62);
   --glass-control-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 0.5px rgba(0, 0, 0, 0.40), 0 1px 2px rgba(0, 0, 0, 0.30);
   --glass-control-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 0 0 0.5px rgba(0, 0, 0, 0.45), 0 10px 24px -12px rgba(0, 0, 0, 0.60);
+  --gl-btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), inset 0 0 0 0.5px rgba(255, 255, 255, 0.06), 0 0 0 0.5px rgba(0, 0, 0, 0.40), 0 1px 2px rgba(0, 0, 0, 0.30), 0 8px 20px -10px rgba(0, 0, 0, 0.45);
+  --gl-btn-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 0 0 0.5px rgba(0, 0, 0, 0.45), 0 2px 4px rgba(0, 0, 0, 0.32), 0 12px 26px -10px rgba(0, 0, 0, 0.60);
+  --glyph-lift: 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 2px rgba(0, 0, 0, 0.45);
+  --glyph-lift-icon: 0 1px 1.5px rgba(0, 0, 0, 0.45);
+  --glyph-sink: 0 0.5px 1px rgba(0, 0, 0, 0.30);
+  --glyph-sink-icon: 0 0.5px 1px rgba(0, 0, 0, 0.30);
+  --focus-glow: rgba(var(--accent-tint-rgb), 0.55);
   --olive-glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0) 55%);
   --olive-glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(0, 0, 0, 0.25), 0 0 0 0.5px rgba(0, 0, 0, 0.4), 0 8px 20px -8px rgba(0, 0, 0, 0.6);
   --olive-glass-shadow-hover: var(--olive-glass-shadow), 0 0 0 4px rgba(var(--accent-tint-rgb), 0.14), 0 12px 26px -8px rgba(0, 0, 0, 0.65);

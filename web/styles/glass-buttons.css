@@ -1,0 +1,86 @@
+/* GL-BTN: every button is liquid glass (docs/GLASS.md sections 1, 4, 6 and 7).
+   One recipe, the floating Tutor pill's: the glass sheen over the control glass, the frost where nothing under it is
+   frosted already (glass.css "One frost per spot"), an inner top highlight and a soft shadow, and no stroked border.
+   Loaded after glass.css, so it is the last word on how a control is drawn; tokens.css keeps every value, and the
+   Glass slider, Solid, reduced transparency and Paper & Clay change it through those tokens as before.
+
+   - Default buttons, chips, the dropdown triggers and the account pills: clear glass.
+   - The main action (.c-btn--primary and its kin): accent glass, unchanged recipe (glass.css "Tinted glass").
+   - Icon buttons (close, arrows, star, more, mic, attach): glass circles, always, not only on hover.
+   - Glyphs on a control sit a hair above it (section 4).
+   - No ring on click (FB2-4): a pointer press never draws one; keyboard focus is a soft accent glow. */
+
+/* ---------- Default glass ---------- */
+:root:not([data-look]) :is(.c-btn--secondary, .btn-outline, .btn-gray, .c-chip, .tutor-select-trigger, select.c-select, .c-icon-btn):not(:disabled) {
+  background: var(--glass-sheen), var(--glass-control);
+  border-color: transparent;
+  box-shadow: var(--gl-btn-shadow);
+}
+:root:not([data-look]) :is(.c-btn--secondary, .btn-outline, .btn-gray, .c-chip, .tutor-select-trigger, .c-icon-btn):disabled {
+  background: var(--glass-control); border-color: transparent; box-shadow: none;
+}
+/* A chip that is pressed keeps its selected glass (glass.css), and so does a pressed icon button (the star). */
+:root:not([data-look]) :is(.c-chip[aria-pressed='true'], .c-icon-btn:is([aria-pressed='true'], .is-on)):not(:disabled) {
+  background: var(--selected-glass) !important; box-shadow: var(--selected-glass-shadow) !important;
+}
+@media (hover: hover) {
+  :root:not([data-look]) :is(.c-btn--secondary, .btn-outline, .btn-gray, .c-chip, .tutor-select-trigger, select.c-select, .c-icon-btn):not(:disabled):hover {
+    box-shadow: var(--gl-btn-shadow-hover);
+  }
+}
+
+/* ---------- One dropdown ----------
+   The native select and the Tutor's material picker are one control: a 40px glass pill with the chevron 14px in. */
+:root:not([data-look]) :is(select.c-select, .tutor-select-trigger) { min-height: 40px; border-radius: var(--r-pill); }
+:root:not([data-look]) select.c-select.c-select:not(:disabled) {
+  background: var(--select-chevron) no-repeat right 14px center / 16px 16px, var(--glass-sheen), var(--glass-control);
+  padding-left: 16px;
+}
+
+/* ---------- Icon buttons: glass circles ---------- */
+:root:not([data-look]) .c-icon-btn { border-radius: 50%; }
+
+/* ---------- Glyph lift ---------- */
+:root:not([data-look]) :is(.c-btn, .btn, .btn-outline, .btn-gray, .c-chip, .c-pill, .c-seg > button, .c-seg > a, .tutor-select-trigger, select.c-select, .c-icon-btn, .c-tutor-bubble, .acct-bubble):not(:disabled) {
+  text-shadow: var(--glyph-lift);
+}
+:root:not([data-look]) :is(.c-btn, .btn, .btn-outline, .btn-gray, .c-chip, .c-pill, .c-seg > button, .c-seg > a, .tutor-select-trigger, .c-icon-btn, .c-tutor-bubble, .acct-bubble):not(:disabled) .lucide {
+  filter: drop-shadow(var(--glyph-lift-icon));
+}
+/* A label on accent glass lifts off it in its own light: a soft shade under a white label, a soft light under a dark one. */
+:root:not([data-look]) :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .confirm-danger, .delete-confirm):not(:disabled) {
+  --glyph-lift: var(--glyph-lift-on-tint); --glyph-lift-icon: var(--glyph-lift-on-tint-icon);
+}
+/* Pressed, the glyph sinks with the control. */
+:root:not([data-look]) :is(.c-btn, .btn, .c-chip, .c-pill, .c-icon-btn, .tutor-select-trigger):not(:disabled):active { --glyph-lift: var(--glyph-sink); --glyph-lift-icon: var(--glyph-sink-icon); }
+@media (prefers-reduced-transparency: reduce) {
+  :root :is(.c-btn, .btn, .c-chip, .c-pill, .c-seg > button, .c-seg > a, .tutor-select-trigger, select.c-select, .c-icon-btn, .c-tutor-bubble, .acct-bubble) { text-shadow: none; }
+  :root :is(.c-btn, .btn, .c-chip, .c-pill, .c-seg > button, .c-seg > a, .tutor-select-trigger, .c-icon-btn, .c-tutor-bubble, .acct-bubble) .lucide { filter: none; }
+}
+
+/* ---------- No click ring (FB2-4) ----------
+   A pointer press never draws a ring: :focus-visible already skips buttons clicked with a pointer, and a text field
+   shows focus with its own soft accent glow instead of a stroke. Keyboard focus on a control is the same glow,
+   drawn as a translucent outline so it never fights the control's own shadow. */
+:focus-visible:not(.cordia-tutor-input textarea, .search-input, .composer-box, .tool-pane-title, [data-dialog-start], [role='dialog']) {
+  outline: 3px solid var(--focus-glow) !important;
+  outline-offset: 2px !important;
+}
+:is(input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select):focus-visible { outline: none !important; }
+:is(.c-input, select.c-select, textarea.c-input):focus { box-shadow: 0 0 0 3px var(--focus-glow), inset 0 1px 2px var(--lg-border-shade) !important; }
+
+/* ---------- Segmented: a glass thumb ----------
+   The track stays sunken (glass.css); the chosen segment's thumb is the same glass as every button, raised on it,
+   instead of a near-white slab (GLASS.md section 6.3). */
+:root:not([data-look]):not([data-glass='solid']) :is(.c-seg-pill, .c-seg:not(.has-pill) > :is(button, a):is([aria-selected='true'], [aria-checked='true'], [aria-pressed='true'], .is-active)) {
+  background: var(--glass-sheen), var(--glass-control-raised) !important;
+  box-shadow: var(--gl-btn-shadow) !important;
+}
+
+/* ---------- Destructive stays red at Solid and under a look ----------
+   The solid fill of the main action (glass.css) outranked the confirm dialog's own red, so Delete showed in the
+   accent there (black for a black accent). */
+:root:is([data-glass='solid'], [data-look]) :is(.confirm-danger, .delete-confirm, .asst-delete-confirm):not(:disabled) {
+  background: var(--olive-glass-sheen), var(--error-solid) !important;
+  color: var(--on-error) !important;
+}

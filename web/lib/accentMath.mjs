@@ -240,8 +240,15 @@ export function paleButtonAlpha(rgb, base, need = TEXT_CONTRAST) {
   for (let a = Math.round(base * 100); a <= 100; a += 1) if (contrast(DARK_LABEL, over(rgb, a / 100, [0, 0, 0])) >= need) return a / 100;
   return 1;
 }
-// Set only for a light accent; the filled-button tokens fall back to the usual tint without them.
-export const BUTTON_VARIABLES = ['--ca-btn-rgb', '--ca-btn-on', '--ca-btn-press', '--ca-l-btn-a', '--ca-d-btn-a', '--ca-btn-thin'];
+// Very dark accents (black, charcoal): the usual tint only has to be dense enough for the white label, so black over
+// a light page comes out a mid grey (0.56 of black over white). Filled buttons keep the pick instead: a dense, even
+// glass of it with the white label, in both themes. A pick this dark or darker (WCAG luminance) counts.
+export const DEEP_LUMINANCE = 0.03;
+export const DEEP_BUTTON_ALPHA = 0.88;
+const DEEP_PRESS_STEP = 0.18; // lighter when pressed: nothing is darker than black
+export function isDeep(rgb) { return Boolean(rgb) && luminance(rgb) <= DEEP_LUMINANCE; }
+// Set only for a light or a very dark accent; the filled-button tokens fall back to the usual tint without them.
+export const BUTTON_VARIABLES = ['--ca-btn-rgb', '--ca-btn-on', '--ca-btn-press', '--ca-l-btn-a', '--ca-d-btn-a', '--ca-btn-thin', '--ca-btn-lift'];
 
 // The runtime custom properties styles/tokens.css maps onto the olive tokens when
 // <html data-accent="custom"> is set (and the same seeds every curated accent sets in the file).
@@ -274,9 +281,19 @@ export function accentVariables(derived) {
 }
 
 function buttonVariables(pick) {
-  if (!isPale(pick)) return {};
+  if (!isPale(pick) && !isDeep(pick)) return {};
   const color = toOklch(pick);
   if (color.C < 1e-4) color.h = 0;
+  if (isDeep(pick)) {
+    return {
+      '--ca-btn-rgb': rgbText(pick),
+      '--ca-btn-on': rgbText(WHITE),
+      '--ca-btn-press': rgbText(fromOklch({ ...color, L: color.L + DEEP_PRESS_STEP })),
+      '--ca-l-btn-a': String(DEEP_BUTTON_ALPHA),
+      '--ca-d-btn-a': String(DEEP_BUTTON_ALPHA),
+      '--ca-btn-thin': '0',
+    };
+  }
   return {
     '--ca-btn-rgb': rgbText(pick),
     '--ca-btn-on': rgbText(DARK_LABEL),
@@ -284,5 +301,7 @@ function buttonVariables(pick) {
     '--ca-l-btn-a': String(paleButtonAlpha(pick, 0.76)),
     '--ca-d-btn-a': String(paleButtonAlpha(pick, 0.80)),
     '--ca-btn-thin': '0',
+    // The dark label lifts off a light glass in light, not in shade (glass-buttons.css glyph lift).
+    '--ca-btn-lift': 'var(--glyph-lift-light)',
   };
 }
