@@ -156,7 +156,7 @@ export default function ClassProject() {
     if (!result.ok) return { ok: false, message: result.reason === 'limit' ? '' : result.message };
     firstSend.current = true;
     // Filed once, as the server filed it (the class of this first message); the picker moves only the scope after it.
-    const next = { ...result.chat, class_id: result.chat.class_id || null, here: true };
+    const next = { ...result.chat, class_id: result.chat.class_id || null, here: true, started: true };
     setChat(next);
     keepOpenChat({ ...next, title: chatTitle([{ role: 'user', text: question }]) });
     showChatRoute(next.id);
@@ -164,10 +164,11 @@ export default function ClassProject() {
   }
   // A saved chat opened here carries on: it becomes the Tutor's conversation first (lib/chats.js openChat).
   async function openSaved({ session }) {
-    const result = await openChat(chatRef.current.id, { session });
+    const from = chatRef.current.id;
+    const result = await openChat(from, { session });
     if (!alive.current) return { ok: false };
     if (!result.ok) { if (result.reason !== 'limit') showChatMessage(result.message); return { ok: false, message: '' }; }
-    setChat(result.chat);
+    setChat({ ...result.chat, from });
     showChatRoute(result.chat.id);
     return { session: result.session };
   }
@@ -183,6 +184,7 @@ export default function ClassProject() {
   const starting = !chat ? startNew : !chat.live && !chat.here ? openSaved : null;
   const tutor = useTutorChat({
     freshOnSend: true, scopeClassId: classId, chatContext, startWith: starting,
+    realChat: { id: chat?.id || '', loaded: restore !== 'loading', from: chat?.from || '', started: Boolean(chat?.started) },
     startMessages: starting === openSaved ? chat?.messages || [] : [], onSendFailed,
     // After a crisis reply in a full chat, the next message starts a new chat in this class (lib/useTutorChat.js carryOn).
     startNewChat: startNew,
@@ -209,7 +211,7 @@ export default function ClassProject() {
         return;
       }
       setClosed(false);
-      setChat(result.chat);
+      setChat({ ...result.chat, from: routeChat });
       setChatContext({ key: result.chat.id, guideId: scopeFromChat(result.chat).guideId });
       setClassId(scopeFromChat(result.chat).classId);
       setRestore('');

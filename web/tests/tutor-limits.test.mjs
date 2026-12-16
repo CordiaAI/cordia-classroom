@@ -257,9 +257,10 @@ test('the Tutor hook clears the sent chips only after an answered send, and neve
   assert.ok(hook.indexOf('withoutSentPastes(current') < hook.indexOf("apiFetch('/chat'"));
   // typed text today: cleared when sent, put back on a failure
   // (H2: a message sent from the queue leaves the box alone, and a failure of one is handed back by giveBack)
-  assert.match(hook, /if \(!voice && !fromQueue\) setInput\(''\);/);
+  assert.match(hook, /if \(!voice && !fromQueue\) \{ setInput\(''\); setRefused\(current => nextRefused\(current, \{ type: 'sent' \}\)\); \}/);
   assert.match(hook, /setSession\(current\);\n\s+giveBack\(\);/);
-  assert.match(hook, /if \(!fromQueue\) \{ if \(!voice\) setInput\(question\); return; \}/);
+  // (H2b: a queued message that fails is the queue's to keep and show, never put in a box that may hold newer text)
+  assert.match(hook, /const giveBack = \(\) => \{ if \(!fromQueue && !voice\) setInput\(question\); \};/);
 });
 
 test('the status lines never send the model more than they did, and the web has no other cap on a message', () => {

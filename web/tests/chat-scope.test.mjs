@@ -89,7 +89,7 @@ test('the chat page: the header chip is the picker\'s scope; a reopened chat res
   assert.match(page, /setClassId\(scopeFromChat\(opened\.chat\)\.classId\);/);
   assert.match(page, /classId: tutor\.scopeGuideId \? null : classId \|\| null/);
   // Filing and scope are separate: the new chat is filed as the server filed it, and only a Move of THIS chat moves the picker.
-  assert.match(page, /const next = \{ \.\.\.result\.chat, class_id: result\.chat\.class_id \|\| null \};/);
+  assert.match(page, /const next = \{ \.\.\.result\.chat, class_id: result\.chat\.class_id \|\| null, started: true \};/);
   assert.match(page, /if \(before\.id !== chat\?\.id \|\| before\.cls === undefined/);
   assert.match(page, /if \(rowClass === scopeClassRef\.current\) return;/);
   assert.match(page, /tutor\.setScopeGuide\(''\);\n    setClassId\(target \|\| ''\);/);
@@ -101,5 +101,5 @@ test('a class\'s composer follows the same rules', () => {
   const project = read('components/ClassProject.js');
   assert.match(project, /setChatContext\(\{ key: result\.chat\.id, guideId: scopeFromChat\(result\.chat\)\.guideId \}\);/);
   assert.match(project, /tutor\.setScopeGuide\(''\);\n    setClassId\(id\);/);
-  assert.match(project, /const next = \{ \.\.\.result\.chat, class_id: result\.chat\.class_id \|\| null, here: true \};/);
+  assert.match(project, /const next = \{ \.\.\.result\.chat, class_id: result\.chat\.class_id \|\| null, here: true, started: true \};/);
 });

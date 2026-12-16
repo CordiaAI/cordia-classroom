@@ -9,7 +9,8 @@ import { ToolCard } from './ToolPane';
 import { paneFromMessage, paneKey } from '../lib/toolPane.mjs';
 import { inlineParts, isCrisisReply, parseTutorAnswer, sourceChip, uncheckedLine } from '../lib/tutorFormat.mjs';
 import { speakableText } from '../lib/useTutorChat';
-import { QUEUED_NOTE } from '../lib/tutorQueue.mjs';
+import { NOT_SENT, NOT_SENT_FULL, QUEUED_NOTE, showsStandingReply } from '../lib/tutorQueue.mjs';
+import { CRISIS_TEXT } from '../lib/tutorCrisis.mjs';
 
 // Tutor replies may include ```mermaid blocks; render them as diagrams and keep the rest as text.
 // A reply's diagram is drawn by Napkin from the reply's explanation.
@@ -107,6 +108,10 @@ function noteBelongsHere(note, messages) {
 }
 
 export default function TutorMessages({ tutor, avatar = false }) {
+  // The queue (lib/tutorQueue.mjs) hands over only what belongs in this thread: the open conversation's waiting messages, and every
+  // "Didn't send" message whose chat cannot be confirmed (or is this one).
+  const waiting = tutor.queued || [];
+  const unsent = tutor.unsent || [];
   const { router, messages, canSpeak, speakingIndex, toggleSpeech, openSource, deleteFromTutor, busy, thinking, localError } = tutor;
   const cursor = useCursorState();
   const hostRef = useRef(null);
@@ -120,7 +125,7 @@ export default function TutorMessages({ tutor, avatar = false }) {
       const crisis = isCrisisReply(message);
       const tool = tutor.pane && message.role !== 'user' ? paneFromMessage(message) : null;
       return (
-      <div key={`${index}-${message.role}`} className={`cordia-tutor-message ${message.role}${!crisis && message.visual?.text ? ' has-visual' : ''}`}>
+      <div key={`${index}-${message.role}`} data-crisis={crisis ? 'true' : undefined} className={`cordia-tutor-message ${message.role}${!crisis && message.visual?.text ? ' has-visual' : ''}`}>
         {avatar && message.role !== 'user' && <span className="cordia-tutor-avatar" aria-hidden="true"><AcademicInfinityMark title="" /></span>}
         {/* A general answer's chip shows only once F6b's claims check found something to flag (TU2 final round): nothing
             shows when the check finds nothing. */}
@@ -179,14 +184,32 @@ export default function TutorMessages({ tutor, avatar = false }) {
         <TutorThinking steps={thinking?.steps} lines={thinking?.lines} avatar={avatar} />
       </div>
     )}
-    {/* H2: messages sent while the Tutor was answering wait here, in order, and go out after it (lib/tutorQueue.mjs). */}
-    {(tutor.queued || []).map(item => (
+    {/* H2: messages sent while the Tutor was answering wait here, in order, and go out after it (lib/tutorQueue.mjs). The queue gives only this conversation's own. */}
+    {waiting.map(item => (
       <div key={item.id} className="cordia-tutor-message user is-queued">
         <span className="cordia-tutor-text">{item.question}</span>
         <small className="c-meta cordia-tutor-queued" role="status">{QUEUED_NOTE}</small>
       </div>
     ))}
+    {/* H2b 2, 3: a message that could not be sent stays here with its text until the student puts it back or lets it go. */}
+    {unsent.map(item => (
+      <div key={item.id} className="cordia-tutor-message user is-unsent">
+        <span className="cordia-tutor-text">{item.question}</span>
+        <small className="c-meta cordia-tutor-queued" role="alert">{item.reason === 'full' ? NOT_SENT_FULL : NOT_SENT}</small>
+        <span className="cordia-tutor-unsent-actions">
+          <button type="button" className="cordia-tutor-unsent-action" onClick={() => tutor.restoreUnsent?.(item.id)}>Put back in the box</button>
+          <button type="button" className="cordia-tutor-unsent-action" onClick={() => tutor.dismissUnsent?.(item.id)}>Dismiss</button>
+        </span>
+      </div>
+    ))}
     {localError && <div className="cordia-tutor-message error">{localError}</div>}
+    {/* H2b 5: the crisis screen could not be reached for a message here (waiting, unsent, or turned away because the queue or
+        the chat is full), so the standing 988 reply (the same words the server gives) is shown, once. */}
+    {showsStandingReply(waiting, unsent, tutor.unscreened) && (
+      <div className="cordia-tutor-message ai is-crisis" role="status">
+        <TutorMessageText text={CRISIS_TEXT} plain />
+      </div>
+    )}
     </>
   );
 }

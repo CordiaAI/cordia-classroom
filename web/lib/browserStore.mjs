@@ -23,6 +23,7 @@ export const STORE_KEYS = [
   { name: 'cordiaTutorKept', area: 'session', kind: 'student', what: 'The chat (and unsent draft) Cordia\'s cursor closed on a phone, to reopen on /tutor: { user, at, draft }, 1 hour at most' },
   { name: 'cordiaTutorKeep', area: 'session', kind: 'student', what: 'Old name of cordiaTutorKept (before round 5): removed' },
   { name: 'cordiaTutorDraft', area: 'session', kind: 'student', what: 'Old unsent-draft key (before round 5): removed' },
+  { name: 'cordiaTutorQueue', area: 'session', kind: 'student', what: 'Messages the student sent while the Tutor was still answering, waiting to go out, and any that did not send, kept per account (each with the chat it was sent in, when known) so a reload does not lose them: cordiaTutorQueue:<user> (H2b); lib/tutorQueue.mjs via lib/useTutorChat.js writes it, sign-out clears it' },
   { name: 'cordiaCrisisTurns', area: 'session', kind: 'student', what: 'Crisis replies the server could not save, kept in the chat they were written in: cordiaCrisisTurns:<user>:<chat> (C2); lib/tutorCrisis.mjs writes it' },
   { name: 'cordiaTutorOpen', area: 'local', kind: 'student', what: 'Whether the Tutor drawer was open (panel state)' },
   { name: 'cordiaTutorMode', area: 'local', kind: 'student', what: 'The Tutor mode chosen (Explain, Practice, ...)' },
