@@ -315,7 +315,9 @@ export function createSendQueue({ screen, deliver, isIdle, store = null, userId 
     let cancel = () => {};
     const finish = value => { if (!done) { done = true; cancel(); resolve(value); } };
     cancel = schedule(() => finish({ reply: '', clearIds: [], failed: true }), screenLimit);
-    Promise.resolve().then(() => screen(text)).then(value => finish(value ?? { reply: '', clearIds: [], failed: true }), () => finish({ reply: '', clearIds: [], failed: true }));
+    let call;
+    try { call = Promise.resolve(screen(text)); } catch (error) { call = Promise.reject(error); }
+    call.then(value => finish(value ?? { reply: '', clearIds: [], failed: true }), () => finish({ reply: '', clearIds: [], failed: true }));
   });
 
   // A message sent while the Tutor is busy. Resolves to
