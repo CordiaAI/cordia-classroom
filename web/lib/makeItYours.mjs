@@ -62,7 +62,6 @@ export function showsMatchDeviceHint(settings, skyBlocked, themeIsDark) {
 export const SKY_HINTS = {
   on: 'Changes with this device\'s clock.',
   matchDevice: 'Turns dark after 8 PM the next time you open Cordia.',
-  background: 'Only on the Clouds background.',
   solid: 'Off while glass is solid.',
   transparency: 'Off while this device reduces transparency.',
   look: 'Paper & Clay is always plain paper.',

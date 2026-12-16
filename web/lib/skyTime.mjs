@@ -1,9 +1,11 @@
-// "Sky follows the time" (VISUAL-POLISH V3, a Make it yours option): the Clouds backdrop changes with the device's
-// local time. Plain JS, no React, no colour literals: the four skies are token variants in styles/tokens.css
+// "Sky follows the time" (VISUAL-POLISH V3, a Make it yours option): the chosen background (Clouds, Dusk, Paper or
+// Meadow, V3b) is tinted by the device's local time. The tint lies over the background, never in place of it.
+// Plain JS, no React, no colour literals: the four skies are token variants in styles/tokens.css
 // (<html data-sky>); this file only decides which period it is and whether the sky follows the time at all.
 //
-// Morning 6 to 11 (the sky a little brighter), day 11 to 17 (the sky as it is), evening 17 to 20 (a soft peach wash
-// from the bottom), night 20 to 6 (a blue-grey night with a few faint stars). Each period starts on its hour.
+// Morning 6 to 11 (a warm sunrise glow from the bottom, the top a little brighter), day 11 to 17 (the background as it
+// is), evening 17 to 20 (a soft peach wash from the bottom), night 20 to 6 (a blue-grey night with a few faint stars).
+// Each period starts on its hour.
 
 export const SKY_PERIODS = ['morning', 'day', 'evening', 'night'];
 // The hour each period starts, in order through the day (night runs past midnight to 6).
@@ -32,17 +34,16 @@ export function msUntilNextPeriod(now = new Date()) {
   return Math.max(1000, Math.round((next - hour) * HOUR_MS));
 }
 
-// What the saved settings alone allow: the option is on, the background is Clouds, no full look (Paper & Clay is
-// plain paper) and the glass is not Solid. The device can still turn it off (skyActive).
+// What the saved settings alone allow: the option is on, no full look (Paper & Clay is plain paper) and the glass is
+// not Solid. Every background takes the tint. The device can still turn it off (skyActive).
 export function skyAllowed(settings) {
-  return Boolean(settings && settings.skyTime !== false && settings.bg === 'clouds' && (settings.look || 'none') === 'none' && settings.glass !== 'solid');
+  return Boolean(settings && settings.skyTime !== false && (settings.look || 'none') === 'none' && settings.glass !== 'solid');
 }
 
 // Why the option is off right now, for the sheet's hint: null when it is free to follow the time.
 export function skyBlockedBy(settings, { reducedTransparency = false, canFrost = true } = {}) {
-  if (!settings) return 'background';
+  if (!settings) return 'look';
   if ((settings.look || 'none') !== 'none') return 'look';
-  if (settings.bg !== 'clouds') return 'background';
   if (settings.glass === 'solid') return 'solid';
   if (reducedTransparency || !canFrost) return 'transparency';
   return null;

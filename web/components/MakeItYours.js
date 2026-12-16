@@ -136,7 +136,7 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
   const glass = shownGlassLevel(settings, reduceGlass);
   // The theme drawn right now (not the device's): the line only promises a dark that is not here yet.
   const drawnDark = document.documentElement.getAttribute('data-theme') === 'dark';
-  // "Sky follows the time" works only on Clouds with see-through glass; anywhere else the switch says why it is off.
+  // "Sky follows the time" tints every background while the glass is see-through; otherwise the switch says why it is off.
   const skyBlocked = skyBlockedBy(settings, { reducedTransparency: reduceGlass, canFrost: frosts });
   const sizeIndex = Math.max(0, SIZES.indexOf(settings.size));
 
