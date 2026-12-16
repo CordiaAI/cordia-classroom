@@ -332,12 +332,12 @@
   --backdrop-wash: radial-gradient(900px 620px at 6% -10%, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0) 64%), radial-gradient(1100px 760px at 104% 112%, rgba(var(--accent-wash-rgb), 0.20), rgba(var(--accent-wash-rgb), 0) 62%);
   --backdrop-field: none;
   /* The time-of-day sky ("Sky follows the time", VISUAL-POLISH V3; lib/skyTime.mjs sets <html data-sky>): washes
-     over the Clouds backdrop, drawn in .c-sky at the end of this file. Morning brightens the sky a little,
-     evening is a soft peach rising from the bottom (8%), night is a blue-grey veil with a few faint, static stars.
+     over the chosen background (V3b: every one), drawn in .c-sky at the end of this file. Morning is a warm sunrise
+     glow rising from the bottom under a slightly brighter top, evening is a soft peach rising from the bottom (8%), night is a blue-grey veil with a few faint, static stars.
      Light keeps its night pale enough that dark text straight on the sky holds 4.5:1 (its glass thickens a little
      at night, below); dark's night is the deep blue-grey one. Measured in tests/sky-time.test.mjs. */
   --sky-morning-top: rgba(255, 255, 255, 0.20);
-  --sky-morning-bottom: rgba(255, 255, 255, 0.12);
+  --sky-morning-bottom: rgba(255, 186, 128, 0.14); /* sunrise: warm from the bottom */
   --sky-evening: rgba(242, 176, 140, 0.08);
   --sky-night-top: rgba(56, 70, 96, 0.18);
   --sky-night-bottom: rgba(56, 70, 96, 0.10);
@@ -711,18 +711,18 @@
   --olive-glass-press: #73846A;           /* darker than olive, dark label still 4.5:1 */
   --glass-rim-border: rgba(255, 255, 255, 0.22) rgba(255, 255, 255, 0.06) rgba(255, 255, 255, 0.12) rgba(255, 255, 255, 0.18);
   --backdrop-sky-opacity: 0.18;
-  /* The time-of-day sky, dark: dark has no morning lift you can see. The 2% here is all the room there is: at 4%
-     a clearer pane (#535853) is already lighter than the dark surface every accent is fitted to (lib/accentMath.mjs
-     SURFACES, tests/sky-time.test.mjs). Evening is a deeper peach so the panes stay as dark as that surface, and
-     night is deep blue-grey with a soft light at the top left. */
-  --sky-morning-top: rgba(255, 255, 255, 0.02);
-  --sky-morning-bottom: rgba(255, 255, 255, 0.01);
-  --sky-evening: rgba(150, 92, 66, 0.10);
+  /* The time-of-day sky, dark: dark has no morning lift. There is no room for one: over Meadow, the lightest dark
+     background, even 2% white makes a clearer pane lighter than the dark surface every accent is fitted to
+     (lib/accentMath.mjs SURFACES, tests/sky-time.test.mjs). The sunrise warmth at the bottom and the evening peach
+     are dark ambers, so they warm without lightening. Night is deep blue-grey with a soft light at the top left. */
+  --sky-morning-top: rgba(104, 68, 36, 0);
+  --sky-morning-bottom: rgba(104, 68, 36, 0.10);
+  --sky-evening: rgba(110, 64, 44, 0.10);
   --sky-night-top: rgba(18, 24, 34, 0.80);
   --sky-night-bottom: rgba(24, 31, 43, 0.76);
   --sky-night-glow: rgba(52, 66, 90, 0.32);
   --sky-star: rgba(226, 232, 242, 0.55);
-  --swatch-bg-clouds: linear-gradient(170deg, #26303A 0%, #1F2A26 60%, #232B22 100%);
+  --swatch-bg-clouds: linear-gradient(rgba(31, 38, 36, 0.78), rgba(31, 38, 36, 0.78)), url('/classroom-clouds.webp') center / cover no-repeat, var(--backdrop-sky-still) center / cover no-repeat;
   --swatch-bg-dusk: linear-gradient(170deg, #2E2A3D 0%, #2A2530 55%, #2F2927 100%);
   --swatch-bg-paper: #1E1D1A;
   --swatch-bg-meadow: linear-gradient(170deg, #25332B, #1F2A23 55%, #28332A);
@@ -1235,7 +1235,7 @@ body::after { inset: 0; background: var(--backdrop-wash); }
 /* The time-of-day sky (VISUAL-POLISH V3): three washes in their own fixed layer over the backdrop, the static
    <div class="c-sky"> that pages/_document.js puts first in <body> (body isolates its own stacking, so the layer is
    inside it, above the photo and the light washes at -2 and under every page). It is drawn only while <html data-sky>
-   is set (lib/skyTime.mjs: Clouds, the option on, not Solid glass, not reduced transparency, not Paper & Clay).
+   is set (lib/skyTime.mjs: any background, the option on, not Solid glass, not reduced transparency, not Paper & Clay).
    Morning is .c-sky::before, evening .c-sky::after, and night (the veil, its soft light and the static stars) is
    .c-sky-night, on top. Each is fully drawn and only its opacity changes, so a period change while the page is open
    (lib/theme.js holds <html data-sky-fade>) is an opacity crossfade the compositor runs: nothing is repainted per

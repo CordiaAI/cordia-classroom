@@ -61,11 +61,11 @@ test('it is on by default, and only an explicit off turns it off', () => {
   assert.equal(skyActive(DEFAULT_SETTINGS), true, 'the default look is Clouds, so the sky follows the time');
 });
 
-test('it follows the time only on Clouds, with see-through glass, no full look and a device that allows it', () => {
+test('it follows the time on every background, with see-through glass, no full look and a device that allows it', () => {
   const clouds = validateSettings({});
   for (const glass of ['auto', 'frosted', 'clearer']) assert.equal(skyActive({ ...clouds, glass }), true, glass);
   assert.equal(skyActive({ ...clouds, glass: 'solid' }), false, 'Solid glass');
-  for (const bg of ['dusk', 'paper', 'meadow']) assert.equal(skyActive({ ...clouds, bg }), false, bg);
+  for (const bg of ['dusk', 'paper', 'meadow']) assert.equal(skyActive({ ...clouds, bg }), true, bg);
   assert.equal(skyActive(applyPreset(clouds, 'paper-clay')), false, 'Paper & Clay');
   assert.equal(skyActive(validateSettings({ look: 'paper-clay', bg: 'clouds' })), false, 'Paper & Clay over Clouds is still Paper & Clay');
   assert.equal(skyActive({ ...clouds, skyTime: false }), false, 'turned off');
@@ -81,7 +81,7 @@ test('the sheet can say why it is off', () => {
   const clouds = validateSettings({});
   assert.equal(skyBlockedBy(clouds), null);
   assert.equal(skyBlockedBy({ ...clouds, skyTime: false }), null, 'turned off by the student is not blocked');
-  assert.equal(skyBlockedBy({ ...clouds, bg: 'dusk' }), 'background');
+  for (const bg of ['dusk', 'paper', 'meadow']) assert.equal(skyBlockedBy({ ...clouds, bg }), null, bg);
   assert.equal(skyBlockedBy({ ...clouds, glass: 'solid' }), 'solid');
   assert.equal(skyBlockedBy(clouds, { reducedTransparency: true }), 'transparency');
   assert.equal(skyBlockedBy(applyPreset(clouds, 'paper-clay')), 'look');
@@ -111,7 +111,7 @@ test('the period is data-sky, removed whenever the sky does not follow the time'
   assert.equal(root.getAttribute('data-sky'), null, 'Solid glass');
   applySettings(DEFAULT_SETTINGS, { root, sky: 'night' });
   applySettings({ ...DEFAULT_SETTINGS, bg: 'meadow' }, { root, sky: 'night' });
-  assert.equal(root.getAttribute('data-sky'), null, 'another background');
+  assert.equal(root.getAttribute('data-sky'), 'night', 'another background keeps the sky');
   applySettings(DEFAULT_SETTINGS, { root, sky: 'night' });
   applySettings(applyPreset(DEFAULT_SETTINGS, 'paper-clay'), { root, sky: 'night' });
   assert.equal(root.getAttribute('data-sky'), null, 'Paper & Clay');
@@ -142,7 +142,7 @@ test('the first-paint cache says whether the saved settings allow the sky', () =
   assert.equal(bootCache(DEFAULT_SETTINGS).k, 1);
   assert.equal(bootCache({ ...DEFAULT_SETTINGS, skyTime: false }).k, 0);
   assert.equal(bootCache({ ...DEFAULT_SETTINGS, glass: 'solid' }).k, 0);
-  assert.equal(bootCache({ ...DEFAULT_SETTINGS, bg: 'dusk' }).k, 0);
+  for (const bg of ['dusk', 'paper', 'meadow']) assert.equal(bootCache({ ...DEFAULT_SETTINGS, bg }).k, 1, bg);
   assert.equal(bootCache(applyPreset(DEFAULT_SETTINGS, 'paper-clay')).k, 0);
 });
 
@@ -368,13 +368,13 @@ test('Light and Dark accounts are unchanged by a sign-in, and a Match device pag
 
 test('a pick that makes the sky available shows it at once, but a pick never turns the theme dark for the night', async t => {
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: new Date(2026, 10, 18, 22, 0, 0).getTime() });
-  // Loaded at night with the sky off (Dusk background): no sky at first paint.
-  const { root, theme } = await page({ look: { ...DEFAULT_SETTINGS, bg: 'dusk' }, path: '/home' });
+  // Loaded at night with the sky off (Solid glass): no sky at first paint.
+  const { root, theme } = await page({ look: { ...DEFAULT_SETTINGS, glass: 'solid' }, path: '/home' });
   theme.applyTheme('/home');
   assert.equal(root.getAttribute('data-sky'), null);
-  theme.saveLook({ ...DEFAULT_SETTINGS, bg: 'dusk', accent: 'ocean' }); // an unrelated pick
+  theme.saveLook({ ...DEFAULT_SETTINGS, glass: 'solid', accent: 'ocean' }); // an unrelated pick
   assert.equal(root.getAttribute('data-sky'), null, 'a pick that leaves the sky off does not add it');
-  theme.saveLook({ ...DEFAULT_SETTINGS, appearance: 'system' }); // back to Clouds, Match device
+  theme.saveLook({ ...DEFAULT_SETTINGS, appearance: 'system' }); // back to see-through glass, Match device
   assert.deepEqual(attrsOf(root), ['night', 'light'], 'the sky is there at once; the theme is not moved by the clock');
   // A page that drew the night with a Light look, then Match device picked: still light until the next load.
   const lightPage = await page({ look: DEFAULT_SETTINGS, path: '/home' });
@@ -622,9 +622,24 @@ const lightBase = over(CLOUDS.p10, Number(token(LIGHT, '--backdrop-sky-opacity')
 const darkField = hexes(token(DARK, '--backdrop-field').split('\n').join(' ')).reduce((a, b) => (luminance(b) > luminance(a) ? b : a));
 const darkBase = over(CLOUDS.p98, Number(token(DARK, '--backdrop-sky-opacity')), darkField);
 
-function skies(mode) {
+// V3b: every background takes the tint. Its worst backdrop is found the way tests/accent-contrast.test.mjs does: the
+// darkest stop of its art (or its canvas) in light, the lightest stop at its opacity over the lightest field in dark.
+const hexList = text => (text.match(/#[0-9a-f]{6}/gi) || []).map(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)));
+const pickLum = (list, dark) => list.reduce((a, b) => ((dark ? luminance(b) > luminance(a) : luminance(b) < luminance(a)) ? b : a));
+function baseFor(mode, bg) {
+  if (bg === 'clouds') return mode === 'light' ? lightBase : darkBase;
+  const light = block(`:root[data-bg='${bg}']`);
+  const dark = block(`[data-theme='dark'][data-bg='${bg}']`);
+  const art = /--backdrop-sky:\s*none/.test(light) ? null : hexList(token(light, '--backdrop-sky'));
+  if (mode === 'light') return art ? pickLum(art, false) : rgba(token(light, '--canvas')).slice(0, 3);
+  const field = /--backdrop-field:\s*none/.test(dark) ? null : hexList(token(dark, '--backdrop-field').split('\n').join(' '));
+  const under = field ? pickLum(field, true) : rgba(token(dark, '--canvas')).slice(0, 3);
+  return art ? over(pickLum(art, true), Number(token(dark, '--backdrop-sky-opacity')), under) : under;
+}
+
+function skies(mode, bg = 'clouds') {
   const block_ = mode === 'light' ? LIGHT : DARK;
-  const base = mode === 'light' ? lightBase : darkBase;
+  const base = baseFor(mode, bg);
   const t = name => rgba(token(block_, name));
   const worst = list => list.reduce((a, b) => ((mode === 'light' ? luminance(b) < luminance(a) : luminance(b) > luminance(a)) ? b : a));
   return {
@@ -640,39 +655,41 @@ function fillsFor(mode, period) {
   if (period === 'night') return { frosted: rgba(token(NIGHT_LIGHT, '--glass-fill')), clearer: rgba(token(NIGHT_LIGHT_CLEARER, '--glass-fill')) };
   return { frosted: rgba(token(LIGHT, '--glass-fill')), clearer: rgba(token(block(":root[data-glass='clearer']"), '--glass-fill')) };
 }
-function textFor(mode, period) {
+function textFor(mode, period, bg = 'clouds') {
   const base = mode === 'light' ? LIGHT : DARK;
   const night = mode === 'light' && period === 'night' ? NIGHT_LIGHT : null;
-  const pick = name => rgba(token(night && night.includes(`${name}:`) ? night : base, name));
+  // A background's own text shades (Dusk in light takes more ink for muted text).
+  const own = mode === 'light' && bg !== 'clouds' && css.includes(`:root[data-bg='${bg}']:not([data-theme='dark']) {`) ? block(`:root[data-bg='${bg}']:not([data-theme='dark'])`) : null;
+  const pick = name => rgba(token(night && night.includes(`${name}:`) ? night : own && own.includes(`${name}:`) ? own : base, name));
   return { ink: pick('--ink'), muted: pick('--muted'), mutedStrong: pick('--muted-strong') };
 }
 
 const measured = [];
-for (const mode of ['light', 'dark']) {
-  const sky = skies(mode);
+for (const bg of ['clouds', 'dusk', 'paper', 'meadow']) for (const mode of ['light', 'dark']) {
+  const sky = skies(mode, bg);
   for (const period of SKY_PERIODS) {
-    test(`${mode} ${period}: text reads 4.5:1 on glass over the sky and straight on it, and panes stay inside the accents' surface`, () => {
-      const text = textFor(mode, period);
+    test(`${bg} ${mode} ${period}: text reads 4.5:1 on glass over the sky and straight on it, and panes stay inside the accents' surface`, () => {
+      const text = textFor(mode, period, bg);
       const backdrop = sky[period];
       for (const [level, fill] of Object.entries(fillsFor(mode, period))) {
         let pane = lay(fill, backdrop);
         if (mode === 'dark') pane = over(WHITE, 0.07, pane); // the dark sheen at the top of a pane
         const ink = contrast(text.ink.slice(0, 3), pane);
         const muted = contrast(lay(text.muted, pane), pane);
-        measured.push({ mode, period, where: `${level} glass`, ink: ink.toFixed(2), muted: muted.toFixed(2), surface: toHex(pane.map(Math.round)) });
-        assert.ok(ink >= 4.5 && muted >= 4.5, `${mode} ${period} ${level}: ink ${ink.toFixed(2)}, muted ${muted.toFixed(2)} on ${toHex(pane.map(Math.round))}`);
+        measured.push({ bg, mode, period, where: `${level} glass`, ink: ink.toFixed(2), muted: muted.toFixed(2), surface: toHex(pane.map(Math.round)) });
+        assert.ok(ink >= 4.5 && muted >= 4.5, `${bg} ${mode} ${period} ${level}: ink ${ink.toFixed(2)}, muted ${muted.toFixed(2)} on ${toHex(pane.map(Math.round))}`);
         if (mode === 'light') assert.ok(luminance(pane) >= luminance(SURFACES.light) - 0.002, `${period} ${level}: pane ${toHex(pane.map(Math.round))} is darker than the accents' light surface`);
         else assert.ok(luminance(pane) <= luminance(SURFACES.dark) + 0.002, `${period} ${level}: pane ${toHex(pane.map(Math.round))} is lighter than the accents' dark surface`);
       }
       const ink = contrast(text.ink.slice(0, 3), backdrop);
       const strong = contrast(lay(text.mutedStrong, backdrop), backdrop);
-      measured.push({ mode, period, where: 'straight on the sky', ink: ink.toFixed(2), muted: `${strong.toFixed(2)} (strong)`, surface: toHex(backdrop.map(Math.round)) });
-      assert.ok(ink >= 4.5 && strong >= 4.5, `${mode} ${period} on the sky: ink ${ink.toFixed(2)}, muted-strong ${strong.toFixed(2)}`);
+      measured.push({ bg, mode, period, where: 'straight on the sky', ink: ink.toFixed(2), muted: `${strong.toFixed(2)} (strong)`, surface: toHex(backdrop.map(Math.round)) });
+      assert.ok(ink >= 4.5 && strong >= 4.5, `${bg} ${mode} ${period} on the sky: ink ${ink.toFixed(2)}, muted-strong ${strong.toFixed(2)}`);
     });
   }
 }
 
 test('contrast in every period, for the record', () => {
-  assert.equal(measured.length, 2 * 4 * 3);
+  assert.equal(measured.length, 4 * 2 * 4 * 3);
   if (process.env.SKY_CONTRAST) console.table(measured);
 });

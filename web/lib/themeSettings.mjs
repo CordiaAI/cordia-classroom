@@ -75,7 +75,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   appearance: LEGACY_APPEARANCE, // what no saved choice means for an existing account; defaultAppearance() decides for a new one
   glass: 'auto',
   look: 'none',
-  skyTime: true, // "Sky follows the time" (lib/skyTime.mjs): on by default, and only ever drawn on Clouds
+  skyTime: true, // "Sky follows the time" (lib/skyTime.mjs): on by default, over every background
 });
 
 // The attribute each setting writes on <html>, and the value that means "default, no attribute".

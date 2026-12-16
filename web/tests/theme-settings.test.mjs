@@ -563,7 +563,7 @@ test('first paint: no sky where it turns itself off, and none on public pages', 
   assert.equal(at({}), 'night');
   assert.equal(at({ skyTime: false }), null, 'turned off');
   assert.equal(at({ glass: 'solid' }), null, 'Solid glass');
-  assert.equal(at({ bg: 'dusk' }), null, 'another background');
+  for (const bg of ['dusk', 'paper', 'meadow']) assert.equal(at({ bg }), 'night', bg);
   assert.equal(at(applyPreset(DEFAULT_SETTINGS, 'paper-clay')), null, 'Paper & Clay');
   assert.equal(at({}, { lessTransparency: true }), null, 'reduced transparency');
   assert.equal(at({ glass: 'frosted' }, { lessTransparency: true }), null, 'reduced transparency, even with Frosted picked');
@@ -575,7 +575,11 @@ test('first paint: no sky where it turns itself off, and none on public pages', 
   // A cache from before the option existed has no `k`: its settings decide.
   const old = settings => JSON.stringify({ ...bootCache(settings), k: undefined });
   assert.equal(boot({ hour: 22, signedIn: true, storage: { [LOOK_KEY]: old({}) } }).root.getAttribute('data-sky'), 'night');
-  assert.equal(boot({ hour: 22, signedIn: true, storage: { [LOOK_KEY]: old({ bg: 'meadow' }) } }).root.getAttribute('data-sky'), null);
+  assert.equal(boot({ hour: 22, signedIn: true, storage: { [LOOK_KEY]: old({ bg: 'meadow' }) } }).root.getAttribute('data-sky'), 'night');
+  assert.equal(boot({ hour: 22, signedIn: true, storage: { [LOOK_KEY]: old({ glass: 'solid' }) } }).root.getAttribute('data-sky'), null);
+  // A cache written before V3b says k: 0 for Dusk, Paper and Meadow: the settings decide, so the tint is on the first frame.
+  const stale = settings => JSON.stringify({ ...bootCache(settings), k: 0 });
+  assert.equal(boot({ hour: 22, signedIn: true, storage: { [LOOK_KEY]: stale({ bg: 'dusk' }) } }).root.getAttribute('data-sky'), 'night');
 });
 
 test('first paint: at night a Match device page is dark from the first frame; Light and Dark keep their choice', () => {
