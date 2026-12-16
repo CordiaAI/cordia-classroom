@@ -222,7 +222,7 @@ export function createSendQueue({ screen, deliver, isIdle, store = null, userId 
     const stored = readStore();
     const others = list => list.filter(item => !known.has(item.id));
     writeStore({
-      queued: [...others(stored.queued), ...queued.map(item => ({ ...own(item), chatId: where.chatId }))],
+      queued: [...others(stored.queued), ...queued.map(item => ({ ...own(item), chatId: item.chatId || where.chatId }))],
       failed: [...others(stored.failed), ...failed.map(item => ({ ...own(item), reason: item.reason }))],
     });
   };
@@ -260,12 +260,16 @@ export function createSendQueue({ screen, deliver, isIdle, store = null, userId 
 
   // The open chat, as the page knows it: its real id ('' when it has none, or it is not known) and whether it has loaded. Called
   // whenever either changes. Messages in memory stay with the open conversation whatever this says (rule A); this only decides
-  // what is taken in from storage, and what a message is recorded under.
+  // what is taken in from storage, and what a message is recorded under (once, when the chat first has an id).
   function open({ chatId = '', loaded = false } = {}) {
     const account = userId() || '';
     if (account !== user) { clearMemory(); user = account; publish(); }
     const next = { chatId: chatId ? String(chatId) : '', loaded: Boolean(loaded) };
     const same = next.chatId === where.chatId && next.loaded === where.loaded;
+    // A waiting message records the chat it was sent in as soon as that chat has a real id, and keeps it: the page falling back to
+    // the home when a first message fails (no id) does not take it away, so a reload still sends it in its own chat. A chat that
+    // changed its id (a saved chat carried on) takes its messages with it.
+    if (next.chatId) queued = queued.map(item => (!item.chatId || item.chatId === where.chatId ? { ...item, chatId: next.chatId } : item));
     where = next;
     const claimed = claim();
     if (claimed || (!same && (queued.length || failed.length))) { persist(); publish(); }
@@ -340,7 +344,7 @@ export function createSendQueue({ screen, deliver, isIdle, store = null, userId 
       question, chatFull, max,
       // Read and written after the screen: if the student moved on meanwhile, nothing joins the conversation they are in now.
       getQueue: () => (here() ? queued : []),
-      setQueue: next => { if (here()) queued = next; },
+      setQueue: next => { if (here()) queued = next.map(item => (item.chatId || !where.chatId ? item : { ...item, chatId: where.chatId })); },
       screen: async text => { const screened = await limited(text); details = screened || {}; return screened; },
     });
     if (outcome.crisis) return { ...outcome, clearIds: details.clearIds || [], ...(here() ? {} : { switched: true, gone }) };

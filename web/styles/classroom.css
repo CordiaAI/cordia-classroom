@@ -138,8 +138,8 @@ button:not(:disabled):active, .btn:not(:disabled):active { transform: var(--pres
 .cordia-tutor-message.user.is-queued { opacity: 0.7; display: grid; gap: 4px; }
 .cordia-tutor-queued { font-size: 0.75rem; opacity: 0.85; }
 .cordia-tutor-message.user.is-unsent { display: grid; gap: 4px; }
-/* The "Didn't send" note is read at full strength: the queued note's fade (0.85) on the solid bubble fell short of 4.5:1 (H2b review). */
-.cordia-tutor-message.user.is-unsent .cordia-tutor-queued { opacity: 1; font-size: 0.8125rem; }
+/* The "Didn't send" note is read at full strength, in the bubble's own text colour: the .c-meta grey and the queued note's fade fell short of 4.5:1 on the bubble (H2b review). */
+.cordia-tutor-message.user.is-unsent .cordia-tutor-queued { opacity: 1; color: inherit; font-size: 0.8125rem; }
 .cordia-tutor-unsent-actions { display: flex; gap: 12px; flex-wrap: wrap; }
 .cordia-tutor-unsent-action { background: none; border: 0; padding: 0; color: inherit; font: inherit; font-size: 0.75rem; text-decoration: underline; cursor: pointer; }
 /* One fixed width, so a longer line never makes the bubble grow or shrink as the lines change. */

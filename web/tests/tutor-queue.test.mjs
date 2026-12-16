@@ -429,7 +429,7 @@ test('H-1: on the chat page the first message makes a chat, fails and the page r
   assert.equal(JSON.parse(student.storage.getItem(queueKey('u1'))).queued[0].chatId, 'chatNew');
   student.queue.open({ chatId: '', loaded: true }); // it failed: setChat(null), the home again
   assert.deepEqual(questions(student.queue.getSnapshot().queued), ['second']);
-  assert.equal(JSON.parse(student.storage.getItem(queueKey('u1'))).queued[0].chatId, '', 'no longer recorded under a chat that was given up');
+  assert.equal(JSON.parse(student.storage.getItem(queueKey('u1'))).queued[0].chatId, 'chatNew', 'still recorded under the chat it was sent in: a reload sends it there');
   await student.endTurn();
   assert.deepEqual(student.delivered, ['second']);
 });
@@ -693,7 +693,7 @@ test('an account change clears what is in memory and never shows one account\'s 
 
 test('the "Didn\'t send" note is read at full strength (the review measured the faded one below 4.5:1)', () => {
   const css = read('styles/classroom.css');
-  assert.match(css, /\.cordia-tutor-message\.user\.is-unsent \.cordia-tutor-queued \{ opacity: 1;/);
+  assert.match(css, /\.cordia-tutor-message\.user\.is-unsent \.cordia-tutor-queued \{ opacity: 1; color: inherit;/);
 });
 
 test('QA: the server has one Tutor session per account, so the queue is told the chat\'s real id and nothing else tells chats apart', () => {

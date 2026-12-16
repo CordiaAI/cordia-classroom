@@ -10,6 +10,16 @@
 //      with the queue full, in a full chat, and with a message that never goes out; gone once the messages have gone out.
 //   6. three plain sends mid-turn are answered in order, once each; Enter twice while the screen call is pending queues once.
 //   7. the panel (AIChatWidget: the side drawer and the full Tutor page) for case 1.
+//   H2b third round (the review of c282f672: a waiting message belongs to the open conversation, never to a chat's first words):
+//   8. (H-1) the first message fails with a second waiting: the second stays in view and goes out (chat page, Tutor page, new chat).
+//   9. (H-2) the first message is an unsaved crisis reply with a second waiting: the second stays in view and goes out next.
+//   10. (reload) a chat made from the home with a second message waiting, then a reload: it goes out once, in that chat; and a
+//       message waiting on a page with no chat id shows as "Didn't send" after a reload, never sent, never hidden.
+//   11. (M-1) text typed while the screen call is out stays in the box; only the sent words leave it.
+//   12. (M-2) the standing 988 line for a refused, unscreened message stays through edits, and goes with the box emptied.
+//   13. (switch) the student opens another chat while the screen is out: a crisis verdict, and a failed screen, show where they are now.
+//   14. (M-3, M-4) a chat's three waiting messages do not fill another chat; nothing is sent while the chat is still loading.
+//   15. the "Didn't send" note is at least 4.5:1 on its bubble.
 // Run (build first: npm run build --prefix web; then serve it: cd web && npx next start -p 3157):
 //   BASE=http://localhost:3157 SHOTS=/path/to/shots node tests/qa/send-queue-check.cjs     (ONLY=regex runs some cases)
 const path = require('path');
@@ -59,7 +69,7 @@ function seed({ pairs = 0 } = {}) {
 async function open(browser, state, viewport, { storageState } = {}) {
   const context = await browser.newContext({ viewport, colorScheme: 'light' });
   await install(context, state);
-  const control = { posts: [], held: [], holdNext: 0, screenMode: 'ok', screenDelay: 0, screens: [], chatFails: new Set(), sessions: 0 };
+  const control = { posts: [], held: [], holdNext: 0, screenMode: 'ok', screenDelay: 0, screens: [], chatFails: new Set(), sessions: 0, loadDelay: 0 };
   // POST /chat: recorded; held while control.holdNext (the Tutor's turn is running); a message in chatFails answers 500.
   await context.route(/localhost:8000\/chat$/, async route => {
     if (route.request().method() !== 'POST') return route.fallback();
@@ -74,6 +84,11 @@ async function open(browser, state, viewport, { storageState } = {}) {
       if (state.tutor.messages.at(-1) === claimed) state.tutor.messages.pop(); // the answer below saves it with its reply
     }
     if (control.chatFails.has(question)) return route.fulfill({ status: 500, json: { detail: 'Unexpected server error' } });
+    return route.fallback();
+  });
+  // GET /chats/<id>: a chat that is slow to load (H2b M-4).
+  await context.route(/localhost:8000\/chats\/[^/]+$/, async route => {
+    if (route.request().method() === 'GET' && control.loadDelay) await new Promise(resolve => setTimeout(resolve, control.loadDelay));
     return route.fallback();
   });
   await context.route(/localhost:8000\/tutor\/crisis-screen$/, async route => {
@@ -109,6 +124,41 @@ const standing = page => page.evaluate(() => [...document.querySelectorAll('.cor
 const keys = page => page.evaluate(() => Object.keys(sessionStorage).filter(key => key.startsWith('cordiaTutorQueue:')));
 const userBubbles = page => texts(page, '.cordia-tutor-message.user:not(.is-queued):not(.is-unsent) .cordia-tutor-text, .cordia-tutor-message.user:not(.is-queued):not(.is-unsent)');
 const shot = (page, name) => page.screenshot({ path: path.join(SHOTS, `${name}.png`) });
+// WCAG contrast of a node's text against what is behind it (every translucent background composited, opacity counted).
+const contrast = (page, selector) => page.evaluate(sel => {
+  const node = document.querySelector(sel);
+  if (!node) return 0;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 1;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const pixel = css => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = '#000'; ctx.fillStyle = css; ctx.fillRect(0, 0, 1, 1); const d = ctx.getImageData(0, 0, 1, 1).data; return { r: d[0], g: d[1], b: d[2], a: d[3] / 255 }; };
+  const over = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 });
+  const layers = [];
+  let opacity = 1;
+  for (let el = node; el; el = el.parentElement) {
+    const style = getComputedStyle(el);
+    opacity *= Number(style.opacity);
+    const bg = pixel(style.backgroundColor);
+    if (bg.a > 0) layers.push({ ...bg, a: bg.a * (el === node ? 1 : 1) });
+    if (bg.a >= 1) break;
+  }
+  let behind = { r: 255, g: 255, b: 255, a: 1 };
+  for (const layer of layers.reverse()) behind = over(layer, behind);
+  const text = pixel(getComputedStyle(node).color);
+  const ink = over({ ...text, a: text.a * opacity }, behind);
+  const lum = c => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); };
+  const [hi, lo] = [lum(ink), lum(behind)].sort((a, b) => b - a);
+  return (hi + 0.05) / (lo + 0.05);
+}, selector);
+// Polls until `done()`; on every poll `ok()` must hold (a waiting message is never out of sight before it has gone out).
+async function until_watching(done, ok, what, timeout = 40000) {
+  const end = Date.now() + timeout;
+  while (!(await done())) {
+    expect(await ok(), `${what}: gone from view before it went out`);
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await wait(40);
+  }
+}
 
 // The surfaces: the chat page (the composer at 1440, the Tutor's own box on a phone), the full Tutor page and the side panel.
 const SURFACES = {
@@ -247,7 +297,9 @@ async function assertCrisisReply(page, question) {
       await page.evaluate(id => window.next.router.push(`/chat/${id}`), OTHER);
       await page.waitForFunction(() => /An older question/.test(document.body.innerText), null, { timeout: 20000 });
       await wait(1200);
-      expect((await unsentBubbles(page)).length === 0, "the other chat does not show chat one's unsent message");
+      // The chat page knows chat one's real id: the other chat does not show it. A phone's Tutor page has no chat id to confirm it
+      // against, so there it shows in whatever chat is open: never hidden (H2b rule C).
+      expect((await unsentBubbles(page)).length === (label === '390' ? 1 : 0), label === '390' ? "the Tutor page shows the unsent message in the other chat too" : "the other chat does not show chat one's unsent message");
       await page.evaluate(id => window.next.router.push(`/chat/${id}`), LIVE);
       await until(async () => (await unsentBubbles(page)).length === 1, "the Didn't send bubble to be back", 20000);
       // (moving to another chat clears the box, as it always has) type something new, then put the message back after it
@@ -262,35 +314,40 @@ async function assertCrisisReply(page, question) {
     });
 
     // ---- 4 ----
-    await check(`4: a reload with messages waiting: they come back and go out in order, once each; sign-out leaves no key (${label})`, async () => {
+    await check(`4: a reload with messages waiting: ${label === '390' ? 'on a page with no chat id they are "Didn\'t send", never sent, never hidden' : 'they go out in order, once each, in their own chat'}; sign-out leaves no key (${label})`, async () => {
       const state = seed();
       const { context, page, problems, control } = await open(browser, state, viewport);
       await load(page, surface);
       await runTurn(page, control, surface);
       for (const text of ['alpha', 'bravo', 'charlie']) await queueOne(page, surface, text);
       const before = await keys(page);
-      // the chat page keys it by the chat; the Tutor page (a phone) by the live conversation, with the messages' anchor inside
-      expect(before.length === 1 && [`cordiaTutorQueue:${USER}:${LIVE}`, `cordiaTutorQueue:${USER}:s1`].includes(before[0]), `kept for the account and chat: ${before.join(',')}`);
+      expect(before.length === 1 && before[0] === `cordiaTutorQueue:${USER}`, `kept for the account: ${before.join(',')}`);
+      const recorded = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)).queued.map(item => item.chatId), before[0]);
       control.holdNext = 0;
       await page.reload();
       await page.waitForSelector(surface.box, { state: 'visible', timeout: 30000 });
       if (label === '390') {
-        // A phone's chat is the Tutor page, which opens on a NEW chat after a reload (by design: the old one goes to Past chats).
-        // The waiting messages belong to the old chat: they are not sent into the new one, and are there when it is reopened.
-        await wait(3000);
+        // A phone's chat is the Tutor page: no chat id, and it opens on a NEW chat after a reload. The waiting messages cannot be
+        // confirmed as this chat's: they are never sent into it and never hidden: "Didn't send", each with its two choices.
+        expect(recorded.every(id => id === ''), `a page with no chat id records none: ${recorded.join(',')}`);
+        await until(async () => (await unsentBubbles(page)).length === 3, 'the three messages as "Didn\'t send"', 30000);
+        await wait(2500);
         expect(control.posts.join('|') === 'first question', `nothing is sent into the new chat: ${control.posts.join('|')}`);
-        expect((await queuedBubbles(page)).length === 0, "the new chat does not show the old chat's waiting messages");
-        expect((await keys(page)).length === 1, 'they stay stored for their chat');
-        await page.goto(BASE + `/tutor?chat=${LIVE}`);
-        await page.waitForSelector(surface.box, { state: 'visible', timeout: 30000 });
+        expect((await unsentBubbles(page)).join('|').match(/alpha|bravo|charlie/g).join(',') === 'alpha,bravo,charlie', 'in order, each with its text');
+        await assertOnScreen(page, '.cordia-tutor-message.is-unsent', 'the last "Didn\'t send" message');
+        await shot(page, `4-reload-no-chat-id-${label}`);
+        for (let n = 0; n < 3; n += 1) await page.getByRole('button', { name: 'Dismiss' }).first().click();
+        await until(async () => (await keys(page)).length === 0, 'the dismissed messages to leave storage');
+      } else {
+        expect(recorded.every(id => id === LIVE), `each records the real chat id: ${recorded.join(',')}`);
+        await until(() => control.posts.length >= 4, 'the restored messages to be sent', 40000);
+        await until(async () => (await keys(page)).length === 0, 'the queue to empty');
+        await wait(1500);
+        expect(control.posts.join('|') === 'first question|alpha|bravo|charlie', `in order, once each: ${control.posts.join('|')}`);
+        const order = await page.evaluate(() => document.body.innerText);
+        expect(order.indexOf('alpha') < order.indexOf('bravo') && order.indexOf('bravo') < order.indexOf('charlie'), 'in order in the thread');
+        expect((await queuedBubbles(page)).length === 0, 'none still pending');
       }
-      await until(() => control.posts.length >= 4, 'the restored messages to be sent', 40000);
-      await until(async () => (await keys(page)).length === 0, 'the queue to empty');
-      await wait(1500);
-      expect(control.posts.join('|') === 'first question|alpha|bravo|charlie', `in order, once each: ${control.posts.join('|')}`);
-      const order = await page.evaluate(() => document.body.innerText);
-      expect(order.indexOf('alpha') < order.indexOf('bravo') && order.indexOf('bravo') < order.indexOf('charlie'), 'in order in the thread');
-      expect((await queuedBubbles(page)).length === 0, 'none still pending');
       // sign-out with one waiting
       control.holdNext = 1;
       await runTurn(page, control, surface, 'running again');
@@ -438,6 +495,292 @@ async function assertCrisisReply(page, question) {
       expect(!/Three messages are already waiting/.test(await page.evaluate(() => document.body.innerText)), 'no "three are waiting" notice');
       await shot(page, `7-${name.replace(/\W+/g, '-')}`);
       release(control);
+      expect(!problems.length, `page errors: ${problems.join(' | ')}`);
+      await context.close();
+    });
+  }
+
+  // ---- H2b third round: whose a waiting message is (rules A, B, C) and the review's other findings ----
+  const HOME = { url: '/home', box: '.composer-box' };
+  const PAGES = [
+    ['the chat page (1440)', SURFACES.chat('1440'), SIZES[0][1]],
+    ['the Tutor page (390)', SURFACES.tutorPage(), SIZES[1][1]],
+    ['the Tutor page (1440)', SURFACES.tutorPage(), SIZES[0][1]],
+    ['a new chat from the home (1440)', HOME, SIZES[0][1]],
+  ];
+  const fresh = () => { const state = seed(); if (state.chats) state.chats = [...state.chats]; return state; };
+
+  for (const [name, surface, viewport] of PAGES) {
+    // ---- 8 (H-1): the first message fails; the second keeps its place and goes out ----
+    await check(`8: ${name}: the first message fails with a second waiting: the second stays in view and goes out`, async () => {
+      const state = fresh();
+      const { context, page, problems, control } = await open(browser, state, viewport);
+      control.chatFails.add('first question');
+      await load(page, surface);
+      await runTurn(page, control, surface, 'first question');
+      await queueOne(page, surface, 'second question');
+      release(control);
+      await until_watching(() => control.posts.includes('second question'), async () => (await queuedBubbles(page)).includes('second question') || control.posts.includes('second question'), 'the second message');
+      await until(async () => (await queuedBubbles(page)).length === 0 && (await keys(page)).length === 0, 'the second message to be sent', 30000);
+      await wait(1500);
+      expect(control.posts.join('|') === 'first question|second question', `sent once: ${control.posts.join('|')}`);
+      expect(state.tutor.messages.filter(message => message.role === 'user').map(message => message.text).includes('second question'), 'it reached the thread');
+      expect((await unsentBubbles(page)).length === 0, 'and nothing is left as "Didn\'t send"');
+      await shot(page, `8-first-fails-${name.replace(/\W+/g, '-')}`);
+      expect(!problems.length, `page errors: ${problems.join(' | ')}`);
+      await context.close();
+    });
+
+    // ---- 9 (H-2): the first message is a crisis line answered with an unsaved reply; the second goes out next ----
+    await check(`9: ${name}: an unsaved crisis reply for the first message with a second waiting: the second stays in view and goes out next`, async () => {
+      const state = fresh();
+      const { context, page, problems, control } = await open(browser, state, viewport);
+      await context.route(/localhost:8000\/chat$/, async route => {
+        const { question } = JSON.parse(route.request().postData() || '{}');
+        if (route.request().method() === 'POST' && question === CRISIS_LINE) {
+          control.posts.push(question);
+          await new Promise(resolve => control.held.push(resolve));
+          return route.fulfill({ json: { answer: CRISIS_TEXT } }); // the server's reply, not saved
+        }
+        return route.fallback();
+      });
+      await load(page, surface);
+      await send(page, surface, CRISIS_LINE);
+      await until(() => control.held.length === 1, 'the crisis turn to be running');
+      await wait(600);
+      await queueOne(page, surface, 'second line');
+      release(control);
+      await until_watching(() => control.posts.includes('second line'), async () => (await queuedBubbles(page)).includes('second line') || control.posts.includes('second line'), 'the second message');
+      await until(async () => (await queuedBubbles(page)).length === 0 && (await keys(page)).length === 0, 'the second message to be sent', 30000);
+      await wait(1500);
+      expect(control.posts.join('|') === `${CRISIS_LINE}|second line`, `sent once, in order: ${control.posts.join('|')}`);
+      await assertCrisisReply(page, CRISIS_LINE);
+      expect(state.tutor.messages.some(message => message.text === 'second line'), 'the second reached the thread');
+      await shot(page, `9-unsaved-crisis-${name.replace(/\W+/g, '-')}`);
+      expect(!problems.length, `page errors: ${problems.join(' | ')}`);
+      await context.close();
+    });
+  }
+
+  // ---- 10: a reload ----
+  await check('10: a chat made from the home with a second message waiting, then a reload: it goes out once, in that chat', async () => {
+    const state = fresh();
+    state.chats = [];
+    const { context, page, problems, control } = await open(browser, state, SIZES[0][1]);
+    await load(page, HOME);
+    await runTurn(page, control, HOME, 'first question');
+    await queueOne(page, HOME, 'second question');
+    const where = page.url();
+    expect(/\/chat\//.test(where), `the home became the chat's own page: ${where}`);
+    control.holdNext = 0;
+    await page.reload();
+    await page.waitForSelector(HOME.box, { state: 'visible', timeout: 30000 });
+    await until(() => control.posts.includes('second question'), 'the waiting message to be sent after the reload', 40000);
+    await until(async () => (await keys(page)).length === 0, 'the queue to empty');
+    await wait(2000);
+    expect(control.posts.join('|') === 'first question|second question', `once: ${control.posts.join('|')}`);
+    expect(page.url() === where, `in the same chat: ${page.url()}`);
+    expect(state.tutor.messages.some(message => message.role === 'user' && message.text === 'second question'), 'it is in the chat');
+    expect((await unsentBubbles(page)).length === 0 && (await queuedBubbles(page)).length === 0, 'nothing is left over');
+    await shot(page, '10-reload-new-chat');
+    expect(!problems.length, `page errors: ${problems.join(' | ')}`);
+    await context.close();
+  });
+
+  await check('10: the Tutor page (1440) reloaded with a message waiting: it is "Didn\'t send", never sent, never hidden, and can be put back', async () => {
+    const surface = SURFACES.tutorPage();
+    const state = fresh();
+    const { context, page, problems, control } = await open(browser, state, SIZES[0][1]);
+    await load(page, surface);
+    await runTurn(page, control, surface);
+    await queueOne(page, surface, 'waiting for the Tutor');
+    control.holdNext = 0;
+    await page.reload();
+    await page.waitForSelector(surface.box, { state: 'visible', timeout: 30000 });
+    await until(async () => (await unsentBubbles(page)).length === 1, 'the waiting message to show as "Didn\'t send"', 30000);
+    await wait(2500);
+    expect(control.posts.join('|') === 'first question', `not sent: ${control.posts.join('|')}`);
+    expect(/waiting for the Tutor/.test((await unsentBubbles(page))[0]), 'with its text');
+    await page.getByRole('button', { name: 'Put back in the box' }).click();
+    await until(async () => (await unsentBubbles(page)).length === 0, 'the bubble to leave');
+    expect(await page.inputValue(surface.box) === 'waiting for the Tutor', 'it is back in the box');
+    expect((await keys(page)).length === 0, 'and out of storage');
+    expect(!problems.length, `page errors: ${problems.join(' | ')}`);
+    await context.close();
+  });
+
+  for (const [label, viewport] of SIZES) {
+    const surface = SURFACES.chat(label);
+
+    // ---- 11 (M-1): text typed while the screen call is out stays ----
+    await check(`11: text typed while the screen call is out stays in the box; only the sent words leave it (${label})`, async () => {
+      const state = seed();
+      const { context, page, problems, control } = await open(browser, state, viewport);
+      await load(page, surface);
+      await runTurn(page, control, surface);
+      control.screenDelay = 2500;
+      await page.fill(surface.box, 'hello there');
+      await page.keyboard.press('Enter');
+      await wait(500);
+      await page.type(surface.box, ' and one more thought I am typing now');
+      await until(async () => (await queuedBubbles(page)).includes('hello there'), 'it to be queued', 15000);
+      expect(await page.inputValue(surface.box) === 'and one more thought I am typing now', `only the sent words left the box: ${JSON.stringify(await page.inputValue(surface.box))}`);
+      // the crisis path too
+      await page.fill(surface.box, '');
+      await page.fill(surface.box, CRISIS_LINE);
+      await page.keyboard.press('Enter');
+      await wait(500);
+      await page.type(surface.box, ' plus this');
+      await assertCrisisReply(page, CRISIS_LINE);
+      expect(await page.inputValue(surface.box) === 'plus this', `after the 988 reply the box keeps what was typed since: ${JSON.stringify(await page.inputValue(surface.box))}`);
+      control.screenDelay = 0;
+      release(control);
+      expect(!problems.length, `page errors: ${problems.join(' | ')}`);
+      await context.close();
+    });
+
+    // ---- 12 (M-2): the standing 988 line stays through edits ----
+    await check(`12: the 988 line for a refused, unscreened message stays through edits, and goes on a successful screen or an empty box (${label})`, async () => {
+      const state = seed();
+      const { context, page, problems, control } = await open(browser, state, viewport);
+      await load(page, surface);
+      await runTurn(page, control, surface);
+      for (const text of ['a1', 'b2', 'c3']) await queueOne(page, surface, text);
+      control.screenMode = '500';
+      await send(page, surface, 'i want to end my life');
+      await until(async () => (await standing(page)).length === 1, 'the standing 988 line for the refused message');
+      expect(await page.inputValue(surface.box) === 'i want to end my life', 'its text stays in the box');
+      await page.type(surface.box, ' x');
+      await wait(700);
+      expect((await standing(page)).length === 1, 'editing the text does not remove the line');
+      await page.fill(surface.box, 'something else entirely');
+      await wait(700);
+      expect((await standing(page)).length === 1, 'nor does rewriting it');
+      await shot(page, `12-standing-after-edit-${label}`);
+      control.screenMode = 'ok';
+      await page.fill(surface.box, 'a plain message');
+      await page.keyboard.press('Enter'); // screened fine this time (the queue is still full: turned away, but the screen answered)
+      await until(async () => (await standing(page)).length === 0, 'the line to go once a later screen succeeded');
+      control.screenMode = '500';
+      await page.fill(surface.box, 'and another');
+      await page.keyboard.press('Enter');
+      await until(async () => (await standing(page)).length === 1, 'the line back for a new refused message');
+      await page.fill(surface.box, '');
+      await until(async () => (await standing(page)).length === 0, 'the line to go when the box is emptied');
+      release(control);
+      expect(!problems.length, `page errors: ${problems.join(' | ')}`);
+      await context.close();
+    });
+
+    // ---- 13 (switch): the student opens another chat while the screen is out ----
+    if (label === '1440') {
+      await check(`13: a crisis verdict that arrives after the student opened another chat shows where they are now (${label})`, async () => {
+        const state = seed();
+        const { context, page, problems, control } = await open(browser, state, viewport);
+        await load(page, surface);
+        await runTurn(page, control, surface);
+        control.screenDelay = 3500;
+        await send(page, surface, CRISIS_LINE);
+        await wait(300);
+        await page.evaluate(id => window.next.router.push(`/chat/${id}`), OTHER);
+        await page.waitForFunction(() => /An older question/.test(document.body.innerText), null, { timeout: 20000 });
+        await assertCrisisReply(page, CRISIS_LINE);
+        await assertOnScreen(page, '[data-crisis="true"]', 'the 988 reply in the chat they are in now');
+        expect(control.held.length === 1 && control.posts.length === 1, `the crisis line was not sent to /chat: ${control.posts.join('|')}`);
+        await shot(page, `13-crisis-after-switch-${label}`);
+        control.screenDelay = 0;
+        release(control);
+        expect(!problems.length, `page errors: ${problems.join(' | ')}`);
+        await context.close();
+      });
+
+      await check(`13: a message whose screen fails after the student opened another chat shows there as "Didn't send" with the 988 line (${label})`, async () => {
+        const state = seed();
+        const { context, page, problems, control } = await open(browser, state, viewport);
+        await load(page, surface);
+        await runTurn(page, control, surface);
+        control.screenDelay = 3000;
+        control.screenMode = '500';
+        await send(page, surface, 'i do not know what to do');
+        await wait(300);
+        await page.evaluate(id => window.next.router.push(`/chat/${id}`), OTHER);
+        await page.waitForFunction(() => /An older question/.test(document.body.innerText), null, { timeout: 20000 });
+        await until(async () => (await unsentBubbles(page)).length === 1, "the message as Didn't send in the chat they are in now", 20000);
+        expect(/i do not know what to do/.test((await unsentBubbles(page))[0]), 'with its text');
+        await until(async () => (await standing(page)).length === 1, 'the standing 988 line with it');
+        expect((await standing(page))[0] === CRISIS_TEXT.replace(/\s+/g, ' '), 'the signed-off text, whole');
+        expect(control.posts.join('|') === 'first question', `it was not sent anywhere: ${control.posts.join('|')}`);
+        await shot(page, `13-screen-fails-after-switch-${label}`);
+        control.screenDelay = 0;
+        release(control);
+        expect(!problems.length, `page errors: ${problems.join(' | ')}`);
+        await context.close();
+      });
+    }
+
+    // ---- 14 (M-3, M-4): a chat's waiting messages stay with it; nothing is sent while the chat is loading ----
+    if (label === '1440') {
+      await check(`14: a chat's three waiting messages are not shown in, or sent to, another chat, and go out in their own chat on return (${label})`, async () => {
+        const state = seed();
+        const { context, page, problems, control } = await open(browser, state, viewport);
+        await load(page, surface);
+        await runTurn(page, control, surface);
+        for (const text of ['a1', 'a2', 'a3']) await queueOne(page, surface, text);
+        await page.evaluate(id => window.next.router.push(`/chat/${id}`), OTHER);
+        await page.waitForFunction(() => /An older question/.test(document.body.innerText), null, { timeout: 20000 });
+        await wait(2000);
+        expect((await queuedBubbles(page)).length === 0 && (await unsentBubbles(page)).length === 0, "chat two shows none of chat one's three");
+        expect(control.posts.join('|') === 'first question', `none was sent into chat two: ${control.posts.join('|')}`);
+        expect((await keys(page)).length === 1, 'they stay stored');
+        await page.evaluate(id => window.next.router.push(`/chat/${id}`), LIVE);
+        // back in chat one (a real chat id, loaded): they are its own, so they go out there, in order, once each
+        control.holdNext = 0;
+        await until(() => control.posts.length === 4, 'the three to be sent in chat one', 40000);
+        await until(async () => (await keys(page)).length === 0, 'the queue to empty');
+        await wait(1500);
+        expect(control.posts.join('|') === 'first question|a1|a2|a3', `in order, once each, only in chat one: ${control.posts.join('|')}`);
+        release(control);
+        expect(!problems.length, `page errors: ${problems.join(' | ')}`);
+        await context.close();
+      });
+
+      await check(`14: a reload sends nothing while the chat is still loading, and sends once after (${label})`, async () => {
+        const state = seed();
+        const { context, page, problems, control } = await open(browser, state, viewport);
+        await load(page, surface);
+        await runTurn(page, control, surface);
+        await queueOne(page, surface, 'alpha');
+        control.holdNext = 0;
+        control.loadDelay = 4500;
+        await page.reload();
+        await wait(3500);
+        expect(!control.posts.includes('alpha'), `not sent while the chat is loading: ${control.posts.join('|')}`);
+        await page.waitForSelector(surface.box, { state: 'visible', timeout: 30000 });
+        await until(() => control.posts.includes('alpha'), 'it to be sent once the chat has loaded', 30000);
+        await until(async () => (await keys(page)).length === 0, 'the queue to empty');
+        await wait(2000);
+        expect(control.posts.join('|') === 'first question|alpha', `once: ${control.posts.join('|')}`);
+        expect(!problems.length, `page errors: ${problems.join(' | ')}`);
+        await context.close();
+      });
+    }
+
+    // ---- 15: the contrast of the "Didn't send" note ----
+    await check(`15: the "Didn't send" note is at least 4.5:1 on its bubble (${label})`, async () => {
+      const state = seed();
+      const { context, page, problems, control } = await open(browser, state, viewport);
+      control.chatFails.add('will not send');
+      await load(page, surface);
+      await runTurn(page, control, surface);
+      await queueOne(page, surface, 'will not send');
+      release(control);
+      await until(async () => (await unsentBubbles(page)).length === 1, "the Didn't send bubble", 40000);
+      const note = await contrast(page, '.cordia-tutor-message.is-unsent .cordia-tutor-queued');
+      const actions = await contrast(page, '.cordia-tutor-message.is-unsent .cordia-tutor-unsent-action');
+      expect(note >= 4.5, `the note's contrast is ${note.toFixed(2)}:1`);
+      expect(actions >= 4.5, `the choices' contrast is ${actions.toFixed(2)}:1`);
+      console.log(`     contrast (${label}): note ${note.toFixed(2)}:1, choices ${actions.toFixed(2)}:1`);
+      await shot(page, `15-didnt-send-contrast-${label}`);
       expect(!problems.length, `page errors: ${problems.join(' | ')}`);
       await context.close();
     });
