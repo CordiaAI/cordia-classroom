@@ -146,10 +146,10 @@
    halo and rises 1px; press darkens and settles to 0.97 (section 6.1). */
 :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .cordia-tutor-send, .c-tab-new-dot,
   .pricing-btn:not(.is-secondary):not(.is-current)):not(:disabled) {
-  background: var(--olive-glass-sheen), var(--olive) !important;
+  background: var(--olive-glass-sheen), var(--btn-solid, var(--olive)) !important;
   border-color: transparent !important;
   box-shadow: var(--olive-glass-shadow) !important;
-  color: var(--on-olive);
+  color: var(--btn-solid-on, var(--on-olive));
 }
 
 /* ---------- Selected items: selected glass ----------
@@ -597,7 +597,7 @@ textarea:not(.c-input) {
 }
 :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .cordia-tutor-send,
   .pricing-btn:not(.is-secondary):not(.is-current)):not(:disabled):active {
-  background: var(--olive-glass-sheen), var(--olive-glass-press) !important;
+  background: var(--olive-glass-sheen), var(--btn-solid-press, var(--olive-glass-press)) !important;
   transform: var(--press);
 }
 /* Tiles settle too; same weight as their hover lift and later, so press wins while hovered. */
@@ -768,6 +768,7 @@ textarea:not(.c-input) {
 /* Destructive: the same glass in red. */
 :root:not([data-glass='solid']):not([data-look]) :is(.confirm-danger, .delete-confirm, .asst-delete-confirm):not(:disabled) {
   --tint-glass-rgb: var(--tint-danger-rgb); --tint-glass-a: var(--tint-danger-a); --tint-glass-shadow: var(--tint-danger-shadow);
+  --tint-glass-on: var(--tint-danger-on);
   --tint-glass-shadow-hover: var(--tint-danger-shadow);
   filter: none !important;
 }
@@ -794,10 +795,10 @@ textarea:not(.c-input) {
     .pricing-btn:not(.is-secondary):not(.is-current), .composer-send.is-ready, .voice-retry, .guide-job-open, .auth-submit,
     .public-nav nav a.public-signin, .feedback-review-heading button, .rail-create, .overview-primary, .create-submit-btn, .sn-save-btn,
     .sn-open-btn, .login-cta-btn, .wk-exam, .cal-chip.is-exam, .bd-exam):not(:disabled) {
-    background: var(--olive-glass-sheen), var(--olive) !important; color: var(--on-olive) !important; box-shadow: var(--olive-glass-shadow) !important;
+    background: var(--olive-glass-sheen), var(--btn-solid, var(--olive)) !important; color: var(--btn-solid-on, var(--on-olive)) !important; box-shadow: var(--olive-glass-shadow) !important;
     -webkit-backdrop-filter: none; backdrop-filter: none;
   }
-  :root:root:root:root:root :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .cordia-tutor-send, .composer-send.is-ready, .auth-submit):not(:disabled):active { background: var(--olive-glass-sheen), var(--olive-glass-press) !important; }
+  :root:root:root:root:root :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .cordia-tutor-send, .composer-send.is-ready, .auth-submit):not(:disabled):active { background: var(--olive-glass-sheen), var(--btn-solid-press, var(--olive-glass-press)) !important; }
   :root:root:root:root:root :is(.confirm-danger, .delete-confirm, .asst-delete-confirm):not(:disabled) { background: var(--error-solid) !important; color: var(--on-error) !important; box-shadow: none !important; }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -805,7 +806,7 @@ textarea:not(.c-input) {
     .pricing-btn:not(.is-secondary):not(.is-current), .composer-send.is-ready, .voice-retry, .guide-job-open, .auth-submit,
     .public-nav nav a.public-signin, .feedback-review-heading button, .rail-create, .overview-primary, .create-submit-btn, .sn-save-btn,
     .sn-open-btn, .login-cta-btn, .wk-exam, .cal-chip.is-exam, .bd-exam):not(:disabled) {
-    background: var(--olive-glass-sheen), var(--olive) !important; color: var(--on-olive) !important; box-shadow: var(--olive-glass-shadow) !important;
+    background: var(--olive-glass-sheen), var(--btn-solid, var(--olive)) !important; color: var(--btn-solid-on, var(--on-olive)) !important; box-shadow: var(--olive-glass-shadow) !important;
   }
 }
 @media (prefers-reduced-motion: reduce) {

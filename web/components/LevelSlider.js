@@ -26,6 +26,10 @@ export default function LevelSlider({
   const [glide, setGlide] = useState(false); // a click (not a drag or a key): the thumb eases to its place
   const [active, setActive] = useState(false); // pressed or dragging: the lens grows a little
   const latest = useRef(value);
+  // The track's box when the press began. Text size rescales the whole sheet, track included, as it changes: reading
+  // a fresh box on every move would map the same pointer to the other size and back, so the thumb flickered between
+  // two sizes. A drag reads the box it started on.
+  const dragBox = useRef(null);
   const sentAt = useRef(0);
   // The last value this slider sent; props catch up a frame later (the caller applies once per frame), so a render in
   // between must not pull it back while the pointer is down or just after a key.
@@ -39,7 +43,7 @@ export default function LevelSlider({
   }, [steps, clamp]);
 
   const fromPointer = useCallback(event => {
-    const box = trackRef.current.getBoundingClientRect();
+    const box = dragBox.current || trackRef.current.getBoundingClientRect();
     const ratio = box.width ? (event.clientX - box.left) / box.width : 0;
     return clamp(min + Math.min(1, Math.max(0, ratio)) * (max - min));
   }, [clamp, min, max]);
@@ -58,6 +62,7 @@ export default function LevelSlider({
     event.currentTarget.setPointerCapture?.(event.pointerId);
     event.currentTarget.querySelector('[role="slider"]')?.focus({ preventScroll: true });
     dragging.current = true;
+    dragBox.current = trackRef.current.getBoundingClientRect();
     moved.current = false;
     setActive(true);
     let next = snap(fromPointer(event));
@@ -75,6 +80,7 @@ export default function LevelSlider({
   function onPointerUp() {
     if (!dragging.current) return;
     dragging.current = false;
+    dragBox.current = null;
     setActive(false);
     onCommit?.(latest.current);
   }

@@ -47,7 +47,9 @@ export function matchesMakeItYours(query) {
 export const ACCENT_NAMES = { olive: 'Olive', ocean: 'Ocean', indigo: 'Indigo', clay: 'Clay', rose: 'Rose', plum: 'Plum', graphite: 'Graphite', teal: 'Teal' };
 export const BACKGROUND_NAMES = { clouds: 'Clouds', dusk: 'Dusk', paper: 'Paper', meadow: 'Meadow' };
 export const FONT_NAMES = { cordia: 'Cordia', clean: 'Clean', bookish: 'Bookish', friendly: 'Friendly', readable: 'Readable' };
-export const SIZE_NAMES = { small: 'Small', default: 'Default', large: 'Large', larger: 'Larger' };
+export const SIZE_NAMES = {
+  xsmall: 'Extra small', small: 'Small', medium: 'Medium', default: 'Default', large: 'Large', larger: 'Larger', largest: 'Largest',
+};
 export const APPEARANCE_NAMES = { light: 'Light', dark: 'Dark', system: 'Match device' };
 export const GLASS_CHOICES = ['solid', 'frosted', 'clearer', 'clear'];
 export const GLASS_NAMES = { frosted: 'Frosted', clearer: 'Clearer', solid: 'Solid', clear: 'Clear' };

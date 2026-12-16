@@ -2,12 +2,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
+import { readFileSync } from 'node:fs';
 import {
   ACCENTS, APPEARANCES, ATTRIBUTE_NAMES, BACKGROUNDS, DEFAULT_SETTINGS, FONTS, FONT_FILES, GLASS_LEVELS, LOOKS, LOOK_ACCENT, LOOK_FONT, NEW_ACCOUNT_CUTOFF, PRESETS, SIZES, SIZE_SCALE,
   accountSettings, applyPreset, applySettings, attributesFor, bootCache, customAccentVariables, defaultAppearance, defaultSettingsFor, hasSavedAppearance, isDefaultSettings, isNewAccount, resolveAppearance, resolveTheme,
   validateSettings, withCustomAccent,
 } from '../lib/themeSettings.mjs';
-import { ACCENT_VARIABLES } from '../lib/accentMath.mjs';
+import { ACCENT_VARIABLES, BUTTON_VARIABLES } from '../lib/accentMath.mjs';
 import { LOOK_KEY, bootScript } from '../lib/themeBoot.mjs';
 import { skyPeriod } from '../lib/skyTime.mjs';
 
@@ -33,8 +34,16 @@ test('the lists are the ones the spec names', () => {
   assert.equal(ACCENTS.length, 8);
   assert.deepEqual(BACKGROUNDS, ['clouds', 'dusk', 'paper', 'meadow']);
   assert.deepEqual(FONTS, ['cordia', 'clean', 'bookish', 'friendly', 'readable']);
-  assert.deepEqual(SIZES, ['small', 'default', 'large', 'larger']);
-  assert.deepEqual(SIZE_SCALE, { small: 0.9, default: 1, large: 1.125, larger: 1.25 });
+  // Apple's Dynamic Type standard sizes, body pt over 17; the old ids keep their place.
+  assert.deepEqual(SIZES, ['xsmall', 'small', 'medium', 'default', 'large', 'larger', 'largest']);
+  assert.deepEqual(SIZE_SCALE, { xsmall: 0.824, small: 0.882, medium: 0.941, default: 1, large: 1.118, larger: 1.235, largest: 1.353 });
+  const tokens = readFileSync(new URL('../styles/tokens.css', import.meta.url), 'utf8');
+  for (const size of SIZES.filter(size => size !== 'default')) {
+    const m = tokens.match(new RegExp(`html\\[data-size='${size}'\\] \\{ font-size: ([\\d.]+)%; --text-scale: ([\\d.]+); \\}`));
+    assert.ok(m, `tokens.css sizes ${size}`);
+    assert.equal(Number(m[2]), SIZE_SCALE[size], size);
+    assert.ok(Math.abs(Number(m[1]) - SIZE_SCALE[size] * 100) < 0.06, `${size} root size`);
+  }
   assert.deepEqual(APPEARANCES, ['light', 'dark', 'system']);
   assert.equal(DEFAULT_SETTINGS.appearance, 'light', 'no saved choice means Light; only a new account defaults to Match device (see the account tests)');
   assert.ok(!BACKGROUNDS.includes('photo'), 'Your photo stays out until a private bucket is approved');
@@ -213,7 +222,8 @@ test('first paint: a saved look is on <html> before anything draws, custom accen
   assert.equal(root.getAttribute('data-size'), 'large');
   assert.equal(root.getAttribute('data-glass'), 'solid');
   assert.equal(root.getAttribute('data-side'), 'open');
-  assert.equal(root.styleMap.size, ACCENT_VARIABLES.length);
+  // #FFFFAA is a light accent: its filled buttons carry their own seeds too.
+  assert.equal(root.styleMap.size, ACCENT_VARIABLES.length + BUTTON_VARIABLES.length);
   assert.deepEqual(links.map(l => l.href), FONT_FILES.bookish);
   assert.ok(links.every(l => l.rel === 'preload' && l.as === 'font' && l.crossOrigin === 'anonymous'));
 });

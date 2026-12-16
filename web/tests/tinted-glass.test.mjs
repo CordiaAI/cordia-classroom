@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ACCENTS } from '../lib/themeSettings.mjs';
-import { SURFACES, TINT_SHEEN, contrast, deriveAccent, over, tintAlpha } from '../lib/accentMath.mjs';
+import { SURFACES, TINT_SHEEN, accentVariables, contrast, deriveAccent, isPale, over, tintAlpha } from '../lib/accentMath.mjs';
 
 const web = join(fileURLToPath(import.meta.url), '..', '..');
 const css = readFileSync(join(web, 'styles', 'tokens.css'), 'utf8');
@@ -33,18 +33,20 @@ test('the shade under the label keeps the middle at the label\'s alpha, at every
   for (const a of [0.67, 0.74, 0.8, 0.86]) for (const thin of [0, 0.06, 0.12, 0.2, 0.28]) for (const deepen of [0, 0.08]) {
     assert.ok(Math.abs(middle(a + deepen, thin) - (a + deepen)) < 1e-9, `${a} ${thin} ${deepen}`);
   }
-  assert.match(token(LIGHT, '--tint-glass-thin'), /calc\(0\.12 \* var\(--gl-a, 1\) \+ 0\.16 \* var\(--gl-c, 0\)\)/, 'thins 0.12 at Frosted, 0.28 at Clear, none at Solid');
+  assert.match(token(LIGHT, '--tint-glass-thin'), /calc\(\(0\.12 \* var\(--gl-a, 1\) \+ 0\.16 \* var\(--gl-c, 0\)\) \* var\(--ca-btn-thin, 1\)\)/, 'thins 0.12 at Frosted, 0.28 at Clear, none at Solid');
   assert.match(glass, /--tg-shade: calc\(1 - \(1 - var\(--tg-a\)\) \/ \(1 - var\(--tg-edge\)\)\);/);
 });
 
 // Light: the deep accent at its tint alpha, white label, white behind the glass (the worst case) and the darkest
 // backdrop (better). Dark: the accent's fill at 0.80 over the lightest dark backdrop, clear end included.
 function lightSeeds(accent) {
-  if (accent === 'olive') return { deep: [61, 73, 55], a: Number(token(LIGHT, '--tint-glass-a').match(/([\d.]+)\)$/)[1]) };
+  if (accent === 'olive') return { deep: [61, 73, 55], a: Number(token(LIGHT, '--tint-glass-a').match(/([\d.]+)\)+$/)[1]) };
   if (accent === 'paperclay') { const b = block(":root[data-look='paper-clay']:not([data-accent])"); return { deep: triple(b, '--ca-l-press'), a: Number(token(b, '--ca-l-tint-a')) }; }
   const b = block(`:root[data-accent='${accent}']`);
   return { deep: triple(b, '--ca-l-press'), a: Number(token(b, '--ca-l-tint-a')), fill: triple(b, '--ca-l-fill') };
 }
+// The dark tint alpha is the fallback in var(--ca-d-btn-a, 0.80) (the light-accent alpha replaces it only for such an accent).
+const darkTintA = () => Number(token(DARK, '--tint-glass-a').match(/([\d.]+)\)+$/)[1]);
 const report = {};
 for (const accent of [...ACCENTS, 'paperclay']) {
   test(`${accent}: the white label reads 4.5:1 on its tinted glass over the lightest and darkest backdrop, light and dark`, () => {
@@ -56,7 +58,7 @@ for (const accent of [...ACCENTS, 'paperclay']) {
       assert.ok(ratio >= 4.5, `${accent} light over ${name}: ${ratio.toFixed(2)}`);
     }
     const fill = accent === 'olive' ? [83, 97, 73] : accent === 'paperclay' ? triple(block(":root[data-look='paper-clay']:not([data-accent])"), '--ca-l-fill') : lightSeeds(accent).fill;
-    const darkA = Number(token(DARK, '--tint-glass-a'));
+    const darkA = darkTintA();
     for (const [name, under] of [['lightest dark pane at Clear', SURFACES.clearDark], ['lightest dark pane', SURFACES.dark], ['black', BLACK]]) {
       const ratio = contrast(WHITE, lit(over(fill, darkA, under)));
       report[`${accent} dark over ${name}`] = ratio;
@@ -71,7 +73,7 @@ test('custom accents, hard colours included, get a tint alpha that holds 4.5:1 w
     const a = tintAlpha(d.light.press);
     assert.ok(a > 0 && a <= 1);
     assert.ok(contrast(WHITE, lit(over(d.light.press, a, WHITE))) >= 4.5, `${hex} light`);
-    assert.ok(contrast(WHITE, over(d.light.fill, Number(token(DARK, '--tint-glass-a')), SURFACES.clearDark)) >= 4.5, `${hex} dark`);
+    assert.ok(contrast(WHITE, over(d.light.fill, darkTintA(), SURFACES.clearDark)) >= 4.5, `${hex} dark`);
   }
 });
 
@@ -82,7 +84,38 @@ test('destructive buttons: the same glass in red holds 4.5:1, light and dark', (
   const darkRed = triple(DARK, '--tint-danger-rgb');
   const darkA = Number(token(DARK, '--tint-danger-a'));
   assert.ok(contrast(WHITE, over(darkRed, darkA, SURFACES.clearDark)) >= 4.5, 'dark over the lightest pane');
-  assert.equal(token(LIGHT, '--tint-glass-on'), '#FFFFFF');
+  assert.equal(token(LIGHT, '--tint-glass-on'), 'rgb(var(--ca-btn-on, 255, 255, 255))');
+  assert.equal(token(LIGHT, '--tint-danger-on'), '#FFFFFF');
+  assert.match(glass, /--tint-glass-rgb: var\(--tint-danger-rgb\);[^}]*--tint-glass-on: var\(--tint-danger-on\);/, 'destructive keeps its white label under a light accent');
+});
+
+// A light custom accent (white, cream, pastel, bright yellow) is glass of the colour picked with the dark label, not a
+// darkened grey with a white one. The label reads 4.5:1 with black behind the glass, the worst case in either theme,
+// and with white behind it; pressed too.
+test('light custom accents: filled buttons are glass of the pick with the dark label, 4.5:1 over black and white', () => {
+  const DARK_LABEL = [18, 22, 15];
+  assert.match(token(LIGHT, '--tint-glass-rgb'), /^var\(--ca-btn-rgb, var\(--accent-deep-rgb\)\)$/);
+  assert.match(token(DARK, '--tint-glass-rgb'), /^var\(--ca-btn-rgb, var\(--accent-rgb\)\)$/);
+  for (const hex of ['#FFFFFF', '#FAFAFA', '#FFFFAA', '#FFFF00', '#00FFFF', '#39FF14', '#F5C518', '#FFC0CB', '#C8E6C9', '#87CEEB']) {
+    const d = deriveAccent(hex);
+    assert.ok(isPale(d.pick), `${hex} counts as light`);
+    const v = accentVariables(d);
+    assert.equal(v['--ca-btn-rgb'], d.pick.join(', '), `${hex} keeps the colour picked`);
+    assert.equal(v['--ca-btn-on'], DARK_LABEL.join(', '));
+    assert.equal(v['--ca-btn-thin'], '0', `${hex} glass stays even`);
+    const press = v['--ca-btn-press'].split(', ').map(Number);
+    for (const key of ['--ca-l-btn-a', '--ca-d-btn-a']) {
+      const a = Number(v[key]);
+      for (const rgb of [d.pick, press]) for (const under of [BLACK, WHITE]) {
+        const ratio = contrast(DARK_LABEL, lit(over(rgb, a, under)));
+        assert.ok(ratio >= 4.5, `${hex} ${key} over ${under}: ${ratio.toFixed(2)}`);
+      }
+    }
+  }
+  for (const hex of ['#2F5F86', '#0A0A0A', '#FF00FF', '#E07A1F', '#865122']) {
+    const v = accentVariables(deriveAccent(hex));
+    assert.equal(v['--ca-btn-rgb'], undefined, `${hex} keeps the usual tint with the white label`);
+  }
 });
 
 test('one recipe: every filled control is in it, the solid fills come back at Solid, with a look, without a frost and with reduced transparency', () => {

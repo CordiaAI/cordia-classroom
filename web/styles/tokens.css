@@ -258,16 +258,21 @@
      --tint-glass-thin (more toward Clear, none at Solid), and a soft shade under the label keeps the middle at
      --tint-glass-a, so the page shows through around it. Pressed adds --tint-glass-deepen. At Solid and with reduced
      transparency it is the solid accent fill again. Destructive buttons use the same recipe in red. */
-  --tint-glass-rgb: var(--accent-deep-rgb);
-  --tint-glass-a: var(--ca-l-tint-a, 0.76);
-  --tint-glass-thin: calc(0.12 * var(--gl-a, 1) + 0.16 * var(--gl-c, 0));
+  /* A light custom accent (white, cream, pastel; lib/accentMath.mjs isPale) is the exception: the glass is the colour
+     the student picked, with the dark label (--ca-btn-*, set only for such an accent). */
+  --tint-glass-rgb: var(--ca-btn-rgb, var(--accent-deep-rgb));
+  --tint-glass-a: var(--ca-l-btn-a, var(--ca-l-tint-a, 0.76));
+  /* A light accent's glass stays even (--ca-btn-thin: 0): thinned toward the edges, a pale wash over a dark page shows
+     the shade under the label as a bright oval. */
+  --tint-glass-thin: calc((0.12 * var(--gl-a, 1) + 0.16 * var(--gl-c, 0)) * var(--ca-btn-thin, 1));
   --tint-glass-deepen: 0.08;
-  --tint-glass-on: #FFFFFF;
+  --tint-glass-on: rgb(var(--ca-btn-on, 255, 255, 255));
   --tint-glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0) 24%);
   --tint-glass-sheen-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0) 24%);
   --tint-glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.50), inset 0 -1px 0 rgba(0, 0, 0, 0.14), inset 0 0 0 0.5px rgba(255, 255, 255, 0.16), 0 0 0 0.5px rgba(var(--accent-edge-rgb), 0.38), 0 8px 20px -8px rgba(var(--accent-deep-rgb), 0.60);
   --tint-glass-shadow-hover: var(--tint-glass-shadow), 0 0 0 4px rgba(var(--accent-rgb), 0.14), 0 12px 26px -8px rgba(var(--accent-deep-rgb), 0.62);
   --tint-danger-rgb: 140, 25, 18;
+  --tint-danger-on: #FFFFFF;           /* a destructive button keeps its white label, light accent or not */
   --tint-danger-a: 0.72;
   --tint-danger-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 -1px 0 rgba(0, 0, 0, 0.14), inset 0 0 0 0.5px rgba(255, 255, 255, 0.14), 0 0 0 0.5px rgba(90, 12, 8, 0.40), 0 8px 20px -8px rgba(140, 25, 18, 0.55);
   /* Press darkens primary buttons to olive-press (dark mode below keeps its dark label at 4.5:1). */
@@ -654,8 +659,8 @@
   --slider-lens-edge: rgba(255, 255, 255, 0.58);
   /* Tinted glass, dark: the accent's own fill (white reads 4.5:1 on it, and every dark backdrop is darker than the
      glass would need), dense enough to stand out as the action on dark glass. */
-  --tint-glass-rgb: var(--accent-rgb);
-  --tint-glass-a: 0.80;
+  --tint-glass-rgb: var(--ca-btn-rgb, var(--accent-rgb));
+  --tint-glass-a: var(--ca-d-btn-a, 0.80);
   --tint-glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.20), rgba(255, 255, 255, 0) 24%);
   --tint-glass-sheen-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0) 24%);
   --tint-glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30), inset 0 -1px 0 rgba(0, 0, 0, 0.25), inset 0 0 0 0.5px rgba(255, 255, 255, 0.10), 0 0 0 0.5px rgba(0, 0, 0, 0.45), 0 8px 20px -8px rgba(0, 0, 0, 0.60);
@@ -849,11 +854,15 @@
   }
 }
 
-/* ---- Text size: <html data-size="small|large|larger"> scales the root size, so every rem size
-   follows, and --text-scale, so the type scale does. ---- */
-html[data-size='small'] { font-size: 90%; --text-scale: 0.9; }
-html[data-size='large'] { font-size: 112.5%; --text-scale: 1.125; }
-html[data-size='larger'] { font-size: 125%; --text-scale: 1.25; }
+/* ---- Text size: <html data-size> scales the root size, so every rem size follows, and --text-scale, so the type
+   scale does. Apple's Dynamic Type standard steps, body size over 17 pt (lib/themeSettings.mjs SIZE_SCALE): xsmall,
+   small and medium below Default; large, larger and largest above it. ---- */
+html[data-size='xsmall'] { font-size: 82.4%; --text-scale: 0.824; }
+html[data-size='small'] { font-size: 88.2%; --text-scale: 0.882; }
+html[data-size='medium'] { font-size: 94.1%; --text-scale: 0.941; }
+html[data-size='large'] { font-size: 111.8%; --text-scale: 1.118; }
+html[data-size='larger'] { font-size: 123.5%; --text-scale: 1.235; }
+html[data-size='largest'] { font-size: 135.3%; --text-scale: 1.353; }
 
 /* ---- Font pair: <html data-font="clean|bookish|friendly|readable|paper">. The sixth, paper (Source Serif 4,
    Instrument Sans, JetBrains Mono), is the Paper & Clay look's own: it is that look's pair unless a data-font
@@ -930,6 +939,11 @@ html[data-size='larger'] { font-size: 125%; --text-scale: 1.25; }
   --olive-ink: rgb(var(--ca-l-ink, 83, 97, 73));
   --on-olive: rgb(var(--ca-l-on, 255, 255, 255));
   --focus-ring: rgb(var(--ca-l-ink, 83, 97, 73));
+  /* Filled buttons where they are solid (Solid glass, a look, reduced transparency): a light custom accent keeps its
+     own colour with the dark label, like its glass above. */
+  --btn-solid: rgb(var(--ca-btn-rgb, var(--accent-rgb)));
+  --btn-solid-press: rgb(var(--ca-btn-press, var(--accent-deep-rgb)));
+  --btn-solid-on: rgb(var(--ca-btn-on, var(--ca-l-on, 255, 255, 255)));
 }
 [data-theme='dark']:is([data-accent], [data-look='paper-clay']) {
   --accent-tint-rgb: var(--ca-d-tint, 195, 207, 182);
@@ -938,6 +952,9 @@ html[data-size='larger'] { font-size: 125%; --text-scale: 1.25; }
   --on-olive: rgb(var(--ca-d-on, 18, 22, 15));
   --olive-glass-press: rgb(var(--ca-d-glass-press, 115, 132, 106));
   --focus-ring: rgb(var(--ca-d-ink, 207, 218, 195));
+  --btn-solid: rgb(var(--ca-btn-rgb, var(--ca-d-fill, 122, 140, 107)));
+  --btn-solid-press: rgb(var(--ca-btn-press, var(--ca-d-glass-press, 115, 132, 106)));
+  --btn-solid-on: rgb(var(--ca-btn-on, var(--ca-d-on, 18, 22, 15)));
 }
 
 /* ---- Background: <html data-bg="dusk|paper|meadow">. Clouds is the default and needs no
