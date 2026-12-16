@@ -41,7 +41,7 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
   const touchedRef = useRef(false); // the student has been in the box, so its caret is theirs
   const {
     input, setInput, attachments, setAttachments, removeAttachment, attachFiles, pasteLongText, extracting, attachDropActive, fileRef, combinedAttachments, contextKey,
-    sendMessage, session, busy, canSubmit, remaining, continuesInNewChat, Recognition, listening, interim, dictationError, toggleMic, stopDictation, localError,
+    sendMessage, session, connecting, busy, canSubmit, remaining, continuesInNewChat, Recognition, listening, interim, dictationError, toggleMic, stopDictation, localError,
   } = tutor;
   // The picker is the chat's scope (S1): a guide it shows is dropped by picking a class or All classes.
   const scopeGuide = tutor.scopeGuide || null;
@@ -122,7 +122,8 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
   }
 
   const full = attachments.length >= MAX_ATTACHMENTS;
-  const hint = !session ? 'Connecting to the Tutor. If this stays, refresh the page.'
+  const hint = connecting ? 'Connecting to the Tutor. If this stays, refresh the page.'
+    : !session ? '' // the first second of every load: Send waits quietly (lib/tutorSessionPoll.mjs CONNECT_GRACE_MS)
     : remaining <= 0 && continuesInNewChat ? 'Your next message starts a new chat.'
     : remaining <= 0 ? 'This chat is full. Start a new chat from the sidebar.'
       : messageProblem(input) && !(showError && localError) ? messageProblem(input) // (a send that was refused shows it as the error)
