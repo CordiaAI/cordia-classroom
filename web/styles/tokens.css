@@ -687,7 +687,7 @@
   --sea-bottom-press: rgba(var(--sea-rgb), 0.27);  /* a white pick keeps the light label 4.5:1 */
   --gl-btn-edge: radial-gradient(120% 200% at 50% 50%, transparent 64%, rgba(255, 255, 255, 0.05) 92%, rgba(255, 255, 255, 0.09));
   --gl-btn-rim: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(255, 255, 255, 0.07), inset 0 -7px 10px -9px rgba(0, 0, 0, 0.35);
-  --sea-cool: linear-gradient(rgba(150, 186, 204, 0.05), rgba(150, 186, 204, 0.05));
+  --sea-cool: linear-gradient(rgba(40, 72, 92, 0.10), rgba(40, 72, 92, 0.10));  /* cool without lifting the grey under a light label */
   --glyph-lift-icon: 0 1px 1.5px rgba(0, 0, 0, 0.45);
   --glyph-sink: 0 0.5px 1px rgba(0, 0, 0, 0.30);
   --glyph-sink-icon: 0 0.5px 1px rgba(0, 0, 0, 0.30);
