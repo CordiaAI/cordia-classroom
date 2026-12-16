@@ -19,6 +19,7 @@ A study platform for college students: classes, guides (Outline / Learn / Flashc
 - A scheduled smoke test runs every 10 minutes against production (normal turn, crisis turn, long message, class-picked turn).
 - Manual deploy: `scripts/deploy.sh`. Manual rollback: `fly deploy -a autostudy-ai --image <previous image>`; the image is printed in each deploy summary.
 - **Only Jude merges PRs.** Send him the link with a one-line summary: what changed, whether it deploys the backend, and what to check live.
+- **Merge links need a passed review.** Never send Jude a merge link for a PR whose review failed or hasn't finished (a re-review after fixes counts only once it passes, on the head being merged). Every merge message says "review passed" explicitly. (Rule added 2026-12-16: #338 was merged at a head that had failed its safety review.)
 
 ## Rules that never bend
 1. **Crisis safety.** The crisis screen (`is_crisis` plus normalization, then the soft list plus the light check) runs first on every path that takes typed text, before any tool, material read or model call. It never acts, and the reply is the signed-off 988 text. Pasted-text chips get the strict layer only. Uploaded files are never screened. **Any change to crisis code, its wording, or what it screens goes to Jude for sign-off before merge.**
