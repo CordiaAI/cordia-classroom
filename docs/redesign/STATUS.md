@@ -10,7 +10,7 @@ The crisis screen (C1, C1b, C2, L1b: pasted-text chips get the strict layer), th
 - **TU4a-fix8 #337:** checked live on 2026-12-16 on the smoke account. Two walks (home to class to guide; guide to Library to guide to Flashcards) clicked every step, waited with "Loading…" where a page was slow, and never showed "Went straight there". Not tested: a class hidden under "See all" (the smoke account has one class); SB1 removes "See all".
 
 ### Urgent
-- **Background:** with Clouds and "Sky follows the time" on, the page shows a flat blue-grey. Cause: in `web/styles/tokens.css`, the night + Clearer + light rule (about line 766) has no closing `}`, so every rule after it is nested inside it. Fix in progress.
+- **Background:** fixed by #344 (merged 2026-12-16): a missing `}` in `web/styles/tokens.css` had nested every later rule inside the night + Clearer + light rule.
 - **Smoke schedule:** `tutor-smoke.yml` asks for every 10 minutes, but GitHub has run it 9 times since 2026-12-11. A Fly timer that starts it every 10 minutes is in #345 (`ops/smoke-timer`).
 
 ### Stopped part-way (drafts, both conflict with main)
@@ -21,17 +21,22 @@ The crisis screen (C1, C1b, C2, L1b: pasted-text chips get the strict layer), th
 - **#339** Tutor streaming (web): rebase now that H2b is merged.
 - **#340** orientation doc. **#265** website finish, second pass: conflicts with main.
 
-### Next, in order (the docket)
-1. **BG-FIX** (#344), then **V3b**: sky tint on all backgrounds, plus a warm dawn.
-2. Roadmap tab and this file up to date (#345).
-3. **TB1** (#336), with the two additions above.
-4. **SB1** (#335).
-5. **ONB1**: onboarding audit and redesign. Audit today's first-run flow, list what's wrong, then design and build a better one. It comes after TB1 and SB1 because both change what a new student first sees.
-6. **GLASS G0 to G5** (audit the merged V5 first). These are steps in `docs/GLASS.md`, not card **G1**.
-7. **TU1** streaming (#339).
-8. **G1**: Outline "By page" removal (mockups first).
-9. **SCALE1**: the scale and Canvas plan (approved; servers move west).
-- Alongside: **SMOKE-T**, the smoke timer (#345).
+### Next, in priority order (the docket, set by Jude 2026-12-16)
+1. **CONN1:** "Connecting to the Tutor" shows on every new chat and refresh (in progress).
+2. **BTN1:** restore the buttons, fix the text-size slider snap, add 12 Dynamic Type sizes (in progress).
+3. **SMOKE-T:** the smoke test every 10 minutes (#345).
+4. **CI-DOCKER:** the `backend-image` check fails because Docker Hub refuses the `python` base image pull (401).
+5. **SEC1:** security quick fixes from SCALE1: the five callable database functions and leaked-password protection.
+6. **TB1** (#336), with the two additions above.
+7. **SB1** (#335).
+8. **GLASS G0 to G5**, with every button in glass and the GL rows (audit the merged V5 first). These are steps in `docs/GLASS.md`, not card **G1**.
+9. **V3b:** sky tint on all backgrounds, plus a warm dawn.
+10. **ONB1:** onboarding audit and redesign (after TB1 and SB1, which change what a new student first sees).
+11. **TU1** streaming (#339).
+12. **G1:** Outline "By page" removal (mockups first).
+13. **SCALE1:** the rest of the scale and Canvas plan: load test, performance, moving servers west, Canvas, readiness.
+
+Then the backlog below, in its current order.
 
 ### Not started (after the docket)
 - **AC1 to AC3:** the Tutor drawer becomes ⌘/ plus the cursor on every page (also GLASS G4).
@@ -47,6 +52,7 @@ The crisis screen (C1, C1b, C2, L1b: pasted-text chips get the strict layer), th
 
 ### Waiting on Jude
 - **V8d backfill:** Jude runs the dry run, then the apply.
+- **FB2 numbering:** the card files and Jude's list number feedback batch 2 differently; and what "the review loop" is.
 - **Extension 2.1.7:** publish now (crisis reply on unreadable pages) or hold for 2.2.0.
 - **Three feedback items** to check by hand (ids in the Roadmap tab).
 - **Repo visibility:** whether the repo stays public.
