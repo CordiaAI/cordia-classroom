@@ -170,7 +170,7 @@ for (const mode of ['light', 'dark']) {
 const over3 = (top, alpha, under) => over(top, alpha, under);
 const BACKDROPS = {
   light: { clouds: over3([181, 201, 224], 0.92, parseHex('#EDF2F4')), dusk: parseHex('#C9C3DA'), meadow: parseHex('#D6E3DA'), paper: parseHex('#F3F1EA') },
-  dark: { clouds: over3([255, 254, 246], 0.18, parseHex('#2B3327')), dusk: over3(parseHex('#F1E3D3'), 0.22, parseHex('#33293A')), meadow: over3(parseHex('#EDF1EA'), 0.20, parseHex('#2A3A2B')), paper: parseHex('#1E1D1A') },
+  dark: { clouds: over3([255, 254, 246], 0.18, parseHex('#303132')), dusk: over3(parseHex('#F1E3D3'), 0.22, parseHex('#33293A')), meadow: over3(parseHex('#EDF1EA'), 0.20, parseHex('#2A3A2B')), paper: parseHex('#1E1D1A') },
 };
 const mix = (a, b, t) => a.map((v, i) => v * (1 - t) + b[i] * t); // color-mix in srgb: t of the second colour
 const hexIn = (text, i) => parseHex(text.match(/#[0-9A-F]{6}/gi)[i]);

@@ -730,7 +730,7 @@
   --sky-night-bottom: rgba(24, 31, 43, 0.76);
   --sky-night-glow: rgba(52, 66, 90, 0.32);
   --sky-star: rgba(226, 232, 242, 0.55);
-  --swatch-bg-clouds: linear-gradient(rgba(31, 38, 36, 0.78), rgba(31, 38, 36, 0.78)), url('/classroom-clouds.webp') center / cover no-repeat, var(--backdrop-sky-still) center / cover no-repeat;
+  --swatch-bg-clouds: linear-gradient(rgba(34, 36, 38, 0.78), rgba(34, 36, 38, 0.78)), url('/classroom-clouds.webp') center / cover no-repeat, var(--backdrop-sky-still) center / cover no-repeat;
   --swatch-bg-dusk: linear-gradient(170deg, #2E2A3D 0%, #2A2530 55%, #2F2927 100%);
   --swatch-bg-paper: #1E1D1A;
   --swatch-bg-meadow: linear-gradient(170deg, #25332B, #1F2A23 55%, #28332A);
@@ -744,9 +744,9 @@
   --tile-ring: 0 0 0 2px var(--olive), 0 0 0 5px rgba(var(--accent-tint-rgb), 0.22);
   --backdrop-wash: none;
   --backdrop-field:
-    radial-gradient(55% 48% at 16% 20%, #2B3327 0%, #2B3327 35%, transparent 75%),
+    radial-gradient(55% 48% at 16% 20%, #303132 0%, #303132 35%, transparent 75%),
     radial-gradient(44% 40% at 84% 28%, #1E2125 0%, #1E2125 40%, transparent 78%),
-    radial-gradient(58% 50% at 66% 84%, #2B3327 0%, #2B3327 35%, transparent 75%),
+    radial-gradient(58% 50% at 66% 84%, #303132 0%, #303132 35%, transparent 75%),
     radial-gradient(40% 34% at 10% 88%, #1E2125 0%, transparent 72%),
     #1A1D20;
   --lg-fill-menu: rgb(42, 46, 51);
