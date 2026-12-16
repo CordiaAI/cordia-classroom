@@ -5,17 +5,13 @@ A new session resumes from here: read `docs/CORDIA-HANDOFF.md`, then this sectio
 ## True state, 2026-12-16 evening (one build session owns the repo)
 
 ### Live
-Everything in the 12-13 batch (V3 #294, F3 #295, V5 #303, V9 #306, V8d #333, H3 #334, TU4a-fix8 #337, H2 #338), plus H2b #343 and the docs #341 (both merged 2026-12-16). `main` has a ruleset: a pull request is required, and `verify`, `CodeQL` and `director-review` must pass.
+The crisis screen (C1, C1b, C2, L1b: pasted-text chips get the strict layer), the TU2 Tutor with class scope (S1), the website cursor (TU4a), H2 #338 (no "pick a guide" deflections, library index, EX1), and everything else in the 12-13 batch (V3 #294, F3 #295, V5 #303, V9 #306, V8d #333, H3 #334, TU4a-fix8 #337), plus H2b #343 and the docs #341 (both merged 2026-12-16). `main` has a ruleset: a pull request is required, and `verify`, `CodeQL` and `director-review` must pass.
 - **H2b #343:** checked live on 2026-12-16. With three messages waiting, a crisis message got the 988 reply first, and the three were then answered in order.
 - **TU4a-fix8 #337:** checked live on 2026-12-16 on the smoke account. Two walks (home to class to guide; guide to Library to guide to Flashcards) clicked every step, waited with "Loading…" where a page was slow, and never showed "Went straight there". Not tested: a class hidden under "See all" (the smoke account has one class); SB1 removes "See all".
 
 ### Urgent
 - **Background:** with Clouds and "Sky follows the time" on, the page shows a flat blue-grey. Cause: in `web/styles/tokens.css`, the night + Clearer + light rule (about line 766) has no closing `}`, so every rule after it is nested inside it. Fix in progress.
-- **Smoke schedule:** `tutor-smoke.yml` asks for every 10 minutes, but GitHub has run it 9 times since 2026-12-11. A timer outside GitHub is being decided.
-
-### Waiting on Jude
-- **V8d backfill:** the code is live (#333). Jude runs the dry run, then the apply.
-- **Extension 2.1.7:** built (crisis reply on unreadable pages), held for 2.2.0.
+- **Smoke schedule:** `tutor-smoke.yml` asks for every 10 minutes, but GitHub has run it 9 times since 2026-12-11. A Fly timer that starts it every 10 minutes is in #345 (`ops/smoke-timer`).
 
 ### Stopped part-way (drafts, both conflict with main)
 - **SB1 #335**, branch `feedback/SB1-sidebar-classes`: every class in the sidebar, class icons, chat-first class page. Needs a backend deploy.
@@ -25,9 +21,30 @@ Everything in the 12-13 batch (V3 #294, F3 #295, V5 #303, V9 #306, V8d #333, H3 
 - **#339** Tutor streaming (web): rebase now that H2b is merged.
 - **#340** orientation doc. **#265** website finish, second pass: conflicts with main.
 
-### Next, in order
-Background fix, smoke schedule, TB1, SB1, GLASS G0 to G5 (audit the merged V5 first), TU1 streaming (#339), G1 Outline "By page", then the rest of the Roadmap.
-- **GLASS G0 to G5 are steps in `docs/GLASS.md`.** They are not card **G1**, which removes the guide's "By page" view.
+### Next, in order (the docket)
+1. **BG-FIX** (#344), then **V3b**: sky tint on all backgrounds, plus a warm dawn.
+2. Roadmap tab and this file up to date (#345).
+3. **TB1** (#336), with the two additions above.
+4. **SB1** (#335).
+5. **GLASS G0 to G5** (audit the merged V5 first). These are steps in `docs/GLASS.md`, not card **G1**.
+6. **TU1** streaming (#339).
+7. **G1**: Outline "By page" removal (mockups first).
+8. **SCALE1**: the scale and Canvas plan (approved; servers move west).
+- Alongside: **SMOKE-T**, the smoke timer (#345).
+
+### Not started (after the docket)
+- **AC1 to AC3:** the Tutor drawer becomes ⌘/ plus the cursor on every page (also GLASS G4).
+- **Extension cursor:** CORE1, then AC4, then AC5 (Jude approves the never-list first), then TU8, then extension 2.2.0.
+- **TU4c** (cursor on phones: a touch dot), **TU4d** (demo mode), **TU3-syllabus** (a class is a project, syllabus pull), **TU5** (make your own tools), **TU6** (memory, Teach me, Think harder), **TU7** (cards and math).
+- **RV1 to RV5** (peer review), **GP1** (GPA calculator), **VOICE** (voice mode's open questions; F11 is live).
+- **FB2-1** (Back goes where you came from), **FB2-3/4** (glass circles, no ring on click), **FB2-6** (feedback screenshots render glass), **FB2-7** (full markdown formatter), **FB2-8** (printed quiz short answers), **FB2-9** (exact and numeric grading in practice), **FB2-10** (Outline Tab indent and dictation).
+- **P1** (the new design on phones), **S2** (staging), **THINK** (thinking-budget experiment), **REC-IDX** (unique index on recording id, needs a migration), **D1b** (deploy workflow follow-ups).
+
+### Waiting on Jude
+- **V8d backfill:** Jude runs the dry run, then the apply.
+- **Extension 2.1.7:** publish now (crisis reply on unreadable pages) or hold for 2.2.0.
+- **Three feedback items** to check by hand (ids in the Roadmap tab).
+- **Repo visibility:** whether the repo stays public.
 
 ### H2b: known limits, left for later
 - A message waiting in a chat the student has left is hidden until they reopen that chat, with no notice. If that chat is deleted, it stays hidden on the chat page (the Tutor page still shows it).
