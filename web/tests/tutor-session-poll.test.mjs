@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CONNECT_GRACE_MS, nextPollDelay, sessionPollPath, sessionUnchanged, showsConnecting } from '../lib/tutorSessionPoll.mjs';
+import { CONNECT_GRACE_MS, FAST_RETRIES, nextPollDelay, sessionPollPath, sessionUnchanged, showsConnecting } from '../lib/tutorSessionPoll.mjs';
 
 const hook = readFileSync(new URL('../lib/useTutorChat.js', import.meta.url), 'utf8');
 
@@ -29,7 +29,8 @@ test('the background poll uses the version; sends and recoveries still read the 
   // after the supportive reply came back unsaved: the whole session again, so the saved turn shows with it.)
   assert.equal((hook.match(/apiFetch\('\/tutor\/session'\)/g) || []).length, 3);
   // Status still decides the pace (nextPollDelay): 3 s while a turn runs, 20 s idle, 3 s until the first session arrives.
-  assert.match(hook, /nextPollDelay\(\{ loaded: Boolean\(sessionRef\.current\?\.id \|\| next\?\.id\), status: sessionStatusRef\.current \}\)/);
+  assert.match(hook, /nextPollDelay\(\{ loaded, status: sessionStatusRef\.current, misses \}\)/);
+  assert.match(hook, /misses = loaded \? 0 : misses \+ 1;/);
 });
 
 test('poll pace: 20 s idle, 3 s while a turn runs, 3 s until the first session has loaded', () => {
@@ -38,6 +39,10 @@ test('poll pace: 20 s idle, 3 s while a turn runs, 3 s until the first session h
   assert.equal(nextPollDelay({ loaded: true, status: 'running' }), 3000);
   // A failed first read (network blip, cold server) tries again in 3 s, not the idle 20 s.
   assert.equal(nextPollDelay({ loaded: false, status: 'idle' }), 3000);
+  assert.equal(nextPollDelay({ loaded: false, status: 'idle', misses: FAST_RETRIES - 1 }), 3000);
+  // A real outage: after FAST_RETRIES misses, back to 20 s so open tabs don't hit the server every 3 s.
+  assert.equal(nextPollDelay({ loaded: false, status: 'idle', misses: FAST_RETRIES }), 20000);
+  assert.equal(nextPollDelay({ loaded: false, misses: 40 }), 20000);
 });
 
 // Bug 12-16: "Connecting to the Tutor. If this stays, refresh the page." showed on every new chat and every refresh,

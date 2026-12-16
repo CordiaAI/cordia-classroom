@@ -13,10 +13,12 @@ export function sessionPollPath(session) {
 // True for the short "nothing changed" answer: keep the session on screen as it is.
 export const sessionUnchanged = answer => answer?.unchanged === true;
 
-// Until the first session arrives the poll tries again every 3 s (a failed first read used to wait the idle 20 s);
-// after that, 3 s while a turn runs and 20 s when idle.
-export function nextPollDelay({ loaded, status }) {
-  if (!loaded) return 3000;
+// Until the first session arrives the poll tries again every 3 s (a failed first read used to wait the idle 20 s),
+// for FAST_RETRIES misses; then every 20 s, so an outage is not met with a request every 3 s from every open tab.
+// After it arrives: 3 s while a turn runs and 20 s when idle.
+export const FAST_RETRIES = 5;
+export function nextPollDelay({ loaded, status, misses = 0 }) {
+  if (!loaded) return misses < FAST_RETRIES ? 3000 : 20000;
   return (status || 'idle') === 'idle' ? 20000 : 3000;
 }
 

@@ -280,6 +280,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     let active = true;
     let timer = null;
     let inFlight = false;
+    let misses = 0; // first reads that brought no session (nextPollDelay)
     async function refresh() {
       window.clearTimeout(timer);
       if (document.hidden || inFlight) return;
@@ -293,7 +294,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         sessionStatusRef.current = next.status || 'idle';
         setSession(next);
       }
-      timer = window.setTimeout(refresh, nextPollDelay({ loaded: Boolean(sessionRef.current?.id || next?.id), status: sessionStatusRef.current }));
+      const loaded = Boolean(sessionRef.current?.id || next?.id);
+      misses = loaded ? 0 : misses + 1;
+      timer = window.setTimeout(refresh, nextPollDelay({ loaded, status: sessionStatusRef.current, misses }));
     }
     refreshSessionRef.current = refresh;
     function onVisible() {
