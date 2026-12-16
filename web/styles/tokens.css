@@ -671,8 +671,8 @@
   --sea-rgb: var(--ca-btn-rgb, var(--accent-tint-rgb));
   --sea-top: rgba(var(--sea-rgb), 0.16);
   --sea-bottom: rgba(var(--sea-rgb), 0.26);
-  --sea-top-press: rgba(var(--sea-rgb), 0.26);
-  --sea-bottom-press: rgba(var(--sea-rgb), 0.36);
+  --sea-top-press: rgba(var(--sea-rgb), 0.22);
+  --sea-bottom-press: rgba(var(--sea-rgb), 0.27);  /* a white pick keeps the light label 4.5:1 */
   --glyph-lift-icon: 0 1px 1.5px rgba(0, 0, 0, 0.45);
   --glyph-sink: 0 0.5px 1px rgba(0, 0, 0, 0.30);
   --glyph-sink-icon: 0 0.5px 1px rgba(0, 0, 0, 0.30);
