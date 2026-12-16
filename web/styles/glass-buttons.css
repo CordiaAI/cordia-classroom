@@ -12,14 +12,14 @@
 
 /* ---------- Default glass ---------- */
 :root:not([data-look]) :is(.c-btn--secondary, .btn-outline, .btn-gray, .tutor-select-trigger, select.c-select, .c-icon-btn:not([aria-expanded='true'], [aria-pressed='true'], .is-on)):not(:disabled),
-:root:not([data-look]) .c-chip.c-chip:not([aria-pressed='true']):not(:disabled) {
+:root:not([data-look]) .c-chip.c-chip:not([aria-pressed='true'], [aria-checked='true']):not(:disabled) {
   background: var(--glass-sheen), var(--glass-control) !important;
   border-color: transparent !important;
   box-shadow: var(--gl-btn-shadow) !important;
 }
 @media (hover: hover) {
   :root:not([data-look]) :is(.c-btn--secondary, .btn-outline, .btn-gray, .tutor-select-trigger, select.c-select, .c-icon-btn:not([aria-expanded='true'], [aria-pressed='true'], .is-on)):not(:disabled):hover,
-  :root:not([data-look]) .c-chip.c-chip:not([aria-pressed='true']):not(:disabled):hover {
+  :root:not([data-look]) :is(button, a).c-chip.c-chip:not([aria-pressed='true'], [aria-checked='true']):not(:disabled):hover {
     box-shadow: var(--gl-btn-shadow-hover) !important;
   }
 }
@@ -63,23 +63,30 @@
 }
 /* Icons on the main action take the label's ink, not the accent. */
 :root:root:root:not([data-look]) :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .cordia-tutor-send, .composer-send.is-ready,
-  .auth-submit, .rail-create, .overview-primary):not(.confirm-danger, .delete-confirm, .asst-delete-confirm):not(:disabled) .lucide { color: inherit !important; }
+  .auth-submit, .rail-create, .overview-primary, .c-tab-new-dot, .public-nav nav a.public-signin, .pricing-btn:not(.is-secondary):not(.is-current),
+  .create-submit-btn, .sn-save-btn, .sn-open-btn, .login-cta-btn, .guide-job-open, .voice-retry):not(.confirm-danger, .delete-confirm, .asst-delete-confirm):not(:disabled) .lucide { color: inherit !important; }
 @media (prefers-reduced-transparency: reduce) {
-  :root:root:root:root:root:root :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .cordia-tutor-send, .c-tab-new-dot,
+  :root:root:root:root:root:root:not([data-look]) :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .cordia-tutor-send, .c-tab-new-dot,
     .pricing-btn:not(.is-secondary):not(.is-current), .composer-send.is-ready, .voice-retry, .guide-job-open, .auth-submit,
     .public-nav nav a.public-signin, .feedback-review-heading button, .rail-create, .overview-primary, .create-submit-btn, .sn-save-btn,
     .sn-open-btn, .login-cta-btn):not(.confirm-danger, .delete-confirm, .asst-delete-confirm):not(:disabled) {
     background: linear-gradient(180deg, var(--sea-top), var(--sea-bottom)), var(--glass-solid) !important;
     color: var(--ink) !important;
   }
+  :root:root:root:root:root:root:not([data-look]) :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .cordia-tutor-send,
+    .composer-send.is-ready, .auth-submit, .rail-create, .overview-primary, .create-submit-btn, .sn-save-btn):not(.confirm-danger, .delete-confirm, .asst-delete-confirm):not(:disabled):active {
+    background: linear-gradient(180deg, var(--sea-top-press), var(--sea-bottom-press)), var(--glass-solid) !important;
+  }
 }
 
 /* ---------- Destructive stays red at Solid and under a look ----------
    The solid fill of the main action (glass.css) outranked the confirm dialog's own red, so Delete showed in the
    accent there (black for a black accent). */
-:root:is([data-glass='solid'], [data-look]) :is(.confirm-danger, .delete-confirm, .asst-delete-confirm):not(:disabled) {
+:root:root:root:root:root:is([data-glass='solid'], [data-look]) :is(.confirm-danger, .delete-confirm, .asst-delete-confirm):not(:disabled),
+:root:root:root:root:root:is([data-glass='solid'], [data-look]) :is(.confirm-danger, .delete-confirm, .asst-delete-confirm):not(:disabled):is(:hover, :active) {
   background: var(--olive-glass-sheen), var(--error-solid) !important;
   color: var(--on-error) !important;
+  box-shadow: var(--olive-glass-shadow) !important;
 }
 :root:is([data-glass='solid'], [data-look]) :is(.confirm-danger, .delete-confirm, .asst-delete-confirm):not(:disabled) .lucide { color: inherit !important; }
 
@@ -117,4 +124,10 @@
   outline: 2px solid transparent !important;
   border-color: var(--focus-ring) !important;
   box-shadow: 0 0 0 3px var(--focus-glow), inset 0 1px 2px var(--lg-border-shade) !important;
+}
+/* The select's glass (above) outranks the rule just before, so its focus is restated at that weight. */
+:root:not([data-look]) select.c-select.c-select:not(:disabled):focus-visible {
+  outline: 2px solid transparent !important;
+  border-color: var(--focus-ring) !important;
+  box-shadow: 0 0 0 3px var(--focus-glow), var(--gl-btn-shadow) !important;
 }

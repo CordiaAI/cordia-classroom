@@ -36,7 +36,8 @@ test('sea glass keeps the ink label 4.5:1 for black, white and olive, light and 
 });
 
 test('red stays red at Solid and under a look; the main action never takes it', () => {
-  assert.match(css, /:root:is\(\[data-glass='solid'\], \[data-look\]\) :is\(\.confirm-danger, \.delete-confirm, \.asst-delete-confirm\):not\(:disabled\) \{\n  background: var\(--olive-glass-sheen\), var\(--error-solid\) !important;/);
+  // At rest, hovered and pressed, above the solid primary's own hover and press (glass.css).
+  assert.match(css, /:root:root:root:root:root:is\(\[data-glass='solid'\], \[data-look\]\) :is\(\.confirm-danger, \.delete-confirm, \.asst-delete-confirm\):not\(:disabled\):is\(:hover, :active\) \{\n  background: var\(--olive-glass-sheen\), var\(--error-solid\) !important;/);
   assert.match(css, /:not\(\.confirm-danger, \.delete-confirm, \.asst-delete-confirm\):not\(:disabled\) \{\n  background: var\(--glass-sheen\), linear-gradient\(180deg, var\(--sea-top\), var\(--sea-bottom\)\)/);
 });
 
