@@ -2,31 +2,32 @@
 
 A new session resumes from here: read `docs/CORDIA-HANDOFF.md`, then this section, then the Roadmap tab. Everything below "Older records" is history and is out of date where it disagrees with this section.
 
-## True state, 2026-12-16 (director wound down; one build session takes over)
+## True state, 2026-12-16 evening (one build session owns the repo)
+
+### Live
+Everything in the 12-13 batch (V3 #294, F3 #295, V5 #303, V9 #306, V8d #333, H3 #334, TU4a-fix8 #337, H2 #338), plus H2b #343 and the docs #341 (both merged 2026-12-16). `main` has a ruleset: a pull request is required, and `verify`, `CodeQL` and `director-review` must pass.
+- **H2b #343:** checked live on 2026-12-16. With three messages waiting, a crisis message got the 988 reply first, and the three were then answered in order.
+- **TU4a-fix8 #337:** checked live on 2026-12-16 on the smoke account. Two walks (home to class to guide; guide to Library to guide to Flashcards) clicked every step, waited with "Loading…" where a page was slow, and never showed "Went straight there". Not tested: a class hidden under "See all" (the smoke account has one class); SB1 removes "See all".
+
+### Urgent
+- **Background:** with Clouds and "Sky follows the time" on, the page shows a flat blue-grey. Cause: in `web/styles/tokens.css`, the night + Clearer + light rule (about line 766) has no closing `}`, so every rule after it is nested inside it. Fix in progress.
+- **Smoke schedule:** `tutor-smoke.yml` asks for every 10 minutes, but GitHub has run it 9 times since 2026-12-11. A timer outside GitHub is being decided.
 
 ### Waiting on Jude
-- **H2b, #343 (first priority):** the mid-turn send queue that went live broken with #338. Web only. Safety review PASSED at 342a9c43 after three failed rounds. Needs Jude's crisis sign-off, then merge. Check live afterwards: three quick messages while the Tutor is answering, then reload once.
-- **Docs, #341:** CORDIA-HANDOFF.md, GLASS.md and this file. #342 edits an older copy of the handoff and would undo the 12-16 text; its one rule is already in #341, so it can be closed.
-- **V8d backfill:** the code is live (#333). Jude runs the dry run, then the apply (`.director/cards/V8d-backfill.md`).
-- **Branch protection:** not on when checked on 2026-12-16. Jude is adding `verify`, `CodeQL` and `director-review` as required checks. `director-review` is a status set by hand on the exact head commit, only after that commit's review passes; a new push needs it again.
-
-### Merged 2026-12-13
-V3 #294, F3 #295, V5 #303, V9 #306, V8d #333, H3 #334, TU4a-fix8 #337, H2 #338 (includes EX1 and the library index).
-- **TU4a-fix8 #337 was merged from a stopped draft** and was never built or browser-checked by its builder. Verify the cursor live before building on it.
-- **H2 #338 was merged at the commit that failed its safety review.** H2b is the fix.
+- **V8d backfill:** the code is live (#333). Jude runs the dry run, then the apply.
+- **Extension 2.1.7:** built (crisis reply on unreadable pages), held for 2.2.0.
 
 ### Stopped part-way (drafts, both conflict with main)
-- **SB1 #335**, branch `feedback/SB1-sidebar-classes`: every class in the sidebar, class icons, chat-first class page. Code written; the full tests, build and browser checks never ran. Needs a backend deploy. Note: `.director/cards/SB1-STOPPED.md`.
-- **TB1 #336**, branch `tutor/TU3-tutor-brain`: Tutor brain. Mocked eval passes; many older tests still need rewriting. Its own library adapter overlaps `services/library_index.py`, now live from H2. Note: `.director/cards/TB1-STOPPED.md`.
+- **SB1 #335**, branch `feedback/SB1-sidebar-classes`: every class in the sidebar, class icons, chat-first class page. Needs a backend deploy.
+- **TB1 #336**, branch `tutor/TU3-tutor-brain`: Tutor brain. Its own library adapter overlaps `services/library_index.py` (live from H2). Also for TB1, from the H2b live test: (1) drop the "Unchecked: … Pick a guide or attach your notes" offer (`web/lib/tutorFormat.mjs`, `uncheckedLine`); (2) `history_messages` in `backend/services/tutor_agent.py` cuts each earlier turn to `HISTORY_CHARS` (2,000) with no marker, so after a long answer the model says its last message "cut off". Mark a shortened turn as shortened.
 
 ### Open, started by others
-- **#339** Tutor streaming (web): edits the same send code as H2b, so H2b merges first.
-- **#340** orientation doc.
-- **#265** website finish, second pass: conflicts with main.
+- **#339** Tutor streaming (web): rebase now that H2b is merged.
+- **#340** orientation doc. **#265** website finish, second pass: conflicts with main.
 
 ### Next, in order
-H2b, verify the TU4a-fix8 cursor live, TB1, SB1, GLASS G0 to G5 (audit the merged V5 first), TU1 streaming (#339), G1 Outline "By page", then the rest of the Roadmap.
-- **GLASS G0 to G5 are steps in `docs/GLASS.md`.** They are not card **G1**, which removes the guide's "By page" view. G1's questions are answered; mockups come before building.
+Background fix, smoke schedule, TB1, SB1, GLASS G0 to G5 (audit the merged V5 first), TU1 streaming (#339), G1 Outline "By page", then the rest of the Roadmap.
+- **GLASS G0 to G5 are steps in `docs/GLASS.md`.** They are not card **G1**, which removes the guide's "By page" view.
 
 ### H2b: known limits, left for later
 - A message waiting in a chat the student has left is hidden until they reopen that chat, with no notice. If that chat is deleted, it stays hidden on the chat page (the Tutor page still shows it).
@@ -34,11 +35,8 @@ H2b, verify the TU4a-fix8 cursor live, TB1, SB1, GLASS G0 to G5 (audit the merge
 - A message in flight during a reload or a timeout can be sent twice (already so before H2b).
 - With browser storage blocked, a message waiting in a chat the student leaves is lost.
 - Sending in a full chat when no answer is running and the crisis screen can't be reached still says only "This chat is full" (unchanged by H2b).
-- On the Tutor page and side panel a waiting message shows as "Didn't send" after a reload, because the server's session has no chat id. Adding one would let it send by itself.
+- On the Tutor page and side panel a waiting message shows as "Didn't send" after a reload, because the server's session has no chat id.
 - Not tested: the real backend, Safari and Firefox.
-
-### CI
-`verify` failed on every pull request from 2026-12-13 because a sample chat in `tests/test_saved_chats.py` had a fixed deletion date and aged past the 30-day limit. Fixed in #343 and #341 (the same change in both).
 
 # Older records
 

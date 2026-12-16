@@ -9,10 +9,12 @@ name: Tutor smoke test
 # Create them BEFORE merging: until they exist every scheduled run fails and emails.
 # Step j (L1b) fails the run when the crisis screen errored in the last 25 minutes (GET /tutor/crisis-screen-errors, smoke account only);
 # CORDIA_SMOKE_USER_ID must also be set on the backend (Fly), and the backend must be deployed before this runs, or step j fails.
+# Every 10 minutes comes from the smoke timer (ops/smoke-timer, a Fly app calling workflow_dispatch): GitHub's own
+# */10 schedule ran only a few times a day. The hourly schedule below is the fallback if the timer stops.
 on:
   workflow_dispatch:
   schedule:
-    - cron: '*/10 * * * *'
+    - cron: '7 * * * *'
 
 permissions:
   contents: read
