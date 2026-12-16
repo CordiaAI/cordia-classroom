@@ -22,16 +22,16 @@ The crisis screen (C1, C1b, C2, L1b: pasted-text chips get the strict layer), th
 - **#340** orientation doc. **#265** website finish, second pass: conflicts with main.
 
 ### Next, in priority order (the docket, set by Jude 2026-12-16)
-1. **CONN1:** "Connecting to the Tutor" shows on every new chat and refresh (in progress).
-2. **BTN1:** restore the buttons, fix the text-size slider snap, add 12 Dynamic Type sizes (in progress).
+1. **CONN1:** done. "Connecting to the Tutor" now waits 5 seconds before it shows (#347, merged and checked live 2026-12-16).
+2. **BTN1:** merged (#348): light accents keep their colour, steady text-size slider, Apple's 7 standard sizes. Next: **BTN1-AX**, the 5 accessibility sizes, after the layout reflows at 2 to 3 times the text size.
 3. **SMOKE-T:** merged (#345); live once the Fly timer is deployed (`ops/smoke-timer/README.md`).
-4. **GLASS-BTN** (moved up by Jude): every button in liquid glass: GL-BTN, GL-PRIMARY, GL-ICON, GL-THUMB, GL-SELECT, GL-TILE, GL-MENU (see-through glass pills), FB2-3, FB2-4, NO-UNDERLINE, STATIC-SHADOW. The black-accent fix (dense black glass for very dark accents) is folded in.
-5. **CI-DOCKER:** the `backend-image` check failed when Docker Hub refused the `python` base image pull (401); it passed again later on 2026-12-16. Pin or mirror the base image so it can't recur.
+4. **GLASS-BTN** (moved up by Jude; in review as #354, with the account menu, no underlines and static tiles in #353): every button in liquid glass: GL-BTN, GL-PRIMARY, GL-ICON, GL-THUMB, GL-SELECT, GL-TILE, GL-MENU (see-through glass pills), FB2-3, FB2-4, NO-UNDERLINE, STATIC-SHADOW. The black-accent fix (dense black glass for very dark accents) is folded in.
+5. **CI-DOCKER:** done. The `backend-image` check pulls the base image from Google's Docker Hub mirror (#349).
 6. **SEC1:** security quick fixes from SCALE1: the five callable database functions and leaked-password protection.
 7. **TB1** (#336), with the two additions above.
 8. **SB1** (#335).
 9. **GLASS G0 to G5:** the rest of the glass system (chips, tabs, cards, composer, guardrail, sweep, drawer removal, proof). Steps in `docs/GLASS.md`, not card **G1**.
-10. **V3b:** sky tint on all backgrounds, plus a warm dawn.
+10. **V3b:** sky tint on all backgrounds, plus a warm dawn (#346, review passed, waiting on merge).
 11. **ONB1:** onboarding audit and redesign (after TB1 and SB1, which change what a new student first sees).
 12. **TU1** streaming (#339).
 13. **G1:** Outline "By page" removal (mockups first).
