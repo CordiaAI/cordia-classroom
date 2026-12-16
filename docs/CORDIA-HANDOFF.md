@@ -39,27 +39,32 @@ A study platform for college students: classes, guides (Outline / Learn / Flashc
 - **Don't poll and don't send "still waiting" messages.** Report when something finishes, fails or needs a decision.
 - **Start each session** by reading this file, `STATUS.md` and the Roadmap tab, then pick the next card.
 
-## State as of 2026-12-11 evening
-**Live:** the crisis screen (C1, C1b, C2, L1b); the new Tutor (TU2) with class scope (S1); the website cursor (TU4a); the redesign for everyone; H1/H1b; L1 (20k paste); P2; MD1; O1/O2/D1; R1a/R1b/R1e; school matching; `study_guides.updated_at` plus its trigger (applied by Jude).
+## Merge rules (added 2026-12-16 after #338)
+- **Never mark ready, or ask anyone to merge, a PR whose review failed or hasn't finished, or a stopped/WIP draft.** Every merge message says "review passed" explicitly, plus what to check live.
+- **One merger: Jude.** Anyone else (including Jackson's account) coordinates with Jude before merging.
+- `main` has branch protection: required checks (verify, CodeQL) and no merging of drafts.
 
-**In progress under the old director** (finish or pick up from these branches and PRs; each stopped draft has a note saying where it stopped):
-- **H2 (draft #338) — FIRST CARD.** It deletes the "Pick a guide in the picker…" deflection, adds a library index for the Tutor, folds in EX1, and changes messages sent mid-turn so they're crisis-screened at once and then queued (never dropped). The backend half passed its safety review: no deflections remain, ownership is enforced, the Music 101 fixture passes, EX1 works, and the crisis path is unchanged. CI and the web build were green. **The safety review FAILED the mid-turn send queue on these, and all five must be fixed, each with a test, then a scoped re-review:**
+## State as of 2026-12-16
+**Live:** the crisis screen (C1, C1b, C2, L1b); the new Tutor (TU2) with class scope (S1); the website cursor (TU4a); the redesign for everyone; H1/H1b; L1 (20k paste); P2; MD1; O1/O2/D1; R1a/R1b/R1e; school matching; `study_guides.updated_at` plus its trigger (applied by Jude). Merged 12-13 (by Jackson's account): V3 #294 (sky follows time of day), F3 #295, V5 #303 (liquid glass), V9 #306, V8d #333 (title retry; Jude still runs the backfill), H3 #334, **TU4a-fix8 #337 (merged from a stopped draft, never browser-checked; verify live)**, and **H2 #338 (merged at the head that FAILED its safety review)**.
+
+**Live safety hole from #338, fixed by H2b (in progress, FIRST PRIORITY, needs Jude's crisis sign-off before merge):** the mid-turn send queue.
   1. A crisis message sent while the queue is full (3 already waiting) skips the crisis screen and gets "three messages are waiting" instead of the 988 reply. Screening must come before any queue check.
   2. A queued message that reaches a chat that filled up in the meantime is silently dropped.
   3. A queued message is discarded if the student has typed something new in the box.
   4. The queue is lost on page reload.
   5. When the crisis screen call fails, the 988 line is missing.
-- **SB1 (draft #335):** every class visible in the sidebar, with class icons. Stopped mid-way.
-- **TB1 (draft #336):** "Tutor brain". Stopped mid-way; see TB1-STOPPED.md.
-- **TU4a-fix8 (draft #337):** the cursor must walk every click. Stopped mid-way; see TU4a-fix8-STOPPED.md.
-- **Stalled older drafts:** F3 #295 (finish), V5 #303 (revive as GLASS G0), V9 #306 and V3 #294 (Jude decides finish or close).
-- **H3 (#334):** the migration files, the schema guard test, the class-picked smoke step.
+
+**Still open:**
+- **SB1 (draft #335):** every class visible in the sidebar, with class icons. Stopped; conflicts with main.
+- **TB1 (draft #336):** "Tutor brain". Stopped; conflicts with main; see TB1-STOPPED.md.
+- **#339, Tutor streaming (web):** a draft from someone other than the director. It edits the same send code as H2b, so it rebases after H2b merges.
+- **#341:** this handoff doc and GLASS.md.
 - **What TB1 is:** the model sees the student's library index and chooses tools; the server only validates; no canned deflections; an auto-scope chip; a principle-based prompt; a real-message replay eval (about $35, $50 cap, with a redacted preview Jude approves first). Design in `docs/redesign/TU3-DESIGN.md`.
 - **What TU4a-fix8 is:** the cursor gave up after 3 seconds when a step's element was missing and jumped straight to the end ("Went straight there"). The fix waits on the page's real data, sends any genuine miss to the logs, and adds a test that fails on any skipped step. Hidden sidebar classes (fixed by SB1) are one suspected cause.
 - **V8d (#333):** chat-title retry plus backfill (Jude runs the dry run, then the apply; commands in `.director/cards/V8d-backfill.md`).
 - **EX1:** extension general questions (folded into H2).
 - **The extension cursor:** CORE1 → AC4 → AC5 → TU8 → extension 2.2.0.
 
-**Next in priority order:** H2 → TU4a-fix8 → TB1 (live eval by Jude) → sidebar (all classes visible plus icons) → GLASS G0–G5 (revive V5 #303) → TU1 streaming → G1 Outline "By page" removal → the rest of the Roadmap.
+**Next in priority order:** H2b → verify the TU4a-fix8 cursor live (fix if broken) → TB1 (rebase; live eval by Jude) → SB1 sidebar (rebase) → GLASS G0–G5 (V5 is merged: audit it against GLASS.md first) → TU1 streaming (#339, after H2b) → G1 Outline "By page" removal → the rest of the Roadmap.
 
-**Decisions waiting on Jude:** whether to finish or close the stalled PRs #306 and #294 (F3 #295: finish). Publishing extension 2.1.7: held.
+**Decisions waiting on Jude:** publishing extension 2.1.7 (held).
