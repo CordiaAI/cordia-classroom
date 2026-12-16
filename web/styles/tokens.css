@@ -197,6 +197,12 @@
   --glass-shadow-edge: inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 -1px 0 rgba(23, 27, 24, 0.04), 0 0 0 0.5px rgba(23, 27, 24, 0.08);
   --glass-shadow-depth: 0 2px 6px rgba(16, 24, 16, 0.05), 0 24px 56px -20px rgba(34, 48, 30, 0.30);
   --glass-shadow: var(--glass-shadow-edge), var(--glass-shadow-depth);
+  /* Panes and cards that can't be clicked (a grade card, an empty state, a side panel) sit a hair lower than what can
+     be, so the eye reads raised as clickable: about three quarters of the depth. --lg-shadow-rest is the same for
+     the card recipe (system.css). */
+  --glass-shadow-depth-rest: 0 1px 4px rgba(16, 24, 16, 0.04), 0 18px 44px -20px rgba(34, 48, 30, 0.22);
+  --glass-shadow-rest: var(--glass-shadow-edge), var(--glass-shadow-depth-rest);
+  --lg-shadow-rest: var(--glass-shadow-depth-rest);
   /* A floating pane on hover (the Tutor bubble): the same edge over a deeper drop. */
   --glass-shadow-lift: var(--glass-shadow-edge), 0 4px 12px rgba(16, 24, 16, 0.08), 0 30px 64px -18px rgba(34, 48, 30, 0.40);
   /* Solid glass: what every pane, control and field fills with when the device asks for less
@@ -621,6 +627,7 @@
   --glass-blur: blur(36px) saturate(115%);
   --glass-shadow-edge: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 0.5px rgba(0, 0, 0, 0.35);
   --glass-shadow-depth: 0 2px 8px rgba(0, 0, 0, 0.30), 0 24px 56px -20px rgba(0, 0, 0, 0.55);
+  --glass-shadow-depth-rest: 0 1px 6px rgba(0, 0, 0, 0.24), 0 18px 44px -20px rgba(0, 0, 0, 0.42);
   --glass-shadow-lift: var(--glass-shadow-edge), 0 4px 12px rgba(0, 0, 0, 0.36), 0 30px 64px -18px rgba(0, 0, 0, 0.66);
   --glass-solid: #25282E;                  /* raised surface laid over the dark canvas, opaque */
   --glass-inner-solid: #303339;            /* --glass-inner laid over --glass-solid */
@@ -1078,6 +1085,7 @@ html[data-size='largest'] { font-size: 135.3%; --text-scale: 1.353; }
      (menus, popovers and the composer) keeps one. */
   --glass-shadow-edge: 0 0 0 0 rgba(0, 0, 0, 0);
   --glass-shadow-depth: 0 0 0 0 rgba(0, 0, 0, 0);
+  --glass-shadow-depth-rest: 0 0 0 0 rgba(0, 0, 0, 0);
   --glass-inner-shadow: 0 0 0 0 rgba(0, 0, 0, 0);
   --glass-control-shadow: 0 0 0 1px var(--line-strong);
   --glass-control-shadow-hover: 0 0 0 1px var(--control-edge);
@@ -1133,6 +1141,7 @@ html[data-size='largest'] { font-size: 135.3%; --text-scale: 1.353; }
   --lg-border: var(--hairline); --lg-border-shade: rgba(0, 0, 0, 0);
   --glass-shadow-edge: 0 0 0 0 rgba(0, 0, 0, 0);
   --glass-shadow-depth: 0 0 0 0 rgba(0, 0, 0, 0);
+  --glass-shadow-depth-rest: 0 0 0 0 rgba(0, 0, 0, 0);
   --glass-inner-shadow: 0 0 0 0 rgba(0, 0, 0, 0);
   --glass-control-shadow: 0 0 0 1px var(--line-strong);
   --glass-control-shadow-hover: 0 0 0 1px var(--control-edge);

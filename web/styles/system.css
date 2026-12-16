@@ -631,6 +631,8 @@ body:has(.about) .c-fab { display: none; }
   backdrop-filter: var(--lg-filter);
   box-shadow: var(--lg-highlight), var(--lg-shadow) !important;
 }
+/* A card that can't be clicked rests a hair lower than one that can (tokens.css --lg-shadow-rest). */
+.c-card:not(a, button, [role='button'], [tabindex]) { box-shadow: var(--lg-highlight), var(--lg-shadow-rest) !important; }
 
 /* Nav, sheets and the Tutor panel */
 .c-topbar, .c-tabbar, .c-sheet, .tutor-drawer, .tutor-drawer.c-glass,
