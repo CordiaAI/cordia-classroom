@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ACCENTS } from '../lib/themeSettings.mjs';
-import { SURFACES, TINT_SHEEN, accentVariables, contrast, deriveAccent, isDeep, isPale, over, tintAlpha } from '../lib/accentMath.mjs';
+import { SURFACES, TINT_SHEEN, accentVariables, contrast, deriveAccent, isPale, over, tintAlpha } from '../lib/accentMath.mjs';
 
 const web = join(fileURLToPath(import.meta.url), '..', '..');
 const css = readFileSync(join(web, 'styles', 'tokens.css'), 'utf8');
@@ -112,37 +112,10 @@ test('light custom accents: filled buttons are glass of the pick with the dark l
       }
     }
   }
-  for (const hex of ['#2F5F86', '#FF00FF', '#E07A1F', '#865122', '#3A3A3A']) {
+  for (const hex of ['#2F5F86', '#0A0A0A', '#FF00FF', '#E07A1F', '#865122']) {
     const v = accentVariables(deriveAccent(hex));
     assert.equal(v['--ca-btn-rgb'], undefined, `${hex} keeps the usual tint with the white label`);
   }
-});
-
-// A very dark custom accent (black, charcoal, near-black navy) would come out mid grey as the usual tint, which only
-// has to be dense enough for the white label. Its filled buttons are a dense, even glass of the pick instead, with the
-// white label, reading 4.5:1 whatever is behind the glass; pressed too (lighter, since nothing is darker than black).
-test('very dark custom accents: filled buttons are dense glass of the pick with the white label, 4.5:1 over black and white', () => {
-  for (const hex of ['#000000', '#0A0A0A', '#111111', '#222222', '#2F2F2F', '#1A1F3A', '#0B1D12']) {
-    const d = deriveAccent(hex);
-    assert.ok(isDeep(d.pick), `${hex} counts as very dark`);
-    const v = accentVariables(d);
-    assert.equal(v['--ca-btn-rgb'], d.pick.join(', '), `${hex} keeps the colour picked`);
-    assert.equal(v['--ca-btn-on'], WHITE.join(', '));
-    assert.equal(v['--ca-btn-thin'], '0', `${hex} glass stays even`);
-    const press = v['--ca-btn-press'].split(', ').map(Number);
-    for (const key of ['--ca-l-btn-a', '--ca-d-btn-a']) {
-      const a = Number(v[key]);
-      assert.ok(a >= 0.85, `${hex} ${key} is dense enough to read as the pick: ${a}`);
-      for (const rgb of [d.pick, press]) for (const under of [BLACK, WHITE]) {
-        const ratio = contrast(WHITE, lit(over(rgb, a, under)));
-        assert.ok(ratio >= 4.5, `${hex} ${key} over ${under}: ${ratio.toFixed(2)}`);
-      }
-    }
-  }
-  // Black over the light sky is near-black, not the old mid grey.
-  const v = accentVariables(deriveAccent('#000000'));
-  const shown = over([0, 0, 0], Number(v['--ca-l-btn-a']), WHITE);
-  assert.ok(shown[0] <= 40, `black reads black: ${shown}`);
 });
 
 test('one recipe: every filled control is in it, the solid fills come back at Solid, with a look, without a frost and with reduced transparency', () => {
