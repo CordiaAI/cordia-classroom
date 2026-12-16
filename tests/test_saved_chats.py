@@ -258,7 +258,9 @@ def seed_chats(db):
         chat_row(RATES, ANA, "Exam 3 review: related rates", "2026-11-10T10:00:00+00:00", class_id=CALC, guide_id=GUIDE),
         chat_row(TITRATION, ANA, "Titration practice", "2026-11-12T10:00:00+00:00"),
         chat_row(RENAMED, ANA, "Why does heparin need monitoring?", "2026-11-11T10:00:00+00:00", renamed=True),
-        chat_row(TRASHED, ANA, "Old study plan", "2026-11-13T10:00:00+00:00", deleted_at="2026-11-13T12:00:00+00:00"),
+        chat_row(TRASHED, ANA, "Old study plan", "2026-11-13T10:00:00+00:00",
+                 # Never a fixed date: deleted chats are removed for good after 30 days, so the sample would age out.
+                 deleted_at=(datetime.now(timezone.utc) - timedelta(days=1)).isoformat()),
         chat_row(BEN_CHAT, BEN, "Negligence vs strict liability", "2026-11-12T11:00:00+00:00", class_id=BEN_CLASS),
     ])
 
