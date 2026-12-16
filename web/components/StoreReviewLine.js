@@ -37,7 +37,7 @@ export default function StoreReviewLine({ sessionFinished = false }) {
       </button>
       <style jsx>{`
         .store-line { display: flex; align-items: center; gap: 4px; width: 100%; margin: 4px 0 0; padding: 8px 4px 0 12px; border-top: 1px solid var(--hairline); text-align: left; font: 500 var(--fs-13)/1.4 var(--font-sans); }
-        .store-line a { flex: 1; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+        .store-line a { flex: 1; color: var(--olive-ink); font-weight: 600; }
         .store-line-close { flex: none; }
       `}</style>
     </p>

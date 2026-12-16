@@ -84,7 +84,7 @@ export default function PublicPage({ path = '/', faq = null, faqInPage = false, 
         .public-footer-label { color: var(--ink); font: 600 var(--fs-13)/1.5 var(--font-sans); }
         .public-entity { width: min(1120px, 100%); margin: 0 auto 12px; color: var(--muted); font: 500 var(--fs-13)/1.5 var(--font-sans); }
         .public-footer a { color: var(--muted); font: 500 var(--fs-13)/1.5 var(--font-sans); text-decoration: none; }
-        .public-footer a:hover { color: var(--ink); text-decoration: underline; }
+        .public-footer a:hover { color: var(--ink); }
         @media (max-width: 600px) { .public-nav { padding: 0 12px 0 16px; } .public-nav nav a:not(.public-signin):first-child { display: none; } .public-main { padding: 32px 16px 64px; } .public-footer { padding: 20px 16px; } }
       `}</style>
     </>

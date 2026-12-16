@@ -59,7 +59,7 @@ export default function PublishSheet({ visibility, attribution = 'named', onPubl
         .publish-name { display: inline-flex; align-items: center; gap: 8px; font: 600 0.875rem/1.2 var(--font-sans); color: var(--ink); cursor: pointer; }
         .publish-name input { width: 18px; height: 18px; accent-color: var(--olive); }
         .publish-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-        .publish-honor { justify-self: center; font: 600 0.8125rem/1 var(--font-sans); color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+        .publish-honor { justify-self: center; font: 600 0.8125rem/1 var(--font-sans); color: var(--olive-ink); }
         @media (max-width: 420px) { .publish-actions { grid-template-columns: 1fr; } }
       `}</style>
     </BodyPortal>

@@ -16,7 +16,9 @@ button, .btn, .tab-btn, input[type="submit"] {
 }
 
 a { color: var(--accent); text-decoration: none; }
-@media (hover: hover) { a:hover { text-decoration: underline; } }
+/* Nothing in Cordia is ever underlined like a hyperlink, in any state: links read by colour and weight, and keyboard
+   focus keeps its ring (classroom.css, system.css). tests/no-underline.test.mjs guards it. */
+a, a:hover, a:focus, a:active, u, ins { text-decoration: none; }
 
 /* === App Layout === */
 .app-layout { display: flex; min-height: 100vh; }
@@ -2975,7 +2977,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--olive); box-shad
 }
 .create-back-link { margin-bottom: 30px; }
 @media (hover: hover) { .create-back-link:hover,
-.create-manual-toggle:hover { text-decoration: underline; text-underline-offset: 3px; } }
+.create-manual-toggle:hover { color: var(--olive-ink); } }
 .create-hero { max-width: 760px; margin-bottom: 30px; }
 .create-hero .create-title {
   margin: 0 0 14px;

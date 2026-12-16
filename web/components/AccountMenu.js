@@ -132,9 +132,11 @@ export default function AccountMenu({ open, onClose, anchorRef, items, placement
         .acct-bubble {
           position: relative; display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: 100%;
           height: ${BUBBLE}px; padding: 0 20px 0 16px; border-radius: 999px; text-align: left;
-          background: var(--lg-menu); border: 1px solid var(--lg-edge);
-          -webkit-backdrop-filter: var(--lg-filter); backdrop-filter: var(--lg-filter);
-          box-shadow: var(--lg-highlight), var(--lg-shadow);
+          /* The glass the other glass buttons wear (glass.css "Glass controls"): control glass under the sheen, the rim
+             as its edge, the frost and the control shadow, so it follows the Glass slider like they do. */
+          background: var(--glass-sheen), var(--glass-control); border: 1px solid; border-color: var(--glass-rim-border);
+          -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+          box-shadow: var(--glass-control-shadow);
           color: var(--ink); font: 500 0.9375rem/1 var(--font-sans); white-space: nowrap; cursor: pointer;
           /* Hover rises with a deeper shadow and never changes the fill (DESIGN-SPEC 6.1). */
           transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
@@ -147,11 +149,13 @@ export default function AccountMenu({ open, onClose, anchorRef, items, placement
         .acct-bubble:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
         @media (hover: hover) {
           .acct-bubbles.is-open .acct-bubble:hover {
-            box-shadow: var(--lg-highlight), var(--glass-control-shadow-hover);
+            box-shadow: var(--glass-control-shadow-hover);
             transform: var(--lift);
           }
         }
-        .acct-bubbles.is-open .acct-bubble:focus-visible { box-shadow: var(--lg-highlight), var(--glass-control-shadow-hover); transition: none; }
+        .acct-bubbles.is-open .acct-bubble:focus-visible { box-shadow: var(--glass-control-shadow-hover); transition: none; }
+        /* Past Frosted the panes drop their frost; these float over page text, so they keep one (as the rail tips do). */
+        :root:is([data-glass='level'], [data-glass='clear']) .acct-bubble { -webkit-backdrop-filter: blur(24px) saturate(120%); backdrop-filter: blur(24px) saturate(120%); }
         .acct-bubbles.is-open .acct-bubble:active { transform: var(--press); }
         .acct-bubbles.is-opening .acct-bubble { animation: acct-fold-out 260ms var(--ease) var(--open-delay) both; }
         .acct-bubbles.is-closing .acct-bubble { animation: acct-fold-in 200ms var(--ease) var(--close-delay) both; }

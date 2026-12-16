@@ -224,7 +224,7 @@ export default function ProfilePage() {
           .up-guides { list-style: none; margin: 0; padding: 6px; display: grid; }
           .up-guides li + li { border-top: 1px solid var(--line); }
           .up :global(.up-guide) { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 6px 10px; color: var(--ink); text-decoration: none; min-width: 0; }
-          .up :global(.up-guide:hover strong) { text-decoration: underline; text-underline-offset: 3px; }
+          .up :global(.up-guide:hover strong) { color: var(--olive-ink); }
           .up-guide-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--olive-tint); color: var(--olive-ink); }
           .up-guide-text { display: grid; gap: 2px; min-width: 0; }
           .up-guide-text strong { font: 600 0.9375rem/1.3 var(--font-sans); }

@@ -151,7 +151,7 @@ export default function ClassroomPage() {
         .cr-head-actions { gap: 8px; }
         .cr-review { margin: 0; padding: 14px 16px; color: var(--ink); font: 500 0.9375rem/1.45 var(--font-sans); border-left: 3px solid var(--olive); }
         .cr-facts, .cr-desc { margin: 0; }
-        .cr-facts :global(a) { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+        .cr-facts :global(a) { color: var(--olive-ink); font-weight: 600; }
         .cr-desc { color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
         :global(.cr-tabs) { justify-self: start; max-width: 100%; }
         :global(.cr-tabs) button { white-space: nowrap; }
