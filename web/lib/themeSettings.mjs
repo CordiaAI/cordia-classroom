@@ -2,7 +2,7 @@
 // settings object to <html>. Plain JS, no React, no colour literals. Every look is a token variant in
 // styles/tokens.css; this file only picks which attributes (and, for a custom accent, which runtime
 // variables) are on <html>.
-import { ACCENT_VARIABLES, accentVariables, deriveAccent, parseHex, toHex } from './accentMath.mjs';
+import { ACCENT_VARIABLES, BUTTON_VARIABLES, accentVariables, deriveAccent, parseHex, toHex } from './accentMath.mjs';
 import { SKY_PERIODS, nightIsDark, skyAllowed } from './skyTime.mjs';
 import { cleanGlassValue, glassAttribute, glassVariables } from './glassLevel.mjs';
 
@@ -21,8 +21,12 @@ export const LOOKS = ['none', 'paper-clay'];
 // Paper & Clay's own clay accent (its seeds are set with the look in styles/tokens.css, and it writes no
 // data-accent). It is not one of the eight swatches and is a valid accent only while that look is on.
 export const LOOK_ACCENT = 'paperclay';
-export const SIZES = ['small', 'default', 'large', 'larger'];
-export const SIZE_SCALE = { small: 0.9, default: 1, large: 1.125, larger: 1.25 };
+// Text size follows Apple's Dynamic Type standard sizes: seven, body 14 to 23 pt, with Large (17 pt) as our Default.
+// Each scale is the body size over 17. The ids saved before (small, default, large, larger) keep their place. Apple's
+// five accessibility sizes (28 to 53 pt) wait for a layout that reflows at two to three times the text.
+export const SIZES = ['xsmall', 'small', 'medium', 'default', 'large', 'larger', 'largest'];
+const BODY_PT = { xsmall: 14, small: 15, medium: 16, default: 17, large: 19, larger: 21, largest: 23 };
+export const SIZE_SCALE = Object.fromEntries(SIZES.map(size => [size, Math.round((BODY_PT[size] / 17) * 1000) / 1000]));
 export const APPEARANCES = ['light', 'dark', 'system'];
 // 'auto' follows the device: frosted, or solid when it asks for less transparency. The Glass slider (lib/glassLevel.mjs)
 // saves one of these names when it lands on a named place, or a whole number 0..100 anywhere else.
@@ -263,7 +267,7 @@ export function applySettings(settings, { root, deviceIsDark = false, publicPage
     for (const [attribute, value] of Object.entries(attributes)) {
       if (value) { if (target.getAttribute(attribute) !== value) target.setAttribute(attribute, value); } else target.removeAttribute(attribute);
     }
-    for (const name of [...ACCENT_VARIABLES, ...LEVEL_VARIABLES]) {
+    for (const name of [...ACCENT_VARIABLES, ...BUTTON_VARIABLES, ...LEVEL_VARIABLES]) {
       if (variables[name]) target.style.setProperty(name, variables[name]); else target.style.removeProperty(name);
     }
     if (period) { if (target.getAttribute('data-sky') !== period) target.setAttribute('data-sky', period); } else target.removeAttribute('data-sky');

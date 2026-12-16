@@ -102,6 +102,8 @@ export default function FeatureOnboarding() {
         /* Chosen chips take a soft olive tint (glass.css paints every chip with !important). */
         .fo :global(.fo-choices .c-chip:is([aria-pressed='true'], [aria-checked='true'])) { background: var(--olive-tint) !important; color: var(--olive-ink) !important; font-weight: 700; }
         .fo :global(.fo-actions) { display: flex; justify-content: flex-end; }
+        /* The new shell's tool rail runs down the right edge: the card sits left of it, not under it. */
+        @media (min-width: 768px) { :global(:root[data-shell='new']) .fo { right: max(calc(var(--side-gap) + var(--rail-w) + var(--space-3)), env(safe-area-inset-right, 0px)); width: min(400px, calc(100vw - var(--side-gap) - var(--rail-w) - 2 * var(--space-4))); } }
         @media (max-width: 767px) { .fo { bottom: calc(var(--tabbar-h, 64px) + 12px + 48px + var(--space-3) + env(safe-area-inset-bottom, 0px)); max-height: calc(100dvh - var(--tabbar-h, 64px) - 60px - 2 * var(--space-3)); } }
       `}</style>
     </section>

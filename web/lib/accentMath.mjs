@@ -228,6 +228,21 @@ export function tintAlpha(rgb, need = TEXT_CONTRAST) {
   return 1;
 }
 
+// Light accents (white, cream, pastels, bright yellow): white text can't read on the colour itself, so the light-mode
+// fill gets darkened until it does, and a white pick turns into a grey button. Filled buttons keep the colour the
+// student picked instead: a glass of the pick with the dark label. A pick this light or lighter (WCAG luminance) counts.
+// The glass is at least as dense as the usual tint, and dense enough that the dark label reads 4.5:1 even with black
+// behind the glass (the worst case in either theme), so no backdrop can break it.
+export const PALE_LUMINANCE = 0.5;
+const PALE_PRESS_STEP = 0.06;
+export function isPale(rgb) { return Boolean(rgb) && luminance(rgb) >= PALE_LUMINANCE; }
+export function paleButtonAlpha(rgb, base, need = TEXT_CONTRAST) {
+  for (let a = Math.round(base * 100); a <= 100; a += 1) if (contrast(DARK_LABEL, over(rgb, a / 100, [0, 0, 0])) >= need) return a / 100;
+  return 1;
+}
+// Set only for a light accent; the filled-button tokens fall back to the usual tint without them.
+export const BUTTON_VARIABLES = ['--ca-btn-rgb', '--ca-btn-on', '--ca-btn-press', '--ca-l-btn-a', '--ca-d-btn-a', '--ca-btn-thin'];
+
 // The runtime custom properties styles/tokens.css maps onto the olive tokens when
 // <html data-accent="custom"> is set (and the same seeds every curated accent sets in the file).
 export const ACCENT_VARIABLES = [
@@ -254,5 +269,20 @@ export function accentVariables(derived) {
     '--ca-l-clear-ink': rgbText(light.clearInk),
     '--ca-d-clear-ink': rgbText(dark.clearInk),
     '--ca-l-tint-a': String(tintAlpha(light.press)),
+    ...buttonVariables(derived.pick),
+  };
+}
+
+function buttonVariables(pick) {
+  if (!isPale(pick)) return {};
+  const color = toOklch(pick);
+  if (color.C < 1e-4) color.h = 0;
+  return {
+    '--ca-btn-rgb': rgbText(pick),
+    '--ca-btn-on': rgbText(DARK_LABEL),
+    '--ca-btn-press': rgbText(fromOklch({ ...color, L: color.L - PALE_PRESS_STEP })),
+    '--ca-l-btn-a': String(paleButtonAlpha(pick, 0.76)),
+    '--ca-d-btn-a': String(paleButtonAlpha(pick, 0.80)),
+    '--ca-btn-thin': '0',
   };
 }
