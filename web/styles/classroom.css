@@ -569,7 +569,7 @@ button:not(:disabled):active, .btn:not(:disabled):active { transform: var(--pres
 .setup-wizard-help { margin-top: 14px; color: var(--text-secondary); font-size:0.8125rem; line-height:1.5; }
 .setup-wizard-help summary { cursor: pointer; }
 .setup-wizard-help p { margin-top: 6px; }
-.setup-wizard-link { padding: 10px 0; background: none; border: 0; color: var(--text-secondary); font-weight: 600; cursor: pointer; }
+.setup-wizard-link { padding: 10px 0; background: none; border: 0; color: var(--olive-ink); font-weight: 600; cursor: pointer; }
 .setup-wizard-features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .setup-wizard-features article { display: flex; flex-direction: column; gap: 8px; padding: 18px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--reading-surface); box-shadow: var(--shadow-sm); }
 .setup-wizard-features strong { font-weight:600; line-height:1.5; }

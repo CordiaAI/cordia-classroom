@@ -747,7 +747,7 @@ export default function GuidePage() {
         .guide-dup :global(svg) { color: var(--olive-ink); flex: none; }
         .guide-dup span { min-width: 0; overflow-wrap: anywhere; }
         .guide-dup-review { min-height: 32px; padding: 0 4px; border: 0; background: none; color: var(--olive-ink); font: 600 0.9375rem/1 var(--font-sans); cursor: pointer; }
-        .guide-dup-review:hover { color: var(--olive-ink); }
+        .guide-dup-review:hover { color: var(--ink); }
         /* The pencil sits one gap after the end of the title's first line and is centred on it, however many
            lines the title wraps to: the title button is narrowed to its widest line (useShrinkWrap, with
            balanced lines so the first is about as wide), the pencil slides back by whatever a shorter first line leaves, and its slot is exactly one title line tall. */

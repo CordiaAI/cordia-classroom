@@ -48,7 +48,7 @@ export function WhatsNewList({ items, onShow }) {
         .wnl-foot { display: flex; align-items: center; gap: 12px; margin-top: 2px; }
         .wnl-date { font-size: 0.75rem; }
         .wnl-show { min-height: 32px; padding: 0 2px; border: 0; background: none; color: var(--olive-ink); font: 600 0.875rem/1 var(--font-sans); cursor: pointer; }
-        .wnl-show:hover { color: var(--olive-ink); }
+        .wnl-show:hover { color: var(--ink); }
       `}</style>
     </section>
   );
