@@ -18,6 +18,7 @@ on:
 
 permissions:
   contents: read
+  actions: read   # the hourly run checks the smoke timer is alive
 
 concurrency:
   group: tutor-smoke
@@ -39,3 +40,13 @@ jobs:
           CORDIA_SMOKE_PASSWORD: ${{ secrets.CORDIA_SMOKE_PASSWORD }}
           CORDIA_SMOKE_USER_ID: ${{ secrets.CORDIA_SMOKE_USER_ID }}
         run: python scripts/smoke_tutor.py
+      # Dead-man check: the hourly run fails when the smoke timer (ops/smoke-timer) started nothing in the last 30
+      # minutes (machine down or token expired), so a stopped timer emails instead of going quiet.
+      - name: Smoke timer is alive
+        if: always() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          since=$(date -u -d '-30 min' +%Y-%m-%dT%H:%M:%SZ)
+          n=$(gh api "repos/${{ github.repository }}/actions/workflows/tutor-smoke.yml/runs?event=workflow_dispatch&created=>=$since" --jq '.total_count')
+          if [ "$n" -gt 0 ]; then echo "smoke timer: $n run(s) since $since"; else echo "::error::No smoke-timer run since $since: the Fly app cordia-smoke-timer is down or its token expired (ops/smoke-timer/README.md)"; exit 1; fi

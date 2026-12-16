@@ -324,7 +324,11 @@ class TheSmokeFailsWhenTheScreenErrored(unittest.TestCase):
         text = (ROOT / ".github" / "workflows" / "tutor-smoke.yml").read_text()
         self.assertIn("run: python scripts/smoke_tutor.py", text)
         self.assertIn("workflow_dispatch:", text)  # the smoke timer starts it every 10 minutes
-        self.assertIn("schedule:", text)  # GitHub's hourly fallback
+        self.assertIn("cron: '7 * * * *'", text)  # GitHub's hourly fallback
+        self.assertIn("Smoke timer is alive", text)  # and it fails when the timer started nothing for 30 minutes
+        timer = ROOT / "ops" / "smoke-timer"
+        self.assertIn('CMD ["/run.sh"]', (timer / "Dockerfile").read_text())
+        self.assertIn("app = 'cordia-smoke-timer'", (timer / "fly.toml").read_text())
 
 
 if __name__ == "__main__":

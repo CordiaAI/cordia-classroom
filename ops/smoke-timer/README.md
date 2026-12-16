@@ -5,7 +5,12 @@ GitHub ran the `*/10` schedule in `.github/workflows/tutor-smoke.yml` only 9 tim
 workflow itself every 10 minutes through `workflow_dispatch`. The smoke test still runs in GitHub Actions, with the same
 secrets, logs and failure emails (a dispatched run's failure email goes to the token's owner).
 
-The workflow keeps an hourly schedule as a fallback, so a stopped timer still leaves a check every hour or so.
+The workflow keeps an hourly schedule as a fallback. That hourly run also fails when the timer started nothing in
+the last 30 minutes, so a stopped timer or an expired token emails instead of going quiet. Until the timer is
+deployed, that hourly check fails on purpose.
+
+The crisis-error window (25 minutes) only holds while the timer runs; the hourly fallback alone leaves gaps.
+A dispatched run's failure email goes to the token's owner, so the token should belong to whoever watches production.
 
 ## Setup (once)
 
