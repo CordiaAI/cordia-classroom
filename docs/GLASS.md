@@ -79,15 +79,14 @@ Applies to every icon, label and drawing inside a control.
 `web/styles/glass-buttons.css`, loaded after `glass.css`, is the one place a button's glass is drawn. Values live in `tokens.css`.
 
 - **Default glass** (secondary buttons, chips, both dropdowns, icon buttons): `--glass-sheen` over `--glass-control`, no border, `--gl-btn-shadow` (inner top highlight, hairline, soft drop). Hover: `--gl-btn-shadow-hover`. Follows the Glass slider, Solid and reduced transparency through the tokens.
-- **Primary** (New chat, Done, Study now, + New): accent glass. The usual tint is only as dense as the white label needs. Two exceptions keep the student's colour instead of turning grey (`lib/accentMath.mjs`):
-  - a light accent (luminance ≥ 0.5, e.g. white) is glass of the pick with the dark label;
-  - a very dark accent (luminance ≤ 0.03, e.g. black) is dense glass of the pick (0.88) with the white label.
+- **Primary** (New chat, Done, Study now, + New): sea glass, chosen by Jude 2026-12-16. The accent is tinted into the control glass, 14% at the top to 24% at the bottom (16–26% in dark), with the ink label; pressed deepens 10 points. A light custom accent tints with the colour picked, not its darkened fill. Black reads as smoky glass, white as clear glass.
+- **Selected glass** (current sidebar item, pressed chip): the accent at 5% over light glass, so a dark accent never reads as a dark block.
 - **Danger** is red glass, and stays red at Solid and under a look.
 - **Icon buttons** are glass circles at all times.
-- **Glyph lift:** `--glyph-lift` (text) and `--glyph-lift-icon` (icons) per section 4; on accent glass the lift follows the label (shade under white, light under dark); pressed, `--glyph-sink`.
+- **Glyph lift:** `--glyph-lift` (text) and `--glyph-lift-icon` (icons) per section 4; the white label on red glass lifts in shade; pressed, `--glyph-sink`.
 - **Segmented thumb:** default glass, raised on the sunken track (not at Solid).
 - **One dropdown:** the native select and the Tutor picker are both a 40px glass pill with the chevron 14px in.
-- **Focus (FB2-4):** no ring on a pointer press; keyboard focus is a 3px `--focus-glow` (the accent, translucent); a focused field glows instead of stroking.
+- **Focus (FB2-4):** no ring on a pointer press. A focused field's own edge takes the focus colour with a soft `--focus-glow`, instead of a second ring around it. Keyboard focus on buttons keeps the solid ring (contrast).
 
 ## 7. Layout changes in the same pass
 
