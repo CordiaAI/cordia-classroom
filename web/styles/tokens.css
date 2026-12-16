@@ -237,6 +237,11 @@
   --sea-bottom: rgba(var(--sea-rgb), 0.24);
   --sea-top-press: rgba(var(--sea-rgb), 0.24);
   --sea-bottom-press: rgba(var(--sea-rgb), 0.34);
+  /* Real-glass edge (Jude's reference, 12-16): a bright rim on the top and bottom edges, light bending just inside the
+     rim, a touch of shade toward the bottom, and a faint cool tint picked up from the sky. Very slight. */
+  --gl-btn-edge: radial-gradient(120% 200% at 50% 50%, transparent 64%, rgba(255, 255, 255, 0.22) 92%, rgba(255, 255, 255, 0.34));
+  --gl-btn-rim: inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -1px 0 rgba(255, 255, 255, 0.55), inset 0 -7px 10px -9px rgba(28, 48, 60, 0.22);
+  --sea-cool: linear-gradient(rgba(150, 186, 204, 0.10), rgba(150, 186, 204, 0.10));
   --glyph-sink: 0 0.5px 1px rgba(0, 0, 0, 0.10);
   --glyph-sink-icon: 0 0.5px 1px rgba(0, 0, 0, 0.10);
   /* Keyboard focus and a focused field: a soft accent glow, not a stroke (FB2-4). */
@@ -680,6 +685,9 @@
   --sea-bottom: rgba(var(--sea-rgb), 0.26);
   --sea-top-press: rgba(var(--sea-rgb), 0.22);
   --sea-bottom-press: rgba(var(--sea-rgb), 0.27);  /* a white pick keeps the light label 4.5:1 */
+  --gl-btn-edge: radial-gradient(120% 200% at 50% 50%, transparent 64%, rgba(255, 255, 255, 0.05) 92%, rgba(255, 255, 255, 0.09));
+  --gl-btn-rim: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(255, 255, 255, 0.07), inset 0 -7px 10px -9px rgba(0, 0, 0, 0.35);
+  --sea-cool: linear-gradient(rgba(40, 72, 92, 0.10), rgba(40, 72, 92, 0.10));  /* cool without lifting the grey under a light label */
   --glyph-lift-icon: 0 1px 1.5px rgba(0, 0, 0, 0.45);
   --glyph-sink: 0 0.5px 1px rgba(0, 0, 0, 0.30);
   --glyph-sink-icon: 0 0.5px 1px rgba(0, 0, 0, 0.30);
@@ -796,6 +804,7 @@
 :root[data-glass='solid'] {
   --glass-fill: var(--glass-solid); --glass-fill-strong: var(--glass-solid); --glass-control: var(--glass-solid);
   --gl-btn-shadow: var(--glass-control-shadow); --gl-btn-shadow-hover: var(--glass-control-shadow-hover);
+  --gl-btn-edge: linear-gradient(transparent, transparent); --gl-btn-rim: 0 0 transparent; --sea-cool: linear-gradient(transparent, transparent);
   --surface-raised: var(--glass-solid); --lg-fill-field: var(--glass-solid);
   --glass-inner: var(--glass-inner-solid); --seg-track: var(--seg-track-solid); --seg-pill-base: var(--seg-pill-base-solid);
   --selected-glass: linear-gradient(var(--olive-tint), var(--olive-tint)), var(--glass-solid);
@@ -890,6 +899,7 @@
   :root[data-glass='clearer'] {
     --glass-fill: var(--glass-solid); --glass-fill-strong: var(--glass-solid); --glass-control: var(--glass-solid);
   --gl-btn-shadow: var(--glass-control-shadow); --gl-btn-shadow-hover: var(--glass-control-shadow-hover);
+  --gl-btn-edge: linear-gradient(transparent, transparent); --gl-btn-rim: 0 0 transparent; --sea-cool: linear-gradient(transparent, transparent);
     --surface-raised: var(--glass-solid); --lg-fill-field: var(--glass-solid); --surface-card: var(--glass-solid);
     --glass-inner: var(--glass-inner-solid); --seg-track: var(--seg-track-solid); --seg-pill-base: var(--seg-pill-base-solid);
     --glass-blur: none;
@@ -1053,6 +1063,7 @@ html[data-size='largest'] { font-size: 135.3%; --text-scale: 1.353; }
   :root, :root[data-glass], [data-theme='dark'], [data-theme='dark'][data-glass] {
     --glass-fill: var(--glass-solid); --glass-fill-strong: var(--glass-solid); --glass-control: var(--glass-solid);
   --gl-btn-shadow: var(--glass-control-shadow); --gl-btn-shadow-hover: var(--glass-control-shadow-hover);
+  --gl-btn-edge: linear-gradient(transparent, transparent); --gl-btn-rim: 0 0 transparent; --sea-cool: linear-gradient(transparent, transparent);
     --surface-raised: var(--glass-solid); --lg-fill-field: var(--glass-solid);
     --glass-inner: var(--glass-inner-solid); --seg-track: var(--seg-track-solid); --seg-pill-base: var(--seg-pill-base-solid);
     --pill-current-base: var(--pill-current-base-solid);
@@ -1063,6 +1074,7 @@ html[data-size='largest'] { font-size: 135.3%; --text-scale: 1.353; }
   :root:not([data-glass]), [data-theme='dark']:not([data-glass]) {
     --glass-fill: var(--glass-solid); --glass-fill-strong: var(--glass-solid); --glass-control: var(--glass-solid);
   --gl-btn-shadow: var(--glass-control-shadow); --gl-btn-shadow-hover: var(--glass-control-shadow-hover);
+  --gl-btn-edge: linear-gradient(transparent, transparent); --gl-btn-rim: 0 0 transparent; --sea-cool: linear-gradient(transparent, transparent);
     --surface-raised: var(--glass-solid); --lg-fill-field: var(--glass-solid);
     --glass-inner: var(--glass-inner-solid); --seg-track: var(--seg-track-solid); --seg-pill-base: var(--seg-pill-base-solid);
     --pill-current-base: var(--pill-current-base-solid);
