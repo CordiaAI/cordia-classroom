@@ -11,7 +11,7 @@ The crisis screen (C1, C1b, C2, L1b: pasted-text chips get the strict layer), th
 
 ### Urgent
 - **Background:** fixed by #344 (merged 2026-12-16): a missing `}` in `web/styles/tokens.css` had nested every later rule inside the night + Clearer + light rule.
-- **Smoke schedule:** `tutor-smoke.yml` asks for every 10 minutes, but GitHub has run it 9 times since 2026-12-11. A Fly timer that starts it every 10 minutes is in #345 (`ops/smoke-timer`).
+- **Smoke schedule:** fixed in #345 (merged 2026-12-16): the Fly timer `ops/smoke-timer` starts the smoke test every 10 minutes, with an hourly GitHub run that fails if the timer stops. Live once Jude deploys the timer.
 
 ### Stopped part-way (drafts, both conflict with main)
 - **SB1 #335**, branch `feedback/SB1-sidebar-classes`: every class in the sidebar, class icons, chat-first class page. Needs a backend deploy.
@@ -24,17 +24,18 @@ The crisis screen (C1, C1b, C2, L1b: pasted-text chips get the strict layer), th
 ### Next, in priority order (the docket, set by Jude 2026-12-16)
 1. **CONN1:** "Connecting to the Tutor" shows on every new chat and refresh (in progress).
 2. **BTN1:** restore the buttons, fix the text-size slider snap, add 12 Dynamic Type sizes (in progress).
-3. **SMOKE-T:** the smoke test every 10 minutes (#345).
-4. **CI-DOCKER:** the `backend-image` check fails because Docker Hub refuses the `python` base image pull (401).
-5. **SEC1:** security quick fixes from SCALE1: the five callable database functions and leaked-password protection.
-6. **TB1** (#336), with the two additions above.
-7. **SB1** (#335).
-8. **GLASS G0 to G5**, with every button in glass and the GL rows (audit the merged V5 first). These are steps in `docs/GLASS.md`, not card **G1**.
-9. **V3b:** sky tint on all backgrounds, plus a warm dawn.
-10. **ONB1:** onboarding audit and redesign (after TB1 and SB1, which change what a new student first sees).
-11. **TU1** streaming (#339).
-12. **G1:** Outline "By page" removal (mockups first).
-13. **SCALE1:** the rest of the scale and Canvas plan: load test, performance, moving servers west, Canvas, readiness.
+3. **SMOKE-T:** merged (#345); live once the Fly timer is deployed (`ops/smoke-timer/README.md`).
+4. **GLASS-BTN** (moved up by Jude): every button in liquid glass: GL-BTN, GL-PRIMARY, GL-ICON, GL-THUMB, GL-SELECT, GL-TILE, GL-MENU (see-through glass pills), FB2-3, FB2-4, NO-UNDERLINE, STATIC-SHADOW. The black-accent fix (dense black glass for very dark accents) is folded in.
+5. **CI-DOCKER:** the `backend-image` check failed when Docker Hub refused the `python` base image pull (401); it passed again later on 2026-12-16. Pin or mirror the base image so it can't recur.
+6. **SEC1:** security quick fixes from SCALE1: the five callable database functions and leaked-password protection.
+7. **TB1** (#336), with the two additions above.
+8. **SB1** (#335).
+9. **GLASS G0 to G5:** the rest of the glass system (chips, tabs, cards, composer, guardrail, sweep, drawer removal, proof). Steps in `docs/GLASS.md`, not card **G1**.
+10. **V3b:** sky tint on all backgrounds, plus a warm dawn.
+11. **ONB1:** onboarding audit and redesign (after TB1 and SB1, which change what a new student first sees).
+12. **TU1** streaming (#339).
+13. **G1:** Outline "By page" removal (mockups first).
+14. **SCALE1:** the rest of the scale and Canvas plan: load test, performance, moving servers west, Canvas, readiness.
 
 Then the backlog below, in its current order.
 
@@ -45,7 +46,7 @@ Then the backlog below, in its current order.
 - **RV1 to RV5** (peer review), **GP1** (GPA calculator), **VOICE** (voice mode's open questions; F11 is live).
 - **FB2-1** (Back goes where you came from), **FB2-3/4** (glass circles, no ring on click), **FB2-6** (feedback screenshots render glass), **FB2-7** (full markdown formatter), **FB2-8** (printed quiz short answers), **FB2-9** (exact and numeric grading in practice), **FB2-10** (Outline Tab indent and dictation).
 - **W1** (custom wallpaper): "Your own" next to Clouds, Dusk, Paper and Meadow in Make it yours, Background. Upload JPG, PNG, HEIC or WebP up to 10 MB, converted to WebP at most 2560 px wide; stored per account in a private Supabase bucket with owner-only access, synced like the other settings; crop and position (fill, centered, drag), and Remove; an automatic dim and blur under the glass so text stays at 4.5:1 or better, plus a small Dim slider; "Sky follows the time" tints on top of it; if it fails to load, Clouds shows, never a flat colour. GLASS.md, the finish gate and a browser test in light and dark. The bucket and its access rules go to Jude as SQL before the build. Absorbs V6.
-- **NO-UNDERLINE** (standing rule): nothing in the app ever shows a hyperlink-style underline (a sidebar class item underlined on hover or focus was seen 2026-12-16). Ships with the next small UI pull request (the account-menu glass pills, GL-MENU) as quick polish, and goes into `docs/GLASS.md` and the GLASS G1 guardrail.
+- **NO-UNDERLINE** (standing rule): nothing in the app ever shows a hyperlink-style underline (a sidebar class item underlined on hover or focus was seen 2026-12-16). Part of GLASS-BTN; a standing rule in `docs/GLASS.md`, checked by the GLASS G1 guardrail.
 - **GLASS rows** (each its own Roadmap row): GL-BTN (glass on every button), GL-PRIMARY (accent-tinted primary buttons), GL-ICON (glass circle icon buttons), GL-THUMB (glass toggle thumb), GL-SELECT (one matching dropdown), GL-MENU (account menu as one panel), GL-CHIP, GL-TABS, GL-CARD (no white border or white half on class cards), GL-LIFT (raised icons and text), GL-TILE (one tile radius), GL-COMPOSER (recessed input well), GL-RING (no click ring), GL-BORDER (no white borders anywhere), GL-DRAWER (drawer removal, with AC1 to AC3).
 - **SB1 parts:** all classes visible (NEW-3), class icons (FB2-2), no "See all" or "+" (SB1-c), chats below the classes (SB1-d).
 - **CHIP-RULE** ("Based on…" only when the guide's text was read; S1b, in TB1) and **GREY-LABEL** (never on greetings; only when the claims check finds factual claims).
