@@ -91,6 +91,9 @@ export default function FeatureOnboarding() {
       <style jsx>{`
         /* Sits above the Tutor bubble (glass.css: 56px tall, 24px up; 48px on phones), so it never covers Save. */
         .fo { position: fixed; z-index: 60; right: max(var(--space-4), env(safe-area-inset-right, 0px)); bottom: calc(24px + 56px + var(--space-3) + env(safe-area-inset-bottom, 0px)); max-height: calc(100dvh - 24px - 56px - 2 * var(--space-3)); overflow-y: auto; width: min(400px, calc(100vw - 2 * var(--space-4))); display: grid; gap: var(--space-3); padding: var(--space-5); }
+        /* It floats over the page's own text, so past Frosted it keeps a raised fill and a frost: at Clear the page's
+           text read through it (glass.css drops the frost at Clear, and the clear fill is 8%). */
+        :global(:root:is([data-glass='level'], [data-glass='clear'])) .fo { --glass-fill: var(--surface-raised); -webkit-backdrop-filter: blur(24px) saturate(120%); backdrop-filter: blur(24px) saturate(120%); }
         .fo-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
         .fo-kicker { color: var(--olive-ink); font: 600 var(--fs-13)/1 var(--font-sans); }
         .fo-title { margin: 0; font: 500 var(--fs-20)/1.25 var(--font-display); color: var(--ink); }
