@@ -20,7 +20,7 @@ import { timeZone } from './studyPlans';
 import { requestClass, scopedKey } from './chatScope.mjs';
 import { FULL_CHAT_MESSAGE, addTurn, continuesInNewChat, isUnsavedCrisisReply, loadTurns, screenFullChatSend, withTurns } from './tutorCrisis.mjs';
 import { chatFailureMessage, messageProblem, pastedTextField, sendAnswered, sentPasteIds, takeLongPaste, withoutSentPastes } from './tutorLimits.mjs';
-import { sessionPollPath, sessionUnchanged } from './tutorSessionPoll.mjs';
+import { CONNECT_GRACE_MS, nextPollDelay, sessionPollPath, sessionUnchanged, showsConnecting } from './tutorSessionPoll.mjs';
 import { isCrisisReply } from './tutorFormat.mjs';
 import { QUEUE_FULL, createSendQueue, nextRefused, screenWhileBusy, showsStandingReply, withRestored, withoutSent } from './tutorQueue.mjs';
 import { onStudentReset, storeGet, storeRemove, studentSet } from './browserStore.mjs';
@@ -293,7 +293,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         sessionStatusRef.current = next.status || 'idle';
         setSession(next);
       }
-      timer = window.setTimeout(refresh, sessionStatusRef.current === 'idle' ? 20000 : 3000);
+      timer = window.setTimeout(refresh, nextPollDelay({ loaded: Boolean(sessionRef.current?.id || next?.id), status: sessionStatusRef.current }));
     }
     refreshSessionRef.current = refresh;
     function onVisible() {
@@ -312,6 +312,17 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       window.removeEventListener('cordia:tutor-refresh', onVisible);
     };
   }, []);
+
+  // The first session takes about a second on every load: "Connecting to the Tutor" shows only if it is still missing
+  // after CONNECT_GRACE_MS (lib/tutorSessionPoll.mjs), not during that normal wait.
+  const [connectSlow, setConnectSlow] = useState(false);
+  const hasSession = Boolean(session);
+  useEffect(() => {
+    if (hasSession) { setConnectSlow(false); return undefined; }
+    const timer = window.setTimeout(() => setConnectSlow(true), CONNECT_GRACE_MS);
+    return () => window.clearTimeout(timer);
+  }, [hasSession]);
+  const connecting = showsConnecting({ session, slow: connectSlow });
 
   useEffect(() => {
     const status = session?.status || 'idle';
@@ -1013,7 +1024,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     router, rootRef, endRef, fileRef,
     working, setWorking, guides, notes, classes, materials, material, general,
     contextKey, setContextKey, attachments, setAttachments, combinedAttachments, removeAttachment, attachFiles, pasteLongText, extracting, attachDropActive,
-    browserMaterial, session, messages, input, setInput, sendMessage, sendVoice, sentHere,
+    browserMaterial, session, connecting, messages, input, setInput, sendMessage, sendVoice, sentHere,
     scopeGuideId, scopeGuide, setScopeGuide: setScopeGuideId,
     savedMode, skillOverride, setSkillOverride, selectedSkillId, needsTargetClass, targetClassId, setTargetClassId,
     hasRequiredContext, canSubmit, remaining, continuesInNewChat: carryOn, busy, queued: waiting.queued, unsent: waiting.failed, unscreened: Boolean(refused), restoreUnsent, dismissUnsent, loading, thinking, localError, setLocalError,
