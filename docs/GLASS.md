@@ -74,6 +74,21 @@ Applies to every icon, label and drawing inside a control.
 9. **GlassTile:** the New dialog's Upload / Paste / Link / Record and "Or make a new" items: one tile radius (20) and one height, so the big tiles and the small row match the family.
 10. **Composer:** a glass panel. The input area is a recessed glass well, not a white box inside a box. Attach and mic are GlassIconButtons, and the class picker is a GlassSelect.
 
+### 6a. Buttons as built (GL-BTN, 2026-12-16)
+
+`web/styles/glass-buttons.css`, loaded after `glass.css`, is the one place a button's glass is drawn. Values live in `tokens.css`.
+
+- **Default glass** (secondary buttons, chips, both dropdowns, icon buttons): `--glass-sheen` over `--glass-control`, no border, `--gl-btn-shadow` (inner top highlight, hairline, soft drop). Hover: `--gl-btn-shadow-hover`. Follows the Glass slider, Solid and reduced transparency through the tokens.
+- **Primary** (New chat, Done, Study now, + New): accent glass. The usual tint is only as dense as the white label needs. Two exceptions keep the student's colour instead of turning grey (`lib/accentMath.mjs`):
+  - a light accent (luminance ≥ 0.5, e.g. white) is glass of the pick with the dark label;
+  - a very dark accent (luminance ≤ 0.03, e.g. black) is dense glass of the pick (0.88) with the white label.
+- **Danger** is red glass, and stays red at Solid and under a look.
+- **Icon buttons** are glass circles at all times.
+- **Glyph lift:** `--glyph-lift` (text) and `--glyph-lift-icon` (icons) per section 4; on accent glass the lift follows the label (shade under white, light under dark); pressed, `--glyph-sink`.
+- **Segmented thumb:** default glass, raised on the sunken track (not at Solid).
+- **One dropdown:** the native select and the Tutor picker are both a 40px glass pill with the chevron 14px in.
+- **Focus (FB2-4):** no ring on a pointer press; keyboard focus is a 3px `--focus-glow` (the accent, translucent); a focused field glows instead of stroking.
+
 ## 7. Layout changes in the same pass
 
 - **Sidebar:** every class is visible with its class icon (a small tinted glass disc). Remove "See all" and the "+" add-class button from the sidebar (adding a class stays in the Library, plus a row in "+ New"). Recent chats move below the classes and scroll if needed. This is FB2-2 + V7.
