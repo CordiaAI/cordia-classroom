@@ -21,7 +21,7 @@ globalThis.sessionStorage = new FakeStorage();
 
 const queueModule = await import('../lib/tutorQueue.mjs');
 const { BACKOFF_MS, MAX_ATTEMPTS, MAX_QUEUED, NOT_SENT, NOT_SENT_FULL, STORE_PREFIX, applyResult, busyHint, createSendQueue,
-  queueKey, screenWhileBusy, sendWhileBusy, withRestored } = queueModule;
+  queuedItem, queueKey, screenWhileBusy, sendWhileBusy, showsStandingReply, withRestored } = queueModule;
 const { CRISIS_TEXT } = await import('../lib/tutorCrisis.mjs');
 const browserStore = await import('../lib/browserStore.mjs');
 
@@ -315,7 +315,7 @@ test('H2b 5: when the crisis screen call fails, the message is queued and flagge
   // the thread shows the existing signed-off wording (CRISIS_TEXT, byte for byte the server's), written nowhere else
   assert.match(CRISIS_TEXT, /988/);
   const thread = read('components/TutorMessages.js');
-  assert.match(thread, /waiting\.some\(item => item\.screenFailed\)/);
+  assert.match(thread, /showsStandingReply\(waiting, unsent, tutor\.unscreened\)/);
   assert.match(thread, /<TutorMessageText text=\{CRISIS_TEXT\} plain \/>/);
   // a reachable screen that says "not a crisis" does not flag it
   student.fake.state.down = false;
@@ -333,6 +333,32 @@ test('H2b 5: screenWhileBusy tells "could not reach the screen" from "not a cris
   }
   const crisis = await screenWhileBusy(async () => ({ crisis: true, reply: CRISIS_TEXT }), CRISIS_LINE, [], false);
   assert.deepEqual([crisis.reply, crisis.failed], [CRISIS_TEXT, false]);
+});
+
+test('H2b 5: the 988 line also shows when the screen fails and the message is turned away or never goes out', async () => {
+  // the queue is full AND the screen is down: refused, but not silently
+  const full = tab();
+  full.busy = true;
+  for (const line of ['one', 'two', 'three']) await full.send(line);
+  full.fake.state.down = true;
+  const refused = await full.send('i do not know what to do anymore');
+  assert.deepEqual([refused.limit, refused.screenFailed], [true, true]);
+  // the chat is full AND the screen is down
+  const chat = tab({ chatFull: true });
+  chat.busy = true;
+  chat.fake.state.down = true;
+  const closed = await chat.send('i do not know what to do anymore');
+  assert.deepEqual([closed.full, closed.screenFailed], [true, true]);
+  // refused with a screen that answered: no 988 line
+  full.fake.state.down = false;
+  assert.equal((await full.send('what is a fugue')).screenFailed, undefined);
+  // a flagged message that ends as "Didn't send" keeps the line: the server never screened it either
+  const flagged = { ...queuedItem('x', 's1', true) };
+  const after = applyResult({ queued: [flagged], failed: [] }, flagged.id, { ok: false, full: true });
+  assert.equal(showsStandingReply(after.queued, after.failed), true);
+  assert.equal(showsStandingReply([], [], true), true);
+  assert.equal(showsStandingReply([queuedItem('y', 's1')], []), false);
+  assert.match(read('lib/useTutorChat.js'), /setUnscreened\(Boolean\(outcome\.screenFailed && \(outcome\.full \|\| outcome\.limit\)\)\)/);
 });
 
 // ---- Items 7 and 8 ----

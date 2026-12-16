@@ -152,6 +152,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   }
   const queue = queueRef.current;
   const waiting = useSyncExternalStore(queue.subscribe, queue.getSnapshot, queue.getSnapshot);
+  // H2b 5: a message was turned away (queue or chat full) while the crisis screen could not be reached: the standing 988 reply shows.
+  const [unscreened, setUnscreened] = useState(false);
   const [extracting, setExtracting] = useState(false);
   const [localError, setLocalError] = useState('');
   // Set when the Tutor opens: the next session load starts a new chat (the last one is saved).
@@ -541,6 +543,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     const tooLong = messageProblem(question);
     if (tooLong) { setLocalError(tooLong); return { ok: false, status: 0, message: tooLong }; }
     const outcome = await queue.submit(question, { chatFull: remaining <= 0 && !carryOn });
+    setUnscreened(Boolean(outcome.screenFailed && (outcome.full || outcome.limit)));
     if (outcome.crisis) {
       if (outcome.clearIds?.length) setAttachments(current => withoutSentPastes(current, outcome.clearIds));
       stopDictation();
@@ -569,7 +572,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   // The queue follows the open chat (its stored messages come back after a reload), is emptied at sign-out, and sends the next
   // waiting message each time the Tutor becomes idle.
   useEffect(() => { queue.attach(session?.id || ''); }, [session?.id, turnsUser]);
-  useEffect(() => onStudentReset(() => queue.reset()), []);
+  useEffect(() => onStudentReset(() => { queue.reset(); setUnscreened(false); }), []);
+  useEffect(() => { setUnscreened(false); }, [session?.id]);
   useEffect(() => { queue.pump(); }, [busy, canSubmit, session?.id]);
 
   // "Didn't send" messages: back into the box after whatever was typed since, or dismissed by the student.
@@ -955,7 +959,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     browserMaterial, session, messages, input, setInput, sendMessage, sendVoice, sentHere,
     scopeGuideId, scopeGuide, setScopeGuide: setScopeGuideId,
     savedMode, skillOverride, setSkillOverride, selectedSkillId, needsTargetClass, targetClassId, setTargetClassId,
-    hasRequiredContext, canSubmit, remaining, continuesInNewChat: carryOn, busy, queued: waiting.queued, unsent: waiting.failed, restoreUnsent, dismissUnsent, loading, thinking, localError, setLocalError,
+    hasRequiredContext, canSubmit, remaining, continuesInNewChat: carryOn, busy, queued: waiting.queued, unsent: waiting.failed, unscreened, restoreUnsent, dismissUnsent, loading, thinking, localError, setLocalError,
     chatsOpen, setChatsOpen, savedChats, chatsError, deletingChat, setDeletingChat, deleteSavedChat, startChat,
     deleteFromTutor, openSource, withCrisis: list => withTurns(list, crisisTurns),
     Recognition, canSpeak, listening, interim, dictationError, toggleMic, stopDictation, speakingIndex, toggleSpeech,

@@ -58,10 +58,12 @@ export async function sendWhileBusy({ question, getQueue, setQueue, screen, chat
   const reply = typeof screened === 'string' ? screened : screened?.reply || '';
   const screenFailed = typeof screened === 'object' && Boolean(screened?.failed);
   if (reply) return { crisis: reply };
-  if (chatFull) return { full: true };
+  // Not taken AND not screened: the caller must still show the standing 988 reply, so the flag goes back with the refusal.
+  const unscreened = screenFailed ? { screenFailed: true } : {};
+  if (chatFull) return { full: true, ...unscreened };
   // Read and written with nothing awaited between, so two sends racing the screen both join, in the order they were screened.
   const joined = enqueue(getQueue(), queuedItem(question, sessionId, screenFailed), max);
-  if (!joined.accepted) return { limit: true };
+  if (!joined.accepted) return { limit: true, ...unscreened };
   setQueue(joined.queue);
   return { queued: true, screenFailed };
 }
@@ -78,6 +80,12 @@ export async function screenWhileBusy(apiFetch, text, attachments = [], attached
 
 const own = item => ({ id: item.id, question: item.question, sessionId: item.sessionId || '', attempts: item.attempts || 0,
   notBefore: item.notBefore || 0, screenFailed: Boolean(item.screenFailed) });
+
+// Whether the standing 988 reply shows: some message on screen was never screened because the screen could not be reached. It
+// may be waiting, unsent (its chat filled up, or its tries ran out: the server never saw it), or turned away with the
+// text still in the box (`refused`).
+export const showsStandingReply = (waiting, unsent, refused = false) => Boolean(refused)
+  || [...(waiting || []), ...(unsent || [])].some(item => item.screenFailed);
 
 // What the stored queue holds, read defensively (it is sessionStorage: another version or a hand-edited value must not
 // break the chat). A message that was being sent when the page closed comes back as waiting: sent again, never lost.

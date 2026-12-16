@@ -9,7 +9,7 @@ import { ToolCard } from './ToolPane';
 import { paneFromMessage, paneKey } from '../lib/toolPane.mjs';
 import { inlineParts, isCrisisReply, parseTutorAnswer, sourceChip, uncheckedLine } from '../lib/tutorFormat.mjs';
 import { speakableText } from '../lib/useTutorChat';
-import { NOT_SENT, NOT_SENT_FULL, QUEUED_NOTE } from '../lib/tutorQueue.mjs';
+import { NOT_SENT, NOT_SENT_FULL, QUEUED_NOTE, showsStandingReply } from '../lib/tutorQueue.mjs';
 import { CRISIS_TEXT } from '../lib/tutorCrisis.mjs';
 
 // Tutor replies may include ```mermaid blocks; render them as diagrams and keep the rest as text.
@@ -191,9 +191,9 @@ export default function TutorMessages({ tutor, avatar = false }) {
         <small className="c-meta cordia-tutor-queued" role="status">{QUEUED_NOTE}</small>
       </div>
     ))}
-    {/* H2b 5: the crisis screen could not be reached for a waiting message, so the standing 988 reply (the same words the server
-        gives) is shown with it, once, until those messages have gone out. */}
-    {waiting.some(item => item.screenFailed) && (
+    {/* H2b 5: the crisis screen could not be reached for a message here (waiting, unsent, or turned away because the queue or
+        the chat is full), so the standing 988 reply (the same words the server gives) is shown, once. */}
+    {showsStandingReply(waiting, unsent, tutor.unscreened) && (
       <div className="cordia-tutor-message ai is-crisis" role="status">
         <TutorMessageText text={CRISIS_TEXT} plain />
       </div>
