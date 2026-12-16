@@ -263,6 +263,7 @@ function ChatScreen({ routeId, goTo, progress }) {
     freshOnSend: true,
     scopeClassId: classId,
     chatContext,
+    realChat: { id: chat?.id || '', loaded: phase === 'ready' },
     startWith: starting,
     startMessages: starting === openSaved ? chat?.messages || [] : [],
     onSendFailed,

@@ -108,10 +108,10 @@ function noteBelongsHere(note, messages) {
 }
 
 export default function TutorMessages({ tutor, avatar = false }) {
-  // A pending or unsent message shows only in the chat it was sent in (H2b 8).
-  const here = item => !item.sessionId || item.sessionId === tutor.queueKey;
-  const waiting = (tutor.queued || []).filter(here);
-  const unsent = (tutor.unsent || []).filter(here);
+  // The queue (lib/tutorQueue.mjs) hands over only what belongs in this thread: the open conversation's waiting messages, and every
+  // "Didn't send" message whose chat cannot be confirmed (or is this one).
+  const waiting = tutor.queued || [];
+  const unsent = tutor.unsent || [];
   const { router, messages, canSpeak, speakingIndex, toggleSpeech, openSource, deleteFromTutor, busy, thinking, localError } = tutor;
   const cursor = useCursorState();
   const hostRef = useRef(null);
@@ -184,7 +184,7 @@ export default function TutorMessages({ tutor, avatar = false }) {
         <TutorThinking steps={thinking?.steps} lines={thinking?.lines} avatar={avatar} />
       </div>
     )}
-    {/* H2: messages sent while the Tutor was answering wait here, in order, and go out after it (lib/tutorQueue.mjs). Only this chat's own. */}
+    {/* H2: messages sent while the Tutor was answering wait here, in order, and go out after it (lib/tutorQueue.mjs). The queue gives only this conversation's own. */}
     {waiting.map(item => (
       <div key={item.id} className="cordia-tutor-message user is-queued">
         <span className="cordia-tutor-text">{item.question}</span>

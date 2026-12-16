@@ -183,6 +183,7 @@ export default function ClassProject() {
   const starting = !chat ? startNew : !chat.live && !chat.here ? openSaved : null;
   const tutor = useTutorChat({
     freshOnSend: true, scopeClassId: classId, chatContext, startWith: starting,
+    realChat: { id: chat?.id || '', loaded: restore !== 'loading' },
     startMessages: starting === openSaved ? chat?.messages || [] : [], onSendFailed,
     // After a crisis reply in a full chat, the next message starts a new chat in this class (lib/useTutorChat.js carryOn).
     startNewChat: startNew,
