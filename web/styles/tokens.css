@@ -590,15 +590,15 @@
   --cursor-pill-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), inset 0 -1px 0 rgba(0, 0, 0, 0.20), 0 0 0 1.5px var(--cursor-outline), 0 4px 14px -4px rgba(0, 0, 0, 0.6);
   --cursor-arrow-shade: linear-gradient(rgba(0, 0, 0, 0.27), rgba(0, 0, 0, 0.27));
   color-scheme: dark;
-  --ink: #ECECEA;                          /* 12.2:1 on the dark card; pure white glared */
+  --ink: #F0F0EE;                          /* 12:1 or better on the charcoal panes; pure white glared */
   --muted-strong: rgba(255, 255, 255, 0.82);
   --muted: rgba(255, 255, 255, 0.75);      /* 4.5:1 or better on dark glass over the clouds, under the sheen and a hover pane too */
-  --canvas: #1A1D20;
-  --surface-card: rgba(39, 42, 48, 0.55);
-  --surface-raised: rgba(39, 42, 48, 0.86);
+  --canvas: #131314;
+  --surface-card: rgba(40, 40, 42, 0.55);
+  --surface-raised: rgba(44, 44, 46, 0.88);
   --hairline: rgba(255, 255, 255, 0.08);
   --wash: rgba(255, 255, 255, 0.06);
-  --photo-veil: rgba(26, 29, 32, 0.80);
+  --photo-veil: rgba(19, 19, 20, 0.80);
   --scrim: rgba(0, 0, 0, 0.45);
   --scrim-strong: rgba(0, 0, 0, 0.55); /* search: dims the page more than a sheet does */
   --text-disabled: rgba(255, 255, 255, 0.40);
@@ -634,7 +634,7 @@
   --draw-purple: #C3ABEC;
   --draw-teal: #86D2C7;
   --draw-graphite: #A9AEB3;
-  --draw-paper: #1F2326;
+  --draw-paper: #1E1E20;
   --cover-1: #2A3326; --cover-ink-1: #C3D3B5;
   --cover-2: #3A3022; --cover-ink-2: #E9C894;
   --cover-3: #3B2924; --cover-ink-3: #EBB3A1;
@@ -646,8 +646,8 @@
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.30), 0 8px 24px rgba(0, 0, 0, 0.28);
   --shadow-float: 0 2px 8px rgba(0, 0, 0, 0.35), 0 18px 48px rgba(0, 0, 0, 0.45);
   /* Glass v2, dark (DESIGN-SPEC 2.2). */
-  --glass-fill: rgba(42, 46, 51, 0.52);
-  --glass-fill-strong: rgba(42, 46, 51, 0.82);
+  --glass-fill: rgba(40, 40, 42, 0.52);
+  --glass-fill-strong: rgba(40, 40, 42, 0.82);
   --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 42%);
   --glass-rim: linear-gradient(155deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.06) 30%, rgba(255, 255, 255, 0) 58%, rgba(255, 255, 255, 0.12));
   --glass-blur: blur(36px) saturate(115%);
@@ -655,26 +655,26 @@
   --glass-shadow-depth: 0 2px 8px rgba(0, 0, 0, 0.30), 0 24px 56px -20px rgba(0, 0, 0, 0.55);
   --glass-shadow-depth-rest: 0 1px 6px rgba(0, 0, 0, 0.24), 0 18px 44px -20px rgba(0, 0, 0, 0.42);
   --glass-shadow-lift: var(--glass-shadow-edge), 0 4px 12px rgba(0, 0, 0, 0.36), 0 30px 64px -18px rgba(0, 0, 0, 0.66);
-  --glass-solid: #25282E;                  /* raised surface laid over the dark canvas, opaque */
-  --glass-inner-solid: #303339;            /* --glass-inner laid over --glass-solid */
-  --seg-track-solid: #1D1F24;              /* --seg-track laid over --glass-solid */
+  --glass-solid: #232325;                  /* raised surface laid over the dark canvas, opaque */
+  --glass-inner-solid: #2E2E30;            /* --glass-inner laid over --glass-solid */
+  --seg-track-solid: #1B1B1D;              /* --seg-track laid over --glass-solid */
   --seg-track: rgba(0, 0, 0, 0.22);
   --seg-track-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.30), inset 0 0 0 0.5px rgba(0, 0, 0, 0.25);
   --seg-hover: rgba(255, 255, 255, 0.04);
-  --seg-pill-base: rgba(60, 64, 71, 0.92);
-  --seg-pill-base-solid: #3A3E45;
+  --seg-pill-base: rgba(88, 88, 92, 0.90);
+  --seg-pill-base-solid: #4A4A4E;
   --seg-pill-tint: rgba(var(--accent-tint-rgb), 0.10);
   /* Dark selected glass lands on the glass controls' own tone over the backdrop, so the current
      view pill takes the chosen segment's treatment instead: a brighter base, the faint olive tint,
      the sheen and the olive ring. */
-  --pill-current-base: rgba(72, 77, 84, 0.94);
-  --pill-current-base-solid: #484D54;      /* --pill-current-base when glass turns solid */
+  --pill-current-base: rgba(88, 88, 92, 0.90);
+  --pill-current-base-solid: #4A4A4E;      /* --pill-current-base when glass turns solid */
   --pill-current-bg: var(--glass-sheen), linear-gradient(var(--seg-pill-tint), var(--seg-pill-tint)), var(--pill-current-base);
   --pill-current-shadow: var(--selected-glass-shadow), var(--selected-glass-ring);
   --glass-grain-opacity: 0.05;
   --glass-inner: rgba(255, 255, 255, 0.05);
   --glass-inner-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 0 0 0.5px rgba(0, 0, 0, 0.30);
-  --glass-control: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 60%), rgba(52, 56, 62, 0.62);
+  --glass-control: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 60%), rgba(66, 66, 70, 0.62);
   --glass-control-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 0.5px rgba(0, 0, 0, 0.40), 0 1px 2px rgba(0, 0, 0, 0.30);
   --glass-control-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 0 0 0.5px rgba(0, 0, 0, 0.45), 0 10px 24px -12px rgba(0, 0, 0, 0.60);
   --gl-btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), inset 0 0 0 0.5px rgba(255, 255, 255, 0.06), 0 0 0 0.5px rgba(0, 0, 0, 0.40), 0 1px 2px rgba(0, 0, 0, 0.30), 0 8px 20px -10px rgba(0, 0, 0, 0.45);
@@ -695,9 +695,9 @@
   --olive-glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0) 55%);
   --olive-glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(0, 0, 0, 0.25), 0 0 0 0.5px rgba(0, 0, 0, 0.4), 0 8px 20px -8px rgba(0, 0, 0, 0.6);
   --olive-glass-shadow-hover: var(--olive-glass-shadow), 0 0 0 4px rgba(var(--accent-tint-rgb), 0.14), 0 12px 26px -8px rgba(0, 0, 0, 0.65);
-  --selected-glass: linear-gradient(rgba(var(--accent-tint-rgb), 0.12), rgba(var(--accent-tint-rgb), 0.12)), rgba(42, 46, 51, 0.84);
+  --selected-glass: linear-gradient(rgba(var(--accent-tint-rgb), 0.12), rgba(var(--accent-tint-rgb), 0.12)), rgba(40, 40, 42, 0.84);
   --selected-glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 0.5px rgba(0, 0, 0, 0.35), 0 4px 12px -6px rgba(0, 0, 0, 0.45);
-  --current-fill: linear-gradient(rgba(var(--accent-tint-rgb), 0.12), rgba(var(--accent-tint-rgb), 0.12)), rgba(66, 71, 78, 0.92);
+  --current-fill: linear-gradient(rgba(var(--accent-tint-rgb), 0.12), rgba(var(--accent-tint-rgb), 0.12)), rgba(74, 74, 78, 0.90);
   --current-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 58%);
   --current-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 0 0 0.5px rgba(0, 0, 0, 0.40), 0 8px 18px -10px rgba(0, 0, 0, 0.70), 0 1px 2px rgba(0, 0, 0, 0.30);
   --slider-track-glass: linear-gradient(90deg, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0.12) 50%, rgba(255, 255, 255, 0.03));
@@ -717,20 +717,20 @@
   --tint-danger-a: 0.82;
   --tint-danger-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), inset 0 -1px 0 rgba(0, 0, 0, 0.25), 0 0 0 0.5px rgba(0, 0, 0, 0.45), 0 8px 20px -8px rgba(0, 0, 0, 0.60);
   --olive-glass-press: #73846A;           /* darker than olive, dark label still 4.5:1 */
-  --glass-rim-border: rgba(255, 255, 255, 0.22) rgba(255, 255, 255, 0.06) rgba(255, 255, 255, 0.12) rgba(255, 255, 255, 0.18);
+  --glass-rim-border: rgba(255, 255, 255, 0.22) rgba(255, 255, 255, 0.05) rgba(255, 255, 255, 0.08) rgba(255, 255, 255, 0.14);
   --backdrop-sky-opacity: 0.18;
   /* The time-of-day sky, dark: dark has no morning lift. There is no room for one: over Meadow, the lightest dark
      background, even 2% white makes a clearer pane lighter than the dark surface every accent is fitted to
      (lib/accentMath.mjs SURFACES, tests/sky-time.test.mjs). The sunrise warmth at the bottom and the evening peach
      are dark ambers, so they warm without lightening. Night is deep blue-grey with a soft light at the top left. */
-  --sky-morning-top: rgba(104, 68, 36, 0);
-  --sky-morning-bottom: rgba(104, 68, 36, 0.10);
-  --sky-evening: rgba(110, 64, 44, 0.10);
-  --sky-night-top: rgba(18, 24, 34, 0.80);
-  --sky-night-bottom: rgba(24, 31, 43, 0.76);
-  --sky-night-glow: rgba(52, 66, 90, 0.32);
+  --sky-morning-top: rgba(0, 0, 0, 0);
+  --sky-morning-bottom: rgba(0, 0, 0, 0.06);
+  --sky-evening: rgba(0, 0, 0, 0.10);
+  --sky-night-top: rgba(14, 14, 15, 0.60);
+  --sky-night-bottom: rgba(18, 18, 19, 0.56);
+  --sky-night-glow: rgba(60, 60, 64, 0.24);
   --sky-star: rgba(226, 232, 242, 0.55);
-  --swatch-bg-clouds: linear-gradient(rgba(31, 38, 36, 0.78), rgba(31, 38, 36, 0.78)), url('/classroom-clouds.webp') center / cover no-repeat, var(--backdrop-sky-still) center / cover no-repeat;
+  --swatch-bg-clouds: radial-gradient(70% 80% at 18% 10%, #2E2E30, transparent 80%), #161617;
   --swatch-bg-dusk: linear-gradient(170deg, #2E2A3D 0%, #2A2530 55%, #2F2927 100%);
   --swatch-bg-paper: #1E1D1A;
   --swatch-bg-meadow: linear-gradient(170deg, #25332B, #1F2A23 55%, #28332A);
@@ -743,14 +743,16 @@
   --swatch-dot-edge: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
   --tile-ring: 0 0 0 2px var(--olive), 0 0 0 5px rgba(var(--accent-tint-rgb), 0.22);
   --backdrop-wash: none;
+  /* Lamplit charcoal (Jude, 2026-12-17): no photo in dark, a neutral charcoal with two soft pools of grey light
+     behind the panes, so there is depth and no colour cast. Colour in dark comes only from the accent or a
+     coloured background (Dusk, Meadow). */
+  --backdrop-sky: none;
   --backdrop-field:
-    radial-gradient(55% 48% at 16% 20%, #2B3327 0%, #2B3327 35%, transparent 75%),
-    radial-gradient(44% 40% at 84% 28%, #1E2125 0%, #1E2125 40%, transparent 78%),
-    radial-gradient(58% 50% at 66% 84%, #2B3327 0%, #2B3327 35%, transparent 75%),
-    radial-gradient(40% 34% at 10% 88%, #1E2125 0%, transparent 72%),
-    #1A1D20;
-  --lg-fill-menu: rgb(42, 46, 51);
-  --lg-fill-field: rgba(32, 35, 39, 0.60);
+    radial-gradient(48% 52% at 14% 8%, #2E2E30 0%, #232325 40%, transparent 78%),
+    radial-gradient(42% 46% at 92% 96%, #222224 0%, transparent 74%),
+    #131314;
+  --lg-fill-menu: rgb(42, 42, 44);
+  --lg-fill-field: rgba(30, 30, 32, 0.60);
   --lg-rim: rgba(255, 255, 255, 0.08);
   --lg-rim-low: rgba(255, 255, 255, 0.04);
   --lg-inner-stroke: rgba(255, 255, 255, 0.05);
@@ -762,7 +764,7 @@
   --shot-frame: #2F3238; --shot-edge: rgba(255, 255, 255, 0.16); --shot-chrome: #24272C; --shot-line: rgba(255, 255, 255, 0.22);
   --shot-soft: #3A3E45; --shot-nav: #1E2A33; --shot-text: #FFFFFF; --shot-link: #8CC4FF; --shot-mark: #C3CFB6;
   --scroll-thumb: rgba(255, 255, 255, 0.18); --scroll-thumb-hover: rgba(255, 255, 255, 0.30);
-  --chart-mark: rgb(var(--accent-tint-rgb)); --chart-mark-soft: rgba(var(--accent-tint-rgb), 0.32); --chart-grid: rgba(255, 255, 255, 0.08); --chart-surface: #2B2F34;
+  --chart-mark: rgb(var(--accent-tint-rgb)); --chart-mark-soft: rgba(var(--accent-tint-rgb), 0.32); --chart-grid: rgba(255, 255, 255, 0.08); --chart-surface: #2C2C2E;
   --ring-track: rgba(236, 236, 234, 0.12);
   --mastery-mastered: rgb(var(--accent-tint-rgb)); --mastery-familiar: rgba(var(--accent-tint-rgb), 0.45); --mastery-learning: rgba(var(--accent-tint-rgb), 0.16); --mastery-new: rgba(236, 236, 234, 0.08);
   --send-quiet: rgba(236, 236, 234, 0.08);
@@ -796,9 +798,9 @@
   --glass-blur: blur(28px) saturate(140%);
 }
 [data-theme='dark'][data-glass='clearer'] {
-  --glass-fill: rgba(42, 46, 51, 0.40); --glass-fill-strong: rgba(42, 46, 51, 0.70);
-  --surface-card: rgba(39, 42, 48, 0.43); --lg-fill-field: rgba(32, 35, 39, 0.48);
-  --glass-control: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 60%), rgba(52, 56, 62, 0.50);
+  --glass-fill: rgba(40, 40, 42, 0.40); --glass-fill-strong: rgba(40, 40, 42, 0.70);
+  --surface-card: rgba(40, 40, 42, 0.43); --lg-fill-field: rgba(30, 30, 32, 0.48);
+  --glass-control: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 60%), rgba(66, 66, 70, 0.50);
   --glass-blur: blur(28px) saturate(115%);
 }
 :root[data-glass='solid'] {
@@ -868,15 +870,15 @@
 }
 :root[data-glass='clear'] { --glass-level: 1; }
 [data-theme='dark']:is([data-glass='level'], [data-glass='clear']) {
-  --glass-fill: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(42, 46, 51, calc(0.52 - 0.12 * var(--gl-b) - 0.28 * var(--gl-c))));
-  --glass-fill-strong: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(42, 46, 51, calc(0.82 - 0.12 * var(--gl-b) - 0.46 * var(--gl-c))));
-  --surface-card: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(39, 42, 48, calc(0.55 - 0.12 * var(--gl-b) - 0.31 * var(--gl-c))));
-  --lg-fill-field: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(32, 35, 39, calc(0.60 - 0.12 * var(--gl-b) - 0.28 * var(--gl-c))));
-  --glass-control: linear-gradient(180deg, rgba(255, 255, 255, calc(0.08 * var(--gl-a))), rgba(255, 255, 255, 0) 60%), color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(52, 56, 62, calc(0.62 - 0.12 * var(--gl-b) - 0.30 * var(--gl-c))));
-  --surface-raised: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(39, 42, 48, 0.86));
+  --glass-fill: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(40, 40, 42, calc(0.52 - 0.12 * var(--gl-b) - 0.28 * var(--gl-c))));
+  --glass-fill-strong: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(40, 40, 42, calc(0.82 - 0.12 * var(--gl-b) - 0.46 * var(--gl-c))));
+  --surface-card: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(40, 40, 42, calc(0.55 - 0.12 * var(--gl-b) - 0.31 * var(--gl-c))));
+  --lg-fill-field: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(30, 30, 32, calc(0.60 - 0.12 * var(--gl-b) - 0.28 * var(--gl-c))));
+  --glass-control: linear-gradient(180deg, rgba(255, 255, 255, calc(0.08 * var(--gl-a))), rgba(255, 255, 255, 0) 60%), color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(66, 66, 70, calc(0.62 - 0.12 * var(--gl-b) - 0.30 * var(--gl-c))));
+  --surface-raised: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(44, 44, 46, 0.88));
   --glass-inner: color-mix(in srgb, var(--glass-inner-solid) var(--gl-solid), rgba(255, 255, 255, 0.05));
   --seg-track: color-mix(in srgb, var(--seg-track-solid) var(--gl-solid), rgba(0, 0, 0, 0.22));
-  --seg-pill-base: color-mix(in srgb, var(--seg-pill-base-solid) var(--gl-solid), rgba(60, 64, 71, 0.92));
+  --seg-pill-base: color-mix(in srgb, var(--seg-pill-base-solid) var(--gl-solid), rgba(88, 88, 92, 0.90));
   --glass-blur: blur(calc(36px * var(--gl-a) - 8px * var(--gl-b) - 26px * var(--gl-c))) saturate(calc(100% + 15% * var(--gl-a) - 10% * var(--gl-c)));
   --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) calc(42% - 26% * var(--gl-c)));
   --glass-shadow-edge: inset 0 1px 0 rgba(255, 255, 255, calc(0.08 + 0.16 * var(--gl-c))), inset 0 -1px 0 rgba(0, 0, 0, 0), 0 0 0 0.5px rgba(0, 0, 0, calc(0.35 - 0.20 * var(--gl-c))),
