@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { pastedTextField, withoutSentPastes } from '../lib/tutorLimits.mjs';
-import { CRISIS_TEXT, FULL_CHAT_MESSAGE, TURNS_PREFIX, addTurn, clearTurns, continuesInNewChat, crisisReply, isUnsavedCrisisReply, loadTurns, screenFullChat, screenFullChatSend, screenTyped, withTurns } from '../lib/tutorCrisis.mjs';
+import { CRISIS_TEXT, END, END_MS, FULL_CHAT_MESSAGE, TURNS_PREFIX, addTurn, anchorFor, clearTurns, continuesInNewChat, crisisReply, dropTurns, isUnsavedCrisisReply, loadTurns, screenFullChat, screenFullChatSend, screenTyped, turnFits, withTurns } from '../lib/tutorCrisis.mjs';
 
 // Hotfix C2 (Jude 2026-12-09), items b and c on the web: a full chat still screens the message; the supportive reply the
 // server returns unsaved is a normal Tutor message kept in the chat.
@@ -73,7 +73,7 @@ test('a long message is bounded before it is sent to the screen: its first and l
 
 test('an unsaved crisis turn is kept in the chat: the student message, then the reply, where it was written (item c)', () => {
   const saved = [{ role: 'user', text: 'what is a cell' }, { role: 'ai', text: 'A unit of life.' }];
-  const turns = [{ at: 2, question: "i'm suicidal", answer: CRISIS_TEXT }];
+  const turns = [{ at: 2, question: "i'm suicidal", answer: CRISIS_TEXT, ...anchorFor(saved, 2) }];
   const shown = withTurns(saved, turns);
   assert.deepEqual(shown.map(message => message.role), ['user', 'ai', 'user', 'ai']);
   assert.equal(shown[2].text, "i'm suicidal");
@@ -83,28 +83,72 @@ test('an unsaved crisis turn is kept in the chat: the student message, then the 
   // A later saved message lands after it; an earlier place goes before.
   const later = withTurns([...saved, { role: 'user', text: 'next' }, { role: 'ai', text: 'ok' }], turns);
   assert.deepEqual(later.map(message => message.text), ['what is a cell', 'A unit of life.', "i'm suicidal", CRISIS_TEXT, 'next', 'ok']);
-  const first = withTurns(saved, [{ at: 0, question: 'q', answer: CRISIS_TEXT }]);
+  const first = withTurns(saved, [{ at: 0, question: 'q', answer: CRISIS_TEXT, ...anchorFor(saved, 0) }]);
   assert.deepEqual(first.map(message => message.text), ['q', CRISIS_TEXT, 'what is a cell', 'A unit of life.']);
   assert.deepEqual(withTurns(saved, []), saved);
-  assert.deepEqual(withTurns(undefined, turns).map(message => message.role), ['user', 'ai']);
+  assert.deepEqual(withTurns(undefined, turns), [], 'not in a chat that does not read the way it was written');
+});
+
+test('FB-PHANTOM: a crisis turn never shows in another chat of the same Tutor session (Jude 2026-12-17)', () => {
+  // The live session keeps one id for every chat, so a turn kept under it is read by every later chat.
+  const storage = memory();
+  const chatA = [{ role: 'user', text: 'what is a cell' }, { role: 'ai', text: 'A unit of life.' }];
+  addTurn(storage, 'u1', 'session-1', [], { at: 2, question: 'im suicidal', answer: CRISIS_TEXT, ...anchorFor(chatA, 2) });
+  const kept = loadTurns(storage, 'u1', 'session-1');
+  assert.equal(withTurns(chatA, kept).length, 4, 'still shown in the chat it was written in');
+  assert.equal(withTurns([...chatA, { role: 'user', text: 'next' }, { role: 'ai', text: 'ok' }], kept).length, 6, 'and after that chat goes on');
+  const chatB = [{ role: 'user', text: 'open up a guide in my music class' }, { role: 'ai', text: 'Which Music 101 guide would you like to open?' }];
+  assert.deepEqual(withTurns(chatB, kept), chatB, 'a new chat in the same session shows no message the student did not send there');
+  assert.deepEqual(withTurns([...chatB, { role: 'user', text: 'open it' }, { role: 'ai', text: 'Opening.' }], kept).map(m => m.text).includes('im suicidal'), false, 'not after any later message either');
+  assert.deepEqual(withTurns([], kept), [], 'nor in an empty new chat');
+});
+
+test('FB-PHANTOM: turns kept before the fix (no chat recorded) are never shown again, so stale ones clear for everyone', () => {
+  const storage = memory();
+  storage.setItem('cordiaCrisisTurns:u1:session-1', JSON.stringify([{ at: 2, question: 'im suicidal', answer: CRISIS_TEXT }, { at: END, question: 'x', answer: CRISIS_TEXT }]));
+  assert.deepEqual(loadTurns(storage, 'u1', 'session-1'), []);
+});
+
+test('FB-PHANTOM: a reply for a page the student left shows last for 10 minutes only; leaving a chat drops the session turns', () => {
+  const now = 1_000_000;
+  const turn = { at: END, question: 'q', answer: CRISIS_TEXT, ...anchorFor([], END, now) };
+  const chat = [{ role: 'user', text: 'hi' }];
+  assert.equal(withTurns(chat, [turn], now + 1000).length, 3);
+  assert.equal(withTurns(chat, [turn], now + END_MS).length, 1);
+  assert.equal(turnFits(chat, { ...turn, written: undefined }, now), false);
+  const storage = memory();
+  addTurn(storage, 'u1', 'session-1', [], turn);
+  addTurn(storage, 'u1', 'chat-7', [], turn);
+  dropTurns(storage, 'u1', 'session-1');
+  assert.deepEqual([...storage.map.keys()], ['cordiaCrisisTurns:u1:chat-7']);
+  const hook = readFileSync(new URL('../lib/useTutorChat.js', import.meta.url), 'utf8');
+  assert.equal((hook.match(/leaveCrisisTurns\(\);/g) || []).length, 2, 'New chat and opening another chat both drop them');
+  const calls = hook.split('\n').filter(line => line.includes('keepCrisisTurn(') && !line.includes('function keepCrisisTurn'));
+  assert.ok(calls.length >= 5 && calls.every(line => /list: |anchor: /.test(line)), 'every kept turn says which chat it belongs to');
+});
+
+test('a crisis message the student DOES type still gets the 988 reply, shown in place', () => {
+  const chat = [{ role: 'user', text: 'open up a guide in my music class' }, { role: 'ai', text: 'Which guide?' }];
+  const turn = { at: 2, question: 'im suicidal', answer: CRISIS_TEXT, ...anchorFor(chat, 2) };
+  assert.deepEqual(withTurns(chat, [turn]).slice(2).map(m => m.text), ['im suicidal', CRISIS_TEXT]);
 });
 
 test('kept turns survive a reload for the same account and chat only, and stay bounded', () => {
   const storage = memory();
   let turns = loadTurns(storage, 'u1', 'chat-1');
   assert.deepEqual(turns, []);
-  turns = addTurn(storage, 'u1', 'chat-1', turns, { at: 0, question: 'a', answer: CRISIS_TEXT });
+  turns = addTurn(storage, 'u1', 'chat-1', turns, { at: 0, question: 'a', answer: CRISIS_TEXT, first: '', after: '' });
   assert.deepEqual(loadTurns(storage, 'u1', 'chat-1'), turns, 'after a reload');
   assert.deepEqual(loadTurns(storage, 'u1', 'chat-2'), [], 'another chat does not show it');
   assert.deepEqual(loadTurns(storage, 'u2', 'chat-1'), [], 'another account never sees it');
   assert.deepEqual([...storage.map.keys()], ['cordiaCrisisTurns:u1:chat-1'], 'keyed to the account and the chat');
-  for (let i = 0; i < 40; i += 1) turns = addTurn(storage, 'u1', 'chat-1', turns, { at: i, question: String(i), answer: CRISIS_TEXT });
+  for (let i = 0; i < 40; i += 1) turns = addTurn(storage, 'u1', 'chat-1', turns, { at: i, question: String(i), answer: CRISIS_TEXT, first: '', after: '' });
   assert.equal(loadTurns(storage, 'u1', 'chat-1').length, 30);
 });
 
 test('with no signed-in account nothing is read or written', () => {
   const storage = memory();
-  const turns = addTurn(storage, '', 'chat-1', [], { at: 0, question: 'a', answer: CRISIS_TEXT });
+  const turns = addTurn(storage, '', 'chat-1', [], { at: 0, question: 'a', answer: CRISIS_TEXT, first: '', after: '' });
   assert.equal(turns.length, 1, 'it still shows in this page');
   assert.equal(storage.map.size, 0);
   storage.map.set('cordiaCrisisTurns::chat-1', JSON.stringify(turns));
@@ -113,8 +157,8 @@ test('with no signed-in account nothing is read or written', () => {
 
 test('sign-out clears every kept turn, any account, and nothing else', () => {
   const storage = memory();
-  addTurn(storage, 'u1', 'chat-1', [], { at: 0, question: 'a', answer: CRISIS_TEXT });
-  addTurn(storage, 'u2', 'chat-9', [], { at: 0, question: 'b', answer: CRISIS_TEXT });
+  addTurn(storage, 'u1', 'chat-1', [], { at: 0, question: 'a', answer: CRISIS_TEXT, first: '', after: '' });
+  addTurn(storage, 'u2', 'chat-9', [], { at: 0, question: 'b', answer: CRISIS_TEXT, first: '', after: '' });
   storage.setItem('somethingElse', 'keep');
   clearTurns(storage);
   assert.deepEqual([...storage.map.keys()], ['somethingElse']);
@@ -212,7 +256,7 @@ test('a full chat carries on in a new chat only after a crisis reply written aft
 test('the Tutor hook sends the next message to a new chat after a crisis reply in a full chat (wiring)', () => {
   const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
   const hook = read('../lib/useTutorChat.js');
-  assert.match(hook, /const carryOn = continuesInNewChat\(remaining, crisisTurns, counted\.length\);/);
+  assert.match(hook, /const carryOn = continuesInNewChat\(remaining, crisisTurns\.filter\(turn => turnFits\(counted, turn\)\), counted\.length\);/);
   assert.match(hook, /if \(remaining <= 0 && !carryOn\) \{/);
   assert.match(hook, /const starter = carryOn \? startNewChat \|\| startOwnChat : startWith;/);
   assert.match(hook, /continuesInNewChat: carryOn/);

@@ -81,14 +81,47 @@ export const TURNS_PREFIX = 'cordiaCrisisTurns:';
 const MAX_TURNS = 30;
 const turnsKey = (userId, chatId) => `${TURNS_PREFIX}${userId}:${chatId}`;
 
+// Which conversation a turn was written in (FB-PHANTOM, Jude 2026-12-17: "it keeps sending im suicidal every message even if i
+// dont send that"). The live Tutor session keeps ONE id for every chat of an account (POST /tutor/session/new swaps its messages,
+// not its id), so a turn kept under that id used to show in every later chat. Each turn now records the chat it belongs to by its
+// saved messages: the text of the first one and of the one right before it. It shows only in a list that still reads that way.
+// `at` = END (the page that sent it was gone before the reply came) shows last, only for END_MS after it was written.
+export const END = Number.MAX_SAFE_INTEGER;
+export const END_MS = 10 * 60 * 1000;
+const textOf = message => String(message?.text ?? message?.content ?? '');
+export function anchorFor(messages, at, now = Date.now()) {
+  const list = Array.isArray(messages) ? messages : [];
+  if (at === END) return { first: '', after: '', written: now };
+  return { first: textOf(list[0]), after: at > 0 ? textOf(list[at - 1]) : '' };
+}
+const anchored = turn => typeof turn.first === 'string' && typeof turn.after === 'string';
+export function turnFits(messages, turn, now = Date.now()) {
+  const list = Array.isArray(messages) ? messages : [];
+  if (!turn || !anchored(turn) || !Number.isInteger(turn.at)) return false;
+  if (turn.at === END) return Number.isFinite(turn.written) && now - turn.written >= 0 && now - turn.written < END_MS;
+  if (turn.at < 0 || turn.at > list.length) return false;
+  // A chat with no saved messages yet: only a turn written in an empty chat, and (the first message being unknown) only while
+  // it stays empty, unless the turn names the message that starts it (`first`, carried on after a full chat).
+  if (!list.length) return turn.at === 0 && turn.first === '';
+  return textOf(list[0]) === turn.first && (turn.at === 0 || textOf(list[turn.at - 1]) === turn.after);
+}
+
 export function loadTurns(storage, userId, chatId) {
   if (!storage || !userId || !chatId) return [];
   try {
     const list = JSON.parse(storage.getItem(turnsKey(userId, chatId)) || '[]');
-    return Array.isArray(list) ? list.filter(turn => turn && typeof turn.question === 'string' && turn.answer === CRISIS_TEXT && Number.isInteger(turn.at)) : [];
+    // A turn written before FB-PHANTOM records no chat, so it can't be placed: it is never shown again.
+    return Array.isArray(list) ? list.filter(turn => turn && typeof turn.question === 'string' && turn.answer === CRISIS_TEXT && Number.isInteger(turn.at) && anchored(turn)) : [];
   } catch {
     return [];
   }
+}
+
+// The turns kept under one key go (the student started or opened another chat: those under the shared session id belonged to the
+// conversation being left).
+export function dropTurns(storage, userId, chatId) {
+  if (!storage || !userId || !chatId) return;
+  try { storage.removeItem(turnsKey(userId, chatId)); } catch { /* storage blocked */ }
 }
 
 export function addTurn(storage, userId, chatId, turns, turn) {
@@ -112,9 +145,11 @@ export function clearTurns(storage) {
 
 // The chat's saved messages with each kept crisis turn placed where it was written, as a normal pair of messages: the
 // student's own words, then the Tutor's reply. A turn whose place is past the end goes last.
-export function withTurns(messages, turns) {
+// Only turns written in THIS chat (turnFits) are placed.
+export function withTurns(messages, allTurns, now = Date.now()) {
   const saved = Array.isArray(messages) ? messages : [];
-  if (!turns?.length) return saved;
+  const turns = (allTurns || []).filter(turn => turnFits(saved, turn, now));
+  if (!turns.length) return saved;
   const out = [];
   const placed = new Set();
   const place = at => turns.forEach((turn, index) => {
