@@ -5,11 +5,12 @@
 import { ACCENT_VARIABLES, BUTTON_VARIABLES, accentVariables, deriveAccent, parseHex, toHex } from './accentMath.mjs';
 import { SKY_PERIODS, nightIsDark, skyAllowed } from './skyTime.mjs';
 import { cleanGlassValue, glassAttribute, glassVariables } from './glassLevel.mjs';
+import { OWN_BG, WALL_VARIABLES, cleanWallpaper, wallUrlValue, wallVariables } from './wallpaper.mjs';
 
 export const ACCENTS = ['olive', 'ocean', 'indigo', 'clay', 'rose', 'plum', 'graphite', 'teal'];
 export const BACKGROUNDS = ['clouds', 'dusk', 'paper', 'meadow'];
-// "Your photo" needs a private storage bucket Jude has to approve, so it is not a valid choice yet.
-export const PHOTO_BACKGROUND_ENABLED = false;
+// "Your own" (W1, lib/wallpaper.mjs): a photo the student uploaded. A valid background only while a wallpaper is saved.
+export { OWN_BG };
 export const FONTS = ['cordia', 'clean', 'bookish', 'friendly', 'readable'];
 // The Paper & Clay look's own pair (Source Serif 4, Instrument Sans, JetBrains Mono). It is not one of the
 // sheet's five tiles: only that preset selects it by default, and it is a valid value wherever it is saved.
@@ -32,7 +33,7 @@ export const APPEARANCES = ['light', 'dark', 'system'];
 // saves one of these names when it lands on a named place, or a whole number 0..100 anywhere else.
 export const GLASS_LEVELS = ['auto', 'frosted', 'clearer', 'solid', 'clear'];
 // Runtime variables on <html> besides a custom accent's: the glass level between the named places.
-export const LEVEL_VARIABLES = ['--glass-level'];
+export const LEVEL_VARIABLES = ['--glass-level', ...WALL_VARIABLES];
 
 // Each preset is an accent plus a background (DESIGN-SPEC 3.5); the seventh, Paper & Clay, is a full look: it
 // also sets the look, the font pair and Solid glass. Cordia is the default.
@@ -76,6 +77,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   glass: 'auto',
   look: 'none',
   skyTime: true, // "Sky follows the time" (lib/skyTime.mjs): on by default, over every background
+  wallpaper: null, // "Your own" (lib/wallpaper.mjs cleanWallpaper): kept when another background is picked, so it is one tap back
 });
 
 // The attribute each setting writes on <html>, and the value that means "default, no attribute".
@@ -98,7 +100,8 @@ export function validateSettings(raw) {
     const source = typeof raw === 'string' ? JSON.parse(raw) : raw;
     const input = source && typeof source === 'object' && !Array.isArray(source) ? source : {};
     const settings = { ...DEFAULT_SETTINGS };
-    settings.bg = pick(input.bg, BACKGROUNDS, DEFAULT_SETTINGS.bg);
+    settings.wallpaper = cleanWallpaper(input.wallpaper);
+    settings.bg = input.bg === OWN_BG && settings.wallpaper ? OWN_BG : pick(input.bg, BACKGROUNDS, DEFAULT_SETTINGS.bg);
     settings.look = pick(input.look, LOOKS, DEFAULT_SETTINGS.look);
     settings.font = pick(input.font, [...FONTS, LOOK_FONT], DEFAULT_SETTINGS.font);
     settings.size = pick(input.size, SIZES, DEFAULT_SETTINGS.size);
@@ -164,7 +167,7 @@ export function accountSettings(raw, createdAt, cutoff = NEW_ACCOUNT_CUTOFF) {
 // True when every setting is the default (appearance included).
 export function isDefaultSettings(settings) {
   const clean = validateSettings(settings);
-  return Object.keys(DEFAULT_SETTINGS).every(key => clean[key] === DEFAULT_SETTINGS[key]);
+  return Object.keys(DEFAULT_SETTINGS).every(key => JSON.stringify(clean[key]) === JSON.stringify(DEFAULT_SETTINGS[key]));
 }
 
 // "Cordia", "Ocean" ... "Paper & Clay", or 'custom' when the accent and background are no preset's (a preset
@@ -233,20 +236,24 @@ export function customAccentVariables(settings) {
   return clean.accent === 'custom' ? accentVariables(deriveAccent(clean.customAccent)) : {};
 }
 
-// Every runtime variable a look writes on <html>: a custom accent's seeds and the glass level between named places.
-export function lookVariables(settings) {
+// Every runtime variable a look writes on <html>: a custom accent's seeds, the glass level between named places, and
+// for "Your own" where the photo sits, how dimmed it is and (when the device holds one) its signed link.
+export function lookVariables(settings, wallUrl = null) {
   const clean = validateSettings(settings);
-  return { ...customAccentVariables(clean), ...glassVariables(clean.glass) };
+  const own = clean.bg === OWN_BG ? { ...wallVariables(clean.wallpaper) } : {};
+  const url = clean.bg === OWN_BG ? wallUrlValue(wallUrl) : null;
+  if (url) own['--wall-url'] = url;
+  return { ...customAccentVariables(clean), ...glassVariables(clean.glass), ...own };
 }
 
 // What the first-paint script needs, so it can apply the saved look with no maths: the attributes
 // that are set, the appearance, the custom accent's variables, the font files to preload, and whether the saved
 // settings let the sky follow the time (`k`, 1 or 0; the script still asks the device and the clock).
-export function bootCache(settings) {
+export function bootCache(settings, wallUrl = null) {
   const clean = validateSettings(settings);
   const attributes = {};
   for (const [attribute, value] of Object.entries(attributesFor(clean))) if (value) attributes[attribute] = value;
-  return { s: clean, a: attributes, ap: clean.appearance, v: lookVariables(clean), f: FONT_FILES[clean.font] || [], k: skyAllowed(clean) ? 1 : 0 };
+  return { s: clean, a: attributes, ap: clean.appearance, v: lookVariables(clean, wallUrl), f: FONT_FILES[clean.font] || [], k: skyAllowed(clean) ? 1 : 0 };
 }
 
 // Puts a look on <html>: sets or removes the data attributes, writes (or clears) the custom accent's
@@ -255,12 +262,12 @@ export function bootCache(settings) {
 // the sky does not follow the time): it becomes data-sky. `loadSky` is the period when the page loaded (the same as
 // `sky` unless told otherwise): only a night at page load turns a Match device page dark, so the clock alone never
 // flips light and dark while a page is open (lib/theme.js). Returns what it applied.
-export function applySettings(settings, { root, deviceIsDark = false, publicPage = false, keepSize = false, sky = null, loadSky = sky } = {}) {
+export function applySettings(settings, { root, deviceIsDark = false, publicPage = false, keepSize = false, sky = null, loadSky = sky, wallUrl = null } = {}) {
   const target = root || (typeof document !== 'undefined' ? document.documentElement : null);
   // A public page keeps the student's text size when it is asked to (`keepSize`): that is for reading, not looks.
   const clean = publicPage ? { ...DEFAULT_SETTINGS, appearance: 'light', ...(keepSize ? { size: validateSettings(settings).size } : {}) } : validateSettings(settings);
   const attributes = attributesFor(clean);
-  const variables = lookVariables(clean);
+  const variables = lookVariables(clean, wallUrl);
   const period = !publicPage && skyAllowed(clean) && SKY_PERIODS.includes(sky) ? sky : null;
   const theme = resolveAppearance(clean.appearance, deviceIsDark || Boolean(period && nightIsDark(clean.appearance, loadSky)));
   if (target) {

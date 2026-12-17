@@ -183,9 +183,10 @@ def _remove_lecture_audio(supabase, user_id: str) -> None:
         logger.warning("Lecture audio cleanup skipped: %s", exc)
 
 
-def _remove_card_images(supabase, user_id: str) -> None:
-    """Photos on flashcards are stored as card-images/<user>/<photo>."""
-    bucket = supabase.storage.from_("card-images")
+def _remove_card_images(supabase, user_id: str, bucket_name: str = "card-images") -> None:
+    """Photos on flashcards are stored as card-images/<user>/<photo>; the student's own background
+    (Make it yours, "Your own") as wallpapers/<user>/<photo>."""
+    bucket = supabase.storage.from_(bucket_name)
     try:
         for _ in range(100):  # 100 at a time, up to 10,000 photos
             names = [item["name"] for item in bucket.list(user_id, {"limit": 100}) or [] if item.get("id")]
@@ -193,7 +194,7 @@ def _remove_card_images(supabase, user_id: str) -> None:
                 break
             bucket.remove([f"{user_id}/{name}" for name in names])
     except Exception as exc:  # no bucket yet (photos not set up): nothing stored to remove
-        logger.warning("Card photo cleanup skipped: %s", exc)
+        logger.warning("Photo cleanup skipped (%s): %s", bucket_name, exc)
 
 
 def _remove_visuals(supabase, user_id: str) -> None:
@@ -250,6 +251,7 @@ def _erase_account(user_id: str) -> None:
     _remove_lecture_audio(supabase, user_id)
     _remove_visuals(supabase, user_id)
     _remove_card_images(supabase, user_id)
+    _remove_card_images(supabase, user_id, "wallpapers")
     supabase.auth.admin.delete_user(user_id)
     logger.info("Account deleted: %s", user_id)
 

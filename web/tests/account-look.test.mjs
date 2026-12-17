@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import * as settingsModule from '../lib/themeSettings.mjs';
+import * as wallpaperModule from '../lib/wallpaper.mjs';
 import * as bootModule from '../lib/themeBoot.mjs';
 import * as skyModule from '../lib/skyTime.mjs';
 import * as browserStore from '../lib/browserStore.mjs';
@@ -77,6 +78,8 @@ async function browser({ users = {}, store = new Map() } = {}) {
     './themeSettings.mjs': settingsModule,
     './themeBoot.mjs': bootModule,
     './skyTime.mjs': skyModule,
+    './wallpaper.mjs': wallpaperModule,
+    './wallpaperUpload.js': { fetchWallpaperLink: async () => null },
   });
   theme.applyTheme('/library'); // the page the student is on (the default path is a public one)
   return {

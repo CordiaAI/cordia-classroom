@@ -73,8 +73,10 @@ test('Reset saves the account default and Undo puts back exactly what was there,
   assert.equal(sameSettings(picked, validateSettings(JSON.parse(JSON.stringify(picked)))), true);
   assert.equal(sameSettings(picked, DEFAULT_SETTINGS), false);
   const sheet = await source('components/MakeItYours.js');
-  // Reset keeps an existing account on Light: it saves defaultLook(), never DEFAULT_SETTINGS.
-  assert.match(sheet, /commit\(defaultLook\(\)\)/);
+  // Reset keeps an existing account on Light: it saves defaultLook(), never DEFAULT_SETTINGS. An uploaded photo stays
+  // on its tile (only Remove deletes it), so the reset look keeps the wallpaper and only the background changes.
+  assert.match(sheet, /const resetTo = \(\) => \(\{ \.\.\.defaultLook\(\), wallpaper: settings\.wallpaper \}\);/);
+  assert.match(sheet, /commit\(resetTo\(\)\)/);
   assert.doesNotMatch(sheet, /DEFAULT_SETTINGS/);
   assert.match(sheet, /onUndo: \(\) => \{ saveLook\(previous\);/);
 });

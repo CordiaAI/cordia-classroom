@@ -251,7 +251,7 @@ test('luminance and contrast agree with the published values', () => {
 const LOOK_LIGHT = block(":root[data-look='paper-clay']");
 const LOOK_DARK = block("[data-theme='dark'][data-look='paper-clay']");
 const LOOK_SEEDS = block(":root[data-look='paper-clay']:not([data-accent])");
-const LOOK_CANVAS = { light: block(":root[data-look='paper-clay']:not([data-bg='clouds'], [data-bg='dusk'], [data-bg='meadow'])"), dark: block("[data-theme='dark'][data-look='paper-clay']:not([data-bg='clouds'], [data-bg='dusk'], [data-bg='meadow'])") };
+const LOOK_CANVAS = { light: block(":root[data-look='paper-clay']:not([data-bg='clouds'], [data-bg='dusk'], [data-bg='meadow'], [data-bg='own'])"), dark: block("[data-theme='dark'][data-look='paper-clay']:not([data-bg='clouds'], [data-bg='dusk'], [data-bg='meadow'], [data-bg='own'])") };
 const opaque = (text, name) => { const value = rgba(token(text, name)); assert.equal(value[3], 1, `${name} must be opaque`); return value.slice(0, 3); };
 
 function paperClay(mode) {

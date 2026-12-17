@@ -21,8 +21,8 @@ export function openMakeItYours(returnTo = null) {
 //    "fonts", "colors", "turn on dark mode", "change the accent colour"; the last word may still be mid-typing).
 // A query with any other word in it ("dark matter", "theme park design", "colour theory", "glass transition") is
 // class work, not the sheet. Search lists it after the student's own matches (components/SearchModal.js).
-export const SEARCH_WORDS = ['make it yours', 'theme', 'themes', 'dark mode', 'light mode', 'dark', 'appearance', 'accent', 'colour', 'color', 'background', 'font', 'text size', 'glass'];
-const SUBJECT_WORDS = ['yours', 'theme', 'themes', 'dark', 'light', 'night', 'appearance', 'accent', 'colour', 'colours', 'color', 'colors', 'background', 'font', 'fonts', 'text', 'glass'];
+export const SEARCH_WORDS = ['make it yours', 'theme', 'themes', 'dark mode', 'light mode', 'dark', 'appearance', 'accent', 'colour', 'color', 'background', 'wallpaper', 'font', 'text size', 'glass'];
+const SUBJECT_WORDS = ['yours', 'theme', 'themes', 'dark', 'light', 'night', 'appearance', 'accent', 'colour', 'colours', 'color', 'colors', 'background', 'wallpaper', 'font', 'fonts', 'text', 'glass'];
 const FILLER_WORDS = ['make', 'it', 'my', 'the', 'to', 'a', 'mode', 'size', 'bigger', 'larger', 'smaller', 'change', 'turn', 'switch', 'set', 'use', 'on', 'off'];
 export function matchesMakeItYours(query) {
   const q = String(query || '').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -45,7 +45,7 @@ export function matchesMakeItYours(query) {
 
 // Names the sheet shows (sentence case). Presets carry their own label.
 export const ACCENT_NAMES = { olive: 'Olive', ocean: 'Ocean', indigo: 'Indigo', clay: 'Clay', rose: 'Rose', plum: 'Plum', graphite: 'Graphite', teal: 'Teal' };
-export const BACKGROUND_NAMES = { clouds: 'Clouds', dusk: 'Dusk', paper: 'Paper', meadow: 'Meadow' };
+export const BACKGROUND_NAMES = { own: 'Your own', clouds: 'Clouds', dusk: 'Dusk', paper: 'Paper', meadow: 'Meadow' };
 export const FONT_NAMES = { cordia: 'Cordia', clean: 'Clean', bookish: 'Bookish', friendly: 'Friendly', readable: 'Readable' };
 export const SIZE_NAMES = {
   xsmall: 'Extra small', small: 'Small', medium: 'Medium', default: 'Default', large: 'Large', larger: 'Larger', largest: 'Largest',
@@ -115,7 +115,7 @@ export function customAccentAdjusted(settings) {
 export function sameSettings(a, b) {
   const x = validateSettings(a);
   const y = validateSettings(b);
-  return Object.keys(x).every(key => x[key] === y[key]);
+  return Object.keys(x).every(key => JSON.stringify(x[key]) === JSON.stringify(y[key]));
 }
 
 export { ACCENTS, BACKGROUNDS, FONTS, SIZES };

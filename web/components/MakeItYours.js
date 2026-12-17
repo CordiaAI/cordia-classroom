@@ -16,6 +16,8 @@ import {
 } from '../lib/makeItYours.mjs';
 import { GLASS_PAGE, GLASS_STEP, GLASS_STOPS, GLASS_TRACK_LABELS, glassValueText } from '../lib/glassLevel.mjs';
 import { skyBlockedBy } from '../lib/skyTime.mjs';
+import { OWN_BG } from '../lib/wallpaper.mjs';
+import { OwnPanel, OwnTile, useWallpaperUpload } from './WallpaperControls';
 
 const OPEN_MS = 260;
 const CLOSE_MS = 200;
@@ -131,7 +133,10 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
 
   const look = settings.look !== 'none';
-  const atDefault = sameSettings(settings, defaultLook());
+  // Reset is about the look: an uploaded photo stays available on its tile (Remove deletes it).
+  const resetTo = () => ({ ...defaultLook(), wallpaper: settings.wallpaper });
+  const atDefault = sameSettings(settings, resetTo());
+  const upload = useWallpaperUpload(settings, commit);
   const adjusted = customAccentAdjusted(settings);
   const glass = shownGlassLevel(settings, reduceGlass);
   // The theme drawn right now (not the device's): the line only promises a dark that is not here yet.
@@ -174,7 +179,7 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
   function reset() {
     if (atDefault) return;
     const previous = validateSettings(settings);
-    commit(defaultLook());
+    commit(resetTo());
     onReset(previous, resetRef.current);
   }
 
@@ -252,6 +257,7 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
               <div className="miy-label"><span id="miy-l-bg">Background</span></div>
               <div className="miy-controls miy-bg-controls">
                 <div className="miy-tiles" role="radiogroup" aria-labelledby="miy-l-bg" onKeyDown={event => onRadioKeys(event, setKeyed)}>
+                  <OwnTile settings={settings} radioProps={radioProps} upload={upload} commit={commit} tabStop={false} />
                   {BACKGROUNDS.map(bg => (
                     <button key={bg} className="miy-tile miy-small" {...radioProps(settings.bg === bg, () => commit({ ...settings, bg }))}>
                       <span className="miy-art miy-art-bg" style={{ background: `var(--swatch-bg-${bg})` }} aria-hidden="true" />
@@ -259,6 +265,9 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
                     </button>
                   ))}
                 </div>
+                {upload.input}
+                <p className="miy-note miy-own-note" role="status" aria-live="polite">{upload.note}</p>
+                {settings.bg === OWN_BG && <OwnPanel settings={settings} upload={upload} liveCommit={liveCommit} />}
                 <div className={'miy-sky' + (skyBlocked ? ' is-off' : '')}>
                   <Toggle label="Sky follows the time"
                     description={!showsMatchDeviceHint(settings, skyBlocked, drawnDark) ? SKY_HINTS[skyBlocked || 'on'] : (
@@ -412,7 +421,27 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
         /* Sky follows the time: a switch row under the background tiles. While it can't apply, only the switch dims;
            the line saying why stays at full contrast. */
         .miy-bg-controls { gap: 10px; }
-        .miy-sky { max-width: calc(4 * 92px + 3 * 10px); } /* as wide as the four background tiles, so the switch lines up with Meadow */
+        .miy-sky { max-width: calc(5 * 92px + 4 * 10px); } /* as wide as the five background tiles, so the switch lines up with Meadow */
+        /* "Your own" (components/WallpaperControls.js): the first background tile, its note and, while it is the
+           background, the position preview beside the Dim slider, Replace and Remove. */
+        .miy-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+        .miy-own .miy-art { background-size: cover; background-repeat: no-repeat; }
+        .miy-own .miy-art.is-empty { display: grid; place-items: center; background: var(--glass-inner); color: var(--muted); box-shadow: inset 0 0 0 1px var(--hairline); }
+        .miy-own-spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--hairline); border-top-color: var(--muted); animation: miy-spin 0.8s linear infinite; }
+        @keyframes miy-spin { to { transform: rotate(360deg); } }
+        .miy-own-note:empty { display: none; }
+        .miy-own-panel { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: 16px; align-items: start; max-width: calc(5 * 92px + 4 * 10px); }
+        .miy-own-frame {
+          width: 100%; border-radius: var(--r-input); background-size: cover; background-repeat: no-repeat;
+          box-shadow: var(--swatch-dot-edge); cursor: grab; touch-action: none; user-select: none;
+        }
+        .miy-own-frame:active { cursor: grabbing; }
+        .miy-own-frame:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+        .miy-own-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+        .miy-own-side .miy-hint { margin: 0; text-wrap: pretty; }
+        .miy-own-dim { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: center; }
+        .miy-own-dim-label { font: 600 0.8125rem/1.25 var(--font-sans); color: var(--ink); }
+        .miy-own-actions { display: flex; flex-wrap: wrap; gap: 8px; }
         .miy-sky .c-toggle.is-disabled { opacity: 1; cursor: default; }
         .miy-sky .c-toggle.is-disabled .c-toggle-track { opacity: .62; }
         .miy-sky .c-toggle-desc { text-wrap: pretty; }
@@ -449,6 +478,8 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
           .miy-themes { grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 1fr; }
           .miy-small { width: calc((100% - 20px) / 3); min-width: 92px; }
           .miy-sky { max-width: none; }
+          .miy-own-panel { grid-template-columns: minmax(0, 1fr); max-width: none; }
+          .miy-own-frame { width: auto; height: 240px; max-width: 100%; justify-self: start; } /* the phone's own shape, upright */
           /* Nine 44px choices are wider than a phone: five and four, not eight and a lone custom colour. */
           .miy-dots { display: grid; grid-template-columns: repeat(5, 44px); }
           .miy-seg { max-width: 100%; }
@@ -459,6 +490,7 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
         @media (prefers-reduced-motion: reduce) {
           .miy-scrim, .miy-sheet, .miy-scrim.is-closing, .miy-scrim.is-closing .miy-sheet { animation: none; }
           .miy-tile, .miy-dot-fill { transition: none; }
+          .miy-own-spin { animation-duration: 2.4s; }
           .miy-tile:hover, .miy-tile:active, .miy-dot .miy-dot-fill { transform: none !important; }
         }
       `}</style>
