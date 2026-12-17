@@ -83,6 +83,7 @@ class TutorContractTests(unittest.TestCase):
         body = response.json()
         self.assertEqual(body["action"], "visual")
         self.assertEqual(body["visual"]["title"], "Stages of mitosis")
+        self.assertEqual(body["visual"]["request"], "the stages of mitosis", "the student's words go to the web app, which picks 2D or 3D")
         self.assertIn("Stages of mitosis", body["answer"])
         self.assertEqual(write.call_args.args, ("the stages of mitosis", "Q1: What is mitosis?\nA1: Cell division."))
         self.assertEqual(checked.call_args.args[:2], (question, "make_visual"), "the match check ran on the student's own words")

@@ -1,5 +1,8 @@
-// Server-only: Napkin AI visuals for /api/visual. The Napkin key never leaves the server.
+// Server-only: visuals for /api/visual. Claude writes them (lib/server/claudeVisual.mjs) for the accounts
+// in VISUAL_CLAUDE_USERS, or for everyone with VISUAL_ENGINE=claude; everyone else keeps the old Napkin
+// path below until Claude's is verified live. Both share the sign-in, monthly limit, cache and storage.
 //
+// Napkin (VISUAL_ENGINE=napkin):
 // Flow: verify the student (Classroom API /billing/status, which also gives the plan) ->
 // cache lookup by hash(text + context + style + theme) -> monthly limit -> POST /v1/visual ->
 // poll status every 1.5 s for up to 20 s -> download every file at once with the auth header
@@ -10,6 +13,9 @@
 // returns { status: 'fallback' } so the page shows its own themed diagram instead.
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { supabaseUrlFrom } from '../supabaseUrl.mjs';
+import { chatProvider } from './aiProvider.mjs';
+import { bakeSvg, writeVisual } from './claudeVisual.mjs';
+import { KINDS_2D, KINDS_ALL } from '../visualSpec.mjs';
 
 export const NAPKIN_BASE = 'https://api.napkin.ai';
 // Built-in "Pastel Field" (Casual): soft sage and orange fills, close to Cordia's palette, until
@@ -28,8 +34,11 @@ export const BUCKET = 'visuals';
 const MAX_TEXT = 2000;
 const MAX_CONTEXT = 1500;
 
-export function cacheKey({ text, context = '', style, theme, variations = VARIATIONS, redraw = 0 }) {
-  const parts = variations === 2 ? [text, context, style, theme] : [text, context, style, theme, variations];
+export function cacheKey({ text, context = '', style, theme, variations = VARIATIONS, redraw = 0, engine = 'napkin', kinds = KINDS_2D, request = '' }) {
+  const parts = engine === 'claude'
+    // Claude's visuals are drawn in the page's colors, so one spec serves both themes.
+    ? ['claude-v1', text, context, kinds.join(','), request]
+    : variations === 2 ? [text, context, style, theme] : [text, context, style, theme, variations];
   // Each redraw is its own drawing, so it never comes back from the cache as the one already shown.
   if (redraw > 0) parts.push(`redraw:${redraw}`);
   return createHash('sha256').update(JSON.stringify(parts)).digest('hex');
@@ -44,7 +53,7 @@ export function altText(text) {
 // Generated SVGs are shown through <img>, where scripts never run. A diagram never needs a
 // script, embedded HTML, an event handler or a javascript: link, so an SVG with any of them is
 // not used at all (no partial cleaning that a crafted file could slip through).
-const RISKY_SVG = /<\s*script|<\s*foreignObject|\son[a-z]+\s*=|javascript\s*:/i;
+const RISKY_SVG = /<\s*script|<\s*foreignObject|\son[a-z]+\s*=|javascript\s*:|<\s*[\w.-]+:script/i;
 export function cleanSvg(svg) {
   const text = String(svg);
   return RISKY_SVG.test(text) ? '' : text;
@@ -81,10 +90,21 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
   const napkinBase = (env.NAPKIN_API_BASE || NAPKIN_BASE).replace(/\/$/, '');
   const apiBase = (env.CLASSROOM_API_URL || env.NEXT_PUBLIC_API_URL || 'http://localhost:8000').replace(/\/$/, '');
   const style = env.NAPKIN_STYLE_ID || DEFAULT_STYLE_ID;
-  const enabled = Boolean(napkinKey && supabaseUrl && serviceKey);
-  // Which server settings are missing (names only), so "not set up" says what to add.
-  const missing = [!napkinKey && 'NAPKIN_API_KEY', !serviceKey && 'SUPABASE_SERVICE_ROLE_KEY'].filter(Boolean);
-  if (missing.length) console.warn('[visual] not set up; missing', missing.join(', '));
+  // Who gets Claude's visuals while they are tried out: VISUAL_ENGINE=claude is everyone; otherwise
+  // only the accounts in VISUAL_CLAUDE_USERS (comma-separated user ids), and everyone else keeps Napkin.
+  const everyone = String(env.VISUAL_ENGINE || '').trim().toLowerCase() === 'claude';
+  const testers = new Set(String(env.VISUAL_CLAUDE_USERS || '').split(',').map(id => id.trim().toLowerCase()).filter(Boolean));
+  const engineFor = userId => (everyone || testers.has(String(userId || '').toLowerCase()) ? 'claude' : 'napkin');
+  const setup = {};
+  for (const engine of ['claude', 'napkin']) {
+    const modelKey = engine === 'claude' ? chatProvider(env).key : napkinKey;
+    // Which server settings are missing (names only), so "not set up" says what to add.
+    const missing = [!modelKey && (engine === 'claude' ? 'ANTHROPIC_API_KEY' : 'NAPKIN_API_KEY'), !serviceKey && 'SUPABASE_SERVICE_ROLE_KEY'].filter(Boolean);
+    setup[engine] = { enabled: Boolean(modelKey && supabaseUrl && serviceKey), missing };
+  }
+  const defaultEngine = everyone ? 'claude' : 'napkin';
+  const { enabled } = setup[defaultEngine];
+  if (setup[defaultEngine].missing.length) console.warn('[visual] not set up; missing', setup[defaultEngine].missing.join(', '));
 
   // The resume ticket: which Napkin request, when it started, for whom and for what content.
   const sign = value => createHmac('sha256', `cordia-visual:${serviceKey}`).update(value).digest('base64url');
@@ -209,17 +229,24 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
     return { fallback: 'timeout' };
   }
 
-  async function generate({ authorization, text, context = '', theme = 'light', variations = VARIATIONS, redraw = 0, resume = '' }) {
+  // kinds: what this request may draw. The browser can only ask for 3D on top of the 2D kinds
+  // (allow3d); server callers (note covers) can narrow it, e.g. ['svg'] for a stored image.
+  async function generate({ authorization, text, context = '', theme = 'light', variations = VARIATIONS, redraw = 0, resume = '', request = '', allow3d = false, kinds: only = null }) {
     const who = await account(authorization);
     if (!who) return { httpStatus: 401, body: { detail: 'Sign in again.' } };
     const content = String(text || '').trim().slice(0, MAX_TEXT);
     if (content.length < 3) return { httpStatus: 400, body: { detail: 'Nothing to draw.' } };
     const mode = theme === 'dark' ? 'dark' : 'light';
-    if (!enabled) return { httpStatus: 200, body: { status: 'fallback', reason: 'not_configured', missing } };
+    const engine = engineFor(who.userId);
+    const { enabled: ready, missing } = setup[engine];
+    if (!ready) return { httpStatus: 200, body: { status: 'fallback', reason: 'not_configured', missing } };
 
     const round = Math.trunc(Number(redraw) || 0);
     if (round < 0 || round > MAX_REDRAWS) return { httpStatus: 400, body: { detail: `You can redraw a visual ${MAX_REDRAWS} times.` } };
-    const key = cacheKey({ text: content, context, style, theme: mode, variations, redraw: round });
+    const kinds = Array.isArray(only) && only.length ? only.filter(kind => KINDS_ALL.includes(kind)) : (allow3d ? KINDS_ALL : KINDS_2D);
+    const asked = String(request || '').trim().slice(0, 400);
+    // Napkin's key keeps its old shape (full context), so its cached visuals still hit.
+    const key = cacheKey({ text: content, context: engine === 'claude' ? String(context || '').slice(0, MAX_CONTEXT) : context, style, theme: mode, variations, redraw: round, engine, kinds, request: asked });
     const [hit, counts] = await Promise.all([cached(key), usage(who)]);
     if (hit?.files?.length) {
       return { httpStatus: 200, body: { status: 'ok', cached: true, visuals: hit.files, alt: hit.alt, theme: hit.theme || mode, left: counts.left, limit: counts.limit } };
@@ -229,6 +256,8 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
     if (!resumed && !who.unlimited && counts.left <= 0) {
       return { httpStatus: 402, body: { detail: { code: 'limit_reached', feature: 'visual', plan: who.plan === 'pro' ? 'classroom_plus' : 'free', tier: who.tier, used: counts.used, limit: counts.limit, message: who.plan === 'pro' ? 'Limit reached' : "You've used this month's visuals." } } };
     }
+
+    if (engine === 'claude') return drawWithClaude({ who, counts, key, content, context, kinds, request: asked, mode });
 
     const deadline = now() + BUDGET_MS;
     const created = resumed ? { id: resumed.id } : await createRequest({
@@ -277,14 +306,36 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
     return { httpStatus: 200, body: { status: 'ok', cached: false, visuals, alt, theme: mode, left, limit: counts.limit } };
   }
 
+  async function drawWithClaude({ who, counts, key, content, context, kinds, request, mode }) {
+    const written = await writeVisual({ text: content, context: String(context || '').slice(0, MAX_CONTEXT), request, kinds, env, fetch: fetchImpl });
+    if (written.fallback) return { httpStatus: 200, body: { status: 'fallback', reason: written.fallback } };
+    const { spec } = written;
+    let visual = { spec };
+    if (spec.kind === 'svg') {
+      // Also kept as a file, so it can be saved into an Outline or used as a cover like any image.
+      const baked = bakeSvg(spec.svg);
+      const url = await store(key, 0, baked).catch(() => `data:image/svg+xml;base64,${Buffer.from(baked).toString('base64')}`);
+      const [, , width, height] = (/viewBox="([^"]+)"/.exec(spec.svg)?.[1] || '0 0 800 500').split(/[\s,]+/).map(Number);
+      visual = { url, width: width || 800, height: height || 500, spec };
+    }
+    const alt = spec.alt || altText(content);
+    await Promise.all([
+      db('/rest/v1/rpc/record_feature_usage', { method: 'POST', body: JSON.stringify({ p_user_id: who.userId, p_feature: 'visual', p_month: currentMonth(new Date(now())), p_request_key: `visual:${key}`.slice(0, 120) }) }),
+      db('/rest/v1/visual_cache', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ key, user_id: who.userId, theme: mode, alt, files: [visual] }) }),
+    ]);
+    const left = who.unlimited ? counts.limit : Math.max(0, counts.left - 1);
+    return { httpStatus: 200, body: { status: 'ok', cached: false, visuals: [visual], alt, title: spec.title, theme: mode, left, limit: counts.limit } };
+  }
+
   async function usageFor(authorization) {
     const who = await account(authorization);
     if (!who) return { httpStatus: 401, body: { detail: 'Sign in again.' } };
-    if (!enabled) return { httpStatus: 200, body: { enabled: false, missing, plan: who.plan, limit: who.limit, left: who.limit } };
+    const { enabled: ready, missing } = setup[engineFor(who.userId)];
+    if (!ready) return { httpStatus: 200, body: { enabled: false, missing, plan: who.plan, limit: who.limit, left: who.limit } };
     return { httpStatus: 200, body: { enabled: true, ...(await usage(who)) } };
   }
 
-  return { generate, usageFor, enabled };
+  return { generate, usageFor, enabled, engine: defaultEngine, engineFor };
 }
 
 function userIdFromToken(authorization) {
