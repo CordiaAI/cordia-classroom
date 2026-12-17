@@ -137,7 +137,7 @@ _wake_pending = False
 
 def _fire_wake(url: str, token: str, text: str) -> None:
     global _last_wake
-    ok = False
+    ok = limited = False
     try:
         response = httpx.post(
             url,
@@ -150,13 +150,14 @@ def _fire_wake(url: str, token: str, text: str) -> None:
             timeout=10,
         )
         ok = response.status_code < 300
+        limited = response.status_code == 429
         if not ok:
             log.warning("feedback relay wake failed: HTTP %s", response.status_code)
     except Exception as error:
         log.warning("feedback relay wake failed: %s", str(error)[:200])
-    if not ok:
+    if not ok and not limited:
         with _wake_lock:
-            _last_wake = 0.0  # a failed wake doesn't hold back the next item
+            _last_wake = 0.0  # a failed wake doesn't hold back the next item (a rate limit does)
 
 
 def _wake_claude(feedback_id: str, category: str) -> None:
