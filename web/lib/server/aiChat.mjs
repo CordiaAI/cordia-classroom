@@ -9,6 +9,8 @@ export async function aiChat(provider, { system, user, maxTokens, json = false, 
   if (provider.name === 'anthropic') return claude(provider, { system, user, maxTokens, json, timeoutMs, retries, fetchImpl, onText, signal });
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const stop = () => controller.abort();
+  signal?.addEventListener?.('abort', stop, { once: true }); // the caller gave up (the student left)
   try {
     const response = await fetchImpl(`${provider.base}/chat/completions`, {
       method: 'POST',
@@ -33,6 +35,7 @@ export async function aiChat(provider, { system, user, maxTokens, json = false, 
     return null;
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener?.('abort', stop);
   }
 }
 

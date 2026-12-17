@@ -198,8 +198,10 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
         return current;
       });
       inFlight.current?.abort();
-      inFlight.current = new AbortController();
-      const { status, data } = await requestVisual({ text, context, request, allow3d, theme: currentTheme(), redraw, onEvent, signal: inFlight.current.signal, onSlow: () => setState(current => ({ ...current, phase: 'loading', redraw, slow: true })) });
+      const mine = new AbortController();
+      inFlight.current = mine;
+      const { status, data } = await requestVisual({ text, context, request, allow3d, theme: currentTheme(), redraw, onEvent, signal: mine.signal, onSlow: () => setState(current => ({ ...current, phase: 'loading', redraw, slow: true })) });
+      if (mine.signal.aborted) return; // a newer request (or leaving) replaced this one
       if (status === 402) {
         const detail = data?.detail || {};
         // Free and Pro students can move up; Academic Weapon is the top, so it just says so.

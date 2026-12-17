@@ -189,15 +189,16 @@ export default function Scene3D({ scene, label, theme }) {
       // Zoom limits follow the model's size; while the view eases to a new size they also allow where the camera is now.
       const limits = () => {
         const now = camera.position.distanceTo(controls.target);
-        controls.minDistance = Math.min(view.distance * 0.35, view.moving ? now : Infinity);
-        controls.maxDistance = Math.max(view.distance * 2.5, view.moving ? now : 0);
+        const keep = view.moving || moved; // never snap a camera that is easing, or that the student placed
+        controls.minDistance = Math.min(view.distance * 0.35, keep ? now : Infinity);
+        controls.maxDistance = Math.max(view.distance * 2.5, keep ? now : 0);
       };
       limits();
       controls.autoRotate = latest.current.spin && !still;
       controls.autoRotateSpeed = 0.8;
       controls.update();
       const home = { position: camera.position.clone(), target: controls.target.clone() };
-      controls.addEventListener('start', () => { controls.autoRotate = false; moved = true; view.moving = false; setMoved(true); });
+      controls.addEventListener('start', () => { controls.autoRotate = false; moved = true; view.moving = false; limits(); setMoved(true); });
 
       const onKey = event => {
         const step = 0.12;
