@@ -242,9 +242,12 @@ class FeedbackContractTests(unittest.TestCase):
         base = {"FEEDBACK_RELAY_USER_IDS": user, "FEEDBACK_REVIEWER_USER_IDS": "", "FEEDBACK_RELAY_FIRE_URL": "", "FEEDBACK_RELAY_FIRE_TOKEN": ""}
         started = []
 
-        class NowThread:
-            def __init__(self, target, daemon):
+        class NowTimer:
+            def __init__(self, delay, target):
                 self.target = target
+
+            def cancel(self):
+                pass
 
             def start(self):
                 started.append(self)
@@ -254,7 +257,7 @@ class FeedbackContractTests(unittest.TestCase):
             patch.dict(os.environ, {**base, **env}),
             patch.object(feedback, "get_user_id", return_value=user),
             patch.object(feedback, "get_supabase", return_value=db),
-            patch.object(feedback.threading, "Thread", NowThread),
+            patch.object(feedback.threading, "Timer", NowTimer),
             patch.object(feedback.httpx, "post", return_value=SimpleNamespace(status_code=200)) as post,
         ):
             result = feedback.submit_feedback(request, "Bearer valid")
@@ -277,6 +280,27 @@ class FeedbackContractTests(unittest.TestCase):
             post.assert_not_called()
             self.assertEqual(started, [])
 
+    def test_a_burst_of_feedback_starts_one_run(self):
+        timers = []
+
+        class HeldTimer:
+            def __init__(self, delay, target):
+                self.delay, self.cancelled = delay, False
+                timers.append(self)
+
+            def cancel(self):
+                self.cancelled = True
+
+            def start(self):
+                pass
+
+        env = {"FEEDBACK_RELAY_FIRE_URL": "https://api.anthropic.com/x/fire", "FEEDBACK_RELAY_FIRE_TOKEN": "tok"}
+        with patch.dict(os.environ, env), patch.object(feedback.threading, "Timer", HeldTimer), patch.object(feedback, "_wake_timer", None):
+            for _ in range(3):
+                feedback._wake_claude("feedback-1", "bug")
+        self.assertEqual([timer.cancelled for timer in timers], [True, True, False])
+        self.assertEqual(timers[-1].delay, feedback.WAKE_DELAY_SECONDS)
+
     def test_no_wake_for_a_duplicate_submit(self):
         url = "https://api.anthropic.com/v1/claude_code/routines/trig_x/fire"
         _, post, _ = self._submit_with_wake({"FEEDBACK_RELAY_FIRE_URL": url, "FEEDBACK_RELAY_FIRE_TOKEN": "tok"}, rows=[])
@@ -290,9 +314,12 @@ class FeedbackContractTests(unittest.TestCase):
         request = feedback.FeedbackRequest(message="Bug", category="bug", client_request_id="6f0fe5fa-e5e6-4fb1-b4da-36adbc94df33")
         env = {"FEEDBACK_RELAY_USER_IDS": user, "FEEDBACK_REVIEWER_USER_IDS": "", "FEEDBACK_RELAY_FIRE_URL": url, "FEEDBACK_RELAY_FIRE_TOKEN": "tok"}
 
-        class NowThread:
-            def __init__(self, target, daemon):
+        class NowTimer:
+            def __init__(self, delay, target):
                 self.target = target
+
+            def cancel(self):
+                pass
 
             def start(self):
                 self.target()
@@ -301,7 +328,7 @@ class FeedbackContractTests(unittest.TestCase):
             patch.dict(os.environ, env),
             patch.object(feedback, "get_user_id", return_value=user),
             patch.object(feedback, "get_supabase", return_value=db),
-            patch.object(feedback.threading, "Thread", NowThread),
+            patch.object(feedback.threading, "Timer", NowTimer),
             patch.object(feedback.httpx, "post", side_effect=RuntimeError("network down")),
         ):
             result = feedback.submit_feedback(request, "Bearer valid")

@@ -126,12 +126,20 @@ def _save_relay_links(feedback_id: str, paths: list[str]) -> None:
         log.warning("feedback relay links not saved: %s", str(error)[:200])
 
 
+# A burst of feedback (several reports in a minute) starts one run, not one per report.
+WAKE_DELAY_SECONDS = 30
+_wake_lock = threading.Lock()
+_wake_timer: Optional[threading.Timer] = None
+
+
 def _wake_claude(feedback_id: str, category: str) -> None:
-    """Best effort: start Claude's feedback check now instead of at its next hourly run.
+    """Best effort: start Claude's feedback check soon instead of at its next hourly run.
 
     FEEDBACK_RELAY_FIRE_URL and FEEDBACK_RELAY_FIRE_TOKEN are the API trigger of the scheduled
-    task that reads feedback. Only the id and category are sent; the task reads the row itself.
+    task that reads feedback. Only the id and category are sent; the task reads the rows itself.
+    Each new item restarts a short timer, so a burst of items becomes one run.
     """
+    global _wake_timer
     url = os.getenv("FEEDBACK_RELAY_FIRE_URL", "").strip()
     token = os.getenv("FEEDBACK_RELAY_FIRE_TOKEN", "").strip()
     if not url.startswith("https://api.anthropic.com/") or not token:
@@ -141,8 +149,12 @@ def _wake_claude(feedback_id: str, category: str) -> None:
         try:
             response = httpx.post(
                 url,
-                headers={"Authorization": f"Bearer {token}", "anthropic-version": "2023-06-01"},
-                json={"text": f"New in-app feedback just arrived (id {feedback_id}, {category}). Run the feedback check now."},
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "anthropic-version": "2023-06-01",
+                    "anthropic-beta": "experimental-cc-routine-2026-04-01",
+                },
+                json={"text": f"New in-app feedback just arrived (latest id {feedback_id}, {category}). Run the feedback check now."},
                 timeout=10,
             )
             if response.status_code >= 300:
@@ -150,7 +162,12 @@ def _wake_claude(feedback_id: str, category: str) -> None:
         except Exception as error:
             log.warning("feedback relay wake failed: %s", str(error)[:200])
 
-    threading.Thread(target=fire, daemon=True).start()
+    with _wake_lock:
+        if _wake_timer is not None:
+            _wake_timer.cancel()
+        _wake_timer = threading.Timer(WAKE_DELAY_SECONDS, fire)
+        _wake_timer.daemon = True
+        _wake_timer.start()
 
 
 def _require_reviewer(authorization: str) -> str:
