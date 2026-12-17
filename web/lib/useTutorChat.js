@@ -522,7 +522,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     const storage = typeof window !== 'undefined' ? window.sessionStorage : null;
     const bare = ({ for: _key, convo: _convo, ...turn }) => turn;
     saveSettled(storage, getUserId(), [session?.id, openedKey], mine.map(bare), settled.turns.map(bare), turnsKey);
-    setCrisisTurns(current => current.map(turn => settled.turns[mine.indexOf(turn)] || turn));
+    // A settled turn keeps which chat and conversation it was read for, so it can settle again (an END turn landing in an empty chat).
+    setCrisisTurns(current => current.map(turn => (mine.includes(turn) ? { ...settled.turns[mine.indexOf(turn)], for: turn.for, convo: turn.convo } : turn)));
   }, [counted, crisisTurns]);
   const busy = loading || freshPending || (session?.status && session.status !== 'idle');
 
