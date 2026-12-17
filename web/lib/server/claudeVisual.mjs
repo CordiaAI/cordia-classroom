@@ -5,6 +5,7 @@ import { aiChat } from './aiChat.mjs';
 import { chatProvider } from './aiProvider.mjs';
 import { KINDS_2D, KINDS_ALL, cleanSpec, svgPaint } from '../visualSpec.mjs';
 import { LIGHT_PALETTE } from '../visualPalette.mjs';
+import { partialReader } from '../visualStream.mjs';
 
 export { LIGHT_PALETTE };
 
@@ -15,11 +16,15 @@ const KIND_RULES = {
   scene3d: `- "scene3d": only when the idea is about shape, arrangement or motion in space (a solid, a structure, an arrangement of parts in space, vectors, an orbit) and a flat picture would lose that. Field "scene": {"camera": [x, y, z], "spin": true, "objects": [{"shape": "sphere" | "box" | "cylinder" | "cone" | "torus" | "capsule" | "plane", "position": [x, y, z], "size": [...], "rotation": [degrees x, y, z], "color": "c1" to "c6" | "ink" | "muted", "opacity": 0.15 to 1, "label": "short name", "orbit": {"center": [x, y, z], "radius": r, "seconds": s, "tilt": degrees}}], "links": [{"from": [x, y, z], "to": [x, y, z], "color": "muted", "arrow": false, "label": ""}]}. size: sphere [radius]; box [width, height, depth]; cylinder, cone and capsule [radius, height]; torus [radius, tube]; plane [width, depth]. Keep everything within -8 to 8, at most 40 objects; label only the parts that matter. orbit is for things that move around a center (leave it out otherwise). links draw lines or arrows between points (bonds, forces, directions).`,
 };
 
+// The student asked for 3D in so many words ("3d model", "in 3D", "rotate it"...): the 3D scene is
+// then the first choice, not the model's call. A flat diagram is only the fallback when it fails.
+export const ASKS_3D = /\b(3\s*-?\s*d|three[\s-]*dimension\w*|(?:rotate|spin|turn) (?:it|this|the model)|rotatable|interactive model|from (?:every|all) angles?)\b/i;
+
 export function visualPrompt(kinds) {
   return `You turn study material into one visual for a student. Reply with only a JSON object:
 {"kind": "...", "title": "3 to 8 words naming what it shows", "alt": "one or two sentences saying what the visual shows, for someone who can't see it", ...the field for that kind}
 
-Pick the kind that makes the idea clearest:
+${kinds.length === 1 && kinds[0] === 'scene3d' ? 'The student asked for a 3D model: the kind is "scene3d". Model the real shape and arrangement, accurately proportioned.' : 'Pick the kind that makes the idea clearest:'}
 ${kinds.map(kind => KIND_RULES[kind]).join('\n')}
 
 Content:
@@ -52,24 +57,48 @@ export function bakeSvg(svg, palette = LIGHT_PALETTE) {
 }
 
 // One spec, or { fallback } with a reason the page can show.
-export async function writeVisual({ text, context = '', request = '', kinds = KINDS_2D, env = process.env, fetch: fetchImpl = globalThis.fetch, timeoutMs = 50000 }) {
-  const provider = chatProvider(env);
-  if (!provider.key) return { fallback: 'not_configured' };
-  const allowed = kinds.filter(kind => KINDS_ALL.includes(kind));
+// One attempt: { spec } or { fallback, why } (why is for the logs and the page's note).
+async function attempt(provider, { text, context, request, kinds, timeoutMs, fetchImpl, onEvent }) {
+  const reader = onEvent ? partialReader(onEvent) : null;
+  const began = Date.now();
   const reply = await aiChat(provider, {
-    system: visualPrompt(allowed),
+    system: visualPrompt(kinds),
     user: visualRequest({ text, context, request }),
     maxTokens: 6000,
     json: true,
     timeoutMs,
     retries: 0,
     fetchImpl,
+    onText: reader ? delta => reader.push(delta) : null,
   });
-  if (!reply?.text) return { fallback: 'model_error' };
-  if (reply.cutOff) { console.warn('[visual] Claude visual was cut off'); return { fallback: 'model_error' }; }
+  if (!reply?.text) {
+    const late = Date.now() - began >= timeoutMs - 1000;
+    return late ? { fallback: 'timeout', why: `no answer within ${Math.round(timeoutMs / 1000)} s` } : { fallback: 'model_error', why: 'no answer (API error, see "Claude call failed" above)' };
+  }
+  if (reply.cutOff) return { fallback: 'model_error', why: 'answer was cut off' };
   let parsed;
-  try { parsed = JSON.parse(reply.text); } catch { console.warn('[visual] Claude visual was not JSON', reply.text.slice(0, 200)); return { fallback: 'model_error' }; }
-  const spec = cleanSpec(parsed, allowed);
-  if (!spec) { console.warn('[visual] Claude visual failed the check', String(parsed?.kind || '').slice(0, 20)); return { fallback: 'model_error' }; }
+  try { parsed = JSON.parse(reply.text); } catch { return { fallback: 'model_error', why: `not JSON: ${reply.text.slice(0, 120)}` }; }
+  const spec = cleanSpec(parsed, kinds);
+  if (!spec) return { fallback: 'model_error', why: `failed the check (kind ${String(parsed?.kind || '?').slice(0, 20)})`, kind: parsed?.kind };
   return { spec };
+}
+
+// Claude writes the visual; a failed answer gets one more try within the time left. When a 3D model
+// was allowed, the second try is a flat diagram, which builds far more reliably than a second 3D scene.
+// onEvent (optional) streams progress: { type: 'start' | 'part' | 'retry', ... } (lib/visualStream.mjs).
+export async function writeVisual({ text, context = '', request = '', kinds = KINDS_2D, env = process.env, fetch: fetchImpl = globalThis.fetch, timeoutMs = 75000, budgetMs = 140000, onEvent = null, now = Date.now }) {
+  const provider = chatProvider(env);
+  if (!provider.key) return { fallback: 'not_configured' };
+  const allowed = kinds.filter(kind => KINDS_ALL.includes(kind));
+  const started = now();
+  const first = await attempt(provider, { text, context, request, kinds: allowed, timeoutMs, fetchImpl, onEvent });
+  if (first.spec) return first;
+  console.warn('[visual] Claude visual failed:', first.why);
+  const left = budgetMs - (now() - started);
+  if (left < 20000) return first;
+  const flat = allowed.includes('scene3d') ? (allowed.length === 1 ? [...KINDS_2D] : allowed.filter(kind => kind !== 'scene3d')) : allowed;
+  onEvent?.({ type: 'retry', flat: allowed.includes('scene3d') });
+  const second = await attempt(provider, { text, context, request, kinds: flat.length ? flat : allowed, timeoutMs: Math.min(timeoutMs, left - 5000), fetchImpl, onEvent });
+  if (!second.spec) console.warn('[visual] Claude visual failed again:', second.why);
+  return second;
 }

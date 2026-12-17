@@ -4,11 +4,14 @@
 // Server env (never sent to the browser): ANTHROPIC_API_KEY, SUPABASE_SERVICE_ROLE_KEY (storage, cache
 // and usage), and who gets them: VISUAL_CLAUDE_USERS (comma-separated user ids) or VISUAL_ENGINE=claude
 // (everyone). Everyone else gets Napkin (NAPKIN_API_KEY, NAPKIN_STYLE_ID), whose slow drawings answer
-// { status: 'pending', resume } and are called again.
+// { status: 'pending', resume } and are called again. With stream: true, a Claude visual answers as
+// NDJSON lines while it is written ({ type: 'start' | 'part' | 'retry' }) and ends with
+// { type: 'done', ...the usual body }, so a 3D model can be built in front of the student.
 import { createVisualService } from '../../lib/server/napkinVisual.mjs';
 import { withAppTokensOnly } from '../../lib/server/connectedApps.mjs';
 
-export const config = { maxDuration: 60 };
+// Room for one more try when Claude's first answer can't be used (lib/server/claudeVisual.mjs).
+export const config = { maxDuration: 150 };
 
 async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -18,8 +21,10 @@ async function handler(req, res) {
     let result;
     if (req.method === 'GET') result = await service.usageFor(authorization);
     else if (req.method === 'POST') {
-      const { text, context, theme, redraw, resume, request, allow3d } = req.body || {};
-      result = await service.generate({ authorization, text, context, theme, redraw, resume, request: typeof request === 'string' ? request : '', allow3d: allow3d === true });
+      const { text, context, theme, redraw, resume, request, allow3d, stream } = req.body || {};
+      const ask = { authorization, text, context, theme, redraw, resume, request: typeof request === 'string' ? request : '', allow3d: allow3d === true };
+      if (stream === true) return streamed(res, service, ask);
+      result = await service.generate(ask);
     } else {
       res.setHeader('Allow', 'GET, POST');
       return res.status(405).json({ detail: 'Method not allowed' });
@@ -29,6 +34,30 @@ async function handler(req, res) {
     console.error('[visual]', error?.message || error);
     return res.status(200).json({ status: 'fallback', reason: 'server_error' });
   }
+}
+
+// Progress lines go out as soon as Claude writes them; the last line is the result. Napkin, the
+// cache and errors simply send that last line.
+async function streamed(res, service, ask) {
+  let open = false;
+  const line = value => {
+    if (!open) {
+      res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' });
+      open = true;
+    }
+    res.write(`${JSON.stringify(value)}\n`);
+  };
+  try {
+    const result = await service.generate({ ...ask, onEvent: event => line(event) });
+    // Before anything was sent the status code still says what happened (401, 402...).
+    if (!open) return res.status(result.httpStatus).json(result.body);
+    line({ type: 'done', httpStatus: result.httpStatus, ...result.body });
+  } catch (error) {
+    console.error('[visual]', error?.message || error);
+    if (!open) return res.status(200).json({ status: 'fallback', reason: 'server_error' });
+    line({ type: 'done', httpStatus: 200, status: 'fallback', reason: 'server_error' });
+  }
+  return res.end();
 }
 
 export default withAppTokensOnly(handler);

@@ -5,6 +5,7 @@ import { KINDS_2D, KINDS_ALL, cleanSpec, cleanSvgSource, svgPaint } from '../lib
 import { LIGHT_PALETTE, bakeSvg, visualPrompt } from '../lib/server/claudeVisual.mjs';
 import { createVisualService } from '../lib/server/napkinVisual.mjs';
 import { niceTicks, formatValue } from '../components/visuals/chartMath.mjs';
+import { partialReader, readPartial } from '../lib/visualStream.mjs';
 
 const SVG = '<svg viewBox="0 0 800 500"><rect class="box-c1" x="20" y="20" width="200" height="80" rx="12"/><text class="ink" x="120" y="66" text-anchor="middle">Nucleus</text><line class="arrow line-c2" x1="220" y1="60" x2="400" y2="60"/></svg>';
 
@@ -72,8 +73,21 @@ const b64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
 const AUTH = `Bearer ${b64({ alg: 'HS256' })}.${b64({ sub: USER })}.sig`;
 const ENV = { VISUAL_CLAUDE_USERS: ` ${'11111111-2222-4333-8444-555555555555'.toUpperCase()} , someone-else`, OPENAI_API_KEY: 'sk_test', NEXT_PUBLIC_SUPABASE_URL: 'https://db.example.co', SUPABASE_SERVICE_ROLE_KEY: 'service', NEXT_PUBLIC_API_URL: 'https://api.example.com' };
 
+// Claude's streamed answer, as the API sends it: the text in small pieces.
+function sse(model, text) {
+  const events = [
+    ['message_start', { type: 'message_start', message: { id: 'msg_1', type: 'message', role: 'assistant', model, content: [], stop_reason: null, usage: { input_tokens: 1, output_tokens: 0 } } }],
+    ['content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }],
+    ...(text.match(/[\s\S]{1,9}/g) || []).map(piece => ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: piece } }]),
+    ['content_block_stop', { type: 'content_block_stop', index: 0 }],
+    ['message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1 } }],
+    ['message_stop', { type: 'message_stop' }],
+  ];
+  return new Response(events.map(([name, data]) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } });
+}
+
 function world(replies, env = ENV) {
-  const state = { prompts: [], stored: [], cache: new Map(), records: 0 };
+  const state = { prompts: [], systems: [], stored: [], cache: new Map(), records: 0 };
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const fetch = async (url, init = {}) => {
     if (url === 'https://api.example.com/billing/status') return json({ plan: 'free' });
@@ -90,6 +104,8 @@ function world(replies, env = ENV) {
     if (String(url).startsWith('https://api.anthropic.com/v1/messages')) {
       const body = JSON.parse(init.body);
       state.prompts.push(body.messages);
+      state.systems.push(body.system?.[0]?.text || '');
+      if (body.stream) return sse(body.model, replies.shift());
       return json({ id: 'msg_1', type: 'message', role: 'assistant', model: body.model, stop_reason: 'end_turn', content: [{ type: 'text', text: replies.shift() }], usage: { input_tokens: 1, output_tokens: 1 } });
     }
     throw new Error(`unexpected ${init.method || 'GET'} ${url}`);
@@ -130,21 +146,24 @@ function world(replies, env = ENV) {
 
 {
   const scene = JSON.stringify({ kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen bonded to two hydrogens.', scene: { objects: [{ shape: 'sphere', position: [0, 0, 0], size: [1], color: 'c6', label: 'O' }] } });
-  const { state, service } = world([scene, scene]);
+  const { state, service } = world([scene, scene, scene]);
   const flat = await service.generate({ authorization: AUTH, text: 'A water molecule', request: 'show me a 3D water molecule' });
-  assert.equal(flat.body.status, 'fallback', 'a 3D answer to a 2D-only request is not used');
+  assert.equal(flat.body.status, 'fallback', 'a 3D answer to a 2D-only request is not used, even on the second try');
   assert.equal(flat.body.reason, 'model_error');
+  assert.equal(state.prompts.length, 2, 'one more try, no more');
   assert.equal(state.records, 0, 'a visual that was not drawn is not counted');
   const solid = await service.generate({ authorization: AUTH, text: 'A water molecule', request: 'show me a 3D water molecule', allow3d: true });
   assert.equal(solid.body.visuals[0].spec.kind, 'scene3d');
-  assert.match(state.prompts[1][1].content, /STUDENT ASKED FOR:\nshow me a 3D water molecule/);
+  assert.equal(solid.body.engine, 'claude');
+  assert.match(state.prompts[2][1].content, /STUDENT ASKED FOR:\nshow me a 3D water molecule/);
   console.log('ok   3D only where allowed');
 }
 
 {
-  const { state, service } = world(['not json']);
+  const { state, service } = world(['not json', 'still not json']);
   const made = await service.generate({ authorization: AUTH, text: 'Something to draw here' });
-  assert.deepEqual(made.body, { status: 'fallback', reason: 'model_error' });
+  assert.deepEqual(made.body, { engine: 'claude', status: 'fallback', reason: 'model_error' });
+  assert.equal(state.prompts.length, 2, 'a broken answer gets one more try');
   assert.equal(state.records, 0);
   console.log('ok   a broken answer falls back');
 }
@@ -170,6 +189,74 @@ function world(replies, env = ENV) {
   assert.equal(state.prompts.length, 0, 'no Claude call for an account not in the list');
   assert.equal(createVisualService({ env: { ...ENV, VISUAL_CLAUDE_USERS: '', VISUAL_ENGINE: 'claude' } }).engineFor(OTHER), 'claude', 'VISUAL_ENGINE=claude is everyone');
   console.log('ok   only the listed accounts get Claude');
+}
+
+// ---- streaming: a 3D model readable piece by piece ----
+const WATER = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen bonded to two hydrogens at 104.5 degrees.', scene: { camera: [0, 2, 9], spin: true, objects: [
+  { shape: 'sphere', position: [0, 0, 0], size: [1], color: 'c6', label: 'Oxygen "O"' },
+  { shape: 'sphere', position: [-1.6, -1.2, 0], size: [0.6], color: 'c1', label: 'H' },
+  { shape: 'sphere', position: [1.6, -1.2, 0], size: [0.6], color: 'c1', label: 'H' },
+], links: [{ from: [0, 0, 0], to: [-1.6, -1.2, 0], label: 'bond {1}' }, { from: [0, 0, 0], to: [1.6, -1.2, 0] }] } };
+{
+  const text = '```json\n' + JSON.stringify(WATER, null, 1);
+  const events = [];
+  const reader = partialReader(event => events.push(event));
+  for (let at = 0; at < text.length; at += 5) reader.push(text.slice(at, at + 5));
+  assert.deepEqual(events[0], { type: 'start', kind: 'scene3d', title: 'Water molecule' });
+  assert.equal(events.filter(event => event.type === 'start').length, 1);
+  const parts = events.filter(event => event.type === 'part');
+  assert.deepEqual(parts.map(part => part.objects.length + part.links.length), [1, 2, 3, 4, 5], 'one more piece each time, only whole pieces');
+  assert.deepEqual(parts.at(-1).objects, cleanSpec(WATER, KINDS_ALL).scene.objects, 'braces and quotes inside labels are read correctly');
+  assert.deepEqual(parts.at(-1).camera, [0, 2, 9]);
+  assert.deepEqual(readPartial('{"kind": "mermaid", "title": "Steps"').objects, [], 'only a 3D model is built in pieces');
+  console.log('ok   a 3D model is read piece by piece');
+}
+
+{
+  // Streamed from Claude through the service: progress events, then the usual result.
+  const { state, service } = world([JSON.stringify(WATER)], { ...ENV, OPENAI_API_KEY: '', ANTHROPIC_API_KEY: 'sk-ant-test' });
+  const events = [];
+  const made = await service.generate({ authorization: AUTH, text: 'A water molecule', allow3d: true, onEvent: event => events.push(event) });
+  assert.equal(made.body.status, 'ok');
+  assert.equal(made.body.visuals[0].spec.scene.objects.length, 3);
+  assert.equal(events[0].type, 'start');
+  assert.equal(events.filter(event => event.type === 'part').length, 5);
+  assert.equal(state.prompts.length, 1);
+  console.log('ok   streamed 3D model');
+}
+
+{
+  // A 3D model that can't be built: the second try is a flat diagram.
+  const diagram = JSON.stringify({ kind: 'mermaid', title: 'Water', alt: 'O bonded to two H.', mermaid: 'flowchart TD\n  O["Oxygen"] --> H1["Hydrogen"]' });
+  const { state, service } = world(['{"kind": "scene3d", "title": "Water", "scene": {"objects": [', diagram], { ...ENV, OPENAI_API_KEY: '', ANTHROPIC_API_KEY: 'sk-ant-test' });
+  const events = [];
+  const made = await service.generate({ authorization: AUTH, text: 'A water molecule', allow3d: true, onEvent: event => events.push(event) });
+  assert.equal(made.body.visuals[0].spec.kind, 'mermaid');
+  assert.deepEqual(events.find(event => event.type === 'retry'), { type: 'retry', flat: true });
+  assert.match(state.prompts[0].at(-1).content, /./);
+  assert.equal(state.records, 1, 'counted once');
+  console.log('ok   a 3D model that fails becomes a flat diagram');
+}
+
+{
+  // "make me a 3d model": the 3D scene is the first choice, not the model's call; a flat diagram only if it fails.
+  const env = { ...ENV, OPENAI_API_KEY: '', ANTHROPIC_API_KEY: 'sk-ant-test' };
+  const { state, service } = world([JSON.stringify(WATER)], env);
+  const made = await service.generate({ authorization: AUTH, text: 'Water is a bent molecule.', request: 'make me a 3d model of a water molecule', allow3d: true });
+  assert.equal(made.body.visuals[0].spec.kind, 'scene3d');
+  assert.match(state.systems[0], /The student asked for a 3D model/);
+  assert.doesNotMatch(state.systems[0], /"mermaid": steps/, 'no 2D choice on the first try');
+  const plain = world([JSON.stringify(WATER)], env);
+  await plain.service.generate({ authorization: AUTH, text: 'Water is a bent molecule.', request: 'explain crop rotation', allow3d: true });
+  assert.match(plain.state.systems[0], /Pick the kind/, 'without asking for 3D the model picks');
+  const failing = world(['{"kind": "scene3d"', JSON.stringify({ kind: 'mermaid', title: 'Water', alt: 'O and two H.', mermaid: 'flowchart TD\n  O --> H' })], env);
+  const events = [];
+  const flat = await failing.service.generate({ authorization: AUTH, text: 'Water is a bent molecule.', request: 'show it in 3D', allow3d: true, onEvent: event => events.push(event) });
+  assert.equal(flat.body.visuals[0].spec.kind, 'mermaid', 'a failed 3D model falls back to a flat diagram');
+  assert.deepEqual(events.find(event => event.type === 'retry'), { type: 'retry', flat: true });
+  assert.match(failing.state.systems[1], /"mermaid": steps/);
+  assert.doesNotMatch(failing.state.systems[1], /"scene3d"/);
+  console.log('ok   asking for 3D gets 3D first, flat only on failure');
 }
 
 {
