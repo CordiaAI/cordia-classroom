@@ -78,6 +78,14 @@
   background: var(--lg-menu) !important;
   box-shadow: var(--glass-shadow-edge), var(--lg-depth-float) !important;
 }
+/* Dialogs with a form (Send feedback, Upgrade) float over the page's text too, and people read and type in them: at
+   every glass level, Clear included, they keep a dense fill (the menu fill at 92%) and a full frost, so nothing
+   behind reads through (Jude, 2026-12-17: "feedback tab is wayyy too clear"). */
+:is(.upgrade-dialog, .feedback-modal) {
+  background: var(--glass-sheen), linear-gradient(color-mix(in srgb, var(--lg-fill-menu) 92%, transparent), color-mix(in srgb, var(--lg-fill-menu) 92%, transparent)) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(120%) !important;
+  backdrop-filter: blur(28px) saturate(120%) !important;
+}
 /* Nest glass once at most, and one frost per spot: a pane on a pane is --glass-inner with no blur,
    grain or depth of its own. */
 :is(.c-card, .c-glass, .c-side, .c-sheet, .tutor-drawer, .card) :is(.c-card, .c-glass, .card, .folder-card, .stat-card, .settings-section, .create-card, .quiz-card, .quiz-question-card, .completion-card) {
@@ -694,7 +702,7 @@ textarea:not(.c-input) {
   .continue-card, .recent-material, .overview-snapshot, .settings-section, .create-window, .create-card,
   .practice-source-panel, .practice-main, .practice-problem-panel, .quiz-card, .quiz-question-card, .nclex-card,
   .completion-card, .guide-reader-window, .sn-viewer-wrap, .sn-diagram-wrap, .extension-install-hero,
-  .extension-install-step, .extension-install-footer, .upgrade-dialog, .feedback-modal, .practice-toolbar, .create-split-settings) {
+  .extension-install-step, .extension-install-footer, .practice-toolbar, .create-split-settings) {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
@@ -703,7 +711,7 @@ textarea:not(.c-input) {
   .continue-card, .recent-material, .overview-snapshot, .settings-section, .create-window, .create-card,
   .practice-source-panel, .practice-main, .practice-problem-panel, .quiz-card, .quiz-question-card, .nclex-card,
   .completion-card, .guide-reader-window, .sn-viewer-wrap, .sn-diagram-wrap, .extension-install-hero,
-  .extension-install-step, .extension-install-footer, .upgrade-dialog, .feedback-modal, .practice-toolbar, .create-split-settings)::before {
+  .extension-install-step, .extension-install-footer, .practice-toolbar, .create-split-settings)::before {
   background: none;
   opacity: 1;
   -webkit-backdrop-filter: var(--glass-refract-fallback);
