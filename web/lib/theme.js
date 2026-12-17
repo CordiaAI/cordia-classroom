@@ -4,6 +4,8 @@ import { DEFAULT_SETTINGS, accountSettings, applySettings, bootCache, defaultApp
 import { KEEPS_SIZE, LOOK_KEY, isLightPath, lookKeyFor } from './themeBoot.mjs';
 import { SKY_FADE_MS, SKY_PERIODS, msUntilNextPeriod, skyAllowed, skyFor, skyPeriod } from './skyTime.mjs';
 import { deviceSet } from './browserStore.mjs';
+import { OWN_BG } from './wallpaper.mjs';
+import { fetchWallpaperLink } from './wallpaperUpload.js';
 
 // The look: light/dark and every "Make it yours" setting (lib/themeSettings.mjs). The account is the
 // one source of truth (progress.look, saved in Supabase user metadata next to the old progress.theme,
@@ -160,7 +162,8 @@ export function applyTheme(pathname = typeof window !== 'undefined' ? window.loc
   const settings = lookSettings();
   const drawnAtLoad = pageLoad();
   const sky = drawnAtLoad || skyPicked ? skyNow(settings) : null;
-  applySettings(settings, { deviceIsDark: deviceIsDark(), publicPage: isLightOnly(pathname), keepSize: KEEPS_SIZE.includes(pathname), sky, loadSky: nightDarkAtLoad ? drawnAtLoad : null });
+  applySettings(settings, { deviceIsDark: deviceIsDark(), publicPage: isLightOnly(pathname), keepSize: KEEPS_SIZE.includes(pathname), sky, loadSky: nightDarkAtLoad ? drawnAtLoad : null, wallUrl: wallLink(settings) });
+  if (!isLightOnly(pathname)) refreshWallLink(settings);
   watchDevice();
   watchSky(Boolean(sky) && !isLightOnly(pathname));
 }
@@ -226,7 +229,76 @@ function holdTransitions() {
 function cache(settings) {
   const key = lookKeyFor(getUserId());
   if (!key) return;
-  try { deviceSet('local', key, JSON.stringify(bootCache(settings))); } catch { /* storage blocked */ }
+  // The photo's link is kept while the photo is saved, whatever the background, so switching back to it (or the
+  // tile showing it) needs no new link; first paint only draws it while it is the background (lookVariables).
+  const held = storedLink(settings);
+  try { deviceSet('local', key, JSON.stringify({ ...bootCache(settings, held?.u || null), ...(held ? { w: held } : {}) })); } catch { /* storage blocked */ }
+}
+
+// "Your own" background (lib/wallpaper.mjs): the photo is private, so the browser reads it through a signed link
+// (pages/api/wallpaper.js, a week long) kept with the look on this device as `w` { p: path, u: link, e: expiry ms },
+// so first paint draws it with no request. The account keeps only the path. A link for another path, one that
+// expires within a day, or one the browser could not load is replaced, once per page load at most.
+const LINK_MARGIN_MS = 24 * 60 * 60 * 1000;
+let wallFetching = '';
+let wallTried = '';
+let wallChecked = '';
+function storedLink(settings) {
+  const path = settings?.wallpaper?.path;
+  const held = path ? rawCache()?.w : null;
+  return held && held.p === path && typeof held.u === 'string' && Number(held.e) > Date.now() ? held : null;
+}
+function heldLink(settings) {
+  return settings?.bg === OWN_BG ? storedLink(settings) : null;
+}
+function wallLink(settings) {
+  const held = heldLink(settings);
+  return held && Number(held.e) - Date.now() > 60 * 1000 ? held.u : null;
+}
+// The link this device holds for a photo (the sheet's "Your own" tile shows it even while another background is on).
+export function heldWallLink(path) {
+  const held = path ? rawCache()?.w : null;
+  return held && held.p === path && Number(held.e) > Date.now() ? held.u : null;
+}
+// The upload flow hands over the new photo's link straight away.
+export function holdWallLink(path, url, expiresAt) {
+  const key = lookKeyFor(getUserId());
+  if (!key || !path || !url) return;
+  try {
+    const current = rawCache() || {};
+    deviceSet('local', key, JSON.stringify({ ...current, w: { p: path, u: url, e: Number(expiresAt) || Date.now() + 60 * 60 * 1000 } }));
+  } catch { /* storage blocked */ }
+  wallTried = '';
+  wallChecked = url;
+  // The sheet's tile and preview show the new link at once (components/WallpaperControls.js).
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') window.dispatchEvent(new CustomEvent(WALL_LINK_EVENT));
+}
+export const WALL_LINK_EVENT = 'cordia:wallpaper-link';
+function refreshWallLink(settings) {
+  const path = settings.bg === OWN_BG ? settings.wallpaper?.path : null;
+  if (!path || typeof window === 'undefined') return;
+  const held = heldLink(settings);
+  const fresh = held && Number(held.e) - Date.now() > LINK_MARGIN_MS;
+  if (fresh && wallChecked !== held.u && typeof Image !== 'undefined') {
+    // A link held from an earlier visit may have been revoked (the photo replaced on another device): check it once.
+    wallChecked = held.u;
+    const probe = new Image();
+    probe.onerror = () => { wallTried = ''; fetchLink(path, true); };
+    probe.src = held.u;
+    return;
+  }
+  if (!fresh) fetchLink(path, false);
+}
+function fetchLink(path, force) {
+  if (wallFetching === path || (!force && wallTried === path)) return;
+  wallFetching = path;
+  wallTried = path;
+  fetchWallpaperLink(path).then(link => {
+    if (!link) return;
+    holdWallLink(path, link.url, link.expiresAt);
+    const settings = lookSettings();
+    if (settings.wallpaper?.path === path) { cache(settings); applyTheme(lastPath); }
+  }).catch(() => { /* the clouds under it stay: tokens.css draws them when there is no link */ }).finally(() => { wallFetching = ''; });
 }
 
 // Saves a look (any shape; it is validated) on this device and on the account, and applies it.

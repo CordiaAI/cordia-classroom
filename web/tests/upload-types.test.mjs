@@ -13,6 +13,7 @@ const web = new URL('../', import.meta.url);
 const OTHER_PICKERS = {
   'components/CardPhoto.js': 'image/*', // flashcard photos, shrunk in the browser (lib/cardImages.js)
   'components/FeedbackModal.js': 'image/*', // screenshots attached to feedback
+  'components/WallpaperControls.js': '{WALLPAPER_ACCEPT}', // "Your own" background in Make it yours (lib/wallpaperUpload.js)
   'components/LectureRecorder.js': '{AUDIO_ACCEPT}', // lecture audio for transcription (lib/lectureFile.js)
   'components/assistant/AssistantPersonality.js': '.json,.txt,.md,application/json,text/plain,text/markdown', // personality import
 };

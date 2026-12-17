@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SKY_FADE_MS, SKY_PERIODS, msUntilNextPeriod, nightIsDark, skyActive, skyAllowed, skyBlockedBy, skyFor, skyPeriod } from '../lib/skyTime.mjs';
 import * as settingsModule from '../lib/themeSettings.mjs';
+import * as wallpaperModule from '../lib/wallpaper.mjs';
 import * as bootModule from '../lib/themeBoot.mjs';
 import * as skyModule from '../lib/skyTime.mjs';
 import * as browserStore from '../lib/browserStore.mjs';
@@ -187,6 +188,8 @@ async function page({ reducedMotion = false, look = DEFAULT_SETTINGS, root = fak
     './themeBoot.mjs': bootModule,
     './skyTime.mjs': skyModule,
     './browserStore.mjs': browserStore,
+    './wallpaper.mjs': wallpaperModule,
+    './wallpaperUpload.js': { fetchWallpaperLink: async () => null },
   });
   return { root, theme, listeners };
 }

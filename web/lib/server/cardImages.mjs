@@ -24,6 +24,20 @@ const STORES = {
   feedback: { bucket: 'feedback-attachments', isPublic: false, maxBytes: 5 * 1024 * 1024, notSetUp: "Screenshots on feedback aren't set up yet. Send it without one, or describe what you saw.", tooBig: 'That screenshot is too large. Try one under 5 MB.', what: 'screenshot' },
 };
 
+// The student behind a bearer token, once the Classroom API has accepted it ('' otherwise). Shared with
+// lib/server/wallpapers.mjs.
+export async function verifiedUserId(authorization, { apiBase, fetch: fetchImpl = fetch }) {
+  if (!authorization) return '';
+  const check = await fetchImpl(`${apiBase}/billing/status`, { headers: { Authorization: authorization } }).catch(() => null);
+  if (!check?.ok) return '';
+  try {
+    const payload = authorization.replace(/^Bearer\s+/i, '').split('.')[1];
+    return JSON.parse(Buffer.from(payload.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString()).sub || '';
+  } catch {
+    return '';
+  }
+}
+
 export function createCardImages(options = {}) {
   return createImageStore({ ...options, kind: 'card' });
 }
@@ -37,17 +51,7 @@ export function createImageStore({ env = process.env, fetch: fetchImpl = fetch, 
   const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY || '';
   const NOT_SET_UP = { status: 503, body: { detail: store.notSetUp, code: 'not_configured' } };
 
-  async function who(authorization) {
-    if (!authorization) return '';
-    const check = await fetchImpl(`${apiBase}/billing/status`, { headers: { Authorization: authorization } }).catch(() => null);
-    if (!check?.ok) return '';
-    try {
-      const payload = authorization.replace(/^Bearer\s+/i, '').split('.')[1];
-      return JSON.parse(Buffer.from(payload.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString()).sub || '';
-    } catch {
-      return '';
-    }
-  }
+  const who = authorization => verifiedUserId(authorization, { apiBase, fetch: fetchImpl });
 
   // { image: 'data:image/...;base64,...' } -> { url }
   async function upload(authorization, body) {
