@@ -29,6 +29,12 @@ const shot = async (page, name, target) => {
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: Number(process.env.SCALE || 1) });
   await install(ctx, createState(true));
+  // NO_WEBP=1 behaves like Safari, which can't write WebP from a canvas (it hands back a PNG): the JPEG path.
+  if (process.env.NO_WEBP) await ctx.addInitScript(() => {
+    const toBlob = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function (callback, type, quality) { return toBlob.call(this, callback, type === 'image/webp' ? 'image/png' : type, quality); };
+  });
+  const WANT = process.env.NO_WEBP ? 'image/jpeg' : 'image/webp';
   const server = { bytes: null, type: 'image/webp', posted: null, deleted: 0, linkDead: false };
   const name = `${USER}/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.webp`;
   await ctx.route(/\/api\/wallpaper(\?|$)/, async route => {
@@ -86,7 +92,7 @@ const shot = async (page, name, target) => {
   await check('adding a photo shrinks it to WebP at most 2560 px and makes it the background', async () => {
     await page.setInputFiles('.miy-file', PHOTO);
     await page.waitForFunction(() => document.documentElement.getAttribute('data-bg') === 'own', null, { timeout: 15000 });
-    expect(server.type === 'image/webp', `sent ${server.type}`);
+    expect(server.type === WANT, `sent ${server.type}`);
     const size = await page.evaluate(src => new Promise(done => { const i = new Image(); i.onload = () => done([i.naturalWidth, i.naturalHeight]); i.src = src; }), server.posted);
     expect(Math.max(...size) <= 2560, `size ${size}`);
     const now = await html();
@@ -146,6 +152,24 @@ const shot = async (page, name, target) => {
     await page.waitForTimeout(300);
     expect(!(await page.locator(".miy-own-note").textContent()), `no error: ${await page.locator(".miy-own-note").textContent()}`);
     expect(server.bytes && server.bytes.length > 1024 * 1024 && server.bytes.length <= 3 * 1024 * 1024, `sent ${server.bytes && server.bytes.length} bytes`);
+    await page.setInputFiles('.miy-file', PHOTO);
+    await page.waitForFunction(() => !document.querySelector('.miy-own.is-busy'), null, { timeout: 30000 });
+    await page.waitForTimeout(300);
+  });
+
+  await check('a PNG just under 10 MB is sent as WebP under 3 MB; one over 10 MB is refused in words', async () => {
+    if (!process.env.PNG_10MB) return;
+    await page.setInputFiles('.miy-file', process.env.PNG_10MB);
+    await page.waitForFunction(() => !document.querySelector('.miy-own.is-busy'), null, { timeout: 30000 });
+    await page.waitForTimeout(300);
+    expect(!(await page.locator('.miy-own-note').textContent()), `no error: ${await page.locator('.miy-own-note').textContent()}`);
+    expect(server.type === WANT && server.bytes.length <= 3 * 1024 * 1024, `sent ${server.type} ${server.bytes.length} bytes`);
+    await page.setInputFiles('.miy-file', process.env.PNG_TOO_BIG);
+    await page.waitForTimeout(300);
+    expect(await page.locator('.miy-own-note').textContent() === 'That photo is over 10 MB. Try a smaller one.', 'over 10 MB message');
+    await page.setInputFiles('.miy-file', { name: 'IMG_0001.HEIC', mimeType: 'image/heic', buffer: Buffer.from('not decodable here') });
+    await page.waitForTimeout(400);
+    expect(await page.locator('.miy-own-note').textContent() === "This browser can't open HEIC photos. Try a JPG or PNG of it.", 'HEIC message where the browser cannot read it');
     await page.setInputFiles('.miy-file', PHOTO);
     await page.waitForFunction(() => !document.querySelector('.miy-own.is-busy'), null, { timeout: 30000 });
     await page.waitForTimeout(300);

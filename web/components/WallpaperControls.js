@@ -10,7 +10,10 @@ import { prepareWallpaper, removeWallpaper, uploadWallpaper } from '../lib/wallp
 // the background, where it sits (drag it, or arrow keys), how dim it is, Replace and Remove. lib/wallpaper.mjs holds
 // the rules; lib/wallpaperUpload.js shrinks and sends the photo; lib/theme.js keeps its signed link on the device.
 
-export const WALLPAPER_ACCEPT = 'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif';
+// image/* rather than a list naming HEIC: an iPhone then hands over its HEIC photos as JPEG (it converts them when
+// the page doesn't ask for HEIC by name), and a Mac's Safari can still open a HEIC file itself. Anything else that
+// is an image (GIF, SVG) gets a message from lib/wallpaperUpload.js before anything is read.
+export const WALLPAPER_ACCEPT = 'image/*';
 const NUDGE = 5;
 const where = ({ x, y }) => (x === 50 && y === 50 ? 'Centred' : `${x}% across, ${y}% down`);
 // Under the photo in the tile and the preview, as on the page: the clouds, if the link can't be read.
