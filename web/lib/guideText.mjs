@@ -89,10 +89,25 @@ export function readableText(value) {
 // Practice's Source panel (PRACTICE-REVEAL): a guide's Q/A pairs as { question, answer }, so each question stays in
 // view and only its answer is hidden. Text without Q/A pairs (notes, an uploaded file) comes as its paragraphs, each
 // hidden on its own ({ question: '', answer: paragraph }).
+// Every line is kept: a line after "A1:" belongs to that answer, a line after "Q1:" (before its answer) to the question,
+// and text before the first question is hidden like an answer.
 export function sourceItems(text) {
-  const pairs = parseQAPairs(text);
-  if (pairs.length) return pairs.map(pair => ({ question: pair.question, answer: pair.answer }));
-  return String(text || '').split(/\n\s*\n/).map(block => block.trim()).filter(Boolean).map(answer => ({ question: '', answer }));
+  const raw = String(text || '');
+  if (!/^Q\d+:/m.test(raw)) return raw.split(/\n\s*\n/).map(block => block.trim()).filter(Boolean).map(answer => ({ question: '', answer }));
+  const items = [];
+  let item = null;
+  let part = 'answer';
+  for (const line of raw.split('\n')) {
+    if (/^\[IMG:data:image\//.test(line.trim())) continue;
+    const q = line.match(/^Q\d+:\s*(.*)$/);
+    const a = line.match(/^A\d+:\s*(.*)$/);
+    if (q) { item = { question: q[1].trim(), answer: '' }; items.push(item); part = 'question'; continue; }
+    if (a && item) { item.answer = a[1].trim(); part = 'answer'; continue; }
+    if (!line.trim() && part === 'question') continue;
+    if (!item) { item = { question: '', answer: '' }; items.push(item); part = 'answer'; }
+    item[part] = item[part] ? item[part] + '\n' + line : line;
+  }
+  return items.map(entry => ({ question: entry.question.trim(), answer: entry.answer.trim() })).filter(entry => entry.question || entry.answer);
 }
 
 // "- bullet\n- bullet" text as string[].

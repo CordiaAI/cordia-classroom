@@ -13,13 +13,24 @@ const LIMIT = 60;
 export function createTrail(saved) {
   const trail = { entries: {}, order: [], current: null, ...(saved && typeof saved === 'object' ? saved : {}) };
   return {
-    // Called once per completed route change (and on first load) with the entry's key and address.
-    record(key, path) {
+    // Called once per completed route change (and on first load) with the entry's key and address. popped: the change
+    // came from the browser's Back or Forward.
+    record(key, path, popped = false) {
       if (!key) return;
       const known = trail.entries[key];
+      const here = trail.current ? trail.entries[trail.current] : null;
       if (known) known.path = path;
-      else {
-        trail.entries[key] = { path, prev: trail.current && trail.entries[trail.current] ? trail.current : null };
+      else if (here && here.path === path && !popped) {
+        // The same page under a new key: a reload (Next gives the reloaded entry a new key). It keeps its place.
+        trail.entries[key] = here;
+        delete trail.entries[trail.current];
+        trail.order = trail.order.filter(item => item !== trail.current);
+        trail.order.push(key);
+        Object.values(trail.entries).forEach(entry => { if (entry.prev === trail.current) entry.prev = key; });
+      } else {
+        // A new entry follows the page it was opened from. One reached by Back or Forward that the trail doesn't know
+        // (forgotten, or re-keyed by a reload) has no known page before it, so its Back goes to its fallback page.
+        trail.entries[key] = { path, prev: !popped && here ? trail.current : null };
         trail.order.push(key);
         while (trail.order.length > LIMIT) delete trail.entries[trail.order.shift()];
       }
@@ -63,8 +74,10 @@ function save() {
   try { studentSet('session', STORE, JSON.stringify(trail.snapshot())); } catch { /* storage full or blocked: Back falls back to the fallback page */ }
 }
 
+let popped = false;
 function note() {
-  trail.record(window.history.state && window.history.state.key, window.location.pathname + window.location.search);
+  trail.record(window.history.state && window.history.state.key, window.location.pathname + window.location.search, popped);
+  popped = false;
   save();
 }
 
@@ -75,6 +88,7 @@ export function installNavTrail(router) {
   // Signing out (or another account) forgets the pages: Back then goes to each page's fallback.
   onStudentReset(() => { trail = createTrail(); });
   note();
+  window.addEventListener('popstate', () => { popped = true; });
   router.events.on('routeChangeComplete', note);
 }
 

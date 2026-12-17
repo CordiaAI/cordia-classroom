@@ -19,7 +19,8 @@ export default function ClassPicker({ classes = [], value = '', onChange, size =
   if (locked && !guide) {
     const label = picked ? picked.code : 'All classes';
     return (
-      <span className={`c-class-picker is-${size} is-locked`} title={picked ? `This chat stays in ${picked.name || picked.code}` : undefined} aria-label={`Class: ${label}`}>
+      <span className={`c-class-picker is-${size} is-locked`} title={picked ? `This chat stays in ${picked.name || picked.code}` : undefined}>
+        <span className="sr-only">Class: </span>
         {picked && <span className="c-class-dot" style={{ '--dot': `var(--cover-ink-${picked.tone})` }} aria-hidden="true" />}
         <span className="c-class-picker-label">{label}</span>
       </span>

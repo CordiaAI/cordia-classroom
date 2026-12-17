@@ -11,12 +11,16 @@ function tab(start) {
   let next = 1;
   const entries = [{ key: 'k' + next++, path: start }];
   let at = 0;
-  const done = () => trail.record(entries[at].key, entries[at].path);
+  const done = (popped = false) => trail.record(entries[at].key, entries[at].path, popped);
   done();
   const router = {
     push(path) { entries.splice(at + 1); entries.push({ key: 'k' + next++, path }); at += 1; done(); },
     replace(path) { entries[at] = { key: entries[at].key, path }; done(); },
-    back() { assert.ok(at > 0, 'stepped back out of the app'); at -= 1; done(); },
+    back() { assert.ok(at > 0, 'stepped back out of the app'); at -= 1; done(true); },
+    // A reload: Next gives the reloaded entry a new key, and the page records it on first load.
+    reload() { entries[at] = { key: 'k' + next++, path: entries[at].path }; done(); },
+    // A reload whose new key lands after the first record (Next re-keys the entry a moment later).
+    rekeyQuietly() { entries[at] = { key: 'k' + next++, path: entries[at].path }; },
   };
   const goBack = (fallback, skip) => {
     const choice = decideBack(trail.previous(), fallback, skip);
@@ -84,6 +88,27 @@ test('a replace (Practice tidying its address) keeps where the page came from', 
   t.router.replace('/practice/g1');
   practiceBack(t, 'g1');
   assert.equal(t.here(), '/guide/g1');
+});
+
+test('a reload of the guide keeps where it came from (FB2-1 review: the reloaded entry gets a new key)', () => {
+  // Practice first, then the guide opened from it (a link), then a reload of the guide.
+  const t = tab('/folder/music');
+  t.router.push('/practice/g1');
+  t.router.push('/guide/g1');
+  t.router.reload();
+  guideBack(t, 'g1', 'music');
+  assert.equal(t.here(), '/folder/music');
+});
+
+test('Back into an entry whose key the trail never saw goes up, not back into the loop', () => {
+  const t = tab('/folder/music');
+  t.router.push('/guide/g1');
+  t.router.rekeyQuietly();
+  t.router.push('/practice/g1');
+  practiceBack(t, 'g1');
+  assert.equal(t.here(), '/guide/g1');
+  guideBack(t, 'g1', 'music');
+  assert.equal(t.here(), '/folder/music');
 });
 
 test('isToolOf matches only this guide\'s tools', () => {

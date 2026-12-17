@@ -213,7 +213,8 @@ export default function ClassProject() {
       setClosed(false);
       setChat({ ...result.chat, from: routeChat });
       setChatContext({ key: result.chat.id, guideId: scopeFromChat(result.chat).guideId });
-      setClassId(scopeFromChat(result.chat).classId);
+      // The class page keeps the Tutor in its class (CLASS-SCOPE), whatever class the chat was filed in.
+      setClassId(id);
       setRestore('');
       if (result.chat.id !== routeChat) router.replace({ pathname: router.pathname, query: { id, chat: result.chat.id } }, undefined, { shallow: true, scroll: false });
     })();
@@ -630,13 +631,11 @@ export default function ClassProject() {
   }
   async function moveOpenChat(target) {
     const before = chat.class_id;
-    const pickedBefore = classId;
+    // Moving files the chat elsewhere; on this page the Tutor stays in this class (CLASS-SCOPE).
     setChat(current => ({ ...current, class_id: target }));
-    setClassId(target || '');
     const result = await moveChat(chat.id, target);
     if (!result.ok && alive.current) {
       setChat(current => (current ? { ...current, class_id: before } : current));
-      setClassId(pickedBefore);
       showChatMessage(result.message);
     }
   }

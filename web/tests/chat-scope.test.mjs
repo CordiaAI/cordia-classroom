@@ -114,6 +114,9 @@ test('CLASS-SCOPE: on a class page the Tutor stays in that class (no other class
   assert.match(picker, /const own = locked \? classes\.filter\(item => String\(item\.id\) === String\(value\)\) : classes;/);
   assert.match(picker, /\.\.\.\(locked \? \[\] : \[\{ key: 'all', label: 'All classes'/);
   assert.match(picker, /if \(locked && !guide\) \{/);
+  // A reopened chat or a Move files the chat, but on this page the Tutor stays in this class.
+  assert.match(project, /setChatContext\(\{ key: result\.chat\.id, guideId: scopeFromChat\(result\.chat\)\.guideId \}\);\n      \/\/ The class page keeps the Tutor in its class \(CLASS-SCOPE\), whatever class the chat was filed in\.\n      setClassId\(id\);/);
+  assert.doesNotMatch(project, /setClassId\(target/);
   // Home and the chat page keep the full picker.
   assert.doesNotMatch(read('pages/home.js'), /lockClass|locked=/);
 });

@@ -65,6 +65,17 @@ async function back(page, target, shots, label) {
   console.log(bounced ? 'FAIL Back bounced between Practice and the guide' : 'ok   no bounce');
   console.log(reached ? 'ok   Back reached the class' : 'FAIL Back never reached the class');
   results.push(!bounced, reached);
+
+  // A guide opened from its own Practice, then reloaded: Back still goes up to the class, not into Practice.
+  await page.goto(BASE + '/folder/' + CLASS);
+  await page.waitForLoadState('networkidle').catch(() => {});
+  await open(page, '/practice/' + GUIDE);
+  await open(page, '/guide/' + GUIDE);
+  await page.reload();
+  await page.waitForLoadState('networkidle').catch(() => {});
+  const afterReload = await back(page, 'guide.back', shots, 'reload');
+  console.log((afterReload === '/folder/' + CLASS ? 'ok   ' : 'FAIL ') + 'after a reload the guide goes up to the class (' + afterReload + ')');
+  results.push(afterReload === '/folder/' + CLASS);
   await context.close();
   await browser.close();
   process.exit(results.every(Boolean) ? 0 : 1);

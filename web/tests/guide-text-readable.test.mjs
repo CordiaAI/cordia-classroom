@@ -37,6 +37,11 @@ test('PRACTICE-REVEAL: the Source panel keeps questions and hides each answer on
   // Notes or an uploaded file (no Q/A): each paragraph is hidden on its own.
   assert.deepEqual(sourceItems('First part.\n\nSecond part.'), [{ question: '', answer: 'First part.' }, { question: '', answer: 'Second part.' }]);
   assert.deepEqual(sourceItems(''), []);
+  // Nothing is lost: lines under an answer stay with it, and text before the first question is its own part.
+  assert.deepEqual(sourceItems('Read chapter 4 first.\n\nQ1: Name the parts.\nA1: Three parts:\n- exposition\n- development'), [
+    { question: '', answer: 'Read chapter 4 first.' },
+    { question: 'Name the parts.', answer: 'Three parts:\n- exposition\n- development' },
+  ]);
   const practice = await readFile(new URL('../components/PracticeWorkspace.js', import.meta.url), 'utf8');
   // One click on an answer toggles that answer only; nothing reveals the whole panel.
   assert.match(practice, /onClick=\{\(\) => setShownBlocks\(all => \(\{ \.\.\.all, \[index\]: !all\[index\] \}\)\)\}/);

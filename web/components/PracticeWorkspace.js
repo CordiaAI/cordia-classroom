@@ -883,15 +883,16 @@ export default function PracticeWorkspace() {
             {sources.length ? sources.map((item, index) => (
               <div key={index} className="practice-source-item">
                 {item.question && <p className="practice-source-question">{item.question}</p>}
-                <button
-                  type="button"
-                  className={'practice-source-answer' + (shownBlocks[index] ? '' : ' is-blurred')}
-                  aria-pressed={Boolean(shownBlocks[index])}
-                  onClick={() => setShownBlocks(all => ({ ...all, [index]: !all[index] }))}
-                  title={shownBlocks[index] ? 'Click to hide' : 'Click to reveal'}
-                >
-                  {shownBlocks[index] ? item.answer : <><span className="sr-only">{item.question ? 'Reveal the answer' : 'Reveal this part'}</span><span aria-hidden="true">{item.answer}</span></>}
-                </button>
+                {item.answer && (
+                  <button
+                    type="button"
+                    className={'practice-source-answer' + (shownBlocks[index] ? '' : ' is-blurred')}
+                    onClick={() => setShownBlocks(all => ({ ...all, [index]: !all[index] }))}
+                    title={shownBlocks[index] ? 'Click to hide' : 'Click to reveal'}
+                  >
+                    {shownBlocks[index] ? item.answer : <><span className="sr-only">{item.question ? 'Reveal the answer' : 'Reveal this part'}</span><span aria-hidden="true">{item.answer}</span></>}
+                  </button>
+                )}
               </div>
             )) : <p className="c-meta">0 sections</p>}
           </div>

@@ -212,7 +212,7 @@ export default function QuizPage() {
         {/* In the pane its header names the tool; Check yourself still says what it is. */}
         {pane ? (check ? <p className="c-section-title">Check yourself</p> : <span />) : (
         <div className="c-row">
-          <button type="button" className="c-icon-btn" onClick={() => (pane && !viewer ? pane.open({ tool: 'outline' }) : goBack(router, guideHref))} aria-label="Back to guide" data-agent-target="quiz.back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>
+          <button type="button" className="c-icon-btn" onClick={() => goBack(router, guideHref)} aria-label="Back to guide" data-agent-target="quiz.back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>
           <h1 className="c-title">{check ? 'Check yourself' : 'Quiz'}</h1>
         </div>
         )}
