@@ -173,17 +173,18 @@ def _wake_claude(feedback_id: str, category: str) -> None:
         with _wake_lock:
             _wake_pending = False
             _last_wake = time.monotonic()
-        _fire_wake(url, token, "More in-app feedback arrived in the last minute. Run the feedback check now.")
+        _fire_wake(url, token, "New in-app feedback arrived in the last minute. Run the feedback check now.")
 
     with _wake_lock:
         now = time.monotonic()
         wait = WAKE_GAP_SECONDS - (now - _last_wake) if _last_wake else 0
+        if _wake_pending:
+            return  # a follow-up (or retry) is already coming and will read this item too
         if wait <= 0:
             _last_wake = now
-        elif _wake_pending:
-            return
         else:
             _wake_pending = True
+
     def now_or_retry(text):
         global _wake_pending
         if _fire_wake(url, token, text):
