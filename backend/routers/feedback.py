@@ -127,49 +127,71 @@ def _save_relay_links(feedback_id: str, paths: list[str]) -> None:
         log.warning("feedback relay links not saved: %s", str(error)[:200])
 
 
-# A burst of feedback (several reports in a minute) starts one run, not one per report: the run
-# starts a minute or so later and reads every new row, and the hourly run catches anything after.
+# A burst of feedback starts at most two runs: one right away, and one when the minute is up for
+# anything sent in between. Each run reads every new row; the hourly run is the backstop.
 WAKE_GAP_SECONDS = 60
 _wake_lock = threading.Lock()
 _last_wake = 0.0
+_wake_pending = False
+
+
+def _fire_wake(url: str, token: str, text: str) -> None:
+    global _last_wake
+    ok = False
+    try:
+        response = httpx.post(
+            url,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "anthropic-version": "2023-06-01",
+                "anthropic-beta": "experimental-cc-routine-2026-04-01",
+            },
+            json={"text": text},
+            timeout=10,
+        )
+        ok = response.status_code < 300
+        if not ok:
+            log.warning("feedback relay wake failed: HTTP %s", response.status_code)
+    except Exception as error:
+        log.warning("feedback relay wake failed: %s", str(error)[:200])
+    if not ok:
+        with _wake_lock:
+            _last_wake = 0.0  # a failed wake doesn't hold back the next item
 
 
 def _wake_claude(feedback_id: str, category: str) -> None:
-    """Best effort: start Claude's feedback check soon instead of at its next hourly run.
+    """Best effort: start Claude's feedback check now instead of at its next hourly run.
 
     FEEDBACK_RELAY_FIRE_URL and FEEDBACK_RELAY_FIRE_TOKEN are the API trigger of the scheduled
-    task that reads feedback. Only the id and category are sent; the task reads the rows itself.
-    Fires at once, then not again for WAKE_GAP_SECONDS.
+    task that reads feedback. Only ids and the category are sent; the task reads the rows itself.
     """
-    global _last_wake
+    global _last_wake, _wake_pending
     url = os.getenv("FEEDBACK_RELAY_FIRE_URL", "").strip()
     token = os.getenv("FEEDBACK_RELAY_FIRE_TOKEN", "").strip()
     if not url.startswith("https://api.anthropic.com/") or not token:
         return
 
-    def fire():
-        try:
-            response = httpx.post(
-                url,
-                headers={
-                    "Authorization": f"Bearer {token}",
-                    "anthropic-version": "2023-06-01",
-                    "anthropic-beta": "experimental-cc-routine-2026-04-01",
-                },
-                json={"text": f"New in-app feedback just arrived (latest id {feedback_id}, {category}). Run the feedback check now."},
-                timeout=10,
-            )
-            if response.status_code >= 300:
-                log.warning("feedback relay wake failed: HTTP %s", response.status_code)
-        except Exception as error:
-            log.warning("feedback relay wake failed: %s", str(error)[:200])
+    def later():
+        global _last_wake, _wake_pending
+        with _wake_lock:
+            _wake_pending = False
+            _last_wake = time.monotonic()
+        _fire_wake(url, token, "More in-app feedback arrived in the last minute. Run the feedback check now.")
 
     with _wake_lock:
         now = time.monotonic()
-        if _last_wake and now - _last_wake < WAKE_GAP_SECONDS:
+        wait = WAKE_GAP_SECONDS - (now - _last_wake) if _last_wake else 0
+        if wait <= 0:
+            _last_wake = now
+        elif _wake_pending:
             return
-        _last_wake = now
-    threading.Thread(target=fire).start()
+        else:
+            _wake_pending = True
+    if wait <= 0:
+        text = f"New in-app feedback just arrived (id {feedback_id}, {category}). Run the feedback check now."
+        threading.Thread(target=_fire_wake, args=(url, token, text)).start()
+    else:
+        threading.Timer(wait, later).start()
 
 
 def _require_reviewer(authorization: str) -> str:

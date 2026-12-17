@@ -1,6 +1,5 @@
 import os
 import sys
-import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -244,12 +243,12 @@ class FeedbackContractTests(unittest.TestCase):
         started = []
 
         class NowThread:
-            def __init__(self, target):
-                self.target = target
+            def __init__(self, target, args=()):
+                self.target, self.args = target, args
 
             def start(self):
                 started.append(self)
-                self.target()
+                self.target(*self.args)
 
         with (
             patch.dict(os.environ, {**base, **env}),
@@ -279,27 +278,56 @@ class FeedbackContractTests(unittest.TestCase):
             post.assert_not_called()
             self.assertEqual(started, [])
 
-    def test_a_burst_of_feedback_starts_one_run(self):
+    def _burst(self, statuses):
         env = {"FEEDBACK_RELAY_FIRE_URL": "https://api.anthropic.com/x/fire", "FEEDBACK_RELAY_FIRE_TOKEN": "tok"}
+        timers, texts = [], []
+
+        class HeldTimer:
+            def __init__(self, delay, target):
+                self.delay, self.target = delay, target
+                timers.append(self)
+
+            def start(self):
+                pass
+
+        class NowThread:
+            def __init__(self, target, args=()):
+                self.target, self.args = target, args
+
+            def start(self):
+                self.target(*self.args)
+
+        replies = iter(statuses)
+
+        def post(url, headers, json, timeout):
+            texts.append(json["text"])
+            return SimpleNamespace(status_code=next(replies))
+
         with (
             patch.dict(os.environ, env),
             patch.object(feedback, "_last_wake", 0.0),
-            patch.object(feedback.httpx, "post", return_value=SimpleNamespace(status_code=200)) as post,
+            patch.object(feedback, "_wake_pending", False),
+            patch.object(feedback.threading, "Thread", NowThread),
+            patch.object(feedback.threading, "Timer", HeldTimer),
+            patch.object(feedback.httpx, "post", side_effect=post),
         ):
-            for _ in range(3):
-                feedback._wake_claude("feedback-1", "bug")
-            for _ in range(50):
-                if post.call_count:
-                    break
-                time.sleep(0.01)
-            self.assertEqual(post.call_count, 1)
-            with patch.object(feedback.time, "monotonic", return_value=feedback._last_wake + feedback.WAKE_GAP_SECONDS + 1):
-                feedback._wake_claude("feedback-2", "bug")
-            for _ in range(50):
-                if post.call_count == 2:
-                    break
-                time.sleep(0.01)
-        self.assertEqual(post.call_count, 2)
+            for index in range(3):
+                feedback._wake_claude(f"feedback-{index}", "bug")
+            for timer in list(timers):
+                timer.target()
+        return texts, timers
+
+    def test_a_burst_of_feedback_starts_one_run_now_and_one_after_the_minute(self):
+        texts, timers = self._burst([200, 200])
+        self.assertEqual(len(timers), 1)  # items 2 and 3 share one follow-up
+        self.assertTrue(0 < timers[0].delay <= feedback.WAKE_GAP_SECONDS)
+        self.assertEqual(len(texts), 2)
+        self.assertIn("feedback-0", texts[0])
+
+    def test_a_failed_wake_does_not_hold_back_the_next_item(self):
+        texts, timers = self._burst([429, 429, 200])
+        self.assertEqual(timers, [])
+        self.assertEqual(len(texts), 3)
 
     def test_no_wake_for_a_duplicate_submit(self):
         url = "https://api.anthropic.com/v1/claude_code/routines/trig_x/fire"
@@ -315,11 +343,11 @@ class FeedbackContractTests(unittest.TestCase):
         env = {"FEEDBACK_RELAY_USER_IDS": user, "FEEDBACK_REVIEWER_USER_IDS": "", "FEEDBACK_RELAY_FIRE_URL": url, "FEEDBACK_RELAY_FIRE_TOKEN": "tok"}
 
         class NowThread:
-            def __init__(self, target):
-                self.target = target
+            def __init__(self, target, args=()):
+                self.target, self.args = target, args
 
             def start(self):
-                self.target()
+                self.target(*self.args)
 
         with (
             patch.dict(os.environ, env),
