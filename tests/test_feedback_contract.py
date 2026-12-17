@@ -103,6 +103,25 @@ class MemoryFeedbackDatabase:
 
 
 class FeedbackContractTests(unittest.TestCase):
+    def setUp(self):
+        # No test may wake the real feedback task, leave a timer running, or leak wake state.
+        class HeldTimer:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def start(self):
+                pass
+
+        for patcher in (
+            patch.dict(os.environ, {"FEEDBACK_RELAY_FIRE_URL": "", "FEEDBACK_RELAY_FIRE_TOKEN": ""}),
+            patch.object(feedback, "_last_wake", 0.0),
+            patch.object(feedback, "_wake_pending", False),
+            patch.object(feedback.threading, "Timer", HeldTimer),
+            patch.object(feedback.httpx, "post", side_effect=AssertionError("no real wake in tests")),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def test_complete_submission_to_review_flow_preserves_account_and_context(self):
         database = MemoryFeedbackDatabase()
         request = feedback.FeedbackRequest(
@@ -233,6 +252,187 @@ class FeedbackContractTests(unittest.TestCase):
         result, updates, _ = self._submit_with_shot("11111111-2222-4333-8444-555555555555", broken)
         self.assertTrue(result["submitted"])
         self.assertEqual(updates, [])
+
+    def _submit_with_wake(self, env, rows=None):
+        user = "11111111-2222-4333-8444-555555555555"
+        db = MagicMock()
+        db.table.return_value = FluentQuery([{"id": "feedback-1"}] if rows is None else rows)
+        request = feedback.FeedbackRequest(message="Bug", category="bug", client_request_id="6f0fe5fa-e5e6-4fb1-b4da-36adbc94df32")
+        base = {"FEEDBACK_RELAY_USER_IDS": user, "FEEDBACK_REVIEWER_USER_IDS": "", "FEEDBACK_RELAY_FIRE_URL": "", "FEEDBACK_RELAY_FIRE_TOKEN": ""}
+        started = []
+
+        class NowThread:
+            def __init__(self, target, args=()):
+                self.target, self.args = target, args
+
+            def start(self):
+                started.append(self)
+                self.target(*self.args)
+
+        with (
+            patch.dict(os.environ, {**base, **env}),
+            patch.object(feedback, "get_user_id", return_value=user),
+            patch.object(feedback, "get_supabase", return_value=db),
+            patch.object(feedback.threading, "Thread", NowThread),
+            patch.object(feedback, "_last_wake", 0.0),
+            patch.object(feedback.httpx, "post", return_value=SimpleNamespace(status_code=200)) as post,
+        ):
+            result = feedback.submit_feedback(request, "Bearer valid")
+        return result, post, started
+
+    def test_relay_feedback_wakes_claude_with_only_id_and_category(self):
+        url = "https://api.anthropic.com/v1/claude_code/routines/trig_x/fire"
+        result, post, started = self._submit_with_wake({"FEEDBACK_RELAY_FIRE_URL": url, "FEEDBACK_RELAY_FIRE_TOKEN": "tok"})
+        self.assertTrue(result["submitted"])
+        self.assertEqual(len(started), 1)
+        args, kwargs = post.call_args
+        self.assertEqual(args[0], url)
+        self.assertEqual(kwargs["headers"]["Authorization"], "Bearer tok")
+        self.assertIn("feedback-1", kwargs["json"]["text"])
+        self.assertNotIn("Bug", kwargs["json"]["text"])  # the message itself never leaves the database
+
+    def test_no_wake_without_secrets_or_with_a_foreign_url(self):
+        for env in ({}, {"FEEDBACK_RELAY_FIRE_URL": "https://evil.example/fire", "FEEDBACK_RELAY_FIRE_TOKEN": "tok"}):
+            _, post, started = self._submit_with_wake(env)
+            post.assert_not_called()
+            self.assertEqual(started, [])
+
+    def _burst(self, statuses):
+        env = {"FEEDBACK_RELAY_FIRE_URL": "https://api.anthropic.com/x/fire", "FEEDBACK_RELAY_FIRE_TOKEN": "tok"}
+        timers, texts = [], []
+
+        class HeldTimer:
+            def __init__(self, delay, target):
+                self.delay, self.target = delay, target
+                timers.append(self)
+
+            def start(self):
+                pass
+
+        class NowThread:
+            def __init__(self, target, args=()):
+                self.target, self.args = target, args
+
+            def start(self):
+                self.target(*self.args)
+
+        replies = iter(statuses)
+
+        def post(url, headers, json, timeout):
+            texts.append(json["text"])
+            return SimpleNamespace(status_code=next(replies))
+
+        with (
+            patch.dict(os.environ, env),
+            patch.object(feedback, "_last_wake", 0.0),
+            patch.object(feedback, "_wake_pending", False),
+            patch.object(feedback.threading, "Thread", NowThread),
+            patch.object(feedback.threading, "Timer", HeldTimer),
+            patch.object(feedback.httpx, "post", side_effect=post),
+        ):
+            for index in range(3):
+                feedback._wake_claude(f"feedback-{index}", "bug")
+            for timer in list(timers):
+                timer.target()
+        return texts, timers
+
+    def test_a_burst_of_feedback_starts_one_run_now_and_one_after_the_minute(self):
+        texts, timers = self._burst([200, 200])
+        self.assertEqual(len(timers), 1)  # items 2 and 3 share one follow-up
+        self.assertTrue(0 < timers[0].delay <= feedback.WAKE_GAP_SECONDS)
+        self.assertEqual(len(texts), 2)
+        self.assertIn("feedback-0", texts[0])
+
+    def test_a_failed_wake_is_retried_once_with_the_follow_up(self):
+        texts, timers = self._burst([503, 200])
+        self.assertEqual(len(timers), 1)
+        self.assertEqual(len(texts), 2)
+
+    def test_a_single_failed_wake_is_retried_after_the_minute(self):
+        env = {"FEEDBACK_RELAY_FIRE_URL": "https://api.anthropic.com/x/fire", "FEEDBACK_RELAY_FIRE_TOKEN": "tok"}
+        timers = []
+
+        class HeldTimer:
+            def __init__(self, delay, target):
+                self.delay, self.target = delay, target
+                timers.append(self)
+
+            def start(self):
+                pass
+
+        class NowThread:
+            def __init__(self, target, args=()):
+                self.target, self.args = target, args
+
+            def start(self):
+                self.target(*self.args)
+
+        replies = iter([503, 200])
+        with (
+            patch.dict(os.environ, env),
+            patch.object(feedback, "_last_wake", 0.0),
+            patch.object(feedback, "_wake_pending", False),
+            patch.object(feedback.threading, "Thread", NowThread),
+            patch.object(feedback.threading, "Timer", HeldTimer),
+            patch.object(feedback.httpx, "post", side_effect=lambda *a, **k: SimpleNamespace(status_code=next(replies))) as post,
+        ):
+            feedback._wake_claude("feedback-1", "bug")
+            self.assertEqual(len(timers), 1)
+            self.assertEqual(timers[0].delay, feedback.WAKE_GAP_SECONDS)
+            timers[0].target()
+            self.assertEqual(post.call_count, 2)
+            self.assertFalse(feedback._wake_pending)
+
+    def test_a_wake_that_cannot_start_never_fails_the_submit(self):
+        env = {"FEEDBACK_RELAY_FIRE_URL": "https://api.anthropic.com/x/fire", "FEEDBACK_RELAY_FIRE_TOKEN": "tok"}
+
+        class NoThread:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def start(self):
+                raise RuntimeError("can't start new thread")
+
+        with (
+            patch.dict(os.environ, env),
+            patch.object(feedback, "_last_wake", 1.0),
+            patch.object(feedback, "_wake_pending", False),
+            patch.object(feedback.time, "monotonic", return_value=2.0),
+            patch.object(feedback.threading, "Timer", NoThread),
+        ):
+            feedback._wake_claude("feedback-1", "bug")
+            self.assertFalse(feedback._wake_pending)
+
+    def test_no_wake_for_a_duplicate_submit(self):
+        url = "https://api.anthropic.com/v1/claude_code/routines/trig_x/fire"
+        _, post, _ = self._submit_with_wake({"FEEDBACK_RELAY_FIRE_URL": url, "FEEDBACK_RELAY_FIRE_TOKEN": "tok"}, rows=[])
+        post.assert_not_called()
+
+    def test_feedback_is_kept_when_the_wake_fails(self):
+        url = "https://api.anthropic.com/v1/claude_code/routines/trig_x/fire"
+        user = "11111111-2222-4333-8444-555555555555"
+        db = MagicMock()
+        db.table.return_value = FluentQuery([{"id": "feedback-1"}])
+        request = feedback.FeedbackRequest(message="Bug", category="bug", client_request_id="6f0fe5fa-e5e6-4fb1-b4da-36adbc94df33")
+        env = {"FEEDBACK_RELAY_USER_IDS": user, "FEEDBACK_REVIEWER_USER_IDS": "", "FEEDBACK_RELAY_FIRE_URL": url, "FEEDBACK_RELAY_FIRE_TOKEN": "tok"}
+
+        class NowThread:
+            def __init__(self, target, args=()):
+                self.target, self.args = target, args
+
+            def start(self):
+                self.target(*self.args)
+
+        with (
+            patch.dict(os.environ, env),
+            patch.object(feedback, "get_user_id", return_value=user),
+            patch.object(feedback, "get_supabase", return_value=db),
+            patch.object(feedback.threading, "Thread", NowThread),
+            patch.object(feedback, "_last_wake", 0.0),
+            patch.object(feedback.httpx, "post", side_effect=RuntimeError("network down")),
+        ):
+            result = feedback.submit_feedback(request, "Bearer valid")
+        self.assertTrue(result["submitted"])
 
     def test_duplicate_request_returns_existing_item(self):
         insert_query = FluentQuery([])
