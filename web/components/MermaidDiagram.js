@@ -2,6 +2,8 @@ import { cssVar } from '../lib/cssVar';
 import { useEffect, useRef, useState } from 'react';
 
 let renderCount = 0;
+// mermaid.initialize is global: renders take turns, so two diagrams never swap themes mid-render.
+let renderQueue = Promise.resolve();
 
 export function currentTheme() {
   return typeof document !== 'undefined' && document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
@@ -19,6 +21,8 @@ function visualConfig(theme) {
     securityLevel: 'strict',
     theme: 'base',
     fontFamily: cssVar('--font-sans', 'system-ui, sans-serif'),
+    // Plain SVG text everywhere (no HTML labels), so a diagram downloads as PNG in every browser.
+    htmlLabels: false,
     flowchart: { curve: 'basis', padding: 14, nodeSpacing: 36, rankSpacing: 44, htmlLabels: false },
     themeVariables: {
       darkMode: dark,
@@ -94,11 +98,13 @@ export default function MermaidDiagram({ code, label = 'Diagram', className = 's
     if (!code || !ref.current) return;
     let active = true;
     setError(false);
-    import('mermaid').then(({ default: mermaid }) => {
+    const rendered = renderQueue.then(() => import('mermaid')).then(({ default: mermaid }) => {
       mermaid.initialize(mermaidConfig(theme, tone));
       renderCount += 1;
       return mermaid.render(`cordia-diagram-${renderCount}`, code);
-    }).then(({ svg }) => {
+    });
+    renderQueue = rendered.catch(() => {});
+    rendered.then(({ svg }) => {
       if (!active || !ref.current) return;
       ref.current.innerHTML = svg;
       // A visual keeps its labels readable on a phone: up to 560 px wide, then the frame scrolls sideways.

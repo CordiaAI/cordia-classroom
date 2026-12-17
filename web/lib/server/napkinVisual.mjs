@@ -1,6 +1,6 @@
-// Server-only: visuals for /api/visual. Claude writes them (lib/server/claudeVisual.mjs) unless the
-// server sets VISUAL_ENGINE=napkin, which keeps the old Napkin path below until Claude's is verified live.
-// Both share the sign-in, monthly limit, cache and storage.
+// Server-only: visuals for /api/visual. Claude writes them (lib/server/claudeVisual.mjs) for the accounts
+// in VISUAL_CLAUDE_USERS, or for everyone with VISUAL_ENGINE=claude; everyone else keeps the old Napkin
+// path below until Claude's is verified live. Both share the sign-in, monthly limit, cache and storage.
 //
 // Napkin (VISUAL_ENGINE=napkin):
 // Flow: verify the student (Classroom API /billing/status, which also gives the plan) ->
@@ -53,7 +53,7 @@ export function altText(text) {
 // Generated SVGs are shown through <img>, where scripts never run. A diagram never needs a
 // script, embedded HTML, an event handler or a javascript: link, so an SVG with any of them is
 // not used at all (no partial cleaning that a crafted file could slip through).
-const RISKY_SVG = /<\s*script|<\s*foreignObject|\son[a-z]+\s*=|javascript\s*:/i;
+const RISKY_SVG = /<\s*script|<\s*foreignObject|\son[a-z]+\s*=|javascript\s*:|<\s*[\w.-]+:script/i;
 export function cleanSvg(svg) {
   const text = String(svg);
   return RISKY_SVG.test(text) ? '' : text;
@@ -90,12 +90,21 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
   const napkinBase = (env.NAPKIN_API_BASE || NAPKIN_BASE).replace(/\/$/, '');
   const apiBase = (env.CLASSROOM_API_URL || env.NEXT_PUBLIC_API_URL || 'http://localhost:8000').replace(/\/$/, '');
   const style = env.NAPKIN_STYLE_ID || DEFAULT_STYLE_ID;
-  const engine = String(env.VISUAL_ENGINE || '').trim().toLowerCase() === 'napkin' ? 'napkin' : 'claude';
-  const modelKey = engine === 'claude' ? chatProvider(env).key : napkinKey;
-  const enabled = Boolean(modelKey && supabaseUrl && serviceKey);
-  // Which server settings are missing (names only), so "not set up" says what to add.
-  const missing = [!modelKey && (engine === 'claude' ? 'ANTHROPIC_API_KEY' : 'NAPKIN_API_KEY'), !serviceKey && 'SUPABASE_SERVICE_ROLE_KEY'].filter(Boolean);
-  if (missing.length) console.warn('[visual] not set up; missing', missing.join(', '));
+  // Who gets Claude's visuals while they are tried out: VISUAL_ENGINE=claude is everyone; otherwise
+  // only the accounts in VISUAL_CLAUDE_USERS (comma-separated user ids), and everyone else keeps Napkin.
+  const everyone = String(env.VISUAL_ENGINE || '').trim().toLowerCase() === 'claude';
+  const testers = new Set(String(env.VISUAL_CLAUDE_USERS || '').split(',').map(id => id.trim().toLowerCase()).filter(Boolean));
+  const engineFor = userId => (everyone || testers.has(String(userId || '').toLowerCase()) ? 'claude' : 'napkin');
+  const setup = {};
+  for (const engine of ['claude', 'napkin']) {
+    const modelKey = engine === 'claude' ? chatProvider(env).key : napkinKey;
+    // Which server settings are missing (names only), so "not set up" says what to add.
+    const missing = [!modelKey && (engine === 'claude' ? 'ANTHROPIC_API_KEY' : 'NAPKIN_API_KEY'), !serviceKey && 'SUPABASE_SERVICE_ROLE_KEY'].filter(Boolean);
+    setup[engine] = { enabled: Boolean(modelKey && supabaseUrl && serviceKey), missing };
+  }
+  const defaultEngine = everyone ? 'claude' : 'napkin';
+  const { enabled } = setup[defaultEngine];
+  if (setup[defaultEngine].missing.length) console.warn('[visual] not set up; missing', setup[defaultEngine].missing.join(', '));
 
   // The resume ticket: which Napkin request, when it started, for whom and for what content.
   const sign = value => createHmac('sha256', `cordia-visual:${serviceKey}`).update(value).digest('base64url');
@@ -228,13 +237,16 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
     const content = String(text || '').trim().slice(0, MAX_TEXT);
     if (content.length < 3) return { httpStatus: 400, body: { detail: 'Nothing to draw.' } };
     const mode = theme === 'dark' ? 'dark' : 'light';
-    if (!enabled) return { httpStatus: 200, body: { status: 'fallback', reason: 'not_configured', missing } };
+    const engine = engineFor(who.userId);
+    const { enabled: ready, missing } = setup[engine];
+    if (!ready) return { httpStatus: 200, body: { status: 'fallback', reason: 'not_configured', missing } };
 
     const round = Math.trunc(Number(redraw) || 0);
     if (round < 0 || round > MAX_REDRAWS) return { httpStatus: 400, body: { detail: `You can redraw a visual ${MAX_REDRAWS} times.` } };
     const kinds = Array.isArray(only) && only.length ? only.filter(kind => KINDS_ALL.includes(kind)) : (allow3d ? KINDS_ALL : KINDS_2D);
     const asked = String(request || '').trim().slice(0, 400);
-    const key = cacheKey({ text: content, context: String(context || '').slice(0, MAX_CONTEXT), style, theme: mode, variations, redraw: round, engine, kinds, request: asked });
+    // Napkin's key keeps its old shape (full context), so its cached visuals still hit.
+    const key = cacheKey({ text: content, context: engine === 'claude' ? String(context || '').slice(0, MAX_CONTEXT) : context, style, theme: mode, variations, redraw: round, engine, kinds, request: asked });
     const [hit, counts] = await Promise.all([cached(key), usage(who)]);
     if (hit?.files?.length) {
       return { httpStatus: 200, body: { status: 'ok', cached: true, visuals: hit.files, alt: hit.alt, theme: hit.theme || mode, left: counts.left, limit: counts.limit } };
@@ -303,7 +315,8 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
       // Also kept as a file, so it can be saved into an Outline or used as a cover like any image.
       const baked = bakeSvg(spec.svg);
       const url = await store(key, 0, baked).catch(() => `data:image/svg+xml;base64,${Buffer.from(baked).toString('base64')}`);
-      visual = { url, width: 800, height: 500, spec };
+      const [, , width, height] = (/viewBox="([^"]+)"/.exec(spec.svg)?.[1] || '0 0 800 500').split(/[\s,]+/).map(Number);
+      visual = { url, width: width || 800, height: height || 500, spec };
     }
     const alt = spec.alt || altText(content);
     await Promise.all([
@@ -317,11 +330,12 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
   async function usageFor(authorization) {
     const who = await account(authorization);
     if (!who) return { httpStatus: 401, body: { detail: 'Sign in again.' } };
-    if (!enabled) return { httpStatus: 200, body: { enabled: false, missing, plan: who.plan, limit: who.limit, left: who.limit } };
+    const { enabled: ready, missing } = setup[engineFor(who.userId)];
+    if (!ready) return { httpStatus: 200, body: { enabled: false, missing, plan: who.plan, limit: who.limit, left: who.limit } };
     return { httpStatus: 200, body: { enabled: true, ...(await usage(who)) } };
   }
 
-  return { generate, usageFor, enabled, engine };
+  return { generate, usageFor, enabled, engine: defaultEngine, engineFor };
 }
 
 function userIdFromToken(authorization) {

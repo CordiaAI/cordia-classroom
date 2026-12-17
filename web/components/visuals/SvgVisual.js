@@ -1,17 +1,9 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
-import { cleanSvgSource, svgPaint } from '../../lib/visualSpec.mjs';
+import { SVG_ELEMENTS, cleanSvgSource, safeSvgAttribute, svgPaint } from '../../lib/visualSpec.mjs';
 import { cssVar } from '../../lib/cssVar';
 import { visualPalette } from './palette';
 
 const NS = 'http://www.w3.org/2000/svg';
-const ELEMENTS = new Set(['svg', 'g', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'path', 'text', 'tspan', 'title', 'desc']);
-const ATTRIBUTES = new Set([
-  'viewBox', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'width', 'height', 'd', 'points', 'transform',
-  'text-anchor', 'dominant-baseline', 'font-size', 'font-weight', 'font-style', 'stroke-width', 'stroke-dasharray',
-  'stroke-linecap', 'stroke-linejoin', 'opacity', 'dx', 'dy', 'class', 'letter-spacing',
-]);
-// Plain numbers, lengths, path data, transforms and keywords; never a url(), an entity or markup.
-const SAFE_VALUE = /^[a-zA-Z0-9\s.,#%()+\-]*$/;
 let instance = 0;
 
 // Claude's SVG, rebuilt element by element from an allowlist (never inserted as markup), with each
@@ -26,11 +18,10 @@ export function buildSvg(source, palette, { id = 'cv', label = '' } = {}) {
 
   function copy(node) {
     if (node.nodeType === 3) return document.createTextNode(node.textContent);
-    if (node.nodeType !== 1 || !ELEMENTS.has(node.localName)) return null;
+    if (node.nodeType !== 1 || !SVG_ELEMENTS.has(node.localName) || node.namespaceURI !== NS) return null;
     const element = document.createElementNS(NS, node.localName);
     for (const { name, value } of [...node.attributes]) {
-      const limit = name === 'd' || name === 'points' ? 20000 : 300;
-      if (ATTRIBUTES.has(name) && value.length <= limit && SAFE_VALUE.test(value) && !/url\s*\(/i.test(value)) element.setAttribute(name, value);
+      if (safeSvgAttribute(name, value)) element.setAttribute(name, value);
     }
     const paint = svgPaint(node.getAttribute('class'), palette);
     for (const [key, value] of Object.entries(paint)) {

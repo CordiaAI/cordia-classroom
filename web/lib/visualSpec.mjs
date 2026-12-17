@@ -40,10 +40,74 @@ export function cleanMermaid(code) {
   return source;
 }
 
+// The SVG elements and attributes a visual may use. Anything else (scripts, links, images, styles,
+// namespaced elements, event handlers) is dropped, not cleaned.
+export const SVG_ELEMENTS = new Set(['svg', 'g', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'path', 'text', 'tspan', 'title', 'desc']);
+export const SVG_ATTRIBUTES = new Set([
+  'viewBox', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'width', 'height', 'd', 'points', 'transform',
+  'text-anchor', 'dominant-baseline', 'font-size', 'font-weight', 'font-style', 'stroke-width', 'stroke-dasharray',
+  'stroke-linecap', 'stroke-linejoin', 'opacity', 'dx', 'dy', 'class', 'letter-spacing',
+]);
+// Plain numbers, lengths, path data, transforms, class names and keywords; never a url(), an entity or markup.
+export const SAFE_SVG_VALUE = /^[a-zA-Z0-9\s.,%()+\-]*$/;
+export function safeSvgAttribute(name, value) {
+  const limit = name === 'd' || name === 'points' ? 20000 : 300;
+  return SVG_ATTRIBUTES.has(name) && value.length <= limit && SAFE_SVG_VALUE.test(value) && !/url\s*\(/i.test(value);
+}
+
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0' };
+const decode = text => text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, code) => {
+  if (code[0] !== '#') return ENTITIES[code.toLowerCase()] ?? '';
+  const point = code[1] === 'x' || code[1] === 'X' ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
+  return point > 0 && point < 0x110000 ? String.fromCodePoint(point) : '';
+});
+const escapeText = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+// The SVG rewritten from scratch: allowed elements and attributes only, text re-escaped, every tag
+// closed. Its output is what gets stored and drawn, so the model's own markup is never served.
+export function rebuildSvg(source) {
+  const out = [];
+  const open = [];
+  let rootSeen = false;
+  const tags = /<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<![^>]*>|<\?[\s\S]*?\?>|<(\/?)([a-zA-Z][\w:.-]*)((?:\s+[^\s=>\/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'))?)*)\s*(\/?)>|([^<]+)|</g;
+  let skipDepth = 0;
+  let match;
+  while ((match = tags.exec(source))) {
+    const [, cdata, closing, name, attrs = '', selfClosing, text] = match;
+    if (text !== undefined || cdata !== undefined) {
+      if (!skipDepth && open.length && ['text', 'tspan', 'title', 'desc'].includes(open[open.length - 1])) out.push(escapeText(decode(text ?? cdata)));
+      continue;
+    }
+    if (!name) continue; // comments, doctypes, processing instructions, a stray '<'
+    const allowed = SVG_ELEMENTS.has(name) && (name !== 'svg' || !rootSeen);
+    if (closing) {
+      if (skipDepth) { skipDepth -= 1; continue; }
+      if (open.length && open[open.length - 1] === name) out.push(`</${open.pop()}>`);
+      continue;
+    }
+    if (skipDepth || !allowed || (!open.length && name !== 'svg') || (open.length && name === 'svg')) {
+      if (!selfClosing) skipDepth += 1;
+      continue;
+    }
+    if (name === 'svg') rootSeen = true;
+    const kept = [];
+    for (const [, key, , double, single] of attrs.matchAll(/([^\s=]+)(\s*=\s*(?:"([^"]*)"|'([^']*)'))?/g)) {
+      const value = decode(double ?? single ?? '');
+      if (safeSvgAttribute(key, value)) kept.push(` ${key}="${value}"`);
+    }
+    if (name === 'svg') kept.unshift(' xmlns="http://www.w3.org/2000/svg"');
+    out.push(`<${name}${kept.join('')}${selfClosing ? '/>' : '>'}`);
+    if (!selfClosing) open.push(name);
+  }
+  while (open.length) out.push(`</${open.pop()}>`);
+  return rootSeen ? out.join('') : '';
+}
+
 export function cleanSvgSource(svg) {
   const source = String(svg || '').trim();
   if (!/^<svg[\s>]/i.test(source) || !/<\/svg>\s*$/i.test(source) || source.length > MAX_SVG) return '';
-  return RISKY_SVG.test(source) ? '' : source;
+  if (RISKY_SVG.test(source) || /<\s*\/?\s*[\w.-]+:[\w.-]+/.test(source) || /\sxmlns:/i.test(source)) return '';
+  return rebuildSvg(source);
 }
 
 export function cleanChart(chart) {
@@ -108,7 +172,7 @@ export function svgPaint(classes, palette) {
   const paint = {};
   for (const cls of list) {
     let match;
-    if (cls === 'box') Object.assign(paint, { fill: palette.paper, stroke: palette.hairline, 'stroke-width': '1.5' });
+    if (cls === 'box') Object.assign(paint, { fill: palette.ink, 'fill-opacity': '0.05', stroke: palette.hairline, 'stroke-width': '1.5' });
     else if ((match = /^box-(c[1-6])$/.exec(cls))) Object.assign(paint, { fill: color(match[1]), 'fill-opacity': '0.16', stroke: color(match[1]), 'stroke-width': '1.5' });
     else if ((match = /^solid-(c[1-6]|ink|muted)$/.exec(cls))) Object.assign(paint, { fill: color(match[1]), stroke: 'none' });
     else if (cls === 'line') Object.assign(paint, { fill: 'none', stroke: palette.muted, 'stroke-width': paint['stroke-width'] || '1.75' });

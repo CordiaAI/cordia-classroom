@@ -33,7 +33,7 @@ function world({ note = { id: 'n1', title: 'Untitled Notes', content: LONG }, co
     throw new Error(`unexpected ${method} ${url}`);
   };
   const service = createNoteMetaService({
-    env: { NEXT_PUBLIC_API_URL: 'https://api.example.com', NEXT_PUBLIC_SUPABASE_URL: 'https://db.example.co', SUPABASE_SERVICE_ROLE_KEY: 'svc', VISUAL_ENGINE: 'napkin', NAPKIN_API_KEY: 'nk', OPENAI_API_KEY: 'sk', ...env },
+    env: { NEXT_PUBLIC_API_URL: 'https://api.example.com', NEXT_PUBLIC_SUPABASE_URL: 'https://db.example.co', SUPABASE_SERVICE_ROLE_KEY: 'svc', NAPKIN_API_KEY: 'nk', OPENAI_API_KEY: 'sk', ...env },
     fetch, sleep: async () => {}, now: () => 0,
   });
   return { service, state };

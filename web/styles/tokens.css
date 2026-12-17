@@ -131,8 +131,8 @@
   --draw-graphite: #6E7378;
   --draw-paper: #FBFCFB;
   /* Claude's visuals (components/visuals): diagram boxes, label backing, hairlines */
-  --draw-box: #F3F5F8;
-  --draw-label: #FFFFFF;
+  --draw-box: rgba(47, 95, 168, 0.08);       /* sea-glass tint, never a white slab */
+  --draw-label: rgba(248, 250, 247, 0.72);
   --draw-hairline: rgba(23, 27, 24, 0.16);
   --paper-line: rgba(43, 42, 51, 0.10);
   /* Printable quiz (/print/quiz): white paper and olive ink, the same in both themes */
@@ -621,8 +621,8 @@
   --draw-teal: #86D2C7;
   --draw-graphite: #A9AEB3;
   --draw-paper: #1E1E20;
-  --draw-box: #2A2A2D;
-  --draw-label: #1E1E20;
+  --draw-box: rgba(141, 177, 234, 0.12);
+  --draw-label: rgba(40, 40, 42, 0.72);
   --draw-hairline: rgba(255, 255, 255, 0.16);
   --cover-1: #2A3326; --cover-ink-1: #C3D3B5;
   --cover-2: #3A3022; --cover-ink-2: #E9C894;

@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { visualPalette } from './palette';
+import { cssVar } from '../../lib/cssVar';
 import { formatValue, niceTicks } from './chartMath.mjs';
 
 // Drawn at the frame's own width (320-720), so labels stay at their real size on a phone.
@@ -26,7 +27,8 @@ const ChartVisual = forwardRef(function ChartVisual({ chart, label, theme }, ref
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const palette = useMemo(() => visualPalette(), [theme]);
   const { type, labels, series, unit } = chart;
-  const font = { fontFamily: 'inherit' };
+  // A real font name, so a downloaded or kept chart keeps the page's type.
+  const font = { fontFamily: cssVar('--font-sans', 'system-ui, sans-serif') };
 
   if (type === 'pie') {
     const values = series[0].values;

@@ -70,7 +70,7 @@ const SVG = '<svg viewBox="0 0 800 500"><rect class="box-c1" x="20" y="20" width
 const USER = '11111111-2222-4333-8444-555555555555';
 const b64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
 const AUTH = `Bearer ${b64({ alg: 'HS256' })}.${b64({ sub: USER })}.sig`;
-const ENV = { OPENAI_API_KEY: 'sk_test', NEXT_PUBLIC_SUPABASE_URL: 'https://db.example.co', SUPABASE_SERVICE_ROLE_KEY: 'service', NEXT_PUBLIC_API_URL: 'https://api.example.com' };
+const ENV = { VISUAL_CLAUDE_USERS: ` ${'11111111-2222-4333-8444-555555555555'.toUpperCase()} , someone-else`, OPENAI_API_KEY: 'sk_test', NEXT_PUBLIC_SUPABASE_URL: 'https://db.example.co', SUPABASE_SERVICE_ROLE_KEY: 'service', NEXT_PUBLIC_API_URL: 'https://api.example.com' };
 
 function world(replies, env = ENV) {
   const state = { prompts: [], stored: [], cache: new Map(), records: 0 };
@@ -100,7 +100,8 @@ function world(replies, env = ENV) {
 {
   const mermaid = JSON.stringify({ kind: 'mermaid', title: 'Stages of mitosis', alt: 'Four stages in order.', mermaid: 'flowchart LR\n  A["Prophase"] --> B["Metaphase"]' });
   const { state, service } = world([mermaid]);
-  assert.equal(service.engine, 'claude');
+  assert.equal(service.engine, 'napkin', 'everyone else keeps Napkin');
+  assert.equal(service.engineFor(USER), 'claude', 'the listed account gets Claude');
   const first = await service.generate({ authorization: AUTH, text: 'Prophase: chromosomes condense.\nMetaphase: they line up.' });
   assert.equal(first.body.status, 'ok');
   assert.deepEqual(first.body.visuals, [{ spec: { kind: 'mermaid', title: 'Stages of mitosis', alt: 'Four stages in order.', code: 'flowchart LR\n  A["Prophase"] --> B["Metaphase"]' } }]);
@@ -154,7 +155,30 @@ function world(replies, env = ENV) {
   const made = await service.generate({ authorization: AUTH, text: 'A got 10 votes and B got 20.' });
   assert.equal(made.body.visuals[0].spec.kind, 'chart');
   assert.equal(state.prompts.length, 1, 'Claude wrote it');
-  const bare = createVisualService({ env: { NEXT_PUBLIC_API_URL: 'https://api.example.com' }, fetch: async () => new Response(JSON.stringify({ plan: 'free' })) });
+  const bare = createVisualService({ env: { VISUAL_ENGINE: 'claude', NEXT_PUBLIC_API_URL: 'https://api.example.com' }, fetch: async () => new Response(JSON.stringify({ plan: 'free' })) });
   assert.deepEqual((await bare.generate({ authorization: AUTH, text: 'Some text here' })).body, { status: 'fallback', reason: 'not_configured', missing: ['ANTHROPIC_API_KEY', 'SUPABASE_SERVICE_ROLE_KEY'] });
   console.log('ok   Claude call and configuration');
+}
+
+{
+  // Only the listed account: another student signed in gets Napkin, which isn't set up in this test.
+  const OTHER = '99999999-2222-4333-8444-555555555555';
+  const other = `Bearer ${b64({ alg: 'HS256' })}.${b64({ sub: OTHER })}.sig`;
+  const { state, service } = world([]);
+  const made = await service.generate({ authorization: other, text: 'Something to draw here' });
+  assert.deepEqual(made.body, { status: 'fallback', reason: 'not_configured', missing: ['NAPKIN_API_KEY'] });
+  assert.equal(state.prompts.length, 0, 'no Claude call for an account not in the list');
+  assert.equal(createVisualService({ env: { ...ENV, VISUAL_CLAUDE_USERS: '', VISUAL_ENGINE: 'claude' } }).engineFor(OTHER), 'claude', 'VISUAL_ENGINE=claude is everyone');
+  console.log('ok   only the listed accounts get Claude');
+}
+
+{
+  // A crafted SVG never reaches storage as written: only the rebuilt, allowlisted markup does.
+  const evil = '<svg viewBox="0 0 10 10"><x:script xmlns:x="http://www.w3.org/2000/svg">alert(1)</x:script><text class="ink" x="1" y="5">A &amp; B</text></svg>';
+  assert.equal(cleanSvgSource(evil), '', 'namespaced elements are refused');
+  const sneaky = '<svg viewBox="0 0 10 10"><g><desc>&lt;script&gt;alert(1)&lt;/script&gt;</desc><rect x="1" y="1" width="2" height="2" fill="red"/></g><svg><rect/></svg></svg>';
+  const rebuilt = cleanSvgSource(sneaky);
+  assert.equal(rebuilt, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><g><desc>&lt;script&gt;alert(1)&lt;/script&gt;</desc><rect x="1" y="1" width="2" height="2"/></g></svg>');
+  assert.equal(cleanSvgSource('<svg viewBox="0 0 9 9"><text x="1" y="2">A &amp; B °</text></svg>'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><text x="1" y="2">A &amp; B °</text></svg>');
+  console.log('ok   SVG rebuilt from the allowlist');
 }

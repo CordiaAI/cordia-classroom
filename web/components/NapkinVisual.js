@@ -115,8 +115,8 @@ async function download(visual, format, name, drawn = '') {
     const scale = 2;
     // A drawn visual sizes itself by its viewBox; a stored one by its file.
     const box = (/viewBox="[\d.\-]+[\s,]+[\d.\-]+[\s,]+([\d.]+)[\s,]+([\d.]+)"/.exec(svg) || []).slice(1).map(Number);
-    const width = (visual.width || box[0] || image.naturalWidth || 1200) * scale;
-    const height = (visual.height || box[1] || image.naturalHeight || 800) * scale;
+    const width = (box[0] || visual.width || image.naturalWidth || 1200) * scale;
+    const height = (box[1] || visual.height || image.naturalHeight || 800) * scale;
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
@@ -212,7 +212,8 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
       <div className="nv">
         <figure className={'nv-frame' + (spec ? ` nv-frame--spec nv-frame--${spec.kind}` : '')}>
           {spec
-            ? <SpecVisual key={visual.url || index} ref={drawn} spec={spec} alt={state.alt} onError={() => setState(current => ({ ...current, note: 'render_error' }))} />
+            // A visual that won't draw falls back like any failed one; Try again asks for a new version.
+            ? <SpecVisual key={visual.url || index} ref={drawn} spec={spec} alt={state.alt} onError={() => setState(current => ({ phase: 'fallback', reason: 'render_error', retry: (current.redraws || 0) + 1, quiet: false }))} />
             : <img className={'nv-image' + (inverted ? ' is-inverted' : '')} src={visual.url} alt={state.alt || 'Diagram'} width={visual.width || undefined} height={visual.height || undefined} />}
         </figure>
         <div className="nv-bar">
@@ -256,7 +257,7 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
       {state.phase === 'limit' && state.pro && <p className="nv-error" role="alert">Limit reached</p>}
       {!disabled && state.phase !== 'limit' && !(auto && state.phase === 'idle') && (
         <div className="nv-bar">
-          <button type="button" className="c-btn c-btn--sm c-btn--secondary" onClick={() => make()} disabled={!text}><Sparkles aria-hidden="true" />{state.phase === 'fallback' ? 'Try again' : 'Make visual'}</button>
+          <button type="button" className="c-btn c-btn--sm c-btn--secondary" onClick={() => make(state.retry && state.retry <= MAX_REDRAWS ? state.retry : 0)} disabled={!text}><Sparkles aria-hidden="true" />{state.phase === 'fallback' ? 'Try again' : 'Make visual'}</button>
           {left && <span className="c-meta">{left}</span>}
         </div>
       )}
@@ -270,7 +271,8 @@ function VisualStyle() {
     <style jsx global>{`
       .nv { display: grid; gap: 8px; min-width: 0; }
       .nv-frame { margin: 0; display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 10; max-height: 480px; padding: 16px; border: 1px solid var(--hairline); border-radius: var(--r-row); background: var(--surface-card); overflow: hidden; }
-      .nv-frame--spec { aspect-ratio: auto; max-height: none; min-height: 200px; place-items: stretch; align-content: center; border: 0; }
+      /* Claude's visuals sit on frosted glass (docs/GLASS.md): no white card, no border. */
+      .nv-frame--spec { aspect-ratio: auto; max-height: none; min-height: 200px; place-items: stretch; align-content: center; border: 0; background: var(--glass-fill); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow-rest); }
       .nv-frame--scene3d { padding: 0; }
       .nv-wait { display: grid; justify-items: center; gap: 12px; text-align: center; }
       .nv-image { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; }
