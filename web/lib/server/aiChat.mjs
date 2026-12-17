@@ -4,9 +4,9 @@ import Anthropic from '@anthropic-ai/sdk';
 // picked. Returns { text, cutOff } or null when the call failed. `json` asks for a JSON object.
 // `retries` 0 keeps a call inside its timeout (a retry after a timeout would double it).
 // `onText` (Claude only) streams the answer: it gets each piece of text as it is written.
-export async function aiChat(provider, { system, user, maxTokens, json = false, timeoutMs = 30000, retries = 1, fetchImpl = globalThis.fetch, onText = null }) {
+export async function aiChat(provider, { system, user, maxTokens, json = false, timeoutMs = 30000, retries = 1, fetchImpl = globalThis.fetch, onText = null, signal = null }) {
   if (!provider?.key) return null;
-  if (provider.name === 'anthropic') return claude(provider, { system, user, maxTokens, json, timeoutMs, retries, fetchImpl, onText });
+  if (provider.name === 'anthropic') return claude(provider, { system, user, maxTokens, json, timeoutMs, retries, fetchImpl, onText, signal });
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -33,6 +33,7 @@ export async function aiChat(provider, { system, user, maxTokens, json = false, 
     return null;
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener?.('abort', stop);
   }
 }
 
@@ -41,7 +42,7 @@ export async function aiChat(provider, { system, user, maxTokens, json = false, 
 // targets are Opus models only, which Classroom never uses.
 const THINKING_HEADROOM = 4000;
 
-async function claude(provider, { system, user, maxTokens, json, timeoutMs, retries, fetchImpl, onText }) {
+async function claude(provider, { system, user, maxTokens, json, timeoutMs, retries, fetchImpl, onText, signal }) {
   const client = new Anthropic({ apiKey: provider.key, fetch: fetchImpl, timeout: timeoutMs, maxRetries: retries });
   const body = {
     model: provider.chatModel,
@@ -54,6 +55,8 @@ async function claude(provider, { system, user, maxTokens, json, timeoutMs, retr
   // The whole answer, streamed or not, ends by the timeout (the client's own timeout only covers the wait for it to start).
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const stop = () => controller.abort();
+  signal?.addEventListener?.('abort', stop, { once: true }); // the caller gave up (the student left)
   try {
     let message;
     if (onText) {
@@ -72,5 +75,6 @@ async function claude(provider, { system, user, maxTokens, json, timeoutMs, retr
     return null;
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener?.('abort', stop);
   }
 }

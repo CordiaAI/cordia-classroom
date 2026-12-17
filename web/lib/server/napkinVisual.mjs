@@ -231,7 +231,7 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
 
   // kinds: what this request may draw. The browser can only ask for 3D on top of the 2D kinds
   // (allow3d); server callers (note covers) can narrow it, e.g. ['svg'] for a stored image.
-  async function generate({ authorization, text, context = '', theme = 'light', variations = VARIATIONS, redraw = 0, resume = '', request = '', allow3d = false, kinds: only = null, onEvent = null }) {
+  async function generate({ authorization, text, context = '', theme = 'light', variations = VARIATIONS, redraw = 0, resume = '', request = '', allow3d = false, kinds: only = null, onEvent = null, timeoutMs, budgetMs, signal = null }) {
     const who = await account(authorization);
     if (!who) return { httpStatus: 401, body: { detail: 'Sign in again.' } };
     const content = String(text || '').trim().slice(0, MAX_TEXT);
@@ -258,7 +258,7 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
       return { httpStatus: 402, body: { detail: { code: 'limit_reached', feature: 'visual', plan: who.plan === 'pro' ? 'classroom_plus' : 'free', tier: who.tier, used: counts.used, limit: counts.limit, message: who.plan === 'pro' ? 'Limit reached' : "You've used this month's visuals." } } };
     }
 
-    if (engine === 'claude') return drawWithClaude({ who, counts, key, content, context, kinds, request: asked, mode, onEvent });
+    if (engine === 'claude') return drawWithClaude({ who, counts, key, content, context, kinds, request: asked, mode, onEvent, timeoutMs, budgetMs, signal });
 
     const deadline = now() + BUDGET_MS;
     const created = resumed ? { id: resumed.id } : await createRequest({
@@ -307,8 +307,8 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
     return { httpStatus: 200, body: { status: 'ok', cached: false, visuals, alt, theme: mode, left, limit: counts.limit } };
   }
 
-  async function drawWithClaude({ who, counts, key, content, context, kinds, request, mode, onEvent }) {
-    const written = await writeVisual({ text: content, context: String(context || '').slice(0, MAX_CONTEXT), request, kinds, env, fetch: fetchImpl, onEvent });
+  async function drawWithClaude({ who, counts, key, content, context, kinds, request, mode, onEvent, timeoutMs, budgetMs, signal }) {
+    const written = await writeVisual({ text: content, context: String(context || '').slice(0, MAX_CONTEXT), request, kinds, env, fetch: fetchImpl, onEvent, signal, ...(timeoutMs ? { timeoutMs } : {}), ...(budgetMs ? { budgetMs } : {}) });
     if (written.fallback) return { httpStatus: 200, body: { engine: 'claude', status: 'fallback', reason: written.fallback } };
     const { spec } = written;
     let visual = { spec };

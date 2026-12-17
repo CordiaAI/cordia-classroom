@@ -18,7 +18,7 @@ const KIND_RULES = {
 
 // The student asked for 3D in so many words ("3d model", "in 3D", "rotate it"...): the 3D scene is
 // then the first choice, not the model's call. A flat diagram is only the fallback when it fails.
-export const ASKS_3D = /\b(3\s*-?\s*d|three[\s-]*dimension\w*|(?:rotate|spin|turn) (?:it|this|the model)|rotatable|interactive model|from (?:every|all) angles?)\b/i;
+export const ASKS_3D = /(?<!\b2d\s*(?:vs\.?|versus|or|and)\s*)\b(?:3\s*-?\s*d|three[\s-]*dimension\w*|3\s+dimension\w*)\b(?!\s*print)|\b(?:rotate|spin) (?:it|this|the model)\b(?!\s+(?:into|in|off|to|by|\d))|\b(?:rotatable|interactive model|from (?:every|all) angles?)\b/i;
 
 export function visualPrompt(kinds) {
   return `You turn study material into one visual for a student. Reply with only a JSON object:
@@ -58,9 +58,9 @@ export function bakeSvg(svg, palette = LIGHT_PALETTE) {
 
 // One spec, or { fallback } with a reason the page can show.
 // One attempt: { spec } or { fallback, why } (why is for the logs and the page's note).
-async function attempt(provider, { text, context, request, kinds, timeoutMs, fetchImpl, onEvent }) {
+async function attempt(provider, { text, context, request, kinds, timeoutMs, fetchImpl, onEvent, signal, now = Date.now }) {
   const reader = onEvent ? partialReader(onEvent) : null;
-  const began = Date.now();
+  const began = now();
   const reply = await aiChat(provider, {
     system: visualPrompt(kinds),
     user: visualRequest({ text, context, request }),
@@ -70,9 +70,10 @@ async function attempt(provider, { text, context, request, kinds, timeoutMs, fet
     retries: 0,
     fetchImpl,
     onText: reader ? delta => reader.push(delta) : null,
+    signal,
   });
   if (!reply?.text) {
-    const late = Date.now() - began >= timeoutMs - 1000;
+    const late = now() - began >= timeoutMs - 1000;
     return late ? { fallback: 'timeout', why: `no answer within ${Math.round(timeoutMs / 1000)} s` } : { fallback: 'model_error', why: 'no answer (API error, see "Claude call failed" above)' };
   }
   if (reply.cutOff) return { fallback: 'model_error', why: 'answer was cut off' };
@@ -86,19 +87,21 @@ async function attempt(provider, { text, context, request, kinds, timeoutMs, fet
 // Claude writes the visual; a failed answer gets one more try within the time left. When a 3D model
 // was allowed, the second try is a flat diagram, which builds far more reliably than a second 3D scene.
 // onEvent (optional) streams progress: { type: 'start' | 'part' | 'retry', ... } (lib/visualStream.mjs).
-export async function writeVisual({ text, context = '', request = '', kinds = KINDS_2D, env = process.env, fetch: fetchImpl = globalThis.fetch, timeoutMs = 75000, budgetMs = 140000, onEvent = null, now = Date.now }) {
+export async function writeVisual({ text, context = '', request = '', kinds = KINDS_2D, env = process.env, fetch: fetchImpl = globalThis.fetch, timeoutMs = 50000, budgetMs = 0, signal = null, onEvent = null, now = Date.now }) {
   const provider = chatProvider(env);
   if (!provider.key) return { fallback: 'not_configured' };
   const allowed = kinds.filter(kind => KINDS_ALL.includes(kind));
   const started = now();
-  const first = await attempt(provider, { text, context, request, kinds: allowed, timeoutMs, fetchImpl, onEvent });
+  const first = await attempt(provider, { text, context, request, kinds: allowed, timeoutMs, fetchImpl, onEvent, signal, now });
   if (first.spec) return first;
   console.warn('[visual] Claude visual failed:', first.why);
+  // A second try only where the route allowed time for it (budgetMs; /api/visual does, note covers don't),
+  // and not after the student left.
   const left = budgetMs - (now() - started);
-  if (left < 20000) return first;
+  if (left < 20000 || signal?.aborted) return first;
   const flat = allowed.includes('scene3d') ? (allowed.length === 1 ? [...KINDS_2D] : allowed.filter(kind => kind !== 'scene3d')) : allowed;
   onEvent?.({ type: 'retry', flat: allowed.includes('scene3d') });
-  const second = await attempt(provider, { text, context, request, kinds: flat.length ? flat : allowed, timeoutMs: Math.min(timeoutMs, left - 5000), fetchImpl, onEvent });
+  const second = await attempt(provider, { text, context, request, kinds: flat.length ? flat : allowed, timeoutMs: Math.min(timeoutMs, left - 5000), fetchImpl, onEvent, signal, now });
   if (!second.spec) console.warn('[visual] Claude visual failed again:', second.why);
   return second;
 }

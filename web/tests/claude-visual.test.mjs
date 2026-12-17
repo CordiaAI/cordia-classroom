@@ -110,7 +110,9 @@ function world(replies, env = ENV) {
     }
     throw new Error(`unexpected ${init.method || 'GET'} ${url}`);
   };
-  return { state, service: createVisualService({ env, fetch }) };
+  const service = createVisualService({ env, fetch });
+  // As /api/visual calls it: with time for one more try (note covers pass none).
+  return { state, service: { ...service, generate: ask => service.generate({ budgetMs: 140000, ...ask }) } };
 }
 
 {
@@ -161,9 +163,12 @@ function world(replies, env = ENV) {
 
 {
   const { state, service } = world(['not json', 'still not json']);
-  const made = await service.generate({ authorization: AUTH, text: 'Something to draw here' });
+  const made = await service.generate({ authorization: AUTH, text: 'Something to draw here', budgetMs: 0 });
   assert.deepEqual(made.body, { engine: 'claude', status: 'fallback', reason: 'model_error' });
-  assert.equal(state.prompts.length, 2, 'a broken answer gets one more try');
+  assert.equal(state.prompts.length, 1, 'no second try unless the route gave time for one (note covers)');
+  const roomy = world(['not json', 'still not json']);
+  await roomy.service.generate({ authorization: AUTH, text: 'Something to draw here' });
+  assert.equal(roomy.state.prompts.length, 2, '/api/visual allows one more try');
   assert.equal(state.records, 0);
   console.log('ok   a broken answer falls back');
 }
@@ -202,13 +207,15 @@ const WATER = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen bonded to
   const events = [];
   const reader = partialReader(event => events.push(event));
   for (let at = 0; at < text.length; at += 5) reader.push(text.slice(at, at + 5));
-  assert.deepEqual(events[0], { type: 'start', kind: 'scene3d', title: 'Water molecule' });
+  assert.deepEqual([events[0].type, events[0].kind], ['start', 'scene3d'], 'started as soon as the kind is known');
+  assert.equal(events.at(-1).title, 'Water molecule');
   assert.equal(events.filter(event => event.type === 'start').length, 1);
   const parts = events.filter(event => event.type === 'part');
   assert.deepEqual(parts.map(part => part.objects.length + part.links.length), [1, 2, 3, 4, 5], 'one more piece each time, only whole pieces');
   assert.deepEqual(parts.at(-1).objects, cleanSpec(WATER, KINDS_ALL).scene.objects, 'braces and quotes inside labels are read correctly');
   assert.deepEqual(parts.at(-1).camera, [0, 2, 9]);
   assert.deepEqual(readPartial('{"kind": "mermaid", "title": "Steps"').objects, [], 'only a 3D model is built in pieces');
+  assert.equal(readPartial('{"kind": "scene3d", "scene": {"spin": false, "objects": [{"shape": "box"}').spin, false);
   console.log('ok   a 3D model is read piece by piece');
 }
 

@@ -22,8 +22,9 @@ async function handler(req, res) {
     if (req.method === 'GET') result = await service.usageFor(authorization);
     else if (req.method === 'POST') {
       const { text, context, theme, redraw, resume, request, allow3d, stream } = req.body || {};
-      const ask = { authorization, text, context, theme, redraw, resume, request: typeof request === 'string' ? request : '', allow3d: allow3d === true };
-      if (stream === true) return streamed(res, service, ask);
+      // This route has room (maxDuration) for a long 3D answer and one more try.
+      const ask = { authorization, text, context, theme, redraw, resume, request: typeof request === 'string' ? request : '', allow3d: allow3d === true, timeoutMs: 75000, budgetMs: 140000 };
+      if (stream === true) return streamed(req, res, service, ask);
       result = await service.generate(ask);
     } else {
       res.setHeader('Allow', 'GET, POST');
@@ -38,7 +39,7 @@ async function handler(req, res) {
 
 // Progress lines go out as soon as Claude writes them; the last line is the result. Napkin, the
 // cache and errors simply send that last line.
-async function streamed(res, service, ask) {
+async function streamed(req, res, service, ask) {
   let open = false;
   const line = value => {
     if (!open) {
@@ -47,8 +48,12 @@ async function streamed(res, service, ask) {
     }
     res.write(`${JSON.stringify(value)}\n`);
   };
+  // The student closed the page: stop Claude rather than finish (and count) a visual nobody sees.
+  const gone = new AbortController();
+  res.on('close', () => { if (!res.writableEnded) gone.abort(); });
   try {
-    const result = await service.generate({ ...ask, onEvent: event => line(event) });
+    const result = await service.generate({ ...ask, signal: gone.signal, onEvent: event => line(event) });
+    if (gone.signal.aborted) return res.end();
     // Before anything was sent the status code still says what happened (401, 402...).
     if (!open) return res.status(result.httpStatus).json(result.body);
     line({ type: 'done', httpStatus: result.httpStatus, ...result.body });

@@ -39,18 +39,20 @@ export function readPartial(text) {
   const kind = /"kind"\s*:\s*"([a-z0-9]+)"/.exec(source)?.[1] || '';
   const titleMatch = /"title"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(source);
   const title = titleMatch ? String(parse(titleMatch[1]) || '').slice(0, 120) : '';
-  if (kind !== 'scene3d') return { kind, title, objects: [], links: [], camera: null };
+  if (kind !== 'scene3d') return { kind, title, objects: [], links: [], camera: null, spin: true };
   const camera = parse(/"camera"\s*:\s*(\[[^\]]*\])/.exec(source)?.[1] || 'null');
+  const spin = /"spin"\s*:\s*false/.test(source) ? false : true;
   const scene = cleanScene({
     objects: arrayAfter(source, 'objects').map(parse).filter(Boolean),
     links: arrayAfter(source, 'links').map(parse).filter(Boolean),
     camera,
+    spin,
   });
-  return { kind, title, objects: scene?.objects || [], links: scene?.links || [], camera: scene?.camera || null };
+  return { kind, title, objects: scene?.objects || [], links: scene?.links || [], camera: Array.isArray(camera) ? scene?.camera || null : null, spin };
 }
 
 // Feeds text as it arrives and calls `emit` with what is new: { type: 'start', kind, title } once,
-// then { type: 'part', objects, links, camera } each time more of a 3D model is readable.
+// then { type: 'part', objects, links, camera, spin } each time more of a 3D model is readable.
 export function partialReader(emit) {
   let text = '';
   let started = false;
@@ -60,11 +62,12 @@ export function partialReader(emit) {
     push(delta) {
       text += delta;
       const now = readPartial(text);
-      if (!started && now.kind && now.title) { started = true; emit({ type: 'start', kind: now.kind, title: now.title }); }
+      // As soon as the kind is known (the title may come later, or not at all).
+      if (!started && now.kind) { started = true; emit({ type: 'start', kind: now.kind, title: now.title }); }
       if (now.kind === 'scene3d' && (now.objects.length > objects || now.links.length > links)) {
         objects = now.objects.length;
         links = now.links.length;
-        emit({ type: 'part', objects: now.objects, links: now.links, camera: now.camera });
+        emit({ type: 'part', title: now.title, objects: now.objects, links: now.links, camera: now.camera, spin: now.spin });
       }
     },
     reset() { text = ''; started = false; objects = 0; links = 0; },

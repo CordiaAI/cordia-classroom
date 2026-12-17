@@ -185,7 +185,7 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
       const onEvent = event => setState(current => {
         if (current.phase !== 'loading') return current;
         if (event.type === 'start') return { ...current, live: { kind: event.kind, title: event.title, objects: [], links: [], camera: null } };
-        if (event.type === 'part' && current.live?.kind === 'scene3d') return { ...current, live: { ...current.live, objects: event.objects || [], links: event.links || [], camera: event.camera } };
+        if (event.type === 'part' && current.live?.kind === 'scene3d') return { ...current, live: { ...current.live, title: event.title || current.live.title || '', objects: event.objects || [], links: event.links || [], camera: event.camera, spin: event.spin !== false } };
         if (event.type === 'retry') return { ...current, live: { retry: true, flat: Boolean(event.flat) } };
         return current;
       });
@@ -240,7 +240,7 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
   const live = state.phase === 'loading' ? state.live : null;
   const building = live?.kind === 'scene3d' && (live.objects.length || live.links.length) ? {
     key: `${state.redraw || 0}-0`,
-    spec: { kind: 'scene3d', title: live.title, alt: '', scene: { objects: live.objects, links: live.links, camera: live.camera || [6, 4, 8], spin: true } },
+    spec: { kind: 'scene3d', title: live.title, alt: '', scene: { objects: live.objects, links: live.links, camera: live.camera || [6, 4, 8], spin: live.spin !== false } },
   } : null;
   // One line above the visual says what is happening, so it is seen first.
   const statusText = state.phase !== 'loading' ? '' : live?.retry

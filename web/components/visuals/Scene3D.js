@@ -250,6 +250,8 @@ export default function Scene3D({ scene, label, theme }) {
             growing[i].object.scale.setScalar(Math.max(0.001, 1 - (1 - t) ** 3)); // ease-out cubic
             if (t >= 1) growing.splice(i, 1);
           }
+          // Everything is full size now: measure once more, so the view fits the whole model.
+          if (!growing.length && !moved) { fit(); limits(); view.moving = true; home.position.copy(view.position); home.target.copy(view.target); }
         }
         if (view.moving) {
           // Ease towards the wider view; spin carries on around the new center.
@@ -292,6 +294,8 @@ export default function Scene3D({ scene, label, theme }) {
         recolor,
         describe,
         sync: next => {
+          // The finished spec can turn the spin off, and its camera may have come after the parts.
+          if (!moved) controls.autoRotate = next.spin && !still;
           if (!sync(next, true)) return;
           recolor();
           limits();
