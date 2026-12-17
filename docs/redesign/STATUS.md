@@ -25,18 +25,19 @@ The crisis screen (C1, C1b, C2, L1b: pasted-text chips get the strict layer), th
 1. **CONN1:** done. "Connecting to the Tutor" now waits 5 seconds before it shows (#347, merged and checked live 2026-12-16).
 2. **BTN1:** merged (#348): light accents keep their colour, steady text-size slider, Apple's 7 standard sizes. Next: **BTN1-AX**, the 5 accessibility sizes, after the layout reflows at 2 to 3 times the text size.
 3. **SMOKE-T:** done. The Fly timer (`ops/smoke-timer`) runs the smoke test every 10 minutes; first run 2026-12-16 22:20 UTC passed.
-4. **GLASS-BTN** (moved up by Jude; in review as #354, with the account menu, no underlines and static tiles in #353): every button in liquid glass: GL-BTN, GL-PRIMARY, GL-ICON, GL-THUMB, GL-SELECT, GL-TILE, GL-MENU (see-through glass pills), FB2-3, FB2-4, NO-UNDERLINE, STATIC-SHADOW. The black-accent fix (dense black glass for very dark accents) is folded in.
-5. **VOICE-UI:** redesign the voice mode screen to `docs/GLASS.md`, visuals only, built on the GLASS-BTN components (Jude, 2026-12-16). Today "Listening" sits on the headline, the home page shows through blurred, and the footer text overlaps the Tutor disclaimer. The open VOICE questions stay separate.
-6. **CI-DOCKER:** done. The `backend-image` check pulls the base image from Google's Docker Hub mirror (#349).
-7. **SEC1:** security quick fixes from SCALE1: the five callable database functions and leaked-password protection.
-8. **TB1** (#336), with the two additions above.
-9. **SB1** (#335).
-10. **GLASS G0 to G5:** the rest of the glass system (chips, tabs, cards, composer, guardrail, sweep, drawer removal, proof). Steps in `docs/GLASS.md`, not card **G1**.
-11. **V3b:** sky tint on all backgrounds, plus a warm dawn (#346, review passed, waiting on merge).
-12. **ONB1:** onboarding audit and redesign (after TB1 and SB1, which change what a new student first sees).
-13. **TU1** streaming (#339).
-14. **G1:** Outline "By page" removal (mockups first).
-15. **SCALE1:** the rest of the scale and Canvas plan: load test, performance, moving servers west, Canvas, readiness.
+4. **GLASS-BTN** (in progress): the button set, the main screens and the glass edge are merged (#353, #354, #356, 2026-12-16). Left: the sweep of the remaining screens, calendar exam chips first. Scope: every button in liquid glass: GL-BTN, GL-PRIMARY, GL-ICON, GL-THUMB, GL-SELECT, GL-TILE, GL-MENU (see-through glass pills), FB2-3, FB2-4, NO-UNDERLINE, STATIC-SHADOW. The black-accent fix (dense black glass for very dark accents) is folded in.
+5. **DARK-REDESIGN** (waiting on Jude's pick): a full dark mode redesign, with no green or other tint unless it comes from the student's own accent (Jude, 2026-12-16). A neutral-grey tweak (#358) is on hold. Three mockups are waiting: A Graphite, B Night clouds, C Lamplit charcoal (C recommended).
+6. **VOICE-UI:** redesign the voice mode screen to `docs/GLASS.md`, visuals only, built on the GLASS-BTN components (Jude, 2026-12-16). Today "Listening" sits on the headline, the home page shows through blurred, and the footer text overlaps the Tutor disclaimer. The open VOICE questions stay separate.
+7. **CI-DOCKER:** done. The `backend-image` check pulls the base image from Google's Docker Hub mirror (#349).
+8. **SEC1:** security quick fixes from SCALE1: the five callable database functions and leaked-password protection.
+9. **TB1** (#336), with the two additions above.
+10. **SB1** (#335).
+11. **GLASS G0 to G5:** the rest of the glass system (chips, tabs, cards, composer, guardrail, sweep, drawer removal, proof). Steps in `docs/GLASS.md`, not card **G1**.
+12. **V3b:** done (#346, merged 2026-12-16): sky tint on all backgrounds, plus a warm dawn.
+13. **ONB1:** onboarding audit and redesign (after TB1 and SB1, which change what a new student first sees).
+14. **TU1** streaming (#339).
+15. **G1:** Outline "By page" removal (mockups first).
+16. **SCALE1:** the rest of the scale and Canvas plan: load test, performance, moving servers west, Canvas, readiness.
 
 Then the backlog below, in its current order.
 
