@@ -590,7 +590,7 @@
   --cursor-pill-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), inset 0 -1px 0 rgba(0, 0, 0, 0.20), 0 0 0 1.5px var(--cursor-outline), 0 4px 14px -4px rgba(0, 0, 0, 0.6);
   --cursor-arrow-shade: linear-gradient(rgba(0, 0, 0, 0.27), rgba(0, 0, 0, 0.27));
   color-scheme: dark;
-  --ink: #F0F0EE;                          /* 12.2:1 on the dark card; pure white glared */
+  --ink: #F0F0EE;                          /* 12:1 or better on the charcoal panes; pure white glared */
   --muted-strong: rgba(255, 255, 255, 0.82);
   --muted: rgba(255, 255, 255, 0.75);      /* 4.5:1 or better on dark glass over the clouds, under the sheen and a hover pane too */
   --canvas: #131314;
@@ -875,7 +875,7 @@
   --surface-card: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(40, 40, 42, calc(0.55 - 0.12 * var(--gl-b) - 0.31 * var(--gl-c))));
   --lg-fill-field: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(30, 30, 32, calc(0.60 - 0.12 * var(--gl-b) - 0.28 * var(--gl-c))));
   --glass-control: linear-gradient(180deg, rgba(255, 255, 255, calc(0.08 * var(--gl-a))), rgba(255, 255, 255, 0) 60%), color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(66, 66, 70, calc(0.62 - 0.12 * var(--gl-b) - 0.30 * var(--gl-c))));
-  --surface-raised: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(40, 40, 42, 0.86));
+  --surface-raised: color-mix(in srgb, var(--glass-solid) var(--gl-solid), rgba(44, 44, 46, 0.88));
   --glass-inner: color-mix(in srgb, var(--glass-inner-solid) var(--gl-solid), rgba(255, 255, 255, 0.05));
   --seg-track: color-mix(in srgb, var(--seg-track-solid) var(--gl-solid), rgba(0, 0, 0, 0.22));
   --seg-pill-base: color-mix(in srgb, var(--seg-pill-base-solid) var(--gl-solid), rgba(88, 88, 92, 0.90));
