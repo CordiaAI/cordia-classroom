@@ -18,7 +18,7 @@ import { pageForPane } from './agentPaths.mjs';
 import { takeKeptTutorChat } from './tutorKept.mjs';
 import { timeZone } from './studyPlans';
 import { requestClass, scopedKey } from './chatScope.mjs';
-import { END, FULL_CHAT_MESSAGE, addTurn, anchorFor, continuesInNewChat, dropTurns, isUnsavedCrisisReply, loadTurns, screenFullChatSend, turnFits, withTurns } from './tutorCrisis.mjs';
+import { END, FULL_CHAT_MESSAGE, addTurn, anchorFor, continuesInNewChat, dropTurns, isUnsavedCrisisReply, loadTurns, saveSettled, screenFullChatSend, settleTurns, turnFits, withTurns } from './tutorCrisis.mjs';
 import { chatFailureMessage, messageProblem, pastedTextField, sendAnswered, sentPasteIds, takeLongPaste, withoutSentPastes } from './tutorLimits.mjs';
 import { CONNECT_GRACE_MS, nextPollDelay, sessionPollPath, sessionUnchanged, showsConnecting } from './tutorSessionPoll.mjs';
 import { isCrisisReply } from './tutorFormat.mjs';
@@ -455,7 +455,11 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   useEffect(() => {
     const storage = typeof window !== 'undefined' ? window.sessionStorage : null;
     const seen = new Set();
-    setCrisisTurns([...loadTurns(storage, turnsUser, session?.id), ...loadTurns(storage, turnsUser, openedKey)].filter(turn => {
+    // A chat opened by its own id reads only what was kept under that id: the shared session id is read only where there is no
+    // chat id (the Tutor page and the panel), whose chat changes only through startChat or New chat (leaveCrisisTurns).
+    // A reply for a page the student had left (at END) is the exception: it shows in the chat they are in now, wherever that is.
+    const shared = loadTurns(storage, turnsUser, session?.id);
+    setCrisisTurns([...(openedKey ? shared.filter(turn => turn.at === END) : shared), ...loadTurns(storage, turnsUser, openedKey)].filter(turn => {
       const id = `${turn.at}:${turn.question}`;
       return seen.has(id) ? false : seen.add(id);
     }));
@@ -502,6 +506,14 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   const remaining = MAX_MESSAGES - counted.filter(message => message.role === 'user').length;
   // A full chat that has just given the crisis reply: the student can keep talking, in a new chat.
   const carryOn = continuesInNewChat(remaining, crisisTurns.filter(turn => turnFits(counted, turn)), counted.length);
+  // A turn written in an empty chat, or for a page the student had left, is tied to the chat it is shown in (settleTurns).
+  useEffect(() => {
+    const settled = settleTurns(counted, crisisTurns);
+    if (!settled.changed) return;
+    const storage = typeof window !== 'undefined' ? window.sessionStorage : null;
+    saveSettled(storage, getUserId(), [session?.id, openedKey], crisisTurns, settled.turns, turnsKey);
+    setCrisisTurns(settled.turns);
+  }, [counted, crisisTurns]);
   const busy = loading || freshPending || (session?.status && session.status !== 'idle');
 
   // "Explain" and "Ask why" send at once so the Tutor explains without another tap.
@@ -992,7 +1004,6 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     // An explicit event: waiting messages cannot be told to belong to the chat that starts (they stay as "Didn't send" here, or with
     // their own chat when its real id is known), and the standing 988 line for a turned-away message ends (H2b rule A, M-2).
     queue.switchConversation();
-    leaveCrisisTurns();
     setRefused(current => nextRefused(current, { type: 'switch' }));
     setChatsError('');
     const next = await apiFetch('/tutor/session/new', {
@@ -1000,6 +1011,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       body: JSON.stringify({ session_id: session.id, guide_id: guideId, resume_id: resume?.id || null }),
     });
     if (!next?.id) { setChatsError(next?.detail || 'Could not start a new chat.'); return; }
+    leaveCrisisTurns(); // only once the other chat has started: a failed start leaves the student in this one
     const guide = resume ? resume.guide_id : guideId;
     setSession(next);
     tutorChatsChanged();

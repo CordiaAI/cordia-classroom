@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { pastedTextField, withoutSentPastes } from '../lib/tutorLimits.mjs';
-import { CRISIS_TEXT, END, END_MS, FULL_CHAT_MESSAGE, TURNS_PREFIX, addTurn, anchorFor, clearTurns, continuesInNewChat, crisisReply, dropTurns, isUnsavedCrisisReply, loadTurns, screenFullChat, screenFullChatSend, screenTyped, turnFits, withTurns } from '../lib/tutorCrisis.mjs';
+import { CRISIS_TEXT, END, END_MS, FULL_CHAT_MESSAGE, TURNS_PREFIX, addTurn, anchorFor, clearTurns, saveSettled, settleTurns, continuesInNewChat, crisisReply, dropTurns, isUnsavedCrisisReply, loadTurns, screenFullChat, screenFullChatSend, screenTyped, turnFits, withTurns } from '../lib/tutorCrisis.mjs';
 
 // Hotfix C2 (Jude 2026-12-09), items b and c on the web: a full chat still screens the message; the supportive reply the
 // server returns unsaved is a normal Tutor message kept in the chat.
@@ -125,6 +125,33 @@ test('FB-PHANTOM: a reply for a page the student left shows last for 10 minutes 
   assert.equal((hook.match(/leaveCrisisTurns\(\);/g) || []).length, 2, 'New chat and opening another chat both drop them');
   const calls = hook.split('\n').filter(line => line.includes('keepCrisisTurn(') && !line.includes('function keepCrisisTurn'));
   assert.ok(calls.length >= 5 && calls.every(line => /list: |anchor: /.test(line)), 'every kept turn says which chat it belongs to');
+});
+
+test('FB-PHANTOM: a reply kept in an empty chat stays in that chat once it goes on, and only there', () => {
+  const turn = { at: 0, question: 'im suicidal', answer: CRISIS_TEXT, ...anchorFor([], 0) };
+  const next = [{ role: 'user', text: 'can we talk about the exam' }];
+  const { turns, changed } = settleTurns(next, [turn]);
+  assert.ok(changed);
+  assert.equal(turns[0].first, 'can we talk about the exam');
+  const goneOn = [...next, { role: 'ai', text: 'Sure.' }, { role: 'user', text: 'thanks' }, { role: 'ai', text: 'Any time.' }];
+  assert.deepEqual(withTurns(goneOn, turns).slice(0, 2).map(m => m.text), ['im suicidal', CRISIS_TEXT], 'still shown as the chat goes on');
+  assert.equal(settleTurns(goneOn, [turn]).changed, false, 'never tied to a chat that already had more than a first exchange');
+  assert.deepEqual(withTurns([{ role: 'user', text: 'other chat' }, { role: 'ai', text: 'x' }], turns).length, 2, 'not in another chat');
+});
+
+test('FB-PHANTOM: a reply for a page the student left is tied to the chat it first shows in, and does not expire there', () => {
+  const now = 1_000_000;
+  const turn = { at: END, question: 'q', answer: CRISIS_TEXT, ...anchorFor([], END, now) };
+  const chat = [{ role: 'user', text: 'hi' }, { role: 'ai', text: 'hello' }];
+  const { turns } = settleTurns(chat, [turn], now + 1000);
+  assert.equal(turns[0].at, 2);
+  assert.equal(withTurns(chat, turns, now + 10 * END_MS).length, 4, 'still there long after');
+  assert.equal(withTurns([{ role: 'user', text: 'another' }], turns, now + 1000).length, 1, 'and only in that chat');
+  const storage = memory();
+  addTurn(storage, 'u1', 'session-1', [], turn);
+  saveSettled(storage, 'u1', ['session-1'], [turn], turns, 'chat-9');
+  assert.equal(loadTurns(storage, 'u1', 'session-1')[0].at, 2, 'replaced where it was kept');
+  assert.equal(loadTurns(storage, 'u1', 'chat-9')[0].at, 2, 'and kept with the chat it shows in');
 });
 
 test('a crisis message the student DOES type still gets the 988 reply, shown in place', () => {

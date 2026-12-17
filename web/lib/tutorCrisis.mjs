@@ -124,12 +124,55 @@ export function dropTurns(storage, userId, chatId) {
   try { storage.removeItem(turnsKey(userId, chatId)); } catch { /* storage blocked */ }
 }
 
+function writeTurns(storage, userId, chatId, list) {
+  if (storage && userId && chatId) {
+    try { storage.setItem(turnsKey(userId, chatId), JSON.stringify(list)); } catch { /* storage full or blocked: the chat still shows it */ }
+  }
+}
+
 export function addTurn(storage, userId, chatId, turns, turn) {
   const next = [...turns, turn].slice(-MAX_TURNS);
-  if (storage && userId && chatId) {
-    try { storage.setItem(turnsKey(userId, chatId), JSON.stringify(next)); } catch { /* storage full or blocked: the chat still shows it */ }
-  }
+  writeTurns(storage, userId, chatId, next);
   return next;
+}
+
+// A turn whose chat was not fully known when it was written is tied to the chat it is shown in, the first time it is shown there:
+//  - written in an empty chat (first === ''): once that chat has its first message (the list is then one or two long: the
+//    message and its reply), the turn records it, so the pair stays in this chat as it goes on and never shows in another;
+//  - written for a page the student had left (at === END): it is placed last in the chat they are in now, for good.
+// Returns the turns with those changes and whether any changed. Pure; the hook stores the result (saveSettled).
+const sameTurn = (a, b) => a.question === b.question && a.at === b.at && a.first === b.first && a.after === b.after;
+export function settleTurns(messages, turns, now = Date.now()) {
+  const list = Array.isArray(messages) ? messages : [];
+  let changed = false;
+  const next = (turns || []).map(turn => {
+    if (!turnFits(list, turn, now) && !(turn?.at === 0 && turn.first === '' && list.length && list.length <= 2 && anchored(turn))) return turn;
+    if (turn.at === END) { changed = true; return { at: list.length, question: turn.question, answer: turn.answer, ...anchorFor(list, list.length) }; }
+    if (turn.at === 0 && turn.first === '' && list.length && list.length <= 2) { changed = true; return { ...turn, first: textOf(list[0]) }; }
+    return turn;
+  });
+  return { turns: next, changed };
+}
+
+// The settled turns replace the ones they came from under each key (other turns kept there stay as they are). Under `home`, the
+// key of the chat it is shown in, a settled turn that is not there yet is added, so that chat keeps it after a reload.
+export function saveSettled(storage, userId, chatIds, before, after, home = '') {
+  [...new Set([home, ...chatIds].filter(Boolean))].forEach(chatId => {
+    const stored = loadTurns(storage, userId, chatId);
+    let touched = false;
+    const next = stored.map(turn => {
+      const index = before.findIndex(old => sameTurn(old, turn));
+      if (index < 0 || sameTurn(before[index], after[index])) return turn;
+      touched = true;
+      return after[index];
+    });
+    if (chatId === home) {
+      after.forEach((turn, index) => {
+        if (!sameTurn(before[index], turn) && !next.some(kept => sameTurn(kept, turn))) { next.push(turn); touched = true; }
+      });
+    }
+    if (touched) writeTurns(storage, userId, chatId, next.slice(-MAX_TURNS));
+  });
 }
 
 // Sign-out, an expired sign-in or a change of account: every kept turn goes (any account's).
