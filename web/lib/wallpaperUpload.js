@@ -1,11 +1,8 @@
 // "Your own" background (W1): the browser side of the upload. The photo is checked, turned the right way up,
 // shrunk to at most 2560 px, flattened onto white and saved as WebP (its camera data is not carried over), then
-// sent to /api/wallpaper, which keeps it in the private "wallpapers" bucket. A small copy of it decides the
-// automatic dim for light and dark (lib/wallpaper.mjs autoDim).
+// sent to /api/wallpaper, which keeps it in the private "wallpapers" bucket.
 import { authHeaders } from './api';
-import { WALLPAPER_MAX_BYTES, WALLPAPER_MAX_WIDTH, WALLPAPER_STORED_MAX_BYTES, WALLPAPER_TYPES, autoDim } from './wallpaper.mjs';
-
-const SAMPLE_WIDTH = 64;
+import { WALLPAPER_MAX_BYTES, WALLPAPER_MAX_WIDTH, WALLPAPER_STORED_MAX_BYTES, WALLPAPER_TYPES } from './wallpaper.mjs';
 
 function isPhoto(file) {
   if (WALLPAPER_TYPES.includes(file.type)) return true;
@@ -25,7 +22,7 @@ function readAsDataUrl(blob) {
   });
 }
 
-// File -> { image: data URL (WebP, or JPEG where the browser can't write WebP), al, ad }.
+// File -> { image: data URL (WebP, or JPEG where the browser can't write WebP) }.
 export async function prepareWallpaper(file) {
   if (!file || !isPhoto(file)) throw new Error('Choose a JPG, PNG, HEIC or WebP photo.');
   if (file.size > WALLPAPER_MAX_BYTES) throw new Error('That photo is over 10 MB. Try a smaller one.');
@@ -46,14 +43,6 @@ export async function prepareWallpaper(file) {
   };
   draw(WALLPAPER_MAX_WIDTH);
 
-  const sample = document.createElement('canvas');
-  sample.width = SAMPLE_WIDTH;
-  sample.height = Math.max(1, Math.round((SAMPLE_WIDTH * canvas.height) / canvas.width));
-  const small = sample.getContext('2d', { willReadFrequently: true });
-  small.imageSmoothingQuality = 'high';
-  small.drawImage(canvas, 0, 0, sample.width, sample.height);
-  const pixels = small.getImageData(0, 0, sample.width, sample.height).data;
-
   // WebP where the browser can write it (Safari can't, and gets JPEG), stepping quality and then size down until it
   // fits what the server accepts. A detailed 2560 px JPEG can be 4 MB.
   let blob = null;
@@ -65,7 +54,7 @@ export async function prepareWallpaper(file) {
   }
   bitmap.close?.();
   if (!blob || blob.size > WALLPAPER_STORED_MAX_BYTES) throw new Error("That photo couldn't be made small enough. Try another one.");
-  return { image: await readAsDataUrl(blob), al: autoDim(pixels, 'light'), ad: autoDim(pixels, 'dark') };
+  return { image: await readAsDataUrl(blob) };
 }
 
 async function readJson(response) {

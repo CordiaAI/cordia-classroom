@@ -1,11 +1,11 @@
 // "Your own" background (W1): what a saved wallpaper may be, how it reaches <html> (first paint included), the
-// automatic dim that keeps text readable, and the private storage behind it.
+// Dim slider (at 0 nothing lies over the photo), and the private storage behind it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import {
-  MAX_AUTO_DIM, WASH, autoDim, cleanWallpaper, contrast, isWallpaperPath, washAlpha, wallUrlValue, wallVariables,
+  MAX_DIM, cleanWallpaper, isWallpaperPath, washAlpha, wallUrlValue, wallVariables,
 } from '../lib/wallpaper.mjs';
 import { DEFAULT_SETTINGS, applySettings, attributesFor, bootCache, lookVariables, validateSettings } from '../lib/themeSettings.mjs';
 import { bootScript, lookKeyFor } from '../lib/themeBoot.mjs';
@@ -15,13 +15,14 @@ const USER = '11111111-2222-4333-8444-555555555555';
 const OTHER = '99999999-2222-4333-8444-555555555555';
 const PATH = `${USER}/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.webp`;
 const LINK = `https://db.example.co/storage/v1/object/sign/wallpapers/${PATH}?token=abc.def`;
-const wall = { path: PATH, x: 30, y: 70, dim: 20, al: 0.4, ad: 0.5 };
+const wall = { path: PATH, x: 30, y: 70, dim: 20 };
 
 test('only a photo in a student\'s own folder is a wallpaper; numbers are clamped', () => {
   assert.equal(isWallpaperPath(PATH), true);
   for (const bad of ['../x.webp', `${USER}/x.webp`, `${USER}/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.svg`, `https://evil/${PATH}`, null]) assert.equal(isWallpaperPath(bad), false, bad);
   assert.equal(cleanWallpaper({ path: 'nope' }), null);
-  assert.deepEqual(cleanWallpaper({ path: PATH, x: 140, y: -3, dim: 'loud', al: 2, ad: 0.333 }), { path: PATH, x: 100, y: 0, dim: 0, al: MAX_AUTO_DIM, ad: 0.33 });
+  // A photo saved by the first version still carries its automatic dims (al, ad): they are dropped.
+  assert.deepEqual(cleanWallpaper({ path: PATH, x: 140, y: -3, dim: 'loud', al: 2, ad: 0.333 }), { path: PATH, x: 100, y: 0, dim: 0 });
 });
 
 test('"Your own" is a background only while a wallpaper is saved, and the photo is kept when another is picked', () => {
@@ -37,7 +38,7 @@ test('"Your own" is a background only while a wallpaper is saved, and the photo 
 
 test('its place and dims go on <html>, with the link only when it is a plain https address', () => {
   const own = validateSettings({ bg: 'own', wallpaper: wall });
-  assert.deepEqual(wallVariables(wall), { '--wall-pos': '30% 70%', '--wall-dim-light': String(washAlpha(0.4, 20)), '--wall-dim-dark': String(washAlpha(0.5, 20)) });
+  assert.deepEqual(wallVariables(wall), { '--wall-pos': '30% 70%', '--wall-dim-light': '0.17', '--wall-dim-dark': '0.17' });
   assert.equal(lookVariables(own, LINK)['--wall-url'], `url("${LINK}")`);
   for (const bad of ['http://x.co/a', 'https://x.co/a") ; background:red', "https://x.co/a'", 'https://x.co/a b', 'javascript:alert(1)']) {
     assert.equal(wallUrlValue(bad), null, bad);
@@ -83,37 +84,15 @@ test('first paint draws the saved photo, and nothing that could break out of the
   assert.equal(bad.props.has('--wall-evil'), false);
 });
 
-const flat = (rgb, n = 64 * 36) => Uint8ClampedArray.from({ length: n * 4 }, (_, i) => (i % 4 === 3 ? 255 : rgb[i % 4]));
-const ink = (theme, backdrop) => {
-  const { text } = WASH[theme];
-  return text.slice(0, 3).map((value, i) => text[3] * value + (1 - text[3]) * backdrop[i]);
-};
-const washed = (theme, alpha, rgb) => WASH[theme].wash.map((value, i) => alpha * value + (1 - alpha) * rgb[i]);
-
-test('the automatic dim gives muted text 4.5:1 over the photo, and no more dim than that', () => {
-  // A white photo needs nothing in light and a heavy dark wash in dark; a black photo the other way round.
-  assert.equal(autoDim(flat([255, 255, 255]), 'light'), 0);
-  assert.equal(autoDim(flat([10, 10, 10]), 'dark'), 0);
-  for (const [theme, rgb] of [['light', [10, 10, 10]], ['light', [120, 90, 200]], ['dark', [255, 255, 255]], ['dark', [200, 210, 120]], ['light', [128, 128, 128]]]) {
-    const alpha = autoDim(flat(rgb), theme);
-    assert.ok(alpha > 0 && alpha <= MAX_AUTO_DIM, `${theme} ${rgb}`);
-    const backdrop = washed(theme, alpha, rgb);
-    assert.ok(contrast(ink(theme, backdrop), backdrop) >= 4.5, `${theme} ${rgb} at ${alpha}`);
-    if (alpha >= 0.02) {
-      const less = washed(theme, alpha - 0.02, rgb);
-      assert.ok(contrast(ink(theme, less), less) < 4.5, `${theme} ${rgb}: ${alpha} is the least that passes`);
-    }
-  }
-  // A few stray pixels don't decide it; a fifth of the photo does.
-  const mostlyWhite = flat([255, 255, 255]);
-  for (let i = 0; i < 20; i += 1) mostlyWhite.set([0, 0, 0], i * 4);
-  assert.equal(autoDim(mostlyWhite, 'light'), 0);
-  const fifthBlack = flat([255, 255, 255], 100);
-  for (let i = 0; i < 20; i += 1) fifthBlack.set([0, 0, 0], i * 4);
-  assert.ok(autoDim(fifthBlack, 'light') > 0.5);
-  // The Dim slider only ever adds dim.
-  assert.equal(washAlpha(0.4, 0), 0.4);
-  assert.ok(washAlpha(0.4, 100) > washAlpha(0.4, 50) && washAlpha(0.4, 100) < 1);
+test('Dim at 0 lays nothing over the photo; it only ever adds from there, up to MAX_DIM', () => {
+  assert.equal(washAlpha(0), 0);
+  assert.equal(wallVariables({ path: PATH, dim: 0 })['--wall-dim-light'], '0');
+  assert.equal(wallVariables({ path: PATH, dim: 0 })['--wall-dim-dark'], '0');
+  for (let dim = 5; dim <= 100; dim += 5) assert.ok(washAlpha(dim) > washAlpha(dim - 5), `${dim}`);
+  assert.equal(washAlpha(100), MAX_DIM);
+  assert.ok(MAX_DIM < 1, 'the photo always shows a little');
+  assert.equal(washAlpha(-20), 0);
+  assert.equal(washAlpha(400), MAX_DIM);
 });
 
 test('the backdrop keeps the clouds under the photo, so a failed load never shows a flat colour', () => {
@@ -121,6 +100,11 @@ test('the backdrop keeps the clouds under the photo, so a failed load never show
   assert.match(css, /:root\[data-bg='own'\] \{[^}]*--backdrop-sky: var\(--wall-url, url\('\/classroom-clouds\.webp'\)\), url\('\/classroom-clouds\.webp'\), var\(--backdrop-sky-still\);/);
   assert.match(css, /\[data-theme='dark'\]\[data-bg='own'\] \{[^}]*--wall-dim-dark/);
   assert.match(css, /background-position: var\(--backdrop-sky-pos, center\)/);
+  // The photo is drawn sharp and, with no Dim, with nothing over it (the fallbacks are 0 too).
+  const own = css.match(/:root\[data-bg='own'\] \{[^}]*\}/)[0];
+  assert.match(own, /--backdrop-sky-filter: none;/);
+  assert.match(own, /var\(--wall-dim-light, 0\)/);
+  assert.match(css.match(/\[data-theme='dark'\]\[data-bg='own'\] \{[^}]*\}/)[0], /var\(--wall-dim-dark, 0\)/);
 });
 
 // ---------- Storage (pages/api/wallpaper.js) ----------

@@ -10,7 +10,6 @@ import {
 } from '../lib/themeSettings.mjs';
 import { ACCENT_VARIABLES, BUTTON_VARIABLES } from '../lib/accentMath.mjs';
 import { LOOK_KEY, bootScript } from '../lib/themeBoot.mjs';
-import { skyPeriod } from '../lib/skyTime.mjs';
 
 // The one shared cache the app kept before each account had its own (lib/theme.js carries it over once).
 const OLD_KEY = LOOK_KEY;
@@ -178,8 +177,8 @@ test('the font a pair needs is cached for preloading, and the default pair needs
 // ---------- First paint ----------
 
 const PUBLIC_LIST = ['/privacy'];
-// The clock is noon unless a test says otherwise (`hour`), so the time-of-day sky never turns a Match device page
-// dark under these tests at night; `lessTransparency` is the device's reduced-transparency answer.
+// The clock is noon unless a test says otherwise (`hour`); `lessTransparency` is the device's reduced-transparency
+// answer. Neither may change what the first-paint script draws.
 function boot({ path = '/library', storage = {}, deviceDark = false, hasMatchMedia = true, raw = false, hour = 12, lessTransparency = false, signedIn = false } = {}) {
   const root = fakeRoot();
   const links = [];
@@ -311,9 +310,7 @@ test('first paint: a damaged cache is ignored, never thrown, and never sets odd 
   assert.equal(boot({ storage: { [LOOK_KEY]: '{not json' } }).root.getAttribute('data-theme'), 'light');
   const hostile = JSON.stringify({ a: { 'onclick': 'x', 'data-accent': 'plum', 'data-bg': 5 }, v: { color: 'red', '--ca-l-fill': '1, 2, 3' }, f: ['https://evil.example/x.woff2', '/fonts/inter-latin.woff2'], ap: 'dark' });
   const { root, links } = boot({ storage: { [LOOK_KEY]: hostile }, signedIn: true });
-  // data-sky is the default's own (a cache with no settings in it is the default look, whose sky follows the time).
-  assert.deepEqual([...root.attributes.keys()].sort(), ['data-accent', 'data-side', 'data-sky', 'data-theme']);
-  assert.equal(root.getAttribute('data-sky'), 'day');
+  assert.deepEqual([...root.attributes.keys()].sort(), ['data-accent', 'data-side', 'data-theme']);
   assert.deepEqual([...root.styleMap.keys()], ['--ca-l-fill']);
   assert.deepEqual(links.map(l => l.href), ['/fonts/inter-latin.woff2']);
 });
@@ -549,46 +546,16 @@ test('first paint: Paper & Clay is on <html> before anything draws, with its fon
   assert.deepEqual(lookAttributes(boot({ path: '/pricing', storage: { [LOOK_KEY]: cached(settings), authToken: 'x' } }).root), [], 'Pricing stays the Cordia default, signed in too');
 });
 
-// ---------- First paint: the time-of-day sky (VISUAL-POLISH V3) ----------
+// ---------- First paint: no time-of-day sky (removed 2026-12-17) ----------
 
-test('first paint: the sky for the device\'s hour is on <html> before anything draws, the same hours as skyPeriod', () => {
-  for (let hour = 0; hour < 24; hour += 0.5) {
-    assert.equal(boot({ hour, signedIn: true }).root.getAttribute('data-sky'), skyPeriod(hour), `nothing cached, ${hour}h`);
-    assert.equal(boot({ hour, signedIn: true, storage: { [LOOK_KEY]: cached({ accent: 'ocean' }) } }).root.getAttribute('data-sky'), skyPeriod(hour), `ocean on clouds, ${hour}h`);
+test('first paint: the clock changes nothing: no data-sky, and Match device follows the device alone at any hour', () => {
+  for (const hour of [3, 7, 13, 18, 22]) {
+    const { root } = boot({ hour, signedIn: true, storage: { [LOOK_KEY]: cached({ appearance: 'system', bg: 'dusk' }) } });
+    assert.equal(root.getAttribute('data-sky'), null, `${hour}h`);
+    assert.equal(root.getAttribute('data-theme'), 'light', `light device, ${hour}h`);
+    assert.equal(boot({ hour, signedIn: true, deviceDark: true, storage: { [LOOK_KEY]: cached({ appearance: 'system' }) } }).root.getAttribute('data-theme'), 'dark', `dark device, ${hour}h`);
   }
-});
-
-test('first paint: no sky where it turns itself off, and none on public pages', () => {
-  const at = (settings, extra = {}) => boot({ hour: 22, signedIn: true, storage: { [LOOK_KEY]: cached(settings) }, ...extra }).root.getAttribute('data-sky');
-  assert.equal(at({}), 'night');
-  assert.equal(at({ skyTime: false }), null, 'turned off');
-  assert.equal(at({ glass: 'solid' }), null, 'Solid glass');
-  for (const bg of ['dusk', 'paper', 'meadow']) assert.equal(at({ bg }), 'night', bg);
-  assert.equal(at(applyPreset(DEFAULT_SETTINGS, 'paper-clay')), null, 'Paper & Clay');
-  assert.equal(at({}, { lessTransparency: true }), null, 'reduced transparency');
-  assert.equal(at({ glass: 'frosted' }, { lessTransparency: true }), null, 'reduced transparency, even with Frosted picked');
-  assert.equal(boot({ hour: 22, path: '/privacy' }).root.getAttribute('data-sky'), null, 'a public page');
-  assert.equal(boot({ hour: 22, path: '/privacy', signedIn: true }).root.getAttribute('data-sky'), 'night', 'signed in, a policy page follows the account');
-  assert.equal(boot({ hour: 22 }).root.getAttribute('data-sky'), null, 'no account, no sky, on any address');
-  assert.equal(boot({ hour: 22, path: '/does-not-exist' }).root.getAttribute('data-sky'), null);
-  assert.equal(boot({ hour: 22, path: '/' }).root.getAttribute('data-sky'), null);
-  // A cache from before the option existed has no `k`: its settings decide.
-  const old = settings => JSON.stringify({ ...bootCache(settings), k: undefined });
-  assert.equal(boot({ hour: 22, signedIn: true, storage: { [LOOK_KEY]: old({}) } }).root.getAttribute('data-sky'), 'night');
-  assert.equal(boot({ hour: 22, signedIn: true, storage: { [LOOK_KEY]: old({ bg: 'meadow' }) } }).root.getAttribute('data-sky'), 'night');
-  assert.equal(boot({ hour: 22, signedIn: true, storage: { [LOOK_KEY]: old({ glass: 'solid' }) } }).root.getAttribute('data-sky'), null);
-  // A cache written before V3b says k: 0 for Dusk, Paper and Meadow: the settings decide, so the tint is on the first frame.
-  const stale = settings => JSON.stringify({ ...bootCache(settings), k: 0 });
-  assert.equal(boot({ hour: 22, signedIn: true, storage: { [LOOK_KEY]: stale({ bg: 'dusk' }) } }).root.getAttribute('data-sky'), 'night');
-});
-
-test('first paint: at night a Match device page is dark from the first frame; Light and Dark keep their choice', () => {
-  const theme = (settings, extra = {}) => boot({ hour: 21, signedIn: true, storage: { [LOOK_KEY]: cached(settings) }, ...extra }).root.getAttribute('data-theme');
-  assert.equal(theme({ appearance: 'system' }), 'dark', 'Match device on a light device, at night');
-  assert.equal(theme({ appearance: 'system' }, { hour: 9 }), 'light', 'and light again in the morning');
-  assert.equal(theme({ appearance: 'light' }), 'light', 'Light is never forced dark');
-  assert.equal(theme({ appearance: 'dark' }, { hour: 12 }), 'dark');
-  assert.equal(theme({ appearance: 'system', glass: 'solid' }), 'light', 'with the sky off, Match device follows the device alone');
-  assert.equal(theme({ appearance: 'system' }, { lessTransparency: true }), 'light');
-  assert.equal(boot({ hour: 21, signedIn: true }).root.getAttribute('data-theme'), 'light', 'an existing account with nothing cached stays Light');
+  // A look saved while the option existed (skyTime false or true) loads the same and drops the key.
+  assert.equal('skyTime' in validateSettings({ skyTime: false, accent: 'plum' }), false);
+  assert.equal(validateSettings({ skyTime: false, accent: 'plum' }).accent, 'plum');
 });

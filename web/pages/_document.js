@@ -21,9 +21,6 @@ export default function Document() {
         <script dangerouslySetInnerHTML={{ __html: shellBootScript(pageDefault()) }} />
       </Head>
       <body>
-        {/* The time-of-day sky's layers (styles/tokens.css .c-sky): drawn only while <html data-sky> is set. Outside
-            React, so it is in the first HTML and never re-renders. */}
-        <div className="c-sky" aria-hidden="true"><div className="c-sky-night" /></div>
         <Main />
         <NextScript />
       </body>

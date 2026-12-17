@@ -22,7 +22,7 @@ The crisis screen (C1, C1b, C2, L1b: pasted-text chips get the strict layer), th
 - **#340** orientation doc. **#265** website finish, second pass: conflicts with main.
 
 ### Next, in priority order (the docket, set by Jude 2026-12-16)
-0. **W1** (custom wallpaper, in progress; Jude 2026-12-17: top of the list). "Your own" first in Make it yours, Background: upload JPG, PNG, HEIC or WebP up to 10 MB, saved as WebP at most 2560 px in a private `wallpapers` bucket (owner-only); drag to position, Dim slider over an automatic dim that keeps muted text at 4.5:1, Replace and Remove; Sky follows the time tints it; Clouds shows if it fails to load. The bucket SQL (`supabase/migrations/20261217120000_wallpapers.sql`) is live (Jude ran it 2026-12-17); account deletion removes the photos (backend deploy). Absorbs V6.
+0. **W1** (custom wallpaper; Jude 2026-12-17: top of the list). Done: #360 merged 12-17. "Your own" first in Make it yours, Background: upload JPG, PNG, HEIC or WebP up to 10 MB, saved as WebP at most 2560 px in a private `wallpapers` bucket (owner-only, SQL live); drag to position, Replace and Remove with Undo; Clouds shows if it fails to load. Follow-up (Jude 12-17): the photo is drawn sharp and as it is; Dim at 0 lays nothing over it (no automatic dim, no blur) and only the Dim slider adds a wash; Dim's label sits above its track. Account deletion removes the photos (backend deploy).
 1. **CONN1:** done. "Connecting to the Tutor" now waits 5 seconds before it shows (#347, merged and checked live 2026-12-16).
 2. **BTN1:** merged (#348): light accents keep their colour, steady text-size slider, Apple's 7 standard sizes. Next: **BTN1-AX**, the 5 accessibility sizes, after the layout reflows at 2 to 3 times the text size.
 3. **SMOKE-T:** done. The Fly timer (`ops/smoke-timer`) runs the smoke test every 10 minutes; first run 2026-12-16 22:20 UTC passed.
@@ -121,7 +121,7 @@ Verified merged on main today (all 10 of the director's list): TU2 #301, S1 #313
 | F3 | Moves and deletes that really take, one toast | F3-*.txt | #295 open draft | Jude | STALLED draft: decide finish (merge main + checks) or close | Draft since 11-21. |
 | V5 | Liquid glass (selection, glass slider, tinted-glass buttons) | V5.txt, v5-spec.md | #303 open draft | Jude | STALLED draft (last review 12-02: 2 High, 5 Medium): finish with V5-fix1 after merging main, then NEW-1 builds on it | Includes FB2-7 (tinted glass buttons and slider). FB2-2 and FB2-34 wait on it. |
 | V9 | Highlight menu looks designed | V9.txt, V9-fix1.txt | #306 open draft | Jude | STALLED draft (last review 12-03: 1 High, 4 Medium): finish or close | |
-| V3 | Sky follows time of day (not asked for, open) | V3-sky-only.txt | #294 open draft | Jude | STALLED draft: finish or close | Jude decided "ship the sky only". |
+| V3 | Sky follows time of day: REMOVED (Jude 2026-12-17, "remove sky follows the time all together") | V3-sky-only.txt | #294 open draft | Jude | STALLED draft: finish or close | Jude decided "ship the sky only". |
 
 ### Not started
 
