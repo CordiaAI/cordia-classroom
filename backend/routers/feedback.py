@@ -128,7 +128,7 @@ def _save_relay_links(feedback_id: str, paths: list[str]) -> None:
 
 
 # A burst of feedback starts at most two runs: one right away, and one when the minute is up for
-# anything sent in between (also the retry if the first wake failed). Each run reads every new
+# anything sent in between (including after a failed wake). Each run reads every new
 # row; the hourly run is the backstop.
 WAKE_GAP_SECONDS = 60
 _wake_lock = threading.Lock()
