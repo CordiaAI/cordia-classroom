@@ -77,7 +77,7 @@
   /* Hooks the components read so a look can reach them (decision F). Each defaults to what that component used
      before, so Cordia is unchanged; Paper & Clay points the three edges at --control-edge and --lg-border goes
      back to the hairline. --r-pane: the sidebar, the tool rail and the toast. */
-  --field-edge: var(--lg-edge);      /* inputs, selects, text boxes */
+  --field-edge: transparent;         /* inputs, selects, text boxes: never outlined (GL-BORDER, Jude 2026-12-17); a look may give them an edge */
   --check-edge: var(--muted);        /* checkboxes (the done check) */
   --toggle-edge: var(--line);        /* switches and the quiet checkboxes */
   --r-pane: 24px;

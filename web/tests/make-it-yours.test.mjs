@@ -137,7 +137,7 @@ test('Paper & Clay keeps the accent for primary actions: rings, bars, stars and 
 
 test('components a look must reach: sidebar fill, control edges, composer and floating-pane shadows, code font, corners', async () => {
   const tokens = await source('styles/tokens.css');
-  for (const hook of ['--field-edge: var(--lg-edge);', '--check-edge: var(--muted);', '--toggle-edge: var(--line);', '--r-pane: 24px;', '--pane-float-shadow: var(--glass-shadow);', '--surface-sidebar: var(--glass-fill);', '--shadow-composer: var(--glass-shadow);']) assert.ok(tokens.includes(hook), hook);
+  for (const hook of ['--field-edge: transparent;', '--check-edge: var(--muted);', '--toggle-edge: var(--line);', '--r-pane: 24px;', '--pane-float-shadow: var(--glass-shadow);', '--surface-sidebar: var(--glass-fill);', '--shadow-composer: var(--glass-shadow);']) assert.ok(tokens.includes(hook), hook);
   assert.equal((tokens.match(/--lg-border: var\(--hairline\);/g) || []).length, 2, 'under the look the shared edge goes back to the hairline');
   const glass = await source('styles/glass.css');
   assert.match(glass, /\.c-side \{ background: var\(--glass-sheen\), var\(--surface-sidebar\) !important; \}/);
