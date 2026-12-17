@@ -295,6 +295,8 @@ export default function PracticeWorkspace() {
   // Each question stays in view; each answer is hidden until it is clicked, and a second click hides it again.
   const sources = sourceItems(sourceText);
   const anyShown = Object.values(shownBlocks).some(Boolean);
+  // Other material: every answer starts hidden again.
+  useEffect(() => { setShownBlocks({}); }, [sourceText]);
 
   async function generateProblems() {
     if (!guide && !upload) return;

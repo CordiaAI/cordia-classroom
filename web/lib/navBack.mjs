@@ -88,6 +88,8 @@ export function installNavTrail(router) {
   // Signing out (or another account) forgets the pages: Back then goes to each page's fallback.
   onStudentReset(() => { trail = createTrail(); });
   note();
+  // Next may give a reloaded entry its new key just after this runs: look again once it has.
+  setTimeout(note, 0);
   window.addEventListener('popstate', () => { popped = true; });
   router.events.on('routeChangeComplete', note);
 }
