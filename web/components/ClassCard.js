@@ -31,12 +31,12 @@ export default function ClassCard({ folder, name, href, onOpen, open, count, met
       <style jsx global>{`
         /* .cc-card: the Canvas page's class list also uses .cc for its own wrapper.
            The whole card is one piece of sea glass (GLASS.md §2 and §6a): the class colour tinted into the pane's
-           glass, 14% at the top to 24% at the bottom (16-26% in dark), over the fill and frost of the user's glass level, like every
-           other pane. No painted cover block and no milky body; the icons sit on the clear glass. */
+           glass, 14% at the top to 24% at the bottom (16-26% in dark), over the fill and frost of the user's glass
+           level, like every other pane. No painted cover block and no milky body; the icons sit on the clear glass. */
         .cc-card { --cc-top: 14%; --cc-bottom: 24%; position: relative; display: block; padding: 0; overflow: hidden; }
         :root[data-theme='dark'] .cc-card { --cc-top: 16%; --cc-bottom: 26%; }
         .c-card.cc-card { background: var(--glass-sheen), linear-gradient(180deg, color-mix(in srgb, var(--cc-tint) var(--cc-top), transparent), color-mix(in srgb, var(--cc-tint) var(--cc-bottom), transparent)), var(--glass-fill) !important; }
-                .c-card.cc-card.is-drop { background: var(--state-select-fill) !important; box-shadow: inset 0 0 0 1px var(--state-select-edge), var(--glass-shadow) !important; }
+        .c-card.cc-card.is-drop { background: var(--state-select-fill) !important; box-shadow: inset 0 0 0 1px var(--state-select-edge), var(--glass-shadow) !important; }
         .cc-link { display: grid; color: var(--ink); text-decoration: none; }
         .cc-link:hover { text-decoration: none; }
         .cc-open { width: 100%; padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
