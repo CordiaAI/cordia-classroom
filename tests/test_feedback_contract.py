@@ -234,6 +234,79 @@ class FeedbackContractTests(unittest.TestCase):
         self.assertTrue(result["submitted"])
         self.assertEqual(updates, [])
 
+    def _submit_with_wake(self, env, rows=None):
+        user = "11111111-2222-4333-8444-555555555555"
+        db = MagicMock()
+        db.table.return_value = FluentQuery([{"id": "feedback-1"}] if rows is None else rows)
+        request = feedback.FeedbackRequest(message="Bug", category="bug", client_request_id="6f0fe5fa-e5e6-4fb1-b4da-36adbc94df32")
+        base = {"FEEDBACK_RELAY_USER_IDS": user, "FEEDBACK_REVIEWER_USER_IDS": "", "FEEDBACK_RELAY_FIRE_URL": "", "FEEDBACK_RELAY_FIRE_TOKEN": ""}
+        started = []
+
+        class NowThread:
+            def __init__(self, target, daemon):
+                self.target = target
+
+            def start(self):
+                started.append(self)
+                self.target()
+
+        with (
+            patch.dict(os.environ, {**base, **env}),
+            patch.object(feedback, "get_user_id", return_value=user),
+            patch.object(feedback, "get_supabase", return_value=db),
+            patch.object(feedback.threading, "Thread", NowThread),
+            patch.object(feedback.httpx, "post", return_value=SimpleNamespace(status_code=200)) as post,
+        ):
+            result = feedback.submit_feedback(request, "Bearer valid")
+        return result, post, started
+
+    def test_relay_feedback_wakes_claude_with_only_id_and_category(self):
+        url = "https://api.anthropic.com/v1/claude_code/routines/trig_x/fire"
+        result, post, started = self._submit_with_wake({"FEEDBACK_RELAY_FIRE_URL": url, "FEEDBACK_RELAY_FIRE_TOKEN": "tok"})
+        self.assertTrue(result["submitted"])
+        self.assertEqual(len(started), 1)
+        args, kwargs = post.call_args
+        self.assertEqual(args[0], url)
+        self.assertEqual(kwargs["headers"]["Authorization"], "Bearer tok")
+        self.assertIn("feedback-1", kwargs["json"]["text"])
+        self.assertNotIn("Bug", kwargs["json"]["text"])  # the message itself never leaves the database
+
+    def test_no_wake_without_secrets_or_with_a_foreign_url(self):
+        for env in ({}, {"FEEDBACK_RELAY_FIRE_URL": "https://evil.example/fire", "FEEDBACK_RELAY_FIRE_TOKEN": "tok"}):
+            _, post, started = self._submit_with_wake(env)
+            post.assert_not_called()
+            self.assertEqual(started, [])
+
+    def test_no_wake_for_a_duplicate_submit(self):
+        url = "https://api.anthropic.com/v1/claude_code/routines/trig_x/fire"
+        _, post, _ = self._submit_with_wake({"FEEDBACK_RELAY_FIRE_URL": url, "FEEDBACK_RELAY_FIRE_TOKEN": "tok"}, rows=[])
+        post.assert_not_called()
+
+    def test_feedback_is_kept_when_the_wake_fails(self):
+        url = "https://api.anthropic.com/v1/claude_code/routines/trig_x/fire"
+        user = "11111111-2222-4333-8444-555555555555"
+        db = MagicMock()
+        db.table.return_value = FluentQuery([{"id": "feedback-1"}])
+        request = feedback.FeedbackRequest(message="Bug", category="bug", client_request_id="6f0fe5fa-e5e6-4fb1-b4da-36adbc94df33")
+        env = {"FEEDBACK_RELAY_USER_IDS": user, "FEEDBACK_REVIEWER_USER_IDS": "", "FEEDBACK_RELAY_FIRE_URL": url, "FEEDBACK_RELAY_FIRE_TOKEN": "tok"}
+
+        class NowThread:
+            def __init__(self, target, daemon):
+                self.target = target
+
+            def start(self):
+                self.target()
+
+        with (
+            patch.dict(os.environ, env),
+            patch.object(feedback, "get_user_id", return_value=user),
+            patch.object(feedback, "get_supabase", return_value=db),
+            patch.object(feedback.threading, "Thread", NowThread),
+            patch.object(feedback.httpx, "post", side_effect=RuntimeError("network down")),
+        ):
+            result = feedback.submit_feedback(request, "Bearer valid")
+        self.assertTrue(result["submitted"])
+
     def test_duplicate_request_returns_existing_item(self):
         insert_query = FluentQuery([])
         duplicate_query = FluentQuery([{"id": "existing-feedback"}])

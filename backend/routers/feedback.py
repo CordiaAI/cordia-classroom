@@ -3,9 +3,11 @@
 import logging
 import os
 import re
+import threading
 from typing import Literal, Optional
 from uuid import UUID
 
+import httpx
 from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 
@@ -124,6 +126,33 @@ def _save_relay_links(feedback_id: str, paths: list[str]) -> None:
         log.warning("feedback relay links not saved: %s", str(error)[:200])
 
 
+def _wake_claude(feedback_id: str, category: str) -> None:
+    """Best effort: start Claude's feedback check now instead of at its next hourly run.
+
+    FEEDBACK_RELAY_FIRE_URL and FEEDBACK_RELAY_FIRE_TOKEN are the API trigger of the scheduled
+    task that reads feedback. Only the id and category are sent; the task reads the row itself.
+    """
+    url = os.getenv("FEEDBACK_RELAY_FIRE_URL", "").strip()
+    token = os.getenv("FEEDBACK_RELAY_FIRE_TOKEN", "").strip()
+    if not url.startswith("https://api.anthropic.com/") or not token:
+        return
+
+    def fire():
+        try:
+            response = httpx.post(
+                url,
+                headers={"Authorization": f"Bearer {token}", "anthropic-version": "2023-06-01"},
+                json={"text": f"New in-app feedback just arrived (id {feedback_id}, {category}). Run the feedback check now."},
+                timeout=10,
+            )
+            if response.status_code >= 300:
+                log.warning("feedback relay wake failed: HTTP %s", response.status_code)
+        except Exception as error:
+            log.warning("feedback relay wake failed: %s", str(error)[:200])
+
+    threading.Thread(target=fire, daemon=True).start()
+
+
 def _require_reviewer(authorization: str) -> str:
     user_id = get_user_id(authorization)
     if user_id not in _reviewer_user_ids():
@@ -173,8 +202,10 @@ def submit_feedback(request: FeedbackRequest, authorization: str = Header(defaul
             .execute()
         )
         row = duplicate.data[0] if duplicate.data else None
-    elif attachments and user_id.lower() in _relay_user_ids():
-        _save_relay_links(row["id"], attachments)
+    elif user_id.lower() in _relay_user_ids():
+        if attachments:
+            _save_relay_links(row["id"], attachments)
+        _wake_claude(row["id"], request.category)
     return {"submitted": True, "feedback_id": row.get("id") if row else None}
 
 
