@@ -58,9 +58,10 @@ export function useVisualUsage() {
 // ticket (the server stops at 3 minutes). Keeps the shared "visuals left" count current.
 // onEvent gets a Claude visual's progress while it is written ({ type: 'start' | 'part' | 'retry' });
 // the answer then ends like any other.
-export async function requestVisual({ text, context = '', theme = 'light', redraw = 0, request = '', allow3d = false, onSlow, onEvent }) {
+export async function requestVisual({ text, context = '', theme = 'light', redraw = 0, request = '', allow3d = false, onSlow, onEvent, signal }) {
   const ask = resume => fetch('/api/visual', {
     method: 'POST',
+    signal,
     headers: { ...authOnlyHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify({ text, context, theme, stream: true, ...(request ? { request } : {}), ...(allow3d ? { allow3d } : {}), ...(redraw ? { redraw } : {}), ...(resume ? { resume } : {}) }),
   });
@@ -171,6 +172,13 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
   const disabled = usage?.enabled === false;
   const autoStarted = useRef('');
   const drawn = useRef(null);
+  // Leaving the page (or this message) stops a visual still being drawn, so nobody pays for it.
+  const inFlight = useRef(null);
+  useEffect(() => () => {
+    if (!inFlight.current || inFlight.current.signal.aborted) return;
+    inFlight.current.abort();
+    autoStarted.current = ''; // mounted again (React's dev double mount): start over
+  }, []);
 
   // redraw 0 is the first drawing; 1-3 ask Napkin for a new one, added beside the earlier ones.
   async function make(redraw = 0) {
@@ -189,7 +197,9 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
         if (event.type === 'retry') return { ...current, live: { retry: true, flat: Boolean(event.flat) } };
         return current;
       });
-      const { status, data } = await requestVisual({ text, context, request, allow3d, theme: currentTheme(), redraw, onEvent, onSlow: () => setState(current => ({ ...current, phase: 'loading', redraw, slow: true })) });
+      inFlight.current?.abort();
+      inFlight.current = new AbortController();
+      const { status, data } = await requestVisual({ text, context, request, allow3d, theme: currentTheme(), redraw, onEvent, signal: inFlight.current.signal, onSlow: () => setState(current => ({ ...current, phase: 'loading', redraw, slow: true })) });
       if (status === 402) {
         const detail = data?.detail || {};
         // Free and Pro students can move up; Academic Weapon is the top, so it just says so.
@@ -205,7 +215,8 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
         return;
       }
       giveUp({ phase: 'fallback', reason: data?.reason, detail: typeof data?.detail === 'string' ? data.detail : '', quiet: data?.reason === 'not_configured' && Boolean(fallback) });
-    } catch {
+    } catch (error) {
+      if (error?.name === 'AbortError') return; // stopped on purpose (left the page, or a newer request)
       giveUp({ phase: 'fallback' });
     }
   }

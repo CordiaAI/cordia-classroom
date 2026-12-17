@@ -18,7 +18,7 @@ const KIND_RULES = {
 
 // The student asked for 3D in so many words ("3d model", "in 3D", "rotate it"...): the 3D scene is
 // then the first choice, not the model's call. A flat diagram is only the fallback when it fails.
-export const ASKS_3D = /(?<!\b2d\s*(?:vs\.?|versus|or|and)\s*)\b(?:3\s*-?\s*d|three[\s-]*dimension\w*|3\s+dimension\w*)\b(?!\s*print)|\b(?:rotate|spin) (?:it|this|the model)\b(?!\s+(?:into|in|off|to|by|\d))|\b(?:rotatable|interactive model|from (?:every|all) angles?)\b/i;
+export const ASKS_3D = /(?<!\b2\s*-?\s*d\s*(?:vs\.?|versus|or|and)\s*)(?<!\b(?:question|step|part|section|problem|exercise|q)\s*)\b(?:3\s*-?\s*d(?:imension\w*)?|three[\s-]*dimension\w*|3\s+dimension\w*)\b(?![\s-]*print)(?!\s*(?:vs\.?|versus|or|and)\s*2\s*-?\s*d\b)|\b(?:rotate|spin) (?:it|this|the model)\b(?!\s+(?:into|in|off|to|by|\d))|\b(?:rotatable|interactive model|from (?:every|all) angles?)\b/i;
 
 export function visualPrompt(kinds) {
   return `You turn study material into one visual for a student. Reply with only a JSON object:

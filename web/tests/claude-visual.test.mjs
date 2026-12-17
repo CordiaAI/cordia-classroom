@@ -267,6 +267,17 @@ const WATER = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen bonded to
 }
 
 {
+  // The OpenAI-compatible path takes a signal too (the streamed route always passes one).
+  const { aiChat } = await import('../lib/server/aiChat.mjs');
+  const reply = await aiChat({ name: 'openai', key: 'sk', base: 'https://api.openai.com/v1', chatModel: 'm' }, {
+    system: 's', user: 'u', maxTokens: 10, signal: new AbortController().signal,
+    fetchImpl: async () => new Response(JSON.stringify({ choices: [{ message: { content: 'hi' }, finish_reason: 'stop' }] })),
+  });
+  assert.deepEqual(reply, { text: 'hi', cutOff: false });
+  console.log('ok   a signal on the OpenAI path');
+}
+
+{
   // A crafted SVG never reaches storage as written: only the rebuilt, allowlisted markup does.
   const evil = '<svg viewBox="0 0 10 10"><x:script xmlns:x="http://www.w3.org/2000/svg">alert(1)</x:script><text class="ink" x="1" y="5">A &amp; B</text></svg>';
   assert.equal(cleanSvgSource(evil), '', 'namespaced elements are refused');

@@ -50,7 +50,9 @@ async function streamed(req, res, service, ask) {
   };
   // The student closed the page: stop Claude rather than finish (and count) a visual nobody sees.
   const gone = new AbortController();
+  // On Vercel this needs supportsCancellation (web/vercel.json); then a cancelled request errors with 'aborted'.
   res.on('close', () => { if (!res.writableEnded) gone.abort(); });
+  req.on('error', error => { if (error?.message === 'aborted') gone.abort(); });
   try {
     const result = await service.generate({ ...ask, signal: gone.signal, onEvent: event => line(event) });
     if (gone.signal.aborted) return res.end();

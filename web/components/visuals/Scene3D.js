@@ -186,7 +186,12 @@ export default function Scene3D({ scene, label, theme }) {
       controls.enableDamping = true;
       controls.dampingFactor = 0.08;
       controls.enablePan = false;
-      const limits = () => { controls.minDistance = view.distance * 0.35; controls.maxDistance = view.distance * 2.5; };
+      // Zoom limits follow the model's size; while the view eases to a new size they also allow where the camera is now.
+      const limits = () => {
+        const now = camera.position.distanceTo(controls.target);
+        controls.minDistance = Math.min(view.distance * 0.35, view.moving ? now : Infinity);
+        controls.maxDistance = Math.max(view.distance * 2.5, view.moving ? now : 0);
+      };
       limits();
       controls.autoRotate = latest.current.spin && !still;
       controls.autoRotateSpeed = 0.8;
@@ -251,7 +256,7 @@ export default function Scene3D({ scene, label, theme }) {
             if (t >= 1) growing.splice(i, 1);
           }
           // Everything is full size now: measure once more, so the view fits the whole model.
-          if (!growing.length && !moved) { fit(); limits(); view.moving = true; home.position.copy(view.position); home.target.copy(view.target); }
+          if (!growing.length && !moved) { fit(); view.moving = true; limits(); home.position.copy(view.position); home.target.copy(view.target); }
         }
         if (view.moving) {
           // Ease towards the wider view; spin carries on around the new center.
@@ -259,7 +264,7 @@ export default function Scene3D({ scene, label, theme }) {
           controls.target.lerp(view.target, 0.12);
           const length = THREE.MathUtils.lerp(spun.length(), view.distance, 0.12);
           camera.position.copy(controls.target.clone().add(spun.setLength(length)));
-          if (Math.abs(length - view.distance) < 0.01 && controls.target.distanceTo(view.target) < 0.01) view.moving = false;
+          if (Math.abs(length - view.distance) < 0.01 && controls.target.distanceTo(view.target) < 0.01) { view.moving = false; limits(); }
         }
         controls.update();
         renderer.render(world, camera);
@@ -298,8 +303,8 @@ export default function Scene3D({ scene, label, theme }) {
           if (!moved) controls.autoRotate = next.spin && !still;
           if (!sync(next, true)) return;
           recolor();
-          limits();
           if (!moved) view.moving = true;
+          limits();
           home.position.copy(view.position);
           home.target.copy(view.target);
         },

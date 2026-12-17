@@ -33,7 +33,6 @@ export async function aiChat(provider, { system, user, maxTokens, json = false, 
     return null;
   } finally {
     clearTimeout(timer);
-    signal?.removeEventListener?.('abort', stop);
   }
 }
 
