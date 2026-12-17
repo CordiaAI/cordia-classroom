@@ -200,6 +200,40 @@ class FeedbackContractTests(unittest.TestCase):
         self.assertTrue(result["submitted"])
         self.assertNotIn("attachments", calls[-1])
 
+    def _submit_with_shot(self, relay_ids, signed=None):
+        user = "11111111-2222-4333-8444-555555555555"
+        shot = f"{user}/6f0fe5fa-e5e6-4fb1-b4da-36adbc94df2e.png"
+        query = FluentQuery([{"id": "feedback-1"}])
+        db = MagicMock()
+        db.table.return_value = query
+        db.storage.from_.return_value.create_signed_url.side_effect = signed or (lambda path, seconds: {"signedURL": f"https://x/{path}?s={seconds}"})
+        request = feedback.FeedbackRequest(message="Bug", category="bug", client_request_id="6f0fe5fa-e5e6-4fb1-b4da-36adbc94df31", attachments=[shot])
+        env = {"FEEDBACK_RELAY_USER_IDS": relay_ids, "FEEDBACK_REVIEWER_USER_IDS": ""}
+        with patch.dict(os.environ, env), patch.object(feedback, "get_user_id", return_value=user), patch.object(feedback, "get_supabase", return_value=db):
+            result = feedback.submit_feedback(request, "Bearer valid")
+        return result, [call for call in query.calls if call[0] == "update"], db
+
+    def test_relay_accounts_get_three_day_screenshot_links(self):
+        result, updates, db = self._submit_with_shot("11111111-2222-4333-8444-555555555555")
+        self.assertTrue(result["submitted"])
+        self.assertEqual(len(updates), 1)
+        links = updates[0][1][0]["relay_links"]
+        self.assertEqual(len(links), 1)
+        self.assertTrue(links[0].endswith(f"s={3 * 24 * 3600}"))
+        db.storage.from_.assert_called_with("feedback-attachments")
+
+    def test_other_accounts_get_no_relay_links(self):
+        _, updates, db = self._submit_with_shot("99999999-2222-4333-8444-555555555555")
+        self.assertEqual(updates, [])
+        db.storage.from_.assert_not_called()
+
+    def test_feedback_is_kept_when_relay_links_fail(self):
+        def broken(path, seconds):
+            raise RuntimeError("storage down")
+        result, updates, _ = self._submit_with_shot("11111111-2222-4333-8444-555555555555", broken)
+        self.assertTrue(result["submitted"])
+        self.assertEqual(updates, [])
+
     def test_duplicate_request_returns_existing_item(self):
         insert_query = FluentQuery([])
         duplicate_query = FluentQuery([{"id": "existing-feedback"}])

@@ -170,7 +170,7 @@ for (const mode of ['light', 'dark']) {
 const over3 = (top, alpha, under) => over(top, alpha, under);
 const BACKDROPS = {
   light: { clouds: over3([181, 201, 224], 0.92, parseHex('#EDF2F4')), dusk: parseHex('#C9C3DA'), meadow: parseHex('#D6E3DA'), paper: parseHex('#F3F1EA') },
-  dark: { clouds: over3([255, 254, 246], 0.18, parseHex('#2B3327')), dusk: over3(parseHex('#F1E3D3'), 0.22, parseHex('#33293A')), meadow: over3(parseHex('#EDF1EA'), 0.20, parseHex('#2A3A2B')), paper: parseHex('#1E1D1A') },
+  dark: { clouds: parseHex('#2E2E30'), dusk: over3(parseHex('#F1E3D3'), 0.22, parseHex('#33293A')), meadow: over3(parseHex('#EDF1EA'), 0.20, parseHex('#2A3A2B')), paper: parseHex('#1E1D1A') },
 };
 const mix = (a, b, t) => a.map((v, i) => v * (1 - t) + b[i] * t); // color-mix in srgb: t of the second colour
 const hexIn = (text, i) => parseHex(text.match(/#[0-9A-F]{6}/gi)[i]);
@@ -191,7 +191,7 @@ function textColours(mode, c) {
 const results = {};
 // What Clearer already falls short on (before V5, unchanged by it): written down, not hidden.
 const clearerShort = {};
-const KNOWN_CLEARER = { 'light success dusk': 4.45, 'dark success clouds': 4.36, 'dark success dusk': 4.37, 'dark error meadow': 4.36, 'dark success meadow': 4.15, 'dark warning meadow': 4.41 };
+const KNOWN_CLEARER = { 'light success dusk': 4.45, 'dark error meadow': 4.5, 'dark success meadow': 4.29 };
 for (const mode of ['light', 'dark']) {
   test(`${mode}: every text colour reads 4.5:1 on a pane from Clearer to Clear, over every background`, () => {
     for (let level = 0.75; level <= 1.0001; level += 0.05) {
