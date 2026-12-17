@@ -20,7 +20,7 @@ URL = "https://project.supabase.co"
 class LocalJwtAuthTests(unittest.TestCase):
     def setUp(self):
         self.key = ec.generate_private_key(ec.SECP256R1())
-        signing_key = MagicMock(key=self.key.public_key())
+        signing_key = MagicMock(key=self.key.public_key(), algorithm_name="ES256")
         jwks = MagicMock()
         jwks.get_signing_key_from_jwt.return_value = signing_key
         self.patches = [

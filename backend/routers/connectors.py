@@ -497,13 +497,15 @@ def apple_calendar_feed(request: Request, authorization: str = Header(default=""
 
 
 def _ics_text(value: str) -> str:
-    value = value.replace("\r\n", "\n").replace("\r", "\n")
+    value = value.replace("\r\n", "\n")
+    for brk in ("\r", "\x85", "\u2028", "\u2029"):
+        value = value.replace(brk, "\n")
     return value.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
 
 
 def _ics_uri(value: str) -> str:
     """A link on one line: a line break in it would start a new calendar field (SEC1)."""
-    return "".join(ch for ch in str(value) if ch >= " " and ch != "\x7f")
+    return "".join(ch for ch in str(value) if ch >= " " and ch not in "\x7f\x85\u2028\u2029")
 
 
 @router.get("/calendar-feed/{token}.ics")

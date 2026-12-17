@@ -11,12 +11,12 @@ This repository is public, so open items are described by what they affect, not 
 | Id | Severity | Finding | State |
 |---|---|---|---|
 | SEC1-0 | High | The live database is on Supabase's Free plan, which takes no automatic backups | Open: upgrade to Pro (owner decision, cost) |
-| SEC1-1 | Medium | Per-student request limits could be sidestepped with made-up sign-in headers | Fixed in code (this PR); live after `fly deploy` |
+| SEC1-1 | Medium | Per-student request limits could be sidestepped with made-up sign-in headers | Fixed in code (this PR); live after `fly deploy`. Residual with SEC1-2 |
 | SEC1-2 | Medium | Request limits live in each server's memory, so they don't hold across machines or restarts | Open: needs a shared counter (decision) |
 | SEC1-3 | Medium | No error monitoring: crashes are only visible in `fly logs` / Vercel logs | Open: needs an account choice (decision) |
 | SEC1-4 | Medium | Leaked-password protection is off in Supabase Auth | Open: needs Pro (with SEC1-0), then one switch |
 | SEC1-5 | Low | `is_classroom_member` answers for any user id, not only the caller | SQL ready: `supabase/migrations/20261217200100_sec1_classroom_member_self_only.sql` |
-| SEC1-6 | Low | A token naming an unknown signing key makes the server refetch Supabase's key list | Open: throttle refetches |
+| SEC1-6 | Low | Tokens naming an unknown signing key fall back to a network check with Supabase | Open: refuse locally |
 | SEC1-7 | Low | The API's HSTS header depends on `ENVIRONMENT=production` being set on Fly | Open: verify the Fly secret |
 | SEC1-8 | Low | Calendar feed: a line break inside a link could add a field to the feed | Fixed in code (this PR) |
 | SEC1-9 | Low | The backend reads and writes with the service role for every request | Accepted for now; see below |
@@ -35,14 +35,16 @@ platform incident has no restore point. Pro ($25 a month) adds 7 days of daily b
 SEC1-4. Until then, a nightly `supabase db dump` kept off-site is the stopgap the docs recommend.
 
 **SEC1-1 Request limits keyed on the raw sign-in header (Medium, fixed).** `ai_rate_limit` in
-`backend/rate_limit.py` counted requests per hash of the `Authorization` header. A caller who sent a new
-invented header each time got a new window each time, including on the two public forms (instructor
-opt-out, copyright report, whose daily cap could then be used up). The counters also cleared for everyone
-once 50,000 keys built up. Now the key is the student's id when the token's signature checks out
-(local check, `auth_utils.verified_user_id`, no network call) and the address otherwise. Routes that
-already had a per-address ceiling keep it. One trade-off: if Supabase's signing keys can't be fetched,
-students on one network share an address window until they can (sign-in itself still works through the
-fallback check). Tests: `tests/test_cors_and_ai_limits.py`.
+`backend/rate_limit.py` counted requests per hash of the `Authorization` header, so an invented header got
+a new window each time, including on the public copyright report form, and the table could grow until it
+was cleared for everyone. Now the key is the student's id when the token's signature checks out against
+Supabase's cached signing keys (`auth_utils.verified_user_id`, no per-request call to Supabase) and the
+address otherwise. Routes that already had a per-address ceiling keep it. Trade-off: a token that can't be
+checked locally (legacy HS256 tokens, or while the key list can't be fetched) counts against its address;
+the live project signs with ES256 only. Still open (with SEC1-2): the copyright form's daily cap and the
+table-size reset can be reached by a caller with many addresses; a shared counter fixes both.
+Review fix: a token whose header named a different algorithm than its key made the server answer 500
+instead of 401; verification now accepts only the key's own algorithm. Tests: `tests/test_cors_and_ai_limits.py`.
 
 **SEC1-2 Limits per machine (Medium, open).** Fly runs 2 machines; each keeps its own counts, and a
 restart forgets them, so a limit of 10 a minute is up to 20 in practice. Options: a counter table in
@@ -65,8 +67,9 @@ sees changes. The other four functions the advisor lists (`is_admin`, `is_class_
 `merge_study_progress`, `set_my_timezone`) only answer about, or write for, the caller, refuse
 signed-out callers, and are meant to be called by the app: accepted.
 
-**SEC1-6 Signing-key refetch (Low, open).** `PyJWKClient` refetches the key list whenever a token names
-a key id it doesn't have. Fix: refetch at most once a minute and treat other unknown ids as invalid.
+**SEC1-6 Unknown signing keys (Low, open).** A token that names a key Supabase never issued can't be
+checked locally, so `get_user_id` falls back to asking Supabase over the network. Fix: refuse such tokens
+locally once the key list is known to be fresh.
 
 **SEC1-7 API HSTS (Low, open).** `backend/main.py` sends `Strict-Transport-Security` only when
 `ENVIRONMENT=production`. Fly already forces https, so this is defence in depth. Check with

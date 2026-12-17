@@ -62,7 +62,7 @@ def verify_mcp_token(authorization: str) -> tuple:
         claims = jwt.decode(
             token,
             signing_key.key,
-            algorithms=_ASYMMETRIC_ALGORITHMS,
+            algorithms=_key_algorithm(signing_key),
             audience=MCP_TOKEN_AUDIENCE,
             issuer=f"{os.getenv('SUPABASE_URL', '').rstrip('/')}/auth/v1",
             options={"require": ["exp", "sub"]},
@@ -72,6 +72,14 @@ def verify_mcp_token(authorization: str) -> tuple:
     if claims.get("role") != OAUTH_CLIENT_ROLE or not claims.get("client_id"):
         raise HTTPException(status_code=401, detail="Not a connected-app token")
     return claims["sub"], token
+
+
+def _key_algorithm(signing_key) -> list:
+    """Only the algorithm of the key the token names. A header claiming another algorithm (RS256 with an
+    EC key) made PyJWT raise TypeError, a 500, instead of a refusal (SEC1 review)."""
+    if signing_key.algorithm_name not in _ASYMMETRIC_ALGORITHMS:
+        raise jwt.InvalidTokenError("unsupported key algorithm")
+    return [signing_key.algorithm_name]
 
 
 def _get_jwks_client():
@@ -103,7 +111,7 @@ def _verify_locally(token: str):
     claims = jwt.decode(
         token,
         signing_key.key,
-        algorithms=_ASYMMETRIC_ALGORITHMS,
+        algorithms=_key_algorithm(signing_key),
         audience="authenticated",
         issuer=f"{os.getenv('SUPABASE_URL', '').rstrip('/')}/auth/v1",
         options={"require": ["exp", "sub"]},
@@ -112,13 +120,14 @@ def _verify_locally(token: str):
 
 
 def verified_user_id(token: str):
-    """The user ID of a validly signed app sign-in token, else None. Local check only: never calls
-    Supabase and never raises, so a rate limiter can key on it without trusting the header."""
+    """The user ID of a validly signed app sign-in token, else None. Checked against Supabase's cached
+    signing keys (no per-request call to Supabase) and never raises, so a rate limiter can key on it
+    without trusting the header."""
     if not token or len(token) > 4096 or is_oauth_client_token(token):
         return None
     try:
         return _verify_locally(token)
-    except (jwt.InvalidTokenError, jwt.PyJWKClientError, ValueError):
+    except Exception:  # any token that can't be verified counts against its address instead
         return None
 
 

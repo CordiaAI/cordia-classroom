@@ -421,6 +421,17 @@ class StatusLimitTests(unittest.TestCase):
         other = {"Fly-Client-IP": "198.51.100.4", "Authorization": "Bearer other"}
         self.assertEqual(self.client.get("/tutor/steps", headers=other, params=params).status_code, 200)
 
+    def test_one_address_has_a_step_poll_ceiling_even_with_many_real_students(self, _):
+        from rate_limit import limiter
+        limiter.reset()
+        self.addCleanup(limiter.reset)
+        same_address = {"Fly-Client-IP": "203.0.113.12"}
+        params = {"session_id": SESSION}
+        codes = [self.client.get("/tutor/steps", headers={**same_address, "Authorization": f"Bearer student-{n}"}, params=params).status_code
+                 for n in range(1201)]
+        self.assertEqual(set(codes[:1200]), {200})
+        self.assertEqual(codes[1200], 429)
+
     def test_the_limit_answers_with_a_plain_429_the_web_app_ignores(self, _):
         mine = {"Authorization": "Bearer student-one"}
         with patch("services.tutor_status._ask", return_value=[]):

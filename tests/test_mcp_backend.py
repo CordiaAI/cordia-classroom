@@ -27,7 +27,7 @@ class McpTokenTests(unittest.TestCase):
     def setUp(self):
         self.key = ec.generate_private_key(ec.SECP256R1())
         jwks = MagicMock()
-        jwks.get_signing_key_from_jwt.return_value = MagicMock(key=self.key.public_key())
+        jwks.get_signing_key_from_jwt.return_value = MagicMock(key=self.key.public_key(), algorithm_name="ES256")
         self.patches = [patch.dict(os.environ, {"SUPABASE_URL": URL}), patch.object(auth_utils, "_get_jwks_client", return_value=jwks)]
         for p in self.patches:
             p.start()

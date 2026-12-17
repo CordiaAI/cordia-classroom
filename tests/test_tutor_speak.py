@@ -252,6 +252,12 @@ class SpeakRateLimitTests(unittest.TestCase):
         self.assertEqual(codes[60], 429)
         self.assertEqual(self.speak({"Fly-Client-IP": "198.51.100.4", "Authorization": "Bearer other"}), 503)
 
+    def test_one_address_has_a_ceiling_even_with_many_real_students(self, _):
+        address = {"Fly-Client-IP": "203.0.113.11"}
+        codes = [self.speak({**address, "Authorization": f"Bearer student-{n}"}) for n in range(601)]
+        self.assertEqual(set(codes[:600]), {503})
+        self.assertEqual(codes[600], 429)
+
 
 class SpokenFromRepliesTests(unittest.TestCase):
     def test_words_in_order_from_a_latest_reply_with_some_left_out(self):

@@ -148,6 +148,8 @@ class IcsEscapingTests(unittest.TestCase):
         self.assertEqual(_ics_uri("https://x.edu/a\r\nATTENDEE:evil@example.com"), "https://x.edu/aATTENDEE:evil@example.com")
         self.assertEqual(_ics_text("Lab\r\nDESCRIPTION:x"), "Lab\\nDESCRIPTION:x")
         self.assertEqual(_ics_text("Lab\rX"), "Lab\\nX")
+        self.assertEqual(_ics_text("A\u2028B\x85C"), "A\\nB\\nC")
+        self.assertEqual(_ics_uri("https://x.edu/\u2028a\x85"), "https://x.edu/a")
 
 
 if __name__ == "__main__":
