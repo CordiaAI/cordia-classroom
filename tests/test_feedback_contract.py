@@ -103,6 +103,25 @@ class MemoryFeedbackDatabase:
 
 
 class FeedbackContractTests(unittest.TestCase):
+    def setUp(self):
+        # No test may wake the real feedback task, leave a timer running, or leak wake state.
+        class HeldTimer:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def start(self):
+                pass
+
+        for patcher in (
+            patch.dict(os.environ, {"FEEDBACK_RELAY_FIRE_URL": "", "FEEDBACK_RELAY_FIRE_TOKEN": ""}),
+            patch.object(feedback, "_last_wake", 0.0),
+            patch.object(feedback, "_wake_pending", False),
+            patch.object(feedback.threading, "Timer", HeldTimer),
+            patch.object(feedback.httpx, "post", side_effect=AssertionError("no real wake in tests")),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def test_complete_submission_to_review_flow_preserves_account_and_context(self):
         database = MemoryFeedbackDatabase()
         request = feedback.FeedbackRequest(
