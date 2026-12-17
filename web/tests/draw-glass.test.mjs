@@ -1,0 +1,22 @@
+// DRAW-GLASS (Jude, 2026-12-17): the practice drawing toolbar and its palette are liquid glass.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const css = readFileSync(new URL('../styles/system.css', import.meta.url), 'utf8');
+const js = readFileSync(new URL('../components/PracticeWorkspace.js', import.meta.url), 'utf8');
+
+test('the bar, Tidy and every tool and symbol key are round glass', () => {
+  assert.match(css, /\.practice-stage\.is-floating \.practice-tools, \.practice-stage\.is-floating \.practice-tidy \{ border-radius: var\(--r-pill\); \}/);
+  assert.match(css, /\.practice-symbols, \.practice-drawbar, \.practice-toolbar\) \.c-icon-btn \{ border-radius: var\(--r-pill\) !important; \}/);
+});
+
+test('swatches are glass beads with a glass ring when chosen, not a heavy outline', () => {
+  assert.match(css, /\.practice-page \.practice-swatch \{\n  border: 0; background: var\(--glass-sheen\), var\(--swatch\);/);
+  assert.match(css, /\.practice-swatch\.is-active \{ box-shadow: 0 0 0 3px var\(--glass-control-raised\)/);
+  assert.doesNotMatch(js, /practice-swatch\.is-active\) \{ border-color/);
+});
+
+test('the size slider is a glass groove and bead; the popover is frosted menu glass', () => {
+  assert.match(css, /input\[type='range'\]::-webkit-slider-thumb \{[^}]*background: var\(--glass-sheen\), var\(--glass-control-raised\)/);
+  assert.match(css, /\.practice-more-pop \{\n  border-radius: 26px;[^}]*backdrop-filter: blur\(28px\) saturate\(120%\);/);
+});

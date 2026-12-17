@@ -1610,6 +1610,42 @@ html:is([data-size='large'], [data-size='larger'], [data-size='largest']) .chat-
   .practice-stage.is-floating .practice-tidy:not(:disabled):hover { transform: var(--lift); box-shadow: var(--glass-shadow-lift); }
 }
 .practice-stage.is-floating .practice-tidy:not(:disabled):active { transform: var(--press); }
+/* DRAW-GLASS (Jude, 2026-12-17): the drawing tools are liquid glass like every other control. The bar and Tidy are
+   pills; every tool, symbol key and swatch is a round piece of glass; the colours are glass beads (the sheen over the
+   ink); the chosen one carries a ring of glass and a fine ink ring, never a heavy black outline; the size slider is
+   a sunken glass groove with a glass bead to drag. The popover is dense menu glass with a full frost. */
+.practice-stage.is-floating .practice-tools, .practice-stage.is-floating .practice-tidy { border-radius: var(--r-pill); }
+.practice-stage.is-floating .practice-tools { padding: 8px 10px; }
+.practice-page :is(.practice-tools, .practice-symbols, .practice-drawbar, .practice-toolbar) .c-icon-btn { border-radius: var(--r-pill) !important; }
+.practice-more-pop {
+  border-radius: 26px; padding: 14px;
+  background: var(--glass-sheen), var(--lg-fill-menu);
+  -webkit-backdrop-filter: blur(28px) saturate(120%); backdrop-filter: blur(28px) saturate(120%);
+}
+.practice-page .practice-swatch {
+  border: 0; background: var(--glass-sheen), var(--swatch);
+  box-shadow: var(--gl-btn-shadow), var(--gl-btn-rim);
+  transition: box-shadow var(--dur) var(--ease), transform var(--dur) var(--ease);
+}
+.practice-page .practice-swatch.is-active { box-shadow: 0 0 0 3px var(--glass-control-raised), 0 0 0 4px var(--muted-strong), var(--gl-btn-shadow); }
+.practice-page .practice-swatch:focus-visible { outline: 2px solid transparent; box-shadow: 0 0 0 3px var(--glass-control-raised), 0 0 16px 2px var(--focus-glow); }
+.practice-page .practice-swatch:not(:disabled):active { transform: var(--press); }
+.practice-page .practice-size input[type='range'] {
+  -webkit-appearance: none; appearance: none; height: 28px; background: transparent; cursor: pointer;
+}
+.practice-page .practice-size input[type='range']::-webkit-slider-runnable-track { height: 8px; border-radius: var(--r-pill); background: var(--seg-track); box-shadow: var(--seg-track-shadow); }
+.practice-page .practice-size input[type='range']::-moz-range-track { height: 8px; border-radius: var(--r-pill); background: var(--seg-track); box-shadow: var(--seg-track-shadow); }
+.practice-page .practice-size input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 22px; height: 22px; margin-top: -7px; border: 0; border-radius: var(--r-pill);
+  background: var(--glass-sheen), var(--glass-control-raised); box-shadow: var(--gl-btn-shadow), var(--gl-btn-rim);
+}
+.practice-page .practice-size input[type='range']::-moz-range-thumb {
+  width: 22px; height: 22px; border: 0; border-radius: var(--r-pill);
+  background: var(--glass-sheen), var(--glass-control-raised); box-shadow: var(--gl-btn-shadow), var(--gl-btn-rim);
+}
+.practice-page .practice-size input[type='range']:focus-visible { outline: 2px solid transparent; }
+.practice-page .practice-size input[type='range']:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 14px 2px var(--focus-glow), var(--gl-btn-shadow); }
+@media (prefers-reduced-motion: reduce) { .practice-page .practice-swatch { transition: none; } .practice-page .practice-swatch:active { transform: none; } }
 @media (prefers-reduced-transparency: reduce) {
   .practice-stage.is-floating :is(.practice-tools, .practice-tidy) { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--surface-raised); }
 }

@@ -921,11 +921,10 @@ export default function PracticeWorkspace() {
         .practice-page :global(.practice-symbols .c-icon-btn) { font:600 0.9375rem/1 var(--font-sans); }
         .practice-drawbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex-basis: 100%; }
         .practice-page :global(.practice-swatches) { display: flex; flex-wrap: wrap; gap: 4px; }
-        .practice-page :global(.practice-swatch) { width: 28px; height: 28px; padding: 0; border: 2px solid transparent; border-radius: var(--r-pill); background: var(--swatch); box-shadow: inset 0 0 0 2px var(--surface-raised); cursor: pointer; transition: border-color var(--dur) var(--ease); }
-        .practice-page :global(.practice-swatch.is-active) { border-color: var(--olive); }
-        .practice-page :global(.practice-swatch:focus-visible) { outline: 2px solid var(--olive); outline-offset: 2px; }
+        /* The swatches' glass, the chosen ring and the size slider live in styles/system.css (DRAW-GLASS). */
+        .practice-page :global(.practice-swatch) { width: 28px; height: 28px; padding: 0; border-radius: var(--r-pill); cursor: pointer; }
         .practice-page :global(.practice-size) { display: inline-flex; align-items: center; gap: 8px; }
-        .practice-page :global(.practice-size input) { width: 112px; accent-color: var(--olive); }
+        .practice-page :global(.practice-size input) { width: 112px; }
         .practice-evaluation { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
         /* The answer sits on the card itself, in a rounded box like the board above it. */
         .practice-answer-inline { background: transparent; }
