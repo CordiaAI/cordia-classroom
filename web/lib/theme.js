@@ -237,13 +237,21 @@ export function setThemePreference(preference) {
 // memory may still be the previous account's). A look found there is applied at once; "no saved look" is only
 // believed once the server has answered, since the saved copy may be on the way, and until the account's creation
 // time is known the appearance stays as it is (Light when there is no cache), so a student is never moved on a guess.
+// A device cache that would paint something other than these settings: none yet, or one written by an older version
+// (the time-of-day sky's `k`, or the first wallpaper's automatic dim in `v`), so the first frame after the next load
+// matches what applyTheme draws.
+function staleCache(settings) {
+  const raw = rawCache();
+  if (!raw) return true;
+  return 'k' in raw || JSON.stringify(raw.v || {}) !== JSON.stringify(bootCache(settings, raw.w?.u || null).v);
+}
 export function syncThemeFromAccount() {
   if (!progressLoaded()) return;
   const progress = getProgress();
   const created = accountCreatedAt();
   if (progress.look) {
     const saved = accountSettings(progress.look, created);
-    if (JSON.stringify(saved) !== JSON.stringify(lookSettings()) || !rawCache()) { cache(saved); applyTheme(lastPath); }
+    if (JSON.stringify(saved) !== JSON.stringify(lookSettings()) || staleCache(saved)) { cache(saved); applyTheme(lastPath); }
     return;
   }
   if (!progressRead()) return;

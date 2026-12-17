@@ -351,3 +351,24 @@ test('"no saved look" is only believed once the server has answered: a look that
   await offline.progress.loadProgress();
   assert.equal(offline.progress.progressRead(), true);
 });
+
+test('a device cache written by an older version (the sky\'s k, the first wallpaper\'s dim) is rewritten once on sync', async () => {
+  const first = await browser({ users: { [A]: { created: EXISTING } } });
+  first.signIn(A);
+  await first.progress.loadProgress();
+  first.theme.saveLook({ ...DEFAULT_SETTINGS, accent: 'plum' });
+  const key = bootModule.lookKeyFor(A);
+  const old = JSON.parse(first.store.get(key));
+  first.store.set(key, JSON.stringify({ ...old, k: 1, v: { ...old.v, '--wall-dim-light': '0.5' } }));
+
+  const again = await browser({ store: first.store });
+  await again.progress.loadProgress();
+  again.theme.syncThemeFromAccount();
+  const now = JSON.parse(again.store.get(key));
+  assert.equal('k' in now, false, 'the sky flag is gone');
+  assert.equal(now.v['--wall-dim-light'], undefined, 'the stale dim is gone');
+  assert.equal(now.s.accent, 'plum');
+  const written = again.store.get(key);
+  again.theme.syncThemeFromAccount();
+  assert.equal(again.store.get(key), written, 'and a current cache is left alone');
+});
