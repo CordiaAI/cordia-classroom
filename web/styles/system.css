@@ -1617,12 +1617,21 @@ html:is([data-size='large'], [data-size='larger'], [data-size='largest']) .chat-
 .practice-stage.is-floating .practice-tools, .practice-stage.is-floating .practice-tidy { border-radius: var(--r-pill); }
 .practice-stage.is-floating .practice-tools { padding: 8px 10px; }
 .practice-page :is(.practice-tools, .practice-symbols, .practice-drawbar, .practice-toolbar) .c-icon-btn { border-radius: var(--r-pill) !important; }
-.practice-more-pop {
-  border-radius: 26px; padding: 14px;
-  background: var(--glass-sheen), var(--lg-grain), color-mix(in srgb, var(--glass-fill-strong) 55%, transparent);
-  -webkit-backdrop-filter: blur(28px) saturate(140%); backdrop-filter: blur(28px) saturate(140%);
+/* The tools tray (Jude, 2026-12-17: the pop-up must be frosted glass, never white, and must not hang over the board's
+   edge): a long, low tray of the bar's own glass, lined up with the bar and lifted fully inside the board, symbols on
+   one row, colours, size and save on the next. Its width comes from the stage (the bar's frost makes the bar its
+   containing block, so the stage is a size container to measure it). */
+.practice-stage.is-floating { container-type: inline-size; }
+.practice-stage.is-floating .practice-more-pop {
+  left: 0; bottom: calc(100% + 26px); width: calc(100cqw - 48px); max-width: 640px;
+  gap: 8px 10px; padding: 10px 12px; border-radius: 28px;
+  background: var(--glass-sheen), var(--lg-grain), var(--glass-fill-strong);
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
   box-shadow: var(--glass-shadow);
 }
+.practice-stage.is-floating .practice-more-pop .practice-symbols { flex-basis: 100%; flex-wrap: wrap; }
+.practice-stage.is-floating .practice-more-pop .practice-swatches { flex: 1 1 auto; }
+.practice-stage.is-floating .practice-more-pop .practice-size { margin-left: auto; }
 .practice-page .practice-swatch {
   border: 0; background: var(--glass-sheen), var(--swatch);
   box-shadow: var(--gl-btn-shadow), var(--gl-btn-rim);
