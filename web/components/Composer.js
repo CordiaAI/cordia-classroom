@@ -35,7 +35,7 @@ export function buildGuideFrom(action, { files = [], folderId = '' } = {}) {
 // textarea's hint can't end in an ellipsis and would stop mid-word.
 export const PLACEHOLDER = 'Ask the Tutor, or drop in slides, a PDF or a lecture';
 
-export default function Composer({ tutor, classes = [], classId = '', onClassChange, variant = 'home', autoFocus = false, showError = false, quietBusy = false, placeholder = PLACEHOLDER }) {
+export default function Composer({ tutor, classes = [], classId = '', onClassChange, lockClass = false, variant = 'home', autoFocus = false, showError = false, quietBusy = false, placeholder = PLACEHOLDER }) {
   const id = useId();
   const boxRef = useRef(null);
   const touchedRef = useRef(false); // the student has been in the box, so its caret is theirs
@@ -177,7 +177,7 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
             <AudioLines size={20} strokeWidth={1.75} aria-hidden="true" />
           </button>
         )}
-        <ClassPicker classes={classes} value={classId} onChange={pickClass} size="sm" guide={scopeGuide} />
+        <ClassPicker classes={classes} value={classId} onChange={pickClass} size="sm" guide={scopeGuide} locked={lockClass} />
         <span className="composer-spacer" />
         <button type="submit" className={'composer-send' + (hasSomething && !cannotSend ? ' is-ready' : '')} aria-label="Send" aria-disabled={!hasSomething || cannotSend}>
           <ArrowUp size={18} strokeWidth={1.75} aria-hidden="true" />

@@ -40,6 +40,7 @@ export const STORE_KEYS = [
   { name: 'cordiaLearn', area: 'local', kind: 'student', what: 'Learn progress on a guide (the account copy is the server\'s)' },
   { name: 'cordiaResume', area: 'local', kind: 'student', what: 'Where a study tool was left on a guide (24 hours)' },
   { name: 'practiceDrawings', area: 'local', kind: 'student', what: 'Practice: drawings on a guide\'s problems' },
+  { name: 'cordiaNavTrail', area: 'session', kind: 'student', what: 'Which page came before each page in this tab, so the app\'s Back buttons step back instead of looping (FB2-1, lib/navBack.mjs)' },
   { name: 'practiceHandoff', area: 'session', kind: 'student', what: 'Practice: a set handed from Library' },
   { name: 'retainTypes', area: 'local', kind: 'student', what: 'Quiz: question types chosen' },
   { name: 'autostudy_manual_draft', area: 'local', kind: 'student', what: 'Write cards: an unsaved set (title and cards)' },

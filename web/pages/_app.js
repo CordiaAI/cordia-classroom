@@ -20,6 +20,7 @@ import { USE_CASES, useCasePath } from '../lib/useCases/index.mjs';
 import { COMPARISONS, comparisonPath } from '../lib/comparisons/index.mjs';
 import { useState, useEffect } from 'react';
 import { installErrorReporting } from '../lib/errorReport';
+import { installNavTrail } from '../lib/navBack.mjs';
 import Layout from '../components/Layout';
 import UpgradeModal from '../components/UpgradeModal';
 import AgentCursor from '../components/AgentCursor';
@@ -51,6 +52,8 @@ export default function App({ Component, pageProps }) {
   // Authentication pages stay light; workspace routes honor the saved preference.
   useEffect(() => { applyTheme(router.pathname); }, [router.pathname]);
   useEffect(() => { installErrorReporting(); }, []);
+  // The app's Back buttons step back through this tab's history (lib/navBack.mjs).
+  useEffect(() => { installNavTrail(router); }, []);
   // Another tab signed out (or in as someone else): this tab's student data goes too (lib/browserStore.mjs).
   useEffect(() => watchOtherTabs(), []);
   // Tests only (sessionStorage cordiaCursorTest=1, tests/qa/privacy-check.cjs): what the in-memory stores hold now.

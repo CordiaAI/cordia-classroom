@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { agentAttrs } from '../../lib/agentTargets.mjs';
 import CordiaLoader, { LoadingArea, Reveal, useLoadGate } from '../../components/CordiaLoader';
 import { useRouter } from 'next/router';
+import { goBack, goTo } from '../../lib/navBack.mjs';
 import { apiFetch, openUpgrade } from '../../lib/api';
 import { useRequireAuth } from '../../lib/auth';
 import { LEARN_LADDER_V2 } from '../../lib/featureFlags';
@@ -156,7 +157,7 @@ export default function QuizPage() {
   }, [ready, guideId, check]);
   const guideHref = (viewer ? '/sets/' : '/guide/') + guideId;
   // In the pane, the guide opens beside the chat too (someone else's shared set opens its page).
-  const toGuide = () => (pane && !viewer ? pane.open({ tool: 'outline' }) : router.push(guideHref));
+  const toGuide = () => (pane && !viewer ? pane.open({ tool: 'outline' }) : goTo(router, guideHref));
 
   async function start() {
     setStarting(true);
@@ -211,7 +212,7 @@ export default function QuizPage() {
         {/* In the pane its header names the tool; Check yourself still says what it is. */}
         {pane ? (check ? <p className="c-section-title">Check yourself</p> : <span />) : (
         <div className="c-row">
-          <button type="button" className="c-icon-btn" onClick={toGuide} aria-label="Back to guide" data-agent-target="quiz.back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>
+          <button type="button" className="c-icon-btn" onClick={() => goBack(router, guideHref)} aria-label="Back to guide" data-agent-target="quiz.back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>
           <h1 className="c-title">{check ? 'Check yourself' : 'Quiz'}</h1>
         </div>
         )}
@@ -247,7 +248,7 @@ export default function QuizPage() {
             resume={resumed?.feedback === 'submit' ? resumed : null}
             onProgress={snapshot => (snapshot ? writeResume('quiz', guideId, { page: session, quiz: snapshot }) : clearResume('quiz', guideId))}
             onRestart={() => setSession(null)}
-            onDone={() => { walkthroughEvent('guide-open'); if (pane) pane.open({ tool: 'outline' }); else router.push('/guide/' + guideId); }}
+            onDone={() => { walkthroughEvent('guide-open'); if (pane) pane.open({ tool: 'outline' }); else goTo(router, '/guide/' + guideId); }}
           />
         ) : (
         <QuizMode

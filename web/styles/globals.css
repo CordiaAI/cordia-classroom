@@ -783,8 +783,15 @@ input::placeholder { color: var(--text-muted); }
 .practice-token-exp { min-width: 0; padding: 2px 6px; font-size:0.8125rem; transform: translateY(-0.6em); }
 .practice-token-text { padding: 4px 8px; }
 .practice-source-hint { margin: 0; padding: 12px 24px 0; color: var(--text-muted); font-size: 0.8125rem; }
-.practice-source-block { margin: 0 0 14px; cursor: pointer; transition: filter var(--dur) var(--ease); }
-.practice-source-block.is-blurred { filter: blur(5px); user-select: none; }
+/* PRACTICE-REVEAL: each question stays readable; its answer is a button blurred on its own, a click shows or hides it. */
+.practice-source-item { margin: 0 0 16px; }
+.practice-source-question { margin: 0 0 4px; font-weight: 600; }
+.practice-source-answer { display: block; width: calc(100% + 16px); margin: 0 -8px; padding: 4px 8px; border: 0; border-radius: 10px; background: transparent; color: inherit; font: inherit; line-height: inherit; text-align: left; white-space: pre-wrap; cursor: pointer; transition: filter var(--dur) var(--ease), background-color var(--dur) var(--ease); }
+.practice-source-answer.is-blurred { filter: blur(5px); user-select: none; }
+@media (hover: hover) { .practice-source-answer:hover { background: var(--glass-inner); } }
+/* A wide surface: a press shows as the same light fill, not a scale (it would jump). */
+.practice-source-answer:active { background: var(--glass-inner); }
+@media (prefers-reduced-motion: reduce) { .practice-source-answer { transition: none; } }
 .practice-truth-note { margin: 2px 1px 0; color: var(--text-secondary); font-size: 0.8125rem; line-height:1.5; }
 
 @media (max-width: 980px) {
