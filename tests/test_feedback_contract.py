@@ -324,10 +324,45 @@ class FeedbackContractTests(unittest.TestCase):
         self.assertEqual(len(texts), 2)
         self.assertIn("feedback-0", texts[0])
 
-    def test_items_after_a_failed_wake_get_the_follow_up(self):
+    def test_a_failed_wake_is_retried_once_with_the_follow_up(self):
         texts, timers = self._burst([503, 200])
         self.assertEqual(len(timers), 1)
         self.assertEqual(len(texts), 2)
+
+    def test_a_single_failed_wake_is_retried_after_the_minute(self):
+        env = {"FEEDBACK_RELAY_FIRE_URL": "https://api.anthropic.com/x/fire", "FEEDBACK_RELAY_FIRE_TOKEN": "tok"}
+        timers = []
+
+        class HeldTimer:
+            def __init__(self, delay, target):
+                self.delay, self.target = delay, target
+                timers.append(self)
+
+            def start(self):
+                pass
+
+        class NowThread:
+            def __init__(self, target, args=()):
+                self.target, self.args = target, args
+
+            def start(self):
+                self.target(*self.args)
+
+        replies = iter([503, 200])
+        with (
+            patch.dict(os.environ, env),
+            patch.object(feedback, "_last_wake", 0.0),
+            patch.object(feedback, "_wake_pending", False),
+            patch.object(feedback.threading, "Thread", NowThread),
+            patch.object(feedback.threading, "Timer", HeldTimer),
+            patch.object(feedback.httpx, "post", side_effect=lambda *a, **k: SimpleNamespace(status_code=next(replies))) as post,
+        ):
+            feedback._wake_claude("feedback-1", "bug")
+            self.assertEqual(len(timers), 1)
+            self.assertEqual(timers[0].delay, feedback.WAKE_GAP_SECONDS)
+            timers[0].target()
+            self.assertEqual(post.call_count, 2)
+            self.assertFalse(feedback._wake_pending)
 
     def test_a_wake_that_cannot_start_never_fails_the_submit(self):
         env = {"FEEDBACK_RELAY_FIRE_URL": "https://api.anthropic.com/x/fire", "FEEDBACK_RELAY_FIRE_TOKEN": "tok"}

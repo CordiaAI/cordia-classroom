@@ -128,7 +128,7 @@ def _save_relay_links(feedback_id: str, paths: list[str]) -> None:
 
 
 # A burst of feedback starts at most two runs: one right away, and one when the minute is up for
-# anything sent in between (including after a failed wake). Each run reads every new
+# anything sent in between (a failed wake is retried once the same way). Each run reads every new
 # row; the hourly run is the backstop.
 WAKE_GAP_SECONDS = 60
 _wake_lock = threading.Lock()
@@ -136,7 +136,7 @@ _last_wake = 0.0
 _wake_pending = False
 
 
-def _fire_wake(url: str, token: str, text: str) -> None:
+def _fire_wake(url: str, token: str, text: str) -> bool:
     try:
         response = httpx.post(
             url,
@@ -148,10 +148,12 @@ def _fire_wake(url: str, token: str, text: str) -> None:
             json={"text": text},
             timeout=10,
         )
-        if response.status_code >= 300:
-            log.warning("feedback relay wake failed: HTTP %s", response.status_code)
+        if response.status_code < 300:
+            return True
+        log.warning("feedback relay wake failed: HTTP %s", response.status_code)
     except Exception as error:
         log.warning("feedback relay wake failed: %s", str(error)[:200])
+    return False
 
 
 def _wake_claude(feedback_id: str, category: str) -> None:
@@ -182,10 +184,24 @@ def _wake_claude(feedback_id: str, category: str) -> None:
             return
         else:
             _wake_pending = True
+    def now_or_retry(text):
+        global _wake_pending
+        if _fire_wake(url, token, text):
+            return
+        with _wake_lock:
+            if _wake_pending:
+                return  # the follow-up already coming is the retry
+            _wake_pending = True
+        try:
+            threading.Timer(WAKE_GAP_SECONDS, later).start()
+        except Exception:
+            with _wake_lock:
+                _wake_pending = False
+
     try:
         if wait <= 0:
             text = f"New in-app feedback just arrived (id {feedback_id}, {category}). Run the feedback check now."
-            threading.Thread(target=_fire_wake, args=(url, token, text)).start()
+            threading.Thread(target=now_or_retry, args=(text,)).start()
         else:
             threading.Timer(wait, later).start()
     except Exception as error:
