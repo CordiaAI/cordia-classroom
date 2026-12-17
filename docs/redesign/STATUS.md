@@ -31,7 +31,12 @@ The crisis screen (C1, C1b, C2, L1b: pasted-text chips get the strict layer), th
 5. **DARK-REDESIGN:** done. Jude picked C, Lamplit charcoal: neutral charcoal with soft grey light, no photo and no tint (#358, merged 2026-12-17). The wavy bottom edge on big Clear tiles is gone too (#359). Open: dark Dusk still shows a light lavender wash (offered as a follow-up, not yet asked for).
 6. **VOICE-UI:** redesign the voice mode screen to `docs/GLASS.md`, visuals only, built on the GLASS-BTN components (Jude, 2026-12-16). Today "Listening" sits on the headline, the home page shows through blurred, and the footer text overlaps the Tutor disclaimer. The open VOICE questions stay separate.
 7. **CI-DOCKER:** done. The `backend-image` check pulls the base image from Google's Docker Hub mirror (#349).
-8. **SEC1:** security quick fixes from SCALE1: the five callable database functions and leaked-password protection.
+8. **SEC1** (in progress, 2026-12-17): security review, findings ranked in `docs/SECURITY-FINDINGS.md`.
+   - **SEC1-a** (PR, backend deploy): request limits key on the verified student, not the raw sign-in header; calendar feed links can't add fields.
+   - **SEC1-b** (SQL for Jude): `supabase/migrations/20261217200000_sec1_fk_indexes_rls_initplan.sql` (52 foreign-key indexes, 56 rules check the user once per query; no access change) and `20261217200100_sec1_classroom_member_self_only.sql`.
+   - **SEC1-c** (Jude decides): Supabase Pro for daily backups and leaked-password protection (the org is on Free: no automatic backups).
+   - **SEC1-d** (Jude decides): error monitoring (Sentry) and shared request limits across machines (Postgres counter or Redis, with SCALE1).
+   - **SEC1-e** (later): signing-key refetch throttle; check `ENVIRONMENT=production` on Fly for the API's HSTS; staging copy (S2) before any authorized attack-tool run.
 9. **TB1** (#336), with the two additions above.
 10. **SB1** (#335).
 11. **GLASS G0 to G5:** the rest of the glass system (chips, tabs, cards, composer, guardrail, sweep, drawer removal, proof). Steps in `docs/GLASS.md`, not card **G1**.

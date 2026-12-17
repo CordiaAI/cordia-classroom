@@ -381,6 +381,10 @@ class StatusLimitTests(unittest.TestCase):
         rate_limit._hits.clear()
         self.addCleanup(rate_limit._hits.clear)
         self.client = TestClient(app)
+        # Tokens verify as their own student id, except made-up ones (rate_limit keys on verified ids, SEC1).
+        verified = patch("auth_utils.verified_user_id", side_effect=lambda token: None if token.startswith("made-up") else token)
+        verified.start()
+        self.addCleanup(verified.stop)
 
     def test_status_is_limited_per_student_and_a_neighbour_on_the_same_address_is_not(self, _):
         same_address = {"Fly-Client-IP": "203.0.113.7"}
@@ -410,9 +414,10 @@ class StatusLimitTests(unittest.TestCase):
         same_address = {"Fly-Client-IP": "203.0.113.9"}
         params = {"session_id": SESSION}
         codes = [self.client.get("/tutor/steps", headers={**same_address, "Authorization": f"Bearer made-up-{n}"}, params=params).status_code
-                 for n in range(1201)]
-        self.assertEqual(set(codes[:1200]), {200})
-        self.assertEqual(codes[1200], 429)
+                 for n in range(241)]
+        # Made-up tokens don't verify, so they share the address's own window (SEC1), well under the 1,200 ceiling.
+        self.assertEqual(set(codes[:240]), {200})
+        self.assertEqual(codes[240], 429)
         other = {"Fly-Client-IP": "198.51.100.4", "Authorization": "Bearer other"}
         self.assertEqual(self.client.get("/tutor/steps", headers=other, params=params).status_code, 200)
 
@@ -632,6 +637,11 @@ class RealStepTests(unittest.TestCase):
 @patch("routers.chat.require", return_value={"used": 0})
 @patch("routers.tutor.get_user_id", return_value="student-1")
 class NeverDelaysTheAnswerTests(unittest.TestCase):
+    def setUp(self):
+        import rate_limit
+        rate_limit._hits.clear()  # test tokens don't verify, so earlier classes' calls share this address's window
+        self.addCleanup(rate_limit._hits.clear)
+
     def test_a_slow_status_call_does_not_slow_the_answer_and_chat_never_calls_it(self, *_):
         release = threading.Event()
 

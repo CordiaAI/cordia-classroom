@@ -497,7 +497,13 @@ def apple_calendar_feed(request: Request, authorization: str = Header(default=""
 
 
 def _ics_text(value: str) -> str:
+    value = value.replace("\r\n", "\n").replace("\r", "\n")
     return value.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+
+
+def _ics_uri(value: str) -> str:
+    """A link on one line: a line break in it would start a new calendar field (SEC1)."""
+    return "".join(ch for ch in str(value) if ch >= " " and ch != "\x7f")
 
 
 @router.get("/calendar-feed/{token}.ics")
@@ -522,7 +528,7 @@ def calendar_feed(token: str, request: Request):
         if item.get("course"):
             lines.append(f"LOCATION:{_ics_text(item['course'])}")
         if item.get("url"):
-            lines.append(f"URL:{item['url']}")
+            lines.append(f"URL:{_ics_uri(item['url'])}")
         lines.append("END:VEVENT")
     # Study blocks too, so Apple, Outlook or any calendar shows the plan without signing in to Google.
     now = datetime.now(timezone.utc)

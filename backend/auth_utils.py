@@ -111,6 +111,17 @@ def _verify_locally(token: str):
     return claims["sub"]
 
 
+def verified_user_id(token: str):
+    """The user ID of a validly signed app sign-in token, else None. Local check only: never calls
+    Supabase and never raises, so a rate limiter can key on it without trusting the header."""
+    if not token or len(token) > 4096 or is_oauth_client_token(token):
+        return None
+    try:
+        return _verify_locally(token)
+    except (jwt.InvalidTokenError, jwt.PyJWKClientError, ValueError):
+        return None
+
+
 def get_user_id(authorization: str) -> str:
     """
     Extract and verify user ID from a Supabase Bearer token.
