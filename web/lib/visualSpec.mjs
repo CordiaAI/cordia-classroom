@@ -59,9 +59,12 @@ const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00
 const decode = text => text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, code) => {
   if (code[0] !== '#') return ENTITIES[code.toLowerCase()] ?? '';
   const point = code[1] === 'x' || code[1] === 'X' ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
-  return point > 0 && point < 0x110000 ? String.fromCodePoint(point) : '';
+  return xmlChar(point) ? String.fromCodePoint(point) : '';
 });
-const escapeText = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// Code points XML 1.0 forbids (controls, lone surrogates, U+FFFE/FFFF) would make the stored file unparseable.
+const xmlChar = point => point === 0x9 || point === 0xa || point === 0xd || (point >= 0x20 && point < 0xd800) || (point > 0xdfff && point < 0xfffe) || (point > 0xffff && point < 0x110000);
+const NOT_XML = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
+const escapeText = text => text.replace(NOT_XML, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 // The SVG rewritten from scratch: allowed elements and attributes only, text re-escaped, every tag
 // closed. Its output is what gets stored and drawn, so the model's own markup is never served.

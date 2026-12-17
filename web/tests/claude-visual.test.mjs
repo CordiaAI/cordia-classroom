@@ -180,5 +180,7 @@ function world(replies, env = ENV) {
   const rebuilt = cleanSvgSource(sneaky);
   assert.equal(rebuilt, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><g><desc>&lt;script&gt;alert(1)&lt;/script&gt;</desc><rect x="1" y="1" width="2" height="2"/></g></svg>');
   assert.equal(cleanSvgSource('<svg viewBox="0 0 9 9"><text x="1" y="2">A &amp; B °</text></svg>'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><text x="1" y="2">A &amp; B °</text></svg>');
+  // Characters XML forbids would make the stored file unparseable: they're dropped, not kept.
+  assert.equal(cleanSvgSource('<svg><text>a&#0;&#xD800;&#1;&#xFFFE;\u0001\uFFFF\uD800b &#x1F600;</text></svg>'), '<svg xmlns="http://www.w3.org/2000/svg"><text>ab \u{1F600}</text></svg>');
   console.log('ok   SVG rebuilt from the allowlist');
 }

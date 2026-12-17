@@ -162,7 +162,7 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
         return;
       }
       if (data?.status === 'ok' && data.visuals?.length) {
-        const visuals = [...(earlier?.visuals || []), ...data.visuals];
+        const visuals = [...(earlier?.visuals || []), ...data.visuals.map((item, at) => ({ ...item, key: `${redraw}-${at}` }))];
         setState({ phase: 'ready', visuals, alt: data.alt, rendered: data.theme, redraws: redraw });
         setIndex(visuals.length - data.visuals.length);
         return;
@@ -182,6 +182,18 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
     autoStarted.current = text;
     make();
   }, [auto, text, disabled]);
+
+  // A version that won't draw is dropped; the others stay. With none left it falls back, and
+  // Try again asks for a new round (never a cached round that already failed).
+  function dropBroken(broken) {
+    setState(current => {
+      if (current.phase !== 'ready') return current;
+      const visuals = current.visuals.filter((_, at) => at !== broken);
+      if (!visuals.length) return { phase: 'fallback', reason: 'render_error', retry: (current.redraws || 0) + 1, quiet: false };
+      return { ...current, visuals, note: 'render_error' };
+    });
+    setIndex(at => Math.max(0, at >= broken ? at - 1 : at));
+  }
 
   const left = visualsLeftLabel(usage);
   const visual = state.visuals?.[index];
@@ -213,7 +225,7 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
         <figure className={'nv-frame' + (spec ? ` nv-frame--spec nv-frame--${spec.kind}` : '')}>
           {spec
             // A visual that won't draw falls back like any failed one; Try again asks for a new version.
-            ? <SpecVisual key={visual.url || index} ref={drawn} spec={spec} alt={state.alt} onError={() => setState(current => ({ phase: 'fallback', reason: 'render_error', retry: (current.redraws || 0) + 1, quiet: false }))} />
+            ? <SpecVisual key={visual.url || visual.key || index} ref={drawn} spec={spec} alt={state.alt} onError={() => dropBroken(index)} />
             : <img className={'nv-image' + (inverted ? ' is-inverted' : '')} src={visual.url} alt={state.alt || 'Diagram'} width={visual.width || undefined} height={visual.height || undefined} />}
         </figure>
         <div className="nv-bar">
@@ -223,7 +235,7 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
           {state.visuals.length > 1 && !used && (
             <div className="nv-dots" role="group" aria-label="Versions">
               {state.visuals.map((item, dot) => (
-                <button key={item.url} type="button" className={'nv-dot' + (dot === index ? ' is-on' : '')} aria-label={`Version ${dot + 1} of ${state.visuals.length}`} aria-pressed={dot === index} onClick={() => setIndex(dot)} />
+                <button key={item.url || item.key || dot} type="button" className={'nv-dot' + (dot === index ? ' is-on' : '')} aria-label={`Version ${dot + 1} of ${state.visuals.length}`} aria-pressed={dot === index} onClick={() => setIndex(dot)} />
               ))}
             </div>
           )}
@@ -250,14 +262,14 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
       {fallback?.()}
       {state.phase === 'fallback' && !state.quiet && (
         <p className="nv-error" role="alert">
-          {REASONS[state.reason] || VISUAL_ERROR}
+          {state.retry > MAX_REDRAWS ? "That one didn't draw, and there are no redraws left for it." : REASONS[state.reason] || VISUAL_ERROR}
           {state.reason === 'not_configured' && usage?.missing?.length ? ` Missing on the server: ${usage.missing.join(', ')}.` : ''}
         </p>
       )}
       {state.phase === 'limit' && state.pro && <p className="nv-error" role="alert">Limit reached</p>}
-      {!disabled && state.phase !== 'limit' && !(auto && state.phase === 'idle') && (
+      {!disabled && state.phase !== 'limit' && !(auto && state.phase === 'idle') && !(state.retry > MAX_REDRAWS) && (
         <div className="nv-bar">
-          <button type="button" className="c-btn c-btn--sm c-btn--secondary" onClick={() => make(state.retry && state.retry <= MAX_REDRAWS ? state.retry : 0)} disabled={!text}><Sparkles aria-hidden="true" />{state.phase === 'fallback' ? 'Try again' : 'Make visual'}</button>
+          <button type="button" className="c-btn c-btn--sm c-btn--secondary" onClick={() => make(state.retry || 0)} disabled={!text}><Sparkles aria-hidden="true" />{state.phase === 'fallback' ? 'Try again' : 'Make visual'}</button>
           {left && <span className="c-meta">{left}</span>}
         </div>
       )}
