@@ -17,7 +17,7 @@ import {
 import { GLASS_PAGE, GLASS_STEP, GLASS_STOPS, GLASS_TRACK_LABELS, glassValueText } from '../lib/glassLevel.mjs';
 import { skyBlockedBy } from '../lib/skyTime.mjs';
 import { OWN_BG } from '../lib/wallpaper.mjs';
-import { OwnPanel, OwnTile, useWallpaperUpload } from './WallpaperControls';
+import { OwnPanel, OwnTile, useWallLink, useWallpaperUpload } from './WallpaperControls';
 
 const OPEN_MS = 260;
 const CLOSE_MS = 200;
@@ -137,6 +137,9 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
   const resetTo = () => ({ ...defaultLook(), wallpaper: settings.wallpaper });
   const atDefault = sameSettings(settings, resetTo());
   const upload = useWallpaperUpload(settings, commit);
+  // The Custom theme tile while the photo is the background: the photo itself, clouds under it.
+  const ownLink = useWallLink(settings.wallpaper?.path);
+  const ownArt = `${ownLink ? `url("${ownLink}") ${settings.wallpaper.x}% ${settings.wallpaper.y}% / cover no-repeat, ` : ''}var(--swatch-bg-clouds)`;
   const adjusted = customAccentAdjusted(settings);
   const glass = shownGlassLevel(settings, reduceGlass);
   // The theme drawn right now (not the device's): the line only promises a dark that is not here yet.
@@ -213,7 +216,7 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
                     {tile.id === 'paper-clay' ? (
                       <span className="miy-art miy-art-look" aria-hidden="true"><span className="miy-look-aa">Aa</span><span className="miy-look-dot" /></span>
                     ) : (
-                      <span className="miy-art" aria-hidden="true" style={{ background: `var(--swatch-bg-${tile.id === 'custom' ? settings.bg : tile.bg})` }}>
+                      <span className="miy-art" aria-hidden="true" style={{ background: tile.id === 'custom' && settings.bg === OWN_BG ? ownArt : `var(--swatch-bg-${tile.id === 'custom' ? settings.bg : tile.bg})` }}>
                         <span className="miy-art-side" />
                         <span className="miy-art-dot" style={{ background: tile.id === 'custom' ? (settings.accent === 'paperclay' ? 'var(--swatch-accent-paperclay)' : swatchAccent(settings.accent)) : `var(--swatch-accent-${tile.accent})` }} />
                         <span className="miy-art-line" />
@@ -266,7 +269,8 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
                   ))}
                 </div>
                 {upload.input}
-                <p className="miy-note miy-own-note" role="status" aria-live="polite">{upload.note}</p>
+                {upload.live}
+                <p className="miy-note miy-own-note" role="alert">{upload.note}</p>
                 {settings.bg === OWN_BG && <OwnPanel settings={settings} upload={upload} liveCommit={liveCommit} />}
                 <div className={'miy-sky' + (skyBlocked ? ' is-off' : '')}>
                   <Toggle label="Sky follows the time"
@@ -427,9 +431,13 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
         .miy-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
         .miy-own .miy-art { background-size: cover; background-repeat: no-repeat; }
         .miy-own .miy-art.is-empty { display: grid; place-items: center; background: var(--glass-inner); color: var(--muted); box-shadow: inset 0 0 0 1px var(--hairline); }
-        .miy-own-spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--hairline); border-top-color: var(--muted); animation: miy-spin 0.8s linear infinite; }
+        .miy-own-spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--hairline); border-top-color: var(--muted); opacity: 0; animation: miy-spin-show 0s 300ms forwards, miy-spin 0.8s linear infinite; }
+        /* The spinner only shows if reading the photo takes longer than 300 ms; usually the photo itself is there first. */
+        @keyframes miy-spin-show { to { opacity: 1; } }
         @keyframes miy-spin { to { transform: rotate(360deg); } }
         .miy-own-note:empty { display: none; }
+        .miy-own-note { color: var(--error); }
+        .miy-own .miy-art.is-pending { opacity: .6; transition: opacity var(--dur) var(--ease); }
         .miy-own-panel { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: 16px; align-items: start; max-width: calc(5 * 92px + 4 * 10px); }
         .miy-own-frame {
           width: 100%; border-radius: var(--r-input); background-size: cover; background-repeat: no-repeat;
@@ -478,8 +486,9 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
           .miy-themes { grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 1fr; }
           .miy-small { width: calc((100% - 20px) / 3); min-width: 92px; }
           .miy-sky { max-width: none; }
-          .miy-own-panel { grid-template-columns: minmax(0, 1fr); max-width: none; }
-          .miy-own-frame { width: auto; height: 240px; max-width: 100%; justify-self: start; } /* the phone's own shape, upright */
+          /* The preview is the phone's own shape, upright, beside its controls. */
+          .miy-own-panel { grid-template-columns: auto minmax(0, 1fr); gap: 14px; max-width: none; }
+          .miy-own-frame { width: auto; height: 200px; }
           /* Nine 44px choices are wider than a phone: five and four, not eight and a lone custom colour. */
           .miy-dots { display: grid; grid-template-columns: repeat(5, 44px); }
           .miy-seg { max-width: 100%; }
@@ -490,7 +499,7 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
         @media (prefers-reduced-motion: reduce) {
           .miy-scrim, .miy-sheet, .miy-scrim.is-closing, .miy-scrim.is-closing .miy-sheet { animation: none; }
           .miy-tile, .miy-dot-fill { transition: none; }
-          .miy-own-spin { animation-duration: 2.4s; }
+          .miy-own-spin { animation-duration: 0s, 2.4s; }
           .miy-tile:hover, .miy-tile:active, .miy-dot .miy-dot-fill { transform: none !important; }
         }
       `}</style>

@@ -3,7 +3,7 @@
 // sent to /api/wallpaper, which keeps it in the private "wallpapers" bucket. A small copy of it decides the
 // automatic dim for light and dark (lib/wallpaper.mjs autoDim).
 import { authHeaders } from './api';
-import { WALLPAPER_MAX_BYTES, WALLPAPER_MAX_WIDTH, WALLPAPER_TYPES, autoDim } from './wallpaper.mjs';
+import { WALLPAPER_MAX_BYTES, WALLPAPER_MAX_WIDTH, WALLPAPER_STORED_MAX_BYTES, WALLPAPER_TYPES, autoDim } from './wallpaper.mjs';
 
 const SAMPLE_WIDTH = 64;
 
@@ -34,14 +34,17 @@ export async function prepareWallpaper(file) {
     const heic = /heic|heif/i.test(file.type) || /\.(heic|heif)$/i.test(file.name || '');
     throw new Error(heic ? "This browser can't open HEIC photos. Try a JPG or PNG of it." : "That photo couldn't be read. Try another one.");
   }
-  const scale = Math.min(1, WALLPAPER_MAX_WIDTH / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-  const context = canvas.getContext('2d');
-  context.fillStyle = 'white'; // a see-through PNG sits on white, so nothing behind it shows through the gaps
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const draw = side => {
+    const scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext('2d');
+    context.fillStyle = 'white'; // a see-through PNG sits on white, so nothing behind it shows through the gaps
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  };
+  draw(WALLPAPER_MAX_WIDTH);
 
   const sample = document.createElement('canvas');
   sample.width = SAMPLE_WIDTH;
@@ -50,11 +53,18 @@ export async function prepareWallpaper(file) {
   small.imageSmoothingQuality = 'high';
   small.drawImage(canvas, 0, 0, sample.width, sample.height);
   const pixels = small.getImageData(0, 0, sample.width, sample.height).data;
-  bitmap.close?.();
 
-  let blob = await encode(canvas, 'image/webp', 0.82);
-  if (!blob || blob.type !== 'image/webp') blob = await encode(canvas, 'image/jpeg', 0.85);
-  if (!blob) throw new Error("That photo couldn't be read. Try another one.");
+  // WebP where the browser can write it (Safari can't, and gets JPEG), stepping quality and then size down until it
+  // fits what the server accepts. A detailed 2560 px JPEG can be 4 MB.
+  let blob = null;
+  for (const [side, quality] of [[WALLPAPER_MAX_WIDTH, 0.82], [WALLPAPER_MAX_WIDTH, 0.7], [1920, 0.72], [1600, 0.68]]) {
+    if (side < WALLPAPER_MAX_WIDTH) draw(side);
+    blob = await encode(canvas, 'image/webp', quality);
+    if (!blob || blob.type !== 'image/webp') blob = await encode(canvas, 'image/jpeg', quality + 0.03);
+    if (blob && blob.size <= WALLPAPER_STORED_MAX_BYTES) break;
+  }
+  bitmap.close?.();
+  if (!blob || blob.size > WALLPAPER_STORED_MAX_BYTES) throw new Error("That photo couldn't be made small enough. Try another one.");
   return { image: await readAsDataUrl(blob), al: autoDim(pixels, 'light'), ad: autoDim(pixels, 'dark') };
 }
 

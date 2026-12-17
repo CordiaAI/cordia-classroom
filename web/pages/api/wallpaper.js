@@ -4,8 +4,8 @@
 import { createWallpapers } from '../../lib/server/wallpapers.mjs';
 import { withAppTokensOnly } from '../../lib/server/connectedApps.mjs';
 
-// A 6 MB photo as base64 is about 8 MB.
-export const config = { api: { bodyParser: { sizeLimit: '8.5mb' } } };
+// A 3 MB photo as base64 is about 4 MB; Vercel refuses any request over 4.5 MB before this runs.
+export const config = { api: { bodyParser: { sizeLimit: '4.5mb' } } };
 
 async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');

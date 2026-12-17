@@ -229,7 +229,9 @@ function holdTransitions() {
 function cache(settings) {
   const key = lookKeyFor(getUserId());
   if (!key) return;
-  const held = heldLink(settings);
+  // The photo's link is kept while the photo is saved, whatever the background, so switching back to it (or the
+  // tile showing it) needs no new link; first paint only draws it while it is the background (lookVariables).
+  const held = storedLink(settings);
   try { deviceSet('local', key, JSON.stringify({ ...bootCache(settings, held?.u || null), ...(held ? { w: held } : {}) })); } catch { /* storage blocked */ }
 }
 
@@ -241,10 +243,13 @@ const LINK_MARGIN_MS = 24 * 60 * 60 * 1000;
 let wallFetching = '';
 let wallTried = '';
 let wallChecked = '';
-function heldLink(settings) {
-  const path = settings?.bg === OWN_BG ? settings.wallpaper?.path : null;
+function storedLink(settings) {
+  const path = settings?.wallpaper?.path;
   const held = path ? rawCache()?.w : null;
   return held && held.p === path && typeof held.u === 'string' && Number(held.e) > Date.now() ? held : null;
+}
+function heldLink(settings) {
+  return settings?.bg === OWN_BG ? storedLink(settings) : null;
 }
 function wallLink(settings) {
   const held = heldLink(settings);
@@ -263,7 +268,12 @@ export function holdWallLink(path, url, expiresAt) {
     const current = rawCache() || {};
     deviceSet('local', key, JSON.stringify({ ...current, w: { p: path, u: url, e: Number(expiresAt) || Date.now() + 60 * 60 * 1000 } }));
   } catch { /* storage blocked */ }
+  wallTried = '';
+  wallChecked = url;
+  // The sheet's tile and preview show the new link at once (components/WallpaperControls.js).
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') window.dispatchEvent(new CustomEvent(WALL_LINK_EVENT));
 }
+export const WALL_LINK_EVENT = 'cordia:wallpaper-link';
 function refreshWallLink(settings) {
   const path = settings.bg === OWN_BG ? settings.wallpaper?.path : null;
   if (!path || typeof window === 'undefined') return;
@@ -286,7 +296,6 @@ function fetchLink(path, force) {
   fetchWallpaperLink(path).then(link => {
     if (!link) return;
     holdWallLink(path, link.url, link.expiresAt);
-    wallChecked = link.url;
     const settings = lookSettings();
     if (settings.wallpaper?.path === path) { cache(settings); applyTheme(lastPath); }
   }).catch(() => { /* the clouds under it stay: tokens.css draws them when there is no link */ }).finally(() => { wallFetching = ''; });

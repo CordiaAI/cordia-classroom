@@ -11,7 +11,9 @@ export const OWN_BG = 'own';
 export const WALLPAPER_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
 export const WALLPAPER_MAX_BYTES = 10 * 1024 * 1024; // the file they pick
 export const WALLPAPER_MAX_WIDTH = 2560; // stored at most this wide (and 2560 tall), as WebP
-export const WALLPAPER_STORED_MAX_BYTES = 6 * 1024 * 1024; // what the server accepts after the browser shrank it
+// What the server accepts after the browser shrank it: 3 MB is about 4 MB as base64, under Vercel's 4.5 MB request
+// limit (a larger body is refused before the route runs). The browser steps quality and size down to fit.
+export const WALLPAPER_STORED_MAX_BYTES = 3 * 1024 * 1024;
 // The darkest the automatic dim goes: the photo always shows a little.
 export const MAX_AUTO_DIM = 0.9;
 // The Dim slider adds up to this much of what is left on top of the automatic dim.

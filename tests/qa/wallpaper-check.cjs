@@ -74,6 +74,15 @@ const shot = async (page, name, target) => {
     await shot(page, '1-empty-tile-light', page.locator('.miy-sheet'));
   });
 
+  await check('a file that is not a photo says so, in words, and changes nothing', async () => {
+    await page.setInputFiles('.miy-file', { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
+    await page.waitForTimeout(200);
+    const said = await page.locator('.miy-own-note').textContent();
+    expect(said === 'Choose a JPG, PNG, HEIC or WebP photo.', said);
+    expect(!(await html()).bg, 'background unchanged');
+    await shot(page, '1b-error-light', page.locator('.miy-sheet'));
+  });
+
   await check('adding a photo shrinks it to WebP at most 2560 px and makes it the background', async () => {
     await page.setInputFiles('.miy-file', PHOTO);
     await page.waitForFunction(() => document.documentElement.getAttribute('data-bg') === 'own', null, { timeout: 15000 });
@@ -119,6 +128,29 @@ const shot = async (page, name, target) => {
     expect(after > before, `${before} -> ${after}`);
   });
 
+  await check('switching to Clouds and back keeps the photo: no new link, the tile still shows it', async () => {
+    await page.locator('[aria-labelledby="miy-l-bg"] [role="radio"]', { hasText: 'Clouds' }).click();
+    await page.waitForTimeout(150);
+    expect(!(await html()).url, 'Clouds draws no photo');
+    expect((await page.locator('.miy-own .miy-art').evaluate(el => el.style.backgroundImage)).includes(SIGN), 'tile keeps the photo');
+    await page.locator('.miy-own').click();
+    await page.waitForTimeout(150);
+    const now = await html();
+    expect(now.bg === 'own' && now.url.includes('token=t1'), `back on the same link: ${now.url}`);
+  });
+
+  await check('a huge, detailed photo is made small enough for the upload limit', async () => {
+    if (!process.env.PHOTO_BIG) return;
+    await page.setInputFiles('.miy-file', process.env.PHOTO_BIG);
+    await page.waitForFunction(() => !document.querySelector('.miy-own.is-busy'), null, { timeout: 30000 });
+    await page.waitForTimeout(300);
+    expect(!(await page.locator(".miy-own-note").textContent()), `no error: ${await page.locator(".miy-own-note").textContent()}`);
+    expect(server.bytes && server.bytes.length > 1024 * 1024 && server.bytes.length <= 3 * 1024 * 1024, `sent ${server.bytes && server.bytes.length} bytes`);
+    await page.setInputFiles('.miy-file', PHOTO);
+    await page.waitForFunction(() => !document.querySelector('.miy-own.is-busy'), null, { timeout: 30000 });
+    await page.waitForTimeout(300);
+  });
+
   await check('light: the photo sits behind the glass', async () => {
     await close();
     await page.waitForTimeout(400);
@@ -155,13 +187,24 @@ const shot = async (page, name, target) => {
     server.linkDead = false;
   });
 
-  await check('Remove deletes it and puts Clouds back', async () => {
+  await check('Remove puts Clouds back at once, Undo brings the photo back, and nothing is deleted until the window closes', async () => {
     await page.goto(BASE + '/home');
     await page.waitForTimeout(2000);
     await open();
     await page.locator('.miy-own-actions button', { hasText: 'Remove' }).click();
-    await page.waitForFunction(() => !document.documentElement.getAttribute('data-bg'), null, { timeout: 8000 });
-    expect(server.deleted === 1, 'DELETE sent');
+    await page.waitForFunction(() => !document.documentElement.getAttribute('data-bg'), null, { timeout: 2000 });
+    await page.locator('.c-toast-host [data-toast="undo"][data-ready] button').click({ timeout: 4000 });
+    await page.waitForFunction(() => document.documentElement.getAttribute('data-bg') === 'own', null, { timeout: 2000 });
+    expect(server.deleted === 0, 'Undo deleted nothing');
+    expect((await html()).url.includes(SIGN), 'photo back on the same link');
+  });
+
+  await check('Remove deletes it once Undo has gone and puts Clouds back', async () => {
+    await page.locator('.miy-own-actions button', { hasText: 'Remove' }).click();
+    await page.waitForFunction(() => !document.documentElement.getAttribute('data-bg'), null, { timeout: 2000 });
+    expect(server.deleted === 0, 'not yet');
+    await page.waitForTimeout(7500);
+    expect(server.deleted === 1, 'DELETE sent after the Undo window');
     expect(await page.getAttribute('.miy-own', 'aria-label') === 'Your own, add a photo', 'tile empty again');
     expect(!(await html()).url, 'no link left on <html>');
     await shot(page, '7-removed-dark', page.locator('.miy-sheet'));
