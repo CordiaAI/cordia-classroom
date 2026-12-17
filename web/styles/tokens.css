@@ -316,12 +316,9 @@
   --glass-rim-border: rgba(255, 255, 255, 0.80) rgba(255, 255, 255, 0.30) rgba(255, 255, 255, 0.42) rgba(255, 255, 255, 0.72);
   --glass-rim-mask-webkit: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   /* The Clear glass's rim band (V5 Part C, glass.css): a band this wide inside each pane's edge, faded out toward the
-     middle (alpha only, no colour). Chromium bends the backdrop in that band with the SVG filter in pages/_document.js
-     (which draws its own band); where a browser can't filter a backdrop through SVG (Safari, Firefox) the band is a
-     slightly stronger blur instead, masked by --glass-refract-mask. */
+     middle (alpha only, no colour): a slightly stronger blur in every browser, masked by --glass-refract-mask. */
   --glass-refract-band: 18px;
   --glass-refract-mask: linear-gradient(to bottom, #000, transparent var(--glass-refract-band)), linear-gradient(to top, #000, transparent var(--glass-refract-band)), linear-gradient(to right, #000, transparent var(--glass-refract-band)), linear-gradient(to left, #000, transparent var(--glass-refract-band));
-  --glass-refract: url(#cordia-rim-refract);
   --glass-refract-fallback: blur(5px) saturate(125%);
   /* A line of text that runs on past its left edge fades out there (alpha only, no colour). */
   --fade-edge-left: linear-gradient(to right, transparent, #000 1.5rem);
