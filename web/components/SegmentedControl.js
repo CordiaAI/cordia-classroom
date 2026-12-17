@@ -12,6 +12,15 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 // The pill moves with a transform over 180ms on the shared ease (DESIGN-SPEC 6.1, no overshoot); a
 // change made from the keyboard shows on the next frame, and with reduced motion it jumps.
 // Keys: Left/Right (Up/Down too), Home, End. Only the chosen segment is in the tab order.
+//
+// GL-TABS (Jude, 2026-12-17): the pill is a thumb of liquid glass you can drag, as in iOS 26. Press the chosen
+// segment and the thumb swells a little; drag it and it follows the pointer 1:1, stretching along the way it moves
+// with its speed (volume kept), rubber-banding past either end; let go and it springs to the nearest segment, which
+// is then chosen. A press that doesn't move is an ordinary click. With reduced motion it never swells or stretches.
+const DRAG_START = 4;      // px of travel before a press becomes a drag
+const STRETCH_MAX = 0.14;  // the most the thumb stretches along its travel
+const STRETCH_PER_PX_MS = 0.06; // stretch per px/ms of pointer speed
+const BAND = 0.35;         // rubber band past either end
 const CHOSEN = "[aria-selected='true'], [aria-checked='true'], [aria-pressed='true'], .is-active";
 const ROLES = { tabs: 'tablist', radio: 'radiogroup', group: 'group' };
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
@@ -21,6 +30,11 @@ export default function SegmentedControl({ kind = 'tabs', label, labelledBy, cla
   const [pill, setPill] = useState(null); // { x, y, w, h } of the chosen segment, null when none
   const [ready, setReady] = useState(false); // no slide on the first placement
   const [keyed, setKeyed] = useState(false); // the last change came from the keyboard: no slide
+  const [drag, setDrag] = useState(null); // { x, stretch } while the thumb is dragged
+  const [pressed, setPressed] = useState(false); // the chosen segment is held down: the thumb swells
+  const [settling, setSettling] = useState(false); // just let go: the thumb springs home
+  const gesture = useRef(null); // { id, startX, pillX, lastX, lastT, speed, moved }
+  const swallowClick = useRef(false);
 
   const setRefs = useCallback(node => {
     ref.current = node;
@@ -83,28 +97,90 @@ export default function SegmentedControl({ kind = 'tabs', label, labelledBy, cla
     if (kind !== 'group') next.click();
   }
 
+  const reduced = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
   function onPointerDown(event) {
     rest.onPointerDown?.(event);
     if (keyed) setKeyed(false);
+    if (kind === 'group' || !pill || event.button !== 0 || event.isPrimary === false) return;
+    const target = event.target.closest?.('button, a');
+    if (!target || !target.matches(CHOSEN) || target.parentElement !== ref.current) return;
+    gesture.current = { id: event.pointerId, startX: event.clientX, pillX: pill.x, lastX: event.clientX, lastT: event.timeStamp, speed: 0, moved: false };
+    if (!reduced()) setPressed(true);
   }
 
-  const { onKeyDown: _ignored, onPointerDown: _ignoredPointer, ...attrs } = rest;
+  function onPointerMove(event) {
+    const g = gesture.current;
+    if (!g || event.pointerId !== g.id) return;
+    const dx = event.clientX - g.startX;
+    if (!g.moved) {
+      if (Math.abs(dx) < DRAG_START) return;
+      g.moved = true;
+      try { ref.current.setPointerCapture(event.pointerId); } catch {}
+    }
+    const dt = Math.max(1, event.timeStamp - g.lastT);
+    g.speed = g.speed * 0.6 + ((event.clientX - g.lastX) / dt) * 0.4;
+    g.lastX = event.clientX; g.lastT = event.timeStamp;
+    const all = segments();
+    const min = all[0].offsetLeft;
+    const max = all[all.length - 1].offsetLeft + all[all.length - 1].offsetWidth - pill.w;
+    let x = g.pillX + dx;
+    if (x < min) x = min - (min - x) * BAND;
+    if (x > max) x = max + (x - max) * BAND;
+    const stretch = reduced() ? 0 : Math.min(STRETCH_MAX, Math.abs(g.speed) * STRETCH_PER_PX_MS);
+    setDrag({ x, stretch });
+  }
+
+  function endGesture(event) {
+    const g = gesture.current;
+    if (!g || event.pointerId !== g.id) return;
+    gesture.current = null;
+    setPressed(false);
+    if (!g.moved) return;
+    const center = (drag ? drag.x : g.pillX) + pill.w / 2;
+    const all = segments().filter(node => !node.disabled && node.getAttribute('aria-disabled') !== 'true');
+    const nearest = all.reduce((best, node) => {
+      const d = Math.abs(node.offsetLeft + node.offsetWidth / 2 - center);
+      return !best || d < best.d ? { node, d } : best;
+    }, null);
+    setDrag(null);
+    if (!reduced()) { setSettling(true); setTimeout(() => setSettling(false), 420); }
+    if (nearest && !nearest.node.matches(CHOSEN)) nearest.node.click();
+    swallowClick.current = true; // the browser's own click after a drag must not choose anything else
+    setTimeout(() => { swallowClick.current = false; }, 0);
+  }
+
+  function onClickCapture(event) {
+    if (swallowClick.current) { event.preventDefault(); event.stopPropagation(); swallowClick.current = false; }
+    rest.onClickCapture?.(event);
+  }
+
+  const pillX = drag ? drag.x : pill?.x;
+  const sx = drag ? 1 + drag.stretch : 1;
+  const sy = drag ? 1 / (1 + drag.stretch * 0.6) : 1;
+  const lift = pressed || drag ? ' scale(1.06)' : '';
+
+  const { onKeyDown: _ignored, onPointerDown: _ignoredPointer, onClickCapture: _ignoredClick, ...attrs } = rest;
   return (
     <div
       ref={setRefs}
       role={ROLES[kind] || 'group'}
       aria-label={labelledBy ? undefined : label}
       aria-labelledby={labelledBy}
-      className={['c-seg', 'has-pill', scroller ? 'is-scroller' : '', ready ? 'is-ready' : '', keyed ? 'is-keyed' : '', className].filter(Boolean).join(' ')}
+      className={['c-seg', 'has-pill', scroller ? 'is-scroller' : '', ready ? 'is-ready' : '', keyed ? 'is-keyed' : '', drag ? 'is-dragging' : '', pressed ? 'is-pressed' : '', settling ? 'is-settling' : '', className].filter(Boolean).join(' ')}
       onKeyDown={onKeyDown}
       onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={endGesture}
+      onPointerCancel={endGesture}
+      onClickCapture={onClickCapture}
       {...attrs}
     >
       {pill && (
         <span
           className="c-seg-pill"
           aria-hidden="true"
-          style={{ width: pill.w, height: pill.h, transform: `translate3d(${pill.x}px, ${pill.y}px, 0)` }}
+          style={{ width: pill.w, height: pill.h, transform: `translate3d(${pillX}px, ${pill.y}px, 0) scale(${sx}, ${sy})${lift}` }}
         />
       )}
       {children}
