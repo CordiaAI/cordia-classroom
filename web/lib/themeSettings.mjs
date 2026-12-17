@@ -3,7 +3,6 @@
 // styles/tokens.css; this file only picks which attributes (and, for a custom accent, which runtime
 // variables) are on <html>.
 import { ACCENT_VARIABLES, BUTTON_VARIABLES, accentVariables, deriveAccent, parseHex, toHex } from './accentMath.mjs';
-import { SKY_PERIODS, nightIsDark, skyAllowed } from './skyTime.mjs';
 import { cleanGlassValue, glassAttribute, glassVariables } from './glassLevel.mjs';
 import { OWN_BG, WALL_VARIABLES, cleanWallpaper, wallUrlValue, wallVariables } from './wallpaper.mjs';
 
@@ -76,7 +75,6 @@ export const DEFAULT_SETTINGS = Object.freeze({
   appearance: LEGACY_APPEARANCE, // what no saved choice means for an existing account; defaultAppearance() decides for a new one
   glass: 'auto',
   look: 'none',
-  skyTime: true, // "Sky follows the time" (lib/skyTime.mjs): on by default, over every background
   wallpaper: null, // "Your own" (lib/wallpaper.mjs cleanWallpaper): kept when another background is picked, so it is one tap back
 });
 
@@ -108,7 +106,6 @@ export function validateSettings(raw) {
     settings.appearance = pick(input.appearance, APPEARANCES, DEFAULT_SETTINGS.appearance);
     const glass = cleanGlassValue(input.glass);
     settings.glass = glass === null ? DEFAULT_SETTINGS.glass : glass;
-    settings.skyTime = input.skyTime !== false; // only an explicit "off" turns it off: a look saved before it existed keeps the default
     if (input.accent === LOOK_ACCENT) {
       if (settings.look === 'paper-clay') settings.accent = LOOK_ACCENT; // anywhere else it would sit on glass it was not made for
     } else if (input.accent === 'custom') {
@@ -247,29 +244,24 @@ export function lookVariables(settings, wallUrl = null) {
 }
 
 // What the first-paint script needs, so it can apply the saved look with no maths: the attributes
-// that are set, the appearance, the custom accent's variables, the font files to preload, and whether the saved
-// settings let the sky follow the time (`k`, 1 or 0; the script still asks the device and the clock).
+// that are set, the appearance, the custom accent's variables and the font files to preload.
 export function bootCache(settings, wallUrl = null) {
   const clean = validateSettings(settings);
   const attributes = {};
   for (const [attribute, value] of Object.entries(attributesFor(clean))) if (value) attributes[attribute] = value;
-  return { s: clean, a: attributes, ap: clean.appearance, v: lookVariables(clean, wallUrl), f: FONT_FILES[clean.font] || [], k: skyAllowed(clean) ? 1 : 0 };
+  return { s: clean, a: attributes, ap: clean.appearance, v: lookVariables(clean, wallUrl), f: FONT_FILES[clean.font] || [] };
 }
 
 // Puts a look on <html>: sets or removes the data attributes, writes (or clears) the custom accent's
 // variables, and sets data-theme from the appearance. `publicPage` pages are always the Cordia
-// default in light, whatever was saved. `sky` is the time-of-day period to draw (lib/skyTime.mjs skyFor, null when
-// the sky does not follow the time): it becomes data-sky. `loadSky` is the period when the page loaded (the same as
-// `sky` unless told otherwise): only a night at page load turns a Match device page dark, so the clock alone never
-// flips light and dark while a page is open (lib/theme.js). Returns what it applied.
-export function applySettings(settings, { root, deviceIsDark = false, publicPage = false, keepSize = false, sky = null, loadSky = sky, wallUrl = null } = {}) {
+// default in light, whatever was saved. Returns what it applied.
+export function applySettings(settings, { root, deviceIsDark = false, publicPage = false, keepSize = false, wallUrl = null } = {}) {
   const target = root || (typeof document !== 'undefined' ? document.documentElement : null);
   // A public page keeps the student's text size when it is asked to (`keepSize`): that is for reading, not looks.
   const clean = publicPage ? { ...DEFAULT_SETTINGS, appearance: 'light', ...(keepSize ? { size: validateSettings(settings).size } : {}) } : validateSettings(settings);
   const attributes = attributesFor(clean);
   const variables = lookVariables(clean, wallUrl);
-  const period = !publicPage && skyAllowed(clean) && SKY_PERIODS.includes(sky) ? sky : null;
-  const theme = resolveAppearance(clean.appearance, deviceIsDark || Boolean(period && nightIsDark(clean.appearance, loadSky)));
+  const theme = resolveAppearance(clean.appearance, deviceIsDark);
   if (target) {
     for (const [attribute, value] of Object.entries(attributes)) {
       if (value) { if (target.getAttribute(attribute) !== value) target.setAttribute(attribute, value); } else target.removeAttribute(attribute);
@@ -277,8 +269,7 @@ export function applySettings(settings, { root, deviceIsDark = false, publicPage
     for (const name of [...ACCENT_VARIABLES, ...BUTTON_VARIABLES, ...LEVEL_VARIABLES]) {
       if (variables[name]) target.style.setProperty(name, variables[name]); else target.style.removeProperty(name);
     }
-    if (period) { if (target.getAttribute('data-sky') !== period) target.setAttribute('data-sky', period); } else target.removeAttribute('data-sky');
     if (target.getAttribute('data-theme') !== theme) target.setAttribute('data-theme', theme);
   }
-  return { settings: clean, attributes, variables, theme, sky: period };
+  return { settings: clean, attributes, variables, theme };
 }

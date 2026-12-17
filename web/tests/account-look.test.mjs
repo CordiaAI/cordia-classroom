@@ -8,7 +8,6 @@ import { readFile } from 'node:fs/promises';
 import * as settingsModule from '../lib/themeSettings.mjs';
 import * as wallpaperModule from '../lib/wallpaper.mjs';
 import * as bootModule from '../lib/themeBoot.mjs';
-import * as skyModule from '../lib/skyTime.mjs';
 import * as browserStore from '../lib/browserStore.mjs';
 import * as apiCacheModule from '../lib/apiCache.mjs';
 import * as tutorCrisisModule from '../lib/tutorCrisis.mjs';
@@ -77,7 +76,6 @@ async function browser({ users = {}, store = new Map() } = {}) {
     './progress': progress,
     './themeSettings.mjs': settingsModule,
     './themeBoot.mjs': bootModule,
-    './skyTime.mjs': skyModule,
     './wallpaper.mjs': wallpaperModule,
     './wallpaperUpload.js': { fetchWallpaperLink: async () => null },
   });

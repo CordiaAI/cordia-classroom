@@ -58,7 +58,7 @@ export function useWallpaperUpload(settings, commit) {
       setPreview(prepared.image);
       const stored = await uploadWallpaper(prepared.image);
       holdWallLink(stored.path, stored.url, stored.expiresAt);
-      commit({ ...latest.current, bg: OWN_BG, wallpaper: { path: stored.path, x: 50, y: 50, dim: 0, al: prepared.al, ad: prepared.ad } });
+      commit({ ...latest.current, bg: OWN_BG, wallpaper: { path: stored.path, x: 50, y: 50, dim: 0 } });
       setStatus('Your photo is the background');
     } catch (error) {
       setStatus('');
@@ -196,11 +196,13 @@ export function OwnPanel({ settings, upload, liveCommit }) {
         <p id="miy-own-how" className="miy-hint">Drag to choose what stays in view.</p>
         <span id="miy-own-keys" className="sr-only">Arrow keys move it; Home centres it.</span>
         <div className="miy-own-dim" role="group" aria-labelledby="miy-l-dim">
-          <span id="miy-l-dim" className="miy-own-dim-label">Dim</span>
-          <LevelSlider className="miy-slider is-dim" labelledBy="miy-l-dim" describedBy="miy-dim-hint" min={0} max={100} step={5} pageStep={20}
-            value={wallpaper.dim} valueText={value => (value ? `${value}% dimmer` : 'Just enough to read')}
+          <div className="miy-own-dim-head">
+            <span id="miy-l-dim" className="miy-own-dim-label">Dim</span>
+            <span className="miy-own-dim-value" aria-hidden="true">{wallpaper.dim ? `${wallpaper.dim}%` : 'Off'}</span>
+          </div>
+          <LevelSlider className="miy-slider is-dim" labelledBy="miy-l-dim" min={0} max={100} step={5} pageStep={20}
+            value={wallpaper.dim} valueText={value => (value ? `${value}% dimmer` : 'Off, the photo as it is')}
             onChange={value => liveCommit({ ...settings, wallpaper: { ...wallpaper, dim: value } })} />
-          <span id="miy-dim-hint" className="sr-only">Text always stays readable. This dims the photo further.</span>
         </div>
         <div className="miy-own-actions">
           <button type="button" className="c-btn c-btn--secondary" onClick={upload.choose} disabled={working}>Replace photo</button>

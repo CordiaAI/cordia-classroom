@@ -3,7 +3,6 @@ import { Pipette, X } from 'lucide-react';
 import BodyPortal from './BodyPortal';
 import SegmentedControl from './SegmentedControl';
 import LevelSlider from './LevelSlider';
-import Toggle from './Toggle';
 import { toasts } from '../lib/toasts';
 import { defaultLook, lookSettings, saveLook } from '../lib/theme';
 import { cssVar } from '../lib/cssVar';
@@ -12,10 +11,9 @@ import useDialogFocus from '../lib/useDialogFocus';
 import { ACCENTS, BACKGROUNDS, FONTS, SIZES, applyPreset, validateSettings, withCustomAccent } from '../lib/themeSettings.mjs';
 import {
   ACCENT_NAMES, APPEARANCE_NAMES, BACKGROUND_NAMES, FONT_NAMES, GLASS_NAMES, MAKE_IT_YOURS_EVENT, SIZE_NAMES, UNDO_MS,
-  SKY_HINTS, customAccentAdjusted, pickGlassLevel, sameSettings, shownGlassLevel, showsMatchDeviceHint, themeTiles,
+  customAccentAdjusted, pickGlassLevel, sameSettings, shownGlassLevel, themeTiles,
 } from '../lib/makeItYours.mjs';
 import { GLASS_PAGE, GLASS_STEP, GLASS_STOPS, GLASS_TRACK_LABELS, glassValueText } from '../lib/glassLevel.mjs';
-import { skyBlockedBy } from '../lib/skyTime.mjs';
 import { OWN_BG } from '../lib/wallpaper.mjs';
 import { OwnPanel, OwnTile, useWallLink, useWallpaperUpload } from './WallpaperControls';
 
@@ -25,9 +23,6 @@ const REDUCED_TRANSPARENCY = '(prefers-reduced-transparency: reduce)';
 
 function matches(query) {
   try { return typeof window !== 'undefined' && Boolean(window.matchMedia) && window.matchMedia(query).matches; } catch { return false; }
-}
-function canFrost() {
-  try { return typeof CSS === 'undefined' || !CSS.supports || CSS.supports('backdrop-filter', 'blur(1px)') || CSS.supports('-webkit-backdrop-filter', 'blur(1px)'); } catch { return true; }
 }
 
 // The host: mounted once in the signed-in Layout (both shells, every width), so the sheet opens from the
@@ -104,7 +99,6 @@ function onRadioKeys(event, setKeyed) {
 function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
   const [settings, setSettings] = useState(() => lookSettings());
   const [reduceGlass] = useState(() => matches(REDUCED_TRANSPARENCY));
-  const [frosts] = useState(canFrost);
   const [keyed, setKeyed] = useState(false);
   const sheetRef = useRef(null);
   const resetRef = useRef(null);
@@ -142,10 +136,6 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
   const ownArt = `${ownLink ? `url("${ownLink}") ${settings.wallpaper.x}% ${settings.wallpaper.y}% / cover no-repeat, ` : ''}var(--swatch-bg-clouds)`;
   const adjusted = customAccentAdjusted(settings);
   const glass = shownGlassLevel(settings, reduceGlass);
-  // The theme drawn right now (not the device's): the line only promises a dark that is not here yet.
-  const drawnDark = document.documentElement.getAttribute('data-theme') === 'dark';
-  // "Sky follows the time" tints every background while the glass is see-through; otherwise the switch says why it is off.
-  const skyBlocked = skyBlockedBy(settings, { reducedTransparency: reduceGlass, canFrost: frosts });
   const sizeIndex = Math.max(0, SIZES.indexOf(settings.size));
 
   // The sliders apply live as they move, once per frame (the whole app restyles behind the sheet).
@@ -272,13 +262,6 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
                 {upload.live}
                 <p className="miy-note miy-own-note" role="alert">{upload.note}</p>
                 {settings.bg === OWN_BG && <OwnPanel settings={settings} upload={upload} liveCommit={liveCommit} />}
-                <div className={'miy-sky' + (skyBlocked ? ' is-off' : '')}>
-                  <Toggle label="Sky follows the time"
-                    description={!showsMatchDeviceHint(settings, skyBlocked, drawnDark) ? SKY_HINTS[skyBlocked || 'on'] : (
-                      <><span className="miy-sky-line">{SKY_HINTS.on}</span> <span className="miy-sky-line">{SKY_HINTS.matchDevice}</span></>
-                    )}
-                    checked={settings.skyTime && !skyBlocked} disabled={Boolean(skyBlocked)} onChange={on => commit({ ...settings, skyTime: on })} />
-                </div>
               </div>
             </div>
 
@@ -422,10 +405,7 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
         .miy-dot:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
         .miy-sheet.is-keyed :is(.miy-tile, .miy-dot-fill) { transition: none; }
 
-        /* Sky follows the time: a switch row under the background tiles. While it can't apply, only the switch dims;
-           the line saying why stays at full contrast. */
         .miy-bg-controls { gap: 10px; }
-        .miy-sky { max-width: calc(5 * 92px + 4 * 10px); } /* as wide as the five background tiles, so the switch lines up with Meadow */
         /* "Your own" (components/WallpaperControls.js): the first background tile, its note and, while it is the
            background, the position preview beside the Dim slider, Replace and Remove. */
         .miy-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
@@ -447,13 +427,14 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
         .miy-own-frame:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
         .miy-own-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
         .miy-own-side .miy-hint { margin: 0; text-wrap: pretty; }
-        .miy-own-dim { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: center; }
+        /* Dim: the label and its value on one line, the track under them, so the thumb never meets the word. */
+        .miy-own-dim { display: grid; gap: 2px; }
+        .miy-own-dim-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: min(100%, 22rem); }
         .miy-own-dim-label { font: 600 0.8125rem/1.25 var(--font-sans); color: var(--ink); }
-        .miy-own-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-        .miy-sky .c-toggle.is-disabled { opacity: 1; cursor: default; }
-        .miy-sky .c-toggle.is-disabled .c-toggle-track { opacity: .62; }
-        .miy-sky .c-toggle-desc { text-wrap: pretty; }
-        .miy-sky-line { display: block; text-wrap: balance; }
+        .miy-own-dim-value { font: 600 0.8125rem/1.25 var(--font-sans); color: var(--muted); font-variant-numeric: tabular-nums; }
+        .miy-own-dim .c-slider .c-slider-body { padding-top: 18px; } /* the 28 px lens clears the label by 6 px */
+        .miy-own-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+
 
         .miy-row > .miy-seg { justify-self: start; max-width: 100%; }
         /* The sliders (components/LevelSlider.js): Glass runs dense to clear; Text size has a small and a large A. */
@@ -485,7 +466,6 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
           .miy-label { padding-top: 0; }
           .miy-themes { grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 1fr; }
           .miy-small { width: calc((100% - 20px) / 3); min-width: 92px; }
-          .miy-sky { max-width: none; }
           /* The preview is the phone's own shape, upright, beside its controls. */
           .miy-own-panel { grid-template-columns: auto minmax(0, 1fr); gap: 14px; max-width: none; }
           .miy-own-frame { width: auto; height: 200px; }

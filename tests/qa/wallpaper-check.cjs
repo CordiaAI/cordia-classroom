@@ -101,7 +101,10 @@ const shot = async (page, name, target) => {
     expect(Math.max(...size) <= 2560, `size ${size}`);
     const now = await html();
     expect(drawsLink(now.url, name), `url ${now.url}`);
-    expect(Number(now.light) > 0 && Number(now.light) < 1, `light dim ${now.light}`);
+    expect(Number(now.light) === 0 && Number(now.dark) === 0, `Dim starts at 0, nothing over the photo: ${now.light} ${now.dark}`);
+    const layers = await page.evaluate(() => ({ filter: getComputedStyle(document.body, '::before').filter, wash: getComputedStyle(document.body, '::after').backgroundImage }));
+    expect(layers.filter === 'none', `photo drawn sharp: ${layers.filter}`);
+    expect(!/rgba\(255, 255, 255, 0\.[1-9]/.test(layers.wash), `no wash at Dim 0: ${layers.wash.slice(0, 160)}`);
     expect(drawsLink(now.backdrop) && now.backdrop.includes('classroom-clouds'), `backdrop ${now.backdrop.slice(0, 160)}`);
     await page.waitForTimeout(500);
     await page.locator('.miy-own-panel').scrollIntoViewIfNeeded();
@@ -136,6 +139,15 @@ const shot = async (page, name, target) => {
     await page.waitForTimeout(150);
     const after = Number((await html()).light);
     expect(after > before, `${before} -> ${after}`);
+    // The label sits above the track: the thumb never touches the word "Dim", at 0 or anywhere else.
+    await page.keyboard.press('Home');
+    await page.waitForTimeout(150);
+    expect(Number((await html()).light) === 0, 'Home goes back to no dim');
+    const label = await page.locator('#miy-l-dim').boundingBox();
+    const lens = await page.locator('.miy-own-dim .c-slider-lens').boundingBox();
+    expect(lens.y >= label.y + label.height + 4, `thumb below the label: label ${JSON.stringify(label)} lens ${JSON.stringify(lens)}`);
+    expect((await page.locator('.miy-own-dim-value').textContent()) === 'Off', 'reads Off at 0');
+    await shot(page, '2b-dim-row-light', page.locator('.miy-own-panel'));
   });
 
   await check('switching to Clouds and back keeps the photo: no new link, the tile still shows it', async () => {

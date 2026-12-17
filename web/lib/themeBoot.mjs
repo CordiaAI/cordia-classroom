@@ -28,12 +28,12 @@ export const lightAlways = path => LIGHT_ONLY.includes(path) || LIGHT_ONLY_PREFI
 // Public reading pages that are the Cordia default in light for a signed-out visitor and follow the account's look
 // when signed in, plus every guide under /guides/ (GUIDES_PREFIX, which also covers the /guides/[slug] route pattern
 // lib/theme.js is given), and /404 (the unknown-address page: its address says nothing about who is looking, so a
-// signed-out visitor gets no sky and a signed-in student gets their look). The one list both the first-paint script and lib/theme.js read, so a page can never get
-// the student's look (or the sky) from one and the default from the other.
+// signed-out visitor gets the default and a signed-in student gets their look). The one list both the first-paint script and lib/theme.js read, so a page can never get
+// the student's look from one and the default from the other.
 export const LIGHT_SIGNED_OUT = ['/privacy', '/terms', '/honor-code', '/mission', '/instructors', '/copyright', '/connect/claude', '/guides', '/404', ...USE_CASES.map(useCasePath), ...COMPARISONS.map(comparisonPath)];
 export const GUIDES_PREFIX = '/guides/';
 export const lightWhenSignedOut = path => LIGHT_SIGNED_OUT.includes(path) || path.startsWith(GUIDES_PREFIX);
-// Does this page draw the Cordia default in light, with no sky? `signedIn` is whether an account's token is on this device.
+// Does this page draw the Cordia default in light? `signedIn` is whether an account's token is on this device.
 export const isLightPath = (path, signedIn) => lightAlways(path) || (lightWhenSignedOut(path) && !signedIn);
 
 export function bootScript(lightSignedOut = LIGHT_SIGNED_OUT) {
@@ -52,18 +52,7 @@ export function bootScript(lightSignedOut = LIGHT_SIGNED_OUT) {
     // gets Match device written into the cache as soon as the account is known, so only then does this follow
     // the device: with no cache and no account yet, an existing student never flashes dark.
     + "var ap=c&&c.ap;if(ap!=='light'&&ap!=='dark'&&ap!=='system'){var t=other?null:ls.getItem('theme');ap=t==='dark'||t==='light'?t:'light'}"
-    // The time-of-day sky (lib/skyTime.mjs, the same hours as skyPeriod): only off a public page, only when the saved
-    // settings allow it (read from the settings themselves, the same rule as skyAllowed, so a cache written before
-    // V3b let every background take the tint still paints it; with no cache it is the default, on), and not when the
-    // device asks for less transparency or cannot frost. Set here, before first paint, so the right sky is the first
-    // one drawn; at night it turns a Match device page dark. Never without an account (no authToken): an address the script cannot place (an unknown URL, a page that sends a visitor to sign in)
-    // shows a signed-out visitor no sky.
-    + "var sky=null,s=c&&c.s||{};"
-    + "var sk=c?((s.look||'none')==='none'&&s.glass!=='solid'&&s.skyTime!==false):true;"
-    + "if(!light&&sk&&ls.getItem('authToken')){var rt=!!window.matchMedia&&matchMedia('(prefers-reduced-transparency: reduce)').matches;"
-    + "var fr=!window.CSS||!CSS.supports||CSS.supports('backdrop-filter','blur(1px)')||CSS.supports('-webkit-backdrop-filter','blur(1px)');"
-    + "if(!rt&&fr){var h=new Date().getHours();sky=h>=20||h<6?'night':h>=17?'evening':h>=11?'day':'morning';d.setAttribute('data-sky',sky)}}"
-    + "var dark=!light&&(ap==='dark'||(ap==='system'&&(sky==='night'||!!window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)));"
+    + "var dark=!light&&(ap==='dark'||(ap==='system'&&!!window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches));"
     + "d.setAttribute('data-theme',dark?'dark':'light');"
     // A public page that keeps the student's text size.
     + "if(light&&c&&" + JSON.stringify(KEEPS_SIZE) + ".indexOf(p)>-1&&c.a&&/^[a-z]+$/.test(c.a['data-size']||''))d.setAttribute('data-size',c.a['data-size']);"

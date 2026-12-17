@@ -36,9 +36,9 @@ test('every stylesheet closes every rule it opens, and never closes one it did n
   }
 });
 
-test('the backdrop, the backgrounds, the glass slider and the sky are top-level rules in tokens.css', () => {
+test('the backdrop, the backgrounds and the glass slider are top-level rules in tokens.css', () => {
   const text = code(readFileSync(join(styles, 'tokens.css'), 'utf8'));
-  for (const selector of ["body::before {", ":root[data-sky] .c-sky {", ":root[data-bg=", ":root:is([data-glass=", ".c-sky::before {"]) {
+  for (const selector of ["body::before {", ":root[data-bg=", ":root:is([data-glass="]) {
     const blanked = selector.replace(/'[^']*'/g, m => ' '.repeat(m.length));
     const at = text.indexOf(blanked);
     assert.ok(at > -1, `${selector} is in tokens.css`);

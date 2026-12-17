@@ -2,7 +2,6 @@ import { getUserId } from './api';
 import { accountCreatedAt, getProgress, progressLoaded, progressRead, updateProgress } from './progress';
 import { DEFAULT_SETTINGS, accountSettings, applySettings, bootCache, defaultAppearance, defaultSettingsFor, resolveAppearance } from './themeSettings.mjs';
 import { KEEPS_SIZE, LOOK_KEY, isLightPath, lookKeyFor } from './themeBoot.mjs';
-import { SKY_FADE_MS, SKY_PERIODS, msUntilNextPeriod, skyAllowed, skyFor, skyPeriod } from './skyTime.mjs';
 import { deviceSet } from './browserStore.mjs';
 import { OWN_BG } from './wallpaper.mjs';
 import { fetchWallpaperLink } from './wallpaperUpload.js';
@@ -14,8 +13,6 @@ import { fetchWallpaperLink } from './wallpaperUpload.js';
 // Public pages stay the Cordia default in light whatever is saved (the student's text size stays on /pricing).
 const KEY = 'theme'; // the old light/dark choice, still written so older tabs and devices agree
 const DEVICE_DARK = '(prefers-color-scheme: dark)';
-const LESS_TRANSPARENCY = '(prefers-reduced-transparency: reduce)';
-const LESS_MOTION = '(prefers-reduced-motion: reduce)';
 
 function deviceMatches(query) {
   try { return typeof window !== 'undefined' && Boolean(window.matchMedia) && window.matchMedia(query).matches; } catch { return false; }
@@ -23,19 +20,9 @@ function deviceMatches(query) {
 function deviceIsDark() {
   return deviceMatches(DEVICE_DARK);
 }
-// Glass is solid on a browser that can't frost, so the sky stays put there too (lib/skyTime.mjs skyActive).
-function deviceCanFrost() {
-  try { return typeof CSS === 'undefined' || !CSS.supports || CSS.supports('backdrop-filter', 'blur(1px)') || CSS.supports('-webkit-backdrop-filter', 'blur(1px)'); } catch { return true; }
-}
 function signedIn() {
   try { return Boolean(localStorage.getItem('authToken')); } catch { return false; }
 }
-// The time-of-day sky to draw for these settings now (null when it does not follow the time).
-function skyNow(settings) {
-  if (!signedIn()) return null; // no account, no sky: the first-paint script draws none either
-  return skyFor(settings, { period: skyPeriod(new Date()), reducedTransparency: deviceMatches(LESS_TRANSPARENCY), canFrost: deviceCanFrost() });
-}
-
 // The device cache is one small value per account, under "cordiaLook:<user id>" (lib/themeBoot.mjs): the id is
 // in the key and never in the value, so a shared browser holds each account's look apart and another account's
 // is simply not there to read. Sign-out removes every one of them (lib/api.js clearAuth). A cache written before
@@ -124,97 +111,20 @@ export function isLightOnly(pathname) {
 
 let lastPath = '/';
 let watching = false;
-// Match device follows the device while the app is open, and the sky stops following the time as soon as the
-// device asks for less transparency.
+// Match device follows the device while the app is open.
 function watchDevice() {
   if (watching || typeof window === 'undefined' || !window.matchMedia) return;
   watching = true;
-  for (const query of [DEVICE_DARK, LESS_TRANSPARENCY]) {
-    try { window.matchMedia(query).addEventListener('change', () => applyTheme(lastPath)); } catch { /* no change events */ }
-  }
+  try { window.matchMedia(DEVICE_DARK).addEventListener('change', () => applyTheme(lastPath)); } catch { /* no change events */ }
 }
-
-// What the first-paint script drew when this page loaded (lib/themeBoot.mjs), read once at the first applyTheme,
-// before anything here changes <html>. Nothing but a period it actually drew counts: when it drew no sky (a public
-// page such as /login or /auth/callback, no token, a look that has no sky) the clock is never asked afterwards, so
-// the night cannot turn the theme dark later in the session, and the sky itself waits for the next full page load
-// instead of snapping in (a sign-in is the case: /login drew none, and /home must not change a moment after it
-// shows). The night turns a page dark only when the script also read a Match device look from this device's cache,
-// as its own dark rule does: a look that arrives later (a new account's default, a pick in Make it yours) never
-// does. A later period only changes the sky; the theme catches up on the next page load (themeSettings.mjs
-// applySettings `loadSky`).
-let bootSky;
-let nightDarkAtLoad = false;
-function pageLoad() {
-  if (bootSky === undefined) {
-    const drawn = typeof document !== 'undefined' ? document.documentElement.getAttribute('data-sky') : null;
-    bootSky = SKY_PERIODS.includes(drawn) ? drawn : null;
-    nightDarkAtLoad = bootSky !== null && rawCache()?.ap === 'system';
-  }
-  return bootSky;
-}
-// A pick that makes the sky available (Make it yours: Sky on, Frosted...) shows it at once: the student asked.
-let skyPicked = false;
 
 export function applyTheme(pathname = typeof window !== 'undefined' ? window.location.pathname : '/') {
   if (typeof document === 'undefined') return;
   lastPath = pathname;
   const settings = lookSettings();
-  const drawnAtLoad = pageLoad();
-  const sky = drawnAtLoad || skyPicked ? skyNow(settings) : null;
-  applySettings(settings, { deviceIsDark: deviceIsDark(), publicPage: isLightOnly(pathname), keepSize: KEEPS_SIZE.includes(pathname), sky, loadSky: nightDarkAtLoad ? drawnAtLoad : null, wallUrl: wallLink(settings) });
+  applySettings(settings, { deviceIsDark: deviceIsDark(), publicPage: isLightOnly(pathname), keepSize: KEEPS_SIZE.includes(pathname), wallUrl: wallLink(settings) });
   if (!isLightOnly(pathname)) refreshWallLink(settings);
   watchDevice();
-  watchSky(Boolean(sky) && !isLightOnly(pathname));
-}
-
-// The sky follows the device's clock while the page is open: one timer to the next period's start (none while the
-// sky is off, on a public page or in a hidden tab), re-armed on every applyTheme (a pick in Make it yours, a new
-// page) and whenever the page comes back into view. When the period has moved on, the new sky crossfades in over
-// SKY_FADE_MS (styles/tokens.css, <html data-sky-fade>), at most once per period, and at once under reduced motion.
-// While it fades, data-sky-from keeps the period it left, so the glass it needed stays until the old sky has gone
-// (tokens.css, the night glass). Every other change (a pick, first paint, a new page) is instant.
-let skyListening = false;
-let skyTimer = 0;
-let skyFollows = false;
-let fadeTimer = 0;
-let lastFade = null;
-function checkSky() {
-  if (typeof document === 'undefined' || document.hidden) return;
-  const root = document.documentElement;
-  const shown = root.getAttribute('data-sky');
-  const next = isLightOnly(lastPath) ? null : skyNow(lookSettings());
-  if (shown && next && shown !== next) {
-    if (lastFade !== next && !deviceMatches(LESS_MOTION)) {
-      lastFade = next;
-      clearTimeout(fadeTimer);
-      root.setAttribute('data-sky-from', shown);
-      root.setAttribute('data-sky-fade', '');
-      fadeTimer = setTimeout(() => { root.removeAttribute('data-sky-fade'); root.removeAttribute('data-sky-from'); }, SKY_FADE_MS + 100);
-    }
-    holdTransitions(); // the light night glass comes or goes on this frame: every pane changes at once
-    applyTheme(lastPath); // re-arms the timer
-    return;
-  }
-  armSky();
-}
-function armSky() {
-  clearTimeout(skyTimer);
-  skyTimer = 0;
-  if (!skyFollows || document.hidden) return;
-  skyTimer = setTimeout(checkSky, msUntilNextPeriod(new Date()) + 500); // just past the hour, so the period has turned
-}
-function watchSky(follows) {
-  if (typeof window === 'undefined' || typeof document.addEventListener !== 'function') return;
-  skyFollows = follows;
-  if (!skyListening) {
-    skyListening = true;
-    document.addEventListener('visibilitychange', () => (document.hidden ? armSky() : checkSky()));
-    // A tab that was asleep (a laptop lid, a page restored from the back-forward cache) may have missed its timer.
-    window.addEventListener?.('focus', checkSky);
-    window.addEventListener?.('pageshow', checkSky);
-  }
-  armSky();
 }
 
 // A look change swaps every colour at once: for two frames nothing on the page transitions, so parts with
@@ -305,7 +215,6 @@ function fetchLink(path, force) {
 // The account save is the same quiet, delayed one progress uses; if it fails the device copy stays.
 export function saveLook(next) {
   const settings = accountSettings(next, accountCreatedAt());
-  if (!skyAllowed(lookSettings()) && skyAllowed(settings)) skyPicked = true;
   holdTransitions();
   cache(settings);
   const explicit = settings.appearance === 'system' ? null : settings.appearance;
