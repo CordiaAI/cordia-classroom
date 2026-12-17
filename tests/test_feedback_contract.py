@@ -324,15 +324,30 @@ class FeedbackContractTests(unittest.TestCase):
         self.assertEqual(len(texts), 2)
         self.assertIn("feedback-0", texts[0])
 
-    def test_a_failed_wake_does_not_hold_back_the_next_item(self):
-        texts, timers = self._burst([503, 503, 200])
-        self.assertEqual(timers, [])
-        self.assertEqual(len(texts), 3)
-
-    def test_a_rate_limited_wake_keeps_the_one_minute_gap(self):
-        texts, timers = self._burst([429, 200])
+    def test_items_after_a_failed_wake_get_the_follow_up(self):
+        texts, timers = self._burst([503, 200])
         self.assertEqual(len(timers), 1)
         self.assertEqual(len(texts), 2)
+
+    def test_a_wake_that_cannot_start_never_fails_the_submit(self):
+        env = {"FEEDBACK_RELAY_FIRE_URL": "https://api.anthropic.com/x/fire", "FEEDBACK_RELAY_FIRE_TOKEN": "tok"}
+
+        class NoThread:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def start(self):
+                raise RuntimeError("can't start new thread")
+
+        with (
+            patch.dict(os.environ, env),
+            patch.object(feedback, "_last_wake", 1.0),
+            patch.object(feedback, "_wake_pending", False),
+            patch.object(feedback.time, "monotonic", return_value=2.0),
+            patch.object(feedback.threading, "Timer", NoThread),
+        ):
+            feedback._wake_claude("feedback-1", "bug")
+            self.assertFalse(feedback._wake_pending)
 
     def test_no_wake_for_a_duplicate_submit(self):
         url = "https://api.anthropic.com/v1/claude_code/routines/trig_x/fire"

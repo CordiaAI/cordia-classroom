@@ -128,7 +128,8 @@ def _save_relay_links(feedback_id: str, paths: list[str]) -> None:
 
 
 # A burst of feedback starts at most two runs: one right away, and one when the minute is up for
-# anything sent in between. Each run reads every new row; the hourly run is the backstop.
+# anything sent in between (also the retry if the first wake failed). Each run reads every new
+# row; the hourly run is the backstop.
 WAKE_GAP_SECONDS = 60
 _wake_lock = threading.Lock()
 _last_wake = 0.0
@@ -136,8 +137,6 @@ _wake_pending = False
 
 
 def _fire_wake(url: str, token: str, text: str) -> None:
-    global _last_wake
-    ok = limited = False
     try:
         response = httpx.post(
             url,
@@ -149,15 +148,10 @@ def _fire_wake(url: str, token: str, text: str) -> None:
             json={"text": text},
             timeout=10,
         )
-        ok = response.status_code < 300
-        limited = response.status_code == 429
-        if not ok:
+        if response.status_code >= 300:
             log.warning("feedback relay wake failed: HTTP %s", response.status_code)
     except Exception as error:
         log.warning("feedback relay wake failed: %s", str(error)[:200])
-    if not ok and not limited:
-        with _wake_lock:
-            _last_wake = 0.0  # a failed wake doesn't hold back the next item (a rate limit does)
 
 
 def _wake_claude(feedback_id: str, category: str) -> None:
@@ -188,11 +182,16 @@ def _wake_claude(feedback_id: str, category: str) -> None:
             return
         else:
             _wake_pending = True
-    if wait <= 0:
-        text = f"New in-app feedback just arrived (id {feedback_id}, {category}). Run the feedback check now."
-        threading.Thread(target=_fire_wake, args=(url, token, text)).start()
-    else:
-        threading.Timer(wait, later).start()
+    try:
+        if wait <= 0:
+            text = f"New in-app feedback just arrived (id {feedback_id}, {category}). Run the feedback check now."
+            threading.Thread(target=_fire_wake, args=(url, token, text)).start()
+        else:
+            threading.Timer(wait, later).start()
+    except Exception as error:
+        with _wake_lock:
+            _wake_pending = False
+        log.warning("feedback relay wake not started: %s", str(error)[:200])
 
 
 def _require_reviewer(authorization: str) -> str:
