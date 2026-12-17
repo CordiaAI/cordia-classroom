@@ -1,10 +1,10 @@
-// Server-only: an AI title and a Napkin cover graphic for each note (/api/notes/*).
+// Server-only: an AI title and a cover graphic for each note (/api/notes/*).
 //
 // meta(note): reads the note through the Classroom API with the student's own sign-in (so only
 // their notes), then
 //   - title: if it is still "Untitled Notes", names it from the content (OpenAI, else the first
 //     line) and saves the title to the note;
-//   - cover: a one-variation Napkin graphic of the whole note (long notes are first condensed
+//   - cover: one graphic of the whole note (a labeled SVG Claude draws, or Napkin's with VISUAL_ENGINE=napkin) (long notes are first condensed
 //     into an outline so the graphic covers everything), stored in note_covers. A cover is
 //     remade only when the note has grown by half since it was made.
 // covers(): every cover this student has, for the Notes page.
@@ -114,7 +114,7 @@ export function createNoteMetaService({ env = process.env, fetch: fetchImpl = gl
     if (coverDue) {
       // Long notes: the outline, so the graphic covers everything the note talks about.
       const coverText = labels?.outline || text.slice(0, 2000);
-      const made = await visuals.generate({ authorization, text: coverText, context: note.title && !isDefaultTitle(note.title) ? note.title : '', theme: 'light', variations: 1 });
+      const made = await visuals.generate({ authorization, text: coverText, context: note.title && !isDefaultTitle(note.title) ? note.title : '', theme: 'light', variations: 1, kinds: ['svg'] });
       const file = made.httpStatus === 200 && made.body?.status === 'ok' ? made.body.visuals?.[0] : null;
       if (file?.url) {
         body.cover = { url: file.url, alt: made.body.alt };

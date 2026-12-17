@@ -7,8 +7,39 @@ export function currentTheme() {
   return typeof document !== 'undefined' && document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
 }
 
+// Claude's visuals (components/visuals): the --draw-* colors in both themes, soft tinted boxes.
+function visualConfig(theme) {
+  const dark = theme === 'dark';
+  const ink = cssVar('--draw-ink');
+  const line = cssVar('--draw-graphite');
+  const tint = cssVar('--draw-blue');
+  const box = cssVar('--draw-box');
+  return {
+    startOnLoad: false,
+    securityLevel: 'strict',
+    theme: 'base',
+    fontFamily: cssVar('--font-sans', 'system-ui, sans-serif'),
+    flowchart: { curve: 'basis', padding: 14, nodeSpacing: 36, rankSpacing: 44, htmlLabels: false },
+    themeVariables: {
+      darkMode: dark,
+      background: 'transparent',
+      fontSize: '15px',
+      primaryColor: box, primaryTextColor: ink, primaryBorderColor: tint,
+      secondaryColor: box, tertiaryColor: box,
+      lineColor: line, textColor: ink, mainBkg: box, nodeBorder: tint,
+      clusterBkg: 'transparent', clusterBorder: line,
+      edgeLabelBackground: cssVar('--draw-label'), titleColor: ink,
+      noteBkgColor: box, noteTextColor: ink,
+      actorBkg: box, actorTextColor: ink, actorBorder: tint, signalColor: line, signalTextColor: ink, labelTextColor: ink,
+      cScale0: tint, cScale1: cssVar('--draw-orange'), cScale2: cssVar('--draw-teal'),
+      cScale3: cssVar('--draw-purple'), cScale4: cssVar('--draw-olive'), cScale5: cssVar('--draw-red'),
+    },
+  };
+}
+
 // Light keeps Mermaid's neutral look; dark uses the page's own ink, card and olive colors.
-export function mermaidConfig(theme = currentTheme()) {
+export function mermaidConfig(theme = currentTheme(), tone = '') {
+  if (tone === 'visual') return visualConfig(theme);
   if (theme !== 'dark') return { startOnLoad: false, theme: 'neutral', securityLevel: 'strict' };
   const ink = cssVar('--ink');
   const box = cssVar('--shot-frame');
@@ -46,7 +77,8 @@ export function mermaidConfig(theme = currentTheme()) {
 }
 
 // Renders Mermaid source with strict security; AI-written diagrams never get script or HTML labels.
-export default function MermaidDiagram({ code, label = 'Diagram', className = 'study-aid-diagram' }) {
+// tone 'visual' draws in the visuals' colors; onRendered gets the SVG text, onError a failed render.
+export default function MermaidDiagram({ code, label = 'Diagram', className = 'study-aid-diagram', tone = '', onRendered, onError }) {
   const ref = useRef(null);
   const [error, setError] = useState(false);
   const [theme, setTheme] = useState(currentTheme);
@@ -63,12 +95,18 @@ export default function MermaidDiagram({ code, label = 'Diagram', className = 's
     let active = true;
     setError(false);
     import('mermaid').then(({ default: mermaid }) => {
-      mermaid.initialize(mermaidConfig(theme));
+      mermaid.initialize(mermaidConfig(theme, tone));
       renderCount += 1;
       return mermaid.render(`cordia-diagram-${renderCount}`, code);
     }).then(({ svg }) => {
-      if (active && ref.current) ref.current.innerHTML = svg;
-    }).catch(() => { if (active) setError(true); });
+      if (!active || !ref.current) return;
+      ref.current.innerHTML = svg;
+      // A visual keeps its labels readable on a phone: up to 560 px wide, then the frame scrolls sideways.
+      const drawn = tone === 'visual' && ref.current.querySelector('svg');
+      const natural = drawn ? Number((drawn.getAttribute('viewBox') || '').split(/\s+/)[2]) : 0;
+      if (natural) drawn.style.minWidth = `${Math.min(natural, 560)}px`;
+      onRendered?.(svg);
+    }).catch(error => { if (active) { if (onError) console.error('[visual] Mermaid failed', error?.message || error); setError(true); onError?.(); } });
     return () => { active = false; };
   }, [code, theme]);
 

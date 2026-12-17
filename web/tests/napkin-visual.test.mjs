@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { BUDGET_MS, TOTAL_MS, DEFAULT_STYLE_ID, altText, cleanSvg, createVisualService, resetRateState } from '../lib/server/napkinVisual.mjs';
 
-const ENV = { NAPKIN_API_KEY: 'nk_test', NEXT_PUBLIC_SUPABASE_URL: 'https://db.example.co', SUPABASE_SERVICE_ROLE_KEY: 'service', NEXT_PUBLIC_API_URL: 'https://api.example.com' };
+const ENV = { VISUAL_ENGINE: 'napkin', NAPKIN_API_KEY: 'nk_test', NEXT_PUBLIC_SUPABASE_URL: 'https://db.example.co', SUPABASE_SERVICE_ROLE_KEY: 'service', NEXT_PUBLIC_API_URL: 'https://api.example.com' };
 const USER = '11111111-2222-4333-8444-555555555555';
 const b64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
 const AUTH = `Bearer ${b64({ alg: 'HS256' })}.${b64({ sub: USER })}.sig`;
@@ -174,7 +174,7 @@ resetRateState();
 {
   const { service } = world();
   assert.equal((await service.generate({ authorization: 'Bearer nope', text: 'x y z' })).httpStatus, 401);
-  const bare = createVisualService({ env: { NEXT_PUBLIC_API_URL: 'https://api.example.com' }, fetch: async () => new Response(JSON.stringify({ plan: 'free' })) });
+  const bare = createVisualService({ env: { VISUAL_ENGINE: 'napkin', NEXT_PUBLIC_API_URL: 'https://api.example.com' }, fetch: async () => new Response(JSON.stringify({ plan: 'free' })) });
   assert.deepEqual((await bare.generate({ authorization: AUTH, text: 'Some text here' })).body, { status: 'fallback', reason: 'not_configured', missing: ['NAPKIN_API_KEY', 'SUPABASE_SERVICE_ROLE_KEY'] });
   console.log('ok   auth and configuration');
 }
