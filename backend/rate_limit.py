@@ -3,7 +3,6 @@
 Used as a FastAPI dependency so route functions stay plain (and directly callable in
 tests). Counts live in this process; each Fly machine keeps its own window.
 """
-import hashlib
 import threading
 import time
 from collections import defaultdict, deque
@@ -61,9 +60,16 @@ def user_rate_limit(user_id: str, name: str, limit: int, window_seconds: float =
 
 
 def _caller_key(request: Request) -> str:
+    """The signed-in student when the token checks out, else the address. Keying on the raw header
+    let anyone get a fresh window per request by sending a made-up token (and fill the table until
+    it was cleared for everyone); a token that doesn't verify now counts against its address."""
+    from auth_utils import verified_user_id  # here: auth_utils imports the database client
+
     auth = request.headers.get("authorization", "")
-    if auth:
-        return "user:" + hashlib.sha256(auth.encode()).hexdigest()[:24]
+    if auth.startswith("Bearer "):
+        user_id = verified_user_id(auth[7:].strip())
+        if user_id:
+            return "user:" + user_id
     return "ip:" + client_ip(request)
 
 
