@@ -142,13 +142,15 @@ export function addTurn(storage, userId, chatId, turns, turn) {
 //  - written for a page the student had left (at === END): it is placed last in the chat they are in now, for good.
 // Returns the turns with those changes and whether any changed. Pure; the hook stores the result (saveSettled).
 const sameTurn = (a, b) => a.question === b.question && a.at === b.at && a.first === b.first && a.after === b.after;
-export function settleTurns(messages, turns, now = Date.now()) {
+// `justStarted`: this same chat had no messages a moment ago (the hook tracks it), the only time an empty-chat turn is tied to it.
+export function settleTurns(messages, turns, now = Date.now(), { justStarted = false } = {}) {
   const list = Array.isArray(messages) ? messages : [];
   let changed = false;
   const next = (turns || []).map(turn => {
-    if (!turnFits(list, turn, now) && !(turn?.at === 0 && turn.first === '' && list.length && list.length <= 2 && anchored(turn))) return turn;
+    const startsHere = justStarted && turn?.at === 0 && turn.first === '' && list.length && list.length <= 2 && textOf(list[0]) !== '' && anchored(turn);
+    if (!startsHere && !turnFits(list, turn, now)) return turn;
     if (turn.at === END) { changed = true; return { at: list.length, question: turn.question, answer: turn.answer, ...anchorFor(list, list.length) }; }
-    if (turn.at === 0 && turn.first === '' && list.length && list.length <= 2) { changed = true; return { ...turn, first: textOf(list[0]) }; }
+    if (startsHere) { changed = true; return { ...turn, first: textOf(list[0]) }; }
     return turn;
   });
   return { turns: next, changed };

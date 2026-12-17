@@ -462,7 +462,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     setCrisisTurns([...(openedKey ? shared.filter(turn => turn.at === END) : shared), ...loadTurns(storage, turnsUser, openedKey)].filter(turn => {
       const id = `${turn.at}:${turn.question}`;
       return seen.has(id) ? false : seen.add(id);
-    }));
+    }).map(turn => ({ ...turn, for: openedKey || session?.id || '' })));
   }, [turnsUser, session?.id, openedKey, turnsStamp]);
   const savedMessages = session?.messages || [];
   const messages = withTurns(savedMessages, crisisTurns);
@@ -507,12 +507,19 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   // A full chat that has just given the crisis reply: the student can keep talking, in a new chat.
   const carryOn = continuesInNewChat(remaining, crisisTurns.filter(turn => turnFits(counted, turn)), counted.length);
   // A turn written in an empty chat, or for a page the student had left, is tied to the chat it is shown in (settleTurns).
+  // Only turns read or kept for the chat open now are settled (`for`, set in memory only), and an empty-chat turn only when this
+  // same chat had no messages on the render before (it has just got its first one).
+  const lastCounted = useRef({ key: '', length: -1 });
   useEffect(() => {
-    const settled = settleTurns(counted, crisisTurns);
+    const justStarted = lastCounted.current.key === turnsKey && lastCounted.current.length === 0;
+    lastCounted.current = { key: turnsKey, length: counted.length };
+    const mine = crisisTurns.filter(turn => turn.for === turnsKey);
+    const settled = settleTurns(counted, mine, Date.now(), { justStarted });
     if (!settled.changed) return;
     const storage = typeof window !== 'undefined' ? window.sessionStorage : null;
-    saveSettled(storage, getUserId(), [session?.id, openedKey], crisisTurns, settled.turns, turnsKey);
-    setCrisisTurns(settled.turns);
+    const bare = ({ for: _key, ...turn }) => turn;
+    saveSettled(storage, getUserId(), [session?.id, openedKey], mine.map(bare), settled.turns.map(bare), turnsKey);
+    setCrisisTurns(current => current.map(turn => settled.turns[mine.indexOf(turn)] || turn));
   }, [counted, crisisTurns]);
   const busy = loading || freshPending || (session?.status && session.status !== 'idle');
 
@@ -867,7 +874,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     const user = getUserId();
     [...new Set([].concat(keys).filter(Boolean))].forEach(key => addTurn(storage, user, key, loadTurns(storage, user, key), turn));
     // Shown now; a chat just started for this message loads its own when it becomes the open one.
-    if (show) setCrisisTurns(turns => [...turns, turn]);
+    if (show) setCrisisTurns(turns => [...turns, { ...turn, for: latest.current?.turnsKey || '' }]);
   }
 
   // The student started or opened another chat: turns kept under the shared session id belonged to the chat being left (the

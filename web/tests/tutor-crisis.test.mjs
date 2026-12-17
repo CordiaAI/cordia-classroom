@@ -130,12 +130,14 @@ test('FB-PHANTOM: a reply for a page the student left shows last for 10 minutes 
 test('FB-PHANTOM: a reply kept in an empty chat stays in that chat once it goes on, and only there', () => {
   const turn = { at: 0, question: 'im suicidal', answer: CRISIS_TEXT, ...anchorFor([], 0) };
   const next = [{ role: 'user', text: 'can we talk about the exam' }];
-  const { turns, changed } = settleTurns(next, [turn]);
+  assert.equal(settleTurns(next, [turn]).changed, false, 'not tied to a chat that did not just start (a chat the student switched to)');
+  const { turns, changed } = settleTurns(next, [turn], Date.now(), { justStarted: true });
   assert.ok(changed);
   assert.equal(turns[0].first, 'can we talk about the exam');
   const goneOn = [...next, { role: 'ai', text: 'Sure.' }, { role: 'user', text: 'thanks' }, { role: 'ai', text: 'Any time.' }];
   assert.deepEqual(withTurns(goneOn, turns).slice(0, 2).map(m => m.text), ['im suicidal', CRISIS_TEXT], 'still shown as the chat goes on');
-  assert.equal(settleTurns(goneOn, [turn]).changed, false, 'never tied to a chat that already had more than a first exchange');
+  assert.equal(settleTurns(goneOn, [turn], Date.now(), { justStarted: true }).changed, false, 'never tied to a chat that already had more than a first exchange');
+  assert.equal(settleTurns([{ role: 'user', text: '' }], [turn], Date.now(), { justStarted: true }).changed, false, 'a first message with no text: nothing to tie to (no render loop)');
   assert.deepEqual(withTurns([{ role: 'user', text: 'other chat' }, { role: 'ai', text: 'x' }], turns).length, 2, 'not in another chat');
 });
 
