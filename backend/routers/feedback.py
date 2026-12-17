@@ -4,6 +4,7 @@ import logging
 import os
 import re
 import threading
+import time
 from typing import Literal, Optional
 from uuid import UUID
 
@@ -126,10 +127,11 @@ def _save_relay_links(feedback_id: str, paths: list[str]) -> None:
         log.warning("feedback relay links not saved: %s", str(error)[:200])
 
 
-# A burst of feedback (several reports in a minute) starts one run, not one per report.
-WAKE_DELAY_SECONDS = 30
+# A burst of feedback (several reports in a minute) starts one run, not one per report: the run
+# starts a minute or so later and reads every new row, and the hourly run catches anything after.
+WAKE_GAP_SECONDS = 60
 _wake_lock = threading.Lock()
-_wake_timer: Optional[threading.Timer] = None
+_last_wake = 0.0
 
 
 def _wake_claude(feedback_id: str, category: str) -> None:
@@ -137,9 +139,9 @@ def _wake_claude(feedback_id: str, category: str) -> None:
 
     FEEDBACK_RELAY_FIRE_URL and FEEDBACK_RELAY_FIRE_TOKEN are the API trigger of the scheduled
     task that reads feedback. Only the id and category are sent; the task reads the rows itself.
-    Each new item restarts a short timer, so a burst of items becomes one run.
+    Fires at once, then not again for WAKE_GAP_SECONDS.
     """
-    global _wake_timer
+    global _last_wake
     url = os.getenv("FEEDBACK_RELAY_FIRE_URL", "").strip()
     token = os.getenv("FEEDBACK_RELAY_FIRE_TOKEN", "").strip()
     if not url.startswith("https://api.anthropic.com/") or not token:
@@ -163,11 +165,11 @@ def _wake_claude(feedback_id: str, category: str) -> None:
             log.warning("feedback relay wake failed: %s", str(error)[:200])
 
     with _wake_lock:
-        if _wake_timer is not None:
-            _wake_timer.cancel()
-        _wake_timer = threading.Timer(WAKE_DELAY_SECONDS, fire)
-        _wake_timer.daemon = True
-        _wake_timer.start()
+        now = time.monotonic()
+        if _last_wake and now - _last_wake < WAKE_GAP_SECONDS:
+            return
+        _last_wake = now
+    threading.Thread(target=fire).start()
 
 
 def _require_reviewer(authorization: str) -> str:

@@ -1,5 +1,6 @@
 import os
 import sys
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -242,12 +243,9 @@ class FeedbackContractTests(unittest.TestCase):
         base = {"FEEDBACK_RELAY_USER_IDS": user, "FEEDBACK_REVIEWER_USER_IDS": "", "FEEDBACK_RELAY_FIRE_URL": "", "FEEDBACK_RELAY_FIRE_TOKEN": ""}
         started = []
 
-        class NowTimer:
-            def __init__(self, delay, target):
+        class NowThread:
+            def __init__(self, target):
                 self.target = target
-
-            def cancel(self):
-                pass
 
             def start(self):
                 started.append(self)
@@ -257,7 +255,8 @@ class FeedbackContractTests(unittest.TestCase):
             patch.dict(os.environ, {**base, **env}),
             patch.object(feedback, "get_user_id", return_value=user),
             patch.object(feedback, "get_supabase", return_value=db),
-            patch.object(feedback.threading, "Timer", NowTimer),
+            patch.object(feedback.threading, "Thread", NowThread),
+            patch.object(feedback, "_last_wake", 0.0),
             patch.object(feedback.httpx, "post", return_value=SimpleNamespace(status_code=200)) as post,
         ):
             result = feedback.submit_feedback(request, "Bearer valid")
@@ -281,25 +280,26 @@ class FeedbackContractTests(unittest.TestCase):
             self.assertEqual(started, [])
 
     def test_a_burst_of_feedback_starts_one_run(self):
-        timers = []
-
-        class HeldTimer:
-            def __init__(self, delay, target):
-                self.delay, self.cancelled = delay, False
-                timers.append(self)
-
-            def cancel(self):
-                self.cancelled = True
-
-            def start(self):
-                pass
-
         env = {"FEEDBACK_RELAY_FIRE_URL": "https://api.anthropic.com/x/fire", "FEEDBACK_RELAY_FIRE_TOKEN": "tok"}
-        with patch.dict(os.environ, env), patch.object(feedback.threading, "Timer", HeldTimer), patch.object(feedback, "_wake_timer", None):
+        with (
+            patch.dict(os.environ, env),
+            patch.object(feedback, "_last_wake", 0.0),
+            patch.object(feedback.httpx, "post", return_value=SimpleNamespace(status_code=200)) as post,
+        ):
             for _ in range(3):
                 feedback._wake_claude("feedback-1", "bug")
-        self.assertEqual([timer.cancelled for timer in timers], [True, True, False])
-        self.assertEqual(timers[-1].delay, feedback.WAKE_DELAY_SECONDS)
+            for _ in range(50):
+                if post.call_count:
+                    break
+                time.sleep(0.01)
+            self.assertEqual(post.call_count, 1)
+            with patch.object(feedback.time, "monotonic", return_value=feedback._last_wake + feedback.WAKE_GAP_SECONDS + 1):
+                feedback._wake_claude("feedback-2", "bug")
+            for _ in range(50):
+                if post.call_count == 2:
+                    break
+                time.sleep(0.01)
+        self.assertEqual(post.call_count, 2)
 
     def test_no_wake_for_a_duplicate_submit(self):
         url = "https://api.anthropic.com/v1/claude_code/routines/trig_x/fire"
@@ -314,12 +314,9 @@ class FeedbackContractTests(unittest.TestCase):
         request = feedback.FeedbackRequest(message="Bug", category="bug", client_request_id="6f0fe5fa-e5e6-4fb1-b4da-36adbc94df33")
         env = {"FEEDBACK_RELAY_USER_IDS": user, "FEEDBACK_REVIEWER_USER_IDS": "", "FEEDBACK_RELAY_FIRE_URL": url, "FEEDBACK_RELAY_FIRE_TOKEN": "tok"}
 
-        class NowTimer:
-            def __init__(self, delay, target):
+        class NowThread:
+            def __init__(self, target):
                 self.target = target
-
-            def cancel(self):
-                pass
 
             def start(self):
                 self.target()
@@ -328,7 +325,8 @@ class FeedbackContractTests(unittest.TestCase):
             patch.dict(os.environ, env),
             patch.object(feedback, "get_user_id", return_value=user),
             patch.object(feedback, "get_supabase", return_value=db),
-            patch.object(feedback.threading, "Timer", NowTimer),
+            patch.object(feedback.threading, "Thread", NowThread),
+            patch.object(feedback, "_last_wake", 0.0),
             patch.object(feedback.httpx, "post", side_effect=RuntimeError("network down")),
         ):
             result = feedback.submit_feedback(request, "Bearer valid")
