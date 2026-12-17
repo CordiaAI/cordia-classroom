@@ -8,11 +8,11 @@ import { UPLOAD_ACCEPT } from '../lib/uploadTypes.mjs';
 import { useRequireAuth } from '../lib/auth';
 import useSessionTracker from '../lib/useSessionTracker';
 import { LoadingArea } from './CordiaLoader';
-import { ArrowLeft, ChevronLeft, ChevronRight, Download, Eraser, Eye, Flag, Hand, MessageCircle, PenLine, RefreshCw, SlidersHorizontal, Sparkles, Trash2, Type, Undo2, Upload, Video, VideoOff, Wand2 } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Download, Eraser, EyeOff, Flag, Hand, MessageCircle, PenLine, RefreshCw, SlidersHorizontal, Sparkles, Trash2, Type, Undo2, Upload, Video, VideoOff, Wand2 } from 'lucide-react';
 import { walkthroughEvent } from '../lib/walkthrough';
 import { logAnswer } from '../lib/learningEvents';
 import { answerTimer } from '../lib/learningEvents.mjs';
-import { readableText } from '../lib/guideText.mjs';
+import { readableText, sourceItems } from '../lib/guideText.mjs';
 import { drawLatestSegment, drawStroke, farEnough, finishStroke } from '../lib/airDraw.mjs';
 import AirDraw from './AirDraw';
 import SegmentedControl from './SegmentedControl';
@@ -292,7 +292,9 @@ export default function PracticeWorkspace() {
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
   const currentTokens = tokens[problemIndex] || [];
-  const sourceBlocks = sourceText ? sourceText.split(/\n\s*\n/).filter(block => block.trim()) : [];
+  // Each question stays in view; each answer is hidden until it is clicked, and a second click hides it again.
+  const sources = sourceItems(sourceText);
+  const anyShown = Object.values(shownBlocks).some(Boolean);
 
   async function generateProblems() {
     if (!guide && !upload) return;
@@ -874,16 +876,23 @@ export default function PracticeWorkspace() {
           <header className="c-row">
             <h2 className="c-section-title">Source</h2>
             <span className="c-spacer" />
-            <button type="button" className="c-btn c-btn--quiet" data-agent-target="practice.reveal" onClick={() => setShownBlocks(all => (Object.keys(all).length >= sourceBlocks.length ? {} : Object.fromEntries(sourceBlocks.map((_, index) => [index, true]))))}><Eye {...ICON} />{Object.keys(shownBlocks).length >= sourceBlocks.length && sourceBlocks.length ? 'Hide' : 'Reveal'}</button>
+            {/* Kept in the row while nothing is shown, so the header never changes height. */}
+            <button type="button" className="c-btn c-btn--quiet" data-agent-target="practice.reveal" onClick={() => setShownBlocks({})} disabled={!anyShown} aria-hidden={!anyShown || undefined} style={{ visibility: anyShown ? 'visible' : 'hidden' }}><EyeOff {...ICON} />Hide answers</button>
           </header>
           <div className="practice-source-copy">
-            {sourceBlocks.length ? sourceBlocks.map((block, index) => (
-              <p
-                key={index}
-                className={shownBlocks[index] ? 'practice-source-block' : 'practice-source-block is-blurred'}
-                onDoubleClick={() => setShownBlocks(all => ({ ...all, [index]: !all[index] }))}
-                title={shownBlocks[index] ? 'Double-click to hide' : 'Double-click to reveal'}
-              >{block}</p>
+            {sources.length ? sources.map((item, index) => (
+              <div key={index} className="practice-source-item">
+                {item.question && <p className="practice-source-question">{item.question}</p>}
+                <button
+                  type="button"
+                  className={'practice-source-answer' + (shownBlocks[index] ? '' : ' is-blurred')}
+                  aria-pressed={Boolean(shownBlocks[index])}
+                  onClick={() => setShownBlocks(all => ({ ...all, [index]: !all[index] }))}
+                  title={shownBlocks[index] ? 'Click to hide' : 'Click to reveal'}
+                >
+                  {shownBlocks[index] ? item.answer : <><span className="sr-only">{item.question ? 'Reveal the answer' : 'Reveal this part'}</span><span aria-hidden="true">{item.answer}</span></>}
+                </button>
+              </div>
             )) : <p className="c-meta">0 sections</p>}
           </div>
         </aside>

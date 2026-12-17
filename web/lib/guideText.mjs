@@ -86,6 +86,15 @@ export function readableText(value) {
     .trim();
 }
 
+// Practice's Source panel (PRACTICE-REVEAL): a guide's Q/A pairs as { question, answer }, so each question stays in
+// view and only its answer is hidden. Text without Q/A pairs (notes, an uploaded file) comes as its paragraphs, each
+// hidden on its own ({ question: '', answer: paragraph }).
+export function sourceItems(text) {
+  const pairs = parseQAPairs(text);
+  if (pairs.length) return pairs.map(pair => ({ question: pair.question, answer: pair.answer }));
+  return String(text || '').split(/\n\s*\n/).map(block => block.trim()).filter(Boolean).map(answer => ({ question: '', answer }));
+}
+
 // "- bullet\n- bullet" text as string[].
 export function parseNotes(text) {
   if (!text) return [];

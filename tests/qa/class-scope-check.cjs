@@ -25,7 +25,7 @@ async function items(page, scope) {
 (async () => {
   const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
   const shots = process.env.SHOTS || '';
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: shots ? 2 : 1 });
+  const context = await browser.newContext({ viewport: { width: Number(process.env.WIDTH) || 1440, height: 900 }, deviceScaleFactor: shots ? 2 : 1 });
   const state = createState(true);
   state.folders = [{ id: MUSIC, name: 'MUS 101 Music Theory' }, { id: BIO, name: 'BIO 110 Biology' }];
   await install(context, state);
