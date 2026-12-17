@@ -36,7 +36,7 @@ All values are starting points; tune them against the clouds background and the 
 
 - **No `border`** on any glass element. The inner glow is the only edge, and it's an inset shadow, not a border.
 - **Tint (sea glass):** mix the tint color into the fill at 14–22% and into a soft inner gradient (top lighter, bottom deeper). Class colors, the accent, success and error all use the same tint recipe at different hues.
-- **Dark mode is neutral** (Jude, 2026-12-16): plain dark greys with no colour cast. The default Clouds background in dark uses neutral greys behind the photo, never green. Colour in dark comes only from what the person picked: their accent (on accent elements only) or a coloured background (Dusk, Meadow).
+- **Dark mode is Lamplit charcoal** (Jude, 2026-12-17): neutral charcoal (#131314) with two soft pools of grey light behind the panes, and no photo. Panes are charcoal glass (rgba(40,40,42,.52)), menus #2A2A2C, text #F0F0EE. No colour cast anywhere, the time-of-day sky included (it only darkens in dark). Colour in dark comes only from what the person picked: their accent (on accent elements only) or a coloured background (Dusk, Meadow).
 - **Fallbacks:** with `prefers-reduced-transparency` or no `backdrop-filter`, use a solid surface at the same tint, keeping contrast. With `prefers-reduced-motion`, no shimmer or lift animation.
 
 ## 4. Glyph lift (the 3D look)

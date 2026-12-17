@@ -191,7 +191,7 @@ function textColours(mode, c) {
 const results = {};
 // What Clearer already falls short on (before V5, unchanged by it): written down, not hidden.
 const clearerShort = {};
-const KNOWN_CLEARER = { 'light success dusk': 4.45, 'dark success clouds': 4.36, 'dark success dusk': 4.37, 'dark error meadow': 4.36, 'dark success meadow': 4.15, 'dark warning meadow': 4.41 };
+const KNOWN_CLEARER = { 'light success dusk': 4.45, 'dark success clouds': 4.49, 'dark error meadow': 4.5, 'dark success meadow': 4.29 };
 for (const mode of ['light', 'dark']) {
   test(`${mode}: every text colour reads 4.5:1 on a pane from Clearer to Clear, over every background`, () => {
     for (let level = 0.75; level <= 1.0001; level += 0.05) {
