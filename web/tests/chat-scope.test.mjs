@@ -103,3 +103,17 @@ test('a class\'s composer follows the same rules', () => {
   assert.match(project, /tutor\.setScopeGuide\(''\);\n    setClassId\(id\);/);
   assert.match(project, /const next = \{ \.\.\.result\.chat, class_id: result\.chat\.class_id \|\| null, here: true, started: true \};/);
 });
+
+test('CLASS-SCOPE: on a class page the Tutor stays in that class (no other class, no All classes)', () => {
+  const project = read('components/ClassProject.js');
+  // Both of the class page's composers (the class view and an open chat) lock the picker.
+  assert.equal((project.match(/<Composer [^>]*onClassChange=\{setClassId\} lockClass /g) || []).length, 2);
+  const composer = read('components/Composer.js');
+  assert.match(composer, /guide=\{scopeGuide\} locked=\{lockClass\}/);
+  const picker = read('components/ClassPicker.js');
+  assert.match(picker, /const own = locked \? classes\.filter\(item => String\(item\.id\) === String\(value\)\) : classes;/);
+  assert.match(picker, /\.\.\.\(locked \? \[\] : \[\{ key: 'all', label: 'All classes'/);
+  assert.match(picker, /if \(locked && !guide\) \{/);
+  // Home and the chat page keep the full picker.
+  assert.doesNotMatch(read('pages/home.js'), /lockClass|locked=/);
+});

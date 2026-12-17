@@ -891,7 +891,7 @@ export default function ClassProject() {
             </div>
           </div>
           <div className="chat-home-composer">
-            <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} variant="chat" autoFocus />
+            <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} lockClass variant="chat" autoFocus />
           </div>
         </div>
         <p className="chat-home-note">The Tutor answers from your class material. Check anything that matters before you rely on it.</p>
@@ -928,7 +928,7 @@ export default function ClassProject() {
         </header>
 
         <div className="cls-composer">
-          <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} variant="chat" showError />
+          <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} lockClass variant="chat" showError />
         </div>
 
         <div className="cls-cols">
