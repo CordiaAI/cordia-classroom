@@ -18,6 +18,9 @@ log = logging.getLogger(__name__)
 ATTACHMENT_BUCKET = "feedback-attachments"
 # What /api/feedback-attachment stores: <user id>/<uuid>.<ext>, only the sender's own.
 ATTACHMENT_PATH = re.compile(r"^[0-9a-f-]{36}/[0-9a-f-]{36}\.(?:jpg|png|webp|gif)$")
+# Feedback from these accounts (the team's own) also gets 3-day screenshot links saved on the row, so
+# Claude can read the screenshots through the database without a storage key.
+RELAY_LINK_SECONDS = 3 * 24 * 3600
 FIELDS = "id,user_id,message,category,status,page_path,app_version,guide_id,question_id,created_at"
 
 
@@ -94,6 +97,33 @@ def _reviewer_user_ids() -> set[str]:
     }
 
 
+def _relay_user_ids() -> set[str]:
+    """Accounts whose feedback is relayed to Claude: FEEDBACK_RELAY_USER_IDS, else the reviewers."""
+    configured = {value.strip().lower() for value in os.getenv("FEEDBACK_RELAY_USER_IDS", "").split(",") if value.strip()}
+    return configured or {value.lower() for value in _reviewer_user_ids()}
+
+
+def _signed_links(paths: list[str], seconds: int) -> list[str]:
+    bucket = get_supabase().storage.from_(ATTACHMENT_BUCKET)
+    links = []
+    for path in paths:
+        signed = bucket.create_signed_url(path, seconds) or {}
+        url = signed.get("signedURL") or signed.get("signedUrl") or signed.get("signed_url")
+        if url:
+            links.append(url)
+    return links
+
+
+def _save_relay_links(feedback_id: str, paths: list[str]) -> None:
+    """Best effort: the feedback is already saved, so a failure here only costs Claude the pictures."""
+    try:
+        links = _signed_links(paths, RELAY_LINK_SECONDS)
+        if links:
+            get_supabase().table("feedback").update({"relay_links": links}).eq("id", feedback_id).execute()
+    except Exception as error:
+        log.warning("feedback relay links not saved: %s", str(error)[:200])
+
+
 def _require_reviewer(authorization: str) -> str:
     user_id = get_user_id(authorization)
     if user_id not in _reviewer_user_ids():
@@ -143,6 +173,8 @@ def submit_feedback(request: FeedbackRequest, authorization: str = Header(defaul
             .execute()
         )
         row = duplicate.data[0] if duplicate.data else None
+    elif attachments and user_id.lower() in _relay_user_ids():
+        _save_relay_links(row["id"], attachments)
     return {"submitted": True, "feedback_id": row.get("id") if row else None}
 
 
@@ -182,12 +214,7 @@ def _with_links(item: dict) -> dict:
     links = []
     if paths:
         try:
-            bucket = get_supabase().storage.from_(ATTACHMENT_BUCKET)
-            for path in paths:
-                signed = bucket.create_signed_url(path, 3600) or {}
-                url = signed.get("signedURL") or signed.get("signedUrl") or signed.get("signed_url")
-                if url:
-                    links.append(url)
+            links = _signed_links(paths, 3600)
         except Exception as error:
             log.warning("feedback attachment links failed: %s", str(error)[:200])
     return {**item, "attachment_urls": links}
