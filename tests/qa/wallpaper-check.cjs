@@ -13,6 +13,10 @@ const BASE = process.env.BASE || 'http://localhost:3122';
 const SHOTS = process.env.SHOTS || '';
 const PHOTO = process.env.PHOTO;
 const SIGN = 'https://xoolkofwihjasrvjpbrs.supabase.co/storage/v1/object/sign/wallpapers/';
+// Does a CSS value draw the photo through a signed link? Read as a url(...) and compared by host and path.
+const drawsLink = (css, path = '') => [...String(css || '').matchAll(/url\("?([^")]+)"?\)/g)].some(([, href]) => {
+  try { const url = new URL(href); return url.origin + url.pathname === new URL(SIGN + path).origin + new URL(SIGN + path).pathname || (!path && url.origin === new URL(SIGN).origin && url.pathname.startsWith(new URL(SIGN).pathname)); } catch { return false; }
+});
 const results = [];
 const expect = (condition, message) => { if (!condition) throw new Error(message); };
 async function check(name, fn) {
@@ -50,7 +54,7 @@ const shot = async (page, name, target) => {
     if (req.method() === 'DELETE') { server.deleted += 1; server.bytes = null; return route.fulfill({ json: { deleted: 1 } }); }
     return route.fulfill({ json: { url: `${SIGN}${name}?token=t2`, expiresAt: Date.now() + 7 * 864e5 } });
   });
-  await ctx.route(url => url.href.startsWith(SIGN), route => (server.bytes && !server.linkDead
+  await ctx.route(url => url.origin === new URL(SIGN).origin && url.pathname.startsWith(new URL(SIGN).pathname), route => (server.bytes && !server.linkDead
     ? route.fulfill({ body: server.bytes, contentType: server.type })
     : route.fulfill({ status: 400, body: '{"error":"InvalidJWT"}' })));
 
@@ -96,9 +100,9 @@ const shot = async (page, name, target) => {
     const size = await page.evaluate(src => new Promise(done => { const i = new Image(); i.onload = () => done([i.naturalWidth, i.naturalHeight]); i.src = src; }), server.posted);
     expect(Math.max(...size) <= 2560, `size ${size}`);
     const now = await html();
-    expect(now.url.includes(`${SIGN}${name}`), `url ${now.url}`);
+    expect(drawsLink(now.url, name), `url ${now.url}`);
     expect(Number(now.light) > 0 && Number(now.light) < 1, `light dim ${now.light}`);
-    expect(now.backdrop.includes(SIGN) && now.backdrop.includes('classroom-clouds'), `backdrop ${now.backdrop.slice(0, 160)}`);
+    expect(drawsLink(now.backdrop) && now.backdrop.includes('classroom-clouds'), `backdrop ${now.backdrop.slice(0, 160)}`);
     await page.waitForTimeout(500);
     await page.locator('.miy-own-panel').scrollIntoViewIfNeeded();
     await shot(page, '2-sheet-own-light', page.locator('.miy-sheet'));
@@ -138,11 +142,11 @@ const shot = async (page, name, target) => {
     await page.locator('[aria-labelledby="miy-l-bg"] [role="radio"]', { hasText: 'Clouds' }).click();
     await page.waitForTimeout(150);
     expect(!(await html()).url, 'Clouds draws no photo');
-    expect((await page.locator('.miy-own .miy-art').evaluate(el => el.style.backgroundImage)).includes(SIGN), 'tile keeps the photo');
+    expect(drawsLink(await page.locator('.miy-own .miy-art').evaluate(el => el.style.backgroundImage)), 'tile keeps the photo');
     await page.locator('.miy-own').click();
     await page.waitForTimeout(150);
     const now = await html();
-    expect(now.bg === 'own' && now.url.includes('token=t1'), `back on the same link: ${now.url}`);
+    expect(now.bg === 'own' && new URL(now.url.slice(5, -2)).searchParams.get('token') === 't1', `back on the same link: ${now.url}`);
   });
 
   await check('a huge, detailed photo is made small enough for the upload limit', async () => {
@@ -197,7 +201,7 @@ const shot = async (page, name, target) => {
     await page.route(/\/_next\/static\/.*\.js/, route => route.abort());
     await page.goto(BASE + '/home', { waitUntil: 'domcontentloaded' });
     const painted = await html();
-    expect(painted.bg === 'own' && painted.url.includes(SIGN), JSON.stringify(painted).slice(0, 200));
+    expect(painted.bg === 'own' && drawsLink(painted.url), JSON.stringify(painted).slice(0, 200));
     await page.unroute(/\/_next\/static\/.*\.js/);
   });
 
@@ -220,7 +224,7 @@ const shot = async (page, name, target) => {
     await page.locator('.c-toast-host [data-toast="undo"][data-ready] button').click({ timeout: 4000 });
     await page.waitForFunction(() => document.documentElement.getAttribute('data-bg') === 'own', null, { timeout: 2000 });
     expect(server.deleted === 0, 'Undo deleted nothing');
-    expect((await html()).url.includes(SIGN), 'photo back on the same link');
+    expect(drawsLink((await html()).url), 'photo back on the same link');
   });
 
   await check('Remove deletes it once Undo has gone and puts Clouds back', async () => {
