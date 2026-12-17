@@ -16,7 +16,8 @@ test('swatches are glass beads with a glass ring when chosen, not a heavy outlin
   assert.doesNotMatch(js, /practice-swatch\.is-active\) \{ border-color/);
 });
 
-test('the size slider is a glass groove and bead; the popover is frosted menu glass', () => {
+test('the size slider is a glass groove and bead; the popover is frosted glass, never solid white', () => {
   assert.match(css, /input\[type='range'\]::-webkit-slider-thumb \{[^}]*background: var\(--glass-sheen\), var\(--glass-control-raised\)/);
-  assert.match(css, /\.practice-more-pop \{\n  border-radius: 26px;[^}]*backdrop-filter: blur\(28px\) saturate\(120%\);/);
+  assert.match(css, /\.practice-more-pop \{\n  border-radius: 26px;[^}]*color-mix\(in srgb, var\(--glass-fill-strong\) 55%, transparent\);[^}]*backdrop-filter: blur\(28px\) saturate\(140%\);/);
+  assert.doesNotMatch(css, /\.practice-more-pop \{[^}]*lg-fill-menu/);
 });
