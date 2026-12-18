@@ -14,7 +14,7 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { supabaseUrlFrom } from '../supabaseUrl.mjs';
 import { chatProvider } from './aiProvider.mjs';
-import { bakeSvg, writeVisual } from './claudeVisual.mjs';
+import { ASKS_3D, bakeSvg, writeVisual } from './claudeVisual.mjs';
 import { KINDS_2D, KINDS_ALL } from '../visualSpec.mjs';
 
 export const NAPKIN_BASE = 'https://api.napkin.ai';
@@ -231,7 +231,7 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
 
   // kinds: what this request may draw. The browser can only ask for 3D on top of the 2D kinds
   // (allow3d); server callers (note covers) can narrow it, e.g. ['svg'] for a stored image.
-  async function generate({ authorization, text, context = '', theme = 'light', variations = VARIATIONS, redraw = 0, resume = '', request = '', allow3d = false, kinds: only = null }) {
+  async function generate({ authorization, text, context = '', theme = 'light', variations = VARIATIONS, redraw = 0, resume = '', request = '', allow3d = false, kinds: only = null, onEvent = null, timeoutMs, budgetMs, signal = null }) {
     const who = await account(authorization);
     if (!who) return { httpStatus: 401, body: { detail: 'Sign in again.' } };
     const content = String(text || '').trim().slice(0, MAX_TEXT);
@@ -243,8 +243,9 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
 
     const round = Math.trunc(Number(redraw) || 0);
     if (round < 0 || round > MAX_REDRAWS) return { httpStatus: 400, body: { detail: `You can redraw a visual ${MAX_REDRAWS} times.` } };
-    const kinds = Array.isArray(only) && only.length ? only.filter(kind => KINDS_ALL.includes(kind)) : (allow3d ? KINDS_ALL : KINDS_2D);
     const asked = String(request || '').trim().slice(0, 400);
+    // Asked for 3D in so many words: 3D first (a flat diagram only if it fails, lib/server/claudeVisual.mjs).
+    const kinds = Array.isArray(only) && only.length ? only.filter(kind => KINDS_ALL.includes(kind)) : (allow3d ? (ASKS_3D.test(asked) ? ['scene3d'] : KINDS_ALL) : KINDS_2D);
     // Napkin's key keeps its old shape (full context), so its cached visuals still hit.
     const key = cacheKey({ text: content, context: engine === 'claude' ? String(context || '').slice(0, MAX_CONTEXT) : context, style, theme: mode, variations, redraw: round, engine, kinds, request: asked });
     const [hit, counts] = await Promise.all([cached(key), usage(who)]);
@@ -257,7 +258,7 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
       return { httpStatus: 402, body: { detail: { code: 'limit_reached', feature: 'visual', plan: who.plan === 'pro' ? 'classroom_plus' : 'free', tier: who.tier, used: counts.used, limit: counts.limit, message: who.plan === 'pro' ? 'Limit reached' : "You've used this month's visuals." } } };
     }
 
-    if (engine === 'claude') return drawWithClaude({ who, counts, key, content, context, kinds, request: asked, mode });
+    if (engine === 'claude') return drawWithClaude({ who, counts, key, content, context, kinds, request: asked, mode, onEvent, timeoutMs, budgetMs, signal });
 
     const deadline = now() + BUDGET_MS;
     const created = resumed ? { id: resumed.id } : await createRequest({
@@ -306,9 +307,9 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
     return { httpStatus: 200, body: { status: 'ok', cached: false, visuals, alt, theme: mode, left, limit: counts.limit } };
   }
 
-  async function drawWithClaude({ who, counts, key, content, context, kinds, request, mode }) {
-    const written = await writeVisual({ text: content, context: String(context || '').slice(0, MAX_CONTEXT), request, kinds, env, fetch: fetchImpl });
-    if (written.fallback) return { httpStatus: 200, body: { status: 'fallback', reason: written.fallback } };
+  async function drawWithClaude({ who, counts, key, content, context, kinds, request, mode, onEvent, timeoutMs, budgetMs, signal }) {
+    const written = await writeVisual({ text: content, context: String(context || '').slice(0, MAX_CONTEXT), request, kinds, env, fetch: fetchImpl, onEvent, signal, ...(timeoutMs ? { timeoutMs } : {}), ...(budgetMs ? { budgetMs } : {}) });
+    if (written.fallback) return { httpStatus: 200, body: { engine: 'claude', status: 'fallback', reason: written.fallback } };
     const { spec } = written;
     let visual = { spec };
     if (spec.kind === 'svg') {
@@ -324,7 +325,7 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
       db('/rest/v1/visual_cache', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ key, user_id: who.userId, theme: mode, alt, files: [visual] }) }),
     ]);
     const left = who.unlimited ? counts.limit : Math.max(0, counts.left - 1);
-    return { httpStatus: 200, body: { status: 'ok', cached: false, visuals: [visual], alt, title: spec.title, theme: mode, left, limit: counts.limit } };
+    return { httpStatus: 200, body: { engine: 'claude', status: 'ok', cached: false, visuals: [visual], alt, title: spec.title, theme: mode, left, limit: counts.limit } };
   }
 
   async function usageFor(authorization) {

@@ -96,6 +96,15 @@ function UncheckedLine({ claims }) {
 // the plain link.
 // Cordia's cursor's line belongs to the one reply it came with (round 5: it showed under every later reply). The
 // first reply a chat shows after the line appears anchors it; any later reply, or another chat, shows no line.
+// The student's own words for a visual: the question right before it, for a reply from an API that
+// doesn't send them yet. Only for the newest reply: an older one keeps its cached visual (same key).
+function askedBefore(messages, index) {
+  for (let at = index - 1; at >= 0; at -= 1) {
+    if (messages[at]?.role === 'user') return String(messages[at].text || messages[at].content || '').slice(0, 400);
+  }
+  return '';
+}
+
 const noteAnchors = new WeakMap();
 function noteBelongsHere(note, messages) {
   const last = messages.at(-1);
@@ -140,12 +149,13 @@ export default function TutorMessages({ tutor, avatar = false }) {
             (cached, so reopening is free). */}
         {!crisis && message.visual?.text && (
           <div className="cordia-tutor-visual">
-            <NapkinVisual text={message.visual.text} context={message.visual.title || ''} request={message.visual.request || ''} allow3d auto name={(message.visual.title || 'tutor-visual').replace(/[^a-z0-9]+/gi, '-').toLowerCase()} />
+            <NapkinVisual text={message.visual.text} context={message.visual.title || ''} request={message.visual.request || (index === messages.length - 1 ? askedBefore(messages, index) : '')} allow3d auto name={(message.visual.title || 'tutor-visual').replace(/[^a-z0-9]+/gi, '-').toLowerCase()} />
           </div>
         )}
         {/* A study plan's buttons come straight after it: they are the next step. */}
         {!crisis && message.study_plan && <StudyPlanActions plan={message.study_plan} tutor={tutor} latest={index === messages.length - 1} />}
-        {canSpeak && message.role !== 'user' && message.text && (
+        {/* A visual answer is shown, not read out: no Listen under it. */}
+        {canSpeak && message.role !== 'user' && message.text && !message.visual && (
           <button type="button" className="cordia-tutor-speak" onClick={() => toggleSpeech(index, message.text)} aria-pressed={speakingIndex === index}>
             {speakingIndex === index ? 'Stop' : 'Listen'}
           </button>
