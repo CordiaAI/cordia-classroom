@@ -1,5 +1,7 @@
 # Redesign run status
 
+> **Start here:** the goal, the quality bar and which doc wins when docs disagree are in [`docs/NORTH-STAR.md`](../NORTH-STAR.md). Read it with `docs/CORDIA-HANDOFF.md`.
+
 A new session resumes from here: read `docs/CORDIA-HANDOFF.md`, then this section, then the Roadmap tab. Everything below "Older records" is history and is out of date where it disagrees with this section.
 
 ## True state, 2026-12-16 evening (one build session owns the repo)
