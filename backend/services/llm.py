@@ -1812,7 +1812,7 @@ def write_visual_text(request: str, material: str = "", timeout: float = TUTOR_T
     response = chat(_tool_client(retries), "tutor_visual",
         messages=[
             {"role": "system", "content": VISUAL_RULES},
-            {"role": "user", "content": f"REQUEST:\n{request[:1500]}\n\nMATERIAL:\n{(material or '(none)')[:20000]}"},
+            {"role": "user", "content": f"REQUEST:\n{request[:3000]}\n\nMATERIAL:\n{(material or '(none)')[:20000]}"},
         ],
         response_format={"type": "json_object"},
         timeout=timeout,

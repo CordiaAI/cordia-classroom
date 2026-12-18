@@ -42,7 +42,7 @@ Content:
 export function visualRequest({ text, context = '', request = '', fix = [] }) {
   return [
     fix.length ? `A CHECK OF YOUR LAST VISUAL FOUND THESE PROBLEMS. Write it again with them fixed:\n${fix.map(item => `- ${item}`).join('\n')}` : '',
-    request ? `STUDENT ASKED FOR:\n${String(request).slice(0, 400)}` : '',
+    request ? `STUDENT ASKED FOR:\n${String(request).slice(0, 3000)}` : '',
     `TEXT:\n${String(text).slice(0, 2000)}`,
     context ? `MATERIAL AROUND IT (context only):\n${String(context).slice(0, 1500)}` : '',
   ].filter(Boolean).join('\n\n');

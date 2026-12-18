@@ -320,7 +320,7 @@ def _visual(user_id: str, question: str, material: Material, timeout: float = TU
         answer=f"Here's a visual: {written['title']}." if written["title"] else "Here's a visual.",
         action="visual",
         # The student's own words go with it, so the web app can pick how to show it (3D only when it fits).
-        visual={**written, "request": question[:400]},
+        visual={**written, "request": question[:tutor_agent.REQUEST_CHARS]},
         source=material.source,
     )
 
@@ -1056,7 +1056,9 @@ def tool_arguments(name: str, raw) -> dict:
             if isinstance(value, bool) or not isinstance(value, (str, int, float)):
                 raise ValueError(f"{name}: {key} must be text.")
             value = str(value)
-            if len(value) > ARGUMENT_CHARS:
+            if "maxLength" in spec:  # a request in the student's own words: a long, detailed ask is cut to fit, never refused
+                value = value[:spec["maxLength"]]
+            elif len(value) > ARGUMENT_CHARS:
                 raise ValueError(f"{name}: {key} is too long.")
             if "enum" in spec and value not in spec["enum"]:
                 raise ValueError(f"{name}: {key} must be one of {', '.join(spec['enum'])}.")
@@ -1751,7 +1753,7 @@ class TurnTools:
     # -- actions the regex routers used to reach --
 
     def tool_make_visual(self, args: dict, _text_=""):
-        request = _text(args.get("request"), 1500) or self.question
+        request = _text(args.get("request"), tutor_agent.REQUEST_CHARS) or self.question
         allowed = tutor_agent.budget(TUTOR_TOOL_TIMEOUT, minimum=TUTOR_TOOL_TIMEOUT)
         if allowed is None:  # it needs more of the turn than is left: not started (review N1)
             return ChatResponse(answer=OUT_OF_TURN)
@@ -1766,7 +1768,7 @@ class TurnTools:
         if allowed is None:  # it needs more of the turn than is left: not started (review N1)
             return ChatResponse(answer=OUT_OF_TURN)
         # The student's own words are the edit; the model's restatement only fills in when they are empty.
-        edited = _edit_outline(self.user_id, self.material, self.question or _text(args.get("request"), 2000), *allowed)
+        edited = _edit_outline(self.user_id, self.material, self.question or _text(args.get("request"), tutor_agent.REQUEST_CHARS), *allowed)
         # Nothing changed (it wasn't really an edit): the model answers it as a question instead, as before.
         return edited or tutor_agent.Continue("The outline was not changed. Answer the message in text instead, and don't say it was changed.")
 
