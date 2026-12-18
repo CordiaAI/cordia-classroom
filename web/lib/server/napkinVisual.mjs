@@ -38,7 +38,7 @@ export function cacheKey({ text, context = '', style, theme, variations = VARIAT
   const parts = engine === 'claude'
     // Claude's visuals are drawn in the page's colors, so one spec serves both themes. v2: molecules from
     // real geometry and checked visuals (v1 models are never served again).
-    ? ['claude-v2', text, context, kinds.join(','), request]
+    ? ['claude-v3', text, context, kinds.join(','), request]
     : variations === 2 ? [text, context, style, theme] : [text, context, style, theme, variations];
   // Each redraw is its own drawing, so it never comes back from the cache as the one already shown.
   if (redraw > 0) parts.push(`redraw:${redraw}`);
