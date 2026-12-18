@@ -102,8 +102,7 @@ test('the backdrop keeps the clouds under the photo, so a failed load never show
   assert.match(css, /background-position: var\(--backdrop-sky-pos, center\)/);
   // The photo is drawn sharp and, with no Dim, with nothing over it (the fallbacks are 0 too).
   const own = css.match(/:root\[data-bg='own'\] \{[^}]*\}/)[0];
-  // Dim adds a little blur with the wash, from the same variable: none at 0, about 6px at 100 (Jude 2026-12-18).
-  assert.match(own, /--backdrop-sky-filter: blur\(calc\(var\(--wall-dim-light, 0\) \* 7px\)\);/);
+  assert.match(own, /--backdrop-sky-filter: none;/);
   assert.match(own, /var\(--wall-dim-light, 0\)/);
   assert.match(css.match(/\[data-theme='dark'\]\[data-bg='own'\] \{[^}]*\}/)[0], /var\(--wall-dim-dark, 0\)/);
 });

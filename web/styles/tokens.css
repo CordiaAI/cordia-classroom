@@ -1032,14 +1032,13 @@ html[data-size='largest'] { font-size: 135.3%; --text-scale: 1.353; }
 /* ---- "Your own" background (W1, lib/wallpaper.mjs): <html data-bg="own">, the student's photo. lib/theme.js writes
    its signed link (--wall-url), the point kept in view (--wall-pos) and how much of the wash lies over it in each
    theme (--wall-dim-light, --wall-dim-dark: the Dim slider; at 0 nothing lies over the photo). Under the photo sit
-   the clouds, so a link that has run out or a photo that fails to load shows Clouds, never a flat colour. At Dim 0
-   the photo is drawn sharp and as it is (Jude 2026-12-17); raising Dim adds the wash and a little blur together, up
-   to about 6px at 100 (Jude 2026-12-18: the slider is the only control). The glass panes carry the text. ---- */
+   the clouds, so a link that has run out or a photo that fails to load shows Clouds, never a flat colour. The photo
+   is drawn sharp and as it is (Jude 2026-12-17); the glass panes carry the text. ---- */
 :root[data-bg='own'] {
   --canvas: #E9ECEE;
   --backdrop-sky: var(--wall-url, url('/classroom-clouds.webp')), url('/classroom-clouds.webp'), var(--backdrop-sky-still);
   --backdrop-sky-opacity: 1;
-  --backdrop-sky-filter: blur(calc(var(--wall-dim-light, 0) * 7px)); /* the wash's alpha (0 to 0.85) sets the blur: none at 0 */
+  --backdrop-sky-filter: none;
   --backdrop-sky-pos: var(--wall-pos, 50% 50%), center, center;
   --backdrop-wash: linear-gradient(rgba(255, 255, 255, var(--wall-dim-light, 0)), rgba(255, 255, 255, var(--wall-dim-light, 0)));
 }
@@ -1047,7 +1046,6 @@ html[data-size='largest'] { font-size: 135.3%; --text-scale: 1.353; }
 [data-theme='dark'][data-bg='own'] {
   --canvas: #141415;
   --backdrop-field: none;
-  --backdrop-sky-filter: blur(calc(var(--wall-dim-dark, 0) * 7px));
   --backdrop-wash: linear-gradient(rgba(20, 20, 21, var(--wall-dim-dark, 0)), rgba(20, 20, 21, var(--wall-dim-dark, 0)));
 }
 
