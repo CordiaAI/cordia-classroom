@@ -190,7 +190,8 @@ class SubmitIsLimitedPerStudentTests(unittest.TestCase):
         app.include_router(quiz.router)
         client = TestClient(app)
         url = f"/quiz/{GUIDE_ID}/submit"
-        with patch.object(quiz, "get_user_id", return_value="u-limit"), patch.object(quiz, "get_supabase", return_value=MagicMock()):
+        with patch.object(quiz, "get_user_id", return_value="u-limit"), patch.object(quiz, "get_supabase", return_value=MagicMock()), \
+                patch("auth_utils.verified_user_id", side_effect=lambda token: token):  # rate_limit keys on verified ids (SEC1)
             ana = {"Authorization": "Bearer ana-limit-test"}
             self.assertEqual([client.post(url, json={}, headers=ana).status_code for _ in range(30)], [400] * 30)  # "No answers submitted": past the limit
             self.assertEqual(client.post(url, json={}, headers=ana).status_code, 429)
