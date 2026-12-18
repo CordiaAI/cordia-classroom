@@ -88,6 +88,7 @@ function sse(model, text) {
 
 function world(replies, env = ENV) {
   const state = { prompts: [], systems: [], stored: [], cache: new Map(), records: 0, checks: [], verdicts: [] };
+  const fail = { store: () => false };
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const fetch = async (url, init = {}) => {
     if (url === 'https://api.example.com/billing/status') return json({ plan: 'free' });
@@ -95,6 +96,8 @@ function world(replies, env = ENV) {
     if (url.endsWith('/rest/v1/rpc/record_feature_usage')) { state.records += 1; return json(true); }
     if (url.includes('/rest/v1/visual_cache?key=eq.')) { const key = url.split('eq.')[1].split('&')[0]; return json(state.cache.has(key) ? [state.cache.get(key)] : []); }
     if (url.endsWith('/rest/v1/visual_cache')) { const row = JSON.parse(init.body); state.cache.set(row.key, row); return json(null, 201); }
+    if (url.includes('/storage/v1/object/visuals/') && init.method === 'DELETE') { state.removed = [...(state.removed || []), url]; return json({}); }
+    if (url.includes('/storage/v1/object/visuals/') && fail.store(url)) return json({ error: 'down' }, 500);
     if (url.includes('/storage/v1/object/visuals/')) { state.stored.push({ url, body: init.body }); return json({ Key: 'ok' }); }
     if (url === 'https://api.openai.com/v1/chat/completions') {
       const body = JSON.parse(init.body);
@@ -120,7 +123,7 @@ function world(replies, env = ENV) {
   };
   const service = createVisualService({ env, fetch });
   // As /api/visual calls it: with time for one more try (note covers pass none).
-  return { state, service: { ...service, generate: ask => service.generate({ budgetMs: 140000, ...ask }) } };
+  return { state, fail, service: { ...service, generate: ask => service.generate({ budgetMs: 140000, ...ask }) } };
 }
 
 {
@@ -152,6 +155,46 @@ function world(replies, env = ENV) {
   assert.match(state.prompts[0][0].content, /"svg"/);
   assert.doesNotMatch(state.prompts[0][0].content, /"mermaid": steps/, 'a cover asks for SVG only');
   console.log('ok   SVG visual stored as a file');
+}
+
+{
+  // A flashcard's visual: SVG only, stored twice (light and dark colors), its own cache entry, Claude accounts only.
+  const svg = JSON.stringify({ kind: 'svg', title: 'Parts of a cell', alt: 'A cell with its nucleus.', svg: SVG });
+  const { state, service } = world([svg]);
+  const made = await service.generate({ authorization: AUTH, text: 'Nucleus', context: 'Holds the DNA', forCard: true });
+  assert.equal(made.body.status, 'ok');
+  assert.equal(state.stored.length, 2, 'light and dark files');
+  const { DARK_PALETTE, LIGHT_PALETTE } = await import('../lib/visualPalette.mjs');
+  assert.ok(state.stored[0].body.includes(LIGHT_PALETTE.ink) && state.stored[1].body.includes(DARK_PALETTE.ink));
+  assert.match(made.body.visuals[0].url, /\/0\.svg$/);
+  assert.match(made.body.visuals[0].darkUrl, /\/1\.svg$/);
+  assert.match(state.prompts[0][0].content, /"svg"/);
+  assert.doesNotMatch(state.prompts[0][0].content, /"mermaid": steps/, 'a card asks for SVG only');
+  assert.equal(state.records, 1, 'counts as one visual');
+  const again = await service.generate({ authorization: AUTH, text: 'Nucleus', context: 'Holds the DNA', forCard: true });
+  assert.equal(again.body.cached, true);
+  assert.equal(again.body.visuals[0].darkUrl, made.body.visuals[0].darkUrl, 'the cache keeps the dark file');
+  const OTHER = '99999999-2222-4333-8444-555555555555';
+  const other = `Bearer ${b64({ alg: 'HS256' })}.${b64({ sub: OTHER })}.sig`;
+  assert.equal((await service.generate({ authorization: other, text: 'Nucleus', forCard: true })).httpStatus, 403, 'Napkin accounts get no card visuals');
+  assert.equal(state.records, 1, 'a refused card visual is not counted');
+  const { cacheKey } = await import('../lib/server/napkinVisual.mjs');
+  const ask = { text: 'Nucleus', context: 'Holds the DNA', engine: 'claude', kinds: ['svg'], theme: 'light' };
+  assert.notEqual(cacheKey({ ...ask, forCard: true }), cacheKey(ask), 'a card visual has its own cache entry');
+  console.log('ok   flashcard visual: SVG, light and dark, Claude accounts only');
+}
+
+{
+  // A card keeps only stored files: when the dark file can't be stored, nothing is charged or cached.
+  const svg = JSON.stringify({ kind: 'svg', title: 'Parts of a cell', alt: 'A cell with its nucleus.', svg: SVG });
+  const { state, service, fail } = world([svg, svg]);
+  fail.store = path => path.endsWith('/1.svg');
+  const made = await service.generate({ authorization: AUTH, text: 'Nucleus', forCard: true });
+  assert.deepEqual(made.body, { engine: 'claude', status: 'fallback', reason: 'store' });
+  assert.equal(state.records, 0, 'not counted');
+  assert.equal(state.cache.size, 0, 'not cached, so Try again draws again');
+  assert.match(String(state.removed), /\/0\.svg$/, 'the stored light file is removed');
+  console.log('ok   flashcard visual: a storage failure costs nothing');
 }
 
 {
