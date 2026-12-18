@@ -56,6 +56,7 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
   const [canVoice, setCanVoice] = useState(false);
   const voiceButtonRef = useRef(null);
   const plusRef = useRef(null);
+  const formRef = useRef(null); // the + menu opens above the whole bar, clear of the message box
   useEffect(() => {
     const recognizes = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
     setCanVoice(Boolean(navigator.mediaDevices?.getUserMedia) && (typeof MediaRecorder !== 'undefined' || recognizes));
@@ -160,7 +161,7 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
   ];
 
   return (
-    <form className={`composer is-${variant}${attachDropActive ? ' is-drop' : ''}`} onSubmit={event => { event.preventDefault(); submit(); }}>
+    <form ref={formRef} className={`composer is-${variant}${attachDropActive ? ' is-drop' : ''}`} onSubmit={event => { event.preventDefault(); submit(); }}>
       <input ref={fileRef} type="file" accept={UPLOAD_ACCEPT} multiple hidden onChange={event => attachFiles(event.target.files)} />
       {attachments.length > 0 && (
         <ul className="composer-files" aria-label="Attached files">
@@ -191,7 +192,7 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
       <div className="composer-row">
         {docked ? (
           <>
-            <Menu label="More: attach, voice, class" align="left" items={toolItems} triggerRef={plusRef} menuClassName="composer-tools" leaveMs={TOOLS_LEAVE_MS}
+            <Menu label="More: attach, voice, class" align="left" items={toolItems} triggerRef={plusRef} menuClassName="composer-tools" leaveMs={TOOLS_LEAVE_MS} anchorRef={formRef} pointerFocus="menu"
               triggerClassName="composer-icon composer-plus" trigger={extracting ? <CordiaLoader size={20} label="Reading files" /> : <Plus size={20} strokeWidth={1.75} aria-hidden="true" />} />
             {listening && micButton}
           </>
