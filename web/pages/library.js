@@ -5,7 +5,7 @@ import { GUIDES_CHANGED } from '../lib/duplicates';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import {
-  ArrowUpDown, ArrowUpRight, AudioLines, BookOpen, ChevronDown, FileText, FolderInput, FolderPlus, ImageIcon, Layers, ListChecks, Mic, NotebookPen, Pencil, PencilRuler, Plus, Search, Star, Target, Trash2, Upload, X,
+  ArrowUpDown, ArrowUpRight, AudioLines, BookOpen, ChevronDown, FileText, FolderInput, FolderPlus, ImageIcon, Layers, Mic, NotebookPen, Pencil, PencilRuler, Plus, Search, Star, Target, Trash2, Upload, X,
 } from 'lucide-react';
 import { apiErrorMessage, apiFetch } from '../lib/api';
 import { useRequireAuth } from '../lib/auth';
@@ -31,6 +31,7 @@ import ClassCoverSheet from '../components/ClassCoverSheet';
 import { designCover } from '../lib/classCover';
 import { useListView } from '../lib/listView';
 import ViewToggle from '../components/ViewToggle';
+import ToolPicker from '../components/ToolPicker';
 import useScrollerTabs from '../lib/useScrollerTabs';
 import { LIBRARY_PICKS, libraryPick } from '../lib/shellTools.mjs';
 import { ClassSetList, SECTIONS, SavedGuides, SectionTabs, VisibilityNote } from '../components/LibrarySections';
@@ -58,7 +59,7 @@ const FILTERS = [
 // Items in no class (was "Unfiled"): one name on every page.
 const MISC = NO_CLASS;
 const TAB_ALIASES = { cards: 'flashcards', classes: 'all', notes: 'all' };
-const ICONS = { guide: BookOpen, note: NotebookPen, lecture: AudioLines, practice: PencilRuler, learn: Target, quiz: ListChecks };
+const ICONS = { guide: BookOpen, note: NotebookPen, lecture: AudioLines, practice: PencilRuler, learn: Target };
 
 // A guide's Learn progress for its Library row: "4 of 9 mastered", or not started.
 function learnLabel(guide) {
@@ -366,9 +367,6 @@ export default function LibraryPage() {
     if (filter === 'learn') {
       guides.forEach(guide => rows.push({ kind: 'learn', id: guide.id, title: guide.title || 'Untitled guide', folderId: guide.folder_id, date: guide.created_at, href: '/learn/' + guide.id, meta: learnLabel(guide) }));
     }
-    if (filter === 'quiz') {
-      guides.forEach(guide => rows.push({ kind: 'quiz', id: guide.id, title: guide.title || 'Untitled guide', folderId: guide.folder_id, date: guide.created_at, href: '/quiz/' + guide.id }));
-    }
     if (filter === 'practice') {
       guides.forEach(guide => rows.push({ kind: 'practice', id: guide.id, title: guide.title || 'Untitled guide', folderId: guide.folder_id, date: guide.created_at, href: '/practice/' + guide.id }));
     }
@@ -462,7 +460,6 @@ export default function LibraryPage() {
         {item.kind === 'cards' && <Link href={item.href} className="c-btn c-btn--secondary" data-agent-target={`library.study:${item.id}`}>Study</Link>}
         {item.kind === 'practice' && <Link href={item.href} className="c-btn c-btn--secondary" data-agent-target={`library.practice:${item.id}`} onClick={() => walkthroughEvent('practice-guide')}>Practice</Link>}
         {item.kind === 'learn' && <Link href={item.href} className="c-btn c-btn--secondary" data-agent-target={`library.learn:${item.id}`}>Learn</Link>}
-        {item.kind === 'quiz' && <Link href={item.href} className="c-btn c-btn--secondary" data-agent-target={`library.quiz:${item.id}`}>Quiz</Link>}
         {item.kind === 'guide' && (
           <button type="button" className={'c-icon-btn c-star lib-star ig-star' + (item.starred ? ' is-on' : '')} onClick={() => toggleStar(item.guide)} data-agent-target={`library.star:${item.id}`} aria-pressed={item.starred} aria-label={item.starred ? 'Unstar' : 'Star'}>
             <Star size={20} strokeWidth={1.75} aria-hidden="true" fill={item.starred ? 'currentColor' : 'none'} />
@@ -550,7 +547,7 @@ export default function LibraryPage() {
         <h1 className="c-title">{pick ? LIBRARY_PICKS[pick].title : 'Library'}</h1>
         <div className="c-row lib-head-actions">
           {filter === 'lectures' && <button type="button" className="c-btn c-btn--secondary" onClick={() => setAddingLecture(true)}><NotebookPen size={20} strokeWidth={1.75} aria-hidden="true" />Add notes</button>}
-          <button type="button" className="c-icon-btn lib-add-class-icon" onClick={() => setAddingClass(true)} aria-label="Add a class" data-agent-target="library.add-class-phone"><FolderPlus size={20} strokeWidth={1.75} aria-hidden="true" /></button>
+          {!pick && <button type="button" className="c-icon-btn lib-add-class-icon" onClick={() => setAddingClass(true)} aria-label="Add a class" data-agent-target="library.add-class-phone"><FolderPlus size={20} strokeWidth={1.75} aria-hidden="true" /></button>}
           {primary}
         </div>
       </header>
@@ -574,7 +571,7 @@ export default function LibraryPage() {
           <input className="c-input" type="search" data-agent-target="library.search" value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Escape' && query) { event.preventDefault(); setQuery(''); } }} placeholder="Search" />
           {query && <button type="button" className="c-search-clear" onClick={() => setQuery('')} aria-label="Clear search" data-agent-target="library.search-clear"><X size={18} strokeWidth={1.75} aria-hidden="true" /></button>}
         </label>
-        <ViewToggle view={view} onChange={chooseView} target="library.view" />
+        {!pick && <ViewToggle view={view} onChange={chooseView} target="library.view" />}
         <Menu
           label={`Sort: ${SORTS.find(item => item.key === sort).label}`}
           target="library.sort"
@@ -598,7 +595,11 @@ export default function LibraryPage() {
       {addingClass && <AddClass withName onCancel={() => setAddingClass(false)} onAdded={classAdded} />}
       {addingLecture && <LectureList folders={folders} adding onAddingChange={setAddingLecture} showList={false} />}
 
-      {loading ? null : (
+      {loading ? null : pick ? (
+        <div data-spot={pick === 'practice' ? 'practice-picker' : undefined}>
+          <ToolPicker tool={pick} guides={guides.filter(guide => !hidden.has(guide.id))} folders={folders} query={query} sort={sort} />
+        </div>
+      ) : (
         <div className="c-stack" data-spot={filter === 'practice' ? 'practice-picker' : undefined}>
           {view === 'cards' && !narrowed && (groups.length > 0 || looseClasses.length > 0 || unfiled.length > 0) && (
             <div className="lib-cards">
