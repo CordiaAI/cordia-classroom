@@ -690,8 +690,6 @@
   --current-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 58%);
   --current-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 0 0 0.5px rgba(0, 0, 0, 0.40), 0 8px 18px -10px rgba(0, 0, 0, 0.70), 0 1px 2px rgba(0, 0, 0, 0.30);
   --slider-track-glass: linear-gradient(90deg, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0.12) 50%, rgba(255, 255, 255, 0.03));
-  /* The sunken track is a light groove in dark: the light theme's dark groove all but vanished on charcoal. */
-  --slider-track: rgba(255, 255, 255, 0.14);
   --slider-fill: rgba(var(--accent-tint-rgb), 0.55);
   --slider-tick: rgba(255, 255, 255, 0.34);
   --slider-lens-shadow: var(--glass-shadow-edge), 0 2px 6px rgba(0, 0, 0, 0.40), 0 8px 16px -8px rgba(0, 0, 0, 0.60);
@@ -1024,6 +1022,13 @@ html[data-size='largest'] { font-size: 135.3%; --text-scale: 1.353; }
     #1A201C;
 }
 
+/* Sliders in dark on glass: a light groove (the light theme's dark groove all but vanished on charcoal, about 1.1:1).
+   Solid, reduced transparency and a look keep their own solid track. */
+[data-theme='dark']:not([data-look]):not([data-glass='solid']) { --slider-track: rgba(255, 255, 255, 0.20); }
+@media (prefers-reduced-transparency: reduce) {
+  [data-theme='dark']:not([data-look]):not([data-glass]) { --slider-track: var(--seg-track); }
+}
+
 /* ---- "Your own" background (W1, lib/wallpaper.mjs): <html data-bg="own">, the student's photo. lib/theme.js writes
    its signed link (--wall-url), the point kept in view (--wall-pos) and how much of the wash lies over it in each
    theme (--wall-dim-light, --wall-dim-dark: the Dim slider; at 0 nothing lies over the photo). Under the photo sit
@@ -1042,6 +1047,7 @@ html[data-size='largest'] { font-size: 135.3%; --text-scale: 1.353; }
 [data-theme='dark'][data-bg='own'] {
   --canvas: #141415;
   --backdrop-field: none;
+  --backdrop-sky-filter: blur(calc(var(--wall-dim-dark, 0) * 7px));
   --backdrop-wash: linear-gradient(rgba(20, 20, 21, var(--wall-dim-dark, 0)), rgba(20, 20, 21, var(--wall-dim-dark, 0)));
 }
 

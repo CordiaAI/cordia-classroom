@@ -144,7 +144,7 @@ export default function AccountMenu({ open, onClose, anchorRef, items, placement
         /* On Cordia's glass (no look), the glass every button wears (styles/glass-buttons.css, GLASS.md 6a): the sheen
            and the lit edge over the control glass, and light for an edge (inner highlight, rim, soft drop), never a
            stroked white border (GLASS.md 1.3). A look (Paper & Clay) keeps its own flat edge above. */
-        :root:not([data-look]) .acct-bubble { background: var(--glass-sheen), var(--gl-btn-edge), var(--glass-control); border: 0; box-shadow: var(--gl-btn-shadow), var(--gl-btn-rim); }
+        :root:not([data-look]) .acct-bubble { background: var(--glass-sheen), var(--gl-btn-edge), var(--glass-control); border-color: transparent; box-shadow: var(--gl-btn-shadow), var(--gl-btn-rim); }
         .acct-bubble .lucide { flex: 0 0 auto; width: 20px; height: 20px; color: var(--ink); }
         .acct-bubble.is-separated { margin-top: ${SIGN_OUT_EXTRA}px; }
         /* A count on an item (Friends: requests waiting on you). */
