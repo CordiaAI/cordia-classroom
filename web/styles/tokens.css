@@ -1026,7 +1026,7 @@ html[data-size='largest'] { font-size: 135.3%; --text-scale: 1.353; }
    Solid, reduced transparency and a look keep their own solid track. */
 [data-theme='dark']:not([data-look]):not([data-glass='solid']) { --slider-track: rgba(255, 255, 255, 0.20); }
 @media (prefers-reduced-transparency: reduce) {
-  [data-theme='dark']:not([data-look]):not([data-glass]) { --slider-track: var(--seg-track); }
+  [data-theme='dark']:not([data-look]):is(:not([data-glass]), [data-glass='level'], [data-glass='clear'], [data-glass='clearer']) { --slider-track: var(--seg-track); }
 }
 
 /* ---- "Your own" background (W1, lib/wallpaper.mjs): <html data-bg="own">, the student's photo. lib/theme.js writes

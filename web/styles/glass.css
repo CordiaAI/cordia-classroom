@@ -87,7 +87,8 @@
   backdrop-filter: blur(28px) saturate(120%) !important;
 }
 /* Make it yours is the same kind of dialog: the same dense frost on Cordia's glass, in place of the solid menu fill
-   that read as a plain white panel. Solid, a look and reduced transparency keep the solid fill (--lg-menu). */
+   that read as a plain white panel. Solid, a look and reduced transparency keep the solid fill (--lg-menu); under
+   reduced transparency that holds at every glass level, Frosted included, since people type and read in it. */
 :root:not([data-look]):not([data-glass='solid']) .miy-sheet {
   background: var(--glass-sheen), linear-gradient(color-mix(in srgb, var(--lg-fill-menu) 92%, transparent), color-mix(in srgb, var(--lg-fill-menu) 92%, transparent));
   -webkit-backdrop-filter: blur(28px) saturate(120%);
