@@ -241,7 +241,8 @@ export default function PrintQuizPage() {
       setUsedUp(refused);
       setHeld(heldBack);
       // Pictures before the paper renders, so the print dialog never opens on a quiz still missing them.
-      const loaded = await guideLoad;
+      // A guide that's slow to load costs the pictures, never the paper.
+      const loaded = await Promise.race([guideLoad, new Promise(resolve => setTimeout(resolve, 8000, null))]);
       if (!alive) return;
       setPictures(frontPictures(loaded?.guide?.flashcards, isCardImage));
       setData(result);

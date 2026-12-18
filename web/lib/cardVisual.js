@@ -6,16 +6,25 @@ import { isCardImage } from './cardImageUrl.mjs';
 import { cardVisualAsk } from './cardPictures.mjs';
 
 // Whether this account gets the button: only accounts on Claude's engine (VISUAL_CLAUDE_USERS, or everyone with
-// VISUAL_ENGINE=claude) with visuals set up. Asked once per page load.
+// VISUAL_ENGINE=claude) with visuals set up. Asked once per signed-in account; a failed check is asked again next time.
 let checked = null;
 export function cardVisualsOn() {
-  if (!checked) {
-    checked = fetch('/api/visual', { headers: authHeaders(), cache: 'no-store' })
+  const headers = authHeaders();
+  const who = headers.Authorization || '';
+  if (!checked || checked.who !== who) {
+    const answer = fetch('/api/visual', { headers, cache: 'no-store' })
       .then(response => (response.ok ? response.json() : null))
-      .then(data => Boolean(data?.enabled && data.engine === 'claude'))
-      .catch(() => false);
+      .then(data => {
+        if (!data) throw new Error('unchecked');
+        return Boolean(data.enabled && data.engine === 'claude');
+      })
+      .catch(() => {
+        if (checked?.answer === answer) checked = null;
+        return false;
+      });
+    checked = { who, answer };
   }
-  return checked;
+  return checked.answer;
 }
 
 // -> { image, dark, alt, left } or throws with a message for the student.

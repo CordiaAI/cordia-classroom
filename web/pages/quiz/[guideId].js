@@ -91,7 +91,9 @@ export default function QuizPage() {
   const [count, setCount] = useState(0);
   const [countText, setCountText] = useState('');
 
-  const cardsRef = useRef([]); // the guide's flashcards, for their pictures (lib/cardPictures.mjs)
+  // The guide's flashcards, for their pictures (lib/cardPictures.mjs): a promise, so a quiz started (or auto-started)
+  // before the guide arrives still waits for them.
+  const cardsRef = useRef(Promise.resolve([]));
   useEffect(() => {
     if (!ready || !guideId) return;
     setTypes(linkedTypes(query.types) || rememberedTypes());
@@ -102,11 +104,12 @@ export default function QuizPage() {
     }
     // Title, past scores and plan arrive together, so the page appears once, whole.
     const safe = promise => promise.catch(() => null);
-    Promise.all([safe(apiFetch(`/quiz/${guideId}/history`)), safe(loadStudyGuide(guideId)), safe(apiFetch('/billing/status'))]).then(async ([past, guide, billing]) => {
+    const guideLoad = safe(loadStudyGuide(guideId));
+    cardsRef.current = guideLoad.then(guide => guide?.guide?.flashcards || []);
+    Promise.all([safe(apiFetch(`/quiz/${guideId}/history`)), guideLoad, safe(apiFetch('/billing/status'))]).then(async ([past, guide, billing]) => {
       setHistory(past?.attempts || []);
       setTitle(guide?.guide?.title || '');
       setViewer(guide?.guide?.viewer || null);
-      cardsRef.current = guide?.guide?.flashcards || [];
       if (guide?.unavailable) setGone(guide);
       // The saved quiz's size, or its Q/A pairs before one is built (a quiz uses at most the first 50).
       const saved = Array.isArray(guide?.guide?.quiz_questions) ? guide.guide.quiz_questions.length : 0;
@@ -171,7 +174,10 @@ export default function QuizPage() {
     const chosen = short || race || check ? ['mc'] : types;
     // A chosen size asks that many questions picked at random; the order is always shuffled.
     const sized = !short && !race && !check && count > 0 && count < quizLimit(available);
-    const data = await apiFetch(`/quiz/${guideId}/session`, { method: 'POST', body: JSON.stringify({ types: chosen, ...(sized ? { count } : {}) }) });
+    const [data, cards] = await Promise.all([
+      apiFetch(`/quiz/${guideId}/session`, { method: 'POST', body: JSON.stringify({ types: chosen, ...(sized ? { count } : {}) }) }),
+      cardsRef.current,
+    ]);
     setStarting(false);
     // No questions to check (a notes page, or the quiz couldn't be built): straight to reading.
     if (check && !data?.cards?.length) { if (pane) pane.open({ tool: 'outline' }); else router.replace('/guide/' + guideId); return; }
@@ -181,7 +187,7 @@ export default function QuizPage() {
       const unused = chosen.filter(type => PRO_TYPES.includes(type) && Array.isArray(data.types) && !data.types.includes(type));
       setResumed(null);
       // A question shows the picture on the front of its flashcard (lib/cardPictures.mjs).
-      setSession({ ...data, questions: withPictures(data.questions, cardsRef.current, isCardImage), cards: short ? data.cards.slice(0, 3) : data.cards, selected: chosen, unused, race: race && !short, version: Date.now(), feedback: short || race || check ? 'each' : feedback });
+      setSession({ ...data, questions: withPictures(data.questions, cards, isCardImage), cards: short ? data.cards.slice(0, 3) : data.cards, selected: chosen, unused, race: race && !short, version: Date.now(), feedback: short || race || check ? 'each' : feedback });
       walkthroughEvent('quiz-started');
     }
     else setError(data?.detail || 'The quiz could not start. Make sure this guide has questions and answers.');

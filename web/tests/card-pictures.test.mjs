@@ -33,7 +33,7 @@ test('a question gets the picture on its card\'s front: by idea, else by the sam
     { front: 'Bad', back: 'x', front_image: 'https://evil.example.com/x.png' },
   ];
   const questions = [
-    { idea_id: 'idea001', question: 'Which structure filters blood in the kidney?' },
+    { idea_id: 'idea001', question: 'What does the nephron do?' },
     { question: '  what is CHIAROSCURO ' },
     { question: 'Consideration' },
     { question: 'Bad' },
@@ -47,6 +47,9 @@ test('a question gets the picture on its card\'s front: by idea, else by the sam
   assert.equal(withPictures(questions, [], isCardImage), questions);
   assert.equal(questionKey('What is X?'), 'what is x');
   assert.deepEqual(pictureFor(frontPictures(cards, isCardImage), { question: 'nephron' }), { src: LIGHT, dark: DARK });
+  // Same idea, but the front is the answer: its drawing (labeled Nephron) would give it away.
+  assert.equal(pictureFor(frontPictures(cards, isCardImage), { idea_id: 'idea001', question: 'Which structure filters blood in the kidney?' }), null);
+  assert.equal(pictureFor(frontPictures(cards, isCardImage), { idea_id: 'idea001', question: 'What are nephrons made of?' }), null, 'whole words only');
 });
 
 test('Make a visual draws the side, with the other side as context, or what the student typed', () => {
@@ -62,7 +65,7 @@ test('every place a card or its question shows uses CardPicture with the dark dr
   assert.match(read('components/BlockGame.js'), /dark=\{card\.front_image_dark\}/);
   assert.equal((read('components/RetainCards.js').match(/<CardPicture src=\{question\.picture\?\.src\}/g) || []).length, 4);
   assert.match(read('pages/learn/[guideId].js'), /withPictures\(/);
-  assert.match(read('pages/quiz/[guideId].js'), /withPictures\(data\.questions/);
+  assert.match(read('pages/quiz/[guideId].js'), /withPictures\(data\.questions, cards,/);
   assert.match(read('pages/print/quiz/[id].js'), /<QuestionPicture item=\{item\} \/>/);
   assert.match(read('lib/guideCreate.js'), /front_image_dark: pair\.frontImageDark/);
   assert.match(read('lib/studyQueue.mjs'), /front_image_dark: card\.front_image_dark/);

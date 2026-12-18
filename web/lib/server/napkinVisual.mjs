@@ -328,8 +328,12 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
       const [, , width, height] = (/viewBox="([^"]+)"/.exec(spec.svg)?.[1] || '0 0 800 500').split(/[\s,]+/).map(Number);
       visual = { url, width: width || 800, height: height || 500, spec };
       if (forCard) {
-        const dark = await store(key, 1, bakeSvg(spec.svg, DARK_PALETTE)).catch(() => '');
-        if (dark && url.startsWith('https://')) visual.darkUrl = dark;
+        // A card keeps only stored files (lib/cardImageUrl.mjs): if either can't be stored, nothing is charged or
+        // cached, so Try again really tries again.
+        const darkSvg = bakeSvg(spec.svg, DARK_PALETTE);
+        const dark = await store(key, 1, darkSvg).catch(() => store(key, 1, darkSvg)).catch(() => '');
+        if (!url.startsWith('https://') || !dark) return { httpStatus: 200, body: { engine: 'claude', status: 'fallback', reason: 'store' } };
+        visual.darkUrl = dark;
       }
     }
     const alt = spec.alt || altText(content);

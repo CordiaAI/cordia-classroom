@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { ImagePlus, Shapes, X } from 'lucide-react';
 import { CARD_PHOTO_ACCEPT, isCardImage, uploadCardImage } from '../lib/cardImages';
 import { cardVisualsOn, makeCardVisual } from '../lib/cardVisual';
+import { isTopDialog } from '../lib/dialogFocus.mjs';
+import useDialogFocus from '../lib/useDialogFocus';
 import BodyPortal from './BodyPortal';
 import CardPicture from './CardPicture';
 import CordiaLoader from './CordiaLoader';
@@ -85,13 +87,15 @@ function VisualSheet({ what, side, other, onClose, onUse }) {
   const own = String(side || '').trim();
 
   // Closing is never blocked, even while it draws: a drawing that finishes after the sheet closed is dropped.
+  // On the dialog stack (lib/useDialogFocus): Tab stays inside, Escape closes only this sheet, focus goes back to
+  // the button that opened it.
   const open = useRef(true);
+  const dialogRef = useRef(null);
+  useDialogFocus(dialogRef, onClose);
   useEffect(() => {
     open.current = true;
-    const onKey = event => { if (event.key === 'Escape') onClose(); };
-    document.addEventListener('keydown', onKey);
-    return () => { open.current = false; document.removeEventListener('keydown', onKey); };
-  }, [onClose]);
+    return () => { open.current = false; };
+  }, []);
 
   async function make(round) {
     const key = prompt.trim();
@@ -111,8 +115,8 @@ function VisualSheet({ what, side, other, onClose, onUse }) {
   const canMake = own.length >= 3 || prompt.trim().length >= 3;
   return (
     <BodyPortal>
-      <div className="c-scrim" onClick={onClose}>
-        <form className="c-sheet card-visual" role="dialog" aria-modal="true" aria-labelledby="card-visual-title" onClick={event => event.stopPropagation()} onSubmit={event => { event.preventDefault(); event.stopPropagation(); if (canMake) make(0); }}>
+      <div className="c-scrim" onClick={() => { if (isTopDialog(dialogRef.current)) onClose(); }}>
+        <form ref={dialogRef} tabIndex={-1} className="c-sheet card-visual" role="dialog" aria-modal="true" aria-labelledby="card-visual-title" onClick={event => event.stopPropagation()} onSubmit={event => { event.preventDefault(); event.stopPropagation(); if (canMake) make(0); }}>
           <header className="c-sheet-head">
             <h2 id="card-visual-title" className="c-title">Make a visual</h2>
             <button type="button" className="c-icon-btn" onClick={onClose} aria-label="Close"><X size={20} strokeWidth={1.75} aria-hidden="true" /></button>
