@@ -136,9 +136,11 @@ export default function TutorMessages({ tutor, avatar = false }) {
   const answerRefs = useRef(new Map());
   const [editing, setEditing] = useState(null);
   const lastAnswer = messages.findLastIndex(message => message.role !== 'user');
+  // Closing an edit puts focus back on that message's Edit button (UserActions focuses it as it comes back).
+  const [refocus, setRefocus] = useState(null);
   function closeEdit(index) {
     setEditing(null);
-    requestAnimationFrame(() => threadRef.current?.querySelector(`[data-msg-actions="${index}"] [aria-label="Edit"]`)?.focus({ preventScroll: true }));
+    setRefocus(index);
   }
   return (
     <div ref={threadRef} className="tutor-thread-root">
@@ -215,7 +217,7 @@ export default function TutorMessages({ tutor, avatar = false }) {
           </button>
         )}
       </div>
-      {mine && words && <UserActions index={index} text={words} canEdit={Boolean(tutor.ask)} onEdit={() => setEditing(index)} />}
+      {mine && words && <UserActions index={index} text={words} canEdit={Boolean(tutor.ask)} onEdit={() => { setRefocus(null); setEditing(index); }} focusEdit={refocus === index} />}
       </Fragment>
       );
     })}

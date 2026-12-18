@@ -149,12 +149,14 @@ export function AnswerActions({ message, tutor, answerRef, crisis = false, liste
 }
 
 // On the student's own message: Copy, and Edit, which opens the words in place and sends the edited message.
-export function UserActions({ onEdit, text, canEdit, index }) {
+export function UserActions({ onEdit, text, canEdit, index, focusEdit = false }) {
+  const editRef = useRef(null);
+  useEffect(() => { if (focusEdit) editRef.current?.focus({ preventScroll: true }); }, [focusEdit]);
   return (
     <div className="msg-actions is-user" data-msg-actions={index}>
       <CopyButton getText={() => String(text || '')} iconOnly />
       {canEdit && (
-        <button type="button" className="msg-action" onClick={onEdit} aria-label="Edit" title="Edit">
+        <button ref={editRef} type="button" className="msg-action is-icon" onClick={onEdit} aria-label="Edit" title="Edit">
           <Pencil size={16} strokeWidth={1.75} aria-hidden="true" />
         </button>
       )}
