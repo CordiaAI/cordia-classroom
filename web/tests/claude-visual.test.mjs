@@ -408,3 +408,14 @@ const WATER_MOLECULE = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen 
   assert.equal(cleanSvgSource('<svg><text>a&#0;&#xD800;&#1;&#xFFFE;\u0001\uFFFF\uD800b &#x1F600;</text></svg>'), '<svg xmlns="http://www.w3.org/2000/svg"><text>ab \u{1F600}</text></svg>');
   console.log('ok   SVG rebuilt from the allowlist');
 }
+
+// Real-object colors (black tyres, white bone) stay fixed in every theme; theme roles still pass.
+{
+  const spec = cleanSpec({ kind: 'scene3d', title: 'Car', alt: 'A car.', scene: { objects: [
+    { shape: 'cylinder', position: [2, 0, 1], size: [0.6, 0.4], rotation: [90, 0, 0], color: 'black', label: 'Tyre' },
+    { shape: 'box', position: [0, 0.5, 0], size: [4, 1, 2], color: 'ink', label: 'Body' },
+    { shape: 'sphere', position: [0, 2, 0], size: [0.3], color: 'neon' },
+  ] } }, KINDS_ALL);
+  assert.deepEqual(spec.scene.objects.map(o => o.color), ['black', 'ink', 'c1']);
+  assert.match(visualPrompt(KINDS_ALL), /black, white, grey, metal, brown or gold/);
+}

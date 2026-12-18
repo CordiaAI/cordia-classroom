@@ -17,6 +17,8 @@ export const KINDS_ALL = [...KINDS_2D, 'scene3d'];
 
 // Colors a spec may name. Each maps to a --draw-* token, so light and dark both stay readable.
 export const COLOR_ROLES = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'ink', 'muted'];
+// 3D only: real-object colors that stay the same in every theme (lib/visualPalette.mjs REAL_COLORS).
+export const REAL_ROLES = ['black', 'white', 'grey', 'metal', 'brown', 'gold'];
 
 const MERMAID_START = /^(flowchart|graph|sequenceDiagram|timeline|mindmap|stateDiagram(-v2)?|classDiagram|erDiagram|journey|quadrantChart|block-beta)\b/;
 const MAX_MERMAID = 6000;
@@ -34,7 +36,7 @@ const vec = (value, limit = 12) => {
   return out.every(v => v !== null) ? out : null;
 };
 // Element colors (el-O, el-H...) are fixed CPK colors, the same in light and dark.
-const role = (value, fallback = 'c1') => (COLOR_ROLES.includes(value) || (/^el-[A-Z][a-z]?$/.test(value) && ELEMENTS[value.slice(3)]) ? value : fallback);
+const role = (value, fallback = 'c1') => (COLOR_ROLES.includes(value) || REAL_ROLES.includes(value) || (/^el-[A-Z][a-z]?$/.test(value) && ELEMENTS[value.slice(3)]) ? value : fallback);
 
 export function cleanMermaid(code) {
   const lines = String(code || '').replace(/\r/g, '').split('\n')

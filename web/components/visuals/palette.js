@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { cssVar } from '../../lib/cssVar';
-import { LIGHT_PALETTE } from '../../lib/visualPalette.mjs';
+import { LIGHT_PALETTE, REAL_COLORS } from '../../lib/visualPalette.mjs';
 
 export function currentTheme() {
   return typeof document !== 'undefined' && document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
 }
 
 // The colors a visual spec names (c1-c6, ink, muted, paper, hairline), read from the --draw-* tokens
-// so a visual matches the page in glass light and Lamplit charcoal dark.
+// so a visual matches the page in glass light and Lamplit charcoal dark, plus the fixed real-object
+// colors (black, white, grey, metal, brown, gold) that never change with the theme.
 export function visualPalette() {
   const read = (name, key) => cssVar(name, LIGHT_PALETTE[key]);
   return {
@@ -15,6 +16,7 @@ export function visualPalette() {
     c4: read('--draw-purple', 'c4'), c5: read('--draw-olive', 'c5'), c6: read('--draw-red', 'c6'),
     ink: read('--draw-ink', 'ink'), muted: read('--draw-graphite', 'muted'), paper: read('--draw-paper', 'paper'),
     hairline: read('--draw-hairline', 'hairline'),
+    ...Object.fromEntries(Object.entries(REAL_COLORS).map(([key, value]) => [key, cssVar(`--real-${key}`, value)])),
   };
 }
 

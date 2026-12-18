@@ -38,4 +38,12 @@ const light = readFileSync(join(web, 'styles', 'tokens.css'), 'utf8').split(/\[d
 const token = name => (new RegExp(`--${name}:\\s*([^;]+);`).exec(light) || [])[1]?.trim();
 const TOKENS = { c1: 'draw-blue', c2: 'draw-orange', c3: 'draw-teal', c4: 'draw-purple', c5: 'draw-olive', c6: 'draw-red', ink: 'draw-ink', muted: 'draw-graphite', paper: 'draw-paper', hairline: 'draw-hairline' };
 for (const [key, name] of Object.entries(TOKENS)) assert.equal(LIGHT_PALETTE[key], token(name), `visualPalette ${key} should equal --${name}`);
+
+// Real-object colors are fixed: the same value in tokens.css, never redefined for dark.
+const { REAL_COLORS } = await import('../lib/visualPalette.mjs');
+const allTokens = readFileSync(join(web, 'styles', 'tokens.css'), 'utf8');
+for (const [key, value] of Object.entries(REAL_COLORS)) {
+  assert.equal(token(`real-${key}`), value, `REAL_COLORS ${key} should equal --real-${key}`);
+  assert.equal(allTokens.split(`--real-${key}:`).length, 2, `--real-${key} is defined once, so it never changes with the theme`);
+}
 console.log('Color tokens test passed');
