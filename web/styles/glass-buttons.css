@@ -140,7 +140,8 @@
 :root:root:not([data-look]):not([data-glass='solid']) .c-seg.c-seg .c-seg-pill {
   background: var(--glass-sheen), linear-gradient(180deg, var(--sea-top), var(--sea-bottom)), var(--glass-control-raised) !important;
 }
-.c-seg.has-pill > :is(button, a):is([aria-selected='true'], [aria-checked='true'], .is-active) { touch-action: pan-y; cursor: grab; }
+/* Only tabs and radios drag (not toolbars of toggles), and not a strip that scrolls sideways. */
+.c-seg.has-pill:not(.is-scroller) > :is(button, a):is([aria-selected='true'], [aria-checked='true']) { touch-action: pan-y; cursor: grab; }
 .c-seg.is-dragging, .c-seg.is-dragging > :is(button, a) { cursor: grabbing !important; user-select: none; }
 .c-seg.is-ready.is-pressed .c-seg-pill { transition: transform 160ms cubic-bezier(0.32, 0.72, 0, 1), width var(--seg-dur) var(--seg-ease); }
 .c-seg.is-ready.is-dragging .c-seg-pill { transition: none; }

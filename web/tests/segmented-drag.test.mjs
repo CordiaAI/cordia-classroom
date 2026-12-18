@@ -13,7 +13,7 @@ test('the thumb drags only from the chosen segment, and only for tabs and radios
 
 test('a press that does not move stays a click; a drag chooses the nearest segment and swallows the stray click', () => {
   assert.match(js, /Math\.abs\(dx\) < DRAG_START/);
-  assert.match(js, /if \(!g\.moved\) return;/);
+  assert.match(js, /if \(!moved\) return;/);
   assert.match(js, /nearest\.node\.click\(\);\n    swallowClick\.current = true;/);
 });
 
@@ -29,4 +29,21 @@ test('the thumb is sea glass; follows the pointer with no easing; springs home; 
   assert.match(css, /\.c-seg\.is-ready\.is-dragging \.c-seg-pill \{ transition: none; \}/);
   assert.match(css, /is-settling \.c-seg-pill \{ transition: transform 380ms cubic-bezier\(0\.34, 1\.32, 0\.64, 1\)/);
   assert.match(css, /prefers-reduced-motion: reduce\) \{ \.c-seg\.is-ready:is\(\.is-pressed, \.is-settling\) \.c-seg-pill \{ transition: none; \}/);
+});
+
+test('a press released off the control never leaves the thumb stuck', () => {
+  assert.match(js, /window\.addEventListener\('pointerup', onWindowUp\)/);
+  assert.match(js, /if \(!\(event\.buttons & 1\)\) \{ dropGesture\(\); return; \}/);
+  assert.match(js, /useEffect\(\(\) => \(\) => gesture\.current\?\.unlisten\?\.\(\), \[\]\)/);
+});
+
+test('release reads the live drag position, a cancelled touch chooses nothing, focus follows the choice', () => {
+  assert.match(js, /const x = g\.x \?\? g\.pillX;/);
+  assert.match(js, /if \(event\.type === 'pointercancel'\) return;/);
+  assert.match(js, /nearest\.node\.focus\(\{ preventScroll: true \}\)/);
+});
+
+test('only tabs and radios get the grab cursor, and scrolling strips keep sideways scroll', () => {
+  assert.match(css, /\.c-seg\.has-pill:not\(\.is-scroller\) > :is\(button, a\):is\(\[aria-selected='true'\], \[aria-checked='true'\]\) \{ touch-action: pan-y; cursor: grab; \}/);
+  assert.doesNotMatch(css, /\.is-active\) \{ touch-action: pan-y/);
 });

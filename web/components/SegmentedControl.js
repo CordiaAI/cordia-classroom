@@ -33,8 +33,9 @@ export default function SegmentedControl({ kind = 'tabs', label, labelledBy, cla
   const [drag, setDrag] = useState(null); // { x, stretch } while the thumb is dragged
   const [pressed, setPressed] = useState(false); // the chosen segment is held down: the thumb swells
   const [settling, setSettling] = useState(false); // just let go: the thumb springs home
-  const gesture = useRef(null); // { id, startX, pillX, lastX, lastT, speed, moved }
+  const gesture = useRef(null); // { id, startX, pillX, x, lastX, lastT, speed, moved, unlisten }
   const swallowClick = useRef(false);
+  useEffect(() => () => gesture.current?.unlisten?.(), []); // no window listeners left behind on unmount
 
   const setRefs = useCallback(node => {
     ref.current = node;
@@ -99,19 +100,43 @@ export default function SegmentedControl({ kind = 'tabs', label, labelledBy, cla
 
   const reduced = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
+  // Clears a press or drag that never got its pointerup (released off the control before the 4px capture, a lost
+  // capture, a window blur): the thumb settles back where it was and nothing is chosen.
+  function dropGesture() {
+    const g = gesture.current;
+    if (!g) return;
+    gesture.current = null;
+    g.unlisten?.();
+    setPressed(false);
+    setDrag(null);
+  }
+
   function onPointerDown(event) {
     rest.onPointerDown?.(event);
     if (keyed) setKeyed(false);
     if (kind === 'group' || !pill || event.button !== 0 || event.isPrimary === false) return;
     const target = event.target.closest?.('button, a');
     if (!target || !target.matches(CHOSEN) || target.parentElement !== ref.current) return;
-    gesture.current = { id: event.pointerId, startX: event.clientX, pillX: pill.x, lastX: event.clientX, lastT: event.timeStamp, speed: 0, moved: false };
+    dropGesture();
+    const g = { id: event.pointerId, startX: event.clientX, pillX: pill.x, x: null, lastX: event.clientX, lastT: event.timeStamp, speed: 0, moved: false };
+    // A release anywhere ends the press, even off the control before the pointer was captured.
+    const onWindowUp = up => { if (up.pointerId === g.id && gesture.current === g) dropGesture(); };
+    window.addEventListener('pointerup', onWindowUp);
+    window.addEventListener('pointercancel', onWindowUp);
+    window.addEventListener('blur', dropGesture);
+    g.unlisten = () => {
+      window.removeEventListener('pointerup', onWindowUp);
+      window.removeEventListener('pointercancel', onWindowUp);
+      window.removeEventListener('blur', dropGesture);
+    };
+    gesture.current = g;
     if (!reduced()) setPressed(true);
   }
 
   function onPointerMove(event) {
     const g = gesture.current;
     if (!g || event.pointerId !== g.id) return;
+    if (!(event.buttons & 1)) { dropGesture(); return; } // the button came up somewhere we never heard about
     const dx = event.clientX - g.startX;
     if (!g.moved) {
       if (Math.abs(dx) < DRAG_START) return;
@@ -127,6 +152,7 @@ export default function SegmentedControl({ kind = 'tabs', label, labelledBy, cla
     let x = g.pillX + dx;
     if (x < min) x = min - (min - x) * BAND;
     if (x > max) x = max + (x - max) * BAND;
+    g.x = x; // read on release: React state may not have caught up with a fast flick
     const stretch = reduced() ? 0 : Math.min(STRETCH_MAX, Math.abs(g.speed) * STRETCH_PER_PX_MS);
     setDrag({ x, stretch });
   }
@@ -134,20 +160,23 @@ export default function SegmentedControl({ kind = 'tabs', label, labelledBy, cla
   function endGesture(event) {
     const g = gesture.current;
     if (!g || event.pointerId !== g.id) return;
-    gesture.current = null;
-    setPressed(false);
-    if (!g.moved) return;
-    const center = (drag ? drag.x : g.pillX) + pill.w / 2;
+    const moved = g.moved;
+    const x = g.x ?? g.pillX;
+    dropGesture();
+    if (!moved) return;
+    if (!reduced()) { setSettling(true); setTimeout(() => setSettling(false), 420); }
+    if (event.type === 'pointercancel') return; // the page took the touch (a scroll): put the thumb back, choose nothing
+    const center = x + pill.w / 2;
     const all = segments().filter(node => !node.disabled && node.getAttribute('aria-disabled') !== 'true');
     const nearest = all.reduce((best, node) => {
       const d = Math.abs(node.offsetLeft + node.offsetWidth / 2 - center);
       return !best || d < best.d ? { node, d } : best;
     }, null);
-    setDrag(null);
-    if (!reduced()) { setSettling(true); setTimeout(() => setSettling(false), 420); }
+    const hadFocus = ref.current?.contains(document.activeElement);
     if (nearest && !nearest.node.matches(CHOSEN)) nearest.node.click();
     swallowClick.current = true; // the browser's own click after a drag must not choose anything else
     setTimeout(() => { swallowClick.current = false; }, 0);
+    if (hadFocus && nearest) nearest.node.focus({ preventScroll: true }); // arrow keys carry on from the new choice
   }
 
   function onClickCapture(event) {
