@@ -1095,6 +1095,7 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
          current, a 2px ring of the accent's ink. */
       & .c-side-dot { width: var(--rail-btn); height: var(--rail-btn); margin: 0; display: grid; place-items: center; background: var(--dot-wash, var(--selected-glass)); color: var(--dot, var(--olive-ink)); transition: box-shadow var(--dur) var(--ease); }
       & .c-side-initials { display: block; font: 700 0.8125rem/1 var(--font-sans); letter-spacing: 0.02em; }
+      & .c-side-initials > svg { display: block; }
       @media (hover: hover) {
         & .c-side-class:not([aria-current='page']):hover .c-side-dot { box-shadow: var(--glass-control-shadow-hover), 0 0 0 2px var(--hover-edge); }
       }
@@ -1134,6 +1135,7 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
          current, a 2px ring of the accent's ink. */
       & .c-side-dot { width: var(--rail-btn); height: var(--rail-btn); margin: 0; display: grid; place-items: center; background: var(--dot-wash, var(--selected-glass)); color: var(--dot, var(--olive-ink)); transition: box-shadow var(--dur) var(--ease); }
       & .c-side-initials { display: block; font: 700 0.8125rem/1 var(--font-sans); letter-spacing: 0.02em; }
+      & .c-side-initials > svg { display: block; }
       @media (hover: hover) {
         & .c-side-class:not([aria-current='page']):hover .c-side-dot { box-shadow: var(--glass-control-shadow-hover), 0 0 0 2px var(--hover-edge); }
       }
