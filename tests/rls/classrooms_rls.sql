@@ -1,5 +1,6 @@
 -- Stage 5 classrooms on a local Postgres with the Supabase stub, tests/rls/mcp_read_access_seed.sql
--- and 20261015120000_canvas_classes.sql loaded. Run as a superuser; switches to `authenticated`.
+-- and 20261015120000_canvas_classes.sql loaded (plus 20261114120000_classrooms.sql and
+-- 20261217200100_sec1_classroom_member_self_only.sql). Run as a superuser; switches to `authenticated`.
 -- Raises on the first failure.
 insert into auth.users (id) values ('0000000a-0000-0000-0000-00000000000a'), ('0000000b-0000-0000-0000-00000000000b'),
   ('0000000c-0000-0000-0000-00000000000c') on conflict do nothing;
@@ -30,9 +31,15 @@ begin
     raise exception 'ambiguous code allowed';
   exception when check_violation then null;
   end;
+  -- is_classroom_member answers only about the signed-in caller (SEC1).
+  perform set_config('request.jwt.claim.sub', '0000000b-0000-0000-0000-00000000000b', true);
   if not public.is_classroom_member('c1a55000-0000-0000-0000-000000000001', '0000000b-0000-0000-0000-00000000000b') then raise exception 'active member not a member'; end if;
-  if public.is_classroom_member('c1a55000-0000-0000-0000-000000000001', '0000000c-0000-0000-0000-00000000000c') then raise exception 'pending member counted'; end if;
   if public.is_classroom_member('c1a55000-0000-0000-0000-000000000002', '0000000b-0000-0000-0000-00000000000b') then raise exception 'archived classroom counted'; end if;
+  if public.is_classroom_member('c1a55000-0000-0000-0000-000000000001', '0000000a-0000-0000-0000-00000000000a') then raise exception 'answered about someone else'; end if;
+  perform set_config('request.jwt.claim.sub', '0000000c-0000-0000-0000-00000000000c', true);
+  if public.is_classroom_member('c1a55000-0000-0000-0000-000000000001', '0000000c-0000-0000-0000-00000000000c') then raise exception 'pending member counted'; end if;
+  perform set_config('request.jwt.claim.sub', '', true);
+  if public.is_classroom_member('c1a55000-0000-0000-0000-000000000001', '0000000b-0000-0000-0000-00000000000b') then raise exception 'answered without a sign-in'; end if;
 end $$;
 
 set role authenticated;

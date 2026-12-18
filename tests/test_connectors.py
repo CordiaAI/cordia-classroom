@@ -142,5 +142,15 @@ class ConnectorTests(unittest.TestCase):
             download("http://169.254.169.254/latest/meta-data")
 
 
+class IcsEscapingTests(unittest.TestCase):
+    def test_a_line_break_cannot_start_a_new_calendar_field(self):
+        from routers.connectors import _ics_text, _ics_uri
+        self.assertEqual(_ics_uri("https://x.edu/a\r\nATTENDEE:evil@example.com"), "https://x.edu/aATTENDEE:evil@example.com")
+        self.assertEqual(_ics_text("Lab\r\nDESCRIPTION:x"), "Lab\\nDESCRIPTION:x")
+        self.assertEqual(_ics_text("Lab\rX"), "Lab\\nX")
+        self.assertEqual(_ics_text("A\u2028B\x85C"), "A\\nB\\nC")
+        self.assertEqual(_ics_uri("https://x.edu/\u2028a\x85"), "https://x.edu/a")
+
+
 if __name__ == "__main__":
     unittest.main()

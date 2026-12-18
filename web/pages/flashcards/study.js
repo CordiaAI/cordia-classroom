@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import CordiaLoader, { LoadingArea, Reveal, useLoadGate } from '../../components/CordiaLoader';
 import { useRouter } from 'next/router';
+import { goBack } from '../../lib/navBack.mjs';
 import { apiFetch } from '../../lib/api';
 import { useRequireAuth } from '../../lib/auth';
 import FlashcardViewer from '../../components/FlashcardViewer';
@@ -73,7 +74,7 @@ export default function FlashcardStudy() {
     if (data && typeof data.is_bookmarked === 'boolean') setGuide(current => ({ ...current, is_bookmarked: data.is_bookmarked }));
   }
 
-  const goBack = () => (pane ? pane.close() : router.push((viewer ? '/sets/' : '/guide/') + guideId));
+  const leave = () => (pane ? pane.close() : goBack(router, (viewer ? '/sets/' : '/guide/') + guideId));
 
   if (gone) return <GuideUnavailable title={gone.title} reason={gone.unavailable} />;
   if (error) return <div className="c-empty"><p className="c-section-title" role="alert">{error}</p><button type="button" className="c-btn c-btn--secondary" onClick={() => (pane ? pane.close() : router.push('/library?tab=cards'))}>Back</button></div>;
@@ -84,7 +85,7 @@ export default function FlashcardStudy() {
     </div>
   );
   if (!guide || gate === 'waiting' || gate === 'loader') return <LoadingArea phase={gate === 'waiting' ? 'waiting' : 'loader'} label="Loading cards" />;
-  if (!guide.flashcards?.length) return <div className="c-empty"><p className="c-section-title">No cards</p><button type="button" className="c-btn c-btn--secondary" onClick={goBack}>Back</button></div>;
+  if (!guide.flashcards?.length) return <div className="c-empty"><p className="c-section-title">No cards</p><button type="button" className="c-btn c-btn--secondary" onClick={leave}>Back</button></div>;
 
   return (
     <Reveal phase={gate}>
@@ -101,7 +102,7 @@ export default function FlashcardStudy() {
       starred={guide.is_bookmarked}
       onToggleStar={viewer ? undefined : toggleStar}
       onEdit={viewer ? undefined : () => router.push('/create?editGuideId=' + guideId)}
-      onBack={goBack}
+      onBack={leave}
       onFinish={onFinish}
     />
     </Reveal>

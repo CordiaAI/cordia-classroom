@@ -1,5 +1,6 @@
 // Colors live only in styles/tokens.css. Any hex or rgb() literal elsewhere fails this test.
-// One exception: the <meta name="theme-color"> in pages/_document.js (browsers need a literal).
+// Exceptions: the <meta name="theme-color"> in pages/_document.js (browsers need a literal), and
+// lib/visualPalette.mjs, the light --draw-* colors baked into stored SVG files, checked below to match tokens.css.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -20,7 +21,7 @@ function* files(dir) {
 const offenders = [];
 for (const path of files(web)) {
   const rel = relative(web, path);
-  if (rel === join('styles', 'tokens.css') || rel.endsWith('.config.js')) continue;
+  if (rel === join('styles', 'tokens.css') || rel.endsWith('.config.js') || rel === join('lib', 'visualPalette.mjs')) continue;
   readFileSync(path, 'utf8').split('\n').forEach((line, index) => {
     if (rel === join('pages', '_document.js') && line.includes('name="theme-color"')) return;
     // Hash links and ids in JS strings (e.g. "#grove") are not colors.
@@ -29,4 +30,11 @@ for (const path of files(web)) {
   });
 }
 assert.deepEqual(offenders, [], `Color literals outside styles/tokens.css:\n${offenders.join('\n')}`);
+
+// The baked visual palette is the light theme's --draw-* tokens, value for value.
+const { LIGHT_PALETTE } = await import('../lib/visualPalette.mjs');
+const light = readFileSync(join(web, 'styles', 'tokens.css'), 'utf8').split(/\[data-theme='dark'\]\s*\{/)[0];
+const token = name => (new RegExp(`--${name}:\\s*([^;]+);`).exec(light) || [])[1]?.trim();
+const TOKENS = { c1: 'draw-blue', c2: 'draw-orange', c3: 'draw-teal', c4: 'draw-purple', c5: 'draw-olive', c6: 'draw-red', ink: 'draw-ink', muted: 'draw-graphite', paper: 'draw-paper', hairline: 'draw-hairline' };
+for (const [key, name] of Object.entries(TOKENS)) assert.equal(LIGHT_PALETTE[key], token(name), `visualPalette ${key} should equal --${name}`);
 console.log('Color tokens test passed');
