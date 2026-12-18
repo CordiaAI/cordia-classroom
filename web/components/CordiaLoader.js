@@ -3,18 +3,28 @@ import { useEffect, useRef, useState } from 'react';
 const SHOW_AFTER = 200; // never flash a loader for fast loads
 const MIN_VISIBLE = 400; // once shown, keep it long enough to read as intentional
 
-// The Cordia mark, breathing (opacity 0.4 → 1, 1.2 s). The only loading indicator in the app.
+// The Cordia mark as a liquid-glass loop (public/loader/*.svg): a soft sheen travels the infinity path once every 2 s
+// while the glass breathes about 2%. The only loading indicator in the app. Two themes of the same animation: dark
+// glass on light surfaces, white glass on dark ones and inside filled buttons. With reduced motion the still frame shows.
 // silent: no announcement of its own, for a mark beside text that says what is happening (the Tutor's thinking line).
 export default function CordiaLoader({ size = 48, label = 'Loading', className = '', silent = false }) {
   return (
     <span className={`c-loader ${className}`} {...(silent ? { 'aria-hidden': 'true' } : { role: 'status', 'aria-label': label })} style={{ '--loader-size': `${size}px` }}>
-      <img className="c-loader-mark" src="/academic-butterfly-open-book.png" alt="" />
+      {['light', 'dark'].map(theme => (
+        <picture key={theme} className={`c-loader-mark c-loader-mark--${theme}`}>
+          <source media="(prefers-reduced-motion: reduce)" srcSet={`/loader/cordia-loader-${theme}-still.png`} />
+          <img src={`/loader/cordia-loader-${theme}.svg`} width="426" height="274" alt="" decoding="async" />
+        </picture>
+      ))}
       <style jsx global>{`
         .c-loader { display: inline-grid; place-items: center; width: var(--loader-size); height: var(--loader-size); flex: 0 0 auto; }
-        .c-loader-mark { width: 100%; height: auto; animation: c-breathe 1.2s var(--ease) infinite; }
-        [data-theme='dark'] .c-loader-mark, :root[data-look] :is(.c-btn--primary, .btn) .c-loader-mark, :is(.confirm-danger, .delete-confirm, .asst-delete-confirm) .c-loader-mark { filter: brightness(0) invert(1); }
-        @keyframes c-breathe { 0%, 100% { opacity: .4; } 50% { opacity: 1; } }
-        @media (prefers-reduced-motion: reduce) { .c-loader-mark { animation: none; opacity: .6; } }
+        .c-loader-mark { display: block; width: 100%; }
+        .c-loader-mark img { display: block; width: 100%; height: auto; }
+        .c-loader-mark--dark { display: none; }
+        [data-theme='dark'] .c-loader-mark--light, :root[data-look] :is(.c-btn--primary, .btn) .c-loader-mark--light, :is(.confirm-danger, .delete-confirm, .asst-delete-confirm) .c-loader-mark--light { display: none; }
+        [data-theme='dark'] .c-loader-mark--dark, :root[data-look] :is(.c-btn--primary, .btn) .c-loader-mark--dark, :is(.confirm-danger, .delete-confirm, .asst-delete-confirm) .c-loader-mark--dark { display: block; }
+        /* White glass over a light photo (dark mode with "Your own" wallpaper and no dim) would vanish: a soft charcoal halo, the glyph lift in dark, keeps it readable and is invisible over a dark photo. */
+        [data-theme='dark'][data-bg='own'] .c-loader-mark--dark img { filter: drop-shadow(0 0 5px var(--photo-text-halo-mid)) drop-shadow(0 1px 2px var(--photo-text-halo-near)); }
       `}</style>
     </span>
   );
@@ -77,7 +87,7 @@ export function LoadGate({ ready, children, label = 'Loading' }) {
 export function LoadingArea({ phase = 'loader', label = 'Loading' }) {
   return (
     <div className="c-loader-area" aria-busy="true">
-      {phase === 'loader' && <CordiaLoader label={label} />}
+      {phase === 'loader' && <CordiaLoader size={96} label={label} />}
       <RevealStyle />
     </div>
   );
