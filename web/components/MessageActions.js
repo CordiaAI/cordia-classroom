@@ -1,20 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, Copy, Square, Volume2, Layers, Lightbulb, ListChecks, MessageCircleQuestion, Microscope, NotebookText, Pencil, PencilLine } from 'lucide-react';
-import Menu from './Menu';
+import { Check, Copy, CornerDownRight, Square, Volume2, Layers, ListChecks, MessageCircleQuestion, NotebookText, Pencil, PencilLine } from 'lucide-react';
 import CordiaLoader from './CordiaLoader';
 import HighlightMenu, { useTextSelection } from './HighlightMenu';
 import { startGuideJob } from '../lib/guideJobs';
 import { generateAndSave, newRequestId, titleFor } from '../lib/guideCreate';
-import { MADE_LABEL, MADE_TOOL, MAKING_LABEL, copyText, followUp, madeHref, makeOptions, selectionCanMakeCards } from '../lib/messageActions.mjs';
+import { FOLLOW_UPS, MADE_LABEL, MADE_TOOL, MAKING_LABEL, copyText, followUp, madeHref, makeOptions, selectionCanMakeCards } from '../lib/messageActions.mjs';
 
-// Message actions in a Tutor chat (components/TutorMessages.js): Copy and Make… under each answer, Copy and Edit on the
+// Message actions in a Tutor chat (components/TutorMessages.js): Copy, Listen and set chips under each answer, Copy and Edit on the
 // student's own messages, a glass bar on text highlighted in an answer, and Copy on code blocks. Crisis replies get
-// Copy only (no Make…, no highlight bar). Sets are built from the answer's own text with the New sheet's builder
+// Copy only (no chips, no follow-ups, no highlight bar). Sets are built from the answer's own text with the New sheet's builder
 // (lib/guideCreate.js generateAndSave, a background job the top-right notice follows), then open in the chat's tool
 // pane, or on their page where there is no pane.
 
 const COPIED_MS = 1600;
-const MAKE_ICON = { guide: NotebookText, flashcards: Layers, quiz: ListChecks, practice: PencilLine, deeper: Microscope, simpler: Lightbulb };
+const MAKE_ICON = { guide: NotebookText, flashcards: Layers, quiz: ListChecks, practice: PencilLine };
 
 // Plain text always; the answer's formatting too (a paste into Docs or Notes keeps bold and lists), from the answer as
 // it is drawn on the page (our own elements, never the model's HTML).
@@ -92,7 +91,7 @@ function useMakeSet(tutor) {
           if (alive.current) setMade({ kind, status: 'ready', guideId: String(guide.id), title: guide.title || title });
           return guide;
         } catch (error) {
-          // The notice says what went wrong (and Upgrade, at a plan limit); the row goes back to Make….
+          // The notice says what went wrong (and Upgrade, at a plan limit); the chip goes back to its name.
           if (alive.current) setMade(null);
           throw error;
         }
@@ -108,43 +107,66 @@ function useMakeSet(tutor) {
   return { made, make, open, setMade };
 }
 
-// Under a Tutor answer: Copy, Make… (only what this answer can become), and the set being made or ready to open.
-export function AnswerActions({ message, tutor, answerRef, crisis = false, listen = null }) {
+// Under a Tutor answer: Copy and Listen, then a glass chip for each set this answer can become (only what it can
+// support). A chip runs in place: "Making…", then "Open flashcards". Under the latest answer only, two follow-ups the
+// student can send with one tap (Go deeper on this, Explain it more simply).
+export function AnswerActions({ message, tutor, answerRef, crisis = false, listen = null, latest = false }) {
   const text = String(message.text || '');
   const options = crisis ? [] : makeOptions(text);
+  const sets = options.filter(option => !FOLLOW_UPS.includes(option.kind));
+  const follows = latest && tutor.ask ? options.filter(option => FOLLOW_UPS.includes(option.kind)) : [];
   const { made, make, open } = useMakeSet(tutor);
-  const pick = kind => {
-    if (kind === 'deeper' || kind === 'simpler') { tutor.ask?.(followUp(kind)); return; }
-    make(kind, copyText(text));
-  };
-  const items = options.map(option => ({
-    key: option.kind, label: option.label, icon: MAKE_ICON[option.kind],
-    disabled: (option.kind === 'deeper' || option.kind === 'simpler') ? !tutor.ask : made?.status === 'making',
-    onSelect: () => pick(option.kind),
-  }));
-  const MadeIcon = made ? MAKE_ICON[made.kind] : null;
+  const making = made?.status === 'making';
   return (
-    <div className="msg-actions" data-pinned={made || listen?.on ? 'true' : undefined}>
-      <CopyButton getText={() => copyText(text)} getHtml={() => answerRef.current?.innerHTML || ''} iconOnly />
-      {listen && (
-        <button type="button" className={'msg-action is-icon cordia-tutor-speak' + (listen.on ? ' is-on' : '')} onClick={listen.toggle} aria-pressed={listen.on} aria-label={listen.on ? 'Stop reading' : 'Listen'} title={listen.on ? 'Stop reading' : 'Listen'}>
-          {listen.on ? <Square size={14} strokeWidth={2} aria-hidden="true" /> : <Volume2 size={16} strokeWidth={1.75} aria-hidden="true" />}
-          {listen.on && <span className="msg-action-label">Stop</span>}
-        </button>
+    <>
+      <div className="msg-actions" data-pinned={made || listen?.on ? 'true' : undefined}>
+        <CopyButton getText={() => copyText(text)} getHtml={() => answerRef.current?.innerHTML || ''} iconOnly />
+        {listen && (
+          <button type="button" className={'msg-action is-icon cordia-tutor-speak' + (listen.on ? ' is-on' : '')} onClick={listen.toggle} aria-pressed={listen.on} aria-label={listen.on ? 'Stop reading' : 'Listen'} title={listen.on ? 'Stop reading' : 'Listen'}>
+            {listen.on ? <Square size={14} strokeWidth={2} aria-hidden="true" /> : <Volume2 size={16} strokeWidth={1.75} aria-hidden="true" />}
+            {listen.on && <span className="msg-action-label">Stop</span>}
+          </button>
+        )}
+        {sets.length > 0 && (
+          <div className="msg-chips" role="group" aria-label="Make from this answer">
+            {sets.map(option => {
+              const Icon = MAKE_ICON[option.kind];
+              const mine = made?.kind === option.kind;
+              if (mine && made.status === 'ready') {
+                return (
+                  <button key={option.kind} type="button" className="msg-chip is-made" onClick={open}>
+                    <Icon size={16} strokeWidth={1.75} aria-hidden="true" /><span>{MADE_LABEL[option.kind]}</span>
+                  </button>
+                );
+              }
+              if (mine && making) {
+                // Stays a button, so focus does not drop to the page; the status line below says it to screen readers.
+                return (
+                  <button key={option.kind} type="button" className="msg-chip is-making" aria-disabled="true" aria-busy="true">
+                    <CordiaLoader size={16} silent /><span>{MAKING_LABEL[option.kind]}…</span>
+                  </button>
+                );
+              }
+              return (
+                <button key={option.kind} type="button" className="msg-chip" disabled={making} onClick={() => make(option.kind, copyText(text))}>
+                  <Icon size={16} strokeWidth={1.75} aria-hidden="true" /><span>{option.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <span className="sr-only" role="status" aria-live="polite">{making ? `${MAKING_LABEL[made.kind]}…` : made?.status === 'ready' ? `Ready: ${MADE_LABEL[made.kind]}` : ''}</span>
+      </div>
+      {follows.length > 0 && (
+        <div className="msg-follow">
+          {follows.map(option => (
+            <button key={option.kind} type="button" className="msg-suggest" onClick={() => tutor.ask(followUp(option.kind))}>
+              <CornerDownRight size={16} strokeWidth={1.75} aria-hidden="true" /><span>{option.label}</span>
+            </button>
+          ))}
+        </div>
       )}
-      {items.length > 0 && (
-        <Menu label="Make from this answer" items={items} align="left" triggerClassName="msg-action" menuClassName="msg-make-menu" leaveMs={120}
-          trigger={<><span className="msg-action-label">Make</span><ChevronDown size={14} strokeWidth={2} aria-hidden="true" /></>} />
-      )}
-      {made?.status === 'making' && (
-        <span className="msg-made is-making" role="status"><CordiaLoader size={18} silent />{MAKING_LABEL[made.kind]}…</span>
-      )}
-      {made?.status === 'ready' && (
-        <button type="button" className="msg-action msg-made" onClick={open}>
-          <MadeIcon size={16} strokeWidth={1.75} aria-hidden="true" /><span className="msg-action-label">{MADE_LABEL[made.kind]}</span>
-        </button>
-      )}
-    </div>
+    </>
   );
 }
 

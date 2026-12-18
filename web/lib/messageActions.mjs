@@ -22,16 +22,19 @@ export function answerShape(text) {
   return { words: words(prose), items, steps, paragraphs, code, terms, worked, parts: items + steps + paragraphs + code };
 }
 
+// Sets first (the chips in the answer's row, the quick ones before the long guide), then the two follow-ups the latest
+// answer suggests under its row.
 export const MAKE_ITEMS = [
-  { kind: 'guide', label: 'Make a guide' },
   { kind: 'flashcards', label: 'Flashcards' },
   { kind: 'quiz', label: 'Quiz' },
   { kind: 'practice', label: 'Practice' },
-  { kind: 'deeper', label: 'Go deeper' },
-  { kind: 'simpler', label: 'Explain simpler' },
+  { kind: 'guide', label: 'Guide' },
+  { kind: 'deeper', label: 'Go deeper on this' },
+  { kind: 'simpler', label: 'Explain it more simply' },
 ];
+export const FOLLOW_UPS = ['deeper', 'simpler'];
 
-// The Make… items this answer can support, in menu order. A set (guide, cards, quiz, practice) is built from the
+// What this answer can support, in MAKE_ITEMS order. A set (guide, cards, quiz, practice) is built from the
 // answer's own text, so it needs enough of it: separate points to turn into cards and questions.
 export function makeOptions(text) {
   const shape = answerShape(text);

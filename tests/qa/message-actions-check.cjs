@@ -1,5 +1,5 @@
 // Message actions in a Tutor chat (components/MessageActions.js), in a real browser against a local server and the mock
-// API (never production): Copy and Make… under answers, Copy and Edit on the student's messages, the highlight bar,
+// API (never production): Copy, Listen and set chips under answers, follow-ups under the latest, Copy and Edit on the student's messages, the highlight bar,
 // code Copy, keyboard (Escape and focus return), crisis replies, and the 8-cell matrix (desktop 1280 and phone 390,
 // light and dark, Clouds and the student's own photo). One screenshot per cell and per state in SHOTS.
 //   npm run dev --prefix web -- -p 3109
@@ -131,10 +131,12 @@ async function mockup(browser) {
       if (!phone(vp.viewport)) await long.hover();
       await page.waitForTimeout(250);
       await shot(page, `mock-${label}-${theme}-1-answer-row`);
-      await long.locator('.msg-actions [aria-label="Make from this answer"]').click();
-      await page.waitForTimeout(350);
-      await shot(page, `mock-${label}-${theme}-2-make-menu`);
-      await page.keyboard.press('Escape');
+      const latest = answer(page, 2);
+      await latest.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(250);
+      await shot(page, `mock-${label}-${theme}-2-follow-ups`);
+      await long.scrollIntoViewIfNeeded();
+      if (!phone(vp.viewport)) await long.hover();
       await long.locator('.msg-actions .msg-action[aria-label="Copy"]').click();
       await page.waitForTimeout(150);
       await shot(page, `mock-${label}-${theme}-3-copied`);
@@ -182,7 +184,7 @@ async function matrix(browser) {
         const long = answer(page, 0);
         await long.scrollIntoViewIfNeeded();
         if (!phone(vp.viewport)) await long.hover();
-        await long.locator('[aria-label="Make from this answer"]').click();
+        await long.locator('.msg-chip', { hasText: 'Quiz' }).hover().catch(() => {});
         await page.waitForTimeout(350);
         await shot(page, `matrix-${label}-${theme}-${bg}`);
         await check(`matrix ${label} ${theme} ${bg}: no page errors`, async () => expect(!problems.length, problems.join(' | ')));
@@ -197,33 +199,25 @@ async function checks(browser) {
   const { page, state, context } = await session(browser, vp);
   await openChat(page, vp.viewport);
 
-  await check('Make… shows only what each answer supports', async () => {
-    const menu = async n => {
-      await answer(page, n).hover();
-      const button = answer(page, n).locator('[aria-label="Make from this answer"]');
-      if (!(await button.count())) return [];
-      await button.click();
-      const items = await page.locator('.msg-make-menu [role="menuitem"]').allTextContents();
-      await page.keyboard.press('Escape');
-      return items.map(item => item.trim());
-    };
-    const long = await menu(0);
-    const short = await menu(1);
-    expect(long.join() === 'Make a guide,Flashcards,Quiz,Practice,Go deeper,Explain simpler', `long: ${long}`);
-    expect(short.join() === '', `short: ${short}`);
+  await check('Chips show only the sets each answer supports; follow-ups only under the latest', async () => {
+    const chips = async n => (await answer(page, n).locator('.msg-chip').allTextContents()).map(item => item.trim());
+    const follows = async n => (await answer(page, n).locator('.msg-suggest').allTextContents()).map(item => item.trim());
+    expect((await chips(0)).join() === 'Flashcards,Quiz,Practice,Guide', `long: ${await chips(0)}`);
+    expect((await chips(1)).join() === '', `short: ${await chips(1)}`);
+    expect((await follows(0)).join() === '' && (await follows(1)).join() === '', 'follow-ups on an older answer');
+    expect((await follows(2)).join() === 'Go deeper on this', `latest: ${await follows(2)}`);
   });
 
-  await check('Escape closes Make… and focus returns to its button', async () => {
-    await answer(page, 0).hover();
-    const button = answer(page, 0).locator('[aria-label="Make from this answer"]');
-    await button.focus();
-    await page.keyboard.press('Enter');
-    await page.waitForSelector('.msg-make-menu');
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(200);
-    const focused = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
-    expect(focused === 'Make from this answer', `focus on ${focused}`);
+  await check('Keyboard: Tab reaches Copy, Listen and every chip in order', async () => {
+    await answer(page, 0).locator('.msg-action[aria-label="Copy"]').focus();
+    const seen = [];
+    for (let i = 0; i < 5; i += 1) {
+      await page.keyboard.press('Tab');
+      seen.push(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') || document.activeElement?.textContent.trim()));
+    }
+    expect(seen.join() === 'Listen,Flashcards,Quiz,Practice,Guide' || seen.join() === 'Flashcards,Quiz,Practice,Guide,' + seen[4], `tab order ${seen}`);
+    const shown = await answer(page, 0).locator('.msg-actions').evaluate(node => getComputedStyle(node).opacity);
+    expect(shown === '1', `row opacity on focus ${shown}`);
   });
 
   await check('Copy writes clean text and says Copied', async () => {
@@ -242,25 +236,26 @@ async function checks(browser) {
     expect(text.startsWith('def tonicity(inside, outside):'), text.slice(0, 40));
   });
 
-  await check('Go deeper sends a follow-up in the chat', async () => {
-    await answer(page, 0).hover();
-    await answer(page, 0).locator('[aria-label="Make from this answer"]').click();
-    await page.locator('.msg-make-menu [role="menuitem"]', { hasText: 'Go deeper' }).click();
-    for (let i = 0; i < 50 && !state.asked.length; i += 1) await page.waitForTimeout(100);
-    expect(state.asked[0]?.startsWith('Go deeper'), `asked ${state.asked[0]}`);
-  });
-
   await check('Flashcards builds a set from the answer and offers to open it', async () => {
-    await page.waitForSelector('.cordia-tutor-message.ai >> text=Sure. Here is more on that.', { timeout: 20000 });
     await answer(page, 0).hover();
-    await answer(page, 0).locator('[aria-label="Make from this answer"]').click();
-    await page.locator('.msg-make-menu [role="menuitem"]', { hasText: 'Flashcards' }).click();
-    await page.waitForSelector('.msg-made.is-making', { timeout: 10000 }).catch(() => {});
-    await page.waitForSelector('.msg-action.msg-made', { timeout: 30000 });
+    const chip = answer(page, 0).locator('.msg-chip', { hasText: 'Flashcards' });
+    await chip.click();
+    await page.waitForSelector('.msg-chip.is-making', { timeout: 10000 }).catch(() => {});
+    await page.waitForSelector('.msg-chip.is-made', { timeout: 30000 });
     expect(state.jobs[0]?.content?.startsWith('Osmosis is the movement'), 'job content');
     expect(state.jobs[0]?.title === 'Osmosis and tonicity', `title ${state.jobs[0]?.title}`);
-    const label = await page.locator('.msg-action.msg-made').textContent();
+    const label = await page.locator('.msg-chip.is-made').textContent();
     expect(label.trim() === 'Open flashcards', label);
+    const focused = await page.evaluate(() => document.activeElement?.textContent.trim());
+    expect(focused === 'Open flashcards', `focus on ${focused}`);
+  });
+
+  await check('Go deeper on this sends a follow-up and the suggestions leave', async () => {
+    await answer(page, 2).locator('.msg-suggest', { hasText: 'Go deeper on this' }).click();
+    for (let i = 0; i < 50 && !state.asked.length; i += 1) await page.waitForTimeout(100);
+    expect(state.asked[0]?.startsWith('Go deeper'), `asked ${state.asked[0]}`);
+    await page.waitForSelector('.cordia-tutor-message.ai >> text=Sure. Here is more on that.', { timeout: 20000 });
+    expect(!(await answer(page, 2).locator('.msg-suggest').count()), 'old suggestions still shown');
   });
 
   await check('Edit: Escape returns focus to Edit; Enter sends the edited words', async () => {
@@ -315,11 +310,11 @@ async function checks(browser) {
 
   const crisis = await session(browser, vp, { crisis: true });
   await openChat(crisis.page, vp.viewport);
-  await check('Crisis reply: Copy only, no Make…, no highlight bar', async () => {
+  await check('Crisis reply: Copy only, no chips or follow-ups, no highlight bar', async () => {
     const reply = crisis.page.locator('.cordia-tutor-message.ai[data-crisis]');
     expect(await reply.count() === 1, 'crisis reply shown');
     await reply.hover();
-    expect(!(await reply.locator('[aria-label="Make from this answer"]').count()), 'Make… on crisis');
+    expect(!(await reply.locator('.msg-chip, .msg-suggest').count()), 'chips on crisis');
     expect(await reply.locator('.msg-action[aria-label="Copy"]').count() === 1, 'Copy on crisis');
     await crisis.page.evaluate(() => {
       const target = document.querySelector('.cordia-tutor-message.ai[data-crisis] .cordia-tutor-answer p');

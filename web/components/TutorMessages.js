@@ -203,10 +203,10 @@ export default function TutorMessages({ tutor, avatar = false }) {
             Open {message.guide.title}
           </button>
         )}
-        {/* Copy and Make… (a crisis reply: Copy only). Above the unchecked line, so that line landing moves nothing. */}
+        {/* Copy, Listen and set chips, and the follow-ups under the latest answer (a crisis reply: Copy only). Above the unchecked line, so that line landing moves nothing. */}
         {/* Listen sits in the row too; a visual answer is shown, not read out: no Listen under it. */}
         {!mine && message.text && (
-          <AnswerActions message={message} tutor={tutor} crisis={crisis} answerRef={{ get current() { return answerRefs.current.get(index); } }}
+          <AnswerActions message={message} tutor={tutor} crisis={crisis} latest={index === messages.length - 1 && !busy} answerRef={{ get current() { return answerRefs.current.get(index); } }}
             listen={canSpeak && !message.visual ? { on: speakingIndex === index, toggle: () => toggleSpeech(index, message.text) } : null} />
         )}
         {/* Last in the message, so when it lands a moment after the answer nothing above it moves. */}
