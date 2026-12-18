@@ -116,7 +116,8 @@ function svgLabels(svg) {
   for (const match of svg.matchAll(/<text\b([^>]*)>([\s\S]*?)<\/text>/g)) {
     if (/<tspan/.test(match[2])) continue;
     const attr = name => new RegExp(`\\s${name}="([^"]*)"`).exec(match[1])?.[1];
-    const words = match[2].replace(/<[^>]*>/g, '').replace(/&[a-z#0-9]+;/gi, 'x').trim();
+    // Only the visible characters count; any leftover angle bracket goes too (the words are only measured and quoted).
+    const words = match[2].replace(/<[^>]*>/g, '').replace(/[<>]/g, '').replace(/&[a-z#0-9]+;/gi, 'x').trim();
     const x = Number(attr('x'));
     const y = Number(attr('y'));
     if (!words || !Number.isFinite(x) || !Number.isFinite(y)) continue;
