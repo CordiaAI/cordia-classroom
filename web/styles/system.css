@@ -1396,6 +1396,10 @@ html:is([data-size='large'], [data-size='larger'], [data-size='largest']) .chat-
   transition: background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease), transform var(--dur) var(--ease);
 }
 .c-class-picker.is-sm { height: 34px; padding: 0 10px; font-size: 0.875rem; }
+/* On a class page the chat stays in its class (CLASS-SCOPE): a label, not a button. */
+.c-class-picker.is-locked { cursor: default; }
+@media (hover: hover) { .c-class-picker.is-locked:hover { background: transparent; box-shadow: none; } }
+.c-class-picker.is-sm.is-locked::after { content: none; }
 .c-class-picker .lucide { flex: none; color: var(--muted); }
 .c-class-picker[aria-expanded='true'] { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); }
 @media (hover: hover) { .c-class-picker:hover { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); } }

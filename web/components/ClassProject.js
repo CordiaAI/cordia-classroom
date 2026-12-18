@@ -213,7 +213,8 @@ export default function ClassProject() {
       setClosed(false);
       setChat({ ...result.chat, from: routeChat });
       setChatContext({ key: result.chat.id, guideId: scopeFromChat(result.chat).guideId });
-      setClassId(scopeFromChat(result.chat).classId);
+      // The class page keeps the Tutor in its class (CLASS-SCOPE), whatever class the chat was filed in.
+      setClassId(id);
       setRestore('');
       if (result.chat.id !== routeChat) router.replace({ pathname: router.pathname, query: { id, chat: result.chat.id } }, undefined, { shallow: true, scroll: false });
     })();
@@ -630,13 +631,11 @@ export default function ClassProject() {
   }
   async function moveOpenChat(target) {
     const before = chat.class_id;
-    const pickedBefore = classId;
+    // Moving files the chat elsewhere; on this page the Tutor stays in this class (CLASS-SCOPE).
     setChat(current => ({ ...current, class_id: target }));
-    setClassId(target || '');
     const result = await moveChat(chat.id, target);
     if (!result.ok && alive.current) {
       setChat(current => (current ? { ...current, class_id: before } : current));
-      setClassId(pickedBefore);
       showChatMessage(result.message);
     }
   }
@@ -891,7 +890,7 @@ export default function ClassProject() {
             </div>
           </div>
           <div className="chat-home-composer">
-            <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} variant="chat" autoFocus />
+            <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} lockClass variant="chat" autoFocus />
           </div>
         </div>
         <p className="chat-home-note">The Tutor answers from your class material. Check anything that matters before you rely on it.</p>
@@ -928,7 +927,7 @@ export default function ClassProject() {
         </header>
 
         <div className="cls-composer">
-          <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} variant="chat" showError />
+          <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} lockClass variant="chat" showError />
         </div>
 
         <div className="cls-cols">

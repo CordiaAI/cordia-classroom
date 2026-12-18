@@ -309,7 +309,7 @@ def _create_guide(user_id: str, material: Material, class_id: Optional[str], fea
 
 
 def _visual(user_id: str, question: str, material: Material, timeout: float = TUTOR_TOOL_TIMEOUT, retries: int = 1) -> Optional[ChatResponse]:
-    """A visual the student described: the Tutor writes its text and the app draws it (web /api/visual)."""
+    """A visual the student described: the Tutor writes its text and the app draws it (web /api/visual, Claude)."""
     tutor_status.note_step("Drawing a diagram")
     written = write_visual_text(question, material.content, timeout=timeout, retries=retries)
     if not written:
@@ -319,7 +319,8 @@ def _visual(user_id: str, question: str, material: Material, timeout: float = TU
     return ChatResponse(
         answer=f"Here's a visual: {written['title']}." if written["title"] else "Here's a visual.",
         action="visual",
-        visual=written,
+        # The student's own words go with it, so the web app can pick how to show it (3D only when it fits).
+        visual={**written, "request": question[:400]},
         source=material.source,
     )
 

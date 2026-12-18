@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
+import { goBack } from '../../lib/navBack.mjs';
 import { ArrowLeft } from 'lucide-react';
 import { LoadingArea, Reveal, useLoadGate } from '../../components/CordiaLoader';
 import BlockGame from '../../components/BlockGame';
@@ -44,7 +45,7 @@ export default function PlayBlocks() {
     ]);
   }, [guide, guideId]);
 
-  const back = () => router.push('/guide/' + guideId);
+  const back = () => goBack(router, '/guide/' + guideId);
 
   if (!GAMES_ON) return null;
   if (error) return <div className="c-empty"><p className="c-section-title" role="alert">{error}</p><button type="button" className="c-btn c-btn--secondary" onClick={() => router.push('/library')}>Back</button></div>;
