@@ -157,7 +157,7 @@ export function cleanScene(scene) {
   if (scene.molecule) {
     const made = moleculeScene(scene.molecule);
     if (made.problem) return null;
-    return cleanScene({ objects: made.objects, links: made.links, tags: made.tags, camera: made.camera, spin: scene.spin });
+    return cleanScene({ objects: made.objects, links: made.links, tags: made.tags, camera: made.camera, spin: scene.spin, measured: true });
   }
   const objects = (Array.isArray(scene.objects) ? scene.objects : []).slice(0, 90).map(item => {
     if (!SHAPES.includes(item?.shape)) return null;
@@ -179,7 +179,7 @@ export function cleanScene(scene) {
     if (!from || !to) return null;
     const radius = num(item.radius, 0.01, 0.4);
     const opacity = num(item.opacity, 0.15, 1);
-    return { from, to, color: role(item.color || 'muted', 'muted'), arrow: Boolean(item.arrow), label: text(item.label, 60), ...(radius !== null ? { radius } : {}), ...(opacity !== null && opacity < 1 ? { opacity } : {}) };
+    return { from, to, color: role(item.color || 'muted', 'muted'), arrow: Boolean(item.arrow), ...(item.dashed && !item.arrow ? { dashed: true } : {}), label: text(item.label, 60), ...(radius !== null ? { radius } : {}), ...(opacity !== null && opacity < 1 ? { opacity } : {}) };
   }).filter(Boolean);
   // Labels on their own (a bond angle, a direction): a point and a short text.
   const tags = (Array.isArray(scene.tags) ? scene.tags : []).slice(0, 20).map(item => {
@@ -188,7 +188,8 @@ export function cleanScene(scene) {
     return position && label ? { position, text: label } : null;
   }).filter(Boolean);
   if (!objects.length && !links.length) return null;
-  return { objects, links, ...(tags.length ? { tags } : {}), camera: vec(scene.camera, 40) || [6, 4, 8], spin: scene.spin !== false };
+  // measured: built by lib/molecule.mjs from measured chemistry (kept when a stored spec is cleaned again).
+  return { objects, links, ...(tags.length ? { tags } : {}), camera: vec(scene.camera, 40) || [6, 4, 8], spin: scene.spin !== false, ...(scene.measured === true ? { measured: true } : {}) };
 }
 
 // One spec from Claude's JSON, or null. `kinds` is what this request may draw.
@@ -213,7 +214,7 @@ export function specProblem(raw) {
 
 // ---- SVG colors: classes Claude may use, turned into real colors ----
 // box / box-cN: soft tinted shape with a colored edge; solid-cN: filled; line / line-cN: stroke only;
-// arrow: a stroke with an arrowhead; ink / muted / label-cN: text.
+// arrow: a stroke with an arrowhead; dash: dashed stroke; atom-XX: an atom in its element color; ink / muted / label-cN: text.
 export function svgPaint(classes, palette) {
   const list = String(classes || '').split(/\s+/).filter(Boolean);
   const color = name => palette[name] || palette.ink;
@@ -229,6 +230,10 @@ export function svgPaint(classes, palette) {
     else if (cls === 'ink') paint.fill = palette.ink;
     else if (cls === 'muted') paint.fill = palette.muted;
     else if ((match = /^label-(c[1-6])$/.exec(cls))) paint.fill = color(match[1]);
+    // An atom in its element color (CPK, the same in every theme), with a thin edge so white hydrogen shows.
+    else if ((match = /^atom-([A-Z][a-z]?)$/.exec(cls)) && ELEMENTS[match[1]]) Object.assign(paint, { fill: ELEMENTS[match[1]].color, stroke: palette.ink, 'stroke-opacity': '0.35', 'stroke-width': '1.5' });
+    // A dashed stroke: hydrogen bonds and other attractions between molecules, hidden or projected edges.
+    else if (cls === 'dash') paint['stroke-dasharray'] = '7 6';
   }
   return paint;
 }

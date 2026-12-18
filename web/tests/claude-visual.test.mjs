@@ -419,3 +419,38 @@ const WATER_MOLECULE = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen 
   assert.deepEqual(spec.scene.objects.map(o => o.color), ['black', 'ink', 'c1']);
   assert.match(visualPrompt(KINDS_ALL), /black, white, grey, metal, brown or gold/);
 }
+
+// Science conventions: dashed attractions and element-colored atoms in SVG, the rules in the prompt,
+// and a fact check that sees where shapes are and how they are drawn.
+{
+  const { describeVisual } = await import('../lib/server/visualCheck.mjs');
+  assert.equal(svgPaint('line dash', LIGHT_PALETTE)['stroke-dasharray'], '7 6');
+  assert.equal(svgPaint('atom-O', LIGHT_PALETTE).fill, '#FF0D0D');
+  assert.deepEqual(svgPaint('atom-Qq', LIGHT_PALETTE), {}, 'unknown elements get no color');
+  assert.match(bakeSvg('<svg viewBox="0 0 10 10"><line class="line dash" x1="0" y1="0" x2="5" y2="5"/></svg>'), /\.line\.dash\{[^}]*stroke-dasharray:7 6/);
+  const prompt = visualPrompt(KINDS_ALL);
+  assert.match(prompt, /Hydrogen bonds and other attractions between molecules are dashed/);
+  assert.match(prompt, /each arrow starts on the object it acts on/);
+  const described = describeVisual({ kind: 'svg', title: 'T', alt: 'A', svg: '<svg viewBox="0 0 800 500"><circle class="atom-H" cx="40" cy="50" r="10"/><line class="line dash" x1="50" y1="50" x2="120" y2="60"/><path class="arrow line-c2" d="M40 40 L40 0"/></svg>' });
+  assert.match(described, /circle \[atom-H\] at 40,50 r 10/);
+  assert.match(described, /line \[line dash\] 50,50 to 120,60/);
+  assert.match(described, /path \[arrow line-c2\] from 40,40 to 40,0/);
+}
+
+// Dashed 3D links (hydrogen bonds) survive cleaning; a picture of many molecules with dashed attractions
+// is not sent back as "atoms placed by hand", and a built molecule is marked as measured.
+{
+  const { checkVisual } = await import('../lib/server/visualCheck.mjs');
+  const raw = { kind: 'scene3d', title: 'H bond', alt: 'Two water molecules.', scene: { objects: [
+    { shape: 'sphere', position: [0, 0, 0], size: [0.4], color: 'el-O', label: 'Oxygen' },
+    { shape: 'sphere', position: [0.75, 0.3, 0], size: [0.25], color: 'el-H', label: 'Hydrogen' },
+    { shape: 'sphere', position: [2.6, 0.5, 0], size: [0.4], color: 'el-O' },
+  ], links: [{ from: [0.75, 0.3, 0], to: [2.6, 0.5, 0], color: 'c1', dashed: true, label: 'Hydrogen bond' }] } };
+  const spec = cleanSpec(raw, KINDS_ALL);
+  assert.equal(spec.scene.links[0].dashed, true);
+  assert.equal(spec.scene.measured, undefined, 'only the molecule builder marks a scene as measured');
+  assert.deepEqual(checkVisual(spec).problems, []);
+  const built = cleanSpec({ kind: 'scene3d', title: 'W', alt: 'w', scene: { molecule: { atoms: [{ el: 'O' }, { el: 'H' }, { el: 'H' }], bonds: [[0, 1, 1], [0, 2, 1]] } } }, KINDS_ALL);
+  assert.equal(built.scene.measured, true);
+  assert.equal(cleanSpec(built, KINDS_ALL).scene.measured, true, 'kept when a stored spec is cleaned again');
+}
