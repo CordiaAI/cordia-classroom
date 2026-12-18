@@ -37,6 +37,8 @@
         || (n === '--wall-filter' && /^(none|blur\([0-9.]+px\))$/.test(x)))) d.style.setProperty(n, x);
     }
   }
+  // The panel's old copy (before it moved to chrome.storage) could hold a photo link: never kept.
+  try { localStorage.removeItem('cordiaPanelLook'); } catch (e) { /* nothing to remove */ }
   try {
     d.setAttribute('data-look-wait', '');
     setTimeout(show, 400); // never left hidden: if storage doesn't answer, the default look shows

@@ -62,6 +62,7 @@ test('the side panel follows the website copy, then the account, keeps it offlin
     // First paint on the next open draws it straight from the panel's copy.
     await panel.reload();
     assert.equal(await panel.evaluate(() => document.documentElement.dataset.accent), 'ocean');
+    await settle(); // the open's own account read (401) finishes before the account changes below
 
     // 2. The account changed after that copy (another device): the account wins.
     account = { id: USER, created_at: '2026-01-01T00:00:00Z', user_metadata: { cordia: { at: Date.now() + 1000, look: { accent: 'rose', bg: 'own', appearance: 'light', wallpaper: { path: PHOTO, x: 20, y: 50, dim: 30, z: 1.5 } } } } };
@@ -120,7 +121,9 @@ test('the side panel follows the website copy, then the account, keeps it offlin
       return page;
     };
     const kept = page => page.evaluate(() => chrome.storage.local.get('panelLook').then(r => r.panelLook ?? null));
-    const stateOf = page => page.evaluate(() => ({ accent: document.documentElement.dataset.accent || null, seen: window.seenAccents || [] }));
+    const stateOf = page => page.evaluate(() => ({ accent: document.documentElement.dataset.accent || null, seen: window.seenAccents || [], wall: document.documentElement.style.getPropertyValue('--wall-url') || null }));
+    // The worst case: the kept copy carries the old account's private photo link.
+    const privateCopy = { s: { accent: 'teal', bg: 'own' }, a: { 'data-accent': 'teal', 'data-bg': 'own' }, ap: 'dark', v: { '--wall-url': 'url("https://photos.test/private.webp")' }, u: USER };
     await set({ authToken: tokenFor(USER), look: { user: USER, s: { accent: 'teal', bg: 'meadow', appearance: 'dark' }, w: null, t: Date.now() + 9000 } });
     await settle();
     assert.equal((await attrs()).accent, 'teal');
@@ -128,9 +131,9 @@ test('the side panel follows the website copy, then the account, keeps it offlin
     await panel.close();
 
     // 6a. Another account signs in while the panel is closed (the old copy is still in storage).
-    await store({ authToken: tokenFor(OTHER) });
+    await store({ authToken: tokenFor(OTHER), panelLook: privateCopy });
     let next = await open();
-    assert.deepEqual(await stateOf(next), { accent: null, seen: [] }, "the other account's open shows the default look");
+    assert.deepEqual(await stateOf(next), { accent: null, seen: [], wall: null }, "the other account's open shows the default look, never the photo");
     assert.equal(await kept(next), null, 'and the old copy is removed');
     await next.close();
 
@@ -140,8 +143,9 @@ test('the side panel follows the website copy, then the account, keeps it offlin
     assert.equal((await stateOf(next)).accent, 'teal');
     await next.close();
     await worker.evaluate(() => chrome.storage.local.remove('authToken'));
+    await store({ panelLook: privateCopy });
     next = await open();
-    assert.deepEqual(await stateOf(next), { accent: null, seen: [] }, 'no token: the default look');
+    assert.deepEqual(await stateOf(next), { accent: null, seen: [], wall: null }, 'no token: the default look');
     assert.equal(await kept(next), null);
     await next.close();
   } finally {

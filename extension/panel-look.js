@@ -167,12 +167,16 @@ async function syncOnce() {
     }
     if (!fresh) wall = (await readWallLink(authToken, path)) || wall;
   }
+  // Signed out or switched while this ran: nothing is written back for the old account.
+  const { authToken: now } = await chrome.storage.local.get('authToken');
+  if (!now || tokenUser(now) !== user) return;
   await keepLook(settings, wall, user);
 }
 
 // look-boot.js has drawn the checked copy; from here this keeps it current.
 try { window.matchMedia(DEVICE_DARK).addEventListener('change', () => paint()); } catch { /* no change events */ }
 if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+  loadCopy().catch(() => {}); // a device light/dark change repaints the kept look, not the default
   syncLook();
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && (changes.authToken || changes.look)) syncLook();
