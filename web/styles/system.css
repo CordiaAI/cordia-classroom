@@ -1299,6 +1299,10 @@ html:is([data-size='large'], [data-size='larger'], [data-size='largest']) .chat-
 .chat-home-thread .cordia-tutor-message.error { align-self: stretch; padding: 10px 14px; border-radius: var(--r-input); background: var(--error-bg); color: var(--error); font-size: 0.9375rem; }
 .cordia-tutor-avatar { position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); }
 .cordia-tutor-avatar svg, .cordia-tutor-avatar img { width: 22px; height: auto; }
+/* The thinking row's mark has no disc behind it (feedback f25fcc93): no fill, no ring. */
+.cordia-tutor-avatar.is-bare { background: none; box-shadow: none; padding: 0; }
+.cordia-tutor-avatar.is-bare .c-loader { width: 28px; height: 28px; }
+.cordia-tutor-avatar.is-bare img { width: 100%; }
 
 /* Undo while it is working: still focusable, but it looks and acts inert. */
 .c-chat-toast .c-btn[aria-disabled='true'] { opacity: .55; cursor: default; pointer-events: none; }
