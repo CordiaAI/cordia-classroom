@@ -1,11 +1,12 @@
-// "Your own" background in Make it yours (W1). POST { image: data URL } -> { path, url, expiresAt } in the
-// private "wallpapers" bucket (one per student; older ones are removed). GET ?path= -> a fresh signed link to the
-// student's own photo. DELETE removes it. Server env: SUPABASE_SERVICE_ROLE_KEY. lib/server/wallpapers.mjs.
+// "Your own" background in Make it yours (W1). POST { step: 'start' } -> { path, uploadUrl }: the browser PUTs the
+// photo straight to storage (so no photo passes through here and Vercel's 4.5 MB limit never applies), then
+// POST { step: 'finish', path } -> { path, url, expiresAt } checks it and removes older ones. GET ?path= -> a fresh
+// signed link to the student's own photo. DELETE removes it. Server env: SUPABASE_SERVICE_ROLE_KEY.
+// lib/server/wallpapers.mjs.
 import { createWallpapers } from '../../lib/server/wallpapers.mjs';
 import { withAppTokensOnly } from '../../lib/server/connectedApps.mjs';
 
-// A 3 MB photo as base64 is about 4 MB; Vercel refuses any request over 4.5 MB before this runs.
-export const config = { api: { bodyParser: { sizeLimit: '4.5mb' } } };
+export const config = { api: { bodyParser: { sizeLimit: '2kb' } } };
 
 async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -16,7 +17,8 @@ async function handler(req, res) {
   try {
     const store = createWallpapers();
     const authorization = req.headers.authorization || '';
-    const result = req.method === 'POST' ? await store.upload(authorization, req.body || {})
+    const step = req.body?.step;
+    const result = req.method === 'POST' ? (step === 'start' ? await store.start(authorization) : step === 'finish' ? await store.finish(authorization, req.body) : { status: 400, body: { detail: 'Unknown step' } })
       : req.method === 'GET' ? await store.link(authorization, String(req.query.path || ''))
         : await store.remove(authorization);
     return res.status(result.status).json(result.body);

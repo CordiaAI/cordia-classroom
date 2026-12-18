@@ -1024,15 +1024,20 @@ html[data-size='largest'] { font-size: 135.3%; --text-scale: 1.353; }
 
 /* ---- "Your own" background (W1, lib/wallpaper.mjs): <html data-bg="own">, the student's photo. lib/theme.js writes
    its signed link (--wall-url), the point kept in view (--wall-pos) and how much of the wash lies over it in each
-   theme (--wall-dim-light, --wall-dim-dark: the Dim slider; at 0 nothing lies over the photo). Under the photo sit
+   theme (--wall-dim-light, --wall-dim-dark: the Dim slider; at 0 nothing lies over the photo), with the little blur
+   Dim adds (--wall-filter: none at Dim 0). Under the photo sit
    the clouds, so a link that has run out or a photo that fails to load shows Clouds, never a flat colour. The photo
-   is drawn sharp and as it is (Jude 2026-12-17); the glass panes carry the text. ---- */
+   is drawn sharp and as it is at Dim 0 (Jude 2026-12-17); the glass panes carry the text. ---- */
 :root[data-bg='own'] {
   --canvas: #E9ECEE;
   --backdrop-sky: var(--wall-url, url('/classroom-clouds.webp')), url('/classroom-clouds.webp'), var(--backdrop-sky-still);
   --backdrop-sky-opacity: 1;
-  --backdrop-sky-filter: none;
+  --backdrop-sky-filter: var(--wall-filter, none); /* Dim's blur: none at Dim 0 */
   --backdrop-sky-pos: var(--wall-pos, 50% 50%), center, center;
+  /* Zoom (--wall-zoom, 1..3): the whole layer scales about the point kept in view, so that point stays put and the
+     photo is cropped evenly around it. */
+  --backdrop-sky-transform: scale(var(--wall-zoom, 1));
+  --backdrop-sky-origin: var(--wall-pos, 50% 50%);
   --backdrop-wash: linear-gradient(rgba(255, 255, 255, var(--wall-dim-light, 0)), rgba(255, 255, 255, var(--wall-dim-light, 0)));
 }
 :root[data-bg='own']:not([data-theme='dark']) { --muted: rgba(23, 27, 24, 0.74); --muted-strong: rgba(23, 27, 24, 0.82); }
@@ -1225,6 +1230,7 @@ body::before {
   background-position: var(--backdrop-sky-pos, center); background-size: cover; background-repeat: no-repeat;
   opacity: var(--backdrop-sky-opacity);
   filter: var(--backdrop-sky-filter);
+  transform: var(--backdrop-sky-transform, none); transform-origin: var(--backdrop-sky-origin, center);
 }
 body::after { inset: 0; background: var(--backdrop-wash); }
 [data-theme='dark']::before { inset: -120px; background: var(--backdrop-field); filter: blur(80px); }

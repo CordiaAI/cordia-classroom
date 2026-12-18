@@ -3,7 +3,7 @@ import { ImagePlus } from 'lucide-react';
 import LevelSlider from './LevelSlider';
 import { WALL_LINK_EVENT, heldWallLink, holdWallLink, saveLook } from '../lib/theme';
 import { toasts, UNDO_MS } from '../lib/toasts';
-import { OWN_BG } from '../lib/wallpaper.mjs';
+import { MAX_ZOOM, OWN_BG, wallBlur } from '../lib/wallpaper.mjs';
 import { prepareWallpaper, removeWallpaper, uploadWallpaper } from '../lib/wallpaperUpload.js';
 
 // "Your own" background in Make it yours (W1): the tile that adds or picks the photo, and under the tiles while it is
@@ -53,12 +53,14 @@ export function useWallpaperUpload(settings, commit) {
     setBusy('adding');
     setNote('');
     setStatus('Adding your photo');
+    let objectUrl = '';
     try {
       const prepared = await prepareWallpaper(file);
-      setPreview(prepared.image);
-      const stored = await uploadWallpaper(prepared.image);
+      objectUrl = URL.createObjectURL(prepared.blob);
+      setPreview(objectUrl);
+      const stored = await uploadWallpaper(prepared.blob);
       holdWallLink(stored.path, stored.url, stored.expiresAt);
-      commit({ ...latest.current, bg: OWN_BG, wallpaper: { path: stored.path, x: 50, y: 50, dim: 0 } });
+      commit({ ...latest.current, bg: OWN_BG, wallpaper: { path: stored.path, x: 50, y: 50, dim: 0, z: 1 } });
       setStatus('Your photo is the background');
     } catch (error) {
       setStatus('');
@@ -66,6 +68,7 @@ export function useWallpaperUpload(settings, commit) {
     } finally {
       setBusy('');
       setPreview('');
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
     }
   }, [commit]);
 
@@ -118,15 +121,20 @@ export function OwnTile({ settings, radioProps, upload, commit, tabStop }) {
 }
 
 // Under the tiles while the photo is the background: drag the preview (or use the arrow keys) to choose what stays
-// in view, the Dim slider, Replace and Remove.
+// in view, zoom in to crop it (the Zoom slider, a pinch, or + and -), the Dim slider, Replace and Remove.
+const ZOOM_STEP = 10; // percent, for + and - and the slider
+const zoomText = z => (z > 1 ? `${Math.round(z * 100)}%` : 'Fit');
 export function OwnPanel({ settings, upload, liveCommit }) {
   const { wallpaper } = settings;
   const link = useWallLink(wallpaper?.path);
   const frameRef = useRef(null);
   const drag = useRef(null);
+  const pointers = useRef(new Map()); // the fingers on the frame, for a pinch
   const [size, setSize] = useState(null); // the photo's own width and height, for how far a drag moves it
   const [ratio] = useState(() => (typeof window !== 'undefined' && window.innerHeight ? Math.min(2.2, Math.max(0.5, window.innerWidth / window.innerHeight)) : 16 / 10));
   const [said, setSaid] = useState('');
+  const latest = useRef({ settings, wallpaper });
+  latest.current = { settings, wallpaper };
 
   useEffect(() => {
     if (!link) return undefined;
@@ -137,72 +145,140 @@ export function OwnPanel({ settings, upload, liveCommit }) {
     return () => { live = false; };
   }, [link]);
 
-  const place = useCallback((x, y, announce) => {
-    const next = { ...wallpaper, x: Math.round(Math.min(100, Math.max(0, x))), y: Math.round(Math.min(100, Math.max(0, y))) };
-    liveCommit({ ...settings, wallpaper: next });
+  const change = useCallback((patch, announce) => {
+    const { settings: now, wallpaper: current } = latest.current;
+    const next = { ...current, ...patch };
+    next.x = Math.round(Math.min(100, Math.max(0, next.x)));
+    next.y = Math.round(Math.min(100, Math.max(0, next.y)));
+    next.z = Math.round(Math.min(MAX_ZOOM, Math.max(1, next.z || 1)) * 100) / 100;
+    latest.current = { settings: { ...now, wallpaper: next }, wallpaper: next };
+    liveCommit({ ...now, wallpaper: next });
     if (drag.current) drag.current.last = next;
-    if (announce) setSaid(where(next));
-  }, [liveCommit, settings, wallpaper]);
+    if (announce) setSaid(announce === 'zoom' ? `Zoom ${zoomText(next.z)}` : where(next));
+  }, [liveCommit]);
+  const place = (x, y, announce) => change({ x, y }, announce);
+  const zoom = (z, announce) => change({ z }, announce ? 'zoom' : false);
 
-  // How many pixels of the photo hang outside the frame on each axis at "cover": a drag of that many pixels runs
-  // from one edge of the photo to the other.
+  // How many pixels of the photo hang outside the frame on each axis at "cover" times the zoom: a drag of that many
+  // pixels runs from one edge of the photo to the other.
   function overflow() {
     const box = frameRef.current?.getBoundingClientRect();
     if (!box || !size) return { x: 0, y: 0 };
-    const scale = Math.max(box.width / size.w, box.height / size.h);
+    const scale = Math.max(box.width / size.w, box.height / size.h) * (latest.current.wallpaper.z || 1);
     return { x: size.w * scale - box.width, y: size.h * scale - box.height };
   }
+  const spread = () => {
+    const [a, b] = [...pointers.current.values()];
+    return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+  };
   function onPointerDown(event) {
-    if (event.button !== 0) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    drag.current = { px: event.clientX, py: event.clientY, x: wallpaper.x, y: wallpaper.y, over: overflow() };
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const current = latest.current.wallpaper;
+    if (pointers.current.size === 2) { drag.current = { pinch: spread(), z: current.z || 1, last: drag.current?.last }; return; }
+    if (pointers.current.size > 2) return;
+    drag.current = { px: event.clientX, py: event.clientY, x: current.x, y: current.y, over: overflow() };
   }
   function onPointerMove(event) {
+    if (!pointers.current.has(event.pointerId)) return;
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     const start = drag.current;
     if (!start) return;
+    if (start.pinch) {
+      const now = spread();
+      if (now && start.pinch) zoom(start.z * (now / start.pinch), false);
+      return;
+    }
     // The photo follows the finger: dragging right shows more of its left side.
     const x = start.over.x > 1 ? start.x - ((event.clientX - start.px) / start.over.x) * 100 : start.x;
     const y = start.over.y > 1 ? start.y - ((event.clientY - start.py) / start.over.y) * 100 : start.y;
     place(x, y, false);
   }
-  function onPointerUp() {
-    if (!drag.current) return;
-    const last = drag.current.last;
+  function onPointerUp(event) {
+    pointers.current.delete(event.pointerId);
+    const start = drag.current;
+    if (!start) return;
     drag.current = null;
-    if (last) setSaid(where(last));
+    if (start.pinch) {
+      if (start.last) setSaid(`Zoom ${zoomText(start.last.z)}`);
+      // One finger still down: it carries on as a drag from where the photo is now.
+      const [rest] = [...pointers.current.values()];
+      const current = latest.current.wallpaper;
+      if (rest) drag.current = { px: rest.x, py: rest.y, x: current.x, y: current.y, over: overflow() };
+      return;
+    }
+    if (start.last) setSaid(where(start.last));
   }
+  // A trackpad pinch arrives as a wheel with Ctrl held; a plain wheel still scrolls the sheet.
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!frame) return undefined;
+    const onWheel = event => {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      const current = latest.current.wallpaper;
+      change({ z: (current.z || 1) * Math.exp(-event.deltaY / 200) }, false);
+    };
+    frame.addEventListener('wheel', onWheel, { passive: false });
+    return () => frame.removeEventListener('wheel', onWheel);
+  }, [change, wallpaper ? 1 : 0]);
   function onKeyDown(event) {
+    const current = latest.current.wallpaper;
     const moves = { ArrowLeft: [-NUDGE, 0], ArrowRight: [NUDGE, 0], ArrowUp: [0, -NUDGE], ArrowDown: [0, NUDGE] };
-    if (event.key === 'Home') { event.preventDefault(); place(50, 50, true); return; }
+    // Every key handled here stops at the frame: the tile row around it also uses arrows and Home.
+    if (event.key === 'Home') { event.preventDefault(); event.stopPropagation(); change({ x: 50, y: 50, z: 1 }, 'place'); return; }
+    if (event.key === '+' || event.key === '=' || event.key === '-' || event.key === '_') {
+      event.preventDefault();
+      event.stopPropagation();
+      const up = event.key === '+' || event.key === '=';
+      zoom((Math.round((current.z || 1) * 100) + (up ? ZOOM_STEP : -ZOOM_STEP)) / 100, true);
+      return;
+    }
     const move = moves[event.key];
     if (!move) return;
     event.preventDefault();
-    event.stopPropagation(); // not the tile row's arrow keys
-    place(wallpaper.x + move[0], wallpaper.y + move[1], true);
+    event.stopPropagation();
+    place(current.x + move[0], current.y + move[1], true);
   }
 
   if (!wallpaper) return null;
   const working = Boolean(upload.busy);
+  const z = wallpaper.z || 1;
+  // Dim's blur, scaled down to the frame so the preview looks as soft as the page does.
+  const frameShare = frameRef.current && typeof window !== 'undefined' ? frameRef.current.clientWidth / Math.max(1, window.innerWidth) : 0.3;
+  const blur = Math.round(wallBlur(wallpaper.dim) * frameShare * 10) / 10;
   return (
     <div className="miy-own-panel">
       <div ref={frameRef} className="miy-own-frame" role="group" tabIndex={0} aria-roledescription="photo position"
-        aria-label="What stays in view" aria-describedby="miy-own-how miy-own-keys"
-        style={{ aspectRatio: String(ratio), backgroundImage: link ? `url("${link}"), ${CLOUDS}` : CLOUDS, backgroundPosition: `${wallpaper.x}% ${wallpaper.y}%, center` }}
+        aria-label="What stays in view" aria-describedby="miy-own-how miy-own-keys" style={{ aspectRatio: String(ratio) }}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
-        onDoubleClick={() => place(50, 50, true)} onKeyDown={onKeyDown}>
+        onDoubleClick={() => change({ x: 50, y: 50, z: 1 }, 'place')} onKeyDown={onKeyDown}>
+        <span className="miy-own-photo" aria-hidden="true"
+          style={{ backgroundImage: link ? `url("${link}"), ${CLOUDS}` : CLOUDS, backgroundPosition: `${wallpaper.x}% ${wallpaper.y}%, center`,
+            transform: z > 1 ? `scale(${z})` : undefined, transformOrigin: `${wallpaper.x}% ${wallpaper.y}%`, filter: blur ? `blur(${blur}px)` : undefined }} />
         <span className="sr-only" role="status" aria-live="polite">{said}</span>
       </div>
       <div className="miy-own-side">
-        <p id="miy-own-how" className="miy-hint">Drag to choose what stays in view.</p>
-        <span id="miy-own-keys" className="sr-only">Arrow keys move it; Home centres it.</span>
-        <div className="miy-own-dim" role="group" aria-labelledby="miy-l-dim">
+        <p id="miy-own-how" className="miy-hint">Drag to choose what stays in view. Zoom in to crop.</p>
+        <span id="miy-own-keys" className="sr-only">Arrow keys move it, plus and minus zoom, Home resets both.</span>
+        <div className="miy-own-dim miy-own-zoom" role="group" aria-labelledby="miy-l-zoom">
+          <div className="miy-own-dim-head">
+            <span id="miy-l-zoom" className="miy-own-dim-label">Zoom</span>
+            <span className="miy-own-dim-value" aria-hidden="true">{zoomText(z)}</span>
+          </div>
+          <LevelSlider className="miy-slider is-zoom" labelledBy="miy-l-zoom" min={100} max={MAX_ZOOM * 100} step={ZOOM_STEP} pageStep={50}
+            value={Math.round(z * 100)} valueText={value => (value > 100 ? `${value}%, cropped` : 'Fit, the whole screen filled')}
+            onChange={value => zoom(value / 100, false)} />
+        </div>
+        <div className="miy-own-dim miy-own-dimrow" role="group" aria-labelledby="miy-l-dim">
           <div className="miy-own-dim-head">
             <span id="miy-l-dim" className="miy-own-dim-label">Dim</span>
             <span className="miy-own-dim-value" aria-hidden="true">{wallpaper.dim ? `${wallpaper.dim}%` : 'Off'}</span>
           </div>
           <LevelSlider className="miy-slider is-dim" labelledBy="miy-l-dim" min={0} max={100} step={5} pageStep={20}
-            value={wallpaper.dim} valueText={value => (value ? `${value}% dimmer` : 'Off, the photo as it is')}
-            onChange={value => liveCommit({ ...settings, wallpaper: { ...wallpaper, dim: value } })} />
+            value={wallpaper.dim} valueText={value => (value ? `${value}% dimmer and softer` : 'Off, the photo as it is')}
+            onChange={value => change({ dim: value }, false)} />
         </div>
         <div className="miy-own-actions">
           <button type="button" className="c-btn c-btn--secondary" onClick={upload.choose} disabled={working}>Replace photo</button>

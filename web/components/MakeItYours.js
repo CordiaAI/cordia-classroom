@@ -420,8 +420,14 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
         .miy-own .miy-art.is-pending { opacity: .6; transition: opacity var(--dur) var(--ease); }
         .miy-own-panel { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: 16px; align-items: start; max-width: calc(5 * 92px + 4 * 10px); }
         .miy-own-frame {
-          width: 100%; border-radius: var(--r-input); background-size: cover; background-repeat: no-repeat;
+          position: relative; overflow: hidden; isolation: isolate;
+          width: 100%; border-radius: var(--r-input);
           box-shadow: var(--swatch-dot-edge); cursor: grab; touch-action: none; user-select: none;
+        }
+        /* The photo inside the frame, zoomed about the point kept in view, as on the page (tokens.css own block). */
+        .miy-own-photo {
+          position: absolute; inset: -8px; z-index: -1; pointer-events: none; /* past the edges, so Dim's blur never shows one */
+          background-size: cover; background-repeat: no-repeat;
         }
         .miy-own-frame:active { cursor: grabbing; }
         .miy-own-frame:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
@@ -429,6 +435,8 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
         .miy-own-side .miy-hint { margin: 0; text-wrap: pretty; }
         /* Dim: the label and its value on one line, the track under them, so the thumb never meets the word. */
         .miy-own-dim { display: grid; gap: 2px; }
+        /* Zoom above Dim: the Zoom lens (and its focus ring) clears the word "Dim" under it. */
+        .miy-own-zoom + .miy-own-dimrow { margin-top: 10px; }
         .miy-own-dim-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: min(100%, 22rem); }
         .miy-own-dim-label { font: 600 0.8125rem/1.25 var(--font-sans); color: var(--ink); }
         .miy-own-dim-value { font: 600 0.8125rem/1.25 var(--font-sans); color: var(--muted); font-variant-numeric: tabular-nums; }

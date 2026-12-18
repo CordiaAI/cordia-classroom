@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import {
-  MAX_DIM, cleanWallpaper, isWallpaperPath, washAlpha, wallUrlValue, wallVariables,
+  MAX_BLUR_PX, MAX_DIM, MAX_ZOOM, cleanWallpaper, wallBlur, isWallpaperPath, washAlpha, wallUrlValue, wallVariables,
 } from '../lib/wallpaper.mjs';
 import { DEFAULT_SETTINGS, applySettings, attributesFor, bootCache, lookVariables, validateSettings } from '../lib/themeSettings.mjs';
 import { bootScript, lookKeyFor } from '../lib/themeBoot.mjs';
@@ -15,14 +15,18 @@ const USER = '11111111-2222-4333-8444-555555555555';
 const OTHER = '99999999-2222-4333-8444-555555555555';
 const PATH = `${USER}/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.webp`;
 const LINK = `https://db.example.co/storage/v1/object/sign/wallpapers/${PATH}?token=abc.def`;
-const wall = { path: PATH, x: 30, y: 70, dim: 20 };
+const wall = { path: PATH, x: 30, y: 70, dim: 20, z: 1.5 };
 
 test('only a photo in a student\'s own folder is a wallpaper; numbers are clamped', () => {
   assert.equal(isWallpaperPath(PATH), true);
   for (const bad of ['../x.webp', `${USER}/x.webp`, `${USER}/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.svg`, `https://evil/${PATH}`, null]) assert.equal(isWallpaperPath(bad), false, bad);
   assert.equal(cleanWallpaper({ path: 'nope' }), null);
   // A photo saved by the first version still carries its automatic dims (al, ad): they are dropped.
-  assert.deepEqual(cleanWallpaper({ path: PATH, x: 140, y: -3, dim: 'loud', al: 2, ad: 0.333 }), { path: PATH, x: 100, y: 0, dim: 0 });
+  assert.deepEqual(cleanWallpaper({ path: PATH, x: 140, y: -3, dim: 'loud', al: 2, ad: 0.333 }), { path: PATH, x: 100, y: 0, dim: 0, z: 1 });
+  // Zoom stays between cover (1) and MAX_ZOOM.
+  assert.equal(cleanWallpaper({ path: PATH, z: 9 }).z, MAX_ZOOM);
+  assert.equal(cleanWallpaper({ path: PATH, z: 0.2 }).z, 1);
+  assert.equal(cleanWallpaper({ path: PATH, z: 1.456 }).z, 1.46);
 });
 
 test('"Your own" is a background only while a wallpaper is saved, and the photo is kept when another is picked', () => {
@@ -38,7 +42,7 @@ test('"Your own" is a background only while a wallpaper is saved, and the photo 
 
 test('its place and dims go on <html>, with the link only when it is a plain https address', () => {
   const own = validateSettings({ bg: 'own', wallpaper: wall });
-  assert.deepEqual(wallVariables(wall), { '--wall-pos': '30% 70%', '--wall-dim-light': '0.17', '--wall-dim-dark': '0.17' });
+  assert.deepEqual(wallVariables(wall), { '--wall-pos': '30% 70%', '--wall-zoom': '1.5', '--wall-dim-light': '0.17', '--wall-dim-dark': '0.17', '--wall-filter': 'blur(1.2px)' });
   assert.equal(lookVariables(own, LINK)['--wall-url'], `url("${LINK}")`);
   for (const bad of ['http://x.co/a', 'https://x.co/a") ; background:red', "https://x.co/a'", 'https://x.co/a b', 'javascript:alert(1)']) {
     assert.equal(wallUrlValue(bad), null, bad);
@@ -74,17 +78,28 @@ test('first paint draws the saved photo, and nothing that could break out of the
   assert.equal(good.attrs.get('data-bg'), 'own');
   assert.equal(good.props.get('--wall-url'), `url("${LINK}")`);
   assert.equal(good.props.get('--wall-pos'), '30% 70%');
+  assert.equal(good.props.get('--wall-zoom'), '1.5');
+  assert.equal(good.props.get('--wall-filter'), 'blur(1.2px)');
   const tampered = bootCache(own, LINK);
   tampered.v['--wall-url'] = 'url("https://x.co/a"); background: url(https://evil)';
   tampered.v['--wall-pos'] = '1px; color: red';
   tampered.v['--wall-evil'] = '1';
+  tampered.v['--wall-zoom'] = '2; transform: none';
+  tampered.v['--wall-filter'] = 'url(https://evil)';
   const bad = paint(tampered);
   assert.equal(bad.props.has('--wall-url'), false);
   assert.equal(bad.props.has('--wall-pos'), false);
   assert.equal(bad.props.has('--wall-evil'), false);
+  assert.equal(bad.props.has('--wall-zoom'), false);
+  assert.equal(bad.props.has('--wall-filter'), false);
 });
 
-test('Dim at 0 lays nothing over the photo; it only ever adds from there, up to MAX_DIM', () => {
+test('Dim at 0 lays nothing over the photo and blurs nothing; it only ever adds from there, up to MAX_DIM', () => {
+  assert.equal(wallVariables({ path: PATH, dim: 0 })['--wall-filter'], 'none');
+  assert.equal(wallBlur(0), 0);
+  assert.equal(wallBlur(100), MAX_BLUR_PX);
+  assert.ok(MAX_BLUR_PX <= 8, 'a little blur, never a smear');
+  for (let dim = 5; dim <= 100; dim += 5) assert.ok(wallBlur(dim) > wallBlur(dim - 5), `blur ${dim}`);
   assert.equal(washAlpha(0), 0);
   assert.equal(wallVariables({ path: PATH, dim: 0 })['--wall-dim-light'], '0');
   assert.equal(wallVariables({ path: PATH, dim: 0 })['--wall-dim-dark'], '0');
@@ -102,7 +117,8 @@ test('the backdrop keeps the clouds under the photo, so a failed load never show
   assert.match(css, /background-position: var\(--backdrop-sky-pos, center\)/);
   // The photo is drawn sharp and, with no Dim, with nothing over it (the fallbacks are 0 too).
   const own = css.match(/:root\[data-bg='own'\] \{[^}]*\}/)[0];
-  assert.match(own, /--backdrop-sky-filter: none;/);
+  assert.match(own, /--backdrop-sky-filter: var\(--wall-filter, none\);/); // no blur unless Dim adds it
+  assert.match(own, /--backdrop-sky-transform: scale\(var\(--wall-zoom, 1\)\);/);
   assert.match(own, /var\(--wall-dim-light, 0\)/);
   assert.match(css.match(/\[data-theme='dark'\]\[data-bg='own'\] \{[^}]*\}/)[0], /var\(--wall-dim-dark, 0\)/);
 });
@@ -112,43 +128,75 @@ const b64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
 const auth = sub => `Bearer ${b64({ alg: 'HS256' })}.${b64({ sub })}.sig`;
 const WEBP = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBPVP8 '), Buffer.alloc(16)]);
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
-const dataUrl = (bytes, type) => `data:${type};base64,${bytes.toString('base64')}`;
+const UPLOADED = `${USER}/aaaaaaaa-bbbb-4ccc-8ddd-000000000001.webp`;
 
-function world({ signedIn = true, key = 'svc', storeBody = '{}', storeStatus = 200, listed = [] } = {}) {
+// Storage as the server sees it: a signed upload link, the listing (with sizes), the first bytes of a stored photo.
+function world({ signedIn = true, key = 'svc', signStatus = 200, signBody = null, listed = [], stored = null } = {}) {
   const calls = [];
   const fetch = async (url, init = {}) => {
     calls.push({ url, init });
     if (url.endsWith('/billing/status')) return new Response('{}', { status: signedIn ? 200 : 401 });
-    if (url.includes('/object/list/wallpapers')) return new Response(JSON.stringify(listed.map(name => ({ name, id: name }))), { status: 200 });
+    if (url.includes('/object/upload/sign/wallpapers/')) {
+      const path = url.split('/object/upload/sign/wallpapers/')[1];
+      return new Response(signBody ?? JSON.stringify({ url: `/object/upload/sign/wallpapers/${path}?token=up`, token: 'up' }), { status: signStatus });
+    }
+    if (url.includes('/object/list/wallpapers')) {
+      const { search } = JSON.parse(init.body);
+      const items = [...listed.map(name => ({ name, id: name, metadata: { size: 1000 } })), ...(stored ? [{ name: stored.name, id: 'new', metadata: { size: stored.size } }] : [])];
+      return new Response(JSON.stringify(search ? items.filter(item => item.name.startsWith(search)) : items), { status: 200 });
+    }
     if (url.includes('/object/sign/wallpapers/')) return new Response(JSON.stringify({ signedURL: `/object/sign/wallpapers/${url.split('/object/sign/wallpapers/')[1]}?token=t` }), { status: 200 });
     if (init.method === 'DELETE') return new Response('[]', { status: 200 });
-    if (url.includes('/object/wallpapers/')) return new Response(storeBody, { status: storeStatus });
+    if (url.includes('/object/wallpapers/') && stored) return new Response(stored.bytes, { status: 206 });
+    if (url.includes('/object/wallpapers/')) return new Response('{"error":"not_found"}', { status: 400 });
     throw new Error(`unexpected ${url}`);
   };
   const env = { NEXT_PUBLIC_API_URL: 'https://api.example.com', NEXT_PUBLIC_SUPABASE_URL: 'https://db.example.co', SUPABASE_SERVICE_ROLE_KEY: key };
   return { store: createWallpapers({ env, fetch, now: () => 1000 }), calls };
 }
+const storedAs = (bytes, size = bytes.length) => ({ name: UPLOADED.split('/')[1], bytes, size });
 
-test('an upload is stored in the student\'s own private folder, older photos removed, and a signed link returned', async () => {
-  const { store, calls } = world({ listed: ['aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.webp', 'notes.txt'] });
-  const result = await store.upload(auth(USER), { image: dataUrl(WEBP, 'image/webp') });
+test('start hands back a one-time upload link into the student\'s own folder, never the photo route through Vercel', async () => {
+  const { store, calls } = world();
+  const result = await store.start(auth(USER));
   assert.equal(result.status, 200);
   assert.match(result.body.path, new RegExp(`^${USER}/[0-9a-f-]{36}\\.webp$`));
-  assert.match(result.body.url, new RegExp(`^https://db\\.example\\.co/storage/v1/object/sign/wallpapers/${result.body.path}\\?token=t$`));
+  assert.equal(result.body.uploadUrl, `https://db.example.co/storage/v1/object/upload/sign/wallpapers/${result.body.path}?token=up`);
+  assert.equal(calls.filter(call => call.url.includes('/object/upload/sign/')).length, 1);
+  assert.equal((await world({ signedIn: false }).store.start(auth(USER))).status, 401);
+  assert.equal((await world({ key: '' }).store.start(auth(USER))).body.code, 'not_configured');
+  assert.equal((await world({ signStatus: 400, signBody: '{"error":"Bucket not found"}' }).store.start(auth(USER))).body.code, 'not_configured');
+  // A link storage made for some other path is not passed on.
+  assert.equal((await world({ signBody: JSON.stringify({ url: '/object/upload/sign/wallpapers/x/y.webp?token=up' }) }).store.start(auth(USER))).status, 502);
+});
+
+test('finish checks what arrived, removes older photos and returns a signed link', async () => {
+  const { store, calls } = world({ listed: ['aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.webp', 'notes.txt'], stored: storedAs(WEBP, 3_900_000) });
+  const result = await store.finish(auth(USER), { path: UPLOADED });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.path, UPLOADED);
+  assert.equal(result.body.url, `https://db.example.co/storage/v1/object/sign/wallpapers/${UPLOADED}?token=t`);
   assert.equal(result.body.expiresAt, 1000 + 7 * 24 * 3600 * 1000);
-  const removed = calls.find(call => call.init.method === 'DELETE');
-  assert.deepEqual(JSON.parse(removed.init.body), { prefixes: [PATH] });
+  const removed = calls.filter(call => call.init.method === 'DELETE');
+  assert.deepEqual(removed.map(call => JSON.parse(call.init.body)), [{ prefixes: [PATH] }]); // the old one, never the new one
   assert.ok(!calls.some(call => call.url.includes('/object/public/')));
 });
 
-test('uploads refuse anything that is not a shrunk WebP or JPEG, and strangers', async () => {
-  const { store } = world();
-  assert.equal((await store.upload(auth(USER), { image: dataUrl(PNG, 'image/png') })).status, 400);
-  assert.equal((await store.upload(auth(USER), { image: dataUrl(PNG, 'image/webp') })).status, 400);
-  assert.equal((await store.upload(auth(USER), { image: dataUrl(Buffer.alloc(7 * 1024 * 1024), 'image/webp') })).status, 413);
-  assert.equal((await world({ signedIn: false }).store.upload(auth(USER), { image: dataUrl(WEBP, 'image/webp') })).status, 401);
-  assert.equal((await world({ key: '' }).store.upload(auth(USER), { image: dataUrl(WEBP, 'image/webp') })).body.code, 'not_configured');
-  assert.equal((await world({ storeStatus: 400, storeBody: '{"error":"Bucket not found"}' }).store.upload(auth(USER), { image: dataUrl(WEBP, 'image/webp') })).body.code, 'not_configured');
+test('finish deletes and refuses anything that is not a WebP within the bucket limit, and strangers\' paths', async () => {
+  const refused = async (stored, status) => {
+    const { store, calls } = world({ stored });
+    assert.equal((await store.finish(auth(USER), { path: UPLOADED })).status, status);
+    assert.deepEqual(JSON.parse(calls.find(call => call.init.method === 'DELETE').init.body), { prefixes: [UPLOADED] });
+  };
+  await refused(storedAs(PNG), 400);
+  await refused(storedAs(WEBP, 7 * 1024 * 1024), 413);
+  await refused(storedAs(Buffer.from('ffd8ffe000104a4649460001', 'hex')), 400); // a JPEG under a .webp name
+  assert.equal((await world().store.finish(auth(USER), { path: UPLOADED })).status, 404); // nothing was uploaded
+  const { store, calls } = world({ stored: storedAs(WEBP) });
+  assert.equal((await store.finish(auth(OTHER), { path: UPLOADED })).status, 400);
+  assert.equal((await store.finish(auth(USER), { path: '../x.webp' })).status, 400);
+  assert.ok(!calls.some(call => call.init.method === 'DELETE'));
+  assert.equal((await world({ signedIn: false, stored: storedAs(WEBP) }).store.finish(auth(USER), { path: UPLOADED })).status, 401);
 });
 
 test('a link is only ever signed for the student\'s own photo; Remove deletes all of theirs', async () => {

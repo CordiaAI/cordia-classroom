@@ -1,7 +1,9 @@
-// "Your own" background (W1). Flow: verify the student (Classroom API /billing/status) -> check the bytes are
-// really a WebP or JPEG under 6 MB (the browser already shrank and re-encoded it) -> store it in the private
-// "wallpapers" bucket at <user id>/<random>.<ext> -> remove the student's older ones -> return a signed link.
-// One photo per student at a time, so storage stays bounded. Server env: SUPABASE_SERVICE_ROLE_KEY.
+// "Your own" background (W1). The photo goes straight from the browser to storage, so Vercel's 4.5 MB request
+// limit never applies: `start` verifies the student (Classroom API /billing/status) and hands back a one-time
+// signed upload URL for <user id>/<random>.webp in the private "wallpapers" bucket (the bucket itself refuses
+// anything over 6 MB or not WebP/JPEG); the browser PUTs the WebP it made there; `finish` checks the stored bytes
+// really are a WebP or JPEG within the limit (deleting them if not), removes the student's older photos and
+// returns a signed read link. One photo per student, so storage stays bounded. Server env: SUPABASE_SERVICE_ROLE_KEY.
 // The bucket and its owner-only rules: supabase/migrations/20261217120000_wallpapers.sql.
 import { randomUUID } from 'node:crypto';
 import { supabaseUrlFrom } from '../supabaseUrl.mjs';
@@ -52,28 +54,57 @@ export function createWallpapers({ env = process.env, fetch: fetchImpl = fetch, 
     return Boolean(gone?.ok);
   }
 
-  // POST { image: data URL } -> { path, url, expiresAt }
-  async function upload(authorization, body) {
+  // The stored object's size (from the listing) and its first bytes, or null when it isn't there.
+  async function inspect(userId, path) {
+    const listed = await fetchImpl(`${storage}/object/list/${BUCKET}`, {
+      method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prefix: userId, limit: 100, search: path.slice(userId.length + 1) }),
+    }).catch(() => null);
+    const items = listed?.ok ? await listed.json().catch(() => []) : [];
+    const item = (Array.isArray(items) ? items : []).find(entry => `${userId}/${entry?.name}` === path);
+    if (!item) return null;
+    const head = await fetchImpl(`${storage}/object/${BUCKET}/${path}`, { headers: { ...headers, Range: 'bytes=0-31' } }).catch(() => null);
+    if (!head?.ok) return null;
+    const bytes = Buffer.from(await head.arrayBuffer().catch(() => new ArrayBuffer(0))).subarray(0, 32);
+    return { size: Number(item.metadata?.size ?? item.metadata?.contentLength ?? NaN), kind: sniffImage(bytes) };
+  }
+
+  // POST { step: 'start' } -> { path, uploadUrl } (the browser PUTs the WebP there, then calls finish).
+  async function start(authorization) {
     if (!serviceKey) return NOT_SET_UP;
     const userId = await student(authorization);
     if (!userId) return { status: 401, body: { detail: 'Sign in again to add your own background.' } };
-    const match = /^data:image\/(?:webp|jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(String(body?.image || ''));
-    if (!match) return { status: 400, body: { detail: 'That file is not a photo.' } };
-    const bytes = Buffer.from(match[1], 'base64');
-    if (bytes.length > WALLPAPER_STORED_MAX_BYTES) return { status: 413, body: { detail: 'That photo is too large. Try a smaller one.' } };
-    const kind = sniffImage(bytes);
-    if (!kind || !['image/webp', 'image/jpeg'].includes(kind.type)) return { status: 400, body: { detail: 'That file is not a photo.' } };
-    const older = (await list(userId)) || [];
-    const path = `${userId}/${randomUUID()}.${kind.ext}`;
-    const stored = await fetchImpl(`${storage}/object/${BUCKET}/${path}`, {
-      method: 'POST', headers: { ...headers, 'Content-Type': kind.type, 'Cache-Control': 'max-age=31536000' }, body: bytes,
+    const path = `${userId}/${randomUUID()}.webp`;
+    const signed = await fetchImpl(`${storage}/object/upload/sign/${BUCKET}/${path}`, {
+      method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: '{}', // as storage-js sends it
     }).catch(() => null);
-    if (!stored?.ok) {
-      const text = stored ? await stored.text().catch(() => '') : '';
+    if (!signed?.ok) {
+      const text = signed ? await signed.text().catch(() => '') : '';
       if (/bucket not found/i.test(text)) return NOT_SET_UP; // the migration hasn't run
-      console.error('[wallpaper] store failed', stored?.status, text.slice(0, 300));
+      console.error('[wallpaper] sign upload failed', signed?.status, text.slice(0, 300));
       return { status: 502, body: { detail: "The photo didn't upload. Try again." } };
     }
+    const data = await signed.json().catch(() => ({}));
+    const relative = String(data.url || '');
+    if (!relative.startsWith(`/object/upload/sign/${BUCKET}/${path}?`) || !/[?&]token=[^&]+/.test(relative)) return { status: 502, body: { detail: "The photo didn't upload. Try again." } };
+    return { status: 200, body: { path, uploadUrl: `${storage}${relative}` } };
+  }
+
+  // POST { step: 'finish', path } -> { path, url, expiresAt }
+  async function finish(authorization, body) {
+    if (!serviceKey) return NOT_SET_UP;
+    const userId = await student(authorization);
+    if (!userId) return { status: 401, body: { detail: 'Sign in again to add your own background.' } };
+    const path = String(body?.path || '');
+    if (!isWallpaperPath(path) || !path.startsWith(`${userId}/`)) return { status: 400, body: { detail: 'That file is not a photo.' } };
+    const stored = await inspect(userId, path);
+    if (!stored) return { status: 404, body: { detail: "The photo didn't upload. Try again." } };
+    const fits = Number.isFinite(stored.size) && stored.size > 0 && stored.size <= WALLPAPER_STORED_MAX_BYTES;
+    if (!fits || !stored.kind || !['image/webp', 'image/jpeg'].includes(stored.kind.type) || !path.endsWith(`.${stored.kind.ext}`)) {
+      await removePaths([path]);
+      return fits ? { status: 400, body: { detail: 'That file is not a photo.' } } : { status: 413, body: { detail: 'That photo is too large. Try a smaller one.' } };
+    }
+    const older = (await list(userId)) || [];
     await removePaths(older.filter(item => item !== path)); // best effort: the next upload or Remove tries again
     const link = await sign(path);
     if (!link) return { status: 502, body: { detail: "The photo didn't upload. Try again." } };
@@ -101,5 +132,5 @@ export function createWallpapers({ env = process.env, fetch: fetchImpl = fetch, 
     return { status: 200, body: { deleted: paths.length } };
   }
 
-  return { upload, link, remove };
+  return { start, finish, link, remove };
 }
