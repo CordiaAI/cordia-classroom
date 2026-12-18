@@ -2,7 +2,8 @@ import { useLayoutEffect, useRef } from 'react';
 
 // The line under a dictation box (lib/useDictation.js): the words still being recognized, shown
 // apart from the box, or one plain line when the microphone failed. It holds its one line whenever
-// the browser can dictate (`available`), empty while idle, so the box never moves when it fills.
+// the browser can dictate (`available`), empty while idle, so the box never moves when it fills. In the Tutor
+// composer the slot folds away while idle (no empty band under the buttons) and opens with the mic (is-open).
 // The words stay on one line and the newest are the ones in view, with the left edge fading out
 // while earlier words are scrolled off it.
 export default function DictationLine({ available, listening, interim, error }) {
@@ -25,7 +26,7 @@ export default function DictationLine({ available, listening, interim, error }) 
   }, [interim, listening, error]);
   if (!available) return null;
   return (
-    <div className="dictation-slot">
+    <div className={'dictation-slot' + (listening || error ? ' is-open' : '')}>
       {error
         ? <p className="dictation-interim is-error" role="alert">{error}</p>
         : listening && <p ref={lineRef} className={'dictation-interim' + (interim ? ' is-heard' : '')} role="status" aria-live="off">{interim || 'Listening…'}</p>}

@@ -1386,7 +1386,32 @@ html:is([data-size='large'], [data-size='larger'], [data-size='largest']) .chat-
 .dictation-interim.is-error { color: var(--error); font-style: normal; text-overflow: ellipsis; }
 /* The slot's line has its own leading under the text, so with it showing the composer's bottom padding is
    11px: the words end 12px from the edge (DESIGN-SPEC 4.2; it was 10px plus the slot's 2px margin). */
-.composer:has(> .dictation-slot) { padding-bottom: 11px; }
+.composer:has(> .dictation-slot.is-open) { padding-bottom: 11px; }
+/* In the composer the slot takes no room while idle (feedback: no empty band under the button row); it opens
+   with the mic, its row growing in over 200ms (grid rows, so the line isn't squashed), and the box grows by
+   that one line while dictating. The -6px pulls back the composer's gap so a folded slot adds nothing. */
+.composer > .dictation-slot { display: grid; grid-template-rows: 0fr; min-height: 0; margin-top: -6px; transition: grid-template-rows 200ms cubic-bezier(0.77, 0, 0.175, 1), margin-top 200ms cubic-bezier(0.77, 0, 0.175, 1); }
+.composer > .dictation-slot.is-open { grid-template-rows: 1fr; margin-top: 0; }
+.composer > .dictation-slot > * { min-height: 0; overflow: hidden; }
+@media (prefers-reduced-motion: reduce) { .composer > .dictation-slot { transition: none; } }
+
+/* The docked composer's + (components/Composer.js): a glass button that holds attach, the mic, voice mode and the
+   class. It turns to an x while its menu is open. The menu (components/Menu.js, the shared frosted glass) grows
+   from the + in 170ms and leaves in 120ms (Composer TOOLS_LEAVE_MS); with less motion it simply appears. */
+.composer-icon.composer-plus { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); }
+.composer-plus .lucide { transition: transform 170ms cubic-bezier(0.32, 0.72, 0, 1); }
+.composer-plus[aria-expanded='true'] .lucide { transform: rotate(45deg); }
+@media (hover: hover) { .composer-icon.composer-plus:not(:disabled):hover { background: var(--lift-pane); } }
+.composer-plus:active { transform: scale(0.96); }
+.c-menu.composer-tools { min-width: 248px; transform-origin: left bottom; animation: composer-tools-in 170ms cubic-bezier(0.32, 0.72, 0, 1) both; }
+.c-menu.composer-tools[data-side='below'] { transform-origin: left top; }
+.c-menu.composer-tools[data-leaving] { pointer-events: none; animation: composer-tools-out 120ms cubic-bezier(0.55, 0, 1, 0.45) both; }
+@keyframes composer-tools-in { from { opacity: 0; transform: scale(0.95); } }
+@keyframes composer-tools-out { to { opacity: 0; transform: scale(0.97); } }
+@media (prefers-reduced-motion: reduce) {
+  .composer-plus .lucide { transition: none; }
+  .c-menu.composer-tools, .c-menu.composer-tools[data-leaving] { animation: none; }
+}
 .cordia-tutor > .dictation-slot { margin: -0.25rem 1.5rem 0.5rem; }
 
 /* The class picker (components/ClassPicker.js): a quiet button with the class's dot and code. */

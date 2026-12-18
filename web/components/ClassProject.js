@@ -890,7 +890,7 @@ export default function ClassProject() {
             </div>
           </div>
           <div className="chat-home-composer">
-            <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} lockClass variant="chat" autoFocus />
+            <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} lockClass variant="chat" docked autoFocus />
           </div>
         </div>
         <p className="chat-home-note">The Tutor answers from your class material. Check anything that matters before you rely on it.</p>

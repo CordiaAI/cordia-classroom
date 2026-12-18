@@ -718,7 +718,7 @@ function ChatScreen({ routeId, goTo, progress }) {
             )}
 
             <div ref={composerRef} className="chat-home-composer">
-              <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} variant={chatting ? 'chat' : 'home'} showError={!chatting} quietBusy={notice?.reason === 'busy'} autoFocus
+              <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} variant={chatting ? 'chat' : 'home'} docked={chatting} showError={!chatting} quietBusy={notice?.reason === 'busy'} autoFocus
                 placeholder={pane ? 'Ask the Tutor' : undefined} />
             </div>
 

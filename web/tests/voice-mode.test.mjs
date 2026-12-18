@@ -363,7 +363,7 @@ test('ending voice mode while the Tutor is busy never loses focus: the voice but
   assert.match(tag, /aria-disabled=\{blocked \|\| undefined\}/);
   assert.doesNotMatch(tag, /(?<![-\w])disabled=/);
   assert.match(composer, /function openVoice\(\) \{\s*if \(blocked\) return;/);
-  assert.match(composer, /\(voiceButtonRef\.current \|\| boxRef\.current\)\?\.focus\(/);
+  assert.match(composer, /\(voiceButtonRef\.current \|\| plusRef\.current \|\| boxRef\.current\)\?\.focus\(/, 'back to the voice button, or the docked bar\'s +, or the box');
   const css = read('../styles/system.css');
   assert.match(css, /\.composer-icon:disabled, \.composer-icon\[aria-disabled='true'\] \{ cursor: default; opacity: \.5; \}/);
   assert.match(css, /\.composer-icon:not\(:disabled\):not\(\[aria-disabled='true'\]\):not\(\.is-on\):hover/);
