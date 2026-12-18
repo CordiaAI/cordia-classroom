@@ -135,7 +135,7 @@ async function mockup(browser) {
       await page.waitForTimeout(350);
       await shot(page, `mock-${label}-${theme}-2-make-menu`);
       await page.keyboard.press('Escape');
-      await long.locator('.msg-actions .msg-action', { hasText: 'Copy' }).click();
+      await long.locator('.msg-actions .msg-action[aria-label="Copy"]').click();
       await page.waitForTimeout(150);
       await shot(page, `mock-${label}-${theme}-3-copied`);
       const mine = page.locator('.cordia-tutor-message.user').nth(1);
@@ -227,7 +227,7 @@ async function checks(browser) {
   });
 
   await check('Copy writes clean text and says Copied', async () => {
-    await answer(page, 0).locator('.msg-action', { hasText: 'Copy' }).click();
+    await answer(page, 0).locator('.msg-action[aria-label="Copy"]').click();
     await page.waitForSelector('.msg-action.is-done');
     const text = await page.evaluate(() => navigator.clipboard.readText());
     expect(text.startsWith('Osmosis is the movement') && text.includes('- **Tonicity**'), text.slice(0, 80));
@@ -282,6 +282,7 @@ async function checks(browser) {
   });
 
   await check('Highlight bar: Explain this asks about just the words', async () => {
+    await page.waitForTimeout(2500); // the edited message's reply lands and the chat finishes scrolling to it
     await page.evaluate(() => {
       const target = [...document.querySelectorAll('.cordia-tutor-message.ai')][0].querySelector('.cordia-tutor-answer p');
       target.scrollIntoView({ block: 'center' });
@@ -319,7 +320,7 @@ async function checks(browser) {
     expect(await reply.count() === 1, 'crisis reply shown');
     await reply.hover();
     expect(!(await reply.locator('[aria-label="Make from this answer"]').count()), 'Make… on crisis');
-    expect(await reply.locator('.msg-action', { hasText: 'Copy' }).count() === 1, 'Copy on crisis');
+    expect(await reply.locator('.msg-action[aria-label="Copy"]').count() === 1, 'Copy on crisis');
     await crisis.page.evaluate(() => {
       const target = document.querySelector('.cordia-tutor-message.ai[data-crisis] .cordia-tutor-answer p');
       const range = document.createRange();

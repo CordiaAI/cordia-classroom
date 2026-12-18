@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Copy, Square, Volume2, Layers, Lightbulb, ListChecks, MessageCircleQuestion, Microscope, NotebookText, Pencil, PencilLine } from 'lucide-react';
 import Menu from './Menu';
+import CordiaLoader from './CordiaLoader';
 import HighlightMenu, { useTextSelection } from './HighlightMenu';
 import { startGuideJob } from '../lib/guideJobs';
 import { generateAndSave, newRequestId, titleFor } from '../lib/guideCreate';
@@ -57,9 +58,11 @@ export function CopyButton({ getText, getHtml, label = 'Copy', className = 'msg-
   const shown = state === 'copied' ? 'Copied' : state === 'failed' ? "Couldn't copy" : label;
   return (
     <>
-      <button type="button" className={className + (state === 'copied' ? ' is-done' : '')} onClick={copy} aria-label={iconOnly ? shown : undefined} title={iconOnly ? label : undefined}>
+      <button type="button" className={className + (iconOnly ? ' is-icon' : '') + (state === 'copied' ? ' is-done' : '')} onClick={copy} aria-label={iconOnly ? shown : undefined} title={iconOnly ? label : undefined}>
         {state === 'copied' ? <Check size={16} strokeWidth={2} aria-hidden="true" /> : <Copy size={16} strokeWidth={1.75} aria-hidden="true" />}
         {!iconOnly && <span className="msg-action-label">{shown}</span>}
+        {/* Icon only: the confirmation floats over the button, so nothing in the row moves. */}
+        {iconOnly && state !== 'idle' && <span className="msg-copied" aria-hidden="true">{shown}</span>}
       </button>
       <span className="sr-only" role="status" aria-live="polite">{state === 'idle' ? '' : shown}</span>
     </>
@@ -122,11 +125,11 @@ export function AnswerActions({ message, tutor, answerRef, crisis = false, liste
   const MadeIcon = made ? MAKE_ICON[made.kind] : null;
   return (
     <div className="msg-actions" data-pinned={made || listen?.on ? 'true' : undefined}>
-      <CopyButton getText={() => copyText(text)} getHtml={() => answerRef.current?.innerHTML || ''} />
+      <CopyButton getText={() => copyText(text)} getHtml={() => answerRef.current?.innerHTML || ''} iconOnly />
       {listen && (
-        <button type="button" className="msg-action cordia-tutor-speak" onClick={listen.toggle} aria-pressed={listen.on}>
+        <button type="button" className={'msg-action is-icon cordia-tutor-speak' + (listen.on ? ' is-on' : '')} onClick={listen.toggle} aria-pressed={listen.on} aria-label={listen.on ? 'Stop reading' : 'Listen'} title={listen.on ? 'Stop reading' : 'Listen'}>
           {listen.on ? <Square size={14} strokeWidth={2} aria-hidden="true" /> : <Volume2 size={16} strokeWidth={1.75} aria-hidden="true" />}
-          <span className="msg-action-label">{listen.on ? 'Stop' : 'Listen'}</span>
+          {listen.on && <span className="msg-action-label">Stop</span>}
         </button>
       )}
       {items.length > 0 && (
@@ -134,7 +137,7 @@ export function AnswerActions({ message, tutor, answerRef, crisis = false, liste
           trigger={<><span className="msg-action-label">Make</span><ChevronDown size={14} strokeWidth={2} aria-hidden="true" /></>} />
       )}
       {made?.status === 'making' && (
-        <span className="msg-made is-making" role="status"><span className="msg-made-dot" aria-hidden="true" />{MAKING_LABEL[made.kind]}…</span>
+        <span className="msg-made is-making" role="status"><CordiaLoader size={18} silent />{MAKING_LABEL[made.kind]}…</span>
       )}
       {made?.status === 'ready' && (
         <button type="button" className="msg-action msg-made" onClick={open}>
