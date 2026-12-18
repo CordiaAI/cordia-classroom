@@ -36,6 +36,9 @@ export default function ClassCard({ folder, name, href, onOpen, open, count, met
         .cc-card { --cc-top: 14%; --cc-bottom: 24%; position: relative; display: block; padding: 0; overflow: hidden; }
         :root[data-theme='dark'] .cc-card { --cc-top: 16%; --cc-bottom: 26%; }
         .c-card.cc-card { background: var(--glass-sheen), linear-gradient(180deg, color-mix(in srgb, var(--cc-tint) var(--cc-top), transparent), color-mix(in srgb, var(--cc-tint) var(--cc-bottom), transparent)), var(--glass-fill) !important; }
+        @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+          .c-card.cc-card { background: linear-gradient(180deg, color-mix(in srgb, var(--cc-tint) var(--cc-top), transparent), color-mix(in srgb, var(--cc-tint) var(--cc-bottom), transparent)), var(--card) !important; }
+        }
         .c-card.cc-card.is-drop { background: var(--state-select-fill) !important; box-shadow: inset 0 0 0 1px var(--state-select-edge), var(--glass-shadow) !important; }
         .cc-link { display: grid; color: var(--ink); text-decoration: none; }
         .cc-link:hover { text-decoration: none; }
