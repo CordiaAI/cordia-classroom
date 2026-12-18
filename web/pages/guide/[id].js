@@ -7,6 +7,7 @@ import BodyPortal from '../../components/BodyPortal';
 import CardPhoto from '../../components/CardPhoto';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
+import { goBack, isToolOf } from '../../lib/navBack.mjs';
 import {
   ArchiveRestore, ArrowLeft, Brain, Copy, Download, ExternalLink, FolderInput, GraduationCap, Layers, NotebookText, PencilRuler, Pencil, Play, Printer, RefreshCw, Star, Stethoscope, SquarePen, Trash2, X,
 } from 'lucide-react';
@@ -557,7 +558,7 @@ export default function GuidePage() {
     <article className={'c-page guide' + (pane ? ' is-in-pane' : '')}>
       {!pane && <Head><title>{pageTitle(guide.title)}</title></Head>}
       <header className="guide-head">
-        {!pane && <button type="button" className="c-icon-btn" onClick={() => (window.history.length > 1 ? router.back() : router.push('/library'))} aria-label="Back" data-agent-target="guide.back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>}
+        {!pane && <button type="button" className="c-icon-btn" onClick={() => goBack(router, guide.folder_id ? '/folder/' + guide.folder_id : '/library', previous => isToolOf(previous, id))} aria-label="Back" data-agent-target="guide.back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>}
         {renaming !== null ? (
           <form className="guide-rename" onSubmit={saveTitle}>
             <input className="c-input guide-title-input" value={renaming} onChange={event => setRenaming(event.target.value)} onBlur={saveTitle} onKeyDown={event => { if (event.key === 'Escape') setRenaming(null); }} aria-label="Guide title" autoFocus />
