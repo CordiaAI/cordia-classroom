@@ -64,7 +64,18 @@ test('the Library picker for a tool has its own heading and no filter tabs', () 
   assert.match(page, /LIBRARY_PICKS\[pick\]\.title/);
   assert.match(page, /\{!pick && <SectionTabs/);
   assert.match(page, /\{!pick && <div className="c-row lib-filter-row">/);
-  assert.match(page, /kind: 'quiz'.*href: '\/quiz\/' \+ guide\.id/);
+  assert.match(page, /pick \? \(\s*<div[^>]*>\s*<ToolPicker tool=\{pick\}/);
   const rail = readFileSync(new URL('../components/ToolRail.js', import.meta.url), 'utf8');
   assert.match(rail, /railCurrent\(router\.pathname, query\)/);
+});
+
+test('the picker is one flat list: whole rows link to the tool, no repeated buttons, a useful line per set', async () => {
+  const src = readFileSync(new URL('../components/ToolPicker.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /c-btn/, 'no per-row buttons');
+  assert.match(src, /<Link href=\{item\.href\} className="tp-row"/);
+  assert.equal((src.match(/c-card/g) || []).length, 1, 'one glass level');
+  const { pickStatus } = await import('../lib/pickStatus.mjs');
+  assert.equal(pickStatus('learn', { flashcard_count: 10, flashcard_progress: { learn: { levels: { a: { l: 3 }, b: { l: 1 } } } } }).line, '1 of 10 mastered');
+  assert.equal(pickStatus('learn', { flashcard_count: 12 }).line, '12 ideas · Not started');
+  assert.match(pickStatus('quiz', { read_progress: 35, created_at: '2026-12-10T10:00:00Z' }).line, /^Read 35% · Added /);
 });
