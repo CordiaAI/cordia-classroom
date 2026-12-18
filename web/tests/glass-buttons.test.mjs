@@ -43,7 +43,7 @@ test('red stays red at Solid and under a look; the main action never takes it', 
 
 test('no field loses its focus indicator: .c-input and the select swap the ring for a soft glow, with no outline (GL-BORDER)', () => {
   assert.doesNotMatch(css, /outline:\s*none/);
-  assert.match(css, /:root :is\(\.c-input, select\.c-select, textarea\.c-input\):focus-visible \{\n  outline: 2px solid transparent !important;\n  border-color: transparent !important;\n  box-shadow: 0 0 16px 1px color-mix\(in srgb, var\(--focus-glow\) 60%, transparent\)/);
+  assert.match(css, /:root :is\(\.c-input, select\.c-select, textarea\.c-input\):focus-visible \{\n  outline: 2px solid transparent !important;\n  border-color: transparent !important;\n  box-shadow: var\(--field-focus-halo\)/);
 });
 
 test('a pressed star and an open menu keep their selected glass', () => {

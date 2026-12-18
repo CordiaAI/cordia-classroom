@@ -125,13 +125,13 @@
 :root :is(.c-input, select.c-select, textarea.c-input):focus-visible {
   outline: 2px solid transparent !important;
   border-color: transparent !important;
-  box-shadow: 0 0 16px 1px color-mix(in srgb, var(--focus-glow) 60%, transparent), inset 0 1px 2px var(--lg-border-shade) !important;
+  box-shadow: var(--field-focus-halo), inset 0 1px 2px var(--lg-border-shade) !important;
 }
 /* The select's glass (above) outranks the rule just before, so its focus is restated at that weight. */
 :root:not([data-look]) select.c-select.c-select:not(:disabled):focus-visible {
   outline: 2px solid transparent !important;
   border-color: transparent !important;
-  box-shadow: 0 0 16px 1px color-mix(in srgb, var(--focus-glow) 60%, transparent), var(--gl-btn-shadow) !important;
+  box-shadow: var(--field-focus-halo), var(--gl-btn-shadow) !important;
 }
 
 /* ---------- GL-BORDER: no text box is ever outlined ----------
@@ -154,7 +154,7 @@
    still shows once their outline is gone. Boxes set inside a composer show focus on the composer, not here. */
 :root:not([data-look]) :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='button'], [type='submit'], [type='reset'], [type='image']),
   textarea):not(.c-input, .composer-box, .cordia-tutor-input, [class*='composer']):focus-visible {
-  box-shadow: 0 0 16px 1px color-mix(in srgb, var(--focus-glow) 60%, transparent), inset 0 1px 2px var(--lg-border-shade) !important;
+  box-shadow: var(--field-focus-halo), inset 0 1px 2px var(--lg-border-shade) !important;
 }
 :root:not([data-look]) .c-search .c-input { border-radius: var(--r-pill); padding-left: 46px; }
 :root:not([data-look]) .c-search > .lucide { left: 17px; }

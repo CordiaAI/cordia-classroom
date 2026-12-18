@@ -46,5 +46,12 @@ test('the Library search is a pill', () => {
 test('a field that loses its outline still shows focus: plain inputs and text areas take the soft glow', async () => {
   const { readFile } = await import('node:fs/promises');
   const css = await readFile(new URL('../styles/glass-buttons.css', import.meta.url), 'utf8');
-  assert.match(css, /textarea\):not\(\.c-input, \.composer-box, \.cordia-tutor-input, \[class\*='composer'\]\):focus-visible \{\n  box-shadow: 0 0 16px 1px color-mix/);
+  assert.match(css, /textarea\):not\(\.c-input, \.composer-box, \.cordia-tutor-input, \[class\*='composer'\]\):focus-visible \{\n  box-shadow: var\(--field-focus-halo\)/);
+});
+
+test('keyboard focus on a text box stays easy to find: the halo has a solid spread, not only a faint blur', () => {
+  const tokens = readFileSync(new URL('../styles/tokens.css', import.meta.url), 'utf8');
+  const m = tokens.match(/--field-focus-halo: 0 0 0 (\d+)px [^;]*?, 0 0 (\d+)px (\d+)px var\(--focus-glow\);/);
+  assert.ok(m, 'halo token present');
+  assert.ok(Number(m[1]) >= 3 && Number(m[3]) >= 3, 'spread of at least 3px');
 });

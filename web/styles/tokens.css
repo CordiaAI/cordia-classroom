@@ -250,6 +250,8 @@
   --glyph-sink-icon: 0 0.5px 1px rgba(0, 0, 0, 0.10);
   /* Keyboard focus and a focused field: a soft accent glow, not a stroke (FB2-4). */
   --focus-glow: rgba(var(--accent-rgb), 0.42);
+  /* Focus on a text box: a soft halo, never a stroke (GL-BORDER), but strong enough to find with the keyboard. */
+  --field-focus-halo: 0 0 0 3px color-mix(in srgb, var(--focus-glow) 55%, transparent), 0 0 18px 4px var(--focus-glow);
   /* Primary buttons: olive glass. */
   --olive-glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 55%);
   --olive-glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30), inset 0 -1px 0 rgba(0, 0, 0, 0.18), 0 0 0 0.5px rgba(var(--accent-edge-rgb), 0.40), 0 8px 20px -8px rgba(var(--accent-deep-rgb), 0.65);
