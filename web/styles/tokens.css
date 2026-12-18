@@ -121,6 +121,13 @@
   --paper: #FBF8F1;
   --paper-ink: #2B2A33;
   /* Practice board pens (light board) and the fill used when a drawing is flattened */
+  /* Real-object colors for 3D models (black tyres, white bone, steel): fixed, the same in every theme */
+  --real-black: #1F1F22;
+  --real-white: #EEEDE8;
+  --real-grey: #8A8D91;
+  --real-metal: #B3B8BE;
+  --real-brown: #7A5433;
+  --real-gold: #C9A13B;
   --draw-ink: #2B2A33;
   --draw-olive: #536149;
   --draw-blue: #2F5FA8;

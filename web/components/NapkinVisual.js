@@ -23,6 +23,13 @@ const REASONS = {
   download_failed: "That one didn't come through. Try again.",
 };
 
+// "3 atoms" for a molecule (its sticks and angle arc aren't parts a student counts), else "12 parts".
+function partCount(scene) {
+  const atoms = scene.objects.length && scene.objects.every(item => String(item.color).startsWith('el-'));
+  const count = atoms ? scene.objects.length : scene.objects.length + scene.links.length;
+  return `${count} ${atoms ? 'atom' : 'part'}${count === 1 ? '' : 's'}`;
+}
+
 // Visuals left this month, shared by every NapkinVisual on the page.
 let usageCache = null;
 let usagePromise = null;
@@ -193,8 +200,9 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
       const onEvent = event => setState(current => {
         if (current.phase !== 'loading') return current;
         if (event.type === 'start') return { ...current, live: { kind: event.kind, title: event.title, objects: [], links: [], camera: null } };
-        if (event.type === 'part' && current.live?.kind === 'scene3d') return { ...current, live: { ...current.live, title: event.title || current.live.title || '', objects: event.objects || [], links: event.links || [], camera: event.camera, spin: event.spin !== false } };
-        if (event.type === 'retry') return { ...current, live: { retry: true, flat: Boolean(event.flat) } };
+        if (event.type === 'part' && current.live?.kind === 'scene3d') return { ...current, live: { ...current.live, title: event.title || current.live.title || '', objects: event.objects || [], links: event.links || [], tags: event.tags || [], camera: event.camera, spin: event.spin !== false } };
+        if (event.type === 'check') return { ...current, live: { ...current.live, checking: true } };
+        if (event.type === 'retry') return { ...current, live: { retry: true, flat: Boolean(event.flat), fix: Boolean(event.fix) } };
         return current;
       });
       inFlight.current?.abort();
@@ -253,12 +261,13 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
   const live = state.phase === 'loading' ? state.live : null;
   const building = live?.kind === 'scene3d' && (live.objects.length || live.links.length) ? {
     key: `${state.redraw || 0}-0`,
-    spec: { kind: 'scene3d', title: live.title, alt: '', scene: { objects: live.objects, links: live.links, camera: live.camera || [6, 4, 8], spin: live.spin !== false } },
+    spec: { kind: 'scene3d', title: live.title, alt: '', scene: { objects: live.objects, links: live.links, tags: live.tags || [], camera: live.camera || [6, 4, 8], spin: live.spin !== false } },
   } : null;
   // One line above the visual says what is happening, so it is seen first.
   const statusText = state.phase !== 'loading' ? '' : live?.retry
-    ? (live.flat ? "The 3D model didn't come together. Drawing a flat diagram instead…" : 'Trying that again…')
-    : live?.kind === 'scene3d' ? (building ? `Building the 3D model · ${live.objects.length + live.links.length} part${live.objects.length + live.links.length === 1 ? '' : 's'}` : 'Building the 3D model…')
+    ? (live.flat ? "The 3D model didn't come together. Drawing a flat diagram instead…" : live.fix ? 'Fixing something the accuracy check found…' : 'Trying that again…')
+    : live?.checking ? 'Checking it for accuracy…'
+    : live?.kind === 'scene3d' ? (building ? `Building the 3D model · ${partCount(live)}` : 'Building the 3D model…')
     : live?.kind === 'chart' ? 'Drawing the chart…'
     : live?.kind ? 'Drawing the diagram…'
     : state.slow ? 'Still drawing. Detailed visuals can take a minute.'
@@ -267,7 +276,7 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
   // A finished 3D model keeps the line (still, no pulse), so the model doesn't jump up when it's done.
   const readyModel = state.phase === 'ready' && visual?.spec?.kind === 'scene3d' ? visual.spec.scene : null;
   const status = readyModel ? (
-    <p className="nv-status is-done"><span className="nv-status-dot" aria-hidden="true" />3D model · {readyModel.objects.length + readyModel.links.length} parts</p>
+    <p className="nv-status is-done"><span className="nv-status-dot" aria-hidden="true" />3D model · {partCount(readyModel)}</p>
   ) : statusText ? (
     <p className="nv-status" role="status" aria-live="polite"><span className="nv-status-dot" aria-hidden="true" />{statusText}</p>
   ) : null;
