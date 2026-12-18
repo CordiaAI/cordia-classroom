@@ -99,7 +99,7 @@ TOOLS = [
         "Do not call it for one question you can answer, a request to check their own answer, or a question about a "
         "topic."), {"topic": _TOPIC, "source_guide": _SOURCE}, ["topic"]),
     # actions: only when asked
-    _fn("make_visual", "Draw one visual (a diagram, timeline, chart or concept map) the student asked for.",
+    _fn("make_visual", "Draw one visual (a diagram, timeline, chart, concept map or interactive 3D model) the student asked for.",
         {"request": {"type": "string", "description": "What to draw, in the student's words."}}, ["request"]),
     _fn("edit_outline", "Change the selected guide's outline the way the student asked (fix, add, remove, reword, reorder).",
         {"request": {"type": "string", "description": "The change, in the student's words."}}, ["request"]),
@@ -540,7 +540,7 @@ ACTIONS = {
                     "\"quiz me\", \"make flashcards\", \"build me a study guide\", \"turn this into a study guide\", \"drill the "
                     "terms\", \"set up a Learn round\", \"study set\" and the like)"),
     "practice": "offer a button to make practice problems, exercises or hypotheticals from their material",
-    "make_visual": "draw a visual (diagram, chart, timeline)",
+    "make_visual": "draw a visual (diagram, chart, timeline, 3D model)",
     "edit_outline": "change the outline of their selected guide",
     "create_class": "make a new class",
     "new_note": "make a new notes page",

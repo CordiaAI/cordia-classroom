@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
+import { goBack, isToolOf } from '../../lib/navBack.mjs';
 import { ArrowLeft, Bookmark, BookmarkCheck, Brain, Copy, Flag, Globe, Layers, Link2, ListChecks, Lock, Play, ShieldAlert, Users, UsersRound } from 'lucide-react';
 import { getToken } from '../../lib/api';
 import { pageTitle } from '../../lib/pageTitle';
@@ -104,7 +105,7 @@ export default function SetPage() {
       <div className={'sets' + (signedIn ? ' c-page' : '')}>
         {signedIn && (
           <header className="sets-top">
-            <button type="button" className="c-icon-btn" aria-label="Back" onClick={() => (window.history.length > 1 ? router.back() : router.push('/library'))}><ArrowLeft {...ICON} /></button>
+            <button type="button" className="c-icon-btn" aria-label="Back" onClick={() => goBack(router, '/library', previous => isToolOf(previous, id))}><ArrowLeft {...ICON} /></button>
           </header>
         )}
 

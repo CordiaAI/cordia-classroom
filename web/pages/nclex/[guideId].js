@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { LoadingArea, Reveal, useLoadGate } from '../../components/CordiaLoader';
 import { useRouter } from 'next/router';
+import { goBack } from '../../lib/navBack.mjs';
 import { apiFetch } from '../../lib/api';
 import { useRequireAuth } from '../../lib/auth';
 import { ArrowLeft } from 'lucide-react';
@@ -48,7 +49,7 @@ export default function NCLEXPage() {
   const head = (
     <header className="c-page-head">
       <div className="c-row">
-        <button type="button" className="c-icon-btn" onClick={() => router.push('/guide/' + guideId)} aria-label="Back to guide" data-agent-target="nclex.back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>
+        <button type="button" className="c-icon-btn" onClick={() => goBack(router, '/guide/' + guideId)} aria-label="Back to guide" data-agent-target="nclex.back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>
         <h1 className="c-title">NCLEX</h1>
       </div>
     </header>

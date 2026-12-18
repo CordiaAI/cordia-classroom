@@ -1,0 +1,189 @@
+// The visuals Claude writes for /api/visual, checked before anything is stored or drawn. Used on the
+// server (lib/server/claudeVisual.mjs) and again in the browser (components/visuals/*), so a spec
+// that reaches a renderer always has this shape:
+//   { kind: 'mermaid', code }                  flows, cycles, timelines, hierarchies, concept maps
+//   { kind: 'svg', svg }                       labeled diagrams and infographics (colors by class)
+//   { kind: 'chart', chart }                   numbers: bar, line or pie
+//   { kind: 'scene3d', scene }                 an interactive three.js scene built from shapes
+// Nothing in a spec is ever run as code: Mermaid draws with securityLevel 'strict', the SVG is
+// rebuilt element by element from an allowlist, and charts and scenes are plain data.
+
+export const KINDS_2D = ['mermaid', 'svg', 'chart'];
+export const KINDS_ALL = [...KINDS_2D, 'scene3d'];
+
+// Colors a spec may name. Each maps to a --draw-* token, so light and dark both stay readable.
+export const COLOR_ROLES = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'ink', 'muted'];
+
+const MERMAID_START = /^(flowchart|graph|sequenceDiagram|timeline|mindmap|stateDiagram(-v2)?|classDiagram|erDiagram|journey|quadrantChart|block-beta)\b/;
+const MAX_MERMAID = 6000;
+const MAX_SVG = 60000;
+const RISKY_SVG = /<\s*(script|foreignObject|image|use|iframe|object|embed|a|style|animate|set)\b|\son[a-z]+\s*=|javascript\s*:|(xlink:)?href\s*=|url\s*\(\s*['"]?\s*(https?|data|\/\/)/i;
+
+const text = (value, max) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+const num = (value, min, max) => {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : null;
+};
+const vec = (value, limit = 12) => {
+  if (!Array.isArray(value) || value.length !== 3) return null;
+  const out = value.map(v => num(v, -limit, limit));
+  return out.every(v => v !== null) ? out : null;
+};
+const role = value => (COLOR_ROLES.includes(value) ? value : 'c1');
+
+export function cleanMermaid(code) {
+  const lines = String(code || '').replace(/\r/g, '').split('\n')
+    // No init directives (they restyle the diagram) and no click handlers (strict mode ignores them anyway).
+    .filter(line => !/^\s*%%\{/.test(line) && !/^\s*click\s/i.test(line) && !/^\s*(style|classDef|linkStyle)\s/i.test(line));
+  const source = lines.join('\n').trim().replace(/^```(?:mermaid)?\s*|\s*```$/g, '').trim();
+  if (!source || source.length > MAX_MERMAID || !MERMAID_START.test(source)) return '';
+  return source;
+}
+
+// The SVG elements and attributes a visual may use. Anything else (scripts, links, images, styles,
+// namespaced elements, event handlers) is dropped, not cleaned.
+export const SVG_ELEMENTS = new Set(['svg', 'g', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'path', 'text', 'tspan', 'title', 'desc']);
+export const SVG_ATTRIBUTES = new Set([
+  'viewBox', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'width', 'height', 'd', 'points', 'transform',
+  'text-anchor', 'dominant-baseline', 'font-size', 'font-weight', 'font-style', 'stroke-width', 'stroke-dasharray',
+  'stroke-linecap', 'stroke-linejoin', 'opacity', 'dx', 'dy', 'class', 'letter-spacing',
+]);
+// Plain numbers, lengths, path data, transforms, class names and keywords; never a url(), an entity or markup.
+export const SAFE_SVG_VALUE = /^[a-zA-Z0-9\s.,%()+\-]*$/;
+export function safeSvgAttribute(name, value) {
+  const limit = name === 'd' || name === 'points' ? 20000 : 300;
+  return SVG_ATTRIBUTES.has(name) && value.length <= limit && SAFE_SVG_VALUE.test(value) && !/url\s*\(/i.test(value);
+}
+
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0' };
+const decode = text => text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, code) => {
+  if (code[0] !== '#') return ENTITIES[code.toLowerCase()] ?? '';
+  const point = code[1] === 'x' || code[1] === 'X' ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
+  return xmlChar(point) ? String.fromCodePoint(point) : '';
+});
+// Code points XML 1.0 forbids (controls, lone surrogates, U+FFFE/FFFF) would make the stored file unparseable.
+const xmlChar = point => point === 0x9 || point === 0xa || point === 0xd || (point >= 0x20 && point < 0xd800) || (point > 0xdfff && point < 0xfffe) || (point > 0xffff && point < 0x110000);
+const NOT_XML = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
+const escapeText = text => text.replace(NOT_XML, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+// The SVG rewritten from scratch: allowed elements and attributes only, text re-escaped, every tag
+// closed. Its output is what gets stored and drawn, so the model's own markup is never served.
+export function rebuildSvg(source) {
+  const out = [];
+  const open = [];
+  let rootSeen = false;
+  const tags = /<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<![^>]*>|<\?[\s\S]*?\?>|<(\/?)([a-zA-Z][\w:.-]*)((?:\s+[^\s=>\/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'))?)*)\s*(\/?)>|([^<]+)|</g;
+  let skipDepth = 0;
+  let match;
+  while ((match = tags.exec(source))) {
+    const [, cdata, closing, name, attrs = '', selfClosing, text] = match;
+    if (text !== undefined || cdata !== undefined) {
+      if (!skipDepth && open.length && ['text', 'tspan', 'title', 'desc'].includes(open[open.length - 1])) out.push(escapeText(decode(text ?? cdata)));
+      continue;
+    }
+    if (!name) continue; // comments, doctypes, processing instructions, a stray '<'
+    const allowed = SVG_ELEMENTS.has(name) && (name !== 'svg' || !rootSeen);
+    if (closing) {
+      if (skipDepth) { skipDepth -= 1; continue; }
+      if (open.length && open[open.length - 1] === name) out.push(`</${open.pop()}>`);
+      continue;
+    }
+    if (skipDepth || !allowed || (!open.length && name !== 'svg') || (open.length && name === 'svg')) {
+      if (!selfClosing) skipDepth += 1;
+      continue;
+    }
+    if (name === 'svg') rootSeen = true;
+    const kept = [];
+    for (const [, key, , double, single] of attrs.matchAll(/([^\s=]+)(\s*=\s*(?:"([^"]*)"|'([^']*)'))?/g)) {
+      const value = decode(double ?? single ?? '');
+      if (safeSvgAttribute(key, value)) kept.push(` ${key}="${value}"`);
+    }
+    if (name === 'svg') kept.unshift(' xmlns="http://www.w3.org/2000/svg"');
+    out.push(`<${name}${kept.join('')}${selfClosing ? '/>' : '>'}`);
+    if (!selfClosing) open.push(name);
+  }
+  while (open.length) out.push(`</${open.pop()}>`);
+  return rootSeen ? out.join('') : '';
+}
+
+export function cleanSvgSource(svg) {
+  const source = String(svg || '').trim();
+  if (!/^<svg[\s>]/i.test(source) || !/<\/svg>\s*$/i.test(source) || source.length > MAX_SVG) return '';
+  if (RISKY_SVG.test(source) || /<\s*\/?\s*[\w.-]+:[\w.-]+/.test(source) || /\sxmlns:/i.test(source)) return '';
+  return rebuildSvg(source);
+}
+
+export function cleanChart(chart) {
+  if (!chart || typeof chart !== 'object') return null;
+  const type = ['bar', 'line', 'pie'].includes(chart.type) ? chart.type : null;
+  const labels = Array.isArray(chart.labels) ? chart.labels.slice(0, 24).map(label => text(label, 40)) : [];
+  if (!type || labels.length < 2 || labels.some(label => !label)) return null;
+  const series = (Array.isArray(chart.series) ? chart.series : []).slice(0, type === 'pie' ? 1 : 5).map(item => ({
+    name: text(item?.name, 40),
+    values: Array.isArray(item?.values) ? item.values.slice(0, labels.length).map(v => num(v, -1e12, 1e12)) : [],
+  }));
+  if (!series.length || series.some(item => item.values.length !== labels.length || item.values.some(v => v === null))) return null;
+  if (type === 'pie' && series[0].values.some(v => v < 0)) return null;
+  return { type, labels, series, x: text(chart.x, 40), y: text(chart.y, 40), unit: text(chart.unit, 8) };
+}
+
+const SHAPES = ['sphere', 'box', 'cylinder', 'cone', 'torus', 'capsule', 'plane'];
+
+export function cleanScene(scene) {
+  if (!scene || typeof scene !== 'object') return null;
+  const objects = (Array.isArray(scene.objects) ? scene.objects : []).slice(0, 60).map(item => {
+    if (!SHAPES.includes(item?.shape)) return null;
+    const position = vec(item.position) || [0, 0, 0];
+    const rawSize = Array.isArray(item.size) ? item.size : [item.size ?? 1];
+    const size = rawSize.slice(0, 3).map(v => num(v, 0.02, 12) ?? 1);
+    const rotation = vec(item.rotation, 360) || [0, 0, 0];
+    const orbit = item.orbit && typeof item.orbit === 'object' ? {
+      center: vec(item.orbit.center) || [0, 0, 0],
+      radius: num(item.orbit.radius, 0.1, 12) ?? 2,
+      seconds: num(item.orbit.seconds, 2, 120) ?? 12,
+      tilt: num(item.orbit.tilt, -90, 90) ?? 0,
+    } : null;
+    return { shape: item.shape, position, size, rotation, color: role(item.color), opacity: num(item.opacity, 0.15, 1) ?? 1, label: text(item.label, 60), ...(orbit ? { orbit } : {}) };
+  }).filter(Boolean);
+  const links = (Array.isArray(scene.links) ? scene.links : []).slice(0, 40).map(item => {
+    const from = vec(item?.from);
+    const to = vec(item?.to);
+    if (!from || !to) return null;
+    return { from, to, color: role(item.color || 'muted'), arrow: Boolean(item.arrow), label: text(item.label, 60) };
+  }).filter(Boolean);
+  if (!objects.length && !links.length) return null;
+  return { objects, links, camera: vec(scene.camera, 40) || [6, 4, 8], spin: scene.spin !== false };
+}
+
+// One spec from Claude's JSON, or null. `kinds` is what this request may draw.
+export function cleanSpec(raw, kinds = KINDS_2D) {
+  if (!raw || typeof raw !== 'object' || !kinds.includes(raw.kind)) return null;
+  const base = { kind: raw.kind, title: text(raw.title, 120), alt: text(raw.alt, 400) };
+  if (raw.kind === 'mermaid') { const code = cleanMermaid(raw.mermaid ?? raw.code); return code ? { ...base, code } : null; }
+  if (raw.kind === 'svg') { const svg = cleanSvgSource(raw.svg); return svg ? { ...base, svg } : null; }
+  if (raw.kind === 'chart') { const chart = cleanChart(raw.chart); return chart ? { ...base, chart } : null; }
+  const scene = cleanScene(raw.scene);
+  return scene ? { ...base, scene } : null;
+}
+
+// ---- SVG colors: classes Claude may use, turned into real colors ----
+// box / box-cN: soft tinted shape with a colored edge; solid-cN: filled; line / line-cN: stroke only;
+// arrow: a stroke with an arrowhead; ink / muted / label-cN: text.
+export function svgPaint(classes, palette) {
+  const list = String(classes || '').split(/\s+/).filter(Boolean);
+  const color = name => palette[name] || palette.ink;
+  const paint = {};
+  for (const cls of list) {
+    let match;
+    if (cls === 'box') Object.assign(paint, { fill: palette.ink, 'fill-opacity': '0.05', stroke: palette.hairline, 'stroke-width': '1.5' });
+    else if ((match = /^box-(c[1-6])$/.exec(cls))) Object.assign(paint, { fill: color(match[1]), 'fill-opacity': '0.16', stroke: color(match[1]), 'stroke-width': '1.5' });
+    else if ((match = /^solid-(c[1-6]|ink|muted)$/.exec(cls))) Object.assign(paint, { fill: color(match[1]), stroke: 'none' });
+    else if (cls === 'line') Object.assign(paint, { fill: 'none', stroke: palette.muted, 'stroke-width': paint['stroke-width'] || '1.75' });
+    else if ((match = /^line-(c[1-6]|ink)$/.exec(cls))) Object.assign(paint, { fill: 'none', stroke: color(match[1]), 'stroke-width': paint['stroke-width'] || '1.75' });
+    else if (cls === 'arrow') Object.assign(paint, { fill: 'none', stroke: paint.stroke || palette.muted, 'stroke-width': paint['stroke-width'] || '1.75', arrow: true });
+    else if (cls === 'ink') paint.fill = palette.ink;
+    else if (cls === 'muted') paint.fill = palette.muted;
+    else if ((match = /^label-(c[1-6])$/.exec(cls))) paint.fill = color(match[1]);
+  }
+  return paint;
+}

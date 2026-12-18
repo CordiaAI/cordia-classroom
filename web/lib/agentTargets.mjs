@@ -71,7 +71,7 @@ export const AGENT_TARGETS = [
   { id: 'practice.check', file: 'components/PracticeWorkspace.js', what: 'Check answer' },
   { id: 'practice.ask', file: 'components/PracticeWorkspace.js', what: 'Ask the Tutor after a miss' },
   { id: 'practice.report', file: 'components/PracticeWorkspace.js', what: 'Report a grade' },
-  { id: 'practice.reveal', file: 'components/PracticeWorkspace.js', what: 'Source: Reveal / Hide' },
+  { id: 'practice.reveal', file: 'components/PracticeWorkspace.js', what: 'Source: hide every shown answer (each answer shows on its own click)' },
   { id: 'quiz.back', file: 'pages/quiz/[guideId].js', what: 'Back to guide' },
   { id: 'quiz.skip', file: 'pages/quiz/[guideId].js', what: 'Skip to reading' },
   { id: 'quiz.regenerate', file: 'pages/quiz/[guideId].js', what: 'Regenerate' },

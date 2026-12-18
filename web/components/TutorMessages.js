@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { Trash2 } from 'lucide-react';
 import NapkinVisual from './NapkinVisual';
+import MermaidDiagram from './MermaidDiagram';
 import TutorThinking from './TutorThinking';
 import { useCursorNoteHost, useCursorState } from '../lib/agentCursor';
 import AcademicInfinityMark from './AcademicInfinityMark';
@@ -8,18 +9,16 @@ import StudyPlanActions from './StudyPlanActions';
 import { ToolCard } from './ToolPane';
 import { paneFromMessage, paneKey } from '../lib/toolPane.mjs';
 import { inlineParts, isCrisisReply, parseTutorAnswer, sourceChip, uncheckedLine } from '../lib/tutorFormat.mjs';
-import { speakableText } from '../lib/useTutorChat';
 import { NOT_SENT, NOT_SENT_FULL, QUEUED_NOTE, showsStandingReply } from '../lib/tutorQueue.mjs';
 import { CRISIS_TEXT } from '../lib/tutorCrisis.mjs';
 
-// Tutor replies may include ```mermaid blocks; render them as diagrams and keep the rest as text.
-// A reply's diagram is drawn by Napkin from the reply's explanation.
+// Tutor replies may include ```mermaid blocks; render them as diagrams (strict Mermaid, the visuals'
+// colors) and keep the rest as text.
 export function TutorMessageText({ text, plain = false }) {
   if (plain) return <span className="cordia-tutor-text">{text}</span>;
   const parts = String(text || '').split(/```mermaid\s*\n([\s\S]*?)```/);
-  const explanation = speakableText(text).slice(0, 2000);
   return parts.map((part, index) => (index % 2 === 1
-    ? <NapkinVisual key={index} text={explanation} name="tutor-visual" />
+    ? <MermaidDiagram key={index} code={part} label="Diagram" className="cv-mermaid tutor-diagram" tone="visual" />
     : part.trim() && <TutorAnswer key={index} text={part} />));
 }
 
@@ -97,6 +96,15 @@ function UncheckedLine({ claims }) {
 // the plain link.
 // Cordia's cursor's line belongs to the one reply it came with (round 5: it showed under every later reply). The
 // first reply a chat shows after the line appears anchors it; any later reply, or another chat, shows no line.
+// The student's own words for a visual: the question right before it, for a reply from an API that
+// doesn't send them yet. Only for the newest reply: an older one keeps its cached visual (same key).
+function askedBefore(messages, index) {
+  for (let at = index - 1; at >= 0; at -= 1) {
+    if (messages[at]?.role === 'user') return String(messages[at].text || messages[at].content || '').slice(0, 400);
+  }
+  return '';
+}
+
 const noteAnchors = new WeakMap();
 function noteBelongsHere(note, messages) {
   const last = messages.at(-1);
@@ -137,15 +145,17 @@ export default function TutorMessages({ tutor, avatar = false }) {
           </button>
         )}
         <TutorMessageText text={message.text} plain={message.role === 'user'} />
-        {/* A visual the student described: the Tutor wrote its text, Napkin draws it (cached, so reopening is free). */}
+        {/* A visual the student described: the Tutor wrote its text, Claude picks how to show it, 3D included
+            (cached, so reopening is free). */}
         {!crisis && message.visual?.text && (
           <div className="cordia-tutor-visual">
-            <NapkinVisual text={message.visual.text} context={message.visual.title || ''} auto name={(message.visual.title || 'tutor-visual').replace(/[^a-z0-9]+/gi, '-').toLowerCase()} />
+            <NapkinVisual text={message.visual.text} context={message.visual.title || ''} request={message.visual.request || (index === messages.length - 1 ? askedBefore(messages, index) : '')} allow3d auto name={(message.visual.title || 'tutor-visual').replace(/[^a-z0-9]+/gi, '-').toLowerCase()} />
           </div>
         )}
         {/* A study plan's buttons come straight after it: they are the next step. */}
         {!crisis && message.study_plan && <StudyPlanActions plan={message.study_plan} tutor={tutor} latest={index === messages.length - 1} />}
-        {canSpeak && message.role !== 'user' && message.text && (
+        {/* A visual answer is shown, not read out: no Listen under it. */}
+        {canSpeak && message.role !== 'user' && message.text && !message.visual && (
           <button type="button" className="cordia-tutor-speak" onClick={() => toggleSpeech(index, message.text)} aria-pressed={speakingIndex === index}>
             {speakingIndex === index ? 'Stop' : 'Listen'}
           </button>
