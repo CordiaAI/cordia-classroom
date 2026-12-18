@@ -134,7 +134,44 @@ export function cleanChart(chart) {
   return { type, labels, series, x: text(chart.x, 40), y: text(chart.y, 40), unit: text(chart.unit, 8) };
 }
 
-const SHAPES = ['sphere', 'box', 'cylinder', 'cone', 'torus', 'capsule', 'plane'];
+const SHAPES = ['sphere', 'box', 'cylinder', 'cone', 'torus', 'capsule', 'plane', 'tube', 'lathe', 'extrude'];
+// How a surface looks: matte paint, satin plastic, gloss, metal or glass.
+export const FINISHES = ['matte', 'satin', 'gloss', 'metal', 'glass'];
+
+// Points for the shapes built from a path or an outline. Repeated neighbours are dropped; null when
+// too few remain to make a shape.
+const pathOf = (value, size, min, max, limit) => {
+  if (!Array.isArray(value)) return null;
+  const points = [];
+  for (const point of value.slice(0, max)) {
+    if (!Array.isArray(point) || point.length < size) return null;
+    const read = point.slice(0, size).map(v => num(v, -limit, limit));
+    if (read.some(v => v === null)) return null;
+    const last = points[points.length - 1];
+    if (!last || Math.hypot(...read.map((v, i) => v - last[i])) > 1e-3) points.push(read);
+  }
+  return points.length >= min ? points : null;
+};
+
+// Twice the signed area of a flat outline (zero: the outline encloses nothing).
+export const outlineArea = points => points.reduce((sum, [x, y], i) => { const [nx, ny] = points[(i + 1) % points.length]; return sum + x * ny - nx * y; }, 0) / 2;
+
+// A part that moves: spins about an axis through `about` (its own centre by default), or slides back
+// and forth along `axis` by `distance`. `phase` (0 to 1) offsets parts that move together, so pistons
+// and valves keep their timing.
+const AXES = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
+const motionOf = value => {
+  if (!value || typeof value !== 'object' || !['spin', 'slide', 'swing'].includes(value.type)) return null;
+  const axis = AXES[value.axis] || vec(value.axis, 1);
+  if (!axis || Math.hypot(...axis) < 1e-3) return null;
+  const seconds = num(value.seconds, 0.4, 60) ?? 2;
+  const phase = num(value.phase, 0, 1) ?? 0;
+  const about = vec(value.about);
+  if (value.type === 'spin') return { type: 'spin', axis, seconds, phase, ...(about ? { about } : {}) };
+  if (value.type === 'swing') return { type: 'swing', axis, seconds, phase, angle: num(value.angle, 1, 90) ?? 20, ...(about ? { about } : {}) };
+  const distance = num(value.distance, 0.02, 6);
+  return distance === null ? null : { type: 'slide', axis, seconds, phase, distance };
+};
 
 // A molecule's parts: { objects, links, tags, camera, facts } or { problem } (what a retry should fix).
 // The same atoms and bonds always give the same model.
@@ -171,7 +208,26 @@ export function cleanScene(scene) {
       seconds: num(item.orbit.seconds, 2, 120) ?? 12,
       tilt: num(item.orbit.tilt, -90, 90) ?? 0,
     } : null;
-    return { shape: item.shape, position, size, rotation, color: role(item.color), opacity: num(item.opacity, 0.15, 1) ?? 1, label: text(item.label, 60), ...(orbit ? { orbit } : {}) };
+    // Path and outline shapes: a tube follows points; a lathe turns a [radius, height] profile around
+    // the y axis; an extrude gives a flat [x, y] outline its depth (size [depth]).
+    const extra = {};
+    if (item.shape === 'tube') {
+      const points = pathOf(item.points, 3, 2, 64, 12);
+      if (!points) return null;
+      extra.points = points;
+      if (item.closed === true && points.length >= 3) extra.closed = true;
+    } else if (item.shape === 'lathe') {
+      const profile = pathOf(item.profile, 2, 2, 48, 12);
+      if (!profile || profile.some(([r]) => r < 0) || !profile.some(([r]) => r > 0.01)) return null;
+      extra.profile = profile;
+    } else if (item.shape === 'extrude') {
+      const outline = pathOf(item.outline, 2, 3, 64, 12);
+      if (!outline || Math.abs(outlineArea(outline)) < 0.005) return null;
+      extra.outline = outline;
+    }
+    const finish = FINISHES.includes(item.finish) ? item.finish : null;
+    const motion = motionOf(item.motion);
+    return { shape: item.shape, position, size, rotation, color: role(item.color), opacity: num(item.opacity, 0.15, 1) ?? 1, label: text(item.label, 60), ...extra, ...(finish ? { finish } : {}), ...(orbit ? { orbit } : {}), ...(motion && !orbit ? { motion } : {}) };
   }).filter(Boolean);
   const links = (Array.isArray(scene.links) ? scene.links : []).slice(0, 300).map(item => {
     const from = vec(item?.from);
