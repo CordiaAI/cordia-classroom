@@ -2,6 +2,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeft, Ellipsis } from 'lucide-react';
 import BodyPortal from './BodyPortal';
 
+const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
 const GAP = 6;
 const EDGE = 8;
 
@@ -48,8 +50,12 @@ function toastSlotBox(from, to) {
 // The menu renders at the end of <body>, placed under its button (above it when there's no room
 // below), so a list row or card never covers it. It follows its button when the page scrolls and closes
 // once the button is off screen.
-export default function Menu({ label = 'More', items, align = 'right', trigger, triggerClassName = 'c-icon-btn', note = '', triggerRef = null, target }) {
+// menuClassName: more classes on the menu (the composer's + menu animates in). leaveMs: with it, a closing menu stays
+// for that long as data-leaving (inert, no clicks) so its exit can play; focus still returns at once.
+export default function Menu({ label = 'More', items, align = 'right', trigger, triggerClassName = 'c-icon-btn', note = '', triggerRef = null, target, menuClassName = '', leaveMs = 0 }) {
   const [open, setOpen] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const leaveTimer = useRef(null);
   const [sub, setSub] = useState(null);
   const [place, setPlace] = useState(null); // { top, left }
   const rootRef = useRef(null);
@@ -82,7 +88,8 @@ export default function Menu({ label = 'More', items, align = 'right', trigger, 
     if (fitsBelow) top = below;
     else if (fitsAbove) top = above;
     else top = below + height <= window.innerHeight - EDGE || above < EDGE ? below : above;
-    return { top: Math.max(EDGE, top), left };
+    top = Math.max(EDGE, top);
+    return { top, left, above: top < anchor.top };
   }
   function position() {
     const next = placeFor();
@@ -91,8 +98,10 @@ export default function Menu({ label = 'More', items, align = 'right', trigger, 
 
   useLayoutEffect(() => { if (open) position(); }, [open, sub]);
 
+  useEffect(() => () => clearTimeout(leaveTimer.current), []);
+
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open || leaving) return undefined;
     const menu = menuRef.current;
     const back = !sub && opener.current ? [...menu.querySelectorAll('[role="menuitem"]')].find(item => item.dataset.item === opener.current) : null;
     opener.current = '';
@@ -134,14 +143,23 @@ export default function Menu({ label = 'More', items, align = 'right', trigger, 
       window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', position);
     };
-  }, [open, sub]);
+  }, [open, sub, leaving]);
 
   function close(focus = true) {
     opener.current = '';
-    setOpen(false);
-    setSub(null);
-    setPlace(null);
+    const done = () => { setLeaving(false); setOpen(false); setSub(null); setPlace(null); };
+    if (leaveMs && open && !reducedMotion()) {
+      setLeaving(true);
+      clearTimeout(leaveTimer.current);
+      leaveTimer.current = setTimeout(done, leaveMs);
+    } else done();
     if (focus) buttonRef.current?.focus();
+  }
+  function reopen() {
+    clearTimeout(leaveTimer.current);
+    setLeaving(false);
+    setSub(null);
+    setOpen(true);
   }
 
   function onKeyDown(event) {
@@ -161,7 +179,7 @@ export default function Menu({ label = 'More', items, align = 'right', trigger, 
 
   return (
     <div className="c-menu-wrap" ref={rootRef} onClick={event => event.stopPropagation()}>
-      <button ref={element => { buttonRef.current = element; if (triggerRef) triggerRef.current = element; }} type="button" className={triggerClassName} aria-label={label} data-agent-target={target} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} onClick={() => (open ? close(false) : setOpen(true))}>
+      <button ref={element => { buttonRef.current = element; if (triggerRef) triggerRef.current = element; }} type="button" className={triggerClassName} aria-label={label} data-agent-target={target} aria-haspopup="menu" aria-expanded={open && !leaving} aria-controls={open && !leaving ? menuId : undefined} onClick={() => (open && !leaving ? close(false) : reopen())}>
         {trigger || <Ellipsis size={20} strokeWidth={1.75} aria-hidden="true" />}
       </button>
       {open && (
@@ -169,7 +187,10 @@ export default function Menu({ label = 'More', items, align = 'right', trigger, 
           <div
             ref={menuRef}
             id={menuId}
-            className={'c-menu is-floating' + (sub ? ' is-sub' : '')}
+            className={'c-menu is-floating' + (sub ? ' is-sub' : '') + (menuClassName ? ` ${menuClassName}` : '')}
+            data-side={place ? (place.above ? 'above' : 'below') : undefined}
+            data-leaving={leaving || undefined}
+            inert={leaving || undefined}
             role="menu"
             aria-label={sub ? sub.label : label}
             onKeyDown={onKeyDown}
