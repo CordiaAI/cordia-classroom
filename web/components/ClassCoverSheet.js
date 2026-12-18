@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { RotateCcw, Sparkles, X } from 'lucide-react';
 import BodyPortal from './BodyPortal';
-import CoverArt, { COVER_ICON_COMPONENTS } from './CoverArt';
+import CoverArt, { COVER_ICON_COMPONENTS, coverTintStyle } from './CoverArt';
 import { COVER_COLORS, COVER_ICONS, coverFor } from '../lib/coverDesign.mjs';
 import { pickIcons, removeCover, saveCover } from '../lib/classCover';
 import { classLabel } from '../lib/classLabel';
@@ -50,7 +50,7 @@ export default function ClassCoverSheet({ folder, titles = [], onClose, onSaved 
             <h2 id="cover-title" className="c-title">Cover for {title}</h2>
             <button type="button" className="c-icon-btn" onClick={onClose} aria-label="Close"><X size={20} strokeWidth={1.75} aria-hidden="true" /></button>
           </header>
-          <div className="cover-preview"><CoverArt color={color} icons={icons} /></div>
+          <div className="cover-preview" style={coverTintStyle(color)}><CoverArt color={color} icons={icons} /></div>
           <div className="cover-row" role="radiogroup" aria-label="Colour">
             {Array.from({ length: COVER_COLORS }, (_, index) => (
               <button key={index} type="button" role="radio" aria-checked={color === index} aria-label={`Colour ${index + 1}`}
@@ -84,7 +84,7 @@ export default function ClassCoverSheet({ folder, titles = [], onClose, onSaved 
       </div>
       <style jsx global>{`
         .cover-sheet { width: min(560px, 100%); display: grid; gap: 14px; }
-        .cover-preview { position: relative; aspect-ratio: 16 / 9; border-radius: var(--r-row); overflow: hidden; border: 1px solid var(--hairline); }
+        .cover-preview { position: relative; aspect-ratio: 16 / 9; border-radius: var(--r-row); overflow: hidden; border: 1px solid var(--hairline); background: linear-gradient(180deg, color-mix(in srgb, var(--cc-tint) 14%, transparent), color-mix(in srgb, var(--cc-tint) 24%, transparent)); } /* the card's sea glass tint */
         .cover-row { display: flex; flex-wrap: wrap; gap: 8px; }
         .cover-swatch { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--hairline); background: var(--sw); cursor: pointer; box-shadow: inset 0 0 0 9px var(--sw), inset 0 0 0 30px var(--sw-ink); }
         .cover-swatch.is-on { outline: 2px solid var(--olive); outline-offset: 2px; }

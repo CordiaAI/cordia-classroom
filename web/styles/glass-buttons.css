@@ -119,18 +119,64 @@
   box-shadow: var(--gl-btn-shadow) !important;
 }
 
-/* ---------- No click ring (FB2-4) ----------
-   A field clicked into used to draw the 2px focus ring around its own edge: two strokes. Now the field's edge itself
-   takes the focus colour and a soft glow; the transparent outline keeps a ring in Windows high-contrast mode.
+/* ---------- No click ring (FB2-4), no outlined text box (GL-BORDER) ----------
+   A field clicked into used to draw the 2px focus ring around its own edge: two strokes; then its edge took the
+   focus colour, which still drew a hard line round the box (with a black accent, a black frame). A text box is
+   never outlined, at rest or focused (Jude, 2026-12-17): it is set into the glass by its inner shade, and focus
+   shows as a soft, diffuse glow around it (no hard ring) and the caret. The transparent outline keeps a ring in Windows high-contrast mode.
    Buttons draw their keyboard ring as before (system.css), and a pointer press never draws one. */
 :root :is(.c-input, select.c-select, textarea.c-input):focus-visible {
   outline: 2px solid transparent !important;
-  border-color: var(--focus-ring) !important;
-  box-shadow: 0 0 0 3px var(--focus-glow), inset 0 1px 2px var(--lg-border-shade) !important;
+  border-color: transparent !important;
+  box-shadow: var(--field-focus-halo), inset 0 1px 2px var(--lg-border-shade) !important;
 }
 /* The select's glass (above) outranks the rule just before, so its focus is restated at that weight. */
 :root:not([data-look]) select.c-select.c-select:not(:disabled):focus-visible {
   outline: 2px solid transparent !important;
-  border-color: var(--focus-ring) !important;
-  box-shadow: 0 0 0 3px var(--focus-glow), var(--gl-btn-shadow) !important;
+  border-color: transparent !important;
+  box-shadow: var(--field-focus-halo), var(--gl-btn-shadow) !important;
 }
+
+/* ---------- GL-TABS: the segmented thumb is tinted liquid glass you can drag ----------
+   (Jude, 2026-12-17; behaviour after the iOS 26 segmented control.) The thumb is sea glass, the accent tinted into
+   the control glass (GLASS.md section 6a), so the chosen tab reads at a glance. Held, it swells and clears a little
+   like a lens; dragged, it follows the pointer with no easing (SegmentedControl.js stretches it with its speed); let
+   go, it springs to the nearest tab with one small overshoot. A tap still slides on the shared ease. */
+:root:root:not([data-look]):not([data-glass='solid']) .c-seg.c-seg .c-seg-pill {
+  background: var(--glass-sheen), linear-gradient(180deg, var(--sea-top), var(--sea-bottom)), var(--glass-control-raised) !important;
+}
+/* Only tabs and radios drag (not toolbars of toggles), and not a strip that scrolls sideways. */
+.c-seg.has-pill:not(.is-scroller) > :is(button, a):is([aria-selected='true'], [aria-checked='true']) { touch-action: pan-y; cursor: grab; }
+.c-seg.is-dragging, .c-seg.is-dragging > :is(button, a) { cursor: grabbing !important; user-select: none; }
+.c-seg.is-ready.is-pressed .c-seg-pill { transition: transform 160ms cubic-bezier(0.32, 0.72, 0, 1), width var(--seg-dur) var(--seg-ease); }
+.c-seg.is-ready.is-dragging .c-seg-pill { transition: none; }
+.c-seg.is-ready.is-settling .c-seg-pill { transition: transform 380ms cubic-bezier(0.34, 1.32, 0.64, 1), width 380ms cubic-bezier(0.34, 1.32, 0.64, 1); }
+:root:root:not([data-look]):not([data-glass='solid']) .c-seg.c-seg:is(.is-pressed, .is-dragging) .c-seg-pill {
+  background: var(--glass-sheen), linear-gradient(180deg, var(--sea-top), var(--sea-top)), var(--glass-control) !important;
+  box-shadow: var(--pane-float-shadow) !important;
+}
+@media (prefers-reduced-motion: reduce) { .c-seg.is-ready:is(.is-pressed, .is-settling) .c-seg-pill { transition: none; } }
+/* ---------- GL-BORDER: no text box is ever outlined ----------
+   The last word on every place people type, whatever older sheet or component drew a 1px line round it (inputs,
+   text areas, the Tutor's message box, the sign-in rows): no visible border at rest, on hover or focused, and no
+   focus outline (the soft glow above, or the field's own inner shade, shows it). Error and right/wrong states keep
+   their fill colour. A look (Paper & Clay) draws its own edges, so it is left alone. web/tests/field-no-outline
+   guards this. The Library search is a pill. */
+:root:not([data-look]) :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='button'], [type='submit'], [type='reset'], [type='image']),
+  textarea, .c-input, .login-input-row, .cordia-tutor-input, .auth-input),
+:root:not([data-look]) :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='button'], [type='submit'], [type='reset'], [type='image']),
+  textarea, .c-input, .login-input-row, .cordia-tutor-input, .auth-input):is(:hover, :focus, :focus-visible, :focus-within) {
+  border-color: transparent !important;
+}
+:root:not([data-look]) :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='button'], [type='submit'], [type='reset'], [type='image']),
+  textarea, .c-input):is(:focus, :focus-visible) {
+  outline: 2px solid transparent !important;
+}
+/* Fields with no focus look of their own (the feedback message box, plain inputs) take the same soft glow, so focus
+   still shows once their outline is gone. Boxes set inside a composer show focus on the composer, not here. */
+:root:not([data-look]) :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='button'], [type='submit'], [type='reset'], [type='image']),
+  textarea):not(.c-input, .composer-box, .cordia-tutor-input, [class*='composer']):focus-visible {
+  box-shadow: var(--field-focus-halo), inset 0 1px 2px var(--lg-border-shade) !important;
+}
+:root:not([data-look]) .c-search .c-input { border-radius: var(--r-pill); padding-left: 46px; }
+:root:not([data-look]) .c-search > .lucide { left: 17px; }
