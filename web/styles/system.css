@@ -1620,11 +1620,23 @@ html:is([data-size='large'], [data-size='larger'], [data-size='largest']) .chat-
    a sunken glass groove with a glass bead to drag. The popover is frosted glass, never a white slab (Jude, 2026-12-17: "it needs to be frosted glass, I never want the white"). */
 .practice-stage.is-floating .practice-tools, .practice-stage.is-floating .practice-tidy { border-radius: var(--r-pill); }
 .practice-stage.is-floating .practice-tools { padding: 8px 10px; }
+/* The bar's frost lives on a layer behind it, not on the bar: a bar with its own backdrop-filter would be the tray's
+   backdrop root, and the tray (inside the bar) would then frost only the bar, not the board behind it. The bar stays
+   the tray's positioning frame through position: relative. */
+.practice-stage.is-floating .practice-tools {
+  position: relative; z-index: 0;
+  background: none; -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+.practice-stage.is-floating .practice-tools::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+  background: var(--glass-sheen), var(--lg-grain), var(--glass-fill-strong);
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+}
 .practice-page :is(.practice-tools, .practice-symbols, .practice-drawbar, .practice-toolbar) .c-icon-btn { border-radius: var(--r-pill) !important; }
 /* The tools tray (Jude, 2026-12-17: the pop-up must be frosted glass, never white, and must not hang over the board's
    edge): a long, low tray of the bar's own glass, lined up with the bar and lifted fully inside the board, symbols on
-   one row, colours, size and save on the next. Its width comes from the stage (the bar's frost makes the bar its
-   containing block, so the stage is a size container to measure it). */
+   one row, colours, size and save on the next. Its width comes from the stage (the bar is its containing block, so
+   the stage is a size container to measure it). */
 .practice-stage.is-floating { container-type: inline-size; }
 .practice-stage.is-floating .practice-more-pop {
   left: 0; bottom: calc(100% + 26px); width: calc(100cqw - 48px); max-width: 640px;
@@ -1659,9 +1671,9 @@ html:is([data-size='large'], [data-size='larger'], [data-size='largest']) .chat-
 }
 .practice-page .practice-size input[type='range']:focus-visible { outline: 2px solid transparent; }
 .practice-page .practice-size input[type='range']:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 14px 2px var(--focus-glow), var(--gl-btn-shadow); }
-@media (prefers-reduced-motion: reduce) { .practice-page .practice-swatch { transition: none; } .practice-page .practice-swatch:active { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .practice-page .practice-swatch { transition: none; } .practice-page .practice-swatch:not(:disabled):active { transform: none; } }
 @media (prefers-reduced-transparency: reduce) {
-  .practice-stage.is-floating :is(.practice-tools, .practice-tidy) { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--surface-raised); }
+  .practice-stage.is-floating :is(.practice-tools::before, .practice-more-pop, .practice-tidy) { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--surface-raised); }
 }
 
 /* NCLEX's results on phones: the buttons and the save form wrap inside the width (docs/redesign/PLAN.md T8). Wider
