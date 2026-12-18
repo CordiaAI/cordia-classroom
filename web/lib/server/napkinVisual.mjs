@@ -40,8 +40,9 @@ export function cacheKey({ text, context = '', style, theme, variations = VARIAT
     // Claude's visuals are drawn in the page's colors, so one spec serves both themes. v2: molecules from
     // real geometry and checked visuals (v1 models are never served again). v3: no folded bonds.
     // v4: science conventions (dashed hydrogen bonds, CPK atoms, forces from the surface).
-    // A card's visual is its own entry (it also carries the dark file).
-    ? ['claude-v4', text, context, kinds.join(','), request, ...(forCard ? ['card'] : [])]
+    // v5: richer 3D (tubes, turned and extruded parts, finishes, moving parts; 2D for shapeless ideas). A card's visual
+    // is its own entry (it also carries the dark file).
+    ? ['claude-v5', text, context, kinds.join(','), request, ...(forCard ? ['card'] : [])]
     : variations === 2 ? [text, context, style, theme] : [text, context, style, theme, variations];
   // Each redraw is its own drawing, so it never comes back from the cache as the one already shown.
   if (redraw > 0) parts.push(`redraw:${redraw}`);

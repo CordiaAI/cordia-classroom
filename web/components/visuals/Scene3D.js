@@ -5,6 +5,15 @@ import { ELEMENTS } from '../../lib/molecule.mjs';
 import { CHECK_FRAMES, drawVerdict, paintedShare, tooManyLosses } from '../../lib/drawCheck.mjs';
 
 // A spec color: a palette role (follows the theme) or an element's CPK color (el-O, el-H...).
+// Surface finishes (lib/visualSpec.mjs FINISHES). Satin is the default look of every part.
+const FINISH = {
+  matte: { roughness: 0.85, metalness: 0 },
+  satin: { roughness: 0.42, metalness: 0.05 },
+  gloss: { roughness: 0.15, metalness: 0.05 },
+  metal: { roughness: 0.3, metalness: 0.9 },
+  glass: { roughness: 0.05, metalness: 0 },
+};
+
 const colorOf = (role, palette) => palette[role] || ELEMENTS[String(role).slice(3)]?.color || palette.c1;
 
 // An interactive three.js scene built from a checked scene spec (lib/visualSpec.mjs cleanScene):
@@ -46,7 +55,7 @@ export default function Scene3D({ scene, label, theme }) {
     if (!live || blank) return undefined;
     let disposed = false;
     let cleanup = () => {};
-    Promise.all([import('three'), import('three/examples/jsm/controls/OrbitControls.js')]).then(([THREE, { OrbitControls }]) => {
+    Promise.all([import('three'), import('three/examples/jsm/controls/OrbitControls.js'), import('three/examples/jsm/environments/RoomEnvironment.js')]).then(([THREE, { OrbitControls }, { RoomEnvironment }]) => {
       if (disposed || !host.current) return;
       const canvasHost = host.current;
       let renderer;
@@ -78,13 +87,32 @@ export default function Scene3D({ scene, label, theme }) {
       canvasHost.prepend(canvas);
 
       const world = new THREE.Scene();
+      // A soft studio room reflected in metal and gloss, so steel reads as steel rather than grey paint.
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const room = new RoomEnvironment();
+      world.environment = pmrem.fromScene(room, 0.04).texture;
+      world.environmentIntensity = 0.45;
+      room.dispose?.();
+      pmrem.dispose();
+      // A soft shadow under the model grounds it on the card (a shadow-only floor, nothing drawn around it).
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 200);
       camera.position.set(...latest.current.camera);
       const sky = new THREE.HemisphereLight(0xffffff, 0xd9dcd5, 1.9);
       world.add(sky);
       const sun = new THREE.DirectionalLight(0xffffff, 1.5);
       sun.position.set(6, 10, 8);
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(1024, 1024);
+      sun.shadow.radius = 6;
+      sun.shadow.bias = -0.0005;
       world.add(sun);
+      world.add(sun.target);
+      const floor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.16 }));
+      floor.rotation.x = -Math.PI / 2;
+      floor.receiveShadow = true;
+      world.add(floor);
       const rim = new THREE.DirectionalLight(0xffffff, 0.45);
       rim.position.set(-8, 4, -6);
       world.add(rim);
@@ -104,11 +132,27 @@ export default function Scene3D({ scene, label, theme }) {
         sun.intensity = night ? 1.7 : 1.5;
         renderer.toneMappingExposure = night ? 1.05 : 1.0;
       };
-      const geometryFor = ({ shape, size: [a = 1, b = a, c = a] }) => {
+      const geometryFor = ({ shape, size: [a = 1, b = a, c = a], points, closed, profile, outline }) => {
         switch (shape) {
           case 'sphere': return new THREE.SphereGeometry(a, 48, 32);
           case 'box': return new THREE.BoxGeometry(a, b, c);
-          case 'cylinder': return new THREE.CylinderGeometry(a, a, b, 48);
+          // [radius, height] or [top radius, height, bottom radius] (a tapered part).
+          case 'cylinder': return new THREE.CylinderGeometry(a, c, b, 48);
+          // A smooth tube through the points (a backbone, a pipe, a vessel), size [radius].
+          case 'tube': {
+            const curve = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p)), Boolean(closed), 'centripetal');
+            return new THREE.TubeGeometry(curve, Math.min(400, points.length * 16), a, 16, Boolean(closed));
+          }
+          // A round turned part: the [radius, height] profile spun around the y axis.
+          case 'lathe': return new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), 64);
+          // A flat outline given depth (size [depth]), centred on its depth, edges softly rounded.
+          case 'extrude': {
+            const outlineShape = new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y)));
+            const bevel = Math.min(0.04, a * 0.15);
+            const geometry = new THREE.ExtrudeGeometry(outlineShape, { depth: a, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, curveSegments: 24 });
+            geometry.translate(0, 0, -a / 2);
+            return geometry;
+          }
           case 'cone': return new THREE.ConeGeometry(a, b, 48);
           case 'torus': return new THREE.TorusGeometry(a, Math.min(b, a), 24, 96);
           case 'capsule': return new THREE.CapsuleGeometry(a, b, 8, 24);
@@ -117,6 +161,7 @@ export default function Scene3D({ scene, label, theme }) {
       };
       const labelled = [];
       const orbiting = [];
+      const moving = [];
       const growing = [];
       const toRad = THREE.MathUtils.degToRad;
       const still = prefersReducedMotion();
@@ -127,24 +172,52 @@ export default function Scene3D({ scene, label, theme }) {
         growing.push({ object, start: performance.now() });
       };
       const addObject = item => {
+        const surface = FINISH[item.finish] || FINISH.satin;
         const material = paint(new THREE.MeshStandardMaterial({
-          color: color(item.color), roughness: 0.42, metalness: 0.05,
+          color: color(item.color), roughness: surface.roughness, metalness: surface.metalness,
           // A see-through part (a cell membrane) doesn't hide what is inside it.
           transparent: item.opacity < 1, opacity: item.opacity, depthWrite: item.opacity >= 1, side: item.shape === 'plane' ? THREE.DoubleSide : THREE.FrontSide,
         }), item.color);
+        if (item.finish === 'glass') { material.transparent = true; material.opacity = Math.min(material.opacity, 0.25); material.depthWrite = false; }
         const mesh = new THREE.Mesh(geometryFor(item), material);
+        mesh.castShadow = material.opacity >= 0.5;
         mesh.position.set(...item.position);
         mesh.rotation.set(toRad(item.rotation[0]), toRad(item.rotation[1]), toRad(item.rotation[2]));
         if (item.shape === 'plane' && !item.rotation.some(Boolean)) mesh.rotation.x = -Math.PI / 2;
-        group.add(mesh);
+        if (item.motion) {
+          // A moving part hangs from a pivot at the point it turns about, so a crank throw swings
+          // around the crank's axis and a piston slides along its bore.
+          const pivot = new THREE.Group();
+          const about = item.motion.about || item.position;
+          pivot.position.set(...about);
+          mesh.position.set(item.position[0] - about[0], item.position[1] - about[1], item.position[2] - about[2]);
+          pivot.add(mesh);
+          group.add(pivot);
+          moving.push({ ...item.motion, pivot, home: pivot.position.clone(), axis: new THREE.Vector3(...item.motion.axis).normalize() });
+        } else {
+          group.add(mesh);
+        }
         if (item.orbit) orbiting.push({ mesh, ...item.orbit, phase: Math.atan2(item.position[2] - item.orbit.center[2], item.position[0] - item.orbit.center[0]) || 0 });
         // The label sits just above the part's top, whatever its shape and turn (a wide flat chassis
         // gets its label on its top, not a width above it).
         mesh.userData.part = item.label || ''; // which part this is (for a later "explain this part" click)
-        if (item.label) {
-          mesh.updateMatrixWorld(true);
+        if (item.label && item.shape === 'tube') {
+          // A tube's label sits on the tube itself (halfway along it), not at the middle of its bounds.
+          const anchor = new THREE.Object3D();
+          anchor.position.set(...item.points[Math.floor(item.points.length / 2)]);
+          mesh.add(anchor);
+          addTag({ object: anchor, text: item.label, offset: item.size[0] * 1.6, faint: item.opacity < 0.5 });
+        } else if (item.label) {
+          // The label sits over the middle of the part's own shape (an outline or profile need not be
+          // centred on the part's position).
+          mesh.geometry.computeBoundingBox();
+          const anchor = new THREE.Object3D();
+          mesh.geometry.boundingBox.getCenter(anchor.position);
+          mesh.add(anchor);
+          group.updateMatrixWorld(true);
           const box = new THREE.Box3().setFromObject(mesh);
-          addTag({ object: mesh, text: item.label, offset: Math.max(0.05, box.max.y - mesh.position.y) * 1.05, faint: item.opacity < 0.5 });
+          const centre = anchor.getWorldPosition(new THREE.Vector3());
+          addTag({ object: anchor, text: item.label, offset: Math.max(0.05, box.max.y - centre.y) * 1.05, faint: item.opacity < 0.5 });
         }
         return mesh;
       };
@@ -232,6 +305,13 @@ export default function Scene3D({ scene, label, theme }) {
         view.distance = reach / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * 0.94; // the part spheres already overstate the size
         view.position.copy(center.clone().add(towards.multiplyScalar(view.distance)));
         view.target.copy(center);
+        // The floor sits just under the model, the sun's shadow box just covers it.
+        floor.position.set(center.x, bounds.min.y - 0.02, center.z);
+        floor.scale.setScalar(reach * 4);
+        sun.target.position.copy(center);
+        sun.position.copy(center).add(new THREE.Vector3(6, 10, 8).setLength(reach * 3));
+        Object.assign(sun.shadow.camera, { left: -reach * 1.5, right: reach * 1.5, top: reach * 1.5, bottom: -reach * 1.5, near: 0.1, far: reach * 6 });
+        sun.shadow.camera.updateProjectionMatrix();
       };
       const addPoint = tag => {
         const point = new THREE.Object3D();
@@ -411,6 +491,12 @@ export default function Scene3D({ scene, label, theme }) {
         timer.update(time);
         const elapsed = timer.getElapsed();
         if (!still) {
+          for (const item of moving) {
+            const turn = ((elapsed / item.seconds) + item.phase) % 1;
+            if (item.type === 'spin') item.pivot.quaternion.setFromAxisAngle(item.axis, turn * Math.PI * 2);
+            else if (item.type === 'swing') item.pivot.quaternion.setFromAxisAngle(item.axis, toRad(item.angle) * Math.sin(turn * Math.PI * 2));
+            else item.pivot.position.copy(item.home).addScaledVector(item.axis, item.distance * 0.5 * (1 - Math.cos(turn * Math.PI * 2)));
+          }
           for (const item of orbiting) {
             const angle = item.phase + (elapsed / item.seconds) * Math.PI * 2;
             const tilt = toRad(item.tilt);
@@ -490,6 +576,9 @@ export default function Scene3D({ scene, label, theme }) {
           object.geometry?.dispose();
           object.material?.dispose();
         });
+        world.environment?.dispose();
+        floor.geometry.dispose();
+        floor.material.dispose();
         renderer.dispose();
         renderer.forceContextLoss(); // free the context now, not whenever the page is collected
         canvas.remove();
