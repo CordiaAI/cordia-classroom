@@ -34,9 +34,10 @@ test('a tool opens on the guide the page is about, otherwise where a set is pick
   assert.equal(toolHref('quiz', '/learn/[guideId]', { guideId: 'g-ethics' }), '/quiz/g-ethics');
   assert.equal(toolHref('flashcards', '/guide/[id]', guide), '/flashcards/study?guideId=g-cell-biology');
   assert.equal(toolHref('practice', '/guide/[id]', guide), '/practice/g-cell-biology');
-  assert.equal(toolHref('learn', '/dashboard'), '/library?filter=learn');
-  assert.equal(toolHref('flashcards', '/calendar'), '/library?filter=flashcards');
-  assert.equal(toolHref('practice', '/library'), '/practice');
+  assert.equal(toolHref('learn', '/dashboard'), '/library?for=learn');
+  assert.equal(toolHref('flashcards', '/calendar'), '/library?for=flashcards');
+  assert.equal(toolHref('quiz', '/library'), '/library?for=quiz');
+  assert.equal(toolHref('practice', '/library'), '/library?for=practice');
   assert.equal(toolHref('week'), '/week');
   assert.equal(toolHref('make'), null);
 });
@@ -45,6 +46,10 @@ test('at most one rail button is current, and pages under More tools mark More t
   assert.equal(railCurrent('/learn/[guideId]'), 'learn');
   assert.equal(railCurrent('/guide/[id]'), 'library');
   assert.equal(railCurrent('/library'), 'library');
+  assert.equal(railCurrent('/library', { filter: 'learn' }), 'library');
+  assert.equal(railCurrent('/library', { for: 'learn' }), 'learn');
+  assert.equal(railCurrent('/library', { for: 'quiz' }), 'quiz');
+  assert.equal(railCurrent('/library', { for: 'nope' }), 'library');
   assert.equal(railCurrent('/week'), 'week');
   assert.equal(railCurrent('/dashboard'), 'more');
   assert.equal(railCurrent('/assistant'), 'more');

@@ -29,7 +29,7 @@ test('Practice is picked in Library; the workspace needs a guide or a file', asy
   assert.match(library, /\{ key: 'practice', label: 'Practice' \}/);
   assert.match(library, /href: '\/practice\/' \+ guide\.id/);
   assert.match(workspace, /if \(!guideId && !upload\)/);
-  assert.match(workspace, /router\.replace\('\/library\?tab=practice'\)/);
+  assert.match(workspace, /router\.replace\('\/library\?for=practice'\)/);
   assert.match(workspace, /\{problems\.length \? problemIndex \+ 1 : 0\} \/ \{problems\.length \|\| 10\}/);
 });
 
@@ -59,7 +59,7 @@ test('Library: one list grouped by class, kind filters (no Notes: notes live in 
   const undo = await source('lib/undoDelete.js');
   const actions = await source('lib/guideActions.mjs');
 
-  assert.match(library, /<h1 className="c-title">Library<\/h1>/);
+  assert.match(library, /<h1 className="c-title">\{pick \? LIBRARY_PICKS\[pick\]\.title : 'Library'\}<\/h1>/);
   assert.match(library, /\{ key: 'recent', label: 'Newest' \}/);
   for (const label of ['All', 'Guides', 'Lectures', 'Flashcards', 'Starred']) assert.match(library, new RegExp(`label: '${label}'`));
   assert.doesNotMatch(library, /label: 'Notes'/);

@@ -29,8 +29,8 @@ export default function ToolRail() {
   const whatsNew = useWhatsNew();
   const paneTool = useOpenPaneTool();
   const paneHost = usePaneHost();
-  const current = paneTool || railCurrent(router.pathname);
   const query = router.query || {};
+  const current = paneTool || railCurrent(router.pathname, query);
   const closeMore = useCallback(refocus => {
     setMoreOpen(false);
     if (refocus) moreRef.current?.focus({ preventScroll: true });
@@ -51,7 +51,7 @@ export default function ToolRail() {
     key: item.key, label: item.label, meta: item.meta, icon: ICONS[item.icon], target: 'rail.' + item.key,
     href: MORE_ACTIONS[item.key] ? null : toolHref(item.key, router.pathname, query),
     onSelect: MORE_ACTIONS[item.key],
-    current: railCurrent(router.pathname) === 'more' && toolHref(item.key, router.pathname, query) === router.asPath.split(/[?#]/)[0],
+    current: railCurrent(router.pathname, query) === 'more' && toolHref(item.key, router.pathname, query) === router.asPath.split(/[?#]/)[0],
   }));
 
   const tips = [...RAIL_TOOLS, MORE_TOOL].map(tool => ({ key: tool.key, id: tipId(tool.key), title: tool.label, line: tool.line }));
