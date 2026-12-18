@@ -22,3 +22,8 @@ test('CordiaLoader shows the SVG per theme and the still when motion is reduced'
   assert.match(loader, /cordia-loader-\$\{theme\}\.svg/);
   assert.doesNotMatch(loader, /academic-butterfly-open-book|c-breathe/, 'the old breathing PNG is gone');
 });
+
+test("the thinking row's mark has no disc, ring or padding behind it", () => {
+  assert.match(read('components/TutorThinking.js'), /className="cordia-tutor-avatar is-bare"/);
+  assert.match(read('styles/system.css'), /\.cordia-tutor-avatar\.is-bare \{ background: none; box-shadow: none; padding: 0; \}/);
+});
