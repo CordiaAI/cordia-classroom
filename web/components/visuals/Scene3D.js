@@ -21,8 +21,23 @@ export default function Scene3D({ scene, label, theme }) {
   labelText.current = label;
   const [failed, setFailed] = useState(false);
   const [moved, setMoved] = useState(false);
+  // Browsers keep only about 16 WebGL contexts per page and silently drop the oldest, which left
+  // older models in a long Tutor chat as labels over an empty frame. So a scene holds a context
+  // only while it is on screen (or close to it), gives it back when scrolled away, and rebuilds
+  // if the browser takes it anyway.
+  const [live, setLive] = useState(false);
+  const [build, setBuild] = useState(0);
 
   useEffect(() => {
+    const node = host.current;
+    if (!node) return undefined;
+    const near = new IntersectionObserver(([entry]) => setLive(entry.isIntersecting), { rootMargin: '400px 0px' });
+    near.observe(node);
+    return () => near.disconnect();
+  }, [failed]);
+
+  useEffect(() => {
+    if (!live) return undefined;
     let disposed = false;
     let cleanup = () => {};
     Promise.all([import('three'), import('three/examples/jsm/controls/OrbitControls.js')]).then(([THREE, { OrbitControls }]) => {
@@ -40,6 +55,11 @@ export default function Scene3D({ scene, label, theme }) {
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       const canvas = renderer.domElement;
+      const onLost = event => {
+        event.preventDefault();
+        if (!disposed) setBuild(n => n + 1); // a fresh scene with a fresh context
+      };
+      canvas.addEventListener('webglcontextlost', onLost);
       canvas.className = 'cv-3d-canvas';
       canvas.setAttribute('role', 'img');
       const describe = text => canvas.setAttribute('aria-label', `${String(text || 'Model').replace(/[.\s]+$/, '')}. Interactive 3D model: drag or use the arrow keys to turn it, scroll to zoom.`);
@@ -418,6 +438,7 @@ export default function Scene3D({ scene, label, theme }) {
         sizeObserver.disconnect();
         viewObserver.disconnect();
         canvas.removeEventListener('keydown', onKey);
+        canvas.removeEventListener('webglcontextlost', onLost);
         controls.dispose();
         tags.forEach(tag => tag.remove());
         leaders.remove();
@@ -426,12 +447,13 @@ export default function Scene3D({ scene, label, theme }) {
           object.material?.dispose();
         });
         renderer.dispose();
+        renderer.forceContextLoss(); // free the context now, not whenever the page is collected
         canvas.remove();
         api.current = null;
       };
     }).catch(error => { console.error('[visual] 3D scene failed', error); if (!disposed) setFailed(true); });
-    return () => { disposed = true; cleanup(); };
-  }, []);
+    return () => { disposed = true; cleanup(); setMoved(false); };
+  }, [live, build]);
 
   useEffect(() => { api.current?.sync(scene); }, [scene]);
   useEffect(() => { api.current?.describe(label); }, [label]);

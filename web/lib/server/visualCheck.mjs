@@ -82,15 +82,21 @@ function checkScene(scene) {
   });
   objects = objects.filter((_, i) => !drop.has(i));
   // Links that stop short of, or overshoot, a ball they obviously join: snapped to its centre.
-  links = links.map(link => {
+  // A molecule's sticks and angle arc are built from measured geometry (lib/molecule.mjs): its half
+  // bonds end between two atoms on purpose, so they are never snapped.
+  if (!molecule) links = links.map(link => {
     if (link.arrow) return link; // a force or direction can start on a surface
     const fixed = { ...link };
     for (const end of ['from', 'to']) {
       const hit = touching(objects.map(item => (item.shape === 'sphere' ? item : { ...item, shape: 'plane' })), link[end], [], 0.5, length(sub(link.to, link.from)));
       if (hit && length(sub(link[end], objects[hit.i].position)) > 1e-3) fixed[end] = objects[hit.i].position;
     }
-    return fixed;
+    // Never fold a link onto one point: a link whose two ends met the same ball stays as drawn.
+    return length(sub(fixed.to, fixed.from)) > 0.05 ? fixed : link;
   });
+  // Something must be drawn: at least one part with a size, or a link with a length.
+  const drawn = objects.filter(item => item.size.some(v => v > 0.01)).length + links.filter(link => length(sub(link.to, link.from)) > 0.05).length;
+  if (!drawn) problems.push('Nothing in this scene is visible: every part has no size and every link has no length.');
   // A label repeated on several parts is shown once (the first).
   const seen = new Set();
   objects = objects.map(item => {
