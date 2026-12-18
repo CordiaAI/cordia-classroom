@@ -67,7 +67,7 @@ Then the backlog below, in its current order.
 - **AC1 to AC3:** the Tutor drawer becomes ⌘/ plus the cursor on every page (also GLASS G4).
 - **Extension cursor:** CORE1, then AC4, then AC5 (Jude approves the never-list first), then TU8, then extension 2.2.0.
 - **TU4c** (cursor on phones: a touch dot), **TU4d** (demo mode), **TU3-syllabus** (a class is a project, syllabus pull), **TU5** (make your own tools), **TU6** (memory, Teach me, Think harder), **TU7** (cards and math).
-- **RV1 to RV5** (peer review), **GP1** (GPA calculator), **VOICE** (voice mode's open questions; F11 is live).
+- **RV1 to RV5** (peer review), **GP1** (GPA calculator), **VOICE** (voice mode improvements, decisions recorded below under "Decided 2026-12-18"; F11 is live).
 - **FB2-3/4** (glass circles, no ring on click), **FB2-6** (feedback screenshots render glass), **FB2-7** (full markdown formatter), **FB2-8** (printed quiz short answers), **FB2-9** (exact and numeric grading in practice), **FB2-10** (Outline Tab indent and dictation).
 - **FB-RELAY** (Jude, 2026-12-17; after W1): feedback Jude sends from the app reaches the project with no extra steps. An hourly check reads new rows in `feedback` (his account only) and sends each one for triage. Screenshots: the backend saves 3-day links in `feedback.relay_links` for `FEEDBACK_RELAY_USER_IDS` (migration `20261217180000`, run by Jude). No GitHub issues: the repo is public. **FB-RELAY-FAST** (Jude, 2026-12-17): the backend also wakes that check the moment his feedback is saved, through the scheduled task's API trigger (`FEEDBACK_RELAY_FIRE_URL` + `FEEDBACK_RELAY_FIRE_TOKEN` Fly secrets; only the feedback id and category are sent). The hourly run stays as the backstop.
 - **NO-UNDERLINE** (standing rule): nothing in the app ever shows a hyperlink-style underline (a sidebar class item underlined on hover or focus was seen 2026-12-16). Part of GLASS-BTN; a standing rule in `docs/GLASS.md`, checked by the GLASS G1 guardrail.
@@ -77,11 +77,23 @@ Then the backlog below, in its current order.
 - **P1** (the new design on phones), **S2** (staging), **THINK** (thinking-budget experiment), **REC-IDX** (unique index on recording id, needs a migration), **D1b** (deploy workflow follow-ups).
 
 ### Waiting on Jude
-- **V8d backfill:** Jude runs the dry run, then the apply.
-- **FB2 numbering:** the card files and Jude's list number feedback batch 2 differently; and what "the review loop" is.
-- **Extension 2.1.7:** publish now (crisis reply on unreadable pages) or hold for 2.2.0.
-- **Three feedback items** to check by hand (ids in the Roadmap tab).
-- **Repo visibility:** whether the repo stays public.
+- **Extension 2.1.7:** held. Jude is not publishing it yet (2026-12-18); it ships with 2.2.0 unless he says otherwise.
+- **Repo visibility:** deferred; Jude decides later (options: private on a paid plan, or stay public).
+
+### Decided 2026-12-18
+- **V8d backfill:** dropped. It will not be run. Old chats keep their current titles; new chats already get the cleaned fallback.
+- **Three feedback items, checked live on the test account:** 4634db25 (quiz method switch) passes and 484b0bb5 (guide from pasted text) passes, so both are closed. 8a439d80 (extension download page) fails: `/install-extension` has no link or button to the Chrome Web Store. Card **INSTALL-CTA** adds an "Add to Chrome" button and a screenshot.
+- **VOICE (voice mode decisions):** all accepted as recommended.
+  1. Oral quiz ("quiz me out loud on chapter 4"): asks, listens, grades with the written-answer grader.
+  2. Speak while the answer is still streaming, after TU1.
+  3. Write actions (rename, delete and the like) are spoken and shown, and still need one tap to confirm.
+  4. The cursor shows in voice mode.
+  5. Crisis in voice mode: the 988 reply is spoken and shown, and the microphone stays off until the student taps. Any change to crisis code still needs Jude's sign-off on the exact behavior before merge.
+  6. Free accounts keep the browser voice and the 40-turn monthly cap.
+  7. Pro and trial keep ElevenLabs at 150,000 characters a month.
+  8. Interrupting by voice (barge-in) waits for an echo test on laptop speakers; tap and Space stay.
+  9. Voice mode on phones is part of MOBILE1.
+  10. Voice in the extension comes with TU8.
 
 ### H2b: known limits, left for later
 - A message waiting in a chat the student has left is hidden until they reopen that chat, with no notice. If that chat is deleted, it stays hidden on the chat page (the Tutor page still shows it).

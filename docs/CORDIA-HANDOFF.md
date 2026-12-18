@@ -53,6 +53,6 @@ A study platform for college students: classes, guides (Outline / Learn / Flashc
 - **This repo is public.** Never put links to private docs or sheets, other people's names, keys, account ids or student data in repo files.
 
 ## State
-The Roadmap is the current state. The history up to 2026-12-16 is in CORDIA-CONTEXT.md. The short version: the crisis screen, TU2 Tutor with S1 class scope, the TU4a cursor (#337 verified live), the redesign for everyone, H1–H3, H2b, L1, P2, MD1, O1/O2/D1, R1a/b/e, V3/V5/V9/F3, V8d (the backfill is still Jude's step), and PRs 343–363 are live.
+The Roadmap is the current state. The history up to 2026-12-16 is in CORDIA-CONTEXT.md. The short version: the crisis screen, TU2 Tutor with S1 class scope, the TU4a cursor (#337 verified live), the redesign for everyone, H1–H3, H2b, L1, P2, MD1, O1/O2/D1, R1a/b/e, V3/V5/V9/F3, V8d (the backfill of old titles was dropped on 2026-12-18), and PRs 343–363 are live.
 
-**Decisions waiting on Jude:** publish extension 2.1.7; three pending feedback checks; the 18 voice-mode questions; repo visibility; the V8d backfill run.
+**Decisions waiting on Jude:** publishing extension 2.1.7 (held as of 2026-12-18) and repo visibility (deferred). The voice-mode decisions, the feedback checks and the dropped V8d backfill are recorded in `docs/redesign/STATUS.md`.
