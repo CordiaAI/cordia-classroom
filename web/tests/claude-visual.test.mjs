@@ -155,6 +155,29 @@ function world(replies, env = ENV) {
 }
 
 {
+  // A flashcard's visual: SVG only, stored twice (light and dark colors), its own cache entry, Claude accounts only.
+  const svg = JSON.stringify({ kind: 'svg', title: 'Parts of a cell', alt: 'A cell with its nucleus.', svg: SVG });
+  const { state, service } = world([svg]);
+  const made = await service.generate({ authorization: AUTH, text: 'Nucleus', context: 'Holds the DNA', forCard: true });
+  assert.equal(made.body.status, 'ok');
+  assert.equal(state.stored.length, 2, 'light and dark files');
+  const { DARK_PALETTE, LIGHT_PALETTE } = await import('../lib/visualPalette.mjs');
+  assert.ok(state.stored[0].body.includes(LIGHT_PALETTE.ink) && state.stored[1].body.includes(DARK_PALETTE.ink));
+  assert.match(made.body.visuals[0].url, /\/0\.svg$/);
+  assert.match(made.body.visuals[0].darkUrl, /\/1\.svg$/);
+  assert.match(state.prompts[0][0].content, /"svg"/);
+  assert.doesNotMatch(state.prompts[0][0].content, /"mermaid": steps/, 'a card asks for SVG only');
+  assert.equal(state.records, 1, 'counts as one visual');
+  const again = await service.generate({ authorization: AUTH, text: 'Nucleus', context: 'Holds the DNA', forCard: true });
+  assert.equal(again.body.cached, true);
+  assert.equal(again.body.visuals[0].darkUrl, made.body.visuals[0].darkUrl, 'the cache keeps the dark file');
+  const OTHER = '99999999-2222-4333-8444-555555555555';
+  const other = `Bearer ${b64({ alg: 'HS256' })}.${b64({ sub: OTHER })}.sig`;
+  assert.equal((await service.generate({ authorization: other, text: 'Nucleus', forCard: true })).httpStatus, 403, 'Napkin accounts get no card visuals');
+  console.log('ok   flashcard visual: SVG, light and dark, Claude accounts only');
+}
+
+{
   const scene = JSON.stringify({ kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen bonded to two hydrogens.', scene: { objects: [{ shape: 'sphere', position: [0, 0, 0], size: [1], color: 'c6', label: 'O' }] } });
   const { state, service } = world([scene, scene, scene]);
   const flat = await service.generate({ authorization: AUTH, text: 'A water molecule', request: 'show me a 3D water molecule' });

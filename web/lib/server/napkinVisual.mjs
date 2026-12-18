@@ -15,6 +15,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { supabaseUrlFrom } from '../supabaseUrl.mjs';
 import { chatProvider } from './aiProvider.mjs';
 import { bakeSvg, writeVisual } from './claudeVisual.mjs';
+import { DARK_PALETTE } from '../visualPalette.mjs';
 import { KINDS_2D, KINDS_ALL } from '../visualSpec.mjs';
 
 export const NAPKIN_BASE = 'https://api.napkin.ai';
@@ -34,12 +35,13 @@ export const BUCKET = 'visuals';
 const MAX_TEXT = 2000;
 const MAX_CONTEXT = 1500;
 
-export function cacheKey({ text, context = '', style, theme, variations = VARIATIONS, redraw = 0, engine = 'napkin', kinds = KINDS_2D, request = '' }) {
+export function cacheKey({ text, context = '', style, theme, variations = VARIATIONS, redraw = 0, engine = 'napkin', kinds = KINDS_2D, request = '', forCard = false }) {
   const parts = engine === 'claude'
     // Claude's visuals are drawn in the page's colors, so one spec serves both themes. v2: molecules from
     // real geometry and checked visuals (v1 models are never served again). v3: no folded bonds.
     // v4: science conventions (dashed hydrogen bonds, CPK atoms, forces from the surface).
-    ? ['claude-v4', text, context, kinds.join(','), request]
+    // A card's visual is its own entry (it also carries the dark file).
+    ? ['claude-v4', text, context, kinds.join(','), request, ...(forCard ? ['card'] : [])]
     : variations === 2 ? [text, context, style, theme] : [text, context, style, theme, variations];
   // Each redraw is its own drawing, so it never comes back from the cache as the one already shown.
   if (redraw > 0) parts.push(`redraw:${redraw}`);
@@ -233,13 +235,16 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
 
   // kinds: what this request may draw. The browser can only ask for 3D on top of the 2D kinds
   // (allow3d); server callers (note covers) can narrow it, e.g. ['svg'] for a stored image.
-  async function generate({ authorization, text, context = '', theme = 'light', variations = VARIATIONS, redraw = 0, resume = '', request = '', allow3d = false, kinds: only = null, onEvent = null, timeoutMs, budgetMs, signal = null }) {
+  async function generate({ authorization, text, context = '', theme = 'light', variations = VARIATIONS, redraw = 0, resume = '', request = '', allow3d = false, kinds: only = null, forCard = false, onEvent = null, timeoutMs, budgetMs, signal = null }) {
     const who = await account(authorization);
     if (!who) return { httpStatus: 401, body: { detail: 'Sign in again.' } };
     const content = String(text || '').trim().slice(0, MAX_TEXT);
     if (content.length < 3) return { httpStatus: 400, body: { detail: 'Nothing to draw.' } };
     const mode = theme === 'dark' ? 'dark' : 'light';
     const engine = engineFor(who.userId);
+    // A visual for a flashcard is Claude's only (the button shows only for those accounts), and always a drawing:
+    // one file that flips, prints and stays small. Napkin accounts are refused rather than charged for one.
+    if (forCard && engine !== 'claude') return { httpStatus: 403, body: { detail: "Visuals on cards aren't on for this account yet." } };
     const { enabled: ready, missing } = setup[engine];
     if (!ready) return { httpStatus: 200, body: { status: 'fallback', reason: 'not_configured', missing } };
 
@@ -248,9 +253,9 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
     const asked = String(request || '').trim().slice(0, 400);
     // Which kinds this request may draw. Within them the model chooses from what the student asked
     // (no word lists here); the server only checks the answer is one of them.
-    const kinds = Array.isArray(only) && only.length ? only.filter(kind => KINDS_ALL.includes(kind)) : (allow3d ? KINDS_ALL : KINDS_2D);
+    const kinds = forCard ? ['svg'] : Array.isArray(only) && only.length ? only.filter(kind => KINDS_ALL.includes(kind)) : (allow3d ? KINDS_ALL : KINDS_2D);
     // Napkin's key keeps its old shape (full context), so its cached visuals still hit.
-    const key = cacheKey({ text: content, context: engine === 'claude' ? String(context || '').slice(0, MAX_CONTEXT) : context, style, theme: mode, variations, redraw: round, engine, kinds, request: asked });
+    const key = cacheKey({ text: content, context: engine === 'claude' ? String(context || '').slice(0, MAX_CONTEXT) : context, style, theme: mode, variations, redraw: round, engine, kinds, request: asked, forCard });
     const [hit, counts] = await Promise.all([cached(key), usage(who)]);
     if (hit?.files?.length) {
       return { httpStatus: 200, body: { status: 'ok', cached: true, visuals: hit.files, alt: hit.alt, theme: hit.theme || mode, left: counts.left, limit: counts.limit } };
@@ -261,7 +266,7 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
       return { httpStatus: 402, body: { detail: { code: 'limit_reached', feature: 'visual', plan: who.plan === 'pro' ? 'classroom_plus' : 'free', tier: who.tier, used: counts.used, limit: counts.limit, message: who.plan === 'pro' ? 'Limit reached' : "You've used this month's visuals." } } };
     }
 
-    if (engine === 'claude') return drawWithClaude({ who, counts, key, content, context, kinds, request: asked, mode, onEvent, timeoutMs, budgetMs, signal });
+    if (engine === 'claude') return drawWithClaude({ who, counts, key, content, context, kinds, request: asked, mode, onEvent, timeoutMs, budgetMs, signal, forCard });
 
     const deadline = now() + BUDGET_MS;
     const created = resumed ? { id: resumed.id } : await createRequest({
@@ -310,17 +315,22 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
     return { httpStatus: 200, body: { status: 'ok', cached: false, visuals, alt, theme: mode, left, limit: counts.limit } };
   }
 
-  async function drawWithClaude({ who, counts, key, content, context, kinds, request, mode, onEvent, timeoutMs, budgetMs, signal }) {
+  async function drawWithClaude({ who, counts, key, content, context, kinds, request, mode, onEvent, timeoutMs, budgetMs, signal, forCard }) {
     const written = await writeVisual({ text: content, context: String(context || '').slice(0, MAX_CONTEXT), request, kinds, env, fetch: fetchImpl, onEvent, signal, ...(timeoutMs ? { timeoutMs } : {}), ...(budgetMs ? { budgetMs } : {}) });
     if (written.fallback) return { httpStatus: 200, body: { engine: 'claude', status: 'fallback', reason: written.fallback } };
     const { spec } = written;
     let visual = { spec };
     if (spec.kind === 'svg') {
-      // Also kept as a file, so it can be saved into an Outline or used as a cover like any image.
+      // Also kept as a file, so it can be saved into an Outline or used as a cover like any image. A card's visual
+      // (forCard) is also baked in the dark colors, since a card shows a file, where the page's colors never reach.
       const baked = bakeSvg(spec.svg);
       const url = await store(key, 0, baked).catch(() => `data:image/svg+xml;base64,${Buffer.from(baked).toString('base64')}`);
       const [, , width, height] = (/viewBox="([^"]+)"/.exec(spec.svg)?.[1] || '0 0 800 500').split(/[\s,]+/).map(Number);
       visual = { url, width: width || 800, height: height || 500, spec };
+      if (forCard) {
+        const dark = await store(key, 1, bakeSvg(spec.svg, DARK_PALETTE)).catch(() => '');
+        if (dark && url.startsWith('https://')) visual.darkUrl = dark;
+      }
     }
     const alt = spec.alt || altText(content);
     await Promise.all([
@@ -335,8 +345,9 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
     const who = await account(authorization);
     if (!who) return { httpStatus: 401, body: { detail: 'Sign in again.' } };
     const { enabled: ready, missing } = setup[engineFor(who.userId)];
-    if (!ready) return { httpStatus: 200, body: { enabled: false, missing, plan: who.plan, limit: who.limit, left: who.limit } };
-    return { httpStatus: 200, body: { enabled: true, ...(await usage(who)) } };
+    const engine = engineFor(who.userId);
+    if (!ready) return { httpStatus: 200, body: { enabled: false, engine, missing, plan: who.plan, limit: who.limit, left: who.limit } };
+    return { httpStatus: 200, body: { enabled: true, engine, ...(await usage(who)) } };
   }
 
   return { generate, usageFor, enabled, engine: defaultEngine, engineFor };

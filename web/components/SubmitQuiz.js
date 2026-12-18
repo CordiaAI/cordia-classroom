@@ -5,6 +5,7 @@ import { makeCloze } from '../lib/learnEngine.mjs';
 import { clock } from '../lib/timedTest.mjs';
 import { isAnswered, unanswered } from '../lib/submitQuiz.mjs';
 import { CONFIDENCE, PickedMark } from './RetainCards';
+import CardPicture from './CardPicture';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 const FORMAT = { mc: 'Choose', fill: 'Type it', cloze: 'Fill the blank', written: 'Written', matching: 'Match' };
@@ -94,7 +95,10 @@ export default function SubmitQuiz({ questions, items, deadline = null, resume =
             </ol>
           </>
         ) : (
-          <div className="quiz-question-text">{question.question}</div>
+          <>
+            <div className="quiz-question-text">{question.question}</div>
+            <CardPicture src={question.picture?.src} dark={question.picture?.dark} size="question" />
+          </>
         )}
 
         {item.type === 'mc' && orders[item.id].map(option => (

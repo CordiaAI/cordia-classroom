@@ -25,6 +25,8 @@ import { clearResume, readResume, writeResume } from '../../lib/resume';
 import SegmentedControl from '../../components/SegmentedControl';
 import { useToolPane } from '../../lib/toolPaneContext';
 import { studentSet } from '../../lib/browserStore.mjs';
+import { withPictures } from '../../lib/cardPictures.mjs';
+import { isCardImage } from '../../lib/cardImages';
 
 // Short tile names; TYPE_LABELS stays the engine's own naming.
 const MODES = {
@@ -89,6 +91,7 @@ export default function QuizPage() {
   const [count, setCount] = useState(0);
   const [countText, setCountText] = useState('');
 
+  const cardsRef = useRef([]); // the guide's flashcards, for their pictures (lib/cardPictures.mjs)
   useEffect(() => {
     if (!ready || !guideId) return;
     setTypes(linkedTypes(query.types) || rememberedTypes());
@@ -103,6 +106,7 @@ export default function QuizPage() {
       setHistory(past?.attempts || []);
       setTitle(guide?.guide?.title || '');
       setViewer(guide?.guide?.viewer || null);
+      cardsRef.current = guide?.guide?.flashcards || [];
       if (guide?.unavailable) setGone(guide);
       // The saved quiz's size, or its Q/A pairs before one is built (a quiz uses at most the first 50).
       const saved = Array.isArray(guide?.guide?.quiz_questions) ? guide.guide.quiz_questions.length : 0;
@@ -176,7 +180,8 @@ export default function QuizPage() {
       // Short-answer types (Fill in, Pairs) the student picked that no question here could use.
       const unused = chosen.filter(type => PRO_TYPES.includes(type) && Array.isArray(data.types) && !data.types.includes(type));
       setResumed(null);
-      setSession({ ...data, cards: short ? data.cards.slice(0, 3) : data.cards, selected: chosen, unused, race: race && !short, version: Date.now(), feedback: short || race || check ? 'each' : feedback });
+      // A question shows the picture on the front of its flashcard (lib/cardPictures.mjs).
+      setSession({ ...data, questions: withPictures(data.questions, cardsRef.current, isCardImage), cards: short ? data.cards.slice(0, 3) : data.cards, selected: chosen, unused, race: race && !short, version: Date.now(), feedback: short || race || check ? 'each' : feedback });
       walkthroughEvent('quiz-started');
     }
     else setError(data?.detail || 'The quiz could not start. Make sure this guide has questions and answers.');
