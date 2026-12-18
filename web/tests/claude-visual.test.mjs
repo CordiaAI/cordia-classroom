@@ -87,7 +87,7 @@ function sse(model, text) {
 }
 
 function world(replies, env = ENV) {
-  const state = { prompts: [], systems: [], stored: [], cache: new Map(), records: 0 };
+  const state = { prompts: [], systems: [], stored: [], cache: new Map(), records: 0, checks: [], verdicts: [] };
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const fetch = async (url, init = {}) => {
     if (url === 'https://api.example.com/billing/status') return json({ plan: 'free' });
@@ -98,11 +98,19 @@ function world(replies, env = ENV) {
     if (url.includes('/storage/v1/object/visuals/')) { state.stored.push({ url, body: init.body }); return json({ Key: 'ok' }); }
     if (url === 'https://api.openai.com/v1/chat/completions') {
       const body = JSON.parse(init.body);
+      // The accuracy check (lib/server/visualCheck.mjs): answered from state.verdicts, ok by default.
+      if (body.messages[0].content.startsWith('You check a study visual')) { state.checks.push(body.messages[1].content); return json({ choices: [{ message: { content: state.verdicts.shift() || '{"ok": true}' }, finish_reason: 'stop' }] }); }
       state.prompts.push(body.messages);
       return json({ choices: [{ message: { content: replies.shift() }, finish_reason: 'stop' }] });
     }
     if (String(url).startsWith('https://api.anthropic.com/v1/messages')) {
       const body = JSON.parse(init.body);
+      if ((body.system?.[0]?.text || '').startsWith('You check a study visual')) {
+        state.checks.push(body.messages[0].content);
+        const verdict = state.verdicts.shift() || '{"ok": true}';
+        if (body.stream) return sse(body.model, verdict);
+        return json({ id: 'msg_c', type: 'message', role: 'assistant', model: body.model, stop_reason: 'end_turn', content: [{ type: 'text', text: verdict }], usage: { input_tokens: 1, output_tokens: 1 } });
+      }
       state.prompts.push(body.messages);
       state.systems.push(body.system?.[0]?.text || '');
       if (body.stream) return sse(body.model, replies.shift());
@@ -202,6 +210,13 @@ const WATER = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen bonded to
   { shape: 'sphere', position: [-1.6, -1.2, 0], size: [0.6], color: 'c1', label: 'H' },
   { shape: 'sphere', position: [1.6, -1.2, 0], size: [0.6], color: 'c1', label: 'H' },
 ], links: [{ from: [0, 0, 0], to: [-1.6, -1.2, 0], label: 'bond {1}' }, { from: [0, 0, 0], to: [1.6, -1.2, 0] }] } };
+// Not a molecule: a scene the checks pass as it is (the Moon's orbit around the Earth).
+const ORBIT = { kind: 'scene3d', title: 'The Moon orbits the Earth', alt: 'The Moon circles the Earth; sizes not to scale.', scene: { camera: [0, 4, 12], spin: true, objects: [
+  { shape: 'sphere', position: [0, 0, 0], size: [1.2], color: 'c1', label: 'Earth' },
+  { shape: 'sphere', position: [4, 0, 0], size: [0.35], color: 'muted', label: 'Moon', orbit: { center: [0, 0, 0], radius: 4, seconds: 20, tilt: 5 } },
+  { shape: 'torus', position: [0, 0, 0], size: [4, 0.02], rotation: [90, 0, 0], color: 'muted', opacity: 0.4 },
+], links: [{ from: [0, 0, 0], to: [0, 2.2, 0], arrow: true, label: 'Axis' }, { from: [5.2, 0, 0], to: [4.4, 0, 0], arrow: true }] } };
+const WATER_MOLECULE = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen bonded to two hydrogens.', scene: { spin: true, molecule: { atoms: [{ el: 'O', label: 'Oxygen' }, { el: 'H', label: 'Hydrogen' }, { el: 'H' }], bonds: [[0, 1, 1], [0, 2, 1]] } } };
 {
   const text = '```json\n' + JSON.stringify(WATER, null, 1);
   const events = [];
@@ -221,15 +236,18 @@ const WATER = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen bonded to
 
 {
   // Streamed from Claude through the service: progress events, then the usual result.
-  const { state, service } = world([JSON.stringify(WATER)], { ...ENV, OPENAI_API_KEY: '', ANTHROPIC_API_KEY: 'sk-ant-test' });
+  const { state, service } = world([JSON.stringify(ORBIT)], { ...ENV, OPENAI_API_KEY: '', ANTHROPIC_API_KEY: 'sk-ant-test' });
   const events = [];
-  const made = await service.generate({ authorization: AUTH, text: 'A water molecule', allow3d: true, onEvent: event => events.push(event) });
+  const made = await service.generate({ authorization: AUTH, text: 'The Moon orbits the Earth', allow3d: true, onEvent: event => events.push(event) });
   assert.equal(made.body.status, 'ok');
   assert.equal(made.body.visuals[0].spec.scene.objects.length, 3);
   assert.equal(events[0].type, 'start');
   assert.equal(events.filter(event => event.type === 'part').length, 5);
+  assert.equal(events.at(-1).type, 'check', 'checked for accuracy before it is shown');
   assert.equal(state.prompts.length, 1);
-  console.log('ok   streamed 3D model');
+  assert.equal(state.checks.length, 1);
+  assert.match(state.checks[0], /Labels on parts: Earth; Moon/);
+  console.log('ok   streamed 3D model, checked once');
 }
 
 {
@@ -239,31 +257,132 @@ const WATER = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen bonded to
   const events = [];
   const made = await service.generate({ authorization: AUTH, text: 'A water molecule', allow3d: true, onEvent: event => events.push(event) });
   assert.equal(made.body.visuals[0].spec.kind, 'mermaid');
-  assert.deepEqual(events.find(event => event.type === 'retry'), { type: 'retry', flat: true });
+  assert.deepEqual(events.find(event => event.type === 'retry'), { type: 'retry', flat: true, fix: false });
   assert.match(state.prompts[0].at(-1).content, /./);
   assert.equal(state.records, 1, 'counted once');
   console.log('ok   a 3D model that fails becomes a flat diagram');
 }
 
 {
-  // "make me a 3d model": the 3D scene is the first choice, not the model's call; a flat diagram only if it fails.
+  // "make me a 3d model": the model reads the request and chooses (no word list on the server); a flat
+  // diagram only when a 3D answer fails.
   const env = { ...ENV, OPENAI_API_KEY: '', ANTHROPIC_API_KEY: 'sk-ant-test' };
-  const { state, service } = world([JSON.stringify(WATER)], env);
+  const { state, service } = world([JSON.stringify(WATER_MOLECULE)], env);
   const made = await service.generate({ authorization: AUTH, text: 'Water is a bent molecule.', request: 'make me a 3d model of a water molecule', allow3d: true });
   assert.equal(made.body.visuals[0].spec.kind, 'scene3d');
-  assert.match(state.systems[0], /The student asked for a 3D model/);
-  assert.doesNotMatch(state.systems[0], /"mermaid": steps/, 'no 2D choice on the first try');
-  const plain = world([JSON.stringify(WATER)], env);
-  await plain.service.generate({ authorization: AUTH, text: 'Water is a bent molecule.', request: 'explain crop rotation', allow3d: true });
-  assert.match(plain.state.systems[0], /Pick the kind/, 'without asking for 3D the model picks');
+  assert.match(state.systems[0], /when they ask for something in 3D[^"]*"scene3d"/);
+  assert.match(state.systems[0], /"mermaid": steps/, 'every allowed kind is offered; the model decides');
+  assert.match(state.prompts[0].at(-1).content, /STUDENT ASKED FOR:\nmake me a 3d model of a water molecule/);
+  const flatOnly = world([JSON.stringify(ORBIT)], env);
+  await flatOnly.service.generate({ authorization: AUTH, text: 'Water is a bent molecule.', request: 'make me a 3d model' });
+  assert.doesNotMatch(flatOnly.state.systems[0], /"scene3d"/, 'no 3D where the page does not allow it, whatever was asked');
   const failing = world(['{"kind": "scene3d"', JSON.stringify({ kind: 'mermaid', title: 'Water', alt: 'O and two H.', mermaid: 'flowchart TD\n  O --> H' })], env);
   const events = [];
   const flat = await failing.service.generate({ authorization: AUTH, text: 'Water is a bent molecule.', request: 'show it in 3D', allow3d: true, onEvent: event => events.push(event) });
   assert.equal(flat.body.visuals[0].spec.kind, 'mermaid', 'a failed 3D model falls back to a flat diagram');
-  assert.deepEqual(events.find(event => event.type === 'retry'), { type: 'retry', flat: true });
+  assert.deepEqual(events.find(event => event.type === 'retry'), { type: 'retry', flat: true, fix: false });
   assert.match(failing.state.systems[1], /"mermaid": steps/);
   assert.doesNotMatch(failing.state.systems[1], /"scene3d"/);
-  console.log('ok   asking for 3D gets 3D first, flat only on failure');
+  console.log('ok   the model chooses 3D from the request, flat only on failure');
+}
+
+{
+  // Molecules: atoms and bonds in, real geometry out.
+  const { readMolecule, layoutMolecule } = await import('../lib/molecule.mjs');
+  const angle = (p, c, q) => { const u = p.map((v, i) => v - c[i]); const w = q.map((v, i) => v - c[i]); const dot = u.reduce((t, v, i) => t + v * w[i], 0); return Math.acos(dot / Math.hypot(...u) / Math.hypot(...w)) * 180 / Math.PI; };
+  const dist = (p, q) => Math.hypot(...p.map((v, i) => v - q[i]));
+  const lay = molecule => { const read = readMolecule(molecule); assert.ok(!read.problem, read.problem); return layoutMolecule(read); };
+  const at = (layout, i) => layout.atoms[i].position;
+  const water = lay({ atoms: ['O', 'H', 'H'], bonds: [[0, 1, 1], [0, 2, 1]] });
+  assert.ok(Math.abs(angle(at(water, 1), at(water, 0), at(water, 2)) - 104.5) < 0.2, 'water is bent at 104.5°');
+  assert.ok(Math.abs(dist(at(water, 0), at(water, 1)) - 0.958) < 0.01, 'O–H is 0.958 Å');
+  assert.match(water.facts, /Water, H₂O · bent · H–O–H 104.5° · O–H 0.96 Å/);
+  const co2 = lay({ atoms: ['C', 'O', 'O'], bonds: [[0, 1, 2], [0, 2, 2]] });
+  assert.ok(Math.abs(angle(at(co2, 1), at(co2, 0), at(co2, 2)) - 180) < 0.2, 'CO₂ is linear');
+  assert.ok(Math.abs(dist(at(co2, 0), at(co2, 1)) - 1.16) < 0.01);
+  const methane = lay({ atoms: ['C', 'H', 'H', 'H', 'H'], bonds: [[0, 1, 1], [0, 2, 1], [0, 3, 1], [0, 4, 1]] });
+  for (const [p, q] of [[1, 2], [1, 3], [2, 4], [3, 4]]) assert.ok(Math.abs(angle(at(methane, p), at(methane, 0), at(methane, q)) - 109.47) < 0.3, 'methane is tetrahedral');
+  const ammonia = lay({ atoms: ['N', 'H', 'H', 'H'], bonds: [[0, 1, 1], [0, 2, 1], [0, 3, 1]] });
+  assert.ok(Math.abs(angle(at(ammonia, 1), at(ammonia, 0), at(ammonia, 2)) - 106.7) < 0.3, 'ammonia is pyramidal at 106.7°');
+  const benzene = lay({ atoms: [...'CCCCCCHHHHHH'], bonds: [[0, 1, 1.5], [1, 2, 1.5], [2, 3, 1.5], [3, 4, 1.5], [4, 5, 1.5], [5, 0, 1.5], ...[0, 1, 2, 3, 4, 5].map(i => [i, i + 6, 1])] });
+  assert.ok(benzene.atoms.every(atom => Math.abs(atom.position[2]) < 0.05), 'benzene is flat');
+  assert.ok([0, 1, 2, 3, 4, 5].every(i => Math.abs(dist(at(benzene, i), at(benzene, (i + 1) % 6)) - 1.397) < 0.01), 'its ring bonds are equal');
+  const cyclohexane = lay({ atoms: [...'CCCCCC', ...'HHHHHHHHHHHH'], bonds: [[0, 1, 1], [1, 2, 1], [2, 3, 1], [3, 4, 1], [4, 5, 1], [5, 0, 1], ...[0, 1, 2, 3, 4, 5].flatMap(i => [[i, 6 + 2 * i, 1], [i, 7 + 2 * i, 1]])] });
+  assert.ok([0, 1, 2, 3, 4, 5].every(i => Math.abs(angle(at(cyclohexane, (i + 5) % 6), at(cyclohexane, i), at(cyclohexane, (i + 1) % 6)) - 109.5) < 1.5), 'cyclohexane puckers into a chair');
+  assert.match(readMolecule({ atoms: ['C', 'H', 'H', 'H'], bonds: [[0, 1, 1], [0, 2, 1], [0, 3, 1]] }).problem, /carbon 0 .* 3/, 'a missing hydrogen is caught');
+  assert.match(readMolecule({ atoms: ['O', 'H', 'H'], bonds: [[0, 1, 1], [0, 2, 1], [1, 2, 1]] }).problem, /hydrogen 1 has 2 bonds/);
+  assert.match(readMolecule({ atoms: ['Qq'], bonds: [] }).problem, /unknown element/);
+  // As a scene: CPK spheres, sticks that start and end inside their two atoms, the angle marked.
+  const spec = cleanSpec(WATER_MOLECULE, KINDS_ALL);
+  assert.deepEqual(spec.scene.objects.map(item => item.color), ['el-O', 'el-H', 'el-H']);
+  assert.ok(spec.scene.objects[0].size[0] > spec.scene.objects[1].size[0], 'oxygen is drawn bigger than hydrogen');
+  const [oxygen, hydrogen] = spec.scene.objects;
+  const stick = spec.scene.links.filter(link => link.color === 'el-O' || link.color === 'el-H');
+  assert.equal(stick.length, 4, 'two half-sticks per bond');
+  assert.ok(stick.some(link => dist(link.from, oxygen.position) < 1e-6) && stick.some(link => dist(link.to, hydrogen.position) < 1e-6), 'bonds run centre to centre');
+  assert.equal(spec.scene.tags[0].text, '104.5°');
+  assert.match(spec.alt, /^Water, H₂O · bent · H–O–H 104.5°/, 'the alt text leads with what was measured');
+  assert.deepEqual(cleanSpec(spec, KINDS_ALL), spec, 'checking a built model again changes nothing');
+  const streamed = readPartial(JSON.stringify(WATER_MOLECULE));
+  assert.equal(streamed.objects.length, 3, 'a molecule appears whole once its atoms and bonds are written');
+  assert.equal(readPartial(JSON.stringify(WATER_MOLECULE).slice(0, -12)).objects.length, 0);
+  console.log('ok   molecules from real geometry');
+}
+
+{
+  const { checkVisual } = await import('../lib/server/visualCheck.mjs');
+  const scene = cleanSpec({ kind: 'scene3d', title: 'Bond', alt: '', scene: { objects: [
+    { shape: 'sphere', position: [0, 0, 0], size: [1], color: 'c1', label: 'Nucleus' },
+    { shape: 'sphere', position: [2.5, 0, 0], size: [0.6], color: 'c2', label: 'Vesicle' },
+    { shape: 'cylinder', position: [1.25, 0, 0], size: [0.1, 1.4], rotation: [0, 0, 90], color: 'muted', label: 'Link' },
+    { shape: 'sphere', position: [0, 3, 0], size: [0.3], color: 'c3', label: 'Ribosome' },
+    { shape: 'sphere', position: [0, -3, 0], size: [0.3], color: 'c3', label: 'Ribosome' },
+  ], links: [{ from: [0.3, 0.2, 0], to: [2.4, 0.1, 0] }] } }, KINDS_ALL);
+  const fixed = checkVisual(scene);
+  assert.deepEqual(fixed.problems, []);
+  assert.equal(fixed.spec.scene.objects.length, 4, 'a hand-placed stick becomes a link');
+  assert.deepEqual(fixed.spec.scene.links.map(link => [link.from, link.to]), [[[0, 0, 0], [2.5, 0, 0]], [[0, 0, 0], [2.5, 0, 0]]], 'links snap to the centres of the parts they join');
+  assert.deepEqual(fixed.spec.scene.objects.map(item => item.label), ['Nucleus', 'Vesicle', 'Ribosome', ''], 'a label shows once');
+  assert.match(checkVisual(cleanSpec(WATER, KINDS_ALL)).problems[0], /atoms placed by hand/);
+  const crowded = cleanSpec({ kind: 'svg', title: 'x', alt: '', svg: '<svg viewBox="0 0 800 500"><text x="100" y="100" font-size="24">Mitochondrion</text><text x="120" y="104" font-size="24">Nucleus</text><text x="790" y="300" font-size="24">Membrane</text></svg>' });
+  const svgProblems = checkVisual(crowded).problems;
+  assert.match(svgProblems[0], /"Mitochondrion" and "Nucleus" overlap/);
+  assert.match(svgProblems[1], /"Membrane" runs outside/);
+  console.log('ok   checks fix bonds and find overlaps');
+}
+
+{
+  // Atoms placed by hand go back once, as a molecule, and stay 3D.
+  const env = { ...ENV, OPENAI_API_KEY: '', ANTHROPIC_API_KEY: 'sk-ant-test' };
+  const { state, service } = world([JSON.stringify(WATER), JSON.stringify(WATER_MOLECULE)], env);
+  const events = [];
+  const made = await service.generate({ authorization: AUTH, text: 'Water is a bent molecule.', request: 'make me a 3d model of a water molecule', allow3d: true, onEvent: event => events.push(event) });
+  assert.deepEqual(made.body.visuals[0].spec.scene.objects.map(item => item.color), ['el-O', 'el-H', 'el-H']);
+  assert.deepEqual(events.find(event => event.type === 'retry'), { type: 'retry', flat: false, fix: true });
+  assert.match(state.prompts[1].at(-1).content, /CHECK OF YOUR LAST VISUAL FOUND THESE PROBLEMS[\s\S]*atoms placed by hand/);
+  assert.match(state.systems[1], /"scene3d"/, 'the second try is still 3D');
+  assert.equal(state.checks.length, 0, 'no fact check when a check already sends it back');
+  // A molecule with a mistake (a missing hydrogen) is fixed in 3D, not dropped to a flat diagram.
+  const methyl = JSON.stringify({ kind: 'scene3d', title: 'Methane', alt: 'Methane.', scene: { molecule: { atoms: ['C', 'H', 'H', 'H'], bonds: [[0, 1, 1], [0, 2, 1], [0, 3, 1]] } } });
+  const methane = JSON.stringify({ kind: 'scene3d', title: 'Methane', alt: 'Methane.', scene: { molecule: { atoms: ['C', 'H', 'H', 'H', 'H'], bonds: [[0, 1, 1], [0, 2, 1], [0, 3, 1], [0, 4, 1]] } } });
+  const second = world([methyl, methane], env);
+  const fixedEvents = [];
+  const fixed = await second.service.generate({ authorization: AUTH, text: 'Methane is tetrahedral.', request: 'methane in 3d', allow3d: true, onEvent: event => fixedEvents.push(event) });
+  assert.equal(fixed.body.visuals[0].spec.scene.objects.length, 5);
+  assert.deepEqual(fixedEvents.find(event => event.type === 'retry'), { type: 'retry', flat: false, fix: true });
+  assert.match(second.state.prompts[1].at(-1).content, /carbon 0 has bond orders adding to 3/);
+  // A factual error the check finds goes back once with what to fix.
+  const third = world([JSON.stringify(ORBIT), JSON.stringify(ORBIT)], env);
+  third.state.verdicts.push('{"ok": false, "problems": ["The Moon is labelled as orbiting Mars."]}');
+  await third.service.generate({ authorization: AUTH, text: 'The Moon orbits the Earth', allow3d: true });
+  assert.equal(third.state.prompts.length, 2);
+  assert.match(third.state.prompts[1].at(-1).content, /The Moon is labelled as orbiting Mars/);
+  assert.equal(third.state.checks.length, 1, 'checked once; the fixed version is not checked again');
+  // Without time for a second try (a note cover), no fact check at all.
+  const quick = world([JSON.stringify(ORBIT)], env);
+  await quick.service.generate({ authorization: AUTH, text: 'The Moon orbits the Earth', allow3d: true, budgetMs: 0 });
+  assert.equal(quick.state.checks.length, 0);
+  console.log('ok   checked visuals go back once with what to fix');
 }
 
 {
@@ -288,4 +407,15 @@ const WATER = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen bonded to
   // Characters XML forbids would make the stored file unparseable: they're dropped, not kept.
   assert.equal(cleanSvgSource('<svg><text>a&#0;&#xD800;&#1;&#xFFFE;\u0001\uFFFF\uD800b &#x1F600;</text></svg>'), '<svg xmlns="http://www.w3.org/2000/svg"><text>ab \u{1F600}</text></svg>');
   console.log('ok   SVG rebuilt from the allowlist');
+}
+
+// Real-object colors (black tyres, white bone) stay fixed in every theme; theme roles still pass.
+{
+  const spec = cleanSpec({ kind: 'scene3d', title: 'Car', alt: 'A car.', scene: { objects: [
+    { shape: 'cylinder', position: [2, 0, 1], size: [0.6, 0.4], rotation: [90, 0, 0], color: 'black', label: 'Tyre' },
+    { shape: 'box', position: [0, 0.5, 0], size: [4, 1, 2], color: 'ink', label: 'Body' },
+    { shape: 'sphere', position: [0, 2, 0], size: [0.3], color: 'neon' },
+  ] } }, KINDS_ALL);
+  assert.deepEqual(spec.scene.objects.map(o => o.color), ['black', 'ink', 'c1']);
+  assert.match(visualPrompt(KINDS_ALL), /black, white, grey, metal, brown or gold/);
 }

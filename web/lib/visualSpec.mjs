@@ -5,14 +5,20 @@
 //   { kind: 'svg', svg }                       labeled diagrams and infographics (colors by class)
 //   { kind: 'chart', chart }                   numbers: bar, line or pie
 //   { kind: 'scene3d', scene }                 an interactive three.js scene built from shapes
+// A molecule is given as atoms and bonds ({ kind: 'scene3d', scene: { molecule } }) and its shape is
+// worked out here from real bond lengths and angles (lib/molecule.mjs); the stored spec holds the parts.
 // Nothing in a spec is ever run as code: Mermaid draws with securityLevel 'strict', the SVG is
 // rebuilt element by element from an allowlist, and charts and scenes are plain data.
+
+import { ELEMENTS, layoutMolecule, moleculeParts, readMolecule } from './molecule.mjs';
 
 export const KINDS_2D = ['mermaid', 'svg', 'chart'];
 export const KINDS_ALL = [...KINDS_2D, 'scene3d'];
 
 // Colors a spec may name. Each maps to a --draw-* token, so light and dark both stay readable.
 export const COLOR_ROLES = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'ink', 'muted'];
+// 3D only: real-object colors that stay the same in every theme (lib/visualPalette.mjs REAL_COLORS).
+export const REAL_ROLES = ['black', 'white', 'grey', 'metal', 'brown', 'gold'];
 
 const MERMAID_START = /^(flowchart|graph|sequenceDiagram|timeline|mindmap|stateDiagram(-v2)?|classDiagram|erDiagram|journey|quadrantChart|block-beta)\b/;
 const MAX_MERMAID = 6000;
@@ -29,7 +35,8 @@ const vec = (value, limit = 12) => {
   const out = value.map(v => num(v, -limit, limit));
   return out.every(v => v !== null) ? out : null;
 };
-const role = value => (COLOR_ROLES.includes(value) ? value : 'c1');
+// Element colors (el-O, el-H...) are fixed CPK colors, the same in light and dark.
+const role = (value, fallback = 'c1') => (COLOR_ROLES.includes(value) || REAL_ROLES.includes(value) || (/^el-[A-Z][a-z]?$/.test(value) && ELEMENTS[value.slice(3)]) ? value : fallback);
 
 export function cleanMermaid(code) {
   const lines = String(code || '').replace(/\r/g, '').split('\n')
@@ -129,9 +136,30 @@ export function cleanChart(chart) {
 
 const SHAPES = ['sphere', 'box', 'cylinder', 'cone', 'torus', 'capsule', 'plane'];
 
+// A molecule's parts: { objects, links, tags, camera, facts } or { problem } (what a retry should fix).
+// The same atoms and bonds always give the same model.
+const built = new Map();
+export function moleculeScene(raw) {
+  const key = JSON.stringify(raw);
+  if (built.has(key)) return built.get(key);
+  const read = readMolecule(raw);
+  const result = read.problem ? { problem: read.problem } : (() => {
+    const layout = layoutMolecule(read);
+    return { ...moleculeParts(layout), facts: layout.facts };
+  })();
+  if (built.size > 40) built.clear();
+  built.set(key, result);
+  return result;
+}
+
 export function cleanScene(scene) {
   if (!scene || typeof scene !== 'object') return null;
-  const objects = (Array.isArray(scene.objects) ? scene.objects : []).slice(0, 60).map(item => {
+  if (scene.molecule) {
+    const made = moleculeScene(scene.molecule);
+    if (made.problem) return null;
+    return cleanScene({ objects: made.objects, links: made.links, tags: made.tags, camera: made.camera, spin: scene.spin });
+  }
+  const objects = (Array.isArray(scene.objects) ? scene.objects : []).slice(0, 90).map(item => {
     if (!SHAPES.includes(item?.shape)) return null;
     const position = vec(item.position) || [0, 0, 0];
     const rawSize = Array.isArray(item.size) ? item.size : [item.size ?? 1];
@@ -145,14 +173,22 @@ export function cleanScene(scene) {
     } : null;
     return { shape: item.shape, position, size, rotation, color: role(item.color), opacity: num(item.opacity, 0.15, 1) ?? 1, label: text(item.label, 60), ...(orbit ? { orbit } : {}) };
   }).filter(Boolean);
-  const links = (Array.isArray(scene.links) ? scene.links : []).slice(0, 40).map(item => {
+  const links = (Array.isArray(scene.links) ? scene.links : []).slice(0, 300).map(item => {
     const from = vec(item?.from);
     const to = vec(item?.to);
     if (!from || !to) return null;
-    return { from, to, color: role(item.color || 'muted'), arrow: Boolean(item.arrow), label: text(item.label, 60) };
+    const radius = num(item.radius, 0.01, 0.4);
+    const opacity = num(item.opacity, 0.15, 1);
+    return { from, to, color: role(item.color || 'muted', 'muted'), arrow: Boolean(item.arrow), label: text(item.label, 60), ...(radius !== null ? { radius } : {}), ...(opacity !== null && opacity < 1 ? { opacity } : {}) };
+  }).filter(Boolean);
+  // Labels on their own (a bond angle, a direction): a point and a short text.
+  const tags = (Array.isArray(scene.tags) ? scene.tags : []).slice(0, 20).map(item => {
+    const position = vec(item?.position);
+    const label = text(item?.text, 40);
+    return position && label ? { position, text: label } : null;
   }).filter(Boolean);
   if (!objects.length && !links.length) return null;
-  return { objects, links, camera: vec(scene.camera, 40) || [6, 4, 8], spin: scene.spin !== false };
+  return { objects, links, ...(tags.length ? { tags } : {}), camera: vec(scene.camera, 40) || [6, 4, 8], spin: scene.spin !== false };
 }
 
 // One spec from Claude's JSON, or null. `kinds` is what this request may draw.
@@ -163,7 +199,16 @@ export function cleanSpec(raw, kinds = KINDS_2D) {
   if (raw.kind === 'svg') { const svg = cleanSvgSource(raw.svg); return svg ? { ...base, svg } : null; }
   if (raw.kind === 'chart') { const chart = cleanChart(raw.chart); return chart ? { ...base, chart } : null; }
   const scene = cleanScene(raw.scene);
-  return scene ? { ...base, scene } : null;
+  if (!scene) return null;
+  // What the molecule shows, measured from the model itself, leads the alt text.
+  const facts = raw.scene?.molecule ? moleculeScene(raw.scene.molecule).facts : '';
+  return { ...base, ...(facts ? { alt: text(`${facts}. ${base.alt}`, 400) } : {}), scene };
+}
+
+// Why a spec failed the check, in words a second try can act on ('' when it passed or the reason is unknown).
+export function specProblem(raw) {
+  if (raw?.kind === 'scene3d' && raw.scene?.molecule) return moleculeScene(raw.scene.molecule).problem || '';
+  return '';
 }
 
 // ---- SVG colors: classes Claude may use, turned into real colors ----
