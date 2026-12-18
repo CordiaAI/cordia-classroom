@@ -13,31 +13,31 @@
 import { DEFAULT_SETTINGS, accountSettings, applySettings, bootCache, validateSettings } from './look/themeSettings.mjs';
 import { DEFAULT_SUPABASE_PUBLISHABLE_KEY, DEFAULT_SUPABASE_URL } from './look/supabaseUrl.mjs';
 
-export const PANEL_LOOK_KEY = 'cordiaPanelLook';
+// The panel's copy lives in the extension's storage (chrome.storage.local "panelLook"), where every sign-out removes
+// it, and look-boot.js draws it before first paint only for the account signed in now. `copy` mirrors it here.
+export const PANEL_LOOK_KEY = 'panelLook';
 const DEVICE_DARK = '(prefers-color-scheme: dark)';
 // With no look known the panel is Cordia's default and follows the device, as it always has.
 const PANEL_DEFAULT = Object.freeze({ ...DEFAULT_SETTINGS, appearance: 'system' });
 
 const deviceIsDark = () => Boolean(window.matchMedia && window.matchMedia(DEVICE_DARK).matches);
 
-function readCopy() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(PANEL_LOOK_KEY) || 'null');
-    return raw && typeof raw === 'object' ? raw : null;
-  } catch {
-    return null;
-  }
+let copy = null;
+const readCopy = () => copy;
+async function loadCopy() {
+  const { [PANEL_LOOK_KEY]: stored } = await chrome.storage.local.get(PANEL_LOOK_KEY);
+  copy = stored && typeof stored === 'object' ? stored : null;
+  return copy;
 }
 
 // The look drawn now: the copy kept here, or the default.
 export function panelSettings() {
-  const copy = readCopy();
   return copy?.s ? validateSettings(copy.s) : { ...PANEL_DEFAULT };
 }
 
 // The photo's signed link this panel holds, while it is still good.
 function heldWallUrl(settings) {
-  const held = readCopy()?.w;
+  const held = copy?.w;
   return held && held.p === settings.wallpaper?.path && typeof held.u === 'string' && Number(held.e) > Date.now() ? held.u : null;
 }
 
@@ -54,27 +54,26 @@ export function paint(settings = panelSettings()) {
   return applySettings(settings, { deviceIsDark: deviceIsDark(), wallUrl: heldWallUrl(settings) });
 }
 
-// Keeps a look (and, for "Your own", its signed link { p: path, u: url, e: expiry ms }) and draws it.
-// `user` is the account the look belongs to, so another account's look is never kept over it.
-export function keepLook(settings, wall = null, user = readCopy()?.u || '') {
+// Keeps a look (and, for "Your own", its signed link { p: path, u: url, e: expiry ms }) for `user`, the account it
+// belongs to, and draws it.
+export async function keepLook(settings, wall, user) {
+  if (!user) return null;
   const clean = validateSettings(settings);
   const held = validLink(wall) && wall.p === clean.wallpaper?.path ? wall : null;
   const url = held && clean.bg === 'own' ? held.u : null;
-  const next = JSON.stringify({ ...bootCache(clean, url), ...(held ? { w: held } : {}), ...(user ? { u: user } : {}) });
-  try {
-    if (localStorage.getItem(PANEL_LOOK_KEY) === next) return null; // nothing changed: nothing repaints
-    localStorage.setItem(PANEL_LOOK_KEY, next);
-  } catch { /* storage blocked */ }
+  const next = { ...bootCache(clean, url), ...(held ? { w: held } : {}), u: user };
+  if (JSON.stringify(next) === JSON.stringify(copy)) return null; // nothing changed: nothing repaints
+  copy = next;
+  await chrome.storage.local.set({ [PANEL_LOOK_KEY]: next });
   return paint(clean);
 }
 
 // Forgets the kept look: the panel goes back to the default.
-export function forgetLook() {
-  try {
-    if (localStorage.getItem(PANEL_LOOK_KEY) === null) return null;
-    localStorage.removeItem(PANEL_LOOK_KEY);
-  } catch { /* storage blocked */ }
-  return paint({ ...PANEL_DEFAULT });
+export async function forgetLook() {
+  const had = copy !== null;
+  copy = null;
+  await chrome.storage.local.remove(PANEL_LOOK_KEY);
+  return had ? paint({ ...PANEL_DEFAULT }) : null;
 }
 
 // ---------- Reading the look ----------
@@ -137,28 +136,21 @@ export function syncLook() {
   return syncing;
 }
 
-// The account a sign-in token belongs to (its `sub`), read without trusting anything else in it: it only decides
-// whose look may be shown, and the account read below checks the token itself.
-function tokenUser(token) {
-  try {
-    const part = String(token).split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-    const sub = JSON.parse(atob(part + '='.repeat((4 - (part.length % 4)) % 4))).sub;
-    return typeof sub === 'string' ? sub : '';
-  } catch {
-    return '';
-  }
-}
+// The account a sign-in token belongs to (its `sub`; look-boot.js defines the reading): it only decides whose look
+// may be shown, and the account read below checks the token itself.
+const tokenUser = token => (typeof window.cordiaTokenUser === 'function' ? window.cordiaTokenUser(token) : '');
 
 const checkedLinks = new Set();
 async function syncOnce() {
   const { authToken, look } = await chrome.storage.local.get(['authToken', 'look']);
+  await loadCopy();
   const user = authToken ? tokenUser(authToken) : '';
-  if (!user) { forgetLook(); return; }
-  // A copy kept for another account (or from before copies named their account) is never shown to this one.
-  if (readCopy() && readCopy().u !== user) forgetLook();
+  if (!user) { await forgetLook(); return; }
+  // A copy kept for another account is never shown to this one.
+  if (copy && copy.u !== user) await forgetLook();
   const mirrored = look && typeof look === 'object' && look.user === user && look.s && typeof look.s === 'object' ? look : null;
   // 1. The website's copy, drawn at once.
-  if (mirrored) keepLook(mirrored.s, mirrored.w, user);
+  if (mirrored) await keepLook(mirrored.s, mirrored.w, user);
   // 2. The account.
   const account = await readAccount(authToken);
   if (!account || account.id !== user) return; // offline or an expired sign-in: what is kept stays
@@ -175,10 +167,10 @@ async function syncOnce() {
     }
     if (!fresh) wall = (await readWallLink(authToken, path)) || wall;
   }
-  keepLook(settings, wall, account.id);
+  await keepLook(settings, wall, user);
 }
 
-paint();
+// look-boot.js has drawn the checked copy; from here this keeps it current.
 try { window.matchMedia(DEVICE_DARK).addEventListener('change', () => paint()); } catch { /* no change events */ }
 if (typeof chrome !== 'undefined' && chrome.storage?.local) {
   syncLook();

@@ -30,8 +30,10 @@ test('the side panel follows the website copy, then the account, keeps it offlin
   });
   // The panel checks the sign-in with Classroom's API on open; it accepts this test's token.
   await context.route('https://autostudy-ai.fly.dev/**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ email: 'student@example.edu' }) }));
-  const photo = process.env.WALL_FILE ? require('node:fs').readFileSync(process.env.WALL_FILE) : Buffer.alloc(0);
-  await context.route('https://photos.test/**', route => route.fulfill({ status: 200, contentType: 'image/webp', body: photo }));
+  // A photo that loads (the panel checks a kept link loads before reusing it): WALL_FILE, else a 1x1 PNG.
+  const photo = process.env.WALL_FILE ? require('node:fs').readFileSync(process.env.WALL_FILE)
+    : Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  await context.route('https://photos.test/**', route => route.fulfill({ status: 200, contentType: process.env.WALL_FILE ? 'image/webp' : 'image/png', body: photo }));
   try {
     let [worker] = context.serviceWorkers();
     if (!worker) worker = await context.waitForEvent('serviceworker');
@@ -98,8 +100,50 @@ test('the side panel follows the website copy, then the account, keeps it offlin
     await panel.evaluate(() => chrome.storage.local.remove(['authToken', 'look']));
     await settle();
     assert.deepEqual(await attrs(), { theme: 'light', accent: null, bg: null, wall: null });
-    assert.equal(await panel.evaluate(() => localStorage.getItem('cordiaPanelLook')), null);
+    assert.equal(await panel.evaluate(() => chrome.storage.local.get('panelLook').then(r => r.panelLook ?? null)), null);
     await shot('5-signed-out-again');
+
+    // 6. Changes while the panel is closed: the next open never draws a look kept for someone else, not for a frame.
+    const store = v => worker.evaluate(x => chrome.storage.local.set(x), v);
+    const open = async () => {
+      const page = await context.newPage();
+      // Every accent <html> ever carries while the page is shown (none may belong to the old account).
+      await page.addInitScript(() => {
+        window.seenAccents = [];
+        new MutationObserver(() => {
+          const d = document.documentElement;
+          if (d.dataset.accent && !d.hasAttribute('data-look-wait')) window.seenAccents.push(d.dataset.accent);
+        }).observe(document.documentElement, { attributes: true });
+      });
+      await page.goto(`chrome-extension://${id}/popup.html`);
+      await page.waitForTimeout(400);
+      return page;
+    };
+    const kept = page => page.evaluate(() => chrome.storage.local.get('panelLook').then(r => r.panelLook ?? null));
+    const stateOf = page => page.evaluate(() => ({ accent: document.documentElement.dataset.accent || null, seen: window.seenAccents || [] }));
+    await set({ authToken: tokenFor(USER), look: { user: USER, s: { accent: 'teal', bg: 'meadow', appearance: 'dark' }, w: null, t: Date.now() + 9000 } });
+    await settle();
+    assert.equal((await attrs()).accent, 'teal');
+    assert.equal((await kept(panel)).u, USER);
+    await panel.close();
+
+    // 6a. Another account signs in while the panel is closed (the old copy is still in storage).
+    await store({ authToken: tokenFor(OTHER) });
+    let next = await open();
+    assert.deepEqual(await stateOf(next), { accent: null, seen: [] }, "the other account's open shows the default look");
+    assert.equal(await kept(next), null, 'and the old copy is removed');
+    await next.close();
+
+    // 6b. Signed out while the panel is closed, the copy left behind (no token at all).
+    await store({ authToken: tokenFor(USER), look: { user: USER, s: { accent: 'teal', bg: 'meadow', appearance: 'dark' }, w: null, t: Date.now() + 9000 } });
+    next = await open();
+    assert.equal((await stateOf(next)).accent, 'teal');
+    await next.close();
+    await worker.evaluate(() => chrome.storage.local.remove('authToken'));
+    next = await open();
+    assert.deepEqual(await stateOf(next), { accent: null, seen: [] }, 'no token: the default look');
+    assert.equal(await kept(next), null);
+    await next.close();
   } finally {
     await context.close();
   }

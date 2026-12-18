@@ -1,6 +1,6 @@
 // Screenshots of the extension's side panel (the real unpacked extension) for EXT-LOOK reviews.
 // node tests/qa/extension-panel-shots.cjs <out-dir> [width] [height]
-// Each shot keeps a look in the panel (panel-look.js keepLook), reloads so first paint draws it, and fills the panel with a sample Tutor chat and the save bubble.
+// Each shot signs in a sample account, keeps a look for it (panel-look.js keepLook), reloads so first paint draws it, and fills the panel with a sample Tutor chat and the save bubble.
 const path = require('node:path');
 const fs = require('node:fs');
 const { chromium } = require('playwright');
@@ -10,6 +10,9 @@ const WIDTH = Number(process.argv[3]) || 400;
 const HEIGHT = Number(process.argv[4]) || 820;
 const ONLY = process.env.SHOTS ? process.env.SHOTS.split(',') : null;
 const WALL = process.env.WALL_URL || '';
+// The sample account the shots are kept for (look-boot.js draws a kept look only for the signed-in account).
+const SHOT_USER = '00000000-0000-4000-8000-000000000000';
+const tokenFor = sub => ['e30', Buffer.from(JSON.stringify({ sub })).toString('base64url'), 'sig'].join('.');
 
 const LOOKS = {
   'default-light': null,
@@ -35,6 +38,10 @@ async function main() {
     viewport: { width: WIDTH, height: HEIGHT },
   });
   try {
+    // The panel checks the sign-in with Classroom's API and Supabase on open: both accept or ignore this sample token,
+    // so the kept look stays (the account read answers 401, which keeps what is kept).
+    await context.route('https://autostudy-ai.fly.dev/**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ email: 'student@example.edu' }) }));
+    await context.route('https://xoolkofwihjasrvjpbrs.supabase.co/**', route => route.fulfill({ status: 401, body: '{}' }));
     // A photo for the "Your own" shots: WALL_FILE is served at WALL_URL (an https address, as a signed link is).
     if (WALL && process.env.WALL_FILE) await context.route(WALL, route => route.fulfill({ path: process.env.WALL_FILE, contentType: 'image/webp' }));
     let [worker] = context.serviceWorkers();
@@ -46,12 +53,13 @@ async function main() {
     for (const [name, look] of Object.entries(LOOKS)) {
       if (ONLY && !ONLY.includes(name)) continue;
       await page.emulateMedia({ colorScheme: process.env.DEVICE_DARK || (look && look.appearance === 'dark' && !look.bg && process.env.BEFORE) ? 'dark' : 'light' });
-      await page.evaluate(async ([settings, wall]) => {
-        localStorage.clear();
+      await page.evaluate(async ([settings, wall, user, token]) => {
+        await chrome.storage.local.remove(['panelLook', 'look']);
+        await chrome.storage.local.set({ authToken: token });
         if (!settings) return;
         const look = await import('/panel-look.js');
-        look.keepLook(settings, wall && settings.wallpaper ? { p: settings.wallpaper.path, u: wall, e: Date.now() + 864e5 } : null);
-      }, [look, WALL]);
+        await look.keepLook(settings, wall && settings.wallpaper ? { p: settings.wallpaper.path, u: wall, e: Date.now() + 864e5 } : null, user);
+      }, [look, WALL, SHOT_USER, tokenFor(SHOT_USER)]);
       await page.reload();
       await page.waitForTimeout(400);
       await page.evaluate(() => {
@@ -76,6 +84,7 @@ async function main() {
       console.log('shot', name);
       if (!process.env.STATES || !name.startsWith('default')) continue;
       // The other states, on the default look: signed out, the Pro sheet and the full-chat notice.
+      await page.evaluate(() => chrome.storage.local.remove('authToken'));
       await page.reload();
       await page.waitForTimeout(400);
       await page.screenshot({ path: path.join(OUT, `${name}-signed-out.png`) });

@@ -39,7 +39,7 @@
         await chrome.storage.local.remove('refreshToken');
         await mirrorLook();
       } else {
-        await chrome.storage.local.remove(['authToken', 'refreshToken', 'userEmail', 'look']);
+        await chrome.storage.local.remove(['authToken', 'refreshToken', 'userEmail', 'look', 'panelLook']);
       }
       return { success: true, authenticated: Boolean(authToken), userEmail };
     }

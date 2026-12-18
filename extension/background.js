@@ -31,7 +31,7 @@ async function apiFetch(path, options = {}, retry = true) {
     const sync = await syncClassroomAuth(true);
     const fresh = await storageGet(['authToken']);
     if (!sync?.authenticated || !fresh.authToken) {
-      await chrome.storage.local.remove(['authToken', 'refreshToken', 'userEmail', 'look']);
+      await chrome.storage.local.remove(['authToken', 'refreshToken', 'userEmail', 'look', 'panelLook']);
       throw new Error('Your Classroom session expired. Sign in again to reconnect.');
     }
     response = await fetch(API + path, { ...options, headers: { ...headers, Authorization: `Bearer ${fresh.authToken}` } });
@@ -78,7 +78,7 @@ async function validateClassroomAuth() {
     const profile = await responseData(await apiFetch('/auth/me'), 'Classroom could not verify this session.');
     return { authenticated: true, userEmail: profile.email || auth.userEmail || '' };
   } catch (error) {
-    await chrome.storage.local.remove(['authToken', 'refreshToken', 'userEmail', 'look']);
+    await chrome.storage.local.remove(['authToken', 'refreshToken', 'userEmail', 'look', 'panelLook']);
     return { authenticated: false, error: error.message };
   }
 }

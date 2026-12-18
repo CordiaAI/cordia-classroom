@@ -209,6 +209,8 @@ body.tutor-maximized .tutor-messages { flex: 1; max-height: none; align-content:
 
 /* A look change repaints at once (panel-look.js). */
 .is-restyling, .is-restyling *, .is-restyling *::before, .is-restyling *::after { transition: none !important; }
+/* look-boot.js hides the panel until the saved look is checked against the signed-in account (a few ms). */
+html[data-look-wait] body { visibility: hidden; }
 
 @keyframes bubble-in { from { opacity: 0; transform: translateY(0.875rem) scale(0.97); } to { opacity: 1; transform: none; } }
 @keyframes fade-in { from { opacity: 0; } }
