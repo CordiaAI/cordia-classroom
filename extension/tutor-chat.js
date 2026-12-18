@@ -330,7 +330,7 @@
       const box = document.createElement('div');
       const title = Object.assign(document.createElement('strong'), { id: 'tutor-full-title', textContent: 'Context window filled - please start a new chat.' });
       const body = Object.assign(document.createElement('p'), { textContent: 'In other words, I can’t remember this whole chat anymore. Sorry, my memory is shorter\u00a0:\u2060(' });
-      const start = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Start new chat' });
+      const start = Object.assign(document.createElement('button'), { type: 'button', className: 'sea-btn', textContent: 'Start new chat' });
       start.addEventListener('click', () => { overlay.remove(); reset(); });
       box.append(title, body, start);
       overlay.appendChild(box);
