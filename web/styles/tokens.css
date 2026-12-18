@@ -1055,6 +1055,23 @@ html[data-size='largest'] { font-size: 135.3%; --text-scale: 1.353; }
   --backdrop-field: none;
   --backdrop-wash: linear-gradient(rgba(20, 20, 21, var(--wall-dim-dark, 0)), rgba(20, 20, 21, var(--wall-dim-dark, 0)));
 }
+/* Dark glass over the student's own photo. The photo stays sharp and unwashed at Dim 0, so a bright photo (sky,
+   snow, a white wall) frosted through Clear or Frosted dark glass gave a pale grey pane under white text (about
+   3:1). Here the dark panes keep a floor of charcoal that holds white and muted text at 4.5:1 over a white
+   backdrop: pane and card .72, raised .86, field and control .68, segmented and filter tracks .70. Solid, a level near Solid (--gl-solid), no frost
+   and reduced transparency still win (they come later or mix in --glass-solid). Light theme is unchanged. */
+[data-theme='dark'][data-bg='own']:where(:not([data-glass='solid'])) {
+  --photo-text-halo-near: rgba(0, 0, 0, 0.60); --photo-text-halo-mid: rgba(0, 0, 0, 0.50); --photo-text-halo-far: rgba(0, 0, 0, 0.40);
+  --glass-fill: color-mix(in srgb, var(--glass-solid) var(--gl-solid, 0%), rgba(26, 26, 28, 0.72));
+  --glass-fill-strong: color-mix(in srgb, var(--glass-solid) var(--gl-solid, 0%), rgba(26, 26, 28, 0.86));
+  --surface-card: color-mix(in srgb, var(--glass-solid) var(--gl-solid, 0%), rgba(26, 26, 28, 0.72));
+  --lg-fill-field: color-mix(in srgb, var(--glass-solid) var(--gl-solid, 0%), rgba(22, 22, 24, 0.68));
+  --glass-control: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 60%), color-mix(in srgb, var(--glass-solid) var(--gl-solid, 0%), rgba(40, 40, 44, 0.68));
+  --seg-track: color-mix(in srgb, var(--seg-track-solid) var(--gl-solid, 0%), rgba(18, 18, 20, 0.70));
+}
+/* Text that sits straight on the photo (the greeting, page titles, the note under the composer) is white in dark,
+   so over a bright photo it vanished. A soft charcoal halo under the glyphs carries it without washing the photo. */
+[data-theme='dark'][data-bg='own'] body { text-shadow: 0 0 1px var(--photo-text-halo-near), 0 0 6px var(--photo-text-halo-mid), 0 1px 18px var(--photo-text-halo-far); }
 
 /* Without a frost (older browsers) or when the device asks for less transparency, glass turns
    solid: panes, raised panes, controls, selected glass and fields all fill with the opaque
