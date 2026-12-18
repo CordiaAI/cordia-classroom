@@ -157,12 +157,24 @@ export default function Scene3D({ scene, label, theme }) {
         const material = paint(new THREE.MeshStandardMaterial({ color: color(link.color), roughness: 0.5, transparent: link.opacity < 1, opacity: link.opacity ?? 1, depthWrite: !(link.opacity < 1) }), link.color);
         const radius = link.radius || Math.max(0.03, Math.min(0.08, length * 0.02));
         const shaftLength = link.arrow ? Math.max(length - radius * 6, length * 0.6) : length;
-        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, shaftLength, 16), material);
         const holder = new THREE.Object3D();
         holder.position.copy(from);
         holder.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.clone().normalize());
-        shaft.position.y = shaftLength / 2;
-        holder.add(shaft);
+        if (link.dashed) {
+          // A dashed link (a hydrogen bond, an attraction between molecules): short dashes with gaps.
+          const count = Math.max(2, Math.round(shaftLength / 0.32));
+          const dash = (shaftLength / count) * 0.55;
+          const piece = new THREE.CylinderGeometry(radius, radius, dash, 12);
+          for (let k = 0; k < count; k += 1) {
+            const segment = new THREE.Mesh(piece, material);
+            segment.position.y = (shaftLength / count) * (k + 0.5);
+            holder.add(segment);
+          }
+        } else {
+          const shaft = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, shaftLength, 16), material);
+          shaft.position.y = shaftLength / 2;
+          holder.add(shaft);
+        }
         if (link.arrow) {
           const head = new THREE.Mesh(new THREE.ConeGeometry(radius * 3, length - shaftLength, 24), material);
           head.position.y = shaftLength + (length - shaftLength) / 2;

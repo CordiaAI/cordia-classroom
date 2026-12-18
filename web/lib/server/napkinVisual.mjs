@@ -37,8 +37,9 @@ const MAX_CONTEXT = 1500;
 export function cacheKey({ text, context = '', style, theme, variations = VARIATIONS, redraw = 0, engine = 'napkin', kinds = KINDS_2D, request = '' }) {
   const parts = engine === 'claude'
     // Claude's visuals are drawn in the page's colors, so one spec serves both themes. v2: molecules from
-    // real geometry and checked visuals (v1 models are never served again).
-    ? ['claude-v3', text, context, kinds.join(','), request]
+    // real geometry and checked visuals (v1 models are never served again). v3: no folded bonds.
+    // v4: science conventions (dashed hydrogen bonds, CPK atoms, forces from the surface).
+    ? ['claude-v4', text, context, kinds.join(','), request]
     : variations === 2 ? [text, context, style, theme] : [text, context, style, theme, variations];
   // Each redraw is its own drawing, so it never comes back from the cache as the one already shown.
   if (redraw > 0) parts.push(`redraw:${redraw}`);
