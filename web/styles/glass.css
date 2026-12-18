@@ -86,6 +86,17 @@
   -webkit-backdrop-filter: blur(28px) saturate(120%) !important;
   backdrop-filter: blur(28px) saturate(120%) !important;
 }
+/* Make it yours is the same kind of dialog: the same dense frost on Cordia's glass, in place of the solid menu fill
+   that read as a plain white panel. Solid, a look and reduced transparency keep the solid fill (--lg-menu); under
+   reduced transparency that holds at every glass level, Frosted included, since people type and read in it. */
+:root:not([data-look]):not([data-glass='solid']) .miy-sheet {
+  background: var(--glass-sheen), linear-gradient(color-mix(in srgb, var(--lg-fill-menu) 92%, transparent), color-mix(in srgb, var(--lg-fill-menu) 92%, transparent));
+  -webkit-backdrop-filter: blur(28px) saturate(120%);
+  backdrop-filter: blur(28px) saturate(120%);
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root:not([data-look]):not([data-glass='solid']) .miy-sheet { background: var(--lg-menu); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
 /* Tooltips (the rail's and folded sidebar's name and one-line descriptor, the feature tips, the chart and map tips)
    are the same glass as every other floating pane (TOOLTIP-GLASS, 2026-12-17), not a flat slab with a uniform
    1px border: the sheen over a dense fill (the menu fill at 90%, since they sit over page text), a full frost at
@@ -736,8 +747,8 @@ textarea:not(.c-input) {
   .extension-install-step, .extension-install-footer, .practice-toolbar, .create-split-settings)::before {
   background: none;
   opacity: 1;
-  -webkit-backdrop-filter: var(--glass-refract-fallback);
-  backdrop-filter: var(--glass-refract-fallback);
+  -webkit-backdrop-filter: var(--glass-refract-blur);
+  backdrop-filter: var(--glass-refract-blur);
   -webkit-mask: var(--glass-refract-mask);
   mask: var(--glass-refract-mask);
 }

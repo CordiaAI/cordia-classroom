@@ -141,6 +141,10 @@ export default function AccountMenu({ open, onClose, anchorRef, items, placement
           /* Hover rises with a deeper shadow and never changes the fill (DESIGN-SPEC 6.1). */
           transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
         }
+        /* On Cordia's glass (no look), the glass every button wears (styles/glass-buttons.css, GLASS.md 6a): the sheen
+           and the lit edge over the control glass, and light for an edge (inner highlight, rim, soft drop), never a
+           stroked white border (GLASS.md 1.3). A look (Paper & Clay) keeps its own flat edge above. */
+        :root:not([data-look]) .acct-bubble { background: var(--glass-sheen), var(--gl-btn-edge), var(--glass-control); border-color: transparent; box-shadow: var(--gl-btn-shadow), var(--gl-btn-rim); }
         .acct-bubble .lucide { flex: 0 0 auto; width: 20px; height: 20px; color: var(--ink); }
         .acct-bubble.is-separated { margin-top: ${SIGN_OUT_EXTRA}px; }
         /* A count on an item (Friends: requests waiting on you). */
@@ -154,11 +158,14 @@ export default function AccountMenu({ open, onClose, anchorRef, items, placement
           }
         }
         .acct-bubbles.is-open .acct-bubble:focus-visible { box-shadow: var(--glass-control-shadow-hover); transition: none; }
+        @media (hover: hover) { :root:not([data-look]) .acct-bubbles.is-open .acct-bubble:hover { box-shadow: var(--gl-btn-shadow-hover), var(--gl-btn-rim); } }
+        :root:not([data-look]) .acct-bubbles.is-open .acct-bubble:focus-visible { box-shadow: var(--gl-btn-shadow-hover), var(--gl-btn-rim); }
         /* Past Frosted the panes drop their frost; these float over page text, so they keep one (as the rail tips do). */
         :root:is([data-glass='level'], [data-glass='clear']) .acct-bubble { -webkit-backdrop-filter: blur(24px) saturate(120%); backdrop-filter: blur(24px) saturate(120%); }
         .acct-bubbles.is-open .acct-bubble:active { transform: var(--press); }
         .acct-bubbles.is-opening .acct-bubble { animation: acct-fold-out 260ms var(--ease) var(--open-delay) both; }
-        .acct-bubbles.is-closing .acct-bubble { animation: acct-fold-in 200ms var(--ease) var(--close-delay) both; }
+        /* Leaving gets out of the way: the exit curve, and quicker than the way in. */
+        .acct-bubbles.is-closing .acct-bubble { animation: acct-fold-in 200ms var(--ease-exit) var(--close-delay) both; }
         @keyframes acct-fold-out {
           from { transform: translateY(var(--from)) scale(.9); opacity: 0; }
           to { transform: none; opacity: 1; }
