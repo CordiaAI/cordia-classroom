@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
+import { goBack } from '../../lib/navBack.mjs';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, Brain, X, CalendarClock, Check, GraduationCap, Layers, ListChecks, MessageCircle, NotebookPen, PenLine, Play, Repeat, Shuffle, Target, TextCursorInput, Timer } from 'lucide-react';
 import { apiFetch, getUserId } from '../../lib/api';
@@ -578,7 +579,7 @@ export default function LearnPage() {
       {(!pane || inside) && !(shellRound && screen === 'round') && (
       <header className="c-page-head">
         <div className="c-row">
-          <button type="button" className="c-icon-btn" data-agent-target="learn.back" onClick={() => (inside ? setScreen('home') : router.push((viewer ? '/sets/' : '/guide/') + guideId))} aria-label={screen === 'round' ? 'Stop this round' : screen === 'timed' ? 'Leave the test' : 'Back to guide'}><ArrowLeft {...ICON} /></button>
+          <button type="button" className="c-icon-btn" data-agent-target="learn.back" onClick={() => (inside ? setScreen('home') : goBack(router, (viewer ? '/sets/' : '/guide/') + guideId))} aria-label={screen === 'round' ? 'Stop this round' : screen === 'timed' ? 'Leave the test' : 'Back to guide'}><ArrowLeft {...ICON} /></button>
           {pane ? <span className="c-section-title">{screen === 'timed' ? 'Timed test' : 'Round'}</span> : <h1 className="c-title">Learn</h1>}
         </div>
       </header>

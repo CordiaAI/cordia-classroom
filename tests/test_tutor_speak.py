@@ -223,6 +223,10 @@ class SpeakRateLimitTests(unittest.TestCase):
         self.addCleanup(rate_limit._hits.clear)
         self.addCleanup(limiter.reset)
         self.client = TestClient(app)
+        # Tokens verify as their own student id, except made-up ones (rate_limit keys on verified ids, SEC1).
+        verified = patch("auth_utils.verified_user_id", side_effect=lambda token: None if token.startswith("made-up") else token)
+        verified.start()
+        self.addCleanup(verified.stop)
         # No ElevenLabs key: a call that gets past the limits answers 503 at once, so nothing is spoken or charged.
         env = patch.dict(os.environ, {"ELEVENLABS_API_KEY": ""})
         env.start()
@@ -242,10 +246,17 @@ class SpeakRateLimitTests(unittest.TestCase):
 
     def test_one_address_cannot_get_round_the_limit_with_a_new_token_each_time(self, _):
         address = {"Fly-Client-IP": "203.0.113.9"}
-        codes = [self.speak({**address, "Authorization": f"Bearer made-up-{n}"}) for n in range(601)]
+        # Made-up tokens don't verify, so they share the address's own window (SEC1), well under the 600 ceiling.
+        codes = [self.speak({**address, "Authorization": f"Bearer made-up-{n}"}) for n in range(61)]
+        self.assertEqual(set(codes[:60]), {503})
+        self.assertEqual(codes[60], 429)
+        self.assertEqual(self.speak({"Fly-Client-IP": "198.51.100.4", "Authorization": "Bearer other"}), 503)
+
+    def test_one_address_has_a_ceiling_even_with_many_real_students(self, _):
+        address = {"Fly-Client-IP": "203.0.113.11"}
+        codes = [self.speak({**address, "Authorization": f"Bearer student-{n}"}) for n in range(601)]
         self.assertEqual(set(codes[:600]), {503})
         self.assertEqual(codes[600], 429)
-        self.assertEqual(self.speak({"Fly-Client-IP": "198.51.100.4", "Authorization": "Bearer other"}), 503)
 
 
 class SpokenFromRepliesTests(unittest.TestCase):

@@ -49,7 +49,7 @@ LIMITS = {
         "light": 30,
         # Lecture recording, counted in minutes of audio transcribed.
         "lecture_minute": 30,
-        # Napkin visuals, made and stored by the web app's /api/visual route.
+        # Visuals (Claude), made and stored by the web app's /api/visual route.
         "visual": 10,
         # Tutor voice mode's cloud voice (POST /tutor/speak), counted in characters spoken. Free hears the
         # browser's own voice, which costs nothing.
