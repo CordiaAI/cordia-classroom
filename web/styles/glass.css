@@ -86,6 +86,28 @@
   -webkit-backdrop-filter: blur(28px) saturate(120%) !important;
   backdrop-filter: blur(28px) saturate(120%) !important;
 }
+/* Tooltips (the rail's and folded sidebar's name and one-line descriptor, the feature tips, the chart and map tips)
+   are the same glass as every other floating pane (TOOLTIP-GLASS, 2026-12-17), not a flat slab with a uniform
+   1px border: the sheen over a dense fill (the menu fill at 90%, since they sit over page text), a full frost at
+   every glass level, the masked gradient rim and grain the panes use, and the float shadow. */
+:is(.c-shell-tip, .c-tip, .kmap-tip, .pc-tip) {
+  isolation: isolate;
+  background: var(--glass-sheen), linear-gradient(color-mix(in srgb, var(--lg-fill-menu) 90%, transparent), color-mix(in srgb, var(--lg-fill-menu) 90%, transparent)) !important;
+  border-color: transparent !important;
+  -webkit-backdrop-filter: blur(28px) saturate(120%) !important;
+  backdrop-filter: blur(28px) saturate(120%) !important;
+  box-shadow: var(--pane-float-shadow) !important;
+}
+:is(.c-shell-tip, .c-tip, .kmap-tip, .pc-tip)::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+  background: var(--glass-grain) repeat; background-size: 180px 180px; opacity: var(--glass-grain-opacity);
+}
+:is(.c-shell-tip, .c-tip, .kmap-tip, .pc-tip)::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: var(--glass-rim);
+  -webkit-mask: var(--glass-rim-mask-webkit); -webkit-mask-composite: xor;
+  mask: var(--glass-rim-mask);
+}
 /* Nest glass once at most, and one frost per spot: a pane on a pane is --glass-inner with no blur,
    grain or depth of its own. */
 :is(.c-card, .c-glass, .c-side, .c-sheet, .tutor-drawer, .card) :is(.c-card, .c-glass, .card, .folder-card, .stat-card, .settings-section, .create-card, .quiz-card, .quiz-question-card, .completion-card) {
