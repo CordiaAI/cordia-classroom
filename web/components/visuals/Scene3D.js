@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { prefersReducedMotion, visualPalette } from './palette';
+import { ELEMENTS } from '../../lib/molecule.mjs';
+
+// A spec color: a palette role (follows the theme) or an element's CPK color (el-O, el-H...).
+const colorOf = (role, palette) => palette[role] || ELEMENTS[String(role).slice(3)]?.color || palette.c1;
 
 // An interactive three.js scene built from a checked scene spec (lib/visualSpec.mjs cleanScene):
 // shapes, links and labels only, never code. Drag to turn, scroll or pinch to zoom, arrow keys turn
@@ -57,14 +61,14 @@ export default function Scene3D({ scene, label, theme }) {
 
       const group = new THREE.Group();
       world.add(group);
-      const color = role => new THREE.Color(palette[role] || palette.c1);
+      const color = role => new THREE.Color(colorOf(role, palette));
       const painted = [];
       const paint = (material, role) => { painted.push({ material, role }); return material; };
       // A theme switch recolors the scene in place: the view and any motion carry on.
       const recolor = () => {
         const now = visualPalette();
         const night = document.documentElement.getAttribute('data-theme') === 'dark';
-        painted.forEach(({ material, role }) => material.color.set(now[role] || now.c1));
+        painted.forEach(({ material, role }) => material.color.set(colorOf(role, now)));
         sky.groundColor.set(night ? 0x1a1a1c : 0xd9dcd5);
         sky.intensity = night ? 1.6 : 1.9;
         sun.intensity = night ? 1.7 : 1.5;
@@ -95,7 +99,8 @@ export default function Scene3D({ scene, label, theme }) {
       const addObject = item => {
         const material = paint(new THREE.MeshStandardMaterial({
           color: color(item.color), roughness: 0.42, metalness: 0.05,
-          transparent: item.opacity < 1, opacity: item.opacity, side: item.shape === 'plane' ? THREE.DoubleSide : THREE.FrontSide,
+          // A see-through part (a cell membrane) doesn't hide what is inside it.
+          transparent: item.opacity < 1, opacity: item.opacity, depthWrite: item.opacity >= 1, side: item.shape === 'plane' ? THREE.DoubleSide : THREE.FrontSide,
         }), item.color);
         const mesh = new THREE.Mesh(geometryFor(item), material);
         mesh.position.set(...item.position);
@@ -103,7 +108,14 @@ export default function Scene3D({ scene, label, theme }) {
         if (item.shape === 'plane' && !item.rotation.some(Boolean)) mesh.rotation.x = -Math.PI / 2;
         group.add(mesh);
         if (item.orbit) orbiting.push({ mesh, ...item.orbit, phase: Math.atan2(item.position[2] - item.orbit.center[2], item.position[0] - item.orbit.center[0]) || 0 });
-        if (item.label) addTag({ object: mesh, text: item.label, offset: (item.size[0] || 1) * 1.15 });
+        // The label sits just above the part's top, whatever its shape and turn (a wide flat chassis
+        // gets its label on its top, not a width above it).
+        mesh.userData.part = item.label || ''; // which part this is (for a later "explain this part" click)
+        if (item.label) {
+          mesh.updateMatrixWorld(true);
+          const box = new THREE.Box3().setFromObject(mesh);
+          addTag({ object: mesh, text: item.label, offset: Math.max(0.05, box.max.y - mesh.position.y) * 1.05, faint: item.opacity < 0.5 });
+        }
         return mesh;
       };
       const addLink = link => {
@@ -112,8 +124,8 @@ export default function Scene3D({ scene, label, theme }) {
         const direction = to.clone().sub(from);
         const length = direction.length();
         if (length < 1e-3) return null;
-        const material = paint(new THREE.MeshStandardMaterial({ color: color(link.color), roughness: 0.5 }), link.color);
-        const radius = Math.max(0.03, Math.min(0.08, length * 0.02));
+        const material = paint(new THREE.MeshStandardMaterial({ color: color(link.color), roughness: 0.5, transparent: link.opacity < 1, opacity: link.opacity ?? 1, depthWrite: !(link.opacity < 1) }), link.color);
+        const radius = link.radius || Math.max(0.03, Math.min(0.08, length * 0.02));
         const shaftLength = link.arrow ? Math.max(length - radius * 6, length * 0.6) : length;
         const shaft = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, shaftLength, 16), material);
         const holder = new THREE.Object3D();
@@ -136,9 +148,16 @@ export default function Scene3D({ scene, label, theme }) {
         return holder;
       };
       const tags = [];
+      const leaders = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      leaders.setAttribute('class', 'cv-3d-leaders');
+      labelsRef.current?.appendChild(leaders);
       const addTag = entry => {
+        const leader = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+        leaders.appendChild(leader);
+        entry.leader = leader;
         const tag = document.createElement('span');
-        tag.className = 'cv-3d-label';
+        tag.className = 'cv-3d-label' + (entry.small ? ' is-measure' : '');
+        tag.dataset.part = entry.text;
         tag.textContent = entry.text;
         tag.style.opacity = '0';
         labelsRef.current?.appendChild(tag);
@@ -153,26 +172,45 @@ export default function Scene3D({ scene, label, theme }) {
         const bounds = new THREE.Box3().setFromObject(group);
         if (bounds.isEmpty()) return;
         const center = bounds.getCenter(new THREE.Vector3());
-        const radius = Math.max(bounds.getSize(new THREE.Vector3()).length() / 2, 1);
+        // The farthest surface from the centre (each part's own bounding sphere), not the box corner,
+        // so a round model fills the frame.
+        let radius = 1;
+        const ball = new THREE.Sphere();
+        group.updateMatrixWorld(true);
+        group.traverse(object => {
+          if (!object.isMesh) return;
+          if (!object.geometry.boundingSphere) object.geometry.computeBoundingSphere();
+          ball.copy(object.geometry.boundingSphere).applyMatrix4(object.matrixWorld);
+          radius = Math.max(radius, ball.center.distanceTo(center) + ball.radius);
+        });
         const reach = Math.max(radius, ...orbiting.map(item => item.center.reduce((sum, v, i) => sum + (v - center.getComponent(i)) ** 2, 0) ** 0.5 + item.radius + 0.5));
         // Seen from where the camera is now (the spec's camera the first time).
         const towards = camera.position.clone().sub(controls ? controls.target : center).normalize();
         if (!Number.isFinite(towards.x) || towards.lengthSq() < 1e-6) towards.set(0.6, 0.4, 0.7).normalize();
-        view.distance = reach / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * 1.08;
+        view.distance = reach / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * 0.94; // the part spheres already overstate the size
         view.position.copy(center.clone().add(towards.multiplyScalar(view.distance)));
         view.target.copy(center);
       };
-      const added = { objects: 0, links: 0 };
+      const addPoint = tag => {
+        const point = new THREE.Object3D();
+        point.position.set(...tag.position);
+        group.add(point);
+        addTag({ object: point, text: tag.text, offset: 0, small: true });
+        return null; // nothing to grow
+      };
+      const added = { objects: 0, links: 0, tags: 0 };
       let controls = null;
       let moved = false;
       // Adds the parts of `next` not drawn yet. Returns whether anything was added.
       const sync = (next, animate) => {
         const objects = next.objects.slice(added.objects);
         const links = next.links.slice(added.links);
-        if (!objects.length && !links.length) return false;
-        const made = [...objects.map(item => addObject(item)), ...links.map(link => addLink(link))].filter(Boolean);
+        const points = (next.tags || []).slice(added.tags);
+        if (!objects.length && !links.length && !points.length) return false;
+        const made = [...objects.map(item => addObject(item)), ...links.map(link => addLink(link)), ...points.map(addPoint)].filter(Boolean);
         added.objects = next.objects.length;
         added.links = next.links.length;
+        added.tags = (next.tags || []).length;
         fit(); // measured at full size, before the new parts start small
         made.forEach(object => grow(object, animate));
         return true;
@@ -220,6 +258,75 @@ export default function Scene3D({ scene, label, theme }) {
       canvas.addEventListener('keydown', onKey);
 
       const projected = new THREE.Vector3();
+      const centre = new THREE.Vector3();
+      // Labels never sit on top of each other: nearest first (see-through shells last), each takes the
+      // first free spot around its part (on top, beside, below, then rings further out), keeps that spot
+      // while it stays free, and glides between spots. A label moved off its part gets a thin leader
+      // line to it. A label with no free spot at all is hidden for that frame, never shown faded.
+      const placeLabels = () => {
+        const { width, height } = canvas.getBoundingClientRect();
+        const toScreen = vector => [((vector.x + 1) / 2) * width, ((1 - vector.y) / 2) * height];
+        const order = labelled.map(({ object, offset }, i) => {
+          object.getWorldPosition(centre);
+          projected.copy(centre).project(camera);
+          const behind = projected.z > 1;
+          const [cx, cy] = toScreen(projected);
+          projected.copy(centre);
+          projected.y += offset;
+          projected.project(camera);
+          const [, ay] = toScreen(projected);
+          const tag = tags[i];
+          const size = tag.size || (tag.size = { w: tag.offsetWidth, h: tag.offsetHeight });
+          return { i, cx, cy, reach: Math.max(0, cy - ay), depth: projected.z, behind, size, small: labelled[i].small, faint: labelled[i].faint };
+        }).sort((p, q) => (p.faint === q.faint ? p.depth - q.depth : p.faint ? 1 : -1)); // see-through shells place last
+        // The drag hint in the bottom corner counts as taken, so no label covers it.
+        const hint = host.current?.querySelector('.cv-3d-hint');
+        const hintBox = hint && hint.offsetWidth ? { left: hint.offsetLeft, right: hint.offsetLeft + hint.offsetWidth, top: hint.offsetTop, bottom: hint.offsetTop + hint.offsetHeight } : null;
+        const taken = hintBox ? [hintBox] : [];
+        const free = box => box.left >= 2 && box.right <= width - 2 && box.top >= 2 && box.bottom <= height - 2
+          && !taken.some(other => box.left < other.right + 4 && box.right > other.left - 4 && box.top < other.bottom + 3 && box.bottom > other.top - 3);
+        for (const item of order) {
+          const tag = tags[item.i];
+          if (item.behind) { tag.style.opacity = '0'; labelled[item.i].leader.style.opacity = '0'; continue; }
+          const { w, h } = item.size;
+          const r = item.reach;
+          // Each spot is the label's centre.
+          // Nearest spots first: on the part's top, then beside and below it, then rings further out.
+          const spots = item.small ? [[item.cx, item.cy], [item.cx, item.cy - h - 2], [item.cx, item.cy + h + 2]] : [[item.cx, item.cy - r - h / 2]];
+          if (!item.small) {
+            for (const ring of [1, 1.9, 2.8]) {
+              for (const turn of [0, 180, 45, 135, 315, 225, 90, 270]) {
+                const angle = (turn * Math.PI) / 180;
+                const dx = Math.cos(angle) * (r * 0.8 + w / 2 + 6) * ring;
+                const dy = -Math.sin(angle) * (r * 0.8 + h / 2 + 4) * ring;
+                spots.push([item.cx + dx, item.cy + dy]);
+              }
+            }
+          }
+          const boxAt = ([x, y]) => ({ left: x - w / 2, right: x + w / 2, top: y - h / 2, bottom: y + h / 2 });
+          const keep = tag.spot !== undefined && free(boxAt(spots[tag.spot])) ? tag.spot : spots.findIndex(spot => free(boxAt(spot)));
+          const chosen = keep >= 0 ? keep : 0;
+          tag.spot = keep >= 0 ? keep : undefined;
+          const [x, y] = spots[chosen];
+          if (keep >= 0) taken.push(boxAt([x, y]));
+          // Glide to a new spot rather than jump (reduced motion: jump).
+          const glide = still || !tag.at ? 1 : 0.25;
+          tag.at = tag.at ? [tag.at[0] + (x - tag.at[0]) * glide, tag.at[1] + (y - tag.at[1]) * glide] : [x, y];
+          tag.style.transform = `translate(-50%, -50%) translate(${tag.at[0]}px, ${tag.at[1]}px)`;
+          // Leader from the part to the label's nearest edge, when the label is away from the part's top.
+          const leader = labelled[item.i].leader;
+          const away = keep > 0 && !item.small;
+          if (away) {
+            const ex = Math.max(tag.at[0] - w / 2, Math.min(item.cx, tag.at[0] + w / 2));
+            const ey = Math.max(tag.at[1] - h / 2, Math.min(item.cy, tag.at[1] + h / 2));
+            leader.setAttribute('x1', item.cx.toFixed(1)); leader.setAttribute('y1', item.cy.toFixed(1));
+            leader.setAttribute('x2', ex.toFixed(1)); leader.setAttribute('y2', ey.toFixed(1));
+          }
+          leader.style.opacity = away ? '1' : '0';
+          // No free spot anywhere near: hidden this frame rather than shown faded and unreadable.
+          tag.style.opacity = keep >= 0 ? '1' : '0';
+        }
+      };
 
       const resize = () => {
         const { width, height } = canvasHost.getBoundingClientRect();
@@ -269,23 +376,7 @@ export default function Scene3D({ scene, label, theme }) {
         }
         controls.update();
         renderer.render(world, camera);
-        const { width, height } = canvas.getBoundingClientRect();
-        const placed = labelled.map(({ object, offset }, i) => {
-          object.getWorldPosition(projected);
-          projected.y += offset;
-          projected.project(camera);
-          const x = ((projected.x + 1) / 2) * width;
-          const y = ((1 - projected.y) / 2) * height;
-          tags[i].style.transform = `translate(-50%, -100%) translate(${x}px, ${y}px)`;
-          const size = tags[i].size || (tags[i].size = { w: tags[i].offsetWidth, h: tags[i].offsetHeight });
-          return { x, y, depth: projected.z, size, behind: projected.z > 1 };
-        });
-        // Two labels on top of each other: the nearer one stays readable, the farther one fades.
-        placed.forEach((tag, i) => {
-          const covered = placed.some((other, j) => j !== i && !other.behind && other.depth < tag.depth
-            && Math.abs(other.x - tag.x) < (other.size.w + tag.size.w) / 2 && Math.abs(other.y - tag.y) < (other.size.h + tag.size.h) / 2);
-          tags[i].style.opacity = tag.behind ? '0' : covered ? '0.12' : '1';
-        });
+        placeLabels();
         frame = requestAnimationFrame(draw);
       };
       const viewObserver = new IntersectionObserver(([entry]) => {
@@ -329,6 +420,7 @@ export default function Scene3D({ scene, label, theme }) {
         canvas.removeEventListener('keydown', onKey);
         controls.dispose();
         tags.forEach(tag => tag.remove());
+        leaders.remove();
         group.traverse(object => {
           object.geometry?.dispose();
           object.material?.dispose();

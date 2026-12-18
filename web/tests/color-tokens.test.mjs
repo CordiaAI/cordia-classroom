@@ -1,6 +1,7 @@
 // Colors live only in styles/tokens.css. Any hex or rgb() literal elsewhere fails this test.
 // Exceptions: the <meta name="theme-color"> in pages/_document.js (browsers need a literal), and
-// lib/visualPalette.mjs, the light --draw-* colors baked into stored SVG files, checked below to match tokens.css.
+// lib/visualPalette.mjs, the light --draw-* colors baked into stored SVG files, checked below to match tokens.css,
+// and lib/molecule.mjs, the CPK element colors of 3D molecules (a chemistry convention, the same in every theme).
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -21,7 +22,7 @@ function* files(dir) {
 const offenders = [];
 for (const path of files(web)) {
   const rel = relative(web, path);
-  if (rel === join('styles', 'tokens.css') || rel.endsWith('.config.js') || rel === join('lib', 'visualPalette.mjs')) continue;
+  if (rel === join('styles', 'tokens.css') || rel.endsWith('.config.js') || rel === join('lib', 'visualPalette.mjs') || rel === join('lib', 'molecule.mjs')) continue;
   readFileSync(path, 'utf8').split('\n').forEach((line, index) => {
     if (rel === join('pages', '_document.js') && line.includes('name="theme-color"')) return;
     // Hash links and ids in JS strings (e.g. "#grove") are not colors.

@@ -14,7 +14,7 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { supabaseUrlFrom } from '../supabaseUrl.mjs';
 import { chatProvider } from './aiProvider.mjs';
-import { ASKS_3D, bakeSvg, writeVisual } from './claudeVisual.mjs';
+import { bakeSvg, writeVisual } from './claudeVisual.mjs';
 import { KINDS_2D, KINDS_ALL } from '../visualSpec.mjs';
 
 export const NAPKIN_BASE = 'https://api.napkin.ai';
@@ -36,8 +36,9 @@ const MAX_CONTEXT = 1500;
 
 export function cacheKey({ text, context = '', style, theme, variations = VARIATIONS, redraw = 0, engine = 'napkin', kinds = KINDS_2D, request = '' }) {
   const parts = engine === 'claude'
-    // Claude's visuals are drawn in the page's colors, so one spec serves both themes.
-    ? ['claude-v1', text, context, kinds.join(','), request]
+    // Claude's visuals are drawn in the page's colors, so one spec serves both themes. v2: molecules from
+    // real geometry and checked visuals (v1 models are never served again).
+    ? ['claude-v2', text, context, kinds.join(','), request]
     : variations === 2 ? [text, context, style, theme] : [text, context, style, theme, variations];
   // Each redraw is its own drawing, so it never comes back from the cache as the one already shown.
   if (redraw > 0) parts.push(`redraw:${redraw}`);
@@ -244,8 +245,9 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
     const round = Math.trunc(Number(redraw) || 0);
     if (round < 0 || round > MAX_REDRAWS) return { httpStatus: 400, body: { detail: `You can redraw a visual ${MAX_REDRAWS} times.` } };
     const asked = String(request || '').trim().slice(0, 400);
-    // Asked for 3D in so many words: 3D first (a flat diagram only if it fails, lib/server/claudeVisual.mjs).
-    const kinds = Array.isArray(only) && only.length ? only.filter(kind => KINDS_ALL.includes(kind)) : (allow3d ? (ASKS_3D.test(asked) ? ['scene3d'] : KINDS_ALL) : KINDS_2D);
+    // Which kinds this request may draw. Within them the model chooses from what the student asked
+    // (no word lists here); the server only checks the answer is one of them.
+    const kinds = Array.isArray(only) && only.length ? only.filter(kind => KINDS_ALL.includes(kind)) : (allow3d ? KINDS_ALL : KINDS_2D);
     // Napkin's key keeps its old shape (full context), so its cached visuals still hit.
     const key = cacheKey({ text: content, context: engine === 'claude' ? String(context || '').slice(0, MAX_CONTEXT) : context, style, theme: mode, variations, redraw: round, engine, kinds, request: asked });
     const [hit, counts] = await Promise.all([cached(key), usage(who)]);

@@ -1,0 +1,209 @@
+// Server-only: checks a visual Claude wrote before it is cached or shown (lib/server/claudeVisual.mjs).
+// Two kinds of check:
+//   checkVisual(spec)  fixes what can be fixed in place (a hand-placed bond snapped to the atoms it
+//                      joins, a repeated label) and lists what can't (atoms placed by hand instead of a
+//                      molecule, a stick that joins nothing, SVG labels on top of each other).
+//   factCheck(...)     a quick second model reads the labels, title and alt against the request and
+//                      flags clear factual errors.
+// Anything listed goes back to Claude for one more try (writeVisual).
+import { aiChat } from './aiChat.mjs';
+import { smallChatProvider } from './aiProvider.mjs';
+import { ELEMENTS } from '../molecule.mjs';
+
+const ELEMENT_NAME = new RegExp(`^(?:${Object.values(ELEMENTS).map(el => el.name).join('|')}|aluminium|sulphur)(?:\\s+atom)?\\b`, 'i');
+const ELEMENT_SYMBOL = new RegExp(`^(?:${Object.keys(ELEMENTS).join('|')})\\d*[+-]?(?:\\s*\\([^)]*\\))?$`);
+const looksLikeAtom = label => ELEMENT_NAME.test(label) || ELEMENT_SYMBOL.test(label);
+const CONNECTOR = /\b(bond|link|connect|stick)/i;
+
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const scale = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+const length = a => Math.hypot(a[0], a[1], a[2]);
+
+// The radius of the smallest sphere around a part (good enough to tell "touches" from "floats").
+function reach({ shape, size: [a = 1, b = a, c = a] }) {
+  if (shape === 'sphere') return a;
+  if (shape === 'box') return Math.hypot(a, b, c) / 2;
+  if (shape === 'torus') return a + b;
+  if (shape === 'plane') return Math.hypot(a, b) / 2;
+  return Math.hypot(a, b / 2); // cylinder, cone, capsule: radius, height
+}
+
+// A cylinder's axis runs along y, turned by its rotation (degrees, three.js 'XYZ' order).
+function axisOf(rotation) {
+  const [x, y, z] = rotation.map(d => (d * Math.PI) / 180);
+  // Rotation matrix R = Rx * Ry * Rz applied to (0, 1, 0).
+  const v = [0, 1, 0];
+  const rz = [v[0] * Math.cos(z) - v[1] * Math.sin(z), v[0] * Math.sin(z) + v[1] * Math.cos(z), v[2]];
+  const ry = [rz[0] * Math.cos(y) + rz[2] * Math.sin(y), rz[1], -rz[0] * Math.sin(y) + rz[2] * Math.cos(y)];
+  return [ry[0], ry[1] * Math.cos(x) - ry[2] * Math.sin(x), ry[1] * Math.sin(x) + ry[2] * Math.cos(x)];
+}
+
+// The part (not `skip`) whose surface is nearest `point`, if within `slack` of it. Parts much bigger
+// than the connector (`span` long) are containers, not ends: a stick inside a cell joins nothing to it.
+function touching(objects, point, skip, slack, span) {
+  let best = null;
+  objects.forEach((item, i) => {
+    if (skip.includes(i) || item.shape === 'plane' || reach(item) > Math.max(1.5, span * 1.5)) return;
+    const gap = length(sub(point, item.position)) - reach(item);
+    if (gap <= slack && (!best || gap < best.gap)) best = { i, gap };
+  });
+  return best;
+}
+
+function checkScene(scene) {
+  const problems = [];
+  let objects = scene.objects.map(item => ({ ...item }));
+  let links = scene.links.map(link => ({ ...link }));
+  const molecule = objects.length > 0 && objects.every(item => String(item.color).startsWith('el-'));
+  if (!molecule) {
+    const atoms = objects.filter(item => item.shape === 'sphere' && looksLikeAtom(String(item.label || '').trim()));
+    if (atoms.length >= 2) problems.push('This shows atoms placed by hand. Give the molecule as "molecule" (atoms and bonds) so its real shape, bond lengths and angles are used.');
+  }
+  // Thin cylinders placed by hand as connectors: snapped to the two parts they join, or flagged.
+  const drop = new Set();
+  objects.forEach((item, i) => {
+    if (!['cylinder', 'capsule'].includes(item.shape)) return;
+    const [radius, height = radius] = item.size;
+    if (radius > height * 0.3) return; // a real cylindrical part, not a stick
+    const axis = axisOf(item.rotation);
+    const ends = [add(item.position, scale(axis, height / 2)), add(item.position, scale(axis, -height / 2))];
+    const first = touching(objects, ends[0], [i], 0.6, height);
+    const second = first && touching(objects, ends[1], [i, first.i], 0.6, height);
+    // Only a stick between two balls (atoms, nodes) is a connector; an axle between wheels is a real part.
+    const balls = first && second && objects[first.i].shape === 'sphere' && objects[second.i].shape === 'sphere'
+      && (!item.label || CONNECTOR.test(item.label)) && length(sub(objects[first.i].position, objects[second.i].position)) > 0.05;
+    if (balls) {
+      links.push({ from: objects[first.i].position, to: objects[second.i].position, color: item.color, arrow: false, label: item.label, radius: Math.min(0.3, Math.max(0.03, radius)) });
+      drop.add(i);
+    } else if (CONNECTOR.test(item.label || '') && !(first && second)) {
+      problems.push(`"${item.label}" doesn't reach both parts it joins. Join parts with a link from centre to centre.`);
+    }
+  });
+  objects = objects.filter((_, i) => !drop.has(i));
+  // Links that stop short of, or overshoot, a ball they obviously join: snapped to its centre.
+  links = links.map(link => {
+    if (link.arrow) return link; // a force or direction can start on a surface
+    const fixed = { ...link };
+    for (const end of ['from', 'to']) {
+      const hit = touching(objects.map(item => (item.shape === 'sphere' ? item : { ...item, shape: 'plane' })), link[end], [], 0.5, length(sub(link.to, link.from)));
+      if (hit && length(sub(link[end], objects[hit.i].position)) > 1e-3) fixed[end] = objects[hit.i].position;
+    }
+    return fixed;
+  });
+  // A label repeated on several parts is shown once (the first).
+  const seen = new Set();
+  objects = objects.map(item => {
+    const key = String(item.label || '').toLowerCase();
+    if (!key) return item;
+    if (seen.has(key)) return { ...item, label: '' };
+    seen.add(key);
+    return item;
+  });
+  // The same part twice in one place.
+  const unique = [];
+  objects.forEach(item => {
+    if (!unique.some(other => other.shape === item.shape && length(sub(other.position, item.position)) < 0.05 && Math.abs(other.size[0] - item.size[0]) < 0.05)) unique.push(item);
+  });
+  return { scene: { ...scene, objects: unique, links }, problems };
+}
+
+// SVG text boxes, estimated from position, size and anchor (no layout engine on the server).
+function svgLabels(svg) {
+  if (/\stransform\s*=/.test(svg)) return null; // moved or scaled groups: can't place their text reliably
+  const view = /viewBox="([\d.\s-]+)"/.exec(svg)?.[1]?.trim().split(/\s+/).map(Number) || [0, 0, 800, 500];
+  const boxes = [];
+  for (const match of svg.matchAll(/<text\b([^>]*)>([\s\S]*?)<\/text>/g)) {
+    if (/<tspan/.test(match[2])) continue;
+    const attr = name => new RegExp(`\\s${name}="([^"]*)"`).exec(match[1])?.[1];
+    const words = match[2].replace(/<[^>]*>/g, '').replace(/&[a-z#0-9]+;/gi, 'x').trim();
+    const x = Number(attr('x'));
+    const y = Number(attr('y'));
+    if (!words || !Number.isFinite(x) || !Number.isFinite(y)) continue;
+    const size = Number(attr('font-size')) || 16;
+    const width = words.length * size * 0.55;
+    const anchor = attr('text-anchor') || 'start';
+    const left = anchor === 'middle' ? x - width / 2 : anchor === 'end' ? x - width : x;
+    boxes.push({ words, left, right: left + width, top: y - size * 0.8, bottom: y + size * 0.2 });
+  }
+  return { boxes, view };
+}
+
+function checkSvg(svg) {
+  const read = svgLabels(svg);
+  if (!read) return [];
+  const { boxes, view: [vx, vy, vw, vh] } = read;
+  const problems = [];
+  for (let i = 0; i < boxes.length; i += 1) {
+    for (let j = i + 1; j < boxes.length; j += 1) {
+      const a = boxes[i];
+      const b = boxes[j];
+      const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+      const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+      if (overlapX > 4 && overlapY > 3) problems.push(`The labels "${a.words.slice(0, 30)}" and "${b.words.slice(0, 30)}" overlap; move them apart.`);
+    }
+    const box = boxes[i];
+    if (box.left < vx - 2 || box.right > vx + vw + 2 || box.top < vy - 2 || box.bottom > vy + vh + 2) problems.push(`The label "${box.words.slice(0, 30)}" runs outside the picture.`);
+  }
+  return problems.slice(0, 4);
+}
+
+// The checks that need no model: returns { spec (fixed), problems }.
+export function checkVisual(spec) {
+  if (spec?.kind === 'scene3d') {
+    const { scene, problems } = checkScene(spec.scene);
+    return { spec: { ...spec, scene }, problems };
+  }
+  if (spec?.kind === 'svg') return { spec, problems: checkSvg(spec.svg) };
+  return { spec, problems: [] };
+}
+
+// What a visual says, in plain lines, for the fact check.
+export function describeVisual(spec) {
+  const lines = [`Kind: ${spec.kind}`, `Title: ${spec.title}`, `Alt text: ${spec.alt}`];
+  if (spec.kind === 'scene3d') {
+    const labels = spec.scene.objects.map(item => item.label).filter(Boolean);
+    if (labels.length) lines.push(`Labels on parts: ${labels.join('; ')}`);
+    const tags = (spec.scene.tags || []).map(tag => tag.text);
+    if (tags.length) lines.push(`Other labels: ${tags.join('; ')}`);
+    const counts = {};
+    spec.scene.objects.forEach(item => { if (String(item.color).startsWith('el-')) counts[item.color.slice(3)] = (counts[item.color.slice(3)] || 0) + 1; });
+    if (Object.keys(counts).length) lines.push(`Atoms drawn: ${Object.entries(counts).map(([el, n]) => `${n} ${el}`).join(', ')} (shape and geometry computed from measured chemistry)`);
+    const linkLabels = spec.scene.links.map(link => link.label).filter(Boolean);
+    if (linkLabels.length) lines.push(`Labels on links: ${linkLabels.join('; ')}`);
+  } else if (spec.kind === 'svg') {
+    const words = [...spec.svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(m => m[1].replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean);
+    lines.push(`Text in the picture: ${words.join('; ')}`);
+  } else if (spec.kind === 'mermaid') {
+    lines.push(`Mermaid source:\n${spec.code}`);
+  } else if (spec.kind === 'chart') {
+    lines.push(`Chart (${spec.chart.type}): labels ${spec.chart.labels.join(', ')}; ${spec.chart.series.map(series => `${series.name}: ${series.values.join(', ')}`).join(' | ')}; axes ${spec.chart.x} / ${spec.chart.y} ${spec.chart.unit}`);
+  }
+  return lines.join('\n').slice(0, 3000);
+}
+
+const CHECK_PROMPT = `You check a study visual for factual errors before a student sees it. Reply with only a JSON object: {"ok": true} or {"ok": false, "problems": ["..."]}.
+Flag only clear errors a teacher would mark wrong: a wrong name or label, a wrong number, a wrong part or structure, a part the request needs that is missing, a caption that contradicts the drawing. Do not flag style, simplification, layout or wording choices. Each problem is one short sentence saying what to change.`;
+
+// { ok, problems } from a quick model; any failure counts as ok (the check never blocks a visual).
+export async function factCheck({ spec, request = '', text = '', env = process.env, fetch: fetchImpl = globalThis.fetch, timeoutMs = 12000, signal = null }) {
+  const provider = smallChatProvider(env);
+  if (!provider.key) return { ok: true, problems: [] };
+  const reply = await aiChat(provider, {
+    system: CHECK_PROMPT,
+    user: [request ? `STUDENT ASKED FOR:\n${String(request).slice(0, 400)}` : '', `STUDY TEXT:\n${String(text).slice(0, 1500)}`, `THE VISUAL:\n${describeVisual(spec)}`].filter(Boolean).join('\n\n'),
+    maxTokens: 600,
+    json: true,
+    timeoutMs,
+    retries: 0,
+    fetchImpl,
+    signal,
+  });
+  try {
+    const parsed = JSON.parse(reply?.text || '');
+    const problems = Array.isArray(parsed?.problems) ? parsed.problems.map(item => String(item).slice(0, 200)).filter(Boolean).slice(0, 4) : [];
+    return parsed?.ok === false && problems.length ? { ok: false, problems } : { ok: true, problems: [] };
+  } catch {
+    return { ok: true, problems: [] };
+  }
+}

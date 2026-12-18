@@ -33,22 +33,41 @@ function arrayAfter(text, name) {
 
 const parse = raw => { try { return JSON.parse(raw); } catch { return null; } };
 
+// The whole {...} that follows "name": once it is closed, else null.
+function objectAfter(text, name) {
+  const match = new RegExp(`"${name}"\\s*:\\s*\\{`).exec(text);
+  if (!match) return null;
+  const start = match.index + match[0].length - 1;
+  let depth = 0;
+  let inString = false;
+  for (let i = start; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) { if (ch === '\\') i += 1; else if (ch === '"') inString = false; continue; }
+    if (ch === '"') inString = true;
+    else if (ch === '{') depth += 1;
+    else if (ch === '}') { depth -= 1; if (depth === 0) return parse(text.slice(start, i + 1)); }
+  }
+  return null;
+}
+
 // What can be read so far: { kind, title, camera, objects, links }, the pieces already checked.
 export function readPartial(text) {
   const source = String(text || '');
   const kind = /"kind"\s*:\s*"([a-z0-9]+)"/.exec(source)?.[1] || '';
   const titleMatch = /"title"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(source);
   const title = titleMatch ? String(parse(titleMatch[1]) || '').slice(0, 120) : '';
-  if (kind !== 'scene3d') return { kind, title, objects: [], links: [], camera: null, spin: true };
+  if (kind !== 'scene3d') return { kind, title, objects: [], links: [], tags: [], camera: null, spin: true };
   const camera = parse(/"camera"\s*:\s*(\[[^\]]*\])/.exec(source)?.[1] || 'null');
   const spin = /"spin"\s*:\s*false/.test(source) ? false : true;
-  const scene = cleanScene({
+  // A molecule is laid out from real geometry, so it appears whole once its atoms and bonds are written.
+  const molecule = objectAfter(source, 'molecule');
+  const scene = cleanScene(molecule ? { molecule, camera, spin } : {
     objects: arrayAfter(source, 'objects').map(parse).filter(Boolean),
     links: arrayAfter(source, 'links').map(parse).filter(Boolean),
     camera,
     spin,
   });
-  return { kind, title, objects: scene?.objects || [], links: scene?.links || [], camera: Array.isArray(camera) ? scene?.camera || null : null, spin };
+  return { kind, title, objects: scene?.objects || [], links: scene?.links || [], tags: scene?.tags || [], camera: Array.isArray(camera) || molecule ? scene?.camera || null : null, spin };
 }
 
 // Feeds text as it arrives and calls `emit` with what is new: { type: 'start', kind, title } once,
@@ -67,7 +86,7 @@ export function partialReader(emit) {
       if (now.kind === 'scene3d' && (now.objects.length > objects || now.links.length > links)) {
         objects = now.objects.length;
         links = now.links.length;
-        emit({ type: 'part', title: now.title, objects: now.objects, links: now.links, camera: now.camera, spin: now.spin });
+        emit({ type: 'part', title: now.title, objects: now.objects, links: now.links, tags: now.tags, camera: now.camera, spin: now.spin });
       }
     },
     reset() { text = ''; started = false; objects = 0; links = 0; },
