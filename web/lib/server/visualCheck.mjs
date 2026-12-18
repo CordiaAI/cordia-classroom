@@ -21,8 +21,11 @@ const scale = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
 const length = a => Math.hypot(a[0], a[1], a[2]);
 
 // The radius of the smallest sphere around a part (good enough to tell "touches" from "floats").
-function reach({ shape, size: [a = 1, b = a, c = a] }) {
+function reach({ shape, size: [a = 1, b = a, c = a], points, profile, outline }) {
   if (shape === 'sphere') return a;
+  if (shape === 'tube') return Math.max(...points.map(p => length(p))) + a;
+  if (shape === 'lathe') return Math.max(...profile.map(([r, y]) => Math.hypot(r, y)));
+  if (shape === 'extrude') return Math.max(...outline.map(([x, y]) => Math.hypot(x, y, a / 2)));
   if (shape === 'box') return Math.hypot(a, b, c) / 2;
   if (shape === 'torus') return a + b;
   if (shape === 'plane') return Math.hypot(a, b) / 2;
@@ -228,6 +231,8 @@ export function describeVisual(spec) {
     if (dashed.length) lines.push(`Dashed links (attractions): ${dashed.slice(0, 10).join('; ')}`);
     const linkLabels = spec.scene.links.map(link => link.label).filter(Boolean);
     if (linkLabels.length) lines.push(`Labels on links: ${linkLabels.join('; ')}`);
+    const moving = spec.scene.objects.filter(item => item.motion).map(item => `${item.label || item.shape} ${item.motion.type === 'slide' ? `slides ${item.motion.distance} along` : item.motion.type === 'spin' ? 'spins about' : 'swings about'} [${item.motion.axis.join(', ')}] every ${item.motion.seconds}s${item.motion.phase ? ` (phase ${item.motion.phase})` : ''}`);
+    if (moving.length) lines.push(`Moving parts: ${moving.slice(0, 12).join('; ')}`);
     const arrows = spec.scene.links.filter(link => link.arrow).map(link => `arrow from ${nearestPart(spec.scene.objects, link.from)} towards ${nearestPart(spec.scene.objects, link.to)}${link.label ? ` ("${link.label}")` : ''}`);
     if (arrows.length) lines.push(`Arrows: ${arrows.slice(0, 12).join('; ')}`);
   } else if (spec.kind === 'svg') {
