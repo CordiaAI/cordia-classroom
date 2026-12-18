@@ -1,5 +1,7 @@
 # Redesign run status
 
+> **Start here:** the goal, the quality bar and which doc wins when docs disagree are in [`docs/NORTH-STAR.md`](../NORTH-STAR.md). Read it with `docs/CORDIA-HANDOFF.md`.
+
 A new session resumes from here: read `docs/CORDIA-HANDOFF.md`, then this section, then the Roadmap tab. Everything below "Older records" is history and is out of date where it disagrees with this section.
 
 ## True state, 2026-12-16 evening (one build session owns the repo)
@@ -76,7 +78,7 @@ Then the backlog below, in its current order.
 
 ### Decided 2026-12-18
 - **V8d backfill:** dropped. It will not be run. Old chats keep their current titles; new chats already get the cleaned fallback.
-- **Three feedback items** (8a439d80 extension download page, 4634db25 quiz method switch, 484b0bb5 guide from pasted text): Claude checks them on the test account, closes the ones that pass and adds the rest to the Roadmap.
+- **Three feedback items, checked live on the test account:** 4634db25 (quiz method switch) passes and 484b0bb5 (guide from pasted text) passes, so both are closed. 8a439d80 (extension download page) fails: `/install-extension` has no link or button to the Chrome Web Store. Card **INSTALL-CTA** adds an "Add to Chrome" button and a screenshot.
 - **VOICE (voice mode decisions):** all accepted as recommended.
   1. Oral quiz ("quiz me out loud on chapter 4"): asks, listens, grades with the written-answer grader.
   2. Speak while the answer is still streaming, after TU1.
