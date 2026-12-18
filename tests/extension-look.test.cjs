@@ -34,3 +34,15 @@ test('no stroked borders and no underlines (GLASS.md 1.3, 7)', () => {
   assert.doesNotMatch(css, /border(-[a-z]+)?-color:/);
   assert.doesNotMatch(css, /text-decoration:\s*underline/);
 });
+
+test('the website tells the extension when its look changes, and the bridge copies it for the signed-in account only', () => {
+  const theme = read('web/lib/theme.js');
+  assert.match(theme, /window\.postMessage\(\{ type: 'CORDIA_LOOK_UPDATED' \}, window\.location\.origin\)/);
+  assert.equal((theme.match(/announceLook\(\);/g) || []).length, 2, 'after the look cache and after a new photo link');
+  const bridge = read('extension/asai-bridge.js');
+  assert.match(bridge, /localStorage\.getItem\('cordiaLook:' \+ user\)/);
+  assert.match(bridge, /event\.data\?\.type === 'CORDIA_LOOK_UPDATED' && localStorage\.getItem\('authToken'\)/);
+  assert.match(bridge, /chrome\.storage\.local\.remove\(\['authToken', 'refreshToken', 'userEmail', 'look'\]\)/);
+  const background = read('extension/background.js');
+  assert.equal((background.match(/remove\(\['authToken', 'refreshToken', 'userEmail', 'look'\]\)/g) || []).length, 2, 'every sign-out in the worker forgets the look');
+});

@@ -1,8 +1,17 @@
 // The student's look in the side panel (Roadmap EXT-LOOK). The rules are the website's own (look/*.mjs, copied from
 // web/lib by scripts/sync-extension-look.mjs): applySettings writes the same attributes and variables on <html> that
 // the website writes, and look/tokens.css draws them. look-boot.js paints the copy kept here before first paint; this
-// keeps that copy and follows the device while Match device is on.
-import { DEFAULT_SETTINGS, applySettings, bootCache, validateSettings } from './look/themeSettings.mjs';
+// keeps that copy current and follows the device while Match device is on.
+//
+// Where the look comes from (read-only: the student changes it in Make it yours on the website):
+//  1. The website's copy, mirrored by the bridge on an open Classroom tab (asai-bridge.js, chrome.storage "look"):
+//     it arrives the moment the student changes something there, with the photo's signed link.
+//  2. The account itself, read when the panel opens (Supabase user metadata cordia.look, where the website saves it),
+//     so the panel is right with no Classroom tab open. The account wins unless the website's copy changed after the
+//     account's last save (the website saves a moment after each change).
+// Offline, or with an expired sign-in, the copy kept here stays. Signing out forgets it.
+import { DEFAULT_SETTINGS, accountSettings, applySettings, bootCache, validateSettings } from './look/themeSettings.mjs';
+import { DEFAULT_SUPABASE_PUBLISHABLE_KEY, DEFAULT_SUPABASE_URL } from './look/supabaseUrl.mjs';
 
 export const PANEL_LOOK_KEY = 'cordiaPanelLook';
 const DEVICE_DARK = '(prefers-color-scheme: dark)';
@@ -46,19 +55,121 @@ export function paint(settings = panelSettings()) {
 }
 
 // Keeps a look (and, for "Your own", its signed link { p: path, u: url, e: expiry ms }) and draws it.
-export function keepLook(settings, wall = null) {
+// `user` is the account the look belongs to, so another account's look is never kept over it.
+export function keepLook(settings, wall = null, user = readCopy()?.u || '') {
   const clean = validateSettings(settings);
-  const held = wall && wall.p === clean.wallpaper?.path ? wall : null;
+  const held = validLink(wall) && wall.p === clean.wallpaper?.path ? wall : null;
   const url = held && clean.bg === 'own' ? held.u : null;
-  try { localStorage.setItem(PANEL_LOOK_KEY, JSON.stringify({ ...bootCache(clean, url), ...(held ? { w: held } : {}) })); } catch { /* storage blocked */ }
+  const next = JSON.stringify({ ...bootCache(clean, url), ...(held ? { w: held } : {}), ...(user ? { u: user } : {}) });
+  try {
+    if (localStorage.getItem(PANEL_LOOK_KEY) === next) return null; // nothing changed: nothing repaints
+    localStorage.setItem(PANEL_LOOK_KEY, next);
+  } catch { /* storage blocked */ }
   return paint(clean);
 }
 
 // Forgets the kept look: the panel goes back to the default.
 export function forgetLook() {
-  try { localStorage.removeItem(PANEL_LOOK_KEY); } catch { /* storage blocked */ }
+  try {
+    if (localStorage.getItem(PANEL_LOOK_KEY) === null) return null;
+    localStorage.removeItem(PANEL_LOOK_KEY);
+  } catch { /* storage blocked */ }
   return paint({ ...PANEL_DEFAULT });
+}
+
+// ---------- Reading the look ----------
+const CLASSROOM = 'https://classroom.cordiaai.io';
+const LINK_MARGIN_MS = 24 * 60 * 60 * 1000; // a link with less than a day left is renewed, as on the website
+const validLink = link => Boolean(link && typeof link === 'object' && typeof link.p === 'string' && typeof link.u === 'string'
+  && /^https:\/\//.test(link.u) && Number(link.e) > Date.now());
+
+// The account as Supabase answers for this sign-in: { id, settings, at } or null (offline, signed out, expired).
+async function readAccount(token) {
+  try {
+    const response = await fetch(`${DEFAULT_SUPABASE_URL}/auth/v1/user`, {
+      headers: { apikey: DEFAULT_SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${token}` },
+      cache: 'no-store',
+    });
+    if (!response.ok) return null;
+    const user = await response.json();
+    if (!user?.id) return null;
+    const progress = user.user_metadata?.cordia || {};
+    // An account that never saved a look keeps its old light/dark choice, else its own default (web/lib/theme.js).
+    const theme = progress.theme === 'light' || progress.theme === 'dark' ? progress.theme : undefined;
+    const saved = progress.look && typeof progress.look === 'object' ? progress.look : { appearance: theme };
+    return { id: user.id, settings: accountSettings(saved, user.created_at), at: Number(progress.at) || 0 };
+  } catch {
+    return null;
+  }
+}
+
+// A fresh signed link to the student's own photo (web/pages/api/wallpaper.js, a week long).
+async function readWallLink(token, path) {
+  try {
+    const response = await fetch(`${CLASSROOM}/api/wallpaper?path=${encodeURIComponent(path)}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
+    if (!response.ok) return null;
+    const data = await response.json();
+    const link = { p: path, u: String(data.url || ''), e: Number(data.expiresAt) || 0 };
+    return validLink(link) ? link : null;
+  } catch {
+    return null;
+  }
+}
+
+// True when the photo behind this link loads (a link can be revoked when the photo is replaced on another device).
+const loads = url => new Promise(resolve => {
+  const probe = new Image();
+  probe.onload = () => resolve(true);
+  probe.onerror = () => resolve(false);
+  probe.src = url;
+});
+
+let syncing = null;
+let again = false;
+export function syncLook() {
+  if (syncing) { again = true; return syncing; }
+  syncing = (async () => {
+    do {
+      again = false;
+      await syncOnce();
+    } while (again);
+  })().finally(() => { syncing = null; });
+  return syncing;
+}
+
+const checkedLinks = new Set();
+async function syncOnce() {
+  const { authToken, look } = await chrome.storage.local.get(['authToken', 'look']);
+  if (!authToken) { forgetLook(); return; }
+  const mirrored = look && typeof look === 'object' && typeof look.user === 'string' && look.s && typeof look.s === 'object' ? look : null;
+  // 1. The website's copy, drawn at once.
+  if (mirrored) keepLook(mirrored.s, mirrored.w, mirrored.user);
+  // 2. The account.
+  const account = await readAccount(authToken);
+  if (!account) return; // offline or an expired sign-in: what is kept stays
+  const copy = readCopy();
+  if (copy?.u && copy.u !== account.id) forgetLook(); // another account's look: never shown to this one
+  const mirrorIsNewer = mirrored && mirrored.user === account.id && Number(mirrored.t) > account.at;
+  const settings = mirrorIsNewer ? validateSettings(mirrored.s) : account.settings;
+  // 3. "Your own": a link that loads, renewed when it has less than a day left.
+  const path = settings.wallpaper?.path || null;
+  let wall = [mirrored?.user === account.id ? mirrored.w : null, readCopy()?.w].find(link => validLink(link) && link.p === path) || null;
+  if (path && settings.bg === 'own') {
+    let fresh = wall && Number(wall.e) - Date.now() > LINK_MARGIN_MS;
+    if (fresh && !checkedLinks.has(wall.u)) {
+      checkedLinks.add(wall.u);
+      fresh = await loads(wall.u);
+    }
+    if (!fresh) wall = (await readWallLink(authToken, path)) || wall;
+  }
+  keepLook(settings, wall, account.id);
 }
 
 paint();
 try { window.matchMedia(DEVICE_DARK).addEventListener('change', () => paint()); } catch { /* no change events */ }
+if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+  syncLook();
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && (changes.authToken || changes.look)) syncLook();
+  });
+}

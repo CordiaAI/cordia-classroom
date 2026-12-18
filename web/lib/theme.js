@@ -136,6 +136,12 @@ function holdTransitions() {
   requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('is-restyling')));
 }
 
+// The Chrome extension's side panel shows the same look (EXT-LOOK): its bridge on this page (extension/asai-bridge.js)
+// copies this device's look into the extension whenever it changes here. Nothing is sent anywhere else.
+function announceLook() {
+  try { if (typeof window !== 'undefined') window.postMessage({ type: 'CORDIA_LOOK_UPDATED' }, window.location.origin); } catch { /* no window */ }
+}
+
 function cache(settings) {
   const key = lookKeyFor(getUserId());
   if (!key) return;
@@ -143,6 +149,7 @@ function cache(settings) {
   // tile showing it) needs no new link; first paint only draws it while it is the background (lookVariables).
   const held = storedLink(settings);
   try { deviceSet('local', key, JSON.stringify({ ...bootCache(settings, held?.u || null), ...(held ? { w: held } : {}) })); } catch { /* storage blocked */ }
+  announceLook();
 }
 
 // "Your own" background (lib/wallpaper.mjs): the photo is private, so the browser reads it through a signed link
@@ -178,6 +185,7 @@ export function holdWallLink(path, url, expiresAt) {
     const current = rawCache() || {};
     deviceSet('local', key, JSON.stringify({ ...current, w: { p: path, u: url, e: Number(expiresAt) || Date.now() + 60 * 60 * 1000 } }));
   } catch { /* storage blocked */ }
+  announceLook();
   wallTried = '';
   wallChecked = url;
   // The sheet's tile and preview show the new link at once (components/WallpaperControls.js).

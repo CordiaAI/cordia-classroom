@@ -37,10 +37,25 @@
       if (authToken) {
         await chrome.storage.local.set({ authToken, userEmail });
         await chrome.storage.local.remove('refreshToken');
+        await mirrorLook();
       } else {
-        await chrome.storage.local.remove(['authToken', 'refreshToken', 'userEmail']);
+        await chrome.storage.local.remove(['authToken', 'refreshToken', 'userEmail', 'look']);
       }
       return { success: true, authenticated: Boolean(authToken), userEmail };
+    }
+
+    // The student's look (Make it yours) as this browser keeps it for the signed-in account (web/lib/theme.js,
+    // localStorage "cordiaLook:<user id>"): its settings and, for "Your own", the photo's signed link. The side panel
+    // draws it (panel-look.js). `t` is when it last changed here, so the panel can tell it from an older account copy.
+    async function mirrorLook() {
+      const user = localStorage.getItem('userId') || '';
+      let cached = null;
+      try { cached = JSON.parse((user && localStorage.getItem('cordiaLook:' + user)) || 'null'); } catch (_) { cached = null; }
+      if (!user || !cached || typeof cached.s !== 'object' || !cached.s) return;
+      const w = cached.w && typeof cached.w === 'object' ? cached.w : null;
+      const { look } = await chrome.storage.local.get('look');
+      if (look && look.user === user && JSON.stringify(look.s) === JSON.stringify(cached.s) && JSON.stringify(look.w || null) === JSON.stringify(w)) return;
+      await chrome.storage.local.set({ look: { user, s: cached.s, w, t: Date.now() } });
     }
 
     // Classroom asks the extension to read a Quizlet set or a YouTube transcript (only these);
@@ -57,6 +72,7 @@
     function onMessage(event) {
       if (event.source !== window || event.origin !== window.location.origin) return;
       if (event.data?.type === 'CORDIA_AUTH_UPDATED') syncAuth();
+      if (event.data?.type === 'CORDIA_LOOK_UPDATED' && localStorage.getItem('authToken')) mirrorLook().catch(() => {});
       if (event.data?.type === 'CORDIA_EXT_REQUEST') relay(event.data);
     }
 
