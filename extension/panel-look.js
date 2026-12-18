@@ -137,23 +137,36 @@ export function syncLook() {
   return syncing;
 }
 
+// The account a sign-in token belongs to (its `sub`), read without trusting anything else in it: it only decides
+// whose look may be shown, and the account read below checks the token itself.
+function tokenUser(token) {
+  try {
+    const part = String(token).split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const sub = JSON.parse(atob(part + '='.repeat((4 - (part.length % 4)) % 4))).sub;
+    return typeof sub === 'string' ? sub : '';
+  } catch {
+    return '';
+  }
+}
+
 const checkedLinks = new Set();
 async function syncOnce() {
   const { authToken, look } = await chrome.storage.local.get(['authToken', 'look']);
-  if (!authToken) { forgetLook(); return; }
-  const mirrored = look && typeof look === 'object' && typeof look.user === 'string' && look.s && typeof look.s === 'object' ? look : null;
+  const user = authToken ? tokenUser(authToken) : '';
+  if (!user) { forgetLook(); return; }
+  // A copy kept for another account (or from before copies named their account) is never shown to this one.
+  if (readCopy() && readCopy().u !== user) forgetLook();
+  const mirrored = look && typeof look === 'object' && look.user === user && look.s && typeof look.s === 'object' ? look : null;
   // 1. The website's copy, drawn at once.
-  if (mirrored) keepLook(mirrored.s, mirrored.w, mirrored.user);
+  if (mirrored) keepLook(mirrored.s, mirrored.w, user);
   // 2. The account.
   const account = await readAccount(authToken);
-  if (!account) return; // offline or an expired sign-in: what is kept stays
-  const copy = readCopy();
-  if (copy?.u && copy.u !== account.id) forgetLook(); // another account's look: never shown to this one
-  const mirrorIsNewer = mirrored && mirrored.user === account.id && Number(mirrored.t) > account.at;
+  if (!account || account.id !== user) return; // offline or an expired sign-in: what is kept stays
+  const mirrorIsNewer = mirrored && Number(mirrored.t) > account.at;
   const settings = mirrorIsNewer ? validateSettings(mirrored.s) : account.settings;
   // 3. "Your own": a link that loads, renewed when it has less than a day left.
   const path = settings.wallpaper?.path || null;
-  let wall = [mirrored?.user === account.id ? mirrored.w : null, readCopy()?.w].find(link => validLink(link) && link.p === path) || null;
+  let wall = [mirrored?.w, readCopy()?.w].find(link => validLink(link) && link.p === path) || null;
   if (path && settings.bg === 'own') {
     let fresh = wall && Number(wall.e) - Date.now() > LINK_MARGIN_MS;
     if (fresh && !checkedLinks.has(wall.u)) {

@@ -6,7 +6,10 @@ const test = require('node:test');
 const { chromium } = require('playwright');
 
 const USER = '11111111-1111-4111-8111-111111111111';
+const OTHER = '33333333-3333-4333-8333-333333333333';
 const PHOTO = `${USER}/22222222-2222-4222-8222-222222222222.webp`;
+// A sign-in token shaped like Supabase's (the panel reads only its `sub`; the routes below stand in for Supabase).
+const tokenFor = sub => ['e30', Buffer.from(JSON.stringify({ sub })).toString('base64url'), 'sig'].join('.');
 
 test('the side panel follows the website copy, then the account, keeps it offline and forgets it at sign-out', async () => {
   const extensionPath = path.join(__dirname, '..', 'extension');
@@ -49,7 +52,7 @@ test('the side panel follows the website copy, then the account, keeps it offlin
     await shot('1-signed-out');
 
     // 1. The website's copy arrives through the bridge: drawn at once, even while the account can't be read.
-    await set({ authToken: 'token', look: { user: USER, s: { accent: 'ocean', bg: 'dusk', appearance: 'dark' }, w: null, t: Date.now() } });
+    await set({ authToken: tokenFor(USER), look: { user: USER, s: { accent: 'ocean', bg: 'dusk', appearance: 'dark' }, w: null, t: Date.now() } });
     await settle();
     assert.deepEqual(await attrs(), { theme: 'dark', accent: 'ocean', bg: 'dusk', wall: null });
     await shot('2-website-copy-ocean-dusk-dark');
@@ -83,7 +86,15 @@ test('the side panel follows the website copy, then the account, keeps it offlin
     await settle();
     assert.equal((await attrs()).accent, 'teal');
 
-    // 4. Sign-out forgets it.
+    // 4. Another account signs in while this one's look is still mirrored: never shown to it.
+    await set({ authToken: tokenFor(OTHER) });
+    await settle();
+    assert.deepEqual(await attrs(), { theme: 'light', accent: null, bg: null, wall: null });
+    await set({ authToken: tokenFor(USER) });
+    await settle();
+    assert.equal((await attrs()).accent, 'teal');
+
+    // 5. Sign-out forgets it.
     await panel.evaluate(() => chrome.storage.local.remove(['authToken', 'look']));
     await settle();
     assert.deepEqual(await attrs(), { theme: 'light', accent: null, bg: null, wall: null });

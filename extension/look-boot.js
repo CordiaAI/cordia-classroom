@@ -15,13 +15,13 @@
     if (!c) return;
     var a = c.a || {};
     for (var k in a) { if (/^data-[a-z]+$/.test(k) && typeof a[k] === 'string' && /^[a-z0-9-]+$/.test(a[k])) d.setAttribute(k, a[k]); }
-    // The same checks the website's first-paint script makes: a custom accent's and the glass level's variables, the
+    // The website's first-paint checks, a little stricter: a custom accent's and the glass level's variables only as numbers, the
     // photo's signed link only as url("https://...") with nothing that could end the value early, its place, zoom
     // and dims only as plain numbers.
     var v = c.v || {};
     for (var n in v) {
       var x = v[n];
-      if (typeof x === 'string' && (/^--(ca-[a-z-]+|glass-level)$/.test(n)
+      if (typeof x === 'string' && ((/^--(ca-[a-z-]+|glass-level)$/.test(n) && /^[0-9., ]+$/.test(x))
         || (n === '--wall-url' && /^url\("https:\/\/[^\s"'()\\]+"\)$/.test(x))
         || (/^--wall-(pos|zoom|dim-light|dim-dark)$/.test(n) && /^[0-9.% ]+$/.test(x))
         || (n === '--wall-filter' && /^(none|blur\([0-9.]+px\))$/.test(x)))) d.style.setProperty(n, x);
