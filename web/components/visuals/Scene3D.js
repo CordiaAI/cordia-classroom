@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { prefersReducedMotion, visualPalette } from './palette';
 import { ELEMENTS } from '../../lib/molecule.mjs';
+import { CHECK_FRAMES, drawVerdict, paintedShare, tooManyLosses } from '../../lib/drawCheck.mjs';
 
 // A spec color: a palette role (follows the theme) or an element's CPK color (el-O, el-H...).
 const colorOf = (role, palette) => palette[role] || ELEMENTS[String(role).slice(3)]?.color || palette.c1;
@@ -27,6 +28,11 @@ export default function Scene3D({ scene, label, theme }) {
   // if the browser takes it anyway.
   const [live, setLive] = useState(false);
   const [build, setBuild] = useState(0);
+  // A frame the browser "renders" but the GPU leaves blank (a broken or repeatedly lost context)
+  // must never show floating labels over nothing: the labels wait until pixels are seen, and a
+  // blank frame turns into a plain note with the parts and a Try again button.
+  const [blank, setBlank] = useState(false);
+  const losses = useRef([]);
 
   useEffect(() => {
     const node = host.current;
@@ -34,10 +40,10 @@ export default function Scene3D({ scene, label, theme }) {
     const near = new IntersectionObserver(([entry]) => setLive(entry.isIntersecting), { rootMargin: '400px 0px' });
     near.observe(node);
     return () => near.disconnect();
-  }, [failed]);
+  }, [failed, blank]);
 
   useEffect(() => {
-    if (!live) return undefined;
+    if (!live || blank) return undefined;
     let disposed = false;
     let cleanup = () => {};
     Promise.all([import('three'), import('three/examples/jsm/controls/OrbitControls.js')]).then(([THREE, { OrbitControls }]) => {
@@ -57,7 +63,11 @@ export default function Scene3D({ scene, label, theme }) {
       const canvas = renderer.domElement;
       const onLost = event => {
         event.preventDefault();
-        if (!disposed) setBuild(n => n + 1); // a fresh scene with a fresh context
+        if (disposed) return;
+        const { losses: kept, giveUp } = tooManyLosses(losses.current, performance.now());
+        losses.current = kept;
+        if (giveUp) { console.warn('[visual] 3D context keeps being lost; showing the parts instead'); setBlank(true); }
+        else setBuild(n => n + 1); // a fresh scene with a fresh context
       };
       canvas.addEventListener('webglcontextlost', onLost);
       canvas.className = 'cv-3d-canvas';
@@ -361,6 +371,27 @@ export default function Scene3D({ scene, label, theme }) {
 
       let visible = true;
       let frame = 0;
+      // Pixel check (lib/drawCheck.mjs): counts frames once every part is full size, reads the
+      // frame back at CHECK_FRAMES, and shows the labels only once the model is really there.
+      const gl = renderer.getContext();
+      const check = { drawn: false, settled: 0, attempt: 0 };
+      const verify = () => {
+        if (check.drawn || growing.length || !group.children.some(child => child.isMesh || child.children.length)) return;
+        check.settled += 1;
+        if (check.settled !== CHECK_FRAMES[check.attempt]) return;
+        let share = 0;
+        if (!gl.isContextLost()) {
+          const w = gl.drawingBufferWidth;
+          const h = gl.drawingBufferHeight;
+          const pixels = new Uint8Array(w * h * 4);
+          gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+          share = paintedShare(pixels);
+        }
+        const verdict = drawVerdict({ share, attempt: check.attempt });
+        if (verdict === 'drawn') { check.drawn = true; canvasHost.classList.add('is-drawn'); return; }
+        if (verdict === 'blank') { console.warn('[visual] 3D frame stayed blank; showing the parts instead'); setBlank(true); return; }
+        check.attempt += 1;
+      };
       const timer = new THREE.Timer();
       const draw = time => {
         frame = 0;
@@ -396,6 +427,7 @@ export default function Scene3D({ scene, label, theme }) {
         }
         controls.update();
         renderer.render(world, camera);
+        verify(); // same task as the render, so the drawing buffer is still readable
         placeLabels();
         frame = requestAnimationFrame(draw);
       };
@@ -449,11 +481,12 @@ export default function Scene3D({ scene, label, theme }) {
         renderer.dispose();
         renderer.forceContextLoss(); // free the context now, not whenever the page is collected
         canvas.remove();
+        canvasHost.classList.remove('is-drawn');
         api.current = null;
       };
     }).catch(error => { console.error('[visual] 3D scene failed', error); if (!disposed) setFailed(true); });
     return () => { disposed = true; cleanup(); setMoved(false); };
-  }, [live, build]);
+  }, [live, build, blank]);
 
   useEffect(() => { api.current?.sync(scene); }, [scene]);
   useEffect(() => { api.current?.describe(label); }, [label]);
@@ -463,6 +496,20 @@ export default function Scene3D({ scene, label, theme }) {
     return (
       <div className="cv-3d cv-3d--failed" role="img" aria-label={label}>
         <p className="cv-note">This device can’t show 3D. {label}</p>
+      </div>
+    );
+  }
+  if (blank) {
+    const parts = [...new Set([...(scene?.objects || []), ...(scene?.links || []), ...(scene?.tags || [])]
+      .map(part => String(part.label || part.text || '').trim()).filter(Boolean))];
+    return (
+      <div className="cv-3d cv-3d--blank">
+        <div className="cv-3d-blank">
+          <p className="cv-3d-blank-title">This 3D model couldn’t be drawn in this browser.</p>
+          {label ? <p className="cv-note">{label}</p> : null}
+          {parts.length ? <ul className="cv-3d-parts" aria-label="Parts of the model">{parts.map(part => <li key={part}>{part}</li>)}</ul> : null}
+          <button type="button" className="c-btn c-btn--sm" onClick={() => { losses.current = []; setBlank(false); setBuild(n => n + 1); }}>Try again</button>
+        </div>
       </div>
     );
   }
