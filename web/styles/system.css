@@ -1714,3 +1714,64 @@ html:is([data-size='large'], [data-size='larger'], [data-size='largest']) .chat-
   .nclex-save :is(input, select) { box-sizing: border-box; max-width: 100%; }
   .nclex-save > div { flex-wrap: wrap; }
 }
+
+/* Message actions (components/MessageActions.js). Under a Tutor answer: Copy and Make…, quiet text buttons that turn
+   to glass under the pointer. On a desktop they show on hover or focus (and always under the newest answer); on touch
+   screens they always show. The student's own message: Copy and Edit, tucked under its bubble. No borders, no
+   underlines; the menu is the app's one glass menu (components/Menu.js). */
+.tutor-thread-root { display: contents; }
+.msg-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-height: 32px; margin: 6px 0 0 -10px; }
+.msg-actions .msg-action.cordia-tutor-speak { margin: 0; border: 0; min-height: 0; }
+.msg-action {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 10px;
+  border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted);
+  font: 600 0.8125rem/1 var(--font-sans); white-space: nowrap; cursor: pointer; text-decoration: none;
+  transition: background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease), color var(--dur) var(--ease), transform 120ms var(--ease);
+}
+.msg-action svg { flex: none; }
+.msg-actions.is-user .msg-action, .tutor-code-copy { width: 32px; padding: 0; }
+@media (hover: hover) {
+  .msg-action:hover { background: var(--glass-sheen), var(--glass-control); box-shadow: var(--gl-btn-shadow); color: var(--ink); }
+  .msg-action:hover svg { filter: var(--glyph-lift-icon); }
+}
+.msg-action[aria-expanded='true'] { background: var(--glass-sheen), var(--glass-control); box-shadow: var(--gl-btn-shadow); color: var(--ink); }
+.msg-action:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; color: var(--ink); transition: none; }
+.msg-action:active { transform: var(--press); }
+.msg-action.is-done { color: var(--ink); }
+.msg-action.is-done svg { animation: msg-done 220ms var(--ease) both; }
+@keyframes msg-done { from { opacity: 0; transform: scale(0.6); } }
+/* The set being made: a quiet line with a soft pulse; once it is made, the row offers to open it (a glass button). */
+.msg-made.is-making { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; color: var(--muted); font: 600 0.8125rem/1 var(--font-sans); }
+.msg-made-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: msg-pulse 1.2s ease-in-out infinite; }
+@keyframes msg-pulse { 50% { opacity: 0.3; } }
+.msg-action.msg-made { color: var(--ink); background: var(--glass-sheen), var(--glass-control); box-shadow: var(--gl-btn-shadow); animation: msg-made-in 200ms var(--ease) both; }
+@keyframes msg-made-in { from { opacity: 0; transform: translateY(2px); } }
+/* The student's message: its row sits right under the bubble, at its right edge. */
+.msg-actions.is-user { align-self: flex-end; justify-content: flex-end; margin: -6px 0 0; }
+.chat-home-thread .msg-actions.is-user { margin-top: -16px; }
+/* Desktop: shown on hover or focus. The newest answer, a row with a set in it and an open menu always show. */
+@media (hover: hover) and (pointer: fine) {
+  .cordia-tutor-message.ai .msg-actions, .msg-actions.is-user { opacity: 0; transition: opacity 160ms var(--ease); }
+  .cordia-tutor-message.ai:is(.is-latest, :hover, :focus-within) .msg-actions, .cordia-tutor-message.ai .msg-actions:is([data-pinned], :has([aria-expanded='true'])),
+  .cordia-tutor-message.user:hover + .msg-actions.is-user, .msg-actions.is-user:is(:hover, :focus-within, :has([aria-expanded='true'])) { opacity: 1; }
+  .tutor-code-copy { opacity: 0; transition: opacity 160ms var(--ease); }
+  .tutor-code-wrap:is(:hover, :focus-within) .tutor-code-copy { opacity: 1; }
+}
+/* Code blocks keep their own Copy, top right. */
+.tutor-code-wrap { position: relative; }
+.tutor-code-wrap .tutor-code { padding-right: 48px; }
+.tutor-code-copy { position: absolute; top: 6px; right: 6px; margin: 0; color: var(--ink); background: var(--glass-sheen), var(--glass-control); box-shadow: var(--gl-btn-shadow); }
+/* Edit: the words in place, in a recessed glass well inside the bubble; Send re-sends them. */
+.cordia-tutor-message.user.is-editing { width: min(78%, 600px); max-width: 100%; }
+.msg-edit-box {
+  box-sizing: border-box; display: block; width: 100%; min-height: 44px; max-height: 320px; margin: 0; padding: 10px 12px;
+  border: 0; border-radius: 14px; background: var(--lg-fill-field); box-shadow: var(--glass-inner-shadow);
+  color: var(--ink); font: inherit; resize: none; outline: none;
+}
+.msg-edit-box:focus-visible { box-shadow: var(--glass-inner-shadow), var(--focus-glow); }
+.msg-edit-row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+@media (prefers-reduced-motion: reduce) {
+  .msg-action, .msg-actions, .tutor-code-copy { transition: none !important; }
+  .msg-action:active { transform: none; }
+  .msg-action.is-done svg, .msg-action.msg-made, .msg-made-dot { animation: none; }
+}
