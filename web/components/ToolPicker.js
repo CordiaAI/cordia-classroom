@@ -9,12 +9,17 @@ import { NO_CLASS } from '../lib/guideActions';
 // The Library picking a set for one tool (pages/library.js, ?for=learn|flashcards|quiz|practice).
 // One flat level: the class is a quiet header with its color dot, each set is one row you click,
 // and the line under the title says something about that set (mastered, due, read, added).
-const HREF = {
-  learn: id => '/learn/' + id,
-  flashcards: id => '/flashcards/study?guideId=' + id,
-  quiz: id => '/quiz/' + id,
-  practice: id => '/practice/' + id,
-};
+// Where a row opens: fixed paths only, the guide id encoded (the tool comes from the URL).
+function hrefFor(tool, guideId) {
+  const id = encodeURIComponent(String(guideId || ''));
+  switch (tool) {
+    case 'learn': return '/learn/' + id;
+    case 'flashcards': return '/flashcards/study?guideId=' + id;
+    case 'quiz': return '/quiz/' + id;
+    case 'practice': return '/practice/' + id;
+    default: return '/library';
+  }
+}
 
 export default function ToolPicker({ tool, guides, folders, query = '', sort = 'recent' }) {
   const tone = useMemo(() => {
@@ -26,7 +31,7 @@ export default function ToolPicker({ tool, guides, folders, query = '', sort = '
     const q = query.trim().toLowerCase();
     let list = guides
       .filter(guide => tool !== 'flashcards' || Number(guide.flashcard_count) > 0)
-      .map(guide => ({ id: guide.id, title: guide.title || 'Untitled guide', folderId: guide.folder_id, date: guide.created_at, href: HREF[tool](guide.id), ...pickStatus(tool, guide) }));
+      .map(guide => ({ id: guide.id, title: guide.title || 'Untitled guide', folderId: guide.folder_id, date: guide.created_at, href: hrefFor(tool, guide.id), ...pickStatus(tool, guide) }));
     if (q) list = list.filter(item => item.title.toLowerCase().includes(q));
     if (sort === 'title') list.sort((a, b) => a.title.localeCompare(b.title));
     else list.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
