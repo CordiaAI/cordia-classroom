@@ -116,18 +116,45 @@
   box-shadow: var(--gl-btn-shadow) !important;
 }
 
-/* ---------- No click ring (FB2-4) ----------
-   A field clicked into used to draw the 2px focus ring around its own edge: two strokes. Now the field's edge itself
-   takes the focus colour and a soft glow; the transparent outline keeps a ring in Windows high-contrast mode.
+/* ---------- No click ring (FB2-4), no outlined text box (GL-BORDER) ----------
+   A field clicked into used to draw the 2px focus ring around its own edge: two strokes; then its edge took the
+   focus colour, which still drew a hard line round the box (with a black accent, a black frame). A text box is
+   never outlined, at rest or focused (Jude, 2026-12-17): it is set into the glass by its inner shade, and focus
+   shows as a soft, diffuse glow around it (no hard ring) and the caret. The transparent outline keeps a ring in Windows high-contrast mode.
    Buttons draw their keyboard ring as before (system.css), and a pointer press never draws one. */
 :root :is(.c-input, select.c-select, textarea.c-input):focus-visible {
   outline: 2px solid transparent !important;
-  border-color: var(--focus-ring) !important;
-  box-shadow: 0 0 0 3px var(--focus-glow), inset 0 1px 2px var(--lg-border-shade) !important;
+  border-color: transparent !important;
+  box-shadow: var(--field-focus-halo), inset 0 1px 2px var(--lg-border-shade) !important;
 }
 /* The select's glass (above) outranks the rule just before, so its focus is restated at that weight. */
 :root:not([data-look]) select.c-select.c-select:not(:disabled):focus-visible {
   outline: 2px solid transparent !important;
-  border-color: var(--focus-ring) !important;
-  box-shadow: 0 0 0 3px var(--focus-glow), var(--gl-btn-shadow) !important;
+  border-color: transparent !important;
+  box-shadow: var(--field-focus-halo), var(--gl-btn-shadow) !important;
 }
+
+/* ---------- GL-BORDER: no text box is ever outlined ----------
+   The last word on every place people type, whatever older sheet or component drew a 1px line round it (inputs,
+   text areas, the Tutor's message box, the sign-in rows): no visible border at rest, on hover or focused, and no
+   focus outline (the soft glow above, or the field's own inner shade, shows it). Error and right/wrong states keep
+   their fill colour. A look (Paper & Clay) draws its own edges, so it is left alone. web/tests/field-no-outline
+   guards this. The Library search is a pill. */
+:root:not([data-look]) :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='button'], [type='submit'], [type='reset'], [type='image']),
+  textarea, .c-input, .login-input-row, .cordia-tutor-input, .auth-input),
+:root:not([data-look]) :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='button'], [type='submit'], [type='reset'], [type='image']),
+  textarea, .c-input, .login-input-row, .cordia-tutor-input, .auth-input):is(:hover, :focus, :focus-visible, :focus-within) {
+  border-color: transparent !important;
+}
+:root:not([data-look]) :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='button'], [type='submit'], [type='reset'], [type='image']),
+  textarea, .c-input):is(:focus, :focus-visible) {
+  outline: 2px solid transparent !important;
+}
+/* Fields with no focus look of their own (the feedback message box, plain inputs) take the same soft glow, so focus
+   still shows once their outline is gone. Boxes set inside a composer show focus on the composer, not here. */
+:root:not([data-look]) :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='button'], [type='submit'], [type='reset'], [type='image']),
+  textarea):not(.c-input, .composer-box, .cordia-tutor-input, [class*='composer']):focus-visible {
+  box-shadow: var(--field-focus-halo), inset 0 1px 2px var(--lg-border-shade) !important;
+}
+:root:not([data-look]) .c-search .c-input { border-radius: var(--r-pill); padding-left: 46px; }
+:root:not([data-look]) .c-search > .lucide { left: 17px; }
