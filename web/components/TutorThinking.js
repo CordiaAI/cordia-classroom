@@ -8,6 +8,7 @@ import { firstLine, holdFor, isConfirmLine, LINE_MS, nextLine, pendingSteps } fr
 // only until the first answer text, so nothing here is read once there is an answer. Reduced motion: no shimmer, and lines swap without a fade.
 // A screen reader hears only the first line (the live region is set once); the changing lines are for the eyes.
 // avatar: the chat home's thinking row, where the mark sits in the Tutor's avatar place (DESIGN-SPEC 4.3).
+// The avatar here is bare (no disc, ring or padding): the mark stands on its own beside the line, centred where the answer's avatar will sit.
 // mark: false where the page already shows the breathing mark (voice mode, where the line is a caption).
 // A build's confirm line is never cut to two lines: it says what is being made, ending "Starting now."
 const whole = text => (isConfirmLine(text) ? ' is-whole' : '');
@@ -74,7 +75,7 @@ export default function TutorThinking({ steps = [], lines = [], avatar = false, 
   return (
     <>
       {mark && (avatar
-        ? <span className="cordia-tutor-avatar"><CordiaLoader size={22} silent /></span>
+        ? <span className="cordia-tutor-avatar is-bare"><CordiaLoader size={28} silent /></span>
         : <span className="tutor-thinking-mark"><CordiaLoader size={20} silent /></span>)}
       <span className={`tutor-line-stack${avatar ? ' is-beside-avatar' : ''}`} aria-hidden="true">
         {/* The lines shown so far, unseen and stacked in one place: the row is as tall as the tallest, so it never

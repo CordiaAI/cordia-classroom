@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowUp, AudioLines, FileText, Mic, Paperclip, X } from 'lucide-react';
-import ClassPicker from './ClassPicker';
+import { ArrowUp, AudioLines, FileText, GraduationCap, Mic, Paperclip, Plus, X } from 'lucide-react';
+import ClassPicker, { classMenuItems } from './ClassPicker';
+import Menu from './Menu';
 import CordiaLoader from './CordiaLoader';
 import DictationLine from './DictationLine';
 import VoiceMode from './VoiceMode';
@@ -14,6 +15,7 @@ import { messageProblem } from '../lib/tutorLimits.mjs';
 const LINE = 25.5; // 17px at 1.5
 const PAD = 14; // 10px above the text, 4px below
 const MAX_HEIGHT = LINE * 8 + PAD;
+const TOOLS_LEAVE_MS = 120; // the + menu's exit (styles/system.css .composer-tools), shorter than its 170ms entrance
 
 // Hands the composer's material to the New sheet, which builds the guide exactly as its own Create
 // does (same upload, limits, errors and result): files, a link or pasted notes.
@@ -28,14 +30,17 @@ export function buildGuideFrom(action, { files = [], folderId = '' } = {}) {
 // mode: a hands-free conversation in a full-screen view, components/VoiceMode.js), the class picker and Send.
 // No tool chips: the Tutor reads intent from the message, and "make a guide" with files, a link or
 // pasted notes goes to the New sheet. Talks to the Tutor through tutor (lib/useTutorChat.js).
-// variant: 'home' (88px box) or 'chat' (52px box, at the bottom of a chat).
+// variant: 'home' (88px box) or 'chat' (52px box). docked: the bar sits at the bottom of a chat that has started;
+// there attach, the mic, voice mode and the class picker fold into one + glass button whose menu holds them, and Send
+// stays. While the mic is on, its button also shows beside +, so stopping it is one tap. A bar before the first
+// message (the home's centered one, a class page's) keeps the full row.
 // showError: the Tutor's last error shows here (the home before it has a chat to show it in).
 // quietBusy: the page already says the Tutor is busy (a notice), so this doesn't say it again.
 // The message box's hint (DESIGN-SPEC 4.2). A narrow chat (beside the tool pane) passes a shorter one, since a
 // textarea's hint can't end in an ellipsis and would stop mid-word.
 export const PLACEHOLDER = 'Ask the Tutor, or drop in slides, a PDF or a lecture';
 
-export default function Composer({ tutor, classes = [], classId = '', onClassChange, lockClass = false, variant = 'home', autoFocus = false, showError = false, quietBusy = false, placeholder = PLACEHOLDER }) {
+export default function Composer({ tutor, classes = [], classId = '', onClassChange, lockClass = false, variant = 'home', docked = false, autoFocus = false, showError = false, quietBusy = false, placeholder = PLACEHOLDER }) {
   const id = useId();
   const boxRef = useRef(null);
   const touchedRef = useRef(false); // the student has been in the box, so its caret is theirs
@@ -50,6 +55,7 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [canVoice, setCanVoice] = useState(false);
   const voiceButtonRef = useRef(null);
+  const plusRef = useRef(null);
   useEffect(() => {
     const recognizes = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
     setCanVoice(Boolean(navigator.mediaDevices?.getUserMedia) && (typeof MediaRecorder !== 'undefined' || recognizes));
@@ -63,7 +69,8 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
     setVoiceOpen(false);
     // Focus goes back to the voice button, which stays focusable while the Tutor is busy (aria-disabled, never disabled),
     // or to the message box if it is gone: ending voice mode during Thinking never drops focus on the page.
-    requestAnimationFrame(() => (voiceButtonRef.current || boxRef.current)?.focus({ preventScroll: true }));
+    // In the docked bar voice mode opens from the + menu, so focus goes back to +.
+    requestAnimationFrame(() => (voiceButtonRef.current || plusRef.current || boxRef.current)?.focus({ preventScroll: true }));
   }
   const minHeight = variant === 'home' ? 88 : 52;
   const hasSomething = Boolean(input.trim()) || attachments.length > 0;
@@ -131,6 +138,27 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
         : busy && input.trim() && !quietBusy ? busyHint(composerAction(input, attachments.length).kind)
           : '';
 
+  const caret = () => (touchedRef.current && boxRef.current ? { start: boxRef.current.selectionStart, end: boxRef.current.selectionEnd } : {});
+  const micButton = (
+    <button type="button" className={'composer-icon' + (listening ? ' is-on' : '')} onClick={() => toggleMic(caret())} disabled={blocked && !listening}
+      aria-label={listening ? 'Stop listening' : 'Talk to the Tutor'} aria-pressed={listening}>
+      <Mic size={20} strokeWidth={1.75} aria-hidden="true" />
+    </button>
+  );
+  // The docked bar's + menu: the same tools as the full row, with words, and the class one level down.
+  const classItems = classMenuItems({ classes, value: classId, onChange: pickClass, guide: scopeGuide, locked: lockClass });
+  const pickedClass = classItems.find(item => item.current && item.key !== 'guide');
+  const toolItems = !docked ? [] : [
+    { key: 'attach', label: extracting ? 'Reading files' : 'Attach files', meta: full ? `${MAX_ATTACHMENTS} files attached` : 'Slides, a PDF or a lecture', icon: Paperclip, disabled: extracting || full, onSelect: () => fileRef.current?.click() },
+    ...(Recognition ? [{ key: 'mic', label: listening ? 'Stop listening' : 'Dictate', meta: listening ? undefined : 'Speak and it types', icon: Mic, disabled: blocked && !listening, onSelect: () => toggleMic(caret()) }] : []),
+    ...(canVoice ? [{ key: 'voice', label: 'Voice mode', meta: 'Talk with the Tutor out loud', icon: AudioLines, disabled: blocked, onSelect: openVoice }] : []),
+    // Its back row reads "Class" (or "Scope"); the row shows what the chat is in now.
+    scopeGuide
+      ? { key: 'class', label: 'Scope', meta: scopeGuide.title || 'This guide', icon: FileText, items: classItems }
+      : { key: 'class', label: 'Class', meta: pickedClass?.label || 'All classes', icon: GraduationCap,
+        ...(lockClass ? { disabled: true, meta: `${pickedClass?.label || 'All classes'}, this chat stays in it` } : { items: classItems }) },
+  ];
+
   return (
     <form className={`composer is-${variant}${attachDropActive ? ' is-drop' : ''}`} onSubmit={event => { event.preventDefault(); submit(); }}>
       <input ref={fileRef} type="file" accept={UPLOAD_ACCEPT} multiple hidden onChange={event => attachFiles(event.target.files)} />
@@ -161,23 +189,28 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
         style={{ height: minHeight }}
       />
       <div className="composer-row">
-        <button type="button" className="composer-icon" onClick={() => fileRef.current?.click()} disabled={extracting || full}
-          aria-label={extracting ? 'Reading files' : full ? `${MAX_ATTACHMENTS} files attached` : 'Attach files'}>
-          {extracting ? <CordiaLoader size={20} label="Reading files" /> : <Paperclip size={20} strokeWidth={1.75} aria-hidden="true" />}
-        </button>
-        {Recognition && (
-          <button type="button" className={'composer-icon' + (listening ? ' is-on' : '')} onClick={() => toggleMic(touchedRef.current && boxRef.current ? { start: boxRef.current.selectionStart, end: boxRef.current.selectionEnd } : {})} disabled={blocked && !listening}
-            aria-label={listening ? 'Stop listening' : 'Talk to the Tutor'} aria-pressed={listening}>
-            <Mic size={20} strokeWidth={1.75} aria-hidden="true" />
-          </button>
+        {docked ? (
+          <>
+            <Menu label="More: attach, voice, class" align="left" items={toolItems} triggerRef={plusRef} menuClassName="composer-tools" leaveMs={TOOLS_LEAVE_MS}
+              triggerClassName="composer-icon composer-plus" trigger={extracting ? <CordiaLoader size={20} label="Reading files" /> : <Plus size={20} strokeWidth={1.75} aria-hidden="true" />} />
+            {listening && micButton}
+          </>
+        ) : (
+          <>
+            <button type="button" className="composer-icon" onClick={() => fileRef.current?.click()} disabled={extracting || full}
+              aria-label={extracting ? 'Reading files' : full ? `${MAX_ATTACHMENTS} files attached` : 'Attach files'}>
+              {extracting ? <CordiaLoader size={20} label="Reading files" /> : <Paperclip size={20} strokeWidth={1.75} aria-hidden="true" />}
+            </button>
+            {Recognition && micButton}
+            {canVoice && (
+              <button type="button" ref={voiceButtonRef} className="composer-icon" onClick={openVoice} aria-disabled={blocked || undefined}
+                aria-label="Start voice mode" aria-haspopup="dialog" title="Talk with the Tutor out loud">
+                <AudioLines size={20} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            )}
+            <ClassPicker classes={classes} value={classId} onChange={pickClass} size="sm" guide={scopeGuide} locked={lockClass} />
+          </>
         )}
-        {canVoice && (
-          <button type="button" ref={voiceButtonRef} className="composer-icon" onClick={openVoice} aria-disabled={blocked || undefined}
-            aria-label="Start voice mode" aria-haspopup="dialog" title="Talk with the Tutor out loud">
-            <AudioLines size={20} strokeWidth={1.75} aria-hidden="true" />
-          </button>
-        )}
-        <ClassPicker classes={classes} value={classId} onChange={pickClass} size="sm" guide={scopeGuide} locked={lockClass} />
         <span className="composer-spacer" />
         <button type="submit" className={'composer-send' + (hasSomething && !cannotSend ? ' is-ready' : '')} aria-label="Send" aria-disabled={!hasSomething || cannotSend}>
           <ArrowUp size={18} strokeWidth={1.75} aria-hidden="true" />
