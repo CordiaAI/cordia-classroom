@@ -1299,6 +1299,8 @@ html:is([data-size='large'], [data-size='larger'], [data-size='largest']) .chat-
 .chat-home-thread .cordia-tutor-message.error { align-self: stretch; padding: 10px 14px; border-radius: var(--r-input); background: var(--error-bg); color: var(--error); font-size: 0.9375rem; }
 .cordia-tutor-avatar { position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); }
 .cordia-tutor-avatar svg, .cordia-tutor-avatar img { width: 22px; height: auto; }
+/* Dark: the dark mark on the dark disc was nearly invisible, so the disc shows the light-glass mark (public/loader). CSS only, so the crisis reply's avatar gets it with no change to that component. */
+[data-theme='dark'] .cordia-tutor-avatar:not(.is-bare) img { content: url('/loader/cordia-loader-dark-still.png'); }
 
 /* Undo while it is working: still focusable, but it looks and acts inert. */
 .c-chat-toast .c-btn[aria-disabled='true'] { opacity: .55; cursor: default; pointer-events: none; }

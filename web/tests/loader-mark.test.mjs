@@ -22,3 +22,8 @@ test('CordiaLoader shows the SVG per theme and the still when motion is reduced'
   assert.match(loader, /cordia-loader-\$\{theme\}\.svg/);
   assert.doesNotMatch(loader, /academic-butterfly-open-book|c-breathe/, 'the old breathing PNG is gone');
 });
+
+test("in dark mode the Tutor's answer avatar shows the light-glass mark, so it is not dark on dark", () => {
+  assert.match(read('styles/system.css'), /\[data-theme='dark'\] \.cordia-tutor-avatar:not\(\.is-bare\) img \{ content: url\('\/loader\/cordia-loader-dark-still\.png'\); \}/);
+  assert.ok(existsSync(new URL('../public/loader/cordia-loader-dark-still.png', import.meta.url)));
+});
