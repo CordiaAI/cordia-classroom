@@ -1095,6 +1095,7 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
          current, a 2px ring of the accent's ink. */
       & .c-side-dot { width: var(--rail-btn); height: var(--rail-btn); margin: 0; display: grid; place-items: center; background: var(--dot-wash, var(--selected-glass)); color: var(--dot, var(--olive-ink)); transition: box-shadow var(--dur) var(--ease); }
       & .c-side-initials { display: block; font: 700 0.8125rem/1 var(--font-sans); letter-spacing: 0.02em; }
+      & .c-side-initials > svg { display: block; }
       @media (hover: hover) {
         & .c-side-class:not([aria-current='page']):hover .c-side-dot { box-shadow: var(--glass-control-shadow-hover), 0 0 0 2px var(--hover-edge); }
       }
@@ -1134,6 +1135,7 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
          current, a 2px ring of the accent's ink. */
       & .c-side-dot { width: var(--rail-btn); height: var(--rail-btn); margin: 0; display: grid; place-items: center; background: var(--dot-wash, var(--selected-glass)); color: var(--dot, var(--olive-ink)); transition: box-shadow var(--dur) var(--ease); }
       & .c-side-initials { display: block; font: 700 0.8125rem/1 var(--font-sans); letter-spacing: 0.02em; }
+      & .c-side-initials > svg { display: block; }
       @media (hover: hover) {
         & .c-side-class:not([aria-current='page']):hover .c-side-dot { box-shadow: var(--glass-control-shadow-hover), 0 0 0 2px var(--hover-edge); }
       }
@@ -1410,6 +1412,7 @@ html:is([data-size='large'], [data-size='larger'], [data-size='largest']) .chat-
 @media (hover: hover) { .composer-icon.composer-plus:not(:disabled):hover { background: var(--lift-pane); } }
 .composer-plus:active { transform: scale(0.96); }
 .c-menu.composer-tools { min-width: 248px; transform-origin: left bottom; animation: composer-tools-in 170ms cubic-bezier(0.32, 0.72, 0, 1) both; }
+.c-menu.composer-tools:focus, .c-menu.composer-tools:focus-visible { outline: none; } /* opened by a click: the menu holds focus, no row is picked */
 .c-menu.composer-tools[data-side='below'] { transform-origin: left top; }
 .c-menu.composer-tools[data-leaving] { pointer-events: none; animation: composer-tools-out 120ms cubic-bezier(0.55, 0, 1, 0.45) both; }
 @keyframes composer-tools-in { from { opacity: 0; transform: scale(0.95); } }

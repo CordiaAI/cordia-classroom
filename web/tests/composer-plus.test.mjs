@@ -39,3 +39,22 @@ test('no empty band under the button row: the dictation slot folds while idle an
   assert.match(css, /\.composer > \.dictation-slot\.is-open \{ grid-template-rows: 1fr; margin-top: 0; \}/);
   assert.match(css, /\.composer:has\(> \.dictation-slot\.is-open\) \{ padding-bottom: 11px; \}/);
 });
+
+test('the + menu is glass like the composer and the Practice tray, never the solid white menu fill', () => {
+  const glass = read('styles/glass.css');
+  const rule = glass.match(/\.c-menu\.composer-tools \{[^}]*\}/)?.[0] || '';
+  assert.match(rule, /background: var\(--glass-sheen\), var\(--lg-grain\), var\(--glass-fill-strong\) !important/, 'the glass fill, not --lg-menu');
+  assert.match(rule, /backdrop-filter: var\(--glass-blur\) !important/, 'frosted');
+  assert.doesNotMatch(rule, /--lg-menu|--lg-fill-menu|#fff|white/i, 'no solid white fill');
+  // It must win over the shared menu rule, which sets the solid fill with !important.
+  assert.ok(glass.indexOf('.c-menu.composer-tools {') > glass.indexOf(':is(.c-menu, .c-search-results'), 'comes after the shared menu fill');
+});
+
+test('opened by a click, no row looks picked; the menu opens above the whole bar', () => {
+  const menu = read('components/Menu.js');
+  const composer = read('components/Composer.js');
+  assert.match(composer, /anchorRef=\{formRef\} pointerFocus="menu"/);
+  assert.match(menu, /if \(pointerFocus === 'menu' && byPointer\.current && !sub && !back\) menu\?\.focus\(/);
+  assert.match(menu, /byPointer\.current = event\.detail > 0;/, 'a key press (detail 0) still focuses the first row');
+  assert.match(menu, /const anchor = \(anchorRef\?\.current \|\| button\)\.getBoundingClientRect\(\);/);
+});

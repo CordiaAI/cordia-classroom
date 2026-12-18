@@ -15,6 +15,7 @@ import TutorBubble from './TutorBubble';
 import NotificationBell from './NotificationBell';
 import ProgressRing from './ProgressRing';
 import ShellMenu from './ShellMenu';
+import { COVER_ICON_COMPONENTS } from './CoverArt';
 import { ShellTipLayer, useShellTips } from './ShellTips';
 import { loadSocialSummary, onSocialSummary } from '../lib/social';
 import { openNewSheet } from '../lib/newSheet';
@@ -55,11 +56,14 @@ const tabItems = [
 ];
 
 // Classes: the first five by what the sidebar shows (course code, else name), each with its cover colour
-// and the two letters its dot carries in the folded sidebar (lib/classInitials.mjs).
+// and what its dot carries in the folded sidebar: its cover icon, or two letters when it has none (lib/classInitials.mjs).
 export function sidebarClasses(folders) {
   return (folders || []).map(folder => {
     const { title, code } = classLabel(folder.name);
-    return { id: folder.id, name: title || 'Class', code: code || title || 'Class', tone: (coverFor(folder).color % 8) + 1, initials: classInitials(code, title || folder.name) || 'CL' };
+    const cover = coverFor(folder);
+    // icon: the class's own cover icon, the one its page header shows (lib/coverDesign.mjs); the folded sidebar draws
+    // it in the class's bubble, and the two letters only when the class has none.
+    return { id: folder.id, name: title || 'Class', code: code || title || 'Class', tone: (cover.color % 8) + 1, icon: COVER_ICON_COMPONENTS[cover.icons[0]] ? cover.icons[0] : '', initials: classInitials(code, title || folder.name) || 'CL' };
   }).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
 }
 
@@ -365,13 +369,14 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
               <ul className="c-side-list">
                 {shownClasses.map(item => {
                   const ready = readiness[item.id];
+                  const ClassIcon = COVER_ICON_COMPONENTS[item.icon];
                   return (
                     <li key={item.id}>
                       <Link className="c-side-item c-side-class" href={`/folder/${item.id}`} data-agent-target={'sidebar.class:' + item.id} aria-current={current === 'class:' + item.id ? 'page' : undefined}
                         aria-label={[item.code === item.name ? item.name : `${item.code}, ${item.name}`, ready && `${ready.percent}% ready for the next exam`].filter(Boolean).join(', ')}
                         {...tipFor('class:' + item.id)}>
                         <span className="c-side-dot" style={{ '--dot': `var(--cover-ink-${item.tone})`, '--dot-wash': `var(--cover-${item.tone})` }} aria-hidden="true">
-                          <span className="c-side-initials">{item.initials}</span>
+                          <span className="c-side-initials">{ClassIcon ? <ClassIcon size={20} strokeWidth={1.75} aria-hidden="true" /> : item.initials}</span>
                         </span>
                         <span className="c-side-label">{item.code}</span>
                         {ready && (
