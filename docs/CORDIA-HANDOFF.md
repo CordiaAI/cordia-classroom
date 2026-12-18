@@ -65,10 +65,10 @@ _Superseded: H2b #343 and this doc (#341) merged on 2026-12-16, and both H2b and
 - **#341:** this handoff doc and GLASS.md.
 - **What TB1 is:** the model sees the student's library index and chooses tools; the server only validates; no canned deflections; an auto-scope chip; a principle-based prompt; a real-message replay eval (about $35, $50 cap, with a redacted preview Jude approves first). Design in `docs/redesign/TU3-DESIGN.md`.
 - **What TU4a-fix8 is:** the cursor gave up after 3 seconds when a step's element was missing and jumped straight to the end ("Went straight there"). The fix waits on the page's real data, sends any genuine miss to the logs, and adds a test that fails on any skipped step. Hidden sidebar classes (fixed by SB1) are one suspected cause.
-- **V8d (#333):** chat-title retry plus backfill (Jude runs the dry run, then the apply; commands in `.director/cards/V8d-backfill.md`).
+- **V8d (#333):** chat-title retry. The backfill of old titles was dropped (2026-12-18) and will not be run.
 - **EX1:** extension general questions (folded into H2).
 - **The extension cursor:** CORE1 → AC4 → AC5 → TU8 → extension 2.2.0.
 
 **Next in priority order:** H2b → verify the TU4a-fix8 cursor live (fix if broken) → TB1 (rebase; live eval by Jude) → SB1 sidebar (rebase) → GLASS G0–G5 (V5 is merged: audit it against GLASS.md first) → TU1 streaming (#339, after H2b) → G1 Outline "By page" removal → the rest of the Roadmap.
 
-**Decisions waiting on Jude:** publishing extension 2.1.7 (held).
+**Decisions waiting on Jude:** publishing extension 2.1.7 (held, not yet as of 2026-12-18) and repo visibility (deferred). Voice mode decisions and the V8d backfill (dropped) are recorded in `docs/redesign/STATUS.md`.
