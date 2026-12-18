@@ -134,7 +134,7 @@ export default function PracticeWorkspace() {
     if (!ready || !router.isReady || guideId || pane) return;
     const handed = takeUpload();
     if (handed) setUpload(handed);
-    else router.replace('/library?tab=practice');
+    else router.replace('/library?for=practice');
   }, [ready, router.isReady, guideId]);
 
   useEffect(() => {
@@ -691,7 +691,7 @@ export default function PracticeWorkspace() {
           upload ? <span className="c-section-title c-truncate practice-source-name practice-title-row">{sourceTitle}</span> : <span className="practice-title-row" />
         ) : (
         <div className="c-row practice-title-row">
-          <button type="button" className="c-icon-btn" onClick={() => goBack(router, guideId ? '/guide/' + guideId : '/library?tab=practice')} aria-label="Back" data-agent-target="practice.back"><ArrowLeft {...ICON} /></button>
+          <button type="button" className="c-icon-btn" onClick={() => goBack(router, guideId ? '/guide/' + guideId : '/library?for=practice')} aria-label="Back" data-agent-target="practice.back"><ArrowLeft {...ICON} /></button>
           <h1 className="c-title">Practice</h1>
           <span className="c-section-title c-truncate practice-source-name">{sourceTitle}</span>
         </div>

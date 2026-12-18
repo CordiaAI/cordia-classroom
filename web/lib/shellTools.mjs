@@ -41,15 +41,31 @@ export function pageGuideId(pathname, query = {}) {
   return '';
 }
 
+// With no guide open, Learn, Flashcards, Quiz and Practice open the Library as a picker for that
+// tool (/library?for=<tool>): its own URL, heading and list, and the rail lights that tool, so a
+// click from the Library always goes somewhere (it used to only flip a filter on the same page).
+export const LIBRARY_PICKS = {
+  learn: { filter: 'learn', title: 'Pick a set to Learn' },
+  flashcards: { filter: 'flashcards', title: 'Pick cards for Flashcards' },
+  quiz: { filter: 'quiz', title: 'Pick a guide to Quiz' },
+  practice: { filter: 'practice', title: 'Pick a set to Practice' },
+};
+
+// The tool the Library is picking a set for, or ''.
+export function libraryPick(query = {}) {
+  const key = String(one(query.for) || '');
+  return Object.prototype.hasOwnProperty.call(LIBRARY_PICKS, key) ? key : '';
+}
+
 // Where a tool goes outside a chat: its own page, on the page's guide when there is one, otherwise
-// the Library list where a set is picked for it. Make guide and New open the New sheet (null).
+// the Library picker for it. Make guide and New open the New sheet (null).
 export function toolHref(key, pathname = '', query = {}) {
   const guide = encodeURIComponent(pageGuideId(pathname, query));
   switch (key) {
-    case 'learn': return guide ? `/learn/${guide}` : '/library?filter=learn';
-    case 'flashcards': return guide ? `/flashcards/study?guideId=${guide}` : '/library?filter=flashcards';
-    case 'quiz': return guide ? `/quiz/${guide}` : '/library?filter=guides';
-    case 'practice': return guide ? `/practice/${guide}` : '/practice';
+    case 'learn': return guide ? `/learn/${guide}` : '/library?for=learn';
+    case 'flashcards': return guide ? `/flashcards/study?guideId=${guide}` : '/library?for=flashcards';
+    case 'quiz': return guide ? `/quiz/${guide}` : '/library?for=quiz';
+    case 'practice': return guide ? `/practice/${guide}` : '/library?for=practice';
     case 'nclex': return guide ? `/nclex/${guide}` : '/library?filter=guides';
     case 'library': return '/library';
     case 'calendar': return '/calendar';
@@ -62,8 +78,10 @@ export function toolHref(key, pathname = '', query = {}) {
 const MORE_PATHS = ['/dashboard', '/assistant', '/session', '/create', '/nclex/[guideId]'];
 const LIBRARY_PAGES = ['/library', '/guide/[id]', '/smartnotes', '/lecture/[id]'];
 
-// The one rail button for this page, or '' (DESIGN-SPEC 3.4: the tool whose page is open).
-export function railCurrent(pathname) {
+// The one rail button for this page, or '' (DESIGN-SPEC 3.4: the tool whose page is open). The
+// Library picking a set for a tool lights that tool.
+export function railCurrent(pathname, query = {}) {
+  if (pathname === '/library' && libraryPick(query)) return libraryPick(query);
   if (pathname === '/learn/[guideId]') return 'learn';
   if (pathname === '/flashcards/study') return 'flashcards';
   if (pathname === '/quiz/[guideId]') return 'quiz';
