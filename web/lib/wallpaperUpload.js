@@ -9,7 +9,7 @@ import { WALLPAPER_MAX_BYTES, WALLPAPER_MAX_WIDTH, WALLPAPER_STORED_MAX_BYTES, W
 const HEIC_NAME = /\.(heic|heif)$/i;
 const isHeic = file => /heic|heif/i.test(file.type) || HEIC_NAME.test(file.name || '');
 
-function isPhoto(file) {
+export function isPhoto(file) {
   if (WALLPAPER_TYPES.includes(file.type)) return true;
   // Some browsers give a HEIC photo no type at all: go by its name.
   return !file.type && HEIC_NAME.test(file.name || '');
@@ -30,7 +30,7 @@ async function decodeHeic(file) {
   return createImageBitmap(pixels);
 }
 
-async function openPhoto(file) {
+export async function openPhoto(file) {
   const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => null);
   if (bitmap) return bitmap;
   if (isHeic(file)) {
@@ -46,7 +46,7 @@ function canvasBlob(canvas, type, quality) {
 
 // WebP from the canvas. Safari can't write WebP from a canvas (it hands back PNG), so there the libwebp encoder
 // (a small WebAssembly file, loaded only then) writes it.
-async function webp(canvas, quality) {
+export async function webp(canvas, quality) {
   const native = await canvasBlob(canvas, 'image/webp', quality);
   if (native && native.type === 'image/webp') return native;
   const { default: encode } = await import('@jsquash/webp/encode');
