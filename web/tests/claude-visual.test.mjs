@@ -96,6 +96,7 @@ function world(replies, env = ENV) {
     if (url.endsWith('/rest/v1/rpc/record_feature_usage')) { state.records += 1; return json(true); }
     if (url.includes('/rest/v1/visual_cache?key=eq.')) { const key = url.split('eq.')[1].split('&')[0]; return json(state.cache.has(key) ? [state.cache.get(key)] : []); }
     if (url.endsWith('/rest/v1/visual_cache')) { const row = JSON.parse(init.body); state.cache.set(row.key, row); return json(null, 201); }
+    if (url.includes('/storage/v1/object/visuals/') && init.method === 'DELETE') { state.removed = [...(state.removed || []), url]; return json({}); }
     if (url.includes('/storage/v1/object/visuals/') && fail.store(url)) return json({ error: 'down' }, 500);
     if (url.includes('/storage/v1/object/visuals/')) { state.stored.push({ url, body: init.body }); return json({ Key: 'ok' }); }
     if (url === 'https://api.openai.com/v1/chat/completions') {
@@ -192,6 +193,7 @@ function world(replies, env = ENV) {
   assert.deepEqual(made.body, { engine: 'claude', status: 'fallback', reason: 'store' });
   assert.equal(state.records, 0, 'not counted');
   assert.equal(state.cache.size, 0, 'not cached, so Try again draws again');
+  assert.match(String(state.removed), /\/0\.svg$/, 'the stored light file is removed');
   console.log('ok   flashcard visual: a storage failure costs nothing');
 }
 

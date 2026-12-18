@@ -87,8 +87,8 @@ function VisualSheet({ what, side, other, onClose, onUse }) {
   const own = String(side || '').trim();
 
   // Closing is never blocked, even while it draws: a drawing that finishes after the sheet closed is dropped.
-  // On the dialog stack (lib/useDialogFocus): Tab stays inside, Escape closes only this sheet, focus goes back to
-  // the button that opened it.
+  // On the dialog stack (lib/useDialogFocus): focus starts in What to draw (data-dialog-start; an autoFocus would be
+  // taken for the opener), Tab stays inside, Escape closes only this sheet, focus goes back to the button that opened it.
   const open = useRef(true);
   const dialogRef = useRef(null);
   useDialogFocus(dialogRef, onClose);
@@ -124,7 +124,7 @@ function VisualSheet({ what, side, other, onClose, onUse }) {
           <p className="c-meta card-visual-from">{own ? <>For {/\d/.test(what) ? what : `the ${what}`}: <span className="card-visual-quote">{own.length > 140 ? `${own.slice(0, 137).trimEnd()}…` : own}</span></> : `${/\d/.test(what) ? what.replace(/^./, letter => letter.toUpperCase()) : `The ${what}`} is empty, so say what to draw.`}</p>
           <div className="c-field">
             <label htmlFor="card-visual-prompt">What to draw <span className="c-meta">(optional)</span></label>
-            <textarea id="card-visual-prompt" className="c-input" rows={2} value={prompt} maxLength={400} onChange={event => setPrompt(event.target.value)} placeholder={own ? 'Leave empty to draw it from the card' : 'A labeled diagram of the nephron'} disabled={state.status === 'busy'} autoFocus
+            <textarea id="card-visual-prompt" data-dialog-start className="c-input" rows={2} value={prompt} maxLength={400} onChange={event => setPrompt(event.target.value)} placeholder={own ? 'Leave empty to draw it from the card' : 'A labeled diagram of the nephron'} disabled={state.status === 'busy'}
               onKeyDown={event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && canMake && state.status !== 'busy') { event.preventDefault(); make(0); } }} />
           </div>
           <div className="card-visual-stage" aria-live="polite">

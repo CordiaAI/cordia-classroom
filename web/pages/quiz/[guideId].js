@@ -176,7 +176,8 @@ export default function QuizPage() {
     const sized = !short && !race && !check && count > 0 && count < quizLimit(available);
     const [data, cards] = await Promise.all([
       apiFetch(`/quiz/${guideId}/session`, { method: 'POST', body: JSON.stringify({ types: chosen, ...(sized ? { count } : {}) }) }),
-      cardsRef.current,
+      // A guide that's slow to load costs the pictures, never the quiz.
+      Promise.race([cardsRef.current, new Promise(resolve => setTimeout(resolve, 8000, []))]),
     ]);
     setStarting(false);
     // No questions to check (a notes page, or the quiz couldn't be built): straight to reading.

@@ -88,7 +88,14 @@ const shot = (page, name) => page.screenshot({ path: path.join(SHOTS, `${name}.p
       await page.locator('.create-card').nth(2).scrollIntoViewIfNeeded();
       await page.evaluate(() => window.scrollTo(0, 0));
       await shot(page, `1-write-cards-${tag}`);
-      await page.getByRole('button', { name: 'Make a visual (definition 3)' }).click();
+      const opener = page.getByRole('button', { name: 'Make a visual (definition 3)' });
+      await opener.click();
+      await page.locator('.card-visual').waitFor();
+      expect(await page.evaluate(() => document.activeElement?.id) === 'card-visual-prompt', 'focus starts in What to draw');
+      await page.keyboard.press('Escape');
+      await page.locator('.card-visual').waitFor({ state: 'detached' });
+      expect(await opener.evaluate(node => node === document.activeElement), 'Escape returns focus to Make a visual');
+      await opener.click();
       await page.locator('.card-visual').waitFor();
       await shot(page, `2-make-visual-idle-${tag}`);
       await page.locator('#card-visual-prompt').fill('The four stages of mitosis in order');

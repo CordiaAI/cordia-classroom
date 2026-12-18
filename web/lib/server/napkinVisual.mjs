@@ -332,7 +332,11 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
         // cached, so Try again really tries again.
         const darkSvg = bakeSvg(spec.svg, DARK_PALETTE);
         const dark = await store(key, 1, darkSvg).catch(() => store(key, 1, darkSvg)).catch(() => '');
-        if (!url.startsWith('https://') || !dark) return { httpStatus: 200, body: { engine: 'claude', status: 'fallback', reason: 'store' } };
+        if (!url.startsWith('https://') || !dark) {
+          // Nothing is cached, so account deletion couldn't find a stored light file: remove it now.
+          if (url.startsWith('https://')) await db(`/storage/v1/object/${BUCKET}/${key.slice(0, 2)}/${key}/0.svg`, { method: 'DELETE' }).catch(() => null);
+          return { httpStatus: 200, body: { engine: 'claude', status: 'fallback', reason: 'store' } };
+        }
         visual.darkUrl = dark;
       }
     }
