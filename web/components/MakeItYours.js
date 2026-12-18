@@ -326,6 +326,9 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
           box-shadow: var(--glass-shadow-edge), var(--lg-depth-float);
           animation: miy-rise ${OPEN_MS}ms var(--ease) both;
         }
+        /* On Cordia's glass the edge is light (--glass-shadow-edge), never a stroked white rim (GLASS.md 1.3); the
+           frost and fill are the form dialogs' (styles/glass.css). */
+        :root:not([data-look]) .miy-sheet { border-width: 0; }
         .miy-scrim.is-closing .miy-sheet { animation: miy-sink ${CLOSE_MS}ms var(--ease-exit) both; }
         @keyframes miy-fade { from { opacity: 0; } to { opacity: 1; } }
         @keyframes miy-fade-out { from { opacity: 1; } to { opacity: 0; } }
@@ -434,7 +437,6 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
         .miy-own-dim-value { font: 600 0.8125rem/1.25 var(--font-sans); color: var(--muted); font-variant-numeric: tabular-nums; }
         .miy-own-dim .c-slider .c-slider-body { padding-top: 18px; } /* the 28 px lens clears the label by 6 px */
         .miy-own-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
-
 
         .miy-row > .miy-seg { justify-self: start; max-width: 100%; }
         /* The sliders (components/LevelSlider.js): Glass runs dense to clear; Text size has a small and a large A. */

@@ -84,6 +84,7 @@ Applies to every icon, label and drawing inside a control.
 - **Selected glass** (current sidebar item, pressed chip): the accent at 5% over light glass, so a dark accent never reads as a dark block.
 - **Danger** is red glass, and stays red at Solid and under a look.
 - **Icon buttons** are glass circles at all times.
+- **Account menu pills and the Make it yours sheet** (finish gate, 2026-12-18): the pills wear this button glass with no stroked rim; the sheet takes the form dialogs' dense frost (the menu fill at 92%) with no white rim.
 - **Glyph lift:** `--glyph-lift` (text) and `--glyph-lift-icon` (icons) per section 4; the white label on red glass lifts in shade; pressed, `--glyph-sink`.
 - **Segmented thumb:** default glass, raised on the sunken track (not at Solid).
 - **One dropdown:** the native select and the Tutor picker are both a 40px glass pill with the chevron 14px in.

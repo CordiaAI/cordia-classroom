@@ -201,7 +201,7 @@ export function OwnPanel({ settings, upload, liveCommit }) {
             <span className="miy-own-dim-value" aria-hidden="true">{wallpaper.dim ? `${wallpaper.dim}%` : 'Off'}</span>
           </div>
           <LevelSlider className="miy-slider is-dim" labelledBy="miy-l-dim" min={0} max={100} step={5} pageStep={20}
-            value={wallpaper.dim} valueText={value => (value ? `${value}% dimmer` : 'Off, the photo as it is')}
+            value={wallpaper.dim} valueText={value => (value ? `${value}%, dimmer and softer` : 'Off, the photo as it is')}
             onChange={value => liveCommit({ ...settings, wallpaper: { ...wallpaper, dim: value } })} />
         </div>
         <div className="miy-own-actions">

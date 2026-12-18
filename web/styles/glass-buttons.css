@@ -50,14 +50,14 @@
 @media (hover: hover) {
   :root:root:root:not([data-look]) :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .cordia-tutor-send,
     .pricing-btn:not(.is-secondary):not(.is-current), .composer-send.is-ready, .voice-retry, .guide-job-open, .auth-submit,
-    .feedback-review-heading button, .rail-create, .overview-primary, .create-submit-btn, .sn-save-btn, .sn-open-btn,
+    .public-nav nav a.public-signin, .feedback-review-heading button, .rail-create, .overview-primary, .create-submit-btn, .sn-save-btn, .sn-open-btn,
     .login-cta-btn):not(.confirm-danger, .delete-confirm, .asst-delete-confirm):not(:disabled):hover {
     box-shadow: var(--gl-btn-shadow-hover), var(--gl-btn-rim), inset 0 0 0 0.5px rgba(var(--sea-rgb), 0.28) !important;
   }
 }
 :root:root:root:not([data-look]) :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .cordia-tutor-send,
   .pricing-btn:not(.is-secondary):not(.is-current), .composer-send.is-ready, .voice-retry, .guide-job-open, .auth-submit,
-  .feedback-review-heading button, .rail-create, .overview-primary, .create-submit-btn, .sn-save-btn, .sn-open-btn,
+  .public-nav nav a.public-signin, .feedback-review-heading button, .rail-create, .overview-primary, .create-submit-btn, .sn-save-btn, .sn-open-btn,
   .login-cta-btn):not(.confirm-danger, .delete-confirm, .asst-delete-confirm):not(:disabled):active {
   background: var(--glass-sheen), var(--gl-btn-edge), linear-gradient(180deg, var(--sea-top-press), var(--sea-bottom-press)), var(--sea-cool), var(--glass-control) !important;
 }
@@ -74,7 +74,9 @@
     color: var(--ink) !important;
   }
   :root:root:root:root:root:root:not([data-look]) :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .cordia-tutor-send,
-    .composer-send.is-ready, .auth-submit, .rail-create, .overview-primary, .create-submit-btn, .sn-save-btn):not(.confirm-danger, .delete-confirm, .asst-delete-confirm):not(:disabled):active {
+    .pricing-btn:not(.is-secondary):not(.is-current), .composer-send.is-ready, .voice-retry, .guide-job-open, .auth-submit,
+    .public-nav nav a.public-signin, .feedback-review-heading button, .rail-create, .overview-primary, .create-submit-btn, .sn-save-btn,
+    .sn-open-btn, .login-cta-btn):not(.confirm-danger, .delete-confirm, .asst-delete-confirm):not(:disabled):active {
     background: linear-gradient(180deg, var(--sea-top-press), var(--sea-bottom-press)), var(--glass-solid) !important;
   }
 }
@@ -101,8 +103,9 @@
 :root:not([data-look]) :is(.confirm-danger, .delete-confirm, .asst-delete-confirm):not(:disabled) {
   --glyph-lift: var(--glyph-lift-on-tint); --glyph-lift-icon: var(--glyph-lift-on-tint);
 }
-/* Pressed, the glyph sinks with the control. */
-:root:not([data-look]) :is(.c-btn, .btn, .c-chip, .c-pill, .c-icon-btn, .tutor-select-trigger):not(:disabled):active { --glyph-lift: var(--glyph-sink); --glyph-lift-icon: var(--glyph-sink-icon); }
+/* Pressed, the glyph sinks with the control. The press goes in faster than it comes back (GLASS.md section 4:
+   120 ms in; the way out keeps the control's own --dur). */
+:root:not([data-look]) :is(.c-btn, .btn, .c-chip, .c-pill, .c-icon-btn, .tutor-select-trigger):not(:disabled):active { --glyph-lift: var(--glyph-sink); --glyph-lift-icon: var(--glyph-sink-icon); transition-duration: 120ms; }
 @media (prefers-reduced-transparency: reduce) {
   :root:root:root:root:root :is(.c-btn, .btn, .btn-outline, .btn-gray, .c-chip, .c-pill, .c-seg > button, .c-seg > a, .tutor-select-trigger, select.c-select, .c-icon-btn, .c-tutor-bubble, .acct-bubble) { text-shadow: none; }
   :root:root:root:root:root :is(.c-btn, .btn, .btn-outline, .btn-gray, .c-chip, .c-pill, .c-seg > button, .c-seg > a, .tutor-select-trigger, .c-icon-btn, .c-tutor-bubble, .acct-bubble) .lucide { filter: none; }

@@ -103,7 +103,7 @@ const shot = async (page, name, target) => {
     expect(drawsLink(now.url, name), `url ${now.url}`);
     expect(Number(now.light) === 0 && Number(now.dark) === 0, `Dim starts at 0, nothing over the photo: ${now.light} ${now.dark}`);
     const layers = await page.evaluate(() => ({ filter: getComputedStyle(document.body, '::before').filter, wash: getComputedStyle(document.body, '::after').backgroundImage }));
-    expect(layers.filter === 'none', `photo drawn sharp: ${layers.filter}`);
+    expect(['none', 'blur(0px)'].includes(layers.filter), `photo drawn sharp: ${layers.filter}`);
     expect(!/rgba\(255, 255, 255, 0\.[1-9]/.test(layers.wash), `no wash at Dim 0: ${layers.wash.slice(0, 160)}`);
     expect(drawsLink(now.backdrop) && now.backdrop.includes('classroom-clouds'), `backdrop ${now.backdrop.slice(0, 160)}`);
     await page.waitForTimeout(500);

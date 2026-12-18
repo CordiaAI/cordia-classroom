@@ -80,8 +80,9 @@
 }
 /* Dialogs with a form (Send feedback, Upgrade) float over the page's text too, and people read and type in them: at
    every glass level, Clear included, they keep a dense fill (the menu fill at 92%) and a full frost, so nothing
-   behind reads through (Jude, 2026-12-17: "feedback tab is wayyy too clear"). */
-:is(.upgrade-dialog, .feedback-modal) {
+   behind reads through (Jude, 2026-12-17: "feedback tab is wayyy too clear"). Make it yours is the same kind of
+   dialog: the same dense frost, in place of the solid menu fill that read as a plain white panel. */
+:is(.upgrade-dialog, .feedback-modal, .miy-sheet) {
   background: var(--glass-sheen), linear-gradient(color-mix(in srgb, var(--lg-fill-menu) 92%, transparent), color-mix(in srgb, var(--lg-fill-menu) 92%, transparent)) !important;
   -webkit-backdrop-filter: blur(28px) saturate(120%) !important;
   backdrop-filter: blur(28px) saturate(120%) !important;
@@ -714,8 +715,8 @@ textarea:not(.c-input) {
   .extension-install-step, .extension-install-footer, .practice-toolbar, .create-split-settings)::before {
   background: none;
   opacity: 1;
-  -webkit-backdrop-filter: var(--glass-refract-fallback);
-  backdrop-filter: var(--glass-refract-fallback);
+  -webkit-backdrop-filter: var(--glass-refract-blur);
+  backdrop-filter: var(--glass-refract-blur);
   -webkit-mask: var(--glass-refract-mask);
   mask: var(--glass-refract-mask);
 }
