@@ -108,6 +108,19 @@ function checkScene(scene) {
   return { scene: { ...scene, objects: unique, links }, problems };
 }
 
+// The characters a reader sees in a text element: everything outside tags, each entity as one
+// character. Only measured and quoted in a problem note, never put back into markup.
+function visibleText(markup) {
+  let out = '';
+  let inTag = false;
+  for (const ch of markup) {
+    if (ch === '<') inTag = true;
+    else if (ch === '>') inTag = false;
+    else if (!inTag) out += ch;
+  }
+  return out.replace(/&[a-z#0-9]+;/gi, 'x').trim();
+}
+
 // SVG text boxes, estimated from position, size and anchor (no layout engine on the server).
 function svgLabels(svg) {
   if (/\stransform\s*=/.test(svg)) return null; // moved or scaled groups: can't place their text reliably
@@ -116,8 +129,7 @@ function svgLabels(svg) {
   for (const match of svg.matchAll(/<text\b([^>]*)>([\s\S]*?)<\/text>/g)) {
     if (/<tspan/.test(match[2])) continue;
     const attr = name => new RegExp(`\\s${name}="([^"]*)"`).exec(match[1])?.[1];
-    // Only the visible characters count; any leftover angle bracket goes too (the words are only measured and quoted).
-    const words = match[2].replace(/<[^>]*>/g, '').replace(/[<>]/g, '').replace(/&[a-z#0-9]+;/gi, 'x').trim();
+    const words = visibleText(match[2]);
     const x = Number(attr('x'));
     const y = Number(attr('y'));
     if (!words || !Number.isFinite(x) || !Number.isFinite(y)) continue;
