@@ -12,7 +12,7 @@ import BodyPortal from './BodyPortal';
 const GAP = 10;          // between the selected line and the nib's tip
 const TOUCH_GAP = 32;    // below on touch: clears Android's teardrop handles under the line
 const EDGE = 8;          // from the viewport and column edges
-const NIB_INSET = 18;    // the nib stays this far from the bar's rounded ends
+const NIB_INSET = 28;    // the nib stays clear of the pill bar's rounded ends (radius ~28px)
 export const SETTLE_MS = 350; // a touch selection (handles, no pointerup) counts as released after this pause
 
 const coarse = () => typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
