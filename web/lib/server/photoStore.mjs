@@ -11,6 +11,9 @@ import { sniffImage, verifiedUserId } from './cardImages.mjs';
 
 const MAX_STORED = 5; // photos one student may have in storage at once (one in use; the rest unfinished uploads)
 export const LINK_SECONDS = 7 * 24 * 60 * 60; // the browser keeps the link a week and asks again a day before it ends
+// Every stored photo's path: <user id>/<random>.webp (or .jpg). Each bucket's own check (`isPath`) is at least this
+// strict; this one is checked again right before a path goes into a storage address, so nothing else can.
+const STORED_PATH = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(?:webp|jpg)$/;
 
 export function createPhotoStore(kind, { env = process.env, fetch: fetchImpl = fetch, now = () => Date.now() } = {}) {
   const { bucket: BUCKET, isPath, maxBytes, signIn, notSetUp } = kind;
@@ -27,6 +30,7 @@ export function createPhotoStore(kind, { env = process.env, fetch: fetchImpl = f
   }
 
   async function sign(path) {
+    if (!STORED_PATH.test(path)) return null;
     const signed = await fetchImpl(`${storage}/object/sign/${BUCKET}/${path}`, {
       method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ expiresIn: LINK_SECONDS }),
     }).catch(() => null);
@@ -62,7 +66,7 @@ export function createPhotoStore(kind, { env = process.env, fetch: fetchImpl = f
     }).catch(() => null);
     const items = listed?.ok ? await listed.json().catch(() => []) : [];
     const item = (Array.isArray(items) ? items : []).find(entry => `${userId}/${entry?.name}` === path);
-    if (!item) return null;
+    if (!item || !STORED_PATH.test(path)) return null;
     const head = await fetchImpl(`${storage}/object/${BUCKET}/${path}`, { headers: { ...headers, Range: 'bytes=0-31' } }).catch(() => null);
     if (!head?.ok) return null;
     const bytes = Buffer.from(await head.arrayBuffer().catch(() => new ArrayBuffer(0))).subarray(0, 32);
