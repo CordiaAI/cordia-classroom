@@ -11,6 +11,8 @@ import { avatarPath, keepAvatarLink, setAvatarPath, useAvatar } from '../lib/use
 // Order shown everywhere: the student's own photo, their Google photo, their initials (lib/useAvatar.js).
 // Remove takes the photo off at once with an Undo; the stored file is deleted when the Undo's window ends.
 let uploading = false;
+let removal = 0; // the latest Remove: only it may delete the stored file when its Undo window ends
+let skipped = false; // a removal whose delete waited for an upload that then failed
 
 export function AccountPhotoButton({ initials, inputRef, busy }) {
   const { own, google } = useAvatar();
@@ -51,7 +53,10 @@ export function useAccountPhoto() {
       setSaid('Photo updated');
     } catch (error) {
       toasts.problem(error?.message || "The photo didn't upload. Try again.");
+      // A removed photo whose delete waited on this upload goes now.
+      if (skipped && !avatarPath()) removeAvatar().catch(() => {});
     } finally {
+      skipped = false;
       uploading = false;
       setBusy(false);
     }
@@ -62,13 +67,17 @@ export function useAccountPhoto() {
     if (!previous) return;
     setAvatarPath(null);
     // The stored file goes when the Undo's window ends, or when the page is hidden first (closing the tab).
+    const mine = ++removal;
     let done = false;
     const finish = () => {
       if (done) return;
       done = true;
       window.removeEventListener('pagehide', finish);
-      // A new photo chosen meanwhile already replaced this one in storage (the upload clears older photos).
-      if (!avatarPath() && !uploading) removeAvatar().catch(error => toasts.problem(error.message));
+      // A newer Remove owns the delete now (its photo may still be undone). A new photo chosen meanwhile already
+      // replaced this one in storage (the upload clears older photos); one still uploading decides when it ends.
+      if (mine !== removal || avatarPath()) return;
+      if (uploading) { skipped = true; return; }
+      removeAvatar().catch(error => toasts.problem(error.message));
     };
     window.addEventListener('pagehide', finish);
     toasts.undo({

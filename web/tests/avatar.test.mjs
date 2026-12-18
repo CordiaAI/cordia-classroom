@@ -53,7 +53,8 @@ test('every account avatar shows the photo, with initials as the fallback', () =
 
 test('removing the photo deletes it after the Undo, unless a new one took its place', () => {
   const source = read('../components/AccountPhoto.js');
-  assert.match(source, /if \(!avatarPath\(\) && !uploading\) removeAvatar\(\)/);
+  assert.match(source, /if \(mine !== removal \|\| avatarPath\(\)\) return;/);
+  assert.match(source, /if \(skipped && !avatarPath\(\)\) removeAvatar\(\)/);
   assert.match(source, /onFinal: finish/);
   assert.match(source, /addEventListener\('pagehide', finish\)/);
 });

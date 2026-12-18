@@ -55,9 +55,11 @@ export async function uploadAvatar(blob, keep = '') {
   return finished.data;
 }
 
-// A fresh signed link for the student's own photo, or null (not set up, signed out, gone).
+// A fresh signed link for the student's own photo: { url, expiresAt }, { gone: true } when the photo isn't there (or
+// photos aren't set up), or null when it couldn't be asked just now (offline, signed out a moment, a server error).
 export async function fetchAvatarLink(path) {
   const response = await fetch(`/api/avatar?path=${encodeURIComponent(path)}`, { headers: authHeaders(), cache: 'no-store' }).catch(() => null);
+  if (response && (response.status === 404 || response.status === 503)) return { gone: true };
   if (!response?.ok) return null;
   const data = await response.json().catch(() => ({}));
   return data.url ? data : null;
