@@ -12,7 +12,7 @@ import BodyPortal from './BodyPortal';
 const GAP = 10;          // between the selected line and the nib's tip
 const TOUCH_GAP = 32;    // below on touch: clears Android's teardrop handles under the line
 const EDGE = 8;          // from the viewport and column edges
-const NIB_INSET = 18;    // the nib stays this far from the bar's rounded ends
+const NIB_INSET = 28;    // the nib stays clear of the pill bar's rounded ends (radius ~28px)
 export const SETTLE_MS = 350; // a touch selection (handles, no pointerup) counts as released after this pause
 
 const coarse = () => typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
@@ -253,9 +253,9 @@ export default function HighlightMenu({ selection, items, lead, onAction, onDism
              reads through and the edge holds on ivory, white, dark or a photo, at every glass level. */
           .hl-menu {
             position: fixed; z-index: 150; left: 0; top: 0;
-            display: flex; align-items: center; gap: 4px; padding: 4px;
+            display: flex; align-items: center; gap: 4px; padding: 5px;
             width: max-content; max-width: calc(100vw - 16px);
-            border: 1px solid; border-color: var(--glass-rim-border); border-radius: var(--r-row);
+            border: 1px solid; border-color: var(--glass-rim-border); border-radius: var(--r-pill);
             background: var(--lg-menu);
             box-shadow: var(--glass-shadow-edge), 0 0 0 1px var(--hairline), var(--lg-depth-float);
             color: var(--ink); isolation: isolate;
@@ -282,7 +282,7 @@ export default function HighlightMenu({ selection, items, lead, onAction, onDism
           .hl-menu[data-side='below'] .hl-nib { top: 0; box-shadow: inset 1px 1px 0 var(--line-strong); clip-path: polygon(0 0, 100% 0, 0 100%); }
           .hl-item {
             position: relative; display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px 0 12px;
-            border: 0; border-radius: var(--r-input); background: transparent; color: var(--ink);
+            border: 0; border-radius: var(--r-pill); background: transparent; color: var(--ink);
             font: 600 0.9375rem/1 var(--font-sans); white-space: nowrap; cursor: pointer;
             transition: background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease), transform var(--dur) var(--ease);
           }
@@ -290,17 +290,19 @@ export default function HighlightMenu({ selection, items, lead, onAction, onDism
           /* Phones: tighter rows, so the Outline's three fit its 320px column (each stays 44px high). */
           @media (max-width: 767px) { .hl-item { gap: 6px; padding: 0 10px 0 8px; } }
           @media (hover: hover) {
-            .hl-item:hover { background: var(--lift-pane); box-shadow: var(--glass-inner-shadow); }
+            .hl-item:hover { background: var(--glass-sheen), var(--glass-control); box-shadow: var(--glass-control-shadow); }
             .hl-item:hover svg { color: var(--ink); }
           }
-          .hl-item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; background: var(--lift-pane); transition: none; }
+          .hl-item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; background: var(--glass-sheen), var(--glass-control); transition: none; }
           .hl-item:focus-visible svg { color: var(--ink); }
           .hl-item:active { transform: var(--press); }
-          /* The lead action: olive glass (DESIGN-SPEC 2.4), the one filled thing in the bar. */
-          .hl-item.is-lead { background: var(--olive-glass-sheen), var(--olive); color: var(--on-olive); box-shadow: var(--olive-glass-shadow); }
-          .hl-item.is-lead svg { color: var(--on-olive); }
-          @media (hover: hover) { .hl-item.is-lead:hover { background: var(--olive-glass-sheen), var(--olive); box-shadow: var(--olive-glass-shadow-hover); } .hl-item.is-lead:hover svg { color: var(--on-olive); } }
-          .hl-item.is-lead:active { background: var(--olive-glass-sheen), var(--olive-glass-press); }
+          /* GUIDE-BAR (Jude, 2026-12-17): the bar and its items are pills of liquid glass. Hovered, an item is clear
+             glass, not a grey box. The lead action is sea glass, the accent tinted into the glass with the ink label,
+             the same main-action glass as every other screen (GLASS.md 6a), and the one tinted thing in the bar. */
+          .hl-item.is-lead { background: var(--glass-sheen), var(--gl-btn-edge), linear-gradient(180deg, var(--sea-top), var(--sea-bottom)), var(--sea-cool), var(--glass-control); color: var(--ink); box-shadow: var(--gl-btn-shadow), var(--gl-btn-rim), inset 0 0 0 0.5px rgba(var(--sea-rgb), 0.22); }
+          .hl-item.is-lead svg { color: var(--ink); }
+          @media (hover: hover) { .hl-item.is-lead:hover { background: var(--glass-sheen), var(--gl-btn-edge), linear-gradient(180deg, var(--sea-top), var(--sea-bottom)), var(--sea-cool), var(--glass-control); box-shadow: var(--gl-btn-shadow-hover), var(--gl-btn-rim), inset 0 0 0 0.5px rgba(var(--sea-rgb), 0.28); } .hl-item.is-lead:hover svg { color: var(--ink); } }
+          .hl-item.is-lead:active { background: var(--glass-sheen), var(--gl-btn-edge), linear-gradient(180deg, var(--sea-top-press), var(--sea-bottom-press)), var(--sea-cool), var(--glass-control); }
           .hl-item.is-lead:focus-visible { outline-offset: 2px; }
           @media (prefers-reduced-motion: reduce) {
             .hl-menu[data-placed] { animation: none; }
