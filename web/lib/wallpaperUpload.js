@@ -59,6 +59,14 @@ export async function prepareWallpaper(file) {
   if (!file || !isPhoto(file)) throw new Error('Choose a JPG, PNG, HEIC or WebP photo.');
   if (file.size > WALLPAPER_MAX_BYTES) throw new Error('That photo is over 10 MB. Try a smaller one.');
   const bitmap = await openPhoto(file);
+  try {
+    return await encodePhoto(bitmap);
+  } finally {
+    bitmap.close?.();
+  }
+}
+
+async function encodePhoto(bitmap) {
   const canvas = document.createElement('canvas');
   const draw = side => {
     const scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
@@ -79,7 +87,6 @@ export async function prepareWallpaper(file) {
     blob = await webp(canvas, quality).catch(() => null);
     if (blob && blob.size <= WALLPAPER_STORED_MAX_BYTES) break;
   }
-  bitmap.close?.();
   if (!blob) throw new Error("That photo couldn't be read. Try another one.");
   if (blob.size > WALLPAPER_STORED_MAX_BYTES) throw new Error("That photo couldn't be made small enough. Try another one.");
   return { blob, width: canvas.width, height: canvas.height };
@@ -96,9 +103,10 @@ async function post(body) {
 
 // Stores a prepared photo: a signed upload link from the server, the photo straight to storage, then the server
 // checks what arrived and removes the student's previous photo. Returns { path, url, expiresAt }.
-export async function uploadWallpaper(blob) {
+// `keep` is the photo in use now, so clearing leftovers never takes it away before the new one is stored.
+export async function uploadWallpaper(blob, keep = '') {
   const failed = "The photo didn't upload. Try again.";
-  const started = await post({ step: 'start' });
+  const started = await post({ step: 'start', ...(keep ? { keep } : {}) });
   if (!started.ok || !started.data.path || !started.data.uploadUrl) throw new Error(started.data.detail || failed);
   const put = await fetch(started.data.uploadUrl, {
     method: 'PUT',

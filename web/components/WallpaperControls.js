@@ -58,7 +58,7 @@ export function useWallpaperUpload(settings, commit) {
       const prepared = await prepareWallpaper(file);
       objectUrl = URL.createObjectURL(prepared.blob);
       setPreview(objectUrl);
-      const stored = await uploadWallpaper(prepared.blob);
+      const stored = await uploadWallpaper(prepared.blob, latest.current.wallpaper?.path || '');
       holdWallLink(stored.path, stored.url, stored.expiresAt);
       commit({ ...latest.current, bg: OWN_BG, wallpaper: { path: stored.path, x: 50, y: 50, dim: 0, z: 1 } });
       setStatus('Your photo is the background');

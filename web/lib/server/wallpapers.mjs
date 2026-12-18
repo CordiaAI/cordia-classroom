@@ -11,6 +11,7 @@ import { sniffImage, verifiedUserId } from './cardImages.mjs';
 import { WALLPAPER_STORED_MAX_BYTES, isWallpaperPath } from '../wallpaper.mjs';
 
 export const BUCKET = 'wallpapers';
+const MAX_STORED = 5; // photos one student may have in storage at once (one in use; the rest unfinished uploads)
 export const LINK_SECONDS = 7 * 24 * 60 * 60; // the browser keeps the link a week and asks again a day before it ends
 const NOT_SET_UP = { status: 503, body: { detail: "Your own background isn't set up yet. Pick one of the others for now.", code: 'not_configured' } };
 
@@ -69,11 +70,16 @@ export function createWallpapers({ env = process.env, fetch: fetchImpl = fetch, 
     return { size: Number(item.metadata?.size ?? item.metadata?.contentLength ?? NaN), kind: sniffImage(bytes) };
   }
 
-  // POST { step: 'start' } -> { path, uploadUrl } (the browser PUTs the WebP there, then calls finish).
-  async function start(authorization) {
+  // POST { step: 'start', keep?: the photo in use } -> { path, uploadUrl } (the browser PUTs the WebP there, then calls finish).
+  async function start(authorization, body) {
     if (!serviceKey) return NOT_SET_UP;
     const userId = await student(authorization);
     if (!userId) return { status: 401, body: { detail: 'Sign in again to add your own background.' } };
+    const keep = String(body?.keep || '');
+    // An upload link that was never finished leaves a photo behind. One student has at most a few in their folder:
+    // past that, everything but the photo in use (`keep`, sent by the browser) is cleared before a new link is made.
+    const existing = await list(userId);
+    if (existing && existing.length >= MAX_STORED) await removePaths(existing.filter(item => item !== keep));
     const path = `${userId}/${randomUUID()}.webp`;
     const signed = await fetchImpl(`${storage}/object/upload/sign/${BUCKET}/${path}`, {
       method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: '{}', // as storage-js sends it

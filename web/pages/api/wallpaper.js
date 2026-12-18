@@ -18,7 +18,7 @@ async function handler(req, res) {
     const store = createWallpapers();
     const authorization = req.headers.authorization || '';
     const step = req.body?.step;
-    const result = req.method === 'POST' ? (step === 'start' ? await store.start(authorization) : step === 'finish' ? await store.finish(authorization, req.body) : { status: 400, body: { detail: 'Unknown step' } })
+    const result = req.method === 'POST' ? (step === 'start' ? await store.start(authorization, req.body) : step === 'finish' ? await store.finish(authorization, req.body) : { status: 400, body: { detail: 'Unknown step' } })
       : req.method === 'GET' ? await store.link(authorization, String(req.query.path || ''))
         : await store.remove(authorization);
     return res.status(result.status).json(result.body);

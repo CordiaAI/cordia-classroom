@@ -170,6 +170,19 @@ test('start hands back a one-time upload link into the student\'s own folder, ne
   assert.equal((await world({ signBody: JSON.stringify({ url: '/object/upload/sign/wallpapers/x/y.webp?token=up' }) }).store.start(auth(USER))).status, 502);
 });
 
+test('start clears unfinished uploads past a few, but never the photo in use', async () => {
+  const names = ['1', '2', '3', '4', '5'].map(n => `aaaaaaaa-bbbb-4ccc-8ddd-00000000000${n}.webp`);
+  const { store, calls } = world({ listed: names });
+  const keep = `${USER}/${names[2]}`;
+  assert.equal((await store.start(auth(USER), { keep })).status, 200);
+  const removed = JSON.parse(calls.find(call => call.init.method === 'DELETE').init.body).prefixes;
+  assert.equal(removed.length, 4);
+  assert.ok(!removed.includes(keep));
+  const few = world({ listed: names.slice(0, 2) });
+  await few.store.start(auth(USER), {});
+  assert.ok(!few.calls.some(call => call.init.method === 'DELETE'), 'a couple of photos are left alone');
+});
+
 test('finish checks what arrived, removes older photos and returns a signed link', async () => {
   const { store, calls } = world({ listed: ['aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.webp', 'notes.txt'], stored: storedAs(WEBP, 3_900_000) });
   const result = await store.finish(auth(USER), { path: UPLOADED });
