@@ -71,7 +71,9 @@ class RouteTests(unittest.TestCase):
         from routers import jobs
         with patch.object(jobs, "get_user_id", return_value="00000000-0000-4000-8000-000000000001"), \
              patch.object(jobs, "get_supabase") as db, patch.object(jobs, "require"):
+            was = rate_limit.limiter.enabled
             rate_limit.limiter.enabled = False
+            self.addCleanup(setattr, rate_limit.limiter, "enabled", was)
             response = TestClient(main.app).post("/study-set-jobs", headers={"Authorization": "Bearer t"},
                                                  json={"content": "x" * 40, "title": "Quiz", "source_url": self.EXAM})
         self.assertEqual(response.status_code, 422)
