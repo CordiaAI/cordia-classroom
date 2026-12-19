@@ -11,7 +11,7 @@ const web = new URL('../', import.meta.url);
 
 // Pickers that don't go to the material reader, and where their files go instead.
 const OTHER_PICKERS = {
-  'components/CardPhoto.js': 'image/*', // flashcard photos, shrunk in the browser (lib/cardImages.js)
+  'components/CardPhoto.js': '{CARD_PHOTO_ACCEPT}', // flashcard photos (HEIC by name too), shrunk to WebP in the browser (lib/cardImages.js)
   'components/FeedbackModal.js': 'image/*', // screenshots attached to feedback
   'components/WallpaperControls.js': '{WALLPAPER_ACCEPT}', // "Your own" background in Make it yours (lib/wallpaperUpload.js)
   'components/LectureRecorder.js': '{AUDIO_ACCEPT}', // lecture audio for transcription (lib/lectureFile.js)

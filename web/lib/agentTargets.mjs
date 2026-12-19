@@ -170,6 +170,8 @@ export const AGENT_TARGET_PATTERNS = [
   { pattern: 'create.definition:<n>', file: 'pages/create.js', source: 'create.definition:${index}', what: 'Write cards: a definition' },
   { pattern: 'create.term-photo:<n>', file: 'pages/create.js', source: 'create.term-photo:${index}', what: 'Write cards: add a photo to a term' },
   { pattern: 'create.definition-photo:<n>', file: 'pages/create.js', source: 'create.definition-photo:${index}', what: 'Write cards: add a photo to a definition' },
+  { pattern: 'create.term-visual:<n>', file: 'pages/create.js', source: 'create.term-visual:${index}', what: 'Write cards: make a visual for a term (opens Make a visual)' },
+  { pattern: 'create.definition-visual:<n>', file: 'pages/create.js', source: 'create.definition-visual:${index}', what: 'Write cards: make a visual for a definition (opens Make a visual)' },
   { pattern: 'settings.connector:<connector>', file: 'components/ConnectorsSettings.js', source: "'settings.connector:' + connector.id", what: 'Settings › Connectors: open a connector (its Connect button inside is point-only: wait.connect:<connector>)' },
   { pattern: 'settings.tab.<section>', file: 'pages/settings.js', source: "'settings.tab.' + section.key", keys: ['account', 'tutor', 'plan', 'connectors'], what: 'Settings: a tab. settings.tab.plan only opens the tab (read-only); nothing inside it that pays or changes the plan has an id' },
   // TU4a (lib/agentPaths.mjs).

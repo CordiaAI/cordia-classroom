@@ -10,6 +10,7 @@ import { makeCloze } from '../lib/learnEngine.mjs';
 import { keyOutsidePane } from '../lib/toolPaneContext';
 import { crisisReply, screenTyped } from '../lib/tutorCrisis.mjs';
 import CrisisReply from './CrisisReply';
+import CardPicture from './CardPicture';
 
 // Learn's format ladder (LEARN_LADDER_V2) wraps a round in <QuietLimits.Provider value>: a plan limit
 // reached mid-round falls back quietly (Written becomes a self-check) instead of opening the upgrade
@@ -277,6 +278,7 @@ export function McCard({ card, question, guideId, onResult, onNext, askSure = tr
   return (
     <>
       <div className="quiz-question-text">{question.question}</div>
+      <CardPicture src={question.picture?.src} dark={question.picture?.dark} size="question" />
       {options.map((option, index) => (
         <button key={option} type="button" className={optionClass(option)} aria-pressed={selected === null ? pending === option : option === selected} onClick={() => choose(option)} data-agent-target={prefix ? `${prefix}.choice:${index}` : undefined}>
           <span className="quiz-option-text">{option}</span>{optionMark(option)}
@@ -404,6 +406,7 @@ export function FillCard({ card, question, guideId, onResult, onNext, askSure = 
   return (
     <form onSubmit={check}>
       <div className="quiz-question-text">{question.question}</div>
+      <CardPicture src={question.picture?.src} dark={question.picture?.dark} size="question" />
       <div className="retain-fill-row">
         <input
           className={'retain-fill-input' + verdictClass(typed.crisis ? null : typed.verdict)}
@@ -456,6 +459,7 @@ export function ClozeCard({ card, question, guideId, onResult, onNext, askSure =
   return (
     <form onSubmit={check}>
       <div className="quiz-question-text">{question.question}</div>
+      <CardPicture src={question.picture?.src} dark={question.picture?.dark} size="question" />
       <p className="retain-cloze">
         {cloze.before}
         <span className={'retain-cloze-blank' + verdictClass(typed.crisis ? null : typed.verdict)}>{typed.verdict === null || typed.crisis ? <span aria-label="missing word">______</span> : cloze.missing}</span>
@@ -618,6 +622,7 @@ export function WrittenCard({ card, question, guideId, onResult, onNext, onSwitc
   return (
     <form onSubmit={check}>
       <div className="quiz-question-text">{question.question}</div>
+      <CardPicture src={question.picture?.src} dark={question.picture?.dark} size="question" />
       <textarea
         className="retain-written-input"
         value={value}
