@@ -18,6 +18,8 @@
   border-radius: 20px !important;
 }
 :root:root .cls-suggest, :root:root .ins-suggest { padding: 6px; }
+/* The highlight menu floats over the text being read: the dense fill, so that text never reads through. */
+:root:root .hl-menu { background: var(--glass-sheen), var(--menu-frost-dense) !important; }
 /* Rows: one height, radius, padding and state. */
 :root:root :is(.c-menu [role='menuitem'], .c-menu [role='option'], .tutor-select-options [role='option'], .cls-suggest button, .ins-suggest button,
   .context-menu-item, .profile-menu > button) {
@@ -32,6 +34,8 @@
   }
 }
 :root:root :is(.c-menu [role='menuitem'].is-danger, .context-menu-danger, .profile-menu-signout) { color: var(--error); }
+/* A destructive row sits a row-gap clear of the safe ones, so a slip toward the bottom does not land on it. */
+:root:root :is(.c-menu [role='menuitem'].is-danger, .context-menu-danger) { margin-top: 6px; }
 /* The Practice-style tools pane and the composer's + menu keep their own shape and motion, only the surface is shared. */
 @media (prefers-reduced-transparency: reduce) {
   :root:root :is(.c-menu, .c-search-results, .tutor-select-options, .sn-notes-dropdown, .account-menu-panel, .profile-menu, .context-menu,
@@ -45,7 +49,7 @@
 }
 /* A menu opened a few times a session eases in: 160ms, a 4px rise and a fade, ease-out (never from scale 0); it is off
    under reduced motion. The shell menu and the composer's + menu keep their own entrances (system.css). */
-@keyframes glass-menu-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@keyframes glass-menu-in { from { opacity: 0; transform: translateY(-4px) scale(0.97); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: no-preference) {
   .c-menu.is-floating:not(.composer-tools, .c-shell-menu):not([data-leaving]) { animation: glass-menu-in 160ms cubic-bezier(0.32, 0.72, 0, 1) both; }
 }

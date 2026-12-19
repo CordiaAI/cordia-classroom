@@ -88,7 +88,13 @@ test('the shared menu sheet draws one dense frost for every floating list', () =
     assert.ok(css.includes(name), `${name} is on the shared menu surface`);
   }
   assert.match(css, /background: var\(--glass-sheen\), var\(--menu-frost\) !important/);
-  assert.match(readFileSync(join(web, 'styles/tokens.css'), 'utf8'), /--menu-frost: linear-gradient\(color-mix\(in srgb, var\(--lg-fill-menu\) 72%, transparent\)/);
+  const tokens = readFileSync(join(web, 'styles/tokens.css'), 'utf8');
+  assert.match(tokens, /--menu-frost: linear-gradient\(color-mix\(in srgb, var\(--lg-fill-menu\) var\(--menu-frost-pct\), transparent\)/);
+  // Light lets the sky through (about half the fill); dark keeps a dense fill so light text holds 4.5:1 over a bright wallpaper.
+  assert.match(tokens, /--lg-fill-menu: rgb\(250, 251, 249\);[^\n]*\n\s*--menu-frost-pct: 52%;/);
+  assert.match(tokens, /--lg-fill-menu: rgb\(42, 42, 44\);\n\s*--menu-frost-pct: 88%;/);
+  // The highlight menu floats over the text being read: it keeps the dense fill.
+  assert.match(css, /\.hl-menu \{ background: var\(--glass-sheen\), var\(--menu-frost-dense\) !important; \}/);
   assert.match(css, /backdrop-filter: blur\(28px\) saturate\(120%\)/);
   assert.match(css, /min-height: 44px/);
 });
@@ -101,4 +107,10 @@ test('the scanner catches the fills it is meant to', () => {
     assert.deepEqual(scan(`.x-menu { background: ${ok}; }`, 't'), [], ok);
   }
   assert.deepEqual(scan('@media (prefers-reduced-transparency: reduce) { .x-menu { background: #fff; } }', 't'), []);
+});
+
+test('a menu eases in from a slight scale, and a destructive row keeps clear of the safe ones', () => {
+  const css = readFileSync(join(web, 'styles/glass-menus.css'), 'utf8');
+  assert.match(css, /@keyframes glass-menu-in \{ from \{ opacity: 0; transform: translateY\(-4px\) scale\(0\.97\);/);
+  assert.match(css, /\.c-menu \[role='menuitem'\]\.is-danger, \.context-menu-danger\) \{ margin-top: 6px; \}/);
 });

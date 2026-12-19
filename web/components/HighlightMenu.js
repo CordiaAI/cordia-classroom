@@ -256,7 +256,7 @@ export default function HighlightMenu({ selection, items, lead, onAction, onDism
             display: flex; align-items: center; gap: 4px; padding: 5px;
             width: max-content; max-width: calc(100vw - 16px);
             border: 1px solid; border-color: var(--glass-rim-border); border-radius: var(--r-pill);
-            background: var(--glass-sheen), var(--menu-frost);
+            background: var(--glass-sheen), var(--menu-frost-dense);
             box-shadow: var(--glass-shadow-edge), 0 0 0 1px var(--hairline), var(--lg-depth-float);
             color: var(--ink); isolation: isolate;
             transform-origin: var(--hl-nib-x, 50%) 100%;
