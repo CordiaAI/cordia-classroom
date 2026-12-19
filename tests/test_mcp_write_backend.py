@@ -110,6 +110,7 @@ class WorkerTests(unittest.TestCase):
         for p in self.patches:
             p.start()
         self.charged = []
+        self.released = []
 
     def tearDown(self):
         for p in self.patches:
@@ -126,14 +127,16 @@ class WorkerTests(unittest.TestCase):
             saved.update(user_id=user_id, request=request, extra=extra)
             return {"id": "guide-9"}
 
-        def require(user_id, feature):
+        def reserve(user_id, feature, key=None):
             if limit:
                 raise limit
+            self.charged.append((user_id, feature))
+            return "guide:key"
 
         with patch("routers.materials.build_materials", return_value=built or {"notes": "- n", "study_guide": "Q1: a\nA1: b", "flashcards": [{"front": "a", "back": "b"}], "empty": False}) as build, \
              patch("routers.guides.create_guide", side_effect=create_guide), \
-             patch("services.entitlements.require", side_effect=require), \
-             patch("services.entitlements.record", side_effect=lambda *args: self.charged.append(args)):
+             patch("services.entitlements.reserve", side_effect=reserve), \
+             patch("services.entitlements.release", side_effect=lambda user_id, key: self.released.append(key)):
             generation_jobs.run(job)
         return saved, build
 
@@ -155,7 +158,8 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(saved["extra"], {"origin": "mcp", "origin_client": "Claude"})
         self.assertEqual((saved["request"].title, saved["request"].keep_title, saved["request"].source_type), ("Cells", True, "text"))
         self.assertEqual(build.call_args.args[3:], (False, True, True))  # no notes asked for
-        self.assertEqual(self.charged, [("student-1", "guide", f"job:{job['id']}")])
+        self.assertEqual(self.charged, [("student-1", "guide")])
+        self.assertEqual(self.released, [])
 
     def test_app_job_saves_like_post_guides(self):
         job = self.job(source="app", title="Week 3", folder_id="ffffffff-0000-4000-8000-000000000001", input={"content": "Cells and more cells. " * 5, "title": "Week 3", "source_type": "file", "source_title": "week3.pdf", "notes": True, "flashcards": True})

@@ -16,7 +16,7 @@ from auth_utils import get_user_id
 from rate_limit import limiter
 from schemas import GenerateRequest, GenerateResponse, IngestRequest, IngestResponse
 from services import file_extraction as files
-from services.entitlements import record, require
+from services.entitlements import record, release, require, reserve
 from services.guidance import learning_guidance
 from services.llm import (
     analyze_images_for_slides, generate_flashcards, generate_notes_ai, generate_study_guide,
@@ -241,9 +241,15 @@ def generate(body: GenerateRequest, request: Request, authorization: str = Heade
     raw_text = (body.content or "")[:MAX_CONTENT_LENGTH]
     if not raw_text:
         raise HTTPException(status_code=422, detail="Select at least one study section")
-    require(user_id, "guide")
-    built = build_materials(user_id, raw_text, [image.model_dump() for image in body.images], body.notes, body.study_guide, body.flashcards)
+    # Charged up front under a key made here (never the client's request_id, which a caller can repeat to
+    # rebuild for free), and given back if the build fails or finds nothing.
+    key = reserve(user_id, "guide")
+    try:
+        built = build_materials(user_id, raw_text, [image.model_dump() for image in body.images], body.notes, body.study_guide, body.flashcards)
+    except BaseException:
+        release(user_id, key)
+        raise
     if built["empty"]:
+        release(user_id, key)
         return GenerateResponse(notes=built["notes"])
-    record(user_id, "guide", body.request_id)
     return GenerateResponse(notes=built["notes"], study_guide=built["study_guide"], flashcards=built["flashcards"])
