@@ -915,6 +915,7 @@ export default function LearnPage() {
         .learn-shell-ready .c-ring { display: inline-grid; }
         .learn-shell-ready strong { font: 600 0.9375rem/1.3 var(--font-sans); color: var(--ink); }
         .learn-shell-ways { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
+        @media (pointer: coarse) { .learn-shell-ways .c-chip { height: 44px !important; } }
         .learn-shell-ways .c-meta { margin-right: 4px; }
         .learn-shell-way { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px; font-size: var(--fs-13); }
         .learn-shell-way.is-on .lucide { color: var(--olive-ink); }

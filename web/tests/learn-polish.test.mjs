@@ -52,3 +52,11 @@ test('Learn saves go straight to the database, so they clear the cached guide li
   clearApiCache();
   assert.equal((await cachedRead('k', load)).n, 2);
 });
+
+test('chips a finger taps on Learn and Print quiz are 44px tall on touch screens', async () => {
+  const { readFileSync } = await import('node:fs');
+  const learn = readFileSync(new URL('../pages/learn/[guideId].js', import.meta.url), 'utf8');
+  const print = readFileSync(new URL('../components/PrintQuizSheet.js', import.meta.url), 'utf8');
+  assert.match(learn, /@media \(pointer: coarse\) \{ \.learn-shell-ways \.c-chip \{ height: 44px !important; \} \}/);
+  assert.match(print, /@media \(pointer: coarse\) \{ \.pqs-chip \{ height: 44px !important; \} \}/);
+});
