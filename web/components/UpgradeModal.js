@@ -4,6 +4,7 @@ import { apiErrorMessage, apiFetch, getToken, LIMIT_EVENT, UPGRADE_EVENT } from 
 import useDialogFocus from '../lib/useDialogFocus';
 import { FEATURE_COPY, FREE_SUMMARY, TIERS, isPaid, resetLabel, tierName } from '../lib/plans';
 import { toasts } from '../lib/toasts';
+import { announcePlan } from '../lib/planState.mjs';
 
 // One upgrade window for the whole app. It opens when:
 //   - any API call returns 402 limit_reached (lib/api.js fires LIMIT_EVENT)
@@ -88,7 +89,7 @@ export default function UpgradeModal() {
     apiFetch('/billing/confirm-checkout', { method: 'POST', body: JSON.stringify({ session_id: sessionId }) })
       .then(data => {
         setToast(isPaid(data) ? `${tierName(data.tier)} is active. Try that again.` : 'We are still confirming your payment. Refresh in a minute.');
-        if (data?.plan) setStatus(data);
+        if (data?.plan) { setStatus(data); announcePlan(data); }
         clean();
       });
   }, [router.isReady, router.query, router.pathname]);
@@ -121,6 +122,7 @@ export default function UpgradeModal() {
     const data = await apiFetch('/billing/change-plan', { method: 'POST', body: JSON.stringify({ tier }) });
     if (data?.tier === tier) {
       setStatus(data);
+      announcePlan(data);
       setOpen(false);
       setToast(`You're on ${tierName(tier)} now. Try that again.`);
     } else {
@@ -135,6 +137,7 @@ export default function UpgradeModal() {
     const data = await apiFetch('/billing/start-trial', { method: 'POST' });
     if (isPaid(data)) {
       setStatus(data);
+      announcePlan(data);
       setOpen(false);
       setToast('Your 7-day Academic Weapon trial has started. No card needed. It ends on its own.');
     } else {
