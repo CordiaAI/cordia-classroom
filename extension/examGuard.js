@@ -4,7 +4,7 @@
 // active attempt, it is refused. Review and results pages count as quiz pages on purpose: the address does not say
 // whether the quiz is still open for classmates.
 (function (root) {
-  const MESSAGE = "Cordia doesn't work on quizzes or exams. Come back after you submit.";
+  const MESSAGE = "Cordia doesn't work on quizzes or exams, including their review pages.";
   const POLICY_URL = 'https://classroom.cordiaai.io/honor-code#quizzes-and-exams';
 
   // Tested against the lower-cased path + query of the address (schools host these on their own domains).

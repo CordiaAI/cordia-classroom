@@ -26,7 +26,7 @@ test('page markers: proctoring and quiz tool frames are refused, plain pages are
 });
 
 test('the message and policy link are the published ones', () => {
-  assert.equal(guard.MESSAGE, "Cordia doesn't work on quizzes or exams. Come back after you submit.");
+  assert.equal(guard.MESSAGE, "Cordia doesn't work on quizzes or exams, including their review pages.");
   assert.match(guard.POLICY_URL, /\/honor-code#quizzes-and-exams$/);
 });
 
@@ -45,7 +45,7 @@ test('capture is refused in the background before anything is read, and the pane
   assert.match(html, /id="exam-note"[^>]*hidden/);
   assert.match(html, /honor-code#quizzes-and-exams/);
   assert.match(html, /<script src="examGuard\.js">[\s\S]*<script src="exam-note\.js">/);
-  assert.match(html, /Cordia doesn't work on quizzes or exams\. Come back after you submit\./);
+  assert.match(html, /Cordia doesn't work on quizzes or exams, including their review pages\./);
 });
 
 test('the policy page carries the quizzes and exams section the link points to', () => {

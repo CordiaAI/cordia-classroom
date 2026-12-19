@@ -9,7 +9,7 @@ from urllib.parse import unquote, urlparse
 
 from fastapi import HTTPException
 
-MESSAGE = "Cordia doesn't work on quizzes or exams. Come back after you submit."
+MESSAGE = "Cordia doesn't work on quizzes or exams, including their review pages."
 
 # Tested against the lower-cased path + query of the address (schools host these on their own domains).
 PATH_RULES = [re.compile(rule) for rule in (

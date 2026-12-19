@@ -40,8 +40,8 @@ export default function HonorCode() {
         </Section>
 
         <Section id="quizzes-and-exams" title="3. Quizzes and Exams">
-          <p>Cordia will not read or help with a quiz or exam page. The Chrome extension checks the page before it reads anything, and if the page is a quiz or exam (taking it, reviewing it, or a proctoring tool), it stops itself and says so. Our server turns away a quiz or exam page that reaches it another way.</p>
-          <p style={{ marginTop: '8px' }}>The check goes by the page's address and what the page loads, so it can miss a school's custom setup, and when we cannot tell a page from a quiz in progress we treat it as one. Come back after you submit and study from your notes and class materials. You are still responsible for your school's rules about quizzes, exams and AI tools, and for following them.</p>
+          <p style={{ textWrap: 'pretty' }}>Cordia will not read or help with a quiz or exam page, whether you are taking it, reviewing it, or a proctoring tool is running. The Chrome extension checks the page before it reads anything and stops with a short note. Our server turns away a quiz or exam page that reaches it another way.</p>
+          <p style={{ marginTop: '8px', textWrap: 'pretty' }}>The check goes by the page's address and what the page loads, so it can miss a school's custom setup. When we cannot tell a page from a quiz in progress, we treat it as one. Study from your notes and class materials instead. You are still responsible for your school's rules about quizzes, exams and AI tools.</p>
         </Section>
 
         <Section title="4. Prohibited Uses">
