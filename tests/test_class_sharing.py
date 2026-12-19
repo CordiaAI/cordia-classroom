@@ -192,6 +192,69 @@ class SharingFlowTests(unittest.TestCase):
                 classes.set_visibility("10000000-0000-4000-8000-000000000001", classes.VisibilityRequest(visibility="class"), "")
             self.assertEqual(caught.exception.detail, "Sharing is off for this class")
 
+    def test_rejecting_an_approved_request_changes_nothing(self):
+        from routers import admin
+        mgt = self.add("owner")
+        instructor = SimpleNamespace(email="prof@testu.edu", email_confirmed_at="2026-10-01")
+        self.db.auth.admin.get_user_by_id = lambda _uid: SimpleNamespace(user=instructor)
+        with self.s.as_user("prof"):
+            public_forms.block_course(public_forms.BlockRequest(school_id=self.school_id, course_code="mgt 300"), self.s.ctx)
+        request_id = self.db.rows("instructor_requests")[0]["id"]
+        admin.decide_instructor_request(request_id, admin.InstructorDecision(decision="approve"), Ctx(None, self.db))
+        with self.assertRaises(HTTPException) as caught:
+            admin.decide_instructor_request(request_id, admin.InstructorDecision(decision="reject"), Ctx(None, self.db))
+        self.assertEqual(caught.exception.status_code, 404)
+        # The approval stands whole: still approved, still opted out, still an instructor.
+        self.assertEqual(self.db.rows("instructor_requests")[0]["status"], "approved")
+        self.assertEqual(len(self.db.rows("instructor_blocks")), 1)
+        with self.s.as_user("owner"):
+            self.assertTrue(classes.class_page(mgt["id"], "")["class"]["sharing_blocked"])
+
+    def test_a_pending_request_can_be_rejected(self):
+        from routers import admin
+        instructor = SimpleNamespace(email="prof@testu.edu", email_confirmed_at="2026-10-01")
+        self.db.auth.admin.get_user_by_id = lambda _uid: SimpleNamespace(user=instructor)
+        with self.s.as_user("prof"):
+            public_forms.block_course(public_forms.BlockRequest(school_id=self.school_id, course_code="mgt 300"), self.s.ctx)
+        admin.decide_instructor_request(self.db.rows("instructor_requests")[0]["id"], admin.InstructorDecision(decision="reject"), Ctx(None, self.db))
+        self.assertEqual(self.db.rows("instructor_requests")[0]["status"], "rejected")
+        self.assertEqual(self.db.rows("instructor_blocks"), [])
+
+    def test_approval_needs_the_email_to_still_be_confirmed(self):
+        from routers import admin
+        instructor = SimpleNamespace(email="prof@testu.edu", email_confirmed_at="2026-10-01")
+        self.db.auth.admin.get_user_by_id = lambda _uid: SimpleNamespace(user=instructor)
+        with self.s.as_user("prof"):
+            public_forms.block_course(public_forms.BlockRequest(school_id=self.school_id, course_code="mgt 300"), self.s.ctx)
+        instructor.email = "someone-else@example.com"  # the account's email changed after the request
+        with self.assertRaises(HTTPException) as caught:
+            admin.decide_instructor_request(self.db.rows("instructor_requests")[0]["id"], admin.InstructorDecision(decision="approve"), Ctx(None, self.db))
+        self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(self.db.rows("instructor_blocks"), [])
+        self.assertEqual(self.db.rows("instructor_requests")[0]["status"], "pending")
+
+    def test_a_second_submit_that_loses_the_insert_race_returns_the_one_that_landed(self):
+        landed = {"id": "r1", "user_id": "prof", "school_id": self.school_id, "course_code_normalized": "MGT 300", "status": "pending"}
+
+        class RacingDB:
+            """The first read finds nothing; the insert then hits the unique constraint because another request got in."""
+            def __init__(self):
+                self.reads = 0
+
+            def table(self, _name):
+                return self
+
+            def select(self, *_a, **_k): return self
+            def eq(self, *_a, **_k): return self
+            def insert(self, _row): raise RuntimeError("duplicate key value violates unique constraint")
+
+            def execute(self):
+                self.reads += 1
+                return SimpleNamespace(data=[] if self.reads == 1 else [landed])
+
+        result = instructors.record_request(RacingDB(), "prof", "prof@testu.edu", self.school_id, "MGT 300", "MGT 300")
+        self.assertEqual(result["id"], "r1")
+
     def test_instructor_block_refuses_other_emails_and_school_subdomains(self):
         instructor = SimpleNamespace(email="someone@gmail.com", email_confirmed_at="2026-10-01")
         self.db.auth.admin.get_user_by_id = lambda _uid: SimpleNamespace(user=instructor)

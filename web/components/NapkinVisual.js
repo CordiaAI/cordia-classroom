@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import SpecVisual from './visuals/SpecVisual';
 import { Download, RefreshCw, Sparkles } from 'lucide-react';
-import { apiFetch, authOnlyHeaders, openUpgrade } from '../lib/api';
-import { screenTyped } from '../lib/tutorCrisis.mjs';
+import { authOnlyHeaders, openUpgrade } from '../lib/api';
 import CrisisReply from './CrisisReply';
 import CordiaLoader from './CordiaLoader';
 import { onStudentReset } from '../lib/browserStore.mjs';
@@ -193,11 +192,6 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
   async function make(redraw = 0) {
     const earlier = redraw > 0 && state.phase === 'ready' ? state : null;
     // A failed redraw goes back to the versions already made, with the reason under them.
-    // The student's own words in `request` get the Tutor's crisis screen before anything is drawn or counted.
-    if (request) {
-      const support = await screenTyped(apiFetch, request);
-      if (support) { setState({ phase: 'crisis', reply: support }); return; }
-    }
     const giveUp = fallbackState => (earlier ? setState({ ...earlier, note: fallbackState.reason || 'error', detail: fallbackState.detail }) : setState(fallbackState));
     setState({ phase: 'loading', redraw });
     if (!earlier) setIndex(0);
@@ -225,6 +219,8 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
         else setState({ phase: 'limit', pro: detail.plan !== 'free' });
         return;
       }
+      // The server screens the student's own typed request (pages/api/visual.js) and answers a crisis with the supportive reply.
+      if (data?.status === 'crisis' && data.reply) { setState({ phase: 'crisis', reply: data.reply }); return; }
       if (data?.status === 'ok' && data.visuals?.length) {
         const visuals = [...(earlier?.visuals || []), ...data.visuals.map((item, at) => ({ ...item, key: `${redraw}-${at}` }))];
         setState({ phase: 'ready', visuals, alt: data.alt, rendered: data.theme, redraws: redraw });

@@ -235,8 +235,9 @@ def ask_guide(body: AskRequest, ctx: Ctx = Depends(access.guide("view"))):
     answers use the light model; detail "long" uses the build model. Uses your Tutor allowance."""
     from services import guide_tutor, tutor_crisis
     from services.entitlements import record, require
-    # The typed question gets the same crisis screen as POST /chat, before the allowance check and any model call.
-    if tutor_crisis.screens_typed(body.question):
+    # The typed question gets the same layered screen as POST /chat (layer 1, then the soft list and its one light check),
+    # before the allowance check and any answering model call.
+    if tutor_crisis.screens(body.question, light=True):
         return tutor_crisis.crisis_response(ctx.user_id)
     require(ctx.user_id, "tutor")
     extra = (ctx.db.table("study_guides").select("quiz_questions,external_source_id").eq("id", ctx.guide["id"]).limit(1).execute().data or [{}])[0]

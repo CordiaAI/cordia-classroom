@@ -205,10 +205,12 @@ def decide_instructor_request(request_id: str, body: InstructorDecision, ctx: Ct
     request_id = _id(request_id)
     try:
         done = instructors.approve_request(ctx.db, request_id) if body.decision == "approve" else instructors.reject_request(ctx.db, request_id)
+    except ValueError:
+        raise HTTPException(status_code=409, detail="That person's email is no longer confirmed.")
     except Exception:
         raise HTTPException(status_code=503, detail="This needs the instructor requests database update first.")
     if not done:
-        raise HTTPException(status_code=404, detail="No such request")
+        raise HTTPException(status_code=404, detail="No such pending request")
     return {"ok": True, **(done if isinstance(done, dict) else {})}
 
 

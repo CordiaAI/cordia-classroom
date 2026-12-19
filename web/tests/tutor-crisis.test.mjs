@@ -387,7 +387,7 @@ test('the guide Tutor box and the visual request screen free text and show the s
   const box = readFileSync(new URL('../components/GuideAsk.js', import.meta.url), 'utf8');
   assert.match(box, /<CrisisReply text=\{result\.crisis\} \/>/);
   const visual = readFileSync(new URL('../components/NapkinVisual.js', import.meta.url), 'utf8');
-  const make = visual.slice(visual.indexOf('async function make('));
-  assert.ok(make.indexOf('screenTyped(apiFetch, request)') > -1 && make.indexOf('screenTyped(apiFetch, request)') < make.indexOf("setState({ phase: 'loading'"), 'the request is screened before drawing');
+  // The server screens the typed request (pages/api/visual.js, tests/visual-screen.test.mjs); the page shows what it answers.
+  assert.match(visual, /data\?\.status === 'crisis' && data\.reply\) \{ setState\(\{ phase: 'crisis', reply: data\.reply \}\)/);
   assert.match(visual, /state\.phase === 'crisis'\) return <CrisisReply/);
 });

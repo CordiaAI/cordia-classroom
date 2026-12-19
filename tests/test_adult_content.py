@@ -59,6 +59,12 @@ class AdultContentTests(unittest.TestCase):
         self.assertFalse(adult_content.may_confirm({**ADULT, "birth_month": None, "created_at": "2026-12-01T00:00:00Z"}))
         self.assertTrue(adult_content.may_confirm({**ADULT, "birth_month": None, "created_at": "2026-01-01T00:00:00Z"}))
 
+    def test_the_one_age_rule_is_public(self):
+        from services import minors
+        self.assertTrue(minors.is_young({"is_minor": True}))
+        self.assertFalse(minors.is_young({"is_minor": False, "birth_month": None, "created_at": "2026-01-01T00:00:00Z"}))
+        self.assertFalse(hasattr(minors, "_young"))
+
     def test_unreadable_profiles_count_as_not_allowed(self):
         self.assertEqual(adult_content.status(database(fail=True)[0], "u1"), {"can_confirm": False, "adult_confirmed": False, "crude_humor": False})
 

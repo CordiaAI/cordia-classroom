@@ -104,7 +104,15 @@ def record_request(db, user_id: str, email: str, school_id: str, course_code: st
     if same:  # an earlier one was decided; a new ask goes back to review
         db.table("instructor_requests").update({**row, "decided_at": None}).eq("id", same["id"]).execute()
         return {**same, **row}
-    return (db.table("instructor_requests").insert(row).execute().data or [row])[0]
+    try:
+        return (db.table("instructor_requests").insert(row).execute().data or [row])[0]
+    except Exception:
+        # A second submit of the same course landed first (unique on user, school, course): that one stands.
+        again = db.table("instructor_requests").select("id,user_id,school_id,course_code_normalized,status").eq("user_id", user_id).execute().data or []
+        landed = next((r for r in again if r.get("school_id") == school_id and r.get("course_code_normalized") == normalized), None)
+        if landed:
+            return landed
+        raise
 
 
 def approve_request(db, request_id: str) -> Optional[dict]:
@@ -115,6 +123,9 @@ def approve_request(db, request_id: str) -> Optional[dict]:
     found = (db.table("instructor_requests").select("*").eq("id", request_id).limit(1).execute().data or [None])[0]
     if not found:
         return None
+    # The email was confirmed when the request was made; it must still be the account's confirmed email now.
+    if _confirmed_email(db, found.get("user_id")) != str(found.get("email") or "").strip().lower():
+        raise ValueError("email no longer confirmed")
     class_row = ensure_class(db, found["school_id"], found["course_code"])
     if not class_row:
         return None
@@ -126,9 +137,11 @@ def approve_request(db, request_id: str) -> Optional[dict]:
 
 
 def reject_request(db, request_id: str) -> bool:
+    """Reject a request that is still waiting. A decided one (an approval has already opted the course out and recorded
+    the instructor) is left as it is: False, nothing changed."""
     from datetime import datetime, timezone
-    found = (db.table("instructor_requests").select("id").eq("id", request_id).limit(1).execute().data or [None])[0]
-    if not found:
+    found = (db.table("instructor_requests").select("id,status").eq("id", request_id).limit(1).execute().data or [None])[0]
+    if not found or found.get("status") != "pending":
         return False
     db.table("instructor_requests").update({"status": "rejected", "decided_at": datetime.now(timezone.utc).isoformat()}).eq("id", request_id).execute()
     return True

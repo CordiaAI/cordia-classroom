@@ -33,7 +33,7 @@ test('a shared anon answer from an earlier version counts for no one and is remo
 
 test('the consent screen starts unticked, resets each time it is shown, and Continue needs the tick', () => {
   const source = readFileSync(new URL('../components/LectureRecorder.js', import.meta.url), 'utf8');
-  assert.match(source, /useState\(false\)/);
+  assert.match(source, /const \[consentChecked, setConsentChecked\] = useState\(false\);/, 'the consent box starts unticked');
   assert.match(source, /if \(phase === 'consent'\) setConsentChecked\(false\)/, 'cleared whenever the consent screen is entered');
   assert.match(source, /onStudentReset\(\(\) => setConsentChecked\(false\)\)/, 'cleared at sign-out and account change');
   assert.match(source, /disabled=\{!consentChecked\}/, 'Continue is disabled until ticked');

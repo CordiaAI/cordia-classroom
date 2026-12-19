@@ -13,7 +13,6 @@ from database import get_supabase
 from rate_limit import ai_rate_limit
 from services import instructors
 from services.class_catalog import normalize_course_code
-from services.class_db import ensure_class
 
 router = APIRouter(tags=["public"])
 COPYRIGHT_EMAIL = "support@cordiaai.io"

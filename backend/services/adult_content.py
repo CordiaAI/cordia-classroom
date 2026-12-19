@@ -34,8 +34,8 @@ def _crude_choice(db, user_id: str) -> bool:
 
 
 def may_confirm(profile: dict) -> bool:
-    # minors._young is the one rule for who is under 18: the flag, the birth month, or a new account that hasn't answered.
-    return not minors._young(profile) and profile.get("education_level") != "high_school"
+    # minors.is_young is the one rule for who is under 18: the flag, the birth month, or a new account that hasn't answered.
+    return not minors.is_young(profile) and profile.get("education_level") != "high_school"
 
 
 def status(db, user_id: str) -> dict:
