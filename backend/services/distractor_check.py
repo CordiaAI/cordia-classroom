@@ -114,3 +114,76 @@ def keep_valid(choices: Iterable, question: str, answer: str, others: list) -> t
     for value in choices:
         (rejected if conflict(str(value), question, answer, others) else kept).append(value)
     return kept, rejected
+
+
+# --- Giveaways: an answer that is easy to spot without knowing it -----------------------------------
+LENGTH_MARGIN = 1.4   # the right choice is a giveaway past this multiple of the wrong choices' mean length
+LENGTH_MIN_GAP = 10   # ... and only when it is also this many characters longer, so "Yes" / "No" never trips
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
+
+
+def _shown_length(text) -> int:
+    return len(str(text or "").strip().rstrip("."))
+
+
+def length_standout(answer: str, wrong: Iterable) -> bool:
+    """True when the right choice is clearly the longest: more than LENGTH_MARGIN times the mean
+    length of the wrong ones (and at least LENGTH_MIN_GAP characters longer)."""
+    lengths = [_shown_length(value) for value in wrong]
+    if not lengths:
+        return False
+    mean = sum(lengths) / len(lengths)
+    size = _shown_length(answer)
+    return size > LENGTH_MARGIN * mean and size - mean >= LENGTH_MIN_GAP
+
+
+def trim_to_core(answer: str) -> Optional[str]:
+    """The answer's first sentence (its core claim) when that leaves something shorter and still a
+    full statement (four words or more); None otherwise."""
+    parts = _SENTENCE_SPLIT.split(" ".join(str(answer or "").split()))
+    if len(parts) < 2 or len(parts[0].split()) < 4:
+        return None
+    return parts[0]
+
+
+def stem_overlap(question: str, answer: str, wrong: Iterable) -> list:
+    """The distinctive words the question repeats in the right choice: content words that are in the
+    question and the right choice but in none of the wrong ones, leaving out the question's own
+    subject ("What is retrieval practice?" may say "retrieval practice" anywhere). A stem that
+    hands over the answer's words makes the answer guessable by matching them."""
+    topic = set(map(_stem, _content(subject_of(question) or "")))
+    stem = set(map(_stem, _content(question))) - topic
+    elsewhere = set()
+    for value in wrong:
+        elsewhere |= set(map(_stem, _content(str(value))))
+    leaked = {word for word in map(_stem, _content(answer)) if word in stem and word not in elsewhere}
+    content = _content(answer)
+    # Two such words, or the only distinctive word of a very short answer.
+    if len(leaked) >= 2 or (leaked and len(content) <= 3):
+        return sorted(leaked)
+    return []
+
+
+def giveaway(question: str, options: list, correct_index) -> Optional[str]:
+    """'length', 'overlap' or None: why a finished question's right choice is easy to spot."""
+    if not isinstance(options, list) or not isinstance(correct_index, int) or not 0 <= correct_index < len(options) or len(options) < 3:
+        return None
+    answer = str(options[correct_index])
+    wrong = [str(value) for i, value in enumerate(options) if i != correct_index]
+    if length_standout(answer, wrong):
+        return "length"
+    if stem_overlap(question, answer, wrong):
+        return "overlap"
+    return None
+
+
+def trimmed_options(options: list, correct_index) -> list:
+    """The question's choices with the right one cut to its core claim when it is the length giveaway
+    and the cut fixes it; otherwise unchanged. The position and every wrong choice stay."""
+    if giveaway("", options, correct_index) != "length":
+        return options
+    core = trim_to_core(str(options[correct_index]))
+    wrong = [str(value) for i, value in enumerate(options) if i != correct_index]
+    if not core or length_standout(core, wrong):
+        return options
+    return [core if i == correct_index else value for i, value in enumerate(options)]
