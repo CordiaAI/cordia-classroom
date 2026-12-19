@@ -40,14 +40,11 @@ test('no empty band under the button row: the dictation slot folds while idle an
   assert.match(css, /\.composer:has\(> \.dictation-slot\.is-open\) \{ padding-bottom: 11px; \}/);
 });
 
-test('the + menu is glass like the composer and the Practice tray, never the solid white menu fill', () => {
-  const glass = read('styles/glass.css');
-  const rule = glass.match(/\.c-menu\.composer-tools \{[^}]*\}/)?.[0] || '';
-  assert.match(rule, /background: var\(--glass-sheen\), var\(--lg-grain\), var\(--glass-fill-strong\) !important/, 'the glass fill, not --lg-menu');
-  assert.match(rule, /backdrop-filter: var\(--glass-blur\) !important/, 'frosted');
-  assert.doesNotMatch(rule, /--lg-menu|--lg-fill-menu|#fff|white/i, 'no solid white fill');
-  // It must win over the shared menu rule, which sets the solid fill with !important.
-  assert.ok(glass.indexOf('.c-menu.composer-tools {') > glass.indexOf(':is(.c-menu, .c-search-results'), 'comes after the shared menu fill');
+test('the + menu wears the shared dense menu glass, never the solid white menu fill', () => {
+  const menus = read('styles/glass-menus.css');
+  assert.match(menus, /:is\(\.c-menu, [^)]*\) \{[^}]*background: var\(--glass-sheen\), var\(--menu-frost\) !important[^}]*backdrop-filter: blur\(28px\) saturate\(120%\) !important/, 'the shared menu glass covers .c-menu');
+  const own = read('styles/glass.css').match(/\.c-menu\.composer-tools \{[^}]*\}/)?.[0] || '';
+  assert.doesNotMatch(own, /background|--lg-menu|--lg-fill-menu|#fff|white/i, 'the + menu draws no fill of its own');
 });
 
 test('opened by a click, no row looks picked; the menu opens above the whole bar', () => {
