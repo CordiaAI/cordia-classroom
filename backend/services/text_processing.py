@@ -382,6 +382,8 @@ def chunk_text(text: str, max_length: int = 1500, slides: List[dict] = None) -> 
     if slides:
         chunks = []
         for i, slide in enumerate(slides, 1):
+            if slide.get('noise'):
+                continue
             title = slide.get('title', '').strip() or f'Untitled Slide {i}'
             content = slide.get('content', [])
             content_text = '\n'.join(content) if isinstance(content, list) else content
@@ -441,6 +443,77 @@ def build_review_sections(text: str, max_length: int = 6000) -> List[dict]:
     return sections
 
 
+# --- Course-material noise ---------------------------------------------------------------------------
+# Slides and pages that came with a textbook publisher's deck or a class response tool carry lines that
+# are about the deck itself, not the subject: how to use a polling tool, a copyright line, the chapter's
+# learning-objective slides, "Name that ..." prompts, "Questions?" closers. They are left out of what
+# cards, quiz questions and notes are made from, here, so the model is never asked to question them.
+# Everything below is about a slide's role, never about a subject, so it holds for every discipline.
+_PUBLISHER = r"mcgraw[- ]?hill|pearson|cengage|wiley|macmillan|bedford|elsevier|sage publications"
+_COURSEWARE = r"connect|mylab|mastering|sapling|aplia|launchpad|polling|instructor|copyright|all rights reserved|permission|reproduction"
+_NOISE_LINE = re.compile(
+    r"\bpolling\s+(?:tool|feature|question|app|software)s?\b|\bpoll everywhere\b|\bpollev\b|\bi-?clickers?\b"
+    r"|\bclicker\s+(?:question|response)s?\b|\btop hat\s+(?:polling|question|code|session|app)"
+    r"|^\s*(?:©|\(c\)|copyright\s*(?:©|\(c\)|\d{4}))|\ball rights reserved\b|\bpermission required for reproduction\b"
+    rf"|\b(?:{_PUBLISHER})\b.*\b(?:{_COURSEWARE})\b|\b(?:{_COURSEWARE})\b.*\b(?:{_PUBLISHER})\b",
+    re.I)
+_NOISE_TITLE = re.compile(
+    r"^\W*(?:chapter\s+)?(?:learning\s+)?(?:objectives?|outcomes?|goals)\b"
+    r"|^\W*(?:after|upon)\s+(?:studying|completing|reading)\s+this\b"
+    r"|^\W*(?:you\s+(?:should|will)\s+be\s+able\s+to|what\s+you(?:\s+will|'ll)\s+learn)\b"
+    r"|^\W*name\s+that\b|^\W*(?:quick\s+|in-class\s+)?(?:poll|clicker)\b|^\W*think[- ]pair[- ]share\b"
+    r"|^\W*(?:any\s+)?questions\W*$|^\W*(?:thank\s+you|thanks|the\s+end)\W*$",
+    re.I)
+_OBJECTIVE_CODE = re.compile(r"^\W*(?:lo\s*)?\d{1,2}\s*[-.]\s*\d{1,2}\b", re.I)
+
+
+def is_noise_line(line: str) -> bool:
+    """A line that is about the publisher's deck or response tool rather than the material."""
+    return bool(_NOISE_LINE.search(line or ""))
+
+
+def is_noise_slide(slide: dict) -> bool:
+    """A slide that is only course-deck furniture: a learning-objectives slide (by its title, or because
+    every line is a numbered objective code like "17-1"), or a "Name that ..." / poll / closing slide."""
+    title = str(slide.get("title") or "").strip()
+    content = slide.get("content") or []
+    lines = [str(line).strip() for line in (content if isinstance(content, list) else [content]) if str(line).strip()]
+    if _NOISE_TITLE.search(title) or (lines and _NOISE_TITLE.search(lines[0]) and len(lines) <= 2):
+        return True
+    return bool(lines) and all(_OBJECTIVE_CODE.match(line) for line in lines)
+
+
+def mark_noise_slides(slides: List[dict]) -> List[dict]:
+    """The same slides in the same positions (images are matched to slides by position), each noise
+    line taken out and each noise slide marked {"noise": True} so chunk_text and format_slideshow_text
+    skip it, even if an image description is added to it later."""
+    for slide in slides:
+        content = slide.get("content")
+        if isinstance(content, list):
+            slide["content"] = [line for line in content if not is_noise_line(line)]
+        if is_noise_slide(slide) or (not slide.get("content") and content):
+            slide["noise"] = True
+    return slides
+
+
+def without_noise_lines(text: str) -> str:
+    """Page, PDF and document text with the publisher/response-tool lines taken out. Learning-objective
+    sections are kept here: on a syllabus or assignment page they are the material."""
+    return "\n".join(line for line in (text or "").split("\n") if not is_noise_line(line))
+
+
+def spread_chunks(chunks: List[str], limit: int) -> str:
+    """The chunks joined, and if they are longer than `limit`, evenly spaced ones from the whole
+    source (start, middle and end) in order instead of just the first ones that fit."""
+    joined = "\n\n".join(chunks)
+    if len(joined) <= limit or len(chunks) < 2:
+        return joined[:limit]
+    average = len(joined) / len(chunks)
+    keep = max(1, int(limit // (average + 2)))
+    picked = [chunks[i * len(chunks) // keep] for i in range(keep)]
+    return "\n\n".join(picked)[:limit]
+
+
 def format_slideshow_text(slides: List[dict]) -> str:
     """
     Format extracted slides into XML-structured text.
@@ -449,6 +522,8 @@ def format_slideshow_text(slides: List[dict]) -> str:
     """
     parts = []
     for i, slide in enumerate(slides, 1):
+        if slide.get('noise'):
+            continue
         title = slide.get('title', '') or f'Untitled Slide {i}'
         content = slide.get('content', [])
         content_text = '\n'.join(content) if isinstance(content, list) else content
