@@ -349,6 +349,10 @@ class PricingSurfaceTests(unittest.TestCase):
             # Property names (status.unlimited, plan.unlimited) are API fields, not copy.
             source = re.sub(r"\.unlimited\b", "", (ROOT / path).read_text()).lower()
             for phrase in ("$29", "per semester", "a semester", "/semester", "unlimited", "pro trial", "fair-use caps", "free or plus"):
+                # Settings shows an account its own no-cap status (the status.unlimited flag); that is a
+                # status label, not a plan the pricing sells, so only that file may say it.
+                if phrase == "unlimited" and path == "web/pages/settings.js":
+                    continue
                 self.assertFalse(phrase in source, f"{path} says {phrase!r}")
 
     def test_copy_matches_the_limits_and_trial_in_code(self):
