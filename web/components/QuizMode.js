@@ -18,10 +18,10 @@ import { usePaneProgress, useToolPane } from '../lib/toolPaneContext';
 // resume: a session saved by onProgress ({ session, answered, startedAt }) to pick up again after a
 // refresh. onProgress gets that snapshot after every answer, and null once the quiz is finished.
 // retry: a prebuilt session ("Retry my misses", lib/submitQuiz.mjs); it isn't submitted again, onRetryDone gets it.
-export default function QuizMode({ questions, cards, types, guideId, onRestart, onDone, doneLabel, mode = 'quiz', resume = null, onProgress, retry = null, onRetryDone }) {
+export default function QuizMode({ questions, cards, types, guideId, onRestart, onDone, doneLabel, mode = 'quiz', resume = null, onProgress, retry = null, onRetryDone, onboarding = false }) {
   // A card already answered when the page was left moves on, so it isn't counted twice.
   // LEARN_LADDER_V2: a miss comes back 6-10 questions later instead of 3.
-  const [session, setSession] = useState(() => (resume ? (resume.answered ? advance(resume.session) : resume.session) : retry || createSession(questions, cards, types, { ladder: LEARN_LADDER_V2 })));
+  const [session, setSession] = useState(() => (resume ? (resume.answered ? advance(resume.session) : resume.session) : retry || createSession(questions, cards, types, { ladder: LEARN_LADDER_V2, onboarding })));
   const [answered, setAnswered] = useState(false);
   const [score, setScore] = useState(null);
   const [saving, setSaving] = useState(false);

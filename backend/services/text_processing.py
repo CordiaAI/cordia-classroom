@@ -353,6 +353,41 @@ def clean_text_counted(text: str) -> Tuple[str, int]:
 
 
 # text_processing.py (replace chunk_text with this)
+# Course logistics (when, where and how to hand work in) are not what a course teaches. Dropped from the
+# text a study guide's questions are written from; notes and outlines keep them.
+_WHEN = (r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b\.?\s*\d{1,2}"
+         r"|(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?\b|\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b|\d{1,2}:\d{2}|\d{1,2}\s?[ap]\.?m\b|midnight|end of (?:the )?(?:day|week|class)")
+_LOGISTICS_LINE = re.compile(
+    rf"\b(?:due|deadline|submit(?:ted)?\s+by|turn(?:ed)?\s+in\s+by)\b[^.\n]{{0,60}}?\b(?:{_WHEN})"  # due on a date or time
+    r"|\b(?:submit|upload|turn\s+in|hand\s+in|e-?mail|send)\b[^.\n]{0,60}\b(?:via|through|on|to|in)\s+(?:the\s+)?(?:canvas|blackboard|moodle|d2l|brightspace|turnitin|gradescope|dropbox|portal|lms|e-?mail|instructor|professor)\b"  # how to hand it in
+    r"|^\W*(?:total|this\s+(?:assignment|quiz|exam|test|project|paper|lab|task)\s+is|worth|points?(?:\s+possible)?\s*:)[^.\n]{0,60}\b\d+\s*(?:points?|pts?\.?|%|percent)"  # what it is worth
+    r"|^\W*(?:worth|weight(?:ed)?)\b[^.\n]{0,40}\b\d+\s*(?:points?|pts?\.?|%|percent)\b"
+    r"|\blate\s+(?:submissions?|assignments?|papers?|policy|penalt(?:y|ies))\b|\bno\s+late\b|\b\d+\s*(?:%|percent|points?)\s+(?:per|each|a)\s+(?:day|hour|week)\b"  # late policy
+    r"|\b(?:double|single)[- ]spaced?\b|\b\d{1,2}[- ]?(?:pt|point)\.?\s+(?:font|[a-z]+\s+font)|\bfont\s+size\b|\b(?:page|word)\s+(?:limit|count|minimum|maximum)\b|\b(?:file\s+(?:name|format|type)|name\s+your\s+file)\b"  # formatting requirements
+    r"|\b(?:\d+\s*(?:-|to)\s*\d+|\d+)\s+(?:pages?|words?)\b[^.\n]{0,30}\b(?:long|length|minimum|maximum|max|min|typed)\b",
+    re.I,
+)
+_LOGISTICS_MAX_WORDS = 40  # a longer line is teaching with a logistics phrase in it, not a logistics line
+
+
+def is_logistics_line(line: str) -> bool:
+    """A short line that only says when, where or how to hand work in, what it is worth, the late
+    policy or how it must be formatted ("Due Friday, March 3 at 11:59 PM", "Submit through Canvas as a
+    PDF", "Worth 20% of your grade", "Late work loses 10% per day", "Double-spaced, 12 pt font").
+    A line that merely names a graded criterion ("Thesis clarity (20 points)") or uses the word in
+    its subject ("The due date is estimated from the last period") is not one."""
+    text = " ".join(str(line or "").split())
+    return bool(text) and len(text.split()) <= _LOGISTICS_MAX_WORDS and bool(_LOGISTICS_LINE.search(text))
+
+
+def without_logistics(text: str, floor: int = 30) -> str:
+    """The text without its logistics lines, for writing questions. When fewer than `floor` words
+    are left (a bare syllabus page) the text is returned whole, so the guide still has material."""
+    kept = [line for line in str(text or "").split("\n") if not is_logistics_line(line)]
+    rest = "\n".join(kept)
+    return rest if len(rest.split()) >= floor else str(text or "")
+
+
 def _open_quote(text: str) -> bool:
     """True when text leaves a quotation open: more opening than closing curly quotes, or an odd
     number of straight double quotes."""
