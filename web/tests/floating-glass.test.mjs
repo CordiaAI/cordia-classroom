@@ -97,33 +97,36 @@ test('the shared menu sheet draws one dense frost for every floating list', () =
   }
   assert.match(css, /background: var\(--glass-sheen\), var\(--menu-frost\) !important/);
   const tokens = readFileSync(join(web, 'styles/tokens.css'), 'utf8');
-  assert.match(tokens, /--menu-frost: linear-gradient\(color-mix\(in srgb, var\(--menu-frost-fill\) var\(--menu-frost-pct\), transparent\)/);
-  // Light lets the sky through (about half the fill); dark keeps a dense fill so light text holds 4.5:1 over a bright wallpaper.
-  assert.match(tokens, /--menu-frost-fill: rgb\(196, 214, 236\);[^\n]*\n\s*--menu-frost-pct: 62%;/);
-  assert.match(tokens, /--lg-fill-menu: rgb\(42, 42, 44\);\n\s*--menu-frost-fill: rgb\(42, 42, 44\);\n\s*--menu-frost-pct: 88%;/);
-  // The highlight menu floats over the text being read: it keeps the dense fill.
+  // The menu is the sidebar's glass: the pane fill and the pane frost, with no colour of its own.
+  assert.match(tokens, /--menu-frost: linear-gradient\(var\(--glass-fill\), var\(--glass-fill\)\);/);
+  assert.match(tokens, /--menu-frost-dense: linear-gradient\(var\(--glass-fill-strong\), var\(--glass-fill-strong\)\);/);
+  assert.ok(!/--menu-frost-(fill|pct)/.test(tokens), 'the menu has no tint or alpha of its own');
+  // The highlight menu floats over the text being read: it keeps the denser pane level.
   assert.match(css, /\.hl-menu \{ background: var\(--glass-sheen\), var\(--menu-frost-dense\) !important; \}/);
-  assert.match(css, /backdrop-filter: blur\(28px\) saturate\(150%\)/);
+  assert.match(css, /-webkit-backdrop-filter: var\(--glass-blur\) !important;\n\s*backdrop-filter: var\(--glass-blur\) !important/);
   assert.match(css, /min-height: 44px/);
 });
 
-// The light glass menu is tinted by the sky, never a white card: its tint is clearly off-white and the share of it kept
-// (the fill's alpha) stays under 0.9, in light, and the dense highlight menu's tint is not near-white either.
-test('the light menu fill is a sky tint, not near-white, and not opaque', () => {
+// The menu wears the sidebar's recipe, token for token: the sidebar is var(--glass-sheen), var(--surface-sidebar) (= --glass-fill) over
+// var(--glass-blur), so the menu's fill and frost resolve to the same tokens and take the colour of whatever is behind.
+test('menus use the sidebar glass tokens', () => {
   const tokens = readFileSync(join(web, 'styles/tokens.css'), 'utf8');
-  const light = tokens.match(/--menu-frost-fill: rgb\((\d+), (\d+), (\d+)\);[^\n]*\n\s*--menu-frost-pct: (\d+)%/);
-  assert.ok(light, 'light menu tint and share are declared together');
-  const [r, g, b, pct] = light.slice(1).map(Number);
-  assert.ok(pct < 90, `light menu fill alpha ${pct}% is under 90%`);
-  assert.ok(Math.min(r, g, b) < 225 && Math.max(r, g, b) - Math.min(r, g, b) >= 20, `light menu tint rgb(${r}, ${g}, ${b}) is clearly tinted`);
-  assert.match(tokens, /--menu-frost-dense: linear-gradient\(color-mix\(in srgb, var\(--menu-frost-fill\) 92%/);
+  const glass = readFileSync(join(web, 'styles/glass.css'), 'utf8');
+  const menus = readFileSync(join(web, 'styles/glass-menus.css'), 'utf8');
+  assert.match(tokens, /--surface-sidebar: var\(--glass-fill\);/);
+  assert.match(glass, /\.c-side \{ background: var\(--glass-sheen\), var\(--surface-sidebar\) !important; \}/);
+  assert.match(glass, /\.c-side[^{]*\{[^}]*backdrop-filter: var\(--glass-blur\)/);
+  assert.match(tokens, /--menu-frost: linear-gradient\(var\(--glass-fill\), var\(--glass-fill\)\)/);
+  assert.match(menus, /background: var\(--glass-sheen\), var\(--menu-frost\) !important/);
+  assert.match(menus, /backdrop-filter: var\(--glass-blur\) !important/);
+  assert.ok(!/rgb\(196, 214, 236\)/.test(tokens + menus), 'no fixed tint');
 });
 
 test('the scanner catches the fills it is meant to', () => {
   for (const bad of ['color-mix(in srgb, var(--lg-fill-menu) 92%, transparent)', 'color-mix(in srgb, rgb(250, 251, 249) 90%, transparent)', 'rgba(248, 249, 247, 0.92)', 'rgba(250, 250, 250, 0.9)']) {
     assert.ok(scan(`.x-menu { background: ${bad}; }`, 't').length, bad);
   }
-  assert.deepEqual(scan('.x-menu { background: color-mix(in srgb, var(--menu-frost-fill) 92%, transparent); }', 't'), []);
+  assert.deepEqual(scan('.x-menu { background: var(--glass-sheen), var(--menu-frost); }', 't'), []);
   for (const bad of ['#fff', '#FFFFFF', 'white', 'rgb(255,255,255)', 'rgba(250, 250, 250, 0.9)', 'var(--surface-card)', 'var(--surface-raised)', 'var(--lg-menu)']) {
     assert.ok(scan(`.x-menu { background: ${bad}; }`, 't').length, bad);
   }

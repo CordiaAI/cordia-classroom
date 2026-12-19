@@ -42,7 +42,7 @@ test('no empty band under the button row: the dictation slot folds while idle an
 
 test('the + menu wears the shared dense menu glass, never the solid white menu fill', () => {
   const menus = read('styles/glass-menus.css');
-  assert.match(menus, /:is\(\.c-menu, [^)]*\) \{[^}]*background: var\(--glass-sheen\), var\(--menu-frost\) !important[^}]*backdrop-filter: blur\(28px\) saturate\(150%\) !important/, 'the shared menu glass covers .c-menu');
+  assert.match(menus, /:is\(\.c-menu, [^)]*\) \{[^}]*background: var\(--glass-sheen\), var\(--menu-frost\) !important[^}]*backdrop-filter: var\(--glass-blur\) !important/, 'the shared menu glass covers .c-menu');
   const own = read('styles/glass.css').match(/\.c-menu\.composer-tools \{[^}]*\}/)?.[0] || '';
   assert.doesNotMatch(own, /background|--lg-menu|--lg-fill-menu|#fff|white/i, 'the + menu draws no fill of its own');
 });
