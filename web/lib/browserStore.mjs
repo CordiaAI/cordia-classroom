@@ -74,7 +74,6 @@ export const STORE_KEYS = [
   // ---- device: how this device looks and behaves ----
   { name: 'theme', area: 'local', kind: 'device', what: 'Light or dark (old key, still written)' },
   { name: 'cordiaLook', area: 'local', kind: 'device', what: 'Make it yours look cache (lib/theme.js clears it on sign-out, as before)' },
-  { name: 'cordiaPanelLook', area: 'local', kind: 'device', what: 'The Chrome extension side panel\'s copy of the look (extension/panel-look.js; the extension\'s own storage, never the website\'s)' },
   { name: 'cordiaSide', area: 'local', kind: 'device', what: 'Sidebar folded or open' },
   { name: 'cordiaTutorWidth', area: 'local', kind: 'device', what: 'The Tutor drawer\'s width' },
   { name: 'cordiaPaneWidth', area: 'local', kind: 'device', what: 'The tool pane\'s width' },
@@ -113,8 +112,6 @@ export const RAW_WRITERS = {
   'lib/tutorCrisis.mjs': ['cordiaCrisisTurns'],
   // The Chrome extension's content script (no imports there): it renews the same account's token in place.
   '../extension/asai-bridge.js': ['authToken', 'refreshToken'],
-  // The extension's side panel keeps its copy of the look (extension/panel-look.js).
-  '../extension/panel-look.js': ['cordiaPanelLook'],
 };
 
 const BY_NAME = new Map(STORE_KEYS.map(entry => [entry.name, entry]));

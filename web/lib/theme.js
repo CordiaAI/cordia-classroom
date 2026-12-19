@@ -136,13 +136,24 @@ function holdTransitions() {
   requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('is-restyling')));
 }
 
-function cache(settings) {
+// The Chrome extension's side panel shows the same look (EXT-LOOK): its bridge on this page (extension/asai-bridge.js)
+// copies this device's look into the extension whenever it changes here. Nothing is sent anywhere else.
+// `at` is when the look itself changed (ms; the account's progress `at` for a look read from the account), so the panel
+// can tell this copy from an older or newer account copy; none for a new photo link (the look is the same).
+function announceLook(at) {
+  try {
+    if (typeof window !== 'undefined') window.postMessage({ type: 'CORDIA_LOOK_UPDATED', ...(Number.isFinite(at) ? { at } : {}) }, window.location.origin);
+  } catch { /* no window */ }
+}
+
+function cache(settings, changedAt) {
   const key = lookKeyFor(getUserId());
   if (!key) return;
   // The photo's link is kept while the photo is saved, whatever the background, so switching back to it (or the
   // tile showing it) needs no new link; first paint only draws it while it is the background (lookVariables).
   const held = storedLink(settings);
   try { deviceSet('local', key, JSON.stringify({ ...bootCache(settings, held?.u || null), ...(held ? { w: held } : {}) })); } catch { /* storage blocked */ }
+  announceLook(changedAt);
 }
 
 // "Your own" background (lib/wallpaper.mjs): the photo is private, so the browser reads it through a signed link
@@ -178,6 +189,7 @@ export function holdWallLink(path, url, expiresAt) {
     const current = rawCache() || {};
     deviceSet('local', key, JSON.stringify({ ...current, w: { p: path, u: url, e: Number(expiresAt) || Date.now() + 60 * 60 * 1000 } }));
   } catch { /* storage blocked */ }
+  announceLook();
   wallTried = '';
   wallChecked = url;
   // The sheet's tile and preview show the new link at once (components/WallpaperControls.js).
@@ -216,7 +228,7 @@ function fetchLink(path, force) {
 export function saveLook(next) {
   const settings = accountSettings(next, accountCreatedAt());
   holdTransitions();
-  cache(settings);
+  cache(settings, Date.now());
   const explicit = settings.appearance === 'system' ? null : settings.appearance;
   if (explicit) { try { deviceSet('local', KEY, explicit); } catch { /* storage blocked */ } }
   updateProgress(() => (explicit ? { look: settings, theme: explicit } : { look: settings }));
@@ -251,7 +263,7 @@ export function syncThemeFromAccount() {
   const created = accountCreatedAt();
   if (progress.look) {
     const saved = accountSettings(progress.look, created);
-    if (JSON.stringify(saved) !== JSON.stringify(lookSettings()) || staleCache(saved)) { cache(saved); applyTheme(lastPath); }
+    if (JSON.stringify(saved) !== JSON.stringify(lookSettings()) || staleCache(saved)) { cache(saved, Number(progress.at) || 0); applyTheme(lastPath); }
     return;
   }
   if (!progressRead()) return;
@@ -259,6 +271,6 @@ export function syncThemeFromAccount() {
   const appearance = explicit || (created ? defaultAppearance(created) : lookSettings().appearance);
   const next = bootCache({ ...DEFAULT_SETTINGS, appearance });
   if (JSON.stringify(readCache()?.s) === JSON.stringify(next.s)) return;
-  cache(next.s);
+  cache(next.s, Number(progress.at) || 0);
   applyTheme(lastPath);
 }
