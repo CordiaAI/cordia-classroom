@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { prefersReducedMotion, tokenColor } from '../lib/motion';
 import { cardsDueTotal } from '../lib/cardCounts.mjs';
+import { alignProgress } from '../lib/spacedReview.mjs';
 
 // Each guide is a cluster on a slowly turning sphere; each of its flashcards is a point, coloured
 // by how well it's known. Drawn on one canvas with a small perspective projection (no 3D library).
@@ -32,6 +33,13 @@ export function cardLevel(progress, index, learnLevels) {
   return ORDER.indexOf(learned) > ORDER.indexOf(level) ? learned : level;
 }
 
+// The guide's progress laid out for its cards as they are now (entries follow their card by idea id;
+// the list summary's card_ids stand in for the cards).
+function guideProgress(guide) {
+  const ids = Array.isArray(guide?.card_ids) ? guide.card_ids : null;
+  return ids ? alignProgress(guide.flashcard_progress, ids.map(id => ({ idea_id: id }))) : guide?.flashcard_progress;
+}
+
 function seeded(seed) {
   let value = seed % 2147483647 || 1;
   return () => { value = (value * 16807) % 2147483647; return (value - 1) / 2147483646; };
@@ -50,13 +58,14 @@ function buildScene(guides) {
   const points = [];
   clusters.forEach((cluster, clusterIndex) => {
     const count = Math.min(MAX_CARDS, Number(cluster.guide.flashcard_count) || 0);
+    const progress = guideProgress(cluster.guide);
     const random = seeded(clusterIndex * 7919 + count * 31 + 7);
     for (let card = 0; card < count; card += 1) {
       const spread = 0.34 + 0.16 * random();
       points.push({
         cluster: clusterIndex,
         card,
-        level: cardLevel(cluster.guide.flashcard_progress, card, cluster.guide.flashcard_learn),
+        level: cardLevel(progress, card, cluster.guide.flashcard_learn),
         x: cluster.x * 0.82 + (random() - 0.5) * spread,
         y: cluster.y * 0.82 + (random() - 0.5) * spread,
         z: cluster.z * 0.82 + (random() - 0.5) * spread,
@@ -238,7 +247,8 @@ export default function KnowledgeMap({ guides }) {
         <ul>
           {scene.clusters.map(({ guide }) => {
             const count = Math.min(MAX_CARDS, Number(guide.flashcard_count) || 0);
-            const learned = Array.from({ length: count }, (_, index) => cardLevel(guide.flashcard_progress, index, guide.flashcard_learn)).filter(level => level === 'known' || level === 'mastered').length;
+            const progress = guideProgress(guide);
+            const learned = Array.from({ length: count }, (_, index) => cardLevel(progress, index, guide.flashcard_learn)).filter(level => level === 'known' || level === 'mastered').length;
             return <li key={guide.id}><Link href={'/flashcards/study?guideId=' + guide.id}>{guide.title || 'Untitled guide'}</Link><span className="c-meta">{learned} of {count} known</span></li>;
           })}
         </ul>

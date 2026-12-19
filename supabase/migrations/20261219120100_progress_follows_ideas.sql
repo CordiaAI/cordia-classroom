@@ -43,6 +43,14 @@ declare
   idea text;
   hits integer[];
   stale record;
+  mover jsonb;
+  mover_id text;
+  mover_list text;
+  cur integer;
+  disp jsonb;
+  disp_list text;
+  moved integer;
+  idx_steps integer := 0;
 begin
   select * into row_found from public.study_guides g where g.id = guide and g.user_id = owner for update;
   if not found then
@@ -94,16 +102,42 @@ begin
         raise exception 'Invalid card entry' using errcode = '22023';
       end if;
       perform (item.value ->> 'due')::date;
-      schedule := schedule || jsonb_build_object(idx::text, jsonb_strip_nulls(jsonb_build_object(
-        'box', (item.value ->> 'box')::integer, 'due', item.value ->> 'due', 'id', idea)));
-      -- Same lists as lib/spacedReview.mjs applyResults: known cards out of unknown, missed ones out of known.
-      if (item.value ->> 'known')::boolean then
-        unknown := coalesce((select jsonb_agg(v) from jsonb_array_elements(unknown) v where v <> to_jsonb(idx)), '[]'::jsonb);
-        if not known @> to_jsonb(idx) then known := known || to_jsonb(idx); end if;
-      else
-        known := coalesce((select jsonb_agg(v) from jsonb_array_elements(known) v where v <> to_jsonb(idx)), '[]'::jsonb);
-        if not unknown @> to_jsonb(idx) then unknown := unknown || to_jsonb(idx); end if;
-      end if;
+      -- Write the entry at idx. If another card's stamped entry is still stored there (cards were
+      -- inserted or moved since it was saved), it is not erased: it moves to its own card's position,
+      -- and whatever it displaces there moves on in turn (a few steps at most). It is dropped only when
+      -- no card has its id (or that card already has an entry of its own).
+      mover := jsonb_strip_nulls(jsonb_build_object('box', (item.value ->> 'box')::integer, 'due', item.value ->> 'due', 'id', idea));
+      mover_id := idea;
+      mover_list := case when (item.value ->> 'known')::boolean then 'known' else 'unknown' end;
+      cur := idx;
+      moved := 0;
+      loop
+        disp := schedule -> cur::text;
+        disp_list := case when known @> to_jsonb(cur) then 'known' when unknown @> to_jsonb(cur) then 'unknown' end;
+        schedule := schedule || jsonb_build_object(cur::text, mover);
+        -- Same lists as lib/spacedReview.mjs applyResults: known cards out of unknown, missed ones out of known.
+        known := coalesce((select jsonb_agg(v) from jsonb_array_elements(known) v where v <> to_jsonb(cur)), '[]'::jsonb);
+        unknown := coalesce((select jsonb_agg(v) from jsonb_array_elements(unknown) v where v <> to_jsonb(cur)), '[]'::jsonb);
+        if mover_list = 'known' then known := known || to_jsonb(cur);
+        elsif mover_list = 'unknown' then unknown := unknown || to_jsonb(cur);
+        end if;
+        exit when disp is null or disp ->> 'id' is null or disp ->> 'id' is not distinct from mover_id;
+        select array_agg((t.pos - 1)::integer order by t.pos) into hits
+          from jsonb_array_elements(case when card_count > 0 then row_found.flashcards else '[]'::jsonb end)
+            with ordinality as t(card, pos) where t.card ->> 'idea_id' = disp ->> 'id';
+        exit when hits is null;
+        exit when exists (select 1 from unnest(hits) h where schedule -> h::text ->> 'id' = disp ->> 'id');
+        select h into moved from unnest(hits) h where h <> cur order by h limit 1;
+        exit when moved is null;
+        mover := disp;
+        mover_id := disp ->> 'id';
+        mover_list := disp_list;
+        cur := moved;
+        moved := 0;
+        idx_steps := coalesce(idx_steps, 0) + 1;
+        exit when idx_steps > 8;
+      end loop;
+      idx_steps := 0;
     end loop;
     progress := progress || jsonb_build_object('schedule', schedule, 'known', known, 'unknown', unknown,
       'last_studied', to_jsonb(to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')));

@@ -84,3 +84,21 @@ test('Learn saves the question idea id beside its fingerprint', () => {
   assert.equal(saved[0].id, 'alpha1');
   assert.equal('id' in saved[1], false);
 });
+
+test('read tools and the knowledge map align progress before reading positions', async () => {
+  const { readFileSync } = await import('node:fs');
+  const read = readFileSync(new URL('../lib/mcp/readTools.mjs', import.meta.url), 'utf8');
+  const map = readFileSync(new URL('../components/KnowledgeMap.js', import.meta.url), 'utf8');
+  const block = readFileSync(new URL('../components/BlockGame.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(read, /cardDue\(guide\??\.flashcard_progress/);
+  assert.match(map, /alignProgress\(guide\.flashcard_progress, ids\.map/);
+  assert.doesNotMatch(map, /cardLevel\((cluster\.)?guide\.flashcard_progress/);
+  assert.match(block, /dueIndices\(guide\.flashcard_progress, cards\.length, undefined, guide\.flashcards\)/);
+});
+
+test('stampChanges re-sends at most 50 entries by default', () => {
+  const many = Array.from({ length: 120 }, (_, i) => ({ idea_id: `idea${String(i).padStart(4, '0')}` }));
+  const schedule = Object.fromEntries(many.map((_, i) => [i, { box: 1, due: '2026-01-01' }]));
+  const progress = { schedule, known: many.map((_, i) => i), unknown: [] };
+  assert.equal(Object.keys(stampChanges(progress, many)).length, 50);
+});

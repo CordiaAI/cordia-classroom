@@ -56,9 +56,19 @@ class GuideListSummaryTests(unittest.TestCase):
 
     def test_summary_lists_card_ids_in_order_with_duplicates_and_gaps(self):
         cards = [{"front": "a", "idea_id": "idea0001"}, {"front": "b"}, {"front": "c", "idea_id": "idea0001"}, {"front": "d", "idea_id": "BAD ID"}]
-        result, _ = self._list([{"id": "g1", "flashcards": cards}, {"id": "g2", "flashcards": []}], fields="summary")
+        stamped = {"schedule": {"0": {"box": 1, "due": "2026-01-02", "id": "idea0001"}}}
+        result, _ = self._list([{"id": "g1", "flashcards": cards, "flashcard_progress": stamped},
+                                {"id": "g2", "flashcards": [], "flashcard_progress": stamped}], fields="summary")
         self.assertEqual(result["guides"][0]["card_ids"], ["idea0001", "", "idea0001", ""])
         self.assertNotIn("card_ids", result["guides"][1])
+
+    def test_summary_leaves_out_card_ids_until_an_entry_is_stamped(self):
+        cards = [{"front": "a", "idea_id": "idea0001"}]
+        unstamped = {"schedule": {"0": {"box": 1, "due": "2026-01-02"}}}
+        result, _ = self._list([{"id": "g1", "flashcards": cards, "flashcard_progress": unstamped},
+                                {"id": "g2", "flashcards": cards, "flashcard_progress": None},
+                                {"id": "g3", "flashcards": cards}], fields="summary")
+        self.assertTrue(all("card_ids" not in guide for guide in result["guides"]))
 
     def test_full_list_is_unchanged_and_still_capped(self):
         result, query = self._list([{"id": "g1", "flashcards": [{"front": "a"}]}], limit=500)

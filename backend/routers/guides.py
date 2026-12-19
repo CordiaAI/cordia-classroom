@@ -100,9 +100,12 @@ def list_guides(folder_id: Optional[str] = None, limit: int = 50, offset: int = 
         for guide in guides:
             cards = guide.pop("flashcards", None)
             guide["flashcard_count"] = len(cards) if isinstance(cards, list) else 0
-            if guide["flashcard_count"]:
-                # Each card's idea id in order ("" for none): lets the list count cards due the way the
-                # study queue does (entries follow their card), without sending the cards.
+            progress = guide.get("flashcard_progress")
+            schedule = progress.get("schedule") if isinstance(progress, dict) else None
+            # Only when an entry carries an idea id: each card's idea id in order ("" for none), so the
+            # list counts cards due the way the study queue does (entries follow their card) without
+            # sending the cards. With no stamped entry, positions are already right.
+            if guide["flashcard_count"] and isinstance(schedule, dict) and any(isinstance(e, dict) and e.get("id") for e in schedule.values()):
                 guide["card_ids"] = [c["idea_id"] if isinstance(c, dict) and ideas.valid_id(c.get("idea_id")) else "" for c in cards]
             learned = flashcard_learn_levels(cards, guide.get("flashcard_progress"))
             if learned:

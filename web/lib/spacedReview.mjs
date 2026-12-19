@@ -73,7 +73,7 @@ export function alignProgress(progress, cards) {
 // The entries to save along with a round so older cards get their idea id too: scheduled cards
 // that have an id but whose entry has none, as { [index]: { box, due, known, id } }. Only cards in
 // the known or unknown list (the save puts every card in one of them), at most `limit` per save.
-export function stampChanges(progress, cards, limit = 200) {
+export function stampChanges(progress, cards, limit = 50) {
   const out = {};
   if (!Array.isArray(cards)) return out;
   const known = new Set(progress?.known || []);
