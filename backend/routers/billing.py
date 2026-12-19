@@ -91,6 +91,24 @@ def cancel_subscription_for_deletion(user_id: str) -> None:
         raise HTTPException(status_code=502, detail="We couldn't cancel your subscription, so your account wasn't deleted. Try again or email support@cordiaai.io.")
 
 
+def delete_customer_for_deletion(user_id: str) -> None:
+    """Account deletion also deletes the Stripe customer record (name, email, saved cards). Stripe keeps the
+    invoices and payment records it must keep by law; the customer can no longer be charged or looked up."""
+    customer_id = _customer_id(user_id)
+    if not customer_id:
+        return
+    try:
+        _stripe().Customer.delete(customer_id)
+    except stripe.error.InvalidRequestError as exc:
+        if getattr(exc, "code", "") != "resource_missing":
+            logger.error("Customer delete rejected for %s: %s", user_id, exc)
+            raise
+        logger.info("Customer %s already gone at Stripe: %s", customer_id, exc)
+    except stripe.error.StripeError as exc:
+        logger.error("Customer delete failed for %s: %s", user_id, exc)
+        raise HTTPException(status_code=502, detail="Your data is erased, but we couldn't remove your payment record, so deleting your account isn't finished. Try again or email support@cordiaai.io.")
+
+
 def _frontend() -> str:
     return os.getenv("FRONTEND_URL", "http://localhost:3000").rstrip("/")
 

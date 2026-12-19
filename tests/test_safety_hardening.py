@@ -275,7 +275,7 @@ class AgeTests(Base):
     def setUp(self):
         super().setUp()
         self.db.auth.admin.delete_user = MagicMock()
-        self.erase = [patch("routers.billing.cancel_subscription_for_deletion"), patch("routers.auth._remove_lecture_audio"),
+        self.erase = [patch("routers.billing.cancel_subscription_for_deletion"), patch("routers.billing.delete_customer_for_deletion"), patch("routers.auth._disconnect_apps"), patch("routers.auth._remove_lecture_audio"),
                       patch("routers.auth._remove_visuals"), patch("routers.auth._remove_card_images")]
         for p in self.erase:
             p.start()
