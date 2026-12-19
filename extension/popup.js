@@ -113,25 +113,12 @@ async function initAuth() {
   if (state.authenticated) await refreshPlan();
 }
 
-// Quiz and exam pages are never read (examGuard.js). The panel says so calmly and stops.
-const examNote = document.getElementById('exam-note');
-function examError() {
-  const error = new Error(CordiaExamGuard.MESSAGE);
-  error.exam = true;
-  return error;
-}
-async function checkExamPage() {
-  const check = await runtime({ action: 'examCheck' });
-  state.examPage = Boolean(check?.blocked);
-  examNote.hidden = !state.examPage;
-  makeButton.disabled = !state.authenticated || state.examPage;
-}
+const checkExamPage = window.CordiaExamNote.watch(document.getElementById('exam-note'), runtime, blocked => { state.examPage = blocked; makeButton.disabled = !state.authenticated || blocked; }); // quiz and exam pages are never read
 
 async function capture() {
   step('capture', 'active');
   announce('Capturing the visible study material…', 'working');
   const response = await runtime({ action: 'captureScreen' });
-  if (response?.exam) throw examError();
   if (!response?.success) {
     state.screenshot = '';
     step('capture', 'skipped');
@@ -148,7 +135,6 @@ async function scrape() {
   step('scrape', 'active');
   announce('Reading the page and attached document…', 'working');
   const response = await runtime({ action: 'scrapePage' });
-  if (response?.exam) throw examError();
   if (!response?.success) throw new Error(response?.error || 'Page reading failed.');
   state.scraped = response;
   state.source = response;
@@ -213,7 +199,7 @@ async function makeStudyGuide() {
     } catch (scrapeError) {
       // A document we found but couldn't use (too large, unreadable) must not silently
       // become a screenshot of one visible page; only protected pages fall back.
-      if (scrapeError?.exam || /^(The document|Document)/.test(scrapeError?.message || '')) throw scrapeError;
+      if (scrapeError?.message === window.CordiaExamGuard.MESSAGE || /^(The document|Document)/.test(scrapeError?.message || '')) throw scrapeError;
       step('scrape', 'skipped');
       announce('The page is protected. Using the visible capture instead…', 'working');
     }
@@ -226,7 +212,7 @@ async function makeStudyGuide() {
     saveBubble.hidden = false;
     await saveStudyGuide();
   } catch (error) {
-    if (error.exam) { announce(error.message, 'warning'); checkExamPage(); } else announce(error.message || 'The guide could not be created.', 'error');
+    announce(error.message || 'The guide could not be created.', 'error');
   } finally {
     makeButton.disabled = state.examPage || !state.authenticated;
   }

@@ -85,26 +85,18 @@ async function validateClassroomAuth() {
 }
 
 // Quiz and exam pages are refused before anything is captured: by address, then by what the page embeds.
-async function examPage(tab) {
-  if (CordiaExamGuard.blockedByUrl(tab.url)) return true;
-  const probed = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: CordiaExamGuard.probeScript }).catch(() => []);
-  return probed.some(frame => frame.result && CordiaExamGuard.blockedByMarkers(frame.result));
-}
+const examPage = async tab => CordiaExamGuard.blockedByUrl(tab.url) || (await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: CordiaExamGuard.probeScript }).catch(() => [])).some(frame => frame.result && CordiaExamGuard.blockedByMarkers(frame.result));
 
 async function readableTab() {
   const tab = await activeWebTab();
-  if (await examPage(tab)) {
-    const error = new Error(CordiaExamGuard.MESSAGE);
-    error.exam = true;
-    throw error;
-  }
+  if (await examPage(tab)) throw Object.assign(new Error(CordiaExamGuard.MESSAGE), { exam: true });
   return tab;
 }
 
-async function examCheck() {
+const examCheck = async () => {
   const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   return { blocked: Boolean(tab?.id && /^https?:/i.test(tab.url || '') && await examPage(tab)) };
-}
+};
 
 async function ensureScraper(tabId) {
   try {
@@ -236,7 +228,7 @@ async function saveStudyGuide(message) {
   return { savedGuide: saved.guide, guideUrl: `https://classroom.cordiaai.io/guide/${encodeURIComponent(saved.guide.id)}` };
 }
 
-const ACTIONS = { examCheck, importQuizlet, importYoutube, captureScreen, scrapePage, extractEducationalContent, createStudyGuide, saveStudyGuide, askTutor, billingStatus };
+const ACTIONS = { importQuizlet, importYoutube, captureScreen, scrapePage, extractEducationalContent, createStudyGuide, saveStudyGuide, askTutor, billingStatus, examCheck };
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.action === 'syncClassroomAuth') {

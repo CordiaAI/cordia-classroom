@@ -44,7 +44,7 @@ test('capture is refused in the background before anything is read, and the pane
   const html = fs.readFileSync(path.join(root, 'popup.html'), 'utf8');
   assert.match(html, /id="exam-note"[^>]*hidden/);
   assert.match(html, /honor-code#quizzes-and-exams/);
-  assert.match(html, /<script src="examGuard\.js">/);
+  assert.match(html, /<script src="examGuard\.js">[\s\S]*<script src="exam-note\.js">/);
   assert.match(html, /Cordia doesn't work on quizzes or exams\. Come back after you submit\./);
 });
 
