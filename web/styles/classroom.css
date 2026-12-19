@@ -32,7 +32,7 @@ button:not(:disabled):active, .btn:not(:disabled):active { transform: var(--pres
 .top-navigation-actions { display: flex; align-items: center; gap: 10px; }
 .feedback-header-button { border: 0; background: transparent; color: var(--text-secondary); padding: 9px; font: inherit; font-size: 0.8125rem; cursor: pointer; }
 .account-avatar { width: 42px; height: 42px; background: var(--reading-surface); border-color: var(--glass-edge); }
-.account-menu-panel { background: var(--surface-raised); backdrop-filter: none; width: min(320px, calc(100vw - 32px)); box-shadow: var(--shadow-lg); }
+.account-menu-panel { width: min(320px, calc(100vw - 32px)); box-shadow: var(--shadow-lg); }
 .account-menu-panel > button, .account-theme-row { border-color: var(--line); background: transparent; color: var(--ink); }
 .workspace-rail { position: fixed; top: 110px; left: 28px; bottom: 28px; width: var(--workspace-rail-width); z-index: 50; display: flex; flex-direction: column; gap: 22px; padding: 20px 12px; overflow: hidden; border: 1px solid var(--glass-edge); border-radius: var(--r-card); background: var(--glass-shell); box-shadow: var(--shadow-md); backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px); transition: width var(--motion-smooth); }
 .workspace-rail-heading { display: flex; align-items: center; justify-content: space-between; min-height: 25px; padding: 0 10px; }
@@ -54,7 +54,7 @@ button:not(:disabled):active, .btn:not(:disabled):active { transform: var(--pres
 .app-shell:has(.workspace-rail.is-collapsed) { --workspace-rail-width: 68px; }
 /* Shared surfaces: glass outer frame, readable paper inside. */
 :is(.card, .folder-card, .stat-card, .dashboard-class-rail, .study-rail-card, .canvas-dashboard, .compact-calendar, .continue-card, .recent-material, .overview-snapshot, .settings-section, .create-window, .create-card, .practice-source-panel, .practice-main, .practice-problem-panel, .quiz-card, .quiz-question-card, .nclex-card, .completion-card, .sn-card-paper, .sn-paper, .guide-reader-window, .tutor-drawer) { border: 1px solid var(--glass-edge); border-radius:20px; background: var(--surface); box-shadow: var(--shadow-md); }
-:is(.modal, .sn-modal, .feedback-modal, .upgrade-dialog, .oauth-callback-card, .class-guide-popover, .profile-menu, .context-menu) { background: var(--surface-raised); color: var(--ink); border: 1px solid var(--line); box-shadow: var(--shadow-lg); }
+:is(.modal, .sn-modal, .feedback-modal, .upgrade-dialog, .oauth-callback-card, .class-guide-popover, .profile-menu, .context-menu) { color: var(--ink); border: 1px solid var(--line); box-shadow: var(--shadow-lg); }
 :is(.dashboard-class-rail, .study-rail-card, .continue-card, .compact-calendar, .settings-section, .create-window, .practice-source-panel, .practice-main, .guide-reader-window, .tutor-drawer) { backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px); }
 .btn, .overview-primary, .create-submit-btn, .sn-save-btn, .sn-open-btn { border: 1px solid var(--accent-strong); border-radius: var(--r-input); background: var(--accent-strong); color: var(--on-olive); box-shadow: var(--shadow-sm); font-weight:600; }
 @media (hover: hover) { .btn:hover:not(:disabled), .overview-primary:hover:not(:disabled) { box-shadow: var(--shadow-md); } }
@@ -494,7 +494,7 @@ button:not(:disabled):active, .btn:not(:disabled):active { transform: var(--pres
 .tutor-select-trigger svg { flex: 0 0 16px; transition: transform var(--dur) var(--ease); }
 .tutor-select-trigger[aria-expanded='true'] svg { transform: rotate(180deg); }
 .tutor-select-trigger:disabled { cursor: default; opacity: .55; }
-.tutor-select-options { position: absolute; top: calc(100% + 6px); left: 0; right: 0; display: flex; flex-direction: column; gap: 6px; max-height: min(280px, 40svh); overflow-y: auto; overscroll-behavior: contain; padding: 8px; border: 1px solid var(--glass-edge); border-radius: var(--r-input); background: var(--surface-raised); box-shadow: var(--shadow-lg); scrollbar-width: thin; }
+.tutor-select-options { position: absolute; top: calc(100% + 6px); left: 0; right: 0; display: flex; flex-direction: column; gap: 6px; max-height: min(280px, 40svh); overflow-y: auto; overscroll-behavior: contain; padding: 8px; border: 1px solid var(--glass-edge); border-radius: var(--r-input); box-shadow: var(--shadow-lg); scrollbar-width: thin; }
 .tutor-select-option { position: relative; display: flex; flex-direction: column; align-items: flex-start; flex-shrink: 0; gap: 3px; min-height: 44px; padding: 11px 30px 11px 12px; border: 1px solid var(--line); border-radius: var(--r-input); background: var(--surface); color: var(--ink); text-align: left; font:600 0.8125rem/1.5 var(--font-sans); cursor: pointer; animation: tutor-option-fall 380ms var(--option-delay, 0ms) both; }
 .tutor-select-option > span { overflow-wrap: anywhere; }
 .tutor-select-option small { font:600 0.8125rem/1.5 var(--font-sans); color: var(--text-secondary); }

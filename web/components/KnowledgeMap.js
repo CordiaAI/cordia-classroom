@@ -245,7 +245,7 @@ export default function KnowledgeMap({ guides }) {
         .kmap-stage { position: relative; min-width: 0; }
         .kmap-stage canvas { display: block; width: 100%; cursor: grab; touch-action: pan-y; }
         .kmap-stage canvas:active { cursor: grabbing; }
-        .kmap-tip { position: absolute; transform: translate(-50%, calc(-100% - 12px)); display: grid; gap: 2px; padding: 8px 10px; border-radius: var(--r-input); background: var(--surface-raised, var(--card)); box-shadow: var(--shadow-float, var(--shadow)); font: 500 var(--fs-13)/1.3 var(--font-sans); white-space: nowrap; pointer-events: none; }
+        .kmap-tip { position: absolute; transform: translate(-50%, calc(-100% - 12px)); display: grid; gap: 2px; padding: 8px 10px; border-radius: var(--r-input); background: var(--glass-sheen), var(--menu-frost); -webkit-backdrop-filter: blur(28px) saturate(120%); backdrop-filter: blur(28px) saturate(120%); box-shadow: var(--shadow-float, var(--shadow)); font: 500 var(--fs-13)/1.3 var(--font-sans); white-space: nowrap; pointer-events: none; }
         .kmap-tip strong { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
         .kmap-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 18px; font: 500 var(--fs-13)/1 var(--font-sans); color: var(--muted); }
         .kmap-legend li { display: inline-flex; align-items: center; gap: 6px; }

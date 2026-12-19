@@ -1291,7 +1291,7 @@ input::placeholder { color: var(--text-muted); }
 .sn-notes-picker { position: relative; }
 .sn-notes-dropdown {
   position: absolute; top: calc(100% + 6px); right: 0;
-  width: 220px; background: var(--bg-secondary);
+  width: 220px;
   border: 1px solid var(--border-default);
   border-radius:12px; box-shadow: var(--shadow-md);
   z-index: 100; overflow: hidden;
@@ -1687,7 +1687,6 @@ input::placeholder { color: var(--text-muted); }
 .context-menu {
   position: fixed;
   z-index: 1500;
-  background: var(--bg-primary);
   border: 1px solid var(--border-default);
   border-radius:var(--radius);
   box-shadow: var(--shadow-lg);
@@ -2235,7 +2234,7 @@ button, a, input, textarea, select { transition: color var(--motion-fast), backg
 .profile-trigger-copy strong, .profile-trigger-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .profile-trigger-copy strong { font-size: 0.8125rem; }
 .profile-trigger-copy small { color: var(--muted-ink); font-size: 0.8125rem; }
-.profile-menu { position: absolute; z-index: 100; bottom: calc(100% + 10px); left: 0; width: min(288px, calc(100vw - 32px)); padding: 8px; border: 1px solid var(--line); border-radius:20px; background: var(--surface-raised); box-shadow: var(--shadow-float); }
+.profile-menu { position: absolute; z-index: 100; bottom: calc(100% + 10px); left: 0; width: min(288px, calc(100vw - 32px)); padding: 8px; border: 1px solid var(--line); border-radius:20px; box-shadow: var(--shadow-float); }
 .profile-menu-account { display: flex; flex-direction: column; gap: 3px; padding: 11px 10px 12px; }
 .profile-menu-account strong { font-size:0.8125rem; overflow: hidden; text-overflow: ellipsis; }
 .profile-menu-account span, .profile-menu-section > span { color: var(--muted-ink); font-size: 0.8125rem; }
@@ -2265,7 +2264,7 @@ button, a, input, textarea, select { transition: color var(--motion-fast), backg
 input, textarea, select { border: 1px solid var(--line); border-radius: var(--r-input); background: var(--surface); color: var(--ink); box-shadow:none; }
 input:focus, textarea:focus, select:focus { border-color: var(--olive); box-shadow: 0 0 0 3px color-mix(in srgb, var(--olive) 18%, transparent); }
 .modal-overlay, .sn-modal-overlay { background: var(--scrim) !important; backdrop-filter: blur(3px); }
-.modal, .sn-modal, .feedback-modal { border: 1px solid var(--line) !important; border-radius: var(--r-card) !important; background: var(--surface-raised) !important; box-shadow: var(--shadow-float) !important; }
+.modal, .sn-modal, .feedback-modal { border: 1px solid var(--line) !important; border-radius: var(--r-card) !important; box-shadow: var(--shadow-float) !important; }
 
 .login-page { min-height: 100vh; display: grid; place-items: center; padding: 36px 20px; background: var(--canvas); }
 .login-split { width: min(760px, 100%); display: block; overflow: hidden; border: 1px solid var(--line); border-radius:20px; background: var(--surface); box-shadow: var(--shadow-float); }
@@ -2578,7 +2577,6 @@ input:focus, textarea:focus, select:focus { border-color: var(--olive); box-shad
   padding: 12px;
   border: 1px solid var(--line);
   border-radius:20px;
-  background: var(--surface-raised);
   box-shadow: var(--shadow-sm);
 }
 .class-rail-item:hover .class-guide-popover,
