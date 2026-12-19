@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, StringConstraints, field_validator
 from services.tutor_limits import MAX_PASTED_CHARS, MAX_PASTED_CHIPS
 
 from auth_utils import get_user_id
-from rate_limit import limiter, user_allowance
+from rate_limit import caller_key, limiter, user_allowance
 from services import tutor_crisis
 
 router = APIRouter(prefix="/tutor", tags=["tutor"])
@@ -43,7 +43,9 @@ class CrisisScreenRequest(BaseModel):
 
 
 @router.post("/crisis-screen")
-@limiter.limit("30/minute")
+# Per signed-in student, not per address: the web app's own server (visual requests) calls this for everyone from a few
+# shared addresses. A token that does not verify counts against its address.
+@limiter.limit("30/minute", key_func=caller_key)
 def crisis_screen(body: CrisisScreenRequest, request: Request, authorization: str = Header(default="")):
     user_id = get_user_id(authorization)
     typed = tutor_crisis.screens(body.question, light=True) if body.light else tutor_crisis.screens_typed(body.question)

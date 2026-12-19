@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { screenRequest } from '../lib/server/visualScreen.mjs';
+import { screenRequest, clearScreenCache } from '../lib/server/visualScreen.mjs';
 
 const answer = (body, ok = true) => async () => ({ ok, json: async () => body });
 const env = { CLASSROOM_API_URL: 'https://api.example.test/' };
@@ -36,4 +36,30 @@ test('the route screens a non-empty request before generating, and refuses with 
   assert.ok(screen < route.indexOf('service.generate(ask)'));
   assert.match(route, /status\(503\)/);
   assert.match(route, /status: 'crisis'/);
+});
+
+test('a request that passed is not screened again for the same caller and text (pending/resume rounds)', async () => {
+  clearScreenCache();
+  let calls = 0;
+  let clock = 1000;
+  const fetchImpl = async () => { calls += 1; return { ok: true, json: async () => ({ crisis: false }) }; };
+  const opts = { fetchImpl, env, now: () => clock };
+  assert.deepEqual(await screenRequest('Bearer a', 'draw the Krebs cycle', opts), { crisis: false });
+  assert.deepEqual(await screenRequest('Bearer a', 'draw the Krebs cycle', opts), { crisis: false });
+  assert.equal(calls, 1);
+  await screenRequest('Bearer a', 'draw something else', opts);
+  await screenRequest('Bearer b', 'draw the Krebs cycle', opts);
+  assert.equal(calls, 3);
+  clock += 6 * 60 * 1000;
+  await screenRequest('Bearer a', 'draw the Krebs cycle', opts);
+  assert.equal(calls, 4);
+});
+
+test('a crisis answer is never remembered', async () => {
+  clearScreenCache();
+  let calls = 0;
+  const fetchImpl = async () => { calls += 1; return { ok: true, json: async () => ({ crisis: true, reply: 'Call 988' }) }; };
+  await screenRequest('Bearer a', 'x', { fetchImpl, env });
+  await screenRequest('Bearer a', 'x', { fetchImpl, env });
+  assert.equal(calls, 2);
 });
