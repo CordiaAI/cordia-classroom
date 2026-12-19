@@ -7,17 +7,23 @@ own guide, never opened as a page. Three routes, all the student's own guide and
                                 repeat, a stop, or the answer to "want a summary?". What the student said and the Tutor's
                                 reply are saved together as two messages, so a voice chat keeps both sides.
 
-Every spoken turn is crisis-screened FIRST, with the same screen as POST /chat (services.tutor_crisis.screens: layer 1 and
-the soft-phrase layer): a crisis grades nothing, calls no model, and is answered with the supportive reply (988) saved as
-a normal Tutor reply. The reply text is saved before it is spoken because POST /tutor/speak only speaks a recent reply's
-own words.
+Every spoken turn, and the utterance that starts a quiz, is crisis-screened FIRST, with the same screen as POST /chat
+(services.tutor_crisis: layer 1 and the soft-phrase layer): a crisis grades nothing, calls no model, and is answered with
+the supportive reply (988) saved as a normal Tutor reply. Like POST /chat's crisis path it is answered whatever else is
+wrong: it runs before the guide id check and before the rate limit (a crisis is never counted toward a limit), is exempt
+from the 60 s Tutor cap, and its database writes are time-bounded (services.crisis_events), falling back to an unsaved
+reply. The rate limit (turns: 60 a minute, start: 20 a minute, per student and route; chat allows 30 a minute) is
+applied inside each handler, after the screen. The reply text is saved before it is spoken because POST /tutor/speak only
+speaks a recent reply's own words.
+Metering: a quiz started on a guide with no saved questions builds them with quiz._load_quiz, the Quiz route's own
+builder, which charges the guide's first quiz once (ai_quiz, idempotent per guide); a saved quiz costs nothing.
 """
 
 import random
 import re
 from typing import List, Literal, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from auth_utils import get_user_id
@@ -25,10 +31,13 @@ from database import get_supabase
 from ids import require_uuid
 from rate_limit import ai_rate_limit
 from routers import quiz
-from services import retain, tutor_crisis
+from services import crisis_events, retain, tutor_crisis, tutor_deadline
 from services.entitlements import record, require
 from services.llm import grade_written_answer
+from services.tutor_limits import MAX_MESSAGE_CHARS
 from services.tutor_sessions import append_tutor_exchange
+
+CRISIS_DB_WAIT_SECONDS = 2.0  # as POST /chat's crisis path
 
 router = APIRouter(prefix="/tutor/voice-quiz", tags=["tutor"])
 
@@ -36,6 +45,8 @@ DEFAULT_COUNT = 8
 SUMMARY_ITEMS = 5
 # Questions that only make sense with the choices on screen can't be asked out loud.
 NEEDS_CHOICES = re.compile(r"\b(?:which of the following|of the following|all of the above|none of the above|choose|select (?:the|all)|match)\b", re.I)
+# What a spoken turn may carry: twice chat's limit, so a longer one is still screened whole before it is refused.
+HEARD_MAX = tutor_crisis.SCREEN_WINDOW + tutor_crisis.SCREEN_TAIL
 VERDICT = {1.0: "Right.", 0.5: "Partly right.", 0.0: "Not quite."}
 
 
@@ -45,15 +56,15 @@ class Result(BaseModel):
 
 
 class StartRequest(BaseModel):
-    guide_id: str = Field(..., max_length=36)
+    guide_id: str = Field(..., max_length=200)  # checked by require_uuid, after the crisis screen
     count: Optional[int] = Field(default=DEFAULT_COUNT, ge=1, le=20)
-    heard: str = Field(default="", max_length=500)
+    heard: str = Field(default="", max_length=HEARD_MAX)
 
 
 class TurnRequest(BaseModel):
-    guide_id: str = Field(..., max_length=36)
+    guide_id: str = Field(..., max_length=200)  # checked by require_uuid, after the crisis screen
     kind: Literal["answer", "skip", "repeat", "stop", "summary", "decline"]
-    heard: str = Field(..., min_length=1, max_length=4000)
+    heard: str = Field(..., min_length=1, max_length=HEARD_MAX)
     concept: Optional[int] = Field(default=None, ge=0, le=100)
     next_concept: Optional[int] = Field(default=None, ge=0, le=100)
     number: int = Field(default=1, ge=1, le=100)
@@ -104,9 +115,19 @@ def _saved(user_id: str, heard: str, reply: str, extra: Optional[dict] = None, c
     return append_tutor_exchange(user_id, heard, reply, extra, crisis) is not None
 
 
-def _crisis(user_id: str) -> str:
-    reply = tutor_crisis.crisis_response(user_id)["reply"]
-    return reply
+def _crisis_reply(user_id: str, heard: str, **extra) -> dict:
+    """The supportive reply for a crisis turn, whatever else is wrong: no 504 (the 60 s cap is lifted), the event and the
+    save are time-bounded (a stalled database never delays it), and a save that fails or is refused leaves the reply
+    unsaved (saved false), never an error."""
+    tutor_deadline.exempt()
+    saved = crisis_events.bounded(tutor_crisis.log_crisis_reply, user_id, lambda: _saved(user_id, heard, tutor_crisis.CRISIS_TEXT, crisis=True),
+                                  wait=CRISIS_DB_WAIT_SECONDS)
+    return {"crisis": True, "say": tutor_crisis.CRISIS_TEXT, "saved": bool(saved), "credit": None, **extra}
+
+
+def _limit(request: Request, max_calls: int) -> None:
+    """The route's rate limit, applied after the crisis screen so a crisis is never counted toward it."""
+    ai_rate_limit(max_calls, 60)(request)
 
 
 def score_line(results: list, total: int) -> str:
@@ -127,9 +148,16 @@ def summary_text(questions: list, results: list) -> str:
     return " ".join(parts)
 
 
-@router.post("/start", dependencies=[Depends(ai_rate_limit(20, 60))])
-def voice_quiz_start(body: StartRequest, authorization: str = Header(default="")):
+@router.post("/start")
+def voice_quiz_start(body: StartRequest, request: Request, authorization: str = Header(default="")):
     user_id = get_user_id(authorization)
+    heard = body.heard.strip()
+    # The utterance that asks for the quiz is a spoken message like any other: screened before anything else.
+    if tutor_crisis.screens_long(heard):
+        return _crisis_reply(user_id, heard, order=[], total=0, title="")
+    if len(heard) > MAX_MESSAGE_CHARS:
+        raise HTTPException(status_code=400, detail="That was too long to say as one request")
+    _limit(request, 20)
     require_uuid(body.guide_id, "guide ID")
     questions = _questions(user_id, body.guide_id)
     order = order_for(questions, body.count)
@@ -137,19 +165,22 @@ def voice_quiz_start(body: StartRequest, authorization: str = Header(default="")
         raise HTTPException(status_code=400, detail="This guide has no questions to quiz yet")
     title = _title(user_id, body.guide_id)
     say = f"Quiz out loud on {title}, {len(order)} questions. Say stop any time. Question 1. {_ask(questions, order[0])}"
-    saved = _saved(user_id, body.heard.strip() or f"Quiz me on {title}", say)
-    return {"title": title, "order": order, "total": len(order), "say": say, "saved": saved}
+    saved = _saved(user_id, heard or f"Quiz me on {title}", say)
+    return {"crisis": False, "title": title, "order": order, "total": len(order), "say": say, "saved": saved}
 
 
-@router.post("/turn", dependencies=[Depends(ai_rate_limit(60, 60))])
-def voice_quiz_turn(body: TurnRequest, authorization: str = Header(default="")):
+@router.post("/turn")
+def voice_quiz_turn(body: TurnRequest, request: Request, authorization: str = Header(default="")):
     user_id = get_user_id(authorization)
-    require_uuid(body.guide_id, "guide ID")
     heard = body.heard.strip()
-    # The first thing every spoken turn does, before any lookup, grade or model call: the same screen as POST /chat.
-    if tutor_crisis.screens(heard):
-        reply = _crisis(user_id)
-        return {"crisis": True, "say": reply, "saved": _saved(user_id, heard, reply, crisis=True), "credit": None}
+    # The first thing every spoken turn does, before the guide id, the rate limit, any lookup, grade or model call: the
+    # same screen as POST /chat (an empty or over-long turn is refused below, after it).
+    if tutor_crisis.screens_long(heard):
+        return _crisis_reply(user_id, heard)
+    if not heard or len(heard) > MAX_MESSAGE_CHARS:
+        raise HTTPException(status_code=400, detail="Say your answer again")
+    _limit(request, 60)
+    require_uuid(body.guide_id, "guide ID")
     questions = _questions(user_id, body.guide_id)
     results = [{"concept": item.concept, "credit": item.credit} for item in body.results]
     credit = None

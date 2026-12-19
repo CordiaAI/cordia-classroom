@@ -222,10 +222,13 @@ export function listenFallback(reason, heardByBrowser) {
 
 export const PRIVACY_NOTE = 'Voice audio is transcribed and not stored.';
 
-// A crisis reply in voice mode (Tutor turn or quiz turn): the server's supportive reply, whole. It is shown with the 988
-// card and spoken, then the microphone goes off and stays off until the student taps (never a re-listen).
-// POST /chat answers a crisis with CRISIS_TEXT (saved or not); POST /tutor/voice-quiz/turn marks it { crisis: true }.
+// A crisis reply in voice mode (Tutor turn or quiz turn): shown with the 988 card and spoken, then the microphone goes off and
+// stays off until the student taps (never a re-listen). Recognized by, in order: the server's `crisis` flag (POST /chat and
+// POST /tutor/voice-quiz/*, saved or not), the supportive reply's own words, and a model-written reply that gives the 988
+// line when the screen missed (the persona's rule: "reply warmly and in full and give the 988 Suicide & Crisis Lifeline").
+const LIFELINE = /\b(?:suicide\s*(?:&|and)\s*crisis|crisis\s+(?:life)?line|988\s+lifeline|lifeline)\b/i;
 export function isCrisisSpoken(answer, flagged = false) {
-  return flagged === true || String(answer || '').trim() === CRISIS_TEXT;
+  const text = String(answer || '').trim();
+  return flagged === true || text === CRISIS_TEXT || (/\b988\b/.test(text) && LIFELINE.test(text));
 }
 export const CRISIS_REST_HINT = 'Tap anywhere to talk again.';

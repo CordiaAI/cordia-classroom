@@ -8,6 +8,8 @@
 //      command, so an answer that happens to contain "stop" or "skip" is still an answer.
 // Every spoken turn, a command or an answer, is sent to POST /tutor/voice-quiz/turn, which crisis-screens it first.
 
+import { crisisReply, forScreen } from './tutorCrisis.mjs';
+
 export const QUIZ_COUNT = 8;
 
 // The guide a reply opens the Quiz on, or null for any other reply (Learn, Flashcards, a page, an answer).
@@ -112,3 +114,18 @@ export function progressLine(state) {
 }
 
 export const VERDICT_LABEL = { right: 'Right', partial: 'Partly right', wrong: 'Not quite' };
+
+// A quiz turn the server did not answer (a limit, a timeout, an error, no connection): the student's words were not screened
+// there, so they are screened here before anything else happens, with the screen alone (POST /tutor/crisis-screen, which POST
+// /chat's screen backs). Resolves to { next: 'crisis', reply } (show the 988 card, mic off), { next: 'retry' } (not a crisis:
+// say so and listen again) or { next: 'tutor' } (the screen could not be reached: send the words through the normal Tutor
+// voice path, which POST /chat screens). It never resolves to "just listen again" for words nothing has screened.
+export async function screenAfterQuizFailure(apiFetch, text) {
+  try {
+    const verdict = await apiFetch('/tutor/crisis-screen', { method: 'POST', quiet: true, quietLimit: true, timeoutMs: 15000, body: JSON.stringify({ question: forScreen(text) }) });
+    const reply = crisisReply(verdict);
+    if (reply) return { next: 'crisis', reply };
+    if (verdict && verdict.crisis === false) return { next: 'retry' };
+  } catch { /* unreachable: the Tutor path screens it */ }
+  return { next: 'tutor' };
+}

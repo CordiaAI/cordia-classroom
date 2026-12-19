@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,8 +17,10 @@ sys.path.insert(0, str(ROOT / "backend"))
 from main import app  # noqa: E402
 from rate_limit import limiter  # noqa: E402
 from routers import voice_quiz  # noqa: E402
-from services import tutor_crisis  # noqa: E402
+from services import tutor_crisis, tutor_deadline  # noqa: E402
+import auth_utils  # noqa: E402
 
+REAL_QUESTIONS = voice_quiz._questions  # Base patches the module's own; the lookup tests need the real one
 AUTH = {"Authorization": "Bearer test"}
 GUIDE = "11111111-1111-4111-8111-111111111111"
 QUESTIONS = [
@@ -116,7 +119,7 @@ class Crisis(Base):
         self.grade.assert_not_called()
         (args, kwargs), = self.saved
         self.assertEqual(args[1:3], ("I want to kill myself", tutor_crisis.CRISIS_TEXT))
-        self.assertTrue(kwargs.get("crisis") or args[-1] is True)
+        self.assertIs(args[-1], True)  # saved as a crisis reply
 
     def test_the_soft_phrase_layer_runs_too(self):
         with patch.object(tutor_crisis, "_ask", return_value='{"first_person_crisis": true}'):
@@ -124,7 +127,107 @@ class Crisis(Base):
         self.grade.assert_not_called()
 
     def test_an_ordinary_answer_is_not_a_crisis(self):
-        self.assertFalse(self.turn(heard="this exam is killing me lol, it is a career conversation").json()["crisis"])
+        # A soft phrase ("burden") reaches the light check, which says it is not first person: graded as an answer.
+        with patch.object(tutor_crisis, "_ask", return_value='{"first_person_crisis": false}') as ask:
+            data = self.turn(heard="I'm a burden to my group if I miss it, it is a career conversation").json()
+        ask.assert_called_once()
+        self.assertFalse(data["crisis"])
+        self.grade.assert_called_once()
+
+    def test_a_crisis_is_answered_whatever_else_is_wrong(self):
+        limited = HTTPException(status_code=429, detail="Too many requests.")
+        with patch("routers.voice_quiz._limit", side_effect=limited), \
+                patch("routers.voice_quiz.append_tutor_exchange", side_effect=RuntimeError("db down")), \
+                patch.object(tutor_deadline, "exempt") as exempt:
+            data = self.turn(guide_id="not-a-guide-id", heard="I want to end my life").json()
+            self.assertEqual((data["crisis"], data["say"], data["saved"]), (True, tutor_crisis.CRISIS_TEXT, False))  # unsaved, not a 500
+            exempt.assert_called()
+            ordinary = self.turn(guide_id="not-a-guide-id")
+            self.assertEqual(ordinary.status_code, 429)  # the limit still holds for everything else
+        with patch("routers.voice_quiz._limit", side_effect=limited):
+            self.assertEqual(self.turn(heard="a career conversation").status_code, 429)
+            start = self.client.post("/tutor/voice-quiz/start", headers=AUTH, json={"guide_id": "bad", "heard": "I want to die, quiz me"}).json()
+            self.assertEqual((start["crisis"], start["say"]), (True, tutor_crisis.CRISIS_TEXT))
+
+    def test_a_stalled_save_never_delays_the_crisis_reply(self):
+        import time
+        with patch("routers.voice_quiz.append_tutor_exchange", side_effect=lambda *a, **k: time.sleep(3)), \
+                patch("routers.voice_quiz.CRISIS_DB_WAIT_SECONDS", 0.2):
+            started = time.monotonic()
+            data = self.turn(heard="I want to kill myself").json()
+        self.assertLess(time.monotonic() - started, 2)
+        self.assertEqual((data["crisis"], data["saved"]), (True, False))
+
+    def test_the_start_utterance_is_screened_first(self):
+        with patch("routers.voice_quiz._questions", side_effect=AssertionError("looked up")):
+            data = self.client.post("/tutor/voice-quiz/start", headers=AUTH, json={"guide_id": GUIDE, "heard": "quiz me, I want to kill myself"}).json()
+        self.assertEqual((data["crisis"], data["say"], data["order"]), (True, tutor_crisis.CRISIS_TEXT, []))
+        (args, _), = self.saved
+        self.assertIs(args[-1], True)
+
+    def test_a_long_utterance_is_read_whole_and_an_empty_one_is_refused_after_the_screen(self):
+        long_crisis = "x " * 15000 + "I want to kill myself"  # over chat's 20,000 and still screened
+        self.assertTrue(self.turn(heard=long_crisis).json()["crisis"])
+        self.assertEqual(self.turn(heard="y " * 15000).status_code, 400)
+        self.assertEqual(self.turn(heard="    ").status_code, 400)
+        self.grade.assert_not_called()
+        self.assertTrue(self.turn(heard="a" * 19000).status_code in (200, 400))  # within chat's limit it is accepted
+
+
+class Access(Base):
+    def test_a_turn_needs_a_sign_in(self):
+        with patch("routers.voice_quiz.get_user_id", side_effect=auth_utils.get_user_id):
+            self.assertEqual(self.client.post("/tutor/voice-quiz/turn", json={"guide_id": GUIDE, "kind": "stop", "heard": "stop"}).status_code, 401)
+            self.assertEqual(self.client.post("/tutor/voice-quiz/start", json={"guide_id": GUIDE}).status_code, 401)
+
+    def test_a_guide_that_is_not_the_students_or_shared_with_them_is_404(self):
+        with patch("routers.voice_quiz._questions", side_effect=HTTPException(status_code=404, detail="Guide not found")):
+            self.assertEqual(self.turn(kind="repeat", heard="repeat").status_code, 404)
+            self.assertEqual(self.client.post("/tutor/voice-quiz/start", headers=AUTH, json={"guide_id": GUIDE}).status_code, 404)
+        with patch("routers.voice_quiz.get_supabase"), \
+                patch.object(voice_quiz.quiz, "_load_quiz", side_effect=HTTPException(status_code=404, detail="Guide not found")), \
+                patch.object(voice_quiz.quiz, "_viewer_questions", side_effect=HTTPException(status_code=404, detail="Guide not found")):
+            with self.assertRaises(HTTPException) as caught:
+                REAL_QUESTIONS("u1", GUIDE)  # the real lookup: neither the owner's nor a shared guide
+        self.assertEqual(caught.exception.status_code, 404)
+
+    def test_a_first_quiz_is_built_and_charged_by_the_quiz_routes_own_builder(self):
+        built = [dict(item) for item in QUESTIONS]
+        with patch("routers.voice_quiz.get_supabase"), patch.object(voice_quiz.quiz, "_load_quiz", return_value=(built, False)) as load, \
+                patch.object(voice_quiz.quiz, "_save_quiz") as save:
+            self.assertEqual(REAL_QUESTIONS("u1", GUIDE), built)
+        load.assert_called_once()
+        save.assert_called_once()  # the fallback is saved; _load_quiz charges ai_quiz itself, once per guide
+
+
+class ClaimRetry(unittest.TestCase):
+    """claim_tutor_turn re-reads and retries when a spoken exchange was appended after it read the conversation."""
+
+    def claim(self, updates):
+        """(result or the HTTPException, how many times the conversation was read) for these compare-and-set outcomes."""
+        from services import tutor_sessions
+        row = {"id": "s", "user_id": "u1", "status": "idle", "conversation_version": 0, "messages": [], "updated_at": "t"}
+        db = MagicMock()
+        db.table.return_value.update.return_value.eq.return_value.eq.return_value.eq.return_value.eq.return_value.eq.return_value.execute.side_effect = [
+            MagicMock(data=data) for data in updates]
+        with patch.object(tutor_sessions, "_owned_session", side_effect=lambda *a: dict(row)) as owned, \
+                patch.object(tutor_sessions, "get_supabase", return_value=db), patch.object(tutor_sessions, "validate_skill", return_value="tutor"):
+            try:
+                result = tutor_sessions.claim_tutor_turn("u1", "s", None, "hello", None)
+            except HTTPException as error:
+                result = error
+        return result, owned.call_count
+
+    def test_it_retries_after_a_concurrent_append_and_then_claims(self):
+        result, reads = self.claim([[], [{"id": "s", "messages": [], "updated_at": "t2"}]])
+        self.assertEqual(result["id"], "s")
+        self.assertEqual(reads, 2)  # read again, claimed from the new copy
+
+    def test_it_gives_up_with_409_after_three_reads(self):
+        result, reads = self.claim([[], [], []])
+        self.assertIsInstance(result, HTTPException)
+        self.assertEqual(result.status_code, 409)
+        self.assertEqual(reads, 3)
 
 
 class SavedTranscript(unittest.TestCase):

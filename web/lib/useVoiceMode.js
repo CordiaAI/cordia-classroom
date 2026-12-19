@@ -6,7 +6,7 @@ import {
   cloudVoiceAllowed, createBargeIn, createTurnDetector, fallbackNote, levelFrom, micProblem, pickBrowserVoice,
   listenFallback, recordingType, speakableReply, splitSentences, isCrisisSpoken,
 } from './voiceMode.mjs';
-import { QUIZ_COUNT, advance, eventFor, progressLine, spokenIntent, startQuiz, turnBody, VERDICT_LABEL } from './voiceQuiz.mjs';
+import { QUIZ_COUNT, advance, eventFor, progressLine, screenAfterQuizFailure, spokenIntent, startQuiz, turnBody, VERDICT_LABEL } from './voiceQuiz.mjs';
 
 // Tutor voice mode's engine (components/VoiceMode.js draws it; the rules are in lib/voiceMode.mjs).
 // The microphone goes on only in start() (the student opened voice mode) and off in end(). Each turn:
@@ -317,11 +317,13 @@ export default function useVoiceMode({ tutor, onClose }) {
   const beginQuiz = useCallback(async (target, heardText, turn) => {
     const data = await apiFetch('/tutor/voice-quiz/start', { method: 'POST', withStatus: true, reportFailure: true, body: JSON.stringify({ guide_id: target.guideId, count: QUIZ_COUNT, heard: heardText }) });
     if (live.current.turn !== turn) return false;
+    // The utterance that asked for the quiz was screened by the server first: a crisis there ends everything, like any other.
+    if (data?.crisis === true && data.say) { giveCrisis(data.say, turn); return true; }
     if (!data?.say || !data.order?.length) return false;
     showQuiz(startQuiz({ guideId: target.guideId, title: data.title || target.title, order: data.order }));
     speak(data.say, turn);
     return true;
-  }, [showQuiz]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [giveCrisis, showQuiz]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // One spoken turn while the quiz runs. Resolves true when the quiz took it (false: not a quiz turn, send it to the Tutor).
   const quizTurn = useCallback(async (text, turn) => {
@@ -334,6 +336,13 @@ export default function useVoiceMode({ tutor, onClose }) {
     const data = await apiFetch('/tutor/voice-quiz/turn', { method: 'POST', withStatus: true, reportFailure: true, body: JSON.stringify(turnBody(state, kind, text)) });
     if (s.turn !== turn) return true;
     if (!data?.say) {
+      // The server never saw (or never answered) these words, so they are screened here before anything else: a crisis gets
+      // the 988 reply; an unreachable screen sends them through the Tutor path (POST /chat screens); only words the screen
+      // cleared go back to listening.
+      const after = await screenAfterQuizFailure(apiFetch, text);
+      if (s.turn !== turn) return true;
+      if (after.next === 'crisis') { giveCrisis(after.reply, turn); return true; }
+      if (after.next === 'tutor') { showQuiz(advance(state, { type: 'decline' })); return false; }
       setError(data?.detail && typeof data.detail === 'string' ? data.detail : 'Cordia could not check that answer yet.');
       listen();
       return true;
@@ -385,7 +394,7 @@ export default function useVoiceMode({ tutor, onClose }) {
       listen();
       return;
     }
-    if (isCrisisSpoken(result.answer)) { giveCrisis(result.answer, turn); return; }
+    if (isCrisisSpoken(result.answer, result.crisis)) { giveCrisis(result.answer, turn); return; }
     if (result.quiz && await beginQuiz(result.quiz, text, turn)) return;
     if (s.turn !== turn) return;
     speak(result.answer, turn);

@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { advance, currentConcept, eventFor, nextConcept, progressLine, quizTarget, score, spokenIntent, startQuiz, turnBody } from '../lib/voiceQuiz.mjs';
+import { advance, currentConcept, eventFor, nextConcept, progressLine, quizTarget, score, screenAfterQuizFailure, spokenIntent, startQuiz, turnBody } from '../lib/voiceQuiz.mjs';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const NAVIGATE_QUIZ = { action: 'navigate', answer: 'Opening Quiz for Informational interviews.', link: { href: '/quiz/g1' }, pane: { tool: 'quiz', guide_id: 'g1', title: 'Informational interviews' } };
@@ -82,7 +82,11 @@ test('every spoken quiz turn goes to the server screen, never around it; the qui
   // The spoken text still goes to the Tutor's own crisis-screened route when the quiz does not take it.
   assert.match(hook, /if \(await quizTurn\(text, turn\)\) return;[\s\S]*sendVoice\(text\)/);
   const backend = read('../../backend/routers/voice_quiz.py');
-  assert.ok(backend.indexOf('tutor_crisis.screens(heard)') < backend.indexOf('_questions(user_id, body.guide_id)\n    results'));
+  for (const [route, limit] of [['voice_quiz_start', 20], ['voice_quiz_turn', 60]]) { // screen, then the limit, then the guide id
+    const body = backend.slice(backend.indexOf(`def ${route}`));
+    assert.ok(body.indexOf('tutor_crisis.screens_long(heard)') > -1 && body.indexOf('tutor_crisis.screens_long(heard)') < body.indexOf(`_limit(request, ${limit})`));
+    assert.ok(body.indexOf(`_limit(request, ${limit})`) < body.indexOf('require_uuid(body.guide_id'));
+  }
   assert.match(backend, /append_tutor_exchange/);
 });
 
@@ -96,6 +100,12 @@ test('crisis: the reply is recognized by the server flag (a quiz turn) or by its
   assert.equal(isCrisisSpoken(`  ${CRISIS_TEXT}\n`), true);
   assert.equal(isCrisisSpoken('Right. Question 2. What is a networking event?', false), false); // an ordinary answer
   assert.equal(isCrisisSpoken('Here is what 988 means.'), false);
+  // A model-written crisis reply (the persona's rule when the screen missed): 988 AND the lifeline named.
+  assert.equal(isCrisisSpoken("That sounds really heavy, and I'm glad you said it. You can call or text 988, the Suicide & Crisis Lifeline, any time."), true);
+  assert.equal(isCrisisSpoken('Please call 988 or the crisis line now, or 911 if you are in danger.'), true);
+  assert.equal(isCrisisSpoken('Chapter 988 of the code covers the Suicide and Crisis Lifeline Act of 2020.'), true); // narrow, and it errs toward resting
+  assert.equal(isCrisisSpoken('The 988 area code is not assigned. Question 3.'), false);
+  assert.equal(isCrisisSpoken('Right. The lifeline of a loan is its term.'), false);
   assert.equal(isCrisisSpoken('', false), false);
   assert.equal(isCrisisSpoken(undefined), false);
   assert.match(CRISIS_REST_HINT, /tap anywhere to talk again/i);
@@ -103,7 +113,7 @@ test('crisis: the reply is recognized by the server flag (a quiz turn) or by its
 
 test('crisis: a Tutor turn and a quiz turn both go through giveCrisis, which turns the microphone off before the reply is spoken', () => {
   const engine = read('../lib/useVoiceMode.js');
-  assert.match(engine, /if \(isCrisisSpoken\(result\.answer\)\) \{ giveCrisis\(result\.answer, turn\); return; \}/);
+  assert.match(engine, /if \(isCrisisSpoken\(result\.answer, result\.crisis\)\) \{ giveCrisis\(result\.answer, turn\); return; \}/);
   assert.match(engine, /if \(isCrisisSpoken\(data\.say, data\.crisis\)\) \{ giveCrisis\(data\.say, turn\); return true; \}/);
   // The Tutor turn is checked before a quiz could start from it.
   assert.ok(engine.indexOf('giveCrisis(result.answer, turn)') < engine.indexOf('beginQuiz(result.quiz, text, turn)'));
@@ -137,4 +147,26 @@ test('crisis: the view shows the existing CrisisReply card, the microphone-off s
   assert.match(view, /\{crisis \? <div className="voice-crisis"><CrisisReply text=\{crisis\} \/><\/div> :/);
   assert.match(view, /resting: 'Microphone off'/);
   assert.match(view, /phase === 'resting' && <button[\s\S]*?interrupt\(\);[\s\S]*?Talk again/);
+});
+
+// A quiz turn the server did not answer is never "just listen again": the words are screened first.
+test('a failed quiz turn: a crisis gets the reply, a cleared message listens again, an unreachable screen goes to the Tutor path', async () => {
+  const asked = [];
+  const answers = verdict => async (path, options) => { asked.push([path, JSON.parse(options.body).question]); if (verdict instanceof Error) throw verdict; return verdict; };
+  assert.deepEqual(await screenAfterQuizFailure(answers({ crisis: true, reply: CRISIS_TEXT }), 'I want to end it'), { next: 'crisis', reply: CRISIS_TEXT });
+  assert.deepEqual(asked[0], ['/tutor/crisis-screen', 'I want to end it']);
+  assert.deepEqual(await screenAfterQuizFailure(answers({ crisis: false }), 'a coffee chat'), { next: 'retry' });
+  assert.deepEqual(await screenAfterQuizFailure(answers(null), 'a coffee chat'), { next: 'tutor' }); // an error comes back as nothing
+  assert.deepEqual(await screenAfterQuizFailure(answers({ detail: 'Too many requests' }), 'x'), { next: 'tutor' });
+  assert.deepEqual(await screenAfterQuizFailure(answers(new Error('offline')), 'x'), { next: 'tutor' });
+});
+
+test('the engine screens before it re-listens after a failed quiz turn, and the start utterance crisis is handled', () => {
+  const engine = read('../lib/useVoiceMode.js');
+  const turn = engine.slice(engine.indexOf('const quizTurn = useCallback'), engine.indexOf('const finishTurn = useCallback'));
+  const failure = turn.slice(turn.indexOf('if (!data?.say) {'), turn.indexOf('// A crisis ends the quiz'));
+  assert.ok(failure.indexOf('screenAfterQuizFailure(apiFetch, text)') > -1);
+  assert.ok(failure.indexOf("after.next === 'crisis'") < failure.indexOf('listen()'));
+  assert.ok(failure.indexOf("after.next === 'tutor'") < failure.indexOf('listen()'));
+  assert.match(engine, /data\?\.crisis === true && data\.say\) \{ giveCrisis\(data\.say, turn\); return true; \}/);
 });
