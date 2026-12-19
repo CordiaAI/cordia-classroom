@@ -41,15 +41,22 @@ function withoutFallbacks(text) {
 }
 
 const SOLID_TOKENS = /var\(--(surface-card|surface-raised|surface|card|bg-primary|bg-secondary|canvas|glass-solid|lg-menu|lg-fill-menu|surface-solid|white)\b/;
-function badFill(value) {
+function nearWhiteRgb(text) {
+  const m = text.match(/rgba?\(\s*(\d+)[ ,]+(\d+)[ ,]+(\d+)/);
+  return !!m && [m[1], m[2], m[3]].every(n => Number(n) >= 240);
+}
+function badFill(value, menuList = true) {
   const v = value.replace(/\s+/g, ' ').trim().toLowerCase();
   if (/^(#fff|#ffffff|white)\b/.test(v) || /\b(#fff|#ffffff|white)\s*(,|$|\))/.test(v) && !/gradient|color-mix/.test(v)) return 'white';
   const rgb = v.match(/rgba?\(\s*(\d+)[ ,]+(\d+)[ ,]+(\d+)(?:\s*[,/]\s*([\d.]+))?\s*\)/);
   if (rgb && !/gradient|color-mix/.test(v)) {
     const [r, g, b] = [rgb[1], rgb[2], rgb[3]].map(Number);
     const a = rgb[4] === undefined ? 1 : Number(rgb[4]);
-    if (r >= 240 && g >= 240 && b >= 240 && a > 0.85) return 'near-white';
+    if (r >= 240 && g >= 240 && b >= 240 && a >= 0.85) return 'near-white';
   }
+  // A near-white fill kept at 90% or more reads as a white card however much frost sits under it.
+  const mix = v.match(/color-mix\(in srgb, (.+?) (\d+(?:\.\d+)?)%, transparent\)/);
+  if (menuList && mix && Number(mix[2]) >= 90 && (/var\(--lg-fill-menu\)|#f{3}\b|#f{6}\b|white/.test(mix[1]) || nearWhiteRgb(mix[1]))) return 'near-white at 90% or more';
   if (SOLID_TOKENS.test(v) && !/color-mix/.test(v)) return 'solid card token';
   return '';
 }
@@ -65,7 +72,8 @@ export function scan(text, source) {
     for (const decl of match[2].split(';')) {
       const m = decl.match(/^\s*(background(?:-color)?)\s*:\s*([\s\S]+)$/);
       if (!m) continue;
-      const why = badFill(m[2].replace(/!important/, ''));
+      // Dialogs and tooltips keep a dense fill on purpose (people type and read in them); a menu or list does not.
+      const why = badFill(m[2].replace(/!important/, ''), /(menu|popover|dropdown|suggest|listbox|search-results|select-options)/.test(last[0]) && !/(tip|modal|dialog|sheet)/.test(last[0]));
       if (why) hits.push(`${source}: ${last[0].split('\n').pop().slice(0, 80)} { ${m[1]}: ${m[2].trim().slice(0, 60)} } is ${why}`);
     }
   }
@@ -89,17 +97,33 @@ test('the shared menu sheet draws one dense frost for every floating list', () =
   }
   assert.match(css, /background: var\(--glass-sheen\), var\(--menu-frost\) !important/);
   const tokens = readFileSync(join(web, 'styles/tokens.css'), 'utf8');
-  assert.match(tokens, /--menu-frost: linear-gradient\(color-mix\(in srgb, var\(--lg-fill-menu\) var\(--menu-frost-pct\), transparent\)/);
+  assert.match(tokens, /--menu-frost: linear-gradient\(color-mix\(in srgb, var\(--menu-frost-fill\) var\(--menu-frost-pct\), transparent\)/);
   // Light lets the sky through (about half the fill); dark keeps a dense fill so light text holds 4.5:1 over a bright wallpaper.
-  assert.match(tokens, /--lg-fill-menu: rgb\(250, 251, 249\);[^\n]*\n\s*--menu-frost-pct: 52%;/);
-  assert.match(tokens, /--lg-fill-menu: rgb\(42, 42, 44\);\n\s*--menu-frost-pct: 88%;/);
+  assert.match(tokens, /--menu-frost-fill: rgb\(196, 214, 236\);[^\n]*\n\s*--menu-frost-pct: 62%;/);
+  assert.match(tokens, /--lg-fill-menu: rgb\(42, 42, 44\);\n\s*--menu-frost-fill: rgb\(42, 42, 44\);\n\s*--menu-frost-pct: 88%;/);
   // The highlight menu floats over the text being read: it keeps the dense fill.
   assert.match(css, /\.hl-menu \{ background: var\(--glass-sheen\), var\(--menu-frost-dense\) !important; \}/);
-  assert.match(css, /backdrop-filter: blur\(28px\) saturate\(120%\)/);
+  assert.match(css, /backdrop-filter: blur\(28px\) saturate\(150%\)/);
   assert.match(css, /min-height: 44px/);
 });
 
+// The light glass menu is tinted by the sky, never a white card: its tint is clearly off-white and the share of it kept
+// (the fill's alpha) stays under 0.9, in light, and the dense highlight menu's tint is not near-white either.
+test('the light menu fill is a sky tint, not near-white, and not opaque', () => {
+  const tokens = readFileSync(join(web, 'styles/tokens.css'), 'utf8');
+  const light = tokens.match(/--menu-frost-fill: rgb\((\d+), (\d+), (\d+)\);[^\n]*\n\s*--menu-frost-pct: (\d+)%/);
+  assert.ok(light, 'light menu tint and share are declared together');
+  const [r, g, b, pct] = light.slice(1).map(Number);
+  assert.ok(pct < 90, `light menu fill alpha ${pct}% is under 90%`);
+  assert.ok(Math.min(r, g, b) < 225 && Math.max(r, g, b) - Math.min(r, g, b) >= 20, `light menu tint rgb(${r}, ${g}, ${b}) is clearly tinted`);
+  assert.match(tokens, /--menu-frost-dense: linear-gradient\(color-mix\(in srgb, var\(--menu-frost-fill\) 92%/);
+});
+
 test('the scanner catches the fills it is meant to', () => {
+  for (const bad of ['color-mix(in srgb, var(--lg-fill-menu) 92%, transparent)', 'color-mix(in srgb, rgb(250, 251, 249) 90%, transparent)', 'rgba(248, 249, 247, 0.92)', 'rgba(250, 250, 250, 0.9)']) {
+    assert.ok(scan(`.x-menu { background: ${bad}; }`, 't').length, bad);
+  }
+  assert.deepEqual(scan('.x-menu { background: color-mix(in srgb, var(--menu-frost-fill) 92%, transparent); }', 't'), []);
   for (const bad of ['#fff', '#FFFFFF', 'white', 'rgb(255,255,255)', 'rgba(250, 250, 250, 0.9)', 'var(--surface-card)', 'var(--surface-raised)', 'var(--lg-menu)']) {
     assert.ok(scan(`.x-menu { background: ${bad}; }`, 't').length, bad);
   }

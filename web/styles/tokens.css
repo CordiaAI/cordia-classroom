@@ -386,8 +386,9 @@
   --lg-filter: var(--glass-blur);
   --lg-fill: var(--glass-fill);
   --lg-fill-strong: var(--glass-fill-strong);
-  --lg-fill-menu: rgb(250, 251, 249); /* menus sit over text: solid so it never reads through */
-  --menu-frost-pct: 52%; /* how much of the menu fill a floating list keeps: light lets the sky and wallpaper through (text stays above 4.5:1; tests/qa/menu-matrix.cjs) */
+  --lg-fill-menu: rgb(250, 251, 249); /* the solid menu fill (reduced transparency, Solid): never reads through */
+  --menu-frost-fill: rgb(196, 214, 236); /* light glass menus: a cool sky tint, not white, so the sky and wallpaper colour reads through like the sidebar (ink stays above 4.5:1; tests/qa/menu-matrix.cjs) */
+  --menu-frost-pct: 62%; /* how much of the tint a floating list keeps */
   --lg-fill-field: rgba(250, 251, 249, 0.62);
   --lg-sheen: var(--glass-sheen);
   --lg-sheen-olive: var(--olive-glass-sheen);
@@ -472,10 +473,10 @@
   --lg-card: var(--lg-sheen), var(--lg-grain), var(--lg-fill);
   --lg-panel: var(--lg-sheen), var(--lg-grain), var(--lg-fill-strong);
   --lg-menu: var(--lg-sheen), linear-gradient(var(--lg-fill-menu), var(--lg-fill-menu));
-  /* The one floating-list fill (menus, popovers, dropdowns, suggestions): the menu fill at --menu-frost-pct (52% light, 88% dark) over the full frost, drawn in glass-menus.css. */
-  --menu-frost: linear-gradient(color-mix(in srgb, var(--lg-fill-menu) var(--menu-frost-pct), transparent), color-mix(in srgb, var(--lg-fill-menu) var(--menu-frost-pct), transparent));
+  /* The one floating-list fill (menus, popovers, dropdowns, suggestions): the menu tint (--menu-frost-fill) at --menu-frost-pct (62% light, 88% dark) over the full frost, drawn in glass-menus.css. */
+  --menu-frost: linear-gradient(color-mix(in srgb, var(--menu-frost-fill) var(--menu-frost-pct), transparent), color-mix(in srgb, var(--menu-frost-fill) var(--menu-frost-pct), transparent));
   /* The highlight menu floats over the text being read, so it keeps a dense fill in every theme. */
-  --menu-frost-dense: linear-gradient(color-mix(in srgb, var(--lg-fill-menu) 92%, transparent), color-mix(in srgb, var(--lg-fill-menu) 92%, transparent));
+  --menu-frost-dense: linear-gradient(color-mix(in srgb, var(--menu-frost-fill) 92%, transparent), color-mix(in srgb, var(--menu-frost-fill) 92%, transparent));
   --lg-edge: var(--lg-border);
   --lg-highlight: var(--glass-shadow-edge);
   /* The sliding pill in every tab bar and segmented switch (components/SegmentedControl.js): the
@@ -744,6 +745,7 @@
     radial-gradient(42% 46% at 92% 96%, #222224 0%, transparent 74%),
     #131314;
   --lg-fill-menu: rgb(42, 42, 44);
+  --menu-frost-fill: rgb(42, 42, 44);
   --menu-frost-pct: 88%; /* dark: light text needs the denser fill over a bright wallpaper */
   --lg-fill-field: rgba(30, 30, 32, 0.60);
   --lg-rim: rgba(255, 255, 255, 0.08);
@@ -1142,7 +1144,7 @@ html[data-size='largest'] { font-size: 135.3%; --text-scale: 1.353; }
   /* Surfaces: canvas (below), sidebar, raised (composer, cards, menus), hover and pressed. */
   --surface-card: #FFFFFF; --surface-raised: #FFFFFF; --surface-sidebar: #F5F4ED;
   --glass-fill: #FFFFFF; --glass-fill-strong: #FFFFFF; --glass-solid: #FFFFFF; --glass-control: #FFFFFF;
-  --lg-fill-menu: #FFFFFF; --lg-fill-field: #FFFFFF; --menu-frost-pct: 72%;
+  --lg-fill-menu: #FFFFFF; --menu-frost-fill: #FFFFFF; --lg-fill-field: #FFFFFF; --menu-frost-pct: 72%;
   --glass-inner: #F0EEE6; --glass-inner-solid: #F0EEE6; --lg-press: #E8E6DC;
   --seg-track: #F0EEE6; --seg-track-solid: #F0EEE6; --seg-track-shadow: 0 0 0 0 rgba(0, 0, 0, 0);
   --seg-hover: rgba(255, 255, 255, 0.60);
@@ -1201,7 +1203,7 @@ html[data-size='largest'] { font-size: 135.3%; --text-scale: 1.353; }
   --olive-tint: rgba(250, 249, 245, 0.04);  /* no lighter than the hover fill, so muted text on a tinted block holds 4.5:1 */
   --surface-card: #30302E; --surface-raised: #30302E; --surface-sidebar: #1F1E1D;
   --glass-fill: #30302E; --glass-fill-strong: #30302E; --glass-solid: #30302E; --glass-control: #30302E;
-  --lg-fill-menu: #30302E; --lg-fill-field: #30302E; --menu-frost-pct: 88%;
+  --lg-fill-menu: #30302E; --menu-frost-fill: #30302E; --lg-fill-field: #30302E; --menu-frost-pct: 88%;
   --glass-inner: #3A3936; --glass-inner-solid: #3A3936; --lg-press: #45443F;
   --seg-track: #262624; --seg-track-solid: #262624; --seg-track-shadow: 0 0 0 0 rgba(0, 0, 0, 0);
   --seg-hover: rgba(250, 249, 245, 0.06);

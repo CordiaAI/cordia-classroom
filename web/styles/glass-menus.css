@@ -1,5 +1,5 @@
 /* One menu: every menu, popover and dropdown list is the same dense glass (docs/GLASS.md section 6, GlassMenu).
-   The menu fill at 72% over a full frost (blur 28, saturate 120), the pane sheen, the layered float shadow and a
+   The menu tint over a full frost (blur 28, saturate 150: the sky colour comes through, never white), the pane sheen, the layered float shadow and a
    rim from the glass border token; rows are 44px, radius 12, hover and keyboard focus are the same lift,
    and a destructive row is the error colour. Loaded last, so this is the one place a floating list is drawn: the
    older per-component rules (the solid menu fill, --surface-raised, --canvas) no longer reach the surface.
@@ -9,8 +9,8 @@
   isolation: isolate;
   background: var(--glass-sheen), var(--menu-frost) !important;
   border: 1px solid var(--glass-rim-border) !important;
-  -webkit-backdrop-filter: blur(28px) saturate(120%) !important;
-  backdrop-filter: blur(28px) saturate(120%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(150%) !important;
+  backdrop-filter: blur(28px) saturate(150%) !important;
   box-shadow: var(--glass-shadow-edge), var(--lg-depth-float) !important;
   color: var(--ink);
 }
