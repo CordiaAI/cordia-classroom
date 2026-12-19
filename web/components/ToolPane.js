@@ -65,7 +65,7 @@ function PanePicker({ tool, guides, classId, className, onPick }) {
   return (
     <div className="tool-pane-picker">
       <p className="tool-pane-picker-line">
-        {list.length ? `Pick a guide to open ${label} on.` : 'No guides yet. Make one with Make guide in the rail, then open it here.'}
+        {list.length ? `Pick a set to open ${label} on.` : 'No guides yet. Make one with Make guide in the rail, then open it here.'}
         {classId && !inClass.length && list.length ? ` Nothing is in ${className || 'this class'} yet, so here are all your guides.` : ''}
       </p>
       {list.length > 0 && (
