@@ -214,6 +214,9 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
 }
 .c-avatar.is-active { box-shadow: 0 0 0 2px var(--meter); }
 .c-avatar { position: relative; }
+/* The account's photo (components/AvatarPhoto.js) fills its circle; the circle's own glass edge stays on top. */
+.c-avatar-photo { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; pointer-events: none; user-select: none; }
+.c-avatar:has(> .c-avatar-photo) { overflow: hidden; padding: 0; }
 
 .c-menu {
   position: absolute; z-index: 120; min-width: 220px; padding: 6px;

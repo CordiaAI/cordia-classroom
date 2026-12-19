@@ -29,7 +29,7 @@ test('production policy only allows the app, the API, Supabase and the MediaPipe
   assert.deepEqual(csp['connect-src'], ["'self'", 'blob:', 'https://api.example.test',
     'https://xoolkofwihjasrvjpbrs.supabase.co', 'wss://xoolkofwihjasrvjpbrs.supabase.co',
     'https://cdn.jsdelivr.net', 'https://storage.googleapis.com']);
-  assert.deepEqual(csp['img-src'], ["'self'", 'data:', 'blob:', 'https://xoolkofwihjasrvjpbrs.supabase.co']);
+  assert.deepEqual(csp['img-src'], ["'self'", 'data:', 'blob:', 'https://xoolkofwihjasrvjpbrs.supabase.co', 'https://lh3.googleusercontent.com']);
   assert.ok(!csp['script-src'].includes("'unsafe-eval'"));
   assert.deepEqual(csp['object-src'], ["'none'"]);
   assert.deepEqual(csp['frame-ancestors'], ["'none'"]);

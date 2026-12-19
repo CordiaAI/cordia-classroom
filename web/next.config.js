@@ -5,13 +5,13 @@ const supabaseHost = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://xo
 
 // Everything the app loads is same-origin except the API and Supabase (note covers and visuals
 // are Supabase Storage images) and air drawing's MediaPipe files (jsDelivr wasm, Google-hosted
-// model); other images, files and the PDF worker arrive as data:/blob: URLs. 'unsafe-inline' scripts cover Turbopack's per-page
+// model) and the account photo from a Google sign-in (lh3.googleusercontent.com, lib/avatar.mjs); other images, files and the PDF worker arrive as data:/blob: URLs. 'unsafe-inline' scripts cover Turbopack's per-page
 // bootstrap script (a nonce would force every page to render per request). Dev mode needs eval.
 const contentSecurityPolicy = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net${isDev ? " 'unsafe-eval'" : ''}`,
   "style-src 'self' 'unsafe-inline'",
-  `img-src 'self' data: blob: https://${supabaseHost}`,
+  `img-src 'self' data: blob: https://${supabaseHost} https://lh3.googleusercontent.com`,
   "font-src 'self' data:",
   "media-src 'self' blob:",
   "worker-src 'self' blob:",
