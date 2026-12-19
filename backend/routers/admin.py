@@ -184,6 +184,34 @@ def decide_merge(proposal_id: str, body: MergeDecision, authorization: str = Hea
     return {"ok": True}
 
 
+@router.get("/instructor-requests")
+def instructor_requests(ctx: Ctx = Depends(access.admin())):
+    """Instructor opt-out requests waiting for the owner's approval (POST /instructors/block records them)."""
+    try:
+        rows = ctx.db.table("instructor_requests").select("id,email,school_id,course_code,created_at").eq("status", "pending").order("created_at").limit(200).execute().data or []
+    except Exception:
+        raise HTTPException(status_code=503, detail="This needs the instructor requests database update first.")
+    return {"requests": rows}
+
+
+class InstructorDecision(BaseModel):
+    decision: Literal["approve", "reject"]
+
+
+@router.post("/instructor-requests/{request_id}")
+def decide_instructor_request(request_id: str, body: InstructorDecision, ctx: Ctx = Depends(access.admin())):
+    """Approve (the course is opted out and the person becomes a verified instructor) or reject a request."""
+    from services import instructors
+    request_id = _id(request_id)
+    try:
+        done = instructors.approve_request(ctx.db, request_id) if body.decision == "approve" else instructors.reject_request(ctx.db, request_id)
+    except Exception:
+        raise HTTPException(status_code=503, detail="This needs the instructor requests database update first.")
+    if not done:
+        raise HTTPException(status_code=404, detail="No such request")
+    return {"ok": True, **(done if isinstance(done, dict) else {})}
+
+
 class ReportDecision(BaseModel):
     decision: Literal["clear", "hide"]
 

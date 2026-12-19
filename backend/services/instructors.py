@@ -1,8 +1,10 @@
 """Verified instructors and course opt-outs (social plan, Stage 8).
 
 A verified instructor is someone whose confirmed account email is on an instructor_blocks row: they
-proved a school email through the opt-out flow (routers/public_forms.py POST /instructors/block),
-which also set classes.sharing_blocked on that course. No new flag (Stage 7 decision).
+proved a school email through the opt-out flow (routers/public_forms.py POST /instructors/block) AND
+was approved by the owner by hand (routers/admin.py, until LTI): the form only records an
+instructor_requests row; approving it sets classes.sharing_blocked on that course and adds the
+instructor_blocks row. No new flag (Stage 7 decision).
 
 What an opt-out does:
   - the course's guides (guides in a folder linked to the course) leave Discover
@@ -78,9 +80,58 @@ def school_email_domains(school: dict) -> list[str]:
     return domains
 
 
-def email_matches(email: str, domains: list[str]) -> bool:
+def email_matches(email: str, domains: list[str], subdomains: bool = False) -> bool:
+    """The email is on one of the school's domains. A subdomain (student mail, say) does not match unless asked for."""
     domain = email.rsplit("@", 1)[-1].lower()
-    return any(domain == d or domain.endswith("." + d) for d in domains)
+    return any(domain == d or (subdomains and domain.endswith("." + d)) for d in domains)
+
+
+# Instructor requests: the opt-out form only records a request; the owner approves each one by hand ---------------
+MAX_PENDING_PER_USER = 5
+
+
+def record_request(db, user_id: str, email: str, school_id: str, course_code: str, normalized: str) -> dict:
+    """Queue one request for review (one per person, school and course). Nothing is applied here: no opt-out, no
+    verified-instructor standing. Raises ValueError when the person already has too many waiting."""
+    rows = db.table("instructor_requests").select("id,user_id,school_id,course_code_normalized,status").eq("user_id", user_id).execute().data or []
+    same = next((r for r in rows if r.get("school_id") == school_id and r.get("course_code_normalized") == normalized), None)
+    if same and same.get("status") == "pending":
+        return same
+    if sum(1 for r in rows if r.get("status") == "pending") >= MAX_PENDING_PER_USER:
+        raise ValueError("too many pending")
+    row = {"user_id": user_id, "email": email.lower(), "school_id": school_id, "course_code": course_code.strip()[:60],
+           "course_code_normalized": normalized, "status": "pending"}
+    if same:  # an earlier one was decided; a new ask goes back to review
+        db.table("instructor_requests").update({**row, "decided_at": None}).eq("id", same["id"]).execute()
+        return {**same, **row}
+    return (db.table("instructor_requests").insert(row).execute().data or [row])[0]
+
+
+def approve_request(db, request_id: str) -> Optional[dict]:
+    """The owner's approval: turns sharing off for the course, makes its sets private and records the instructor.
+    Idempotent. Returns the course code, or None when there is no such request."""
+    from datetime import datetime, timezone
+    from services.class_db import ensure_class
+    found = (db.table("instructor_requests").select("*").eq("id", request_id).limit(1).execute().data or [None])[0]
+    if not found:
+        return None
+    class_row = ensure_class(db, found["school_id"], found["course_code"])
+    if not class_row:
+        return None
+    db.table("classes").update({"sharing_blocked": True}).eq("id", class_row["id"]).execute()
+    db.table("shared_sets").update({"visibility": "private"}).eq("class_id", class_row["id"]).execute()
+    db.table("instructor_blocks").upsert({"class_id": class_row["id"], "email": str(found["email"]).lower()}, on_conflict="class_id,email").execute()
+    db.table("instructor_requests").update({"status": "approved", "decided_at": datetime.now(timezone.utc).isoformat()}).eq("id", request_id).execute()
+    return {"code": class_row["course_code_normalized"], "blocked": True}
+
+
+def reject_request(db, request_id: str) -> bool:
+    from datetime import datetime, timezone
+    found = (db.table("instructor_requests").select("id").eq("id", request_id).limit(1).execute().data or [None])[0]
+    if not found:
+        return False
+    db.table("instructor_requests").update({"status": "rejected", "decided_at": datetime.now(timezone.utc).isoformat()}).eq("id", request_id).execute()
+    return True
 
 
 def runs_verified_class(db, room: dict) -> bool:

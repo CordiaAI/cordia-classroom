@@ -209,7 +209,8 @@ def sync_pro_from_stripe(user_id: str, force: bool = False) -> bool:
     if not force and now - _last_sync.get(user_id, -_SYNC_TTL_SECONDS) < _SYNC_TTL_SECONDS:
         return False
     _last_sync[user_id] = now
-    email = _user_email(user_id)
+    # Only an address the account has confirmed may claim a subscription found by email.
+    email = _user_email(user_id, confirmed_only=True)
     if not email:
         return False
     try:
@@ -238,9 +239,13 @@ def sync_pro_from_stripe(user_id: str, force: bool = False) -> bool:
     return False
 
 
-def _user_email(user_id: str) -> Optional[str]:
+def _user_email(user_id: str, confirmed_only: bool = False) -> Optional[str]:
+    """The account's email; with confirmed_only, None unless the address has been confirmed (email_confirmed_at)."""
     try:
-        return get_supabase().auth.admin.get_user_by_id(user_id).user.email
+        user = get_supabase().auth.admin.get_user_by_id(user_id).user
+        if confirmed_only and not getattr(user, "email_confirmed_at", None):
+            return None
+        return user.email
     except Exception:
         logger.warning("Could not load email for user %s", user_id[:8], exc_info=True)
         return None

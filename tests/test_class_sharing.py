@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from fake_supabase import FakeDB  # noqa: E402
 from access import Ctx  # noqa: E402
 from routers import classes, public_forms  # noqa: E402
+from services import instructors  # noqa: E402
 from services.class_catalog import normalize_course_code, screen_share, suggest_class  # noqa: E402
 from services.sharing import on_guide_changed  # noqa: E402
 
@@ -161,22 +162,67 @@ class SharingFlowTests(unittest.TestCase):
         with self.s.as_user("member"):
             self.assertEqual(classes.class_page(mgt["id"], "")["sets"], [])
 
-    def test_instructor_block(self):
+    def test_instructor_block_only_records_a_request_until_the_owner_approves(self):
+        from routers import admin
         mgt = self.add("owner")
         instructor = SimpleNamespace(email="prof@testu.edu", email_confirmed_at="2026-10-01")
         self.db.auth.admin.get_user_by_id = lambda _uid: SimpleNamespace(user=instructor)
         with self.s.as_user("prof"):
-            public_forms.block_course(public_forms.BlockRequest(school_id=self.school_id, course_code="mgt 300"), self.s.ctx)
+            result = public_forms.block_course(public_forms.BlockRequest(school_id=self.school_id, course_code="mgt 300"), self.s.ctx)
+        self.assertEqual((result["requested"], result["blocked"]), (True, False))
+        # Nothing applied yet: not opted out, not a verified instructor.
+        with self.s.as_user("owner"):
+            self.assertFalse(classes.class_page(mgt["id"], "")["class"]["sharing_blocked"])
+        self.assertEqual(self.db.rows("instructor_blocks"), [])
+        pending = self.db.rows("instructor_requests")
+        self.assertEqual([r["status"] for r in pending], ["pending"])
+        # Asking again does not queue a second row.
+        with self.s.as_user("prof"):
+            public_forms.block_course(public_forms.BlockRequest(school_id=self.school_id, course_code="MGT 300"), self.s.ctx)
+        self.assertEqual(len(self.db.rows("instructor_requests")), 1)
+        # The owner approves: now the course is opted out and the person is recorded as an instructor.
+        done = admin.decide_instructor_request(pending[0]["id"], admin.InstructorDecision(decision="approve"), Ctx(None, self.db))
+        self.assertTrue(done["blocked"])
+        self.assertEqual(self.db.rows("instructor_requests")[0]["status"], "approved")
+        self.assertEqual([r["email"] for r in self.db.rows("instructor_blocks")], ["prof@testu.edu"])
         with self.s.as_user("owner"):
             self.assertTrue(classes.class_page(mgt["id"], "")["class"]["sharing_blocked"])
             classes.file_guide(classes.FileRequest(guide_id="10000000-0000-4000-8000-000000000001", class_id=mgt["id"]), "")
             with self.assertRaises(HTTPException) as caught:
                 classes.set_visibility("10000000-0000-4000-8000-000000000001", classes.VisibilityRequest(visibility="class"), "")
             self.assertEqual(caught.exception.detail, "Sharing is off for this class")
-        instructor.email = "someone@gmail.com"
-        with self.s.as_user("prof2"):
-            with self.assertRaises(HTTPException):
-                public_forms.block_course(public_forms.BlockRequest(school_id=self.school_id, course_code="FILM 201"), self.s.ctx)
+
+    def test_instructor_block_refuses_other_emails_and_school_subdomains(self):
+        instructor = SimpleNamespace(email="someone@gmail.com", email_confirmed_at="2026-10-01")
+        self.db.auth.admin.get_user_by_id = lambda _uid: SimpleNamespace(user=instructor)
+        for address in ("someone@gmail.com", "student@mail.testu.edu"):
+            instructor.email = address
+            with self.s.as_user("prof2"):
+                with self.assertRaises(HTTPException) as caught:
+                    public_forms.block_course(public_forms.BlockRequest(school_id=self.school_id, course_code="FILM 201"), self.s.ctx)
+            self.assertEqual(caught.exception.status_code, 403, address)
+        self.assertEqual(self.db.rows("instructor_requests"), [])
+        self.assertFalse(instructors.email_matches("a@mail.testu.edu", ["testu.edu"]))
+        self.assertTrue(instructors.email_matches("a@testu.edu", ["testu.edu"]))
+        self.assertTrue(instructors.email_matches("a@mail.testu.edu", ["testu.edu"], subdomains=True))
+
+    def test_an_unconfirmed_email_cannot_even_request(self):
+        instructor = SimpleNamespace(email="prof@testu.edu", email_confirmed_at=None)
+        self.db.auth.admin.get_user_by_id = lambda _uid: SimpleNamespace(user=instructor)
+        with self.s.as_user("prof"):
+            with self.assertRaises(HTTPException) as caught:
+                public_forms.block_course(public_forms.BlockRequest(school_id=self.school_id, course_code="MGT 300"), self.s.ctx)
+        self.assertEqual(caught.exception.status_code, 401)
+
+    def test_one_person_cannot_queue_unlimited_requests(self):
+        instructor = SimpleNamespace(email="prof@testu.edu", email_confirmed_at="2026-10-01")
+        self.db.auth.admin.get_user_by_id = lambda _uid: SimpleNamespace(user=instructor)
+        with self.s.as_user("prof"):
+            for number in range(instructors.MAX_PENDING_PER_USER):
+                public_forms.block_course(public_forms.BlockRequest(school_id=self.school_id, course_code=f"MGT {300 + number}"), self.s.ctx)
+            with self.assertRaises(HTTPException) as caught:
+                public_forms.block_course(public_forms.BlockRequest(school_id=self.school_id, course_code="MGT 399"), self.s.ctx)
+        self.assertEqual(caught.exception.status_code, 429)
 
     def test_takedown_is_received_without_holding_the_set(self):
         mgt = self.add("owner")

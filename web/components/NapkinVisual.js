@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import SpecVisual from './visuals/SpecVisual';
 import { Download, RefreshCw, Sparkles } from 'lucide-react';
-import { authOnlyHeaders, openUpgrade } from '../lib/api';
+import { apiFetch, authOnlyHeaders, openUpgrade } from '../lib/api';
+import { screenTyped } from '../lib/tutorCrisis.mjs';
+import CrisisReply from './CrisisReply';
 import CordiaLoader from './CordiaLoader';
 import { onStudentReset } from '../lib/browserStore.mjs';
 import { currentTheme } from './MermaidDiagram';
@@ -191,6 +193,11 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
   async function make(redraw = 0) {
     const earlier = redraw > 0 && state.phase === 'ready' ? state : null;
     // A failed redraw goes back to the versions already made, with the reason under them.
+    // The student's own words in `request` get the Tutor's crisis screen before anything is drawn or counted.
+    if (request) {
+      const support = await screenTyped(apiFetch, request);
+      if (support) { setState({ phase: 'crisis', reply: support }); return; }
+    }
     const giveUp = fallbackState => (earlier ? setState({ ...earlier, note: fallbackState.reason || 'error', detail: fallbackState.detail }) : setState(fallbackState));
     setState({ phase: 'loading', redraw });
     if (!earlier) setIndex(0);
@@ -280,6 +287,8 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
   ) : statusText ? (
     <p className="nv-status" role="status" aria-live="polite"><span className="nv-status-dot" aria-hidden="true" />{statusText}</p>
   ) : null;
+
+  if (state.phase === 'crisis') return <CrisisReply text={state.reply} />;
 
   if (state.phase === 'loading' && !building) {
     return (

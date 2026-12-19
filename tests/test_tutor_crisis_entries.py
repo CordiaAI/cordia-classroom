@@ -410,3 +410,43 @@ class OnlyChatReachesWhatActs(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GuideTutorIsScreened(unittest.TestCase):
+    """POST /guides/{id}/ask (the Tutor on a guide) screens the typed question first: a crisis gets the supportive reply and
+    nothing else: no allowance check, no allowance used, no model call."""
+
+    def setUp(self):
+        from test_activity_tutor import Base, U, gid, guide
+        self.base = Base("setUp")
+        self.base.setUp()
+        self.base.db.rows("study_guides").append(guide(1, "ben"))
+        self.U, self.gid = U, gid
+        self.chat = MagicMock()
+        self.patches = [patch("services.entitlements.require", MagicMock(side_effect=AssertionError("allowance checked"))),
+                        patch("services.entitlements.record", MagicMock(side_effect=AssertionError("allowance used"))),
+                        patch("services.guide_tutor.llm.chat", self.chat)]
+        for item in self.patches:
+            item.start()
+
+    def tearDown(self):
+        for item in self.patches:
+            item.stop()
+        self.base.tearDown()
+
+    def ask(self, question):
+        return self.base.call("post", "ana", f"/guides/{self.gid(1)}/ask", json={"question": question, "detail": "short"})
+
+    def test_a_crisis_question_gets_the_supportive_reply_and_no_model_call(self):
+        response = self.ask(LAYER_1)
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertTrue(body["crisis"])
+        self.assertEqual(body["reply"], tutor_crisis.CRISIS_TEXT)
+        self.assertIn("988", body["reply"])
+        self.chat.assert_not_called()
+
+    def test_the_screen_runs_before_the_allowance_in_the_source(self):
+        source = (ROOT / "backend" / "routers" / "guide_sharing.py").read_text()
+        body = source[source.index("def ask_guide"):]
+        self.assertLess(body.index("screens_typed"), body.index('require(ctx.user_id, "tutor")'))
