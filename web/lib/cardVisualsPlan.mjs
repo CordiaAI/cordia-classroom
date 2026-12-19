@@ -7,8 +7,10 @@ export const MAX_PER_RUN = 20;
 // would pay for the same picture again.
 export function cardsToDraw(pairs) {
   const out = [];
-  const seen = new Set();
-  (Array.isArray(pairs) ? pairs : []).forEach((pair, index) => {
+  const list = Array.isArray(pairs) ? pairs : [];
+  // Fronts that already have a picture count as drawn.
+  const seen = new Set(list.filter(pair => pair?.frontImage).map(pair => String(pair.term || '').trim().toLowerCase()));
+  list.forEach((pair, index) => {
     const term = String(pair?.term || '').trim();
     const other = String(pair?.definition || '').trim();
     const key = term.toLowerCase();

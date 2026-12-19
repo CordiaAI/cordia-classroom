@@ -65,13 +65,14 @@ export default function CardVisualsBulk({ pairs, onPicture, saveLabel = 'Update'
     const jobs = cardsToDraw(latest.current).slice(0, count);
     let done = 0;
     let failed = 0;
-    setRun({ total: jobs.length, done, failed, running: true });
+    let skipped = 0;
+    setRun({ total: jobs.length, done, failed, skipped, running: true });
     let next = 0;
     async function worker() {
       while (next < jobs.length && !stop.current) {
         const job = jobs[next++];
         // The card was deleted or got a picture meanwhile: nothing to draw.
-        if (!hasPlace(latest.current, job)) continue;
+        if (!hasPlace(latest.current, job)) { skipped += 1; if (alive.current) setRun(previous => ({ ...previous, skipped })); continue; }
         try {
           const made = await makeCardVisual({ side: job.term, other: job.other });
           if (!alive.current) return;
@@ -101,7 +102,7 @@ export default function CardVisualsBulk({ pairs, onPicture, saveLabel = 'Update'
           {running ? (
             <>
               <CordiaLoader size={20} label="Drawing visuals" />
-              <span>Drawing visuals: {run.done + run.failed} of {run.total} done. Keep this page open.</span>
+              <span>Drawing visuals: {run.done + run.failed + (run.skipped || 0)} of {run.total} done. Keep this page open.</span>
               <button ref={stopRef} type="button" className="c-btn c-btn--quiet" onClick={() => { stop.current = true; }}>Stop after these</button>
             </>
           ) : run ? (

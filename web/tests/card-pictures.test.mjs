@@ -88,6 +88,7 @@ test('Make visuals: cards whose front has no picture yet, never more than the mo
     { index: 0, term: 'Nephron', other: 'Filtering unit' },
     { index: 5, term: 'Collecting duct', other: 'Last stop' },
   ]);
+  assert.deepEqual(cardsToDraw([{ term: 'Nephron', definition: 'a', frontImage: PHOTO }, { term: 'NEPHRON', definition: 'b' }]), [], 'a front already drawn is not drawn again');
   assert.ok(hasPlace(pairs, { index: 0, term: 'Nephron' }));
   assert.ok(hasPlace(pairs.slice(1).concat(pairs[0]), { index: 0, term: 'Nephron' }), 'found again after rows moved');
   assert.ok(!hasPlace([{ term: 'Nephron', frontImage: PHOTO }], { index: 0, term: 'Nephron' }), 'never over a picture added meanwhile');
