@@ -73,3 +73,37 @@ test('every place a card or its question shows uses CardPicture with the dark dr
   // through the portal, so it must stop there or Make would save the card.
   assert.match(read('components/CardPhoto.js'), /onSubmit=\{event => \{ event\.preventDefault\(\); event\.stopPropagation\(\);/);
 });
+
+test('Make visuals: cards whose front has no picture yet, never more than the month has left or 20 at once', async () => {
+  const { cardsToDraw, hasPlace, runSize, MAX_PER_RUN } = await import('../lib/cardVisualsPlan.mjs');
+  const pairs = [
+    { term: 'Nephron', definition: 'Filtering unit' },
+    { term: 'Glomerulus', definition: 'Capillary tuft', frontImage: PHOTO },
+    { term: 'ab', definition: 'too short to draw from' },
+    { term: '  Loop of Henle ', definition: '' }, // half-written: not saved, so not drawn
+    { term: 'nephron', definition: 'Same front again' }, // would pay twice for the same picture
+    { term: 'Collecting duct', definition: 'Last stop' },
+  ];
+  assert.deepEqual(cardsToDraw(pairs), [
+    { index: 0, term: 'Nephron', other: 'Filtering unit' },
+    { index: 5, term: 'Collecting duct', other: 'Last stop' },
+  ]);
+  assert.deepEqual(cardsToDraw([{ term: 'Nephron', definition: 'a', frontImage: PHOTO }, { term: 'NEPHRON', definition: 'b' }]), [], 'a front already drawn is not drawn again');
+  assert.ok(hasPlace(pairs, { index: 0, term: 'Nephron' }));
+  assert.ok(hasPlace(pairs.slice(1).concat(pairs[0]), { index: 0, term: 'Nephron' }), 'found again after rows moved');
+  assert.ok(!hasPlace([{ term: 'Nephron', frontImage: PHOTO }], { index: 0, term: 'Nephron' }), 'never over a picture added meanwhile');
+  assert.ok(!hasPlace([{ term: 'Nephrons' }], { index: 0, term: 'Nephron' }), 'term edited: dropped');
+  assert.equal(MAX_PER_RUN, 20);
+  assert.equal(runSize(74, 200), 20, 'a big set draws 20 at a time');
+  assert.equal(runSize(74, 7), 7, 'never more than the month has left');
+  assert.equal(runSize(3, 200), 3);
+  assert.equal(runSize(5, 0), 0);
+  assert.equal(runSize(5, undefined), 0, 'unknown usage draws nothing');
+});
+
+test('Make a visual is labelled on every card editor, and Make visuals sits on Write cards and Edit guide', () => {
+  const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+  assert.match(read('components/CardPhoto.js'), /<Shapes size=\{18\} strokeWidth=\{1\.75\} aria-hidden="true" \/><span>Make a visual<\/span>/);
+  assert.match(read('pages/create.js'), /<CardVisualsBulk pairs=\{manualPairs\} onPicture=\{placeVisual\}/);
+  assert.doesNotMatch(read('pages/create.js'), /\{!isEdit && \(\s*<CardVisualsBulk/, 'not hidden on Edit guide');
+});

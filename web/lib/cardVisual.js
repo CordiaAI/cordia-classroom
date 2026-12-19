@@ -43,3 +43,10 @@ export async function makeCardVisual({ side, other, prompt, redraw = 0 }) {
   if (!visual || !isCardImage(visual.url)) throw new Error("That one couldn't be drawn. Try again, or say what to draw.");
   return { image: visual.url, dark: isCardImage(visual.darkUrl) ? visual.darkUrl : '', alt: data.alt || '', left: data.left };
 }
+
+// How many visuals this account has left this month (the bulk "Make visuals" caps itself by it). null when unknown.
+export async function visualsLeft() {
+  const response = await fetch('/api/visual', { headers: authHeaders(), cache: 'no-store' }).catch(() => null);
+  const data = response?.ok ? await response.json().catch(() => null) : null;
+  return data?.enabled && typeof data.left === 'number' ? { left: data.left, limit: data.limit } : null;
+}
