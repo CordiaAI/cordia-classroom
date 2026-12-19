@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { agentAttrs } from '../lib/agentTargets.mjs';
 import { Mic, Pause, Play, RefreshCw, Square, Upload } from 'lucide-react';
 import { walkthroughEvent } from '../lib/walkthrough';
+import { minutesLeftLabel } from '../lib/minutesLeft.mjs';
 import { apiFetch, authHeaders, authOnlyHeaders, getUserId, openUpgrade } from '../lib/api';
 import { ChunkedRecorder, keepAwake, levelMeter, micPermission, openMicrophone, pickMimeType, recordingSupported, roomVoice } from '../lib/lectureRecorder';
 import { ChunkUploader } from '../lib/lectureUploads';
@@ -551,7 +552,7 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
         <Mic aria-hidden="true" />
         <span>{phase === 'asking' ? 'Allow the microphone' : 'Record'}</span>
       </button>
-      {typeof minutesLeft === 'number' && <p className="rec-note rec-center">{outOfMinutes ? 'No recording minutes left this month' : `${minutesLeft} min left`}</p>}
+      {typeof minutesLeft === 'number' && <p className="rec-note rec-center">{outOfMinutes ? 'No recording minutes left this month' : minutesLeftLabel(minutesLeft)}</p>}
       {usage && usage.ready === false && (speechRecognition()
         ? <p className="rec-note rec-center">Transcribed by your browser's speech recognition.</p>
         : <p className="rec-error">Transcription isn't set up on this site yet.</p>)}
