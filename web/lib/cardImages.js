@@ -1,15 +1,37 @@
-// Photos on flashcards: shrunk in the browser, stored by /api/card-image in the public
-// "card-images" bucket, kept on the card as `image` (back) or `front_image` (front).
+// Photos on flashcards: opened in the browser (HEIC too), shrunk and saved as WebP, stored by /api/card-image in the
+// public "card-images" bucket, kept on the card as `image` (back) or `front_image` (front). A visual Cordia made
+// for a card (lib/cardVisual.js) is two drawings, light and dark: the dark one is kept as `image_dark` /
+// `front_image_dark` and shown in dark mode (components/CardPicture.js).
 import { authHeaders } from './api';
+import { HEIC_NAME, openPhoto, webp } from './photoPrep.js';
 
 const MAX_SIDE = 1600;
 const SCREENSHOT_SIDE = 2000;
 
-// Only photos Cordia stored, or the inline images older cards carry, are shown on a card.
-export function isCardImage(url) {
-  const value = String(url || '');
-  return /^https:\/\/[a-z0-9.-]+\/storage\/v1\/object\/public\/card-images\/[a-z0-9-]+\/[a-z0-9-]+\.(jpg|png|webp|gif)$/i.test(value)
-    || /^data:image\/(png|jpe?g|webp|gif);base64,/i.test(value);
+// The file types the photo picker offers: any image, plus HEIC by name (some browsers give iPhone photos no type).
+export const CARD_PHOTO_ACCEPT = 'image/*,.heic,.heif';
+
+export { isCardImage } from './cardImageUrl.mjs';
+
+// A card photo: GIFs stay as they are (they keep moving); anything else is opened (HEIC included), drawn at most
+// 1600 px on a side with its see-through parts kept, and saved as WebP.
+async function prepareCardPhoto(file) {
+  if (file.type === 'image/gif') return readAsDataUrl(file);
+  const bitmap = await openPhoto(file);
+  try {
+    const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    for (const quality of [0.82, 0.7, 0.58]) {
+      const blob = await webp(canvas, quality).catch(() => null);
+      if (blob && blob.size <= 2.5 * 1024 * 1024) return readAsDataUrl(blob);
+    }
+  } finally {
+    bitmap.close?.();
+  }
+  throw new Error("That photo couldn't be made small enough. Try another one.");
 }
 
 function readAsDataUrl(blob) {
@@ -21,8 +43,8 @@ function readAsDataUrl(blob) {
   });
 }
 
-// Phone photos are often 4000px and several MB: draw them at most 1600px on a side as JPEG.
-// GIFs stay as they are so they keep moving; PNGs with see-through parts stay PNG.
+// Feedback screenshots: at most 2000px on a side as JPEG (PNGs with see-through parts stay PNG).
+// GIFs stay as they are.
 async function shrink(file, maxSide = MAX_SIDE) {
   if (file.type === 'image/gif') return readAsDataUrl(file);
   const bitmap = await createImageBitmap(file).catch(() => null);
@@ -55,8 +77,9 @@ async function shrink(file, maxSide = MAX_SIDE) {
 }
 
 export async function uploadCardImage(file) {
-  if (!file?.type?.startsWith('image/')) throw new Error('Choose a photo.');
-  const image = await shrink(file);
+  if (!file?.type?.startsWith('image/') && !HEIC_NAME.test(file?.name || '')) throw new Error('Choose a photo.');
+  if (file.type === 'image/svg+xml') throw new Error('Choose a JPG, PNG, HEIC, WebP or GIF photo.');
+  const image = await prepareCardPhoto(file);
   const response = await fetch('/api/card-image', { method: 'POST', headers: authHeaders(), body: JSON.stringify({ image }) });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.url) throw new Error(data.detail || "The photo didn't upload. Try again.");
