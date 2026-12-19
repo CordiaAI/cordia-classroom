@@ -29,7 +29,7 @@ from pydantic import BaseModel, Field
 from auth_utils import get_user_id
 from database import get_supabase
 from ids import require_uuid
-from rate_limit import ai_rate_limit
+from rate_limit import ai_rate_limit, user_allowance
 from routers import quiz
 from services import crisis_events, retain, tutor_crisis, tutor_deadline
 from services.entitlements import record, require
@@ -125,6 +125,20 @@ def _crisis_reply(user_id: str, heard: str, **extra) -> dict:
     return {"crisis": True, "say": tutor_crisis.CRISIS_TEXT, "saved": bool(saved), "credit": None, **extra}
 
 
+SCREEN_ALLOWANCE = "voice_quiz_screen"
+
+
+def _screens(user_id: str, heard: str) -> bool:
+    """The crisis screen for a spoken turn, as POST /chat's oversized handler runs it: layer 1 first (local, free); the
+    soft-phrase light check (a paid model call) only within the student's own allowance (30 a minute). Over it the light
+    call is skipped, exactly as POST /chat does, and the turn goes on to the route's own rate limit."""
+    if tutor_crisis.screens_long(heard, light=False):
+        return True
+    if tutor_crisis.soft_hit(heard) and user_allowance(user_id, SCREEN_ALLOWANCE, 30, 60):
+        return tutor_crisis.screens_long(heard)
+    return False
+
+
 def _limit(request: Request, max_calls: int) -> None:
     """The route's rate limit, applied after the crisis screen so a crisis is never counted toward it."""
     ai_rate_limit(max_calls, 60)(request)
@@ -153,7 +167,7 @@ def voice_quiz_start(body: StartRequest, request: Request, authorization: str = 
     user_id = get_user_id(authorization)
     heard = body.heard.strip()
     # The utterance that asks for the quiz is a spoken message like any other: screened before anything else.
-    if tutor_crisis.screens_long(heard):
+    if _screens(user_id, heard):
         return _crisis_reply(user_id, heard, order=[], total=0, title="")
     if len(heard) > MAX_MESSAGE_CHARS:
         raise HTTPException(status_code=400, detail="That was too long to say as one request")
@@ -175,7 +189,7 @@ def voice_quiz_turn(body: TurnRequest, request: Request, authorization: str = He
     heard = body.heard.strip()
     # The first thing every spoken turn does, before the guide id, the rate limit, any lookup, grade or model call: the
     # same screen as POST /chat (an empty or over-long turn is refused below, after it).
-    if tutor_crisis.screens_long(heard):
+    if _screens(user_id, heard):
         return _crisis_reply(user_id, heard)
     if not heard or len(heard) > MAX_MESSAGE_CHARS:
         raise HTTPException(status_code=400, detail="Say your answer again")

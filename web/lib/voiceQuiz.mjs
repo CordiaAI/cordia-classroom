@@ -116,16 +116,15 @@ export function progressLine(state) {
 export const VERDICT_LABEL = { right: 'Right', partial: 'Partly right', wrong: 'Not quite' };
 
 // A quiz turn the server did not answer (a limit, a timeout, an error, no connection): the student's words were not screened
-// there, so they are screened here before anything else happens, with the screen alone (POST /tutor/crisis-screen, which POST
-// /chat's screen backs). Resolves to { next: 'crisis', reply } (show the 988 card, mic off), { next: 'retry' } (not a crisis:
-// say so and listen again) or { next: 'tutor' } (the screen could not be reached: send the words through the normal Tutor
-// voice path, which POST /chat screens). It never resolves to "just listen again" for words nothing has screened.
+// there, so they are screened here before anything else happens, with POST /tutor/crisis-screen, which is layer 1
+// only (no soft-phrase light check). Resolves to { next: 'crisis', reply } (show the 988 card, mic off) or { next: 'tutor' }
+// for everything else, a clear verdict included: the words then go through the normal Tutor voice path, whose POST /chat
+// runs the full screen. It never resolves to "just listen again" for words the full screen has not read.
 export async function screenAfterQuizFailure(apiFetch, text) {
   try {
     const verdict = await apiFetch('/tutor/crisis-screen', { method: 'POST', quiet: true, quietLimit: true, timeoutMs: 15000, body: JSON.stringify({ question: forScreen(text) }) });
     const reply = crisisReply(verdict);
     if (reply) return { next: 'crisis', reply };
-    if (verdict && verdict.crisis === false) return { next: 'retry' };
   } catch { /* unreachable: the Tutor path screens it */ }
   return { next: 'tutor' };
 }

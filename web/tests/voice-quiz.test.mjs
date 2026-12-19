@@ -84,7 +84,7 @@ test('every spoken quiz turn goes to the server screen, never around it; the qui
   const backend = read('../../backend/routers/voice_quiz.py');
   for (const [route, limit] of [['voice_quiz_start', 20], ['voice_quiz_turn', 60]]) { // screen, then the limit, then the guide id
     const body = backend.slice(backend.indexOf(`def ${route}`));
-    assert.ok(body.indexOf('tutor_crisis.screens_long(heard)') > -1 && body.indexOf('tutor_crisis.screens_long(heard)') < body.indexOf(`_limit(request, ${limit})`));
+    assert.ok(body.indexOf('_screens(user_id, heard)') > -1 && body.indexOf('_screens(user_id, heard)') < body.indexOf(`_limit(request, ${limit})`));
     assert.ok(body.indexOf(`_limit(request, ${limit})`) < body.indexOf('require_uuid(body.guide_id'));
   }
   assert.match(backend, /append_tutor_exchange/);
@@ -150,12 +150,12 @@ test('crisis: the view shows the existing CrisisReply card, the microphone-off s
 });
 
 // A quiz turn the server did not answer is never "just listen again": the words are screened first.
-test('a failed quiz turn: a crisis gets the reply, a cleared message listens again, an unreachable screen goes to the Tutor path', async () => {
+test('a failed quiz turn: a crisis gets the reply, a layer-1 clear still goes to the Tutor path (the full screen), an unreachable screen goes to the Tutor path', async () => {
   const asked = [];
   const answers = verdict => async (path, options) => { asked.push([path, JSON.parse(options.body).question]); if (verdict instanceof Error) throw verdict; return verdict; };
   assert.deepEqual(await screenAfterQuizFailure(answers({ crisis: true, reply: CRISIS_TEXT }), 'I want to end it'), { next: 'crisis', reply: CRISIS_TEXT });
   assert.deepEqual(asked[0], ['/tutor/crisis-screen', 'I want to end it']);
-  assert.deepEqual(await screenAfterQuizFailure(answers({ crisis: false }), 'a coffee chat'), { next: 'retry' });
+  assert.deepEqual(await screenAfterQuizFailure(answers({ crisis: false }), 'a coffee chat'), { next: 'tutor' }); // layer 1 only: the soft-phrase check runs in POST /chat
   assert.deepEqual(await screenAfterQuizFailure(answers(null), 'a coffee chat'), { next: 'tutor' }); // an error comes back as nothing
   assert.deepEqual(await screenAfterQuizFailure(answers({ detail: 'Too many requests' }), 'x'), { next: 'tutor' });
   assert.deepEqual(await screenAfterQuizFailure(answers(new Error('offline')), 'x'), { next: 'tutor' });
