@@ -101,7 +101,7 @@ function chooseGuideTitle() {
 async function initAuth() {
   const auth = await runtime({ action: 'validateClassroomAuth' });
   state.authenticated = Boolean(auth?.authenticated);
-  makeButton.disabled = !state.authenticated;
+  makeButton.disabled = !state.authenticated || state.examPage;
   tutorInput.disabled = !state.authenticated;
   tutorSend.disabled = !state.authenticated;
   connectLink.href = 'https://classroom.cordiaai.io';
@@ -113,10 +113,25 @@ async function initAuth() {
   if (state.authenticated) await refreshPlan();
 }
 
+// Quiz and exam pages are never read (examGuard.js). The panel says so calmly and stops.
+const examNote = document.getElementById('exam-note');
+function examError() {
+  const error = new Error(CordiaExamGuard.MESSAGE);
+  error.exam = true;
+  return error;
+}
+async function checkExamPage() {
+  const check = await runtime({ action: 'examCheck' });
+  state.examPage = Boolean(check?.blocked);
+  examNote.hidden = !state.examPage;
+  makeButton.disabled = !state.authenticated || state.examPage;
+}
+
 async function capture() {
   step('capture', 'active');
   announce('Capturing the visible study material…', 'working');
   const response = await runtime({ action: 'captureScreen' });
+  if (response?.exam) throw examError();
   if (!response?.success) {
     state.screenshot = '';
     step('capture', 'skipped');
@@ -133,6 +148,7 @@ async function scrape() {
   step('scrape', 'active');
   announce('Reading the page and attached document…', 'working');
   const response = await runtime({ action: 'scrapePage' });
+  if (response?.exam) throw examError();
   if (!response?.success) throw new Error(response?.error || 'Page reading failed.');
   state.scraped = response;
   state.source = response;
@@ -197,7 +213,7 @@ async function makeStudyGuide() {
     } catch (scrapeError) {
       // A document we found but couldn't use (too large, unreadable) must not silently
       // become a screenshot of one visible page; only protected pages fall back.
-      if (/^(The document|Document)/.test(scrapeError?.message || '')) throw scrapeError;
+      if (scrapeError?.exam || /^(The document|Document)/.test(scrapeError?.message || '')) throw scrapeError;
       step('scrape', 'skipped');
       announce('The page is protected. Using the visible capture instead…', 'working');
     }
@@ -210,9 +226,9 @@ async function makeStudyGuide() {
     saveBubble.hidden = false;
     await saveStudyGuide();
   } catch (error) {
-    announce(error.message || 'The guide could not be created.', 'error');
+    if (error.exam) { announce(error.message, 'warning'); checkExamPage(); } else announce(error.message || 'The guide could not be created.', 'error');
   } finally {
-    makeButton.disabled = false;
+    makeButton.disabled = state.examPage || !state.authenticated;
   }
 }
 
@@ -322,8 +338,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && ['authToken', 'userEmail'].some(key => changes[key])) initAuth();
   if (area === 'session' && changes.pendingGuide?.newValue) startPendingGuide();
 });
-const showPage = () => chrome.tabs.query({ active: true, currentWindow: true }, ([tab] = []) => { document.getElementById('page-title').textContent = cleanTitle(tab?.title) || 'The page you have open'; }); // the tab the panel reads
-showPage(); chrome.tabs.onActivated?.addListener(showPage); chrome.tabs.onUpdated?.addListener((id, change) => change.title && showPage());
+const showPage = () => { checkExamPage(); chrome.tabs.query({ active: true, currentWindow: true }, ([tab] = []) => { document.getElementById('page-title').textContent = cleanTitle(tab?.title) || 'The page you have open'; }); }; // the tab the panel reads
+showPage(); chrome.tabs.onActivated?.addListener(showPage); chrome.tabs.onUpdated?.addListener((id, change) => (change.title || change.url || change.status === 'complete') && showPage());
 window.addEventListener('focus', initAuth);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) initAuth(); });
 const authCheck = initAuth();
