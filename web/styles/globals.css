@@ -2667,7 +2667,6 @@ input:focus, textarea:focus, select:focus { border-color: var(--olive); box-shad
 .canvas-window-status { display: flex; align-items: center; gap: 10px; }
 .canvas-connected { padding: 6px 10px; border-radius:999px; background: var(--olive-tint); color: var(--olive); font-size: 0.8125rem; font-weight:600; }
 .window-resize-hint { color: var(--muted-ink); font-size:0.8125rem; opacity: 0.55; }
-.canvas-reminder { margin: 0; padding: 9px 20px; border-bottom: 1px solid var(--warning); background: var(--surface-card); color: var(--warning); font-size: 0.8125rem; font-weight:600; }
 .canvas-auto-status { margin: 0; padding: 9px 20px; border-bottom: 1px solid var(--line); background: var(--surface-card); color: var(--olive); font-size: 0.8125rem; }
 .canvas-auto-status[data-status="building"] { display: flex; align-items: center; gap: 8px; }
 .canvas-auto-status[data-status="building"]::before { content: ''; width: 8px; height: 8px; border: 2px solid currentColor; border-right-color: transparent; border-radius:50%; animation: canvas-status-spin 800ms linear infinite; }
