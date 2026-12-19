@@ -186,7 +186,7 @@ class ExportContent(unittest.TestCase):
         self.db.rows("canvas_assignments").append({"user_id": self.ANA, "canvas_assignment_id": "1", "title": "Essay"})
         self.db.storage = MagicMock()
         audio = MagicMock()
-        audio.list.side_effect = lambda path: [{"name": "rec", "id": None}] if path == self.ANA else [{"name": "0.webm", "id": "x"}]
+        audio.list.side_effect = lambda path, options=None: [{"name": "rec", "id": None}] if path == self.ANA else [{"name": "0.webm", "id": "x"}]
         audio.create_signed_urls.return_value = [{"path": f"{self.ANA}/rec/0.webm", "signedURL": "https://signed/audio"}]
         photos = MagicMock()
         photos.list.return_value = [{"name": "p.jpg", "id": "y"}]
@@ -258,3 +258,19 @@ class ExportContent(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_file_list_pages_past_the_storage_default_of_100():
+    """Storage lists 100 entries per call by default; a student with more lectures must still get every file."""
+
+
+    class Bucket:
+        def list(self, path, options=None):
+            options = options or {}
+            limit, offset = options.get("limit", 100), options.get("offset", 0)
+            if path == "u1":
+                names = [{"name": f"f{i}", "id": str(i)} for i in range(1500)]
+                return names[offset:offset + limit]
+            return []
+
+    assert len(account_export._list_files(Bucket(), "u1")) == 1500

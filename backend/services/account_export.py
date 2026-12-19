@@ -264,15 +264,29 @@ def _guide_versions(db, guide_ids: list) -> list:
     return rows
 
 
+def _list_all(bucket, path: str) -> list:
+    """Every entry in one folder: storage lists 100 at a time by default, so page through."""
+    entries, offset = [], 0
+    while len(entries) < MAX_FILES:
+        page = bucket.list(path, {"limit": 1000, "offset": offset}) or []
+        entries.extend(page)
+        if len(page) < 1000:
+            break
+        offset += len(page)
+    return entries
+
+
 def _list_files(bucket, user_id: str) -> list:
     """Paths under <user>/ one or two folders deep (lecture audio is <user>/<recording>/<chunk>)."""
     paths = []
-    for item in bucket.list(user_id) or []:
+    for item in _list_all(bucket, user_id):
+        if len(paths) >= MAX_FILES:
+            break
         prefix = f"{user_id}/{item['name']}"
         if item.get("id"):
             paths.append(prefix)
             continue
-        paths.extend(f"{prefix}/{inner['name']}" for inner in bucket.list(prefix) or [] if inner.get("id"))
+        paths.extend(f"{prefix}/{inner['name']}" for inner in _list_all(bucket, prefix) if inner.get("id"))
     return paths[:MAX_FILES]
 
 

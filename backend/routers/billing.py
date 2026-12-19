@@ -106,7 +106,7 @@ def delete_customer_for_deletion(user_id: str) -> None:
         logger.info("Customer %s already gone at Stripe: %s", customer_id, exc)
     except stripe.error.StripeError as exc:
         logger.error("Customer delete failed for %s: %s", user_id, exc)
-        raise HTTPException(status_code=502, detail="We couldn't remove your payment record, so your account wasn't deleted. Try again or email support@cordiaai.io.")
+        raise HTTPException(status_code=502, detail="Your data is erased, but we couldn't remove your payment record, so deleting your account isn't finished. Try again or email support@cordiaai.io.")
 
 
 def _frontend() -> str:
