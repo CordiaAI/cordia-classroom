@@ -99,8 +99,11 @@ def delete_customer_for_deletion(user_id: str) -> None:
         return
     try:
         _stripe().Customer.delete(customer_id)
-    except stripe.error.InvalidRequestError as exc:  # already gone at Stripe
-        logger.info("Customer %s not deleted: %s", customer_id, exc)
+    except stripe.error.InvalidRequestError as exc:
+        if getattr(exc, "code", "") != "resource_missing":
+            logger.error("Customer delete rejected for %s: %s", user_id, exc)
+            raise
+        logger.info("Customer %s already gone at Stripe: %s", customer_id, exc)
     except stripe.error.StripeError as exc:
         logger.error("Customer delete failed for %s: %s", user_id, exc)
         raise HTTPException(status_code=502, detail="We couldn't remove your payment record, so your account wasn't deleted. Try again or email support@cordiaai.io.")

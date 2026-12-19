@@ -65,7 +65,7 @@ OWN_ROWS = (
     ("guide_duplicate_checks", "guide_duplicate_checks", ("user_id",), ("guide_a", "guide_b"), ()),
     ("guide_merge_backups", "guide_merge_backups", ("user_id",), ("id",), ()),
     ("generation_jobs", "generation_jobs", ("user_id",), ("id",), ()),
-    ("feedback", "feedback", ("user_id",), ("id",), ("relay_links",)),  # relay_links: 3-day links for the team's own accounts
+    ("feedback", "feedback", ("user_id",), ("id",), ("relay_links", "reviewed_by")),  # relay_links: 3-day links for the team's own accounts; reviewed_by: a staff id
     ("notifications", "notifications", ("user_id",), ("id",), ()),
     ("canvas_connection", "canvas_connections", ("user_id",), ("user_id",), ()),  # the token itself is in canvas_tokens (excluded)
     ("canvas_courses", "canvas_courses", ("user_id",), ("canvas_course_id",), ()),
@@ -110,7 +110,7 @@ EXCLUDED = {
     "visual_cache": "a cache of drawings made for text; the drawings you use are listed under guide_visuals and files",
 }
 
-# Stored files: the private buckets give a signed link that works for FILE_LINK_DAYS, the public ones their address.
+# Stored files: the private buckets give a signed link that works for FILE_LINK_HOURS, the public ones their address.
 # bucket -> (is public, what it holds)
 FILE_BUCKETS = {
     "lecture-audio": (False, "lecture recordings"),
@@ -118,7 +118,7 @@ FILE_BUCKETS = {
     "wallpapers": (False, "your own background"),
     "feedback-attachments": (False, "screenshots sent with feedback"),
 }
-FILE_LINK_DAYS = 7
+FILE_LINK_HOURS = 24
 MAX_FILES = 2000
 
 # Saved chats the student deleted stay in the export until they are purged. `deleted_at` only exists after
@@ -194,6 +194,46 @@ def _own_rows(db, table: str, owners: tuple, order: tuple, drop: tuple, user_id:
     return rows
 
 
+# Sections that hold another student's id next to the caller's: the other party is exported as a username.
+OTHER_PARTY = {"follows": ("follower_id", "followee_id"), "friendships": ("user_a", "user_b")}
+CHUNK = 100
+
+
+def _usernames(db, ids: list) -> dict:
+    found = {}
+    for start in range(0, len(ids), CHUNK):
+        for row in db.table("user_profiles").select("id, username").in_("id", ids[start:start + CHUNK]).execute().data or []:
+            found[row.get("id")] = row.get("username")
+    return found
+
+
+def _name_other_party(db, rows: list, columns: tuple, user_id: str) -> list:
+    """Keeps the caller's own id; another student's raw id is replaced by their username (None when they have none)."""
+    others = sorted({row[c] for row in rows for c in columns if row.get(c) and row[c] != user_id})
+    names = _usernames(db, others) if others else {}
+    for row in rows:
+        for column in columns:
+            if column in row and row[column] != user_id:
+                row[column.replace("_id", "") + "_username"] = names.get(row.pop(column))
+    return rows
+
+
+def _guide_versions(db, guide_ids: list) -> list:
+    """Older versions of the student's own shared guides (keyed by guide, not by student, so read by guide id)."""
+    rows = []
+    for start in range(0, len(guide_ids), CHUNK):
+        ids = guide_ids[start:start + CHUNK]
+        offset = 0
+        while True:
+            page = (db.table("guide_versions").select("guide_id, version, title, cards, quiz, qa, created_at").in_("guide_id", ids)
+                    .order("guide_id").order("version").range(offset, offset + PAGE - 1).execute().data or [])
+            rows.extend(page)
+            if len(page) < PAGE:
+                break
+            offset += PAGE
+    return rows
+
+
 def _list_files(bucket, user_id: str) -> list:
     """Paths under <user>/ one or two folders deep (lecture audio is <user>/<recording>/<chunk>)."""
     paths = []
@@ -207,9 +247,9 @@ def _list_files(bucket, user_id: str) -> list:
 
 
 def _file_links(db, user_id: str) -> dict:
-    """Your stored files with a link to each. Private ones get a link that stops working after FILE_LINK_DAYS."""
-    out = {"note": f"Links to private files stop working after {FILE_LINK_DAYS} days; download the file again to get fresh ones. "
-                   "Flashcard photos and diagrams have an address anyone with the link can open.",
+    """Your stored files with a link to each. Private ones get a link that stops working after FILE_LINK_HOURS."""
+    out = {"note": f"Links to private files stop working after {FILE_LINK_HOURS} hours, and until then work for anyone who has the link; "
+                   "download your data again to get fresh ones. Flashcard photos and diagrams have an address anyone with the link can open.",
            "files": [], "unavailable": []}
     for name, (public, what) in FILE_BUCKETS.items():
         try:
@@ -218,7 +258,7 @@ def _file_links(db, user_id: str) -> dict:
             if public:
                 urls = {path: bucket.get_public_url(path) for path in paths}
             else:
-                signed = bucket.create_signed_urls(paths, FILE_LINK_DAYS * 86400) if paths else []
+                signed = bucket.create_signed_urls(paths, FILE_LINK_HOURS * 3600) if paths else []
                 urls = {entry.get("path"): entry.get("signedURL") or entry.get("signedUrl") for entry in signed or []}
             out["files"].extend({"bucket": name, "holds": what, "path": path, "url": urls.get(path)} for path in paths)
         except Exception:
@@ -247,10 +287,18 @@ def build(db, user_id: str) -> dict:
     for section, table, owners, order, drop in OWN_ROWS:
         try:
             out[section] = _own_rows(db, table, owners, order, drop, user_id)
+            if section in OTHER_PARTY:
+                out[section] = _name_other_party(db, out[section], OTHER_PARTY[section], user_id)
         except Exception:
             logger.warning("Data export: %s unavailable", section, exc_info=True)
             out[section] = []
             out["unavailable"].append(section)
+    try:
+        out["guide_versions"] = _guide_versions(db, [g["id"] for g in out.get("study_guides") or [] if g.get("id")])
+    except Exception:
+        logger.warning("Data export: guide_versions unavailable", exc_info=True)
+        out["guide_versions"] = []
+        out["unavailable"].append("guide_versions")
     out["stored_files"] = _file_links(db, user_id)
     out["not_included"] = dict(EXCLUDED)
     return out

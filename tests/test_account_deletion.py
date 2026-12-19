@@ -70,6 +70,27 @@ class DeleteAccountTests(unittest.TestCase):
                 billing.delete_customer_for_deletion("u1")
         self.assertEqual(caught.exception.status_code, 502)
 
+    def test_a_customer_already_gone_at_stripe_is_fine_but_other_rejections_are_not(self):
+        gone = billing.stripe.error.InvalidRequestError("No such customer", "id")
+        gone.code = "resource_missing"
+        fake_stripe = MagicMock()
+        fake_stripe.Customer.delete.side_effect = gone
+        with patch.object(billing, "subscription_row", return_value={"stripe_customer_id": "cus_1"}), patch.object(billing, "_stripe", return_value=fake_stripe):
+            billing.delete_customer_for_deletion("u1")
+            other = billing.stripe.error.InvalidRequestError("bad request", "id")
+            fake_stripe.Customer.delete.side_effect = other
+            with self.assertRaises(billing.stripe.error.InvalidRequestError):
+                billing.delete_customer_for_deletion("u1")
+
+    def test_the_stripe_customer_is_deleted_last_so_a_failed_step_keeps_it(self):
+        db = MagicMock()
+        db.table.return_value.delete.return_value.eq.return_value.execute.side_effect = RuntimeError("db down")
+        with patch.object(auth, "get_supabase", return_value=db), patch.object(billing, "cancel_subscription_for_deletion"), \
+                patch.object(billing, "delete_customer_for_deletion") as customer, patch.object(composio, "disconnect_all", return_value=0):
+            with self.assertRaises(RuntimeError):
+                auth._erase_account("u1")
+        customer.assert_not_called()
+
     def test_the_stripe_customer_is_deleted(self):
         fake_stripe = MagicMock()
         with patch.object(billing, "subscription_row", return_value={"stripe_customer_id": "cus_1"}), patch.object(billing, "_stripe", return_value=fake_stripe):

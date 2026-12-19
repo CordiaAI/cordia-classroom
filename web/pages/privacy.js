@@ -198,7 +198,7 @@ export default function PrivacyPolicy() {
             your profile and settings, study guides, notes, lectures, quiz and study history, Tutor chats and memory, Canvas
             courses and assignments, deadlines and study plans, follows and friendships, class memberships, feedback, plan
             and usage records, and a link to each file you stored (lecture audio, flashcard photos, your background, feedback
-            screenshots). Links to private files work for 7 days. It leaves out what is only a secret or a counter: your
+            screenshots). The file links work for 24 hours, for anyone who has the file link. It leaves out what is only a secret or a counter: your
             Canvas access token, your private calendar link, link codes, and the counters that limit requests; the file
             names each one. For anything else, contact us at the email address below.
           </p>

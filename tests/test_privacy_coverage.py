@@ -10,11 +10,13 @@ import pathlib
 import re
 import sys
 import unittest
+from unittest.mock import MagicMock, patch
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from routers import auth  # noqa: E402
+from routers import auth, billing  # noqa: E402
+from services import composio  # noqa: E402
 from services import account_export  # noqa: E402
 
 # Columns that point at a student.
@@ -88,20 +90,36 @@ class DeletionCoverage(unittest.TestCase):
             self.assertIn(table, names)
 
     def test_storage_the_app_writes_to_is_removed(self):
-        source = (ROOT / "backend" / "routers" / "auth.py").read_text()
-        for bucket in account_export.FILE_BUCKETS:
-            self.assertIn(f'"{bucket}"', source, f"{bucket} files are not removed on account deletion")
-        self.assertIn('"visuals"', source)
-        # Every bucket the migrations create is either removed on deletion or is in the data download.
+        # Every bucket the app writes to or a migration creates is cleaned on deletion (checked by calls, like test_account_deletion).
         created = set(re.findall(r"insert into storage\.buckets[^;]*?values\s*\(\s*'([\w-]+)'", _sql(), re.I | re.S))
         self.assertTrue(created)
-        for bucket in created:
-            self.assertIn(f'"{bucket}"', source, f"bucket {bucket} is created by a migration but not cleaned on deletion")
+        buckets = set(account_export.FILE_BUCKETS) | {"visuals"} | created
+        db = MagicMock()
+        fakes = {name: MagicMock() for name in buckets}
+        for name, fake in fakes.items():
+            fake.list.side_effect = lambda path, options=None, _n=name: [{"name": f"{_n}.bin", "id": "1"}] if path == "u1" and "/" not in path else []
+        db.storage.from_.side_effect = lambda name: fakes[name]
+        # visuals are found through the student's note covers (a public url), not a folder listing
+        db.table.return_value.select.return_value.eq.return_value.execute.return_value.data = [
+            {"url": "https://x/storage/v1/object/public/visuals/u1/cover.png", "files": []}]
+        with patch.object(auth, "get_supabase", return_value=db), patch.object(billing, "cancel_subscription_for_deletion"), \
+                patch.object(billing, "delete_customer_for_deletion"), patch.object(composio, "disconnect_all", return_value=0):
+            auth._erase_account("u1")
+        for name in buckets:
+            self.assertTrue(fakes[name].remove.called, f"{name} files are not removed on account deletion")
 
     def test_connected_apps_and_the_payment_record_are_removed(self):
-        source = (ROOT / "backend" / "routers" / "auth.py").read_text()
-        self.assertIn("disconnect_all", source)
-        self.assertIn("delete_customer_for_deletion", source)
+        db = MagicMock()
+        order = MagicMock()
+        with patch.object(auth, "get_supabase", return_value=db), patch.object(billing, "cancel_subscription_for_deletion"), \
+                patch.object(billing, "delete_customer_for_deletion") as customer, patch.object(composio, "disconnect_all", return_value=1) as apps:
+            order.attach_mock(apps, "apps")
+            order.attach_mock(customer, "customer")
+            order.attach_mock(db.auth.admin.delete_user, "login")
+            auth._erase_account("u1")
+        apps.assert_called_once_with("u1")
+        customer.assert_called_once_with("u1")
+        self.assertEqual([c[0] for c in order.mock_calls], ["apps", "customer", "login"])  # the irreversible Stripe delete is last but the login
 
 
 class ExportCoverage(unittest.TestCase):
@@ -128,11 +146,19 @@ class ExportCoverage(unittest.TestCase):
 
     def test_no_secret_column_is_exported(self):
         text = _sql()
+        secret = r"(^|_)(token|secret|password|api_key)(_|$)|feed_url|encrypted|relay_links"
         for _, table, _, _, drop in account_export.OWN_ROWS:
             match = re.search(rf"create table (?:if not exists )?(?:public\.)?{table}\s*\((.*?)\n\)\s*;", text, re.S | re.I)
-            for column in re.findall(r"^\s*(\w+)\s+\w+", match.group(1), re.M):
-                if re.search(r"(^|_)(token|secret|password|api_key)(_|$)|feed_url|encrypted|relay_links", column) and column not in drop:
+            columns = re.findall(r"^\s*(\w+)\s+\w+", match.group(1), re.M)
+            # columns added later: "alter table t add column [if not exists] c ..." (one or several per statement)
+            for alter in re.finditer(rf"alter table (?:if exists )?(?:only )?(?:public\.)?{table}\b(.*?);", text, re.S | re.I):
+                columns += re.findall(r"add column (?:if not exists )?(\w+)", alter.group(1), re.I)
+            for column in columns:
+                if re.search(secret, column) and column not in drop:
                     self.fail(f"{table}.{column} looks like a secret and is exported")
+
+    def test_the_secret_scan_sees_columns_added_by_alter_table(self):
+        self.assertIn("relay_links", re.findall(r"alter table public\.feedback add column if not exists (\w+)", _sql()))
 
 
 class ExportContent(unittest.TestCase):
@@ -144,12 +170,17 @@ class ExportContent(unittest.TestCase):
         from unittest.mock import MagicMock
         self.db = FakeDB()
         self.db.rows("feedback").extend([
-            {"id": "f1", "user_id": self.ANA, "message": "typo", "attachments": ["a/b.png"], "relay_links": ["https://signed"]},
+            {"id": "f1", "user_id": self.ANA, "message": "typo", "attachments": ["a/b.png"], "relay_links": ["https://signed"], "reviewed_by": "staff-1"},
             {"id": "f2", "user_id": self.BEN, "message": "not yours", "attachments": [], "relay_links": []}])
         self.db.rows("follows").extend([
             {"follower_id": self.ANA, "followee_id": self.BEN, "status": "accepted"},
             {"follower_id": self.BEN, "followee_id": self.ANA, "status": "accepted"},
             {"follower_id": self.BEN, "followee_id": "33333333-3333-4333-8333-333333333333", "status": "accepted"}])
+        self.db.rows("user_profiles").extend([{"id": self.ANA, "username": "ana"}, {"id": self.BEN, "username": "ben"}])
+        self.db.rows("friendships").append({"user_a": self.ANA, "user_b": self.BEN, "status": "accepted"})
+        self.db.rows("study_guides").extend([{"id": "g1", "user_id": self.ANA, "title": "mine"}, {"id": "g2", "user_id": self.BEN, "title": "theirs"}])
+        self.db.rows("guide_versions").extend([{"guide_id": "g1", "version": 1, "title": "v1", "cards": [], "qa": []},
+                                               {"guide_id": "g2", "version": 1, "title": "other", "cards": [], "qa": []}])
         self.db.rows("learning_events").append({"id": "e1", "user_id": self.ANA, "outcome": "correct"})
         self.db.rows("classroom_invites").append({"id": "i1", "invitee_id": self.ANA, "token": "secret-token", "short_code": "ABCDEFGH"})
         self.db.rows("canvas_assignments").append({"user_id": self.ANA, "canvas_assignment_id": "1", "title": "Essay"})
@@ -169,11 +200,26 @@ class ExportContent(unittest.TestCase):
         data = account_export.build(self.db, self.ANA)
         self.assertEqual([row["id"] for row in data["feedback"]], ["f1"])
         self.assertNotIn("relay_links", data["feedback"][0])
+        self.assertNotIn("reviewed_by", data["feedback"][0])
         self.assertEqual(len(data["follows"]), 2)  # followed and following, not someone else's
+        out = next(f for f in data["follows"] if f.get("follower_id") == self.ANA)
+        self.assertEqual((out["followee_username"], "followee_id" in out), ("ben", False))
+        incoming = next(f for f in data["follows"] if f.get("followee_id") == self.ANA)
+        self.assertEqual((incoming["follower_username"], "follower_id" in incoming), ("ben", False))
+        self.assertEqual(data["friendships"], [{"user_a": self.ANA, "user_b_username": "ben", "status": "accepted"}])
+        self.assertNotIn(self.BEN, str(data["follows"]) + str(data["friendships"]))
         self.assertEqual(data["learning_events"], [{"id": "e1", "user_id": self.ANA, "outcome": "correct"}])
         self.assertEqual(data["canvas_assignments"][0]["title"], "Essay")
         self.assertEqual(data["classroom_invites_received"], [{"id": "i1", "invitee_id": self.ANA}])
         self.assertIn("canvas_tokens", data["not_included"])
+
+    def test_guide_versions_of_the_student_s_own_guides_are_exported(self):
+        data = account_export.build(self.db, self.ANA)
+        self.assertEqual([(v["guide_id"], v["title"]) for v in data["guide_versions"]], [("g1", "v1")])
+
+    def test_signed_file_links_last_24_hours(self):
+        account_export.build(self.db, self.ANA)
+        self.db.storage.from_("lecture-audio").create_signed_urls.assert_called_with([f"{self.ANA}/rec/0.webm"], 24 * 3600)
 
     def test_stored_files_are_listed_with_links(self):
         files = account_export.build(self.db, self.ANA)["stored_files"]["files"]

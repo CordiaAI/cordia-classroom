@@ -259,7 +259,6 @@ def _erase_account(user_id: str) -> None:
     supabase = get_supabase()
     from routers.billing import cancel_subscription_for_deletion, delete_customer_for_deletion
     cancel_subscription_for_deletion(user_id)
-    delete_customer_for_deletion(user_id)
     _disconnect_apps(user_id)
     for table in _USER_TABLES:
         supabase.table(table).delete().eq("user_id", user_id).execute()
@@ -269,6 +268,7 @@ def _erase_account(user_id: str) -> None:
     _remove_card_images(supabase, user_id)
     _remove_card_images(supabase, user_id, "wallpapers")
     _remove_card_images(supabase, user_id, "feedback-attachments")  # screenshots sent with feedback
+    delete_customer_for_deletion(user_id)  # irreversible, so last: a failure above leaves the account intact to retry
     supabase.auth.admin.delete_user(user_id)
     logger.info("Account deleted: %s", user_id)
 
