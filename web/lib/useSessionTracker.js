@@ -5,6 +5,8 @@ import { recordStudy } from './activity';
 import { activeClock } from './activeClock';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+// Learn, Quiz, Practice and Retain log 'quiz', Flashcards 'flashcard', a guide or lecture 'read', the focus timer 'timer'.
+export const STUDY_KINDS = ['read', 'flashcard', 'quiz', 'timer'];
 const MIN_LOGGED_SECONDS = 3; // shorter visits aren't logged
 
 /**
@@ -15,8 +17,10 @@ const MIN_LOGGED_SECONDS = 3; // shorter visits aren't logged
  *   Sending on hide means a tab closed from the background (no unload event on phones) still logs
  *   what was studied, and one forgotten tab can't pile up one long sitting.
  */
-export default function useSessionTracker(sessionType = 'browse', guideId = null) {
+export default function useSessionTracker(sessionType = 'read', guideId = null) {
   useEffect(() => {
+    // Only study screens count as study time (STUDY_KINDS); the server drops anything else too.
+    if (!STUDY_KINDS.includes(sessionType)) return undefined;
     const clock = activeClock();
 
     // Log initial session to update streak

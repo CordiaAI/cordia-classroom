@@ -241,3 +241,15 @@ test('shared helpers: only what changed is saved, and the study log adds like th
   const odd = addStudy({}, { guideId: '__proto__', cards: 1 }).g;
   assert.equal(Object.getPrototypeOf(odd), Object.prototype, 'a guide key never replaces the prototype');
 });
+
+test('a flashcard answer follows the card by idea id and sends it, like the web study screens', () => {
+  const g = guide();
+  g.flashcards = [{ front: 'New card', back: 'N', idea_id: 'delta4' }, { front: 'What makes ATP?', back: 'Mitochondria', idea_id: 'alpha1' }, { front: 'Powerhouse of the cell', back: 'Mitochondria', idea_id: 'bravo2' }];
+  // Stored when alpha was card 0; a card was inserted at the front since.
+  g.flashcard_progress = { schedule: { 0: { box: 1, due: '2026-11-01', id: 'alpha1' } }, known: [0] };
+  const on = new Date(2026, 10, 2, 12);
+  const change = applyAnswer(g, [], { index: 1, front: 'What makes ATP?', back: 'Mitochondria' }, { correct: true, confidence: 'sure', today: '2026-11-02', on });
+  assert.deepEqual(Object.keys(change.cards), ['1']);
+  assert.equal(change.cards[1].id, 'alpha1');
+  assert.equal(change.cards[1].box, 2, 'alpha keeps its box and climbs one');
+});
