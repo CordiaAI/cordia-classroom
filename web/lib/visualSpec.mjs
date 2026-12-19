@@ -189,6 +189,70 @@ export function moleculeScene(raw) {
   return result;
 }
 
+// Rotations as quaternions [w, x, y, z], for the copies of a repeated part (three.js Euler order XYZ).
+const quatAxis = (axis, degrees) => {
+  const n = Math.hypot(...axis) || 1;
+  const half = (degrees * Math.PI) / 360;
+  const s = Math.sin(half) / n;
+  return [Math.cos(half), axis[0] * s, axis[1] * s, axis[2] * s];
+};
+const quatMul = (a, b) => [
+  a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3],
+  a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2],
+  a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1],
+  a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0],
+];
+const quatEuler = ([x, y, z]) => quatMul(quatMul(quatAxis([1, 0, 0], x), quatAxis([0, 1, 0], y)), quatAxis([0, 0, 1], z));
+const eulerQuat = ([w, x, y, z]) => {
+  const deg = 180 / Math.PI;
+  const m11 = 1 - 2 * (y * y + z * z); const m12 = 2 * (x * y - w * z); const m13 = 2 * (x * z + w * y);
+  const m22 = 1 - 2 * (x * x + z * z); const m23 = 2 * (y * z - w * x); const m32 = 2 * (y * z + w * x); const m33 = 1 - 2 * (x * x + y * y);
+  const ry = Math.asin(Math.max(-1, Math.min(1, m13)));
+  const [rx, rz] = Math.abs(m13) < 0.9999999 ? [Math.atan2(-m23, m33), Math.atan2(-m12, m11)] : [Math.atan2(m32, m22), 0];
+  return [rx * deg, ry * deg, rz * deg].map(v => Math.round(v * 1000) / 1000);
+};
+const turn = (q, v) => {
+  const p = quatMul(quatMul(q, [0, ...v]), [q[0], -q[1], -q[2], -q[3]]);
+  return [p[1], p[2], p[3]];
+};
+const round3 = v => v.map(n => Math.round(n * 10000) / 10000);
+
+// A part repeated around an axis ({"count", "axis", "about"}: fan blades, gear teeth, spokes, the
+// rungs of a helix with "rise") or along a line ({"count", "step"}: cylinders in a row, ribs). The
+// copies are ordinary parts (only the first keeps the label); a moving part's copies move with it.
+export const MAX_PARTS = 240;
+function repeated(item, raw) {
+  const count = Math.round(num(raw?.count, 2, 64) ?? 0);
+  if (!count) return [item];
+  const step = vec(raw.step, 6);
+  const axis = AXES[raw.axis] || vec(raw.axis, 1);
+  if (!step && !(axis && Math.hypot(...axis) > 1e-3)) return [item];
+  const about = vec(raw.about) || [0, 0, 0];
+  const total = num(raw.angle, 1, 360) ?? 360;
+  const rise = num(raw.rise, -4, 4) ?? 0;
+  const phaseStep = num(raw.phase_step ?? raw.phaseStep, -1, 1) ?? 0;
+  const base = quatEuler(item.rotation);
+  return Array.from({ length: count }, (_, i) => {
+    if (i === 0) return item;
+    const motion = item.motion ? { ...item.motion, phase: ((item.motion.phase + phaseStep * i) % 1 + 1) % 1 } : null;
+    if (step) {
+      const shift = step.map(v => v * i);
+      return { ...item, label: '', position: round3(item.position.map((v, k) => v + shift[k])), ...(motion ? { motion: { ...motion, ...(motion.about ? { about: round3(motion.about.map((v, k) => v + shift[k])) } : {}) } } : {}) };
+    }
+    const angle = total >= 360 ? (360 * i) / count : (total * i) / (count - 1);
+    const q = quatAxis(axis, angle);
+    const lift = axis.map(v => (v / Math.hypot(...axis)) * rise * i);
+    const moved = (point, shiftToo = true) => round3(turn(q, point.map((v, k) => v - about[k])).map((v, k) => v + about[k] + (shiftToo ? lift[k] : 0)));
+    return {
+      ...item,
+      label: '',
+      position: moved(item.position),
+      rotation: eulerQuat(quatMul(q, base)),
+      ...(motion ? { motion: { ...motion, axis: round3(turn(q, motion.axis)), ...(motion.about ? { about: moved(motion.about) } : {}) } } : {}),
+    };
+  });
+}
+
 export function cleanScene(scene) {
   if (!scene || typeof scene !== 'object') return null;
   if (scene.molecule) {
@@ -196,7 +260,7 @@ export function cleanScene(scene) {
     if (made.problem) return null;
     return cleanScene({ objects: made.objects, links: made.links, tags: made.tags, camera: made.camera, spin: scene.spin, measured: true });
   }
-  const objects = (Array.isArray(scene.objects) ? scene.objects : []).slice(0, 90).map(item => {
+  const objects = (Array.isArray(scene.objects) ? scene.objects : []).slice(0, 120).map(item => {
     if (!SHAPES.includes(item?.shape)) return null;
     const position = vec(item.position) || [0, 0, 0];
     const rawSize = Array.isArray(item.size) ? item.size : [item.size ?? 1];
@@ -227,8 +291,9 @@ export function cleanScene(scene) {
     }
     const finish = FINISHES.includes(item.finish) ? item.finish : null;
     const motion = motionOf(item.motion);
-    return { shape: item.shape, position, size, rotation, color: role(item.color), opacity: num(item.opacity, 0.15, 1) ?? 1, label: text(item.label, 60), ...extra, ...(finish ? { finish } : {}), ...(orbit ? { orbit } : {}), ...(motion && !orbit ? { motion } : {}) };
-  }).filter(Boolean);
+    const part = { shape: item.shape, position, size, rotation, color: role(item.color), opacity: num(item.opacity, 0.15, 1) ?? 1, label: text(item.label, 60), ...extra, ...(finish ? { finish } : {}), ...(orbit ? { orbit } : {}), ...(motion && !orbit ? { motion } : {}) };
+    return orbit ? [part] : repeated(part, item.repeat);
+  }).filter(Boolean).flat().slice(0, MAX_PARTS);
   const links = (Array.isArray(scene.links) ? scene.links : []).slice(0, 300).map(item => {
     const from = vec(item?.from);
     const to = vec(item?.to);

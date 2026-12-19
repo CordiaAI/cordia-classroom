@@ -466,7 +466,26 @@ export default function Scene3D({ scene, label, theme }) {
       // Pixel check (lib/drawCheck.mjs): counts frames once every part is full size, reads the
       // frame back at CHECK_FRAMES, and shows the labels only once the model is really there.
       const gl = renderer.getContext();
-      const check = { drawn: false, settled: 0, attempt: 0 };
+      const check = { drawn: false, settled: 0, attempt: 0, plain: false };
+      // Some GPUs draw the shadow floor but not the model (a lit, reflective material that fails on
+      // that driver): the frame then showed only labels over a faint shadow, and the old check, which
+      // counted the shadow, called it drawn. The check now reads the model alone; when it stays
+      // blank the model is redrawn once in plain materials before the frame gives up.
+      const plainer = () => {
+        check.plain = true;
+        world.environment = null;
+        const swapped = new Map();
+        group.traverse(object => {
+          const old = object.isMesh ? object.material : null;
+          if (!old?.isMeshStandardMaterial) return;
+          const plain = new THREE.MeshLambertMaterial({ color: old.color.clone(), transparent: old.transparent, opacity: old.opacity, depthWrite: old.depthWrite, side: old.side });
+          swapped.set(old, plain);
+          object.material = plain;
+          old.dispose();
+        });
+        painted.forEach(entry => { if (swapped.has(entry.material)) entry.material = swapped.get(entry.material); });
+        Object.assign(check, { settled: 0, attempt: 0 });
+      };
       const verify = () => {
         if (check.drawn || growing.length || !group.children.some(child => child.isMesh || child.children.length)) return;
         check.settled += 1;
@@ -476,11 +495,16 @@ export default function Scene3D({ scene, label, theme }) {
           const w = gl.drawingBufferWidth;
           const h = gl.drawingBufferHeight;
           const pixels = new Uint8Array(w * h * 4);
+          floor.visible = false; // the model alone: a shadow is not a model
+          renderer.render(world, camera);
           gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+          floor.visible = true;
+          renderer.render(world, camera);
           share = paintedShare(pixels);
         }
         const verdict = drawVerdict({ share, attempt: check.attempt });
         if (verdict === 'drawn') { check.drawn = true; canvasHost.classList.add('is-drawn'); return; }
+        if (verdict === 'blank' && !check.plain && !gl.isContextLost()) { console.warn('[visual] 3D model drew nothing; redrawing it in plain materials'); plainer(); return; }
         if (verdict === 'blank') { console.warn('[visual] 3D frame stayed blank; showing the parts instead'); setBlank(true); return; }
         check.attempt += 1;
       };
