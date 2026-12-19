@@ -1,5 +1,5 @@
 // Visuals. GET: visuals left this month. POST { text, context, theme, redraw?, resume?, request?, allow3d? }:
-// make a visual (redraw 1-3 asks for a new drawing of the same text). Claude writes it as a spec the
+// make a visual (redraw 1-3 asks for a new drawing of the same text; purpose: 'card' makes a flashcard's). Claude writes it as a spec the
 // page draws (lib/server/claudeVisual.mjs); allow3d lets it pick an interactive 3D scene.
 // Server env (never sent to the browser): ANTHROPIC_API_KEY, SUPABASE_SERVICE_ROLE_KEY (storage, cache
 // and usage), and who gets them: VISUAL_CLAUDE_USERS (comma-separated user ids) or VISUAL_ENGINE=claude
@@ -21,9 +21,10 @@ async function handler(req, res) {
     let result;
     if (req.method === 'GET') result = await service.usageFor(authorization);
     else if (req.method === 'POST') {
-      const { text, context, theme, redraw, resume, request, allow3d, stream } = req.body || {};
-      // This route has room (maxDuration) for a long 3D answer and one more try.
-      const ask = { authorization, text, context, theme, redraw, resume, request: typeof request === 'string' ? request : '', allow3d: allow3d === true, timeoutMs: 75000, budgetMs: 140000 };
+      const { text, context, theme, redraw, resume, request, allow3d, stream, purpose } = req.body || {};
+      // This route has room (maxDuration) for a long 3D answer and one more try. purpose 'card': a flashcard's
+      // visual (a drawing, baked light and dark; Claude accounts only).
+      const ask = { authorization, text, context, theme, redraw, resume, request: typeof request === 'string' ? request : '', allow3d: allow3d === true, forCard: purpose === 'card', timeoutMs: 75000, budgetMs: 140000 };
       if (stream === true) return streamed(req, res, service, ask);
       result = await service.generate(ask);
     } else {

@@ -87,7 +87,7 @@ export function buildStudyQueue(guides, stored = {}, { guideId = '', today = day
     const due = dueCards(guide, today);
     const pool = guideId && !due.length ? (guide.flashcards || []).map((card, index) => ({ ...card, index })) : due;
     for (const card of pool) {
-      cards.push({ kind: 'card', guideId: guide.id, guideTitle: guide.title, index: card.index, front: card.front, back: card.back, image: card.image, front_image: card.front_image });
+      cards.push({ kind: 'card', guideId: guide.id, guideTitle: guide.title, index: card.index, front: card.front, back: card.back, image: card.image, front_image: card.front_image, image_dark: card.image_dark, front_image_dark: card.front_image_dark });
     }
     for (const idea of learnIdeas(guide, today)) {
       learn.push({ kind: 'learn', guideId: guide.id, guideTitle: guide.title, concept: idea.concept, front: idea.front, back: idea.back });
@@ -117,7 +117,7 @@ export function buildStudyQueue(guides, stored = {}, { guideId = '', today = day
     // Two flashcards (or two ideas) with the same words stay two items; anything else joins the first.
     const clash = (item.index !== undefined && first.index !== undefined) || (item.concept !== undefined && first.concept !== undefined);
     if (clash) { items.push({ ...item }); continue; }
-    if (item.index !== undefined && first.index === undefined) Object.assign(first, { index: item.index, image: first.image || item.image, front_image: first.front_image || item.front_image });
+    if (item.index !== undefined && first.index === undefined) Object.assign(first, { index: item.index, image: first.image || item.image, front_image: first.front_image || item.front_image, image_dark: first.image ? first.image_dark : item.image_dark, front_image_dark: first.front_image ? first.front_image_dark : item.front_image_dark });
     if (item.concept !== undefined && first.concept === undefined) first.concept = item.concept;
     if (item.miss) { first.miss = true; first.sure = first.sure || item.sure; }
   }

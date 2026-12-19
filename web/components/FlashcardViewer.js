@@ -3,7 +3,7 @@ import { ArrowLeft, MessageCircle, Pencil, Shuffle, Star } from 'lucide-react';
 import { walkthroughEvent } from '../lib/walkthrough';
 import { requestTip } from '../lib/tips';
 import SessionFinish from './SessionFinish';
-import { isCardImage } from '../lib/cardImages';
+import CardPicture from './CardPicture';
 import { useActiveClock } from '../lib/activeClock';
 import { logAnswer } from '../lib/learningEvents';
 import { answerTimer } from '../lib/learningEvents.mjs';
@@ -295,12 +295,12 @@ export default function FlashcardViewer({
               >
                 <div className="fc-face fc-front" aria-hidden={flipped}>
                   {card?.guideTitle && <span className="c-meta">{card.guideTitle}</span>}
-                  {isCardImage(card?.front_image) && <img src={card.front_image} alt="" />}
+                  <CardPicture src={card?.front_image} dark={card?.front_image_dark} />
                   <p>{card?.front}</p>
                 </div>
                 <div className="fc-face fc-back" aria-hidden={!flipped}>
                   <p>{card?.back}</p>
-                  {isCardImage(card?.image) && <img src={card.image} alt="" />}
+                  <CardPicture src={card?.image} dark={card?.image_dark} />
                 </div>
                 {/* Leaning while dragged: green toward Know, amber toward Still learning. */}
                 <span className="fc-lean is-know" style={{ opacity: Math.max(0, lean) }} aria-hidden="true">Know</span>
@@ -356,7 +356,7 @@ export default function FlashcardViewer({
         @keyframes fc-bump { 0% { transform: scale(1); } 40% { transform: scale(1.35); } 100% { transform: scale(1); } }
         .fc-face { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: 12px; padding: 32px; overflow: auto; border: 1px solid var(--line); border-radius:var(--r-card); background: var(--card); box-shadow: var(--shadow); backface-visibility: hidden; transition: transform var(--dur) var(--ease); text-align: center; }
         .fc-face p { margin: 0; max-width: 34ch; font:500 1.25rem/1.15 var(--font-sans); color: var(--ink); }
-        .fc-face img { max-width: 100%; max-height: 180px; object-fit: contain; border-radius:var(--r-input); }
+        .fc-face :global(.card-pic) { max-width: 100%; }
         .fc-back { transform: rotateY(180deg); }
         .is-flipped .fc-front { transform: rotateY(-180deg); }
         .is-flipped .fc-back { transform: rotateY(0); }
