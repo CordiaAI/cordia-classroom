@@ -332,8 +332,8 @@ export default function FlashcardViewer({
         .fc-progress .c-bar { flex: 1; }
         .fc-count { display: inline-flex; align-items: center; gap: 8px; font: 500 var(--fs-13)/1 var(--font-sans); color: var(--muted); }
         .fc-count strong { min-width: 36px; height: 28px; padding: 0 10px; display: inline-grid; place-items: center; border-radius: var(--r-pill); font: 700 0.9375rem/1 var(--font-sans); font-variant-numeric: tabular-nums; }
-        .fc-count.is-learning strong { color: var(--warning); background: var(--warning-bg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warning) 35%, transparent); }
-        .fc-count.is-know strong { color: var(--success); background: var(--success-bg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--success) 35%, transparent); }
+        .fc-count.is-learning strong { color: var(--warning); background: var(--warning-bg); }
+        .fc-count.is-know strong { color: var(--success); background: var(--success-bg); }
         .fc-results { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; width: 100%; text-align: left; }
         .fc-deck { position: relative; display: grid; }
         .fc-deck > * { grid-area: 1 / 1; }

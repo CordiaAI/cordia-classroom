@@ -33,6 +33,12 @@ test('finished deadlines and study time show only with Show done', () => {
   assert.deepEqual(visibleEntries(null, undefined, false), { deadlines: [], blocks: [] });
 });
 
+test('Show done is on unless a student turned it off', () => {
+  const src = readFileSync(new URL('../components/calendar/CalendarViews.js', import.meta.url), 'utf8');
+  assert.match(src, /getItem\(DONE_KEY\) !== '0'/);
+  assert.match(src, /useState\(true\)/);
+});
+
 test('recording time left reads as hours and minutes', () => {
   assert.equal(minutesLeftLabel(45), '45 min left');
   assert.equal(minutesLeftLabel(60), '1 hour left');

@@ -572,7 +572,7 @@ function RecorderStyle() {
       .rec { display: grid; gap: 16px; }
       .rec-center { justify-self: center; text-align: center; }
       .rec-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
-      .rec-note { margin: 0; color: var(--muted); font: 500 var(--fs-15)/var(--lh-body) var(--font-sans); }
+      .rec-note { margin: 0; font-variant-numeric: tabular-nums; color: var(--muted); font: 500 var(--fs-15)/var(--lh-body) var(--font-sans); }
       .rec-error { margin: 0; color: var(--error); font: 600 var(--fs-15)/var(--lh-body) var(--font-sans); text-align: center; }
       .rec-check { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--ink); font: 500 var(--fs-15)/1.5 var(--font-sans); cursor: pointer; }
       .rec-check input { width: 20px; height: 20px; accent-color: var(--olive); }

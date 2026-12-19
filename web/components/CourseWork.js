@@ -135,7 +135,7 @@ export default function CourseWork({ data, extraUpcoming = [], onPlan, actions }
         .cw-row:hover .cw-title :global(.lucide), .cw-title:focus-visible :global(.lucide) { opacity: 1; }
         .cw-row.is-done .cw-title { color: var(--muted); text-decoration: line-through; }
         .cw-late { flex: none; padding: 3px 9px; border-radius: var(--r-pill); background: var(--error-bg); color: var(--error); font: 600 0.75rem/1.3 var(--font-sans); white-space: nowrap; }
-        .cw-group { margin: 0; padding: 12px 12px 4px; border-top: 1px solid var(--border-subtle); font-weight: 600; }
+        .cw-group { margin: 0; padding: 16px 12px 4px; font-weight: 600; }
         .cw-empty { margin: 0; padding: 18px 12px; }
         .cw-more { justify-self: start; margin: 4px 8px 6px; }
         @media (max-width: 520px) {

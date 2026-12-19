@@ -34,7 +34,7 @@ function saveView(view) {
 }
 
 function savedShowDone() {
-  try { return localStorage.getItem(DONE_KEY) === '1'; } catch { return false; }
+  try { return localStorage.getItem(DONE_KEY) !== '0'; } catch { return true; }
 }
 
 // Wide (768px and up) shows the four views; a phone shows Agenda only.
@@ -70,8 +70,8 @@ export default function CalendarViews({ deadlines: allDeadlines = [], blocks: al
   const router = useRouter();
   const [chosen, setChosen] = useState(() => (typeof window === 'undefined' ? null : savedView()));
   const view = pickView(chosen, wide);
-  // Finished work is off the views until "Show done" is on (the choice stays on this device).
-  const [showDone, setShowDone] = useState(false);
+  // Finished work shows struck through by default; turning "Show done" off hides it (the choice stays on this device).
+  const [showDone, setShowDone] = useState(true);
   useEffect(() => { setShowDone(savedShowDone()); }, []);
   const chooseDone = on => { setShowDone(on); try { deviceSet('local', DONE_KEY, on ? '1' : '0'); } catch { /* private window */ } };
   const { deadlines, blocks } = visibleEntries(allDeadlines, allBlocks, showDone);
@@ -207,6 +207,7 @@ export default function CalendarViews({ deadlines: allDeadlines = [], blocks: al
         .cal-nav :global(.c-icon-btn) { color: var(--ink); }
         .cal-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
         .cal-head-actions :global(.cal-switch) { flex: 0 0 auto; }
+        .cal-head-actions :global(.c-toggle) { white-space: nowrap; }
         .cal-head-actions :global(.cal-plan) { white-space: nowrap; }
         .cal-view { min-width: 0; }
         @media (max-width: 767px) {
