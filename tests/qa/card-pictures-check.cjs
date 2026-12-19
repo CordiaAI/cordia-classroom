@@ -132,7 +132,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(SHOTS, `${name}.p
       await page.getByRole('button', { name: 'Make visuals for all cards' }).click();
       await page.locator('.card-visuals-ask').waitFor();
       const copy = await page.locator('.card-visuals-copy').innerText();
-      expect(/visuals you have left this month/.test(copy) && /That uses \d+ of the 8 visuals/.test(copy), `sheet says the cost: ${copy}`);
+      expect(/visuals you have left this month/.test(copy) && /That uses up to \d+ of the 8 visuals/.test(copy), `sheet says the cost: ${copy}`);
       await shot(page, `11-make-visuals-ask-${tag}`);
       const make = page.locator('.card-visuals-ask .c-btn--primary');
       const count = Number((await make.innerText()).match(/\d+/)[0]);

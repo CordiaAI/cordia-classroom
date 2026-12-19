@@ -75,17 +75,23 @@ test('every place a card or its question shows uses CardPicture with the dark dr
 });
 
 test('Make visuals: cards whose front has no picture yet, never more than the month has left or 20 at once', async () => {
-  const { cardsToDraw, runSize, MAX_PER_RUN } = await import('../lib/cardVisualsPlan.mjs');
+  const { cardsToDraw, hasPlace, runSize, MAX_PER_RUN } = await import('../lib/cardVisualsPlan.mjs');
   const pairs = [
     { term: 'Nephron', definition: 'Filtering unit' },
     { term: 'Glomerulus', definition: 'Capillary tuft', frontImage: PHOTO },
     { term: 'ab', definition: 'too short to draw from' },
-    { term: '  Loop of Henle ', definition: '' },
+    { term: '  Loop of Henle ', definition: '' }, // half-written: not saved, so not drawn
+    { term: 'nephron', definition: 'Same front again' }, // would pay twice for the same picture
+    { term: 'Collecting duct', definition: 'Last stop' },
   ];
   assert.deepEqual(cardsToDraw(pairs), [
     { index: 0, term: 'Nephron', other: 'Filtering unit' },
-    { index: 3, term: 'Loop of Henle', other: '' },
+    { index: 5, term: 'Collecting duct', other: 'Last stop' },
   ]);
+  assert.ok(hasPlace(pairs, { index: 0, term: 'Nephron' }));
+  assert.ok(hasPlace(pairs.slice(1).concat(pairs[0]), { index: 0, term: 'Nephron' }), 'found again after rows moved');
+  assert.ok(!hasPlace([{ term: 'Nephron', frontImage: PHOTO }], { index: 0, term: 'Nephron' }), 'never over a picture added meanwhile');
+  assert.ok(!hasPlace([{ term: 'Nephrons' }], { index: 0, term: 'Nephron' }), 'term edited: dropped');
   assert.equal(MAX_PER_RUN, 20);
   assert.equal(runSize(74, 200), 20, 'a big set draws 20 at a time');
   assert.equal(runSize(74, 7), 7, 'never more than the month has left');
