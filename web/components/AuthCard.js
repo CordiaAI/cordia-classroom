@@ -10,6 +10,7 @@ import { landingRoute } from '../lib/useNewShell';
 import SegmentedControl from './SegmentedControl';
 import AgeFields from './AgeFields';
 import { MIN_AGE, ageFrom } from '../lib/age.mjs';
+import { fieldProblems, hasProblem, PASSWORD_CHECKS } from '../lib/authFields.mjs';
 import { ageBlocked, blockAge, rememberAge, sendAge } from '../lib/ageCheck';
 
 export function GoogleLogo() {
@@ -23,12 +24,7 @@ export function GoogleLogo() {
   );
 }
 
-const CHECKS = [
-  { label: 'a–z', test: value => /[a-z]/.test(value) },
-  { label: 'A–Z', test: value => /[A-Z]/.test(value) },
-  { label: '0–9', test: value => /[0-9]/.test(value) },
-  { label: 'Symbol', test: value => /[^A-Za-z0-9]/.test(value) },
-];
+const CHECKS = PASSWORD_CHECKS;
 
 // Every provider error becomes one short sentence; raw provider text is never shown.
 export function authMessage(error) {
@@ -58,6 +54,8 @@ export default function AuthCard({ mode: initialMode = 'signin', linkModes = fal
   const [show, setShow] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState('');
+  // One sentence per field, shown on the field and cleared as soon as that field is edited.
+  const [fieldErrors, setFieldErrors] = useState({ email: '', password: '', age: '' });
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [phoneStep, setPhoneStep] = useState(null); // null | 'number' | 'code'
@@ -89,13 +87,25 @@ export default function AuthCard({ mode: initialMode = 'signin', linkModes = fal
     setError('');
     setNotice('');
     setSubmitted(false);
+    setFieldErrors({ email: '', password: '', age: '' });
   }
+
+  // An error shown on a field is re-checked on every keystroke, so it goes the moment the field is right.
+  function edited(field, values) {
+    setFieldErrors(current => {
+      if (!current[field]) return current;
+      const now = fieldProblems({ mode, email, password, month: birthMonth, year: birthYear, ...values });
+      return { ...current, [field]: now[field] };
+    });
+    setError('');
+  }
+
 
   // The age question on Create account: checked here before any account exists, and again on the server.
   function ageOk() {
     if (!signup) return true;
     const age = ageFrom(birthYear, birthMonth);
-    if (age === null) { setError('Enter the month and year you were born.'); return false; }
+    if (age === null) { setFieldErrors(current => ({ ...current, age: 'Choose the month and year you were born.' })); return false; }
     if (age < MIN_AGE) { blockAge(); setTooYoung(true); return false; }
     rememberAge(birthYear, birthMonth);
     return true;
@@ -155,16 +165,21 @@ export default function AuthCard({ mode: initialMode = 'signin', linkModes = fal
     setNotice('');
     const address = email.trim().toLowerCase();
     if (mode === 'reset') {
-      if (!address) { setError('Enter your email.'); return; }
+      const problems = fieldProblems({ mode, email: address });
+      if (problems.email) { setFieldErrors({ email: problems.email, password: '', age: '' }); document.getElementById('auth-email')?.focus(); return; }
       setBusy(true);
       await supabaseAuth().resetPasswordForEmail(address, { redirectTo: `${window.location.origin}/reset-password` });
       setBusy(false);
       setNotice('Reset link sent.');
       return;
     }
-    if (!address || !password) { setError('Enter your email and password.'); return; }
-    if (signup && (password.length < 8 || passed.includes(false))) {
-      setError(password.length < 8 ? 'Use 8 or more characters.' : '');
+    const problems = fieldProblems({ mode, email: address, password, month: birthMonth, year: birthYear });
+    // Under 13 gets no account, whatever else is wrong with the form.
+    if (problems.tooYoung) { blockAge(); setTooYoung(true); return; }
+    if (hasProblem(problems)) {
+      setFieldErrors({ email: problems.email, password: problems.password, age: problems.age });
+      const first = problems.email ? 'auth-email' : problems.password ? 'auth-password' : 'auth-age-month';
+      document.getElementById(first)?.focus();
       return;
     }
     if (!ageOk()) return;
@@ -217,7 +232,7 @@ export default function AuthCard({ mode: initialMode = 'signin', linkModes = fal
       )}
 
       {signup && !tooYoung && (
-        <AgeFields idPrefix="auth-age" month={birthMonth} year={birthYear} onMonth={setBirthMonth} onYear={setBirthYear} disabled={busy} />
+        <AgeFields idPrefix="auth-age" month={birthMonth} year={birthYear} onMonth={value => { setBirthMonth(value); edited('age', { month: value }); }} onYear={value => { setBirthYear(value); edited('age', { year: value }); }} disabled={busy} error={fieldErrors.age} />
       )}
 
       {mode !== 'reset' && !(signup && tooYoung) && (
@@ -266,7 +281,8 @@ export default function AuthCard({ mode: initialMode = 'signin', linkModes = fal
       <form className="auth-form" onSubmit={submit} noValidate>
         <div className="auth-field">
           <label htmlFor="auth-email">Email</label>
-          <input id="auth-email" className="auth-input" type="email" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} />
+          <input id="auth-email" className="auth-input" type="email" autoComplete="email" value={email} onChange={event => { setEmail(event.target.value); edited('email', { email: event.target.value }); }} aria-invalid={fieldErrors.email ? 'true' : undefined} aria-describedby={fieldErrors.email ? 'auth-email-error' : undefined} />
+          {fieldErrors.email && <p id="auth-email-error" className="auth-field-error">{fieldErrors.email}</p>}
         </div>
 
         {mode !== 'reset' && (
@@ -279,13 +295,15 @@ export default function AuthCard({ mode: initialMode = 'signin', linkModes = fal
                 type={show ? 'text' : 'password'}
                 autoComplete={signup ? 'new-password' : 'current-password'}
                 value={password}
-                onChange={event => setPassword(event.target.value)}
-                aria-describedby={signup && password ? 'auth-checks' : undefined}
+                onChange={event => { setPassword(event.target.value); edited('password', { password: event.target.value }); }}
+                aria-invalid={fieldErrors.password ? 'true' : undefined}
+                aria-describedby={[fieldErrors.password && 'auth-password-error', signup && password && 'auth-checks'].filter(Boolean).join(' ') || undefined}
               />
               <button type="button" className="auth-eye" onClick={() => setShow(value => !value)} aria-label={show ? 'Hide password' : 'Show password'} aria-pressed={show}>
                 {show ? <EyeOff size={20} strokeWidth={1.75} aria-hidden="true" /> : <Eye size={20} strokeWidth={1.75} aria-hidden="true" />}
               </button>
             </div>
+            {fieldErrors.password && <p id="auth-password-error" className="auth-field-error">{fieldErrors.password}</p>}
             {signup && password && (
               <ul id="auth-checks" className="auth-checks" aria-label="Password needs">
                 {CHECKS.map((check, index) => {
@@ -338,6 +356,7 @@ export default function AuthCard({ mode: initialMode = 'signin', linkModes = fal
         .auth-link { justify-self: start; height: 32px; padding: 0; border: 0; background: none; color: var(--olive-ink); font:600 0.8125rem/1 var(--font-sans); cursor: pointer; }
         .auth-forgot { justify-self: end; margin-top: -6px; }
         .auth-error { margin: 0; color: var(--error); font:600 0.9375rem/1.5 var(--font-sans); }
+        .auth-field-error { margin: 0; animation: auth-note 150ms var(--ease) both; color: var(--error); font: 600 0.8125rem/1.4 var(--font-sans); }
         .auth-notice { margin: 0; color: var(--olive-ink); font:600 0.9375rem/1.5 var(--font-sans); }
         .auth-fine { margin: 0; color: var(--muted); font: 500 0.8125rem/1.5 var(--font-sans); }
         .auth-young { display: grid; gap: 6px; padding: 14px 16px; border-radius: 12px; background: var(--olive-tint); color: var(--ink); }
@@ -348,6 +367,8 @@ export default function AuthCard({ mode: initialMode = 'signin', linkModes = fal
         .auth-submit:hover:not(:disabled) { box-shadow:var(--shadow-card); }
         .auth-submit:disabled { opacity: .6; cursor: default; }
         .auth-submit:focus-visible, .auth-google:focus-visible, .auth-link:focus-visible { outline: 2px solid var(--olive); outline-offset: 2px; }
+        @keyframes auth-note { from { opacity: 0; } to { opacity: 1; } }
+        @media (prefers-reduced-motion: reduce) { .auth-field-error { animation: none; } }
         @media (max-width: 480px) { .auth { padding: 22px 18px; } }
       `}</style>
     </section>
