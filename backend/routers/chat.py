@@ -194,7 +194,7 @@ def _finish(user_id: str, turn: Optional[dict], response: ChatResponse) -> ChatR
     if not turn:
         return response
     tutor_deadline.raise_if_expired()  # a late finish must not overwrite the turn the deadline already failed
-    row = complete_tutor_turn(user_id, turn, response.model_dump(exclude_none=True))
+    row = complete_tutor_turn(user_id, turn, response.model_dump(exclude_none=True, exclude={"crisis"}))  # the saved message marks a crisis by its text
     return response.model_copy(update={"skill": turn["active_skill"], "session": public_tutor_session(row)})
 
 
