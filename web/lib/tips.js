@@ -4,7 +4,6 @@ import { studentSet } from './browserStore.mjs';
 // One-time tips (glass pill, a few words), each at the moment a feature is useful. A tap
 // dismisses it for good; at most one per session, never during a walkthrough.
 export const TIPS = {
-  ask: { text: 'Ask why', icon: 'MessageCircle' },
   calendar: { text: 'Add deadlines', icon: 'CalendarDays' },
   insights: { text: 'Your weak spots', icon: 'ChartColumn' },
   highlight: { text: 'Highlight to explain', icon: 'Highlighter' },

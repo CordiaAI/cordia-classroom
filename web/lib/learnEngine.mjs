@@ -245,10 +245,10 @@ export function counts(questions, levels, today = dayKey()) {
   return tally;
 }
 
-// How ready for the test: mastered counts fully, familiar half, learning a little.
+// How ready for the test: mastered counts fully, familiar half. Learning (started) counts for nothing, so a miss never raises it.
 export function readiness(tally) {
   if (!tally.total) return 0;
-  return Math.round(((tally.mastered + tally.familiar * 0.5 + tally.learning * 0.15) / tally.total) * 100);
+  return Math.round(((tally.mastered + tally.familiar * 0.5) / tally.total) * 100);
 }
 
 // With a test date: days left (test day counts as 0) and ideas to master a day to finish the day before.

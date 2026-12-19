@@ -14,7 +14,7 @@ const TITLES = {
   '/privacy': 'Privacy Policy', '/connect/claude': 'Use with Claude', '/terms': 'Terms of Service', '/honor-code': 'Honor Code', '/copyright': 'Copyright',
   '/feedback-review': 'Feedback', '/admin': 'Admin', '/auth/callback': 'Signing in', '/oauth/consent': 'Connect an app', '/reset-password': 'Reset password',
   '/guide/[id]': 'Study guide', '/lecture/[id]': 'Lecture', '/folder/[id]': 'Class', '/class/[id]': 'Class',
-  '/quiz/[guideId]': 'Quiz', '/practice/[guideId]': 'Practice', '/nclex/[guideId]': 'NCLEX practice',
+  '/quiz/[guideId]': 'Quiz', '/learn/[guideId]': 'Learn', '/explore': 'Discover', '/practice/[guideId]': 'Practice', '/nclex/[guideId]': 'NCLEX practice',
   '/play/[guideId]': 'Blocks', '/404': 'Page not found', '/u/[username]': 'Profile', '/settings/privacy': 'Profile and privacy', '/friends': 'Friends', '/sets/[id]': 'Study guide',
 };
 

@@ -722,7 +722,10 @@ textarea:not(.c-input) {
 :is(.reader-thumb, .tutor-select-option, .sq-cell, .document-thumbnails > button, .feedback-review-list button, .create-upload-button) { --current-inset: -1px; }
 .miy-tile { --current-mark-at: center bottom 3px; }
 /* Chips keep their own selected-glass fill (above); the layer adds the bar and the lift. */
-.c-chip { --current-fill: linear-gradient(transparent, transparent); --current-sheen: linear-gradient(transparent, transparent); --current-mark-at: left 7px center; --current-mark-size: 3px 14px; }
+/* Chips and the Learn way tiles carry their label to the edge, so the leading bar would sit against the text:
+   they show selection by the selected glass, the lift and the ink alone. */
+.c-chip { --current-fill: linear-gradient(transparent, transparent); --current-sheen: linear-gradient(transparent, transparent); --current-mark-size: 0 0; }
+.learn-way { --current-mark-size: 0 0; }
 .miy-sheet.is-keyed .miy-tile::after { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   :is(.c-chip, .tool-card, .reader-thumb, .sq-cell, .bg-tray-piece, .tutor-select-option, .document-thumbnails > button, .upgrade-tiers button,
