@@ -35,7 +35,91 @@ SECTIONS = (
     ("tutor_current_chat", "tutor_sessions", "messages, active_guide_id, updated_at", "user_id", False),
     ("tutor_chats", "tutor_chats", "id, guide_id, title, messages, created_at, updated_at", "user_id", True),
     ("tutor_memory", "student_memory", "id, source, category, value, created_at, updated_at", "user_id", True),
+    ("streaks", "user_streaks", "*", "user_id", False),
 )
+
+# Every other table that holds the student's own rows, read whole (columns "*") so a column added later is
+# included without a code change. (section, table, columns that identify the student, sort columns, columns left out).
+# The columns left out are secrets or short-lived links: nothing in a section is a key, token or sign-in link.
+OWN_ROWS = (
+    ("subscription", "user_subscriptions", ("user_id",), ("user_id",), ()),
+    ("monthly_usage", "monthly_usage", ("user_id",), ("id",), ()),
+    ("usage_ledger", "usage_ledger", ("user_id",), ("id",), ()),
+    ("free_plan_usage", "free_plan_usage", ("user_id",), ("user_id",), ()),
+    ("ai_usage", "usage_events", ("user_id",), ("id",), ()),
+    ("learner_settings", "learner_settings", ("user_id",), ("user_id",), ()),
+    ("learning_events", "learning_events", ("user_id",), ("id",), ()),
+    ("decision_events", "decision_events", ("user_id",), ("id",), ()),
+    ("decision_outcomes", "decision_outcomes", ("user_id",), ("id",), ()),
+    ("experiment_assignments", "experiment_assignments", ("user_id",), ("experiment",), ()),
+    ("onboarding_answers", "onboarding_answers", ("user_id",), ("question_id",), ()),
+    ("onboarding_progress", "onboarding_progress", ("user_id",), ("step",), ()),
+    ("lecture_todos", "lecture_todos", ("user_id",), ("id",), ()),
+    ("study_aids", "study_aids", ("user_id",), ("id",), ()),
+    ("study_days", "study_days", ("user_id",), ("day",), ()),
+    ("guide_progress", "guide_progress", ("user_id",), ("guide_id",), ()),
+    ("guide_saves", "guide_saves", ("user_id",), ("guide_id",), ()),
+    ("retain_misses", "retain_misses", ("user_id",), ("guide_id",), ()),
+    ("guide_visuals", "guide_visuals", ("user_id",), ("id",), ()),
+    ("note_covers", "note_covers", ("user_id",), ("note_id",), ()),
+    ("guide_duplicate_checks", "guide_duplicate_checks", ("user_id",), ("guide_a", "guide_b"), ()),
+    ("guide_merge_backups", "guide_merge_backups", ("user_id",), ("id",), ()),
+    ("generation_jobs", "generation_jobs", ("user_id",), ("id",), ()),
+    ("feedback", "feedback", ("user_id",), ("id",), ("relay_links",)),  # relay_links: 3-day links for the team's own accounts
+    ("notifications", "notifications", ("user_id",), ("id",), ()),
+    ("canvas_connection", "canvas_connections", ("user_id",), ("user_id",), ()),  # the token itself is in canvas_tokens (excluded)
+    ("canvas_courses", "canvas_courses", ("user_id",), ("canvas_course_id",), ()),
+    ("canvas_assignments", "canvas_assignments", ("user_id",), ("canvas_assignment_id",), ()),
+    ("canvas_announcements", "canvas_announcements", ("user_id",), ("canvas_announcement_id",), ()),
+    ("canvas_activity", "canvas_activity", ("user_id",), ("id",), ()),
+    ("class_memberships", "class_memberships", ("user_id",), ("class_term_id",), ()),
+    ("class_share_defaults", "class_share_defaults", ("user_id",), ("class_id",), ()),
+    ("sharing_settings", "sharing_settings", ("user_id",), ("user_id",), ()),
+    ("shared_sets", "shared_sets", ("owner_id",), ("id",), ()),
+    ("shared_set_studying", "shared_set_studiers", ("user_id",), ("set_id",), ()),
+    ("shared_set_reports", "shared_set_reports", ("reporter_id",), ("id",), ()),
+    ("classrooms_owned", "classrooms", ("owner_id",), ("id",), ()),
+    ("classroom_memberships", "classroom_members", ("user_id",), ("classroom_id",), ()),
+    ("classroom_invites_received", "classroom_invites", ("invitee_id",), ("id",), ("token", "short_code")),  # join secrets left out
+    ("follows", "follows", ("follower_id", "followee_id"), ("follower_id", "followee_id"), ()),
+    ("friendships", "friendships", ("user_a", "user_b"), ("user_a", "user_b"), ()),
+    ("blocked_users", "user_blocks", ("blocker_id",), ("blocked_id",), ()),
+    ("username_history", "username_history", ("user_id",), ("old_username",), ()),
+    ("connector_settings", "connector_settings", ("user_id",), ("connector",), ()),
+    ("connector_links", "connector_links", ("user_id",), ("connector", "kind", "cordia_id"), ()),
+    ("assistant_link", "assistant_links", ("user_id",), ("user_id",), ()),
+    ("assignment_plans", "assignment_plans", ("user_id",), ("item_key",), ()),
+    ("assignment_steps", "assignment_steps", ("user_id",), ("id",), ()),
+    ("study_blocks", "study_blocks", ("user_id",), ("id",), ()),
+    ("deadline_marks", "deadline_marks", ("user_id",), ("item_key",), ()),
+    ("deadline_changes", "deadline_changes", ("user_id",), ("id",), ()),
+    ("connected_ai_app_activity", "mcp_connection_activity", ("user_id",), ("client_id",), ()),
+    ("connected_ai_app_requests", "mcp_tool_calls", ("user_id",), ("id",), ()),
+)
+
+# Tables keyed by the student that are NOT in the download, and why. tests/test_privacy_coverage.py fails when
+# a user-owned table is in neither list, so a new table has to be put in one of them.
+EXCLUDED = {
+    "canvas_tokens": "the encrypted Canvas access token: a secret, not your data (delete it in Canvas)",
+    "canvas_calendar_connections": "your private calendar feed link: a secret we never send back to a browser",
+    "assistant_link_codes": "one-time codes for linking the Cordia Assistant, deleted when used or expired",
+    "app_admins": "staff roles; not held for students",
+    "mcp_rate_counters": "request counters that keep a connected app within its limits; no content, reset every minute",
+    "mcp_answer_receipts": "30-day receipts that stop a recorded answer being counted twice; the answers themselves are in learning_events",
+    "social_rate_events": "counters that limit follow and friend requests; no content",
+    "visual_cache": "a cache of drawings made for text; the drawings you use are listed under guide_visuals and files",
+}
+
+# Stored files: the private buckets give a signed link that works for FILE_LINK_DAYS, the public ones their address.
+# bucket -> (is public, what it holds)
+FILE_BUCKETS = {
+    "lecture-audio": (False, "lecture recordings"),
+    "card-images": (True, "photos on flashcards"),
+    "wallpapers": (False, "your own background"),
+    "feedback-attachments": (False, "screenshots sent with feedback"),
+}
+FILE_LINK_DAYS = 7
+MAX_FILES = 2000
 
 # Saved chats the student deleted stay in the export until they are purged. `deleted_at` only exists after
 # the saved-chats migration (20261130120000), so it is asked for on top of the columns above, and a
@@ -88,6 +172,61 @@ def _tutor_chats(db, table: str, columns: str, owner: str, user_id: str) -> list
     return [_mark_deleted(row) for row in rows]
 
 
+def _own_rows(db, table: str, owners: tuple, order: tuple, drop: tuple, user_id: str) -> list:
+    """Whole rows for the student, paged. A table with two student columns (a follow has a follower and a
+    followee) is read once per column and merged."""
+    seen, rows = set(), []
+    for owner in owners:
+        start = 0
+        while True:
+            query = db.table(table).select("*").eq(owner, user_id)
+            for column in order:
+                query = query.order(column)
+            page = query.range(start, start + PAGE - 1).execute().data or []
+            for row in page:
+                key = tuple(str(row.get(column)) for column in order) + (row.get("id"),)
+                if key not in seen:
+                    seen.add(key)
+                    rows.append({k: v for k, v in row.items() if k not in drop})
+            if len(page) < PAGE:
+                break
+            start += PAGE
+    return rows
+
+
+def _list_files(bucket, user_id: str) -> list:
+    """Paths under <user>/ one or two folders deep (lecture audio is <user>/<recording>/<chunk>)."""
+    paths = []
+    for item in bucket.list(user_id) or []:
+        prefix = f"{user_id}/{item['name']}"
+        if item.get("id"):
+            paths.append(prefix)
+            continue
+        paths.extend(f"{prefix}/{inner['name']}" for inner in bucket.list(prefix) or [] if inner.get("id"))
+    return paths[:MAX_FILES]
+
+
+def _file_links(db, user_id: str) -> dict:
+    """Your stored files with a link to each. Private ones get a link that stops working after FILE_LINK_DAYS."""
+    out = {"note": f"Links to private files stop working after {FILE_LINK_DAYS} days; download the file again to get fresh ones. "
+                   "Flashcard photos and diagrams have an address anyone with the link can open.",
+           "files": [], "unavailable": []}
+    for name, (public, what) in FILE_BUCKETS.items():
+        try:
+            bucket = db.storage.from_(name)
+            paths = _list_files(bucket, user_id)
+            if public:
+                urls = {path: bucket.get_public_url(path) for path in paths}
+            else:
+                signed = bucket.create_signed_urls(paths, FILE_LINK_DAYS * 86400) if paths else []
+                urls = {entry.get("path"): entry.get("signedURL") or entry.get("signedUrl") for entry in signed or []}
+            out["files"].extend({"bucket": name, "holds": what, "path": path, "url": urls.get(path)} for path in paths)
+        except Exception:
+            logger.warning("Data export: files in %s unavailable", name, exc_info=True)
+            out["unavailable"].append(name)
+    return out
+
+
 def build(db, user_id: str) -> dict:
     out = {"format": FORMAT, "exported_at": datetime.now(timezone.utc).isoformat(), "unavailable": []}
     for section, table, columns, owner, many in SECTIONS:
@@ -105,4 +244,13 @@ def build(db, user_id: str) -> dict:
             logger.warning("Data export: %s unavailable", section, exc_info=True)
             out[section] = [] if many else None
             out["unavailable"].append(section)
+    for section, table, owners, order, drop in OWN_ROWS:
+        try:
+            out[section] = _own_rows(db, table, owners, order, drop, user_id)
+        except Exception:
+            logger.warning("Data export: %s unavailable", section, exc_info=True)
+            out[section] = []
+            out["unavailable"].append(section)
+    out["stored_files"] = _file_links(db, user_id)
+    out["not_included"] = dict(EXCLUDED)
     return out

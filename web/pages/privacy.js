@@ -15,7 +15,7 @@ export default function PrivacyPolicy() {
           Privacy Policy
         </h1>
         <p style={{ color: 'var(--text-muted)', marginBottom: '40px', fontSize: 'var(--fs-13)' }}>
-          Effective Date: February 25, 2026 &nbsp;|&nbsp; Last Updated: November 9, 2026
+          Effective Date: February 25, 2026 &nbsp;|&nbsp; Last Updated: December 19, 2026
         </p>
 
         <p style={{ marginBottom: '32px' }}>
@@ -80,7 +80,7 @@ export default function PrivacyPolicy() {
         <Section title="3. How We Share Your Information">
           <p>We do not sell, trade, or rent your personal information to third parties. We may share data only in the following limited circumstances:</p>
           <ul style={{ paddingLeft: '20px', marginTop: '8px' }}>
-            <li><strong style={{ color: 'var(--text-primary)' }}>Service Providers:</strong> We use trusted third-party providers to operate the Service. Anthropic (Claude) writes study guides, questions, flashcards, notes and Tutor replies and reads images, and receives the material and questions you send for that. Groq and OpenAI transcribe recorded lectures, and are our backup for writing and image reading when Anthropic isn't in use. Napkin AI draws diagrams and note covers and receives the text being illustrated. Supabase provides our database, file storage and sign-in, including sign-in emails and texted codes. Stripe processes payments. Vercel hosts the web app and provides anonymous analytics and performance measurements. Fly.io hosts our backend. If you connect Canvas, requests go to your school's Canvas (Instructure) site using your token. If you connect an app under Settings › Connectors (such as Google Calendar, Google Drive, Notion or Dropbox), Composio handles that connection and passes the requests and data for what you turn on between Cordia and that app; Apple Calendar instead subscribes to a calendar link. These providers are contractually obligated to protect your data and may only use it to perform services on our behalf.</li>
+            <li><strong style={{ color: 'var(--text-primary)' }}>Service Providers:</strong> We use trusted third-party providers to operate the Service. Anthropic (Claude) writes study guides, questions, flashcards, notes and Tutor replies and reads images, and receives the material and questions you send for that. Groq and OpenAI transcribe recorded lectures, and are our backup for writing and image reading when Anthropic isn't in use. Napkin AI draws diagrams and note covers and receives the text being illustrated. ElevenLabs turns the Tutor's replies into speech when you use voice mode: it receives one sentence of the Tutor's reply at a time, and without it your browser's own voice is used. Axiom stores our server logs for 30 days: request details such as the page path, result and timing, a shortened account code and error messages, never what you wrote or the material you captured. Supabase provides our database, file storage and sign-in, including sign-in emails and texted codes; Google handles the sign-in if you choose Google. Stripe processes payments. Vercel hosts the web app and provides anonymous analytics and performance measurements. Fly.io hosts our backend. If you connect Canvas, requests go to your school's Canvas (Instructure) site using your token. If you connect an app under Settings › Connectors (such as Google Calendar, Google Drive, Notion or Dropbox), Composio handles that connection and passes the requests and data for what you turn on between Cordia and that app; Apple Calendar instead subscribes to a calendar link. Material read from a connected app is sent to Anthropic when a feature you turned on needs it, such as making a study set from a file. If you turn on “Watch for date changes” for Gmail or Outlook, every 30 minutes we read your last two days of mail, keep only mail from your school's addresses that mentions schoolwork timing, and send that text to Anthropic to find a changed deadline. Only the change it finds is saved, never the message, and you accept or dismiss it on your Dashboard. Turn it off, or disconnect the app, at any time. These providers are contractually obligated to protect your data and may only use it to perform services on our behalf.</li>
             <li style={{ marginTop: '8px' }}><strong style={{ color: 'var(--text-primary)' }}>AI Apps You Connect:</strong> If you connect an AI app such as Claude, it receives the study material it requests for you, as described in section 6. You can disconnect it at any time.</li>
             <li style={{ marginTop: '8px' }}><strong style={{ color: 'var(--text-primary)' }}>Legal Requirements:</strong> We may disclose your information if required to do so by law, regulation, or valid legal process (e.g., a court order or subpoena).</li>
             <li style={{ marginTop: '8px' }}><strong style={{ color: 'var(--text-primary)' }}>Business Transfers:</strong> In the event of a merger, acquisition, or sale of all or a portion of our assets, your information may be transferred as part of that transaction. We will notify you of any such change via email or a prominent notice on our platform.</li>
@@ -92,10 +92,27 @@ export default function PrivacyPolicy() {
             We retain your account information and generated study materials for as long as your account is active.
             The most recent bounded, normalized page capture and its source metadata are retained in your private Tutor
             session until a later capture replaces them or your account is deleted. Study material you choose to save is
-            retained with your account. You can delete your account at any time in Settings → Account → Delete account:
-            your study materials, notes, lectures and recordings, classes, progress, shared sets and Canvas connection
-            are deleted immediately and a paid plan is cancelled. Copies in our providers' encrypted backups expire
-            within 30 days, except where retention is required by law.
+            retained with your account. Recorded lecture audio, Tutor chats and memory, your study log, learning
+            events and usage counts do not expire on their own: they are kept until you delete them or your account.
+            Some things do expire: a Tutor chat you delete is removed for good after 30 days, the records of connected AI
+            apps after 90 days and their answer receipts after 30, study-set requests from connected apps after 30 days,
+            undo copies from merging study sets after 30 days, and our server logs after 30 days.
+          </p>
+          <p style={{ marginTop: '12px' }}>
+            You can delete your account at any time in Settings → Account → Delete account. We then immediately delete
+            your study materials, notes, lectures and recordings, flashcard photos, diagrams and covers, your own background,
+            feedback and its screenshots, classes you own, progress, study log, shared sets, follows and friendships,
+            notifications, your Canvas connection and everything we saved from it, and your Tutor chats and memory. We
+            also disconnect every app you connected under Connectors, cancel a paid plan and delete your Stripe customer
+            record (Stripe keeps invoices and payment records where the law requires it), and remove your login. Copies
+            in our providers' encrypted backups expire within 30 days, except where retention is required by law. Posts
+            others can see, such as a class's shared list, keep the material but no longer show who added it.
+          </p>
+          <p style={{ marginTop: '12px' }}>
+            Flashcard photos and diagrams are stored at long web addresses that are not listed anywhere but that anyone
+            who has the address can open, so a photo on a card you shared with a class can be opened by link. Do not add
+            photos you would not want shared that way. Your lecture recordings, background and feedback screenshots are
+            private.
           </p>
         </Section>
 
@@ -177,8 +194,13 @@ export default function PrivacyPolicy() {
           </ul>
           <p style={{ marginTop: '12px' }}>
             You can delete your account yourself in Settings, download a copy of your data (Settings › Account › Download my data),
-            export any study guide from its menu, and disconnect Canvas or a calendar feed at any time. For anything else,
-            contact us at the email address below.
+            export any study guide from its menu, and disconnect Canvas or a calendar feed at any time. The download is one file with
+            your profile and settings, study guides, notes, lectures, quiz and study history, Tutor chats and memory, Canvas
+            courses and assignments, deadlines and study plans, follows and friendships, class memberships, feedback, plan
+            and usage records, and a link to each file you stored (lecture audio, flashcard photos, your background, feedback
+            screenshots). Links to private files work for 7 days. It leaves out what is only a secret or a counter: your
+            Canvas access token, your private calendar link, link codes, and the counters that limit requests; the file
+            names each one. For anything else, contact us at the email address below.
           </p>
         </Section>
 

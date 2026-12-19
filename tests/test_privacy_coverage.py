@@ -1,0 +1,185 @@
+"""Guard against drift: every table that holds a student's own rows must be removed when the account is deleted
+and be in the data download (or be listed there as excluded, with a reason).
+
+The tables come from supabase/migrations and the live schema snapshot, so a migration that adds a table with a
+user column fails this test until deletion (a foreign key to auth.users with on delete cascade, or routers/auth.py
+_USER_TABLES) and the download (services/account_export.py) cover it.
+"""
+import glob
+import pathlib
+import re
+import sys
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "backend"))
+
+from routers import auth  # noqa: E402
+from services import account_export  # noqa: E402
+
+# Columns that point at a student.
+USER_COLUMNS = ("user_id", "owner_id", "follower_id", "followee_id", "blocker_id", "blocked_id", "user_a", "user_b",
+                "requested_by", "reporter_id", "assistant_user_id", "invitee_id", "actor_id", "created_by",
+                "added_by", "reviewed_by", "updated_by")
+
+# Columns that keep the row (anonymised) when the student is deleted: shared content or staff records that are not
+# the student's own data. (table, column) -> why.
+ANONYMISED_ON_DELETE = {
+    ("canvas_school_policy", "updated_by"): "a school-wide setting; only the name of the last editor is cleared",
+    ("class_merge_proposals", "reviewed_by"): "a class merge decision made by staff",
+    ("feedback", "reviewed_by"): "the staff member who reviewed the feedback",
+    ("classroom_items", "added_by"): "study material added to a class's shared list; the adder is cleared, the class keeps it",
+    ("classroom_invites", "created_by"): "an invite sent by the student; the invited person keeps theirs, the sender is cleared",
+    ("classroom_activity", "actor_id"): "a class activity line; the actor is cleared",
+}
+# Tables whose student column is only one of several and that are not the student's own data.
+NOT_THE_STUDENTS_DATA = {"canvas_school_policy", "class_merge_proposals", "classroom_items", "classroom_activity"}
+# Deleted by code, not by a foreign key: the user_profiles row is keyed by id and removed in _erase_account.
+DELETED_BY_CODE = {"visual_cache"}  # on delete set null; auth._remove_visuals deletes the rows and files first
+
+
+def _sql():
+    files = sorted(glob.glob(str(ROOT / "supabase" / "migrations" / "*.sql"))) + [str(ROOT / "supabase" / "schema" / "live-2026-11.sql")]
+    return "\n".join(pathlib.Path(f).read_text() for f in files)
+
+
+def user_tables():
+    """table -> {column: 'cascade' | 'set null' | None (no foreign key to auth.users)}"""
+    text = _sql()
+    tables = {}
+    for match in re.finditer(r"create table (?:if not exists )?(?:public\.)?(\w+)\s*\((.*?)\n\)\s*;", text, re.S | re.I):
+        name, body = match.groups()
+        columns = tables.setdefault(name, {})
+        for column in USER_COLUMNS:
+            line = re.search(rf"^\s*{column}\s+uuid[^\n]*", body, re.M)
+            if not line:
+                continue
+            fk = re.search(rf"references auth\.users\s*(?:\(id\))?\s*on delete (cascade|set null)", line.group(0), re.I) \
+                or re.search(rf"FOREIGN KEY \({column}\) REFERENCES auth\.users\(id\) ON DELETE (CASCADE|SET NULL)", body, re.I)
+            if not fk:  # a foreign key added later with alter table
+                fk = re.search(rf"alter table (?:public\.)?{name}\s+add constraint \w+\s+foreign key \({column}\)\s+references auth\.users[^;]*on delete (cascade|set null)", text, re.I | re.S)
+            columns[column] = fk.group(1).lower() if fk else None
+    return {name: columns for name, columns in tables.items() if columns}
+
+
+class DeletionCoverage(unittest.TestCase):
+    def test_the_scan_finds_the_tables(self):
+        tables = user_tables()
+        for known in ("study_guides", "feedback", "lectures", "follows", "classroom_members", "usage_events"):
+            self.assertIn(known, tables)
+        self.assertGreater(len(tables), 50)
+
+    def test_every_user_table_is_deleted_with_the_account(self):
+        uncovered = []
+        for table, columns in user_tables().items():
+            if table in auth._USER_TABLES or table in DELETED_BY_CODE:
+                continue
+            for column, on_delete in columns.items():
+                if on_delete == "cascade" or (table, column) in ANONYMISED_ON_DELETE:
+                    continue
+                uncovered.append(f"{table}.{column}")
+        self.assertEqual(uncovered, [], "These tables keep a student's rows after deleting the account. Give the column a foreign key to "
+                         "auth.users with on delete cascade, or add the table to routers/auth.py _USER_TABLES.")
+
+    def test_a_table_without_a_foreign_key_is_not_left_to_cascade(self):
+        # _USER_TABLES are deleted by hand; nothing in it should also need the cascade, and none may be misspelled.
+        names = user_tables()
+        for table in auth._USER_TABLES:
+            self.assertIn(table, names)
+
+    def test_storage_the_app_writes_to_is_removed(self):
+        source = (ROOT / "backend" / "routers" / "auth.py").read_text()
+        for bucket in account_export.FILE_BUCKETS:
+            self.assertIn(f'"{bucket}"', source, f"{bucket} files are not removed on account deletion")
+        self.assertIn('"visuals"', source)
+        # Every bucket the migrations create is either removed on deletion or is in the data download.
+        created = set(re.findall(r"insert into storage\.buckets[^;]*?values\s*\(\s*'([\w-]+)'", _sql(), re.I | re.S))
+        self.assertTrue(created)
+        for bucket in created:
+            self.assertIn(f'"{bucket}"', source, f"bucket {bucket} is created by a migration but not cleaned on deletion")
+
+    def test_connected_apps_and_the_payment_record_are_removed(self):
+        source = (ROOT / "backend" / "routers" / "auth.py").read_text()
+        self.assertIn("disconnect_all", source)
+        self.assertIn("delete_customer_for_deletion", source)
+
+
+class ExportCoverage(unittest.TestCase):
+    def test_every_user_table_is_in_the_download_or_excluded_with_a_reason(self):
+        exported = {table for _, table, *_ in account_export.SECTIONS} | {table for _, table, *_ in account_export.OWN_ROWS}
+        missing = []
+        for table in user_tables():
+            if table in exported or table in account_export.EXCLUDED or table in NOT_THE_STUDENTS_DATA:
+                continue
+            missing.append(table)
+        self.assertEqual(missing, [], "Add these tables to services/account_export.py (SECTIONS or OWN_ROWS), or to EXCLUDED with a reason.")
+
+    def test_excluded_tables_say_why(self):
+        for table, reason in account_export.EXCLUDED.items():
+            self.assertGreater(len(reason), 15, table)
+            self.assertNotIn(table, {t for _, t, *_ in account_export.OWN_ROWS})
+
+    def test_every_listed_table_exists(self):
+        names = user_tables()
+        for _, table, *_ in account_export.OWN_ROWS:
+            self.assertIn(table, names, table)
+        for table in account_export.EXCLUDED:
+            self.assertIn(table, names, table)
+
+    def test_no_secret_column_is_exported(self):
+        text = _sql()
+        for _, table, _, _, drop in account_export.OWN_ROWS:
+            match = re.search(rf"create table (?:if not exists )?(?:public\.)?{table}\s*\((.*?)\n\)\s*;", text, re.S | re.I)
+            for column in re.findall(r"^\s*(\w+)\s+\w+", match.group(1), re.M):
+                if re.search(r"(^|_)(token|secret|password|api_key)(_|$)|feed_url|encrypted|relay_links", column) and column not in drop:
+                    self.fail(f"{table}.{column} looks like a secret and is exported")
+
+
+class ExportContent(unittest.TestCase):
+    ANA, BEN = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
+
+    def setUp(self):
+        sys.path.insert(0, str(ROOT / "tests"))
+        from fake_supabase import FakeDB
+        from unittest.mock import MagicMock
+        self.db = FakeDB()
+        self.db.rows("feedback").extend([
+            {"id": "f1", "user_id": self.ANA, "message": "typo", "attachments": ["a/b.png"], "relay_links": ["https://signed"]},
+            {"id": "f2", "user_id": self.BEN, "message": "not yours", "attachments": [], "relay_links": []}])
+        self.db.rows("follows").extend([
+            {"follower_id": self.ANA, "followee_id": self.BEN, "status": "accepted"},
+            {"follower_id": self.BEN, "followee_id": self.ANA, "status": "accepted"},
+            {"follower_id": self.BEN, "followee_id": "33333333-3333-4333-8333-333333333333", "status": "accepted"}])
+        self.db.rows("learning_events").append({"id": "e1", "user_id": self.ANA, "outcome": "correct"})
+        self.db.rows("classroom_invites").append({"id": "i1", "invitee_id": self.ANA, "token": "secret-token", "short_code": "ABCDEFGH"})
+        self.db.rows("canvas_assignments").append({"user_id": self.ANA, "canvas_assignment_id": "1", "title": "Essay"})
+        self.db.storage = MagicMock()
+        audio = MagicMock()
+        audio.list.side_effect = lambda path: [{"name": "rec", "id": None}] if path == self.ANA else [{"name": "0.webm", "id": "x"}]
+        audio.create_signed_urls.return_value = [{"path": f"{self.ANA}/rec/0.webm", "signedURL": "https://signed/audio"}]
+        photos = MagicMock()
+        photos.list.return_value = [{"name": "p.jpg", "id": "y"}]
+        photos.get_public_url.return_value = "https://public/p.jpg"
+        empty = MagicMock()
+        empty.list.return_value = []
+        buckets = {"lecture-audio": audio, "card-images": photos}
+        self.db.storage.from_.side_effect = lambda name: buckets.get(name, empty)
+
+    def test_the_download_has_the_student_s_rows_only_and_no_secrets(self):
+        data = account_export.build(self.db, self.ANA)
+        self.assertEqual([row["id"] for row in data["feedback"]], ["f1"])
+        self.assertNotIn("relay_links", data["feedback"][0])
+        self.assertEqual(len(data["follows"]), 2)  # followed and following, not someone else's
+        self.assertEqual(data["learning_events"], [{"id": "e1", "user_id": self.ANA, "outcome": "correct"}])
+        self.assertEqual(data["canvas_assignments"][0]["title"], "Essay")
+        self.assertEqual(data["classroom_invites_received"], [{"id": "i1", "invitee_id": self.ANA}])
+        self.assertIn("canvas_tokens", data["not_included"])
+
+    def test_stored_files_are_listed_with_links(self):
+        files = account_export.build(self.db, self.ANA)["stored_files"]["files"]
+        self.assertEqual({(f["bucket"], f["url"]) for f in files},
+                         {("lecture-audio", "https://signed/audio"), ("card-images", "https://public/p.jpg")})
+
+
+if __name__ == "__main__":
+    unittest.main()
