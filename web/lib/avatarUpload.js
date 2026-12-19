@@ -1,11 +1,14 @@
 // Profile photo: the browser side of the upload. The photo is opened (HEIC too, in browsers that can't open it
-// themselves; lib/wallpaperUpload.js), turned the right way up, cropped to a centred square, drawn at 512 px and saved
+// themselves; lib/photoPrep.js), turned the right way up, cropped to a centred square, drawn at 512 px and saved
 // as WebP (its camera data is not carried over). It then goes straight to the private "avatars" bucket through a
 // one-time signed upload link from /api/avatar.
 import { authHeaders } from './api';
 import { SUPABASE_PUBLISHABLE_KEY } from './supabase';
-import { AVATAR_MAX_BYTES, AVATAR_SIDE, AVATAR_STORED_MAX_BYTES } from './avatar.mjs';
-import { isPhoto, openPhoto, webp } from './wallpaperUpload.js';
+import { AVATAR_MAX_BYTES, AVATAR_SIDE, AVATAR_STORED_MAX_BYTES, AVATAR_TYPES } from './avatar.mjs';
+import { HEIC_NAME, openPhoto, webp } from './photoPrep.js';
+
+// Some browsers give a HEIC photo no type at all: go by its name.
+const isPhoto = file => AVATAR_TYPES.includes(file.type) || (!file.type && HEIC_NAME.test(file.name || ''));
 
 // File -> the square WebP to store.
 export async function prepareAvatar(file) {

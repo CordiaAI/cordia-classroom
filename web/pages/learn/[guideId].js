@@ -22,6 +22,9 @@ import { loadStudyGuide } from '../../lib/studyGuide';
 import UpdateAvailable, { GuideUnavailable } from '../../components/UpdateAvailable';
 import { clearResume, readResume, writeResume } from '../../lib/resume';
 import TimedTest from '../../components/TimedTest';
+import CardPicture from '../../components/CardPicture';
+import { withPictures } from '../../lib/cardPictures.mjs';
+import { isCardImage } from '../../lib/cardImages';
 import { AgentTargetPrefix, ClozeCard, FillCard, McCard, MemoryHook, QuietLimits, RememberButton, WrittenCard } from '../../components/RetainCards';
 import { LEARN_LADDER_V2 } from '../../lib/featureFlags';
 import {
@@ -127,6 +130,7 @@ function FlipCard({ card, question, guideId, onResult, onNext }) {
           <span className="learn-flip-face learn-flip-front" aria-hidden={flipped}>
             <small>Question</small>
             <span className="learn-flip-text">{question.question}</span>
+            <CardPicture src={question.picture?.src} dark={question.picture?.dark} size="question" />
             <span className="c-meta">Think of the answer, then flip · <kbd>Space</kbd></span>
           </span>
           <span className="learn-flip-face learn-flip-back" aria-hidden={!flipped}>
@@ -282,7 +286,8 @@ export default function LearnPage() {
       guide = made.guide;
       session = await startSession();
     }
-    const list = Array.isArray(session?.questions) ? session.questions : [];
+    // A question shows the picture on the front of its flashcard (lib/cardPictures.mjs).
+    const list = withPictures(Array.isArray(session?.questions) ? session.questions : [], guide?.flashcards, isCardImage);
     if (LEARN_LADDER_V2) setFillAvailable(wantsFill && session?.fill_available !== false);
     // The account's saved progress wins; this browser's copy covers a backend that hasn't got it yet.
     const saved = guide?.flashcard_progress?.learn || readLocal(guideId) || {};

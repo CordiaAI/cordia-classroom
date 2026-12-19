@@ -203,7 +203,8 @@ def _remove_visuals(supabase, user_id: str) -> None:
     try:
         cached = supabase.table("visual_cache").select("files").eq("user_id", user_id).execute().data or []
         covers = supabase.table("note_covers").select("url").eq("user_id", user_id).execute().data or []
-        urls = [item.get("url", "") for row in cached for item in (row.get("files") or []) if isinstance(item, dict)]
+        files = [item for row in cached for item in (row.get("files") or []) if isinstance(item, dict)]
+        urls = [item.get(field) or "" for item in files for field in ("url", "darkUrl")]  # darkUrl: a card's dark drawing
         urls += [row.get("url", "") for row in covers]
         paths = sorted({url.split(marker, 1)[1] for url in urls if marker in url})
         for start in range(0, len(paths), 100):

@@ -106,23 +106,25 @@ function MakeCard({ front: initialFront, onSave, onClose }) {
   const [front, setFront] = useState(initialFront);
   const [back, setBack] = useState('');
   const [frontImage, setFrontImage] = useState('');
+  const [frontImageDark, setFrontImageDark] = useState('');
   const [image, setImage] = useState('');
+  const [imageDark, setImageDark] = useState('');
   const [photoError, setPhotoError] = useState('');
   const [saving, setSaving] = useState(false);
   return (
     <BodyPortal>
     <div className="c-scrim" onClick={onClose}>
-      <form className="c-sheet make-card" role="dialog" aria-modal="true" aria-labelledby="make-card-title" onClick={event => event.stopPropagation()} onSubmit={async event => { event.preventDefault(); setSaving(true); await onSave({ front: front.trim(), back: back.trim(), ...(frontImage ? { front_image: frontImage } : {}), ...(image ? { image } : {}) }); setSaving(false); }}>
+      <form className="c-sheet make-card" role="dialog" aria-modal="true" aria-labelledby="make-card-title" onClick={event => event.stopPropagation()} onSubmit={async event => { event.preventDefault(); setSaving(true); await onSave({ front: front.trim(), back: back.trim(), ...(frontImage ? { front_image: frontImage } : {}), ...(frontImage && frontImageDark ? { front_image_dark: frontImageDark } : {}), ...(image ? { image } : {}), ...(image && imageDark ? { image_dark: imageDark } : {}) }); setSaving(false); }}>
         <header className="c-sheet-head">
           <h2 id="make-card-title" className="c-title">New card</h2>
           <button type="button" className="c-icon-btn" onClick={onClose} aria-label="Close"><X size={20} strokeWidth={1.75} aria-hidden="true" /></button>
         </header>
         <div className="c-field">
-          <div className="make-card-label"><label htmlFor="make-card-front">Front</label><CardPhoto value={frontImage} onChange={setFrontImage} onError={setPhotoError} label="Add photo to front" /></div>
+          <div className="make-card-label"><label htmlFor="make-card-front">Front</label><CardPhoto value={frontImage} dark={frontImageDark} onChange={(url, dark = '') => { setFrontImage(url); setFrontImageDark(dark); }} onError={setPhotoError} label="Add photo to front" side={front} other={back} /></div>
           <textarea id="make-card-front" className="c-input" value={front} onChange={event => setFront(event.target.value)} rows={3} />
         </div>
         <div className="c-field">
-          <div className="make-card-label"><label htmlFor="make-card-back">Back</label><CardPhoto value={image} onChange={setImage} onError={setPhotoError} label="Add photo to back" /></div>
+          <div className="make-card-label"><label htmlFor="make-card-back">Back</label><CardPhoto value={image} dark={imageDark} onChange={(url, dark = '') => { setImage(url); setImageDark(dark); }} onError={setPhotoError} label="Add photo to back" side={back} other={front} /></div>
           <textarea id="make-card-back" className="c-input" value={back} onChange={event => setBack(event.target.value)} rows={3} autoFocus />
         </div>
         {photoError && <p className="make-card-error" role="alert">{photoError}</p>}
