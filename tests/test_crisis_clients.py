@@ -377,6 +377,37 @@ class FullChatScreen(Surface, unittest.TestCase):
         rate_limit._user_hits.clear()
 
 
+class LightFullChatScreen(unittest.TestCase):
+    """POST /tutor/crisis-screen with light=true (the web app's own routes for free text, such as a visual request) runs the
+    layered screen POST /chat runs; without it the endpoint stays layer 1 alone (FullChatScreen above)."""
+
+    def setUp(self):
+        limiter.reset()
+        self.client = TestClient(app)
+        self.patches = [patch("services.tutor_crisis.log_crisis_reply", MagicMock()), patch("routers.crisis_screen.get_user_id", return_value=ME)]
+        for item in self.patches:
+            item.start()
+
+    def tearDown(self):
+        for item in self.patches:
+            item.stop()
+
+    def test_light_runs_the_layered_screen_the_chat_runs(self):
+        """The web app's own routes for free text (the visual request) ask for light: a soft phrase gets the one light check."""
+        soft = "no one would miss me if I was gone"
+        self.assertEqual(self.client.post("/tutor/crisis-screen", headers=AUTH, json={"question": soft}).json(), {"crisis": False})  # default: layer 1 only
+        with patch("services.tutor_crisis.crisis_check", return_value=True) as check:
+            response = self.client.post("/tutor/crisis-screen", headers=AUTH, json={"question": soft, "light": True})
+        self.assertEqual(response.json(), {"crisis": True, "reply": tutor_crisis.CRISIS_TEXT})
+        check.assert_called_once()
+        with patch("services.tutor_crisis.crisis_check", return_value=False) as check:
+            response = self.client.post("/tutor/crisis-screen", headers=AUTH, json={"question": soft, "light": True})
+        self.assertEqual(response.json(), {"crisis": False})
+        with patch("services.tutor_crisis.crisis_check") as check:
+            self.client.post("/tutor/crisis-screen", headers=AUTH, json={"question": "draw the Krebs cycle", "light": True})
+        check.assert_not_called()
+
+
 class StalledEventWrite(unittest.TestCase):
     """The grading and check endpoints write the crisis event through POST /chat's time-bounded write: a stalled usage
     write never delays the supportive reply."""
