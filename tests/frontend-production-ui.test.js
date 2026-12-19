@@ -157,7 +157,7 @@ assert.match(practicePage, /Drawing workspace/);
 assert.match(practicePage, /Source material/);
 assert.match(practicePage, /Check answer/);
 assert.match(flashcards, /Explain this question:/);
-assert.match(flashcards, /Again <kbd>1<\/kbd>/);
+assert.match(flashcards, /Still learning <kbd>1<\/kbd>/);
 assert.match(flashcards, /Got it <kbd>2<\/kbd>/);
 assert.doesNotMatch(retain, /Chatbot being created|requestExplanation/);
 assert.doesNotMatch([dashboard, calendarDashboard, createPage, library].join('\n'), /editorial-kicker|dashboard-rail-kicker/);

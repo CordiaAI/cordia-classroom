@@ -8,7 +8,7 @@ export const TIPS = {
   calendar: { text: 'Add deadlines', icon: 'CalendarDays' },
   insights: { text: 'Your weak spots', icon: 'ChartColumn' },
   highlight: { text: 'Highlight to explain', icon: 'Highlighter' },
-  keys: { text: 'Space flips · 1 Again · 2 Got it', icon: 'Keyboard' },
+  keys: { text: 'Space flips · 1 Still learning · 2 Got it', icon: 'Keyboard' },
   typing: { text: 'Typing shortcuts', icon: 'Keyboard' },
 };
 

@@ -13,7 +13,7 @@ import { keyOutsidePane, usePaneProgress, useToolPane } from '../lib/toolPaneCon
 import { deviceSet } from '../lib/browserStore.mjs';
 
 const SHUFFLE_KEY = 'cordiaShuffle';
-// Swipe: past this many pixels the card is answered (right = Got it, left = Again).
+// Swipe: past this many pixels the card is answered (right = Got it, left = Still learning).
 const SWIPE_PX = 110;
 const FLY_MS = 220;
 
@@ -39,7 +39,7 @@ export function askAboutCard(card, guideId) {
 // One flashcard session. Missed cards go to the back of the queue until known.
 // cards: [{ front, back, image?, guideId? }]. onFinish({ known: [i], missed: [i], seconds }): every
 // card ends the round known; missed lists the ones missed at least once, which are in known too.
-// logMode: how each Got it / Again is logged ('flashcards', 'study_now'); none logs nothing.
+// logMode: how each Got it / Still learning is logged ('flashcards', 'study_now'); none logs nothing.
 // resumeId: the guide whose round is kept in this browser after every answer (lib/resume.js), so a refresh,
 // or "Open full screen" from the chat's tool pane, carries on at the same card with the same tallies.
 export default function FlashcardViewer({
@@ -75,7 +75,7 @@ export default function FlashcardViewer({
   const [bump, setBump] = useState({ know: 0, learning: 0 });
 
   const current = queue[0];
-  // Each card is timed from when it shows to Got it / Again.
+  // Each card is timed from when it shows to Got it / Still learning.
   const cardTimer = useRef(null);
   useEffect(() => { cardTimer.current = answerTimer(() => performance.now(), document.hidden); }, [queue]);
   useEffect(() => {
@@ -273,7 +273,7 @@ export default function FlashcardViewer({
                 <span className="c-meta">{position} / {total}</span>
               </>
             )}
-            <span className="fc-count is-know" title="Know"><strong key={'k' + bump.know} className={bump.know ? 'is-bumped' : ''} aria-label={`Know: ${known.length}`}>{known.length}</strong><span className="fc-count-label">Know</span></span>
+            <span className="fc-count is-know" title="Got it"><strong key={'k' + bump.know} className={bump.know ? 'is-bumped' : ''} aria-label={`Got it: ${known.length}`}>{known.length}</strong><span className="fc-count-label">Got it</span></span>
           </div>
           <div className="fc-deck">
             {/* A new key per card, so a swiped card's position never carries over to the next. */}
@@ -302,8 +302,8 @@ export default function FlashcardViewer({
                   <p>{card?.back}</p>
                   <CardPicture src={card?.image} dark={card?.image_dark} />
                 </div>
-                {/* Leaning while dragged: green toward Know, amber toward Still learning. */}
-                <span className="fc-lean is-know" style={{ opacity: Math.max(0, lean) }} aria-hidden="true">Know</span>
+                {/* Leaning while dragged: green toward Got it, amber toward Still learning. */}
+                <span className="fc-lean is-know" style={{ opacity: Math.max(0, lean) }} aria-hidden="true">Got it</span>
                 <span className="fc-lean is-learning" style={{ opacity: Math.max(0, -lean) }} aria-hidden="true">Still learning</span>
               </div>
             </div>
@@ -312,7 +312,7 @@ export default function FlashcardViewer({
           <div className="fc-actions" data-tip="keys">
             {flipped ? (
               <>
-                <button type="button" className="c-btn c-btn--secondary c-btn--lg" onClick={() => answer(false)}>Again <kbd>1</kbd></button>
+                <button type="button" className="c-btn c-btn--secondary c-btn--lg" onClick={() => answer(false)}>Still learning <kbd>1</kbd></button>
                 <button type="button" className="c-btn c-btn--primary c-btn--lg" onClick={() => answer(true)}>Got it <kbd>2</kbd></button>
               </>
             ) : (
@@ -332,8 +332,8 @@ export default function FlashcardViewer({
         .fc-progress .c-bar { flex: 1; }
         .fc-count { display: inline-flex; align-items: center; gap: 8px; font: 500 var(--fs-13)/1 var(--font-sans); color: var(--muted); }
         .fc-count strong { min-width: 36px; height: 28px; padding: 0 10px; display: inline-grid; place-items: center; border-radius: var(--r-pill); font: 700 0.9375rem/1 var(--font-sans); font-variant-numeric: tabular-nums; }
-        .fc-count.is-learning strong { color: var(--warning); background: var(--warning-bg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warning) 35%, transparent); }
-        .fc-count.is-know strong { color: var(--success); background: var(--success-bg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--success) 35%, transparent); }
+        .fc-count.is-learning strong { color: var(--warning); background: var(--warning-bg); }
+        .fc-count.is-know strong { color: var(--success); background: var(--success-bg); }
         .fc-results { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; width: 100%; text-align: left; }
         .fc-deck { position: relative; display: grid; }
         .fc-deck > * { grid-area: 1 / 1; }

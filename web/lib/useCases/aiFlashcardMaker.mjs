@@ -20,11 +20,11 @@ export default {
   steps: [
     'Make a study guide from your slides, PDFs or notes.',
     'Cordia turns each question and answer in the guide into a flashcard.',
-    'Open Flashcards, flip each card, and choose Got it or Again, or swipe right or left.',
+    'Open Flashcards, flip each card, and choose Got it or Still learning, or swipe right or left.',
     'Keep going with Learn or Study now; cards come back on a spaced schedule.',
   ],
   screenshots: [
-    { src: '/use-cases/flashcards.webp', width: 1600, height: 575, alt: 'A flashcard from the guide How Memory Works showing the term Retrieval practice, with Still learning and Know counts and a Flip button', caption: 'Flashcards made from the guide.' },
+    { src: '/use-cases/flashcards.webp', width: 1600, height: 575, alt: 'A flashcard from the guide How Memory Works showing the term Retrieval practice, with Still learning and Got it counts and a Flip button', caption: 'Flashcards made from the guide.' },
     { src: '/use-cases/learn.webp', width: 1600, height: 775, alt: 'Learn for the guide, showing 0% ready, a test date field and the ways to learn: Choice, Type it, Fill the blank and Flashcards', caption: 'Learn: pick how you want to be asked.' },
   ],
   screenshotNote: "Screenshots show Cordia's built-in sample guide, How Memory Works.",
@@ -42,7 +42,7 @@ export default {
       bullets: [
         'Flip (or Space) shows the answer.',
         'Got it (or 2, or a swipe right) counts the card as known for this round.',
-        'Again (or 1, or a swipe left) sends the card to the back of the round, so you see it again before the round ends; when the round is over, a card you missed comes back the next day.',
+        'Still learning (or 1, or a swipe left) sends the card to the back of the round, so you see it again before the round ends; when the round is over, a card you missed comes back the next day.',
         'Library shows how many cards are due, and Study now on a guide mixes due cards with Learn ideas, up to 30 cards a round.',
       ],
     },
