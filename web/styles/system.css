@@ -510,11 +510,12 @@ body:has(.about) .c-fab { display: none; }
 .cordia-tutor-source.is-general { color: var(--muted-ink); cursor: default; }
 /* Under a general answer: the claims a check after the answer couldn't confirm against the student's material. It
    lands a moment after the answer, so it fades in rather than popping into place. */
-.cordia-tutor-unchecked { margin: 2px 0 6px; padding-left: 10px; border-left: 2px solid var(--line); color: var(--muted-ink); font: 500 0.8125rem/1.5 var(--font-sans); overflow-wrap: anywhere; animation: c-fade 200ms ease-out; }
+.cordia-tutor-unchecked { margin: 2px 0 6px; padding-left: 10px; border-left: 2px solid var(--line); color: var(--muted-ink); font: 500 0.8125rem/1.5 var(--font-sans); overflow-wrap: anywhere; text-wrap: pretty; animation: c-fade 200ms ease-out; }
 .cordia-tutor-claim { color: var(--ink); font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .cordia-tutor-unchecked { animation: none; } }
 .tutor-welcome { display: grid; gap: 14px; padding: 8px 0; }
 .tutor-welcome h2 { margin: 0; font:600 1.25rem/1.15 var(--font-sans); }
+.tutor-welcome > .c-meta { text-wrap: pretty; }
 .tutor-starter-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
 .tutor-starter-actions .c-chip { min-height: 36px; padding: 0 14px; }
 .cordia-tutor-input { display: flex; align-items: flex-end; gap: 8px; margin: 12px; padding: 6px 6px 6px 14px; border: 1px solid var(--line); border-radius:var(--r-card); background: var(--card); }
