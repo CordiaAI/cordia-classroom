@@ -268,7 +268,7 @@ def _erase_account(user_id: str) -> None:
     _remove_card_images(supabase, user_id)
     _remove_card_images(supabase, user_id, "wallpapers")
     _remove_card_images(supabase, user_id, "feedback-attachments")  # screenshots sent with feedback
-    delete_customer_for_deletion(user_id)  # irreversible, so last: a failure above leaves the account intact to retry
+    delete_customer_for_deletion(user_id)  # irreversible, so last. A failure here (Stripe) comes after the data above is already erased, so the account is NOT intact; retrying is safe (every step is idempotent)
     supabase.auth.admin.delete_user(user_id)
     logger.info("Account deleted: %s", user_id)
 

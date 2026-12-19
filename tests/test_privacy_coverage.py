@@ -213,6 +213,34 @@ class ExportContent(unittest.TestCase):
         self.assertEqual(data["classroom_invites_received"], [{"id": "i1", "invitee_id": self.ANA}])
         self.assertIn("canvas_tokens", data["not_included"])
 
+    def test_no_other_student_id_appears_anywhere_in_the_download(self):
+        import json
+        other = "99999999-9999-4999-8999-999999999999"
+        db = self.db
+        db.rows("user_profiles").append({"id": other, "username": "zed"})
+        db.rows("friendships").append({"user_a": self.ANA, "user_b": other, "requested_by": other, "status": "pending"})
+        db.rows("friendships").append({"user_a": self.ANA, "user_b": self.BEN, "requested_by": self.ANA, "status": "pending"})
+        db.rows("follows").append({"follower_id": other, "followee_id": self.ANA, "status": "accepted"})
+        db.rows("user_blocks").append({"blocker_id": self.ANA, "blocked_id": other})
+        db.rows("classroom_invites").append({"id": "i2", "invitee_id": self.ANA, "created_by": other, "token": "t", "short_code": "S"})
+        db.rows("shared_set_reports").extend([
+            {"id": "r1", "reporter_id": self.ANA, "set_id": None, "target_type": "profile", "target_id": other, "reason": "harassment"},
+            {"id": "r2", "reporter_id": self.ANA, "set_id": "s1", "target_type": "guide", "target_id": "g9", "reason": "wrong"}])
+        db.rows("notifications").append({"id": 1, "user_id": self.ANA, "kind": "classroom_invite",
+                                         "payload": {"actor_id": other, "classroom_id": "c1", "token": "join-secret"}})
+        data = account_export.build(db, self.ANA)
+        text = json.dumps(data, default=str)
+        self.assertNotIn(other, text)
+        self.assertNotIn("join-secret", text)
+        mine = {f.get("user_b_username") or f.get("user_a_username"): f["requested_by_me"] for f in data["friendships"] if "requested_by_me" in f}
+        self.assertEqual((mine["zed"], mine["ben"]), (False, True))
+        self.assertEqual(data["blocked_users"][0]["blocked_username"], "zed")
+        self.assertIn("zed", [i.get("created_by_username") for i in data["classroom_invites_received"]])
+        reports = {r["id"]: r for r in data["shared_set_reports"]}
+        self.assertEqual((reports["r1"]["target_username"], "target_id" in reports["r1"]), ("zed", False))
+        self.assertEqual(reports["r2"]["target_id"], "g9")  # a guide id is not a person
+        self.assertEqual(data["notifications"][0]["payload"], {"classroom_id": "c1", "actor_username": "zed"})
+
     def test_guide_versions_of_the_student_s_own_guides_are_exported(self):
         data = account_export.build(self.db, self.ANA)
         self.assertEqual([(v["guide_id"], v["title"]) for v in data["guide_versions"]], [("g1", "v1")])

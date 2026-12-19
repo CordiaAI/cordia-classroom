@@ -195,7 +195,8 @@ def _own_rows(db, table: str, owners: tuple, order: tuple, drop: tuple, user_id:
 
 
 # Sections that hold another student's id next to the caller's: the other party is exported as a username.
-OTHER_PARTY = {"follows": ("follower_id", "followee_id"), "friendships": ("user_a", "user_b")}
+OTHER_PARTY = {"follows": ("follower_id", "followee_id"), "friendships": ("user_a", "user_b"),
+               "blocked_users": ("blocked_id",), "classroom_invites_received": ("created_by",)}
 CHUNK = 100
 
 
@@ -215,6 +216,35 @@ def _name_other_party(db, rows: list, columns: tuple, user_id: str) -> list:
         for column in columns:
             if column in row and row[column] != user_id:
                 row[column.replace("_id", "") + "_username"] = names.get(row.pop(column))
+    return rows
+
+
+def _special_other_party(db, section: str, rows: list, user_id: str) -> list:
+    """Columns that hold another student's id only sometimes, or inside a JSON payload."""
+    if section == "friendships":  # who sent the request: a flag, never the other student's id
+        for row in rows:
+            if "requested_by" in row:
+                row["requested_by_me"] = row.pop("requested_by") == user_id
+    elif section == "shared_set_reports":  # a report can target a profile (another student); a guide or class id is not a person
+        people = [row for row in rows if row.get("target_type") == "profile" and row.get("target_id")]
+        ids = sorted({row["target_id"] for row in people if row["target_id"] != user_id})
+        names = _usernames(db, ids) if ids else {}
+        for row in people:
+            target = row.pop("target_id")
+            row["target_username"] = None if target == user_id else names.get(target)
+    elif section == "notifications":  # payload.actor_id is whoever caused it; payload.token is a join secret
+        actors = sorted({(r.get("payload") or {}).get("actor_id") for r in rows
+                         if isinstance(r.get("payload"), dict) and (r["payload"].get("actor_id") or "") not in ("", user_id)})
+        names = _usernames(db, actors) if actors else {}
+        for row in rows:
+            payload = row.get("payload")
+            if isinstance(payload, dict):
+                payload = dict(payload)
+                payload.pop("token", None)
+                if "actor_id" in payload:
+                    actor = payload.pop("actor_id")
+                    payload["actor_username"] = None if actor == user_id else names.get(actor)
+                row["payload"] = payload
     return rows
 
 
@@ -289,6 +319,7 @@ def build(db, user_id: str) -> dict:
             out[section] = _own_rows(db, table, owners, order, drop, user_id)
             if section in OTHER_PARTY:
                 out[section] = _name_other_party(db, out[section], OTHER_PARTY[section], user_id)
+            out[section] = _special_other_party(db, section, out[section], user_id)
         except Exception:
             logger.warning("Data export: %s unavailable", section, exc_info=True)
             out[section] = []
