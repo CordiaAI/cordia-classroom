@@ -84,7 +84,7 @@ function cleanTitle(value) {
 }
 
 function isGenericTitle(value) {
-  return !value || /^(file\s*preview|document|study material|slides?|page|untitled)$/i.test(value.trim());
+  return !value || /^(file\s*preview|document|study material|slides?(\s*#?\d+)?|page|untitled)$/i.test(value.trim());
 }
 
 function chooseGuideTitle() {
@@ -287,6 +287,7 @@ async function saveStudyGuide() { // runs by itself once a guide is ready; then 
     studyGuide: state.generated.study_guide,
     flashcards: state.generated.flashcards,
     url: source.url || '',
+    pageTitle: source.title || '',
     sourceType: source.sourceType || 'webpage',
   });
   if (!response?.success || !response.savedGuide?.id) {

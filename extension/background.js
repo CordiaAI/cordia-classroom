@@ -146,7 +146,7 @@ async function scrapePage() {
   if (!source.text?.trim()) throw new Error('No readable page content was found.');
   return {
     text: source.text.trim(),
-    title: source.title || tab.title || 'Study page',
+    title: /^slides?(\s*#?\d+)?$/i.test((source.title || '').trim()) ? (tab.title || source.title) : (source.title || tab.title || 'Study page'),
     url: tab.url,
     sourceType: source.selected ? 'selected_text' : 'webpage',
     tabId: tab.id,
@@ -205,7 +205,8 @@ async function saveStudyGuide(message) {
       flashcards: message.flashcards || null,
       source_url: /^https?:/i.test(message.url || '') ? message.url : null,
       source_type: message.sourceType || 'webpage',
-      source_title: message.title || 'Captured study material',
+      source_title: message.pageTitle || message.title || 'Captured study material',
+      client: 'extension',
     }),
   }), 'The guide was generated but could not be saved.');
   if (!saved?.guide?.id) throw new Error('Cordia Classroom did not confirm the saved guide.');

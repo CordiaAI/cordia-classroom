@@ -20,7 +20,7 @@ os.environ["CANVAS_TOKEN_KEY"] = base64.b64encode(b"z" * 32).decode()
 
 from fake_supabase import FakeDB  # noqa: E402
 from routers import canvas, classes  # noqa: E402
-from services import canvas_client, log_scrub, sync_state  # noqa: E402
+from services import canvas_client, canvas_files, log_scrub, sync_state  # noqa: E402
 
 TOKEN = "1234~" + "Zq9" * 21 + "w"
 HOST = "testu.instructure.com"
@@ -95,6 +95,7 @@ class FakeCanvas:
 
 class CanvasIntegrationTests(unittest.TestCase):
     def setUp(self):
+        canvas_files.forget("user-1")
         self.db = FakeDB()
         self.db.rows("canvas_school_policy").append({"domain": "canvas.missouri.edu", "school_name": "University of Missouri", "tokens_allowed": False})
         self.canvas = FakeCanvas()
@@ -235,9 +236,10 @@ class CanvasIntegrationTests(unittest.TestCase):
         course = COURSES[0]["id"]
         canvas.set_import(course, canvas.ImportRequest(imported=True), "Bearer x")
         # The Files page is hidden (Canvas answers 404): the files linked from Modules are listed.
-        self.assertEqual(canvas.list_files(course, "Bearer x")["files"], [{"id": 77, "name": "Week 1 slides", "size": None, "type": None}])
+        self.assertEqual(canvas.list_files(course, "Bearer x")["files"], [{"id": 77, "name": "Week 1 slides", "size": None, "type": None, "kind": "file", "hidden": False}])
         # A 401 "not authorized to perform that action" is a hidden page, not a bad token.
         self.canvas.files_denied_401 = True
+        canvas_files.forget("user-1")
         self.assertEqual(len(canvas.list_files(course, "Bearer x")["files"]), 1)
         self.assertTrue(self.db.rows("canvas_tokens"))
 
