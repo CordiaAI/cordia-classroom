@@ -3,6 +3,7 @@
 // meanwhile from a connected app (Claude) or another device is kept. Until that database function
 // exists, the old routes save the whole progress instead.
 import { apiFetch } from './api';
+import { clearApiCache } from './apiCache.mjs';
 import { applyResults, scheduleChanges } from './spacedReview.mjs';
 import { changedLevels } from './learnEngine.mjs';
 import { supabaseRest } from './serverCopies';
@@ -11,6 +12,9 @@ import { saveViewerProgress } from './studyGuide';
 async function merge(guideId, cards, learn) {
   try {
     const result = await supabaseRest()('/rest/v1/rpc/merge_study_progress', { method: 'POST', body: { guide: guideId, cards: cards || null, learn: learn || null } });
+    // This write goes straight to the database, not through apiFetch, so it would leave the cached
+    // guide list (Progress's knowledge map, Home's counts) showing the levels from before it.
+    if (result.ok) clearApiCache();
     return result.ok && result.data && typeof result.data === 'object' ? result.data : null;
   } catch {
     return null;

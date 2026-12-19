@@ -106,3 +106,16 @@ test('Fill the blank hides the answer\'s longest meaningful word and keeps the r
   assert.equal(makeCloze('Mitochondria'), null);
   assert.equal(makeCloze('It is the one'), null, 'nothing meaningful to blank');
 });
+
+test('a miss never raises readiness: a confident wrong answer leaves 0% at 0%', () => {
+  let levels = restoreLevels([term, long], {});
+  assert.equal(readiness(counts([term, long], levels, TODAY)), 0);
+  const round = createRound([term, long], levels, TODAY);
+  ({ levels } = answer(levels, round, currentCard(round), 0, { confidence: 'sure', today: TODAY }));
+  const tally = counts([term, long], levels, TODAY);
+  assert.equal(tally.learning, 1, 'the idea is started');
+  assert.equal(readiness(tally), 0, 'started is not ready');
+  // Readiness only grows with ideas that are Familiar or Mastered.
+  assert.equal(readiness(counts([term, long], { 0: { l: LEARNING }, 1: { l: LEARNING } }, TODAY)), 0);
+  assert.equal(readiness(counts([term, long], { 0: { l: FAMILIAR }, 1: { l: LEARNING } }, TODAY)), 25);
+});

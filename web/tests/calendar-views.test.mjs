@@ -176,7 +176,7 @@ test('exam readiness equals Learn\'s and the sidebar\'s for the same review set'
   const progress = examProgress(guide, exam.at, '2026-11-18');
   const learn = examReadiness(learnQuestions(guide), guide.flashcard_progress.learn, '2026-11-18');
   assert.equal(progress.percent, learn);
-  assert.equal(progress.percent, Math.round(((4 + 2 * 0.5 + 0.15) / 10) * 100));
+  assert.equal(progress.percent, Math.round(((4 + 2 * 0.5) / 10) * 100));
   assert.equal(progress.left, 6);
   // The sidebar finds the same review set for the class.
   const sidebar = classExams(['f-ma'], [guide], [{ ...ITEMS[2], due_at: '2026-11-19T15:30:00.000Z' }], '2026-11-18');
