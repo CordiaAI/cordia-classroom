@@ -4,24 +4,27 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Cordia Classroom</title>
+  <link rel="stylesheet" href="look/tokens.css">
   <link rel="stylesheet" href="styles.css">
+  <script src="look-boot.js"></script>
+  <script type="module" src="panel-look.js"></script>
 </head>
 <body>
   <header class="topbar">
     <span class="wordmark"><img src="cordia-classroom-logo.png" alt=""><strong>cordia</strong></span>
-    <a class="topbar-link" href="https://classroom.cordiaai.io" target="_blank" rel="noopener">Open Classroom</a>
+    <a class="glass-btn is-small" href="https://classroom.cordiaai.io" target="_blank" rel="noopener">Open Classroom</a>
   </header>
 
   <section id="status" class="status-line" role="status">
     <span class="status-dot" aria-hidden="true"></span>
     <span id="status-text">Checking your Classroom connection…</span>
-    <a id="connect" href="https://classroom.cordiaai.io" target="_blank" hidden>Connect</a>
+    <a id="connect" class="glass-btn is-small" href="https://classroom.cordiaai.io" target="_blank" rel="noopener" hidden>Connect</a>
   </section>
 
   <main class="card page-card workflow" aria-label="Study guide workflow">
     <span class="eyebrow">This page</span>
     <strong id="page-title" class="page-title">The page you have open</strong>
-    <button id="make-guide" class="make-button" disabled>Make study guide</button>
+    <button id="make-guide" class="sea-btn is-large" disabled>Make study guide</button>
     <div class="steps" aria-label="Progress">
       <div class="step" data-step="capture"><b>1</b><span>Capture</span></div>
       <div class="step" data-step="scrape"><b>2</b><span>Read</span></div>
@@ -32,10 +35,10 @@
 
   <section class="card tutor-card" aria-labelledby="tutor-title">
     <div class="tutor-heading">
-      <div><strong id="tutor-title">Tutor</strong><small>Ask about this page</small></div>
+      <strong id="tutor-title">Tutor</strong>
       <div class="tutor-actions">
-        <button id="tutor-new" class="tutor-new" type="button">New chat</button>
-        <button id="tutor-size" class="tutor-size" type="button" aria-pressed="false">Full screen</button>
+        <button id="tutor-new" class="glass-btn is-small" type="button">New chat</button>
+        <button id="tutor-size" class="glass-btn is-small" type="button" aria-pressed="false">Full screen</button>
       </div>
     </div>
     <div id="tutor-messages" class="tutor-messages" aria-live="polite">
@@ -43,7 +46,7 @@
     </div>
     <form id="tutor-form" class="tutor-form">
       <input id="tutor-input" type="text" disabled maxlength="2000" autocomplete="off" placeholder="Ask Cordia about this page" aria-label="Ask Cordia about this page">
-      <button id="tutor-send" type="submit" disabled aria-label="Send question">↑</button>
+      <button id="tutor-send" class="sea-btn icon-btn" type="submit" disabled aria-label="Send question">↑</button>
     </form>
   </section>
 
@@ -55,14 +58,14 @@
   <section id="save-bubble" class="save-bubble" hidden>
     <span class="live-dot" aria-hidden="true"></span>
     <div><small id="save-label">Ready for Classroom</small><strong id="guide-title"></strong></div>
-    <button id="save-guide">Save to Classroom</button>
+    <button id="save-guide" class="sea-btn is-large">Save to Classroom</button>
   </section>
   <section id="upgrade-sheet" class="card upgrade-sheet" role="dialog" aria-labelledby="upgrade-title" hidden>
-    <button id="upgrade-close" class="upgrade-close" type="button" aria-label="Close">×</button>
+    <button id="upgrade-close" class="glass-btn icon-btn upgrade-close" type="button" aria-label="Close">×</button>
     <small>Cordia plans</small>
     <strong id="upgrade-title">Upgrade Cordia Classroom</strong>
     <p id="upgrade-body"></p>
-    <button id="upgrade-open" class="make-button" type="button">See plans · from $4.99/mo</button>
+    <button id="upgrade-open" class="sea-btn is-large" type="button">See plans · from $4.99/mo</button>
     <span class="upgrade-note">New here? Try Academic Weapon free for 7 days, no card.</span>
   </section>
   <footer class="popup-footer">

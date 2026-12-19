@@ -5,7 +5,7 @@ import SessionFinish from './SessionFinish';
 import { SIZE, choicesFor, deal, fits, fitsAnywhere, place, questionOrder } from '../lib/blockGame.mjs';
 import { dueIndices } from '../lib/spacedReview.mjs';
 import { readUserValue, writeUserValue } from '../lib/userStore';
-import { isCardImage } from '../lib/cardImages';
+import CardPicture from './CardPicture';
 import { prefersReducedMotion } from '../lib/motion';
 import { useActiveClock } from '../lib/activeClock';
 import { answerTimer } from '../lib/learningEvents.mjs';
@@ -297,7 +297,7 @@ export default function BlockGame({ guide, onResults, onDone }) {
         {phase === 'ask' && question && card && (
           <div className="bg-ask" role="dialog" aria-modal="false" aria-labelledby="bg-question">
             <p className="c-meta bg-ask-label">Answer to earn your next pieces</p>
-            {isCardImage(card.front_image) && <img className="bg-ask-img" src={card.front_image} alt="" />}
+            <CardPicture src={card.front_image} dark={card.front_image_dark} className="bg-ask-img" />
             <h2 id="bg-question" className="bg-question">{card.front}</h2>
             <div className="bg-options">
               {question.options.map(option => {
@@ -359,7 +359,8 @@ export default function BlockGame({ guide, onResults, onDone }) {
         .bg-board.is-placing:focus-visible { outline: 2px solid var(--olive); outline-offset: 3px; }
         .bg-ask { position: absolute; inset: 0; display: grid; align-content: center; gap: 12px; padding: 20px; border-radius: var(--r-card); background: var(--surface-raised); border: 1px solid var(--line); box-shadow: var(--shadow-float); text-align: center; overflow: auto; }
         .bg-ask-label { margin: 0; }
-        .bg-ask-img { max-height: 120px; max-width: 100%; justify-self: center; object-fit: contain; border-radius: 12px; }
+        .bg-ask :global(.bg-ask-img) { justify-self: center; }
+        .bg-ask :global(.bg-ask-img img) { max-height: 120px; }
         .bg-question { margin: 0; font: 600 1.25rem/1.3 var(--font-sans); color: var(--ink); }
         .bg-options { display: grid; gap: 8px; }
         .bg-option { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r-input); background: var(--card); color: var(--ink); font: 500 0.9375rem/1.35 var(--font-sans); text-align: center; cursor: pointer; }
