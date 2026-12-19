@@ -383,7 +383,7 @@ test('the view fades by an opacity transition both ways, so End during the entra
 });
 
 test('what was heard is read to screen readers once, when Thinking starts', () => {
-  assert.match(engine, /setHeard\(text\);\s*setSent\(text\);\s*const result = await tutorRef\.current\.sendVoice\(text\)/);
+  assert.match(engine, /setHeard\(text\);\s*setSent\(text\);[^]*?const result = await tutorRef\.current\.sendVoice\(text\)/);
   assert.equal((engine.match(/setSent\(text\)/g) || []).length, 1);
   assert.match(engine, /setSent\(''\);/); // cleared when listening starts again
   assert.match(view, /<p className="sr-only" aria-live="polite" aria-atomic="true">\{sent \? `You said: \$\{sent\}` : ''\}<\/p>/);

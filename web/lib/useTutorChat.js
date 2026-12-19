@@ -14,6 +14,7 @@ import { pollSteps, requestStatusLines } from './tutorStatus.mjs';
 import { paneFromMessage } from './toolPane.mjs';
 import { pressFields } from './tutorPress.mjs';
 import { walkTo } from './agentCursor';
+import { quizTarget } from './voiceQuiz.mjs';
 import { pageForPane } from './agentPaths.mjs';
 import { takeKeptTutorChat } from './tutorKept.mjs';
 import { timeZone } from './studyPlans';
@@ -628,7 +629,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         keepCrisisTurn([now.turnsKey, now.sessionId], outcome.gone ? END : now.countedLength, question, outcome.crisis, { show: !outcome.gone, list: now.counted });
         if (outcome.gone && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(CRISIS_TURNS_EVENT));
       } else keepCrisisTurn(turnsKey, counted.length, question, outcome.crisis, { list: counted });
-      return { ok: true, answer: outcome.crisis, action: '' };
+      return { ok: true, answer: outcome.crisis, action: '', crisis: true };
     }
     if (outcome.full) return { ok: false, status: 0, message: FULL_CHAT_MESSAGE };
     if (outcome.limit) { setLocalError(QUEUE_FULL); return { ok: false, status: 0, message: QUEUE_FULL }; }
@@ -694,7 +695,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       if (!voice) setInput(current => withoutSent(current, question)); // only what was sent (H2b M-1)
       setLocalError('');
       keepCrisisTurn(turnsKey, counted.length, question, reply, { list: counted });
-      return { ok: true, answer: reply, action: '' };
+      return { ok: true, answer: reply, action: '', crisis: true };
     }
     // Over the limit: said here, before anything is sent, with the message left in the box.
     const tooLong = messageProblem(question);
@@ -815,7 +816,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       setLoading(false);
       const refreshed = await apiFetch('/tutor/session');
       if (refreshed?.id) setSession(refreshed);
-      return { ok: true, answer: data.answer, action: '' };
+      return { ok: true, answer: data.answer, action: '', crisis: true };
     }
     if (data?.action === 'created_guide' && !providedGuides) {
       const refreshed = await apiFetch('/guides?fields=summary&limit=200');
@@ -832,7 +833,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     // TU4a: Cordia's cursor walks there through the real app (lib/agentCursor.js); `open` is the jump it replaces.
     // An open the Tutor decides goes to the tool's real page, never the pane (round 5, Jude): the pane is only for
     // the student's own click on a tool card.
-    if (pane) walkTo({ reply: data, pane, open: () => router.push(pageForPane(pane)) });
+    // Voice mode never leaves for a quiz: the spoken quiz starts there instead (lib/voiceQuiz.mjs, useVoiceMode.js).
+    const spokenQuiz = voice ? quizTarget(data) : null;
+    if (spokenQuiz) { /* stays in voice mode */ }
+    else if (pane) walkTo({ reply: data, pane, open: () => router.push(pageForPane(pane)) });
     else if (data?.action === 'navigate' && data.link?.href) walkTo({ reply: data, open: () => router.push(data.link.href) });
     // A renamed guide that is open refreshes like an edited outline does.
     const renamedId = data?.action === 'renamed_guide' && data.link?.href?.match(/^\/guide\/([^/?]+)/)?.[1];
@@ -867,7 +871,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       return { ok: false, status: data?.httpStatus || 0, message };
     }
     setLoading(false);
-    return { ok: true, answer: data.answer || '', action: data.action || '' };
+    return { ok: true, answer: data.answer || '', action: data.action || '', ...(data.crisis === true ? { crisis: true } : {}), ...(spokenQuiz ? { quiz: spokenQuiz } : {}) };
   }
 
   // Keeps an unsaved crisis reply in the chat it was written in, after the messages that chat has saved.
