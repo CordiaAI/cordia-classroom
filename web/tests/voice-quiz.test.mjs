@@ -85,3 +85,56 @@ test('every spoken quiz turn goes to the server screen, never around it; the qui
   assert.ok(backend.indexOf('tutor_crisis.screens(heard)') < backend.indexOf('_questions(user_id, body.guide_id)\n    results'));
   assert.match(backend, /append_tutor_exchange/);
 });
+
+// A crisis reply in voice mode (a Tutor turn or a quiz turn): shown with the 988 card, spoken, the microphone off, and it stays off.
+import { CRISIS_REST_HINT, isCrisisSpoken } from '../lib/voiceMode.mjs';
+import { CRISIS_TEXT } from '../lib/tutorCrisis.mjs';
+
+test('crisis: the reply is recognized by the server flag (a quiz turn) or by its own words (a Tutor turn), and nothing else is', () => {
+  assert.equal(isCrisisSpoken('anything', true), true);
+  assert.equal(isCrisisSpoken(CRISIS_TEXT), true);
+  assert.equal(isCrisisSpoken(`  ${CRISIS_TEXT}\n`), true);
+  assert.equal(isCrisisSpoken('Right. Question 2. What is a networking event?', false), false); // an ordinary answer
+  assert.equal(isCrisisSpoken('Here is what 988 means.'), false);
+  assert.equal(isCrisisSpoken('', false), false);
+  assert.equal(isCrisisSpoken(undefined), false);
+  assert.match(CRISIS_REST_HINT, /tap anywhere to talk again/i);
+});
+
+test('crisis: a Tutor turn and a quiz turn both go through giveCrisis, which turns the microphone off before the reply is spoken', () => {
+  const engine = read('../lib/useVoiceMode.js');
+  assert.match(engine, /if \(isCrisisSpoken\(result\.answer\)\) \{ giveCrisis\(result\.answer, turn\); return; \}/);
+  assert.match(engine, /if \(isCrisisSpoken\(data\.say, data\.crisis\)\) \{ giveCrisis\(data\.say, turn\); return true; \}/);
+  // The Tutor turn is checked before a quiz could start from it.
+  assert.ok(engine.indexOf('giveCrisis(result.answer, turn)') < engine.indexOf('beginQuiz(result.quiz, text, turn)'));
+  const give = engine.slice(engine.indexOf('const giveCrisis = useCallback'), engine.indexOf('// ---- The spoken quiz ----'));
+  assert.ok(give.indexOf('setCrisis(text)') > -1 && give.indexOf('micOff()') > give.indexOf('setCrisis(text)'));
+  assert.ok(give.indexOf('micOff()') < give.indexOf("speak(text, turn, { crisisReply: true })"));
+  assert.match(give, /s\.quiz = null;\s*\n\s*setQuiz\(null\)/); // a crisis ends a running quiz
+});
+
+test('crisis: after the spoken reply the engine rests (no listen), a tap while it speaks stops the voice but never listens, and only a tap resumes', () => {
+  const engine = read('../lib/useVoiceMode.js');
+  assert.match(engine, /const after = \(\) => \(crisisReply \? rest\(\) : listen\(\)\);/);
+  assert.equal((engine.match(/\bafter\(\)/g) || []).length, 2); // the empty-reply case and the end of the last sentence
+  const speak = engine.slice(engine.indexOf('const speak = useCallback'), engine.indexOf('// A crisis reply: the quiz'));
+  assert.equal((speak.match(/\blisten\(\)/g) || []).length, 1); // only inside `after`, never on a crisis path
+  const rest = engine.slice(engine.indexOf('const rest = useCallback'), engine.indexOf('const speak = useCallback'));
+  assert.match(rest, /micOff\(\);[\s\S]*go\('resting'\)/);
+  assert.doesNotMatch(rest, /listen\(/);
+  const interrupt = engine.slice(engine.indexOf('const interrupt = useCallback'), engine.indexOf('const frame = useCallback'));
+  assert.match(interrupt, /s\.crisisRest && s\.phase === 'speaking'\) rest\(\)/);
+  assert.match(interrupt, /s\.crisisRest && s\.phase === 'resting'\) s\.resume\?\.\(\)/);
+  // Resuming is start(): it asks for the microphone again and clears the card.
+  const start = engine.slice(engine.indexOf('const start = useCallback'), engine.indexOf('// Leaving the page'));
+  assert.match(start, /s\.crisisRest = false;\s*\n\s*setCrisis\(''\)/);
+  assert.match(engine, /live\.current\.resume = start;/);
+});
+
+test('crisis: the view shows the existing CrisisReply card, the microphone-off state and a Talk again button', () => {
+  const view = read('../components/VoiceMode.js');
+  assert.match(view, /import CrisisReply from '\.\/CrisisReply';/);
+  assert.match(view, /\{crisis \? <div className="voice-crisis"><CrisisReply text=\{crisis\} \/><\/div> :/);
+  assert.match(view, /resting: 'Microphone off'/);
+  assert.match(view, /phase === 'resting' && <button[\s\S]*?interrupt\(\);[\s\S]*?Talk again/);
+});

@@ -12,6 +12,9 @@ const { install, createState, TOKEN, USER } = require('./mock-api.cjs');
 
 const BASE = process.env.BASE || 'http://localhost:3115';
 const SHOTS = process.env.SHOTS || '';
+const MATRIX = process.env.MATRIX || ''; // the quiz question on Clouds and on a wallpaper, 8 cells (dir)
+const DSF = Number(process.env.DSF || 1); // deviceScaleFactor of the screenshots
+const CRISIS_REPLY = "I'm really glad you told me, and I'm sorry you're hurting. I'm not able to help with this the way a person can. Please call or text 988 (Suicide & Crisis Lifeline) now, or call 911 if you're in danger. I'm here if you want to keep talking.";
 const LINES = ['Tracing water across the membrane', 'Comparing solute on each side', 'Linking osmosis to cell size'];
 const REPLY = 'Osmosis is water moving across a membrane toward the side with more solute. Think of it as water following the salt. Cells swell in pure water for that reason.';
 const results = [];
@@ -70,7 +73,7 @@ function fakeMicrophone() {
 }
 
 async function session(browser, { width, height, theme, reduced, plan = 'pro', speak = 'ok', chatDelay = 5000, microphone = 'on', transcribe = 'ok', recognizer = false, speakShort = false }) {
-  const context = await browser.newContext({ viewport: { width, height }, reducedMotion: reduced ? 'reduce' : 'no-preference', colorScheme: theme });
+  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: DSF, reducedMotion: reduced ? 'reduce' : 'no-preference', colorScheme: theme });
   // A blocked microphone: getUserMedia says NotAllowedError, as Chrome, Safari and Firefox do.
   await context.addInitScript(microphone === 'blocked'
     ? () => { navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('Permission denied', 'NotAllowedError')); }
@@ -422,6 +425,85 @@ const SIZES = [
         expect(!problems.length, problems.join(' | '));
         await context.close();
       });
+    }
+  }
+
+  // A crisis in voice mode: the reply is shown with the 988 card and spoken, then the microphone is off and stays off
+  // until the student taps. Both a Tutor turn (/chat answers CRISIS_TEXT) and a quiz turn (voice-quiz/turn { crisis: true }).
+  for (const theme of ['light', 'dark']) {
+    for (const size of SIZES) {
+      const tag = `${size.tag}-${theme}`;
+      for (const kind of ['normal', 'quiz']) {
+        await check(`${tag}: a crisis in a ${kind} turn is shown and spoken, then the microphone stays off until a tap`, async () => {
+          const { page, state, problems, context } = await session(browser, { ...size, theme, chatDelay: 300, speakShort: true });
+          if (kind === 'normal') state.chatReply = () => ({ answer: CRISIS_REPLY });
+          else {
+            state.chatReply = () => ({ answer: 'Opening Quiz for Informational interviews.', action: 'navigate', link: { href: '/quiz/g1', label: 'Informational interviews' }, pane: { tool: 'quiz', guide_id: 'g1', title: 'Informational interviews' } });
+            await context.route(/localhost:8000\/tutor\/voice-quiz\/start/, route => route.fulfill({ json: { title: 'Informational interviews', order: [0, 1], total: 2, say: 'Quiz out loud on Informational interviews, 2 questions. Question 1. What is an informational interview?', saved: true } }));
+            await context.route(/localhost:8000\/tutor\/voice-quiz\/turn/, route => route.fulfill({ json: { crisis: true, say: CRISIS_REPLY, credit: null, saved: true } }));
+          }
+          await openVoice(page);
+          if (kind === 'quiz') {
+            await page.waitForFunction(() => document.querySelector('.voice-quiz-step')?.textContent === 'Question 1 of 2', null, { timeout: 20000 });
+            await page.waitForFunction(() => document.querySelector('.voice-state')?.textContent === 'Listening', null, { timeout: 60000 });
+            await page.evaluate(() => window.__talk());
+          }
+          await page.waitForSelector('.voice-crisis .crisis-reply', { timeout: 40000 });
+          expect((await page.$eval('.voice-crisis .crisis-reply', node => node.textContent)).includes('988'), 'the 988 card shows the reply');
+          expect(await page.$('.voice-quiz') === null, 'a crisis ends the quiz line');
+          expect(await page.$('.voice-view .voice-mic.is-off') !== null, 'the microphone indicator says off already while the reply is spoken');
+          await page.waitForFunction(() => document.querySelector('.voice-state')?.textContent === 'Microphone off', null, { timeout: 30000 });
+          await page.waitForTimeout(500);
+          await shot(page, `voice-crisis-${kind}-${tag}`);
+          const streams = await page.evaluate(() => 'ok');
+          expect(streams === 'ok', 'page alive');
+          // Nothing listens: no further audio is sent for writing down, however long it is left.
+          const sent = state.transcribed || 0;
+          await page.waitForTimeout(3500);
+          expect((state.transcribed || 0) === sent, 'no more audio sent');
+          expect(await page.$eval('.voice-state', node => node.textContent) === 'Microphone off', 'still resting');
+          expect((await page.$eval('.voice-hint', node => node.textContent)).includes('Tap anywhere to talk again'), 'says how to resume');
+          const low = await contrastProblems(page);
+          expect(!low.length, `contrast in the crisis state: ${low.join('; ')}`);
+          // A tap turns the microphone back on and listens again.
+          await page.click('.voice-crisis', { position: { x: 5, y: 5 } }).catch(() => {});
+          await page.waitForFunction(() => document.querySelector('.voice-state')?.textContent === 'Listening', null, { timeout: 8000 });
+          expect(await page.$('.voice-crisis') === null, 'the card clears when listening resumes (it stays in the chat)');
+          expect(!problems.length, problems.join(' | '));
+          await context.close();
+        });
+      }
+    }
+  }
+
+  // The quiz question on Clouds and on a wallpaper, light and dark, desktop and phone: the 8-cell matrix.
+  if (MATRIX) {
+    fs.mkdirSync(MATRIX, { recursive: true });
+    for (const bg of ['clouds', 'wallpaper']) {
+      for (const theme of ['light', 'dark']) {
+        for (const size of SIZES) {
+          const tag = `${size.tag}-${theme}-${bg}`;
+          await check(`${tag}: matrix cell, the quiz question`, async () => {
+            const { page, state, context } = await session(browser, { ...size, theme, chatDelay: 300 }); // the long voice: the question stays on screen
+            state.chatReply = () => ({ answer: 'Opening Quiz for Informational interviews.', action: 'navigate', link: { href: '/quiz/g1', label: 'Informational interviews' }, pane: { tool: 'quiz', guide_id: 'g1', title: 'Informational interviews' } });
+            await context.route(/localhost:8000\/tutor\/voice-quiz\/start/, route => route.fulfill({ json: { title: 'Informational interviews', order: [0, 1], total: 2, say: 'Quiz out loud on Informational interviews, 2 questions. Say stop any time. Question 1. What is an informational interview?', saved: true } }));
+            await openVoice(page);
+            await page.evaluate(mode => {
+              const root = document.documentElement;
+              if (mode === 'wallpaper') {
+                root.setAttribute('data-bg', 'own');
+                root.style.setProperty('--wall-url', 'url("/login-learning-backdrop.webp")');
+                root.style.setProperty('--wall-pos', '50% 50%'); root.style.setProperty('--wall-zoom', '1');
+                root.style.setProperty('--wall-dim-light', '0.35'); root.style.setProperty('--wall-dim-dark', '0.35'); root.style.setProperty('--wall-filter', 'none');
+              } else root.setAttribute('data-bg', 'clouds');
+            }, bg);
+            await page.waitForFunction(() => document.querySelector('.voice-quiz-step')?.textContent === 'Question 1 of 2', null, { timeout: 20000 });
+            await page.waitForFunction(() => /What is an informational/.test(document.querySelector('.voice-said')?.textContent || ''), null, { timeout: 15000 });
+            await page.screenshot({ path: path.join(MATRIX, `voice-quiz-question-${tag}.png`) });
+            await context.close();
+          });
+        }
+      }
     }
   }
 
