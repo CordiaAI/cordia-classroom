@@ -524,3 +524,40 @@ class FinalRoundTests(unittest.TestCase):
                                      tools=[], timeout=0.4, max_retries=0)
             self.assertLess(time.monotonic() - began, 0.9)
         self.assertTrue(issubclass(TimeoutError, tutor_agent.provider_errors()[3]))
+
+
+class LongRequestTests(unittest.TestCase):
+    """A long, detailed visual request (a stress-test prompt of a few hundred words) used to fail: make_visual's
+    request is "in the student's words", the 500-character argument cap refused it, and the turn ended on the generic
+    try-again line. Now a request in the student's words fits up to REQUEST_CHARS (cut, never refused), and a step that
+    fails after an action could not be done says which action."""
+
+    DETAILED = ("Make a super detailed 3D model of a turbofan jet engine with the fan, the low and high pressure "
+                "compressor stages, the combustor, the turbines, the shafts and the nozzle, all labeled, and make it move. ") * 6
+
+    def test_a_long_visual_request_is_drawn_from_the_whole_request(self):
+        self.assertGreater(len(self.DETAILED), 500)
+        result, keep = kept(self.DETAILED, calling("make_visual", {"request": self.DETAILED}), selected="ready")
+        self.assertEqual(result.outcome, "visual", result.answer)
+        drawn = keep["changes"]["visual"].call_args.args[0]
+        self.assertEqual(drawn, " ".join(self.DETAILED.split()))
+
+    def test_a_request_past_the_cap_is_cut_not_refused(self):
+        huge = "x" * (tutor_agent.REQUEST_CHARS + 2000)
+        result, keep = kept("draw it", calling("make_visual", {"request": huge}), selected="ready")
+        self.assertEqual(result.outcome, "visual", result.answer)
+        self.assertEqual(len(keep["changes"]["visual"].call_args.args[0]), tutor_agent.REQUEST_CHARS)
+
+    def test_a_step_that_fails_after_the_visual_could_not_be_drawn_says_so(self):
+        steps = iter([llm_calls.AgentStep("", [llm_calls.ToolCall("v1", "make_visual", {"request": "a turbofan"})]), TimeoutError("slow")])
+
+        def step(*_args):
+            item = next(steps)
+            if isinstance(item, Exception):
+                raise item
+            return item
+        outcome = tutor_agent.run(["p"], [{"role": "user", "content": "q"}], tutor_agent.TOOLS,
+                                  lambda call, text: tutor_agent.Continue("The visual could not be drawn."), step=step)
+        self.assertTrue(outcome.failed)
+        self.assertEqual(outcome.text, tutor_agent.NOT_DONE["make_visual"])
+        self.assertNotEqual(outcome.text, tutor_agent.TRY_AGAIN)

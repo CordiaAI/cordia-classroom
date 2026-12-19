@@ -443,18 +443,13 @@ const noSideScroll = page => page.evaluate(() => document.documentElement.scroll
         });
       }
 
-      await check(`${theme} ${size}: a general answer lands first and the unchecked line follows it`, async () => {
-        const { page, context, state, problems } = await session(browser, { width, height, theme, setup: s => { s.claims = ['Rembrandt', '1642']; s.claimsDelay = 1500; } });
+      await check(`${theme} ${size}: a general answer shows no "Unchecked" line under it`, async () => {
+        const { page, context, problems } = await session(browser, { width, height, theme, setup: s => { s.claims = ['Rembrandt', '1642']; s.claimsDelay = 300; } });
         await ask(page, 'Who painted The Night Watch?');
         await page.waitForSelector('text=Rembrandt painted it in 1642', { timeout: 8000 });
-        expect(await page.locator('.cordia-tutor-unchecked').count() === 0, 'the answer does not wait for the check');
-        await page.waitForSelector('.cordia-tutor-unchecked', { timeout: 6000 });
-        const text = await page.textContent('.cordia-tutor-unchecked');
-        expect(text === 'Unchecked: Rembrandt, 1642. Pick a guide or attach your notes and I’ll check them.', `line: ${text}`);
-        expect(state.claimChecks === 1, `one check (${state.claimChecks})`);
+        await page.waitForTimeout(1200);
+        expect(await page.locator('.cordia-tutor-unchecked').count() === 0, 'no unchecked line');
         expect(await noSideScroll(page), 'no sideways scroll');
-        await page.waitForTimeout(300);
-        await shot(page, `${theme}-${size}-3-unchecked`);
         expect(problems.length === 0, `page errors ${problems}`);
         await context.close();
       });

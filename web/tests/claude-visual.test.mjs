@@ -87,7 +87,7 @@ function sse(model, text) {
 }
 
 function world(replies, env = ENV) {
-  const state = { prompts: [], systems: [], stored: [], cache: new Map(), records: 0, checks: [], verdicts: [] };
+  const state = { prompts: [], systems: [], stored: [], cache: new Map(), records: 0, checks: [], verdicts: [], plans: [], planReplies: [], planChecks: [], planVerdicts: [] };
   const fail = { store: () => false };
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const fetch = async (url, init = {}) => {
@@ -102,12 +102,26 @@ function world(replies, env = ENV) {
     if (url === 'https://api.openai.com/v1/chat/completions') {
       const body = JSON.parse(init.body);
       // The accuracy check (lib/server/visualCheck.mjs): answered from state.verdicts, ok by default.
+      if (body.messages[0].content.startsWith('You plan one visual')) { state.plans.push(body.messages[1].content); return json({ choices: [{ message: { content: state.planReplies.shift() || '{}' }, finish_reason: 'stop' }] }); }
+      if (body.messages[0].content.startsWith('You check the plan')) { state.planChecks.push(body.messages[1].content); return json({ choices: [{ message: { content: state.planVerdicts.shift() || '{"ok": true}' }, finish_reason: 'stop' }] }); }
       if (body.messages[0].content.startsWith('You check a study visual')) { state.checks.push(body.messages[1].content); return json({ choices: [{ message: { content: state.verdicts.shift() || '{"ok": true}' }, finish_reason: 'stop' }] }); }
       state.prompts.push(body.messages);
       return json({ choices: [{ message: { content: replies.shift() }, finish_reason: 'stop' }] });
     }
     if (String(url).startsWith('https://api.anthropic.com/v1/messages')) {
       const body = JSON.parse(init.body);
+      // The plan (lib/server/claudeVisual.mjs planVisual): from state.plans, else none (the visual is built without one).
+      if ((body.system?.[0]?.text || '').startsWith('You plan one visual')) {
+        state.plans.push(body.messages[0].content);
+        const plan = state.planReplies.shift() || '{}';
+        if (body.stream) return sse(body.model, plan);
+        return json({ id: 'msg_p', type: 'message', role: 'assistant', model: body.model, stop_reason: 'end_turn', content: [{ type: 'text', text: plan }], usage: { input_tokens: 1, output_tokens: 1 } });
+      }
+      if ((body.system?.[0]?.text || '').startsWith('You check the plan')) {
+        state.planChecks.push(body.messages[0].content);
+        const verdict = state.planVerdicts.shift() || '{"ok": true}';
+        return json({ id: 'msg_k', type: 'message', role: 'assistant', model: body.model, stop_reason: 'end_turn', content: [{ type: 'text', text: verdict }], usage: { input_tokens: 1, output_tokens: 1 } });
+      }
       if ((body.system?.[0]?.text || '').startsWith('You check a study visual')) {
         state.checks.push(body.messages[0].content);
         const verdict = state.verdicts.shift() || '{"ok": true}';
@@ -278,19 +292,45 @@ const WATER_MOLECULE = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen 
 }
 
 {
-  // Streamed from Claude through the service: progress events, then the usual result.
+  // Planned, the plan checked, then built in front of the student from it: progress events, then the result.
   const { state, service } = world([JSON.stringify(ORBIT)], { ...ENV, OPENAI_API_KEY: '', ANTHROPIC_API_KEY: 'sk-ant-test' });
+  state.planReplies.push(JSON.stringify({ kind: 'scene3d', title: 'The Moon orbits the Earth', molecule: false, parts: [
+    { name: 'Earth', build: 'sphere' }, { name: 'Moon', build: 'sphere', moves: 'orbits the Earth' }, { name: 'Orbit path', build: 'torus' },
+    { name: 'Axis', build: 'arrow link' }, { name: 'Sunlight', build: 'arrow link' }, { name: 'Atmosphere', build: 'sphere, clear' },
+    { name: 'Equator', build: 'torus' }, { name: 'Craters', build: 'sphere', count: 6 },
+  ], facts: ['The Moon orbits about every 27.3 days'] }));
   const events = [];
   const made = await service.generate({ authorization: AUTH, text: 'The Moon orbits the Earth', allow3d: true, onEvent: event => events.push(event) });
   assert.equal(made.body.status, 'ok');
   assert.equal(made.body.visuals[0].spec.scene.objects.length, 3);
-  assert.equal(events[0].type, 'start');
+  assert.deepEqual(events.slice(0, 3).map(event => event.type), ['plan', 'planned', 'start'], 'planned and checked before anything is built');
+  assert.deepEqual(events[1].parts.slice(0, 2), ['Earth', 'Moon']);
   assert.equal(events.filter(event => event.type === 'part').length, 5);
-  assert.equal(events.at(-1).type, 'check', 'checked for accuracy before it is shown');
+  assert.ok(!events.some(event => event.type === 'check' || event.type === 'retry'), 'nothing is checked, redone or replaced after it is shown');
+  assert.equal(state.planChecks.length, 1, 'the plan was checked once');
+  assert.match(state.planChecks[0], /- Moon: sphere; moves: orbits the Earth/);
+  assert.equal(state.checks.length, 0, 'no check of the finished model');
   assert.equal(state.prompts.length, 1);
-  assert.equal(state.checks.length, 1);
-  assert.match(state.checks[0], /Labels on parts: Earth; Moon/);
-  console.log('ok   streamed 3D model, checked once');
+  assert.match(state.prompts[0].at(-1).content, /PLAN \(already checked; build exactly this/);
+  assert.match(state.prompts[0].at(-1).content, /- Craters ×6: sphere/);
+  assert.match(state.systems[0], /"scene3d"/);
+  assert.doesNotMatch(state.systems[0], /"mermaid": steps/, 'built as the kind the plan chose');
+  console.log('ok   planned, checked, then built in front of the student');
+}
+
+{
+  // A plan the check finds wrong is planned again, out of sight, before anything is built.
+  const { state, service } = world([JSON.stringify(ORBIT)], { ...ENV, OPENAI_API_KEY: '', ANTHROPIC_API_KEY: 'sk-ant-test' });
+  const thin = JSON.stringify({ kind: 'scene3d', title: 'Jet engine', parts: [{ name: 'Engine', build: 'box' }, { name: 'Fan', build: 'box' }] });
+  const rich = JSON.stringify({ kind: 'scene3d', title: 'Jet engine', parts: Array.from({ length: 14 }, (_, i) => ({ name: `Part ${i + 1}`, build: 'lathe profile', count: i === 3 ? 22 : 1 })) });
+  state.planReplies.push(thin, rich);
+  const events = [];
+  await service.generate({ authorization: AUTH, text: 'A jet engine', request: 'make me a detailed 3d jet engine', allow3d: true, onEvent: event => events.push(event) });
+  assert.equal(state.plans.length, 2, 'planned again');
+  assert.match(state.plans[1], /A CHECK OF YOUR LAST PLAN FOUND THESE PROBLEMS[\s\S]*Only 2 distinct parts/);
+  assert.equal(events.filter(event => event.type === 'planned').length, 1, 'the student sees one plan being built');
+  assert.equal(events.find(event => event.type === 'planned').parts.length, 14);
+  console.log('ok   a thin plan is redone before anything is built');
 }
 
 {
@@ -395,17 +435,17 @@ const WATER_MOLECULE = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen 
 }
 
 {
-  // Atoms placed by hand go back once, as a molecule, and stay 3D.
+  // Planned as a molecule, it is built as one: the build is told never to place atoms by hand.
   const env = { ...ENV, OPENAI_API_KEY: '', ANTHROPIC_API_KEY: 'sk-ant-test' };
-  const { state, service } = world([JSON.stringify(WATER), JSON.stringify(WATER_MOLECULE)], env);
+  const { state, service } = world([JSON.stringify(WATER_MOLECULE)], env);
+  state.planReplies.push(JSON.stringify({ kind: 'scene3d', title: 'Water', molecule: true, parts: [{ name: 'Oxygen', build: 'atom O' }, { name: 'Hydrogen', build: 'atom H', count: 2 }] }));
   const events = [];
   const made = await service.generate({ authorization: AUTH, text: 'Water is a bent molecule.', request: 'make me a 3d model of a water molecule', allow3d: true, onEvent: event => events.push(event) });
   assert.deepEqual(made.body.visuals[0].spec.scene.objects.map(item => item.color), ['el-O', 'el-H', 'el-H']);
-  assert.deepEqual(events.find(event => event.type === 'retry'), { type: 'retry', flat: false, fix: true });
-  assert.match(state.prompts[1].at(-1).content, /CHECK OF YOUR LAST VISUAL FOUND THESE PROBLEMS[\s\S]*atoms placed by hand/);
-  assert.match(state.systems[1], /"scene3d"/, 'the second try is still 3D');
-  assert.equal(state.checks.length, 0, 'no fact check when a check already sends it back');
-  // A molecule with a mistake (a missing hydrogen) is fixed in 3D, not dropped to a flat diagram.
+  assert.ok(!events.some(event => event.type === 'retry'));
+  assert.match(state.prompts[0].at(-1).content, /Build it as scene\.molecule[\s\S]*Never place atoms by hand/);
+  assert.equal(state.checks.length, 0, 'no check of the finished model');
+  // A molecule with a mistake (a missing hydrogen) is refused before any of it shows, and built again in 3D, not dropped to a flat diagram.
   const methyl = JSON.stringify({ kind: 'scene3d', title: 'Methane', alt: 'Methane.', scene: { molecule: { atoms: ['C', 'H', 'H', 'H'], bonds: [[0, 1, 1], [0, 2, 1], [0, 3, 1]] } } });
   const methane = JSON.stringify({ kind: 'scene3d', title: 'Methane', alt: 'Methane.', scene: { molecule: { atoms: ['C', 'H', 'H', 'H', 'H'], bonds: [[0, 1, 1], [0, 2, 1], [0, 3, 1], [0, 4, 1]] } } });
   const second = world([methyl, methane], env);
@@ -413,17 +453,21 @@ const WATER_MOLECULE = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen 
   const fixed = await second.service.generate({ authorization: AUTH, text: 'Methane is tetrahedral.', request: 'methane in 3d', allow3d: true, onEvent: event => fixedEvents.push(event) });
   assert.equal(fixed.body.visuals[0].spec.scene.objects.length, 5);
   assert.deepEqual(fixedEvents.find(event => event.type === 'retry'), { type: 'retry', flat: false, fix: true });
+  assert.ok(!fixedEvents.slice(0, fixedEvents.findIndex(event => event.type === 'retry')).some(event => event.type === 'part'), 'nothing was shown before the fix');
   assert.match(second.state.prompts[1].at(-1).content, /carbon 0 has bond orders adding to 3/);
-  // A factual error the check finds goes back once with what to fix.
-  const third = world([JSON.stringify(ORBIT), JSON.stringify(ORBIT)], env);
-  third.state.verdicts.push('{"ok": false, "problems": ["The Moon is labelled as orbiting Mars."]}');
-  await third.service.generate({ authorization: AUTH, text: 'The Moon orbits the Earth', allow3d: true });
+  assert.match(second.state.systems[1], /"scene3d"/, 'the second try is still 3D');
+  // 2D only (notes, outlines: nothing shown until done): a factual error the check finds goes back once with what to fix.
+  const STEPS = { kind: 'mermaid', title: 'Stages of mitosis', alt: 'Four stages in order.', mermaid: 'flowchart LR\n  A["Prophase"] --> B["Metaphase"]' };
+  const third = world([JSON.stringify(STEPS), JSON.stringify(STEPS)], env);
+  third.state.verdicts.push('{"ok": false, "problems": ["Step 2 comes before step 1."]}');
+  await third.service.generate({ authorization: AUTH, text: 'Mitosis has four phases' });
   assert.equal(third.state.prompts.length, 2);
-  assert.match(third.state.prompts[1].at(-1).content, /The Moon is labelled as orbiting Mars/);
+  assert.match(third.state.prompts[1].at(-1).content, /Step 2 comes before step 1/);
   assert.equal(third.state.checks.length, 1, 'checked once; the fixed version is not checked again');
+  assert.equal(third.state.plans.length, 0, '2D is not planned');
   // Without time for a second try (a note cover), no fact check at all.
-  const quick = world([JSON.stringify(ORBIT)], env);
-  await quick.service.generate({ authorization: AUTH, text: 'The Moon orbits the Earth', allow3d: true, budgetMs: 0 });
+  const quick = world([JSON.stringify(STEPS)], env);
+  await quick.service.generate({ authorization: AUTH, text: 'Mitosis has four phases', budgetMs: 0 });
   assert.equal(quick.state.checks.length, 0);
   console.log('ok   checked visuals go back once with what to fix');
 }

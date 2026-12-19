@@ -30,6 +30,12 @@ function partCount(scene) {
   return `${count} ${atoms ? 'atom' : 'part'}${count === 1 ? '' : 's'}`;
 }
 
+// While a model is built: the part going on now, and how many are up.
+function buildingLine(live) {
+  const named = [...live.objects].reverse().find(item => item.label)?.label || '';
+  return `Building the 3D model · ${partCount(live)}${named ? ` · ${named}` : ''}`;
+}
+
 // Visuals left this month, shared by every NapkinVisual on the page.
 let usageCache = null;
 let usagePromise = null;
@@ -199,7 +205,10 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
       // A Claude visual reports its progress while it is written; a 3D model is shown as it is built.
       const onEvent = event => setState(current => {
         if (current.phase !== 'loading') return current;
-        if (event.type === 'start') return { ...current, live: { kind: event.kind, title: event.title, objects: [], links: [], camera: null } };
+        // Planned (and checked) first, out of sight; then built in front of the student from that plan.
+        if (event.type === 'plan') return { ...current, live: { planning: true } };
+        if (event.type === 'planned') return { ...current, live: { planned: { kind: event.kind || '', title: event.title || '', parts: event.parts || [] } } };
+        if (event.type === 'start') return { ...current, live: { planned: current.live?.planned || null, kind: event.kind, title: event.title, objects: [], links: [], camera: null } };
         if (event.type === 'part' && current.live?.kind === 'scene3d') return { ...current, live: { ...current.live, title: event.title || current.live.title || '', objects: event.objects || [], links: event.links || [], tags: event.tags || [], camera: event.camera, spin: event.spin !== false } };
         if (event.type === 'check') return { ...current, live: { ...current.live, checking: true } };
         if (event.type === 'retry') return { ...current, live: { retry: true, flat: Boolean(event.flat), fix: Boolean(event.fix) } };
@@ -267,7 +276,9 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
   const statusText = state.phase !== 'loading' ? '' : live?.retry
     ? (live.flat ? "The 3D model didn't come together. Drawing a flat diagram instead…" : live.fix ? 'Fixing something the accuracy check found…' : 'Trying that again…')
     : live?.checking ? 'Checking it for accuracy…'
-    : live?.kind === 'scene3d' ? (building ? `Building the 3D model · ${partCount(live)}` : 'Building the 3D model…')
+    : live?.planning ? 'Planning the model…'
+    : live?.kind === 'scene3d' ? (building ? buildingLine(live) : `Building ${live.title || live.planned?.title || 'the 3D model'}…`)
+    : live?.planned && !live.kind ? (live.planned.kind === 'scene3d' ? `Building ${live.planned.title || 'the 3D model'}…` : 'Drawing it…')
     : live?.kind === 'chart' ? 'Drawing the chart…'
     : live?.kind ? 'Drawing the diagram…'
     : state.slow ? 'Still drawing. Detailed visuals can take a minute.'

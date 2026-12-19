@@ -2,7 +2,7 @@
 // shows the idea best (Mermaid, labeled SVG, chart, or, where the request allows, a three.js scene)
 // and returns it as data; lib/visualSpec.mjs checks it before it is cached or sent to the browser.
 import { aiChat } from './aiChat.mjs';
-import { chatProvider } from './aiProvider.mjs';
+import { chatProvider, smallChatProvider } from './aiProvider.mjs';
 import { KINDS_2D, KINDS_ALL, cleanSpec, specProblem, svgPaint } from '../visualSpec.mjs';
 import { checkVisual, factCheck } from './visualCheck.mjs';
 import { LIGHT_PALETTE } from '../visualPalette.mjs';
@@ -16,7 +16,7 @@ const KIND_RULES = {
   svg: `- "svg": a labeled picture of parts and how they fit together: a structure, a layout, an annotated figure, a side-by-side comparison, an infographic. Field "svg": one <svg viewBox="0 0 800 500"> using only g, rect, circle, ellipse, line, polyline, polygon, path, text and tspan. Color only through class: "box" (neutral shape), "box-c1" to "box-c6" (tinted shape), "solid-c1" to "solid-c6", "line", "line-c1" to "line-c6", "arrow" (adds an arrowhead, e.g. class="arrow line-c2"), "dash" (dashed, e.g. class="line dash"), "atom-H", "atom-C", "atom-O", "atom-N" and any element symbol (an atom in its standard element color), and for text "ink", "muted", "label-c1" to "label-c6". No fill, stroke, style or color attributes, no images, links, scripts or fonts. Text 20 to 28 units tall (it is read on phones too), at most 8 labels, with text-anchor where it helps; labels never overlap each other or cross a shape's edge, and everything stays inside the viewBox with 24 units of margin.`,
   scene3d: `- "scene3d": only when the idea is about shape, arrangement or motion in space (a molecule, a solid, a structure, an arrangement of parts in space, vectors, an orbit) and a flat picture would lose that. Field "scene", one of two forms:
   A molecule or polyatomic ion: {"spin": true, "molecule": {"atoms": [{"el": "O", "label": "Oxygen", "charge": 0}, {"el": "H"}, {"el": "H"}], "bonds": [[0, 1, 1], [0, 2, 1]]}}. List every atom, every hydrogen included, by element symbol; each bond once as [atom index, atom index, order] with order 1, 2, 3, or 1.5 for aromatic and resonance bonds; "charge" only on charged atoms. Give no positions, sizes or colors: the shape, bond lengths, angles and element colors are worked out from measured chemistry. Label at most one atom of each element plus what the question is about, 1 to 3 words each. Use this for every molecule, never spheres placed by hand. Keep it under 80 atoms (for a big molecule show the part that matters).
-  Anything else: {"camera": [x, y, z], "spin": true, "objects": [{"shape": "sphere" | "box" | "cylinder" | "cone" | "torus" | "capsule" | "plane" | "tube" | "lathe" | "extrude", "position": [x, y, z], "size": [...], "rotation": [degrees x, y, z], "color": "c1" to "c6" | "ink" | "muted" | "black" | "white" | "grey" | "metal" | "brown" | "gold", "finish": "matte" | "satin" | "gloss" | "metal" | "glass", "opacity": 0.15 to 1, "label": "short name", "orbit": {"center": [x, y, z], "radius": r, "seconds": s, "tilt": degrees}, "motion": {"type": "spin" | "slide" | "swing", "axis": "x" | "y" | "z", "seconds": s, "phase": 0 to 1, "about": [x, y, z], "distance": d, "angle": degrees}}], "links": [{"from": [x, y, z], "to": [x, y, z], "color": "muted", "arrow": false, "dashed": false, "label": ""}]}. size: sphere [radius]; box [width, height, depth]; cylinder [radius, height] or [top radius, height, bottom radius]; cone and capsule [radius, height]; torus [radius, tube]; plane [width, depth]; tube [radius] with "points": [[x, y, z], ...] (a smooth tube through them, relative to position: a DNA backbone, a pipe, a wire, a vessel); lathe with "profile": [[radius, height], ...] from bottom to top, turned around the y axis (a round turned part: a piston, a bottle, a bowl, a cell's outline); extrude [depth] with "outline": [[x, y], ...] (a flat outline given depth, facing z: a gear, a lid, a bracket). Build each real part from the shape that matches it, so the model looks like the object, and give a detailed object as many parts as it needs (up to 60). finish is how the surface looks (metal for steel and aluminium, glass for a clear part, gloss for paint or plastic shells, matte for rubber and tissue). Keep everything within -8 to 8. Parts that touch or attach in reality touch in the model; parts inside another (organelles in a cell, a core in a planet) sit fully inside it and show through a lower opacity on the outer part. Keep real proportions where they matter and say in the alt text what is not to scale. Join parts with links from centre to centre, never with cylinders placed by hand; dashed true for an attraction rather than a bond (a hydrogen bond from an H to the O, N or F of the next molecule). Atoms in a picture of many molecules use the element colors el-H, el-O, el-C, el-N (and so on), the same as a molecule model. c1 to c6, ink and muted follow the page theme (ink turns light in dark mode); a part whose real color is a fact (black tyres, white bone, steel, a wooden frame, gold) uses black, white, grey, metal, brown or gold, which stay the same in every theme. Label only the parts that matter, each part once, 1 to 3 words. orbit is for things that move around a center (leave it out otherwise). motion is for parts that move in reality, when the student asks to see it work or the idea is how it moves: spin turns a part about an axis through "about" (a crankshaft, a gear, a wheel); slide moves it back and forth by "distance" along the axis (a piston, a valve); swing rocks it by "angle" (a pendulum, a rocker arm). Parts that move together share seconds, and phase keeps their timing (the pistons of an engine fire in order). Leave motion out otherwise. Links also draw forces and directions (arrow true).`,
+  Anything else: {"camera": [x, y, z], "spin": true, "objects": [{"shape": "sphere" | "box" | "cylinder" | "cone" | "torus" | "capsule" | "plane" | "tube" | "lathe" | "extrude", "position": [x, y, z], "size": [...], "rotation": [degrees x, y, z], "color": "c1" to "c6" | "ink" | "muted" | "black" | "white" | "grey" | "metal" | "brown" | "gold", "finish": "matte" | "satin" | "gloss" | "metal" | "glass", "opacity": 0.15 to 1, "label": "short name", "orbit": {"center": [x, y, z], "radius": r, "seconds": s, "tilt": degrees}, "motion": {"type": "spin" | "slide" | "swing", "axis": "x" | "y" | "z", "seconds": s, "phase": 0 to 1, "about": [x, y, z], "distance": d, "angle": degrees}}], "links": [{"from": [x, y, z], "to": [x, y, z], "color": "muted", "arrow": false, "dashed": false, "label": ""}]}. size: sphere [radius]; box [width, height, depth]; cylinder [radius, height] or [top radius, height, bottom radius]; cone and capsule [radius, height]; torus [radius, tube]; plane [width, depth]; tube [radius] with "points": [[x, y, z], ...] (a smooth tube through them, relative to position: a DNA backbone, a pipe, a wire, a vessel); lathe with "profile": [[radius, height], ...] from bottom to top, turned around the y axis (a round turned part: a piston, a bottle, a bowl, a cell's outline); extrude [depth] with "outline": [[x, y], ...] (a flat outline given depth, facing z: a gear, a lid, a bracket). Build each real part from the shape that matches it, so the model looks like the object (a curved or shaped part is never a plain box), and give a detailed object as many parts as it needs (up to 120). "repeat" copies one part: {"count": 2 to 64, "axis": "x" | "y" | "z", "about": [x, y, z]} around an axis (fan or turbine blades, gear teeth, spokes, bolts in a ring; add "angle" for less than a full turn and "rise" to climb the axis like a helix), or {"count": 2 to 64, "step": [dx, dy, dz]} along a line (cylinders in a row, ribs, rungs); "phase_step" offsets each copy's motion. Use it for every set of identical parts, so a fan has all its blades. For example, a jet engine's fan: {"shape": "lathe", "profile": [[0, 0], [0.45, 0.25], [0.8, 0.8]], "position": [0, 0, 2.6], "rotation": [-90, 0, 0], "color": "metal", "finish": "metal", "label": "Spinner", "motion": {"type": "spin", "axis": "z", "about": [0, 0, 0], "seconds": 1.2}} and {"shape": "box", "size": [0.32, 1.4, 0.04], "position": [0, 1.15, 2.4], "rotation": [0, 28, 0], "color": "metal", "finish": "metal", "label": "Fan blades", "repeat": {"count": 22, "axis": "z", "about": [0, 0, 0]}, "motion": {"type": "spin", "axis": "z", "about": [0, 0, 0], "seconds": 1.2}}. finish is how the surface looks (metal for steel and aluminium, glass for a clear part, gloss for paint or plastic shells, matte for rubber and tissue). Keep everything within -8 to 8. Parts that touch or attach in reality touch in the model; parts inside another (organelles in a cell, a core in a planet) sit fully inside it and show through a lower opacity on the outer part. Keep real proportions where they matter and say in the alt text what is not to scale. Join parts with links from centre to centre, never with cylinders placed by hand; dashed true for an attraction rather than a bond (a hydrogen bond from an H to the O, N or F of the next molecule). Atoms in a picture of many molecules use the element colors el-H, el-O, el-C, el-N (and so on), the same as a molecule model. c1 to c6, ink and muted follow the page theme (ink turns light in dark mode); a part whose real color is a fact (black tyres, white bone, steel, a wooden frame, gold) uses black, white, grey, metal, brown or gold, which stay the same in every theme. Label only the parts that matter, each part once, 1 to 3 words. orbit is for things that move around a center (leave it out otherwise). motion is for parts that move in reality: a machine or living mechanism (an engine, a turbine, gears, a pump, a heart) is shown running, every moving part moving, unless the student asks for it still; it is also for anything whose idea is how it moves: spin turns a part about an axis through "about" (a crankshaft, a gear, a wheel); slide moves it back and forth by "distance" along the axis (a piston, a valve); swing rocks it by "angle" (a pendulum, a rocker arm). Parts that move together share seconds, and phase keeps their timing (the pistons of an engine fire in order). Leave motion out otherwise. Links also draw forces and directions (arrow true).`,
 };
 
 export function visualPrompt(kinds) {
@@ -39,10 +39,11 @@ Content:
 - No preamble, no markdown, nothing outside the JSON object.`;
 }
 
-export function visualRequest({ text, context = '', request = '', fix = [] }) {
+export function visualRequest({ text, context = '', request = '', fix = [], plan = null }) {
   return [
     fix.length ? `A CHECK OF YOUR LAST VISUAL FOUND THESE PROBLEMS. Write it again with them fixed:\n${fix.map(item => `- ${item}`).join('\n')}` : '',
-    request ? `STUDENT ASKED FOR:\n${String(request).slice(0, 400)}` : '',
+    request ? `STUDENT ASKED FOR:\n${String(request).slice(0, 3000)}` : '',
+    plan ? `PLAN (already checked; build exactly this: every part, in this order, with these shapes and motions, and these facts):\n${planText(plan)}` : '',
     `TEXT:\n${String(text).slice(0, 2000)}`,
     context ? `MATERIAL AROUND IT (context only):\n${String(context).slice(0, 1500)}` : '',
   ].filter(Boolean).join('\n\n');
@@ -65,13 +66,13 @@ export function bakeSvg(svg, palette = LIGHT_PALETTE) {
 
 // One attempt: { spec } or { fallback, why, problem } (why is for the logs and the page's note; problem,
 // when there is one, says what a second try should fix).
-async function attempt(provider, { text, context, request, kinds, fix = [], timeoutMs, fetchImpl, onEvent, signal, now = Date.now }) {
+async function attempt(provider, { text, context, request, kinds, fix = [], plan = null, timeoutMs, fetchImpl, onEvent, signal, now = Date.now }) {
   const reader = onEvent ? partialReader(onEvent) : null;
   const began = now();
   const reply = await aiChat(provider, {
     system: visualPrompt(kinds),
-    user: visualRequest({ text, context, request, fix }),
-    maxTokens: kinds.includes('scene3d') ? 8000 : 6000, // a detailed 3D model is long
+    user: visualRequest({ text, context, request, fix, plan }),
+    maxTokens: kinds.includes('scene3d') ? 12000 : 6000, // a detailed 3D model is long
     json: true,
     timeoutMs,
     retries: 0,
@@ -94,50 +95,160 @@ async function attempt(provider, { text, context, request, kinds, fix = [], time
   return { spec };
 }
 
-// Claude writes the visual, then it is checked: what can be fixed in place is (lib/server/visualCheck.mjs),
-// and anything wrong (atoms placed by hand, labels on top of each other, a factual error a quick second
-// model finds) sends it back for one more try with the problems listed. A 3D model that fails outright
-// is tried again as a flat diagram, which builds far more reliably; one whose molecule had a fixable
-// mistake (a missing hydrogen) stays 3D. onEvent (optional) streams progress: { type: 'start' | 'part' |
-// 'check' | 'retry', ... } (lib/visualStream.mjs).
+// The plan a visual is built from: { kind, title, parts: [{ name, build, count, moves }], facts }.
+const PLAN_PROMPT = kinds => `You plan one visual for a student before it is drawn. Nothing is drawn from this plan until it has been checked, so get it right here. Reply with only a JSON object:
+{"kind": ${kinds.map(kind => `"${kind}"`).join(' | ')}, "title": "3 to 8 words", "molecule": false, "parts": [{"name": "1 to 3 words", "build": "how it is drawn", "count": 1, "moves": ""}], "facts": ["..."]}
+- kind: the kind that makes the idea clearest.${kinds.includes('scene3d') ? ' When the student asks for something in 3D or a model they can turn, it is "scene3d", if the subject has a shape in space; a subject with no physical shape (code, a process, an argument) gets the clearest 2D kind.' : ''}
+- parts, for a 3D object (not a molecule): the real parts a good textbook cutaway shows, in the order they are built (the main body first, then what sits on it or inside it), as many as the detail asked for needs: about 12 to 20 for a plain request, 25 to 45 when they ask for detail. A set of identical parts (blades, teeth, cylinders, spokes, valves) is one entry with its count, and every real one is counted (a fan has all its blades). build says which shape draws it and how, choosing the shape that looks like the real part: lathe (a profile turned round an axis: a spinner, a nozzle, a casing, a piston), extrude (a flat outline given depth: a blade, a gear, a bracket), tube (a smooth path: a pipe, a manifold, a shaft line), tapered cylinder, cone, torus, sphere, capsule, box only for a part that really is a block. A machine or living mechanism is shown running: moves says how each moving part moves (spins, slides, swings) and their timing; empty when it doesn't move.
+- molecule: true only for a single molecule or ion (it is then built from measured chemistry). parts, for a molecule: its atoms and bonds. For a 2D kind: the nodes, labels, bars or shapes it shows.
+- facts: the names, numbers, proportions and relationships the visual must get right, each short.
+- Everything must be correct: right parts, names, numbers and structure. Leave out what you are unsure of.`;
+
+const PLAN_CHECK_PROMPT = `You check the plan for a study visual before it is built. Reply with only a JSON object: {"ok": true} or {"ok": false, "problems": ["..."]}.
+Flag only: a factual error (a wrong part, name, number, structure or order); a part the request clearly needs that is missing; a plan too simple for what was asked (a detailed model planned as a handful of parts, a set of identical parts with the wrong count); a machine or mechanism planned with nothing moving; a curved or shaped part planned as a plain box. Do not flag style or wording. Each problem is one short sentence saying what to change.`;
+
+export function planText(plan) {
+  const lines = (plan?.parts || []).map(part => `- ${part.name}${part.count > 1 ? ` ×${part.count}` : ''}: ${part.build}${part.moves ? `; moves: ${part.moves}` : ''}`);
+  const facts = (plan?.facts || []).map(fact => `- ${fact}`);
+  const form = plan?.molecule ? ['Build it as scene.molecule (atoms and bonds only; the app places them). Never place atoms by hand.'] : [];
+  return [`Kind: ${plan?.kind}. Title: ${plan?.title}`, ...form, 'Parts:', ...lines, ...(facts.length ? ['Facts:', ...facts] : [])].join('\n').slice(0, 6000);
+}
+
+// A plan read from the model's JSON, or null.
+export function readPlan(raw, kinds) {
+  if (!raw || typeof raw !== 'object' || !kinds.includes(raw.kind)) return null;
+  const clip = (value, size) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, size);
+  const parts = (Array.isArray(raw.parts) ? raw.parts : []).slice(0, 80).map(part => ({
+    name: clip(part?.name, 60),
+    build: clip(part?.build, 220),
+    count: Math.max(1, Math.min(64, Math.round(Number(part?.count) || 1))),
+    moves: clip(part?.moves, 160),
+  })).filter(part => part.name);
+  if (!parts.length) return null;
+  return { kind: raw.kind, title: clip(raw.title, 80), molecule: raw.molecule === true, parts, facts: (Array.isArray(raw.facts) ? raw.facts : []).map(fact => clip(fact, 200)).filter(Boolean).slice(0, 20) };
+}
+
+// What the plan itself says is too thin, before any model check (a 3D object, not a molecule, needs real detail).
+export function planProblems(plan) {
+  if (plan.kind !== 'scene3d' || plan.molecule) return [];
+  const total = plan.parts.reduce((sum, part) => sum + part.count, 0);
+  const problems = [];
+  if (plan.parts.length < 8) problems.push(`Only ${plan.parts.length} distinct parts: plan the real parts a textbook cutaway shows (12 or more, 25 or more when they asked for detail).`);
+  else if (total < 12) problems.push('Too few parts in all: count every real one (all the blades, teeth, cylinders).');
+  const boxes = plan.parts.filter(part => /^\s*box\b/i.test(part.build)).length;
+  if (boxes > plan.parts.length / 2) problems.push('Most parts are planned as plain boxes: use the shape that looks like each real part (lathe, extrude, tube, tapered cylinder).');
+  return problems;
+}
+
+async function planVisual(provider, { text, context, request, kinds, fix = [], timeoutMs, fetchImpl, signal }) {
+  const reply = await aiChat(provider, {
+    system: PLAN_PROMPT(kinds),
+    user: [fix.length ? `A CHECK OF YOUR LAST PLAN FOUND THESE PROBLEMS. Plan it again with them fixed:\n${fix.map(item => `- ${item}`).join('\n')}` : '', visualRequest({ text, context, request })].filter(Boolean).join('\n\n'),
+    maxTokens: 3000,
+    json: true,
+    timeoutMs,
+    retries: 1,
+    fetchImpl,
+    signal,
+    effort: 'medium',
+  });
+  try { return readPlan(JSON.parse(reply?.text || ''), kinds); } catch { return null; }
+}
+
+async function checkPlan({ plan, request, text, env, fetchImpl, signal, timeoutMs }) {
+  const own = planProblems(plan);
+  const provider = smallChatProvider(env);
+  if (!provider.key) return own;
+  const reply = await aiChat(provider, {
+    system: PLAN_CHECK_PROMPT,
+    user: [request ? `STUDENT ASKED FOR:\n${String(request).slice(0, 1500)}` : '', `STUDY TEXT:\n${String(text).slice(0, 1500)}`, `THE PLAN:\n${planText(plan)}`].filter(Boolean).join('\n\n'),
+    maxTokens: 600, json: true, timeoutMs, retries: 0, fetchImpl, signal,
+  }).catch(() => null);
+  try {
+    const parsed = JSON.parse(reply?.text || '');
+    const found = parsed?.ok === false && Array.isArray(parsed.problems) ? parsed.problems.map(item => String(item).slice(0, 200)).filter(Boolean).slice(0, 4) : [];
+    return [...own, ...found];
+  } catch {
+    return own;
+  }
+}
+
+// Where 3D is allowed (the Tutor), a visual is planned, the plan checked (and fixed, once, out of
+// sight), and only then built in front of the student, part by part, from the checked plan. What
+// the last check finds is fixed in place (lib/server/visualCheck.mjs); a visual is never shown and
+// then replaced because a check disliked it. Only a build that fails outright is tried again (as a
+// flat diagram for 3D). Elsewhere (notes, outlines: 2D only, nothing shown until done) the visual
+// is written, checked and, when the check finds a problem, written once more before it is shown.
+// onEvent (optional) streams progress: { type: 'plan' | 'planned' | 'start' | 'part' | 'check' |
+// 'retry', ... } (lib/visualStream.mjs).
 export async function writeVisual({ text, context = '', request = '', kinds = KINDS_2D, env = process.env, fetch: fetchImpl = globalThis.fetch, timeoutMs = 50000, budgetMs = 0, signal = null, onEvent = null, now = Date.now }) {
   const provider = chatProvider(env);
   if (!provider.key) return { fallback: 'not_configured' };
   const allowed = kinds.filter(kind => KINDS_ALL.includes(kind));
   const started = now();
   const left = () => budgetMs - (now() - started);
-  // A second try only where the route allowed time for it (budgetMs; /api/visual does, note covers don't),
-  // and not after the student left.
   const canRetry = () => left() >= 20000 && !signal?.aborted;
   const ask = { text, context, request, fetchImpl, onEvent, signal, now };
+  if (allowed.includes('scene3d') && budgetMs) return planned({ provider, ask, allowed, env, left, canRetry, timeoutMs });
+
   const first = await attempt(provider, { ...ask, kinds: allowed, timeoutMs });
   if (!first.spec) {
     console.warn('[visual] Claude visual failed:', first.why);
     if (!canRetry()) return first;
-    const keep3d = Boolean(first.problem);
-    const flat = !keep3d && allowed.includes('scene3d') ? (allowed.length === 1 ? [...KINDS_2D] : allowed.filter(kind => kind !== 'scene3d')) : allowed;
-    onEvent?.({ type: 'retry', flat: !keep3d && allowed.includes('scene3d'), fix: keep3d });
-    const second = await attempt(provider, { ...ask, kinds: flat.length ? flat : allowed, fix: first.problem ? [first.problem] : [], timeoutMs: Math.min(timeoutMs, left() - 5000) });
+    onEvent?.({ type: 'retry', flat: false, fix: Boolean(first.problem) });
+    const second = await attempt(provider, { ...ask, kinds: allowed, fix: first.problem ? [first.problem] : [], timeoutMs: Math.min(timeoutMs, left() - 5000) });
     if (!second.spec) { console.warn('[visual] Claude visual failed again:', second.why); return second; }
     return { spec: checkVisual(second.spec).spec };
   }
   const checked = checkVisual(first.spec);
   let problems = checked.problems;
-  // The fact check runs only where a second try could follow it.
   if (!problems.length && canRetry()) {
     onEvent?.({ type: 'check' });
     const facts = await factCheck({ spec: checked.spec, request, text, env, fetch: fetchImpl, signal, timeoutMs: Math.min(12000, Math.max(3000, left() - 25000)) });
     problems = facts.problems;
   }
-  if (!problems.length) return { spec: checked.spec };
+  if (!problems.length || !canRetry()) return { spec: checked.spec };
   console.warn('[visual] check found:', problems.join(' | '));
-  if (!canRetry()) return { spec: checked.spec };
-  onEvent?.({ type: 'retry', flat: false, fix: true });
   const second = await attempt(provider, { ...ask, kinds: allowed, fix: problems, timeoutMs: Math.min(timeoutMs, left() - 5000) });
-  if (!second.spec) {
-    // The first version, with what could be fixed fixed, beats no visual.
-    console.warn('[visual] fix attempt failed:', second.why);
-    return { spec: checked.spec };
+  if (!second.spec) { console.warn('[visual] fix attempt failed:', second.why); return { spec: checked.spec }; }
+  return { spec: checkVisual(second.spec).spec };
+}
+
+async function planned({ provider, ask, allowed, env, left, canRetry, timeoutMs }) {
+  const { text, request, fetchImpl, onEvent, signal } = ask;
+  onEvent?.({ type: 'plan' });
+  let plan = await planVisual(provider, { ...ask, kinds: allowed, timeoutMs: Math.min(40000, left() - 60000) });
+  if (plan && left() > 80000) {
+    const problems = await checkPlan({ plan, request, text, env, fetchImpl, signal, timeoutMs: 10000 });
+    if (problems.length) {
+      console.warn('[visual] plan check found:', problems.join(' | '));
+      const again = left() > 75000 ? await planVisual(provider, { ...ask, kinds: allowed, fix: problems, timeoutMs: Math.min(40000, left() - 60000) }) : null;
+      if (again) plan = again;
+    }
   }
+  if (!plan) console.warn('[visual] no plan: building without one');
+  const kinds = plan ? [plan.kind] : allowed;
+  onEvent?.({ type: 'planned', kind: plan?.kind || '', title: plan?.title || '', parts: (plan?.parts || []).map(part => part.name) });
+  const built = await attempt(provider, { ...ask, kinds, plan, timeoutMs: Math.max(20000, Math.min(110000, left() - 5000)) });
+  if (built.spec) {
+    const { spec } = checkVisual(built.spec);
+    return { spec };
+  }
+  console.warn('[visual] Claude visual failed:', built.why);
+  if (!canRetry()) return built;
+  // A molecule with a mistake (a missing hydrogen) is refused whole, before any of it is shown, so it
+  // is built again in 3D with the mistake named.
+  if (built.problem && kinds.includes('scene3d')) {
+    onEvent?.({ type: 'retry', flat: false, fix: true });
+    const fixed = await attempt(provider, { ...ask, kinds, plan, fix: [built.problem], timeoutMs: Math.min(timeoutMs, left() - 5000) });
+    if (fixed.spec) return { spec: checkVisual(fixed.spec).spec };
+    console.warn('[visual] fix attempt failed:', fixed.why);
+    if (!canRetry()) return fixed;
+  }
+  // Otherwise only a build that failed outright is tried again; a 3D model becomes a flat diagram, which builds far more reliably.
+  const flat = kinds.includes('scene3d') ? [...KINDS_2D] : kinds;
+  onEvent?.({ type: 'retry', flat: kinds.includes('scene3d'), fix: false });
+  const second = await attempt(provider, { ...ask, kinds: flat, timeoutMs: Math.min(timeoutMs, left() - 5000) });
+  if (!second.spec) { console.warn('[visual] Claude visual failed again:', second.why); return second; }
   return { spec: checkVisual(second.spec).spec };
 }

@@ -114,8 +114,20 @@ function checkScene(scene) {
   // The same part twice in one place.
   const unique = [];
   objects.forEach(item => {
-    if (!unique.some(other => other.shape === item.shape && length(sub(other.position, item.position)) < 0.05 && Math.abs(other.size[0] - item.size[0]) < 0.05)) unique.push(item);
+    if (!unique.some(other => other.shape === item.shape && length(sub(other.position, item.position)) < 0.05 && Math.abs(other.size[0] - item.size[0]) < 0.05
+      && other.rotation.every((v, k) => Math.abs(v - item.rotation[k]) < 0.5))) unique.push(item);
   });
+  // A model must read as solid: when nearly every part is see-through (a jet engine drawn all in glass
+  // showed only its labels), the inner parts are made solid and only the biggest shell stays clear.
+  const clear = item => item.opacity < 0.5 || item.finish === 'glass';
+  if (!molecule && unique.length >= 3 && unique.filter(item => !clear(item)).length < unique.length * 0.3) {
+    const volume = item => item.size.reduce((a, b) => a * Math.max(b, 0.05), 1);
+    const shell = unique.reduce((best, item, i) => (volume(item) > volume(unique[best]) ? i : best), 0);
+    unique.forEach((item, i) => {
+      if (i === shell || !clear(item)) return;
+      unique[i] = { ...item, opacity: 1, ...(item.finish === 'glass' ? { finish: 'satin' } : {}) };
+    });
+  }
   return { scene: { ...scene, objects: unique, links }, problems };
 }
 
