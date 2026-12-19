@@ -84,7 +84,7 @@ export default function StudySession() {
       // Known cards come back later, missed ones tomorrow (lib/spacedReview.mjs); Learn ideas move
       // up or back. Saved together, card by card, so answers saved meanwhile elsewhere are kept.
       // Someone else's guide (a classroom's) saves to your own progress on it, never theirs.
-      await saveStudyResults(guideId, guide?.flashcard_progress, { known: entry.known, missed: entry.unknown }, learnAfterReview(guide, entry.learn), guide?.viewer || null);
+      await saveStudyResults(guideId, guide?.flashcard_progress, { known: entry.known, missed: entry.unknown }, learnAfterReview(guide, entry.learn), guide?.viewer || null, guide?.flashcards || null);
     });
     requests.push(apiFetch('/stats/log-session', {
       method: 'POST',

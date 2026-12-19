@@ -21,7 +21,7 @@ import { conceptAnswer } from './retainEngine.mjs';
 // is the student's local day (the server passes the one in their time zone).
 export function dueCards(guide, today = dayKey()) {
   const cards = Array.isArray(guide?.flashcards) ? guide.flashcards : [];
-  const due = new Set(dueIndices(guide?.flashcard_progress, cards.length, today));
+  const due = new Set(dueIndices(guide?.flashcard_progress, cards.length, today, cards));
   return cards.map((card, index) => ({ ...card, index })).filter(card => due.has(card.index));
 }
 

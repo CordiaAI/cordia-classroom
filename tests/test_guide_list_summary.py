@@ -68,6 +68,28 @@ class GuideListSummaryTests(unittest.TestCase):
         self.assertEqual(result["guides"][0]["flashcard_learn"], {"1": 3})
         self.assertNotIn("flashcard_learn", result["guides"][1])
 
+    def test_a_reworded_card_matches_its_learn_level_by_idea_id(self):
+        progress = {"learn": {"levels": {"0": {"l": 2, "at": "2026-10-28", "q": "what makes atp", "id": "idea0001"}}}}
+        result, _ = self._list([{"id": "g1", "flashcard_progress": progress, "flashcards": [
+            {"front": "Which organelle produces most of a cell's ATP?", "idea_id": "idea0001"}]}], fields="summary")
+        self.assertEqual(result["guides"][0]["flashcard_learn"], {"0": 2})
+
+    def test_ideas_with_the_same_opening_words_stay_apart(self):
+        opening = "in the context of cellular respiration, which molecule is"
+        progress = {"learn": {"levels": {"0": {"l": 3, "q": opening[:48], "id": "idea0001"},
+                                         "1": {"l": 1, "q": opening[:48], "id": "idea0002"}}}}
+        cards = [{"front": opening + " the final electron acceptor?", "idea_id": "idea0002"},
+                 {"front": opening + " produced by glycolysis?", "idea_id": "idea0001"},
+                 {"front": opening + " a new idea?", "idea_id": "idea0003"}]
+        result, _ = self._list([{"id": "g1", "flashcard_progress": progress, "flashcards": cards}], fields="summary")
+        self.assertEqual(result["guides"][0]["flashcard_learn"], {"0": 1, "1": 3})  # the third idea has no level
+
+    def test_levels_saved_before_ids_still_match_by_fingerprint(self):
+        progress = {"learn": {"levels": {"0": {"l": 2, "q": "what makes atp"}}}}
+        result, _ = self._list([{"id": "g1", "flashcard_progress": progress, "flashcards": [
+            {"front": "What makes ATP?", "idea_id": "idea0009"}, {"front": "What makes ATP?"}]}], fields="summary")
+        self.assertEqual(result["guides"][0]["flashcard_learn"], {"0": 2, "1": 2})
+
     def test_summary_includes_flashcard_progress_for_the_due_count(self):
         self.assertIn("flashcard_progress", guides.SUMMARY_COLUMNS.split(","))
 

@@ -1,0 +1,69 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { alignProgress, applyResults, dueIndices, scheduleChanges, stampChanges } from '../lib/spacedReview.mjs';
+import { dueCards } from '../lib/studyQueue.mjs';
+import { saveableLevels } from '../lib/learnEngine.mjs';
+
+const cards = ['alpha1', 'bravo2', 'charlie3'].map((id, index) => ({ front: `Q${index}`, back: `A${index}`, idea_id: id }));
+const day = key => new Date(`${key}T10:00:00`);
+// alpha known (box 2, due far out), bravo missed (due long ago), charlie never reviewed.
+const stored = {
+  known: [0], unknown: [1],
+  schedule: { 0: { box: 2, due: '2999-01-01', id: 'alpha1' }, 1: { box: 0, due: '2000-01-01', id: 'bravo2' } },
+};
+
+test('reordering the cards keeps each card its own schedule', () => {
+  const reordered = [cards[2], cards[0], cards[1]]; // charlie, alpha, bravo
+  const aligned = alignProgress(stored, reordered);
+  assert.deepEqual(aligned.schedule, { 1: stored.schedule[0], 2: stored.schedule[1] });
+  assert.deepEqual(aligned.known, [1]);
+  assert.deepEqual(aligned.unknown, [2]);
+  // alpha is not due; bravo (missed) and charlie (new) are.
+  assert.deepEqual(dueIndices(stored, 3, '2026-12-19', reordered), [0, 2]);
+  assert.deepEqual(dueCards({ flashcards: reordered, flashcard_progress: stored }, '2026-12-19').map(card => card.idea_id), ['charlie3', 'bravo2']);
+});
+
+test('inserting a card at the front does not hand its position to another card', () => {
+  const inserted = [{ front: 'New', back: 'N', idea_id: 'delta4' }, ...cards];
+  assert.deepEqual(dueIndices(stored, 4, '2026-12-19', inserted), [0, 2, 3]);
+  assert.equal(alignProgress(stored, inserted).schedule[1].id, 'alpha1');
+});
+
+test('a removed card leaves no entry behind for the card that took its place', () => {
+  const aligned = alignProgress(stored, [cards[1], cards[2]]);
+  assert.deepEqual(aligned.schedule, { 0: stored.schedule[1] });
+  assert.deepEqual(aligned.known, []);
+});
+
+test('progress saved before ids existed is read by position, as before', () => {
+  const legacy = { known: [0], unknown: [], schedule: { 0: { box: 2, due: '2999-01-01' } } };
+  assert.equal(alignProgress(legacy, [cards[1], cards[0]]), legacy);
+  assert.deepEqual(dueIndices(legacy, 2, '2026-12-19', cards), [1]);
+});
+
+test('an answer is saved with the card id, at the card\'s current position', () => {
+  const reordered = [cards[2], cards[0], cards[1]];
+  const next = applyResults(stored, { known: [2] }, day('2026-12-19'), reordered); // bravo answered right
+  assert.equal(next.schedule[2].box, 1);
+  assert.equal(next.schedule[2].id, 'bravo2');
+  assert.equal(next.schedule[1].id, 'alpha1');
+  const changes = scheduleChanges(next, [2], reordered);
+  assert.deepEqual(changes, { 2: { box: 1, due: '2026-12-21', known: true, id: 'bravo2' } });
+});
+
+test('cards saved without an id get one on the next save', () => {
+  const legacy = { known: [0], unknown: [1], schedule: { 0: { box: 2, due: '2999-01-01' }, 1: { box: 0, due: '2000-01-01' }, 5: { box: 1, due: '2999-01-01' } } };
+  assert.deepEqual(stampChanges(legacy, cards), {
+    0: { box: 2, due: '2999-01-01', known: true, id: 'alpha1' },
+    1: { box: 0, due: '2000-01-01', known: false, id: 'bravo2' },
+  });
+  assert.deepEqual(stampChanges(legacy, cards, 1), { 0: stampChanges(legacy, cards)[0] });
+  assert.deepEqual(stampChanges(legacy, null), {});
+});
+
+test('Learn saves the question idea id beside its fingerprint', () => {
+  const questions = [{ question: 'What makes ATP?', idea_id: 'alpha1' }, { question: 'No id here' }];
+  const saved = saveableLevels(questions, { 0: { l: 2, at: '2026-12-19' }, 1: { l: 1, at: '2026-12-19' } });
+  assert.equal(saved[0].id, 'alpha1');
+  assert.equal('id' in saved[1], false);
+});

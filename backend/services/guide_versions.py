@@ -305,6 +305,8 @@ def legacy_view(progress: dict, cards: list, questions: list) -> dict:
         if not entry or not isinstance(entry.get("l"), int):
             continue
         level = {"l": entry["l"], "at": entry.get("at"), "q": ideas.fingerprint48(question.get("question"))}
+        if ideas.valid_id(question.get("idea_id")):
+            level["id"] = question["idea_id"]
         if entry.get("sure"):
             level["sure"] = True
         levels[str(index)] = level

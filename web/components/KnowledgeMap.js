@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { prefersReducedMotion, tokenColor } from '../lib/motion';
+import { cardsDueTotal } from '../lib/cardCounts.mjs';
 
 // Each guide is a cluster on a slowly turning sphere; each of its flashcards is a point, coloured
 // by how well it's known. Drawn on one canvas with a small perspective projection (no 3D library).
@@ -73,6 +74,8 @@ export default function KnowledgeMap({ guides }) {
   const hits = useRef([]);
   const [hover, setHover] = useState(null);
   const scene = useMemo(() => buildScene(guides || []), [guides]);
+  // Every guide's cards, not just the ones drawn: the same number Home shows (lib/cardCounts.mjs).
+  const due = useMemo(() => cardsDueTotal(guides), [guides]);
   const totals = useMemo(() => LEVELS.map(level => ({ ...level, count: scene.points.filter(point => point.level === level.key).length })), [scene]);
 
   useEffect(() => {
@@ -229,6 +232,7 @@ export default function KnowledgeMap({ guides }) {
       <ul className="kmap-legend">
         {totals.map(level => <li key={level.key}><i className={'is-' + level.key} aria-hidden="true" />{level.label}<strong>{level.count}</strong></li>)}
       </ul>
+      <p className="c-meta kmap-due">{due.toLocaleString()} {due === 1 ? 'card' : 'cards'} due now</p>
       <details className="kmap-list">
         <summary className="c-meta">By guide</summary>
         <ul>
@@ -250,6 +254,7 @@ export default function KnowledgeMap({ guides }) {
         .kmap-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 18px; font: 500 var(--fs-13)/1 var(--font-sans); color: var(--muted); }
         .kmap-legend li { display: inline-flex; align-items: center; gap: 6px; }
         .kmap-legend strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+        .kmap-due { margin: 0; font-variant-numeric: tabular-nums; }
         .kmap-legend i { width: 10px; height: 10px; border-radius: 50%; }
         .is-new { background: var(--muted); }
         .is-learning { background: var(--warning); }
