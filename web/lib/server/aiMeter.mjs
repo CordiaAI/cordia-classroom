@@ -50,6 +50,7 @@ export function createAiMeter({ env = process.env, fetch: fetchImpl = globalThis
   const production = isProduction(env);
   const apiBase = (env.CLASSROOM_API_URL || env.NEXT_PUBLIC_API_URL || 'http://localhost:8000').replace(/\/$/, '');
   const db = (path, init = {}) => fetchImpl(`${supabaseUrl}${path}`, {
+    signal: AbortSignal.timeout(8000),
     ...init, headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, 'Content-Type': 'application/json', ...(init.headers || {}) },
   });
   const rpc = (name, params) => db(`/rest/v1/rpc/${name}`, { method: 'POST', body: JSON.stringify(params) });

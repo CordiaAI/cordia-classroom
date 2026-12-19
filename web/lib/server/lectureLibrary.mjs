@@ -398,7 +398,7 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
     return { status: 200, body: { analysis: next, todos: await todosNow() } };
   }
 
-  async function save(authorization, body = {}) {
+  async function save(authorization, body = {}, { keepOnRefusal = true } = {}) {
     if (!enabled) return NOT_SET_UP;
     const userId = await who(authorization);
     if (!userId) return signInProblem(authorization);
@@ -415,10 +415,13 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
     const lectureDate = ISO_DATE.test(body.lecture_date || '') ? body.lecture_date : today().toISOString().slice(0, 10);
     const classes = (Array.isArray(body.classes) ? body.classes : []).filter(item => UUID.test(item?.id || '')).slice(0, 200).map(item => ({ id: item.id, name: clip(item.name, 120) }));
     const taken = await gate(authorization, 'lecture_save', { charge: Boolean(openaiKey) });
-    if (!taken.ok) return refusal(taken);
+    // A refused gate (plan limit, rate limit, metering unavailable) only skips the AI: the transcript is still saved,
+    // with an empty analysis, and the summary can be made later (analyzeLecture still refuses until the gate allows it).
+    if (!taken.ok && !keepOnRefusal) return refusal(taken);
+    const skipped = taken.ok ? '' : taken.status === 402 || taken.status === 429 ? 'limit_reached' : 'unavailable';
     const text = lectureText(transcript, segments);
-    const [raw, outlineMd] = await Promise.all([analyze(text, { lectureDate, classes }), writeOutline(transcript, { lectureDate })]);
-    if (!raw && !outlineMd) await taken.release(); // nothing was written: the use is given back, the transcript is still saved
+    const [raw, outlineMd] = skipped ? [null, ''] : await Promise.all([analyze(text, { lectureDate, classes }), writeOutline(transcript, { lectureDate })]);
+    if (!skipped && !raw && !outlineMd) await taken.release(); // nothing was written: the use is given back, the transcript is still saved
     const analysis = raw ? cleanAnalysis(raw, { text, starts: segments.map(item => item.start_ms), classes }) : { summary: [], watch_for: [], todos: [], outline: [], terms: [], questions: [] };
     const folderId = UUID.test(body.folder_id || '') ? body.folder_id : analysis.class_id || null;
     const title = analysis.title || sensibleTitle(body.title, transcript) || `Lecture ${new Date(`${lectureDate}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}`;
@@ -434,7 +437,7 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
     // Notes always: the lecture's note goes into the Notes tab right away.
     const noteId = await syncNote(authorization, lecture, lecture.analysis || {}, todos);
     if (noteId) await saveAnalysis(userId, lecture.id, { ...(lecture.analysis || {}), note_id: noteId });
-    return { status: 200, body: { lecture: { id: lecture.id, title } } };
+    return { status: 200, body: { lecture: { id: lecture.id, title }, ...(skipped ? { analysis_skipped: skipped } : {}) } };
   }
 
   async function list(authorization) {
@@ -556,7 +559,7 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
       title: first.title,
       duration_ms: parts.reduce((sum, part) => sum + (Number(part.duration_ms) || 0), 0),
       classes: (folders?.folders || []).map(item => ({ id: item.id, name: item.name })),
-    });
+    }, { keepOnRefusal: false }); // a merge replaces parts that already have notes, so at the limit it stops before deleting anything
     if (saved.status !== 200) return saved;
     // Only after the merged lecture exists: remove the parts and the notes pages made for them.
     for (const part of parts) {

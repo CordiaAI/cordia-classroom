@@ -68,13 +68,15 @@ test('lecture save takes one AI reading action before the model runs', async () 
   assert.ok(w.state.chat > 0);
 });
 
-test('lecture save at the plan limit is refused with a 402 and calls no model', async () => {
+test('lecture save at the plan limit still saves the transcript, with no model call and no charge', async () => {
   const w = world({ light: 3 });
   const result = await save(w.library);
-  assert.equal(result.status, 402);
-  assert.equal(result.body.detail.code, 'limit_reached');
+  assert.equal(result.status, 200);
+  assert.equal(result.body.analysis_skipped, 'limit_reached');
+  assert.ok(result.body.lecture.id);
   assert.equal(w.state.chat, 0);
-  assert.equal(w.state.inserted, 0);
+  assert.equal(w.state.inserted, 1);
+  assert.equal(w.store.ledger.length, 0);
 });
 
 test('a save whose AI calls all fail gives the use back (the transcript is still saved)', async () => {
@@ -89,15 +91,17 @@ test('saves are rate limited per student in the shared store (429 with Retry-Aft
   const w = world({ status: { plan: 'free', tier: 'free', features: { light: { limit: 1000 } } }, model: MODEL_OUTLINE });
   const codes = [];
   for (let i = 0; i < 8; i += 1) codes.push((await save(w.library)).status);
-  assert.deepEqual(codes, [200, 200, 200, 200, 200, 200, 429, 429]);
-  const refused = await save(w.library);
-  assert.ok(Number(refused.headers['Retry-After']) > 0);
+  assert.deepEqual(codes, [200, 200, 200, 200, 200, 200, 200, 200]); // over the rate the transcript is still saved
+  const over = await save(w.library);
+  assert.equal(over.body.analysis_skipped, 'limit_reached');
+  assert.equal(w.state.chat, 6 * 2); // the model ran only for the six allowed tries (notes + outline calls, see MODEL_OUTLINE)
 });
 
 test('usage that cannot be read refuses the request (503), it never lets it through', async () => {
   const w = world({ readFails: true });
   const result = await save(w.library);
-  assert.equal(result.status, 503);
+  assert.equal(result.status, 200); // the transcript is saved without the AI reading
+  assert.equal(result.body.analysis_skipped, 'unavailable');
   assert.equal(w.state.chat, 0);
 });
 
@@ -110,7 +114,7 @@ test('unlimited accounts keep working with no limit and no charge', async () => 
 test('before the reserve migration is applied it still checks, then charges under a server key', async () => {
   const w = world({ hasReserve: false, model: MODEL_OUTLINE, light: 2 });
   assert.equal((await save(w.library)).status, 200);
-  assert.equal((await save(w.library)).status, 402);
+  assert.equal((await save(w.library)).body.analysis_skipped, 'limit_reached');
   assert.match(w.store.ledger[0].key, /^light:lecture_save:/);
 });
 
@@ -168,7 +172,7 @@ test('cover icons need a sign-in and are rate limited per student', async () => 
   assert.equal(codes[10], 429);
 });
 
-const chunk = (w, args = {}) => w.lectures.chunk(AUTH, { audio: Buffer.alloc(640000), contentType: 'audio/webm', recordingId: 'rec_abcdefgh1234', seq: 1, startMs: 0, durationMs: 0, ...args });
+const chunk = (w, args = {}) => w.lectures.chunk(AUTH, { audio: Buffer.alloc(640000), contentType: 'audio/webm', recordingId: 'rec_abcdefgh1234', seq: 0, startMs: 0, durationMs: 0, ...args });
 
 test('recording minutes are charged from the audio the server measured, not the browser timings', async () => {
   const w = world();
@@ -182,6 +186,17 @@ test('recording minutes are charged from the audio the server measured, not the 
   await chunk(forged, { durationMs: 99_999_999 });
   assert.equal(forged.store.audio.at(-1).p_ms, 320000);
   assert.equal(serverDurationMs({ data: {}, bytes: 0, claimedMs: 0 }), 0);
+});
+
+test('parts after the first are charged without the 2 s they repeat from the part before', async () => {
+  const w = world();
+  w.state.whisper = { duration: 20 };
+  await chunk(w, { seq: 0 });
+  await chunk(w, { seq: 1 });
+  assert.deepEqual(w.store.audio.map(row => row.p_ms), [20000, 18000]);
+  w.state.whisper = { duration: 1 }; // shorter than the overlap never goes negative
+  await chunk(w, { seq: 2 });
+  assert.equal(w.store.audio.at(-1).p_ms, 0);
 });
 
 test('recording refuses (503) when minutes used cannot be read, and at the limit', async () => {
@@ -232,7 +247,7 @@ test('a refused rate try leaves no row behind, with or without take_ai_rate', as
   const old = world({ hasRate: false, status: { plan: 'free', tier: 'free', features: { light: { limit: 1000 } } }, model: MODEL_OUTLINE });
   const codes = [];
   for (let i = 0; i < 9; i += 1) codes.push((await save(old.library)).status);
-  assert.deepEqual(codes.slice(5), [200, 429, 429, 429]);
+  assert.equal(old.state.chat, 6 * 2);
   assert.equal(old.store.events.filter(row => row.feature === 'ai_rate:lecture_save').length, 6);
 });
 
@@ -293,6 +308,6 @@ test('before the charge migration the same running total is kept in existing tab
 
 test('a part over the size limit is refused before any transcription', async () => {
   const w = world();
-  assert.equal((await chunk(w, { audio: Buffer.alloc(1_600_000) })).status, 413);
+  assert.equal((await chunk(w, { audio: Buffer.alloc(4_400_000) })).status, 413);
   assert.equal(w.state.transcribed, 0);
 });

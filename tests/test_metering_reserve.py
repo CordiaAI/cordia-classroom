@@ -35,7 +35,9 @@ class FakeLedgerDB:
         with self.lock:
             if name == "reserve_feature_usage":
                 if not self.with_reserve:
-                    raise RuntimeError("Could not find the function public.reserve_feature_usage (PGRST202)")
+                    error = RuntimeError("Could not find the function public.reserve_feature_usage")
+                    error.code = "PGRST202"
+                    raise error
                 used = sum(1 for r in self.rows if r["feature"] == params["p_feature"])
                 if any(r["key"] == params["p_request_key"] for r in self.rows):
                     return Result(True)
@@ -167,8 +169,14 @@ class RequeuedJobTests(unittest.TestCase):
                 entitlements.reserve("user-free", "guide")
 
     def test_only_a_missing_function_falls_back(self):
-        self.assertTrue(entitlements._reserve_missing(RuntimeError("Could not find the function (PGRST202)")))
-        self.assertTrue(entitlements._reserve_missing(RuntimeError('{"code": "42883"}')))
+        err = RuntimeError("missing")
+        err.code = "PGRST202"
+        self.assertTrue(entitlements._reserve_missing(err))
+        self.assertTrue(entitlements._reserve_missing(RuntimeError('{"code": "42883", "message": "x"}')))
+        self.assertTrue(entitlements._reserve_missing(RuntimeError({"code": "PGRST202"})))
+        # a code only mentioned in free text is not the error code
+        self.assertFalse(entitlements._reserve_missing(RuntimeError("Could not find the function (PGRST202)")))
+        self.assertFalse(entitlements._reserve_missing(RuntimeError("timeout after 42883 ms")))
         self.assertFalse(entitlements._reserve_missing(RuntimeError("reserve_feature_usage timed out")))
 
 

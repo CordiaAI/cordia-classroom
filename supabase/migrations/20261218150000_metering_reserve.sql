@@ -140,8 +140,14 @@ as $$
 begin
   delete from public.ai_rate_events where created_at < now() - interval '2 hours';
   delete from public.lecture_audio_charges where updated_at < now() - interval '2 days';
+  -- the routes of the web's rate check before take_ai_rate exists (lib/server/aiMeter.mjs legacyRateCheck); a fixed
+  -- list lets the (feature, created_at) index serve the delete, which a LIKE pattern does not
   delete from public.usage_events
-   where feature like 'ai\_rate:%' and created_at < now() - interval '2 hours';
+   where feature = any (array[
+           'ai_rate:cover_icons', 'ai_rate:guide_notes', 'ai_rate:lecture_chunk', 'ai_rate:lecture_notes',
+           'ai_rate:lecture_title', 'ai_rate:lecture_save', 'ai_rate:lecture_analyze', 'ai_rate:lecture_merge'
+         ])
+     and created_at < now() - interval '2 hours';
   delete from public.usage_events
    where feature = 'lecture_audio_ms' and created_at < now() - interval '2 days';
 end;

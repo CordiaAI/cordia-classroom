@@ -72,7 +72,7 @@ const chunkArgs = { audio: Buffer.alloc(5000), contentType: 'audio/webm;codecs=o
   assert.equal(result.body.text, 'The cell makes energy.');
   assert.equal(state.prompt, 'Terms: ATP\nthe cell');
   assert.deepEqual(state.records, []);
-  assert.deepEqual({ ...state.audio, p_month: undefined }, { p_user_id: USER, p_recording: 'rec_abcdefgh1234', p_seq: 3, p_ms: 19600, p_month: undefined });
+  assert.deepEqual({ ...state.audio, p_month: undefined }, { p_user_id: USER, p_recording: 'rec_abcdefgh1234', p_seq: 3, p_ms: 17600, p_month: undefined });
   console.log('ok   chunk transcribes with prompt and charges the audio the server measured');
 }
 {

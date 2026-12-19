@@ -16,11 +16,12 @@ import { aiChat } from './aiChat.mjs';
 import { supabaseUrlFrom } from '../supabaseUrl.mjs';
 import { collapseLoops, whisperText } from '../lectureText.mjs';
 import { createAiMeter, functionMissing } from './aiMeter.mjs';
+import { OVERLAP_MS } from '../lectureOverlap.mjs';
 // Fallback only: /billing/status sends each tier's real limit (backend/services/entitlements.py).
 export const LIMITS = { free: 30, pro: 150, weapon: 1200 };
 // A part is ~20 s of recording (about 100 KB as opus); this leaves room for a minute of wav or a high-rate m4a. Bounding
 // the size bounds how many minutes a part can claim when the transcription doesn't report its own duration.
-export const MAX_CHUNK_BYTES = 1_500_000;
+export const MAX_CHUNK_BYTES = 4_300_000; // under Vercel's 4.5 MB request limit; file pieces are up to 4 MB (lectureFile.js)
 export const MAX_TURN_BYTES = 2_000_000; // one spoken turn in voice mode (about a minute)
 const FEATURE = 'lecture_minute';
 // Voice mode's spoken turns (POST /api/lectures/transcribe). Each costs one Whisper call, so they are limited two ways:
@@ -107,6 +108,7 @@ export function createLectureService({ env = process.env, fetch: fetchImpl = glo
 
   const meter = createAiMeter({ env, fetch: fetchImpl, now });
   const db = (path, init = {}) => fetchImpl(`${supabaseUrl}${path}`, {
+    signal: AbortSignal.timeout(8000),
     ...init,
     headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, 'Content-Type': 'application/json', ...(init.headers || {}) },
   });
@@ -161,7 +163,8 @@ export function createLectureService({ env = process.env, fetch: fetchImpl = glo
   async function charge(who, recordingId, seq, durationMs) {
     if (!metered || who.unlimited) return true;
     const month = currentMonth(now());
-    const ms = Math.max(0, Math.round(durationMs) || 0);
+    // Each part after the first repeats the last OVERLAP_MS of the one before it, so that stretch is charged once.
+    const ms = Math.max(0, (Math.round(durationMs) || 0) - (seq > 0 ? OVERLAP_MS : 0));
     try {
       const response = await db('/rest/v1/rpc/charge_lecture_audio', { method: 'POST', body: JSON.stringify({ p_user_id: who.userId, p_recording: recordingId, p_seq: Math.max(0, Math.round(seq) || 0), p_ms: ms, p_month: month }) });
       if (response.ok) return true;
@@ -308,7 +311,7 @@ export function createLectureService({ env = process.env, fetch: fetchImpl = glo
     if (!(await chargeWithRetry(who, recordingId, seq, serverDurationMs({ data, bytes: audio.length, claimedMs: durationMs })))) return unreadable;
     if (keep && metered) {
       const path = `${who.userId}/${recordingId}/${String(seq).padStart(5, '0')}.${ext}`;
-      db(`/storage/v1/object/lecture-audio/${path}`, { method: 'POST', headers: { 'Content-Type': String(contentType).split(';')[0], 'x-upsert': 'true' }, body: audio }).catch(() => {});
+      db(`/storage/v1/object/lecture-audio/${path}`, { signal: AbortSignal.timeout(30000), method: 'POST', headers: { 'Content-Type': String(contentType).split(';')[0], 'x-upsert': 'true' }, body: audio }).catch(() => {});
     }
     return { status: 200, body: { seq, start_ms: startMs, text: whisperText(data) } };
   }

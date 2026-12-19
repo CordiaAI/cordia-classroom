@@ -9,6 +9,7 @@ The published extension reads only `plan` ("classroom_plus" = paid, "free"), so 
 keeps its old meaning for every paid tier; `tier` says which paid tier it is.
 """
 
+import json
 import logging
 import os
 import uuid
@@ -345,9 +346,21 @@ def record(user_id: str, feature: str, request_key: Optional[str] = None, amount
 
 def _reserve_missing(error: Exception) -> bool:
     """True when the reserve_feature_usage SQL function isn't in the database yet (migration not applied)."""
-    code = str(getattr(error, "code", "") or "")
-    text = str(error)
-    return code in ("PGRST202", "42883") or "PGRST202" in text or "42883" in text
+    codes = ("PGRST202", "42883")
+    if str(getattr(error, "code", "") or "") in codes:
+        return True
+    # postgrest's APIError carries the JSON body as its first argument; match its code field only, never free text
+    for part in (*getattr(error, "args", ()), str(error)):
+        if isinstance(part, dict) and str(part.get("code", "")) in codes:
+            return True
+        if isinstance(part, str) and part.lstrip().startswith("{"):
+            try:
+                parsed = json.loads(part)
+            except ValueError:
+                continue
+            if isinstance(parsed, dict) and str(parsed.get("code", "")) in codes:
+                return True
+    return False
 
 
 def reserve(user_id: str, feature: str, key: Optional[str] = None) -> Optional[str]:
