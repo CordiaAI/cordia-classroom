@@ -8,7 +8,7 @@ test('Settings has a Connectors tab that talks only to the backend', async () =>
   const settings = await source('pages/settings.js');
   const connectors = await source('components/ConnectorsSettings.js');
   assert.match(settings, /\{ key: 'connectors', label: 'Connectors' \}/);
-  assert.match(settings, /connections: 'connectors'/, 'old links still land on the tab');
+  assert.match(await source('lib/planState.mjs'), /connections: 'connectors'/, 'old links still land on the tab');
   for (const name of ['Google Calendar', 'Apple Calendar', 'Google Tasks', 'Google Drive', 'Google Docs', 'Notion']) {
     assert.ok((await source('../backend/routers/connectors.py')).includes(name), name);
   }

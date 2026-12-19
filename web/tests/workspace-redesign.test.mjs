@@ -129,7 +129,7 @@ test('Settings: Account (with Appearance, which opens Make it yours), Tutor (wit
 
   for (const key of ['account', 'tutor', 'plan', 'connectors']) assert.match(settings, new RegExp(`\\{ key: '${key}', label: `));
   assert.doesNotMatch(settings, /key: 'study'|key: 'appearance'|key: 'learn'|<LearnCordia/);
-  assert.match(settings, /study: 'tutor', appearance: 'account'/);
+  assert.match(await source('lib/planState.mjs'), /study: 'tutor'.*appearance: 'account'/);
   assert.match(settings, /section === 'learn'\).*openHelp\(\)/);
   // The separate light/dark control moved into Make it yours (T10); Account › Appearance opens the sheet.
   assert.doesNotMatch(settings, /<SegmentedControl kind="group" label="Theme">|setThemePreference/);
