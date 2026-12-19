@@ -12,15 +12,11 @@ import { needsStudySet } from '../../lib/studySet.mjs';
 import { makeStudySet } from '../../lib/autoStudySet';
 import { loadStudyGuide } from '../../lib/studyGuide';
 import UpdateAvailable, { GuideUnavailable } from '../../components/UpdateAvailable';
-import { useToolPane } from '../../lib/toolPaneContext';
 
 
-// Also the Flashcards tool in the chat's tool pane (lib/toolPaneContext.js): the pane's guide, and its own
-// back closes the pane.
 export default function FlashcardStudy() {
   const router = useRouter();
-  const pane = useToolPane();
-  const guideId = pane ? pane.guideId : router.query.guideId;
+  const guideId = router.query.guideId;
   const { ready } = useRequireAuth();
   const [guide, setGuide] = useState(null);
   const [error, setError] = useState('');
@@ -74,10 +70,10 @@ export default function FlashcardStudy() {
     if (data && typeof data.is_bookmarked === 'boolean') setGuide(current => ({ ...current, is_bookmarked: data.is_bookmarked }));
   }
 
-  const leave = () => (pane ? pane.close() : goBack(router, (viewer ? '/sets/' : '/guide/') + guideId));
+  const leave = () => goBack(router, (viewer ? '/sets/' : '/guide/') + guideId);
 
   if (gone) return <GuideUnavailable title={gone.title} reason={gone.unavailable} />;
-  if (error) return <div className="c-empty"><p className="c-section-title" role="alert">{error}</p><button type="button" className="c-btn c-btn--secondary" onClick={() => (pane ? pane.close() : router.push('/library?tab=cards'))}>Back</button></div>;
+  if (error) return <div className="c-empty"><p className="c-section-title" role="alert">{error}</p><button type="button" className="c-btn c-btn--secondary" onClick={() => router.push('/library?tab=cards')}>Back</button></div>;
   if (making) return (
     <div className="cards-making" role="status">
       <CordiaLoader label="Making cards from your notes" /><p className="c-section-title">Making cards from your notes…</p>
@@ -89,8 +85,8 @@ export default function FlashcardStudy() {
 
   return (
     <Reveal phase={gate}>
-    {/* The page's heading for screen readers; the viewer shows the title in its bar (the pane has its own). */}
-    {!pane && <h1 className="sr-only">Flashcards: {guide.title || 'Untitled guide'}</h1>}
+    {/* The page's heading for screen readers; the viewer shows the title in its bar. */}
+    <h1 className="sr-only">Flashcards: {guide.title || 'Untitled guide'}</h1>
     {viewer && <UpdateAvailable guideId={guideId} viewer={viewer} onChanged={() => setReload(n => n + 1)} />}
     <FlashcardViewer
       key={viewer ? `v${viewer.version}` : 'own'}

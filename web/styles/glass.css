@@ -697,14 +697,14 @@ textarea:not(.c-input) {
   opacity: 0;
   transition: opacity var(--dur) var(--ease);
 }
-:is(.c-chip:is([aria-pressed='true'], [aria-checked='true']), .tool-card.is-open, .reader-thumb.is-active, .sq-cell.is-current, .bg-tray-piece.is-selected, .tutor-select-option[aria-selected='true'],
+:is(.c-chip:is([aria-pressed='true'], [aria-checked='true']), .reader-thumb.is-active, .sq-cell.is-current, .bg-tray-piece.is-selected, .tutor-select-option[aria-selected='true'],
   .document-thumbnails > button.active, .upgrade-tiers button.active, .miy-tile[aria-checked='true'],
   .quiz-option.selected:not(.correct, .correct-shine, .correct-glow, .wrong, .wrong-shake), .retain-chip.picked, .race-tile.is-picked,
   .learning-style-option.selected, .quiz-mode.is-on, .learn-way.is-on, .upgrade-intervals button:is(.active, [aria-checked='true']),
   .feedback-review-list button.selected, .create-upload-button.selected) {
   transform: var(--current-lift);
 }
-:is(.c-chip:is([aria-pressed='true'], [aria-checked='true']), .tool-card.is-open, .reader-thumb.is-active, .sq-cell.is-current, .bg-tray-piece.is-selected, .tutor-select-option[aria-selected='true'],
+:is(.c-chip:is([aria-pressed='true'], [aria-checked='true']), .reader-thumb.is-active, .sq-cell.is-current, .bg-tray-piece.is-selected, .tutor-select-option[aria-selected='true'],
   .document-thumbnails > button.active, .upgrade-tiers button.active, .miy-tile[aria-checked='true'],
   .quiz-option.selected:not(.correct, .correct-shine, .correct-glow, .wrong, .wrong-shake), .retain-chip.picked, .race-tile.is-picked,
   .learning-style-option.selected, .quiz-mode.is-on, .learn-way.is-on, .upgrade-intervals button:is(.active, [aria-checked='true']),
