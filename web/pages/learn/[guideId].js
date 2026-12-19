@@ -805,19 +805,20 @@ export default function LearnPage() {
         .learn-flip:disabled { cursor: default; }
         .learn-flip:focus-visible { outline: none; }
         .learn-flip:focus-visible .learn-flip-face { box-shadow: 0 0 0 3px var(--olive-tint); }
-        .learn-flip-inner { position: relative; display: grid; min-height: 240px; transform-style: preserve-3d; transition: transform 520ms var(--ease); }
-        /* Only the facing side is ever visible: visibility switches at the midpoint of the turn (260ms), on top of backface-visibility. */
+        .learn-flip-inner { position: relative; display: grid; min-height: 240px; transform-style: preserve-3d; transition: transform 360ms var(--ease); }
+        /* Only the facing side is ever visible: visibility switches at the midpoint of the turn (180ms), the same 360ms turn as the Flashcards page, on top of backface-visibility. */
         .learn-flip.is-flipped .learn-flip-inner { transform: rotateY(180deg); }
-        .learn-flip-face { grid-area: 1 / 1; display: grid; align-content: center; justify-items: center; gap: 14px; padding: 28px 24px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--card); backface-visibility: hidden; -webkit-backface-visibility: hidden; transition: visibility 0s linear 260ms; }
+        .learn-flip-face { grid-area: 1 / 1; display: grid; align-content: center; justify-items: center; gap: 14px; padding: 28px 24px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--card); backface-visibility: hidden; -webkit-backface-visibility: hidden; transition: visibility 0s linear 180ms; }
         .learn-flip-back { transform: rotateY(180deg); visibility: hidden; background: linear-gradient(var(--olive-tint), var(--olive-tint)), var(--card); }
         .learn-flip.is-flipped .learn-flip-front { visibility: hidden; }
         .learn-flip.is-flipped .learn-flip-back { visibility: visible; }
         .learn-flip-face small { color: var(--muted); font: 600 var(--fs-13)/1 var(--font-sans); }
         .learn-flip-text { max-width: 36ch; color: var(--ink); font: 500 1.375rem/1.4 var(--font-sans); }
-        .learn-flip:not(:disabled):hover .learn-flip-face { border-color: var(--olive); }
+        .learn-flip { transition: transform 120ms var(--ease); }
+        .learn-flip:not(:disabled):active { transform: scale(0.99); }
         .learn-flip-marks { align-items: center; }
         .learn-flip-marks .c-meta { margin-right: auto; }
-        @media (prefers-reduced-motion: reduce) { .learn-flip-inner, .learn-flip-face { transition: none; } }
+        @media (prefers-reduced-motion: reduce) { .learn-flip, .learn-flip-inner, .learn-flip-face { transition: none; } }
         .learn-way { display: grid; justify-items: center; align-content: center; gap: 6px; min-height: 112px; padding: 12px 8px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--card); color: var(--ink); font: 600 0.9375rem/1.2 var(--font-sans); text-align: center; cursor: pointer; }
         .learn-way .lucide { color: var(--olive-ink); }
         .learn-way small { color: var(--muted); font: 500 0.75rem/1.3 var(--font-sans); }

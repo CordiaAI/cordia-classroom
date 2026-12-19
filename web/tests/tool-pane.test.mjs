@@ -116,7 +116,7 @@ test('flashcard and Learn flips show one side: visibility switches at the midpoi
   const learn = read('pages/learn/[guideId].js');
   assert.match(learn, /\.learn-flip-back \{ transform: rotateY\(180deg\); visibility: hidden;/);
   assert.match(learn, /\.learn-flip\.is-flipped \.learn-flip-front \{ visibility: hidden; \}/);
-  assert.match(learn, /transition: visibility 0s linear 260ms/);
+  assert.match(learn, /transition: visibility 0s linear 180ms/);
   // The old unused flashcard classes are gone.
   assert.doesNotMatch(read('styles/globals.css'), /\.flashcard-inner/);
 });

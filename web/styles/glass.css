@@ -600,9 +600,9 @@ body { touch-action: manipulation; }
 .c-btn--primary:disabled { background: var(--glass-sheen), var(--olive-tint) !important; color: var(--olive-ink) !important; }
 
 /* Card faces flip in 3D, where a backdrop blur breaks the flip: raised fill, sheen, shadow and the
-   rim (on ::before; ::after is the flashcard's own sweep), no frost. */
+   rim (on ::before; ::after is the flashcard's own sweep), no frost. The fill is the plain glass fill, so a card over the sky reads as glass, not a white slab. */
 :is(.fc-face, .learn-flip-face) {
-  background: var(--glass-sheen), var(--glass-fill-strong) !important;
+  background: var(--glass-sheen), var(--glass-fill) !important;
   border-color: transparent !important;
   box-shadow: var(--glass-shadow) !important;
   -webkit-backdrop-filter: none;
@@ -615,7 +615,7 @@ body { touch-action: manipulation; }
   -webkit-mask: var(--glass-rim-mask-webkit); -webkit-mask-composite: xor;
   mask: var(--glass-rim-mask);
 }
-.learn-flip-back { background: linear-gradient(var(--olive-tint), var(--olive-tint)), var(--glass-sheen), var(--glass-fill-strong) !important; }
+.learn-flip-back { background: linear-gradient(var(--olive-tint), var(--olive-tint)), var(--glass-sheen), var(--glass-fill) !important; }
 .practice-board {
   background: var(--lg-card) !important;
   border-color: var(--lg-edge) !important;
