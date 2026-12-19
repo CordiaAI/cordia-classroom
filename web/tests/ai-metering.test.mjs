@@ -20,14 +20,14 @@ const ENV = { NEXT_PUBLIC_API_URL: 'https://api.example.com', NEXT_PUBLIC_SUPABA
 const TRANSCRIPT = 'Today we cover supply and demand. This will definitely be on the midterm, so know how the curves shift. '.repeat(4);
 
 // status: what /billing/status says for the student. model: what the chat model returns (null = it fails).
-function world({ status = { plan: 'free', tier: 'free', features: { light: { limit: 3 }, tutor: { limit: 10, remaining: 10 }, lecture_minute: { limit: 30 } } }, light = 0, hasReserve = true, readFails = false, model = { title: 'Supply and Demand', summary: ['Prices.'] }, lectures = [], env = {} } = {}) {
-  const store = fakeMeterStore({ light, hasReserve, readFails });
-  const state = { chat: 0, deleted: [], inserted: 0, transcribed: 0, whisper: { duration: 19.6 } };
+function world({ status = { plan: 'free', tier: 'free', features: { light: { limit: 3 }, tutor: { limit: 10, remaining: 10 }, lecture_minute: { limit: 30 } } }, light = 0, hasReserve = true, hasRate = true, hasCharge = true, chargeFails = 0, billingDown = false, readFails = false, model = { title: 'Supply and Demand', summary: ['Prices.'] }, lectures = [], env = {} } = {}) {
+  const store = fakeMeterStore({ light, hasReserve, hasRate, hasCharge, chargeFails, readFails });
+  const state = { chat: 0, deleted: [], inserted: 0, transcribed: 0, billingCalls: 0, whisper: { duration: 19.6 } };
   const fetch = async (url, init = {}) => {
     const metered = store.handle(url, init);
     if (metered) return metered;
     const method = init.method || 'GET';
-    if (url === 'https://api.example.com/billing/status') return json(status);
+    if (url === 'https://api.example.com/billing/status') { state.billingCalls += 1; if (billingDown) throw new TypeError('fetch failed'); return json(status); }
     if (url === 'https://api.openai.com/v1/chat/completions') {
       state.chat += 1;
       if (!model) return json({ error: 'down' }, 500);
@@ -220,4 +220,79 @@ test('the meter does nothing without a service key (local development)', async (
   const meter = createAiMeter({ env: { NEXT_PUBLIC_API_URL: 'https://api.example.com' }, fetch: async () => json({ plan: 'free' }) });
   const taken = await meter.guard({ userId: USER, tier: 'free', features: {} }, { route: 'x', feature: 'light' });
   assert.equal(taken.ok, true);
+});
+
+
+// ---- release order, failures and misconfiguration -------------------------------------------------------------
+
+test('a refused rate try leaves no row behind, with or without take_ai_rate', async () => {
+  const fresh = world({ status: { plan: 'free', tier: 'free', features: { light: { limit: 1000 } } }, model: MODEL_OUTLINE });
+  for (let i = 0; i < 9; i += 1) await save(fresh.library);
+  assert.equal(fresh.store.rates.length, 6);
+  const old = world({ hasRate: false, status: { plan: 'free', tier: 'free', features: { light: { limit: 1000 } } }, model: MODEL_OUTLINE });
+  const codes = [];
+  for (let i = 0; i < 9; i += 1) codes.push((await save(old.library)).status);
+  assert.deepEqual(codes.slice(5), [200, 429, 429, 429]);
+  assert.equal(old.store.events.filter(row => row.feature === 'ai_rate:lecture_save').length, 6);
+});
+
+test('a plan that sends no limit for a feature is not refused as a limit of 0', async () => {
+  const w = world({ status: { plan: 'classroom_plus', tier: 'weapon', features: { light: { limit: null } } }, model: MODEL_OUTLINE });
+  assert.equal((await save(w.library)).status, 200);
+  assert.equal(w.store.ledger.length, 0);
+});
+
+test('without a service key production refuses (503) and local development does not', async () => {
+  const noKey = { SUPABASE_SERVICE_ROLE_KEY: '' };
+  const prod = world({ env: { ...noKey, VERCEL_ENV: 'production' }, model: { icons: ['Book'] } });
+  assert.equal((await prod.covers.pick(AUTH, { name: 'Biology' })).status, 503);
+  assert.equal((await prod.lectures.notes(AUTH, { segments: [{ start_ms: 0, text: 'The cell makes energy.' }] })).status, 503);
+  assert.equal((await chunk(prod)).status, 503);
+  assert.equal(prod.state.transcribed, 0);
+  assert.equal((await world({ env: { ...noKey, NODE_ENV: 'production' } }).lectures.usage(AUTH)).status, 503);
+  assert.equal((await world({ env: noKey, model: { icons: ['Book'] } }).covers.pick(AUTH, { name: 'Biology' })).status, 200);
+});
+
+test('an unreachable Classroom API is a 503, not a sign-in problem', async () => {
+  const w = world({ billingDown: true });
+  assert.equal((await save(w.library)).status, 503);
+  assert.equal((await w.lectures.usage(AUTH)).status, 503);
+  assert.equal((await w.covers.pick(AUTH, { name: 'Biology' })).status, 503);
+  assert.equal((await w.library.save('', { transcript: TRANSCRIPT })).status, 401);
+});
+
+test('one save asks the Classroom API for the plan once', async () => {
+  const w = world({ model: MODEL_OUTLINE });
+  await save(w.library);
+  assert.equal(w.state.billingCalls, 1);
+});
+
+test('a part whose minutes cannot be charged is retried and, if it keeps failing, not handed back', async () => {
+  const flaky = world({ chargeFails: 2 });
+  const ok = await chunk(flaky);
+  assert.equal(ok.status, 200);
+  assert.equal(flaky.store.audio.length, 1);
+  const broken = world({ chargeFails: 99 });
+  const refused = await chunk(broken);
+  assert.equal(refused.status, 503);
+  assert.equal(refused.body.text, undefined);
+  assert.equal(broken.state.transcribed, 1);
+});
+
+test('before the charge migration the same running total is kept in existing tables, never 3x per part', async () => {
+  const w = world({ hasCharge: false });
+  w.state.whisper = { duration: 20 };
+  for (let seq = 0; seq < 9; seq += 1) assert.equal((await chunk(w, { seq })).status, 200); // 180 s in 20 s parts
+  const minuteRows = w.store.ledger.filter(row => row.feature === 'lecture_minute');
+  assert.equal(minuteRows.length, 3);
+  assert.deepEqual(minuteRows.map(row => row.key), ['lecture_minute:rec_abcdefgh1234:0', 'lecture_minute:rec_abcdefgh1234:1', 'lecture_minute:rec_abcdefgh1234:2']);
+  // a tenth part, with forged timings, goes over the third minute and is charged the fourth
+  await chunk(w, { seq: 9, startMs: 0, durationMs: 0 });
+  assert.equal(w.store.ledger.filter(row => row.feature === 'lecture_minute').length, 4);
+});
+
+test('a part over the size limit is refused before any transcription', async () => {
+  const w = world();
+  assert.equal((await chunk(w, { audio: Buffer.alloc(1_600_000) })).status, 413);
+  assert.equal(w.state.transcribed, 0);
 });

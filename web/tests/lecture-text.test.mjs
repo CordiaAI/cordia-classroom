@@ -41,6 +41,7 @@ function world({ env = {}, used = 0, failFirst = false } = {}) {
     if (url.endsWith('/rpc/feature_usage_counts')) return json([{ feature: 'lecture_minute', used }]);
     if (url.endsWith('/rest/v1/usage_events') && init.method === 'POST') return new Response('', { status: 201 });
     if (url.includes('/rest/v1/usage_events?') ) return new Response('[]', { status: 206, headers: { 'content-range': '0-0/1' } });
+    if (url.endsWith('/rpc/take_ai_rate')) return json(true);
     if (url.endsWith('/rpc/charge_lecture_audio')) { state.audio = JSON.parse(init.body); return json(1); }
     if (url.endsWith('/rpc/record_feature_usage')) { state.records.push(JSON.parse(init.body).p_request_key); return json(true); }
     if (url === 'https://api.openai.com/v1/audio/transcriptions') {
@@ -144,6 +145,7 @@ console.log('ok   loops, music markers and low-confidence segments are dropped')
     if (url.endsWith('/rpc/feature_usage_counts')) return json([{ feature: 'lecture_minute', used: 0 }]);
     if (url.endsWith('/rest/v1/usage_events') && init.method === 'POST') return new Response('', { status: 201 });
     if (url.includes('/rest/v1/usage_events?')) return new Response('[]', { status: 206, headers: { 'content-range': '0-0/1' } });
+    if (url.endsWith('/rpc/take_ai_rate')) return json(true);
     if (url.endsWith('/rpc/charge_lecture_audio')) return json(1);
     if (url.endsWith('/rpc/record_feature_usage')) return json(true);
     if (url === 'https://api.groq.com/openai/v1/audio/transcriptions') {

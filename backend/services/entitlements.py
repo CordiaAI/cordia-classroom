@@ -345,11 +345,12 @@ def record(user_id: str, feature: str, request_key: Optional[str] = None, amount
 
 def _reserve_missing(error: Exception) -> bool:
     """True when the reserve_feature_usage SQL function isn't in the database yet (migration not applied)."""
-    text = f"{type(error).__name__} {error}".lower()
-    return "reserve_feature_usage" in text or "pgrst202" in text or "could not find the function" in text
+    code = str(getattr(error, "code", "") or "")
+    text = str(error)
+    return code in ("PGRST202", "42883") or "PGRST202" in text or "42883" in text
 
 
-def reserve(user_id: str, feature: str) -> Optional[str]:
+def reserve(user_id: str, feature: str, key: Optional[str] = None) -> Optional[str]:
     """Charge one use BEFORE the AI call, atomically: the count and the insert happen under one lock in the
     database, so parallel requests can't all pass the check and overshoot the limit. Raises the plan's 402 when
     nothing is left. Returns the server-made key to hand to release() if the call fails (None: nothing to give
@@ -357,7 +358,11 @@ def reserve(user_id: str, feature: str) -> Optional[str]:
     a repeated client request id can't turn a request into a free one.
 
     Until the migration with reserve_feature_usage is applied this falls back to require() then a charge under
-    the same server key: the same protection against reused ids, without the lock."""
+    the same server key: the same protection against reused ids, without the lock.
+
+    `key` is for work that can run twice under one identity of the server's own (a generation job that is put
+    back in the queue after its worker died): the same key is never charged a second time. Pass only keys the
+    server derives (such as the job id), never a value the client sends."""
     if feature not in FEATURES:
         raise ValueError(f"Unknown feature: {feature}")
     if user_id in _unlimited_ids():
@@ -367,7 +372,7 @@ def reserve(user_id: str, feature: str) -> Optional[str]:
         return None
     tier = tier_for(subscription_row(user_id))
     limit = LIMITS[tier][feature]
-    key = f"{feature}:{uuid.uuid4().hex}"
+    key = (key or f"{feature}:{uuid.uuid4().hex}")[:120]
     try:
         result = get_supabase().rpc(
             "reserve_feature_usage",
@@ -382,6 +387,8 @@ def reserve(user_id: str, feature: str) -> Optional[str]:
         return key
     if result.data is False:
         raise LimitReached(feature, _used(user_id, feature), limit, tier)
+    if result.data is not True:
+        raise RuntimeError("reserve_feature_usage returned an unexpected answer")
     return key
 
 

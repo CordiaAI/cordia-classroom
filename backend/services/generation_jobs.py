@@ -135,7 +135,9 @@ def run(job: dict) -> None:
         if len(text.strip()) < 10:
             raise HTTPException(status_code=422, detail="Not enough text to build a study set.")
         _update(job_id, {"progress": 0.15})
-        key = reserve(user_id, "guide")  # charged up front, atomically; given back below if nothing is built
+        # Charged up front, atomically, under a key made from the job id: if the job is put back in the queue after
+        # its worker died, the second run finds the same key and is not charged again. Given back if nothing is built.
+        key = reserve(user_id, "guide", key=f"guide:job:{job_id}")
         try:
             built = build_materials(user_id, text, [], build["notes"], build["study_guide"], build["flashcards"])
             if built["empty"]:

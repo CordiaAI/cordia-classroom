@@ -127,7 +127,7 @@ class WorkerTests(unittest.TestCase):
             saved.update(user_id=user_id, request=request, extra=extra)
             return {"id": "guide-9"}
 
-        def reserve(user_id, feature):
+        def reserve(user_id, feature, key=None):
             if limit:
                 raise limit
             self.charged.append((user_id, feature))

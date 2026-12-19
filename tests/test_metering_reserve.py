@@ -128,5 +128,49 @@ class GenerateMeteringTests(unittest.TestCase):
         self.assertEqual(len({r["key"] for r in self.db.rows}), 3)
 
 
+class RequeuedJobTests(unittest.TestCase):
+    """A generation job put back in the queue after its worker died is not charged a second time."""
+
+    def setUp(self):
+        self.db = FakeLedgerDB()
+        self.patches = [
+            patch.object(entitlements, "get_supabase", return_value=self.db),
+            patch.object(entitlements, "subscription_row", return_value=None),
+        ]
+        for p in self.patches:
+            p.start()
+        self.addCleanup(lambda: [p.stop() for p in self.patches])
+
+    def test_the_same_server_key_is_charged_once(self):
+        first = entitlements.reserve("user-free", "guide", key="guide:job:abc")
+        second = entitlements.reserve("user-free", "guide", key="guide:job:abc")
+        self.assertEqual(first, second)
+        self.assertEqual(len(self.db.rows), 1)
+
+    def test_run_twice_for_one_job_charges_once_and_a_released_job_charges_again(self):
+        from services import generation_jobs
+        job = {"id": "job-1", "user_id": "user-free", "source": "web", "input": {"content": "Cells make ATP. " * 20}}
+        saved = {"id": "guide-1"}
+        with patch("routers.materials.build_materials", return_value=BUILT), \
+                patch("routers.guides.create_guide", return_value=saved), \
+                patch.object(generation_jobs, "_update"):
+            generation_jobs.run(job)
+            generation_jobs.run(job)  # what a requeue does
+        self.assertEqual([r["key"] for r in self.db.rows], ["guide:job:job-1"])
+
+    def test_an_unexpected_answer_is_an_error_not_a_pass(self):
+        class Odd:
+            def rpc(self, *_args):
+                return Result(None)
+        with patch.object(entitlements, "get_supabase", return_value=Odd()):
+            with self.assertRaises(RuntimeError):
+                entitlements.reserve("user-free", "guide")
+
+    def test_only_a_missing_function_falls_back(self):
+        self.assertTrue(entitlements._reserve_missing(RuntimeError("Could not find the function (PGRST202)")))
+        self.assertTrue(entitlements._reserve_missing(RuntimeError('{"code": "42883"}')))
+        self.assertFalse(entitlements._reserve_missing(RuntimeError("reserve_feature_usage timed out")))
+
+
 if __name__ == "__main__":
     unittest.main()

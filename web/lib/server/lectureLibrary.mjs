@@ -242,24 +242,34 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
     headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, 'Content-Type': 'application/json', ...(init.headers || {}) },
   });
 
+  // One /billing/status answer per sign-in, shared by who() and the meter for a few seconds, so a request asks the
+  // Classroom API once.
+  const statuses = new Map();
+  function status(authorization) {
+    const hit = statuses.get(authorization);
+    if (hit && Date.now() - hit.at < 5000) return hit.promise;
+    if (statuses.size > 200) statuses.clear();
+    const promise = meter.account(authorization);
+    statuses.set(authorization, { at: Date.now(), promise });
+    return promise;
+  }
+
   // Check and charge one AI reading action before any model call. { ok: true, release } or the response to return.
   async function gate(authorization, route, { charge = true, windows = SAVE_RATE } = {}) {
-    const account = await meter.account(authorization);
-    const taken = await meter.guard(account, { route, feature: charge ? 'light' : '', windows });
+    const taken = await meter.guard(await status(authorization), { route, feature: charge ? 'light' : '', windows });
     return taken.ok ? taken : { ok: false, status: taken.status, headers: taken.headers, body: taken.body };
   }
   const refusal = ({ status, headers, body }) => ({ status, ...(headers ? { headers } : {}), body });
 
   async function who(authorization) {
     if (!authorization) return '';
-    const check = await fetchImpl(`${apiBase}/billing/status`, { headers: { Authorization: authorization } }).catch(() => null);
-    if (!check?.ok) return '';
-    try {
-      const payload = authorization.replace(/^Bearer\s+/i, '').split('.')[1];
-      return JSON.parse(Buffer.from(payload.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString()).sub || '';
-    } catch {
-      return '';
-    }
+    const account = await status(authorization);
+    return account && !account.unavailable ? account.userId : '';
+  }
+  // The answer when who() found no student: 503 if the Classroom API could not be reached, else 401.
+  async function signInProblem(authorization) {
+    if (authorization && (await status(authorization))?.unavailable) return { status: 503, body: { detail: "Couldn't check your sign-in right now. Try again in a moment." } };
+    return { status: 401, body: { detail: 'Sign in again.' } };
   }
 
   // One writing call; null when it failed. A cut-off answer would not parse, so it is logged.
@@ -341,7 +351,7 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
   async function analyzeLecture(authorization, { id, rewrite = false } = {}) {
     if (!enabled) return NOT_SET_UP;
     const userId = await who(authorization);
-    if (!userId) return { status: 401, body: { detail: 'Sign in again.' } };
+    if (!userId) return signInProblem(authorization);
     if (!UUID.test(id || '')) return { status: 404, body: { detail: 'Lecture not found.' } };
     const found = await rows(`/lectures?id=eq.${id}&user_id=eq.${userId}&select=*`);
     const lecture = found?.[0];
@@ -391,7 +401,7 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
   async function save(authorization, body = {}) {
     if (!enabled) return NOT_SET_UP;
     const userId = await who(authorization);
-    if (!userId) return { status: 401, body: { detail: 'Sign in again.' } };
+    if (!userId) return signInProblem(authorization);
     const segments = Array.isArray(body.segments) ? body.segments.slice(0, 5000).map(item => ({ start_ms: Math.max(0, Math.round(Number(item.start_ms) || 0)), text: clip(item.text, 5000) })).filter(item => item.text) : [];
     const transcript = String(body.transcript || segments.map(item => item.text).join(' ')).slice(0, 500000).trim();
     if (transcript.length < 40) return { status: 400, body: { detail: 'There is not enough here to save as a lecture.' } };
@@ -430,7 +440,7 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
   async function list(authorization) {
     if (!enabled) return { status: 200, body: { enabled: false, lectures: [] } };
     const userId = await who(authorization);
-    if (!userId) return { status: 401, body: { detail: 'Sign in again.' } };
+    if (!userId) return signInProblem(authorization);
     const lectures = await rows(`/lectures?user_id=eq.${userId}&select=id,title,folder_id,source,lecture_date,duration_ms,analysis,created_at&order=lecture_date.desc,created_at.desc&limit=500`);
     if (!lectures) return { status: 200, body: { enabled: false, lectures: [] } };
     const todos = (await rows(`/lecture_todos?user_id=eq.${userId}&status=in.(suggested,confirmed)&select=lecture_id,status`)) || [];
@@ -453,7 +463,7 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
   async function get(authorization, id) {
     if (!enabled) return NOT_SET_UP;
     const userId = await who(authorization);
-    if (!userId) return { status: 401, body: { detail: 'Sign in again.' } };
+    if (!userId) return signInProblem(authorization);
     if (!UUID.test(id || '')) return { status: 404, body: { detail: 'Lecture not found.' } };
     const found = await rows(`/lectures?id=eq.${id}&user_id=eq.${userId}&select=*`);
     if (!found?.length) return { status: 404, body: { detail: 'Lecture not found.' } };
@@ -464,7 +474,7 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
   async function update(authorization, { id, title, folder_id: folderId, lecture_date: lectureDate, guide_id: guideId } = {}) {
     if (!enabled) return NOT_SET_UP;
     const userId = await who(authorization);
-    if (!userId) return { status: 401, body: { detail: 'Sign in again.' } };
+    if (!userId) return signInProblem(authorization);
     if (!UUID.test(id || '')) return { status: 404, body: { detail: 'Lecture not found.' } };
     const patch = { updated_at: new Date().toISOString() };
     if (typeof title === 'string' && title.trim()) patch.title = clip(title, 200);
@@ -479,7 +489,7 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
   async function remove(authorization, { id } = {}) {
     if (!enabled) return NOT_SET_UP;
     const userId = await who(authorization);
-    if (!userId) return { status: 401, body: { detail: 'Sign in again.' } };
+    if (!userId) return signInProblem(authorization);
     if (!UUID.test(id || '')) return { status: 404, body: { detail: 'Lecture not found.' } };
     const response = await db(`/lectures?id=eq.${id}&user_id=eq.${userId}`, { method: 'DELETE' }).catch(() => null);
     return response?.ok ? { status: 200, body: { deleted: true } } : { status: 404, body: { detail: 'Lecture not found.' } };
@@ -489,7 +499,7 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
   async function todo(authorization, { id, status, due_date: dueDate, title } = {}) {
     if (!enabled) return NOT_SET_UP;
     const userId = await who(authorization);
-    if (!userId) return { status: 401, body: { detail: 'Sign in again.' } };
+    if (!userId) return signInProblem(authorization);
     if (!UUID.test(id || '')) return { status: 404, body: { detail: 'To-do not found.' } };
     const patch = {};
     if (['suggested', 'confirmed', 'dismissed', 'done'].includes(status)) patch.status = status;
@@ -505,7 +515,7 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
   async function todos(authorization) {
     if (!enabled) return { status: 200, body: { todos: [] } };
     const userId = await who(authorization);
-    if (!userId) return { status: 401, body: { detail: 'Sign in again.' } };
+    if (!userId) return signInProblem(authorization);
     const found = (await rows(`/lecture_todos?user_id=eq.${userId}&status=eq.confirmed&due_at=not.is.null&select=id,title,kind,due_at,lecture_id,lectures(title,folder_id)&order=due_at.asc&limit=200`)) || [];
     return { status: 200, body: { todos: found.map(({ lectures, ...item }) => ({ ...item, lecture_title: lectures?.title || '', folder_id: lectures?.folder_id || null })) } };
   }
@@ -517,7 +527,7 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
   async function merge(authorization, { ids = [] } = {}) {
     if (!enabled) return NOT_SET_UP;
     const userId = await who(authorization);
-    if (!userId) return { status: 401, body: { detail: 'Sign in again.' } };
+    if (!userId) return signInProblem(authorization);
     const wanted = [...new Set((Array.isArray(ids) ? ids : []).filter(id => UUID.test(id || '')))];
     if (wanted.length < 2) return { status: 400, body: { detail: 'Pick at least two lectures to merge.' } };
     if (wanted.length > MERGE_MAX) return { status: 400, body: { detail: `Merge up to ${MERGE_MAX} lectures at a time.` } };
