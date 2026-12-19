@@ -88,7 +88,7 @@ export default function StudySession() {
     });
     requests.push(apiFetch('/stats/log-session', {
       method: 'POST',
-      body: JSON.stringify({ session_type: 'flashcard', duration_seconds: seconds, metadata: { cards_studied: cards.length, cards_correct: known.length, mixed: true } }),
+      body: JSON.stringify({ session_type: 'flashcard', duration_seconds: seconds, metadata: { cards_studied: new Set([...known, ...missed]).size, cards_correct: known.length, mixed: true } }),
     }));
     await Promise.all(requests);
   }, [cards, queue]);

@@ -54,6 +54,12 @@ class GuideListSummaryTests(unittest.TestCase):
         self.assertEqual([guide["flashcard_count"] for guide in result["guides"]], [2, 0])
         self.assertTrue(all("flashcards" not in guide for guide in result["guides"]))
 
+    def test_summary_lists_card_ids_in_order_with_duplicates_and_gaps(self):
+        cards = [{"front": "a", "idea_id": "idea0001"}, {"front": "b"}, {"front": "c", "idea_id": "idea0001"}, {"front": "d", "idea_id": "BAD ID"}]
+        result, _ = self._list([{"id": "g1", "flashcards": cards}, {"id": "g2", "flashcards": []}], fields="summary")
+        self.assertEqual(result["guides"][0]["card_ids"], ["idea0001", "", "idea0001", ""])
+        self.assertNotIn("card_ids", result["guides"][1])
+
     def test_full_list_is_unchanged_and_still_capped(self):
         result, query = self._list([{"id": "g1", "flashcards": [{"front": "a"}]}], limit=500)
         self.assertEqual(query.selected, "*")

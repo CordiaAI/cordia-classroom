@@ -31,28 +31,42 @@ export function cardId(card) {
 }
 
 // Read-time migration from positions to ideas. Returns the progress with schedule, known and
-// unknown laid out for `cards` as they are now: an entry stamped with an idea id moves to that
-// card's current position; an unstamped one stays where it is (the only thing to go on); an entry
-// whose card was removed is left out. Progress with no stamped entries is returned as it came.
+// unknown laid out for `cards` as they are now. An entry stamped with an idea id moves to its
+// card's current position (when several cards share an id, that id's entries and cards pair off in
+// order; extra entries are dropped); an entry whose card was removed is left out. Stamped entries
+// claim their positions first: an unstamped entry (the only thing to go on is its position) keeps
+// its place only if no stamped entry claimed it, otherwise it is dropped rather than overwrite one.
+// Progress with no stamped entries is returned as it came.
 export function alignProgress(progress, cards) {
   const schedule = progress?.schedule;
   if (!schedule || !Array.isArray(cards)) return progress;
-  const stamped = new Map();
-  for (const [key, entry] of Object.entries(schedule)) if (entry?.id) stamped.set(entry.id, key);
-  if (!stamped.size) return progress;
-  const position = new Map();
-  cards.forEach((card, index) => { const id = cardId(card); if (id && !position.has(id)) position.set(id, index); });
-  const next = {};
-  const moved = (key) => {
+  const keys = Object.keys(schedule).sort((a, b) => Number(a) - Number(b));
+  if (!keys.some(key => schedule[key]?.id)) return progress;
+  const positions = new Map();
+  cards.forEach((card, index) => { const id = cardId(card); if (id) positions.set(id, [...(positions.get(id) || []), index]); });
+  const target = new Map(); // old key -> new index, -1 when dropped
+  const taken = new Set();
+  const used = new Map();
+  for (const key of keys) {
     const id = schedule[key]?.id;
-    if (!id) return Number(key) < cards.length ? Number(key) : -1;
-    return position.has(id) && stamped.get(id) === key ? position.get(id) : -1;
+    if (!id) continue;
+    const seen = used.get(id) || 0;
+    used.set(id, seen + 1);
+    const at = positions.get(id)?.[seen] ?? -1;
+    target.set(key, at);
+    if (at >= 0) taken.add(at);
+  }
+  const place = (key) => {
+    if (target.has(key)) return target.get(key);
+    const at = Number(key);
+    return at < cards.length && !taken.has(at) ? at : -1;
   };
-  for (const key of Object.keys(schedule)) {
-    const at = moved(key);
+  const next = {};
+  for (const key of keys) {
+    const at = place(key);
     if (at >= 0) next[at] = schedule[key];
   }
-  const remap = list => [...new Set((list || []).map(index => moved(String(index))).filter(index => index >= 0))];
+  const remap = list => [...new Set((list || []).map(index => place(String(index))).filter(index => index >= 0))];
   return { ...progress, schedule: next, known: remap(progress.known), unknown: remap(progress.unknown) };
 }
 

@@ -35,6 +35,23 @@ test('a removed card leaves no entry behind for the card that took its place', (
   assert.deepEqual(aligned.known, []);
 });
 
+test('a stamped entry moving onto an unstamped entry\'s position does not overwrite it', () => {
+  // alpha (stamped, was 0) now sits at 1; an unstamped entry at 1 would collide, one at 2 is free.
+  const mixed = { known: [0, 1, 2], unknown: [], schedule: { 0: { box: 3, due: '2999-01-01', id: 'alpha1' }, 1: { box: 0, due: '2000-01-01' }, 2: { box: 1, due: '2999-02-02' } } };
+  const aligned = alignProgress(mixed, [cards[2], cards[0], cards[1]]);
+  assert.deepEqual(aligned.schedule, { 1: mixed.schedule[0], 2: mixed.schedule[2] });
+  assert.deepEqual(aligned.known.sort(), [1, 2]);
+  assert.deepEqual(aligned.unknown, []);
+});
+
+test('cards sharing an id pair off with that id\'s entries in order, none lost', () => {
+  const twins = [{ front: 'a', idea_id: 'twin001' }, { front: 'b', idea_id: 'twin001' }, cards[1]];
+  const dup = { known: [0, 1], unknown: [], schedule: { 0: { box: 1, due: '2999-01-01', id: 'twin001' }, 1: { box: 2, due: '2999-02-02', id: 'twin001' } } };
+  const aligned = alignProgress(dup, [cards[1], twins[0], twins[1]]);
+  assert.deepEqual(aligned.schedule, { 1: dup.schedule[0], 2: dup.schedule[1] });
+  assert.deepEqual(aligned.known, [1, 2]);
+});
+
 test('progress saved before ids existed is read by position, as before', () => {
   const legacy = { known: [0], unknown: [], schedule: { 0: { box: 2, due: '2999-01-01' } } };
   assert.equal(alignProgress(legacy, [cards[1], cards[0]]), legacy);

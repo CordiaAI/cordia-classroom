@@ -7,7 +7,10 @@
 --      the guide's flashcards and the entry is written at ITS CURRENT position, even if the screen that
 --      sent it loaded the cards in an older order (a card inserted or moved meanwhile). The id is stored
 --      on the schedule entry, so readers (web/lib/spacedReview.mjs alignProgress) can follow an entry
---      to its card. An id that no card has is refused; an entry with no id is written by position as before.
+--      to its card. An id that no card has (the card was removed or regenerated) is skipped, not an
+--      error: the rest of the save still goes through. When several cards share an id, the sent
+--      position is kept if that card has the id, otherwise the entry is skipped (never written to the
+--      wrong twin). An entry with no id is written by position as before.
 --   2. A Learn level may carry the question's idea id ("id", 6-32 lower-case letters and digits); it is
 --      stored so the knowledge map matches a card to its Learn level by idea before the 48-character
 --      question fingerprint (backend/routers/guides.py flashcard_learn_levels).
@@ -38,6 +41,8 @@ declare
   item record;
   idx integer;
   idea text;
+  hits integer[];
+  stale record;
 begin
   select * into row_found from public.study_guides g where g.id = guide and g.user_id = owner for update;
   if not found then
@@ -67,10 +72,22 @@ begin
       idea := null;
       if jsonb_typeof(item.value -> 'id') = 'string' and (item.value ->> 'id') ~ '^[a-z0-9]{6,32}$' then
         idea := item.value ->> 'id';
-        idx := (select (t.pos - 1)::integer from jsonb_array_elements(case when card_count > 0 then row_found.flashcards else '[]'::jsonb end)
-                  with ordinality as t(card, pos) where t.card ->> 'idea_id' = idea limit 1);
-        if idx is null then
-          raise exception 'Invalid card entry' using errcode = '22023';
+        select array_agg((t.pos - 1)::integer order by t.pos) into hits
+          from jsonb_array_elements(case when card_count > 0 then row_found.flashcards else '[]'::jsonb end)
+            with ordinality as t(card, pos) where t.card ->> 'idea_id' = idea;
+        if hits is null then
+          continue; -- no card has this id any more
+        elsif array_length(hits, 1) = 1 then
+          idx := hits[1];
+          -- The card moved: its entry at an older position goes, so it is not counted twice and the
+          -- position is free for the card that now sits there.
+          for stale in select e.key from jsonb_each(schedule) e where e.value ->> 'id' = idea and e.key <> idx::text loop
+            schedule := schedule - stale.key;
+            known := coalesce((select jsonb_agg(v) from jsonb_array_elements(known) v where v <> to_jsonb(stale.key::integer)), '[]'::jsonb);
+            unknown := coalesce((select jsonb_agg(v) from jsonb_array_elements(unknown) v where v <> to_jsonb(stale.key::integer)), '[]'::jsonb);
+          end loop;
+        elsif not (idx = any(hits)) then
+          continue; -- several cards share the id and the sent position is not one of them
         end if;
       end if;
       if idx >= card_count or (item.value ->> 'box') !~ '^[0-5]$' then

@@ -19,6 +19,14 @@ class ProgressIdsTests(unittest.TestCase):
         levels = guides.LearnProgressRequest(levels={"0": {"l": 2, "at": None, "q": "what makes atp", "id": "idea0001"}}).levels
         self.assertEqual(levels["0"]["id"], "idea0001")
 
+    def test_the_fallback_route_keeps_stale_and_duplicate_ids_without_failing(self):
+        # A removed card's id or two cards sharing an id must not reject the save: entries are kept by position.
+        schedule = guides.FlashcardProgressRequest(schedule={"0": {"box": 1, "due": "2026-11-04", "id": "gone0001"},
+                                                             "1": {"box": 2, "due": "2026-11-05", "id": "twin0001"},
+                                                             "2": {"box": 3, "due": "2026-11-06", "id": "twin0001"}}).schedule
+        self.assertEqual(sorted(schedule), ["0", "1", "2"])
+        self.assertEqual([schedule[key]["id"] for key in sorted(schedule)], ["gone0001", "twin0001", "twin0001"])
+
     def test_an_edit_that_moves_cards_keeps_the_question_id_on_its_level(self):
         cards = [{"front": "b", "idea_id": "idea0002"}, {"front": "a", "idea_id": "idea0001"}]
         questions = [{"question": "What is a?", "idea_id": "idea0001"}]
