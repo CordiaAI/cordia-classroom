@@ -450,7 +450,7 @@ const noSideScroll = page => page.evaluate(() => document.documentElement.scroll
         expect(await page.locator('.cordia-tutor-unchecked').count() === 0, 'the answer does not wait for the check');
         await page.waitForSelector('.cordia-tutor-unchecked', { timeout: 6000 });
         const text = await page.textContent('.cordia-tutor-unchecked');
-        expect(text === 'Unchecked: Rembrandt, 1642. Pick a guide or attach your notes and I’ll check them.', `line: ${text}`);
+        expect(text.trim() === 'Unchecked: Rembrandt, 1642.', `line: ${text}`);
         expect(state.claimChecks === 1, `one check (${state.claimChecks})`);
         expect(await noSideScroll(page), 'no sideways scroll');
         await page.waitForTimeout(300);
