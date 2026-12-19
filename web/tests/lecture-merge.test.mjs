@@ -2,6 +2,7 @@
 // lecture with fresh notes, then the parts and their notes pages removed. Never other people's rows.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { fakeMeterStore } from './helpers/meter-fake.mjs';
 import { createLectureLibrary } from '../lib/server/lectureLibrary.mjs';
 
 const USER = '11111111-2222-4333-8444-555555555555';
@@ -23,7 +24,10 @@ const PARTS = [
 
 function world({ parts = PARTS } = {}) {
   const state = { inserted: null, deleted: [], notesDeleted: [], urls: [] };
+  const meterStore = fakeMeterStore();
   const fetch = async (url, init = {}) => {
+    const metered = meterStore.handle(url, init);
+    if (metered) return metered;
     const method = init.method || 'GET';
     state.urls.push(`${method} ${url}`);
     if (url === 'https://api.example.com/billing/status') return json({ plan: 'free' });

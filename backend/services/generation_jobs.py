@@ -128,18 +128,21 @@ def run(job: dict) -> None:
     from routers.guides import SaveGuideRequest, create_guide
     from routers.materials import build_materials
     from services import url_fetch
-    from services.entitlements import LimitReached, record, require
+    from services.entitlements import LimitReached, release, reserve
     job_id, user_id = job["id"], job["user_id"]
     try:
         fields, text, build = _request_for(job)
         if len(text.strip()) < 10:
             raise HTTPException(status_code=422, detail="Not enough text to build a study set.")
         _update(job_id, {"progress": 0.15})
-        require(user_id, "guide")
-        built = build_materials(user_id, text, [], build["notes"], build["study_guide"], build["flashcards"])
-        if built["empty"]:
-            raise HTTPException(status_code=422, detail="Cordia found no study material in this text.")
-        record(user_id, "guide", f"job:{job_id}")
+        key = reserve(user_id, "guide")  # charged up front, atomically; given back below if nothing is built
+        try:
+            built = build_materials(user_id, text, [], build["notes"], build["study_guide"], build["flashcards"])
+            if built["empty"]:
+                raise HTTPException(status_code=422, detail="Cordia found no study material in this text.")
+        except BaseException:
+            release(user_id, key)
+            raise
         _update(job_id, {"progress": 0.85})
         extra = {"origin": "mcp", "origin_client": job.get("client_name")} if job.get("source") == "mcp" else None
         guide = create_guide(user_id, SaveGuideRequest(**fields, notes=built["notes"], study_guide=built["study_guide"], flashcards=built["flashcards"]), extra)

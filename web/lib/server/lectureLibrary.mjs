@@ -11,8 +11,14 @@ import { chatProvider } from './aiProvider.mjs';
 import { aiChat } from './aiChat.mjs';
 import { outlineHtml } from '../lectureOutline.mjs';
 import { supabaseUrlFrom } from '../supabaseUrl.mjs';
+import { createAiMeter } from './aiMeter.mjs';
 
 export { outlineHtml };
+
+// Per-student tries in the shared store (lib/server/aiMeter.mjs). Saving, analysing and merging each cost one AI reading
+// action of the plan (feature "light"), taken before the model is called and given back if it fails.
+export const SAVE_RATE = [{ max: 6, windowMs: 60_000 }, { max: 60, windowMs: 3_600_000 }];
+export const MERGE_RATE = [{ max: 4, windowMs: 60_000 }, { max: 30, windowMs: 3_600_000 }];
 
 export const ANALYSIS_RULES = `You read a lecture (a transcript, or a student's notes from it) and pull out what the student needs. Use only what is in the text; never add outside knowledge.
 Return JSON:
@@ -228,12 +234,21 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
   const provider = chatProvider(env);
   const openaiKey = provider.key;
   const enabled = Boolean(supabaseUrl && serviceKey);
+  const meter = createAiMeter({ env, fetch: fetchImpl });
   const NOT_SET_UP = { status: 503, body: { detail: "Lectures aren't set up on this site yet.", code: 'not_configured' } };
 
   const db = (path, init = {}) => fetchImpl(`${supabaseUrl}/rest/v1${path}`, {
     ...init,
     headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, 'Content-Type': 'application/json', ...(init.headers || {}) },
   });
+
+  // Check and charge one AI reading action before any model call. { ok: true, release } or the response to return.
+  async function gate(authorization, route, { charge = true, windows = SAVE_RATE } = {}) {
+    const account = await meter.account(authorization);
+    const taken = await meter.guard(account, { route, feature: charge ? 'light' : '', windows });
+    return taken.ok ? taken : { ok: false, status: taken.status, headers: taken.headers, body: taken.body };
+  }
+  const refusal = ({ status, headers, body }) => ({ status, ...(headers ? { headers } : {}), body });
 
   async function who(authorization) {
     if (!authorization) return '';
@@ -351,6 +366,8 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
     // A finished lecture is left alone unless the student asks for its outline (rewrite).
     if (lecture.analysis?.analyzed && (lecture.analysis?.outline_md || !rewrite)) return keepNote(lecture.analysis);
     if (!openaiKey) return keepNote(lecture.analysis || {}, 'not_configured');
+    const taken = await gate(authorization, 'lecture_analyze');
+    if (!taken.ok) return refusal(taken);
     const segments = lecture.segments || [];
     const text = lectureText(lecture.transcript, segments);
     const folders = await fetchImpl(`${apiBase}/folders`, { headers: { Authorization: authorization } }).then(response => (response.ok ? response.json() : null)).catch(() => null);
@@ -360,6 +377,7 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
       already ? null : analyze(text, { lectureDate: lecture.lecture_date, classes }),
       writeOutline(lecture.transcript, { lectureDate: lecture.lecture_date }),
     ]);
+    if (!raw && !outlineMd) await taken.release(); // nothing was written: the use is given back
     if (!already && !raw && !outlineMd) return keepNote(lecture.analysis || {}, 'failed');
     const analysis = raw ? cleanAnalysis(raw, { text, starts: segments.map(item => item.start_ms), classes }) : { ...(lecture.analysis || {}), todos: [] };
     const { todos, title: _t, class_id: _c, ...stored } = analysis;
@@ -386,8 +404,11 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
     }
     const lectureDate = ISO_DATE.test(body.lecture_date || '') ? body.lecture_date : today().toISOString().slice(0, 10);
     const classes = (Array.isArray(body.classes) ? body.classes : []).filter(item => UUID.test(item?.id || '')).slice(0, 200).map(item => ({ id: item.id, name: clip(item.name, 120) }));
+    const taken = await gate(authorization, 'lecture_save', { charge: Boolean(openaiKey) });
+    if (!taken.ok) return refusal(taken);
     const text = lectureText(transcript, segments);
     const [raw, outlineMd] = await Promise.all([analyze(text, { lectureDate, classes }), writeOutline(transcript, { lectureDate })]);
+    if (!raw && !outlineMd) await taken.release(); // nothing was written: the use is given back, the transcript is still saved
     const analysis = raw ? cleanAnalysis(raw, { text, starts: segments.map(item => item.start_ms), classes }) : { summary: [], watch_for: [], todos: [], outline: [], terms: [], questions: [] };
     const folderId = UUID.test(body.folder_id || '') ? body.folder_id : analysis.class_id || null;
     const title = analysis.title || sensibleTitle(body.title, transcript) || `Lecture ${new Date(`${lectureDate}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}`;
@@ -500,6 +521,8 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
     const wanted = [...new Set((Array.isArray(ids) ? ids : []).filter(id => UUID.test(id || '')))];
     if (wanted.length < 2) return { status: 400, body: { detail: 'Pick at least two lectures to merge.' } };
     if (wanted.length > MERGE_MAX) return { status: 400, body: { detail: `Merge up to ${MERGE_MAX} lectures at a time.` } };
+    const slowed = await gate(authorization, 'lecture_merge', { charge: false, windows: MERGE_RATE }); // the use itself is charged by the save below
+    if (!slowed.ok) return refusal(slowed);
     const parts = (await rows(`/lectures?user_id=eq.${userId}&id=in.(${wanted.join(',')})&select=*`)) || [];
     if (parts.length !== wanted.length) return { status: 404, body: { detail: 'Some of those lectures were not found.' } };
     parts.sort((a, b) => String(a.lecture_date).localeCompare(String(b.lecture_date)) || String(a.created_at).localeCompare(String(b.created_at)));

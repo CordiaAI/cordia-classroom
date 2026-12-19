@@ -3,7 +3,7 @@
 Tiers:        free, pro (Classroom Pro $4.99), weapon (Academic Weapon $9.99)
 Entitlement:  Stripe -> webhook -> user_subscriptions -> tier_for()
 Usage:        one usage_ledger row per successful AI action -> counts per month
-Enforcement:  require() before the AI call, record() only after it succeeds.
+Enforcement:  reserve() before the AI call (atomic, released on failure); older paths: require() before, record() after.
 
 The published extension reads only `plan` ("classroom_plus" = paid, "free"), so that field
 keeps its old meaning for every paid tier; `tier` says which paid tier it is.
@@ -11,6 +11,7 @@ keeps its old meaning for every paid tier; `tier` says which paid tier it is.
 
 import logging
 import os
+import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -340,3 +341,55 @@ def record(user_id: str, feature: str, request_key: Optional[str] = None, amount
             "p_request_key": (request_key or None) and f"{feature}:{request_key}"[:120],
         },
     ).execute()
+
+
+def _reserve_missing(error: Exception) -> bool:
+    """True when the reserve_feature_usage SQL function isn't in the database yet (migration not applied)."""
+    text = f"{type(error).__name__} {error}".lower()
+    return "reserve_feature_usage" in text or "pgrst202" in text or "could not find the function" in text
+
+
+def reserve(user_id: str, feature: str) -> Optional[str]:
+    """Charge one use BEFORE the AI call, atomically: the count and the insert happen under one lock in the
+    database, so parallel requests can't all pass the check and overshoot the limit. Raises the plan's 402 when
+    nothing is left. Returns the server-made key to hand to release() if the call fails (None: nothing to give
+    back, for unlimited accounts and measured features). The key is made here, never taken from the client, so
+    a repeated client request id can't turn a request into a free one.
+
+    Until the migration with reserve_feature_usage is applied this falls back to require() then a charge under
+    the same server key: the same protection against reused ids, without the lock."""
+    if feature not in FEATURES:
+        raise ValueError(f"Unknown feature: {feature}")
+    if user_id in _unlimited_ids():
+        return None
+    if feature in MEASURED:
+        require(user_id, feature)
+        return None
+    tier = tier_for(subscription_row(user_id))
+    limit = LIMITS[tier][feature]
+    key = f"{feature}:{uuid.uuid4().hex}"
+    try:
+        result = get_supabase().rpc(
+            "reserve_feature_usage",
+            {"p_user_id": user_id, "p_feature": feature, "p_month": current_month(), "p_request_key": key, "p_limit": limit},
+        ).execute()
+    except Exception as error:
+        if not _reserve_missing(error):
+            raise
+        logger.warning("reserve_feature_usage is not in the database yet; using check-then-charge for %s", feature)
+        require(user_id, feature)
+        record(user_id, feature, key[len(feature) + 1:])
+        return key
+    if result.data is False:
+        raise LimitReached(feature, _used(user_id, feature), limit, tier)
+    return key
+
+
+def release(user_id: str, key: Optional[str]) -> None:
+    """Give back a reserve() whose AI call failed. Never raises: a failure to refund must not hide the real error."""
+    if not key:
+        return
+    try:
+        get_supabase().rpc("release_feature_usage", {"p_user_id": user_id, "p_request_key": key[:120]}).execute()
+    except Exception as error:
+        logger.warning("could not release a reserved %s use (%s)", key.split(":", 1)[0], type(error).__name__)
