@@ -387,6 +387,32 @@ def append_tutor_message(user_id: str, text: str, extra: dict | None = None, onc
     return None
 
 
+def append_tutor_exchange(user_id: str, heard: str, reply: str, extra: dict | None = None, crisis: bool = False):
+    """Voice mode's spoken quiz: what the student said and the Tutor's reply, saved together as two normal messages in
+    the live conversation, so a voice chat keeps its transcript (both sides) like a typed one. The write is the same
+    compare-and-set as append_tutor_message (the conversation it read, never an older copy of it). None when the
+    Tutor was busy or the conversation kept changing: the caller then says nothing was saved."""
+    for _ in range(3):
+        row = get_or_create_tutor_session(user_id)
+        if row.get("status") in {"running", "waiting_browser"} and not _run_is_stale(row):
+            return None
+        messages = list(row.get("messages") or [])
+        messages.append({"role": "user", "text": heard})
+        ai = {"role": "ai", "text": reply, **(extra or {})}
+        if crisis:
+            ai["crisis"] = True
+        messages.append(ai)
+        query = get_supabase().table("tutor_sessions").update({
+            "messages": messages[-MAX_SESSION_MESSAGES:],
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }).eq("id", row["id"]).eq("user_id", user_id)
+        query = query.eq("updated_at", row["updated_at"]) if row.get("updated_at") else query.is_("updated_at", "null")
+        written = query.execute().data
+        if written:
+            return written[0]
+    return None
+
+
 def general_answer_to_check(user_id: str, session_id: str, version: int | None) -> dict | None:
     """The session's latest reply, when it is a general answer (no material selected; routers/chat.GENERAL_SOURCE),
     with the question it answers: {"row", "question", "answer", "checked"}. "checked" holds the claims already found

@@ -36,7 +36,8 @@ function wav(parts, rate = 16000) {
   return Buffer.concat([header, data]);
 }
 
-const SPOKEN = wav([[6, 0.25, 330]]); // the Tutor's "voice": long enough to catch it speaking
+const SPOKEN = wav([[6, 0.25, 330]]);
+const SPOKEN_SHORT = wav([[0.5, 0.25, 330]]); // the Tutor's "voice": long enough to catch it speaking
 
 async function check(name, fn) {
   if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) return;
@@ -62,11 +63,13 @@ function fakeMicrophone() {
     const out = context.createMediaStreamDestination();
     tone.connect(gain).connect(out);
     tone.start();
+    // Talk again on demand (the spoken quiz's later turns): a 1.6s burst from now.
+    window.__talk = () => { const t = context.currentTime; gain.gain.setValueAtTime(0.5, t); gain.gain.setValueAtTime(0, t + 1.6); };
     return out.stream;
   };
 }
 
-async function session(browser, { width, height, theme, reduced, plan = 'pro', speak = 'ok', chatDelay = 5000, microphone = 'on', transcribe = 'ok', recognizer = false }) {
+async function session(browser, { width, height, theme, reduced, plan = 'pro', speak = 'ok', chatDelay = 5000, microphone = 'on', transcribe = 'ok', recognizer = false, speakShort = false }) {
   const context = await browser.newContext({ viewport: { width, height }, reducedMotion: reduced ? 'reduce' : 'no-preference', colorScheme: theme });
   // A blocked microphone: getUserMedia says NotAllowedError, as Chrome, Safari and Firefox do.
   await context.addInitScript(microphone === 'blocked'
@@ -98,7 +101,7 @@ async function session(browser, { width, height, theme, reduced, plan = 'pro', s
     const body = JSON.parse(route.request().postData() || '{}');
     state.voiceCalls.push(body);
     if (speak === 'limit' || plan === 'limit') return route.fulfill({ status: 402, json: { detail: { code: 'limit_reached', feature: 'voice_characters' } } });
-    return route.fulfill({ status: 200, body: SPOKEN, headers: { 'content-type': 'audio/wav', 'cache-control': 'no-store' } });
+    return route.fulfill({ status: 200, body: speakShort ? SPOKEN_SHORT : SPOKEN, headers: { 'content-type': 'audio/wav', 'cache-control': 'no-store' } });
   });
   await context.route(/\/api\/lectures\/transcribe/, route => {
     state.transcribed = (state.transcribed || 0) + 1;
@@ -180,7 +183,7 @@ const SIZES = [
 
 (async () => {
   if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
-  const browser = await chromium.launch({ args: ['--headless=new', '--autoplay-policy=no-user-gesture-required'] });
+  const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ['--headless=new', '--autoplay-policy=no-user-gesture-required'] });
 
   for (const theme of ['light', 'dark']) {
     for (const size of SIZES) {
@@ -372,6 +375,53 @@ const SIZES = [
           await context.close();
         });
       }
+    }
+  }
+
+  // A spoken quiz: "Quiz me on ..." is asked out loud inside voice mode (never a page), the answer is marked, and the
+  // transcript is saved. The mock answers /chat with the reply that opens the Quiz (as the backend's open_tool does)
+  // and the three /tutor/voice-quiz routes (backend/routers/voice_quiz.py).
+  for (const theme of ['light', 'dark']) {
+    for (const size of SIZES) {
+      const tag = `${size.tag}-${theme}`;
+      await check(`${tag}: quiz me out loud stays in voice mode, asks, marks, and saves both sides`, async () => {
+        const { page, state, problems, context } = await session(browser, { ...size, theme, chatDelay: 300, speakShort: true });
+        state.chatReply = () => ({ answer: 'Opening Quiz for Informational interviews.', action: 'navigate', link: { href: '/quiz/g1', label: 'Informational interviews' }, pane: { tool: 'quiz', guide_id: 'g1', title: 'Informational interviews' } });
+        const QUESTIONS = ['What is an informational interview?', 'Who should you thank afterwards?'];
+        state.quizTurns = [];
+        await context.route(/localhost:8000\/tutor\/voice-quiz\/start/, route => {
+          const say = `Quiz out loud on Informational interviews, 2 questions. Say stop any time. Question 1. ${QUESTIONS[0]}`;
+          state.quizSaved = [{ role: 'ai', text: say }];
+          return route.fulfill({ json: { title: 'Informational interviews', order: [0, 1], total: 2, say, saved: true } });
+        });
+        await context.route(/localhost:8000\/tutor\/voice-quiz\/turn/, route => {
+          const body = JSON.parse(route.request().postData() || '{}');
+          state.quizTurns.push(body);
+          const say = body.next_concept == null ? 'Right. That was the last question. You got 2 of 2 right. Want a quick summary of what to review?'
+            : `Right. You named the purpose of the conversation. Question 2. ${QUESTIONS[1]}`;
+          state.quizSaved.push({ role: 'user', text: body.heard }, { role: 'ai', text: say });
+          return route.fulfill({ json: { crisis: false, say, credit: 1, saved: true } });
+        });
+        await openVoice(page);
+        await page.waitForFunction(() => document.querySelector('.voice-quiz-step')?.textContent === 'Question 1 of 2', null, { timeout: 20000 });
+        expect(await page.$('.voice-view'), 'still in voice mode');
+        expect(/^\/(home|chat\/s1)$/.test(new URL(page.url()).pathname), `did not navigate: ${page.url()}`);
+        await page.waitForFunction(() => document.querySelector('.voice-said')?.textContent.includes('Quiz out loud') || document.querySelector('.voice-said')?.textContent.includes('What is an informational'), null, { timeout: 10000 });
+        await shot(page, `voice-quiz-question-${tag}`);
+        await page.waitForFunction(() => document.querySelector('.voice-state')?.textContent === 'Listening', null, { timeout: 60000 });
+        await page.evaluate(() => window.__talk());
+        await page.waitForFunction(() => document.querySelector('.voice-verdict'), null, { timeout: 40000 });
+        expect(await page.$eval('.voice-verdict', node => node.textContent) === 'Right', 'the verdict shows');
+        await page.waitForFunction(() => /Who should you thank/.test(document.querySelector('.voice-said')?.textContent || ''), null, { timeout: 15000 });
+        await shot(page, `voice-quiz-feedback-${tag}`);
+        const low = await contrastProblems(page);
+        expect(!low.length, `contrast in the quiz: ${low.join('; ')}`);
+        expect(state.quizTurns[0]?.kind === 'answer' && state.quizTurns[0]?.heard === 'Why does water follow salt?' && state.quizTurns[0]?.concept === 0, `turn body: ${JSON.stringify(state.quizTurns[0])}`);
+        expect(state.quizSaved.length >= 3, 'both sides were saved');
+        expect(/^\/(home|chat\/s1)$/.test(new URL(page.url()).pathname), 'never navigated');
+        expect(!problems.length, problems.join(' | '));
+        await context.close();
+      });
     }
   }
 

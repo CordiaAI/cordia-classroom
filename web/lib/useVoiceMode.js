@@ -6,6 +6,7 @@ import {
   cloudVoiceAllowed, createBargeIn, createTurnDetector, fallbackNote, levelFrom, micProblem, pickBrowserVoice,
   listenFallback, recordingType, speakableReply, splitSentences,
 } from './voiceMode.mjs';
+import { QUIZ_COUNT, advance, eventFor, progressLine, spokenIntent, startQuiz, turnBody, VERDICT_LABEL } from './voiceQuiz.mjs';
 
 // Tutor voice mode's engine (components/VoiceMode.js draws it; the rules are in lib/voiceMode.mjs).
 // The microphone goes on only in start() (the student opened voice mode) and off in end(). Each turn:
@@ -18,7 +19,10 @@ import {
 //     Pro and trial accounts (POST /tutor/speak), the browser's voice otherwise or when the cloud voice can't;
 //   talking over the Tutor, a tap or Space stops the voice at once and listens again.
 // Nothing is kept: audio goes to the Whisper path and is dropped; sentences are fetched and played, never cached.
-// Returns { phase, heard, sent, said, cue, note, error, problem, micOn, meterRef, start, interrupt, end }.
+// A spoken quiz ("quiz me on X"): the Tutor's reply that would open the Quiz starts it here instead (lib/voiceQuiz.mjs). Each
+//   spoken turn then goes to POST /tutor/voice-quiz/turn (crisis-screened first, marked by meaning, both sides saved in the
+//   chat) and its reply is spoken like any other; voice mode is never left. `quiz` is { title, progress, verdict } or null.
+// Returns { phase, heard, sent, said, cue, note, error, problem, micOn, quiz, meterRef, start, interrupt, end }.
 //   sent: the words that went to the Tutor this turn, set once when Thinking starts (the view announces them to screen readers).
 //   phase: starting | listening | thinking | speaking | blocked; cue: '' | 'stopped' | 'missed'.
 
@@ -38,6 +42,7 @@ export default function useVoiceMode({ tutor, onClose }) {
   const [error, setError] = useState('');
   const [problem, setProblem] = useState('');
   const [micOn, setMicOn] = useState(false);
+  const [quiz, setQuiz] = useState(null);
   const meterRef = useRef(null);
   const tutorRef = useRef(tutor);
   tutorRef.current = tutor;
@@ -264,6 +269,45 @@ export default function useVoiceMode({ tutor, onClose }) {
     if (!stale()) listen();
   }, [fetchSentence, go, listen, playUrl, sayInBrowser, stopSpeaking]);
 
+  // ---- The spoken quiz ----
+
+  const showQuiz = useCallback(state => {
+    live.current.quiz = state;
+    setQuiz(state && state.phase !== 'done' ? { title: state.title, progress: progressLine(state), verdict: VERDICT_LABEL[state.verdict] || '', offer: state.phase === 'offer' } : null);
+  }, []);
+
+  // The quiz begins on the guide the Tutor's reply named: the server picks the questions and saves the first one as the
+  // Tutor's reply, which is then spoken. A quiz that can't begin leaves the Tutor's own reply to be spoken as usual.
+  const beginQuiz = useCallback(async (target, heardText, turn) => {
+    const data = await apiFetch('/tutor/voice-quiz/start', { method: 'POST', withStatus: true, reportFailure: true, body: JSON.stringify({ guide_id: target.guideId, count: QUIZ_COUNT, heard: heardText }) });
+    if (live.current.turn !== turn) return false;
+    if (!data?.say || !data.order?.length) return false;
+    showQuiz(startQuiz({ guideId: target.guideId, title: data.title || target.title, order: data.order }));
+    speak(data.say, turn);
+    return true;
+  }, [showQuiz]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // One spoken turn while the quiz runs. Resolves true when the quiz took it (false: not a quiz turn, send it to the Tutor).
+  const quizTurn = useCallback(async (text, turn) => {
+    const s = live.current;
+    const state = s.quiz;
+    if (!state || state.phase === 'done') return false;
+    const intent = spokenIntent(text, state.phase);
+    if (intent === 'other') { showQuiz(advance(state, { type: 'decline' })); return false; } // something else: the quiz is over, the Tutor answers
+    const kind = intent === 'stop' && state.phase === 'offer' ? 'decline' : { answer: 'answer', skip: 'skip', repeat: 'repeat', stop: 'stop', yes: 'summary', no: 'decline' }[intent];
+    const data = await apiFetch('/tutor/voice-quiz/turn', { method: 'POST', withStatus: true, reportFailure: true, body: JSON.stringify(turnBody(state, kind, text)) });
+    if (s.turn !== turn) return true;
+    if (!data?.say) {
+      setError(data?.detail && typeof data.detail === 'string' ? data.detail : 'Cordia could not check that answer yet.');
+      listen();
+      return true;
+    }
+    // A crisis ends the quiz; the supportive reply is spoken and shown like any other reply.
+    showQuiz(data.crisis ? advance(state, { type: 'decline' }) : advance(state, eventFor(kind, data.credit)));
+    speak(data.say, turn);
+    return true;
+  }, [listen, showQuiz]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const finishTurn = useCallback(async () => {
     const s = live.current;
     if (s.phase !== 'listening' || s.closed) return;
@@ -293,6 +337,8 @@ export default function useVoiceMode({ tutor, onClose }) {
     }
     setHeard(text);
     setSent(text);
+    if (await quizTurn(text, turn)) return;
+    if (s.turn !== turn) return;
     const result = await tutorRef.current.sendVoice(text);
     if (s.turn !== turn) return;
     if (!result?.ok) {
@@ -302,8 +348,10 @@ export default function useVoiceMode({ tutor, onClose }) {
       listen();
       return;
     }
+    if (result.quiz && await beginQuiz(result.quiz, text, turn)) return;
+    if (s.turn !== turn) return;
     speak(result.answer, turn);
-  }, [end, go, listen, speak, stopRecognition, stopRecorder, transcribe]);
+  }, [beginQuiz, end, go, listen, quizTurn, speak, stopRecognition, stopRecorder, transcribe]);
 
   // Talking over the Tutor, a tap or Space: the voice stops at once and Cordia listens. While listening, a tap
   // after the student has talked sends the turn without waiting for the silence.
@@ -398,5 +446,5 @@ export default function useVoiceMode({ tutor, onClose }) {
     s.context?.close().catch(() => {});
   }, [stopSpeaking]);
 
-  return { phase, heard, sent, said, cue, note, error, problem, micOn, meterRef, start, interrupt, end };
+  return { phase, heard, sent, said, cue, note, error, problem, micOn, quiz, meterRef, start, interrupt, end };
 }
