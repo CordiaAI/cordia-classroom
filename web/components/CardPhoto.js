@@ -10,7 +10,7 @@ import CordiaLoader from './CordiaLoader';
 
 // The picture for one side of a flashcard: a photo (phones offer the camera from the same picker; HEIC opens in every
 // browser) or a visual Cordia makes from the card ("Make a visual", Claude visuals accounts only). Until one is added,
-// two glass buttons; then the picture with a glass remove button.
+// a glass photo button and a labelled Make a visual button; then the picture with a glass remove button.
 // value / dark: the picture and, for a visual, its dark-mode drawing. onChange(url, dark): '' clears both.
 // side / other: this side's text and the other side's, which the visual is drawn from.
 // target: the photo button's id for Cordia's cursor; removeTarget: the remove button's; visualTarget: Make a visual's.
@@ -53,8 +53,8 @@ export default function CardPhoto({ value, dark = '', onChange, label = 'Add pho
             {busy ? <CordiaLoader size={22} label="Adding photo" /> : <ImagePlus size={18} strokeWidth={1.75} aria-hidden="true" />}
           </button>
           {visualsOn && (
-            <button type="button" className="c-icon-btn card-photo-add" onClick={() => setMaking(true)} disabled={busy} aria-label={`Make a visual (${what})`} title="Make a visual" data-agent-target={visualTarget}>
-              <Shapes size={18} strokeWidth={1.75} aria-hidden="true" />
+            <button type="button" className="c-btn c-btn--quiet card-visual-btn" onClick={() => setMaking(true)} disabled={busy} aria-label={`Make a visual (${what})`} data-agent-target={visualTarget}>
+              <Shapes size={18} strokeWidth={1.75} aria-hidden="true" /><span>Make a visual</span>
             </button>
           )}
         </span>
@@ -65,6 +65,8 @@ export default function CardPhoto({ value, dark = '', onChange, label = 'Add pho
         .card-photo-tools { flex: none; display: inline-flex; gap: 4px; }
         .card-photo-add { width: 40px; height: 40px; }
         .card-photo-add:disabled { cursor: progress; }
+        /* Labelled, so it's found without hovering. */
+        .card-visual-btn { min-height: 40px; padding: 0 12px; gap: 6px; white-space: nowrap; }
         .card-photo { position: relative; flex: none; display: inline-block; width: 64px; height: 48px; }
         .card-photo-remove { position: absolute; top: -10px; right: -10px; width: 24px; height: 24px; min-width: 24px; padding: 0; }
         @media (hover: hover) { .card-photo-remove:hover { color: var(--error); } }

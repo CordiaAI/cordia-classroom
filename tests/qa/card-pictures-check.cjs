@@ -116,11 +116,43 @@ const shot = (page, name) => page.screenshot({ path: path.join(SHOTS, `${name}.p
     }
   });
 
+  await check('Edit guide: labelled Make a visual on each row, and Make visuals for all cards', async () => {
+    for (const [width, theme] of [[1440, 'light'], [390, 'dark']]) {
+      const { context, page, state, go } = await session(browser, { width, theme });
+      await go(`/create?editGuideId=${G}`);
+      await page.locator('.create-card').first().waitFor();
+      const tag = `${width < 600 ? 'phone' : 'desktop'}-${theme}`;
+      const label = await page.locator('.card-visual-btn:visible').first().innerText();
+      expect(label.trim() === 'Make a visual', `row label reads ${JSON.stringify(label)}`);
+      const cut = await page.locator('.create-card-input').first().evaluate(node => node.getBoundingClientRect().width);
+      expect(cut > (width < 600 ? 200 : 400), `the term keeps its width (${cut}px)`);
+      await shot(page, `10-edit-labelled-${tag}`);
+      const before = await page.locator('.create-card .card-pic').count();
+      const posts = state.posts.length;
+      await page.getByRole('button', { name: 'Make visuals for all cards' }).click();
+      await page.locator('.card-visuals-ask').waitFor();
+      const copy = await page.locator('.card-visuals-copy').innerText();
+      expect(/visuals you have left this month/.test(copy) && /That uses \d+ of the 8 visuals/.test(copy), `sheet says the cost: ${copy}`);
+      await shot(page, `11-make-visuals-ask-${tag}`);
+      const make = page.locator('.card-visuals-ask .c-btn--primary');
+      const count = Number((await make.innerText()).match(/\d+/)[0]);
+      await make.click();
+      await page.getByText(/^Added \d+ visuals?/).waitFor({ timeout: 20000 });
+      await shot(page, `12-make-visuals-done-${tag}`);
+      expect(state.posts.length - posts === count, `drew ${state.posts.length - posts}, asked ${count}`);
+      expect(state.posts.slice(posts).every(post => post.purpose === 'card' && !post.request), 'drawn from each card front');
+      expect(await page.locator('.create-card .card-pic').count() === before + count, 'each drawing lands on its card');
+      expect(await page.getByText(/Press Update to save/).count() === 1, 'says to press Update');
+      await context.close();
+    }
+  });
+
   await check('Napkin accounts see no Make a visual button', async () => {
     const { context, page, go } = await session(browser, { visualsOn: false });
     await go(`/create?editGuideId=${G}`);
     await page.locator('.create-card').first().waitFor();
     expect(await page.getByRole('button', { name: /Make a visual/ }).count() === 0, 'button shown');
+    expect(await page.getByRole('button', { name: /Make visuals/ }).count() === 0, 'bulk button shown');
     expect(await page.getByRole('button', { name: /Add photo to term 3/ }).count() === 1, 'photo button missing');
     await context.close();
   });
