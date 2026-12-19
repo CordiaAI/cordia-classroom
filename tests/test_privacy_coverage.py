@@ -219,7 +219,8 @@ class ExportContent(unittest.TestCase):
         db = self.db
         db.rows("user_profiles").append({"id": other, "username": "zed"})
         db.rows("friendships").append({"user_a": self.ANA, "user_b": other, "requested_by": other, "status": "pending"})
-        db.rows("friendships").append({"user_a": self.ANA, "user_b": self.BEN, "requested_by": self.ANA, "status": "pending"})
+        db.rows("user_profiles").append({"id": "44444444-4444-4444-8444-444444444444", "username": "carl"})
+        db.rows("friendships").append({"user_a": self.ANA, "user_b": "44444444-4444-4444-8444-444444444444", "requested_by": self.ANA, "status": "pending"})
         db.rows("follows").append({"follower_id": other, "followee_id": self.ANA, "status": "accepted"})
         db.rows("user_blocks").append({"blocker_id": self.ANA, "blocked_id": other})
         db.rows("classroom_invites").append({"id": "i2", "invitee_id": self.ANA, "created_by": other, "token": "t", "short_code": "S"})
@@ -233,7 +234,7 @@ class ExportContent(unittest.TestCase):
         self.assertNotIn(other, text)
         self.assertNotIn("join-secret", text)
         mine = {f.get("user_b_username") or f.get("user_a_username"): f["requested_by_me"] for f in data["friendships"] if "requested_by_me" in f}
-        self.assertEqual((mine["zed"], mine["ben"]), (False, True))
+        self.assertEqual((mine["zed"], mine["carl"]), (False, True))
         self.assertEqual(data["blocked_users"][0]["blocked_username"], "zed")
         self.assertIn("zed", [i.get("created_by_username") for i in data["classroom_invites_received"]])
         reports = {r["id"]: r for r in data["shared_set_reports"]}
