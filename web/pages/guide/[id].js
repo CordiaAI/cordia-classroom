@@ -699,7 +699,7 @@ export default function GuidePage() {
 
       {hasMaterial && <SegmentedControl kind="tabs" label="Outline view" className="guide-view">
         <button type="button" role="tab" aria-selected={view === 'outline'} className={view === 'outline' ? 'is-active' : ''} onClick={() => setView('outline')} data-agent-target="guide.view.outline">Outline</button>
-        <button type="button" role="tab" aria-selected={view === 'pages'} className={view === 'pages' ? 'is-active' : ''} onClick={() => setView('pages')} data-agent-target="guide.view.pages">By page</button>
+        <button type="button" role="tab" aria-selected={view === 'pages'} className={view === 'pages' ? 'is-active' : ''} onClick={() => setView('pages')} data-agent-target="guide.view.pages">Questions</button>
       </SegmentedControl>}
 
       {view === 'outline' || !hasMaterial ? (

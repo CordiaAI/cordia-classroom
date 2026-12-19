@@ -19,7 +19,7 @@ export const AGENT_TARGETS = [
   { id: 'rail.more', file: 'components/ToolRail.js', what: 'More tools (opens the menu)' },
   { id: 'sidebar.toggle', file: 'components/Sidebar.js', what: 'Fold or bring back the sidebar (also on study screens)' },
   { id: 'guide.view.outline', file: 'pages/guide/[id].js', what: 'Outline view' },
-  { id: 'guide.view.pages', file: 'pages/guide/[id].js', what: 'By page view' },
+  { id: 'guide.view.pages', file: 'pages/guide/[id].js', what: 'Questions view' },
   { id: 'guide.back', file: 'pages/guide/[id].js', what: 'Back' },
   { id: 'guide.title', file: 'pages/guide/[id].js', what: 'The title (click to rename)' },
   { id: 'guide.rename', file: 'pages/guide/[id].js', what: 'Rename guide' },

@@ -39,7 +39,7 @@
   /* Text size (<html data-size>, end of this file): --text-scale is 1 unless the student chose
      another size, and the type scale follows it. */
   --text-scale: 1;
-  --fs-13: calc(13px * var(--text-scale)); --fs-15: calc(15px * var(--text-scale)); --fs-17: calc(17px * var(--text-scale));
+  --fs-12: calc(12px * var(--text-scale)); --fs-13: calc(13px * var(--text-scale)); --fs-15: calc(15px * var(--text-scale)); --fs-17: calc(17px * var(--text-scale));
   --fs-20: calc(20px * var(--text-scale)); --fs-28: calc(28px * var(--text-scale)); --fs-40: calc(40px * var(--text-scale));
   --lh-title: 1.15; --lh-body: 1.5;
   --track-title: -0.015em;

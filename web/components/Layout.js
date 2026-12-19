@@ -8,7 +8,6 @@ import GuideJobIndicator from './GuideJobIndicator';
 import NewSheet from './NewSheet';
 import TipHost from './TipHost';
 import Walkthrough from './Walkthrough';
-import FeatureOnboarding from './FeatureOnboarding';
 import TimerEngine from './TimerEngine';
 import CanvasReminder from './CanvasReminder';
 import UsernameClaim from './UsernameClaim';
@@ -75,7 +74,6 @@ export default function Layout({ children, timerState, setTimerState }) {
       <UsernameClaim />
       <AgeGate />
       <Walkthrough />
-      <FeatureOnboarding />
       {/* Make it yours opens from the account menus, Settings and Search, in either shell and at every width. */}
       <MakeItYoursHost />
       <TimerEngine timerState={timerState} setTimerState={setTimerState} />

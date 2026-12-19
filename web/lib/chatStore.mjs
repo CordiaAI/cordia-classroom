@@ -134,6 +134,14 @@ export function sameConversation(chatMessages, sessionMessages) {
   return !before || before === first(sessionMessages);
 }
 
+// Whether the page should read a live chat again because another tab may have changed it. Only once this page has
+// the Tutor's session: before it arrives (a page just opened, the way back from a new guide) the session on screen
+// is empty, which looks like "another tab started a new chat" and is not. `checked` is the version last looked at.
+export function shouldRecheckConversation({ live, trusted, loading, session, checked, version }) {
+  if (!live || trusted || loading || !session?.id) return false;
+  return checked !== version;
+}
+
 // identify(): the signed-in account's id ('' when signed out). Everything this store holds belongs to
 // one account: when the id changes (another account signs in, or this one signs out) the store is
 // emptied at once, before anything is asked, and an answer to a question asked for the earlier

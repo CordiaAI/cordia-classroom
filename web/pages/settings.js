@@ -18,12 +18,10 @@ import MemorySettings from '../components/MemorySettings';
 import { Check, CreditCard, Download, LogOut, Palette, Puzzle, Trash2, UserRound } from 'lucide-react';
 import { downloadMyData } from '../lib/accountExport';
 import BodyPortal from '../components/BodyPortal';
-import SharingSettings from '../components/SharingSettings';
 import PhoneSettings from '../components/PhoneSettings';
 import ConnectorsSettings from '../components/ConnectorsSettings';
 import ConnectedApps from '../components/ConnectedApps';
 import useScrollerTabs from '../lib/useScrollerTabs';
-import { canvasStatus } from '../lib/canvas';
 import { openHelp } from '../lib/help';
 import SegmentedControl from '../components/SegmentedControl';
 
@@ -54,7 +52,6 @@ export default function SettingsPage() {
     setActiveSection(key);
     router.replace({ pathname: '/settings', query: key === 'account' ? {} : { section: key } }, undefined, { shallow: true });
   }
-  const [canvasReady, setCanvasReady] = useState(false);
   const [extensionInstalled, setExtensionInstalled] = useState(false);
   const [deleting, setDeleting] = useState(null); // null | { text, busy, error }
   const [unsentHere, setUnsentHere] = useState(0); // this account's unsent recordings on this device (the delete confirm says so)
@@ -69,7 +66,6 @@ export default function SettingsPage() {
   const [exporting, setExporting] = useState(''); // '' | 'busy' | 'failed'
   useEffect(() => {
     if (!ready) return;
-    canvasStatus().then(data => setCanvasReady(Boolean(data)));
     setExtensionInstalled(document.documentElement.getAttribute('data-asai-extension') === 'ready');
   }, [ready]);
   const [email, setEmail] = useState('');
@@ -361,7 +357,6 @@ export default function SettingsPage() {
                 : <a className="c-btn c-btn--secondary" href={EXTENSION_STORE_URL} target="_blank" rel="noopener noreferrer" data-agent-wait="wait.extension">Get extension</a>}
             </div>
             <ConnectedApps />
-            {canvasReady && <SharingSettings />}
           </div>
         )}
 
