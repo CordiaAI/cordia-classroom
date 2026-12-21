@@ -1,0 +1,27 @@
+{
+  "_about": "Who has Cordia Assistant. One table for both sides: tests/test_assistant_entitlement.py runs it through entitlements.assistant_included and, with CORDIA_PG_DSN set, through public.has_cordia_assistant. Times are days from now; null means unset.",
+  "cases": [
+    {"name": "no rows", "sub": null, "addon": null, "has": false},
+    {"name": "free inactive", "sub": {"plan": "free", "status": "inactive"}, "addon": null, "has": false},
+    {"name": "Classroom Pro active", "sub": {"plan": "classroom_pro", "status": "active"}, "addon": null, "has": false},
+    {"name": "Classroom Pro + add-on active", "sub": {"plan": "classroom_pro", "status": "active"}, "addon": {"status": "active"}, "has": true},
+    {"name": "Academic Weapon active", "sub": {"plan": "academic_weapon", "status": "active"}, "addon": null, "has": true},
+    {"name": "Academic Weapon past_due (Stripe retrying)", "sub": {"plan": "academic_weapon", "status": "past_due"}, "addon": null, "has": true},
+    {"name": "Academic Weapon canceled", "sub": {"plan": "academic_weapon", "status": "canceled"}, "addon": null, "has": false},
+    {"name": "Academic Weapon no-card trial running", "sub": {"plan": "academic_weapon", "status": "trialing", "pro_trial_started_at": -4, "pro_trial_ends_at": 3}, "addon": null, "has": true},
+    {"name": "Academic Weapon no-card trial ended, webhook late", "sub": {"plan": "academic_weapon", "status": "trialing", "pro_trial_started_at": -8, "pro_trial_ends_at": -1}, "addon": null, "has": false},
+    {"name": "old single plan classroom_plus", "sub": {"plan": "classroom_plus", "status": "active"}, "addon": null, "has": true},
+    {"name": "old single plan pro", "sub": {"plan": "pro", "status": "active"}, "addon": null, "has": true},
+    {"name": "manual Academic Weapon grant ended", "sub": {"plan": "academic_weapon", "status": "active", "source": "manual", "stripe_subscription_id": null, "current_period_end": -1}, "addon": null, "has": false},
+    {"name": "manual Academic Weapon grant running", "sub": {"plan": "academic_weapon", "status": "active", "source": "manual", "stripe_subscription_id": null, "current_period_end": 5}, "addon": null, "has": true},
+    {"name": "manual Academic Weapon grant with no end", "sub": {"plan": "academic_weapon", "status": "active", "source": "manual", "stripe_subscription_id": null, "current_period_end": null}, "addon": null, "has": true},
+    {"name": "Stripe-paid Academic Weapon past period end (Stripe decides)", "sub": {"plan": "academic_weapon", "status": "active", "source": "stripe", "stripe_subscription_id": "sub_1", "current_period_end": -1}, "addon": null, "has": true},
+    {"name": "free + add-on active", "sub": {"plan": "free", "status": "canceled"}, "addon": {"status": "active"}, "has": true},
+    {"name": "add-on trial running", "sub": null, "addon": {"status": "trialing", "trial_ends_at": 2}, "has": true},
+    {"name": "add-on trial ended, webhook late", "sub": null, "addon": {"status": "trialing", "trial_ends_at": -1}, "has": false},
+    {"name": "add-on trial with no end date", "sub": null, "addon": {"status": "trialing", "trial_ends_at": null}, "has": true},
+    {"name": "add-on past_due", "sub": null, "addon": {"status": "past_due"}, "has": false},
+    {"name": "add-on canceled", "sub": {"plan": "classroom_pro", "status": "active"}, "addon": {"status": "canceled"}, "has": false},
+    {"name": "Academic Weapon + canceled add-on", "sub": {"plan": "academic_weapon", "status": "active"}, "addon": {"status": "canceled"}, "has": true}
+  ]
+}

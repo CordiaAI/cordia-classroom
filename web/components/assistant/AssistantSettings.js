@@ -3,6 +3,8 @@ import { useRouter } from 'next/router';
 import { MessageCircle } from 'lucide-react';
 import { SectionLoader } from '../CordiaLoader';
 import { assistantApi } from '../../lib/assistant';
+import { assistantAppUrl } from '../../lib/assistantOrigin.mjs';
+import { ASSISTANT_OFFER } from '../../lib/plans';
 import { walkthroughEvent } from '../../lib/walkthrough';
 import { PhoneStep, ProfileStep, SurveyStep } from './AssistantSetup';
 import AssistantPersonality from './AssistantPersonality';
@@ -96,7 +98,11 @@ export default function AssistantSettings({ onOpenPlan }) {
               </span>
             </span>
             <div className="asst-actions">
-              {!plan.unlimited && <button type="button" className="c-btn c-btn--secondary" onClick={onOpenPlan}>{plan.trialAvailable ? 'Start free trial' : 'Get Pro'}</button>}
+              {/* Classroom's free trial is Academic Weapon, which includes the Assistant; after it, the Assistant is
+                  its own add-on, bought in the Assistant (lib/plans.js ASSISTANT_OFFER). */}
+              {!plan.unlimited && (plan.trialAvailable
+                ? <button type="button" className="c-btn c-btn--secondary" onClick={onOpenPlan}>Start free trial</button>
+                : <a className="c-btn c-btn--secondary" href={assistantAppUrl(ASSISTANT_OFFER.upgradePath)} target="_blank" rel="noopener noreferrer">Add Cordia Assistant<span className="sr-only"> (opens in a new tab)</span></a>)}
               <a className="c-btn c-btn--primary" href={`sms:${catalog.sms_number}`}>Text {view.identity.assistant_name}</a>
             </div>
           </div>

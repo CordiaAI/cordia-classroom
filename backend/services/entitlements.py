@@ -12,6 +12,7 @@ keeps its old meaning for every paid tier; `tier` says which paid tier it is.
 import json
 import logging
 import os
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Optional
@@ -36,6 +37,12 @@ ACTIVE_STATUSES = {"active", "trialing"}
 PRO_STATUSES = ACTIVE_STATUSES | {"past_due"}
 TRIAL_DAYS = 7
 TRIAL_TIER = "weapon"  # the trial shows everything, then drops to Free (owner plan 2026-11-03)
+# Cordia Assistant (assistant.cordiaai.io): included with Academic Weapon, or bought on its own from the Assistant
+# (an active or trialing public.assistant_subscriptions row). The one rule both apps read is the SQL function
+# public.has_cordia_assistant (supabase/migrations/20261221120000_assistant_entitlement.sql);
+# assistant_included() below is the same rule in Python, kept equal by tests/test_assistant_entitlement.py.
+ASSISTANT_TIER = "weapon"
+ASSISTANT_ADDON_STATUSES = {"active", "trialing"}
 
 # Monthly limits. "guide" is shared by every creation path: web create, extension,
 # tutor-built guide and SmartNote -> guide (3 total, not 3 each).
@@ -186,6 +193,44 @@ def plan_for(row: Optional[dict]) -> str:
     return "free" if tier_for(row) == "free" else "pro"
 
 
+def assistant_included(row: Optional[dict], addon: Optional[dict] = None) -> bool:
+    """True when the student has Cordia Assistant: Academic Weapon, or an active/trialing add-on row.
+    Mirrors public.has_cordia_assistant; the backend reads the SQL function and uses this only as its fallback."""
+    if tier_for(row) == ASSISTANT_TIER:
+        return True
+    status = (addon or {}).get("status")
+    if status not in ASSISTANT_ADDON_STATUSES:
+        return False
+    # An add-on trial ends at trial_ends_at even if the Assistant's Stripe webhook is late.
+    if status == "trialing":
+        trial_ends = _ts((addon or {}).get("trial_ends_at"))
+        if trial_ends and trial_ends <= _now():
+            return False
+    return True
+
+
+_assistant_fn_missing_until = 0.0
+
+
+def assistant_access(user_id: str, tier: str) -> dict:
+    """{"included": bool, "via": "plan" | "addon" | None} for the plan screens. Asks the shared SQL function;
+    until that migration is applied (or if the read fails) only Academic Weapon counts."""
+    global _assistant_fn_missing_until
+    included = tier == ASSISTANT_TIER
+    if time.monotonic() >= _assistant_fn_missing_until:
+        try:
+            result = get_supabase().rpc("has_cordia_assistant", {"p_user_id": user_id}).execute()
+            if isinstance(result.data, bool):
+                included = result.data
+        except Exception as error:
+            # Before the migration is applied (or while the database is unreachable) ask again in 10 minutes,
+            # so /billing/status isn't slowed by a failing call every time. Shows in `fly logs`; never the student's id.
+            _assistant_fn_missing_until = time.monotonic() + 600
+            logger.warning("has_cordia_assistant unavailable (%s); Academic Weapon only for 10 minutes", type(error).__name__)
+    via = ("plan" if tier == ASSISTANT_TIER else "addon") if included else None
+    return {"included": included, "via": via}
+
+
 def measured_usage(user_id: str, feature: str, month: Optional[str] = None) -> int:
     """The amount of a measured feature (MEASURED) used this month: the sum of its usage_events rows.
     0 when usage_events can't be read, so a reading problem never blocks the student."""
@@ -261,6 +306,7 @@ def entitlement(user_id: str) -> dict:
             plan == "free" and trial_ends and trial_ends <= now and not row.get("trial_end_prompted_at")
         ),
         "unlimited": unlimited,
+        "assistant": assistant_access(user_id, tier),
         "resets_at": next_reset(now),
         "features": {
             feature: {

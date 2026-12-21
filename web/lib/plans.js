@@ -29,9 +29,39 @@ export const TIERS = {
       '75 practice sets a month',
       'Record every class: 20 hours a month',
       '200 visuals a month for guides, notes and the Tutor',
+      'Cordia Assistant included',
     ],
   },
 };
+// Cordia Assistant, Cordia's texting assistant, is its own app (lib/assistantOrigin.mjs). Academic Weapon includes
+// it; on any other plan it is an add-on bought in the Assistant (its /upgrade page, same sign-in). Who has it is
+// decided by the backend (/billing/status `assistant`, from public.has_cordia_assistant), never here.
+// The Classroom-member price can be switched on later with NEXT_PUBLIC_ASSISTANT_MEMBER_DISCOUNT=on; its wording
+// is below so the switch needs no code change.
+export const ASSISTANT_OFFER = {
+  name: 'Cordia Assistant',
+  pitch: 'Texts you before deadlines and exams, and plans your study days.',
+  included: 'Cordia Assistant included',
+  includedWithPlan: 'Included with Academic Weapon', // the Settings › Plan row, under its "Cordia Assistant" title
+  addon: 'Add Cordia Assistant - $9.99/mo, 7-day free trial',
+  addonActive: 'Your add-on is on',
+  memberDiscount: {
+    enabled: process.env.NEXT_PUBLIC_ASSISTANT_MEMBER_DISCOUNT === 'on',
+    addon: 'Add Cordia Assistant - $4.99/mo for Classroom members (half off), 7-day free trial',
+  },
+  open: 'Open Cordia Assistant',
+  upgradePath: '/upgrade',
+};
+
+// What the plan screens say about the Assistant, from /billing/status. kind: 'included' (Academic Weapon),
+// 'addon' (bought on its own) or 'offer' (not yet: link to the Assistant's upgrade page).
+export function assistantPlanLine(status, offer = ASSISTANT_OFFER) {
+  const access = status?.assistant;
+  if (access?.included && access.via === 'addon') return { kind: 'addon', text: offer.addonActive };
+  if (access?.included || status?.tier === 'weapon') return { kind: 'included', text: offer.included };
+  return { kind: 'offer', text: offer.memberDiscount.enabled ? offer.memberDiscount.addon : offer.addon };
+}
+
 export const TIER_ORDER = ['free', 'pro', 'weapon'];
 export const isPaid = status => Boolean(status?.tier && status.tier !== 'free');
 export const tierName = tier => (tier === 'free' || !tier ? 'Free' : TIERS[tier]?.name || 'Pro');
