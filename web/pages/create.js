@@ -8,6 +8,7 @@ import { pairsToCards, pairsToGuide } from '../lib/guideCreate';
 import { openNewSheet } from '../lib/newSheet';
 import QuizletImport from '../components/QuizletImport';
 import CardPhoto from '../components/CardPhoto';
+import CardVisualsBulk from '../components/CardVisualsBulk';
 import { studentSet } from '../lib/browserStore.mjs';
 
 // Write cards by hand, edit a guide's cards, or import a Quizlet set. Guides from files, pasted
@@ -159,6 +160,16 @@ export default function CreateGuidePage() {
     setManualPairs(previous => previous.map((pair, pairIndex) => pairIndex === index ? { ...pair, [field]: url, [`${field}Dark`]: url ? dark : '' } : pair));
   }
 
+  // A drawing from Make visuals: on the card it was made for, found again by its term if rows moved meanwhile, and
+  // never over a picture the student added while it drew.
+  function placeVisual({ index, term }, url, dark) {
+    setManualPairs(previous => {
+      const at = previous[index]?.term.trim() === term ? index : previous.findIndex(pair => pair.term.trim() === term && !pair.frontImage);
+      if (at < 0 || previous[at].frontImage) return previous;
+      return previous.map((pair, pairIndex) => pairIndex === at ? { ...pair, frontImage: url, frontImageDark: dark } : pair);
+    });
+  }
+
   async function saveManualGuide() {
     setError('');
     if (!completePairs.length) {
@@ -210,12 +221,15 @@ export default function CreateGuidePage() {
         <section className="create-window">
           <div className="create-window-head">
             <h2 className="c-section-title create-window-title">Cards</h2>
-            {!isEdit && (
-              <div className="c-row c-row--wrap">
-                <button type="button" className="c-btn c-btn--quiet create-import" data-agent-target="create.import" onClick={() => setQuizletOpen(true)}><Download size={18} strokeWidth={1.75} aria-hidden="true" />Import from Quizlet</button>
-                <button type="button" className="c-btn c-btn--quiet" onClick={() => openNewSheet('upload')} data-agent-target="create.from-file"><Upload size={18} strokeWidth={1.75} aria-hidden="true" />Make from a file</button>
-              </div>
-            )}
+            <div className="c-row c-row--wrap">
+              {!isEdit && (
+                <>
+                  <button type="button" className="c-btn c-btn--quiet create-import" data-agent-target="create.import" onClick={() => setQuizletOpen(true)}><Download size={18} strokeWidth={1.75} aria-hidden="true" />Import from Quizlet</button>
+                  <button type="button" className="c-btn c-btn--quiet" onClick={() => openNewSheet('upload')} data-agent-target="create.from-file"><Upload size={18} strokeWidth={1.75} aria-hidden="true" />Make from a file</button>
+                </>
+              )}
+              <CardVisualsBulk pairs={manualPairs} onPicture={placeVisual} saveLabel={isEdit ? 'Update' : 'Create'} />
+            </div>
           </div>
           <div className="create-manual-header"><span className="c-meta">{completePairs.length} cards</span><label>Card slots <input className="c-input" type="number" inputMode="numeric" min="1" max="100" data-agent-target="create.slots" placeholder={String(manualPairs.length)} value={cardCount} onChange={event => setCardCount(event.target.value)} onBlur={() => applyCardCount(cardCount)} /></label></div>
           <div className="create-cards-list">

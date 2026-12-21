@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import SpecVisual from './visuals/SpecVisual';
 import { Download, RefreshCw, Sparkles } from 'lucide-react';
 import { authOnlyHeaders, openUpgrade } from '../lib/api';
+import CrisisReply from './CrisisReply';
 import CordiaLoader from './CordiaLoader';
 import { onStudentReset } from '../lib/browserStore.mjs';
 import { currentTheme } from './MermaidDiagram';
@@ -227,6 +228,8 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
         else setState({ phase: 'limit', pro: detail.plan !== 'free' });
         return;
       }
+      // The server screens the student's own typed request (pages/api/visual.js) and answers a crisis with the supportive reply.
+      if (data?.status === 'crisis' && data.reply) { setState({ phase: 'crisis', reply: data.reply }); return; }
       if (data?.status === 'ok' && data.visuals?.length) {
         const visuals = [...(earlier?.visuals || []), ...data.visuals.map((item, at) => ({ ...item, key: `${redraw}-${at}` }))];
         setState({ phase: 'ready', visuals, alt: data.alt, rendered: data.theme, redraws: redraw });
@@ -291,6 +294,8 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
   ) : statusText ? (
     <p className="nv-status" role="status" aria-live="polite"><span className="nv-status-dot" aria-hidden="true" />{statusText}</p>
   ) : null;
+
+  if (state.phase === 'crisis') return <CrisisReply text={state.reply} />;
 
   if (state.phase === 'loading' && !building) {
     return (

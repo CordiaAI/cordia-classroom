@@ -34,10 +34,10 @@ export default function PlayBlocks() {
   const onResults = useCallback(async ({ known, missed, seconds }) => {
     if (!guide || (!known.length && !missed.length)) return;
     // Same review schedule as Flashcards, merged into what was saved before.
-    const progress = applyResults(guide.flashcard_progress, { known, missed });
+    const progress = applyResults(guide.flashcard_progress, { known, missed }, new Date(), guide.flashcards);
     setGuide(current => ({ ...current, flashcard_progress: progress }));
     await Promise.all([
-      saveStudyResults(guideId, guide.flashcard_progress, { known, missed }),
+      saveStudyResults(guideId, guide.flashcard_progress, { known, missed }, null, null, guide.flashcards),
       apiFetch('/stats/log-session', {
         method: 'POST',
         body: JSON.stringify({ guide_id: guideId, session_type: 'flashcard', duration_seconds: seconds, metadata: { game: 'blocks', cards_studied: known.length + missed.length, cards_correct: known.length } }),

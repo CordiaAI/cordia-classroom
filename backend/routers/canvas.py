@@ -5,6 +5,7 @@ import logging
 import threading
 import time
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
@@ -19,7 +20,7 @@ from services import canvas_client
 from services.canvas_client import CanvasClient, CanvasDenied, CanvasError, CanvasForbiddenRequest, CanvasUnauthorized
 from services.class_catalog import clean_term, school_name_from_domain, topic_summary
 from services.class_db import add_membership, ensure_class, ensure_school
-from services import file_extraction, library_import, mail_watch, sync_state
+from services import canvas_files, file_extraction, library_import, mail_watch, sync_state
 from services.grades import canvas_scale, estimate
 from services.llm import read_announcement
 from services.text_processing import html_to_text
@@ -675,18 +676,31 @@ def list_files(course_id: int, authorization: str = Header(default="")):
     user_id = get_user_id(authorization)
     db = get_supabase()
     connection = _imported_course(db, user_id, course_id)
+    cache_key = (user_id, course_id)
+    hit = canvas_files.cached(cache_key)
+    if hit is not None:
+        return {"files": hit}
     started = time.monotonic()
     try:
         client = _client(db, user_id, connection)
-        try:
-            files = client.files(course_id)
-        except CanvasDenied as exc:
-            logger.info("canvas files.list denied course=%s (%s); using linked files", course_id, exc)
-            files = []
-        # Many classes hide or don't use the Files page; their files are linked from Modules,
-        # Pages and assignments instead.
-        if not files:
-            files = client.linked_files(course_id)
+
+        def listed():
+            try:
+                return client.files(course_id)
+            except CanvasDenied as exc:
+                logger.info("canvas files.list denied course=%s (%s); using linked files", course_id, exc)
+                return []
+
+        # The Files page and the files Modules, Pages, the syllabus and assignments link to (an
+        # embedded lecture deck is often only linked) are read at the same time and listed together.
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            on_files_page, linked = pool.submit(listed), pool.submit(lambda: client.linked_files(course_id))
+            files = on_files_page.result()
+            try:
+                files = files + linked.result()
+            except CanvasDenied:
+                if not files:
+                    raise
     except CanvasUnauthorized:
         _auto_disconnect(db, user_id)
         raise HTTPException(status_code=409, detail="Reconnect Canvas")
@@ -695,8 +709,10 @@ def list_files(course_id: int, authorization: str = Header(default="")):
     except CanvasError as exc:
         logger.warning("canvas files.list failed course=%s: %s", course_id, exc)
         raise HTTPException(status_code=502, detail="Canvas could not be reached.")
-    logger.info("canvas files course=%s count=%s seconds=%.1f", course_id, len(files or []), time.monotonic() - started)
-    return {"files": [{"id": f.get("id"), "name": f.get("display_name"), "size": f.get("size"), "type": f.get("content-type")} for f in files or []]}
+    shaped = canvas_files.shape(files)
+    canvas_files.remember(cache_key, shaped)
+    logger.info("canvas files course=%s count=%s seconds=%.1f", course_id, len(shaped), time.monotonic() - started)
+    return {"files": shaped}
 
 
 def _download(db, user_id: str, course_id: int, file_id: int) -> tuple[str, bytes]:

@@ -1,5 +1,4 @@
 import { useState, useEffect } from 'react';
-import { SectionLoader } from '../components/CordiaLoader';
 import { openMakeItYours } from '../lib/makeItYours.mjs';
 import { useRouter } from 'next/router';
 import { useRequireAuth } from '../lib/auth';
@@ -10,6 +9,9 @@ import { deleteNote } from '../lib/recordingPrompt.mjs';
 import { signOut as signOutCarefully } from '../lib/signOut';
 import { EXTENSION_STORE_URL } from '../lib/extension';
 import { FEATURE_COPY, FREE_SUMMARY, METERED, TIERS, TIER_ORDER, isPaid, resetLabel, tierName } from '../lib/plans';
+import { PLAN_EVENT, cardState, isUnlimited, planLabel, settingsTabFrom } from '../lib/planState.mjs';
+import PlanSkeleton from '../components/PlanSkeleton';
+import AssistantPlanCard from '../components/assistant/AssistantPlanCard';
 import LearningStylePicker from '../components/LearningStylePicker';
 import { useLearningStyle } from '../lib/learningStyle';
 import TutorSettings from '../components/TutorSettings';
@@ -20,6 +22,8 @@ import { downloadMyData } from '../lib/accountExport';
 import BodyPortal from '../components/BodyPortal';
 import SharingSettings from '../components/SharingSettings';
 import PhoneSettings from '../components/PhoneSettings';
+import { AccountPhotoButton, useAccountPhoto } from '../components/AccountPhoto';
+import { initialsFor } from '../lib/avatar.mjs';
 import ConnectorsSettings from '../components/ConnectorsSettings';
 import ConnectedApps from '../components/ConnectedApps';
 import useScrollerTabs from '../lib/useScrollerTabs';
@@ -30,24 +34,23 @@ import SegmentedControl from '../components/SegmentedControl';
 export default function SettingsPage() {
   const { ready } = useRequireAuth();
   const router = useRouter();
-  const [activeSection, setActiveSection] = useState('account');
+  const [activeSection, setActiveSection] = useState(() => (['grove', 'assistant', 'learn'].includes(String(router.query.section)) ? 'account' : settingsTabFrom(router.query) || 'account'));
   const tabsRef = useScrollerTabs(activeSection);
   const [profileName, setProfileName] = useState('');
 
-  // /settings?section=tutor opens a tab directly. Old links land on the tab that now holds them:
+  // /settings?section=tutor (or ?tab=billing) opens a tab directly. Old links land on the tab that now holds them:
   // Study is part of Tutor, Appearance part of Account; the grove moved to Progress and Learn
-  // Cordia lives in Help.
-  const SECTION_ALIASES = { subscription: 'plan', profile: 'account', learning: 'tutor', study: 'tutor', appearance: 'account', canvas: 'connectors', connections: 'connectors' };
+  // Cordia lives in Help. The first render already reads the address, so Plan never flashes Account first.
   useEffect(() => {
-    if (!router.isReady || !router.query.section) return;
-    const section = String(router.query.section);
+    if (!router.isReady) return;
+    const section = String(router.query.section ?? '');
     if (section === 'grove') { router.replace('/progress'); return; }
     // The Assistant moved to its own page; its app still links here when an app connects.
     if (section === 'assistant') { const { section: _s, ...rest } = router.query; router.replace({ pathname: '/assistant', query: rest }); return; }
     if (section === 'learn') { setActiveSection('account'); router.replace('/settings', undefined, { shallow: true }); openHelp(); return; }
-    const key = SECTION_ALIASES[section] || section;
-    setActiveSection(['account', 'tutor', 'plan', 'connectors'].includes(key) ? key : 'account');
-  }, [router.isReady, router.query.section]);
+    const key = settingsTabFrom(router.query);
+    if (key) setActiveSection(key);
+  }, [router.isReady, router.query.section, router.query.tab]);
 
   // Picking a tab updates the address, so Back and shared links land on it.
   function pickSection(key) {
@@ -85,6 +88,7 @@ export default function SettingsPage() {
   // Study style (in Tutor)
   const { learningStyle, saveStyle } = useLearningStyle();
   const [savingStyle, setSavingStyle] = useState(false);
+  const photo = useAccountPhoto();
 
   async function chooseStyle(style) {
     setSavingStyle(true);
@@ -129,7 +133,7 @@ export default function SettingsPage() {
     if (isPaid(data)) {
       setStatus(data);
       setMessage(`${tierName(data.tier)} is active.`);
-      router.replace('/settings?section=subscription', undefined, { shallow: true });
+      router.replace('/settings?section=plan', undefined, { shallow: true });
     } else {
       setMessage(apiErrorMessage(data?.detail, 'We could not confirm this Checkout session. Please contact support.'));
       await loadStatus();
@@ -143,6 +147,18 @@ export default function SettingsPage() {
     if (data) setStatus(data);
     setLoading(false);
   }
+
+  // A trial started from the upgrade window (or any other plan change) shows here at once: the new status comes
+  // with the announcement, and a fresh read behind it confirms it. /billing/status is never cached (lib/apiCache.mjs).
+  useEffect(() => {
+    if (!ready) return undefined;
+    const onPlan = event => {
+      if (event.detail?.tier) setStatus(event.detail);
+      apiFetch('/billing/status').then(data => { if (data?.tier) setStatus(data); });
+    };
+    window.addEventListener(PLAN_EVENT, onPlan);
+    return () => window.removeEventListener(PLAN_EVENT, onPlan);
+  }, [ready]);
 
   async function handleUpgrade(tier) {
     setUpgrading(true);
@@ -209,18 +225,7 @@ export default function SettingsPage() {
   const onTrial = Boolean(status?.on_trial);
   const paidNow = isPlus && !onTrial;
   const currentTier = paidNow ? status.tier : 'free';
-
-  async function handleStartTrial() {
-    setUpgrading(true);
-    const data = await apiFetch('/billing/start-trial', { method: 'POST' });
-    if (isPaid(data)) {
-      setStatus(data);
-      setMessage('Your 7-day Academic Weapon trial has started. No card needed, and it ends on its own.');
-    } else {
-      setMessage(apiErrorMessage(data?.detail, 'The trial could not start. Please try again.'));
-    }
-    setUpgrading(false);
-  }
+  const unlimited = isUnlimited(status);
 
   const sections = [
     { key: 'account', label: 'Account' },
@@ -228,7 +233,7 @@ export default function SettingsPage() {
     { key: 'plan', label: 'Plan & billing' },
     { key: 'connectors', label: 'Connectors' },
   ];
-  const initials = (profileName || email.split('@')[0] || '').split(/[\s._-]+/).filter(part => /^[a-z]/i.test(part)).slice(0, 2).map(part => part[0]).join('').toUpperCase();
+  const initials = initialsFor(profileName, email);
 
   function onTabKey(event) {
     const index = sections.findIndex(section => section.key === activeSection);
@@ -268,17 +273,30 @@ export default function SettingsPage() {
         {activeSection === 'plan' && (
           <div className="profile-section" role="tabpanel" id="panel-plan" aria-labelledby="tab-plan">
             {loading ? (
-              <SectionLoader height={160} label="Loading your plan" />
+              <PlanSkeleton />
+            ) : !status ? (
+              <div className="c-card settings-card plan-failed" role="alert">
+                <span>We couldn’t load your plan.</span>
+                <button type="button" className="c-btn c-btn--secondary" onClick={loadStatus}>Try again</button>
+              </div>
             ) : (
-              <>
+              <div className="plan-loaded">
                 <div className="c-card settings-card billing-current-plan">
                   <div className="plan-badge" data-plan={isPlus ? 'plus' : 'free'}>
-                    {onTrial ? `${tierName(status.tier)} trial` : tierName(currentTier)}
+                    {planLabel(status)}
                   </div>
                   <div className="plan-usage">
                     {METERED.map(feature => {
                       const item = status?.features?.[feature];
                       if (!item) return null;
+                      if (unlimited) {
+                        return (
+                          <div key={feature} className="plan-usage-row">
+                            <span className="plan-usage-label">{FEATURE_COPY[feature].label}</span>
+                            <span className="c-meta">Unlimited</span>
+                          </div>
+                        );
+                      }
                       const pct = item.limit ? Math.min(100, (item.used / item.limit) * 100) : 0;
                       return (
                         <div key={feature} className="plan-usage-row">
@@ -288,7 +306,7 @@ export default function SettingsPage() {
                         </div>
                       );
                     })}
-                    {status?.resets_at && <span className="c-meta">Resets {resetLabel(status.resets_at)}</span>}
+                    {status?.resets_at && !unlimited && <span className="c-meta">Resets {resetLabel(status.resets_at)}</span>}
                   </div>
                   {onTrial && status?.trial_ends_at && <span className="c-meta">Trial ends {new Date(status.trial_ends_at).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>}
                   {isPlus && !onTrial && status?.period_end && (
@@ -296,6 +314,8 @@ export default function SettingsPage() {
                   )}
                   {status?.past_due && <div className="plan-warning" role="alert">Payment failed. Update your card.</div>}
                 </div>
+
+                <AssistantPlanCard status={status} />
 
                 <div className="billing-plans">
                   <div className={'c-card settings-card plan-card' + (!isPlus ? ' plan-card-current' : '')}>
@@ -309,8 +329,9 @@ export default function SettingsPage() {
 
                   {Object.entries(TIERS).map(([key, tier]) => {
                     const current = currentTier === key;
+                    const trialCard = cardState(status, key) === 'trial';
                     return (
-                      <div key={key} className={'c-card settings-card plan-card plan-card-pro' + (current ? ' plan-card-current' : '')}>
+                      <div key={key} className={'c-card settings-card plan-card plan-card-pro' + (current || trialCard ? ' plan-card-current' : '')}>
                         <h2 className="c-section-title">{tier.name}</h2>
                         <div className="plan-price">{tier.price}<span>/{tier.per}</span></div>
                         <span className="c-meta">{tier.pitch}</span>
@@ -333,6 +354,7 @@ export default function SettingsPage() {
                             </button>
                           ) : (
                             <>
+                              {trialCard && <span className="plan-current-label">Your trial</span>}
                               {key === 'weapon' && status?.trial_available && (
                                 <button type="button" className="c-btn c-btn--primary" data-agent-wait="wait.trial" onClick={() => openUpgrade({ tier_choice: 'weapon' })} disabled={upgrading}>Start free trial</button>
                               )}
@@ -346,7 +368,7 @@ export default function SettingsPage() {
                     );
                   })}
                 </div>
-              </>
+              </div>
             )}
           </div>
         )}
@@ -386,10 +408,15 @@ export default function SettingsPage() {
         {activeSection === 'account' && (
           <div className="profile-section c-stack" role="tabpanel" id="panel-account" aria-labelledby="tab-account">
             <div className="c-card settings-card me-card">
-              <div className="me-avatar" aria-hidden="true">{initials}</div>
+              <AccountPhotoButton initials={initials} inputRef={photo.inputRef} busy={photo.busy} />
+              {photo.input}
               <div className="me-names">
                 <strong>{profileName || 'Your account'}</strong>
                 <span className="c-meta">{email}</span>
+                <span className="me-photo-actions">
+                  <button type="button" className="c-chip" disabled={photo.busy} onClick={() => photo.inputRef.current?.click()}>{photo.slow ? 'Uploading…' : photo.own ? 'Change photo' : 'Upload photo'}</button>
+                  {photo.own && !photo.busy && <button type="button" className="c-chip" onClick={photo.remove} aria-label="Remove photo">Remove</button>}
+                </span>
               </div>
               <button type="button" className="c-btn c-btn--secondary" data-agent-wait="wait.signout" onClick={async () => { await signOutCarefully(); router.push('/'); }}><LogOut size={20} strokeWidth={1.75} aria-hidden="true" />Sign out</button>
             </div>
@@ -463,9 +490,18 @@ export default function SettingsPage() {
         /* Straight on the page backdrop, so the strong muted ink (4.5:1 there), not the card muted. */
         .settings-links a { color: var(--muted-strong); }
         .me-card { display: flex; align-items: center; gap: 1rem; }
-        .me-avatar { display: grid; place-items: center; width: 56px; height: 56px; flex: 0 0 auto; border-radius:50%; background: var(--meter); color: var(--on-meter); font:600 1.25rem/1 var(--font-sans); }
+        .me-card :global(.me-avatar) { position: relative; display: grid; place-items: center; width: 64px; height: 64px; flex: 0 0 auto; padding: 0; border: 0; border-radius:50%; background: var(--meter); color: var(--on-meter); font:600 1.375rem/1 var(--font-sans); cursor: pointer; }
+        .me-card :global(.me-avatar .c-avatar-photo) { border-radius: 50%; }
+        .me-card :global(.me-avatar) { transition: transform 150ms ease, box-shadow 150ms ease; }
+        @media (hover: hover) { .me-card :global(.me-avatar:not(:disabled):hover) { transform: var(--lift); box-shadow: var(--lift-shadow); } }
+        .me-card :global(.me-avatar:not(:disabled):active) { transform: scale(0.96); transition-duration: 120ms; }
+        .me-card :global(.me-avatar:focus-visible) { box-shadow: var(--lift-shadow); }
+        .me-card :global(.me-avatar[aria-busy]) { cursor: progress; }
+        @media (prefers-reduced-motion: reduce) { .me-card :global(.me-avatar), .me-card :global(.me-avatar *) { transition: none !important; transform: none !important; } }
+        .me-card :global(.me-avatar[aria-busy] .c-avatar-photo), .me-card :global(.me-avatar[aria-busy] > span:first-child) { opacity: .55; transition: opacity .2s ease; }
+        .me-photo-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
         .me-names { display: grid; gap: 2px; flex: 1; min-width: 0; }
-        .me-names > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .me-names > :not(.me-photo-actions) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .me-names strong { font:600 1.25rem/1.15 var(--font-sans); }
         .billing-current-plan { margin-bottom: 1rem; }
         .plan-badge { justify-self: start; padding: 6px 14px; border-radius:var(--r-pill); background: var(--card-sunk); font-weight:600; }
@@ -474,6 +510,11 @@ export default function SettingsPage() {
         .plan-usage-row { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; }
         .plan-usage-row .c-bar { grid-column: 1 / -1; }
         .plan-usage-label { text-transform: capitalize; font-weight:600; }
+        .plan-usage-row :global(.c-meta) { font-variant-numeric: tabular-nums; }
+        /* The plan arrives in place of its skeleton: same shape, so only opacity changes. */
+        .plan-failed { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+        .plan-loaded { animation: fadeIn 0.2s ease; }
+        @media (prefers-reduced-motion: reduce) { .plan-loaded, .profile-section { animation: none; } }
         .plan-warning { color: var(--error); font-weight:600; }
         .billing-plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
         @media (max-width: 1100px) and (min-width: 768px) { .billing-plans { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

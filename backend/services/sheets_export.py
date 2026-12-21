@@ -60,6 +60,8 @@ def study_rows(user_id: str, tz: str = "UTC", now: Optional[datetime] = None) ->
         .eq("user_id", user_id).gte("started_at", since).limit(5000).execute().data or []
     days: dict = defaultdict(lambda: {"sessions": 0, "seconds": 0, "quiz": 0, "flashcards": 0})
     for row in sessions:
+        if row.get("session_type") == "browse":
+            continue  # browsing isn't study time
         try:
             at = datetime.fromisoformat(str(row.get("started_at")).replace("Z", "+00:00"))
         except ValueError:

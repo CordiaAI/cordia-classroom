@@ -8,7 +8,7 @@ test('Settings has a Connectors tab that talks only to the backend', async () =>
   const settings = await source('pages/settings.js');
   const connectors = await source('components/ConnectorsSettings.js');
   assert.match(settings, /\{ key: 'connectors', label: 'Connectors' \}/);
-  assert.match(settings, /connections: 'connectors'/, 'old links still land on the tab');
+  assert.match(await source('lib/planState.mjs'), /connections: 'connectors'/, 'old links still land on the tab');
   for (const name of ['Google Calendar', 'Apple Calendar', 'Google Tasks', 'Google Drive', 'Google Docs', 'Notion']) {
     assert.ok((await source('../backend/routers/connectors.py')).includes(name), name);
   }
@@ -41,7 +41,7 @@ test('F1 follow-up: partial imports are said outside the text, in warning style,
   assert.match(studyPlans, /addToLibrary = [^\n]*post\(`\/connectors\/\$\{connector\}\/library`/);
   // New sheet: the notice sits outside the textarea's label and describes it.
   assert.match(sheet, /\{notice && <p id="new-paste-notice" className="cn-warning" role="status">\{notice\}<\/p>\}\s*<label className="c-field">\s*<span className="sr-only">Text<\/span>/);
-  assert.match(sheet, /aria-describedby=\{notice \? 'new-paste-notice' : undefined\}/);
+  assert.match(sheet, /aria-describedby=\{\[notice && 'new-paste-notice', needs && 'new-needs'\]/);
   // A page that is only sub-pages: each name is a button that fills the search, in a neutral block.
   assert.match(connectors, /className="cn-hub" role="status"/);
   // Every sub-page name is a button (wrapping, in a scrolling block); none is cut to "and N more".

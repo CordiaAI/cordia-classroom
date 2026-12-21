@@ -3,6 +3,7 @@ import { cssVar } from '../lib/cssVar';
 import { Share2 } from 'lucide-react';
 import { groveKey, useProgress } from '../lib/progress';
 import { dayKey, readActivity, semesterName } from '../lib/activity';
+import { cardsReviewed } from '../lib/cardCounts.mjs';
 
 const TOKENS = ['--olive-press', '--olive', '--olive-ink', '--ink', '--muted', '--canvas'];
 
@@ -11,7 +12,7 @@ function escapeXml(text) {
 }
 
 // "Semester in Cordia": hours, cards and top class, shareable as a PNG.
-export default function RecapCard({ guides, folders, since, cardsStudied = 0, serverDays = [] }) {
+export default function RecapCard({ guides, folders, since, serverDays = [] }) {
   const progress = useProgress();
   const treesRef = useRef(null);
   const [sharing, setSharing] = useState(false);
@@ -38,11 +39,12 @@ export default function RecapCard({ guides, folders, since, cardsStudied = 0, se
     const topId = Object.entries(byFolder).sort((a, b) => b[1] - a[1])[0]?.[0];
     return {
       hours: Math.round((minutes / 60) * 10) / 10,
-      // The account's own count (same /stats/overview Today uses); this device's log only as a fallback.
-      cards: cardsStudied || cards,
+      // The account's study log, added up the way Progress's "Cards reviewed" tile does (lib/cardCounts.mjs);
+      // this device's log only as a fallback.
+      cards: Math.max(cardsReviewed(serverDays, from), cards),
       topClass: folders.find(folder => folder.id === topId)?.name || '–',
     };
-  }, [guides, folders, since, progress.grove, cardsStudied, serverDays]);
+  }, [guides, folders, since, progress.grove, serverDays]);
   const name = semesterName();
 
   async function share() {

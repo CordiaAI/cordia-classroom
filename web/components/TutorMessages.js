@@ -6,8 +6,8 @@ import TutorThinking from './TutorThinking';
 import { useCursorNoteHost, useCursorState } from '../lib/agentCursor';
 import AcademicInfinityMark from './AcademicInfinityMark';
 import StudyPlanActions from './StudyPlanActions';
-import { ToolCard } from './ToolPane';
-import { paneFromMessage, paneKey } from '../lib/toolPane.mjs';
+import ToolCard from './ToolCard';
+import { paneFromMessage, paneHref } from '../lib/toolPane.mjs';
 import { inlineParts, isCrisisReply, parseTutorAnswer, sourceChip } from '../lib/tutorFormat.mjs';
 import { NOT_SENT, NOT_SENT_FULL, QUEUED_NOTE, showsStandingReply } from '../lib/tutorQueue.mjs';
 import { CRISIS_TEXT } from '../lib/tutorCrisis.mjs';
@@ -75,8 +75,8 @@ function TutorAnswer({ text }) {
 // The conversation: each message with its source, visual, Listen, evidence, the place it opened
 // and a delete to confirm, then "thinking" while the Tutor works and any error. Shared by the Tutor
 // panel (components/AIChatWidget.js) and the chat home (pages/home.js, with `avatar`: the Tutor's
-// mark beside each reply, DESIGN-SPEC 4.3). tutor: lib/useTutorChat.js. In a chat with the tool pane
-// (tutor.pane: { open, openKey, guides }), a reply that starts a study tool shows its tool card instead of
+// mark beside each reply, DESIGN-SPEC 4.3). tutor: lib/useTutorChat.js. In the chat page
+// (tutor.toolCards), a reply that starts a study tool shows its tool card (a link to the tool's page) instead of
 // the plain link.
 // Cordia's cursor's line belongs to the one reply it came with (round 5: it showed under every later reply). The
 // first reply a chat shows after the line appears anchors it; any later reply, or another chat, shows no line.
@@ -115,7 +115,8 @@ export default function TutorMessages({ tutor, avatar = false }) {
     {messages.map((message, index) => {
       // A crisis reply (isCrisisReply) is only its words: no "Based on" label, link, tool card, visual, plan or evidence.
       const crisis = isCrisisReply(message);
-      const tool = tutor.pane && message.role !== 'user' ? paneFromMessage(message) : null;
+      const opens = tutor.toolCards && message.role !== 'user' ? paneFromMessage(message) : null;
+      const tool = opens && paneHref(opens) ? opens : null;
       return (
       <div key={`${index}-${message.role}`} data-crisis={crisis ? 'true' : undefined} className={`cordia-tutor-message ${message.role}${!crisis && message.visual?.text ? ' has-visual' : ''}`}>
         {avatar && message.role !== 'user' && <span className="cordia-tutor-avatar" aria-hidden="true"><AcademicInfinityMark title="" /></span>}
@@ -150,8 +151,7 @@ export default function TutorMessages({ tutor, avatar = false }) {
           </button>
         ))}
         {crisis ? null : tool ? (
-          <ToolCard pane={tool} open={tutor.pane.openKey === paneKey(tool)} onOpen={tutor.pane.open}
-            guide={tool.guideId ? (tutor.pane.guides || []).find(item => String(item.id) === tool.guideId) : null} />
+          <ToolCard pane={tool} guide={tool.guideId ? (tutor.guides || []).find(item => String(item.id) === tool.guideId) : null} />
         ) : message.link ? (
           <button type="button" className="cordia-tutor-guide-link" onClick={() => router.push(message.link.href)}>
             Open {message.link.label}

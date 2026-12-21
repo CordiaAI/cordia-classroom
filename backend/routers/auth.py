@@ -185,7 +185,7 @@ def _remove_lecture_audio(supabase, user_id: str) -> None:
 
 def _remove_card_images(supabase, user_id: str, bucket_name: str = "card-images") -> None:
     """Photos on flashcards are stored as card-images/<user>/<photo>; the student's own background
-    (Make it yours, "Your own") as wallpapers/<user>/<photo>."""
+    (Make it yours, "Your own") as wallpapers/<user>/<photo>; the profile photo as avatars/<user>/<photo>."""
     bucket = supabase.storage.from_(bucket_name)
     try:
         for _ in range(100):  # 100 at a time, up to 10,000 photos
@@ -220,7 +220,8 @@ class DeleteAccountRequest(BaseModel):
 
 # Tables keyed by user_id that are not removed by the auth.users cascade (created before
 # migrations, or without a foreign key). Everything else cascades when the user is deleted.
-_USER_TABLES = ("study_guides", "smart_notes", "folders", "quiz_attempts", "study_sessions", "user_streaks", "usage_events")
+_USER_TABLES = ("study_guides", "smart_notes", "folders", "quiz_attempts", "study_sessions", "user_streaks", "usage_events", "feedback",
+                "instructor_requests", "lecture_audio_charges", "ai_rate_events")  # no foreign key to auth.users, so removed here
 
 
 @router.delete("/account")
@@ -242,10 +243,41 @@ def export_account(ctx: Ctx = Depends(access.own())):
                         headers={"Content-Disposition": f'attachment; filename="cordia-classroom-{day}.json"', "Cache-Control": "no-store"})
 
 
+def _disconnect_apps(user_id: str) -> None:
+    """Every connected app (Gmail, Drive, Notion and so on) is disconnected at Composio first. A Composio
+    outage is logged and doesn't stop the deletion: the login is removed either way, so nothing of ours can
+    use those grants again."""
+    from services import composio
+    try:
+        removed = composio.disconnect_all(user_id)
+        if removed:
+            logger.info("Account deletion: %s connected app(s) disconnected", removed)
+    except Exception as exc:
+        logger.error("Account deletion: connected apps not disconnected (%s)", exc)
+
+
+def _remove_instructor_marks(supabase, user_id: str) -> None:
+    """instructor_blocks rows are keyed by email, not by the account, and an email on one makes its owner a verified
+    instructor (services/instructors.py). Remove the rows for the account's email and every email it asked with, so a
+    later sign-up with that email is not verified automatically. The course opt-out itself (classes.sharing_blocked)
+    stays: it belongs to the course, not the student."""
+    emails = {str(row.get("email") or "").strip().lower()
+              for row in supabase.table("instructor_requests").select("email").eq("user_id", user_id).execute().data or []}
+    try:
+        emails.add(str(supabase.auth.admin.get_user_by_id(user_id).user.email or "").strip().lower())
+    except Exception as exc:  # the requests' emails still cover every block an approval made
+        logger.warning("Account deletion: sign-in email not read for instructor marks (%s)", exc)
+    emails.discard("")
+    if emails:
+        supabase.table("instructor_blocks").delete().in_("email", sorted(emails)).execute()
+
+
 def _erase_account(user_id: str) -> None:
     supabase = get_supabase()
-    from routers.billing import cancel_subscription_for_deletion
+    from routers.billing import cancel_subscription_for_deletion, delete_customer_for_deletion
     cancel_subscription_for_deletion(user_id)
+    _disconnect_apps(user_id)
+    _remove_instructor_marks(supabase, user_id)  # before instructor_requests goes: its emails find the rows
     for table in _USER_TABLES:
         supabase.table(table).delete().eq("user_id", user_id).execute()
     supabase.table("user_profiles").delete().eq("id", user_id).execute()
@@ -253,6 +285,9 @@ def _erase_account(user_id: str) -> None:
     _remove_visuals(supabase, user_id)
     _remove_card_images(supabase, user_id)
     _remove_card_images(supabase, user_id, "wallpapers")
+    _remove_card_images(supabase, user_id, "avatars")
+    _remove_card_images(supabase, user_id, "feedback-attachments")  # screenshots sent with feedback
+    delete_customer_for_deletion(user_id)  # irreversible, so last. A failure here (Stripe) comes after the data above is already erased, so the account is NOT intact; retrying is safe (every step is idempotent)
     supabase.auth.admin.delete_user(user_id)
     logger.info("Account deleted: %s", user_id)
 

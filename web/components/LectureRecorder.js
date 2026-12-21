@@ -9,7 +9,8 @@ import { audioDuration, fileKind, splitAudioFile } from '../lib/lectureFile';
 import { fallbackTitle, mergedSegments, transcriptText } from '../lib/lectureText.mjs';
 import CordiaLoader from './CordiaLoader';
 import MicHelp from './MicHelp';
-import { studentSet } from '../lib/browserStore.mjs';
+import { onStudentReset, studentSet } from '../lib/browserStore.mjs';
+import { dropSharedConsent, hasConsent as hasStoredConsent, saveConsent as saveStoredConsent } from '../lib/recordConsent.mjs';
 
 const NOTES_EVERY_MS = 3 * 60 * 1000;
 const AUDIO_ACCEPT = '.mp3,.m4a,.wav,.webm,.ogg,audio/mpeg,audio/mp4,audio/x-m4a,audio/wav,audio/webm,audio/ogg';
@@ -46,9 +47,9 @@ function newRecordingId() {
   return `rec_${random.slice(0, 24)}`;
 }
 
-function consentKey() { return `cordiaRecordConsent:${getUserId() || 'anon'}`; }
-function hasConsent() { try { return localStorage.getItem(consentKey()) === '1'; } catch { return false; } }
-function saveConsent() { try { studentSet('local', consentKey(), '1'); } catch { /* storage blocked */ } }
+// Consent is kept per signed-in account (lib/recordConsent.mjs); with no account id it is never read or saved.
+function hasConsent() { try { return hasStoredConsent(localStorage, getUserId()); } catch { return false; } }
+function saveConsent() { saveStoredConsent((key, value) => studentSet('local', key, value), getUserId()); }
 
 async function postJson(path, body, timeoutMs) {
   const controller = new AbortController();
@@ -97,6 +98,13 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
   const [micNote, setMicNote] = useState('');
   const [myNotes, setMyNotes] = useState('');
   const myNotesRef = useRef('');
+  // The box is never pre-ticked: it is cleared on mount, whenever the consent screen is left or opened, and when the account
+  // changes or signs out (this screen can outlive a sign-in); the old shared 'anon' answer is removed.
+  useEffect(() => {
+    try { dropSharedConsent(localStorage); } catch { /* storage blocked */ }
+    return onStudentReset(() => setConsentChecked(false));
+  }, []);
+  useEffect(() => { if (phase === 'consent') setConsentChecked(false); }, [phase]);
   useEffect(() => { const draft = readDraft(); myNotesRef.current = draft; setMyNotes(draft); }, []);
   function typeNotes(text) { myNotesRef.current = text; setMyNotes(text); writeDraft(text); }
   const mic = useRef(null);          // the raw microphone stream
@@ -221,9 +229,10 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
     });
   }
 
-  async function begin() {
+  // `ticked`: the box was just ticked on the consent screen (it counts for this recording even when it can't be kept).
+  async function begin(ticked = false) {
     setError('');
-    if (!hasConsent()) { setPhase('consent'); return; }
+    if (!ticked && !hasConsent()) { setConsentChecked(false); setPhase('consent'); return; }
     if ((await micPermission()) === 'denied') { setPhase('denied'); return; }
     setPhase('asking');
     let stream;
@@ -440,8 +449,8 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
           <span>I have permission to record this lecture</span>
         </label>
         <div className="rec-row">
-          <button type="button" className="c-btn c-btn--secondary" onClick={() => setPhase('start')}>Back</button>
-          <button type="button" className="c-btn c-btn--primary" data-agent-wait="wait.record.consent" disabled={!consentChecked} onClick={() => { saveConsent(); begin(); }}><Mic aria-hidden="true" />Continue</button>
+          <button type="button" className="c-btn c-btn--secondary" onClick={() => { setConsentChecked(false); setPhase('start'); }}>Back</button>
+          <button type="button" className="c-btn c-btn--primary" data-agent-wait="wait.record.consent" disabled={!consentChecked} onClick={() => { if (!consentChecked) return; saveConsent(); begin(true); }}><Mic aria-hidden="true" />Continue</button>
         </div>
         <RecorderStyle />
       </div>

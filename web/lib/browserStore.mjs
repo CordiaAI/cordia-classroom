@@ -30,6 +30,7 @@ export const STORE_KEYS = [
   { name: 'cordiaTutorVoice', area: 'local', kind: 'student', what: 'The Tutor voice chosen' },
   { name: 'cordiaPage', area: 'session', kind: 'student', what: 'Page data cache per account (classes, guides, chats lists): cordiaPage:<user>:<page>' },
   { name: 'cordiaProgress', area: 'local', kind: 'student', what: 'The account\'s progress copy (walkthroughs, used features, cursor settings, first-run flag); the server restores it' },
+  { name: 'cordiaAvatar', area: 'local', kind: 'student', what: 'The signed link to the account\'s own profile photo, per account: cordiaAvatar:<user> { p: path, u: link, e: expiry ms } (lib/useAvatar.js)' },
   { name: 'cordiaAccount', area: 'local', kind: 'student', what: 'The account\'s creation time, per account' },
   { name: 'cordiaShell', area: 'local', kind: 'student', what: 'The new shell answer for this account { user, on }' },
   { name: 'cordiaLastGuide', area: 'local', kind: 'student', what: 'The last guide opened (id, title, page): Continue and the Tutor\'s default scope' },

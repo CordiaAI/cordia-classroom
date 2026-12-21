@@ -9,7 +9,6 @@ import {
 } from 'lucide-react';
 import { apiErrorMessage, apiFetch } from '../lib/api';
 import { useRequireAuth } from '../lib/auth';
-import useSessionTracker from '../lib/useSessionTracker';
 import { dueCount } from '../lib/studyQueue';
 import { listLectures } from '../lib/lectures';
 import { useUndoDelete } from '../lib/undoDelete';
@@ -78,7 +77,6 @@ function shortDate(value) {
 export default function LibraryPage() {
   const router = useRouter();
   const { ready } = useRequireAuth();
-  useSessionTracker('browse');
   // From the rail with no guide open (?for=learn and so on): the Library picks a set for that tool,
   // with its own heading and only that list (lib/shellTools.mjs LIBRARY_PICKS).
   const pick = libraryPick(router.query);

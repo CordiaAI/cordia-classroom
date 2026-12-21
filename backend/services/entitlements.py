@@ -3,14 +3,17 @@
 Tiers:        free, pro (Classroom Pro $4.99), weapon (Academic Weapon $9.99)
 Entitlement:  Stripe -> webhook -> user_subscriptions -> tier_for()
 Usage:        one usage_ledger row per successful AI action -> counts per month
-Enforcement:  require() before the AI call, record() only after it succeeds.
+Enforcement:  reserve() before the AI call (atomic, released on failure); older paths: require() before, record() after.
 
 The published extension reads only `plan` ("classroom_plus" = paid, "free"), so that field
 keeps its old meaning for every paid tier; `tier` says which paid tier it is.
 """
 
+import json
 import logging
 import os
+import time
+import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -34,6 +37,12 @@ ACTIVE_STATUSES = {"active", "trialing"}
 PRO_STATUSES = ACTIVE_STATUSES | {"past_due"}
 TRIAL_DAYS = 7
 TRIAL_TIER = "weapon"  # the trial shows everything, then drops to Free (owner plan 2026-11-03)
+# Cordia Assistant (assistant.cordiaai.io): included with Academic Weapon, or bought on its own from the Assistant
+# (an active, past_due or trialing public.assistant_subscriptions row). The one rule both apps read is the SQL function
+# public.has_cordia_assistant (supabase/migrations/20261221120000_assistant_entitlement.sql);
+# assistant_included() below is the same rule in Python, kept equal by tests/test_assistant_entitlement.py.
+ASSISTANT_TIER = "weapon"
+ASSISTANT_ADDON_STATUSES = {"active", "trialing", "past_due"}  # past_due: Stripe is retrying a failed card, like Academic Weapon
 
 # Monthly limits. "guide" is shared by every creation path: web create, extension,
 # tutor-built guide and SmartNote -> guide (3 total, not 3 each).
@@ -184,6 +193,44 @@ def plan_for(row: Optional[dict]) -> str:
     return "free" if tier_for(row) == "free" else "pro"
 
 
+def assistant_included(row: Optional[dict], addon: Optional[dict] = None) -> bool:
+    """True when the student has Cordia Assistant: Academic Weapon, or an active, past_due or trialing add-on row.
+    Mirrors public.has_cordia_assistant; the backend reads the SQL function and uses this only as its fallback."""
+    if tier_for(row) == ASSISTANT_TIER:
+        return True
+    status = (addon or {}).get("status")
+    if status not in ASSISTANT_ADDON_STATUSES:
+        return False
+    # An add-on trial ends at trial_ends_at even if the Assistant's Stripe webhook is late.
+    if status == "trialing":
+        trial_ends = _ts((addon or {}).get("trial_ends_at"))
+        if trial_ends and trial_ends <= _now():
+            return False
+    return True
+
+
+_assistant_fn_missing_until = 0.0
+
+
+def assistant_access(user_id: str, tier: str) -> dict:
+    """{"included": bool, "via": "plan" | "addon" | None} for the plan screens. Asks the shared SQL function;
+    until that migration is applied (or if the read fails) only Academic Weapon counts."""
+    global _assistant_fn_missing_until
+    included = tier == ASSISTANT_TIER
+    if time.monotonic() >= _assistant_fn_missing_until:
+        try:
+            result = get_supabase().rpc("has_cordia_assistant", {"p_user_id": user_id}).execute()
+            if isinstance(result.data, bool):
+                included = result.data
+        except Exception as error:
+            # Before the migration is applied (or while the database is unreachable) ask again in 10 minutes,
+            # so /billing/status isn't slowed by a failing call every time. Shows in `fly logs`; never the student's id.
+            _assistant_fn_missing_until = time.monotonic() + 600
+            logger.warning("has_cordia_assistant unavailable (%s); Academic Weapon only for 10 minutes", type(error).__name__)
+    via = ("plan" if tier == ASSISTANT_TIER else "addon") if included else None
+    return {"included": included, "via": via}
+
+
 def measured_usage(user_id: str, feature: str, month: Optional[str] = None) -> int:
     """The amount of a measured feature (MEASURED) used this month: the sum of its usage_events rows.
     0 when usage_events can't be read, so a reading problem never blocks the student."""
@@ -259,6 +306,7 @@ def entitlement(user_id: str) -> dict:
             plan == "free" and trial_ends and trial_ends <= now and not row.get("trial_end_prompted_at")
         ),
         "unlimited": unlimited,
+        "assistant": assistant_access(user_id, tier),
         "resets_at": next_reset(now),
         "features": {
             feature: {
@@ -340,3 +388,74 @@ def record(user_id: str, feature: str, request_key: Optional[str] = None, amount
             "p_request_key": (request_key or None) and f"{feature}:{request_key}"[:120],
         },
     ).execute()
+
+
+def _reserve_missing(error: Exception) -> bool:
+    """True when the reserve_feature_usage SQL function isn't in the database yet (migration not applied)."""
+    codes = ("PGRST202", "42883")
+    if str(getattr(error, "code", "") or "") in codes:
+        return True
+    # postgrest's APIError carries the JSON body as its first argument; match its code field only, never free text
+    for part in (*getattr(error, "args", ()), str(error)):
+        if isinstance(part, dict) and str(part.get("code", "")) in codes:
+            return True
+        if isinstance(part, str) and part.lstrip().startswith("{"):
+            try:
+                parsed = json.loads(part)
+            except ValueError:
+                continue
+            if isinstance(parsed, dict) and str(parsed.get("code", "")) in codes:
+                return True
+    return False
+
+
+def reserve(user_id: str, feature: str, key: Optional[str] = None) -> Optional[str]:
+    """Charge one use BEFORE the AI call, atomically: the count and the insert happen under one lock in the
+    database, so parallel requests can't all pass the check and overshoot the limit. Raises the plan's 402 when
+    nothing is left. Returns the server-made key to hand to release() if the call fails (None: nothing to give
+    back, for unlimited accounts and measured features). The key is made here, never taken from the client, so
+    a repeated client request id can't turn a request into a free one.
+
+    Until the migration with reserve_feature_usage is applied this falls back to require() then a charge under
+    the same server key: the same protection against reused ids, without the lock.
+
+    `key` is for work that can run twice under one identity of the server's own (a generation job that is put
+    back in the queue after its worker died): the same key is never charged a second time. Pass only keys the
+    server derives (such as the job id), never a value the client sends."""
+    if feature not in FEATURES:
+        raise ValueError(f"Unknown feature: {feature}")
+    if user_id in _unlimited_ids():
+        return None
+    if feature in MEASURED:
+        require(user_id, feature)
+        return None
+    tier = tier_for(subscription_row(user_id))
+    limit = LIMITS[tier][feature]
+    key = (key or f"{feature}:{uuid.uuid4().hex}")[:120]
+    try:
+        result = get_supabase().rpc(
+            "reserve_feature_usage",
+            {"p_user_id": user_id, "p_feature": feature, "p_month": current_month(), "p_request_key": key, "p_limit": limit},
+        ).execute()
+    except Exception as error:
+        if not _reserve_missing(error):
+            raise
+        logger.warning("reserve_feature_usage is not in the database yet; using check-then-charge for %s", feature)
+        require(user_id, feature)
+        record(user_id, feature, key[len(feature) + 1:])
+        return key
+    if result.data is False:
+        raise LimitReached(feature, _used(user_id, feature), limit, tier)
+    if result.data is not True:
+        raise RuntimeError("reserve_feature_usage returned an unexpected answer")
+    return key
+
+
+def release(user_id: str, key: Optional[str]) -> None:
+    """Give back a reserve() whose AI call failed. Never raises: a failure to refund must not hide the real error."""
+    if not key:
+        return
+    try:
+        get_supabase().rpc("release_feature_usage", {"p_user_id": user_id, "p_request_key": key[:120]}).execute()
+    except Exception as error:
+        logger.warning("could not release a reserved %s use (%s)", key.split(":", 1)[0], type(error).__name__)

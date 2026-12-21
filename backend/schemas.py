@@ -3,10 +3,11 @@ Pydantic models for API request/response validation.
 All inputs are constrained at the schema level (defense in depth).
 """
 
-from pydantic import BaseModel, Field, StringConstraints, field_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 from typing import Annotated, List, Literal, Optional
 from urllib.parse import urlparse
 
+from services.exam_guard import is_exam_url
 from services.tutor_limits import MAX_MESSAGE_CHARS, MAX_PASTED_CHARS, MAX_PASTED_CHIPS
 
 
@@ -158,6 +159,15 @@ class ChatRequest(BaseModel):
         if value and urlparse(value).scheme not in {"http", "https"}:
             raise ValueError("context_url must use http or https")
         return value
+
+    @model_validator(mode="after")
+    def drop_exam_page(self):
+        """A quiz or exam page is never read. The question still goes through (the crisis screen sees it), without the page."""
+        if self.context_url and is_exam_url(self.context_url):
+            self.context_url = None
+            self.content = ""
+            self.context_title = None
+        return self
 
 
 class TutorStatusRequest(BaseModel):
