@@ -37,7 +37,7 @@ export default function BlockGame({ guide, onResults, onDone }) {
   const cards = useMemo(() => (guide.flashcards || []).filter(card => card?.front && card?.back), [guide.flashcards]);
   const clock = useActiveClock(); // active time only
   const played = useRef(0);
-  const order = useRef(questionOrder(cards.length, dueIndices(guide.flashcard_progress, cards.length)));
+  const order = useRef(questionOrder(cards.length, dueIndices(guide.flashcard_progress, cards.length, undefined, guide.flashcards)));
   const asked = useRef(0);
   const questionTimer = useRef(null);
   const [board, setBoard] = useState(() => Array.from({ length: SIZE }, () => Array(SIZE).fill(null)));

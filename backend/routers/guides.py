@@ -100,6 +100,13 @@ def list_guides(folder_id: Optional[str] = None, limit: int = 50, offset: int = 
         for guide in guides:
             cards = guide.pop("flashcards", None)
             guide["flashcard_count"] = len(cards) if isinstance(cards, list) else 0
+            progress = guide.get("flashcard_progress")
+            schedule = progress.get("schedule") if isinstance(progress, dict) else None
+            # Only when an entry carries an idea id: each card's idea id in order ("" for none), so the
+            # list counts cards due the way the study queue does (entries follow their card) without
+            # sending the cards. With no stamped entry, positions are already right.
+            if guide["flashcard_count"] and isinstance(schedule, dict) and any(isinstance(e, dict) and e.get("id") for e in schedule.values()):
+                guide["card_ids"] = [c["idea_id"] if isinstance(c, dict) and ideas.valid_id(c.get("idea_id")) else "" for c in cards]
             learned = flashcard_learn_levels(cards, guide.get("flashcard_progress"))
             if learned:
                 guide["flashcard_learn"] = learned
@@ -128,20 +135,31 @@ def _learn_fingerprint(question) -> str:
 
 
 def flashcard_learn_levels(cards, progress) -> dict:
-    """{card index: Learn level 0-3} for flashcards whose question Learn has a level for. Learn's
-    ideas are the guide's quiz questions, made from the same Q&A pairs as the cards, so a card and
-    an idea are the same when their question fingerprints match. Lets the Progress knowledge map
-    show Learn's progress without sending every card."""
+    """{card index: Learn level 1-3} for flashcards Learn has a level for. Learn's ideas are the
+    guide's quiz questions, made from the same Q&A pairs as the cards, and both carry the idea's id
+    (services/ideas.py): a card takes the level saved under its idea_id, so an edited or differently
+    worded card still lines up. Levels saved before ids existed, and cards without an id, fall back
+    to Learn's 48-character question fingerprint; a level that has an id is never matched by
+    fingerprint to a card with another id, so two ideas with the same opening words stay apart.
+    Lets the Progress knowledge map show Learn's progress without sending every card."""
     levels = ((progress or {}).get("learn") or {}).get("levels") if isinstance(progress, dict) else None
     if not isinstance(cards, list) or not isinstance(levels, dict):
         return {}
-    by_question = {}
+    by_id, by_question = {}, {}
     for entry in levels.values():
-        if isinstance(entry, dict) and isinstance(entry.get("l"), int) and entry.get("q"):
+        if not isinstance(entry, dict) or not isinstance(entry.get("l"), int):
+            continue
+        if ideas.valid_id(entry.get("id")):
+            by_id[entry["id"]] = max(by_id.get(entry["id"], 0), entry["l"])
+        elif entry.get("q"):
             by_question[entry["q"]] = max(by_question.get(entry["q"], 0), entry["l"])
     matched = {}
     for index, card in enumerate(cards):
-        level = by_question.get(_learn_fingerprint(card.get("front") if isinstance(card, dict) else ""))
+        card = card if isinstance(card, dict) else {}
+        idea_id = card.get("idea_id")
+        level = by_id.get(idea_id) if ideas.valid_id(idea_id) else None
+        if level is None:
+            level = by_question.get(_learn_fingerprint(card.get("front")))
         if level:
             matched[str(index)] = level
     return matched
@@ -524,7 +542,7 @@ class FlashcardProgressRequest(BaseModel):
     known: list = []
     unknown: list = []
     last_studied: Optional[str] = None
-    # Spaced review (web/lib/spacedReview.mjs): {card index: {"box": 0-5, "due": "YYYY-MM-DD"}}.
+    # Spaced review (web/lib/spacedReview.mjs): {card index: {"box": 0-5, "due": "YYYY-MM-DD", "id"?: the card's idea id}}.
     schedule: Optional[dict] = None
 
     @field_validator("schedule")
@@ -540,7 +558,7 @@ class FlashcardProgressRequest(BaseModel):
             due = entry.get("due") if isinstance(entry, dict) else None
             if not str(index).isdigit() or not isinstance(box, int) or not 0 <= box <= 5 or not isinstance(due, str) or not _DAY.match(due):
                 raise ValueError("Invalid schedule entry")
-            clean[str(index)] = {"box": box, "due": due}
+            clean[str(index)] = {"box": box, "due": due, **({"id": entry["id"]} if ideas.valid_id(entry.get("id")) else {})}
         return clean
 
 
@@ -575,7 +593,7 @@ MAX_LEARN_LEVEL = 3
 
 
 class LearnProgressRequest(BaseModel):
-    # Learn (web/lib/learnEngine.mjs): {question index: {"l": 0-3, "at": "YYYY-MM-DD", "q": fingerprint, "sure"?: true}}.
+    # Learn (web/lib/learnEngine.mjs): {question index: {"l": 0-3, "at": "YYYY-MM-DD", "q": fingerprint, "id"?: idea id, "sure"?: true}}.
     levels: dict = {}
     test_date: Optional[str] = None
     # LEARN_LADDER_V2: what the test is like, saved next to the date. None keeps the saved one.
@@ -595,7 +613,8 @@ class LearnProgressRequest(BaseModel):
                 raise ValueError("Invalid level entry")
             if day is not None and not (isinstance(day, str) and _DAY.match(day)):
                 raise ValueError("Invalid level entry")
-            clean[str(index)] = {"l": level, "at": day, "q": mark, **({"sure": True} if entry.get("sure") is True else {})}
+            clean[str(index)] = {"l": level, "at": day, "q": mark, **({"id": entry["id"]} if ideas.valid_id(entry.get("id")) else {}),
+                                 **({"sure": True} if entry.get("sure") is True else {})}
         return clean
 
     @field_validator("test_date")

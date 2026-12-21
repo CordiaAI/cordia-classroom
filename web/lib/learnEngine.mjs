@@ -53,7 +53,10 @@ export function saveableLevels(questions, levels) {
   const out = {};
   questions.forEach((question, index) => {
     const entry = levels[index];
-    if (entry && (entry.l > NEW || entry.at)) out[index] = { l: entry.l, at: entry.at, q: fingerprint(question), ...(entry.sure ? { sure: true } : {}) };
+    // id: the question's idea id, shared with its flashcard (backend/services/ideas.py), so the knowledge
+    // map finds the card even when the two are worded differently.
+    const id = typeof question?.idea_id === 'string' && /^[a-z0-9]{6,32}$/.test(question.idea_id) ? question.idea_id : '';
+    if (entry && (entry.l > NEW || entry.at)) out[index] = { l: entry.l, at: entry.at, q: fingerprint(question), ...(id ? { id } : {}), ...(entry.sure ? { sure: true } : {}) };
   });
   return out;
 }

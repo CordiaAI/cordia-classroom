@@ -35,10 +35,11 @@ class ActivityTests(unittest.TestCase):
 
     def test_kinds_classes_and_cards(self):
         rows = [session("2026-10-20T15:00:00Z", 20, "flashcard", "g1", cards=40), session("2026-10-21T15:00:00Z", 45, "read", "g2"),
-                session("2026-10-22T15:00:00Z", 10, "quiz", "g1"), session("2026-10-22T16:00:00Z", 5, "mystery", None),
+                session("2026-10-22T15:00:00Z", 10, "quiz", "g1"), session("2026-10-22T16:00:00Z", 5, "browse", None), session("2026-10-22T17:00:00Z", 5, "mystery", None),
                 session("2026-08-01T15:00:00Z", 60, "read", "g1")]  # older than 30 days: in the year only
         result = build_activity(rows, [], GUIDES, FOLDERS, TODAY)
-        self.assertEqual(result["by_kind"], {"read": 45, "flashcard": 20, "quiz": 10, "timer": 0, "browse": 5})
+        self.assertEqual(result["by_kind"], {"read": 45, "flashcard": 20, "quiz": 10, "timer": 0})  # browsing isn't study time
+        self.assertEqual(sum(day["minutes"] for day in result["recent"]), 75)
         self.assertEqual(result["classes"], [{"id": "f2", "name": "ART 210", "minutes": 45}, {"id": "f1", "name": "BIO 101", "minutes": 30}])
         self.assertEqual(sum(day["cards"] for day in result["days"]), 40)
         self.assertIn("2026-08-01", [day["date"] for day in result["days"]])
