@@ -292,3 +292,33 @@ class AuditTablesCovered(unittest.TestCase):
         self.assertIn("instructor_requests", own)
         self.assertIn("lecture_audio_charges", own)
         self.assertIn("ai_rate_events", account_export.EXCLUDED)
+
+
+class InstructorMarksRemoved(unittest.TestCase):
+    def test_a_deleted_account_leaves_no_instructor_block_on_its_emails(self):
+        db = MagicMock()
+        requests = MagicMock()
+        requests.select.return_value.eq.return_value.execute.return_value.data = [{"email": "Prof@School.edu"}, {"email": "other@school.edu"}]
+        blocks = MagicMock()
+        tables = {"instructor_requests": requests, "instructor_blocks": blocks}
+        db.table.side_effect = lambda name: tables.get(name) or MagicMock()
+        db.auth.admin.get_user_by_id.return_value.user.email = "prof@school.edu"
+        with patch.object(auth, "get_supabase", return_value=db), patch.object(billing, "cancel_subscription_for_deletion"), \
+                patch.object(billing, "delete_customer_for_deletion"), patch.object(composio, "disconnect_all", return_value=0):
+            auth._erase_account("u1")
+        blocks.delete.return_value.in_.assert_called_once_with("email", ["other@school.edu", "prof@school.edu"])
+        # read before the requests themselves are deleted
+        names = [c.args[0] for c in db.table.call_args_list]
+        self.assertLess(names.index("instructor_blocks"), len(names) - 1 - names[::-1].index("instructor_requests"))
+
+    def test_no_emails_means_no_block_is_touched(self):
+        db = MagicMock()
+        requests = MagicMock()
+        requests.select.return_value.eq.return_value.execute.return_value.data = []
+        blocks = MagicMock()
+        db.table.side_effect = lambda name: {"instructor_requests": requests, "instructor_blocks": blocks}.get(name) or MagicMock()
+        db.auth.admin.get_user_by_id.side_effect = RuntimeError("down")
+        with patch.object(auth, "get_supabase", return_value=db), patch.object(billing, "cancel_subscription_for_deletion"), \
+                patch.object(billing, "delete_customer_for_deletion"), patch.object(composio, "disconnect_all", return_value=0):
+            auth._erase_account("u1")
+        blocks.delete.assert_not_called()
