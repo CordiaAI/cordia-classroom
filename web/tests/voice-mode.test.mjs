@@ -161,7 +161,7 @@ function transcriber({ env = { GROQ_API_KEY: 'gsk-test' }, tutorLeft = 5, plan =
   const fetch = async (url, init = {}) => {
     state.calls.push(url);
     if (url.endsWith('/billing/status')) {
-      return init.headers.Authorization === 'Bearer nope' ? json({}, 401) : json({ plan, tier, unlimited, features: { tutor: { remaining: tutorLeft, limit: 10 } } });
+      return init.headers.Authorization === 'Bearer nope' ? json({}, 401) : json({ plan, tier, unlimited, features: { tutor: { remaining: tutorLeft, limit: { free: 10, pro: 300, weapon: 1000 }[tier || 'free'] } } });
     }
     if (url.endsWith('/audio/transcriptions')) {
       state.whisper = (state.whisper || 0) + 1;
@@ -275,10 +275,13 @@ test('the monthly cap: Free 40, Pro 600, Academic Weapon 2000 turns; at the cap 
   assert.equal(state.countHeaders.Prefer, 'count=exact');
 });
 
-test('Free can still use voice mode at a modest level, and the cap never blocks on a counting problem, an unlimited account or no metering', async () => {
+test('Free can still use voice mode at a modest level, and a counting problem refuses the turn, an unlimited account or no metering', async () => {
   assert.ok(VOICE_TURN_LIMITS.free >= 30, 'Free keeps a modest level of voice');
   assert.equal((await turn(transcriber({ used: 39 }).service)).status, 200);
-  assert.equal((await turn(transcriber({ countFails: true }).service)).status, 200);
+  // A count that can't be read refuses the turn (voice mode falls back to the browser's own listening); it never lets it through.
+  const unreadable = transcriber({ countFails: true });
+  assert.equal((await turn(unreadable.service)).status, 503);
+  assert.equal(unreadable.state.whisper, undefined);
   assert.equal((await turn(transcriber({ unlimited: true, used: 99999 }).service)).status, 200);
   const unmetered = transcriber({ env: { GROQ_API_KEY: 'gsk-test', SUPABASE_SERVICE_ROLE_KEY: '' } });
   assert.equal((await turn(unmetered.service)).status, 200);

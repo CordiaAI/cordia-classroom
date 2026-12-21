@@ -15,7 +15,7 @@ export default function HonorCode() {
           Academic Integrity &amp; Honor Code
         </h1>
         <p style={{ color: 'var(--text-muted)', marginBottom: '40px', fontSize: 'var(--fs-13)' }}>
-          Effective Date: March 23, 2026
+          Effective Date: March 23, 2026 · Updated December 19, 2026
         </p>
 
         <p style={{ marginBottom: '32px' }}>
@@ -39,7 +39,12 @@ export default function HonorCode() {
           </ul>
         </Section>
 
-        <Section title="3. Prohibited Uses">
+        <Section id="quizzes-and-exams" title="3. Quizzes and Exams">
+          <p style={{ textWrap: 'pretty' }}>Cordia will not read or help with a quiz or exam page, whether you are taking it, reviewing it, or a proctoring tool is running. The Chrome extension checks the page before it reads anything and stops with a short note. Our server turns away a quiz or exam page that reaches it another way.</p>
+          <p style={{ marginTop: '8px', textWrap: 'pretty' }}>The check goes by the page's address and what the page loads, so it can miss a school's custom setup. When we cannot tell a page from a quiz in progress, we treat it as one. Study from your notes and class materials instead. You are still responsible for your school's rules about quizzes, exams and AI tools.</p>
+        </Section>
+
+        <Section title="4. Prohibited Uses">
           <p>The following uses of Cordia Classroom violate this Honor Code:</p>
           <ul style={{ paddingLeft: '20px', marginTop: '8px' }}>
             <li>Copying AI-generated study guides or answers directly into graded assignments</li>
@@ -49,7 +54,7 @@ export default function HonorCode() {
           </ul>
         </Section>
 
-        <Section title="4. Intended Use Cases">
+        <Section title="5. Intended Use Cases">
           <p>Cordia Classroom is designed for these legitimate study activities:</p>
           <ul style={{ paddingLeft: '20px', marginTop: '8px' }}>
             <li>Reviewing lecture slides and generating study guides for exam preparation</li>
@@ -60,11 +65,11 @@ export default function HonorCode() {
           </ul>
         </Section>
 
-        <Section title="5. AI Limitations">
+        <Section title="6. AI Limitations">
           <p>AI-generated content may contain errors or inaccuracies. Cordia Classroom should never be your sole source of information for critical decisions, professional practice, or patient care. Always cross-reference with your textbooks, instructors, and authoritative sources.</p>
         </Section>
 
-        <Section title="6. Reporting Concerns">
+        <Section title="7. Reporting Concerns">
           <p>If you believe Cordia Classroom is being used in violation of academic integrity policies, or if you have concerns about the platform's impact on academic honesty, please contact us at support@cordiaai.io.</p>
         </Section>
 
@@ -77,9 +82,9 @@ export default function HonorCode() {
   );
 }
 
-function Section({ title, children }) {
+function Section({ title, id, children }) {
   return (
-    <div style={{ marginBottom: '32px' }}>
+    <div id={id} style={{ marginBottom: '32px', scrollMarginTop: '88px' }}>
       <h2 style={{ fontSize: '1.2rem', fontWeight: '600', color: 'var(--text-primary)', marginBottom: '12px' }}>
         {title}
       </h2>

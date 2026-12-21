@@ -176,7 +176,7 @@ test('the font a pair needs is cached for preloading, and the default pair needs
 
 // ---------- First paint ----------
 
-const PUBLIC_LIST = ['/privacy'];
+const PUBLIC_LIST = ['/pricing', '/privacy'];
 // The clock is noon unless a test says otherwise (`hour`); `lessTransparency` is the device's reduced-transparency
 // answer. Neither may change what the first-paint script draws.
 function boot({ path = '/library', storage = {}, deviceDark = false, hasMatchMedia = true, raw = false, hour = 12, lessTransparency = false, signedIn = false } = {}) {
@@ -257,18 +257,23 @@ test('first paint: public pages are the Cordia default in light', () => {
   const signedIn = boot({ path: '/privacy', storage: { ...dark, authToken: 'x' } });
   assert.equal(signedIn.root.getAttribute('data-theme'), 'dark');
   assert.equal(signedIn.root.getAttribute('data-accent'), 'plum');
-  // Pricing is the Cordia default in light for everyone, signed in too (the director's call on criterion 9).
-  const pricing = boot({ path: '/pricing', storage: { ...dark, authToken: 'x', [LOOK_KEY]: cached({ look: 'paper-clay', accent: 'paperclay', font: 'paper', glass: 'solid', appearance: 'dark', size: 'larger' }) } });
-  assert.equal(pricing.root.getAttribute('data-theme'), 'light');
-  // ...but the student's text size is for reading, so it stays (and nothing else of the look does).
-  assert.deepEqual(lookAttributes(pricing.root), ['data-size']);
+  // Pricing is the Cordia default in light for a signed-out visitor and follows the account's look once signed in.
+  const lookFull = cached({ look: 'paper-clay', accent: 'paperclay', font: 'paper', glass: 'solid', appearance: 'dark', size: 'larger' });
+  const pricing = boot({ path: '/pricing', storage: { ...dark, authToken: 'x', [LOOK_KEY]: lookFull } });
+  assert.equal(pricing.root.getAttribute('data-theme'), 'dark');
   assert.equal(pricing.root.getAttribute('data-size'), 'larger');
-  assert.equal(pricing.links.length, 0, 'no look fonts preloaded');
-  assert.equal(pricing.root.styleMap.size, 0);
+  const signedOutPricing = boot({ path: '/pricing', storage: { ...dark, [LOOK_KEY]: lookFull } });
+  assert.equal(signedOutPricing.root.getAttribute('data-theme'), 'light');
+  assert.deepEqual(lookAttributes(signedOutPricing.root), ['data-size'], 'signed out keeps only the text size');
+  assert.equal(signedOutPricing.links.length, 0, 'no look fonts preloaded');
+  assert.equal(signedOutPricing.root.styleMap.size, 0);
+  // Match device on a dark device: pricing is dark for a signed-in student.
+  assert.equal(boot({ deviceDark: true, path: '/pricing', storage: { authToken: 'x', [LOOK_KEY]: cached({ appearance: 'system' }) } }).root.getAttribute('data-theme'), 'dark');
+  assert.equal(boot({ deviceDark: true, path: '/pricing', storage: { [LOOK_KEY]: cached({ appearance: 'system' }) } }).root.getAttribute('data-theme'), 'light');
   // Other public pages drop it as before, and with the default size there is nothing to keep.
   assert.deepEqual(lookAttributes(boot({ path: '/login', storage: { authToken: 'x', [LOOK_KEY]: cached({ size: 'larger' }) } }).root), []);
-  assert.deepEqual(lookAttributes(boot({ path: '/pricing', storage: { authToken: 'x', [LOOK_KEY]: cached({ accent: 'plum' }) } }).root), []);
-  assert.deepEqual(lookAttributes(boot({ path: '/pricing', storage: { [LOOK_KEY]: cached({ size: 'large' }) } }).root), ['data-size'], 'signed in by its user id alone');
+  assert.deepEqual(lookAttributes(boot({ path: '/pricing', storage: { [LOOK_KEY]: cached({ accent: 'plum' }) } }).root), []);
+  assert.deepEqual(lookAttributes(boot({ path: '/pricing', storage: { [LOOK_KEY]: cached({ size: 'large' }) } }).root), ['data-size'], 'signed out keeps the text size');
 });
 
 test("first paint: on a shared browser, the previous account's look never paints for the next one", () => {
@@ -414,7 +419,7 @@ test('signed-out and public pages are unchanged: Light and the Cordia default, f
     assert.equal(root.getAttribute('data-theme'), 'light');
     assert.deepEqual(lookAttributes(root), []);
   }
-  for (const path of ['/', '/login', '/signup', '/reset-password', '/pricing', '/privacy', '/guides/x']) {
+  for (const path of ['/', '/login', '/signup', '/reset-password', '/pricing', '/privacy', '/guides/x']) { // signed out
     assert.equal(boot({ path, deviceDark: true }).root.getAttribute('data-theme'), 'light', path);
     assert.equal(boot({ path, deviceDark: true, storage: { [LOOK_KEY]: cached({ appearance: 'system', accent: 'plum' }) } }).root.getAttribute('data-theme'), 'light', `${path} with Match device cached`);
   }
@@ -543,7 +548,7 @@ test('first paint: Paper & Clay is on <html> before anything draws, with its fon
   // Public pages and signed-out visitors never see it.
   for (const path of ['/', '/login', '/pricing', '/guides/anything']) assert.deepEqual(lookAttributes(boot({ path, storage: { [LOOK_KEY]: cached(settings) } }).root), [], path);
   assert.equal(boot({ path: '/privacy', storage: { [LOOK_KEY]: cached(settings), authToken: 'x' } }).root.getAttribute('data-look'), 'paper-clay', 'signed in, a policy page follows the account');
-  assert.deepEqual(lookAttributes(boot({ path: '/pricing', storage: { [LOOK_KEY]: cached(settings), authToken: 'x' } }).root), [], 'Pricing stays the Cordia default, signed in too');
+  assert.equal(boot({ path: '/pricing', storage: { [LOOK_KEY]: cached(settings), authToken: 'x' } }).root.getAttribute('data-look'), 'paper-clay', 'signed in, Pricing follows the account');
 });
 
 // ---------- First paint: no time-of-day sky (removed 2026-12-17) ----------

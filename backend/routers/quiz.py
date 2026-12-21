@@ -4,6 +4,7 @@ Generates MCQ quizzes from study guide Q&A pairs and tracks attempts.
 """
 
 import re
+import hashlib
 import json
 import random
 import logging
@@ -21,7 +22,7 @@ from ids import require_uuid
 from services import print_items, retain, tutor_crisis, tutor_deadline
 from services import blanks
 from services.choice_shapes import conform, is_value, repair, shape
-from services.distractor_check import keep_valid
+from services.distractor_check import giveaway, keep_valid, stem_overlap, trimmed_options
 from services.entitlements import LIMITS, next_reset, plan_for, record, remaining, require, subscription_row, tier_for, upgrade_tier
 
 
@@ -128,10 +129,12 @@ def choice_text(text) -> str:
     return value[:-1].rstrip()
 
 
-def _choices(answer: str, distractors: list, rng=None) -> tuple:
+def _choices(answer: str, distractors: list, rng=None, seed=None) -> tuple:
     """(options, correct_index): the answer and its distractors with matching endings, shuffled,
     dropping a distractor that becomes the answer once the period goes. rng: a seeded Random for
-    a quiz that must come out the same every time (another student's version of a shared guide)."""
+    a quiz that must come out the same every time (another student's version of a shared guide).
+    seed: the question's text; its choices are placed the same way every time it is built, with
+    every position equally likely across questions."""
     shown = choice_text(answer)
     rest, seen = [], {shown.casefold()}
     for value in distractors:
@@ -140,6 +143,8 @@ def _choices(answer: str, distractors: list, rng=None) -> tuple:
             seen.add(value.casefold())
             rest.append(value)
     options = [shown, *rest]
+    if seed is not None and rng is None:
+        rng = random.Random(int(hashlib.sha256(str(seed).encode("utf-8")).hexdigest()[:16], 16))
     (rng or random).shuffle(options)
     return options, options.index(shown)
 
@@ -210,7 +215,7 @@ def _standard_questions(qa_pairs: list, rng=None) -> list:
             distractors = _not_longest(answer, picked, same or [c for c in candidates if not is_value(c)])
         if not distractors:
             continue
-        options, correct_index = _choices(answer, distractors, rng)
+        options, correct_index = _choices(answer, distractors, rng, seed=pair["question"])
         questions.append({
             "question": pair["question"],
             "options": options,
@@ -275,13 +280,14 @@ def _replacement_distractors(client, wanted: list, pairs: list) -> dict:
     needs = "\n".join(
         f"{i}. Q: {item['question']}\n   Correct answer: {item['answer']}\n   Needs: {3 - len(item['have'])}"
         + (f"\n   Already used: {' | '.join(item['have'])}" if item["have"] else "")
+        + (f"\n   Note: {item['note']}" if item.get("note") else "")
         for i, item in enumerate(wanted)
     )
     prompt = f"""Write replacement wrong answer choices for the numbered quiz questions below.
 Return a JSON object {{"items": [{{"id": <number>, "distractors": [...]}}]}} with as many choices as each item needs.
 
 Rules:
-1. Each choice is false for its question, plausible to a student with an incomplete understanding, and matches the correct answer's form, specificity and approximate length.
+1. Each choice is false for its question, plausible to a student with an incomplete understanding, and matches the correct answer's form, specificity and approximate length, and reuses the question's own wording as much as the correct answer does.
 2. Never use the correct answer of any question in the guide (or a rewording of one), and never write a statement about another question's subject.
 3. Stay within the question's own topic. No "None of the above", "All of the above" or filler.
 4. Don't repeat a choice listed under "Already used".
@@ -341,11 +347,59 @@ def _top_up(client, questions: list, pairs: list, targets: Optional[set] = None)
                     extra.append(value)
             if not extra:
                 continue
-            options, correct_index = _choices(answer, (have + extra)[:3])
+            options, correct_index = _choices(answer, (have + extra)[:3], seed=question)
             built[question] = {**built.get(question, {}), "question": question, "options": options, "correct_index": correct_index}
     order = [question for question, _ in pairs]
     return sorted((question for question in built.values() if len(question.get("options") or []) >= 2),
                   key=lambda question: order.index(question["question"]) if question["question"] in order else len(order))
+
+
+_GIVEAWAY_NOTES = {
+    "length": "The correct answer is much longer than wrong choices should be; write choices of about its length.",
+    "overlap": "The question repeats the correct answer's key words ({words}); the wrong choices should use that same wording too.",
+}
+
+
+def _fix_giveaways(client, questions: list, pairs: list, only: Optional[set] = None) -> tuple:
+    """(questions, changed): a right choice that is easy to spot without knowing it is repaired.
+    Clearly the longest: cut to its core claim (its first sentence) when that fixes it. Still a
+    giveaway, or repeating the question's own distinctive words: its wrong choices are written
+    again (one Haiku request for all of them, checked like any wrong choice) and kept only when the
+    new set is no longer a giveaway. The right answer is never reworded beyond that cut. `only`
+    limits which questions are looked at (by question text)."""
+    fixed, pending = list(questions), []
+    for position, question in enumerate(fixed):
+        if not isinstance(question, dict) or (only is not None and question.get("question") not in only):
+            continue
+        options, index = question.get("options"), question.get("correct_index")
+        reason = giveaway(question.get("question") or "", options, index)
+        if not reason:
+            continue
+        cut = trimmed_options(options, index)
+        if cut is not options:
+            fixed[position] = question = {**question, "options": cut}
+            reason = giveaway(question.get("question") or "", cut, index)
+        if reason:
+            pending.append((position, reason))
+    if pending:
+        wanted = []
+        for position, reason in pending:
+            question = fixed[position]
+            answer = str(question["options"][question["correct_index"]])
+            words = ", ".join(stem_overlap(question["question"], answer, [o for i, o in enumerate(question["options"]) if i != question["correct_index"]]))
+            wanted.append({"question": question["question"], "answer": answer, "have": [], "note": _GIVEAWAY_NOTES[reason].format(words=words)})
+        fresh = _replacement_distractors(client, wanted, pairs)
+        for (position, _), item in zip(pending, wanted):
+            question = fixed[position]
+            valid = keep_valid(fresh.get(item["question"], []), item["question"], item["answer"], pairs)[0]
+            distractors = _balanced_distractors(item["answer"], valid, [], seed=item["question"])
+            if len(distractors) < 3:
+                continue
+            options, correct_index = _choices(item["answer"], distractors, seed=item["question"])
+            if not giveaway(item["question"], options, correct_index):
+                fixed[position] = {**question, "options": options, "correct_index": correct_index}
+    changed = sum(1 for before, after in zip(questions, fixed) if before is not after)
+    return fixed, changed
 
 
 def _save_quiz(supabase, guide_id: str, user_id: str, questions: list) -> None:
@@ -414,7 +468,7 @@ def _rebuild_standouts(supabase, guide_id: str, user_id: str, questions: list) -
             valid = keep_valid(fresh.get(item["question"], []), item["question"], item["answer"], pairs)[0]
             distractors = _balanced_distractors(item["answer"], valid, [], seed=item["question"])
             if len(distractors) >= 2:
-                options, correct_index = _choices(item["answer"], distractors)
+                options, correct_index = _choices(item["answer"], distractors, seed=item["question"])
                 fixed[item["question"]] = {"options": options, "correct_index": correct_index}
     tried = {q["question"] for q in standouts}
     out = [({**q, **fixed.get(q["question"], {}), "choices_v": CHOICES_VERSION} if isinstance(q, dict) and q["question"] in tried else q)
@@ -430,7 +484,7 @@ _DISTRACTOR_PROMPT = """For each question and answer below, write exactly 3 wron
 Return a JSON object {{"items": [...]}} with one element per pair, in order, each {{"distractors": [wrong1, wrong2, wrong3]}}.
 
 Every wrong choice must:
-1. Be the same type of thing as the correct answer (a person for a person, a term for a term, a date for a date, a process for a process) in the same grammatical form, level of detail and format, within about 20% of its length. Dates, years, numbers, percentages and amounts get the same kind of value written the same way (for "July 4, 1776": "June 21, 1788", never "1788" or "the late 1700s"). The correct answer must never stand out as the longest, most specific or only precisely worded option.
+1. Be the same type of thing as the correct answer (a person for a person, a term for a term, a date for a date, a process for a process) in the same grammatical form, level of detail and format, within about 20% of its length. Dates, years, numbers, percentages and amounts get the same kind of value written the same way (for "July 4, 1776": "June 21, 1788", never "1788" or "the late 1700s"). The correct answer must never stand out as the longest, most specific or only precisely worded option, and the question's own key words must appear in the wrong choices as often as in the correct one.
 2. Be plausible to a student who half-knows the material: a common confusion, an incorrect mechanism or relationship, incorrect terminology, value, actor, direction or sequence, or the answer with one essential factor missing or altered. Use a different mistake for each of the three.
 3. Be unambiguously false for this question. Never a rewording of the correct answer, never another question's answer, and never a true statement.
 4. Stay in the same topic as the question. No "None of the above", "All of the above", "Both A and B" or filler.
@@ -458,7 +512,7 @@ def _load_quiz(supabase, guide_id: str, user_id: str, regenerate: bool = False) 
     if not qa_pairs:
         raise HTTPException(status_code=400, detail="No Q&A pairs found in study guide")
 
-    qa_pairs = qa_pairs[:50]
+    qa_pairs = retain.spread(qa_pairs)  # a long guide is quizzed from its whole length, not its first 50 pairs
 
     # Every quiz's wrong choices come from the model (Haiku, quiz_distractors), so they look like
     # the answer (feedback 12). A paid allowance is still counted; an explicit "Refresh answer
@@ -508,10 +562,10 @@ def _load_quiz(supabase, guide_id: str, user_id: str, regenerate: bool = False) 
         )
         if not distractors:
             continue
-        options, correct_index = _choices(correct_answer, distractors)
+        options, correct_index = _choices(correct_answer, distractors, seed=pair["question"])
         questions.append({"question": pair["question"], "options": options, "correct_index": correct_index})
 
-    questions = [{**q, "choices_v": CHOICES_VERSION} for q in _top_up(client, questions, others)]
+    questions = [{**q, "choices_v": CHOICES_VERSION} for q in _fix_giveaways(client, _top_up(client, questions, others), others)[0]]
     if not questions:
         raise HTTPException(status_code=502, detail="Could not create balanced Retain options")
     tutor_deadline.raise_if_expired()  # a Tutor press past its cap saves and charges nothing (no-op elsewhere)
@@ -676,24 +730,29 @@ def refresh_choices(guide_id: str, authorization: str = Header(default="")):
         if rejected:
             flagged.add(text)
             trimmed[text] = {**question, "options": [answer, *kept], "correct_index": 0}
-    if not flagged:
+    # A right choice that is the longest by a clear margin, or that repeats the question's own words,
+    # is a giveaway too (distractor_check.giveaway): repaired here like a rejected wrong choice.
+    standing = {str(q.get("question") or "") for q in questions
+                if isinstance(q, dict) and giveaway(str(q.get("question") or ""), q.get("options"), q.get("correct_index"))}
+    if not flagged and not standing:
         return {"changed": 0, "questions": questions}
     require(user_id, "light")
-    fixed = {q["question"]: q for q in _top_up(get_openai_client(), list(trimmed.values()), pairs, targets=flagged)}
-    changed = 0
+    client = get_openai_client()
+    fixed = {q["question"]: q for q in _top_up(client, list(trimmed.values()), pairs, targets=flagged)} if flagged else {}
     updated = []
     for question in questions:
         text = str(question.get("question") or "") if isinstance(question, dict) else ""
         replacement = fixed.get(text) if text in flagged else None
         if replacement and len(replacement["options"]) >= min(3, len(question["options"])):
             updated.append({**question, "options": replacement["options"], "correct_index": replacement["correct_index"]})
-            changed += 1
         else:
             updated.append(question)
+    updated, _ = _fix_giveaways(client, updated, pairs, only=standing)
+    changed = sum(1 for before, after in zip(questions, updated) if before != after)
     if changed:
         _save_quiz(supabase, guide_id, user_id, updated)
     record(user_id, "light")
-    return {"changed": changed, "flagged": len(flagged), "questions": updated}
+    return {"changed": changed, "flagged": len(flagged | standing), "questions": updated}
 
 
 def _print_write(client, pairs: list, indexes: list, prompt: str, build) -> Optional[list]:

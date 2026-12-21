@@ -14,6 +14,7 @@ Used wherever wrong choices are built (routers/quiz.py) and by "Refresh answer c
 
 import re
 from difflib import SequenceMatcher
+from functools import lru_cache
 from typing import Iterable, Optional
 
 from services.retain import normalize
@@ -29,12 +30,28 @@ _ASKS = ("what is ", "what are ", "what was ", "what were ", "who is ", "who are
 _DESCRIPTION_WORDS = 3  # an answer with fewer content words is a name, term or value
 
 
+# The same answers and questions are compared against each other many times (every wrong choice
+# against every other pair), so their normalized forms are kept: a 50-question guide with long
+# answers otherwise spends tens of seconds here on one CPU.
+_norm = lru_cache(maxsize=8192)(normalize)
+
+
 def _words(text: str) -> list:
-    return re.findall(r"[a-z0-9%]+", normalize(text))
+    return re.findall(r"[a-z0-9%]+", _norm(text))
+
+
+@lru_cache(maxsize=8192)
+def _content_tuple(text: str) -> tuple:
+    return tuple(word for word in _words(text) if word not in _STOP and len(word) >= 3)
 
 
 def _content(text: str) -> list:
-    return [word for word in _words(text) if word not in _STOP and len(word) >= 3]
+    return list(_content_tuple(text))
+
+
+@lru_cache(maxsize=8192)
+def _stems(text: str) -> frozenset:
+    return frozenset(map(_stem, _content_tuple(text)))
 
 
 def _stem(word: str) -> str:
@@ -69,15 +86,20 @@ def is_description(answer: str) -> bool:
     return len(_content(answer)) >= _DESCRIPTION_WORDS
 
 
+@lru_cache(maxsize=65536)
 def near_match(a: str, b: str) -> bool:
     """Same answer up to wording: identical once normalized, a close spelling, or nearly the same
     key words (at least three on each side)."""
-    na, nb = normalize(a), normalize(b)
+    na, nb = _norm(a), _norm(b)
     if not na or not nb:
         return False
-    if na == nb or SequenceMatcher(None, na, nb).ratio() >= 0.85:
+    if na == nb:
         return True
-    ca, cb = set(map(_stem, _content(a))), set(map(_stem, _content(b)))
+    matcher = SequenceMatcher(None, na, nb)
+    # ratio() is never above quick_ratio(), so the slow exact count only runs for texts that could reach 0.85.
+    if matcher.real_quick_ratio() >= 0.85 and matcher.quick_ratio() >= 0.85 and matcher.ratio() >= 0.85:
+        return True
+    ca, cb = _stems(a), _stems(b)
     if len(ca) >= 3 and len(cb) >= 3:
         return len(ca & cb) / len(ca | cb) >= 0.7
     return False
@@ -86,13 +108,14 @@ def near_match(a: str, b: str) -> bool:
 def conflict(choice: str, question: str, answer: str, others: Iterable) -> Optional[str]:
     """Why `choice` can't be a wrong option for (question, answer), or None. `others` is every other
     (question, correct answer) pair in the guide."""
-    shown = normalize(choice)
+    shown = _norm(choice)
     if not shown:
         return None
-    own_text = normalize(question) + " " + normalize(answer)
-    own_stems = set(map(_stem, _content(question) + _content(answer)))
+    own_text = _norm(question) + " " + _norm(answer)
+    own_stems = _stems(question) | _stems(answer)
+    asked = _norm(question)
     for other_question, other_answer in others:
-        if normalize(other_question) == normalize(question):
+        if _norm(other_question) == asked:
             continue
         if is_description(other_answer) and near_match(choice, other_answer):
             return f"is the answer to: {other_question}"
@@ -114,3 +137,76 @@ def keep_valid(choices: Iterable, question: str, answer: str, others: list) -> t
     for value in choices:
         (rejected if conflict(str(value), question, answer, others) else kept).append(value)
     return kept, rejected
+
+
+# --- Giveaways: an answer that is easy to spot without knowing it -----------------------------------
+LENGTH_MARGIN = 1.4   # the right choice is a giveaway past this multiple of the wrong choices' mean length
+LENGTH_MIN_GAP = 10   # ... and only when it is also this many characters longer, so "Yes" / "No" never trips
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
+
+
+def _shown_length(text) -> int:
+    return len(str(text or "").strip().rstrip("."))
+
+
+def length_standout(answer: str, wrong: Iterable) -> bool:
+    """True when the right choice is clearly the longest: more than LENGTH_MARGIN times the mean
+    length of the wrong ones (and at least LENGTH_MIN_GAP characters longer)."""
+    lengths = [_shown_length(value) for value in wrong]
+    if not lengths:
+        return False
+    mean = sum(lengths) / len(lengths)
+    size = _shown_length(answer)
+    return size > LENGTH_MARGIN * mean and size - mean >= LENGTH_MIN_GAP
+
+
+def trim_to_core(answer: str) -> Optional[str]:
+    """The answer's first sentence (its core claim) when that leaves something shorter and still a
+    full statement (four words or more); None otherwise."""
+    parts = _SENTENCE_SPLIT.split(" ".join(str(answer or "").split()))
+    if len(parts) < 2 or len(parts[0].split()) < 4:
+        return None
+    return parts[0]
+
+
+def stem_overlap(question: str, answer: str, wrong: Iterable) -> list:
+    """The distinctive words the question repeats in the right choice: content words that are in the
+    question and the right choice but in none of the wrong ones, leaving out the question's own
+    subject ("What is retrieval practice?" may say "retrieval practice" anywhere). A stem that
+    hands over the answer's words makes the answer guessable by matching them."""
+    topic = set(map(_stem, _content(subject_of(question) or "")))
+    stem = set(map(_stem, _content(question))) - topic
+    elsewhere = set()
+    for value in wrong:
+        elsewhere |= set(map(_stem, _content(str(value))))
+    leaked = {word for word in map(_stem, _content(answer)) if word in stem and word not in elsewhere}
+    content = _content(answer)
+    # Two such words, or the only distinctive word of a very short answer.
+    if len(leaked) >= 2 or (leaked and len(content) <= 3):
+        return sorted(leaked)
+    return []
+
+
+def giveaway(question: str, options: list, correct_index) -> Optional[str]:
+    """'length', 'overlap' or None: why a finished question's right choice is easy to spot."""
+    if not isinstance(options, list) or not isinstance(correct_index, int) or not 0 <= correct_index < len(options) or len(options) < 3:
+        return None
+    answer = str(options[correct_index])
+    wrong = [str(value) for i, value in enumerate(options) if i != correct_index]
+    if length_standout(answer, wrong):
+        return "length"
+    if stem_overlap(question, answer, wrong):
+        return "overlap"
+    return None
+
+
+def trimmed_options(options: list, correct_index) -> list:
+    """The question's choices with the right one cut to its core claim when it is the length giveaway
+    and the cut fixes it; otherwise unchanged. The position and every wrong choice stay."""
+    if giveaway("", options, correct_index) != "length":
+        return options
+    core = trim_to_core(str(options[correct_index]))
+    wrong = [str(value) for i, value in enumerate(options) if i != correct_index]
+    if not core or length_standout(core, wrong):
+        return options
+    return [core if i == correct_index else value for i, value in enumerate(options)]

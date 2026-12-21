@@ -379,3 +379,15 @@ test('a full chat crisis paste: the reply clears exactly the sent chips, so the 
   await screenFullChatSend(call, 'ok', kept, false);
   assert.deepEqual(Object.keys(bodies.at(-1)), ['question']);
 });
+
+test('the guide Tutor box and the visual request screen free text and show the supportive reply', () => {
+  const social = readFileSync(new URL('../lib/socialActivity.js', import.meta.url), 'utf8');
+  const ask = social.slice(social.indexOf('export async function askGuide'));
+  assert.ok(ask.indexOf('crisisReply(data)') > -1 && ask.indexOf('crisisReply(data)') < ask.indexOf('typeof data.answer'), 'a crisis reply is read before an answer');
+  const box = readFileSync(new URL('../components/GuideAsk.js', import.meta.url), 'utf8');
+  assert.match(box, /<CrisisReply text=\{result\.crisis\} \/>/);
+  const visual = readFileSync(new URL('../components/NapkinVisual.js', import.meta.url), 'utf8');
+  // The server screens the typed request (pages/api/visual.js, tests/visual-screen.test.mjs); the page shows what it answers.
+  assert.match(visual, /data\?\.status === 'crisis' && data\.reply\) \{ setState\(\{ phase: 'crisis', reply: data\.reply \}\)/);
+  assert.match(visual, /state\.phase === 'crisis'\) return <CrisisReply/);
+});
