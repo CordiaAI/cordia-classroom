@@ -400,6 +400,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
       // Only a main-button press or one finger counts: a second finger (a pinch) or another button cancels it.
       let fingers = 0;
       const onDown = event => {
+        if (event.isPrimary) fingers = 0; // a new first touch: a release lost earlier (the window lost focus) can't stick
         fingers += 1;
         pressed = event.isPrimary && event.button === 0 && fingers === 1 ? { x: event.clientX, y: event.clientY } : null;
       };
