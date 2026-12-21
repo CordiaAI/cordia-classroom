@@ -19,7 +19,8 @@ assert.match(sheet, /sourceType: 'lecture'/, 'recordings build guides with sourc
 
 const recorder = read('lib/lectureRecorder.js');
 assert.match(recorder, /export const CHUNK_MS = 20000/);
-assert.match(recorder, /export const OVERLAP_MS = 2000/);
+assert.match(recorder, /export \{ OVERLAP_MS \}/);
+assert.match(read('lib/lectureOverlap.mjs'), /export const OVERLAP_MS = 2000/);
 assert.match(recorder, /audio\/webm;codecs=opus/, 'Chrome records Opus in WebM');
 assert.match(recorder, /'audio\/mp4'/, 'Safari records AAC in MP4');
 assert.match(recorder, /wakeLock/, 'the screen stays awake while recording');
