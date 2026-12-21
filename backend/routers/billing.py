@@ -13,6 +13,11 @@ Promo:  Codes live only in the Stripe dashboard and are entered at Checkout
 Stripe is the source of truth; every change reaches user_subscriptions through
 _upsert_from_subscription(), whether it came from Checkout, the trial endpoint or
 a webhook.
+
+Cordia Assistant (its own app) sells its add-on on the same Stripe account. Its Checkout
+sessions, subscriptions and invoices carry metadata app=cordia_assistant or the price lookup
+key assistant_monthly; this webhook skips them (the Assistant's own webhook writes
+assistant_subscriptions). A price this code doesn't know never grants a plan.
 """
 
 import logging
@@ -52,6 +57,9 @@ PRICE_ENV = {"pro": "STRIPE_PRO_PRICE_ID", "weapon": "STRIPE_WEAPON_PRICE_ID"}
 # Prices from the single $9.99 plan. Nobody can buy them any more; a subscription on one
 # keeps every feature it paid for.
 LEGACY_LOOKUP_KEYS = {"classroom_pro_monthly": "weapon", "classroom_pro_semester": "weapon"}
+# Cordia Assistant's add-on, sold on the same Stripe account: never a Classroom plan.
+ASSISTANT_APP = "cordia_assistant"
+ASSISTANT_LOOKUP_KEYS = {"assistant_monthly"}
 _price_cache: dict = {}
 
 
@@ -157,6 +165,32 @@ def _subscription_tier(subscription: dict) -> Optional[str]:
     return tier or (metadata_tier if metadata_tier in PAID_TIERS else None)
 
 
+def _stripe_prices(obj: dict):
+    """Every price a Checkout session, subscription or invoice names (items, lines, line_items)."""
+    for group in ("items", "lines", "line_items"):
+        for entry in (obj.get(group) or {}).get("data") or []:
+            price = entry.get("price")
+            if isinstance(price, dict):
+                yield price
+
+
+def _stripe_metadata(obj: dict):
+    """The object's metadata, plus its subscription's when Stripe nests it (invoices, expanded sessions)."""
+    yield obj.get("metadata") or {}
+    yield (obj.get("subscription_details") or {}).get("metadata") or {}
+    yield ((obj.get("parent") or {}).get("subscription_details") or {}).get("metadata") or {}
+    subscription = obj.get("subscription")
+    if isinstance(subscription, dict):
+        yield subscription.get("metadata") or {}
+
+
+def is_assistant_purchase(obj: dict) -> bool:
+    """Whether a Stripe object belongs to Cordia Assistant's add-on rather than a Classroom plan."""
+    if any(metadata.get("app") == ASSISTANT_APP for metadata in _stripe_metadata(obj)):
+        return True
+    return any(price.get("lookup_key") in ASSISTANT_LOOKUP_KEYS for price in _stripe_prices(obj))
+
+
 def _iso(ts) -> Optional[str]:
     return datetime.fromtimestamp(ts, timezone.utc).isoformat() if ts else None
 
@@ -210,6 +244,8 @@ def _pro_product_ids() -> set:
 
 def _is_pro_subscription(subscription: dict, pro_products: set) -> bool:
     """Whether a subscription is for Classroom at all (any paid tier)."""
+    if is_assistant_purchase(subscription):
+        return False
     if (subscription.get("metadata") or {}).get("product") == PRO:
         return True
     for item in (subscription.get("items") or {}).get("data") or []:
@@ -271,18 +307,30 @@ def _user_email(user_id: str, confirmed_only: bool = False) -> Optional[str]:
 
 def _upsert_from_subscription(subscription: dict, user_id: str) -> None:
     """Mirror one Stripe subscription onto the user's single entitlement row."""
+    if is_assistant_purchase(subscription):
+        logger.info("Subscription %s is a Cordia Assistant add-on; Classroom leaves it alone", subscription.get("id"))
+        return
     items = (subscription.get("items") or {}).get("data") or []
     item = items[0] if items else {}
     is_trial = (subscription.get("metadata") or {}).get("kind") == "trial"
     tier = TRIAL_TIER if is_trial else _subscription_tier(subscription)
-    if tier is None:
-        # A Classroom subscription on a price this code doesn't know: never guess a cheaper tier.
-        logger.error("Subscription %s has no known Classroom price; treating it as Academic Weapon", subscription.get("id"))
-        tier = "weapon"
+    if tier is not None:
+        plan = STORED_PLAN[tier]
+    else:
+        # A price this code doesn't know is never a plan. The one exception keeps a subscription
+        # that is already this student's current one on the plan it already has (status and dates
+        # still follow Stripe); anything else is logged and not written.
+        current = subscription_row(user_id) or {}
+        if not (subscription.get("id") and current.get("stripe_subscription_id") == subscription.get("id")
+                and current.get("plan") not in (None, "free")):
+            logger.error("Subscription %s has no known Classroom price; not granting a plan", subscription.get("id"))
+            return
+        logger.warning("Subscription %s has no known Classroom price; keeping its saved plan", subscription.get("id"))
+        plan = current["plan"]
     row = {
         "user_id": user_id,
         "source": "stripe",
-        "plan": STORED_PLAN[tier],
+        "plan": plan,
         "status": subscription.get("status"),
         "stripe_customer_id": subscription.get("customer"),
         "stripe_subscription_id": subscription.get("id"),
@@ -362,8 +410,11 @@ def _activate_checkout(session: dict, user_id: str) -> dict:
         raise HTTPException(status_code=409, detail="Checkout did not create a subscription")
     if not isinstance(subscription_id, str):
         subscription_id = subscription_id.get("id")
+    subscription = _plain(_stripe().Subscription.retrieve(subscription_id))
+    if is_assistant_purchase(session) or is_assistant_purchase(subscription):
+        raise HTTPException(status_code=409, detail="This checkout is for Cordia Assistant, not a Classroom plan")
     previous = subscription_row(user_id)
-    _upsert_from_subscription(_plain(_stripe().Subscription.retrieve(subscription_id)), user_id)
+    _upsert_from_subscription(subscription, user_id)
     _cancel_replaced_trial(previous, subscription_id)
     return entitlement(user_id)
 
@@ -513,6 +564,10 @@ def confirm_checkout(body: ConfirmCheckoutRequest, authorization: str = Header(d
 def process_stripe_event(event) -> None:
     event_type = event["type"]
     data = _plain(event["data"]["object"])
+    if is_assistant_purchase(data):
+        # Cordia Assistant's add-on: its own webhook handles it. Acknowledged (200) with no writes.
+        logger.info("Stripe %s %s is a Cordia Assistant event; skipped", event_type, data.get("id"))
+        return
     if event_type in {"checkout.session.completed", "checkout.session.async_payment_succeeded"}:
         if data.get("mode") != "subscription":
             return
@@ -520,8 +575,14 @@ def process_stripe_event(event) -> None:
         subscription_id = data.get("subscription")
         if not subscription_id or not user_id:
             raise ValueError("Checkout event is missing subscription metadata")
+        if not isinstance(subscription_id, str):
+            subscription_id = subscription_id.get("id")
+        subscription = _plain(_stripe().Subscription.retrieve(subscription_id))
+        if is_assistant_purchase(subscription):
+            logger.info("Checkout %s bought a Cordia Assistant add-on; skipped", data.get("id"))
+            return
         previous = subscription_row(user_id)
-        _upsert_from_subscription(_plain(_stripe().Subscription.retrieve(subscription_id)), user_id)
+        _upsert_from_subscription(subscription, user_id)
         _cancel_replaced_trial(previous, subscription_id)
     elif event_type in {"customer.subscription.created", "customer.subscription.updated"}:
         _handle_subscription_event(data)
