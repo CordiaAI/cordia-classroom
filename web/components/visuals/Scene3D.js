@@ -21,12 +21,16 @@ const colorOf = (role, palette) => palette[role] || ELEMENTS[String(role).slice(
 // it too. Draws only while on screen, and holds still with reduced motion. While Claude is still
 // writing it, `scene` grows: new parts are added to the same scene (each grows in) and the view
 // widens to fit them, so the model builds in front of the student.
-export default function Scene3D({ scene, label, theme }) {
+// onPart(name): a part's label or the part itself was clicked (the model explorer opens on it).
+// fill: the model fills its box (the full-screen explorer) instead of keeping the card's shape.
+export default function Scene3D({ scene, label, theme, onPart = null, fill = false }) {
   const host = useRef(null);
   const labelsRef = useRef(null);
   const api = useRef(null);
   const latest = useRef(scene);
   latest.current = scene;
+  const partClick = useRef(onPart);
+  partClick.current = onPart;
   const labelText = useRef(label);
   labelText.current = label;
   const [failed, setFailed] = useState(false);
@@ -96,7 +100,7 @@ export default function Scene3D({ scene, label, theme }) {
       pmrem.dispose();
       // A soft shadow under the model grounds it on the card (a shadow-only floor, nothing drawn around it).
       renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoftShadowMap is gone from this three.js
       const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 200);
       camera.position.set(...latest.current.camera);
       const sky = new THREE.HemisphereLight(0xffffff, 0xd9dcd5, 1.9);
@@ -208,7 +212,7 @@ export default function Scene3D({ scene, label, theme }) {
         if (item.orbit) orbiting.push({ mesh, ...item.orbit, phase: Math.atan2(item.position[2] - item.orbit.center[2], item.position[0] - item.orbit.center[0]) || 0 });
         // The label sits just above the part's top, whatever its shape and turn (a wide flat chassis
         // gets its label on its top, not a width above it).
-        mesh.userData.part = item.label || ''; // which part this is (for a later "explain this part" click)
+        mesh.userData.part = item.label || ''; // which part this is (a click on it opens it in the explorer)
         if (item.label && item.shape === 'tube') {
           // A tube's label sits on the tube itself (halfway along it), not at the middle of its bounds.
           const anchor = new THREE.Object3D();
@@ -261,6 +265,7 @@ export default function Scene3D({ scene, label, theme }) {
           head.position.y = shaftLength + (length - shaftLength) / 2;
           holder.add(head);
         }
+        holder.children.forEach(piece => { piece.userData.part = link.label || ''; }); // a click on it opens it, like its label
         group.add(holder);
         if (link.label) {
           const middle = new THREE.Object3D();
@@ -283,6 +288,8 @@ export default function Scene3D({ scene, label, theme }) {
         tag.dataset.part = entry.text;
         tag.textContent = entry.text;
         tag.style.opacity = '0';
+        // A part's label opens it in the explorer (a measurement is not a part). A hidden label takes no click.
+        if (!entry.small) tag.addEventListener('click', () => { if (tag.style.opacity !== '0') partClick.current?.(entry.text); });
         labelsRef.current?.appendChild(tag);
         labelled.push(entry);
         tags.push(tag);
@@ -386,6 +393,32 @@ export default function Scene3D({ scene, label, theme }) {
         controls.update();
       };
       canvas.addEventListener('keydown', onKey);
+
+      // A click (not a drag) on a part opens it, like its label.
+      const ray = new THREE.Raycaster();
+      let pressed = null;
+      // Only a main-button press or one finger counts: a second finger (a pinch) or another button cancels it.
+      let fingers = 0;
+      const onDown = event => {
+        if (event.isPrimary) fingers = 0; // a new first touch: a release lost earlier (the window lost focus) can't stick
+        fingers += 1;
+        pressed = event.isPrimary && event.button === 0 && fingers === 1 ? { x: event.clientX, y: event.clientY } : null;
+      };
+      const onCancel = () => { fingers = Math.max(0, fingers - 1); pressed = null; };
+      const onUp = event => {
+        fingers = Math.max(0, fingers - 1);
+        if (!event.isPrimary || !pressed || !partClick.current || Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > 5) { pressed = null; return; }
+        pressed = null;
+        const box = canvas.getBoundingClientRect();
+        ray.setFromCamera(new THREE.Vector2(((event.clientX - box.left) / box.width) * 2 - 1, -((event.clientY - box.top) / box.height) * 2 + 1), camera);
+        // A see-through shell (a cell membrane) doesn't take the click from the parts inside it.
+        const hits = ray.intersectObjects(group.children, true).filter(found => found.object.userData.part);
+        const hit = hits.find(found => (found.object.material?.opacity ?? 1) >= 0.5) || hits[0];
+        if (hit) partClick.current(hit.object.userData.part);
+      };
+      canvas.addEventListener('pointerdown', onDown);
+      canvas.addEventListener('pointerup', onUp);
+      canvas.addEventListener('pointercancel', onCancel);
 
       const projected = new THREE.Vector3();
       const centre = new THREE.Vector3();
@@ -600,6 +633,9 @@ export default function Scene3D({ scene, label, theme }) {
         sizeObserver.disconnect();
         viewObserver.disconnect();
         canvas.removeEventListener('keydown', onKey);
+        canvas.removeEventListener('pointerdown', onDown);
+        canvas.removeEventListener('pointerup', onUp);
+        canvas.removeEventListener('pointercancel', onCancel);
         canvas.removeEventListener('webglcontextlost', onLost);
         controls.dispose();
         tags.forEach(tag => tag.remove());
@@ -647,7 +683,9 @@ export default function Scene3D({ scene, label, theme }) {
     );
   }
   return (
-    <div className="cv-3d" ref={host}>
+    // Explorable is a data attribute, not a class: the class list also holds is-drawn (set by the draw check), which a
+    // className change when onPart arrives after a streamed build would wipe, hiding every label.
+    <div className={'cv-3d' + (fill ? ' cv-3d--fill' : '')} data-explorable={onPart ? '' : undefined} ref={host}>
       <div className="cv-3d-labels" ref={labelsRef} aria-hidden="true" />
       <div className="cv-3d-hint" aria-hidden="true"><span className="is-mouse">Drag to turn · scroll to zoom</span><span className="is-touch">Drag to turn · pinch to zoom</span></div>
       <button type="button" className={'c-icon-btn c-icon-btn--sm cv-3d-reset' + (moved ? ' is-shown' : '')} aria-label="Reset view" title="Reset view" onClick={() => api.current?.reset()} tabIndex={moved ? 0 : -1}>

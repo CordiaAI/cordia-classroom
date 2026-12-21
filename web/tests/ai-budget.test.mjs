@@ -11,6 +11,7 @@ import { createLectureLibrary } from '../lib/server/lectureLibrary.mjs';
 import { createLectureService } from '../lib/server/lectures.mjs';
 import { createNoteMetaService } from '../lib/server/noteMeta.mjs';
 import { createVisualService } from '../lib/server/napkinVisual.mjs';
+import { createPartExplain } from '../lib/server/partExplain.mjs';
 
 const USER = '11111111-2222-4333-8444-555555555555';
 const GUIDE = 'a0000000-0000-4000-8000-000000000001';
@@ -66,6 +67,7 @@ function world({ mode = 'full', status = {}, answer = { title: 'Supply and Deman
     covers: createCoverIcons({ env: full, fetch }),
     meta: createNoteMetaService({ env: full, fetch, sleep: async () => {} }),
     visuals: createVisualService({ env: full, fetch, sleep: async () => {} }),
+    parts: createPartExplain({ env: full, fetch }),
   };
 }
 const WHO = { userId: USER, plan: 'pro', tier: 'pro', budgetTier: 'pro', unlimited: false };
@@ -287,6 +289,17 @@ test('with room for a basic 3D model but not a detailed one, the student gets th
   assert.equal(w.store.ledger.length, 1);
   assert.equal(w.budget.finished.length, 3);
   assert.equal((await draw('basic')).body.saver, undefined);
+});
+
+test('a model part explanation is written down and held for, and a paused month makes no call and says so', async () => {
+  const PART = { title: 'Jet engine', part: 'Combustor' };
+  const w = world({ answer: { text: 'The combustor burns fuel mixed with compressed air, which heats it and makes it expand.' } });
+  assert.equal((await w.parts.explain(AUTH, PART)).status, 200);
+  assert.deepEqual(w.usage().map(row => [row.feature, row.model]), [['visual_part', LIGHT_MODEL]]);
+  assert.deepEqual([w.budget.started.length, w.budget.finished.length], [1, 1]);
+  const over = world({ mode: 'stop' });
+  const { status, body } = await over.parts.explain(AUTH, PART);
+  assert.deepEqual([status, body.detail.feature, over.state.asked.length], [402, 'ai_budget', 0]);
 });
 
 test('a paused month draws no visual and counts none; Napkin is priced per drawing and not used past the cap', async () => {

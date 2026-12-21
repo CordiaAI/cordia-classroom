@@ -23,6 +23,7 @@ export const ESTIMATES = {
   guide_notes: [120_000, 8000],
   cover_icons: [1000, 1000],
   note_label: [15_000, 1000],
+  visual_part: [1000, 1000],
   visual: [60_000, 4000],
   visual_3d: [200_000, 4000],
   visual_detailed: [350_000, 4000], // planned, checked (planned again), then built: about $0.15 to $0.20, more with a second try
