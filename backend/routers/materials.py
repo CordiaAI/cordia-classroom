@@ -246,7 +246,7 @@ def generate(body: GenerateRequest, request: Request, authorization: str = Heade
         raise HTTPException(status_code=422, detail="Select at least one study section")
     # Charged up front under a key made here (never the client's request_id, which a caller can repeat to
     # rebuild for free), and given back if the build fails or finds nothing.
-    key = reserve(user_id, "guide")
+    key = reserve(user_id, "guide", chars=len(raw_text))
     try:
         built = build_materials(user_id, raw_text, [image.model_dump() for image in body.images], body.notes, body.study_guide, body.flashcards)
     except BaseException:

@@ -11,6 +11,7 @@ import Walkthrough from './Walkthrough';
 import FeatureOnboarding from './FeatureOnboarding';
 import TimerEngine from './TimerEngine';
 import CanvasReminder from './CanvasReminder';
+import AiBudgetNotice from './AiBudgetNotice';
 import UsernameClaim from './UsernameClaim';
 import AgeGate from './AgeGate';
 import { useFileDragging } from '../lib/fileDrop';
@@ -72,6 +73,7 @@ export default function Layout({ children, timerState, setTimerState }) {
       <TipHost />
       <WhatsNewWatcher />
       <CanvasReminder />
+      <AiBudgetNotice quiet={focus} />
       <UsernameClaim />
       <AgeGate />
       <Walkthrough />

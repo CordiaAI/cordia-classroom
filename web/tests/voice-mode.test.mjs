@@ -245,7 +245,8 @@ test('each turn written down is one usage_events row for the student, with no au
   const { service, state } = transcriber();
   await turn(service);
   assert.equal(state.rows.length, 1);
-  assert.deepEqual(state.rows[0], { user_id: USER, feature: VOICE_FEATURE, model: 'whisper-large-v3-turbo', prompt_tokens: 1, completion_tokens: 0, cached_tokens: 0 });
+  // prompt_tokens is the milliseconds paid for, 10 seconds at least.
+  assert.deepEqual(state.rows[0], { user_id: USER, feature: VOICE_FEATURE, model: 'whisper-large-v3-turbo', prompt_tokens: 10_000, completion_tokens: 0, cached_tokens: 0 });
   assert.equal(VOICE_FEATURE, 'tutor_voice_turn');
   assert.doesNotMatch(JSON.stringify(state.rows), /water|salt/i);
   // A turn that fails at Whisper is not counted against the month.

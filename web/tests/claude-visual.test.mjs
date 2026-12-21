@@ -6,6 +6,7 @@ import { LIGHT_PALETTE, bakeSvg, visualPrompt } from '../lib/server/claudeVisual
 import { createVisualService } from '../lib/server/napkinVisual.mjs';
 import { niceTicks, formatValue } from '../components/visuals/chartMath.mjs';
 import { partialReader, readPartial } from '../lib/visualStream.mjs';
+import { fakeBudget } from './helpers/budget-fake.mjs';
 
 const SVG = '<svg viewBox="0 0 800 500"><rect class="box-c1" x="20" y="20" width="200" height="80" rx="12"/><text class="ink" x="120" y="66" text-anchor="middle">Nucleus</text><line class="arrow line-c2" x1="220" y1="60" x2="400" y2="60"/></svg>';
 
@@ -87,10 +88,13 @@ function sse(model, text) {
 }
 
 function world(replies, env = ENV) {
+  const budget = fakeBudget();
   const state = { prompts: [], systems: [], stored: [], cache: new Map(), records: 0, checks: [], verdicts: [] };
   const fail = { store: () => false };
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const fetch = async (url, init = {}) => {
+    const spent = budget.handle(String(url), init);
+    if (spent) return spent;
     if (url === 'https://api.example.com/billing/status') return json({ plan: 'free' });
     if (url.endsWith('/rest/v1/rpc/feature_usage_counts')) return json([{ feature: 'visual', used: state.records }]);
     if (url.endsWith('/rest/v1/rpc/record_feature_usage')) { state.records += 1; return json(true); }
@@ -123,7 +127,7 @@ function world(replies, env = ENV) {
   };
   const service = createVisualService({ env, fetch });
   // As /api/visual calls it: with time for one more try (note covers pass none).
-  return { state, fail, service: { ...service, generate: ask => service.generate({ budgetMs: 140000, ...ask }) } };
+  return { state, budget: budget.state, fail, service: { ...service, generate: ask => service.generate({ budgetMs: 140000, ...ask }) } };
 }
 
 {

@@ -19,6 +19,7 @@ const REASONS = {
   model_error: "That one didn't come out right. Try again.",
   stream_cut: 'The connection dropped while drawing. Try again.',
   render_error: "That one didn't draw. Try again.",
+  ai_paused: "You've hit this month's AI limit, so this is a simple diagram.",
   no_credits: "Visuals are paused for now. We're on it.",
   no_visuals: "There wasn't enough here to draw. Try a longer passage.",
   download_failed: "That one didn't come through. Try again.",

@@ -25,7 +25,7 @@ from routers import (
 )
 from routers import canvas, classes, admin, public_forms, connectors, drive, plans, workspace, apps, mcp, jobs
 from routers import notifications, profiles, social, guide_sharing, guide_moves, guide_save, study, classrooms, discover, reports, crisis_screen
-from services import log_scrub, request_watch, tutor_deadline
+from services import ai_budget, log_scrub, request_watch, tutor_deadline
 from services.tutor_limits import friendly_errors
 
 # Load environment variables
@@ -177,6 +177,9 @@ async def add_security_headers(request: Request, call_next):
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
 
+
+# One AI budget scope per request: how its model calls run, and the estimate it holds (services/ai_budget).
+app.add_middleware(ai_budget.BudgetMiddleware)
 
 # The 60 s cap on /chat and /tutor/*: inside CORSMiddleware, so its 504 carries CORS headers (services/tutor_deadline).
 app.add_middleware(tutor_deadline.TutorDeadlineMiddleware)

@@ -1,10 +1,13 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { budgetedProvider, estimateTokens, recordUsage } from './aiBudget.mjs';
 
 // One writing call (a system prompt and one user message) to whichever provider chatProvider()
 // picked. Returns { text, cutOff } or null when the call failed. `json` asks for a JSON object.
 // `retries` 0 keeps a call inside its timeout (a retry after a timeout would double it).
 // `onText` (Claude only) streams the answer: it gets each piece of text as it is written.
-export async function aiChat(provider, { system, user, maxTokens, json = false, timeoutMs = 30000, retries = 1, fetchImpl = globalThis.fetch, onText = null, signal = null }) {
+// Inside an AI budget (aiBudget.mjs run()) the call uses that budget's model and its tokens are written down.
+export async function aiChat(asked, { system, user, maxTokens, json = false, timeoutMs = 30000, retries = 1, fetchImpl = globalThis.fetch, onText = null, signal = null }) {
+  const provider = budgetedProvider(asked);
   if (!provider?.key) return null;
   if (provider.name === 'anthropic') return claude(provider, { system, user, maxTokens, json, timeoutMs, retries, fetchImpl, onText, signal });
   const controller = new AbortController();
@@ -28,7 +31,9 @@ export async function aiChat(provider, { system, user, maxTokens, json = false, 
       console.error('AI call failed', response.status, (await response.text().catch(() => '')).slice(0, 300));
       return null;
     }
-    const choice = (await response.json())?.choices?.[0];
+    const data = await response.json();
+    const choice = data?.choices?.[0];
+    await recordUsage({ model: provider.chatModel, prompt: data?.usage?.prompt_tokens || 0, completion: data?.usage?.completion_tokens || 0, cached: data?.usage?.prompt_tokens_details?.cached_tokens || 0 });
     return { text: choice?.message?.content || '', cutOff: choice?.finish_reason === 'length' };
   } catch (error) {
     console.error('AI call failed', error?.name || error);
@@ -59,6 +64,7 @@ async function claude(provider, { system, user, maxTokens, json, timeoutMs, retr
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const stop = () => controller.abort();
   signal?.addEventListener?.('abort', stop, { once: true }); // the caller gave up (the student left)
+  const started = Date.now();
   try {
     let message;
     if (onText) {
@@ -68,10 +74,16 @@ async function claude(provider, { system, user, maxTokens, json, timeoutMs, retr
     } else {
       message = await client.beta.messages.create(body, { signal: controller.signal });
     }
+    await recordUsage({ model: body.model, prompt: (message.usage?.input_tokens || 0) + (message.usage?.cache_read_input_tokens || 0), cached: message.usage?.cache_read_input_tokens || 0, completion: message.usage?.output_tokens || 0 });
     if (message.stop_reason === 'refusal') return null;
     const text = message.content.filter(block => block.type === 'text').map(block => block.text).join('').trim();
     return { text: json ? text.replace(/^```(?:json)?\s*|\s*```$/g, '') : text, cutOff: message.stop_reason === 'max_tokens' };
   } catch (error) {
+    // Stopped or timed out part way: what was written until then is still paid for.
+    if (controller.signal.aborted) {
+      const { prompt, completion } = estimateTokens({ chars: system.length + user.length, ms: Date.now() - started, maxTokens: body.max_tokens });
+      await recordUsage({ model: body.model, prompt, completion });
+    }
     if (error instanceof Anthropic.APIError) console.error('Claude call failed', error.status, String(error.message).slice(0, 300));
     else console.error('Claude call failed', error?.name || error);
     return null;

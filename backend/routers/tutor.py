@@ -20,7 +20,7 @@ from ids import require_uuid
 from rate_limit import ai_rate_limit, limiter
 from services.saved_chats import start_chat
 from schemas import TutorStatusRequest
-from services import tutor_crisis, tutor_speech, tutor_status
+from services import ai_budget, tutor_crisis, tutor_speech, tutor_status
 from services.entitlements import record, require
 from services.llm import check_unsupported_claims
 from services.study_helper import checkin_reply, learn_href
@@ -333,7 +333,7 @@ def tutor_speak(body: SpeakRequest, request: Request, authorization: str = Heade
     """Speak one sentence in the student's chosen voice (ElevenLabs, streamed as mp3). Only words from the latest
     replies in the student's own Tutor session, or the fixed sample. Charged to the monthly `voice_characters`
     limit (Free 0: the web app uses the browser's voice) and logged to usage_events as `tutor_voice`.
-    503 voice_unavailable when ElevenLabs isn't set up or can't speak; the web app then uses the browser's voice."""
+    503 voice_unavailable when ElevenLabs isn't set up or can't speak, or past the month's AI cap; the web app then uses the browser's voice."""
     user_id = get_user_id(authorization)
     if not tutor_speech.api_key():
         raise HTTPException(status_code=503, detail=VOICE_UNAVAILABLE)
@@ -348,7 +348,11 @@ def tutor_speak(body: SpeakRequest, request: Request, authorization: str = Heade
             raise HTTPException(status_code=404, detail="Tutor session not found")
         if not tutor_speech.spoken_from_replies(text, rows[0].get("messages") or []):
             raise HTTPException(status_code=403, detail="Only the Tutor's own replies can be spoken.")
+    if tutor_speech.spoken_from_replies(text, [{"role": "ai", "text": tutor_crisis.CRISIS_TEXT}]):
+        ai_budget.exempt()  # the crisis reply read aloud is never capped by the AI budget
     require(user_id, "voice_characters", amount=len(text))
+    if ai_budget.current() == ai_budget.SAVER:  # past the month's AI cap: the browser's voice, which costs nothing
+        raise HTTPException(status_code=503, detail=VOICE_UNAVAILABLE)
     try:
         audio = tutor_speech.open_stream(text, body.voice)
     except tutor_speech.SpeechUnavailable:

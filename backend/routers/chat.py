@@ -270,7 +270,7 @@ def _create_guide(user_id: str, material: Material, class_id: Optional[str], fea
     """Build a guide or practice set from the selected material and save it beside its source.
     step: what the student is shown while it builds (a tool's confirm line). focus: the topic practice is on."""
     tutor_deadline.allow_build()  # a build may run to the longer build cap (services/tutor_deadline)
-    require(user_id, feature)
+    require(user_id, feature, chars=len(material.content))
     suffix, saved_name, build = GUIDE_KINDS[feature]
     tutor_status.note_step(step or ("Building your study guide" if feature == "guide" else "Building your practice set"))
     study_guide, flashcards = build(user_id, material, focus)
@@ -718,7 +718,7 @@ def _build_on_guide(user_id: str, source: Material, guide: dict, line: str, when
     (routers/quiz._load_quiz, as a new guide's warmup made them). Its notes are never touched. Then the tool opens on
     that same guide. A failed build leaves the guide as it was and says why."""
     tutor_deadline.allow_build()
-    require(user_id, "guide")
+    require(user_id, "guide", chars=len(source.content))
     tutor_status.note_step(line)
     rows = get_supabase().table("study_guides")
     try:

@@ -171,13 +171,13 @@ class RequeuedJobTests(unittest.TestCase):
     def test_only_a_missing_function_falls_back(self):
         err = RuntimeError("missing")
         err.code = "PGRST202"
-        self.assertTrue(entitlements._reserve_missing(err))
-        self.assertTrue(entitlements._reserve_missing(RuntimeError('{"code": "42883", "message": "x"}')))
-        self.assertTrue(entitlements._reserve_missing(RuntimeError({"code": "PGRST202"})))
+        self.assertTrue(entitlements.function_missing(err))
+        self.assertTrue(entitlements.function_missing(RuntimeError('{"code": "42883", "message": "x"}')))
+        self.assertTrue(entitlements.function_missing(RuntimeError({"code": "PGRST202"})))
         # a code only mentioned in free text is not the error code
-        self.assertFalse(entitlements._reserve_missing(RuntimeError("Could not find the function (PGRST202)")))
-        self.assertFalse(entitlements._reserve_missing(RuntimeError("timeout after 42883 ms")))
-        self.assertFalse(entitlements._reserve_missing(RuntimeError("reserve_feature_usage timed out")))
+        self.assertFalse(entitlements.function_missing(RuntimeError("Could not find the function (PGRST202)")))
+        self.assertFalse(entitlements.function_missing(RuntimeError("timeout after 42883 ms")))
+        self.assertFalse(entitlements.function_missing(RuntimeError("reserve_feature_usage timed out")))
 
 
 if __name__ == "__main__":
