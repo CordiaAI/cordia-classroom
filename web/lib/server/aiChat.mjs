@@ -65,10 +65,11 @@ async function claude(provider, { system, user, maxTokens, json, timeoutMs, retr
   const stop = () => controller.abort();
   signal?.addEventListener?.('abort', stop, { once: true }); // the caller gave up (the student left)
   const started = Date.now();
+  let stream = null;
   try {
     let message;
     if (onText) {
-      const stream = client.beta.messages.stream(body, { signal: controller.signal });
+      stream = client.beta.messages.stream(body, { signal: controller.signal });
       stream.on('text', delta => { try { onText(delta); } catch { /* a listener's error never stops the answer */ } });
       message = await stream.finalMessage();
     } else {
@@ -79,10 +80,13 @@ async function claude(provider, { system, user, maxTokens, json, timeoutMs, retr
     const text = message.content.filter(block => block.type === 'text').map(block => block.text).join('').trim();
     return { text: json ? text.replace(/^```(?:json)?\s*|\s*```$/g, '') : text, cutOff: message.stop_reason === 'max_tokens' };
   } catch (error) {
-    // Stopped or timed out part way: what was written until then is still paid for.
-    if (controller.signal.aborted) {
+    // Stopped, timed out or cut off part way: what was written until then is still paid for. Claude says what it read when
+    // it starts to answer; the rest is an estimate.
+    const read = stream?.currentMessage?.usage;
+    if (controller.signal.aborted || read) {
       const { prompt, completion } = estimateTokens({ chars: system.length + user.length, ms: Date.now() - started, maxTokens: body.max_tokens });
-      await recordUsage({ model: body.model, prompt, completion });
+      const cached = read?.cache_read_input_tokens || 0;
+      await recordUsage({ model: body.model, prompt: read ? (read.input_tokens || 0) + cached : prompt, cached, completion });
     }
     if (error instanceof Anthropic.APIError) console.error('Claude call failed', error.status, String(error.message).slice(0, 300));
     else console.error('Claude call failed', error?.name || error);

@@ -45,6 +45,8 @@ export function estimateTokens({ chars, ms, maxTokens }) {
   return { prompt: Math.ceil(chars / 3), completion: Math.min(maxTokens, Math.ceil(ms * 0.12)) };
 }
 
+const NEVER_REACHED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT']);
+
 export function createAiBudget({ env = process.env, fetch: fetchImpl = globalThis.fetch, makeKey = () => globalThis.crypto.randomUUID() } = {}) {
   const supabaseUrl = supabaseUrlFrom(env);
   const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY || '';
@@ -54,14 +56,19 @@ export function createAiBudget({ env = process.env, fetch: fetchImpl = globalThi
     headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
   });
 
-  // One usage row, tried twice: a lost row is spend nobody sees. Never throws.
+  // One usage row: a lost row is spend nobody sees. Tried again only when the first try can't have been written (refused,
+  // or never reached), so no call is counted twice. Never throws.
   async function write(userId, feature, { model, prompt = 0, completion = 0, cached = 0 }) {
     if (!metered || !userId) return;
     const row = { user_id: userId, feature, model, prompt_tokens: Math.round(prompt), completion_tokens: Math.round(completion), cached_tokens: Math.round(cached) };
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
-        if ((await post('usage_events', row))?.ok) return;
-      } catch { /* tried again */ }
+        const response = await post('usage_events', row);
+        if (response?.ok) return;
+        if (response.status >= 500) break;
+      } catch (error) {
+        if (!NEVER_REACHED.has(error?.cause?.code)) break;
+      }
     }
     console.error('[ai-budget] a usage row was not written', feature);
   }

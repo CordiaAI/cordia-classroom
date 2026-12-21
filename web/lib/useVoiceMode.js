@@ -63,7 +63,7 @@ export default function useVoiceMode({ tutor, onClose }) {
     done?.();
   }, []);
 
-  // One sentence from the cloud voice: { url } to play, or { fail: 'limit' | 'unavailable' }.
+  // One sentence from the cloud voice: { url } to play, or { fail: 'limit' | 'paused' | 'unavailable' }.
   const fetchSentence = useCallback(text => {
     const s = live.current;
     const controller = new AbortController();
@@ -73,7 +73,7 @@ export default function useVoiceMode({ tutor, onClose }) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ session_id: tutorRef.current.session?.id, text, voice: tutorVoice() }),
     }).then(async response => {
-      if (response.status === 402) return { fail: 'limit' };
+      if (response.status === 402) return { fail: (await response.json().catch(() => null))?.detail?.feature === 'ai_budget' ? 'paused' : 'limit' };
       if (!response.ok) return { fail: 'unavailable' };
       return { url: URL.createObjectURL(await response.blob()) };
     }).catch(() => ({ fail: controller.signal.aborted ? 'stopped' : 'unavailable' }))

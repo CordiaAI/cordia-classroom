@@ -29,7 +29,8 @@ def _insert_usage(row: dict) -> None:
             get_supabase().table("usage_events").insert(row).execute()
             return
         except Exception as error:
-            if attempt or not isinstance(error, (APIError, httpx.ConnectError)):
+            refused = isinstance(error, APIError) and len(str(error.code or "")) >= 5  # the database's own code, not a gateway's 504
+            if attempt or not (refused or isinstance(error, httpx.ConnectError)):
                 logger.warning("usage_events insert failed", exc_info=True)
                 return
             if "cache_write_tokens" in str(error):

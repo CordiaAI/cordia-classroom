@@ -105,6 +105,8 @@ def start(user_id: str, tier: str, feature: str, chars: int = 0, images: int = 0
         return FULL
     current_scope = _scope.get()
     key = uuid.uuid4().hex
+    if current_scope is not None:
+        current_scope.keys.append(key)  # before the call, so a hold whose answer is lost is still given back
     try:
         answer = _rpc("ai_budget_start", {"p_user_id": user_id, "p_tier": tier, "p_key": key,
                                           "p_full": estimate[0], "p_saver": estimate[1]})
@@ -119,11 +121,8 @@ def start(user_id: str, tier: str, feature: str, chars: int = 0, images: int = 0
         raise BudgetReached(tier)
     if current_scope is not None:
         current_scope.mode = mode
-    if answer:
-        if current_scope is None or current_scope.ended:  # nothing will release it later (a script, a request already answered)
-            _finish([key])
-        else:
-            current_scope.keys.append(key)
+    if answer and (current_scope is None or current_scope.ended):  # nothing will release it later (a script, a request already answered)
+        _finish([key])
     return mode
 
 

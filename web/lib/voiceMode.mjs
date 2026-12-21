@@ -213,6 +213,7 @@ export function createVoiceChoice() {
 // The one-line note when the cloud voice can't speak and the browser's voice takes over.
 export function fallbackNote(reason) {
   if (reason === 'limit') return "You've used this month's Tutor voice, so your browser's voice is speaking.";
+  if (reason === 'paused') return "You've hit this month's AI limit, so your browser's voice is speaking.";
   if (reason === 'unavailable') return "The Tutor's voice isn't available right now, so your browser's voice is speaking.";
   return '';
 }

@@ -293,6 +293,7 @@ class Attribution(BudgetCase):
         missing = APIError({"code": "PGRST204", "message": "Could not find the 'cache_write_tokens' column"})
         self.assertEqual(self.inserted(missing), [row, {"feature": "tutor_agent"}], "before the migration")
         self.assertEqual(self.inserted(APIError({"code": "40001", "message": "busy"})), [row, row])
+        self.assertEqual(self.inserted(APIError({"code": 504, "message": "gateway"})), [row], "a gateway can answer after it was written")
         self.assertEqual(self.inserted(httpx.ConnectError("no route")), [row, row])
         self.assertEqual(self.inserted(httpx.ReadTimeout("no answer")), [row], "it may have been written: never counted twice")
 
@@ -363,7 +364,22 @@ class Pictures(BudgetCase):
         with ai_budget.scope() as opened:
             opened.ended = True  # the Tutor's time limit answered while its work was still running
             ai_budget.start(ME, "pro", "tutor")
-        self.assertEqual((ledger.held, opened.keys), ({}, []))
+        self.assertEqual(ledger.held, {})
+
+    def test_a_hold_whose_answer_was_lost_is_given_back(self):
+        ledger = self.ledger()
+        real = ledger.rpc
+
+        def lost(name, params):
+            answer = real(name, params)
+            if name == "ai_budget_start":
+                raise httpx.ReadTimeout("no answer")
+            return answer
+
+        with patch.object(ledger, "rpc", lost), ai_budget.scope():
+            self.assertEqual(ai_budget.start(ME, "pro", "guide"), "saver")
+            self.assertEqual(len(ledger.held), 1)
+        self.assertEqual(ledger.held, {})
 
 
 if __name__ == "__main__":

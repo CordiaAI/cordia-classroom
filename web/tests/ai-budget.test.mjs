@@ -148,6 +148,38 @@ test('a call stopped part way is still written down, by an estimate', async () =
   assert.equal(w.usage()[0].prompt_tokens, 101);
 });
 
+test('a stream that drops part way is written down with what Claude said it read', async () => {
+  const w = world();
+  const events = [{ type: 'message_start', message: { id: 'm', type: 'message', role: 'assistant', model: SONNET, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 900, cache_read_input_tokens: 100, output_tokens: 1 } } }];
+  const drop = (url, init) => String(url).includes('anthropic') ? new Response(new ReadableStream({
+    start(c) { for (const event of events) c.enqueue(new TextEncoder().encode(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)); setTimeout(() => c.error(new Error('socket hang up')), 20); },
+  }), { headers: { 'content-type': 'text/event-stream' } }) : w.fetch(url, init);
+  const spend = await w.ai.start(WHO, { feature: 'visual' });
+  const error = console.error; console.error = () => {};
+  assert.equal(await spend.run(() => aiChat(PROVIDER, { system: 's', user: 'u', maxTokens: 50, retries: 0, onText: () => {}, fetchImpl: drop })), null);
+  console.error = error;
+  assert.deepEqual(w.usage().map(row => [row.prompt_tokens, row.cached_tokens]), [[1000, 100]]);
+});
+
+test('a usage row is tried again only when it cannot have been written, so no call is counted twice', async () => {
+  const refused = Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
+  const cases = [[() => { throw new DOMException('slow', 'TimeoutError'); }, 1], [() => new Response('', { status: 504 }), 1], [() => { throw refused; }, 2], [() => new Response('', { status: 429 }), 2]];
+  for (const [fail, writes] of cases) {
+    const w = world();
+    let tries = 0;
+    const ai = createAiBudget({ env: ENV, fetch: (url, init) => {
+      if (!String(url).endsWith('/usage_events')) return w.fetch(url, init);
+      tries += 1;
+      return tries === 1 ? fail() : new Response('', { status: 201 });
+    } });
+    const spend = await ai.start(WHO, { feature: 'visual' });
+    const error = console.error; console.error = () => {};
+    await spend.run(() => ask(w.fetch));
+    console.error = error;
+    assert.equal(tries, writes);
+  }
+});
+
 test('every web AI route runs on the light model past the cap', async () => {
   const jobs = {
     'cover icons': w => w.covers.pick(AUTH, { titles: ['Cells'] }),

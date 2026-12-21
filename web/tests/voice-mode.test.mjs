@@ -141,7 +141,7 @@ test('the cloud voice is for accounts with voice characters left; the notes are 
   assert.equal(cloudVoiceAllowed({ features: { voice_characters: { limit: 150000, remaining: 0 } } }), false);
   assert.equal(cloudVoiceAllowed({ unlimited: true }), true);
   assert.equal(cloudVoiceAllowed(null), false);
-  for (const reason of ['limit', 'unavailable']) {
+  for (const reason of ['limit', 'paused', 'unavailable']) {
     const line = fallbackNote(reason);
     assert.ok(line && !line.includes('\n') && !line.includes('!'), line);
   }
