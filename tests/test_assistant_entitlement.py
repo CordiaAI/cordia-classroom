@@ -146,31 +146,28 @@ class AccessTests(unittest.TestCase):
 
 
 class CorsTests(unittest.TestCase):
-    def _client(self, origin_env):
-        import importlib
+    def test_only_an_https_origin_is_accepted(self):
+        import main
+
+        self.assertEqual(main.assistant_cors_origin("https://Assistant.Example.test/"), "https://assistant.example.test")
+        for bad in ("http://assistant.example.test", "https://a.test/path", "https://a.test\"x", "", "*"):
+            self.assertIsNone(main.assistant_cors_origin(bad), bad)
+
+    def test_the_assistant_app_may_read_the_plan(self):
         from fastapi.testclient import TestClient
         import main
 
-        with patch.dict(os.environ, {"ASSISTANT_ORIGIN": origin_env}):
-            main = importlib.reload(main)
-        self.addCleanup(importlib.reload, main)
         client = TestClient(main.app)
 
         def allowed(origin):
             response = client.options("/billing/status", headers={"Origin": origin, "Access-Control-Request-Method": "GET"})
             return response.headers.get("access-control-allow-origin") == origin
-        return allowed
 
-    def test_the_assistant_app_may_read_the_plan(self):
-        allowed = self._client("https://Assistant.Example.test/")
-        self.assertTrue(allowed("https://assistant.example.test"))
-        self.assertFalse(allowed("https://assistant.example.test.evil.com"))
-        self.assertFalse(allowed("http://assistant.example.test"))
-
-    def test_a_bad_value_is_ignored(self):
-        allowed = self._client("http://insecure.test")
-        self.assertFalse(allowed("http://insecure.test"))
-        self.assertTrue(allowed("https://classroom.cordiaai.io"))
+        expected = main.assistant_cors_origin(os.getenv("ASSISTANT_ORIGIN") or "https://assistant.cordiaai.io")
+        self.assertEqual(main.ASSISTANT_ORIGIN, expected)
+        self.assertTrue(allowed(expected))
+        self.assertFalse(allowed(expected + ".evil.com"))
+        self.assertFalse(allowed(expected.replace("https://", "http://")))
 
 
 # What the Assistant reads (or writes) in Classroom's data. Renaming or dropping any of it breaks texting.
