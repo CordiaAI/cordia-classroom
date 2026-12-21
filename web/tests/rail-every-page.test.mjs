@@ -59,7 +59,7 @@ test('the Library picker for a tool has its own heading and no filter tabs', () 
   assert.equal(libraryPick({ for: ['quiz'] }), 'quiz');
   assert.equal(libraryPick({ for: 'toString' }), '');
   assert.equal(libraryPick({}), '');
-  for (const pick of Object.values(LIBRARY_PICKS)) assert.match(pick.title, /^Pick /);
+  for (const pick of Object.values(LIBRARY_PICKS)) assert.match(pick.title, /^Choose a (set|guide) to [a-z]+$/);
   const page = readFileSync(new URL('../pages/library.js', import.meta.url), 'utf8');
   assert.match(page, /LIBRARY_PICKS\[pick\]\.title/);
   assert.match(page, /\{!pick && <SectionTabs/);
@@ -78,4 +78,19 @@ test('the picker is one flat list: whole rows link to the tool, no repeated butt
   assert.equal(pickStatus('learn', { flashcard_count: 10, flashcard_progress: { learn: { levels: { a: { l: 3 }, b: { l: 1 } } } } }).line, '1 of 10 mastered');
   assert.equal(pickStatus('learn', { flashcard_count: 12 }).line, '12 ideas · Not started');
   assert.match(pickStatus('quiz', { read_progress: 35, created_at: '2026-12-10T10:00:00Z' }).line, /^Read 35% · Added /);
+});
+
+test('the tool picker has no per-class count repeating the rows under it', () => {
+  const picker = readFileSync(new URL('../components/ToolPicker.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(picker, /tp-count/);
+});
+
+test('Learn and Flashcards turn a card over in the same 360ms, and Learn presses in', () => {
+  const learn = readFileSync(new URL('../pages/learn/[guideId].js', import.meta.url), 'utf8');
+  const viewer = readFileSync(new URL('../components/FlashcardViewer.js', import.meta.url), 'utf8');
+  assert.match(learn, /\.learn-flip-inner \{[^}]*transition: transform 360ms/);
+  assert.match(viewer, /\.fc-card \{ --flip-ms: 360ms; \}/);
+  assert.match(learn, /\.learn-flip:not\(:disabled\):active \{ transform: scale\(0\.99\); \}/);
+  const glass = readFileSync(new URL('../styles/glass.css', import.meta.url), 'utf8');
+  assert.match(glass, /:is\(\.fc-face, \.learn-flip-face\) \{\n  background: var\(--glass-sheen\), var\(--glass-fill\) !important;/);
 });

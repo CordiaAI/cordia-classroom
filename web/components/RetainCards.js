@@ -6,7 +6,6 @@ import { walkthroughEvent } from '../lib/walkthrough';
 import { noteView, useAnswerTiming } from '../lib/learningEvents';
 import { choiceText, conceptAnswer, fillVerdict, normalize, shuffled } from '../lib/retainEngine.mjs';
 import { makeCloze } from '../lib/learnEngine.mjs';
-import { keyOutsidePane } from '../lib/toolPaneContext';
 import { crisisReply, screenTyped } from '../lib/tutorCrisis.mjs';
 import CrisisReply from './CrisisReply';
 import CardPicture from './CardPicture';
@@ -161,7 +160,7 @@ export function ConfidencePrompt({ onPick }) {
   useEffect(() => {
     // Keys 1-3 pick, matching the order shown.
     function onKey(event) {
-      if (event.target.closest?.('input, textarea, [contenteditable="true"]') || keyOutsidePane(event)) return;
+      if (event.target.closest?.('input, textarea, [contenteditable="true"]')) return;
       const level = CONFIDENCE[Number(event.key) - 1];
       if (level) { event.preventDefault(); onPick(level.key); }
     }
@@ -248,7 +247,7 @@ export function McCard({ card, question, guideId, onResult, onNext, askSure = tr
   useEffect(() => {
     if (selected !== null || pending !== null) return undefined;
     function onKey(event) {
-      if (event.target.closest?.('input, textarea, select, [contenteditable="true"]') || event.metaKey || event.ctrlKey || event.altKey || keyOutsidePane(event)) return;
+      if (event.target.closest?.('input, textarea, select, [contenteditable="true"]') || event.metaKey || event.ctrlKey || event.altKey) return;
       const option = options[Number(event.key) - 1];
       if (option !== undefined && Number(event.key) <= 4) { event.preventDefault(); choose(option); }
     }
