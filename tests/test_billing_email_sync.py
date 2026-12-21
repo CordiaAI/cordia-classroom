@@ -56,6 +56,28 @@ class EmailSyncTests(unittest.TestCase):
         upsert.assert_not_called()
         api.Subscription.modify.assert_not_called()
 
+    def test_an_unconfirmed_email_links_nothing_and_never_asks_stripe(self):
+        api = fake_stripe([subscription("sub_live")])
+        user = SimpleNamespace(email="student@example.com", email_confirmed_at=None)
+        db = MagicMock()
+        db.auth.admin.get_user_by_id.return_value = SimpleNamespace(user=user)
+        with patch.object(billing, "get_supabase", return_value=db), patch.object(billing, "_stripe", return_value=api), \
+             patch.object(billing, "_upsert_from_subscription") as upsert:
+            self.assertFalse(billing.sync_pro_from_stripe("user-1"))
+            upsert.assert_not_called()
+            api.Customer.list.assert_not_called()
+            api.Subscription.modify.assert_not_called()
+
+    def test_a_confirmed_email_is_used_for_the_lookup(self):
+        user = SimpleNamespace(email="student@example.com", email_confirmed_at="2026-10-01T00:00:00Z")
+        db = MagicMock()
+        db.auth.admin.get_user_by_id.return_value = SimpleNamespace(user=user)
+        with patch.object(billing, "get_supabase", return_value=db):
+            self.assertEqual(billing._user_email("user-1", confirmed_only=True), "student@example.com")
+            user.email_confirmed_at = None
+            self.assertIsNone(billing._user_email("user-1", confirmed_only=True))
+            self.assertEqual(billing._user_email("user-1"), "student@example.com")
+
     def test_lookup_runs_at_most_once_per_window_unless_forced(self):
         self.run_sync([])
         _, _, api = self.run_sync([])

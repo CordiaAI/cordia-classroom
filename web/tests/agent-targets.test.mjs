@@ -192,7 +192,7 @@ test('point-only: every never-click control carries data-agent-wait and no data-
   has('pages/quiz/[guideId].js', 'onClick={() => toggle(type)}', "'wait.upgrade.locked:' + type");
   has('components/ConfirmDialog.js', 'onClick={onConfirm}', 'wait.delete.confirm');
   has('pages/create.js', 'aria-label={`Remove card ${index + 1}`}', 'wait.delete.card:${index}');
-  has('components/LectureRecorder.js', 'onClick={() => { saveConsent(); begin(); }}', 'wait.record.consent');
+  has('components/LectureRecorder.js', 'onClick={() => { if (!consentChecked) return; saveConsent(); begin(true); }}', 'wait.record.consent');
   has('components/LectureRecorder.js', 'className="rec-start"', 'wait.record.mic');
   has('components/PublishSheet.js', "onClick={() => run(() => onPublish(named ? 'named' : 'anonymous'))}", 'wait.share.publish');
   for (const [file, label] of [['pages/guide/[id].js', "label: 'Delete'"], ['pages/library.js', "label: 'Delete'"], ['pages/library.js', "label: 'Delete note'"], ['pages/library.js', "label: 'Delete class'"]]) {

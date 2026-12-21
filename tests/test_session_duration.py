@@ -49,6 +49,25 @@ class SessionDurationTests(unittest.TestCase):
         durations = [row["duration_seconds"] for name, row in database.rows if name == "study_sessions"]
         self.assertEqual(durations, [stats.MAX_SESSION_SECONDS, stats.MAX_SESSION_SECONDS])
 
+    def test_browsing_is_not_logged_and_does_not_touch_the_streak(self):
+        database = Inserts()
+        with patch.object(stats, "get_user_id", return_value="u1"), \
+             patch.object(stats, "get_supabase", return_value=database), \
+             patch.object(stats, "_update_streak") as streak:
+            self.assertEqual(stats.log_session(stats.LogSessionRequest(session_type="browse", duration_seconds=300), "Bearer t"), {"logged": False})
+            self.assertEqual(stats._log_beacon_session({"authorization": "Bearer t", "session_type": "browse", "duration_seconds": 300}), {"logged": False})
+            self.assertEqual(stats._log_beacon_session({"authorization": "Bearer t", "duration_seconds": 300}), {"logged": False})
+        self.assertEqual(database.rows, [])
+        streak.assert_not_called()
+
+    def test_old_browse_rows_are_left_out_of_every_total(self):
+        rows = [{"started_at": "2026-10-24T10:00:00+00:00", "duration_seconds": 1200, "session_type": "browse"},
+                {"started_at": "2026-10-24T11:00:00+00:00", "duration_seconds": 600, "session_type": "read"}]
+        result = stats.build_activity(rows, [], {}, {}, TODAY)
+        self.assertEqual(minutes(rows), 10)
+        self.assertNotIn("browse", result["by_kind"])
+        self.assertEqual(result["by_kind"]["read"], 10)
+
     def test_a_row_counts_no_more_than_its_start_to_end_span(self):
         row = {"started_at": "2026-10-24T10:00:00+00:00", "ended_at": "2026-10-24T10:20:00+00:00",
                "duration_seconds": 3600, "session_type": "read"}
@@ -63,10 +82,11 @@ class SessionDurationTests(unittest.TestCase):
     def test_old_outliers_are_clamped_when_summed(self):
         rows = [{"started_at": "2026-10-20T12:00:00Z", "duration_seconds": 86400, "session_type": "browse"},
                 {"started_at": "2026-10-22T12:00:00Z", "duration_seconds": 66515, "session_type": "flashcard"}]
-        self.assertEqual(minutes(rows), 2 * 180)
+        self.assertEqual(minutes(rows), 180)  # the browse row is not study time; the flashcard one is clamped
 
     def test_overview_minutes_today_are_clamped(self):
-        tables = {"study_sessions": [{"duration_seconds": 86400}, {"duration_seconds": 600}]}
+        tables = {"study_sessions": [{"duration_seconds": 86400, "session_type": "read"}, {"duration_seconds": 600, "session_type": "quiz"},
+                                     {"duration_seconds": 900, "session_type": "browse"}]}
         database = MagicMock()
 
         def table(name):

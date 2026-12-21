@@ -11,8 +11,14 @@ import { chatProvider } from './aiProvider.mjs';
 import { aiChat } from './aiChat.mjs';
 import { outlineHtml } from '../lectureOutline.mjs';
 import { supabaseUrlFrom } from '../supabaseUrl.mjs';
+import { createAiMeter } from './aiMeter.mjs';
 
 export { outlineHtml };
+
+// Per-student tries in the shared store (lib/server/aiMeter.mjs). Saving, analysing and merging each cost one AI reading
+// action of the plan (feature "light"), taken before the model is called and given back if it fails.
+export const SAVE_RATE = [{ max: 6, windowMs: 60_000 }, { max: 60, windowMs: 3_600_000 }];
+export const MERGE_RATE = [{ max: 4, windowMs: 60_000 }, { max: 30, windowMs: 3_600_000 }];
 
 export const ANALYSIS_RULES = `You read a lecture (a transcript, or a student's notes from it) and pull out what the student needs. Use only what is in the text; never add outside knowledge.
 Return JSON:
@@ -228,6 +234,7 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
   const provider = chatProvider(env);
   const openaiKey = provider.key;
   const enabled = Boolean(supabaseUrl && serviceKey);
+  const meter = createAiMeter({ env, fetch: fetchImpl });
   const NOT_SET_UP = { status: 503, body: { detail: "Lectures aren't set up on this site yet.", code: 'not_configured' } };
 
   const db = (path, init = {}) => fetchImpl(`${supabaseUrl}/rest/v1${path}`, {
@@ -235,16 +242,34 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
     headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, 'Content-Type': 'application/json', ...(init.headers || {}) },
   });
 
+  // One /billing/status answer per sign-in, shared by who() and the meter for a few seconds, so a request asks the
+  // Classroom API once.
+  const statuses = new Map();
+  function status(authorization) {
+    const hit = statuses.get(authorization);
+    if (hit && Date.now() - hit.at < 5000) return hit.promise;
+    if (statuses.size > 200) statuses.clear();
+    const promise = meter.account(authorization);
+    statuses.set(authorization, { at: Date.now(), promise });
+    return promise;
+  }
+
+  // Check and charge one AI reading action before any model call. { ok: true, release } or the response to return.
+  async function gate(authorization, route, { charge = true, windows = SAVE_RATE } = {}) {
+    const taken = await meter.guard(await status(authorization), { route, feature: charge ? 'light' : '', windows });
+    return taken.ok ? taken : { ok: false, status: taken.status, headers: taken.headers, body: taken.body };
+  }
+  const refusal = ({ status, headers, body }) => ({ status, ...(headers ? { headers } : {}), body });
+
   async function who(authorization) {
     if (!authorization) return '';
-    const check = await fetchImpl(`${apiBase}/billing/status`, { headers: { Authorization: authorization } }).catch(() => null);
-    if (!check?.ok) return '';
-    try {
-      const payload = authorization.replace(/^Bearer\s+/i, '').split('.')[1];
-      return JSON.parse(Buffer.from(payload.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString()).sub || '';
-    } catch {
-      return '';
-    }
+    const account = await status(authorization);
+    return account && !account.unavailable ? account.userId : '';
+  }
+  // The answer when who() found no student: 503 if the Classroom API could not be reached, else 401.
+  async function signInProblem(authorization) {
+    if (authorization && (await status(authorization))?.unavailable) return { status: 503, body: { detail: "Couldn't check your sign-in right now. Try again in a moment." } };
+    return { status: 401, body: { detail: 'Sign in again.' } };
   }
 
   // One writing call; null when it failed. A cut-off answer would not parse, so it is logged.
@@ -326,7 +351,7 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
   async function analyzeLecture(authorization, { id, rewrite = false } = {}) {
     if (!enabled) return NOT_SET_UP;
     const userId = await who(authorization);
-    if (!userId) return { status: 401, body: { detail: 'Sign in again.' } };
+    if (!userId) return signInProblem(authorization);
     if (!UUID.test(id || '')) return { status: 404, body: { detail: 'Lecture not found.' } };
     const found = await rows(`/lectures?id=eq.${id}&user_id=eq.${userId}&select=*`);
     const lecture = found?.[0];
@@ -351,6 +376,8 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
     // A finished lecture is left alone unless the student asks for its outline (rewrite).
     if (lecture.analysis?.analyzed && (lecture.analysis?.outline_md || !rewrite)) return keepNote(lecture.analysis);
     if (!openaiKey) return keepNote(lecture.analysis || {}, 'not_configured');
+    const taken = await gate(authorization, 'lecture_analyze');
+    if (!taken.ok) return refusal(taken);
     const segments = lecture.segments || [];
     const text = lectureText(lecture.transcript, segments);
     const folders = await fetchImpl(`${apiBase}/folders`, { headers: { Authorization: authorization } }).then(response => (response.ok ? response.json() : null)).catch(() => null);
@@ -360,6 +387,7 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
       already ? null : analyze(text, { lectureDate: lecture.lecture_date, classes }),
       writeOutline(lecture.transcript, { lectureDate: lecture.lecture_date }),
     ]);
+    if (!raw && !outlineMd) await taken.release(); // nothing was written: the use is given back
     if (!already && !raw && !outlineMd) return keepNote(lecture.analysis || {}, 'failed');
     const analysis = raw ? cleanAnalysis(raw, { text, starts: segments.map(item => item.start_ms), classes }) : { ...(lecture.analysis || {}), todos: [] };
     const { todos, title: _t, class_id: _c, ...stored } = analysis;
@@ -370,10 +398,10 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
     return { status: 200, body: { analysis: next, todos: await todosNow() } };
   }
 
-  async function save(authorization, body = {}) {
+  async function save(authorization, body = {}, { keepOnRefusal = true } = {}) {
     if (!enabled) return NOT_SET_UP;
     const userId = await who(authorization);
-    if (!userId) return { status: 401, body: { detail: 'Sign in again.' } };
+    if (!userId) return signInProblem(authorization);
     const segments = Array.isArray(body.segments) ? body.segments.slice(0, 5000).map(item => ({ start_ms: Math.max(0, Math.round(Number(item.start_ms) || 0)), text: clip(item.text, 5000) })).filter(item => item.text) : [];
     const transcript = String(body.transcript || segments.map(item => item.text).join(' ')).slice(0, 500000).trim();
     if (transcript.length < 40) return { status: 400, body: { detail: 'There is not enough here to save as a lecture.' } };
@@ -386,8 +414,14 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
     }
     const lectureDate = ISO_DATE.test(body.lecture_date || '') ? body.lecture_date : today().toISOString().slice(0, 10);
     const classes = (Array.isArray(body.classes) ? body.classes : []).filter(item => UUID.test(item?.id || '')).slice(0, 200).map(item => ({ id: item.id, name: clip(item.name, 120) }));
+    const taken = await gate(authorization, 'lecture_save', { charge: Boolean(openaiKey) });
+    // A refused gate (plan limit, rate limit, metering unavailable) only skips the AI: the transcript is still saved,
+    // with an empty analysis, and the summary can be made later (analyzeLecture still refuses until the gate allows it).
+    if (!taken.ok && !keepOnRefusal) return refusal(taken);
+    const skipped = taken.ok ? '' : taken.status === 402 || taken.status === 429 ? 'limit_reached' : 'unavailable';
     const text = lectureText(transcript, segments);
-    const [raw, outlineMd] = await Promise.all([analyze(text, { lectureDate, classes }), writeOutline(transcript, { lectureDate })]);
+    const [raw, outlineMd] = skipped ? [null, ''] : await Promise.all([analyze(text, { lectureDate, classes }), writeOutline(transcript, { lectureDate })]);
+    if (!skipped && !raw && !outlineMd) await taken.release(); // nothing was written: the use is given back, the transcript is still saved
     const analysis = raw ? cleanAnalysis(raw, { text, starts: segments.map(item => item.start_ms), classes }) : { summary: [], watch_for: [], todos: [], outline: [], terms: [], questions: [] };
     const folderId = UUID.test(body.folder_id || '') ? body.folder_id : analysis.class_id || null;
     const title = analysis.title || sensibleTitle(body.title, transcript) || `Lecture ${new Date(`${lectureDate}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}`;
@@ -403,13 +437,13 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
     // Notes always: the lecture's note goes into the Notes tab right away.
     const noteId = await syncNote(authorization, lecture, lecture.analysis || {}, todos);
     if (noteId) await saveAnalysis(userId, lecture.id, { ...(lecture.analysis || {}), note_id: noteId });
-    return { status: 200, body: { lecture: { id: lecture.id, title } } };
+    return { status: 200, body: { lecture: { id: lecture.id, title }, ...(skipped ? { analysis_skipped: skipped } : {}) } };
   }
 
   async function list(authorization) {
     if (!enabled) return { status: 200, body: { enabled: false, lectures: [] } };
     const userId = await who(authorization);
-    if (!userId) return { status: 401, body: { detail: 'Sign in again.' } };
+    if (!userId) return signInProblem(authorization);
     const lectures = await rows(`/lectures?user_id=eq.${userId}&select=id,title,folder_id,source,lecture_date,duration_ms,analysis,created_at&order=lecture_date.desc,created_at.desc&limit=500`);
     if (!lectures) return { status: 200, body: { enabled: false, lectures: [] } };
     const todos = (await rows(`/lecture_todos?user_id=eq.${userId}&status=in.(suggested,confirmed)&select=lecture_id,status`)) || [];
@@ -432,7 +466,7 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
   async function get(authorization, id) {
     if (!enabled) return NOT_SET_UP;
     const userId = await who(authorization);
-    if (!userId) return { status: 401, body: { detail: 'Sign in again.' } };
+    if (!userId) return signInProblem(authorization);
     if (!UUID.test(id || '')) return { status: 404, body: { detail: 'Lecture not found.' } };
     const found = await rows(`/lectures?id=eq.${id}&user_id=eq.${userId}&select=*`);
     if (!found?.length) return { status: 404, body: { detail: 'Lecture not found.' } };
@@ -443,7 +477,7 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
   async function update(authorization, { id, title, folder_id: folderId, lecture_date: lectureDate, guide_id: guideId } = {}) {
     if (!enabled) return NOT_SET_UP;
     const userId = await who(authorization);
-    if (!userId) return { status: 401, body: { detail: 'Sign in again.' } };
+    if (!userId) return signInProblem(authorization);
     if (!UUID.test(id || '')) return { status: 404, body: { detail: 'Lecture not found.' } };
     const patch = { updated_at: new Date().toISOString() };
     if (typeof title === 'string' && title.trim()) patch.title = clip(title, 200);
@@ -458,7 +492,7 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
   async function remove(authorization, { id } = {}) {
     if (!enabled) return NOT_SET_UP;
     const userId = await who(authorization);
-    if (!userId) return { status: 401, body: { detail: 'Sign in again.' } };
+    if (!userId) return signInProblem(authorization);
     if (!UUID.test(id || '')) return { status: 404, body: { detail: 'Lecture not found.' } };
     const response = await db(`/lectures?id=eq.${id}&user_id=eq.${userId}`, { method: 'DELETE' }).catch(() => null);
     return response?.ok ? { status: 200, body: { deleted: true } } : { status: 404, body: { detail: 'Lecture not found.' } };
@@ -468,7 +502,7 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
   async function todo(authorization, { id, status, due_date: dueDate, title } = {}) {
     if (!enabled) return NOT_SET_UP;
     const userId = await who(authorization);
-    if (!userId) return { status: 401, body: { detail: 'Sign in again.' } };
+    if (!userId) return signInProblem(authorization);
     if (!UUID.test(id || '')) return { status: 404, body: { detail: 'To-do not found.' } };
     const patch = {};
     if (['suggested', 'confirmed', 'dismissed', 'done'].includes(status)) patch.status = status;
@@ -484,7 +518,7 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
   async function todos(authorization) {
     if (!enabled) return { status: 200, body: { todos: [] } };
     const userId = await who(authorization);
-    if (!userId) return { status: 401, body: { detail: 'Sign in again.' } };
+    if (!userId) return signInProblem(authorization);
     const found = (await rows(`/lecture_todos?user_id=eq.${userId}&status=eq.confirmed&due_at=not.is.null&select=id,title,kind,due_at,lecture_id,lectures(title,folder_id)&order=due_at.asc&limit=200`)) || [];
     return { status: 200, body: { todos: found.map(({ lectures, ...item }) => ({ ...item, lecture_title: lectures?.title || '', folder_id: lectures?.folder_id || null })) } };
   }
@@ -496,10 +530,12 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
   async function merge(authorization, { ids = [] } = {}) {
     if (!enabled) return NOT_SET_UP;
     const userId = await who(authorization);
-    if (!userId) return { status: 401, body: { detail: 'Sign in again.' } };
+    if (!userId) return signInProblem(authorization);
     const wanted = [...new Set((Array.isArray(ids) ? ids : []).filter(id => UUID.test(id || '')))];
     if (wanted.length < 2) return { status: 400, body: { detail: 'Pick at least two lectures to merge.' } };
     if (wanted.length > MERGE_MAX) return { status: 400, body: { detail: `Merge up to ${MERGE_MAX} lectures at a time.` } };
+    const slowed = await gate(authorization, 'lecture_merge', { charge: false, windows: MERGE_RATE }); // the use itself is charged by the save below
+    if (!slowed.ok) return refusal(slowed);
     const parts = (await rows(`/lectures?user_id=eq.${userId}&id=in.(${wanted.join(',')})&select=*`)) || [];
     if (parts.length !== wanted.length) return { status: 404, body: { detail: 'Some of those lectures were not found.' } };
     parts.sort((a, b) => String(a.lecture_date).localeCompare(String(b.lecture_date)) || String(a.created_at).localeCompare(String(b.created_at)));
@@ -523,7 +559,7 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
       title: first.title,
       duration_ms: parts.reduce((sum, part) => sum + (Number(part.duration_ms) || 0), 0),
       classes: (folders?.folders || []).map(item => ({ id: item.id, name: item.name })),
-    });
+    }, { keepOnRefusal: false }); // a merge replaces parts that already have notes, so at the limit it stops before deleting anything
     if (saved.status !== 200) return saved;
     // Only after the merged lecture exists: remove the parts and the notes pages made for them.
     for (const part of parts) {

@@ -467,10 +467,18 @@ class CanvasClient:
             for match in _FILE_ID.finditer(text):
                 add(match.group(1))
 
-        try:
-            modules = self.modules(course_id) or []
-        except CanvasDenied:
-            modules = []
+        def safe(call):
+            try:
+                return call() or []
+            except CanvasDenied:
+                return []
+
+        # Modules, assignments and the syllabus don't depend on each other: read them together.
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            modules_job = pool.submit(safe, lambda: self.modules(course_id))
+            assignments_job = pool.submit(safe, lambda: self.assignments(course_id))
+            syllabus_job = pool.submit(lambda: self._syllabus(course_id))
+            modules, assignments, syllabus = modules_job.result(), assignments_job.result(), syllabus_job.result()
         pages = []
         for module in modules:
             for item in module.get("items") or []:
@@ -478,6 +486,8 @@ class CanvasClient:
                     add(item["content_id"], item.get("title") or "")
                 elif item.get("type") == "Page" and item.get("page_url") and re.fullmatch(r"[A-Za-z0-9_.-]+", item["page_url"]):
                     pages.append(item["page_url"])
+                elif item.get("type") == "ExternalUrl":
+                    scan(item.get("external_url"))
         def page_body(slug):
             try:
                 return self._get(f"/api/v1/courses/{int(course_id)}/pages/{slug}").json().get("body")
@@ -487,11 +497,9 @@ class CanvasClient:
         with ThreadPoolExecutor(max_workers=LINKED_WORKERS) as pool:
             for body in pool.map(page_body, pages[:MAX_LINKED_PAGES]):
                 scan(body)
-        try:
-            for assignment in self.assignments(course_id) or []:
-                scan(assignment.get("description"))
-        except CanvasDenied:
-            pass
+        for assignment in assignments:
+            scan(assignment.get("description"))
+        scan(syllabus)
         # Fill in names (and sizes) the links didn't give; a file the student can't open is left out.
         def described(entry):
             if entry["display_name"]:
@@ -504,6 +512,13 @@ class CanvasClient:
 
         with ThreadPoolExecutor(max_workers=LINKED_WORKERS) as pool:
             return [entry for entry in pool.map(described, list(found.values())[:MAX_LINKED_FILES]) if entry]
+
+    def _syllabus(self, course_id: int) -> str:
+        """The class's syllabus page, where decks are often linked; "" when Canvas doesn't share it."""
+        try:
+            return str(self.course(course_id).get("syllabus_body") or "")
+        except CanvasDenied:
+            return ""
 
     def page(self, course_id: int, slug: str) -> dict:
         if not re.fullmatch(r"[A-Za-z0-9_.-]+", slug or ""):

@@ -21,14 +21,17 @@ import { conceptAnswer } from './retainEngine.mjs';
 // is the student's local day (the server passes the one in their time zone).
 export function dueCards(guide, today = dayKey()) {
   const cards = Array.isArray(guide?.flashcards) ? guide.flashcards : [];
-  const due = new Set(dueIndices(guide?.flashcard_progress, cards.length, today));
+  const due = new Set(dueIndices(guide?.flashcard_progress, cards.length, today, cards));
   return cards.map((card, index) => ({ ...card, index })).filter(card => due.has(card.index));
 }
 
-// Works on a full guide or a list summary (flashcard_count plus flashcard_progress).
+// Works on a full guide or a list summary (flashcard_count, flashcard_progress and card_ids: the
+// cards' idea ids in order, '' for none), aligned to the cards the same way dueCards is.
 export function dueCount(guide) {
-  if (!Array.isArray(guide?.flashcards)) return dueIndices(guide?.flashcard_progress, Number(guide?.flashcard_count) || 0).length;
-  return dueCards(guide).length;
+  if (Array.isArray(guide?.flashcards)) return dueCards(guide).length;
+  const ids = Array.isArray(guide?.card_ids) ? guide.card_ids : null;
+  const count = Number(guide?.flashcard_count) || 0;
+  return dueIndices(guide?.flashcard_progress, count, dayKey(), ids ? ids.map(id => ({ idea_id: id })) : null).length;
 }
 
 // Open practice problems: saved sets with problems not yet answered right.

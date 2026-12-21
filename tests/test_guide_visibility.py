@@ -29,7 +29,7 @@ TERM = "70000000-0000-4000-8000-000000000001"
 FOLDER = "f0000000-0000-4000-8000-000000000001"
 BLOCKED_FOLDER = "f0000000-0000-4000-8000-000000000002"
 GUIDE = "10000000-0000-4000-8000-000000000001"
-MODULES = ("guide_sharing", "guides", "profiles", "public_forms", "admin", "classes")
+MODULES = ("guide_sharing", "guides", "guide_save", "profiles", "public_forms", "admin", "classes")
 
 
 def auth(name):

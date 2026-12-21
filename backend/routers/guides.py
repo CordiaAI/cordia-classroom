@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 from typing import Literal, Optional
 from database import get_supabase
 from services.llm import guide_title
+from services.exam_guard import refuse_exam_url
 from services.sharing import on_guide_changed, sync_guide_visibility
 from routers.quiz import start_quiz_warmup
 from services import guide_versions, ideas, library_index
@@ -33,7 +34,10 @@ class SaveGuideRequest(BaseModel):
     source_type: Optional[str] = Field(default=None, max_length=50)
     source_title: Optional[str] = Field(default=None, max_length=500)
     source_id: Optional[str] = Field(default=None, max_length=500)
+    # The built-in sample's ready-made questions (honoured only for source_type 'sample').
+    quiz_questions: Optional[list] = Field(default=None, max_length=60)
     keep_title: bool = False  # The student typed the title: save it as typed.
+    client: Optional[Literal["extension"]] = None  # The browser extension says so; older builds are told by their origin.
     # Ignored: new guides always start private and the student shares one with its visibility
     # chip. Still accepted so a page loaded before this change can save.
     share_default: bool = False
@@ -100,6 +104,13 @@ def list_guides(folder_id: Optional[str] = None, limit: int = 50, offset: int = 
         for guide in guides:
             cards = guide.pop("flashcards", None)
             guide["flashcard_count"] = len(cards) if isinstance(cards, list) else 0
+            progress = guide.get("flashcard_progress")
+            schedule = progress.get("schedule") if isinstance(progress, dict) else None
+            # Only when an entry carries an idea id: each card's idea id in order ("" for none), so the
+            # list counts cards due the way the study queue does (entries follow their card) without
+            # sending the cards. With no stamped entry, positions are already right.
+            if guide["flashcard_count"] and isinstance(schedule, dict) and any(isinstance(e, dict) and e.get("id") for e in schedule.values()):
+                guide["card_ids"] = [c["idea_id"] if isinstance(c, dict) and ideas.valid_id(c.get("idea_id")) else "" for c in cards]
             learned = flashcard_learn_levels(cards, guide.get("flashcard_progress"))
             if learned:
                 guide["flashcard_learn"] = learned
@@ -128,20 +139,31 @@ def _learn_fingerprint(question) -> str:
 
 
 def flashcard_learn_levels(cards, progress) -> dict:
-    """{card index: Learn level 0-3} for flashcards whose question Learn has a level for. Learn's
-    ideas are the guide's quiz questions, made from the same Q&A pairs as the cards, so a card and
-    an idea are the same when their question fingerprints match. Lets the Progress knowledge map
-    show Learn's progress without sending every card."""
+    """{card index: Learn level 1-3} for flashcards Learn has a level for. Learn's ideas are the
+    guide's quiz questions, made from the same Q&A pairs as the cards, and both carry the idea's id
+    (services/ideas.py): a card takes the level saved under its idea_id, so an edited or differently
+    worded card still lines up. Levels saved before ids existed, and cards without an id, fall back
+    to Learn's 48-character question fingerprint; a level that has an id is never matched by
+    fingerprint to a card with another id, so two ideas with the same opening words stay apart.
+    Lets the Progress knowledge map show Learn's progress without sending every card."""
     levels = ((progress or {}).get("learn") or {}).get("levels") if isinstance(progress, dict) else None
     if not isinstance(cards, list) or not isinstance(levels, dict):
         return {}
-    by_question = {}
+    by_id, by_question = {}, {}
     for entry in levels.values():
-        if isinstance(entry, dict) and isinstance(entry.get("l"), int) and entry.get("q"):
+        if not isinstance(entry, dict) or not isinstance(entry.get("l"), int):
+            continue
+        if ideas.valid_id(entry.get("id")):
+            by_id[entry["id"]] = max(by_id.get(entry["id"], 0), entry["l"])
+        elif entry.get("q"):
             by_question[entry["q"]] = max(by_question.get(entry["q"], 0), entry["l"])
     matched = {}
     for index, card in enumerate(cards):
-        level = by_question.get(_learn_fingerprint(card.get("front") if isinstance(card, dict) else ""))
+        card = card if isinstance(card, dict) else {}
+        idea_id = card.get("idea_id")
+        level = by_id.get(idea_id) if ideas.valid_id(idea_id) else None
+        if level is None:
+            level = by_question.get(_learn_fingerprint(card.get("front")))
         if level:
             matched[str(index)] = level
     return matched
@@ -156,10 +178,26 @@ def require_own_folder(supabase, user_id: str, folder_id: Optional[str]) -> None
         raise HTTPException(status_code=404, detail="Folder not found")
 
 
+def sample_quiz(questions) -> list:
+    """The built-in sample's ready-made questions, kept only when each one is well formed (a question,
+    two to six text choices and a correct_index that points at one), so the sample's quiz opens at once."""
+    kept = []
+    for item in questions if isinstance(questions, list) else []:
+        options = item.get("options") if isinstance(item, dict) else None
+        index = item.get("correct_index") if isinstance(item, dict) else None
+        if (isinstance(item, dict) and isinstance(item.get("question"), str) and item["question"].strip() and isinstance(options, list)
+                and 2 <= len(options) <= 6 and all(isinstance(o, str) and o.strip() for o in options)
+                and isinstance(index, int) and not isinstance(index, bool) and 0 <= index < len(options)):
+            kept.append({"question": item["question"].strip()[:500], "options": [o.strip()[:500] for o in options],
+                         "correct_index": index, "choices_v": 2})
+    return kept
+
+
 def create_guide(user_id: str, request: SaveGuideRequest, extra: Optional[dict] = None) -> dict:
     """Saves a new guide for the student and returns its row: POST /guides and the study-set worker
     (services/generation_jobs.py). `extra` sets server-only columns (origin, origin_client).
     Every new guide starts private (the column's default); sharing is the student's choice."""
+    refuse_exam_url(request.source_url)
     supabase = get_supabase()
 
     data = {
@@ -180,6 +218,11 @@ def create_guide(user_id: str, request: SaveGuideRequest, extra: Optional[dict] 
 
     if request.external_source_id:
         data["external_source_id"] = request.external_source_id
+
+    if request.source_type == "sample":
+        ready = sample_quiz(request.quiz_questions)
+        if ready:
+            data["quiz_questions"] = ready
 
     for field in ("source_type", "source_title", "source_id"):
         value = getattr(request, field)
@@ -203,7 +246,8 @@ def create_guide(user_id: str, request: SaveGuideRequest, extra: Optional[dict] 
 
 @router.post("")
 def save_guide(request: SaveGuideRequest, authorization: str = Header(default="")):
-    """Save a new study guide."""
+    """Save a new study guide. (routers/guide_save.py answers POST /guides first and adds the class and source naming
+    for Canvas links and the browser extension; MCP code reaches this module and must not reach that code.)"""
     return {"guide": create_guide(get_user_id(authorization), request)}
 
 # --- Duplicate sets (services/guide_duplicates.py, services/guide_merge.py) -------------------------
@@ -319,6 +363,7 @@ def update_guide(guide_id: str, request: SaveGuideRequest, authorization: str = 
     update_data = request.model_dump(exclude_unset=True)
     update_data.pop("keep_title", None)
     update_data.pop("share_default", None)
+    update_data.pop("client", None)
     require_own_folder(supabase, user_id, update_data.get("folder_id"))
     if {"study_guide", "flashcards"} & set(update_data):
         update_data.update(_follow_ideas(supabase, user_id, guide_id, update_data))
@@ -524,7 +569,7 @@ class FlashcardProgressRequest(BaseModel):
     known: list = []
     unknown: list = []
     last_studied: Optional[str] = None
-    # Spaced review (web/lib/spacedReview.mjs): {card index: {"box": 0-5, "due": "YYYY-MM-DD"}}.
+    # Spaced review (web/lib/spacedReview.mjs): {card index: {"box": 0-5, "due": "YYYY-MM-DD", "id"?: the card's idea id}}.
     schedule: Optional[dict] = None
 
     @field_validator("schedule")
@@ -540,7 +585,7 @@ class FlashcardProgressRequest(BaseModel):
             due = entry.get("due") if isinstance(entry, dict) else None
             if not str(index).isdigit() or not isinstance(box, int) or not 0 <= box <= 5 or not isinstance(due, str) or not _DAY.match(due):
                 raise ValueError("Invalid schedule entry")
-            clean[str(index)] = {"box": box, "due": due}
+            clean[str(index)] = {"box": box, "due": due, **({"id": entry["id"]} if ideas.valid_id(entry.get("id")) else {})}
         return clean
 
 
@@ -575,7 +620,7 @@ MAX_LEARN_LEVEL = 3
 
 
 class LearnProgressRequest(BaseModel):
-    # Learn (web/lib/learnEngine.mjs): {question index: {"l": 0-3, "at": "YYYY-MM-DD", "q": fingerprint, "sure"?: true}}.
+    # Learn (web/lib/learnEngine.mjs): {question index: {"l": 0-3, "at": "YYYY-MM-DD", "q": fingerprint, "id"?: idea id, "sure"?: true}}.
     levels: dict = {}
     test_date: Optional[str] = None
     # LEARN_LADDER_V2: what the test is like, saved next to the date. None keeps the saved one.
@@ -595,7 +640,8 @@ class LearnProgressRequest(BaseModel):
                 raise ValueError("Invalid level entry")
             if day is not None and not (isinstance(day, str) and _DAY.match(day)):
                 raise ValueError("Invalid level entry")
-            clean[str(index)] = {"l": level, "at": day, "q": mark, **({"sure": True} if entry.get("sure") is True else {})}
+            clean[str(index)] = {"l": level, "at": day, "q": mark, **({"id": entry["id"]} if ideas.valid_id(entry.get("id")) else {}),
+                                 **({"sure": True} if entry.get("sure") is True else {})}
         return clean
 
     @field_validator("test_date")
