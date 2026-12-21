@@ -220,7 +220,8 @@ class DeleteAccountRequest(BaseModel):
 
 # Tables keyed by user_id that are not removed by the auth.users cascade (created before
 # migrations, or without a foreign key). Everything else cascades when the user is deleted.
-_USER_TABLES = ("study_guides", "smart_notes", "folders", "quiz_attempts", "study_sessions", "user_streaks", "usage_events", "feedback")
+_USER_TABLES = ("study_guides", "smart_notes", "folders", "quiz_attempts", "study_sessions", "user_streaks", "usage_events", "feedback",
+                "instructor_requests", "lecture_audio_charges", "ai_rate_events")  # no foreign key to auth.users, so removed here
 
 
 @router.delete("/account")
