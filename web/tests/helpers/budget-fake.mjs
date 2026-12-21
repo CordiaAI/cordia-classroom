@@ -9,6 +9,8 @@ export function fakeBudget(mode = 'full') {
       if (state.mode === 'missing') return json({ code: 'PGRST202', message: 'Could not find the function public.ai_budget_start' }, 404);
       if (state.mode === 'down') return new Response('boom', { status: 500 });
       state.started.push(JSON.parse(init.body));
+      // `room` (millionths of a dollar left under the cap): answers by the estimate, as the database does.
+      if (state.room !== undefined) return json({ mode: state.started.at(-1).p_full <= state.room ? 'full' : 'saver' });
       return json({ mode: state.mode });
     }
     if (url.endsWith('/rest/v1/rpc/ai_budget_finish')) { state.finished.push(JSON.parse(init.body).p_key); return new Response(null, { status: 204 }); }

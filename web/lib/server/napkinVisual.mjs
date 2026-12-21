@@ -283,23 +283,32 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
     if (hit?.files?.length) return fromCache();
     const resumed = resume ? readTicket(resume, who.userId, key) : null;
     if (resume && !resumed) return { httpStatus: 400, body: { detail: 'That drawing request expired. Try again.' } };
+    const withSaver = drawn => { if (drawn.body.status === 'ok') drawn.body.saver = true; return drawn; }; // the page says why it isn't the detailed one
     const limitReached = () => ({ httpStatus: 402, body: { detail: { code: 'limit_reached', feature: 'visual', plan: who.plan === 'pro' ? 'classroom_plus' : 'free', tier: who.tier, used: counts.used, limit: counts.limit, message: who.plan === 'pro' ? 'Limit reached' : "You've used this month's visuals." } } });
     if (!resumed && !who.unlimited && counts.left <= 0) return limitReached();
 
     // The month's AI budget (aiBudget.mjs). A drawing already running at Napkin is paid for, so its later rounds skip it.
     const estimate = engine === 'napkin' ? 'napkin' : detail === 'detailed' ? 'visual_detailed' : kinds.includes('scene3d') ? 'visual_3d' : 'visual';
-    const spend = resumed ? null : await budget.start(who, { feature: 'visual', estimate });
+    let spend = resumed ? null : await budget.start(who, { feature: 'visual', estimate });
+    // No room this month for a detailed model: the basic 3D one if that still fits, and only then a flat one.
+    let saver = false;
+    if (detail === 'detailed' && spend?.mode === 'saver') {
+      await spend.finish();
+      saver = true;
+      await toBasic();
+      if (hit?.files?.length) return withSaver(fromCache());
+      spend = await budget.start(who, { feature: 'visual', estimate: 'visual_3d' });
+    }
     if (engine === 'claude') {
       if (spend.paused) return { httpStatus: 200, body: { engine, status: 'fallback', reason: 'ai_paused' } };
       const asks = () => ({ who, counts, key, content, context, kinds, request: asked, detail, downgraded, limitReached, mode, onEvent, timeoutMs, budgetMs, signal, forCard });
       if (spend.mode === 'saver') {
         const drawn = await spend.run(() => drawBasic({ ...asks(), detail: 'basic', downgraded: false, cache: { text: content, context: String(context || '').slice(0, MAX_CONTEXT), theme: mode, redraw: round, engine, request: asked, forCard } }));
-        if ((detail === 'detailed' || downgraded) && drawn.body.status === 'ok') drawn.body.saver = true; // asked for detail: the page says why it is a simple one
-        return drawn;
+        return downgraded ? withSaver(drawn) : drawn;
       }
       return spend.run(async () => {
         const drawn = await drawWithClaude(asks());
-        if (!drawn.tooFew) return drawn;
+        if (!drawn.tooFew) return saver ? withSaver(drawn) : drawn;
         // The 4 couldn't be reserved after all (another draw took some meanwhile): the basic one instead of a refusal.
         [counts] = await Promise.all([usage(who), toBasic()]);
         return hit?.files?.length ? fromCache() : drawWithClaude(asks());

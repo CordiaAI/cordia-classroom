@@ -272,6 +272,23 @@ test('past the cap an ask for a detailed model gets one flat visual on the light
   assert.equal(w.store.ledger.length, 1);
 });
 
+test('with room for a basic 3D model but not a detailed one, the student gets the basic one, not a flat drawing', async () => {
+  const w = world({ answer: detailedAnswer, env: claudeOn });
+  w.budget.room = 250_000;
+  const draw = detail => w.visuals.generate({ authorization: AUTH, text: 'Turbofan', allow3d: true, detail, budgetMs: 200000 });
+  const { body } = await draw('detailed');
+  assert.deepEqual([body.status, body.visuals[0].spec.kind, body.detail, body.saver], ['ok', 'scene3d', 'basic', true]);
+  assert.deepEqual(w.state.asked.map(call => call.model), [SONNET], 'one build, no plan');
+  assert.equal(w.store.ledger.length, 1);
+  assert.deepEqual(w.budget.started.map(row => row.p_full), [ESTIMATES.visual_detailed[0], ESTIMATES.visual_3d[0]]);
+  assert.equal(w.budget.finished.length, 2, 'both holds are given back');
+  const again = (await draw('detailed')).body; // More detail on that model: the same one, free, with the reason
+  assert.deepEqual([again.cached, again.downgraded, again.saver], [true, true, true]);
+  assert.equal(w.store.ledger.length, 1);
+  assert.equal(w.budget.finished.length, 3);
+  assert.equal((await draw('basic')).body.saver, undefined);
+});
+
 test('a paused month draws no visual and counts none; Napkin is priced per drawing and not used past the cap', async () => {
   for (const env of [claudeOn, {}]) {
     const w = world({ mode: 'stop', env });

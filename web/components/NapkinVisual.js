@@ -20,7 +20,7 @@ const REASONS = {
   model_error: "That one didn't come out right. Try again.",
   stream_cut: 'The connection dropped while drawing. Try again.',
   render_error: "That one didn't draw. Try again.",
-  ai_saver: "You're near this month's AI limit, so this is a simple flat visual instead of a detailed model.",
+  ai_saver: "You're near this month's AI limit, so this is a simpler visual instead of a detailed model.",
   ai_paused: "You've hit this month's AI limit, so this is a simple diagram.",
   no_credits: "Visuals are paused for now. We're on it.",
   no_visuals: "There wasn't enough here to draw. Try a longer passage.",
@@ -250,13 +250,13 @@ export default function NapkinVisual({ text, context = '', request = '', detail 
         // More detail, that basic one is already shown: keep the versions as they were and just say why.
         // A detailed ask that came out flat, or a molecule, is a basic visual (charged 1): Regenerate stays basic.
         if (data.downgraded || data.detail === 'basic') level.current = 'basic';
-        if (data.downgraded && more && earlier) { setState({ ...earlier, note: 'downgraded' }); return; }
+        if (data.downgraded && more && earlier) { setState({ ...earlier, note: data.saver ? 'ai_saver' : 'downgraded' }); return; }
         const made = data.detail === 'detailed' || data.detail === 'basic' ? data.detail : level.current;
         const shown = new Set((earlier?.visuals || []).map(item => item.key));
         // Keys stay unique even when a cached round comes back again (a version is never listed twice under one key).
         const keyOf = at => { const base = `${asked === 'detailed' ? 'd' : ''}${redraw}-${at}`; return shown.has(base) ? `${base}-${shown.size}` : base; };
         const visuals = [...(earlier?.visuals || []), ...data.visuals.map((item, at) => ({ ...item, key: keyOf(at), detail: made }))];
-        setState({ phase: 'ready', visuals, alt: data.alt, rendered: data.theme, redraws: redraw, ...(data.downgraded ? { note: 'downgraded' } : data.saver ? { note: 'ai_saver' } : {}) });
+        setState({ phase: 'ready', visuals, alt: data.alt, rendered: data.theme, redraws: redraw, ...(data.saver ? { note: 'ai_saver' } : data.downgraded ? { note: 'downgraded' } : {}) });
         setIndex(visuals.length - data.visuals.length);
         return;
       }
@@ -382,7 +382,7 @@ export default function NapkinVisual({ text, context = '', request = '', detail 
         </div>)}
         {!building && state.note && (
           <p className="nv-error" role="alert">
-            {state.note === 'limit' ? "You've used this month's visuals." : REASONS[state.note] || VISUAL_ERROR}
+            {state.note === 'limit' ? "You've used this month's visuals." : state.note === 'ai_paused' ? "You've hit this month's AI limit, so nothing new was drawn." : REASONS[state.note] || VISUAL_ERROR}
           </p>
         )}
         <VisualStyle />
