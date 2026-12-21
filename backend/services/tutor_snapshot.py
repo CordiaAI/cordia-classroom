@@ -460,3 +460,36 @@ def progress_facts(user_id: str, today: date) -> dict:
     except Exception:
         logger.warning("progress_facts: grades unavailable", exc_info=True)
     return facts
+
+
+def progress_card(facts: dict, today: date) -> Optional[dict]:
+    """A share card of the student's own figures, built here from progress_facts with no model: every number on it is
+    one the server read (study time is shown in hours). None when fewer than two figures could be read."""
+    items = []
+    if isinstance(facts.get("current_streak_days"), int):
+        longest = facts.get("longest_streak_days")
+        items.append({"value": str(facts["current_streak_days"]), "unit": "days", "label": "Study streak",
+                      **({"detail": f"Longest {longest} days"} if isinstance(longest, int) and longest else {})})
+    if isinstance(facts.get("study_minutes_30d"), int):
+        days = facts.get("days_studied_30d")
+        items.append({"value": f"{facts['study_minutes_30d'] / 60:.1f}".rstrip("0").rstrip("."), "unit": "hours", "label": "Time studied",
+                      **({"detail": f"On {days} of {PROGRESS_DAYS} days"} if isinstance(days, int) else {})})
+    if isinstance(facts.get("average_quiz_score_percent_30d"), int):
+        taken = facts.get("quizzes_taken_30d")
+        items.append({"value": f"{facts['average_quiz_score_percent_30d']}%", "label": "Average quiz score",
+                      **({"detail": f"Across {taken} quizzes"} if isinstance(taken, int) else {})})
+    if isinstance(facts.get("guides_made_all_time"), int):
+        items.append({"value": str(facts["guides_made_all_time"]), "unit": "guides", "label": "Study guides made"})
+    for grade in (facts.get("grade_estimates") or [])[:1]:
+        if isinstance(grade.get("percent"), (int, float)):
+            items.append({"value": f"{round(grade['percent'])}%", "label": f"{grade.get('course') or 'Class'} grade estimate"[:40]})
+    if isinstance(facts.get("quizzes_taken_30d"), int):
+        items.append({"value": str(facts["quizzes_taken_30d"]), "unit": "quizzes", "label": "Quizzes taken"})
+    items = items[:6]
+    if len(items) < 2:
+        return None
+    start = today - timedelta(days=PROGRESS_DAYS - 1)
+    title = f"My last {PROGRESS_DAYS} days on Cordia"
+    note = f"{start:%b} {start.day} to {today:%b} {today.day}, {today.year}, from my Cordia study log"
+    return {"kind": "stats", "title": title, "alt": f"{title}: " + "; ".join(f"{item['label']} {item['value']}{(' ' + item['unit']) if item.get('unit') else ''}" for item in items),
+            "stats": {"headline": title, "items": items, "note": note}}
