@@ -348,7 +348,8 @@ def tutor_speak(body: SpeakRequest, request: Request, authorization: str = Heade
             raise HTTPException(status_code=404, detail="Tutor session not found")
         if not tutor_speech.spoken_from_replies(text, rows[0].get("messages") or []):
             raise HTTPException(status_code=403, detail="Only the Tutor's own replies can be spoken.")
-    if tutor_speech.spoken_from_replies(text, [{"role": "ai", "text": tutor_crisis.CRISIS_TEXT}]):
+    crisis = tutor_speech.spoken_from_replies(text, [{"role": "ai", "text": tutor_crisis.CRISIS_TEXT}])
+    if crisis:
         ai_budget.exempt()  # the crisis reply read aloud is never capped by the AI budget
     require(user_id, "voice_characters", amount=len(text))
     if ai_budget.current() == ai_budget.SAVER:  # past the month's AI cap: the browser's voice, which costs nothing
@@ -358,7 +359,8 @@ def tutor_speak(body: SpeakRequest, request: Request, authorization: str = Heade
     except tutor_speech.SpeechUnavailable:
         raise HTTPException(status_code=503, detail=VOICE_UNAVAILABLE) from None
     try:
-        record(user_id, "voice_characters", amount=len(text), model=tutor_speech.MODEL)
+        record(user_id, "voice_characters", amount=len(text), model=tutor_speech.MODEL,
+               usage_feature="tutor_crisis_voice" if crisis else "")
     except Exception:
         audio.close()
         raise

@@ -68,8 +68,8 @@ begin
     times := case when p.long_over is not null and new.prompt_tokens > p.long_over then p.long_times else 1 end;
     new.cost_microusd := ceil(times * (plain * p.input + new.cached_tokens * p.cached
                               + new.cache_write_tokens * p.cache_write + new.completion_tokens * p.output));
-    -- The crisis check is Cordia's cost, never the student's.
-    if new.user_id is not null and new.feature <> 'tutor_crisis_check' then
+    -- The crisis check, and the crisis reply read aloud, are Cordia's cost, never the student's.
+    if new.user_id is not null and new.feature not in ('tutor_crisis_check', 'tutor_crisis_voice') then
       insert into public.ai_spend_months as m (user_id, month, microusd)
       values (new.user_id, to_char(coalesce(new.created_at, now()) at time zone 'UTC', 'YYYY-MM'), new.cost_microusd)
       on conflict (user_id, month) do update set microusd = m.microusd + excluded.microusd;

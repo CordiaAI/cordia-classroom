@@ -626,7 +626,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         keepCrisisTurn([now.turnsKey, now.sessionId], outcome.gone ? END : now.countedLength, question, outcome.crisis, { show: !outcome.gone, list: now.counted });
         if (outcome.gone && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(CRISIS_TURNS_EVENT));
       } else keepCrisisTurn(turnsKey, counted.length, question, outcome.crisis, { list: counted });
-      return { ok: true, answer: outcome.crisis, action: '' };
+      return { ok: true, answer: outcome.crisis, action: '', crisis: true };
     }
     if (outcome.full) return { ok: false, status: 0, message: FULL_CHAT_MESSAGE };
     if (outcome.limit) { setLocalError(QUEUE_FULL); return { ok: false, status: 0, message: QUEUE_FULL }; }
@@ -692,7 +692,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       if (!voice) setInput(current => withoutSent(current, question)); // only what was sent (H2b M-1)
       setLocalError('');
       keepCrisisTurn(turnsKey, counted.length, question, reply, { list: counted });
-      return { ok: true, answer: reply, action: '' };
+      return { ok: true, answer: reply, action: '', crisis: true };
     }
     // Over the limit: said here, before anything is sent, with the message left in the box.
     const tooLong = messageProblem(question);
@@ -813,7 +813,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       setLoading(false);
       const refreshed = await apiFetch('/tutor/session');
       if (refreshed?.id) setSession(refreshed);
-      return { ok: true, answer: data.answer, action: '' };
+      return { ok: true, answer: data.answer, action: '', crisis: true };
     }
     if (data?.action === 'created_guide' && !providedGuides) {
       const refreshed = await apiFetch('/guides?fields=summary&limit=200');
@@ -863,7 +863,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       return { ok: false, status: data?.httpStatus || 0, message };
     }
     setLoading(false);
-    return { ok: true, answer: data.answer || '', action: data.action || '' };
+    return { ok: true, answer: data.answer || '', action: data.action || '', crisis: isCrisisReply(data.session.messages?.at(-1)) };
   }
 
   // Keeps an unsaved crisis reply in the chat it was written in, after the messages that chat has saved.

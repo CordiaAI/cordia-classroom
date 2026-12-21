@@ -5,9 +5,12 @@ import sys
 import threading
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import httpx
 from fastapi.testclient import TestClient
+from postgrest.exceptions import APIError
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
@@ -239,11 +242,13 @@ class CrisisIsNeverCapped(BudgetCase):
                 seen = []
                 supabase, _ = supabase_with([{"messages": messages}])
                 with self.subTest(state=name, text=text), patch.dict(os.environ, {"ELEVENLABS_API_KEY": "k"}), \
-                        patch("routers.tutor.get_user_id", return_value=ME), patch("routers.tutor.record"), \
+                        patch("routers.tutor.get_user_id", return_value=ME), patch("routers.tutor.record") as record, \
                         patch("routers.tutor.get_supabase", return_value=supabase), elevenlabs(audio_ok(seen)):
                     limiter.reset()
                     response = client.post("/tutor/speak", headers=AUTH, json={"session_id": SESSION, "text": text})
                     self.assertEqual((response.status_code == 200, bool(seen)), (spoken, spoken), response.status_code)
+                    if spoken:  # the crisis reply's audio is Cordia's cost, not the student's
+                        self.assertEqual(record.call_args.kwargs["usage_feature"], "tutor_crisis_voice" if text == crisis else "")
 
 
 def chat_body(entry: dict) -> dict:
@@ -269,19 +274,96 @@ class Attribution(BudgetCase):
         self.assertEqual(seen, {"user": ME, "held": 1})
         self.assertEqual(ledger.held, {})
 
-    def test_cache_writes_are_kept_and_a_row_is_tried_again_without_the_new_column(self):
+    def inserted(self, error):
         rows = []
 
         def insert(row):
             rows.append(row)
-            if "cache_write_tokens" in row:
-                raise RuntimeError("column does not exist")
+            if len(rows) == 1:
+                raise error
             return MagicMock()
 
         with patch("database.get_supabase") as db:
             db.return_value.table.return_value.insert.side_effect = insert
             llm_calls._insert_usage({"feature": "tutor_agent", "cache_write_tokens": 9})
-        self.assertEqual(rows, [{"feature": "tutor_agent", "cache_write_tokens": 9}, {"feature": "tutor_agent"}])
+        return rows
+
+    def test_a_usage_row_is_tried_again_only_when_it_cannot_have_been_written(self):
+        row = {"feature": "tutor_agent", "cache_write_tokens": 9}
+        missing = APIError({"code": "PGRST204", "message": "Could not find the 'cache_write_tokens' column"})
+        self.assertEqual(self.inserted(missing), [row, {"feature": "tutor_agent"}], "before the migration")
+        self.assertEqual(self.inserted(APIError({"code": "40001", "message": "busy"})), [row, row])
+        self.assertEqual(self.inserted(httpx.ConnectError("no route")), [row, row])
+        self.assertEqual(self.inserted(httpx.ReadTimeout("no answer")), [row], "it may have been written: never counted twice")
+
+
+class CutOff(BudgetCase):
+    """A call that ends part way is still paid for, so it is still written down."""
+
+    def cut_off(self, error, usage=None):
+        class Stream:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            @property
+            def current_message_snapshot(self):
+                assert usage
+                return SimpleNamespace(usage=usage)
+
+            def get_final_message(self):
+                raise error
+
+        client = MagicMock()
+        client.beta.messages.stream.return_value = Stream()
+        rows = []
+        with patch.object(models, "ANTHROPIC", True), patch.object(llm_calls, "_insert_usage", rows.append), \
+                patch.object(llm_calls.threading, "Thread", side_effect=lambda target, args, daemon: SimpleNamespace(start=lambda: target(*args))):
+            for call in (lambda: llm_calls.chat(client, "study_guide", messages=[{"role": "user", "content": "a" * 3000}]),
+                         lambda: llm_calls.agent_call(client, "tutor_agent", system=["a" * 3000], messages=[{"role": "user", "content": "hi"}], tools=[])):
+                with self.assertRaises(type(error)):
+                    call()
+        return rows
+
+    def test_what_claude_said_it_read_is_used(self):
+        usage = SimpleNamespace(input_tokens=500, cache_read_input_tokens=4000, cache_creation_input_tokens=100, output_tokens=70)
+        rows = self.cut_off(RuntimeError("the connection dropped"), usage)
+        self.assertEqual([(r["prompt_tokens"], r["cached_tokens"], r["cache_write_tokens"], r["completion_tokens"]) for r in rows],
+                         [(4600, 4000, 100, 70)] * 2)
+
+    def test_a_timeout_before_its_first_word_is_estimated(self):
+        rows = self.cut_off(TimeoutError("too slow"))
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(all(1000 <= row["prompt_tokens"] < 1200 for row in rows), rows)
+
+    def test_a_request_claude_refused_costs_nothing(self):
+        self.assertEqual(self.cut_off(RuntimeError("overloaded")), [])
+
+
+class Pictures(BudgetCase):
+    def test_every_page_a_vision_model_reads_is_held(self):
+        self.assertEqual(ai_budget._estimate("light", 0, 20)[0], 15_000 + 20 * 20_000)
+        ledger = self.ledger(2.30)  # 20 cents under the Pro cap: not enough for 20 scanned pages
+        with ai_budget.scope():
+            entitlements.require(ME, "light", images=20)
+            self.assertEqual(ai_budget.current(), "saver")
+            self.assertEqual(list(ledger.held.values()), [21_000])
+
+    def test_groq_keeps_the_model_that_can_see(self):
+        self.ledger(3)
+        with ai_budget.scope(), patch.object(models, "GROQ", True), patch.object(models, "ANTHROPIC", False):
+            entitlements.require(ME, "light", images=1)
+            self.assertEqual(llm_calls._model("page_transcription", None), models.model_for("page_transcription"))
+            self.assertEqual(llm_calls._model("study_guide", None), models.LIGHT_MODEL)
+
+    def test_a_hold_taken_after_the_request_ended_is_given_back(self):
+        ledger = self.ledger()
+        with ai_budget.scope() as opened:
+            opened.ended = True  # the Tutor's time limit answered while its work was still running
+            ai_budget.start(ME, "pro", "tutor")
+        self.assertEqual((ledger.held, opened.keys), ({}, []))
 
 
 if __name__ == "__main__":

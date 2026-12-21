@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  PRIVACY_NOTE, PUT_IN_CHAT, SILENCE_MS, cloudVoiceAllowed, createBargeIn, createTurnDetector, fallbackNote, levelFrom, listenFallback,
+  PRIVACY_NOTE, PUT_IN_CHAT, SILENCE_MS, cloudVoiceAllowed, createBargeIn, createTurnDetector, createVoiceChoice, fallbackNote, levelFrom, listenFallback,
   micHelp, micProblem, pickBrowserVoice, recordingType, speakableReply, splitSentences,
 } from '../lib/voiceMode.mjs';
 import { VOICE_FEATURE, VOICE_TURN_LIMITS, VOICE_TURN_RATE, createLectureService, resetVoiceTurns } from '../lib/server/lectures.mjs';
@@ -402,4 +402,19 @@ test("Settings > Tutor: on Free the voice picker is preview-only, and at 390px i
   assert.match(settings, /aria-describedby=\{previewOnly \? 'tutor-voice-note' : undefined\}/);
   assert.match(settings, /id="tutor-voice-note"/);
   assert.match(settings, /@media \(max-width: 520px\) \{\s*:global\(\.c-seg\.tutor-voice-picker\) \{ display: grid; grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
+});
+
+test('a crisis reply asks for the cloud voice again after an earlier reply lost it; an ordinary reply does not', () => {
+  const voice = createVoiceChoice();
+  assert.equal(voice.cloud(true), false, 'a plan without the cloud voice keeps the browser voice');
+  voice.allow(true);
+  assert.equal(voice.cloud(), true);
+  voice.fail(); // the first reply: a 503 past the month's AI limit
+  assert.equal(voice.cloud(), false, 'the next ordinary reply');
+  assert.equal(voice.cloud(true), true, 'the next crisis reply');
+  const mode = read('../lib/useVoiceMode.js');
+  assert.match(mode, /let cloud = s\.voice\.cloud\(crisis\);/);
+  assert.match(mode, /speak\(result\.answer, turn, result\.crisis\)/);
+  const chat = read('../lib/useTutorChat.js');
+  assert.equal(chat.match(/ok: true, answer: [^}]*crisis: /g).length, 4, 'every answered send says whether it is a crisis reply');
 });

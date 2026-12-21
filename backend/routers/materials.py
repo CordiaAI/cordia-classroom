@@ -103,14 +103,14 @@ def readable_text(user_id: str, filename: str, data: bytes) -> dict:
         if len(text.strip()) < 200:
             scans = files.pdf_page_scans(reader)
             if scans:
-                require(user_id, "light")
+                require(user_id, "light", images=len(scans))
                 text = transcribe_document_pages(scans) or text
                 record(user_id, "light")
     elif extension == "docx":
         text = files.docx_text(data)
     elif extension in files.IMAGE_TYPES or extension in files.CONVERTED_IMAGE_TYPES:
         image_url = files.image_data_url(data, extension)
-        require(user_id, "light")
+        require(user_id, "light", images=1)
         text = transcribe_study_image(image_url)
         if not text:
             raise HTTPException(status_code=422, detail="No educational content found in this image.")
@@ -138,7 +138,7 @@ def ingest(body: IngestRequest, request: Request, authorization: str = Header(de
     # A screenshot-only capture has no page text: transcribe it now so the student
     # reviews it like any other text, and don't send the image to vision a second time.
     if images and content.strip() == SCREENSHOT_ONLY:
-        require(user_id, "light")
+        require(user_id, "light", images=len(images))
         descriptions = analyze_images_for_slides(images)
         visual_text = "\n\n".join(descriptions.values()) if descriptions else ""
         if visual_text:
@@ -246,7 +246,7 @@ def generate(body: GenerateRequest, request: Request, authorization: str = Heade
         raise HTTPException(status_code=422, detail="Select at least one study section")
     # Charged up front under a key made here (never the client's request_id, which a caller can repeat to
     # rebuild for free), and given back if the build fails or finds nothing.
-    key = reserve(user_id, "guide", chars=len(raw_text))
+    key = reserve(user_id, "guide", chars=len(raw_text), images=len(body.images))
     try:
         built = build_materials(user_id, raw_text, [image.model_dump() for image in body.images], body.notes, body.study_guide, body.flashcards)
     except BaseException:

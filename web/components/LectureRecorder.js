@@ -20,6 +20,7 @@ const UPLOAD_PROBLEMS = {
   auth: 'Sign in again to transcribe. Your audio is saved on this device.',
   retrying: 'Connection trouble. Retrying; your audio is saved on this device.',
   limit: "You've used your recording minutes. Still recording and saving here; upgrade and press Stop to transcribe the rest.",
+  paused: "You've hit this month's AI limit. Still recording and saving here; it can be transcribed once the limit resets.",
 };
 const MIC_RETRY_MS = 2000;
 // Notes typed while recording stay on this device until the lecture is saved (a reload keeps them).

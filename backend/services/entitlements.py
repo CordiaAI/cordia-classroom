@@ -377,10 +377,10 @@ def remaining(user_id: str, feature: str) -> int:
     return max(0, LIMITS[tier][feature] - _used(user_id, feature))
 
 
-def require(user_id: str, feature: str, amount: int = 1, chars: int = 0) -> None:
+def require(user_id: str, feature: str, amount: int = 1, chars: int = 0, images: int = 0) -> None:
     """Raise a 402 before any AI spend if the user has nothing left for this feature. A measured feature
-    (MEASURED) needs room for the whole amount about to be used. chars: the length of the source a guide or
-    practice set is built from, for the AI budget's estimate."""
+    (MEASURED) needs room for the whole amount about to be used. chars and images: the length of the source, and the
+    pages or pictures a vision model reads, for the AI budget's estimate."""
     if feature not in FEATURES:
         raise ValueError(f"Unknown feature: {feature}")
     if user_id in _unlimited_ids():
@@ -391,17 +391,19 @@ def require(user_id: str, feature: str, amount: int = 1, chars: int = 0) -> None
     limit = LIMITS[tier][feature]
     if used + (max(1, int(amount)) if feature in MEASURED else 1) > limit:
         raise LimitReached(feature, used, limit, tier)
-    ai_budget.start(user_id, ai_budget.budget_tier(row, tier), feature, amount if feature in MEASURED else chars)
+    ai_budget.start(user_id, ai_budget.budget_tier(row, tier), feature, amount if feature in MEASURED else chars, images)
 
 
-def record(user_id: str, feature: str, request_key: Optional[str] = None, amount: int = 1, model: str = "") -> None:
+def record(user_id: str, feature: str, request_key: Optional[str] = None, amount: int = 1, model: str = "",
+           usage_feature: str = "") -> None:
     """Charge one use after success. A repeated request_key is never charged twice. A measured feature
-    is charged its amount as one usage_events row (prompt_tokens = amount, model = who served it)."""
+    is charged its amount as one usage_events row (prompt_tokens = amount, model = who served it); usage_feature: another
+    name for that row, which then doesn't count toward the plan's limit."""
     if feature not in FEATURES:
         raise ValueError(f"Unknown feature: {feature}")
     if feature in MEASURED:
         get_supabase().table("usage_events").insert({
-            "user_id": user_id, "feature": MEASURED[feature], "model": model or "unknown",
+            "user_id": user_id, "feature": usage_feature or MEASURED[feature], "model": model or "unknown",
             "prompt_tokens": max(0, int(amount)), "completion_tokens": 0, "cached_tokens": 0,
         }).execute()
         return
@@ -435,7 +437,7 @@ def function_missing(error: Exception) -> bool:
     return False
 
 
-def reserve(user_id: str, feature: str, key: Optional[str] = None, chars: int = 0) -> Optional[str]:
+def reserve(user_id: str, feature: str, key: Optional[str] = None, chars: int = 0, images: int = 0) -> Optional[str]:
     """Charge one use BEFORE the AI call, atomically: the count and the insert happen under one lock in the
     database, so parallel requests can't all pass the check and overshoot the limit. Raises the plan's 402 when
     nothing is left. Returns the server-made key to hand to release() if the call fails (None: nothing to give
@@ -468,7 +470,7 @@ def reserve(user_id: str, feature: str, key: Optional[str] = None, chars: int = 
         if not function_missing(error):
             raise
         logger.warning("reserve_feature_usage is not in the database yet; using check-then-charge for %s", feature)
-        require(user_id, feature, chars=chars)
+        require(user_id, feature, chars=chars, images=images)
         record(user_id, feature, key[len(feature) + 1:])
         return key
     if result.data is False:
@@ -476,7 +478,7 @@ def reserve(user_id: str, feature: str, key: Optional[str] = None, chars: int = 
     if result.data is not True:
         raise RuntimeError("reserve_feature_usage returned an unexpected answer")
     try:
-        ai_budget.start(user_id, ai_budget.budget_tier(row, tier), feature, chars)
+        ai_budget.start(user_id, ai_budget.budget_tier(row, tier), feature, chars, images)
     except BudgetReached:
         release(user_id, key)
         raise

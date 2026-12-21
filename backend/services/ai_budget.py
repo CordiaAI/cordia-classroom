@@ -41,6 +41,8 @@ ESTIMATES = {
 }
 # Guides grow with their source (one call per 8,000 characters): this much more per character.
 PER_CHAR = {"guide": (4, 0.2), "practice": (1, 0.05)}
+# Each page or picture a vision model reads.
+PER_IMAGE = (20_000, 1_000)
 VOICE_PER_CHAR = 40  # ElevenLabs, $0.04 per 1,000 characters
 
 STATUS_SECONDS = 60
@@ -53,6 +55,7 @@ class _Scope:
     def __init__(self):
         self.mode: Optional[str] = None
         self.keys: list = []
+        self.ended = False
 
 
 _scope: ContextVar[Optional[_Scope]] = ContextVar("ai_budget_scope", default=None)
@@ -79,14 +82,14 @@ def _rpc(name: str, params: dict):
         raise
 
 
-def _estimate(feature: str, chars: int) -> Optional[tuple]:
+def _estimate(feature: str, chars: int, images: int = 0) -> Optional[tuple]:
     if feature == "voice_characters":
         return chars * VOICE_PER_CHAR, chars * VOICE_PER_CHAR
     if feature not in ESTIMATES:
         return None
     full, saver = ESTIMATES[feature]
     more_full, more_saver = PER_CHAR.get(feature, (0, 0))
-    return int(full + chars * more_full), int(saver + chars * more_saver)
+    return int(full + chars * more_full + images * PER_IMAGE[0]), int(saver + chars * more_saver + images * PER_IMAGE[1])
 
 
 def budget_tier(row: Optional[dict], tier: str) -> str:
@@ -94,10 +97,10 @@ def budget_tier(row: Optional[dict], tier: str) -> str:
     return "trial" if tier != "free" and (row or {}).get("status") == "trialing" else tier
 
 
-def start(user_id: str, tier: str, feature: str, chars: int = 0) -> str:
+def start(user_id: str, tier: str, feature: str, chars: int = 0, images: int = 0) -> str:
     """Before a feature's AI call: how it runs, with its estimated cost held until the request ends. Raises the 402
     past the stop line. tier: from budget_tier()."""
-    estimate = _estimate(feature, max(0, int(chars)))
+    estimate = _estimate(feature, max(0, int(chars)), images)
     if estimate is None or _exempt.get():
         return FULL
     current_scope = _scope.get()
@@ -114,12 +117,12 @@ def start(user_id: str, tier: str, feature: str, chars: int = 0) -> str:
     if mode == STOP:
         from services.entitlements import BudgetReached
         raise BudgetReached(tier)
-    if current_scope is None:  # nothing will end this scope, so nothing is held (a script, a test)
-        if answer:
-            _finish([key])
-    else:
+    if current_scope is not None:
         current_scope.mode = mode
-        if answer:
+    if answer:
+        if current_scope is None or current_scope.ended:  # nothing will release it later (a script, a request already answered)
+            _finish([key])
+        else:
             current_scope.keys.append(key)
     return mode
 
@@ -204,6 +207,7 @@ def scope():
         yield opened
     finally:
         _scope.reset(token)
+        opened.ended = True
         _finish(opened.keys)
 
 
@@ -223,5 +227,6 @@ class BudgetMiddleware:
             await self.app(asgi_scope, receive, send)
         finally:
             _scope.reset(token)
+            opened.ended = True
             if opened.keys:
                 threading.Thread(target=_finish, args=(opened.keys,), daemon=True).start()
