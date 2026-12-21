@@ -38,11 +38,11 @@ PRO_STATUSES = ACTIVE_STATUSES | {"past_due"}
 TRIAL_DAYS = 7
 TRIAL_TIER = "weapon"  # the trial shows everything, then drops to Free (owner plan 2026-11-03)
 # Cordia Assistant (assistant.cordiaai.io): included with Academic Weapon, or bought on its own from the Assistant
-# (an active or trialing public.assistant_subscriptions row). The one rule both apps read is the SQL function
+# (an active, past_due or trialing public.assistant_subscriptions row). The one rule both apps read is the SQL function
 # public.has_cordia_assistant (supabase/migrations/20261221120000_assistant_entitlement.sql);
 # assistant_included() below is the same rule in Python, kept equal by tests/test_assistant_entitlement.py.
 ASSISTANT_TIER = "weapon"
-ASSISTANT_ADDON_STATUSES = {"active", "trialing"}
+ASSISTANT_ADDON_STATUSES = {"active", "trialing", "past_due"}  # past_due: Stripe is retrying a failed card, like Academic Weapon
 
 # Monthly limits. "guide" is shared by every creation path: web create, extension,
 # tutor-built guide and SmartNote -> guide (3 total, not 3 each).
@@ -194,7 +194,7 @@ def plan_for(row: Optional[dict]) -> str:
 
 
 def assistant_included(row: Optional[dict], addon: Optional[dict] = None) -> bool:
-    """True when the student has Cordia Assistant: Academic Weapon, or an active/trialing add-on row.
+    """True when the student has Cordia Assistant: Academic Weapon, or an active, past_due or trialing add-on row.
     Mirrors public.has_cordia_assistant; the backend reads the SQL function and uses this only as its fallback."""
     if tier_for(row) == ASSISTANT_TIER:
         return True

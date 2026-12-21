@@ -20,8 +20,12 @@
     {"name": "add-on trial running", "sub": null, "addon": {"status": "trialing", "trial_ends_at": 2}, "has": true},
     {"name": "add-on trial ended, webhook late", "sub": null, "addon": {"status": "trialing", "trial_ends_at": -1}, "has": false},
     {"name": "add-on trial with no end date", "sub": null, "addon": {"status": "trialing", "trial_ends_at": null}, "has": true},
-    {"name": "add-on past_due", "sub": null, "addon": {"status": "past_due"}, "has": false},
+    {"name": "add-on past_due (Stripe retrying)", "sub": null, "addon": {"status": "past_due"}, "has": true},
     {"name": "add-on canceled", "sub": {"plan": "classroom_pro", "status": "active"}, "addon": {"status": "canceled"}, "has": false},
-    {"name": "Academic Weapon + canceled add-on", "sub": {"plan": "academic_weapon", "status": "active"}, "addon": {"status": "canceled"}, "has": true}
+    {"name": "Academic Weapon + canceled add-on", "sub": {"plan": "academic_weapon", "status": "active"}, "addon": {"status": "canceled"}, "has": true},
+    {"name": "add-on unpaid", "sub": {"plan": "classroom_pro", "status": "active"}, "addon": {"status": "unpaid"}, "has": false},
+    {"name": "add-on incomplete", "sub": {"plan": "classroom_pro", "status": "active"}, "addon": {"status": "incomplete"}, "has": false},
+    {"name": "add-on incomplete_expired", "sub": {"plan": "classroom_pro", "status": "active"}, "addon": {"status": "incomplete_expired"}, "has": false},
+    {"name": "add-on paused", "sub": {"plan": "classroom_pro", "status": "active"}, "addon": {"status": "paused"}, "has": false}
   ]
 }

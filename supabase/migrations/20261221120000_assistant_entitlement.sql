@@ -6,7 +6,7 @@
 --         backend/services/entitlements.py tier_for: academic_weapon, or the old single plan pro/classroom_plus;
 --         active, trialing or past_due; a no-card trial ends at pro_trial_ends_at; a manual grant ends at
 --         current_period_end), or
---     (b) the student pays for the Assistant on its own: an active or trialing row in assistant_subscriptions,
+--     (b) the student pays for the Assistant on its own: an active, past_due (Stripe retrying) or trialing row in assistant_subscriptions,
 --         which only the Assistant's Stripe webhook writes (service role). A trial ends at trial_ends_at even if
 --         Stripe's webhook is late.
 -- Classroom Pro ($4.99) does not include the Assistant (Jude, 2026-12-21).
@@ -54,7 +54,6 @@ begin
   if p_user_id is null then
     return false;
   end if;
-  -- A signed-in student can only ask about themselves; the servers (service role) can ask about anyone.
   if caller_role is distinct from 'service_role' and p_user_id is distinct from auth.uid() then
     return false;
   end if;
@@ -71,7 +70,7 @@ begin
   ) or exists (
     select 1 from public.assistant_subscriptions a
     where a.user_id = p_user_id
-      and (a.status = 'active'
+      and (a.status in ('active', 'past_due')
            or (a.status = 'trialing' and (a.trial_ends_at is null or a.trial_ends_at > now())))
   );
 end;

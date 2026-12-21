@@ -77,9 +77,9 @@ class SqlMatchesPythonTests(unittest.TestCase):
         self.assertEqual(self._list_after(r"s\.status"), entitlements.PRO_STATUSES)
 
     def test_addon_statuses(self):
-        self.assertIn("a.status = 'active'", self.sql)
+        self.assertIn("a.status in ('active', 'past_due')", self.sql)
         self.assertIn("a.status = 'trialing'", self.sql)
-        self.assertEqual(entitlements.ASSISTANT_ADDON_STATUSES, {"active", "trialing"})
+        self.assertEqual(entitlements.ASSISTANT_ADDON_STATUSES, {"active", "trialing", "past_due"})
 
     def test_table_is_locked_down(self):
         self.assertIn("alter table public.assistant_subscriptions enable row level security", self.sql)
