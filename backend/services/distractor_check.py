@@ -14,6 +14,7 @@ Used wherever wrong choices are built (routers/quiz.py) and by "Refresh answer c
 
 import re
 from difflib import SequenceMatcher
+from functools import lru_cache
 from typing import Iterable, Optional
 
 from services.retain import normalize
@@ -29,12 +30,28 @@ _ASKS = ("what is ", "what are ", "what was ", "what were ", "who is ", "who are
 _DESCRIPTION_WORDS = 3  # an answer with fewer content words is a name, term or value
 
 
+# The same answers and questions are compared against each other many times (every wrong choice
+# against every other pair), so their normalized forms are kept: a 50-question guide with long
+# answers otherwise spends tens of seconds here on one CPU.
+_norm = lru_cache(maxsize=8192)(normalize)
+
+
 def _words(text: str) -> list:
-    return re.findall(r"[a-z0-9%]+", normalize(text))
+    return re.findall(r"[a-z0-9%]+", _norm(text))
+
+
+@lru_cache(maxsize=8192)
+def _content_tuple(text: str) -> tuple:
+    return tuple(word for word in _words(text) if word not in _STOP and len(word) >= 3)
 
 
 def _content(text: str) -> list:
-    return [word for word in _words(text) if word not in _STOP and len(word) >= 3]
+    return list(_content_tuple(text))
+
+
+@lru_cache(maxsize=8192)
+def _stems(text: str) -> frozenset:
+    return frozenset(map(_stem, _content_tuple(text)))
 
 
 def _stem(word: str) -> str:
@@ -69,15 +86,20 @@ def is_description(answer: str) -> bool:
     return len(_content(answer)) >= _DESCRIPTION_WORDS
 
 
+@lru_cache(maxsize=65536)
 def near_match(a: str, b: str) -> bool:
     """Same answer up to wording: identical once normalized, a close spelling, or nearly the same
     key words (at least three on each side)."""
-    na, nb = normalize(a), normalize(b)
+    na, nb = _norm(a), _norm(b)
     if not na or not nb:
         return False
-    if na == nb or SequenceMatcher(None, na, nb).ratio() >= 0.85:
+    if na == nb:
         return True
-    ca, cb = set(map(_stem, _content(a))), set(map(_stem, _content(b)))
+    matcher = SequenceMatcher(None, na, nb)
+    # ratio() is never above quick_ratio(), so the slow exact count only runs for texts that could reach 0.85.
+    if matcher.real_quick_ratio() >= 0.85 and matcher.quick_ratio() >= 0.85 and matcher.ratio() >= 0.85:
+        return True
+    ca, cb = _stems(a), _stems(b)
     if len(ca) >= 3 and len(cb) >= 3:
         return len(ca & cb) / len(ca | cb) >= 0.7
     return False
@@ -86,13 +108,14 @@ def near_match(a: str, b: str) -> bool:
 def conflict(choice: str, question: str, answer: str, others: Iterable) -> Optional[str]:
     """Why `choice` can't be a wrong option for (question, answer), or None. `others` is every other
     (question, correct answer) pair in the guide."""
-    shown = normalize(choice)
+    shown = _norm(choice)
     if not shown:
         return None
-    own_text = normalize(question) + " " + normalize(answer)
-    own_stems = set(map(_stem, _content(question) + _content(answer)))
+    own_text = _norm(question) + " " + _norm(answer)
+    own_stems = _stems(question) | _stems(answer)
+    asked = _norm(question)
     for other_question, other_answer in others:
-        if normalize(other_question) == normalize(question):
+        if _norm(other_question) == asked:
             continue
         if is_description(other_answer) and near_match(choice, other_answer):
             return f"is the answer to: {other_question}"

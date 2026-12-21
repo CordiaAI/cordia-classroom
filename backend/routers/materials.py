@@ -25,7 +25,8 @@ from services.llm import (
 from services.pptx_rendering import PptxRenderError, PptxRenderTimeout, PptxRenderUnavailable, render_pptx_to_pdf
 from services.text_processing import (
     build_review_sections, chunk_text, clean_text, extract_slideshow_content, format_slideshow_text,
-    inject_image_descriptions, inject_page_image_descriptions, is_slideshow_content,
+    inject_image_descriptions, inject_page_image_descriptions, is_slideshow_content, mark_noise_slides,
+    without_noise_lines,
 )
 
 logger = logging.getLogger(__name__)
@@ -173,10 +174,12 @@ def _study_chunks(raw_text: str, images: list) -> tuple:
     """
     slides = extract_slideshow_content(raw_text) if is_slideshow_content(raw_text)[0] else None
     if slides:
-        logger.info("Extracted %s slides", len(slides))
+        # Publisher, polling, learning-objective and "Name that ..." slides never reach cards, quiz or notes.
+        slides = mark_noise_slides(slides)
+        logger.info("Extracted %s slides (%s left out as deck furniture)", len(slides), sum(1 for slide in slides if slide.get("noise")))
         text = format_slideshow_text(slides)
     else:
-        text = clean_text(raw_text)
+        text = without_noise_lines(clean_text(raw_text))
 
     if images:
         slide_text = {i: slide.get("content", []) for i, slide in enumerate(slides or [])}

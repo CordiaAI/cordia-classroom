@@ -24,7 +24,7 @@ import random
 from datetime import date
 from typing import Optional
 
-from services import ideas
+from services import ideas, retain
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +53,7 @@ def live_content(guide: dict) -> dict:
     quiz_mod = _quiz_helpers()
     cards = guide.get("flashcards") if isinstance(guide.get("flashcards"), list) else []
     quiz = guide.get("quiz_questions") if isinstance(guide.get("quiz_questions"), list) and guide.get("quiz_questions") else None
-    qa = quiz_mod._parse_qa_pairs(guide.get("study_guide") or "")[:MAX_QUESTIONS]
+    qa = retain.spread(quiz_mod._parse_qa_pairs(guide.get("study_guide") or ""), MAX_QUESTIONS)
     cards, quiz, qa = ideas.ensure_ids(cards, quiz, qa)
     return {"version": int(guide.get("version") or 1), "title": guide.get("title") or "", "cards": cards, "quiz": quiz, "qa": qa}
 

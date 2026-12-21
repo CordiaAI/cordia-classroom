@@ -458,7 +458,7 @@ def _load_quiz(supabase, guide_id: str, user_id: str, regenerate: bool = False) 
     if not qa_pairs:
         raise HTTPException(status_code=400, detail="No Q&A pairs found in study guide")
 
-    qa_pairs = qa_pairs[:50]
+    qa_pairs = retain.spread(qa_pairs)  # a long guide is quizzed from its whole length, not its first 50 pairs
 
     # Every quiz's wrong choices come from the model (Haiku, quiz_distractors), so they look like
     # the answer (feedback 12). A paid allowance is still counted; an explicit "Refresh answer

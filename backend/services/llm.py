@@ -17,6 +17,7 @@ from typing import List, Optional, Union
 from services.llm_calls import chat, tool_calls
 from services.models import ANTHROPIC, GROQ, GROQ_BASE_URL, study_guide_model
 from services.practice_areas import PRACTICE_AREAS, PRACTICE_BASE, classifier_prompt
+from services.text_processing import spread_chunks
 from dotenv import load_dotenv
 import anthropic
 from openai import OpenAI
@@ -1129,7 +1130,7 @@ def generate_flashcards(chunks: List[str], max_cards: int = 15) -> List[dict]:
     """
     client = get_openai_client()
 
-    context = '\n\n'.join(chunks)[:10000]
+    context = spread_chunks(chunks, 10000)  # evenly across the source, not just its first 10000 characters
 
     prompt = f"""Create {max_cards} flashcards from this educational content.
 
