@@ -674,7 +674,7 @@ const WATER_MOLECULE = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen 
   assert.match(src, /if \(more\) level\.current = before;/);
   assert.match(src, /Regenerate\{level\.current === 'detailed' && <span className="nv-cost"> · uses \{DETAILED_UNITS\}<\/span>\}/);
   // Asked from More detail with fewer than 4 left: the basic one already shown stays, with the reason.
-  assert.match(src, /if \(data\.downgraded && more && earlier\) \{ setState\(\{ \.\.\.earlier, note: data\.saver \? 'ai_saver' : 'downgraded' \}\); return; \}/);
+  assert.match(src, /if \(data\.downgraded && data\.cached && more && earlier\) \{ setState\(\{ \.\.\.earlier, note: data\.saver \? 'ai_saver' : 'downgraded' \}\); return; \}/);
   assert.match(src, /if \(data\.downgraded \|\| data\.detail === 'basic'\) level\.current = 'basic';/, 'a flat or molecule result keeps Regenerate basic');
   assert.match(src, /const base = `\$\{asked === 'detailed' \? 'd' : ''\}\$\{redraw\}-\$\{at\}`; return shown\.has\(base\)/, 'keyed by the level asked, like the streaming frame');
   console.log('ok   More detail action');

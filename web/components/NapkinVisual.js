@@ -247,10 +247,10 @@ export default function NapkinVisual({ text, context = '', request = '', detail 
       if (data?.status === 'crisis' && data.reply) { setState({ phase: 'crisis', reply: data.reply }); return; }
       if (data?.status === 'ok' && data.visuals?.length) {
         // Fewer visuals left than a detailed model uses: the server drew the basic one (data.downgraded). Asked from
-        // More detail, that basic one is already shown: keep the versions as they were and just say why.
+        // More detail, that basic one is already shown when it came from the cache: keep the versions as they were and just say why.
         // A detailed ask that came out flat, or a molecule, is a basic visual (charged 1): Regenerate stays basic.
         if (data.downgraded || data.detail === 'basic') level.current = 'basic';
-        if (data.downgraded && more && earlier) { setState({ ...earlier, note: data.saver ? 'ai_saver' : 'downgraded' }); return; }
+        if (data.downgraded && data.cached && more && earlier) { setState({ ...earlier, note: data.saver ? 'ai_saver' : 'downgraded' }); return; }
         const made = data.detail === 'detailed' || data.detail === 'basic' ? data.detail : level.current;
         const shown = new Set((earlier?.visuals || []).map(item => item.key));
         // Keys stay unique even when a cached round comes back again (a version is never listed twice under one key).
