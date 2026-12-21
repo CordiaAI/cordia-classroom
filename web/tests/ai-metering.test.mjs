@@ -8,6 +8,7 @@ import { createLectureLibrary } from '../lib/server/lectureLibrary.mjs';
 import { createLectureService, serverDurationMs } from '../lib/server/lectures.mjs';
 import { createGuideNotesService } from '../lib/server/guideNotes.mjs';
 import { createCoverIcons } from '../lib/server/coverIcons.mjs';
+import { createPartExplain } from '../lib/server/partExplain.mjs';
 import { createAiMeter } from '../lib/server/aiMeter.mjs';
 
 const USER = '11111111-2222-4333-8444-555555555555';
@@ -53,6 +54,7 @@ function world({ status = { plan: 'free', tier: 'free', features: { light: { lim
     lectures: createLectureService({ env: full, fetch, sleep: async () => {} }),
     notes: createGuideNotesService({ env: full, fetch }),
     covers: createCoverIcons({ env: full, fetch }),
+    parts: createPartExplain({ env: full, fetch }),
     fetch,
   };
 }
@@ -170,6 +172,23 @@ test('cover icons need a sign-in and are rate limited per student', async () => 
   for (let i = 0; i < 12; i += 1) codes.push((await w.covers.pick(AUTH, { name: 'Biology', titles: ['Cells'] })).status);
   assert.equal(codes[9], 200);
   assert.equal(codes[10], 429);
+});
+
+test('a model part explanation (the 3D explorer) needs a sign-in, is rate limited, and charges no plan feature', async () => {
+  const PART = { title: 'Jet engine', part: 'Combustor', parts: ['Fan', 'Combustor'] };
+  const w = world({ model: { text: 'The combustor burns fuel mixed with compressed air, which heats it and makes it expand fast.' } });
+  assert.equal((await w.parts.explain('', PART)).status, 401);
+  assert.equal((await w.parts.explain(AUTH, { ...PART, part: '' })).status, 400);
+  const codes = [];
+  for (let i = 0; i < 13; i += 1) codes.push((await w.parts.explain(AUTH, PART)).status);
+  assert.equal(codes[11], 200);
+  assert.equal(codes[12], 429);
+  const failing = world({ model: null });
+  assert.equal((await failing.parts.explain(AUTH, PART)).status, 502);
+  assert.equal(failing.store.ledger.length, 0, 'nothing is charged to the plan');
+  const prod = world({ env: { SUPABASE_SERVICE_ROLE_KEY: '', VERCEL_ENV: 'production' }, model: { text: 'x'.repeat(50) } });
+  assert.equal((await prod.parts.explain(AUTH, PART)).status, 503);
+  assert.equal(prod.state.chat, 0);
 });
 
 const chunk = (w, args = {}) => w.lectures.chunk(AUTH, { audio: Buffer.alloc(640000), contentType: 'audio/webm', recordingId: 'rec_abcdefgh1234', seq: 0, startMs: 0, durationMs: 0, ...args });

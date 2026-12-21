@@ -2320,6 +2320,9 @@ input:focus, textarea:focus, select:focus { border-color: var(--olive); box-shad
 /* Labels wait until the frame is seen to draw (Scene3D pixel check), so a blank frame never shows labels over nothing. */
 .cv-3d-labels { transition: opacity 160ms var(--ease); }
 .cv-3d:not(.is-drawn) .cv-3d-labels { opacity: 0; }
+/* A model that can be explored (components/visuals/ModelExplorer.js): its part labels open the part, in the chat card too. */
+.cv-3d[data-explorable] .cv-3d-label:not(.is-measure) { pointer-events: auto; cursor: pointer; }
+.cv-3d[data-explorable] .cv-3d-label:not(.is-measure):hover { box-shadow: var(--glass-shadow-rest), 0 0 0 2px color-mix(in srgb, var(--olive) 45%, transparent); }
 .cv-3d--blank { display: grid; place-items: center; padding: 24px; aspect-ratio: auto; min-height: 240px; max-height: none; }
 .cv-3d-blank { display: grid; justify-items: start; gap: 10px; max-width: 46ch; }
 .cv-3d-blank-title { margin: 0; color: var(--ink); font: 600 var(--fs-15)/1.4 var(--font-sans); }
