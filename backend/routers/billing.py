@@ -286,7 +286,8 @@ def sync_pro_from_stripe(user_id: str, force: bool = False) -> bool:
                 # A subscription already tied to another account stays there; sharing an email never moves it.
                 if metadata.get("user_id") not in (None, "", user_id):
                     continue
-                _upsert_from_subscription(subscription, user_id)
+                if not _upsert_from_subscription(subscription, user_id):
+                    continue  # nothing to link (unknown price); keep looking
                 if metadata.get("user_id") != user_id:
                     api.Subscription.modify(subscription["id"], metadata={**metadata, "user_id": user_id})
                 logger.info(f"Linked Stripe subscription {subscription['id']} to user {user_id[:8]} by email")
@@ -308,11 +309,12 @@ def _user_email(user_id: str, confirmed_only: bool = False) -> Optional[str]:
         return None
 
 
-def _upsert_from_subscription(subscription: dict, user_id: str) -> None:
-    """Mirror one Stripe subscription onto the user's single entitlement row."""
+def _upsert_from_subscription(subscription: dict, user_id: str) -> bool:
+    """Mirror one Stripe subscription onto the user's single entitlement row. False when nothing was written
+    (a Cordia Assistant subscription, or a price this code doesn't know)."""
     if _is_assistant_object(subscription):
         logger.info("Subscription %s is a Cordia Assistant add-on; Classroom leaves it alone", subscription.get("id"))
-        return
+        return False
     items = (subscription.get("items") or {}).get("data") or []
     item = items[0] if items else {}
     is_trial = (subscription.get("metadata") or {}).get("kind") == "trial"
@@ -327,7 +329,7 @@ def _upsert_from_subscription(subscription: dict, user_id: str) -> None:
         if not (subscription.get("id") and current.get("stripe_subscription_id") == subscription.get("id")
                 and current.get("plan") not in (None, "free")):
             logger.error("Subscription %s has no known Classroom price; not granting a plan", subscription.get("id"))
-            return
+            return False
         logger.warning("Subscription %s has no known Classroom price; keeping its saved plan", subscription.get("id"))
         plan = current["plan"]
     row = {
@@ -346,6 +348,7 @@ def _upsert_from_subscription(subscription: dict, user_id: str) -> None:
         row["pro_trial_started_at"] = _iso(subscription.get("trial_start"))
         row["pro_trial_ends_at"] = _iso(subscription.get("trial_end"))
     get_supabase().table("user_subscriptions").upsert(row, on_conflict="user_id").execute()
+    return True
 
 
 def _cancel_replaced_trial(previous: Optional[dict], new_subscription_id: str) -> None:
@@ -417,8 +420,8 @@ def _activate_checkout(session: dict, user_id: str) -> dict:
     if _is_assistant_object(session) or _is_assistant_object(subscription):
         raise HTTPException(status_code=409, detail="This checkout is for Cordia Assistant, not a Classroom plan")
     previous = subscription_row(user_id)
-    _upsert_from_subscription(subscription, user_id)
-    _cancel_replaced_trial(previous, subscription_id)
+    if _upsert_from_subscription(subscription, user_id):
+        _cancel_replaced_trial(previous, subscription_id)
     return entitlement(user_id)
 
 
@@ -567,8 +570,10 @@ def confirm_checkout(body: ConfirmCheckoutRequest, authorization: str = Header(d
 def process_stripe_event(event) -> None:
     event_type = event["type"]
     data = _plain(event["data"]["object"])
-    if _is_assistant_object(data):
-        # Cordia Assistant's add-on: its own webhook handles it. Acknowledged (200) with no writes.
+    if _is_assistant_object(data) and event_type != "customer.subscription.deleted":
+        # Cordia Assistant's add-on: its own webhook handles it. Acknowledged (200) with no writes. A deletion
+        # still runs: it only frees a row whose stripe_subscription_id is that subscription, which no correct
+        # row ever is, so it can only undo a plan an Assistant purchase should never have granted.
         logger.info("Stripe %s %s is a Cordia Assistant event; skipped", event_type, data.get("id"))
         return
     if event_type in {"checkout.session.completed", "checkout.session.async_payment_succeeded"}:
@@ -585,8 +590,8 @@ def process_stripe_event(event) -> None:
             logger.info("Checkout %s bought a Cordia Assistant add-on; skipped", data.get("id"))
             return
         previous = subscription_row(user_id)
-        _upsert_from_subscription(subscription, user_id)
-        _cancel_replaced_trial(previous, subscription_id)
+        if _upsert_from_subscription(subscription, user_id):
+            _cancel_replaced_trial(previous, subscription_id)
     elif event_type in {"customer.subscription.created", "customer.subscription.updated"}:
         _handle_subscription_event(data)
     elif event_type == "customer.subscription.deleted":

@@ -60,13 +60,13 @@ class AssistantGuardTests(unittest.TestCase):
         self.assert_no_writes()
 
     def test_subscription_events_with_assistant_metadata_are_skipped(self):
-        for kind in ("customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted"):
+        for kind in ("customer.subscription.created", "customer.subscription.updated"):
             billing.process_stripe_event(event(kind, sub("sub_a", metadata={"app": "cordia_assistant", "user_id": "u1"})))
         self.assert_no_writes()
 
     # Assistant lookup key -----------------------------------------------------------------------------------------
     def test_subscription_events_on_the_assistant_price_are_skipped(self):
-        for kind in ("customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted"):
+        for kind in ("customer.subscription.created", "customer.subscription.updated"):
             billing.process_stripe_event(event(kind, sub("sub_a", price=ASSISTANT_PRICE, metadata={"user_id": "u1"})))
         self.assert_no_writes()
 
@@ -88,6 +88,36 @@ class AssistantGuardTests(unittest.TestCase):
                    "lines": {"data": [{"price": {"lookup_key": "classroom_aw_monthly"}},
                                       {"pricing": {"price_details": {"price": "price_aw"}}}]}}
         self.assertFalse(billing._is_assistant_object(invoice))
+
+    def test_deleting_an_assistant_subscription_only_touches_a_row_it_wrongly_granted(self):
+        # No correct row holds an Assistant subscription id; the delete only matches by that id, so it can only
+        # free a plan an Assistant purchase should never have granted (from before this guard).
+        billing.process_stripe_event(event("customer.subscription.deleted", sub("sub_a", price=ASSISTANT_PRICE)))
+        update = self.db.table.return_value.update
+        self.assertEqual(update.call_args.args[0]["plan"], "free")
+        update.return_value.eq.assert_called_once_with("stripe_subscription_id", "sub_a")
+        self.db.table.return_value.upsert.assert_not_called()
+
+    def test_a_refused_checkout_keeps_the_trial(self):
+        # The trial is cancelled only when the new subscription was actually saved.
+        self.current = {"plan": "academic_weapon", "status": "trialing", "stripe_subscription_id": "sub_trial"}
+        self.stripe.Subscription.retrieve.return_value = sub("sub_new", metadata={"user_id": "u1"})  # unknown price
+        session = {"id": "cs_4", "mode": "subscription", "subscription": "sub_new", "metadata": {"user_id": "u1"}}
+        billing.process_stripe_event(event("checkout.session.completed", session))
+        self.assert_no_writes()
+
+    def test_email_sync_keeps_looking_past_an_unknown_price(self):
+        customer = MagicMock(id="cus_1")
+        self.stripe.Customer.list.return_value.data = [customer]
+        unknown = sub("sub_odd", metadata={"product": "classroom_plus"})
+        good = sub("sub_ok", price={"lookup_key": "classroom_pro_499_monthly"})
+        self.stripe.Subscription.list.return_value.data = [unknown, good]
+        with patch.object(billing, "_user_email", return_value="a@b.c"), patch.object(billing, "_pro_product_ids", return_value=set()):
+            self.assertTrue(billing.sync_pro_from_stripe("u1", force=True))
+        saved = self.db.table.return_value.upsert.call_args.args[0]
+        self.assertEqual((saved["stripe_subscription_id"], saved["plan"]), ("sub_ok", "classroom_pro"))
+        self.stripe.Subscription.modify.assert_called_once()
+        self.assertEqual(self.stripe.Subscription.modify.call_args.args[0], "sub_ok")
 
     def test_upsert_itself_refuses_an_assistant_subscription(self):
         # Every path (confirm-checkout, email sync) ends here, so it is guarded too.
