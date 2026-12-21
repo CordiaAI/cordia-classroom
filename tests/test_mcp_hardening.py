@@ -163,7 +163,8 @@ class StudySetLifecycleTests(unittest.TestCase):
             patch("routers.guides.start_quiz_warmup"),
             patch("routers.guides.guide_title", side_effect=lambda title, text, keep=False: title),
             patch("services.entitlements.require"),
-            patch("services.entitlements.record"),
+            patch("services.entitlements.reserve", return_value="guide:k"),
+            patch("services.entitlements.release"),
             patch("routers.materials.build_materials", return_value={
                 "notes": "- Plants turn light into chemical energy", "study_guide": "Q1: Where does photosynthesis happen?\nA1: In the chloroplasts",
                 "flashcards": [{"front": "Where does photosynthesis happen?", "back": "In the chloroplasts"}], "empty": False}),

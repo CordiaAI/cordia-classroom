@@ -45,6 +45,26 @@ class AdultContentTests(unittest.TestCase):
             state = adult_content.status(database(profile, crude=True)[0], "u1")
             self.assertEqual(state, {"can_confirm": False, "adult_confirmed": False, "crude_humor": False})
 
+    def test_a_birth_month_under_18_cannot_confirm_even_with_no_minor_flag(self):
+        from datetime import date
+        today = date.today()
+        sixteen = date(today.year - 16, today.month, 1).isoformat()
+        eighteen = date(today.year - 19, today.month, 1).isoformat()
+        young = {**ADULT, "birth_month": sixteen, "created_at": "2026-01-01T00:00:00Z"}
+        self.assertEqual(adult_content.status(database(young, crude=True)[0], "u1"), {"can_confirm": False, "adult_confirmed": False, "crude_humor": False})
+        self.assertFalse(adult_content.may_confirm(young))
+        self.assertTrue(adult_content.may_confirm({**ADULT, "birth_month": eighteen, "created_at": "2026-01-01T00:00:00Z"}))
+
+    def test_a_new_account_that_has_not_answered_the_age_question_cannot_confirm(self):
+        self.assertFalse(adult_content.may_confirm({**ADULT, "birth_month": None, "created_at": "2026-12-01T00:00:00Z"}))
+        self.assertTrue(adult_content.may_confirm({**ADULT, "birth_month": None, "created_at": "2026-01-01T00:00:00Z"}))
+
+    def test_the_one_age_rule_is_public(self):
+        from services import minors
+        self.assertTrue(minors.is_young({"is_minor": True}))
+        self.assertFalse(minors.is_young({"is_minor": False, "birth_month": None, "created_at": "2026-01-01T00:00:00Z"}))
+        self.assertFalse(hasattr(minors, "_young"))
+
     def test_unreadable_profiles_count_as_not_allowed(self):
         self.assertEqual(adult_content.status(database(fail=True)[0], "u1"), {"can_confirm": False, "adult_confirmed": False, "crude_humor": False})
 

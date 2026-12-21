@@ -24,7 +24,7 @@ import random
 from datetime import date
 from typing import Optional
 
-from services import ideas
+from services import ideas, retain
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +53,7 @@ def live_content(guide: dict) -> dict:
     quiz_mod = _quiz_helpers()
     cards = guide.get("flashcards") if isinstance(guide.get("flashcards"), list) else []
     quiz = guide.get("quiz_questions") if isinstance(guide.get("quiz_questions"), list) and guide.get("quiz_questions") else None
-    qa = quiz_mod._parse_qa_pairs(guide.get("study_guide") or "")[:MAX_QUESTIONS]
+    qa = retain.spread(quiz_mod._parse_qa_pairs(guide.get("study_guide") or ""), MAX_QUESTIONS)
     cards, quiz, qa = ideas.ensure_ids(cards, quiz, qa)
     return {"version": int(guide.get("version") or 1), "title": guide.get("title") or "", "cards": cards, "quiz": quiz, "qa": qa}
 
@@ -305,6 +305,8 @@ def legacy_view(progress: dict, cards: list, questions: list) -> dict:
         if not entry or not isinstance(entry.get("l"), int):
             continue
         level = {"l": entry["l"], "at": entry.get("at"), "q": ideas.fingerprint48(question.get("question"))}
+        if ideas.valid_id(question.get("idea_id")):
+            level["id"] = question["idea_id"]
         if entry.get("sure"):
             level["sure"] = True
         levels[str(index)] = level

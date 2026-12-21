@@ -91,6 +91,21 @@ class ProfileApiTests(unittest.TestCase):
         self.assertEqual(self.claim("ben", "admin").status_code, 400)
         self.assertEqual(self.claim("ben", "b").json()["detail"], "Use at least 3 characters.")
 
+    def test_suggestions_come_from_the_name_never_the_email(self):
+        self.db.rows("user_profiles").append({"id": "dddddddd-0000-4000-8000-000000000004", "name": "", "display_name": "", "email": "jsmoore588audit@example.edu"})
+        USERS["Bearer dee"] = "dddddddd-0000-4000-8000-000000000004"
+        try:
+            ana = self.client.get("/profiles/me", headers=auth("ana")).json()["suggestions"]
+            self.assertTrue(all(s.startswith("ana") for s in ana), ana)
+            dee = self.client.get("/profiles/me", headers=auth("dee")).json()["suggestions"]
+            self.assertTrue(dee and not any("jsmoore" in s for s in dee), dee)
+            # A name that is just the email's local part is not a name either.
+            self.db.rows("user_profiles")[-1]["name"] = "jsmoore588audit"
+            again = self.client.get("/profiles/me", headers=auth("dee")).json()["suggestions"]
+            self.assertFalse(any("jsmoore" in s for s in again), again)
+        finally:
+            USERS.pop("Bearer dee", None)
+
     def test_thirty_day_limit(self):
         self.claim("ana", "ana")
         self.assertEqual(self.claim("ana", "ana.two").status_code, 200)  # one change right after claiming

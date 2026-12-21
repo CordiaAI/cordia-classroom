@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { fakeMeterStore } from './helpers/meter-fake.mjs';
 import { OUTLINE_RULES, ANALYSIS_RULES, cleanSpeech, createLectureLibrary } from '../lib/server/lectureLibrary.mjs';
 import { outlineHtml } from '../lib/lectureOutline.mjs';
 
@@ -25,7 +26,10 @@ test('the outline renders as nested, escaped HTML', () => {
 function world({ stored } = {}) {
   const state = { calls: [], notes: [], inserts: {}, patches: [] };
   const json = (body, status = 200) => new Response(body === null ? null : JSON.stringify(body), { status });
+  const meterStore = fakeMeterStore();
   const fetch = async (url, init = {}) => {
+    const metered = meterStore.handle(url, init);
+    if (metered) return metered;
     const method = init.method || 'GET';
     if (url.endsWith('/billing/status')) return json({ plan: 'free' });
     if (url.endsWith('/chat/completions')) {

@@ -7,7 +7,9 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
 const web = join(fileURLToPath(import.meta.url), '..', '..');
-const source = readFileSync(join(web, 'lib/lectureRecorder.js'), 'utf8');
+// The recorder imports the shared overlap constant; a data: URL can't resolve it, so it is inlined here.
+const overlap = readFileSync(join(web, 'lib/lectureOverlap.mjs'), 'utf8').match(/OVERLAP_MS = (\d+)/)[1];
+const source = readFileSync(join(web, 'lib/lectureRecorder.js'), 'utf8').replace(/import \{ OVERLAP_MS \} from '[^']+';\n/, `const OVERLAP_MS = ${overlap};\n`);
 
 class FakeRecorder {
   static made = [];
