@@ -89,6 +89,7 @@ OWN_ROWS = (
     ("connector_settings", "connector_settings", ("user_id",), ("connector",), ()),
     ("connector_links", "connector_links", ("user_id",), ("connector", "kind", "cordia_id"), ()),
     ("assistant_link", "assistant_links", ("user_id",), ("user_id",), ()),
+    ("assistant_subscription", "assistant_subscriptions", ("user_id",), ("user_id",), ()),
     ("assignment_plans", "assignment_plans", ("user_id",), ("item_key",), ()),
     ("assignment_steps", "assignment_steps", ("user_id",), ("id",), ()),
     ("study_blocks", "study_blocks", ("user_id",), ("id",), ()),

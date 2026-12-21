@@ -25,8 +25,8 @@ const contentSecurityPolicy = [
 ].join('; ');
 
 // Cordia Assistant (texting) is its own Next.js app with basePath /assistant, deployed as its own
-// Vercel project. Classroom forwards /assistant to it, so students get one site and one login.
-const assistantUrl = process.env.ASSISTANT_URL;
+// Vercel project at ASSISTANT_ORIGIN (lib/assistantOrigin.mjs). Classroom keeps forwarding /assistant/* to it
+// (its API, Twilio webhooks and legal pages), so classroom.cordiaai.io/assistant keeps working.
 
 const nextConfig = {
   reactStrictMode: true,
@@ -37,6 +37,8 @@ const nextConfig = {
       { source: '/.well-known/oauth-protected-resource', destination: '/api/oauth-protected-resource' },
       { source: '/.well-known/oauth-protected-resource/mcp', destination: '/api/oauth-protected-resource' },
     ];
+    const { assistantProxyTarget } = await import('./lib/assistantOrigin.mjs');
+    const assistantUrl = assistantProxyTarget();
     if (!assistantUrl) return mcp;
     return [
       ...mcp,
@@ -81,6 +83,9 @@ const nextConfig = {
 // on the export so tests can read headers() and rewrites() directly.
 module.exports = Object.assign(async phase => {
   const { PHASE_PRODUCTION_BUILD, PHASE_DEVELOPMENT_SERVER } = require('next/constants');
+  // The Assistant's own site, for the links that open it (Settings > Plan, the Assistant page).
+  const { assistantOrigin } = await import('./lib/assistantOrigin.mjs');
+  nextConfig.env = { ...nextConfig.env, NEXT_PUBLIC_ASSISTANT_ORIGIN: assistantOrigin() };
   if (phase === PHASE_PRODUCTION_BUILD || phase === PHASE_DEVELOPMENT_SERVER) {
     const { writeCrawlFiles } = await import('./scripts/crawlFiles.mjs');
     writeCrawlFiles();

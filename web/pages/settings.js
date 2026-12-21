@@ -11,6 +11,7 @@ import { EXTENSION_STORE_URL } from '../lib/extension';
 import { FEATURE_COPY, FREE_SUMMARY, METERED, TIERS, TIER_ORDER, isPaid, resetLabel, tierName } from '../lib/plans';
 import { PLAN_EVENT, cardState, isUnlimited, planLabel, settingsTabFrom } from '../lib/planState.mjs';
 import PlanSkeleton from '../components/PlanSkeleton';
+import AssistantPlanCard from '../components/assistant/AssistantPlanCard';
 import LearningStylePicker from '../components/LearningStylePicker';
 import { useLearningStyle } from '../lib/learningStyle';
 import TutorSettings from '../components/TutorSettings';
@@ -313,6 +314,8 @@ export default function SettingsPage() {
                   )}
                   {status?.past_due && <div className="plan-warning" role="alert">Payment failed. Update your card.</div>}
                 </div>
+
+                <AssistantPlanCard status={status} />
 
                 <div className="billing-plans">
                   <div className={'c-card settings-card plan-card' + (!isPlus ? ' plan-card-current' : '')}>
