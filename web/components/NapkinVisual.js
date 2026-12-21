@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import SpecVisual from './visuals/SpecVisual';
-import { Download, Layers, RefreshCw, Sparkles } from 'lucide-react';
+import { Download, Layers, Maximize2, RefreshCw, Sparkles } from 'lucide-react';
 import { DETAILED_UNITS } from '../lib/visualSpec.mjs';
+import ModelExplorer from './visuals/ModelExplorer';
 import { authOnlyHeaders, openUpgrade } from '../lib/api';
 import CrisisReply from './CrisisReply';
 import CordiaLoader from './CordiaLoader';
@@ -180,7 +181,10 @@ async function download(visual, format, name, drawn = '') {
 // auto: start at once (Notes' "Make diagram"); otherwise a "Make visual" button shows.
 // request: the student's own words, when they asked for it; allow3d: an interactive 3D scene may be picked;
 // detail: 'detailed' when the student asked for more detail (the Tutor model decides), else 'basic'.
-export default function NapkinVisual({ text, context = '', request = '', detail = 'basic', allow3d = false, fallback, auto = false, onUse, useLabel = 'Use this', name = 'cordia-visual' }) {
+// onAsk(text): sends a message to the Tutor (the model explorer's Make flashcards, Quiz me, Model this part).
+export default function NapkinVisual({ text, context = '', request = '', detail = 'basic', allow3d = false, fallback, auto = false, onUse, useLabel = 'Use this', name = 'cordia-visual', onAsk = null }) {
+  // The full-screen model explorer: null, or { part } (the part it opens on; '' for the parts list).
+  const [explore, setExplore] = useState(null);
   const usage = useVisualUsage();
   const theme = useTheme();
   const [state, setState] = useState({ phase: 'idle' }); // idle | loading | ready | fallback | limit
@@ -351,7 +355,7 @@ export default function NapkinVisual({ text, context = '', request = '', detail 
         <figure className={'nv-frame' + (spec ? ` nv-frame--spec nv-frame--${spec.kind}` : '')}>
           {spec
             // A visual that won't draw falls back like any failed one; Try again asks for a new version.
-            ? <SpecVisual key={shown.url || shown.key || index} ref={drawn} spec={spec} alt={state.alt || spec.title} onError={() => (building ? null : dropBroken(index))} />
+            ? <SpecVisual key={shown.url || shown.key || index} ref={drawn} spec={spec} alt={state.alt || spec.title} onError={() => (building ? null : dropBroken(index))} onPart={!building && spec.kind === 'scene3d' ? part => setExplore({ part }) : null} />
             : <img className={'nv-image' + (inverted ? ' is-inverted' : '')} src={shown.url} alt={state.alt || 'Diagram'} width={shown.width || undefined} height={shown.height || undefined} />}
         </figure>
         {!building && (<div className="nv-bar">
@@ -374,10 +378,14 @@ export default function NapkinVisual({ text, context = '', request = '', detail 
             {!used && (state.redraws || 0) < MAX_REDRAWS && (
               <button type="button" className="c-btn c-btn--sm c-btn--quiet" onClick={() => make((state.redraws || 0) + 1)} title={`${MAX_REDRAWS - (state.redraws || 0)} redraw${MAX_REDRAWS - (state.redraws || 0) === 1 ? '' : 's'} left`}><RefreshCw aria-hidden="true" />Regenerate{level.current === 'detailed' && <span className="nv-cost"> · uses {DETAILED_UNITS}</span>}</button>
             )}
+            {!flat && spec && <button type="button" className="c-btn c-btn--sm c-btn--quiet" onClick={() => setExplore({ part: '' })}><Maximize2 aria-hidden="true" />Explore</button>}
             {flat && <button type="button" className="c-icon-btn" aria-label="Download SVG" title="Download SVG" onClick={() => download(visual, 'svg', name, spec ? drawn.current?.toSvg?.() : '')}><Download size={18} strokeWidth={1.75} aria-hidden="true" /></button>}
             {flat && <button type="button" className="c-btn c-btn--sm c-btn--quiet" onClick={() => download(visual, 'png', name, spec ? drawn.current?.toSvg?.() : '')}>PNG</button>}
           </div>
         </div>)}
+        {explore && spec?.kind === 'scene3d' && (
+          <ModelExplorer spec={spec} label={state.alt || spec.title} theme={theme} request={request} start={explore.part} onAsk={onAsk} onClose={() => setExplore(null)} />
+        )}
         {!building && state.note && (
           <p className="nv-error" role="alert">
             {state.note === 'limit' ? "You've used this month's visuals." : REASONS[state.note] || VISUAL_ERROR}

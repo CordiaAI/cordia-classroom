@@ -594,6 +594,11 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     return send(input.trim());
   }
 
+  // A message from a button (the model explorer's Quiz me and the like), sent exactly as a typed one.
+  function ask(text) {
+    return send(String(text || '').trim());
+  }
+
   // Voice mode (components/VoiceMode.js): one spoken turn, sent exactly as a typed message is (the same chat,
   // material, skill, class and limits), with voice: true so the reply is written to be heard. The box keeps
   // whatever was typed in it. Resolves to { ok: true, answer } or { ok: false, status, message }.
@@ -1061,7 +1066,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     router, rootRef, endRef, fileRef,
     working, setWorking, guides, notes, classes, materials, material, general,
     contextKey, setContextKey, attachments, setAttachments, combinedAttachments, removeAttachment, attachFiles, pasteLongText, extracting, attachDropActive,
-    browserMaterial, session, connecting, messages, input, setInput, sendMessage, sendVoice, sentHere,
+    browserMaterial, session, connecting, messages, input, setInput, sendMessage, sendVoice, ask, sentHere,
     scopeGuideId, scopeGuide, setScopeGuide: setScopeGuideId,
     savedMode, skillOverride, setSkillOverride, selectedSkillId, needsTargetClass, targetClassId, setTargetClassId,
     hasRequiredContext, canSubmit, remaining, continuesInNewChat: carryOn, busy, queued: waiting.queued, unsent: waiting.failed, unscreened: Boolean(refused), restoreUnsent, dismissUnsent, loading, thinking, localError, setLocalError,
