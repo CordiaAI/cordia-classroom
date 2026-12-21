@@ -274,3 +274,21 @@ def test_file_list_pages_past_the_storage_default_of_100():
             return []
 
     assert len(account_export._list_files(Bucket(), "u1")) == 1500
+
+
+class AuditTablesCovered(unittest.TestCase):
+    # instructor_requests (#404) and lecture_audio_charges / ai_rate_events (#401) have no foreign key to auth.users.
+    def test_they_are_deleted_by_hand(self):
+        db = MagicMock()
+        with patch.object(auth, "get_supabase", return_value=db), patch.object(billing, "cancel_subscription_for_deletion"), \
+                patch.object(billing, "delete_customer_for_deletion"), patch.object(composio, "disconnect_all", return_value=0):
+            auth._erase_account("u1")
+        deleted = {c.args[0] for c in db.table.call_args_list}
+        for table in ("instructor_requests", "lecture_audio_charges", "ai_rate_events"):
+            self.assertIn(table, deleted)
+
+    def test_the_student_gets_their_requests_and_recording_minutes(self):
+        own = {table for _, table, *_ in account_export.OWN_ROWS}
+        self.assertIn("instructor_requests", own)
+        self.assertIn("lecture_audio_charges", own)
+        self.assertIn("ai_rate_events", account_export.EXCLUDED)
