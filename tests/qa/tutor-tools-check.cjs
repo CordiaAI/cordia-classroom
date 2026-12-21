@@ -443,18 +443,13 @@ const noSideScroll = page => page.evaluate(() => document.documentElement.scroll
         });
       }
 
-      await check(`${theme} ${size}: a general answer lands first and the unchecked line follows it`, async () => {
-        const { page, context, state, problems } = await session(browser, { width, height, theme, setup: s => { s.claims = ['Rembrandt', '1642']; s.claimsDelay = 1500; } });
+      await check(`${theme} ${size}: a general answer shows no "Unchecked" line under it`, async () => {
+        const { page, context, problems } = await session(browser, { width, height, theme, setup: s => { s.claims = ['Rembrandt', '1642']; s.claimsDelay = 300; } });
         await ask(page, 'Who painted The Night Watch?');
         await page.waitForSelector('text=Rembrandt painted it in 1642', { timeout: 8000 });
-        expect(await page.locator('.cordia-tutor-unchecked').count() === 0, 'the answer does not wait for the check');
-        await page.waitForSelector('.cordia-tutor-unchecked', { timeout: 6000 });
-        const text = await page.textContent('.cordia-tutor-unchecked');
-        expect(text === 'Unchecked: Rembrandt, 1642. Pick a guide or attach your notes and I’ll check them.', `line: ${text}`);
-        expect(state.claimChecks === 1, `one check (${state.claimChecks})`);
+        await page.waitForTimeout(1200);
+        expect(await page.locator('.cordia-tutor-unchecked').count() === 0, 'no unchecked line');
         expect(await noSideScroll(page), 'no sideways scroll');
-        await page.waitForTimeout(300);
-        await shot(page, `${theme}-${size}-3-unchecked`);
         expect(problems.length === 0, `page errors ${problems}`);
         await context.close();
       });
@@ -477,20 +472,6 @@ const noSideScroll = page => page.evaluate(() => document.documentElement.scroll
     await page.waitForSelector('.tool-card, .cordia-tutor-guide-link', { timeout: 8000 });
     await page.waitForTimeout(800);
     expect(!state.claimChecks, 'a reply that is not a general answer is never checked');
-    await context.close();
-  });
-
-  await check('reopening the chat keeps the line (the server keeps it on the message)', async () => {
-    const { page, context } = await session(browser, { setup: s => { s.claims = ['Rembrandt', '1642']; } });
-    await ask(page, 'Who painted The Night Watch?');
-    await page.waitForSelector('.cordia-tutor-unchecked', { timeout: 8000 });
-    // Away and back through the sidebar's Recent chats: the conversation is read again from the server.
-    await page.goto(BASE + '/library');
-    await page.waitForTimeout(800);
-    await page.click('text=Who painted The Night Watch?');
-    await page.waitForSelector('text=Rembrandt painted it in 1642', { timeout: 8000 });
-    await page.waitForTimeout(500);
-    expect(await page.locator('.cordia-tutor-unchecked').count() === 1, 'the line is still there');
     await context.close();
   });
 

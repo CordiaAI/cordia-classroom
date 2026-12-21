@@ -34,6 +34,38 @@ export const isProduction = env => env.VERCEL_ENV === 'production' || env.NODE_E
 export const ACCOUNT_UNAVAILABLE = Object.freeze({ unavailable: true });
 const STATUS_TIMEOUT_MS = 8000;
 
+// Take `units` uses of one plan feature before the work runs (reserve_feature_usage, one ledger row each), all or
+// nothing: the first row is taken only if every unit fits under `limit`, and if a later one is refused (another
+// request took the last room in between) the ones already taken are given back. rpc(name, params) -> Response.
+// Returns { ok: true, keys, release(only?) } (release gives them all back when the work fails, or just the keys in
+// `only`), or { limit: true },
+// { missing: true } (the database function isn't there yet) or { unavailable: true }. Shared by every metered
+// route, so a per-plan cap added here covers them all.
+export async function reserveUnits(rpc, { userId, feature, month, key, limit, units = 1 }) {
+  const count = Math.max(1, Math.trunc(units) || 1);
+  const keys = Array.from({ length: count }, (_, at) => (at ? `${key}:${at + 1}` : key).slice(0, 120));
+  const taken = [];
+  const release = async (only = null) => {
+    await Promise.all(taken.filter(item => !only || only.includes(item)).map(item => rpc('release_feature_usage', { p_user_id: userId, p_request_key: item }).catch(() => null)));
+  };
+  for (const [at, item] of keys.entries()) {
+    let response;
+    try {
+      response = await rpc('reserve_feature_usage', { p_user_id: userId, p_feature: feature, p_month: month, p_request_key: item, p_limit: at ? limit : limit - (count - 1) });
+    } catch { taken.push(item); await release(); return { unavailable: true }; } // the row may have been written before the error
+    if (!response?.ok) {
+      const text = await response?.text?.().catch(() => '') ?? '';
+      await release();
+      return functionMissing(text) ? { missing: true } : { unavailable: true };
+    }
+    const granted = await response.json().catch(() => undefined);
+    if (granted === undefined) { taken.push(item); await release(); return { unavailable: true }; } // unreadable: the row may exist
+    if (granted !== true) { await release(); return { limit: true }; }
+    taken.push(item);
+  }
+  return { ok: true, keys, release };
+}
+
 const refuse = (status, code, message, extra = {}, headers = undefined) => ({ ok: false, status, ...(headers ? { headers } : {}), body: { detail: { code, message, ...extra } } });
 export const UNAVAILABLE = refuse(503, 'metering_unavailable', "Couldn't check your usage right now. Try again in a moment.");
 
@@ -131,10 +163,10 @@ export function createAiMeter({ env = process.env, fetch: fetchImpl = globalThis
     const key = `${feature}:${route}:${makeKey()}`.slice(0, 120);
     const month = currentMonth(now());
     try {
-      const reserved = await rpc('reserve_feature_usage', { p_user_id: who.userId, p_feature: feature, p_month: month, p_request_key: key, p_limit: limit });
-      if (reserved.ok) return (await reserved.json()) === true ? { ok: true, key } : limitRefusal(who, feature, limit);
-      const text = await reserved.text().catch(() => '');
-      if (!functionMissing(text)) return UNAVAILABLE;
+      const reserved = await reserveUnits(rpc, { userId: who.userId, feature, month, key, limit });
+      if (reserved.ok) return { ok: true, key };
+      if (reserved.limit) return limitRefusal(who, feature, limit);
+      if (!reserved.missing) return UNAVAILABLE;
       // The migration with reserve_feature_usage isn't applied yet: check, then charge under the same server key.
       const counts = await rpc('feature_usage_counts', { p_user_id: who.userId, p_month: month });
       if (!counts.ok) return UNAVAILABLE;

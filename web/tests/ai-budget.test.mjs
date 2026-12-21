@@ -36,7 +36,7 @@ function world({ mode = 'full', status = {}, answer = { title: 'Supply and Deman
     if (url.startsWith('https://api.anthropic.com/v1/messages')) {
       const body = JSON.parse(init.body);
       state.asked.push({ model: body.model, system: body.system?.[0]?.text || '' });
-      const text = JSON.stringify(body.system?.[0]?.text?.startsWith('You check a study visual') ? { ok: true } : answer);
+      const text = JSON.stringify(body.system?.[0]?.text?.startsWith('You check a study visual') ? { ok: true } : typeof answer === 'function' ? answer(body.system?.[0]?.text || '') : answer);
       return json({ id: 'msg_1', type: 'message', role: 'assistant', model: body.model, stop_reason: 'end_turn', content: [{ type: 'text', text }], usage: { input_tokens: 100, cache_read_input_tokens: 20, output_tokens: 7 } });
     }
     if (url === 'https://api.openai.com/v1/audio/transcriptions') { state.transcribed += 1; return json({ text: 'The cell makes energy.', duration: 19.6 }); }
@@ -242,6 +242,34 @@ test('past the cap visuals are flat, on the light model, and cached apart from f
   w.budget.mode = 'full';
   await draw();
   assert.ok(w.state.asked.at(calls).system.includes('"scene3d"'), 'a full visual is drawn once the month resets');
+});
+
+// A detailed model as Claude writes it: the plan, the plan's check, then the build.
+const PLAN = { kind: 'scene3d', title: 'Turbofan engine', parts: Array.from({ length: 12 }, (_, at) => ({ name: `Part ${at + 1}`, build: 'lathe', count: 1, moves: 'spins' })), facts: [] };
+const MODEL = { kind: 'scene3d', title: 'Turbofan engine', alt: 'An engine.', scene: { objects: Array.from({ length: 4 }, (_, at) => ({ shape: 'sphere', position: [at * 2, 0, 0], radius: 0.6, color: 'c1', label: `Part ${at + 1}` })), links: [], camera: [6, 4, 8] } };
+const detailedAnswer = system => (system.startsWith('You plan one visual') ? PLAN : system.startsWith('You check the plan') ? { ok: true } : MODEL);
+
+test('a detailed model holds its own bigger estimate and every call it makes is written down', async () => {
+  const w = world({ answer: detailedAnswer, env: claudeOn, status: { features: { visual: { limit: 30 }, light: { limit: 500 }, tutor: { limit: 10, remaining: 10 } } } });
+  const { body } = await w.visuals.generate({ authorization: AUTH, text: 'Turbofan', allow3d: true, detail: 'detailed', budgetMs: 200000 });
+  assert.deepEqual([body.status, body.detail, body.saver], ['ok', 'detailed', undefined]);
+  assert.deepEqual(w.budget.started.map(row => [row.p_full, row.p_saver]), [ESTIMATES.visual_detailed]);
+  assert.ok(ESTIMATES.visual_detailed[0] > ESTIMATES.visual_3d[0]);
+  assert.deepEqual(w.state.asked.map(call => call.model), [SONNET, LIGHT_MODEL, SONNET], 'plan, check, build');
+  assert.deepEqual(w.usage().filter(row => row.model.startsWith('claude')).map(row => row.model), [SONNET, LIGHT_MODEL, SONNET]);
+  assert.equal(w.budget.finished.length, 1);
+});
+
+test('past the cap an ask for a detailed model gets one flat visual on the light model, counted once, and the page is told why', async () => {
+  const w = world({ mode: 'saver', answer: DRAWING, env: claudeOn });
+  const draw = () => w.visuals.generate({ authorization: AUTH, text: 'Turbofan', allow3d: true, detail: 'detailed', budgetMs: 200000 });
+  for (const cached of [false, true]) {
+    const { body } = await draw();
+    assert.deepEqual([body.status, body.cached, body.detail, body.saver, body.downgraded], ['ok', cached, 'basic', true, undefined]);
+  }
+  assert.deepEqual(w.models(), [LIGHT_MODEL]);
+  assert.ok(w.state.asked.every(call => !call.system.startsWith('You plan') && !call.system.includes('"scene3d"')), 'no plan and no 3D');
+  assert.equal(w.store.ledger.length, 1);
 });
 
 test('a paused month draws no visual and counts none; Napkin is priced per drawing and not used past the cap', async () => {

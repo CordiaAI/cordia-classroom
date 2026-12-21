@@ -6,10 +6,11 @@ import { budgetedProvider, estimateTokens, recordUsage } from './aiBudget.mjs';
 // `retries` 0 keeps a call inside its timeout (a retry after a timeout would double it).
 // `onText` (Claude only) streams the answer: it gets each piece of text as it is written.
 // Inside an AI budget (aiBudget.mjs run()) the call uses that budget's model and its tokens are written down.
-export async function aiChat(asked, { system, user, maxTokens, json = false, timeoutMs = 30000, retries = 1, fetchImpl = globalThis.fetch, onText = null, signal = null }) {
+export async function aiChat(asked, { system, user, maxTokens, json = false, timeoutMs = 30000, retries = 1, fetchImpl = globalThis.fetch, onText = null, signal = null, effort = 'low' }) {
+  if (signal?.aborted) return null; // the caller already gave up (the student left): nothing is started or paid for
   const provider = budgetedProvider(asked);
   if (!provider?.key) return null;
-  if (provider.name === 'anthropic') return claude(provider, { system, user, maxTokens, json, timeoutMs, retries, fetchImpl, onText, signal });
+  if (provider.name === 'anthropic') return claude(provider, { system, user, maxTokens, json, timeoutMs, retries, fetchImpl, onText, signal, effort });
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const stop = () => controller.abort();
@@ -45,16 +46,16 @@ export async function aiChat(asked, { system, user, maxTokens, json = false, tim
 }
 
 // Claude thinks before it answers and the thinking counts against max_tokens, so the budget
-// gets headroom. These are short writing jobs: low effort. No server-side `fallbacks`: its
+// gets headroom. Most are short writing jobs: low effort (a visual's plan asks for medium). No server-side `fallbacks`: its
 // targets are Opus models only, which Classroom never uses.
 const THINKING_HEADROOM = 4000;
 
-async function claude(provider, { system, user, maxTokens, json, timeoutMs, retries, fetchImpl, onText, signal }) {
+async function claude(provider, { system, user, maxTokens, json, timeoutMs, retries, fetchImpl, onText, signal, effort = 'low' }) {
   const client = new Anthropic({ apiKey: provider.key, fetch: fetchImpl, timeout: timeoutMs, maxRetries: retries });
   const body = {
     model: provider.chatModel,
     max_tokens: maxTokens + THINKING_HEADROOM,
-    output_config: { effort: 'low' },
+    output_config: { effort: ['low', 'medium', 'high'].includes(effort) ? effort : 'low' },
     // As a text block: the API can refuse a plain-string system prompt ("Input should be a valid array").
     system: [{ type: 'text', text: json ? `${system}\n\nRespond with only the JSON object: no code fences and no other text.` : system }],
     messages: [{ role: 'user', content: user }],

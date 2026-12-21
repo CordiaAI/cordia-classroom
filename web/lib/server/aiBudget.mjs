@@ -25,6 +25,7 @@ export const ESTIMATES = {
   note_label: [15_000, 1000],
   visual: [60_000, 4000],
   visual_3d: [200_000, 4000],
+  visual_detailed: [350_000, 4000], // planned, checked (planned again), then built: about $0.15 to $0.20, more with a second try
   napkin: [100_000, 100_000],
 };
 
