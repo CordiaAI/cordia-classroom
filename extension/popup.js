@@ -332,9 +332,5 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) init
 const authCheck = initAuth();
 startPendingGuide();
 
-document.getElementById('upgrade-open').addEventListener('click', () => {
-  chrome.tabs.create({ url: UPGRADE_URL });
-});
-document.getElementById('upgrade-close').addEventListener('click', () => {
-  upgradeSheet.hidden = true;
-});
+document.getElementById('upgrade-open').addEventListener('click', () => chrome.tabs.create({ url: UPGRADE_URL }));
+document.getElementById('upgrade-close').addEventListener('click', () => { upgradeSheet.hidden = true; });
