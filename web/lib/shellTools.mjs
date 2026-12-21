@@ -45,10 +45,10 @@ export function pageGuideId(pathname, query = {}) {
 // tool (/library?for=<tool>): its own URL, heading and list, and the rail lights that tool, so a
 // click from the Library always goes somewhere (it used to only flip a filter on the same page).
 export const LIBRARY_PICKS = {
-  learn: { filter: 'learn', title: 'Pick a set to Learn' },
-  flashcards: { filter: 'flashcards', title: 'Pick cards for Flashcards' },
-  quiz: { filter: 'quiz', title: 'Pick a guide to Quiz' },
-  practice: { filter: 'practice', title: 'Pick a set to Practice' },
+  learn: { filter: 'learn', title: 'Choose a set to learn' },
+  flashcards: { filter: 'flashcards', title: 'Choose a set to flip' },
+  quiz: { filter: 'quiz', title: 'Choose a guide to quiz' },
+  practice: { filter: 'practice', title: 'Choose a set to practice' },
 };
 
 // The tool the Library is picking a set for, or ''.
