@@ -220,6 +220,10 @@ const round3 = v => v.map(n => Math.round(n * 10000) / 10000);
 // A part repeated around an axis ({"count", "axis", "about"}: fan blades, gear teeth, spokes, the
 // rungs of a helix with "rise") or along a line ({"count", "step"}: cylinders in a row, ribs). The
 // copies are ordinary parts (only the first keeps the label); a moving part's copies move with it.
+// A detailed 3D model (planned, then built with every part: about 4 times a basic one's cost) uses this many of
+// the month's visuals; a basic one uses 1.
+export const DETAILED_UNITS = 4;
+
 export const MAX_PARTS = 240;
 function repeated(item, raw) {
   const count = Math.round(num(raw?.count, 2, 64) ?? 0);

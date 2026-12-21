@@ -14,9 +14,12 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { supabaseUrlFrom } from '../supabaseUrl.mjs';
 import { chatProvider } from './aiProvider.mjs';
+import { reserveUnits } from './aiMeter.mjs';
 import { bakeSvg, writeVisual } from './claudeVisual.mjs';
 import { DARK_PALETTE } from '../visualPalette.mjs';
-import { KINDS_2D, KINDS_ALL } from '../visualSpec.mjs';
+import { DETAILED_UNITS, KINDS_2D, KINDS_ALL } from '../visualSpec.mjs';
+
+export { DETAILED_UNITS };
 
 export const NAPKIN_BASE = 'https://api.napkin.ai';
 // Built-in "Pastel Field" (Casual): soft sage and orange fills, close to Cordia's palette, until
@@ -35,14 +38,15 @@ export const BUCKET = 'visuals';
 const MAX_TEXT = 2000;
 const MAX_CONTEXT = 1500;
 
-export function cacheKey({ text, context = '', style, theme, variations = VARIATIONS, redraw = 0, engine = 'napkin', kinds = KINDS_2D, request = '', forCard = false }) {
+export function cacheKey({ text, context = '', style, theme, variations = VARIATIONS, redraw = 0, engine = 'napkin', kinds = KINDS_2D, request = '', forCard = false, detail = 'basic' }) {
   const parts = engine === 'claude'
     // Claude's visuals are drawn in the page's colors, so one spec serves both themes. v2: molecules from
     // real geometry and checked visuals (v1 models are never served again). v3: no folded bonds.
     // v4: science conventions (dashed hydrogen bonds, CPK atoms, forces from the surface).
     // v5: richer 3D (tubes, turned and extruded parts, finishes, moving parts; 2D for shapeless ideas). A card's visual
-    // is its own entry (it also carries the dark file).
-    ? ['claude-v5', text, context, kinds.join(','), request, ...(forCard ? ['card'] : [])]
+    // is its own entry (it also carries the dark file). v6: repeated parts (blades, teeth) and solid models. A
+    // detailed model (planned, then built) is its own entry beside the basic one.
+    ? ['claude-v6', text, context, kinds.join(','), request, ...(forCard ? ['card'] : []), ...(detail === 'detailed' ? ['detailed'] : [])]
     : variations === 2 ? [text, context, style, theme] : [text, context, style, theme, variations];
   // Each redraw is its own drawing, so it never comes back from the cache as the one already shown.
   if (redraw > 0) parts.push(`redraw:${redraw}`);
@@ -236,7 +240,7 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
 
   // kinds: what this request may draw. The browser can only ask for 3D on top of the 2D kinds
   // (allow3d); server callers (note covers) can narrow it, e.g. ['svg'] for a stored image.
-  async function generate({ authorization, text, context = '', theme = 'light', variations = VARIATIONS, redraw = 0, resume = '', request = '', allow3d = false, kinds: only = null, forCard = false, onEvent = null, timeoutMs, budgetMs, signal = null }) {
+  async function generate({ authorization, text, context = '', theme = 'light', variations = VARIATIONS, redraw = 0, resume = '', request = '', detail: level = 'basic', allow3d = false, kinds: only = null, forCard = false, onEvent = null, timeoutMs, budgetMs, signal = null }) {
     const who = await account(authorization);
     if (!who) return { httpStatus: 401, body: { detail: 'Sign in again.' } };
     const content = String(text || '').trim().slice(0, MAX_TEXT);
@@ -256,18 +260,28 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
     // (no word lists here); the server only checks the answer is one of them.
     const kinds = forCard ? ['svg'] : Array.isArray(only) && only.length ? only.filter(kind => KINDS_ALL.includes(kind)) : (allow3d ? KINDS_ALL : KINDS_2D);
     // Napkin's key keeps its old shape (full context), so its cached visuals still hit.
-    const key = cacheKey({ text: content, context: engine === 'claude' ? String(context || '').slice(0, MAX_CONTEXT) : context, style, theme: mode, variations, redraw: round, engine, kinds, request: asked, forCard });
-    const [hit, counts] = await Promise.all([cached(key), usage(who)]);
+    // Detailed (planned, then built) only for a 3D-capable Claude visual the student asked more detail of.
+    let detail = level === 'detailed' && engine === 'claude' && kinds.includes('scene3d') ? 'detailed' : 'basic';
+    const keyFor = level => cacheKey({ text: content, context: engine === 'claude' ? String(context || '').slice(0, MAX_CONTEXT) : context, style, theme: mode, variations, redraw: round, engine, kinds, request: asked, forCard, detail: level });
+    let key = keyFor(detail);
+    let [hit, counts] = await Promise.all([cached(key), usage(who)]);
+    // A detailed model uses DETAILED_UNITS visuals. With fewer left, the student gets the basic one instead of a refusal.
+    let downgraded = false;
+    if (detail === 'detailed' && !hit?.files?.length && !who.unlimited && counts.left < DETAILED_UNITS && counts.left > 0) {
+      detail = 'basic';
+      downgraded = true;
+      key = keyFor(detail);
+      hit = await cached(key);
+    }
     if (hit?.files?.length) {
-      return { httpStatus: 200, body: { status: 'ok', cached: true, visuals: hit.files, alt: hit.alt, theme: hit.theme || mode, left: counts.left, limit: counts.limit } };
+      return { httpStatus: 200, body: { status: 'ok', cached: true, visuals: hit.files, alt: hit.alt, theme: hit.theme || mode, left: counts.left, limit: counts.limit, ...(engine === 'claude' ? { detail, ...(downgraded ? { downgraded } : {}) } : {}) } };
     }
     const resumed = resume ? readTicket(resume, who.userId, key) : null;
     if (resume && !resumed) return { httpStatus: 400, body: { detail: 'That drawing request expired. Try again.' } };
-    if (!resumed && !who.unlimited && counts.left <= 0) {
-      return { httpStatus: 402, body: { detail: { code: 'limit_reached', feature: 'visual', plan: who.plan === 'pro' ? 'classroom_plus' : 'free', tier: who.tier, used: counts.used, limit: counts.limit, message: who.plan === 'pro' ? 'Limit reached' : "You've used this month's visuals." } } };
-    }
+    const limitReached = () => ({ httpStatus: 402, body: { detail: { code: 'limit_reached', feature: 'visual', plan: who.plan === 'pro' ? 'classroom_plus' : 'free', tier: who.tier, used: counts.used, limit: counts.limit, message: who.plan === 'pro' ? 'Limit reached' : "You've used this month's visuals." } } });
+    if (!resumed && !who.unlimited && counts.left <= 0) return limitReached();
 
-    if (engine === 'claude') return drawWithClaude({ who, counts, key, content, context, kinds, request: asked, mode, onEvent, timeoutMs, budgetMs, signal, forCard });
+    if (engine === 'claude') return drawWithClaude({ who, counts, key, content, context, kinds, request: asked, detail, downgraded, limitReached, mode, onEvent, timeoutMs, budgetMs, signal, forCard });
 
     const deadline = now() + BUDGET_MS;
     const created = resumed ? { id: resumed.id } : await createRequest({
@@ -316,9 +330,24 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
     return { httpStatus: 200, body: { status: 'ok', cached: false, visuals, alt, theme: mode, left, limit: counts.limit } };
   }
 
-  async function drawWithClaude({ who, counts, key, content, context, kinds, request, mode, onEvent, timeoutMs, budgetMs, signal, forCard }) {
-    const written = await writeVisual({ text: content, context: String(context || '').slice(0, MAX_CONTEXT), request, kinds, env, fetch: fetchImpl, onEvent, signal, ...(timeoutMs ? { timeoutMs } : {}), ...(budgetMs ? { budgetMs } : {}) });
-    if (written.fallback) return { httpStatus: 200, body: { engine: 'claude', status: 'fallback', reason: written.fallback } };
+  async function drawWithClaude({ who, counts, key, content, context, kinds, request, detail, downgraded, limitReached, mode, onEvent, timeoutMs, budgetMs, signal, forCard }) {
+    // Charged before the model runs (lib/server/aiMeter.mjs reserveUnits, the shared plan metering), and given back
+    // if nothing is drawn: a basic visual is 1 use, a detailed model DETAILED_UNITS.
+    const units = who.unlimited ? 0 : detail === 'detailed' ? DETAILED_UNITS : 1;
+    let hold = null;
+    if (units) {
+      const rpc = (name, params) => db(`/rest/v1/rpc/${name}`, { method: 'POST', body: JSON.stringify(params) });
+      const reserved = await reserveUnits(rpc, { userId: who.userId, feature: 'visual', month: currentMonth(new Date(now())), key: `visual:${key}`, limit: counts.limit, units });
+      if (reserved.limit) return limitReached();
+      if (reserved.unavailable) return { httpStatus: 503, body: { detail: "Couldn't check your visuals left right now. Try again in a moment." } };
+      hold = reserved.ok ? reserved : null; // { missing }: the database function isn't there yet; recorded after, as before
+    }
+    const giveBack = async () => { await hold?.release(); };
+    let written;
+    try {
+      written = await writeVisual({ text: content, context: String(context || '').slice(0, MAX_CONTEXT), request, detail, kinds, env, fetch: fetchImpl, onEvent, signal, ...(timeoutMs ? { timeoutMs } : {}), ...(budgetMs ? { budgetMs } : {}) });
+    } catch (error) { await giveBack(); throw error; }
+    if (written.fallback) { await giveBack(); return { httpStatus: 200, body: { engine: 'claude', status: 'fallback', reason: written.fallback } }; }
     const { spec } = written;
     let visual = { spec };
     if (spec.kind === 'svg') {
@@ -336,6 +365,7 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
         if (!url.startsWith('https://') || !dark) {
           // Nothing is cached, so account deletion couldn't find a stored light file: remove it now.
           if (url.startsWith('https://')) await db(`/storage/v1/object/${BUCKET}/${key.slice(0, 2)}/${key}/0.svg`, { method: 'DELETE' }).catch(() => null);
+          await giveBack();
           return { httpStatus: 200, body: { engine: 'claude', status: 'fallback', reason: 'store' } };
         }
         visual.darkUrl = dark;
@@ -343,11 +373,11 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
     }
     const alt = spec.alt || altText(content);
     await Promise.all([
-      db('/rest/v1/rpc/record_feature_usage', { method: 'POST', body: JSON.stringify({ p_user_id: who.userId, p_feature: 'visual', p_month: currentMonth(new Date(now())), p_request_key: `visual:${key}`.slice(0, 120) }) }),
+      units && !hold ? db('/rest/v1/rpc/record_feature_usage', { method: 'POST', body: JSON.stringify({ p_user_id: who.userId, p_feature: 'visual', p_month: currentMonth(new Date(now())), p_request_key: `visual:${key}`.slice(0, 120) }) }) : null,
       db('/rest/v1/visual_cache', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ key, user_id: who.userId, theme: mode, alt, files: [visual] }) }),
     ]);
-    const left = who.unlimited ? counts.limit : Math.max(0, counts.left - 1);
-    return { httpStatus: 200, body: { engine: 'claude', status: 'ok', cached: false, visuals: [visual], alt, title: spec.title, theme: mode, left, limit: counts.limit } };
+    const left = who.unlimited ? counts.limit : Math.max(0, counts.left - (hold ? units : 1));
+    return { httpStatus: 200, body: { engine: 'claude', status: 'ok', cached: false, visuals: [visual], alt, title: spec.title, theme: mode, left, limit: counts.limit, detail, ...(downgraded ? { downgraded } : {}) } };
   }
 
   async function usageFor(authorization) {

@@ -308,8 +308,10 @@ def _create_guide(user_id: str, material: Material, class_id: Optional[str], fea
     )
 
 
-def _visual(user_id: str, question: str, material: Material, timeout: float = TUTOR_TOOL_TIMEOUT, retries: int = 1) -> Optional[ChatResponse]:
-    """A visual the student described: the Tutor writes its text and the app draws it (web /api/visual, Claude)."""
+def _visual(user_id: str, question: str, material: Material, timeout: float = TUTOR_TOOL_TIMEOUT, retries: int = 1,
+            detail: str = "basic") -> Optional[ChatResponse]:
+    """A visual the student described: the Tutor writes its text and the app draws it (web /api/visual, Claude).
+    detail: 'detailed' when the student asked for more detail (the Tutor model decides); the app then plans the model first."""
     tutor_status.note_step("Drawing a diagram")
     written = write_visual_text(question, material.content, timeout=timeout, retries=retries)
     if not written:
@@ -320,7 +322,7 @@ def _visual(user_id: str, question: str, material: Material, timeout: float = TU
         answer=f"Here's a visual: {written['title']}." if written["title"] else "Here's a visual.",
         action="visual",
         # The student's own words go with it, so the web app can pick how to show it (3D only when it fits).
-        visual={**written, "request": question[:tutor_agent.REQUEST_CHARS]},
+        visual={**written, "request": question[:tutor_agent.REQUEST_CHARS], "detail": detail},
         source=material.source,
     )
 
@@ -1757,7 +1759,8 @@ class TurnTools:
         allowed = tutor_agent.budget(TUTOR_TOOL_TIMEOUT, minimum=TUTOR_TOOL_TIMEOUT)
         if allowed is None:  # it needs more of the turn than is left: not started (review N1)
             return ChatResponse(answer=OUT_OF_TURN)
-        drawn = _visual(self.user_id, request, self.material, *allowed)
+        detail = args.get("detail") if args.get("detail") in tutor_agent.VISUAL_DETAIL else "basic"
+        drawn = _visual(self.user_id, request, self.material, *allowed, detail=detail)
         return drawn or tutor_agent.Continue("The visual could not be drawn. Answer in text instead, and don't say it was drawn.")
 
     def tool_edit_outline(self, args: dict, _text_=""):

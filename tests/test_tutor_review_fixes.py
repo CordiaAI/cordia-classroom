@@ -526,6 +526,33 @@ class FinalRoundTests(unittest.TestCase):
         self.assertTrue(issubclass(TimeoutError, tutor_agent.provider_errors()[3]))
 
 
+class VisualDetailTests(unittest.TestCase):
+    """Two levels of visual: basic (one quick build, the default) and detailed (planned first, every part; costs more).
+    The Tutor model picks the level from the conversation through make_visual's detail; no word list decides it."""
+
+    def test_the_tool_offers_both_levels_and_needs_neither(self):
+        spec = next(tool for tool in tutor_agent.TOOLS if tool["function"]["name"] == "make_visual")["function"]["parameters"]
+        self.assertEqual(spec["properties"]["detail"]["enum"], ["basic", "detailed"])
+        self.assertEqual(spec["required"], ["request"])
+
+    def test_the_level_the_model_picked_goes_to_the_app(self):
+        result, keep = kept("make it way more detailed", calling("make_visual", {"request": "a jet engine", "detail": "detailed"}), selected="ready")
+        self.assertEqual(result.outcome, "visual", result.answer)
+        self.assertEqual(keep["body"]["visual"]["detail"], "detailed")
+
+    def test_basic_when_the_model_names_none(self):
+        _result, keep = kept("draw a jet engine", calling("make_visual", {"request": "a jet engine"}), selected="ready")
+        self.assertEqual(keep["body"]["visual"]["detail"], "basic")
+
+    def test_the_visual_carries_its_level(self):
+        from routers import chat
+        with patch("routers.chat.write_visual_text", return_value={"title": "Jet engine", "text": "Fan, compressor."}), \
+                patch("routers.chat.record"), patch("routers.chat.tutor_status"):
+            drawn = chat._visual("u1", "a jet engine", chat.Material(content=""), detail="detailed")
+        self.assertEqual(drawn.visual["detail"], "detailed")
+        self.assertEqual(drawn.visual["request"], "a jet engine")
+
+
 class LongRequestTests(unittest.TestCase):
     """A long, detailed visual request (a stress-test prompt of a few hundred words) used to fail: make_visual's
     request is "in the student's words", the 500-character argument cap refused it, and the turn ended on the generic

@@ -34,6 +34,7 @@ NOT_DONE = {
     "edit_outline": "I couldn't change the outline just now. Try again in a moment.",
 }
 READ_WORKERS = 4
+VISUAL_DETAIL = ("basic", "detailed")  # make_visual: one quick build, or planned and built with every part (costs more)
 REQUEST_CHARS = 3_000  # a request "in the student's words" (make_visual, edit_outline): a long, detailed ask fits whole
 RESULT_CHARS = 4_000  # a tool result the model reads is short: ids, titles, short summaries, never whole documents
 HISTORY_TURNS = 12
@@ -106,7 +107,10 @@ TOOLS = [
         "topic."), {"topic": _TOPIC, "source_guide": _SOURCE}, ["topic"]),
     # actions: only when asked
     _fn("make_visual", "Draw one visual (a diagram, timeline, chart, concept map or interactive 3D model) the student asked for.",
-        {"request": {"type": "string", "maxLength": REQUEST_CHARS, "description": "What to draw, in the student's words."}}, ["request"]),
+        {"request": {"type": "string", "maxLength": REQUEST_CHARS, "description": "What to draw, in the student's words."},
+         "detail": {"type": "string", "enum": list(VISUAL_DETAIL), "description": (
+             "basic unless the student asks for more detail in any way: a detailed or realistic version, every part, "
+             "a closer look at one part, or a better version of a visual already shown. Then detailed.")}}, ["request"]),
     _fn("edit_outline", "Change the selected guide's outline the way the student asked (fix, add, remove, reword, reorder).",
         {"request": {"type": "string", "maxLength": REQUEST_CHARS, "description": "The change, in the student's words."}}, ["request"]),
     _fn("study_plan", "A short plan for a test the student is getting ready for, with buttons to start (a check-in in "

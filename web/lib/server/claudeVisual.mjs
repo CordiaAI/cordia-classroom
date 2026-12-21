@@ -66,13 +66,14 @@ export function bakeSvg(svg, palette = LIGHT_PALETTE) {
 
 // One attempt: { spec } or { fallback, why, problem } (why is for the logs and the page's note; problem,
 // when there is one, says what a second try should fix).
-async function attempt(provider, { text, context, request, kinds, fix = [], plan = null, timeoutMs, fetchImpl, onEvent, signal, now = Date.now }) {
+async function attempt(provider, { text, context, request, kinds, fix = [], plan = null, detailed = false, timeoutMs, fetchImpl, onEvent, signal, now = Date.now }) {
   const reader = onEvent ? partialReader(onEvent) : null;
   const began = now();
   const reply = await aiChat(provider, {
     system: visualPrompt(kinds),
     user: visualRequest({ text, context, request, fix, plan }),
-    maxTokens: kinds.includes('scene3d') ? 12000 : 6000, // a detailed 3D model is long
+    // A 3D model is long; a detailed one (built from a plan, many repeated parts) longer still.
+    maxTokens: kinds.includes('scene3d') ? (detailed ? 12000 : 8000) : 6000,
     json: true,
     timeoutMs,
     retries: 0,
@@ -173,15 +174,17 @@ async function checkPlan({ plan, request, text, env, fetchImpl, signal, timeoutM
   }
 }
 
-// Where 3D is allowed (the Tutor), a visual is planned, the plan checked (and fixed, once, out of
-// sight), and only then built in front of the student, part by part, from the checked plan. What
-// the last check finds is fixed in place (lib/server/visualCheck.mjs); a visual is never shown and
-// then replaced because a check disliked it. Only a build that fails outright is tried again (as a
-// flat diagram for 3D). Elsewhere (notes, outlines: 2D only, nothing shown until done) the visual
-// is written, checked and, when the check finds a problem, written once more before it is shown.
+// Two levels. detail 'basic' (the default): one build. A 3D model is fixed in place by the checks
+// (lib/server/visualCheck.mjs), never shown and then replaced; a flat visual (nothing shown until
+// done) is checked and, when the check finds a problem, written once more before it is shown.
+// detail 'detailed' (the student asked for more detail, in their words or with More detail): the
+// visual is planned, the plan checked (and fixed, once, out of sight), and only then built in front
+// of the student, part by part, from the checked plan. Either way only a build that fails outright
+// is tried again (as a flat diagram for 3D). The Tutor model picks the level (make_visual's detail),
+// never a word list.
 // onEvent (optional) streams progress: { type: 'plan' | 'planned' | 'start' | 'part' | 'check' |
 // 'retry', ... } (lib/visualStream.mjs).
-export async function writeVisual({ text, context = '', request = '', kinds = KINDS_2D, env = process.env, fetch: fetchImpl = globalThis.fetch, timeoutMs = 50000, budgetMs = 0, signal = null, onEvent = null, now = Date.now }) {
+export async function writeVisual({ text, context = '', request = '', detail = 'basic', kinds = KINDS_2D, env = process.env, fetch: fetchImpl = globalThis.fetch, timeoutMs = 50000, budgetMs = 0, signal = null, onEvent = null, now = Date.now }) {
   const provider = chatProvider(env);
   if (!provider.key) return { fallback: 'not_configured' };
   const allowed = kinds.filter(kind => KINDS_ALL.includes(kind));
@@ -189,18 +192,24 @@ export async function writeVisual({ text, context = '', request = '', kinds = KI
   const left = () => budgetMs - (now() - started);
   const canRetry = () => left() >= 20000 && !signal?.aborted;
   const ask = { text, context, request, fetchImpl, onEvent, signal, now };
-  if (allowed.includes('scene3d') && budgetMs) return planned({ provider, ask, allowed, env, left, canRetry, timeoutMs });
+  if (detail === 'detailed' && allowed.includes('scene3d') && budgetMs) return planned({ provider, ask, allowed, env, left, canRetry, timeoutMs });
 
   const first = await attempt(provider, { ...ask, kinds: allowed, timeoutMs });
   if (!first.spec) {
     console.warn('[visual] Claude visual failed:', first.why);
     if (!canRetry()) return first;
-    onEvent?.({ type: 'retry', flat: false, fix: Boolean(first.problem) });
-    const second = await attempt(provider, { ...ask, kinds: allowed, fix: first.problem ? [first.problem] : [], timeoutMs: Math.min(timeoutMs, left() - 5000) });
+    // A mistake the check can name (a molecule missing a hydrogen) is fixed in the same kind; any other
+    // failed 3D model becomes a flat diagram, which builds far more reliably.
+    const keep3d = Boolean(first.problem);
+    const flat = !keep3d && allowed.includes('scene3d') ? (allowed.length === 1 ? [...KINDS_2D] : allowed.filter(kind => kind !== 'scene3d')) : allowed;
+    onEvent?.({ type: 'retry', flat: !keep3d && allowed.includes('scene3d'), fix: keep3d });
+    const second = await attempt(provider, { ...ask, kinds: flat.length ? flat : allowed, fix: first.problem ? [first.problem] : [], timeoutMs: Math.min(timeoutMs, left() - 5000) });
     if (!second.spec) { console.warn('[visual] Claude visual failed again:', second.why); return second; }
     return { spec: checkVisual(second.spec).spec };
   }
   const checked = checkVisual(first.spec);
+  // A 3D model was shown part by part as it was built: it is fixed in place, not built again.
+  if (checked.spec.kind === 'scene3d') return { spec: checked.spec };
   let problems = checked.problems;
   if (!problems.length && canRetry()) {
     onEvent?.({ type: 'check' });
@@ -229,7 +238,7 @@ async function planned({ provider, ask, allowed, env, left, canRetry, timeoutMs 
   if (!plan) console.warn('[visual] no plan: building without one');
   const kinds = plan ? [plan.kind] : allowed;
   onEvent?.({ type: 'planned', kind: plan?.kind || '', title: plan?.title || '', parts: (plan?.parts || []).map(part => part.name) });
-  const built = await attempt(provider, { ...ask, kinds, plan, timeoutMs: Math.max(20000, Math.min(110000, left() - 5000)) });
+  const built = await attempt(provider, { ...ask, kinds, plan, detailed: true, timeoutMs: Math.max(20000, Math.min(110000, left() - 5000)) });
   if (built.spec) {
     const { spec } = checkVisual(built.spec);
     return { spec };
@@ -240,7 +249,7 @@ async function planned({ provider, ask, allowed, env, left, canRetry, timeoutMs 
   // is built again in 3D with the mistake named.
   if (built.problem && kinds.includes('scene3d')) {
     onEvent?.({ type: 'retry', flat: false, fix: true });
-    const fixed = await attempt(provider, { ...ask, kinds, plan, fix: [built.problem], timeoutMs: Math.min(timeoutMs, left() - 5000) });
+    const fixed = await attempt(provider, { ...ask, kinds, plan, detailed: true, fix: [built.problem], timeoutMs: Math.min(timeoutMs, left() - 5000) });
     if (fixed.spec) return { spec: checkVisual(fixed.spec).spec };
     console.warn('[visual] fix attempt failed:', fixed.why);
     if (!canRetry()) return fixed;
