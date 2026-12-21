@@ -220,7 +220,8 @@ class DeleteAccountRequest(BaseModel):
 
 # Tables keyed by user_id that are not removed by the auth.users cascade (created before
 # migrations, or without a foreign key). Everything else cascades when the user is deleted.
-_USER_TABLES = ("study_guides", "smart_notes", "folders", "quiz_attempts", "study_sessions", "user_streaks", "usage_events", "feedback")
+_USER_TABLES = ("study_guides", "smart_notes", "folders", "quiz_attempts", "study_sessions", "user_streaks", "usage_events", "feedback",
+                "instructor_requests", "lecture_audio_charges", "ai_rate_events")  # no foreign key to auth.users, so removed here
 
 
 @router.delete("/account")
@@ -255,11 +256,28 @@ def _disconnect_apps(user_id: str) -> None:
         logger.error("Account deletion: connected apps not disconnected (%s)", exc)
 
 
+def _remove_instructor_marks(supabase, user_id: str) -> None:
+    """instructor_blocks rows are keyed by email, not by the account, and an email on one makes its owner a verified
+    instructor (services/instructors.py). Remove the rows for the account's email and every email it asked with, so a
+    later sign-up with that email is not verified automatically. The course opt-out itself (classes.sharing_blocked)
+    stays: it belongs to the course, not the student."""
+    emails = {str(row.get("email") or "").strip().lower()
+              for row in supabase.table("instructor_requests").select("email").eq("user_id", user_id).execute().data or []}
+    try:
+        emails.add(str(supabase.auth.admin.get_user_by_id(user_id).user.email or "").strip().lower())
+    except Exception as exc:  # the requests' emails still cover every block an approval made
+        logger.warning("Account deletion: sign-in email not read for instructor marks (%s)", exc)
+    emails.discard("")
+    if emails:
+        supabase.table("instructor_blocks").delete().in_("email", sorted(emails)).execute()
+
+
 def _erase_account(user_id: str) -> None:
     supabase = get_supabase()
     from routers.billing import cancel_subscription_for_deletion, delete_customer_for_deletion
     cancel_subscription_for_deletion(user_id)
     _disconnect_apps(user_id)
+    _remove_instructor_marks(supabase, user_id)  # before instructor_requests goes: its emails find the rows
     for table in _USER_TABLES:
         supabase.table(table).delete().eq("user_id", user_id).execute()
     supabase.table("user_profiles").delete().eq("id", user_id).execute()
