@@ -559,6 +559,8 @@ input::placeholder { color: var(--text-muted); }
 .create-card-body { flex: 1; min-width: 0; }
 .create-card-side { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .create-card-side .create-card-input { flex: 1; min-width: 0; }
+/* On a phone the text gets the whole line and the photo / Make a visual buttons sit under it, so neither is cut off. */
+@media (max-width: 560px) { .create-card-side { flex-wrap: wrap; row-gap: 4px; } .create-card-side .create-card-input { flex-basis: 100%; } }
 .create-card-input {
   width: 100%; background: none; border: none; outline: none;
   font-family: var(--font-sans);
