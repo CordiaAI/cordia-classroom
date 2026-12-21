@@ -270,10 +270,15 @@ const SIZES = [
         await page.waitForTimeout(150);
         const focused = await page.evaluate(() => {
           const active = document.activeElement;
-          return { label: active?.getAttribute('aria-label'), disabled: active?.disabled, ariaDisabled: active?.getAttribute('aria-disabled'), inComposer: Boolean(active?.closest('.composer')) };
+          return { label: active?.getAttribute('aria-label'), disabled: active?.disabled, ariaDisabled: active?.getAttribute('aria-disabled'), inComposer: Boolean(active?.closest('.composer')), plus: Boolean(active?.closest('.composer-plus')) };
         });
-        expect(focused.inComposer && focused.label === 'Start voice mode', `focus: ${JSON.stringify(focused)}`);
-        expect(focused.disabled === false && focused.ariaDisabled === 'true', `the button while the Tutor is busy: ${JSON.stringify(focused)}`);
+        // The docked chat bar (768px and wider) opens voice mode from its + menu, so focus goes back to + (Composer.js);
+        // elsewhere it goes back to the voice button, which stays aria-disabled while the Tutor is busy.
+        if (focused.plus) expect(focused.inComposer && focused.disabled === false, `focus: ${JSON.stringify(focused)}`);
+        else {
+          expect(focused.inComposer && focused.label === 'Start voice mode', `focus: ${JSON.stringify(focused)}`);
+          expect(focused.disabled === false && focused.ariaDisabled === 'true', `the button while the Tutor is busy: ${JSON.stringify(focused)}`);
+        }
         // A press on it while the Tutor is busy does nothing.
         await page.keyboard.press('Enter');
         await page.waitForTimeout(300);
