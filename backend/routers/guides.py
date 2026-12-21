@@ -34,6 +34,8 @@ class SaveGuideRequest(BaseModel):
     source_type: Optional[str] = Field(default=None, max_length=50)
     source_title: Optional[str] = Field(default=None, max_length=500)
     source_id: Optional[str] = Field(default=None, max_length=500)
+    # The built-in sample's ready-made questions (honoured only for source_type 'sample').
+    quiz_questions: Optional[list] = Field(default=None, max_length=60)
     keep_title: bool = False  # The student typed the title: save it as typed.
     client: Optional[Literal["extension"]] = None  # The browser extension says so; older builds are told by their origin.
     # Ignored: new guides always start private and the student shares one with its visibility
@@ -176,6 +178,21 @@ def require_own_folder(supabase, user_id: str, folder_id: Optional[str]) -> None
         raise HTTPException(status_code=404, detail="Folder not found")
 
 
+def sample_quiz(questions) -> list:
+    """The built-in sample's ready-made questions, kept only when each one is well formed (a question,
+    two to six text choices and a correct_index that points at one), so the sample's quiz opens at once."""
+    kept = []
+    for item in questions if isinstance(questions, list) else []:
+        options = item.get("options") if isinstance(item, dict) else None
+        index = item.get("correct_index") if isinstance(item, dict) else None
+        if (isinstance(item, dict) and isinstance(item.get("question"), str) and item["question"].strip() and isinstance(options, list)
+                and 2 <= len(options) <= 6 and all(isinstance(o, str) and o.strip() for o in options)
+                and isinstance(index, int) and not isinstance(index, bool) and 0 <= index < len(options)):
+            kept.append({"question": item["question"].strip()[:500], "options": [o.strip()[:500] for o in options],
+                         "correct_index": index, "choices_v": 2})
+    return kept
+
+
 def create_guide(user_id: str, request: SaveGuideRequest, extra: Optional[dict] = None) -> dict:
     """Saves a new guide for the student and returns its row: POST /guides and the study-set worker
     (services/generation_jobs.py). `extra` sets server-only columns (origin, origin_client).
@@ -201,6 +218,11 @@ def create_guide(user_id: str, request: SaveGuideRequest, extra: Optional[dict] 
 
     if request.external_source_id:
         data["external_source_id"] = request.external_source_id
+
+    if request.source_type == "sample":
+        ready = sample_quiz(request.quiz_questions)
+        if ready:
+            data["quiz_questions"] = ready
 
     for field in ("source_type", "source_title", "source_id"):
         value = getattr(request, field)

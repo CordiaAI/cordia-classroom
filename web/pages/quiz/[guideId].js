@@ -16,6 +16,10 @@ import QuizMode from '../../components/QuizMode';
 import SubmitFlow from '../../components/SubmitFlow';
 import FeedbackChoice, { useFeedbackChoice } from '../../components/FeedbackChoice';
 import { inDayOne, walkthroughEvent } from '../../lib/walkthrough';
+import { useProgress } from '../../lib/progress';
+
+// The first-run walkthrough's three questions start by themselves: no setup screen to configure.
+const inFirstQuiz = () => inDayOne('quiz') || inDayOne('quiz-start');
 import { spreadCards } from '../../lib/checkYourself';
 import { needsStudySet } from '../../lib/studySet.mjs';
 import { makeStudySet } from '../../lib/autoStudySet';
@@ -69,6 +73,9 @@ export default function QuizPage() {
   // A quiz left mid-way (a refresh) that QuizMode picks up again.
   const [resumed, setResumed] = useState(null);
   const [starting, setStarting] = useState(false);
+  // The first-run quiz: its questions are being fetched, shown as one short wait rather than the setup.
+  const [quick, setQuick] = useState(false);
+  const progress = useProgress(); // the walkthrough step is known only once this has loaded
   const [regenerating, setRegenerating] = useState(false);
   const [error, setError] = useState('');
   const [history, setHistory] = useState([]);
@@ -154,10 +161,13 @@ export default function QuizPage() {
   useEffect(() => { if (ready && guideId) walkthroughEvent('quiz-opened'); }, [ready, guideId]);
   const autoStarted = useRef(false);
   useEffect(() => {
-    if (!ready || !guideId || !check || autoStarted.current) return;
+    if (!ready || !guideId || !loaded || autoStarted.current) return;
+    const first = !check && !viewer && !session && inFirstQuiz();
+    if (!check && !first) return;
     autoStarted.current = true;
+    if (first) setQuick(true);
     start();
-  }, [ready, guideId, check]);
+  }, [ready, guideId, check, loaded, progress]);
   const guideHref = (viewer ? '/sets/' : '/guide/') + guideId;
   const toGuide = () => goTo(router, guideHref);
 
@@ -165,7 +175,7 @@ export default function QuizPage() {
     setStarting(true);
     setError('');
     // The day-one walkthrough runs a short 3-question multiple-choice round.
-    const short = inDayOne('quiz-start');
+    const short = inFirstQuiz();
     const chosen = short || race || check ? ['mc'] : types;
     // A chosen size asks that many questions picked at random; the order is always shuffled.
     const sized = !short && !race && !check && count > 0 && count < quizLimit(available);
@@ -175,6 +185,7 @@ export default function QuizPage() {
       Promise.race([cardsRef.current, new Promise(resolve => setTimeout(resolve, 8000, []))]),
     ]);
     setStarting(false);
+    setQuick(false);
     // No questions to check (a notes page, or the quiz couldn't be built): straight to reading.
     if (check && !data?.cards?.length) { router.replace('/guide/' + guideId); return; }
     if (check) data.cards = spreadCards(data.cards);
@@ -183,7 +194,7 @@ export default function QuizPage() {
       const unused = chosen.filter(type => PRO_TYPES.includes(type) && Array.isArray(data.types) && !data.types.includes(type));
       setResumed(null);
       // A question shows the picture on the front of its flashcard (lib/cardPictures.mjs).
-      setSession({ ...data, questions: withPictures(data.questions, cards, isCardImage), cards: short ? data.cards.slice(0, 3) : data.cards, selected: chosen, unused, race: race && !short, version: Date.now(), feedback: short || race || check ? 'each' : feedback });
+      setSession({ ...data, questions: withPictures(data.questions, cards, isCardImage), cards: short ? data.cards.slice(0, 3) : data.cards, selected: chosen, unused, race: race && !short, short, version: Date.now(), feedback: short || race || check ? 'each' : feedback });
       walkthroughEvent('quiz-started');
     }
     else setError(data?.detail || 'The quiz could not start. Make sure this guide has questions and answers.');
@@ -265,6 +276,7 @@ export default function QuizPage() {
           onDone={() => { walkthroughEvent('guide-open'); toGuide(); }}
           doneLabel={check ? 'Read the guide' : undefined}
           mode={check ? 'check' : 'quiz'}
+          onboarding={Boolean(session.short)}
           resume={resumed}
           onProgress={check ? undefined : snapshot => (snapshot ? writeResume('quiz', guideId, { page: session, quiz: snapshot }) : clearResume('quiz', guideId))}
         />
@@ -272,7 +284,7 @@ export default function QuizPage() {
         </>
       ) : making ? (
         <div className="quiz-check-wait"><CordiaLoader size={28} label="Making questions from your notes" /><span className="c-meta">Making questions from your notes…</span></div>
-      ) : check ? (
+      ) : check || quick ? (
         <div className="quiz-check-wait"><CordiaLoader size={28} label="Getting your questions ready" /><span className="c-meta">Getting your questions ready…</span></div>
       ) : (
         <>

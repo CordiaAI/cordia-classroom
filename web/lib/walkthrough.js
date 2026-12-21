@@ -26,7 +26,8 @@ export const DAY_ONE = [
   ],
   [
     { id: 'quiz', target: '[data-spot="quiz-pill"]', label: 'Try 3 questions', where: onGuide, on: 'quiz-opened' },
-    { id: 'quiz-start', target: '[data-spot="quiz-start"]', label: '3 questions', where: onQuiz, on: 'quiz-started' },
+    // No setup screen: the three questions start on their own (pages/quiz/[guideId].js inFirstQuiz).
+    { id: 'quiz-start', label: '3 questions', where: onQuiz, on: 'quiz-started', passive: true },
     { id: 'quiz-answer', where: onQuiz, on: 'quiz-done', passive: true },
   ],
   [{ id: 'first-review', screen: 'first-review', on: 'first-run-done' }],

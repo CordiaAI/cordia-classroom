@@ -106,7 +106,7 @@ class RefreshChoicesTests(unittest.TestCase):
         record.assert_called_once()
 
     def test_nothing_to_fix_changes_nothing(self):
-        saved = [{"question": GUIDE[1][0], "options": [GUIDE[1][1], "Music for dancing", "Music sung in church"], "correct_index": 0}]
+        saved = [{"question": GUIDE[1][0], "options": [GUIDE[1][1], "Music written for social dancing at court", "Music sung during church services and feasts"], "correct_index": 0}]
         result, query, record, regenerate = self._run(saved, {})
         self.assertEqual(result["changed"], 0)
         query.update.assert_not_called()

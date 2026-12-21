@@ -928,6 +928,10 @@ def generate_study_guide(chunks: List[str], has_images: bool = False, learning_g
     """
     client = get_openai_client()
 
+    # Questions are about what the material teaches, not when or how to hand work in (notes keep it).
+    from services.text_processing import without_logistics
+    chunks = [text for text in (without_logistics(chunk, floor=0) for chunk in chunks) if text.strip()] or chunks
+
     # Group chunks into batches of ~8000 chars each (works for both XML slides
     # and regular text — matching the batch size that produced 92 Q&A for 59 slides)
     MAX_BATCH_CHARS = 8000
