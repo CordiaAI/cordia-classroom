@@ -105,6 +105,8 @@ const shot = (page, name) => page.screenshot({ path: path.join(SHOTS, `${name}.p
       await page.locator('.card-visual-preview img:visible').waitFor();
       await page.waitForTimeout(400);
       await shot(page, `4-make-visual-done-${tag}`);
+      const previewWidth = await page.locator('.card-visual-preview img:visible').evaluate(node => node.getBoundingClientRect().width);
+      expect(previewWidth > (width < 600 ? 250 : 400), `the preview is drawn full width (${previewWidth}px)`);
       const sent = state.posts.at(-1);
       expect(sent.purpose === 'card' && sent.request === 'The four stages of mitosis in order' && /Concept 3/.test(sent.context), `asked ${JSON.stringify(sent)}`);
       await page.getByRole('button', { name: 'Use it' }).click();
@@ -112,6 +114,32 @@ const shot = (page, name) => page.screenshot({ path: path.join(SHOTS, `${name}.p
       expect(await page.locator('.create-card').nth(2).locator('.card-pic').count() === 1, 'the visual is on row 3');
       const shown = await page.locator('.create-card').nth(2).locator('.card-pic img:visible').getAttribute('src');
       expect(shown === (theme === 'dark' ? DARK : LIGHT), `shows the ${theme} drawing`);
+      const row = page.locator('.create-card').nth(2);
+      const picture = await row.locator('.card-pic img:visible').evaluate(node => node.getBoundingClientRect().width);
+      expect(picture >= 150, `the row picture is readable (${picture}px wide)`);
+      const tall = await row.locator('.card-pic img:visible').evaluate(node => node.getBoundingClientRect().height);
+      expect(tall >= 80, `and tall enough (${tall}px)`);
+      const boxes = await row.evaluate(node => [node.querySelector('.card-photo-remove'), node.querySelector('.create-card-remove'), node.querySelector('.card-photo')].map(el => el && el.getBoundingClientRect().toJSON()));
+      const [bin, cardX, frame] = boxes;
+      expect(!!cardX, 'row 3 has its remove X to compare with');
+      const apart = !!cardX && (bin.right <= cardX.left || bin.left >= cardX.right || bin.bottom <= cardX.top || bin.top >= cardX.bottom);
+      expect(apart, 'the picture\'s remove button never covers the card\'s remove X');
+      expect(bin.left >= frame.left && bin.right <= frame.right && bin.top >= frame.top && bin.bottom <= frame.bottom, 'remove sits inside the picture');
+      await row.scrollIntoViewIfNeeded();
+      await shot(page, `4b-row-picture-${tag}`);
+      await row.getByRole('button', { name: 'Open picture (definition 3)' }).click();
+      await page.locator('.card-picture-sheet').waitFor();
+      await page.waitForTimeout(300);
+      const big = await page.locator('.card-picture-sheet .card-pic img:visible').evaluate(node => node.getBoundingClientRect().width);
+      expect(big > (width < 600 ? 300 : 600), `the enlarged picture is big (${big}px)`);
+      await shot(page, `4c-picture-open-${tag}`);
+      await page.keyboard.press('Escape');
+      await page.locator('.card-picture-sheet').waitFor({ state: 'detached' });
+      await row.getByRole('button', { name: 'Open picture (definition 3)' }).click();
+      await page.locator('.card-picture-remove').click();
+      await page.locator('.card-picture-sheet').waitFor({ state: 'detached' });
+      expect(await row.locator('.card-pic').count() === 0, 'Remove picture in the sheet clears it');
+      expect(await page.evaluate(() => document.activeElement?.classList.contains('card-photo-add')), 'focus lands on the photo button');
       await context.close();
     }
   });
@@ -143,6 +171,49 @@ const shot = (page, name) => page.screenshot({ path: path.join(SHOTS, `${name}.p
       expect(state.posts.slice(posts).every(post => post.purpose === 'card' && !post.request), 'drawn from each card front');
       expect(await page.locator('.create-card .card-pic').count() === before + count, 'each drawing lands on its card');
       expect(await page.getByText(/Press Update to save/).count() === 1, 'says to press Update');
+      await context.close();
+    }
+  });
+
+  await check('New card sheet: the picture fits a small phone and opens over the sheet', async () => {
+    for (const width of [320, 390]) {
+      const { context, page, state, go } = await session(browser, { width, theme: 'light' });
+      state.guides[0].notes = '- Mitosis splits one cell into two identical daughter cells\n- Prophase is when chromosomes condense';
+      await go(`/guide/${G}`);
+      // Select a line the way a phone's handles do (a range, then touchend), then Make card.
+      const line = page.locator(".oe-page ul > li, .reader-a").filter({ hasText: /Mitosis/ }).first();
+      await line.waitFor();
+      await line.evaluate(el => {
+        el.scrollIntoView({ block: 'center' });
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        let node = walker.nextNode();
+        while (node && node.textContent.trim().length < 6) node = walker.nextNode();
+        const range = document.createRange(); range.setStart(node, 0); range.setEnd(node, Math.min(40, node.textContent.length));
+        const current = getSelection(); current.removeAllRanges(); current.addRange(range);
+        document.dispatchEvent(new Event('touchend'));
+      });
+      await page.waitForTimeout(600);
+      await page.locator('.hl-menu [data-spot="make-card"]').click();
+      await page.locator('#make-card-title').waitFor();
+      await page.getByRole('button', { name: 'Make a visual (front)' }).click();
+      await page.locator('.card-visual button[type="submit"]').click();
+      await page.locator('.card-visual-preview img:visible').waitFor();
+      await page.getByRole('button', { name: 'Use it' }).click();
+      await page.locator('.card-visual').waitFor({ state: 'detached' });
+      const sheet = page.locator('form:has(#make-card-title)');
+      const overflow = await sheet.evaluate(node => node.scrollWidth - node.clientWidth);
+      expect(overflow <= 1, `the New card sheet doesn't scroll sideways at ${width}px (${overflow}px over)`);
+      await shot(page, `13-new-card-picture-phone${width}`);
+      await page.getByRole('button', { name: 'Open picture (front)' }).click();
+      await page.locator('.card-picture-sheet').waitFor();
+      await page.keyboard.press('Escape');
+      await page.locator('.card-picture-sheet').waitFor({ state: 'detached' });
+      expect(await page.locator('#make-card-title').count() === 1, 'Escape closes only the picture, the New card sheet stays');
+      await page.getByRole('button', { name: 'Open picture (front)' }).click();
+      await page.locator('.card-picture-remove').click();
+      await page.locator('.card-picture-sheet').waitFor({ state: 'detached' });
+      expect(await page.locator('#make-card-title').count() === 1, 'Remove picture leaves the New card sheet open');
+      expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')) === 'Add photo to front', 'focus lands on Add photo');
       await context.close();
     }
   });

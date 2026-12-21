@@ -129,7 +129,7 @@ function MakeCard({ front: initialFront, onSave, onClose }) {
           .make-card .c-sheet-head { margin-bottom: 0; }
           .make-card textarea { min-height: 88px; }
           .make-card-foot { display: flex; justify-content: flex-end; }
-          .make-card-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; font:600 0.9375rem/1.5 var(--font-sans); }
+          .make-card-label { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; font:600 0.9375rem/1.5 var(--font-sans); }
           .make-card-error { margin: 0; color: var(--error); font-weight: 600; }
         `}</style>
       </form>
