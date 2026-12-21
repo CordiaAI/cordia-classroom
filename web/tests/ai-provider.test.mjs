@@ -20,7 +20,7 @@ const json = body => new Response(JSON.stringify(body), { status: 200, headers: 
     if (url.includes('/chat/completions')) return json({ choices: [{ message: { content: JSON.stringify({ sections: [{ heading: 'Energy', points: ['Mitochondria make ATP.'] }], key_points: ['Mitochondria make ATP.'] }) } }] });
     return json({ guide: {} });
   };
-  const { body } = await createGuideNotesService({ env: { NEXT_PUBLIC_API_URL: 'https://api.example.com', GROQ_API_KEY: 'gk' }, fetch }).make('Bearer t', GID);
+  const { body } = await createGuideNotesService({ env: { NEXT_PUBLIC_API_URL: 'https://api.example.com', GROQ_API_KEY: 'gk' }, fetch }).make(`Bearer ${Buffer.from('{}').toString('base64url')}.${Buffer.from(JSON.stringify({ sub: '11111111-2222-4333-8444-555555555555' })).toString('base64url')}.sig`, GID);
   assert.ok(body.notes.includes('## Key points'));
   const chat = calls.find(call => call.url.includes('/chat/completions'));
   assert.equal(chat.url, 'https://api.groq.com/openai/v1/chat/completions');

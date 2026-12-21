@@ -18,7 +18,7 @@ export default function Progress() {
   // Everything loads together behind the Cordia mark, then the whole page appears at once
   // (no charts popping in one by one).
   const [data, setData] = useState({});
-  const KEYS = ['guides', 'folders', 'streak', 'overview', 'activity', 'insights'];
+  const KEYS = ['guides', 'folders', 'streak', 'activity', 'insights'];
 
   useEffect(() => { markUsed('insights'); }, []);
 
@@ -29,7 +29,6 @@ export default function Progress() {
     keep('guides', value => value?.guides || [])(apiFetch('/guides?fields=summary&limit=500'));
     keep('folders', value => value?.folders || [])(loadFolders());
     keep('streak', value => (value && !value.detail ? value : null))(apiFetch('/stats/streak?tz_offset=' + tz));
-    keep('overview', value => (value && !value.detail ? value : null))(apiFetch('/stats/overview'));
     keep('activity', value => (value && Array.isArray(value.recent) ? value : null))(apiFetch('/stats/activity?tz_offset=' + tz));
     keep('insights', value => value || null)(apiFetch('/stats/insights'));
   }, [ready]);
@@ -61,7 +60,7 @@ export default function Progress() {
       <Heatmap serverWeek={data.streak?.week || []} serverDays={data.activity?.days || []} />
       {data.guides && <KnowledgeMap guides={data.guides} />}
       <StudyInsights data={data.insights} />
-      <RecapCard guides={data.guides} folders={data.folders} since={since} cardsStudied={data.overview?.cards_studied || 0} serverDays={data.activity?.days || []} />
+      <RecapCard guides={data.guides} folders={data.folders} since={since} serverDays={data.activity?.days || []} />
       <style jsx>{`
         .progress-page { width: min(var(--page-max), 100%); margin: 0 auto; }
       `}</style>

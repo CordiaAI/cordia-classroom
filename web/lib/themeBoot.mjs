@@ -9,20 +9,21 @@
 // unless it names another account; lib/theme.js moves it to the account's own key and removes it.
 //
 // Public pages stay the Cordia default in light whatever was saved: LIGHT_ONLY and LIGHT_SIGNED_OUT below decide
-// it, here and in lib/theme.js alike. Pricing is light and default for everyone, signed in or not.
+// it, here and in lib/theme.js alike. Pricing is light for a signed-out visitor and part of the app (the account's
+// own look, Match device included) once signed in.
 import { USE_CASES, useCasePath } from './useCases/index.mjs';
 import { COMPARISONS, comparisonPath } from './comparisons/index.mjs';
 
 export const LOOK_KEY = 'cordiaLook';
 // Public pages that still use the student's own text size (it is for reading, not looks): the Cordia default in
-// light in every other way.
+// light in every other way. A signed-in student gets their whole look there instead (LIGHT_SIGNED_OUT).
 export const KEEPS_SIZE = ['/pricing'];
 // The device cache of one account ('' when nobody is signed in).
 export const lookKeyFor = id => (id ? LOOK_KEY + ':' + id : '');
 
 // Pages that are always the Cordia default in light, signed in or not, and the path prefixes that are (a printed
 // page is paper white). The first-paint script and lib/theme.js isLightOnly read only these, so they cannot disagree.
-export const LIGHT_ONLY = ['/', '/login', '/signup', '/pricing', '/reset-password'];
+export const LIGHT_ONLY = ['/', '/login', '/signup', '/reset-password'];
 export const LIGHT_ONLY_PREFIXES = ['/print/'];
 export const lightAlways = path => LIGHT_ONLY.includes(path) || LIGHT_ONLY_PREFIXES.some(prefix => path.startsWith(prefix));
 // Public reading pages that are the Cordia default in light for a signed-out visitor and follow the account's look
@@ -30,7 +31,7 @@ export const lightAlways = path => LIGHT_ONLY.includes(path) || LIGHT_ONLY_PREFI
 // lib/theme.js is given), and /404 (the unknown-address page: its address says nothing about who is looking, so a
 // signed-out visitor gets the default and a signed-in student gets their look). The one list both the first-paint script and lib/theme.js read, so a page can never get
 // the student's look from one and the default from the other.
-export const LIGHT_SIGNED_OUT = ['/privacy', '/terms', '/honor-code', '/mission', '/instructors', '/copyright', '/connect/claude', '/guides', '/404', ...USE_CASES.map(useCasePath), ...COMPARISONS.map(comparisonPath)];
+export const LIGHT_SIGNED_OUT = ['/pricing', '/privacy', '/terms', '/honor-code', '/mission', '/instructors', '/copyright', '/connect/claude', '/guides', '/404', ...USE_CASES.map(useCasePath), ...COMPARISONS.map(comparisonPath)];
 export const GUIDES_PREFIX = '/guides/';
 export const lightWhenSignedOut = path => LIGHT_SIGNED_OUT.includes(path) || path.startsWith(GUIDES_PREFIX);
 // Does this page draw the Cordia default in light? `signedIn` is whether an account's token is on this device.

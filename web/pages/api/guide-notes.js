@@ -10,6 +10,7 @@ async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ detail: 'Method not allowed' });
   try {
     const result = await createGuideNotesService().make(req.headers.authorization || '', String(req.body?.guide_id || ''), { force: req.body?.force === true });
+    for (const [name, value] of Object.entries(result.headers || {})) res.setHeader(name, value);
     return res.status(result.status).json(result.body);
   } catch (error) {
     console.error('[guide-notes]', error?.message || error);

@@ -17,6 +17,7 @@ from typing import List, Optional, Union
 from services.llm_calls import chat, tool_calls
 from services.models import ANTHROPIC, GROQ, GROQ_BASE_URL, study_guide_model
 from services.practice_areas import PRACTICE_AREAS, PRACTICE_BASE, classifier_prompt
+from services.text_processing import spread_chunks
 from dotenv import load_dotenv
 import anthropic
 from openai import OpenAI
@@ -927,6 +928,10 @@ def generate_study_guide(chunks: List[str], has_images: bool = False, learning_g
     """
     client = get_openai_client()
 
+    # Questions are about what the material teaches, not when or how to hand work in (notes keep it).
+    from services.text_processing import without_logistics
+    chunks = [text for text in (without_logistics(chunk, floor=0) for chunk in chunks) if text.strip()] or chunks
+
     # Group chunks into batches of ~8000 chars each (works for both XML slides
     # and regular text — matching the batch size that produced 92 Q&A for 59 slides)
     MAX_BATCH_CHARS = 8000
@@ -1129,7 +1134,7 @@ def generate_flashcards(chunks: List[str], max_cards: int = 15) -> List[dict]:
     """
     client = get_openai_client()
 
-    context = '\n\n'.join(chunks)[:10000]
+    context = spread_chunks(chunks, 10000)  # evenly across the source, not just its first 10000 characters
 
     prompt = f"""Create {max_cards} flashcards from this educational content.
 

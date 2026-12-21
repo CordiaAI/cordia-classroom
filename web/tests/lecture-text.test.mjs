@@ -1,7 +1,7 @@
 // Lecture transcript helpers and the /api/lectures service with a fake network.
 import assert from 'node:assert/strict';
 import { cleanSpokenText, collapseLoops, keepWhisperSegment, mergeOverlap, mergedSegments, transcriptText, whisperText } from '../lib/lectureText.mjs';
-import { createLectureService, minutesTouched } from '../lib/server/lectures.mjs';
+import { createLectureService, serverDurationMs } from '../lib/server/lectures.mjs';
 
 // Overlap between neighbouring chunks is removed, keeping the new chunk's own spelling.
 assert.equal(mergeOverlap('the mitochondria makes ATP for the cell', 'for the cell, which then uses it'), 'which then uses it');
@@ -21,11 +21,12 @@ assert.equal(merged[2].text, 'the first part of today.');
 assert.equal(transcriptText(segments), 'Welcome back. Today we cover cell energy and ATP The mitochondria makes ATP, and that ends the first part of today.');
 console.log('ok   overlap merge, filler clean-up, out-of-order chunks');
 
-// Minutes charged per chunk: each minute once, overlap and retries dedupe by key.
-assert.deepEqual(minutesTouched(0, 8000), [0]);
-assert.deepEqual(minutesTouched(54000, 20000), [0, 1]);
-assert.deepEqual(minutesTouched(120000, 20000), [2]);
-console.log('ok   minutes touched');
+// Part length is measured on the server: the transcription's duration wins, forged timings never make a part free.
+assert.equal(serverDurationMs({ data: { duration: 19.6 }, bytes: 5000, claimedMs: 0 }), 19600);
+assert.equal(serverDurationMs({ data: {}, bytes: 640000, claimedMs: 0 }), 20000);
+assert.equal(serverDurationMs({ data: {}, bytes: 640000, claimedMs: 20000 }), 20000);
+assert.equal(serverDurationMs({ data: {}, bytes: 640000, claimedMs: 99999999 }), 320000);
+console.log('ok   server duration');
 
 const USER = '11111111-2222-4333-8444-555555555555';
 const b64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -38,6 +39,10 @@ function world({ env = {}, used = 0, failFirst = false } = {}) {
     state.calls.push(url);
     if (url.endsWith('/billing/status')) return init.headers.Authorization === AUTH ? json({ plan: 'free', features: { lecture_minute: { limit: 120 } } }) : json({}, 401);
     if (url.endsWith('/rpc/feature_usage_counts')) return json([{ feature: 'lecture_minute', used }]);
+    if (url.endsWith('/rest/v1/usage_events') && init.method === 'POST') return new Response('', { status: 201 });
+    if (url.includes('/rest/v1/usage_events?') ) return new Response('[]', { status: 206, headers: { 'content-range': '0-0/1' } });
+    if (url.endsWith('/rpc/take_ai_rate')) return json(true);
+    if (url.endsWith('/rpc/charge_lecture_audio')) { state.audio = JSON.parse(init.body); return json(1); }
     if (url.endsWith('/rpc/record_feature_usage')) { state.records.push(JSON.parse(init.body).p_request_key); return json(true); }
     if (url === 'https://api.openai.com/v1/audio/transcriptions') {
       state.openai += 1;
@@ -45,7 +50,7 @@ function world({ env = {}, used = 0, failFirst = false } = {}) {
       assert.equal(init.body.get('model'), 'gpt-4o-mini-transcribe');
       state.prompt = init.body.get('prompt');
       if (failFirst && state.openai === 1) return json({ error: 'busy' }, 500);
-      return json({ text: ' The cell makes energy. ' });
+      return json({ text: ' The cell makes energy. ', duration: 19.6 });
     }
     if (url === 'https://api.openai.com/v1/chat/completions') {
       const body = JSON.parse(init.body);
@@ -66,8 +71,9 @@ const chunkArgs = { audio: Buffer.alloc(5000), contentType: 'audio/webm;codecs=o
   assert.equal(result.status, 200);
   assert.equal(result.body.text, 'The cell makes energy.');
   assert.equal(state.prompt, 'Terms: ATP\nthe cell');
-  assert.deepEqual(state.records, ['lecture_minute:rec_abcdefgh1234:0', 'lecture_minute:rec_abcdefgh1234:1']);
-  console.log('ok   chunk transcribes with prompt and charges each minute once');
+  assert.deepEqual(state.records, []);
+  assert.deepEqual({ ...state.audio, p_month: undefined }, { p_user_id: USER, p_recording: 'rec_abcdefgh1234', p_seq: 3, p_ms: 17600, p_month: undefined });
+  console.log('ok   chunk transcribes with prompt and charges the audio the server measured');
 }
 {
   const { service, state } = world({ failFirst: true });
@@ -94,6 +100,7 @@ const chunkArgs = { audio: Buffer.alloc(5000), contentType: 'audio/webm;codecs=o
   const { service, state } = world({ env: { SUPABASE_SERVICE_ROLE_KEY: '' } });
   assert.equal((await service.chunk(AUTH, chunkArgs)).status, 200);
   assert.equal(state.records.length, 0);
+  assert.equal(state.audio, undefined);
   assert.equal((await service.usage(AUTH)).body.metered, false);
   console.log('ok   works without metering until Supabase is set up');
 }
@@ -136,6 +143,10 @@ console.log('ok   loops, music markers and low-confidence segments are dropped')
   const fetch = async (url, init = {}) => {
     if (url.endsWith('/billing/status')) return json({ plan: 'free', features: { lecture_minute: { limit: 120 } } });
     if (url.endsWith('/rpc/feature_usage_counts')) return json([{ feature: 'lecture_minute', used: 0 }]);
+    if (url.endsWith('/rest/v1/usage_events') && init.method === 'POST') return new Response('', { status: 201 });
+    if (url.includes('/rest/v1/usage_events?')) return new Response('[]', { status: 206, headers: { 'content-range': '0-0/1' } });
+    if (url.endsWith('/rpc/take_ai_rate')) return json(true);
+    if (url.endsWith('/rpc/charge_lecture_audio')) return json(1);
     if (url.endsWith('/rpc/record_feature_usage')) return json(true);
     if (url === 'https://api.groq.com/openai/v1/audio/transcriptions') {
       sent = { model: init.body.get('model'), format: init.body.get('response_format'), prompt: init.body.get('prompt') };

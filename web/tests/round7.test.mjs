@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { CLAIM_TTL_MS, claimFree, claimKey, heldElsewhere, isClaimRecord, lockName, takeWebLock, touchOwnClaimIn } from '../lib/recordingLock.mjs';
 import { deleteNote, keptLine, uploadedLine } from '../lib/recordingPrompt.mjs';
 import { createLectureLibrary } from '../lib/server/lectureLibrary.mjs';
+import { fakeMeterStore } from './helpers/meter-fake.mjs';
 
 const web = join(fileURLToPath(import.meta.url), '..', '..');
 const read = file => readFileSync(join(web, file), 'utf8');
@@ -108,7 +109,10 @@ const TEXT = 'Today we cover the Krebs cycle, which turns acetyl groups into car
 
 function serverWorld({ existing = [] } = {}) {
   const state = { urls: [], inserts: [], ai: 0 };
+  const meterStore = fakeMeterStore();
   const fetch = async (url, init = {}) => {
+    const metered = meterStore.handle(url, init);
+    if (metered) return metered;
     const method = init.method || 'GET';
     state.urls.push(`${method} ${url}`);
     if (url === 'https://api.example.com/billing/status') return json({ plan: 'free' });
@@ -231,7 +235,10 @@ test('server: a lecture saved with no AI and analysed later keeps its recording 
   const row = { id: LECTURE, title: 'Krebs', folder_id: null, lecture_date: '2026-10-17', transcript: TEXT, segments: [], analysis: null };
   let ai = 0;
   const inserts = [];
+  const meterStore = fakeMeterStore();
   const fetch = async (url, init = {}) => {
+    const metered = meterStore.handle(url, init);
+    if (metered) return metered;
     const method = init.method || 'GET';
     if (url === 'https://api.example.com/billing/status') return json({ plan: 'free' });
     if (url === 'https://api.example.com/folders') return json({ folders: [] });

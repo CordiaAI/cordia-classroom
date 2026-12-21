@@ -5,7 +5,8 @@
 export const CHUNK_MS = 20000;
 // The first chunk is shorter so the live transcript starts within seconds.
 export const FIRST_CHUNK_MS = 8000;
-export const OVERLAP_MS = 2000;
+import { OVERLAP_MS } from './lectureOverlap.mjs';
+export { OVERLAP_MS };
 
 // Chrome and Firefox record Opus in WebM; Safari records AAC in MP4.
 export function pickMimeType() {

@@ -307,7 +307,7 @@ def grade_estimates(user_id: str, today: date) -> list:
 def recent_sessions(user_id: str, limit: int = SESSIONS) -> list:
     db = get_supabase()
     rows = db.table("study_sessions").select("session_type,started_at,duration_seconds,guide_id").eq("user_id", user_id) \
-        .order("started_at", desc=True).limit(limit).execute().data or []
+        .neq("session_type", "browse").order("started_at", desc=True).limit(limit).execute().data or []
     ids = sorted({row["guide_id"] for row in rows if row.get("guide_id")})
     titles = {row["id"]: row.get("title") for row in (db.table("study_guides").select("id,title").eq("user_id", user_id)
                                                      .in_("id", ids).execute().data or [])} if ids else {}

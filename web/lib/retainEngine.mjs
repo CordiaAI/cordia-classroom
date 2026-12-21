@@ -127,7 +127,10 @@ export function reaskType(question, firstType, reaskNumber, selected) {
   return cycle[reaskNumber % cycle.length] || 'mc';
 }
 
-export function createSession(questions, cards, selected, { ladder = false } = {}) {
+// onboarding: the short first quiz. A miss comes back once, at the end after the other questions have been
+// asked (never straight after itself), and answering it wrong again moves on; with nothing left to come
+// between, it is left for the first review. The longer sessions keep the full mastery queue.
+export function createSession(questions, cards, selected, { ladder = false, onboarding = false } = {}) {
   let nextId = 0;
   const concepts = {};
   cards.forEach(card => card.concepts.forEach(index => {
@@ -141,6 +144,7 @@ export function createSession(questions, cards, selected, { ladder = false } = {
     nextId,
     concepts,
     ladder: Boolean(ladder),
+    onboarding: Boolean(onboarding),
     lastAsked: {},
   };
 }
@@ -172,15 +176,19 @@ export function recordResults(session, card, results) {
     if (!state.first) {
       state.first = { concept: result.concept, type: card.type, response: result.response ?? '', credit: result.credit, token: result.token || null, ...(result.confidence ? { confidence: result.confidence } : {}), ...(result.selfMarked ? { self_marked: true } : {}) };
       if (right) state.cleared = true;
-      else { state.missed = true; state.needs = CLEAR_AFTER; }
+      else { state.missed = true; state.needs = session.onboarding ? 1 : CLEAR_AFTER; }
     } else if (!state.cleared) {
-      state.needs = right ? state.needs - 1 : CLEAR_AFTER;
-      if (state.needs <= 0) state.cleared = true;
+      state.needs = right ? state.needs - 1 : (session.onboarding ? 0 : CLEAR_AFTER);
+      if (state.needs <= 0) { state.cleared = true; if (!right) state.gaveUp = true; }
     }
     if (!state.cleared && state.reasks >= MAX_REASKS) { state.cleared = true; state.gaveUp = true; } // never trap a student in a loop
+    if (!state.cleared && session.onboarding && session.position + 1 >= queue.length) {
+      state.cleared = true; // nothing left to come between: the first review brings it back
+      state.gaveUp = true;
+    }
     if (!state.cleared) {
       const type = reaskType(session.questions[result.concept], state.firstType, state.reasks, session.selected);
-      const at = Math.min(queue.length, session.position + 1 + reaskGap(session, state.reasks));
+      const at = session.onboarding ? queue.length : Math.min(queue.length, session.position + 1 + reaskGap(session, state.reasks));
       state.reasks += 1;
       queue.splice(at, 0, { type, concepts: [result.concept], id: nextId++, reask: true });
     }
@@ -216,6 +224,35 @@ export function shuffled(values, seed) {
   for (let i = items.length - 1; i > 0; i -= 1) {
     state = (state * 9301 + 49297) % 233280;
     const j = Math.floor((state / 233280) * (i + 1));
+    [items[i], items[j]] = [items[j], items[i]];
+  }
+  return items;
+}
+
+// A text's seed (FNV-1a): the same question always gives the same number.
+export function seedFrom(text) {
+  let hash = 2166136261;
+  for (const char of String(text ?? '')) {
+    hash ^= char.codePointAt(0);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+// The choices in a new order that depends only on the seed (a Fisher-Yates shuffle over mulberry32),
+// so a re-render keeps the order and every position is equally likely across seeds.
+export function placeOptions(options, seed) {
+  const items = [...options];
+  let state = seed >>> 0;
+  const next = () => {
+    state = (state + 0x6D2B79F5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  for (let i = items.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(next() * (i + 1));
     [items[i], items[j]] = [items[j], items[i]];
   }
   return items;

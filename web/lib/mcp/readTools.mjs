@@ -6,7 +6,7 @@
 import * as z from 'zod';
 import { buildStudyQueue } from '../studyQueue.mjs';
 import { parseQAPairs, parseStudyNotes } from '../guideText.mjs';
-import { cardDue } from '../spacedReview.mjs';
+import { alignProgress, cardDue } from '../spacedReview.mjs';
 import { itemFingerprint } from '../learningEvents.mjs';
 import { choiceText, conceptAnswer } from '../retainEngine.mjs';
 import { questionKey } from '../retainMisses.mjs';
@@ -115,11 +115,12 @@ function sectionItems(guide, name, today) {
   if (name === 'outline') return notes.sections.map(section => ({ heading: section.heading, points: section.points.map(point => clip(point.text, 600)) }));
   if (name === 'key_terms') return keyTerms(notes);
   if (name === 'flashcards') {
+    const progress = alignProgress(guide.flashcard_progress, Array.isArray(guide.flashcards) ? guide.flashcards : []);
     return (Array.isArray(guide.flashcards) ? guide.flashcards : []).map((card, index) => ({
       card_id: `${guide.id}:card:${index}`,
       front: clip(card.front, 500),
       back: clip(card.back, 2000),
-      due_on: cardDue(guide.flashcard_progress, index) || today,
+      due_on: cardDue(progress, index) || today,
     }));
   }
   if (name === 'quiz') {
@@ -286,7 +287,7 @@ async function getDueCards(ctx, { study_set_id, course_id, limit }) {
       study_set: { id: item.guideId, title: guide?.title || 'Untitled', course: courses.get(guide?.folder_id) },
       front: clip(item.front, 500),
       back: clip(item.back, 2000),
-      due_on: item.index !== undefined ? (cardDue(guide?.flashcard_progress, item.index) || today) : today,
+      due_on: item.index !== undefined ? (cardDue(alignProgress(guide?.flashcard_progress, guide?.flashcards), item.index) || today) : today,
       last_confidence: seen.confidence || (item.sure ? 'sure' : null),
       times_wrong: seen.wrong,
       missed_while_sure: Boolean(item.sure),

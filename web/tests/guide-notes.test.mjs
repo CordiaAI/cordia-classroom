@@ -2,17 +2,23 @@
 // guide, written like a study guide (overview, full outline with detail, key points at the end),
 // older notes rewritten, current notes kept.
 import assert from 'node:assert/strict';
+import { fakeMeterStore } from './helpers/meter-fake.mjs';
 import { createGuideNotesService, needsOutline, outlineText } from '../lib/server/guideNotes.mjs';
 import { guideNotes, parseStudyNotes } from '../lib/formatters.js';
 
 const GID = 'a0000000-0000-4000-8000-000000000001';
-const AUTH = 'Bearer token';
+const b64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+const AUTH = `Bearer ${b64({ alg: 'HS256' })}.${b64({ sub: '11111111-2222-4333-8444-555555555555' })}.sig`;
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 function world({ guide = { id: GID, title: 'Cell Biology', notes: null, study_guide: 'Q1: What makes ATP?\nA1: The mitochondria make ATP through respiration.\nQ2: What is osmosis?\nA2: Water moving across a membrane.' }, env = {} } = {}) {
   const state = { patches: [], chat: 0 };
+  const meterStore = fakeMeterStore();
   const fetch = async (url, init = {}) => {
+    const metered = meterStore.handle(url, init);
+    if (metered) return metered;
     const method = init.method || 'GET';
+    if (url === 'https://api.example.com/billing/status') return init.headers.Authorization === AUTH ? json({ plan: 'free', features: { light: { limit: 30 } } }) : json({}, 401);
     if (url === `https://api.example.com/guides/${GID}` && method === 'GET') return init.headers.Authorization === AUTH ? json({ guide }) : json({}, 401);
     if (url === `https://api.example.com/guides/${GID}` && method === 'PATCH') { state.patches.push(JSON.parse(init.body)); return json({ guide: {} }); }
     if (url.startsWith('https://api.example.com/guides/')) return json({ detail: 'Not found' }, 404);

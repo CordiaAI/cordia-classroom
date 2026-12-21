@@ -8,6 +8,7 @@
 // NDJSON lines while it is written ({ type: 'start' | 'part' | 'retry' }) and ends with
 // { type: 'done', ...the usual body }, so a 3D model can be built in front of the student.
 import { createVisualService } from '../../lib/server/napkinVisual.mjs';
+import { screenRequest } from '../../lib/server/visualScreen.mjs';
 import { withAppTokensOnly } from '../../lib/server/connectedApps.mjs';
 
 // Room for one more try when Claude's first answer can't be used (lib/server/claudeVisual.mjs).
@@ -25,6 +26,11 @@ async function handler(req, res) {
       // This route has room (maxDuration) for a long 3D answer and one more try. purpose 'card': a flashcard's
       // visual (a drawing, baked light and dark; Claude accounts only).
       const ask = { authorization, text, context, theme, redraw, resume, request: typeof request === 'string' ? request : '', allow3d: allow3d === true, forCard: purpose === 'card', timeoutMs: 75000, budgetMs: 140000 };
+      if (ask.request.trim()) {
+        const screened = await screenRequest(authorization, ask.request);
+        if (screened.crisis) return res.status(200).json({ status: 'crisis', reply: screened.reply });
+        if (screened.unavailable) return res.status(503).json({ status: 'fallback', reason: 'screen_unavailable', detail: "We couldn't check your request just now, so nothing was drawn. Try again in a moment." });
+      }
       if (stream === true) return streamed(req, res, service, ask);
       result = await service.generate(ask);
     } else {
