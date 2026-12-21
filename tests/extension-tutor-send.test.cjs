@@ -51,6 +51,10 @@ async function panel(background) {
     document: doc, chrome, console, crypto: globalThis.crypto, Date, Promise, setTimeout, clearTimeout,
     window: { CordiaTutorChat: { createChat: () => tutorChat }, addEventListener() {} },
   });
+  for (const file of ['examGuard.js', 'exam-note.js']) { // the panel's quiz and exam page check
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'extension', file), 'utf8'), context, { filename: file });
+  }
+  Object.assign(context.window, { CordiaExamGuard: context.CordiaExamGuard, CordiaExamNote: context.window.CordiaExamNote });
   vm.runInContext(SOURCE, context, { filename: 'popup.js' });
   await new Promise(resolve => setTimeout(resolve, 20)); // initAuth and the plan call settle
   const ask = async question => {

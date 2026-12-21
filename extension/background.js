@@ -1,4 +1,5 @@
 importScripts('importers.js'); // importQuizlet, importYoutube
+importScripts('examGuard.js'); // CordiaExamGuard: quiz and exam pages are never read
 
 const API = 'https://autostudy-ai.fly.dev';
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
@@ -83,6 +84,20 @@ async function validateClassroomAuth() {
   }
 }
 
+// Quiz and exam pages are refused before anything is captured: by address, then by what the page embeds.
+const examPage = async tab => CordiaExamGuard.blockedByUrl(tab.url) || (await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: CordiaExamGuard.probeScript }).catch(() => [])).some(frame => frame.result && CordiaExamGuard.blockedByMarkers(frame.result));
+
+async function readableTab() {
+  const tab = await activeWebTab();
+  if (await examPage(tab)) throw Object.assign(new Error(CordiaExamGuard.MESSAGE), { exam: true });
+  return tab;
+}
+
+const examCheck = async () => {
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  return { blocked: Boolean(tab?.id && /^https?:/i.test(tab.url || '') && await examPage(tab)) };
+};
+
 async function ensureScraper(tabId) {
   try {
     const ready = await chrome.tabs.sendMessage(tabId, { action: 'ping' });
@@ -92,7 +107,7 @@ async function ensureScraper(tabId) {
 }
 
 async function captureScreen() {
-  const tab = await activeWebTab();
+  const tab = await readableTab();
   const image = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 82 });
   if (!image) throw new Error('Chrome could not capture the visible page.');
   return { image, title: tab.title || 'Study material', url: tab.url, sourceType: 'screenshot', tabId: tab.id };
@@ -132,7 +147,7 @@ async function frameTexts(tabId) { // text in cross-origin frames (external tool
 }
 
 async function scrapePage() {
-  const tab = await activeWebTab();
+  const tab = await readableTab();
   await ensureScraper(tab.id);
   const source = await chrome.tabs.sendMessage(tab.id, { action: 'scrapePage' });
   if (!source) throw new Error('The page scraper returned no content.');
@@ -213,7 +228,7 @@ async function saveStudyGuide(message) {
   return { savedGuide: saved.guide, guideUrl: `https://classroom.cordiaai.io/guide/${encodeURIComponent(saved.guide.id)}` };
 }
 
-const ACTIONS = { importQuizlet, importYoutube, captureScreen, scrapePage, extractEducationalContent, createStudyGuide, saveStudyGuide, askTutor, billingStatus };
+const ACTIONS = { importQuizlet, importYoutube, captureScreen, scrapePage, extractEducationalContent, createStudyGuide, saveStudyGuide, askTutor, billingStatus, examCheck };
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.action === 'syncClassroomAuth') {
@@ -228,6 +243,6 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (!action) return false;
   action(message)
     .then(data => sendResponse({ success: true, ...data }))
-    .catch(error => sendResponse({ success: false, error: error.message, status: error.status || 0, limit: error.limit || null }));
+    .catch(error => sendResponse({ success: false, error: error.message, status: error.status || 0, limit: error.limit || null, exam: Boolean(error.exam) }));
   return true;
 });

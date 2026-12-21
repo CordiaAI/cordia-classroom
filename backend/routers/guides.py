@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 from typing import Literal, Optional
 from database import get_supabase
 from services.llm import guide_title
+from services.exam_guard import refuse_exam_url
 from services.sharing import on_guide_changed, sync_guide_visibility
 from routers.quiz import start_quiz_warmup
 from services import guide_versions, ideas, library_index
@@ -178,6 +179,7 @@ def create_guide(user_id: str, request: SaveGuideRequest, extra: Optional[dict] 
     """Saves a new guide for the student and returns its row: POST /guides and the study-set worker
     (services/generation_jobs.py). `extra` sets server-only columns (origin, origin_client).
     Every new guide starts private (the column's default); sharing is the student's choice."""
+    refuse_exam_url(request.source_url)
     supabase = get_supabase()
 
     data = {
