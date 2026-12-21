@@ -9,7 +9,6 @@ import { getPref, getProgress, loadProgress, markUsed, progressRead, setPref } f
 import { getUserId } from './api';
 import { deviceGet, deviceSet, onStudentReset } from './browserStore.mjs';
 import { FIRST_RUN_FEATURE, firstRunDue as decideFirstRun, idHash } from './firstRun.mjs';
-import { paneHost } from './toolPaneContext';
 import { openNewSheet } from './newSheet';
 
 // Cordia's cursor in the browser (docs/redesign/AGENT-CURSOR.md): the settings, the run, the student's stop, the
@@ -135,9 +134,7 @@ function readState() {
     pathname: Router.pathname, query: Router.query || {},
     layout: touchLayout() ? 'phone' : shell ? 'shell' : 'legacy',
     sidebarClassIds,
-    folded: document.documentElement.dataset.side === 'collapsed' || 'paneFold' in document.documentElement.dataset,
-    // A chat page that holds the tool pane (its rail opens panes): the resolver keeps to the real pages there.
-    paneHost: Boolean(paneHost()),
+    folded: document.documentElement.dataset.side === 'collapsed',
     // The Tutor drawer is open when its own registered Close shows (findRegistered skips an inert, hidden drawer).
     tutorOpen: Boolean(findRegistered('tutor.close')),
   };

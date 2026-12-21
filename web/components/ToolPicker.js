@@ -48,7 +48,7 @@ export default function ToolPicker({ tool, guides, folders, query = '', sort = '
 
   const dot = t => <span className="tp-dot" style={t ? { '--dot': `var(--cover-ink-${t})` } : undefined} aria-hidden="true" />;
   const head = group => (
-    <h2 className="tp-class">{dot(group.tone)}<span className="c-truncate">{classLabel(group.name).code || classLabel(group.name).title}</span>{classLabel(group.name).code && <span className="tp-class-title c-truncate">{classLabel(group.name).title}</span>}<span className="tp-count">{group.list.length}</span></h2>
+    <h2 className="tp-class">{dot(group.tone)}<span className="c-truncate">{classLabel(group.name).code || classLabel(group.name).title}</span>{classLabel(group.name).code && <span className="tp-class-title c-truncate">{classLabel(group.name).title}</span>}</h2>
   );
   const bar = item => item.done != null && <span className="tp-bar" aria-hidden="true"><span style={{ transform: `scaleX(${item.done})` }} /></span>;
   const row = item => (
@@ -72,7 +72,6 @@ export default function ToolPicker({ tool, guides, folders, query = '', sort = '
         .tool-picker .tp-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--dot, var(--muted)); }
         .tool-picker .tp-class { font-family: var(--font-sans); letter-spacing: 0; display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 4px 6px; font-size: 0.8125rem; font-weight: 600; color: var(--muted-strong); min-width: 0; }
         .tool-picker .tp-class-title { font-weight: 500; color: var(--muted); }
-        .tool-picker .tp-count { margin-left: auto; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
         .tool-picker .tp-panel { border-radius: var(--r-card); padding: 8px; display: flex; flex-direction: column; gap: 4px; }
         .tool-picker .tp-group + .tp-group { margin-top: 12px; }
         .tool-picker .tp-class { padding: 10px 12px 4px; }
