@@ -58,13 +58,15 @@ export async function reserveUnits(rpc, { userId, feature, month, key, limit, un
     let response;
     try {
       response = await rpc('reserve_feature_usage', { p_user_id: userId, p_feature: feature, p_month: month, p_request_key: item, p_limit: at ? limit : limit - (count - 1) });
-    } catch { await release(); return { unavailable: true }; }
+    } catch { taken.push(item); await release(); return { unavailable: true }; } // the row may have been written before the error
     if (!response?.ok) {
       const text = await response?.text?.().catch(() => '') ?? '';
       await release();
       return functionMissing(text) ? { missing: true } : { unavailable: true };
     }
-    if ((await response.json().catch(() => null)) !== true) { await release(); return { limit: true }; }
+    const granted = await response.json().catch(() => undefined);
+    if (granted === undefined) { taken.push(item); await release(); return { unavailable: true }; } // unreadable: the row may exist
+    if (granted !== true) { await release(); return { limit: true }; }
     taken.push(item);
   }
   return { ok: true, keys, release };

@@ -267,21 +267,31 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
     let [hit, counts] = await Promise.all([cached(key), usage(who)]);
     // A detailed model uses DETAILED_UNITS visuals. With fewer left, the student gets the basic one instead of a refusal.
     let downgraded = false;
-    if (detail === 'detailed' && !hit?.files?.length && !who.unlimited && counts.left < DETAILED_UNITS && counts.left > 0) {
+    // (With none left, a basic one already drawn is still shown rather than refused.)
+    const toBasic = async () => {
       detail = 'basic';
       downgraded = true;
       key = keyFor(detail);
       hit = await cached(key);
-    }
-    if (hit?.files?.length) {
-      return { httpStatus: 200, body: { status: 'ok', cached: true, visuals: hit.files, alt: hit.alt, theme: hit.theme || mode, left: counts.left, limit: counts.limit, ...(engine === 'claude' ? { detail, ...(downgraded ? { downgraded } : {}) } : {}) } };
-    }
+    };
+    if (detail === 'detailed' && !hit?.files?.length && !who.unlimited && counts.left < DETAILED_UNITS) await toBasic();
+    // A detailed ask that came out flat is labelled basic, so Regenerate doesn't show a detailed cost for it.
+    const levelOf = files => (files?.[0]?.spec?.kind === 'scene3d' && !files[0].spec.scene?.measured ? detail : 'basic');
+    const fromCache = () => ({ httpStatus: 200, body: { status: 'ok', cached: true, visuals: hit.files, alt: hit.alt, theme: hit.theme || mode, left: counts.left, limit: counts.limit, ...(engine === 'claude' ? { detail: levelOf(hit.files), ...(downgraded ? { downgraded } : {}) } : {}) } });
+    if (hit?.files?.length) return fromCache();
     const resumed = resume ? readTicket(resume, who.userId, key) : null;
     if (resume && !resumed) return { httpStatus: 400, body: { detail: 'That drawing request expired. Try again.' } };
     const limitReached = () => ({ httpStatus: 402, body: { detail: { code: 'limit_reached', feature: 'visual', plan: who.plan === 'pro' ? 'classroom_plus' : 'free', tier: who.tier, used: counts.used, limit: counts.limit, message: who.plan === 'pro' ? 'Limit reached' : "You've used this month's visuals." } } });
     if (!resumed && !who.unlimited && counts.left <= 0) return limitReached();
 
-    if (engine === 'claude') return drawWithClaude({ who, counts, key, content, context, kinds, request: asked, detail, downgraded, limitReached, mode, onEvent, timeoutMs, budgetMs, signal, forCard });
+    if (engine === 'claude') {
+      const draw = () => drawWithClaude({ who, counts, key, content, context, kinds, request: asked, detail, downgraded, limitReached, mode, onEvent, timeoutMs, budgetMs, signal, forCard });
+      const drawn = await draw();
+      if (!drawn.tooFew) return drawn;
+      // The 4 couldn't be reserved after all (another draw took some meanwhile): the basic one instead of a refusal.
+      [counts] = await Promise.all([usage(who), toBasic()]);
+      return hit?.files?.length ? fromCache() : draw();
+    }
 
     const deadline = now() + BUDGET_MS;
     const created = resumed ? { id: resumed.id } : await createRequest({
@@ -340,7 +350,7 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
       // Each try has its own rows (never shared with a same-key request running at once), so giving back one try's
       // charge can never refund another's.
       const reserved = await reserveUnits(rpc, { userId: who.userId, feature: 'visual', month: currentMonth(new Date(now())), key: `visual:${key.slice(0, 40)}:${randomUUID()}`, limit: counts.limit, units });
-      if (reserved.limit) return limitReached();
+      if (reserved.limit) return units > 1 ? { tooFew: true } : limitReached();
       if (reserved.unavailable) return { httpStatus: 503, body: { detail: "Couldn't check your visuals left right now. Try again in a moment." } };
       hold = reserved.ok ? reserved : null; // { missing }: the database function isn't there yet; recorded after, as before
     }
@@ -376,7 +386,9 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
     // A detailed ask that came out flat (the plan chose a diagram, or the 3D build failed into one) is a basic visual:
     // the extra units go back.
     let charged = units;
-    if (hold && units > 1 && spec.kind !== 'scene3d') { await hold.release(hold.keys.slice(1)); charged = 1; }
+    // A molecule is the same at either level (there is nothing more to add), so it is charged as basic too.
+    const flat = spec.kind !== 'scene3d' || Boolean(spec.scene?.measured);
+    if (hold && units > 1 && flat) { await hold.release(hold.keys.slice(1)); charged = 1; }
     const alt = spec.alt || altText(content);
     const month = currentMonth(new Date(now()));
     await Promise.all([
@@ -386,7 +398,7 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
       db('/rest/v1/visual_cache', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ key, user_id: who.userId, theme: mode, alt, files: [visual] }) }).catch(() => null),
     ]);
     const left = who.unlimited ? counts.limit : Math.max(0, counts.left - charged);
-    return { httpStatus: 200, body: { engine: 'claude', status: 'ok', cached: false, visuals: [visual], alt, title: spec.title, theme: mode, left, limit: counts.limit, detail, ...(downgraded ? { downgraded } : {}) } };
+    return { httpStatus: 200, body: { engine: 'claude', status: 'ok', cached: false, visuals: [visual], alt, title: spec.title, theme: mode, left, limit: counts.limit, detail: flat ? 'basic' : detail, ...(downgraded ? { downgraded } : {}) } };
   }
 
   async function usageFor(authorization) {

@@ -246,7 +246,7 @@ export default function NapkinVisual({ text, context = '', request = '', detail 
         // Fewer visuals left than a detailed model uses: the server drew the basic one (data.downgraded). Asked from
         // More detail, that basic one is already shown: keep the versions as they were and just say why.
         if (data.downgraded) level.current = 'basic';
-        if (data.downgraded && earlier) { setState({ ...earlier, note: 'downgraded' }); return; }
+        if (data.downgraded && more && earlier) { setState({ ...earlier, note: 'downgraded' }); return; }
         const made = data.detail === 'detailed' || data.detail === 'basic' ? data.detail : level.current;
         const visuals = [...(earlier?.visuals || []), ...data.visuals.map((item, at) => ({ ...item, key: `${made === 'detailed' ? 'd' : ''}${redraw}-${at}`, detail: made }))];
         setState({ phase: 'ready', visuals, alt: data.alt, rendered: data.theme, redraws: redraw, ...(data.downgraded ? { note: 'downgraded' } : {}) });

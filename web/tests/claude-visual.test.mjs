@@ -98,6 +98,8 @@ function world(replies, env = ENV) {
     if (url.endsWith('/rest/v1/rpc/reserve_feature_usage')) {
       if (state.noReserve) return json({ code: 'PGRST202', message: 'not found' }, 404);
       const ask = JSON.parse(init.body);
+      // Another draw takes some visuals between the count and the reserve.
+      if (state.takenMeanwhile) { state.records += state.takenMeanwhile; state.takenMeanwhile = 0; }
       state.ledger ??= new Set();
       if (state.ledger.has(ask.p_request_key)) return json(true);
       if (state.records >= ask.p_limit) return json(false);
@@ -620,6 +622,16 @@ const WATER_MOLECULE = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen 
   const drawn = await old.service.generate({ authorization: AUTH, text: 'The Moon orbits the Earth', allow3d: true });
   assert.equal(drawn.body.status, 'ok');
   assert.equal(old.state.records, 1);
+  // The count said 10 left, but another draw took 8 before the 4 could be reserved: basic, not a refusal.
+  const race = world([JSON.stringify(ORBIT)], env);
+  race.state.takenMeanwhile = 8;
+  const raced = await race.service.generate({ authorization: AUTH, text: 'The Moon orbits the Earth', allow3d: true, detail: 'detailed' });
+  assert.equal(raced.body.status, 'ok');
+  assert.equal(raced.body.detail, 'basic');
+  assert.equal(raced.body.downgraded, true);
+  assert.equal(race.state.plans.length, 0, 'not planned');
+  assert.equal(race.state.records, 9, 'charged 1');
+  assert.equal(raced.body.left, 1, 'the count left is read again');
   console.log('ok   detailed falls back to basic when fewer than 4 are left; failures give back');
 }
 
@@ -658,7 +670,7 @@ const WATER_MOLECULE = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen 
   assert.match(src, /if \(more\) level\.current = before;/);
   assert.match(src, /Regenerate\{level\.current === 'detailed' && <span className="nv-cost"> · uses \{DETAILED_UNITS\}<\/span>\}/);
   // Asked from More detail with fewer than 4 left: the basic one already shown stays, with the reason.
-  assert.match(src, /if \(data\.downgraded && earlier\) \{ setState\(\{ \.\.\.earlier, note: 'downgraded' \}\); return; \}/);
+  assert.match(src, /if \(data\.downgraded && more && earlier\) \{ setState\(\{ \.\.\.earlier, note: 'downgraded' \}\); return; \}/);
   console.log('ok   More detail action');
 }
 
@@ -668,7 +680,7 @@ const WATER_MOLECULE = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen 
   const { readFileSync } = await import('node:fs');
   const server = readFileSync(new URL('../lib/server/napkinVisual.mjs', import.meta.url), 'utf8');
   assert.match(server, /key: `visual:\$\{key\.slice\(0, 40\)\}:\$\{randomUUID\(\)\}`/);
-  assert.match(server, /if \(hold && units > 1 && spec\.kind !== 'scene3d'\) \{ await hold\.release\(hold\.keys\.slice\(1\)\); charged = 1; \}/);
+  assert.match(server, /if \(hold && units > 1 && flat\) \{ await hold\.release\(hold\.keys\.slice\(1\)\); charged = 1; \}/);
   const { aiChat } = await import('../lib/server/aiChat.mjs');
   let called = 0;
   const gone = new AbortController(); gone.abort();
