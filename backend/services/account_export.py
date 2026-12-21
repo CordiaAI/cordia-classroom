@@ -47,6 +47,7 @@ OWN_ROWS = (
     ("usage_ledger", "usage_ledger", ("user_id",), ("id",), ()),
     ("free_plan_usage", "free_plan_usage", ("user_id",), ("user_id",), ()),
     ("ai_usage", "usage_events", ("user_id",), ("id",), ()),
+    ("recording_minutes", "lecture_audio_charges", ("user_id",), ("recording",), ()),
     ("learner_settings", "learner_settings", ("user_id",), ("user_id",), ()),
     ("learning_events", "learning_events", ("user_id",), ("id",), ()),
     ("decision_events", "decision_events", ("user_id",), ("id",), ()),
@@ -95,6 +96,7 @@ OWN_ROWS = (
     ("deadline_changes", "deadline_changes", ("user_id",), ("id",), ()),
     ("connected_ai_app_activity", "mcp_connection_activity", ("user_id",), ("client_id",), ()),
     ("connected_ai_app_requests", "mcp_tool_calls", ("user_id",), ("id",), ()),
+    ("instructor_requests", "instructor_requests", ("user_id",), ("id",), ()),
 )
 
 # Tables keyed by the student that are NOT in the download, and why. tests/test_privacy_coverage.py fails when
@@ -107,6 +109,7 @@ EXCLUDED = {
     "mcp_rate_counters": "request counters that keep a connected app within its limits; no content, reset every minute",
     "mcp_answer_receipts": "30-day receipts that stop a recorded answer being counted twice; the answers themselves are in learning_events",
     "social_rate_events": "counters that limit follow and friend requests; no content",
+    "ai_rate_events": "timestamps that keep AI requests within the per-minute limit; no content, only the route name",
     "visual_cache": "a cache of drawings made for text; the drawings you use are listed under guide_visuals and files",
 }
 
