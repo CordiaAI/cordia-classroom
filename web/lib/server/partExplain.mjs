@@ -12,7 +12,8 @@ Answer with JSON only: {"text": "..."}. The text is plain sentences in short par
 const SHORT = 'Length: 70 to 120 words.';
 const DEEP = 'Length: 180 to 280 words. Go deeper than a first explanation: how it works step by step, standard figures where they are well established, and one common misconception.';
 
-const clip = (value, size) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, size);
+// Strings only: anything else in the request body counts as missing.
+const clip = (value, size) => (typeof value === 'string' ? value : '').replace(/\s+/g, ' ').trim().slice(0, size);
 
 export function partRequest({ title, alt, request, part, parts, deeper }) {
   return [

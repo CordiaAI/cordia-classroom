@@ -21,6 +21,11 @@ test('the study asks are ordinary Tutor messages; Model this part asks for a pla
   assert.doesNotMatch(asks[2].text, /detailed/i, 'a detailed model counts as 4 visuals: only More detail, with its cost shown, asks for one');
 });
 
+test('a part request takes strings only', () => {
+  assert.match(partRequest({ title: { toString: 1 }, part: 'Fan' }), /MODEL: \(untitled\)/);
+  assert.match(partRequest({ title: 'Jet', part: 'Fan', parts: [{}, 'Core'] }), /ITS PARTS: Core/);
+});
+
 test('the part request carries the model, the part and the length; Go deeper asks for more', () => {
   const short = partRequest({ title: 'Jet engine', part: 'Combustor', parts: ['Fan', 'Combustor'] });
   assert.match(short, /MODEL: Jet engine/);
@@ -39,7 +44,12 @@ test('the explorer is wired: a part click or Explore opens it, Escape closes, Ta
   assert.match(explorer, /Tab stays inside the explorer/);
   assert.match(source('components/TutorMessages.js'), /onAsk=\{tutor\.ask\}/);
   // The explorer's panels are frosted glass, never plain white.
+  assert.match(source('styles/globals.css'), /\.cv-3d\[data-explorable\] \.cv-3d-label:not\(\.is-measure\) \{ pointer-events: auto/, 'labels open parts on the chat card too, not only in the explorer');
   assert.match(explorer, /\.mx-panel \{[^}]*background: var\(--glass-fill-strong\)[^}]*backdrop-filter/);
   const scene = source('components/visuals/Scene3D.js');
+  assert.match(scene, /data-explorable=\{onPart \? '' : undefined\}/, 'not a class: a className change would wipe is-drawn and hide every label');
+  assert.match(scene, /holder\.children\.forEach\(piece => \{ piece\.userData\.part = link\.label/, 'a link opens like a shape');
+  assert.match(scene, /\(found\.object\.material\?\.opacity \?\? 1\) >= 0\.5/, 'a see-through shell does not take the click');
+  assert.match(source('lib/useTutorChat.js'), /if \(!voice && !fromQueue\) \{ if \(!button\) setInput\(''\);/, "a button's ask leaves the student's draft alone");
   assert.match(scene, /Math\.hypot\(event\.clientX - pressed\.x, event\.clientY - pressed\.y\) > 5/, 'a drag to turn the model is not a click');
 });

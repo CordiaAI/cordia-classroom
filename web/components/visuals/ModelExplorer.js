@@ -67,13 +67,21 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
   };
 
   useEffect(() => { if (part) explain(part); }, [part]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { panelRef.current?.scrollTo?.({ top: 0 }); }, [part]);
+  // The button pressed goes away with the view it was in: focus moves to the new view's heading, not the page.
+  const headingRef = useRef(null);
+  const opened = useRef(false);
+  useEffect(() => {
+    panelRef.current?.scrollTo?.({ top: 0 });
+    if (opened.current) headingRef.current?.focus({ preventScroll: true });
+    opened.current = true;
+  }, [part]);
   // The open part's label is lit in the model, so the student sees which one the panel is about.
   useEffect(() => {
     const light = () => document.querySelectorAll('.mx .cv-3d-label').forEach(tag => tag.classList.toggle('is-active', Boolean(part) && tag.dataset.part === part));
     light();
-    const later = setTimeout(light, 1500); // the model's labels may still be on their way
-    return () => clearTimeout(later);
+    // The model's labels may still be on their way (three.js loading, or the scene rebuilding): lit as they come.
+    const again = setInterval(light, 500);
+    return () => clearInterval(again);
   }, [part]);
 
   if (!spec || spec.kind !== 'scene3d') return null;
@@ -98,7 +106,7 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
             {!part ? (
               <>
                 <p className="mx-kicker"><Layers size={14} strokeWidth={1.75} aria-hidden="true" />{parts.length} part{parts.length === 1 ? '' : 's'}</p>
-                <p className="mx-lead">Click a part, or its label, to learn what it does.</p>
+                <p className="mx-lead" ref={headingRef} tabIndex={-1}>Click a part, or its label, to learn what it does.</p>
                 <ul className="mx-parts">
                   {parts.map(name => <li key={name}><button type="button" className="mx-part" onClick={() => setPart(name)}>{name}</button></li>)}
                 </ul>
@@ -106,7 +114,7 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
             ) : (
               <>
                 <button type="button" className="mx-back" onClick={() => setPart('')}><ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" />All parts</button>
-                <h2 className="mx-name">{part}</h2>
+                <h2 className="mx-name" ref={headingRef} tabIndex={-1}>{part}</h2>
                 {note.loading === 'short' && !note.short ? <div className="mx-wait" aria-label="Explaining"><span /><span /><span /></div> : null}
                 {paragraphs(note.short).map((text, i) => <p key={`s${i}`} className="mx-text">{text}</p>)}
                 {note.deep ? <div className="mx-deep">{paragraphs(note.deep).map((text, i) => <p key={`d${i}`} className="mx-text">{text}</p>)}</div> : null}
@@ -151,6 +159,7 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
         .mx-back:hover, .mx-back:focus-visible { color: var(--ink); background: color-mix(in srgb, var(--olive) 10%, transparent); outline: none; }
         .mx-name { margin: 0; color: var(--ink); font: 650 var(--fs-20, 1.25rem)/1.25 var(--font-sans); text-wrap: balance; }
         .mx-text { margin: 0; color: var(--ink); font: 400 var(--fs-15, 0.9375rem)/1.6 var(--font-sans); }
+        .mx-name:focus, .mx-lead:focus { outline: none; }
         .mx-deep { display: grid; gap: 12px; padding-top: 12px; border-top: 1px solid var(--hairline); }
         .mx-wait { display: grid; gap: 8px; padding: 4px 0; }
         .mx-wait span { display: block; height: 12px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--ink) 8%, transparent); animation: mx-shine 1.2s ease-in-out infinite; }
@@ -166,8 +175,6 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
         .mx-ask { display: flex; align-items: center; gap: 10px; }
         .mx-ask svg { color: var(--muted); flex: none; }
         .cv-3d-label.is-active { color: var(--ink); background: color-mix(in srgb, var(--olive) 26%, var(--glass-fill-strong)); box-shadow: var(--glass-shadow-rest), 0 0 0 2px color-mix(in srgb, var(--olive) 55%, transparent); }
-        .cv-3d.is-explorable .cv-3d-label:not(.is-measure) { pointer-events: auto; cursor: pointer; }
-        .cv-3d.is-explorable .cv-3d-label:not(.is-measure):hover { box-shadow: var(--glass-shadow-rest), 0 0 0 2px color-mix(in srgb, var(--olive) 45%, transparent); }
         @media (max-width: 760px) {
           .mx { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
           .mx-stage { padding: 60px 8px 8px; }
