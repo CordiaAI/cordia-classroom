@@ -28,6 +28,7 @@ export default function CardPhoto({ value, dark = '', onChange, label = 'Add pho
   const addRef = useRef(null);
   const refocus = useRef(false);
   useEffect(() => {
+    if (!value) setViewing(false);
     if (!value && refocus.current) addRef.current?.focus();
     refocus.current = false;
   }, [value]);

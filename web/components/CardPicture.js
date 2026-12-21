@@ -3,7 +3,7 @@ import { isCardImage } from '../lib/cardImages';
 // A flashcard's picture wherever a card or its question shows: a photo, or a visual Cordia drew, which has a light
 // and a dark drawing (the dark one shows in dark mode). Sits on the card's glass in the "things on glass" frame (--glass-inner): flatter than a control, since it isn't clickable, and no border.
 // size: 'card' (a card face), 'question' (Learn and Quiz), 'row' (a card being edited), 'preview' (Make a visual and
-// the enlarged picture), 'thumb', 'print'.
+// the enlarged picture), 'print'.
 // A drawing (an SVG) has a shape but no size of its own, so it is drawn to the frame's width (is-drawing): left to
 // size itself, an <img> of it is 0px wide and shows nothing. Photos keep their own size.
 export default function CardPicture({ src, dark = '', alt = '', size = 'card', className = '' }) {
@@ -27,8 +27,6 @@ export default function CardPicture({ src, dark = '', alt = '', size = 'card', c
         .card-pic--preview { justify-self: center; }
         .card-pic--preview img { max-height: min(56vh, 460px); }
         .card-pic--preview.is-drawing { justify-self: stretch; }
-        .card-pic--thumb { width: 64px; height: 48px; }
-        .card-pic--thumb img { width: 100%; height: 100%; object-fit: cover; }
         .card-pic--row { display: grid; width: 100%; height: 100%; }
         .card-pic--row img { width: 100%; height: 100%; object-fit: contain; }
         .card-pic--print.is-drawing { width: min(100%, 4in); }

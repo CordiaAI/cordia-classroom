@@ -139,7 +139,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(SHOTS, `${name}.p
       await page.locator('.card-picture-remove').click();
       await page.locator('.card-picture-sheet').waitFor({ state: 'detached' });
       expect(await row.locator('.card-pic').count() === 0, 'Remove picture in the sheet clears it');
-      expect(await page.evaluate(() => document.activeElement?.classList.contains('card-photo-add')), 'focus lands on the photo button');
+      expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')) === 'Add photo to definition 3', 'focus lands on row 3\'s photo button');
       await context.close();
     }
   });
