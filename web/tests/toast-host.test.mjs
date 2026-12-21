@@ -197,7 +197,6 @@ test('the host draws one fixed slot: no stack, no measuring, no became-final lin
   // The slot's place is CSS from the layout alone.
   const css = read('styles/system.css');
   assert.match(css, /\.c-toast-host \{\n  position: fixed; top: var\(--toast-top\); left: var\(--toast-left\); width: var\(--toast-w\);/);
-  assert.match(css, /\.tool-pane-slot\.is-over \.tool-pane \{ top: var\(--toast-clear-top\); \}/);
   assert.match(css, /:root \.tutor-drawer-shell \{ top: var\(--toast-clear-top\); \}/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\n  \.c-toast-host \.c-toast, \.c-toast-host \.c-toast\[data-leaving\], \.c-toast-chip-label, \.c-toast-chip-label\[data-leaving\] \{ animation: none; \}/);
   // The delete queue is the app's, not a page's: leaving a page never sends or drops its Undo.

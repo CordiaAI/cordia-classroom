@@ -357,8 +357,6 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
    only from the layout (these rules); nothing is measured, so nothing that shows, opens or leaves moves it.
    - Phones: over the top bar, 12px from each side.
    - From 768px: centred in the column between the sidebar and the tool rail, up to 560px wide, 12px from the top.
-   - A tool pane open beside the chat (from 1100px): at the chat's left, as wide as the narrowest chat allows
-     (lib/toolPane.mjs SPLIT.minChat 400), so it never crosses the divider whatever width the pane is dragged to.
    It holds the current message (left) and the "Undo <item>" chip (at its right end). With the chip, the message takes
    what its text needs up to the room left beside a chip of min(220px, 44vw); the chip takes the rest, so a short
    message (or none, once it has gone) gives the chip more room (F3 review M-3). */
@@ -376,18 +374,15 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
   :root { --toast-top: calc(var(--bar-h, 0px) + var(--side-gap)); }
   :root:has(.app-shell:not(.is-focus) .c-side) { --toast-col-l: calc(var(--side-w) + var(--side-gap) * 2); }
   :root:has(.app-shell .c-rail) { --toast-col-r: calc(var(--rail-w) + var(--side-gap) * 2); }
-  :root:has(.tool-pane-slot.is-split) { --toast-w: calc(400px - 32px); --toast-left: calc(var(--toast-col-l) + 16px); }
 }
 .c-toast-host {
   position: fixed; top: var(--toast-top); left: var(--toast-left); width: var(--toast-w); z-index: var(--z-toast);
   box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; column-gap: 8px;
   pointer-events: none;
 }
-/* The panes that reach the top of the column start below the slot: the tool pane over the chat (768 to 1099px) and
-   the Tutor panel (full screen on phones). While one is open a message keeps to two lines (all of it is announced). */
-.tool-pane-slot.is-over .tool-pane { top: var(--toast-clear-top); }
+/* The Tutor panel (full screen on phones) starts below the slot. While it is open a message keeps to two lines (all of it is announced). */
 :root .tutor-drawer-shell { top: var(--toast-clear-top); }
-:root:has(.tool-pane-slot.is-over, .tutor-drawer-shell.is-open) .c-toast-host .c-toast-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+:root:has(.tutor-drawer-shell.is-open) .c-toast-host .c-toast-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .c-toast-host:has(> .c-toast-chip) { grid-template-columns: minmax(0, max-content) minmax(min(var(--chip-need, 220px), 220px, 44vw), 1fr); }
 /* The chip's column, empty and full width: what the chip's label is cut to (components/ToastHost.js ChipLabel). */
 .c-toast-chip-room { grid-area: 1 / 2; justify-self: stretch; height: 0; min-width: 0; visibility: hidden; pointer-events: none; }
@@ -746,7 +741,7 @@ html.is-restyling :not(.miy-sheet, .miy-sheet *), html.is-restyling :not(.miy-sh
    and the Tutor's message box show no ring at all: the caret shows focus (feedback V4). The tool pane's heading takes focus only so a screen
    reader starts there when the pane opens; it is not a control, so it has no ring. A dialog's title (data-dialog-start) and the dialog
    itself take focus when it opens so they are read first; neither is a control, so neither draws a ring. */
-:focus-visible:not(.cordia-tutor-input textarea, .search-input, .composer-box, .tool-pane-title, [data-dialog-start], [role='dialog'], h1[tabindex='-1'], h2[tabindex='-1'], h3[tabindex='-1'], h4[tabindex='-1'], h5[tabindex='-1'], h6[tabindex='-1'], main[tabindex='-1']) {
+:focus-visible:not(.cordia-tutor-input textarea, .search-input, .composer-box, [data-dialog-start], [role='dialog'], h1[tabindex='-1'], h2[tabindex='-1'], h3[tabindex='-1'], h4[tabindex='-1'], h5[tabindex='-1'], h6[tabindex='-1'], main[tabindex='-1']) {
   outline: 2px solid var(--focus-ring) !important;
   outline-offset: 2px !important;
 }
@@ -895,9 +890,6 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
    folded sidebar's buttons use the same four (feedback V4), so the two columns can't drift apart. */
 :root[data-shell='new'] { --rail-btn: 44px; --rail-btn-gap: 6px; --rail-icon: 20px; --rail-icon-stroke: 1.75; }
 :root[data-shell='new'][data-side='collapsed'] { --side-w: 72px; }
-/* While the chat's tool pane needs the room (from 1100px; lib/toolPane.mjs foldsSidebar), the sidebar folds the
-   same way, and opens again once the pane has gone. */
-:root[data-shell='new'][data-pane-fold] { --side-w: 72px; }
 /* Study screens (Learn, Flashcards, Quiz, NCLEX, Practice, Study now; components/Layout.js) open with the
    sidebar folded and the rail showing; the sidebar's toggle brings it back (docs/redesign/PLAN.md T8). */
 :root[data-shell='new']:has(.app-shell.is-study-fold) { --side-w: 72px; }
@@ -1068,7 +1060,7 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
      chats becomes one button with a menu; the + stays for adding a class; New chat stays the olive circle.
      The same rules apply from 768 to 1099px, where the sidebar is always folded. */
   @media (min-width: 768px) {
-    &:is([data-side='collapsed'], [data-pane-fold], :has(.app-shell.is-study-fold)) .c-side {
+    &:is([data-side='collapsed'], :has(.app-shell.is-study-fold)) .c-side {
       gap: var(--rail-btn-gap);
       & :is(.c-side-label, .c-side-kbd, .c-side-heading, .c-side-all, .c-side-dots, .c-side-ready, .c-side-chats, .c-side-empty) { display: none; }
       & .c-side-head { flex-direction: column; padding: 0; gap: var(--rail-btn-gap); }
@@ -1104,8 +1096,6 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
       }
       & .c-side-class[aria-current='page'] .c-side-dot { box-shadow: var(--selected-glass-shadow), 0 0 0 2px var(--meter-ink); }
     }
-    /* Folded for the pane, it has no toggle (it opens again with the pane's close), as from 768 to 1099px. */
-    &[data-pane-fold] .c-side .c-side-toggle { display: none; }
   }
   @media (min-width: 768px) and (max-width: 1099px) {
     .c-side {
@@ -1454,116 +1444,15 @@ html:is([data-size='large'], [data-size='larger'], [data-size='largest']) .chat-
 .c-class-picker.is-sm, .composer-file-remove { position: relative; }
 .c-class-picker.is-sm::after, .composer-file-remove::after { content: ''; position: absolute; top: 50%; left: 50%; width: max(100%, 40px); height: max(100%, 40px); translate: -50% -50%; }
 
-/* ---------- The tool pane (DESIGN-SPEC 4.3 and 6.3; components/ToolPane.js, pages/home.js) ----------
-   A study tool the Tutor (or the rail) opens beside the chat, as its own pane of glass. From 1100px up the
-   chat and the pane share the space between the sidebar and the rail: the slot holds the 12px divider and
-   the pane, and its width is what the chat gives up. Narrower, the pane covers the chat, with a back button.
-   Only in the new shell from 768px; anywhere else the split is not there (display: contents). */
-.chat-split { display: contents; }
-@media (min-width: 768px) {
-  :root[data-shell='new'] .chat-split { position: relative; display: flex; min-width: 0; }
-  :root[data-shell='new'] .chat-split > .chat-home { flex: 1 1 0; min-width: 0; }
-}
-.tool-pane-slot { position: relative; flex: none; box-sizing: border-box; }
-.tool-pane-slot.is-split { width: calc(var(--pane-w) + 12px); transition: width var(--dur-pane-enter) var(--ease-pane); }
-/* It comes in from (and goes back to) the room the sidebar gave by folding for it, 0 when it didn't fold, so the
-   chat narrows once from its width and widens once back to it (components/ToolPane.js fromWidth). */
-.tool-pane-slot.is-split:is([data-phase='enter'], [data-phase='exit']) { width: var(--pane-from, 0px); }
-.tool-pane-slot.is-split[data-phase='exit'] { transition-duration: var(--dur-pane-exit); transition-timing-function: var(--ease-exit); }
-.tool-pane-slot:is([data-dragging], [data-instant]) { transition: none; }
-.tool-pane-slot.is-over { position: absolute; inset: 0; z-index: 6; pointer-events: none; }
-.tool-pane {
-  position: absolute; top: var(--side-gap); bottom: var(--side-gap); right: 0; width: var(--pane-w);
-  box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 16px 20px 0;
-  border-radius: var(--r-panel); color: var(--ink); pointer-events: auto;
-  transition: opacity var(--dur-pane-enter) var(--ease-pane), transform var(--dur-pane-enter) var(--ease-pane);
-}
-.tool-pane-slot.is-over .tool-pane { left: 0; width: auto; }
-/* Over the chat, the chat behind the glass goes once the pane has arrived (240ms), so its words don't read
-   through the frost; it is back the moment the pane starts to leave. */
-.chat-home.is-covered { visibility: hidden; transition: visibility 0s linear var(--dur-pane-enter); }
-/* Strong glass (the recipe is .c-glass in glass.css); anything inside it is glass-inner, never a second frost. */
-.tool-pane.c-glass { background: var(--glass-sheen), var(--glass-fill-strong) !important; }
-.tool-pane-slot:is([data-phase='enter'], [data-phase='exit']) .tool-pane { opacity: 0; transform: translateX(var(--pane-shift)); }
-.tool-pane-slot[data-phase='exit'] .tool-pane { transition-duration: var(--dur-pane-exit); transition-timing-function: var(--ease-exit); }
-
-/* The divider: the 12px between the chat and the pane. Drag it, or focus it and use the arrow keys. Its target
-   reaches 12px into the pane's 20px padding, 24px in all; none of it is over the chat, so the chat's scrollbar
-   keeps its full width. */
-.tool-pane-divider {
-  position: absolute; z-index: 1; top: var(--side-gap); bottom: var(--side-gap); left: 0; width: 12px; padding: 0; border: 0;
-  background: transparent; cursor: col-resize; touch-action: none; border-radius: var(--r-pill);
-}
-.tool-pane-divider::before { content: ''; position: absolute; inset: 0 -12px 0 0; }
-.tool-pane-divider::after {
-  content: ''; position: absolute; top: 50%; left: 50%; width: 4px; height: 40px; translate: -50% -50%;
-  border-radius: var(--r-pill); background: var(--pane-divider-grip);
-}
-.tool-pane-divider:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.tool-pane-slot[data-dragging] .tool-pane-divider::after { background: var(--olive); }
-.tool-pane-slot[data-dragging] .tool-pane { user-select: none; }
-
-.tool-pane-head { flex: none; display: flex; align-items: center; gap: 12px; min-width: 0; }
-.tool-pane-tile, .tool-card-tile {
+/* A Tutor reply's tool card (components/ToolCard.js): a link to the tool's own page. */
+.tool-card-tile {
   display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: var(--r-input);
   background: var(--selected-glass); box-shadow: var(--selected-glass-shadow); color: var(--olive-ink);
 }
-.tool-pane-names { flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.tool-pane h2.tool-pane-title { margin: 0; color: var(--ink); font: 600 1.25rem/1.25 var(--font-sans) !important; letter-spacing: 0 !important; }
-.tool-pane-title:focus { outline: none; }
-.tool-pane-line { color: var(--muted); font: 500 0.8125rem/1.4 var(--font-sans); }
-.tool-pane-progress { flex: none; color: var(--muted); font: 500 0.8125rem/1 var(--font-sans); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.tool-pane .tool-pane-btn { color: var(--muted); }
-@media (hover: hover) { .tool-pane .tool-pane-btn:hover { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); } }
-.tool-pane .tool-pane-btn:active { transform: var(--press); }
-.tool-pane-bar { flex: none; display: flex; gap: 4px; height: 4px; }
-.tool-pane-bar > span { flex: 1 1 0; border-radius: var(--r-pill); background: var(--pane-progress-rest); transition: background-color var(--dur) var(--ease); }
-.tool-pane-bar > .is-done { background: var(--pane-progress-done); }
-.tool-pane-bar > .is-current { background: var(--pane-progress-current); }
-/* Only the pane's body scrolls (DESIGN-SPEC 3.1); the tool inside keeps its own layout, without a page's
-   outer spacing. */
-.tool-pane-body {
-  flex: 1 1 auto; min-height: 0; margin: 0 -20px; padding: 4px 20px 20px; overflow-y: auto; overscroll-behavior: contain;
-  container: tool-pane / inline-size;
-}
-/* The tools lay themselves out for the window; in the pane they follow the pane's width instead (the same
-   steps their own pages take on a narrow window). */
-@container tool-pane (max-width: 980px) {
-  .practice-layout { grid-template-columns: minmax(0, 1fr); min-height: 0; }
-  .practice-source-panel { max-height: none; }
-  /* Plan my week's study time and grades: two to a row. */
-  .tool-pane .tool-pane-body .week-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@container tool-pane (max-width: 600px) {
-  .practice-problem-heading { flex-direction: column; min-height: 0; }
-}
-/* Practice's board sits on the pane itself: the problem's card steps back, so there is one glass, not two (this
-   outweighs glass.css's glass-inside-glass rule, which would give it a second fill). */
-.tool-pane.c-glass .tool-pane-body .practice-problem-panel { min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent !important; box-shadow: none !important; overflow: visible; }
-.tool-pane.c-glass .tool-pane-body .practice-problem-panel::before, .tool-pane.c-glass .tool-pane-body .practice-problem-panel::after { content: none; }
-.tool-pane-body .practice-problem-heading { min-height: 0; }
-/* The pane's header counts the problems, so the kind chip leads its row and lines up with the prompt. */
-.tool-pane-body .practice-problem-heading .practice-kind:first-child { margin-left: 0; }
-
-/* A rail tool opened with no set: pick the guide. */
-.tool-pane-picker { display: grid; gap: 12px; }
-.tool-pane-picker-line { margin: 0; color: var(--muted); font: 500 0.9375rem/1.5 var(--font-sans); }
-.tool-pane-picker-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.tool-pane-picker-row {
-  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 14px; border: 0; border-radius: var(--r-row);
-  background: transparent; color: var(--ink); font: 600 0.9375rem/1.3 var(--font-sans); text-align: left; cursor: pointer;
-  transition: background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
-}
-.tool-pane-picker-row > .c-truncate { flex: 1 1 auto; min-width: 0; }
-.tool-pane-picker-meta { flex: none; color: var(--muted); font: 500 0.8125rem/1 var(--font-sans); font-variant-numeric: tabular-nums; }
-@media (hover: hover) { .tool-pane-picker-row:hover { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); } }
-.tool-pane-picker-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
-
-/* A reply's tool card: opens the pane, or moves focus to it; lit while its pane is open (glass.css, "Where you are, on glass"). */
 .tool-card {
   display: flex; align-items: center; gap: 14px; box-sizing: border-box; width: 100%; max-width: 520px; margin: 4px 0;
   padding: 12px 18px 12px 12px; border: 0; border-radius: var(--r-row); background: var(--glass-inner); box-shadow: var(--glass-inner-shadow);
-  color: var(--ink); text-align: left; cursor: pointer; font: inherit;
+  color: var(--ink); text-align: left; cursor: pointer; font: inherit; text-decoration: none;
   transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
 }
 @media (hover: hover) {
@@ -1576,9 +1465,7 @@ html:is([data-size='large'], [data-size='larger'], [data-size='largest']) .chat-
 .tool-card-meta { color: var(--muted); font: 500 0.8125rem/1.4 var(--font-sans); font-variant-numeric: tabular-nums; }
 
 @media (prefers-reduced-motion: reduce) {
-  .tool-pane-slot, .tool-pane, .tool-pane-bar > span, .chat-home.is-covered { transition: none !important; }
-  .tool-pane-slot:is([data-phase='enter'], [data-phase='exit']) .tool-pane { transform: none; }
-  .tool-card:hover, .tool-card:active, .tool-pane .tool-pane-btn:active { transform: none; }
+  .tool-card:hover, .tool-card:active { transform: none; }
 }
 
 /* Wide screens (VISUAL-POLISH V1.3): from 1600px the empty home grows into the space, the headline to 48px
