@@ -7,7 +7,7 @@
 //   - a practice problem is marked solved or not (practice_state, as the practice screen does).
 // Items are found as Study now merges them (lib/studyQueue.mjs): the same words in the same study set
 // are one question. Pure: returns what changed; the caller saves it in one step.
-import { applyResults, cardDue, scheduleChanges } from './spacedReview.mjs';
+import { alignProgress, applyResults, cardDue, scheduleChanges } from './spacedReview.mjs';
 import { LEVELS, answer, askCard, changedLevels, restoreLevels, saveableLevels } from './learnEngine.mjs';
 import { mergeRetainMisses, questionKey } from './retainMisses.mjs';
 import { conceptAnswer } from './retainEngine.mjs';
@@ -82,12 +82,13 @@ export function sourcesFor(guide, misses, parsed) {
 // What one answer changes. today is the student's local day ('YYYY-MM-DD'); on is a Date whose local
 // fields are that day (lib/mcp/zoned.mjs localDate), for the spaced-review maths.
 export function applyAnswer(guide, misses, sources, { correct, confidence = '', today, on }) {
-  const progress = guide?.flashcard_progress || {};
+  const cards = Array.isArray(guide?.flashcards) ? guide.flashcards : [];
+  const progress = alignProgress(guide?.flashcard_progress, cards) || {};
   const out = { cards: null, learn: null, misses: null, practice: null, nextDueOn: null, strength: null };
 
   if (sources.index !== undefined) {
-    const next = applyResults(progress, correct ? { known: [sources.index] } : { missed: [sources.index] }, on);
-    out.cards = scheduleChanges(next, [sources.index]);
+    const next = applyResults(progress, correct ? { known: [sources.index] } : { missed: [sources.index] }, on, cards);
+    out.cards = scheduleChanges(next, [sources.index], cards);
     out.nextDueOn = next.schedule[sources.index].due;
     out.strength = `Box ${next.schedule[sources.index].box + 1} of 6`;
   }
@@ -117,12 +118,12 @@ export function applyAnswer(guide, misses, sources, { correct, confidence = '', 
 
 // The guide as it is after the answer, for counting what is still due in it.
 export function guideAfter(guide, change) {
-  const progress = { ...(guide?.flashcard_progress || {}) };
+  const progress = { ...(alignProgress(guide?.flashcard_progress, guide?.flashcards) || {}) };
   if (change.cards) {
     const schedule = { ...(progress.schedule || {}) };
     const known = new Set(progress.known || []);
     for (const [index, entry] of Object.entries(change.cards)) {
-      schedule[index] = { box: entry.box, due: entry.due };
+      schedule[index] = { box: entry.box, due: entry.due, ...(entry.id ? { id: entry.id } : {}) };
       if (entry.known) known.add(Number(index)); else known.delete(Number(index));
     }
     Object.assign(progress, { schedule, known: [...known] });

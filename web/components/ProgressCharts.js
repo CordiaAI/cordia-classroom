@@ -3,6 +3,7 @@ import css from 'styled-jsx/css';
 import Link from 'next/link';
 import { minutesLabel } from '../lib/studyPlans';
 import { classLabel } from '../lib/classLabel';
+import { cardsReviewed } from '../lib/cardCounts.mjs';
 
 // The Progress charts, drawn from GET /stats/activity (the server's study log in local days).
 // One series each, in the olive mark color; values and labels stay in text colors. Every mark
@@ -13,7 +14,6 @@ const KINDS = [
   { key: 'flashcard', label: 'Flashcards' },
   { key: 'quiz', label: 'Quizzes' },
   { key: 'timer', label: 'Focus timer' },
-  { key: 'browse', label: 'Dashboard, Library, Canvas' },
 ];
 
 function shortDay(iso) {
@@ -78,7 +78,7 @@ export function StatTiles({ activity, streak }) {
   const week = recent.slice(-7).reduce((sum, day) => sum + day.minutes, 0);
   const lastWeek = recent.slice(-14, -7).reduce((sum, day) => sum + day.minutes, 0);
   const delta = week - lastWeek;
-  const cards = recent.reduce((sum, day) => sum + (day.cards || 0), 0);
+  const cards = cardsReviewed(recent);
   const quizzes = activity?.quizzes || [];
   const average = quizzes.length ? Math.round(quizzes.reduce((sum, quiz) => sum + quiz.score, 0) / quizzes.length) : null;
   const tiles = [

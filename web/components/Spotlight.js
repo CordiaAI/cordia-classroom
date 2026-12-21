@@ -44,6 +44,10 @@ export default function Spotlight({ target, label, index, total, onSkip, passive
   const [tutor, setTutor] = useState(null);
   // The phone tab bar: the label rests above it rather than over it.
   const [tabbar, setTabbar] = useState(null);
+  // The dialog the control sits in (the New sheet): the label rests outside it, so it never covers the dialog's other buttons.
+  const [dialog, setDialog] = useState(null);
+  // Another dialog is open over the page (not the one holding the control): the walkthrough steps aside so its dim layer never covers or blocks it.
+  const [foreign, setForeign] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -68,6 +72,11 @@ export default function Spotlight({ target, label, index, total, onSkip, passive
           ? current
           : { top: box.top, left: box.left, width: box.width, height: box.height, corners }));
       } else setRect(null);
+      const host = element && element.closest('[role="dialog"][aria-modal="true"]');
+      const hb = host && host.getBoundingClientRect();
+      setDialog(current => (hb ? (sameBox(current, hb) ? current : { top: hb.top, left: hb.left, width: hb.width, height: hb.height }) : null));
+      const others = [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')].filter(node => node !== host && !node.closest('.spot') && node.getClientRects().length > 0);
+      setForeign(others.length > 0);
       const bubble = visibleElement('.c-tutor-bubble');
       const tb = bubble && bubble.getBoundingClientRect();
       setTutor(current => (tb ? (sameBox(current, tb) ? current : { top: tb.top, left: tb.left, width: tb.width, height: tb.height }) : null));
@@ -80,7 +89,7 @@ export default function Spotlight({ target, label, index, total, onSkip, passive
     return () => { alive = false; clearTimeout(frame.current); };
   }, [target]);
 
-  if (typeof document === 'undefined') return null;
+  if (typeof document === 'undefined' || foreign) return null;
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const hole = rect && {
@@ -95,26 +104,23 @@ export default function Spotlight({ target, label, index, total, onSkip, passive
   const inside = (inner, outer) => Boolean(inner && outer) && inner.left >= outer.left && inner.right <= outer.right && inner.top >= outer.top && inner.bottom <= outer.bottom;
   const tutorBox = edges(tutor);
   const tabbarBox = edges(tabbar);
+  const dialogBox = edges(dialog);
   // The Tutor button never sits under the label, unless it is the spotlighted control itself; the
   // label rests above the phone tab bar unless the control is in it.
   const covered = inside(tutorBox, hole);
-  const keepClear = [!covered && tutorBox, hole && !inside(hole, tabbarBox) && tabbarBox].filter(Boolean);
+  const keepClear = [!covered && tutorBox, hole && !inside(hole, tabbarBox) && tabbarBox, dialogBox].filter(Boolean);
 
-  // Label beside the control: below if there is room, else above; arrow points at it. It is
-  // measured and kept 16px inside the screen on every side, with the arrow still on the control,
+  // Label beside the control: below if there is room, else above. It is
+  // measured and kept 16px inside the screen on every side
   // and moved off the Tutor button.
   const EDGE = 16;
   let labelStyle = { left: '50%', bottom: 96, transform: 'translateX(-50%)' };
-  let arrow = 'none';
   let labelBox = null;
   if (hole) {
     const lw = labelSize.w;
     const lh = labelSize.h || 48;
     const spot = placeLabel({ vw, vh, hole, size: { w: lw, h: lh }, avoid: keepClear, edge: EDGE });
-    const targetX = (hole.left + hole.right) / 2;
-    const arrowX = Math.max(22, Math.min(lw - 22, targetX - spot.left));
-    arrow = spot.arrow;
-    labelStyle = { top: spot.top, left: spot.left, '--arrow-x': `${arrowX}px` };
+    labelStyle = { top: spot.top, left: spot.left };
     labelBox = { top: spot.top, left: spot.left, right: spot.left + lw, bottom: spot.top + lh };
   }
 
@@ -144,7 +150,7 @@ export default function Spotlight({ target, label, index, total, onSkip, passive
       ) : !passive && <div className="spot-dim" style={{ inset: 0, background: 'var(--scrim)', pointerEvents: 'none' }} />}
 
       {label && (
-        <div ref={labelRef} className={`spot-label arrow-${arrow}`} style={labelStyle} role="status" aria-live="polite">
+        <div ref={labelRef} className="spot-label" style={labelStyle} role="status" aria-live="polite">
           <strong>{label}</strong>
           {dots}
           {finishable && <button type="button" className="c-btn c-btn--quiet spot-finish" onClick={onFinish}>Done</button>}
@@ -160,17 +166,12 @@ export default function Spotlight({ target, label, index, total, onSkip, passive
         .spot-label {
           position: fixed; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 16px; max-width: calc(100vw - 32px); box-sizing: border-box;
           border-radius:22px; pointer-events: auto;
-          background: var(--glass); border: 1px solid var(--glass-edge);
-          -webkit-backdrop-filter: blur(24px) saturate(160%); backdrop-filter: blur(24px) saturate(160%);
-          box-shadow: inset 0 1px 0 var(--glass-edge), var(--shadow);
+          background: var(--glass-fill-strong);
+          -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+          box-shadow: var(--glass-shadow);
           color: var(--ink); font:600 1.0625rem/1.25 var(--font-sans); overflow-wrap: anywhere;
           animation: spot-in 220ms var(--ease) both;
         }
-        :global(:root:not([data-theme='dark'])) .spot-label { background: var(--surface-card); }
-        .spot-label::after { content: ''; position: absolute; left: var(--arrow-x, 50%); width: 14px; height: 14px; transform: translateX(-50%) rotate(45deg); background: inherit; border: inherit; }
-        .spot-label.arrow-up::after { top: -8px; border-right: 0; border-bottom: 0; }
-        .spot-label.arrow-down::after { bottom: -8px; border-left: 0; border-top: 0; }
-        .spot-label.arrow-none::after { display: none; }
         .spot :global(.spot-dots) { display: inline-flex; align-items: center; gap: 4px; }
         .spot :global(.spot-dots i) { width: 6px; height: 6px; border-radius:999px; background: var(--line); }
         .spot :global(.spot-dots i.is-done) { background: var(--olive); opacity: .5; }
@@ -178,8 +179,8 @@ export default function Spotlight({ target, label, index, total, onSkip, passive
         .spot :global(.spot-dots .c-meta) { margin-left: 6px; }
         .spot-skip {
           position: fixed; height: 44px; padding: 0 20px; pointer-events: auto;
-          border-radius:999px; border: 1px solid var(--glass-edge);
-          background: var(--glass); -webkit-backdrop-filter: blur(24px) saturate(160%); backdrop-filter: blur(24px) saturate(160%);
+          border-radius:999px; border: 0;
+          background: var(--glass-fill-strong); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow);
           color: var(--ink); font:600 0.9375rem/1 var(--font-sans); cursor: pointer;
         }
         .spot-finish { height: 36px; min-height: 36px; }

@@ -4,7 +4,7 @@ import { onStudentReset } from '../lib/browserStore.mjs';
 import { BookOpen, Check, CircleDot, Lightbulb, Link2, MessageCircle, X } from 'lucide-react';
 import { walkthroughEvent } from '../lib/walkthrough';
 import { noteView, useAnswerTiming } from '../lib/learningEvents';
-import { choiceText, conceptAnswer, fillVerdict, normalize, shuffled } from '../lib/retainEngine.mjs';
+import { choiceText, conceptAnswer, fillVerdict, normalize, placeOptions, seedFrom, shuffled } from '../lib/retainEngine.mjs';
 import { makeCloze } from '../lib/learnEngine.mjs';
 import { crisisReply, screenTyped } from '../lib/tutorCrisis.mjs';
 import CrisisReply from './CrisisReply';
@@ -218,7 +218,8 @@ export function McCard({ card, question, guideId, onResult, onNext, askSure = tr
   // Choices are shown with matching endings (choiceText), so the answer's period doesn't give it away.
   const answer = choiceText(conceptAnswer(question));
   // Always shuffled, so the right answer's position never gives it away (saved quizzes kept it first).
-  const [options] = useState(() => shuffled((question.options || []).map(choiceText), Math.floor(Math.random() * 233280)));
+  // A repeat gets a new order (so its place can't be learned); a re-render never does.
+  const [options] = useState(() => placeOptions((question.options || []).map(choiceText), seedFrom(question.question) + (card.reask ? Math.imul(card.id + 1, 40503) : 0)));
   // An answer is picked, then "How sure?" (first asks only), then it's revealed.
   const [pending, setPending] = useState(null);
   const [selected, setSelected] = useState(null);

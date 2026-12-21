@@ -1,6 +1,5 @@
 import { useEffect } from 'react';
 import { useRequireAuth } from '../lib/auth';
-import useSessionTracker from '../lib/useSessionTracker';
 import { walkthroughEvent } from '../lib/walkthrough';
 import CalendarDashboard from '../components/CalendarDashboard';
 
@@ -9,7 +8,6 @@ import CalendarDashboard from '../components/CalendarDashboard';
 // its title, range and view switch is CalendarDashboard's (components/calendar/CalendarViews.js).
 export default function CalendarPage() {
   const { ready } = useRequireAuth();
-  useSessionTracker('browse');
   useEffect(() => { if (ready) walkthroughEvent('calendar-opened'); }, [ready]);
 
   if (!ready) return null;

@@ -3,7 +3,6 @@ import { useRouter } from 'next/router';
 import Link from 'next/link';
 import { RefreshCw, Settings2 } from 'lucide-react';
 import { useRequireAuth } from '../lib/auth';
-import useSessionTracker from '../lib/useSessionTracker';
 import { apiErrorMessage } from '../lib/api';
 import { canvasStatus, settleCanvasSync, syncCanvas } from '../lib/canvas';
 import { loadFolders } from '../lib/folders';
@@ -17,7 +16,6 @@ const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 export default function CanvasPage() {
   const router = useRouter();
   const { ready } = useRequireAuth();
-  useSessionTracker('browse');
   const [status, setStatus] = useState(undefined);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState('');

@@ -4,7 +4,7 @@
 // exists, the old routes save the whole progress instead.
 import { apiFetch } from './api';
 import { clearApiCache } from './apiCache.mjs';
-import { applyResults, scheduleChanges } from './spacedReview.mjs';
+import { alignProgress, applyResults, scheduleChanges, stampChanges } from './spacedReview.mjs';
 import { changedLevels } from './learnEngine.mjs';
 import { supabaseRest } from './serverCopies';
 import { saveViewerProgress } from './studyGuide';
@@ -24,9 +24,12 @@ async function merge(guideId, cards, learn) {
 // One round's flashcard results ({ known, missed } card indexes) and, optionally, Learn's levels
 // after it ({ levels, test_date } from learnAfterReview). Returns the progress to show next.
 // viewer: the `viewer` of someone else's guide (lib/studyGuide.js); saves go to your own progress.
-export async function saveStudyResults(guideId, before, { known = [], missed = [] }, learn = null, viewer = null) {
-  const next = known.length || missed.length ? applyResults(before, { known, missed }) : before || {};
-  const cards = scheduleChanges(next, [...known, ...missed]);
+// guideCards: the guide's flashcards the indexes refer to. With them each saved entry carries its
+// card's idea id (the database finds the card by it if the cards moved), and entries saved before
+// ids existed get theirs along with this round.
+export async function saveStudyResults(guideId, before, { known = [], missed = [] }, learn = null, viewer = null, guideCards = null) {
+  const next = known.length || missed.length ? applyResults(before, { known, missed }, new Date(), guideCards) : alignProgress(before, guideCards) || {};
+  const cards = known.length || missed.length ? { ...stampChanges(next, guideCards), ...scheduleChanges(next, [...known, ...missed], guideCards) } : {};
   const learnChanges = learn ? { levels: changedLevels(before?.learn?.levels, learn.levels), test_date: learn.test_date ?? null } : null;
   if (!Object.keys(cards).length && !learnChanges) return next;
   if (viewer) {

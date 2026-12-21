@@ -2,6 +2,7 @@
 // dropped, spoken dates kept with the worked-out date), listing, opening, to-dos and their trip
 // to Calendar, only the student's own rows, and the not-set-up state.
 import assert from 'node:assert/strict';
+import { fakeMeterStore } from './helpers/meter-fake.mjs';
 import { cleanAnalysis, createLectureLibrary, lectureText, supported } from '../lib/server/lectureLibrary.mjs';
 import { lectureCalendarItems, mergeCalendarItems } from '../lib/lectureCalendar.mjs';
 
@@ -21,7 +22,10 @@ const SEGMENTS = [
 
 function world({ env = {}, analysis, stored = { id: LECTURE, title: 'Supply and Demand Basics' } } = {}) {
   const state = { inserts: {}, patches: [], urls: [], notes: [], lecturePatches: [] };
+  const meterStore = fakeMeterStore();
   const fetch = async (url, init = {}) => {
+    const metered = meterStore.handle(url, init);
+    if (metered) return metered;
     const method = init.method || 'GET';
     state.urls.push(`${method} ${url}`);
     if (url === 'https://api.example.com/billing/status') return init.headers.Authorization === AUTH ? json({ plan: 'free' }) : json({}, 401);

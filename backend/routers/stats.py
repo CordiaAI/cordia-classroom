@@ -100,7 +100,7 @@ class LogSessionRequest(BaseModel):
     @field_validator("session_type")
     @classmethod
     def validate_session_type(cls, v):
-        allowed = {"flashcard", "quiz", "read", "timer", "browse"}
+        allowed = {"flashcard", "quiz", "read", "timer", "browse"}  # browse still accepted from old pages, then dropped
         if v not in allowed:
             raise ValueError(f"session_type must be one of: {allowed}")
         return v
@@ -289,18 +289,22 @@ def get_overview(authorization: str = Header(default="")):
 
         today_start = str(date.today()) + "T00:00:00"
         today_sessions = supabase.table("study_sessions") \
-            .select("duration_seconds") \
+            .select("duration_seconds, session_type") \
             .eq("user_id", user_id) \
             .gte("started_at", today_start) \
             .execute()
-        overview["minutes_today"] = sum(clamp_duration(s.get("duration_seconds")) for s in (today_sessions.data or [])) // 60
+        overview["minutes_today"] = sum(clamp_duration(s.get("duration_seconds")) for s in (today_sessions.data or [])
+                                        if s.get("session_type") in SESSION_KINDS) // 60
     except Exception:
         logger.warning("Returning partial overview after database error", exc_info=True)
     return overview
 
 
 ACTIVITY_DAYS = 371  # A year of whole weeks for the year grid.
-SESSION_KINDS = ("read", "flashcard", "quiz", "timer", "browse")
+# Only study screens count as study time: guides and lectures (read), Flashcards, Learn / Quiz /
+# Practice / Retain (quiz) and the focus timer. Browsing (Dashboard, Library, Canvas) is logged by
+# nothing now, and old "browse" or unknown rows are left out of every total.
+SESSION_KINDS = ("read", "flashcard", "quiz", "timer")
 # One sitting counts at most this long. Pages before 2026-10-27 logged wall-clock time from open to
 # close, so a tab left open overnight logged up to 24 hours; those rows still count only this much.
 MAX_SESSION_SECONDS = 3 * 3600
@@ -362,7 +366,8 @@ def counted_sessions(sessions: list, tz_offset: int = 0) -> list:
     local hour boundaries; a sitting covers [end - seconds, end] (see _sitting). Time two sittings
     share (two tabs open at once) counts once, so an hour never holds more than 60 minutes and a
     day never more than 24 hours."""
-    timed = [(*sitting, row) for row in sessions if (sitting := _sitting(row, tz_offset)) is not None]
+    timed = [(*sitting, row) for row in sessions
+             if row.get("session_type") in SESSION_KINDS and (sitting := _sitting(row, tz_offset)) is not None]
     timed.sort(key=lambda item: item[0])
     covered = None
     counted = []
@@ -401,7 +406,7 @@ def build_activity(sessions: list, attempts: list, guides: dict, folders: dict, 
         entry = days.setdefault(end.date(), {"minutes": 0.0, "sessions": 0, "cards": 0})
         entry["sessions"] += 1
         entry["cards"] += max(0, cards)
-        kind = row.get("session_type") if row.get("session_type") in by_kind else "browse"
+        kind = row.get("session_type")
         folder = (guides.get(row.get("guide_id")) or {}).get("folder_id")
         for start, seconds in pieces:
             day, minutes = start.date(), seconds / 60
@@ -507,6 +512,8 @@ def get_study_insights(authorization: str = Header(default="")):
 def log_session(request: LogSessionRequest, authorization: str = Header(default="")):
     """Log a study session and update streak."""
     user_id = get_user_id(authorization)
+    if request.session_type not in SESSION_KINDS:
+        return {"logged": False}  # browsing isn't studying: no time, no streak
     supabase = get_supabase()
 
     row = session_row(user_id, request.session_type, request.duration_seconds, request.guide_id, request.metadata)
@@ -538,10 +545,9 @@ def _log_beacon_session(data) -> dict:
     user_id = get_user_id(auth)
     supabase = get_supabase()
 
-    session_type = data.get("session_type", "browse")
-    allowed = {"flashcard", "quiz", "read", "timer", "browse"}
-    if session_type not in allowed:
-        session_type = "browse"
+    session_type = data.get("session_type")
+    if session_type not in SESSION_KINDS:
+        return {"logged": False}
 
     guide_id = data.get("guide_id")
     row = session_row(user_id, session_type, data.get("duration_seconds"), guide_id if guide_id and is_uuid(guide_id) else None)

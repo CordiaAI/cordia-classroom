@@ -3,7 +3,8 @@ import Link from 'next/link';
 import { Check } from 'lucide-react';
 import PublicPage from '../components/PublicPage';
 import { apiFetch, getToken, openUpgrade } from '../lib/api';
-import { FREE_SUMMARY, TIERS, isPaid } from '../lib/plans';
+import { FREE_SUMMARY, TIERS } from '../lib/plans';
+import { PLAN_EVENT, cardState, effectiveTier } from '../lib/planState.mjs';
 import { FREE_PLAN_TEXT, PLANS, planByKey } from '../lib/brand.mjs';
 
 const { trial } = PLANS;
@@ -46,13 +47,20 @@ export default function Pricing() {
   const [status, setStatus] = useState(null);
 
   useEffect(() => {
-    if (!getToken()) return;
+    if (!getToken()) return undefined;
     setSignedIn(true);
-    apiFetch('/billing/status').then(data => { if (data?.plan) setStatus(data); });
+    const load = () => apiFetch('/billing/status').then(data => { if (data?.plan) setStatus(data); });
+    load();
+    // A trial or plan change made in the upgrade window shows here without a reload.
+    window.addEventListener(PLAN_EVENT, load);
+    return () => window.removeEventListener(PLAN_EVENT, load);
   }, []);
 
-  const currentTier = isPaid(status) && !status.on_trial ? status.tier : status ? 'free' : '';
+  // The plan the account is on, a free trial counting as the trial's plan (it ends on its own, back on Free).
+  const currentTier = status ? effectiveTier(status) : '';
   const current = <span className="pricing-btn is-current" aria-disabled="true">Current plan</span>;
+  // Until the plan is known the button slot holds its place, so no card flashes "Get Pro" and then "Current plan".
+  const pending = <span className="pricing-btn is-pending" aria-hidden="true" />;
   const plans = (
     <>
       <h1 className="pricing-title">Cordia Classroom pricing</h1>
@@ -61,7 +69,7 @@ export default function Pricing() {
           <h2 id="plan-free">Free</h2>
           <p className="pricing-price">$0<span>/month</span></p>
           <ul>{FREE_SUMMARY.map(item => <li key={item}><Check size={18} strokeWidth={2} aria-hidden="true" />{item}</li>)}</ul>
-          {signedIn ? (currentTier === 'free' ? current : null) : <Link href="/signup" className="pricing-btn is-secondary">Start free</Link>}
+          {signedIn ? (!status ? pending : currentTier === 'free' ? current : null) : <Link href="/signup" className="pricing-btn is-secondary">Start free</Link>}
         </section>
         {Object.entries(TIERS).map(([key, tier]) => (
           <section key={key} className={'pricing-card' + (key === 'weapon' ? ' is-pro' : '')} aria-labelledby={`plan-${key}`}>
@@ -70,7 +78,13 @@ export default function Pricing() {
             <p className="pricing-alt">{tier.pitch}</p>
             <ul>{tier.benefits.map(item => <li key={item}><Check size={18} strokeWidth={2} aria-hidden="true" />{item}</li>)}</ul>
             {signedIn
-              ? (currentTier === key ? current : <button type="button" className="pricing-btn" data-agent-wait={'wait.upgrade:' + key} onClick={() => openUpgrade({ tier_choice: key })}>Get {tier.name}</button>)
+              ? (!status ? pending : cardState(status, key) === 'current' ? current
+                : cardState(status, key) === 'trial' ? (
+                  <div className="pricing-actions">
+                    <span className="pricing-btn is-current" aria-disabled="true">Free trial active</span>
+                    <button type="button" className="pricing-btn" data-agent-wait={'wait.upgrade:' + key} onClick={() => openUpgrade({ tier_choice: key })}>Subscribe to {tier.name}</button>
+                  </div>
+                ) : <button type="button" className="pricing-btn" data-agent-wait={'wait.upgrade:' + key} onClick={() => openUpgrade({ tier_choice: key })}>Get {tier.name}</button>)
               : <Link href="/signup" className="pricing-btn">Get {tier.name}</Link>}
           </section>
         ))}
@@ -89,8 +103,12 @@ export default function Pricing() {
         .pricing-card li { display: flex; gap: 8px; align-items: flex-start; font:500 0.9375rem/1.5 var(--font-sans); }
         .pricing-card li :global(.lucide) { color: var(--olive-ink); margin-top: 2px; flex: 0 0 auto; }
         .pricing-card :global(.pricing-btn) { box-sizing: border-box; margin-top: auto; display: inline-flex; align-items: center; justify-content: center; height: auto; min-height: 44px; padding: 10px 20px; border: 0; border-radius:999px; background: var(--olive); color: var(--on-olive); font:600 0.9375rem/1.25 var(--font-sans); line-height: 1.25 !important; text-align: center; text-decoration: none; cursor: pointer; }
-        .pricing-card :global(.pricing-btn.is-secondary) { background: var(--glass); color: var(--ink); border: 1px solid var(--line); }
-        .pricing-card :global(.pricing-btn.is-current) { background: transparent; color: var(--ink); border: 1px solid var(--line); cursor: default; }
+        .pricing-card :global(.pricing-btn.is-pending) { background: var(--olive-tint); opacity: 0.5; }
+        .pricing-actions { margin-top: auto; display: grid; gap: 8px; }
+        .pricing-actions :global(.pricing-btn) { margin-top: 0; }
+        /* Glass, not outlines: the edge is the inner highlight. The current plan is a quiet tinted label, not a button. */
+        .pricing-card :global(.pricing-btn.is-secondary) { background: var(--lg-fill); color: var(--ink); border: 0; box-shadow: var(--lg-highlight), var(--lg-shadow); }
+        .pricing-card :global(.pricing-btn.is-current) { background: var(--olive-tint); color: var(--ink); border: 0; box-shadow: var(--lg-highlight); cursor: default; }
         /* In a narrow card (a wide window at a large text setting) "Get Academic Weapon" can take two lines while the
            others take one: every plan button keeps two lines' height, so the three stay even. */
         @container (max-width: 13.5rem) { .pricing-card :global(.pricing-btn) { min-height: calc(2.5em + 20px); } }
