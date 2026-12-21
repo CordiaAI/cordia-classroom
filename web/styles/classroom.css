@@ -97,11 +97,6 @@ button:not(:disabled):active, .btn:not(:disabled):active { transform: var(--pres
 .qa-question { padding: 20px; font-family: var(--font-display); font-size:1.0625rem; }
 .qa-answer { background: transparent; font-family: var(--font-display); font-size:1.0625rem; }
 .guide-progress-section { background: transparent; border: 0; }
-.flashcard-container { perspective: 1400px; margin: 32px auto; }
-.flashcard-inner { transition: transform var(--dur) var(--ease); }
-.flashcard-face { background: var(--reading-surface); border: 1px solid var(--glass-edge); border-radius: var(--r-card); box-shadow: var(--shadow-lg); font-family: var(--font-display); font-size:1.75rem; }
-.flashcard-label { font-family: var(--font-sans); font-size: 0.8125rem; color: var(--muted-ink); }
-.flashcard-container:focus-visible { outline: 2px solid var(--olive); outline-offset: 8px; border-radius: var(--r-card); }
 .fc-btn { border-radius: var(--r-input); box-shadow: none; background: var(--surface); color: var(--ink); border-color: var(--line); }
 .settings-page { max-width: 1000px; }
 .settings-section { padding: 28px; }
@@ -273,7 +268,6 @@ button:not(:disabled):active, .btn:not(:disabled):active { transform: var(--pres
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
-  .flashcard-inner { transition: none; }
 }
 
 /* Reference composition: open atmosphere, document at center, independent Tutor. */

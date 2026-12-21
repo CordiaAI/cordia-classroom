@@ -593,9 +593,9 @@ body { touch-action: manipulation; }
 .c-btn--primary:disabled { background: var(--glass-sheen), var(--olive-tint) !important; color: var(--olive-ink) !important; }
 
 /* Card faces flip in 3D, where a backdrop blur breaks the flip: raised fill, sheen, shadow and the
-   rim (on ::before; ::after is the flashcard's own sweep), no frost. */
+   rim (on ::before; ::after is the flashcard's own sweep), no frost. The fill is the plain glass fill, so a card over the sky reads as glass, not a white slab. */
 :is(.fc-face, .learn-flip-face) {
-  background: var(--glass-sheen), var(--glass-fill-strong) !important;
+  background: var(--glass-sheen), var(--glass-fill) !important;
   border-color: transparent !important;
   box-shadow: var(--glass-shadow) !important;
   -webkit-backdrop-filter: none;
@@ -608,7 +608,7 @@ body { touch-action: manipulation; }
   -webkit-mask: var(--glass-rim-mask-webkit); -webkit-mask-composite: xor;
   mask: var(--glass-rim-mask);
 }
-.learn-flip-back { background: linear-gradient(var(--olive-tint), var(--olive-tint)), var(--glass-sheen), var(--glass-fill-strong) !important; }
+.learn-flip-back { background: linear-gradient(var(--olive-tint), var(--olive-tint)), var(--glass-sheen), var(--glass-fill) !important; }
 .practice-board {
   background: var(--lg-card) !important;
   border-color: var(--lg-edge) !important;
@@ -690,14 +690,14 @@ textarea:not(.c-input) {
   opacity: 0;
   transition: opacity var(--dur) var(--ease);
 }
-:is(.c-chip:is([aria-pressed='true'], [aria-checked='true']), .tool-card.is-open, .reader-thumb.is-active, .sq-cell.is-current, .bg-tray-piece.is-selected, .tutor-select-option[aria-selected='true'],
+:is(.c-chip:is([aria-pressed='true'], [aria-checked='true']), .reader-thumb.is-active, .sq-cell.is-current, .bg-tray-piece.is-selected, .tutor-select-option[aria-selected='true'],
   .document-thumbnails > button.active, .upgrade-tiers button.active, .miy-tile[aria-checked='true'],
   .quiz-option.selected:not(.correct, .correct-shine, .correct-glow, .wrong, .wrong-shake), .retain-chip.picked, .race-tile.is-picked,
   .learning-style-option.selected, .quiz-mode.is-on, .learn-way.is-on, .upgrade-intervals button:is(.active, [aria-checked='true']),
   .feedback-review-list button.selected, .create-upload-button.selected) {
   transform: var(--current-lift);
 }
-:is(.c-chip:is([aria-pressed='true'], [aria-checked='true']), .tool-card.is-open, .reader-thumb.is-active, .sq-cell.is-current, .bg-tray-piece.is-selected, .tutor-select-option[aria-selected='true'],
+:is(.c-chip:is([aria-pressed='true'], [aria-checked='true']), .reader-thumb.is-active, .sq-cell.is-current, .bg-tray-piece.is-selected, .tutor-select-option[aria-selected='true'],
   .document-thumbnails > button.active, .upgrade-tiers button.active, .miy-tile[aria-checked='true'],
   .quiz-option.selected:not(.correct, .correct-shine, .correct-glow, .wrong, .wrong-shake), .retain-chip.picked, .race-tile.is-picked,
   .learning-style-option.selected, .quiz-mode.is-on, .learn-way.is-on, .upgrade-intervals button:is(.active, [aria-checked='true']),
