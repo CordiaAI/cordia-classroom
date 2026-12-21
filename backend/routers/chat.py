@@ -16,6 +16,7 @@ is unchanged; a browser command (capture / find material), an explicit Organize,
 Retain explanation run as before.
 """
 import hashlib
+import json
 import secrets
 import logging
 import os
@@ -309,11 +310,13 @@ def _create_guide(user_id: str, material: Material, class_id: Optional[str], fea
 
 
 def _visual(user_id: str, question: str, material: Material, timeout: float = TUTOR_TOOL_TIMEOUT, retries: int = 1,
-            detail: str = "basic") -> Optional[ChatResponse]:
+            detail: str = "basic", data: str = "") -> Optional[ChatResponse]:
     """A visual the student described: the Tutor writes its text and the app draws it (web /api/visual, Claude).
-    detail: 'detailed' when the student asked for more detail (the Tutor model decides); the app then plans the model first."""
+    detail: 'detailed' when the student asked for more detail (the Tutor model decides); the app then plans the model first.
+    data: the student's own figures (get_progress) for a visual of their progress; it replaces the course material."""
     tutor_status.note_step("Drawing a diagram")
-    written = write_visual_text(question, material.content, timeout=timeout, retries=retries)
+    source = f"STUDENT DATA (the student's own figures; use only these):\n{data}" if data else material.content
+    written = write_visual_text(question, source, timeout=timeout, retries=retries)
     if not written:
         tutor_status.retract_step("Drawing a diagram")  # nothing was drawn: the answer carries on as text
         return None
@@ -1628,6 +1631,9 @@ class TurnTools:
         scores = tutor_snapshot.quiz_scores(self.user_id, guide["id"] if guide else None)
         return {"results": [{key: item[key] for key in ("guide", "score", "date")} for item in scores]}
 
+    def tool_get_progress(self, _args: dict, _text_=""):
+        return tutor_snapshot.progress_facts(self.user_id, self.today)
+
     def tool_get_weak_ideas(self, _args: dict, _text_=""):
         return {"ideas": [{key: item[key] for key in ("idea", "guide", "missed", "answered")} for item in tutor_snapshot.weak_ideas(self.user_id)]}
 
@@ -1761,8 +1767,18 @@ class TurnTools:
         allowed = tutor_agent.budget(TUTOR_TOOL_TIMEOUT, minimum=TUTOR_TOOL_TIMEOUT)
         if allowed is None:  # it needs more of the turn than is left: not started (review N1)
             return ChatResponse(answer=OUT_OF_TURN)
+        # A visual of the student's own progress is drawn from their real figures alone (read here, never copied by the
+        # model), not from the course material.
+        data = ""
+        if args.get("own_progress") is True:
+            facts = tutor_snapshot.progress_facts(self.user_id, self.today)
+            if len(facts) <= 1:  # nothing but the window: no figure could be read, so none is drawn (or invented)
+                return tutor_agent.Continue("The student's progress figures can't be read right now. Say so in one plain line; draw nothing.")
+            data = json.dumps(facts, ensure_ascii=False)
+            # The figures come from their data alone: numbers in the request (a wish, or a figure the model wrote) are dropped.
+            request = re.sub(r"\d[\d.,:%]*", "", request).strip() or "A share card of my own progress"
         detail = args.get("detail") if args.get("detail") in tutor_agent.VISUAL_DETAIL else "basic"
-        drawn = _visual(self.user_id, request, self.material, *allowed, detail=detail)
+        drawn = _visual(self.user_id, request, self.material, *allowed, detail=detail, data=data)
         return drawn or tutor_agent.Continue("The visual could not be drawn. Answer in text instead, and don't say it was drawn.")
 
     def tool_edit_outline(self, args: dict, _text_=""):

@@ -1808,6 +1808,8 @@ VISUAL_RULES = (
     "or a timeline, whichever the request asks for). Each line is a short label, a colon, then one sentence.\n"
     "- Use the MATERIAL when it covers the request, keeping names, numbers and dates exactly as written; "
     "with no material, use accurate general knowledge.\n"
+    "- When the MATERIAL is STUDENT DATA, every line is one of those figures with its number and unit (\"Study streak: 12 "
+    "days\"), never a line without a number, and never a figure that isn't there.\n"
     "- No preamble, no markdown, no questions."
 )
 

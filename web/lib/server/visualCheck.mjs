@@ -254,6 +254,8 @@ export function describeVisual(spec) {
     if (shapes.length) lines.push(`Shapes (x, y in a ${svgView(spec.svg).slice(2).join(' by ')} picture; class says color and style):\n${shapes.join('\n')}`);
   } else if (spec.kind === 'mermaid') {
     lines.push(`Mermaid source:\n${spec.code}`);
+  } else if (spec.kind === 'stats') {
+    lines.push(`Share card "${spec.stats.headline}": ${spec.stats.items.map(item => `${item.label} ${item.value}${item.unit ? ` ${item.unit}` : ''}${item.detail ? ` (${item.detail})` : ''}`).join('; ')}${spec.stats.note ? `. Note: ${spec.stats.note}` : ''}`);
   } else if (spec.kind === 'chart') {
     lines.push(`Chart (${spec.chart.type}): labels ${spec.chart.labels.join(', ')}; ${spec.chart.series.map(series => `${series.name}: ${series.values.join(', ')}`).join(' | ')}; axes ${spec.chart.x} / ${spec.chart.y} ${spec.chart.unit}`);
   }

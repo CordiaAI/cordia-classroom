@@ -408,3 +408,55 @@ def build_snapshot(user_id: str, today: date) -> str:
 def snapshot(user_id: str, today: Optional[date] = None) -> str:
     today = today or datetime.now(timezone.utc).date()
     return _cached(("snapshot", user_id, today.isoformat()), SNAPSHOT_SECONDS, lambda: build_snapshot(user_id, today))
+
+
+PROGRESS_DAYS = 30
+
+
+def progress_facts(user_id: str, today: date) -> dict:
+    """The student's own figures for the Tutor's get_progress (and a visual of their progress): the streak, study
+    time and sessions and quizzes over the last PROGRESS_DAYS days, how many guides they made, and grade estimates.
+    Each part is counted from the student's rows, as the Progress page counts them; a part that can't be read is
+    left out, never guessed."""
+    from routers.stats import activity_rows, build_activity, streak_summary
+    db = get_supabase()
+    facts: dict = {"window": f"figures ending in _30d cover the last {PROGRESS_DAYS} days, through {today.isoformat()}; the rest are all time"}
+    offset = 0
+    try:
+        rows = db.table("user_profiles").select("timezone").eq("id", user_id).limit(1).execute().data or []
+        if rows and rows[0].get("timezone"):
+            from zoneinfo import ZoneInfo
+            offset = int(datetime.now(ZoneInfo(rows[0]["timezone"])).utcoffset().total_seconds() // 60)
+    except Exception:
+        offset = 0
+    try:
+        streak = streak_summary(db, user_id, offset)
+        facts["current_streak_days"] = int(streak.get("current_streak") or 0)
+        facts["longest_streak_days"] = int(streak.get("longest_streak") or 0)
+    except Exception:
+        logger.warning("progress_facts: streak unavailable", exc_info=True)
+    try:
+        sessions, attempts, guides = activity_rows(db, user_id, attempts_limit=500)
+        since = today - timedelta(days=PROGRESS_DAYS - 1)
+        days = [day for day in build_activity(sessions, [], guides, {}, today, offset)["days"] if day["date"] >= str(since)]
+        facts["study_minutes_30d"] = sum(day["minutes"] for day in days)
+        facts["days_studied_30d"] = sum(1 for day in days if day["minutes"] > 0)
+        recent = [row for row in attempts if (_day(row.get("completed_at")) or date.min) >= since and isinstance(row.get("score"), (int, float))]
+        facts["quizzes_taken_30d"] = len(recent)
+        if recent:
+            facts["average_quiz_score_percent_30d"] = round(sum(row["score"] for row in recent) / len(recent))
+    except Exception:
+        logger.warning("progress_facts: activity unavailable", exc_info=True)
+    try:
+        made = db.table("study_guides").select("id", count="exact").eq("user_id", user_id).limit(1).execute()
+        if isinstance(made.count, int):
+            facts["guides_made_all_time"] = made.count
+    except Exception:
+        logger.warning("progress_facts: guide count unavailable", exc_info=True)
+    try:
+        grades = grade_estimates(user_id, today)
+        if grades:
+            facts["grade_estimates"] = [{"course": str(item["course"])[:40], "percent": item["estimate"]} for item in grades]
+    except Exception:
+        logger.warning("progress_facts: grades unavailable", exc_info=True)
+    return facts

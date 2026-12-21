@@ -4,6 +4,7 @@
 //   { kind: 'mermaid', code }                  flows, cycles, timelines, hierarchies, concept maps
 //   { kind: 'svg', svg }                       labeled diagrams and infographics (colors by class)
 //   { kind: 'chart', chart }                   numbers: bar, line or pie
+//   { kind: 'stats', stats }                   a share card: a few headline figures, big
 //   { kind: 'scene3d', scene }                 an interactive three.js scene built from shapes
 // A molecule is given as atoms and bonds ({ kind: 'scene3d', scene: { molecule } }) and its shape is
 // worked out here from real bond lengths and angles (lib/molecule.mjs); the stored spec holds the parts.
@@ -12,7 +13,7 @@
 
 import { ELEMENTS, layoutMolecule, moleculeParts, readMolecule } from './molecule.mjs';
 
-export const KINDS_2D = ['mermaid', 'svg', 'chart'];
+export const KINDS_2D = ['mermaid', 'svg', 'chart', 'stats'];
 export const KINDS_ALL = [...KINDS_2D, 'scene3d'];
 
 // Colors a spec may name. Each maps to a --draw-* token, so light and dark both stay readable.
@@ -132,6 +133,19 @@ export function cleanChart(chart) {
   if (!series.length || series.some(item => item.values.length !== labels.length || item.values.some(v => v === null))) return null;
   if (type === 'pie' && series[0].values.some(v => v < 0)) return null;
   return { type, labels, series, x: text(chart.x, 40), y: text(chart.y, 40), unit: text(chart.unit, 8) };
+}
+
+// A share card: a headline and 2 to 6 figures, each a real number with what it counts. A figure
+// without a number is not a figure, so it is dropped (no "consistent effort" filler).
+export function cleanStats(stats) {
+  if (!stats || typeof stats !== 'object' || !Array.isArray(stats.items)) return null;
+  const items = stats.items.slice(0, 6).map(item => {
+    const value = text(item?.value, 12);
+    const label = text(item?.label, 40);
+    return /\d/.test(value) && label ? { value, unit: text(item.unit, 12), label, ...(text(item.detail, 60) ? { detail: text(item.detail, 60) } : {}) } : null;
+  }).filter(Boolean);
+  if (items.length < 2) return null;
+  return { headline: text(stats.headline, 60), items, ...(text(stats.note, 90) ? { note: text(stats.note, 90) } : {}) };
 }
 
 const SHAPES = ['sphere', 'box', 'cylinder', 'cone', 'torus', 'capsule', 'plane', 'tube', 'lathe', 'extrude'];
@@ -324,6 +338,7 @@ export function cleanSpec(raw, kinds = KINDS_2D) {
   if (raw.kind === 'mermaid') { const code = cleanMermaid(raw.mermaid ?? raw.code); return code ? { ...base, code } : null; }
   if (raw.kind === 'svg') { const svg = cleanSvgSource(raw.svg); return svg ? { ...base, svg } : null; }
   if (raw.kind === 'chart') { const chart = cleanChart(raw.chart); return chart ? { ...base, chart } : null; }
+  if (raw.kind === 'stats') { const stats = cleanStats(raw.stats); return stats ? { ...base, stats } : null; }
   const scene = cleanScene(raw.scene);
   if (!scene) return null;
   // What the molecule shows, measured from the model itself, leads the alt text.
