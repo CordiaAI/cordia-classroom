@@ -9,6 +9,7 @@ const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 // upgrade page (same sign-in). The Assistant opens in its own tab: it is its own app.
 export default function AssistantPlanCard({ status }) {
   const line = assistantPlanLine(status);
+  if (line.kind === 'none') return null; // no add-on to offer until the Assistant's checkout is live
   const has = line.kind !== 'offer';
   return (
     <div className="c-card settings-card asst-row asst-plan" data-spot="plan-assistant">

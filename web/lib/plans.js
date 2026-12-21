@@ -38,6 +38,8 @@ export const TIERS = {
 // decided by the backend (/billing/status `assistant`, from public.has_cordia_assistant), never here.
 // The Classroom-member price can be switched on later with NEXT_PUBLIC_ASSISTANT_MEMBER_DISCOUNT=on; its wording
 // is below so the switch needs no code change.
+// The add-on offer itself stays hidden until the Assistant's checkout is live: NEXT_PUBLIC_ASSISTANT_CHECKOUT=on.
+// While it is off, only "Cordia Assistant included" and "Open Cordia Assistant" show; other plans see nothing.
 export const ASSISTANT_OFFER = {
   name: 'Cordia Assistant',
   pitch: 'Texts you before deadlines and exams, and plans your study days.',
@@ -49,16 +51,19 @@ export const ASSISTANT_OFFER = {
     enabled: process.env.NEXT_PUBLIC_ASSISTANT_MEMBER_DISCOUNT === 'on',
     addon: 'Add Cordia Assistant - $4.99/mo for Classroom members (half off), 7-day free trial',
   },
+  checkout: { enabled: process.env.NEXT_PUBLIC_ASSISTANT_CHECKOUT === 'on' },
   open: 'Open Cordia Assistant',
   upgradePath: '/upgrade',
 };
 
 // What the plan screens say about the Assistant, from /billing/status. kind: 'included' (Academic Weapon),
-// 'addon' (bought on its own) or 'offer' (not yet: link to the Assistant's upgrade page).
+// 'addon' (bought on its own), 'offer' (not yet: link to the Assistant's upgrade page) or 'none' (not yet, and the
+// Assistant's checkout isn't live, so nothing is offered).
 export function assistantPlanLine(status, offer = ASSISTANT_OFFER) {
   const access = status?.assistant;
   if (access?.included && access.via === 'addon') return { kind: 'addon', text: offer.addonActive };
   if (access?.included || status?.tier === 'weapon') return { kind: 'included', text: offer.included };
+  if (!offer.checkout?.enabled) return { kind: 'none', text: '' };
   return { kind: 'offer', text: offer.memberDiscount.enabled ? offer.memberDiscount.addon : offer.addon };
 }
 

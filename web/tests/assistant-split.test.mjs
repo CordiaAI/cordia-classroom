@@ -66,13 +66,23 @@ test('plan lines: Academic Weapon includes it, an add-on turns it on, others get
   assert.deepEqual(assistantPlanLine({ tier: 'weapon', assistant: { included: true, via: 'plan' } }), { kind: 'included', text: 'Cordia Assistant included' });
   assert.equal(assistantPlanLine({ tier: 'weapon' }).kind, 'included'); // before the backend sends `assistant`
   assert.deepEqual(assistantPlanLine({ tier: 'pro', assistant: { included: true, via: 'addon' } }), { kind: 'addon', text: ASSISTANT_OFFER.addonActive });
+  // Checkout switch OFF (the default): other plans are offered nothing; included and add-on lines still show.
+  assert.equal(ASSISTANT_OFFER.checkout.enabled, false);
   for (const tier of ['free', 'pro']) {
-    assert.deepEqual(assistantPlanLine({ tier, assistant: { included: false, via: null } }), { kind: 'offer', text: 'Add Cordia Assistant - $9.99/mo, 7-day free trial' });
+    assert.deepEqual(assistantPlanLine({ tier, assistant: { included: false, via: null } }), { kind: 'none', text: '' });
   }
+  assert.equal(assistantPlanLine({ tier: 'free' }).kind, 'none');
+  // Checkout switch ON: the $9.99 offer.
+  const selling = { ...ASSISTANT_OFFER, checkout: { enabled: true } };
+  for (const tier of ['free', 'pro']) {
+    assert.deepEqual(assistantPlanLine({ tier, assistant: { included: false, via: null } }, selling), { kind: 'offer', text: 'Add Cordia Assistant - $9.99/mo, 7-day free trial' });
+  }
+  assert.equal(assistantPlanLine({ tier: 'weapon' }, selling).kind, 'included');
+  assert.match(read('lib/plans.js'), /checkout: \{ enabled: process\.env\.NEXT_PUBLIC_ASSISTANT_CHECKOUT === 'on' \}/);
   assert.equal(ASSISTANT_OFFER.upgradePath, '/upgrade');
   // The member price is wording plus a switch, off until it is turned on.
   assert.equal(ASSISTANT_OFFER.memberDiscount.enabled, false);
-  const discounted = { ...ASSISTANT_OFFER, memberDiscount: { ...ASSISTANT_OFFER.memberDiscount, enabled: true } };
+  const discounted = { ...selling, memberDiscount: { ...ASSISTANT_OFFER.memberDiscount, enabled: true } };
   assert.equal(assistantPlanLine({ tier: 'free' }, discounted).text, ASSISTANT_OFFER.memberDiscount.addon);
   assert.match(read('lib/plans.js'), /enabled: process\.env\.NEXT_PUBLIC_ASSISTANT_MEMBER_DISCOUNT === 'on'/);
 });
@@ -81,6 +91,9 @@ test('Settings › Plan shows the Assistant row; the Assistant page opens the ap
   const settings = read('pages/settings.js');
   assert.match(settings, /<AssistantPlanCard status=\{status\} \/>/);
   const card = read('components/assistant/AssistantPlanCard.js');
+  assert.match(card, /if \(line\.kind === 'none'\) return null;/);
+  // The Assistant settings' add-on link is behind the same switch.
+  assert.match(read('components/assistant/AssistantSettings.js'), /ASSISTANT_OFFER\.checkout\.enabled && <a [^>]*assistantAppUrl\(ASSISTANT_OFFER\.upgradePath\)/);
   assert.match(card, /assistantAppUrl\(ASSISTANT_OFFER\.upgradePath\)/);
   assert.match(card, /assistantAppUrl\(\)/);
   const page = read('pages/assistant.js');

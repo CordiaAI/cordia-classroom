@@ -102,7 +102,7 @@ export default function AssistantSettings({ onOpenPlan }) {
                   its own add-on, bought in the Assistant (lib/plans.js ASSISTANT_OFFER). */}
               {!plan.unlimited && (plan.trialAvailable
                 ? <button type="button" className="c-btn c-btn--secondary" onClick={onOpenPlan}>Start free trial</button>
-                : <a className="c-btn c-btn--secondary" href={assistantAppUrl(ASSISTANT_OFFER.upgradePath)} target="_blank" rel="noopener noreferrer">Add Cordia Assistant<span className="sr-only"> (opens in a new tab)</span></a>)}
+                : ASSISTANT_OFFER.checkout.enabled && <a className="c-btn c-btn--secondary" href={assistantAppUrl(ASSISTANT_OFFER.upgradePath)} target="_blank" rel="noopener noreferrer">Add Cordia Assistant<span className="sr-only"> (opens in a new tab)</span></a>)}
               <a className="c-btn c-btn--primary" href={`sms:${catalog.sms_number}`}>Text {view.identity.assistant_name}</a>
             </div>
           </div>
