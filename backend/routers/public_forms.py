@@ -13,7 +13,6 @@ from database import get_supabase
 from rate_limit import ai_rate_limit
 from services import instructors
 from services.class_catalog import normalize_course_code
-from services.class_db import ensure_class
 
 router = APIRouter(tags=["public"])
 COPYRIGHT_EMAIL = "support@cordiaai.io"
@@ -43,9 +42,11 @@ def instructor_schools(q: str = "", _=Depends(ai_rate_limit(30, 60)), ctx: Ctx =
     return {"schools": rows}
 
 
-@router.post("/instructors/block", dependencies=[Depends(ai_rate_limit(10, 3600))])
+@router.post("/instructors/block", dependencies=[Depends(ai_rate_limit(5, 3600))])
 def block_course(body: BlockRequest, ctx: Ctx = Depends(access.own())):
-    """An instructor with a verified school email turns sharing off for their course."""
+    """An instructor with a verified school email asks to turn sharing off for their course. This only records the
+    request: the owner approves each one by hand (routers/admin.py), and only then is the course opted out and the
+    person a verified instructor."""
     email = _verified_email(ctx.user_id)
     db = ctx.db
     try:
@@ -58,13 +59,16 @@ def block_course(body: BlockRequest, ctx: Ctx = Depends(access.own())):
     domains = instructors.school_email_domains(school)
     if not domains or not instructors.email_matches(email, domains):
         raise HTTPException(status_code=403, detail="Use your school email")
-    if not normalize_course_code(body.course_code).code:
+    code = normalize_course_code(body.course_code).code
+    if not code:
         raise HTTPException(status_code=400, detail="Use a course code like MGT 300")
-    class_row = ensure_class(db, school["id"], body.course_code)
-    db.table("classes").update({"sharing_blocked": True}).eq("id", class_row["id"]).execute()
-    db.table("shared_sets").update({"visibility": "private"}).eq("class_id", class_row["id"]).execute()
-    db.table("instructor_blocks").upsert({"class_id": class_row["id"], "email": email.lower()}, on_conflict="class_id,email").execute()
-    return {"code": class_row["course_code_normalized"], "blocked": True}
+    try:
+        instructors.record_request(db, ctx.user_id, email, school["id"], body.course_code, code)
+    except ValueError:
+        raise HTTPException(status_code=429, detail="You already have requests waiting for review.")
+    except Exception:
+        raise HTTPException(status_code=503, detail="This isn't available yet. Try again later.")
+    return {"code": code, "requested": True, "blocked": False}
 
 
 class TakedownRequest(BaseModel):

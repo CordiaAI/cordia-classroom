@@ -229,7 +229,16 @@ def plan_session(questions: list, selected, indices=None) -> list:
     return sorted(cards, key=lambda card: card["concepts"][0])
 
 
-MAX_QUIZ_QUESTIONS = 50  # the most a guide's quiz holds (routers/quiz.py builds from the first 50 pairs)
+MAX_QUIZ_QUESTIONS = 50  # the most a guide's quiz holds (routers/quiz.py builds from pairs spread over the whole guide)
+
+
+def spread(items: list, limit: int = MAX_QUIZ_QUESTIONS) -> list:
+    """At most `limit` items, evenly spaced over the whole list in their original order, so a long
+    source is quizzed from its start, middle and end rather than only its first part. A list within
+    the limit comes back whole."""
+    if len(items) <= limit:
+        return list(items)
+    return [items[index * len(items) // limit] for index in range(limit)]
 
 
 def askable(questions: list) -> list:

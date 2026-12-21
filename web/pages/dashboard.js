@@ -4,7 +4,6 @@ import { useRouter } from 'next/router';
 import { ChevronRight, Flame, GraduationCap, Layers, ListChecks, Snowflake, Timer, X } from 'lucide-react';
 import { apiErrorMessage, apiFetch } from '../lib/api';
 import { useRequireAuth } from '../lib/auth';
-import useSessionTracker from '../lib/useSessionTracker';
 import { createDashboardOverview } from '../lib/dashboardOrganization';
 import { lastGuide, readUserValue, writeUserValue } from '../lib/userStore';
 import { markUsed, unmarkUsed, useProgress } from '../lib/progress';
@@ -83,7 +82,6 @@ export default function Today() {
   const [reviewing, setReviewing] = useState('');
   const [examReady, setExamReady] = useState(null); // { guideId, percent }
   const [firstGuideHidden, setFirstGuideHidden] = useState(() => Boolean(readUserValue(FIRST_GUIDE_KEY, false)));
-  useSessionTracker('browse');
   const legacy = LEGACY_VIEWS[router.query.view];
   const progress = useProgress();
 

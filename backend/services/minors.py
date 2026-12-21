@@ -53,7 +53,7 @@ def age_on(birth_month, today: Optional[date] = None) -> Optional[int]:
     return today.year - born.year - ((today.month, today.day) < (born.month, born.day))
 
 
-def _young(row: dict, today: Optional[date] = None) -> bool:
+def is_young(row: dict, today: Optional[date] = None) -> bool:
     if row.get("is_minor") is True:
         return True
     age = age_on(row.get("birth_month"), today)
@@ -78,7 +78,7 @@ def minor_ids(db, user_ids: Iterable[str]) -> set[str]:
             rows = db.table("user_profiles").select("id,is_minor").in_("id", ids).execute().data or []
         except Exception:  # before the Stage 1 migration
             return set()
-    return {r["id"] for r in rows if _young(r)}
+    return {r["id"] for r in rows if is_young(r)}
 
 
 def is_minor(db, user_id: str) -> bool:

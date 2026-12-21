@@ -91,6 +91,24 @@ def cancel_subscription_for_deletion(user_id: str) -> None:
         raise HTTPException(status_code=502, detail="We couldn't cancel your subscription, so your account wasn't deleted. Try again or email support@cordiaai.io.")
 
 
+def delete_customer_for_deletion(user_id: str) -> None:
+    """Account deletion also deletes the Stripe customer record (name, email, saved cards). Stripe keeps the
+    invoices and payment records it must keep by law; the customer can no longer be charged or looked up."""
+    customer_id = _customer_id(user_id)
+    if not customer_id:
+        return
+    try:
+        _stripe().Customer.delete(customer_id)
+    except stripe.error.InvalidRequestError as exc:
+        if getattr(exc, "code", "") != "resource_missing":
+            logger.error("Customer delete rejected for %s: %s", user_id, exc)
+            raise
+        logger.info("Customer %s already gone at Stripe: %s", customer_id, exc)
+    except stripe.error.StripeError as exc:
+        logger.error("Customer delete failed for %s: %s", user_id, exc)
+        raise HTTPException(status_code=502, detail="Your data is erased, but we couldn't remove your payment record, so deleting your account isn't finished. Try again or email support@cordiaai.io.")
+
+
 def _frontend() -> str:
     return os.getenv("FRONTEND_URL", "http://localhost:3000").rstrip("/")
 
@@ -209,7 +227,8 @@ def sync_pro_from_stripe(user_id: str, force: bool = False) -> bool:
     if not force and now - _last_sync.get(user_id, -_SYNC_TTL_SECONDS) < _SYNC_TTL_SECONDS:
         return False
     _last_sync[user_id] = now
-    email = _user_email(user_id)
+    # Only an address the account has confirmed may claim a subscription found by email.
+    email = _user_email(user_id, confirmed_only=True)
     if not email:
         return False
     try:
@@ -238,9 +257,13 @@ def sync_pro_from_stripe(user_id: str, force: bool = False) -> bool:
     return False
 
 
-def _user_email(user_id: str) -> Optional[str]:
+def _user_email(user_id: str, confirmed_only: bool = False) -> Optional[str]:
+    """The account's email; with confirmed_only, None unless the address has been confirmed (email_confirmed_at)."""
     try:
-        return get_supabase().auth.admin.get_user_by_id(user_id).user.email
+        user = get_supabase().auth.admin.get_user_by_id(user_id).user
+        if confirmed_only and not getattr(user, "email_confirmed_at", None):
+            return None
+        return user.email
     except Exception:
         logger.warning("Could not load email for user %s", user_id[:8], exc_info=True)
         return None

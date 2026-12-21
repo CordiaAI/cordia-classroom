@@ -278,7 +278,7 @@ async function install(context, state) {
       return json({
         days: [...older.reverse(), ...recent.filter(d => d.minutes).map(d => ({ ...d, sessions: 2 }))],
         recent,
-        by_kind: state.populated ? { read: 420, flashcard: 310, quiz: 95, timer: 60, browse: 25 } : { read: 0, flashcard: 0, quiz: 0, timer: 0, browse: 0 },
+        by_kind: state.populated ? { read: 420, flashcard: 310, quiz: 95, timer: 60 } : { read: 0, flashcard: 0, quiz: 0, timer: 0 },
         hours: state.populated ? [0, 0, 0, 0, 0, 0, 0, 10, 25, 40, 30, 15, 20, 35, 45, 30, 25, 40, 60, 85, 110, 70, 30, 5] : Array(24).fill(0),
         classes: state.populated ? [{ id: state.folders[0]?.id || 'f1', name: 'Biology 101', minutes: 520 }, { id: 'f2', name: 'CS 101 · Intro to Programming', minutes: 260 }, { id: 'f3', name: 'Art History: Renaissance', minutes: 130 }] : [],
         quizzes: state.populated ? [62, 70, 68, 75, 81, 78, 88, 92].map((score, i) => ({ date: day(28 - i * 4), score, title: ['Cell Biology Basics', 'Nursing Pharmacology', 'Pledge Test'][i % 3] })) : [],

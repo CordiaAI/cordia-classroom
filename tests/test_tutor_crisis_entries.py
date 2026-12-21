@@ -410,3 +410,70 @@ class OnlyChatReachesWhatActs(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GuideTutorIsScreened(unittest.TestCase):
+    """POST /guides/{id}/ask (the Tutor on a guide) screens the typed question first: a crisis gets the supportive reply and
+    nothing else: no allowance check, no allowance used, no model call."""
+
+    def setUp(self):
+        from test_activity_tutor import Base, U, gid, guide
+        self.base = Base("setUp")
+        self.base.setUp()
+        self.base.db.rows("study_guides").append(guide(1, "ben"))
+        self.U, self.gid = U, gid
+        self.chat = MagicMock()
+        self.require = MagicMock(side_effect=AssertionError("allowance checked"))
+        self.patches = [patch("services.entitlements.require", self.require),
+                        patch("services.entitlements.record", MagicMock(side_effect=AssertionError("allowance used"))),
+                        patch("services.guide_tutor.llm.chat", self.chat)]
+        for item in self.patches:
+            item.start()
+
+    def tearDown(self):
+        for item in self.patches:
+            item.stop()
+        self.base.tearDown()
+
+    def ask(self, question):
+        return self.base.call("post", "ana", f"/guides/{self.gid(1)}/ask", json={"question": question, "detail": "short"})
+
+    def test_a_crisis_question_gets_the_supportive_reply_and_no_model_call(self):
+        response = self.ask(LAYER_1)
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertTrue(body["crisis"])
+        self.assertEqual(body["reply"], tutor_crisis.CRISIS_TEXT)
+        self.assertIn("988", body["reply"])
+        self.chat.assert_not_called()
+
+    def test_the_screen_runs_before_the_allowance_in_the_source(self):
+        source = (ROOT / "backend" / "routers" / "guide_sharing.py").read_text()
+        body = source[source.index("def ask_guide"):]
+        self.assertLess(body.index("tutor_crisis.screens("), body.index('require(ctx.user_id, "tutor")'))
+        self.assertNotIn("screens_typed", body)
+
+    def test_a_soft_phrase_gets_the_light_check_like_the_chat(self):
+        with patch("services.tutor_crisis.crisis_check", return_value=True) as check:
+            body = self.ask("no one would miss me if I was gone").json()
+        self.assertTrue(body["crisis"])
+        self.assertEqual(body["reply"], tutor_crisis.CRISIS_TEXT)
+        check.assert_called_once()
+        self.chat.assert_not_called()
+
+    def test_a_soft_phrase_the_check_clears_goes_on_to_the_allowance(self):
+        with patch("services.tutor_crisis.crisis_check", return_value=False):
+            response = self.ask("no one would miss me if I was gone")
+        self.assertNotEqual(response.status_code, 200)  # not a crisis: it reached the (patched, failing) allowance check
+        self.require.assert_called_once()
+
+    def test_the_check_being_down_shows_the_supportive_reply(self):
+        with patch("services.tutor_crisis.check_answer", return_value=(None, "error")):
+            body = self.ask("no one would miss me if I was gone").json()
+        self.assertTrue(body["crisis"])
+
+    def test_an_ordinary_question_makes_no_light_call(self):
+        with patch("services.tutor_crisis.crisis_check") as check:
+            self.ask("What is the main idea of this guide?")
+        check.assert_not_called()
+        self.require.assert_called_once()

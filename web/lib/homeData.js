@@ -2,7 +2,7 @@ import { apiFetch } from './api';
 import { loadFolders } from './folders';
 import { classLabel } from './classLabel';
 import { readCalendarCache, rememberCalendar } from './calendarCache';
-import { dueCount } from './studyQueue';
+import { cardsDueTotal } from './cardCounts.mjs';
 import { dayKey } from './learnEngine.mjs';
 import { examPlan, nearestExam } from './examCountdown.mjs';
 import { deadlineCourse, deadlineTitle } from './formatters';
@@ -65,7 +65,7 @@ export async function loadHome(today = dayKey()) {
     .map(item => ({ ...item, title: deadlineTitle(item) }));
   const byClass = classFacts({ folders, guides, exams, items, canvas, exam, examGuide, today });
 
-  const due = guides.reduce((sum, guide) => sum + (Number(guide.flashcard_count) > 0 ? dueCount(guide) : 0), 0);
+  const due = cardsDueTotal(guides);
   const now = Date.now();
   const deadline = [...upcoming, ...feed]
     .filter(item => item && item.type !== 'exam' && !item.done && !item.internal && item.id && item.due_at && new Date(item.due_at).getTime() >= now)

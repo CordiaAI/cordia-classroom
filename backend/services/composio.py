@@ -155,6 +155,32 @@ def disconnect(user_id: str, connector: str) -> None:
             _request("DELETE", f"/connected_accounts/{account}")
 
 
+def disconnect_all(user_id: str) -> int:
+    """Account deletion: remove every connected app account of this student at Composio (any status, any
+    app, not only the ones listed in TOOLKITS), so no sign-in grant to their Gmail, Drive, Notion and so on
+    outlives the account. Best effort per account; returns how many were removed."""
+    if not configured():
+        return 0
+    removed, seen = 0, set()
+    for _ in range(5):  # 100 at a time
+        response = _request("GET", "/connected_accounts", params={"user_ids": user_id, "limit": 100})
+        if not response.ok:
+            log.warning("composio accounts failed %s %s", response.status_code, response.text[:300])
+            break
+        # Only this student's accounts, whatever the filter did.
+        items = [item for item in (_json(response) or {}).get("items", []) if item.get("user_id") == user_id and item.get("id") not in seen]
+        if not items:
+            break
+        for item in items:
+            seen.add(item["id"])
+            gone = _request("DELETE", f"/connected_accounts/{item['id']}")
+            if gone.ok or gone.status_code == 404:
+                removed += 1
+            else:
+                log.warning("composio disconnect failed %s", gone.status_code)
+    return removed
+
+
 _SLOW_DOWN = re.compile(r"\b429\b|rate.?limit|too many requests", re.I)
 
 

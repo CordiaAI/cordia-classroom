@@ -1,4 +1,5 @@
 import { apiErrorMessage, apiFetch } from './api';
+import { crisisReply } from './tutorCrisis.mjs';
 
 // Stage 10: the Activity tab, the weekly friends leaderboard, a classroom's group streak and the
 // Tutor on one guide. Every rule (who sees what, minors, blocks) is on the server.
@@ -27,6 +28,8 @@ export async function loadGroupStreak(classroomId) {
 // detail: 'short' (a few sentences) or 'long' (Explain more). Returns { covered, answer, cited } or { error }.
 export async function askGuide(guideId, question, detail = 'short') {
   const data = await apiFetch(`/guides/${guideId}/ask`, { method: 'POST', reportFailure: true, quietLimit: true, body: JSON.stringify({ question, detail }) });
+  const support = crisisReply(data);
+  if (support) return { crisis: support }; // the supportive reply, never an answer (nothing is counted against the allowance)
   if (data && typeof data.answer === 'string') return data;
   if (data?.limit_reached) return { error: 'You’ve used this month’s Tutor answers. They reset next month, or upgrade for more.' };
   return { error: apiErrorMessage(data?.detail, 'The Tutor couldn’t answer right now. Try again.') };

@@ -17,6 +17,7 @@ from ids import is_uuid, require_uuid
 from rate_limit import limiter
 from routers.guides import require_own_folder
 from services.entitlements import require
+from services.exam_guard import refuse_exam_url
 
 router = APIRouter(prefix="/study-set-jobs", tags=["jobs"])
 JOB_COLUMNS = "id,status,progress,study_set_id,error,title,source,client_name,created_at,updated_at"
@@ -57,6 +58,7 @@ class StudySetJobRequest(BaseModel):
 def queue_job(body: StudySetJobRequest, request: Request, authorization: str = Header(default="")):
     """Queue a study set from the student's material. Checks the plan first, like /generate."""
     user_id = get_user_id(authorization)
+    refuse_exam_url(body.source_url)
     require(user_id, "guide")
     db = get_supabase()
     require_own_folder(db, user_id, body.folder_id)

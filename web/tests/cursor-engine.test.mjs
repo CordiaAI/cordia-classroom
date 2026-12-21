@@ -674,7 +674,7 @@ test('fix8: for every path in agentPaths the executor clicks every step in order
     ...['library', 'calendar', 'progress', 'dashboard', 'assistant', 'week'].map(page => ({ kind: 'page', page })),
     RECORD_DESTINATION,
   ];
-  const base = { query: {}, sidebarClassIds: [C], folded: false, paneHost: false, tutorOpen: false };
+  const base = { query: {}, sidebarClassIds: [C], folded: false, tutorOpen: false };
   const places = [
     { ...base, pathname: '/home', layout: 'shell' }, { ...base, pathname: '/progress', layout: 'shell', folded: true },
     { ...base, pathname: '/folder/[id]', query: { id: C }, layout: 'shell' }, { ...base, pathname: '/guide/[id]', query: { id: G }, layout: 'shell' },
