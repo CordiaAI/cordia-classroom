@@ -15,7 +15,7 @@ const CLASS = { ...HOME, pathname: '/folder/[id]', query: { id: C } };
 const GUIDE = { ...HOME, pathname: '/guide/[id]', query: { id: G } };
 const LEARN = { ...HOME, pathname: '/learn/[guideId]', query: { guideId: G }, folded: true };
 const FOLDED = { ...HOME, pathname: '/progress', folded: true };
-const PANE = { ...HOME, pathname: '/chat/[id]', query: { id: 'c1' }, pane: { tool: 'quiz', guideId: G }, paneHost: true };
+const PANE = { ...HOME, pathname: '/chat/[id]', query: { id: 'c1' } };
 const PHONE = { pathname: '/dashboard', query: {}, layout: 'phone', sidebarClassIds: [], pane: null };
 const LEGACY = { pathname: '/dashboard', query: {}, layout: 'legacy', sidebarClassIds: [], pane: null };
 const PLACES = { HOME, CLASS, GUIDE, LEARN, FOLDED, PANE, PHONE, LEGACY };
@@ -69,11 +69,8 @@ test('round 5: a reply that would open a pane is walked to the tool\'s real page
     const dest = destinationFromReply({ action: 'navigate', pane: { tool, guide_id: G, class_id: C } }, pane);
     assert.equal(dest.kind, 'tool', tool);
     assert.equal(dest.href, pageForPane(pane));
-    // From the chat with a pane open (its own tool or another): sidebar class -> Guides -> the guide -> the tool's tab
-    // (Quiz: the rail on the guide's page).
-    for (const open of [null, { tool, guideId: G }, { tool: 'learn', guideId: G }]) {
-      assert.deepEqual(ids(resolvePath(dest, { ...PANE, pane: open })), [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, tool === 'quiz' ? 'rail.quiz' : 'guide.tab.' + tool], `${tool} with ${open?.tool || 'no'} pane open`);
-    }
+    // From the chat: sidebar class -> Guides -> the guide -> the tool's tab (Quiz: the rail on the guide's page).
+    assert.deepEqual(ids(resolvePath(dest, PANE)), [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, tool === 'quiz' ? 'rail.quiz' : 'guide.tab.' + tool], tool);
   }
   // Outline is the guide's own page; Plan my week is its page.
   assert.deepEqual(destinationFromReply({}, { tool: 'outline', guideId: G, classId: C }), { kind: 'guide', guideId: G, classId: C, href: `/guide/${G}` });
@@ -82,8 +79,8 @@ test('round 5: a reply that would open a pane is walked to the tool\'s real page
   assert.deepEqual(ids(resolvePath({ kind: 'page', page: 'week' }, PANE)), ['rail.week']);
   // The learn query (test date, check-in) rides along to the page.
   assert.equal(pageForPane({ tool: 'learn', guideId: G, query: { checkin: '1' } }), `/learn/${G}?checkin=1`);
-  // On a chat page that holds the pane, the rail's study tools open panes: never a step there.
-  assert.deepEqual(ids(resolvePath(learn, { ...PANE, pathname: '/quiz/[guideId]', query: { guideId: G } })), [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.learn']);
+  // On another tool's page of the same guide the rail's link is a real page change: it is the step.
+  assert.deepEqual(ids(resolvePath(learn, { ...PANE, pathname: '/quiz/[guideId]', query: { guideId: G } })), ['rail.learn']);
 });
 
 // Every starting place, every destination the Tutor can open, every layout: real navigation only.
@@ -96,8 +93,8 @@ const EVERY_DEST = [
   // What the panes would have held, as the replies now resolve them.
   ...['learn', 'flashcards', 'quiz', 'practice', 'outline', 'week'].map(tool => destinationFromReply({}, { tool, guideId: tool === 'week' ? '' : G, classId: C, query: {} })),
 ];
-const EVERY_PLACE = Object.entries(PLACES).flatMap(([name, place]) => [[name, place], [name + '+tutor', { ...place, tutorOpen: true }], [name + '+pane', { ...place, paneHost: true, pane: { tool: 'quiz', guideId: G } }]]);
-const CARD_FILES = ['components/ToolPane.js', 'components/TutorMessages.js'];
+const EVERY_PLACE = Object.entries(PLACES).flatMap(([name, place]) => [[name, place], [name + '+tutor', { ...place, tutorOpen: true }]]);
+const CARD_FILES = ['components/ToolCard.js', 'components/TutorMessages.js'];
 
 test('round 5: every destination from every starting place resolves to real-navigation steps only', () => {
   for (const dest of EVERY_DEST) {

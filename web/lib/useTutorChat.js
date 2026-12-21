@@ -82,8 +82,6 @@ const MAX_MESSAGES = 30;
 // chatContext: { key, guideId } for a chat that was opened (not one just started here): the picker's first value
 // is that chat's guide (none when it has none); after that the picker is the student's.
 // dropFiles: files dropped on the page attach here (off where another Tutor takes them).
-// openTool: the chat page's tool pane (components/ToolPane.js), for the student's own tool cards. A reply that starts a study tool
-// (lib/toolPane.mjs paneFromMessage) never opens it: Cordia's cursor walks to the tool's real page (round 5).
 // startNewChat: the chat page's way to start a new chat for a message (same contract as startWith). A full chat that
 // has just given the crisis reply sends its next message to a new chat this way (or /tutor/session/new without it).
 // realChat: { id, loaded, from, started } on a page that has chats of its own (the chat page, a class page): the REAL id of the open chat ('' on the
@@ -93,7 +91,7 @@ const MAX_MESSAGES = 30;
 // pass nothing: the server's session payload carries no chat id, so a stored message shows there as "Didn't send".
 const CRISIS_TURNS_EVENT = 'cordia:crisis-turns';
 
-export function useTutorChat({ guides: providedGuides = null, preferredGuideId = '', preferredNoteId = '', freshOnMount = false, resumeChatId = '', assignment = null, initialPrompt = '', freshOnSend = false, startWith = null, startMessages = null, onSendFailed = null, scopeClassId = '', chatContext = null, dropFiles = true, openTool = null, startGeneral = false, startNewChat = null, realChat = null } = {}) {
+export function useTutorChat({ guides: providedGuides = null, preferredGuideId = '', preferredNoteId = '', freshOnMount = false, resumeChatId = '', assignment = null, initialPrompt = '', freshOnSend = false, startWith = null, startMessages = null, onSendFailed = null, scopeClassId = '', chatContext = null, dropFiles = true, startGeneral = false, startNewChat = null, realChat = null } = {}) {
   // An assignment being worked on: its instructions and rubric go with every question until cleared.
   const [working, setWorking] = useState(assignment);
   useEffect(() => { setWorking(assignment); }, [assignment?.key]);
@@ -826,12 +824,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     }
     // The Tutor filed a guide in a class (or took it out of one): the lists on the page and the chats by class follow.
     if (data?.action === 'organized_material') guidesReorganized();
-    // The Tutor opened something in the app ("open my BUS 101 class"). A study tool opens beside the chat
-    // when the page has a pane for it (new practice problems too); anything else is the page itself.
-    const pane = openTool && (data?.action === 'navigate' || data?.pane) ? paneFromMessage(data) : null;
+    // The Tutor opened something in the app ("open my BUS 101 class"). A study tool opens on its own full page
+    // (new practice problems too), never beside the chat; anything else is the page itself.
+    const pane = data?.action === 'navigate' || data?.pane ? paneFromMessage(data) : null;
     // TU4a: Cordia's cursor walks there through the real app (lib/agentCursor.js); `open` is the jump it replaces.
-    // An open the Tutor decides goes to the tool's real page, never the pane (round 5, Jude): the pane is only for
-    // the student's own click on a tool card.
     if (pane) walkTo({ reply: data, pane, open: () => router.push(pageForPane(pane)) });
     else if (data?.action === 'navigate' && data.link?.href) walkTo({ reply: data, open: () => router.push(data.link.href) });
     // A renamed guide that is open refreshes like an edited outline does.
