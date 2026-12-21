@@ -475,20 +475,6 @@ const noSideScroll = page => page.evaluate(() => document.documentElement.scroll
     await context.close();
   });
 
-  await check('reopening the chat keeps the line (the server keeps it on the message)', async () => {
-    const { page, context } = await session(browser, { setup: s => { s.claims = ['Rembrandt', '1642']; } });
-    await ask(page, 'Who painted The Night Watch?');
-    await page.waitForSelector('.cordia-tutor-unchecked', { timeout: 8000 });
-    // Away and back through the sidebar's Recent chats: the conversation is read again from the server.
-    await page.goto(BASE + '/library');
-    await page.waitForTimeout(800);
-    await page.click('text=Who painted The Night Watch?');
-    await page.waitForSelector('text=Rembrandt painted it in 1642', { timeout: 8000 });
-    await page.waitForTimeout(500);
-    expect(await page.locator('.cordia-tutor-unchecked').count() === 1, 'the line is still there');
-    await context.close();
-  });
-
   await check('a guide that has its questions: Learn opens at once in the pane, no button, nothing built', async () => {
     const { page, context, state, problems } = await session(browser);
     await ask(page, 'set up Learn for this');

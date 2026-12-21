@@ -250,7 +250,10 @@ export default function NapkinVisual({ text, context = '', request = '', detail 
         if (data.downgraded || data.detail === 'basic') level.current = 'basic';
         if (data.downgraded && more && earlier) { setState({ ...earlier, note: 'downgraded' }); return; }
         const made = data.detail === 'detailed' || data.detail === 'basic' ? data.detail : level.current;
-        const visuals = [...(earlier?.visuals || []), ...data.visuals.map((item, at) => ({ ...item, key: `${asked === 'detailed' ? 'd' : ''}${redraw}-${at}`, detail: made }))];
+        const shown = new Set((earlier?.visuals || []).map(item => item.key));
+        // Keys stay unique even when a cached round comes back again (a version is never listed twice under one key).
+        const keyOf = at => { const base = `${asked === 'detailed' ? 'd' : ''}${redraw}-${at}`; return shown.has(base) ? `${base}-${shown.size}` : base; };
+        const visuals = [...(earlier?.visuals || []), ...data.visuals.map((item, at) => ({ ...item, key: keyOf(at), detail: made }))];
         setState({ phase: 'ready', visuals, alt: data.alt, rendered: data.theme, redraws: redraw, ...(data.downgraded ? { note: 'downgraded' } : {}) });
         setIndex(visuals.length - data.visuals.length);
         return;
@@ -365,7 +368,7 @@ export default function NapkinVisual({ text, context = '', request = '', detail 
           <div className="nv-actions">
             {/* A finished 3D model can be built again in detail: planned first, every part, moving. Not a molecule:
                 its atoms come from measured geometry, so there is no more detail to add. */}
-            {!used && spec?.kind === 'scene3d' && !spec.scene?.measured && !state.visuals.some(item => item.detail === 'detailed') && (
+            {!used && spec?.kind === 'scene3d' && !spec.scene?.measured && !state.visuals.some(item => item.detail === 'detailed' || item.key?.startsWith('d')) && (
               <button type="button" className="c-btn c-btn--sm c-btn--quiet" onClick={() => make(state.redraws || 0, true)} disabled={!detailFits} title={detailFits ? 'Build this model again with every part' : `A detailed model uses ${DETAILED_UNITS} visuals. You have ${usage.left} left this month.`}><Layers aria-hidden="true" />More detail<span className="nv-cost">{detailFits ? ` · uses ${DETAILED_UNITS}` : ` · needs ${DETAILED_UNITS}, ${usage.left} left`}</span></button>
             )}
             {!used && (state.redraws || 0) < MAX_REDRAWS && (

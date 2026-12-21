@@ -661,7 +661,7 @@ const WATER_MOLECULE = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen 
   const { readFileSync } = await import('node:fs');
   const src = readFileSync(new URL('../components/NapkinVisual.js', import.meta.url), 'utf8');
   assert.match(src, /make\(state\.redraws \|\| 0, true\)[^\n]*More detail<span className="nv-cost">\{detailFits \? ` · uses \$\{DETAILED_UNITS\}` : ` · needs \$\{DETAILED_UNITS\}, \$\{usage\.left\} left`\}<\/span>/, 'the cost on the button, and why it is greyed');
-  assert.match(src, /spec\?\.kind === 'scene3d' && !spec\.scene\?\.measured && !state\.visuals\.some\(item => item\.detail === 'detailed'\)/, 'only on a 3D model (not a molecule) without a detailed version yet');
+  assert.match(src, /spec\?\.kind === 'scene3d' && !spec\.scene\?\.measured && !state\.visuals\.some\(item => item\.detail === 'detailed' \|\| item\.key\?\.startsWith\('d'\)\)/, 'only on a 3D model (not a molecule) without a detailed version yet');
   assert.match(src, /disabled=\{!detailFits\}/);
   assert.match(src, /detail === 'detailed' \? \{ detail \} : \{\}/, 'the level goes to /api/visual');
   const tutor = readFileSync(new URL('../components/TutorMessages.js', import.meta.url), 'utf8');
@@ -672,7 +672,7 @@ const WATER_MOLECULE = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen 
   // Asked from More detail with fewer than 4 left: the basic one already shown stays, with the reason.
   assert.match(src, /if \(data\.downgraded && more && earlier\) \{ setState\(\{ \.\.\.earlier, note: 'downgraded' \}\); return; \}/);
   assert.match(src, /if \(data\.downgraded \|\| data\.detail === 'basic'\) level\.current = 'basic';/, 'a flat or molecule result keeps Regenerate basic');
-  assert.match(src, /key: `\$\{asked === 'detailed' \? 'd' : ''\}\$\{redraw\}-\$\{at\}`/, 'keyed by the level asked, like the streaming frame');
+  assert.match(src, /const base = `\$\{asked === 'detailed' \? 'd' : ''\}\$\{redraw\}-\$\{at\}`; return shown\.has\(base\)/, 'keyed by the level asked, like the streaming frame');
   console.log('ok   More detail action');
 }
 
