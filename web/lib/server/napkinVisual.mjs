@@ -388,7 +388,7 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
     let charged = units;
     // A molecule is the same at either level (there is nothing more to add), so it is charged as basic too.
     const flat = spec.kind !== 'scene3d' || Boolean(spec.scene?.measured);
-    if (hold && units > 1 && flat) { await hold.release(hold.keys.slice(1)); charged = 1; }
+    if (units > 1 && flat) { await hold?.release(hold.keys.slice(1)); charged = 1; }
     const alt = spec.alt || altText(content);
     const month = currentMonth(new Date(now()));
     await Promise.all([

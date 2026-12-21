@@ -671,6 +671,8 @@ const WATER_MOLECULE = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen 
   assert.match(src, /Regenerate\{level\.current === 'detailed' && <span className="nv-cost"> · uses \{DETAILED_UNITS\}<\/span>\}/);
   // Asked from More detail with fewer than 4 left: the basic one already shown stays, with the reason.
   assert.match(src, /if \(data\.downgraded && more && earlier\) \{ setState\(\{ \.\.\.earlier, note: 'downgraded' \}\); return; \}/);
+  assert.match(src, /if \(data\.downgraded \|\| data\.detail === 'basic'\) level\.current = 'basic';/, 'a flat or molecule result keeps Regenerate basic');
+  assert.match(src, /key: `\$\{asked === 'detailed' \? 'd' : ''\}\$\{redraw\}-\$\{at\}`/, 'keyed by the level asked, like the streaming frame');
   console.log('ok   More detail action');
 }
 
@@ -680,7 +682,7 @@ const WATER_MOLECULE = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen 
   const { readFileSync } = await import('node:fs');
   const server = readFileSync(new URL('../lib/server/napkinVisual.mjs', import.meta.url), 'utf8');
   assert.match(server, /key: `visual:\$\{key\.slice\(0, 40\)\}:\$\{randomUUID\(\)\}`/);
-  assert.match(server, /if \(hold && units > 1 && flat\) \{ await hold\.release\(hold\.keys\.slice\(1\)\); charged = 1; \}/);
+  assert.match(server, /if \(units > 1 && flat\) \{ await hold\?\.release\(hold\.keys\.slice\(1\)\); charged = 1; \}/);
   const { aiChat } = await import('../lib/server/aiChat.mjs');
   let called = 0;
   const gone = new AbortController(); gone.abort();

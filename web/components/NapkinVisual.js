@@ -230,7 +230,8 @@ export default function NapkinVisual({ text, context = '', request = '', detail 
       inFlight.current?.abort();
       const mine = new AbortController();
       inFlight.current = mine;
-      const { status, data } = await requestVisual({ text, context, request, detail: level.current, allow3d, theme: currentTheme(), redraw, onEvent, signal: mine.signal, onSlow: () => setState(current => ({ ...current, phase: 'loading', redraw, slow: true })) });
+      const asked = level.current; // the item keys follow the level asked for, like the frame drawn while it streams
+      const { status, data } = await requestVisual({ text, context, request, detail: asked, allow3d, theme: currentTheme(), redraw, onEvent, signal: mine.signal, onSlow: () => setState(current => ({ ...current, phase: 'loading', redraw, slow: true })) });
       if (mine.signal.aborted) return; // a newer request (or leaving) replaced this one
       if (status === 402) {
         const detail = data?.detail || {};
@@ -245,10 +246,11 @@ export default function NapkinVisual({ text, context = '', request = '', detail 
       if (data?.status === 'ok' && data.visuals?.length) {
         // Fewer visuals left than a detailed model uses: the server drew the basic one (data.downgraded). Asked from
         // More detail, that basic one is already shown: keep the versions as they were and just say why.
-        if (data.downgraded) level.current = 'basic';
+        // A detailed ask that came out flat, or a molecule, is a basic visual (charged 1): Regenerate stays basic.
+        if (data.downgraded || data.detail === 'basic') level.current = 'basic';
         if (data.downgraded && more && earlier) { setState({ ...earlier, note: 'downgraded' }); return; }
         const made = data.detail === 'detailed' || data.detail === 'basic' ? data.detail : level.current;
-        const visuals = [...(earlier?.visuals || []), ...data.visuals.map((item, at) => ({ ...item, key: `${made === 'detailed' ? 'd' : ''}${redraw}-${at}`, detail: made }))];
+        const visuals = [...(earlier?.visuals || []), ...data.visuals.map((item, at) => ({ ...item, key: `${asked === 'detailed' ? 'd' : ''}${redraw}-${at}`, detail: made }))];
         setState({ phase: 'ready', visuals, alt: data.alt, rendered: data.theme, redraws: redraw, ...(data.downgraded ? { note: 'downgraded' } : {}) });
         setIndex(visuals.length - data.visuals.length);
         return;
