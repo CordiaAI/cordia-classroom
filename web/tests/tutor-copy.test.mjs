@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
-test('the Tutor widget and its tool pane never tell the student to pick a guide', () => {
-  for (const file of ['components/AIChatWidget.js', 'components/ToolPane.js', 'lib/tutorFormat.mjs']) {
+test('the Tutor widget and the tool pickers never tell the student to pick a guide', () => {
+  for (const file of ['components/AIChatWidget.js', 'lib/shellTools.mjs', 'lib/tutorFormat.mjs']) {
     assert.doesNotMatch(read(file), /pick (?:a|the) guide|pick material/i, file);
   }
 });
