@@ -35,6 +35,7 @@ class SaveGuideRequest(BaseModel):
     source_title: Optional[str] = Field(default=None, max_length=500)
     source_id: Optional[str] = Field(default=None, max_length=500)
     keep_title: bool = False  # The student typed the title: save it as typed.
+    client: Optional[Literal["extension"]] = None  # The browser extension says so; older builds are told by their origin.
     # Ignored: new guides always start private and the student shares one with its visibility
     # chip. Still accepted so a page loaded before this change can save.
     share_default: bool = False
@@ -223,7 +224,8 @@ def create_guide(user_id: str, request: SaveGuideRequest, extra: Optional[dict] 
 
 @router.post("")
 def save_guide(request: SaveGuideRequest, authorization: str = Header(default="")):
-    """Save a new study guide."""
+    """Save a new study guide. (routers/guide_save.py answers POST /guides first and adds the class and source naming
+    for Canvas links and the browser extension; MCP code reaches this module and must not reach that code.)"""
     return {"guide": create_guide(get_user_id(authorization), request)}
 
 # --- Duplicate sets (services/guide_duplicates.py, services/guide_merge.py) -------------------------
@@ -339,6 +341,7 @@ def update_guide(guide_id: str, request: SaveGuideRequest, authorization: str = 
     update_data = request.model_dump(exclude_unset=True)
     update_data.pop("keep_title", None)
     update_data.pop("share_default", None)
+    update_data.pop("client", None)
     require_own_folder(supabase, user_id, update_data.get("folder_id"))
     if {"study_guide", "flashcards"} & set(update_data):
         update_data.update(_follow_ideas(supabase, user_id, guide_id, update_data))
