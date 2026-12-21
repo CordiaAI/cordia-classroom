@@ -58,8 +58,8 @@ PRICE_ENV = {"pro": "STRIPE_PRO_PRICE_ID", "weapon": "STRIPE_WEAPON_PRICE_ID"}
 # keeps every feature it paid for.
 LEGACY_LOOKUP_KEYS = {"classroom_pro_monthly": "weapon", "classroom_pro_semester": "weapon"}
 # Cordia Assistant's add-on, sold on the same Stripe account: never a Classroom plan.
-ASSISTANT_APP = "cordia_assistant"
-ASSISTANT_LOOKUP_KEYS = {"assistant_monthly"}
+ASSISTANT_APP_TAG = "cordia_assistant"
+ASSISTANT_LOOKUP_KEY = "assistant_monthly"
 _price_cache: dict = {}
 
 
@@ -165,13 +165,15 @@ def _subscription_tier(subscription: dict) -> Optional[str]:
     return tier or (metadata_tier if metadata_tier in PAID_TIERS else None)
 
 
-def _stripe_prices(obj: dict):
-    """Every price a Checkout session, subscription or invoice names (items, lines, line_items)."""
+def _stripe_lookup_keys(obj: dict):
+    """The price lookup keys a Checkout session, subscription or invoice names (items, lines, line_items). Newer
+    invoice lines carry the price under pricing.price_details."""
     for group in ("items", "lines", "line_items"):
         for entry in (obj.get(group) or {}).get("data") or []:
-            price = entry.get("price")
-            if isinstance(price, dict):
-                yield price
+            details = (entry.get("pricing") or {}).get("price_details") or {}
+            for price in (entry.get("price"), details.get("price"), details):
+                if isinstance(price, dict) and price.get("lookup_key"):
+                    yield price["lookup_key"]
 
 
 def _stripe_metadata(obj: dict):
@@ -184,11 +186,12 @@ def _stripe_metadata(obj: dict):
         yield subscription.get("metadata") or {}
 
 
-def is_assistant_purchase(obj: dict) -> bool:
-    """Whether a Stripe object belongs to Cordia Assistant's add-on rather than a Classroom plan."""
-    if any(metadata.get("app") == ASSISTANT_APP for metadata in _stripe_metadata(obj)):
+def _is_assistant_object(obj: dict) -> bool:
+    """Cordia Assistant's own Checkout sessions, subscriptions and invoices: written by the Assistant's webhook,
+    never here (metadata.app, also on an invoice's subscription_details, or the assistant_monthly price)."""
+    if any(metadata.get("app") == ASSISTANT_APP_TAG for metadata in _stripe_metadata(obj)):
         return True
-    return any(price.get("lookup_key") in ASSISTANT_LOOKUP_KEYS for price in _stripe_prices(obj))
+    return any(key == ASSISTANT_LOOKUP_KEY for key in _stripe_lookup_keys(obj))
 
 
 def _iso(ts) -> Optional[str]:
@@ -244,7 +247,7 @@ def _pro_product_ids() -> set:
 
 def _is_pro_subscription(subscription: dict, pro_products: set) -> bool:
     """Whether a subscription is for Classroom at all (any paid tier)."""
-    if is_assistant_purchase(subscription):
+    if _is_assistant_object(subscription):
         return False
     if (subscription.get("metadata") or {}).get("product") == PRO:
         return True
@@ -307,7 +310,7 @@ def _user_email(user_id: str, confirmed_only: bool = False) -> Optional[str]:
 
 def _upsert_from_subscription(subscription: dict, user_id: str) -> None:
     """Mirror one Stripe subscription onto the user's single entitlement row."""
-    if is_assistant_purchase(subscription):
+    if _is_assistant_object(subscription):
         logger.info("Subscription %s is a Cordia Assistant add-on; Classroom leaves it alone", subscription.get("id"))
         return
     items = (subscription.get("items") or {}).get("data") or []
@@ -411,7 +414,7 @@ def _activate_checkout(session: dict, user_id: str) -> dict:
     if not isinstance(subscription_id, str):
         subscription_id = subscription_id.get("id")
     subscription = _plain(_stripe().Subscription.retrieve(subscription_id))
-    if is_assistant_purchase(session) or is_assistant_purchase(subscription):
+    if _is_assistant_object(session) or _is_assistant_object(subscription):
         raise HTTPException(status_code=409, detail="This checkout is for Cordia Assistant, not a Classroom plan")
     previous = subscription_row(user_id)
     _upsert_from_subscription(subscription, user_id)
@@ -564,7 +567,7 @@ def confirm_checkout(body: ConfirmCheckoutRequest, authorization: str = Header(d
 def process_stripe_event(event) -> None:
     event_type = event["type"]
     data = _plain(event["data"]["object"])
-    if is_assistant_purchase(data):
+    if _is_assistant_object(data):
         # Cordia Assistant's add-on: its own webhook handles it. Acknowledged (200) with no writes.
         logger.info("Stripe %s %s is a Cordia Assistant event; skipped", event_type, data.get("id"))
         return
@@ -578,7 +581,7 @@ def process_stripe_event(event) -> None:
         if not isinstance(subscription_id, str):
             subscription_id = subscription_id.get("id")
         subscription = _plain(_stripe().Subscription.retrieve(subscription_id))
-        if is_assistant_purchase(subscription):
+        if _is_assistant_object(subscription):
             logger.info("Checkout %s bought a Cordia Assistant add-on; skipped", data.get("id"))
             return
         previous = subscription_row(user_id)

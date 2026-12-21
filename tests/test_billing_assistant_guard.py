@@ -75,11 +75,19 @@ class AssistantGuardTests(unittest.TestCase):
                        "parent": {"subscription_details": {"metadata": {"app": "cordia_assistant"}}}, "lines": {"data": []}}
         by_price = {"id": "in_2", "object": "invoice", "subscription": "sub_a", "lines": {"data": [{"price": ASSISTANT_PRICE}]}}
         old_style = {"id": "in_3", "object": "invoice", "subscription_details": {"metadata": {"app": "cordia_assistant"}}}
-        for invoice in (by_metadata, by_price, old_style):
-            self.assertTrue(billing.is_assistant_purchase(invoice))
+        by_price_details = {"id": "in_4", "object": "invoice", "lines": {"data": [
+            {"pricing": {"price_details": {"price": {"id": "price_asst", "lookup_key": "assistant_monthly"}}}}]}}
+        for invoice in (by_metadata, by_price, old_style, by_price_details):
+            self.assertTrue(billing._is_assistant_object(invoice))
             for kind in ("invoice.paid", "invoice.payment_failed"):
                 billing.process_stripe_event(event(kind, invoice))
         self.assert_no_writes()
+
+    def test_a_classroom_invoice_is_not_mistaken_for_the_assistant(self):
+        invoice = {"id": "in_5", "object": "invoice", "subscription_details": {"metadata": {"user_id": "u1", "tier": "weapon"}},
+                   "lines": {"data": [{"price": {"lookup_key": "classroom_aw_monthly"}},
+                                      {"pricing": {"price_details": {"price": "price_aw"}}}]}}
+        self.assertFalse(billing._is_assistant_object(invoice))
 
     def test_upsert_itself_refuses_an_assistant_subscription(self):
         # Every path (confirm-checkout, email sync) ends here, so it is guarded too.
