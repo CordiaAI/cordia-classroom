@@ -50,6 +50,10 @@ Under the guide button, ask Cordia about the current page. It reads the page fir
 
 When you run out of free guides or tutor questions, an upgrade sheet explains the limit and links to the Cordia Classroom paid plans. Close it with **×**.
 
+## Quizzes and exams
+
+Cordia does not read quiz or exam pages. `examGuard.js` checks the page's address and what it embeds before anything is captured (background.js refuses the capture; the panel shows a calm note with a link to the policy). It covers Canvas quizzes and New Quizzes, Blackboard (Original and Ultra), Moodle and Brightspace attempt and review pages, and Respondus, Proctorio and similar proctoring tools. When a page cannot be told apart from an active attempt, it is refused. The server has the same list (`backend/services/exam_guard.py`); both are tested against `tests/fixtures/exam_urls.json`, so change all three together.
+
 ## Files
 
 - `manifest.json` – extension settings (Manifest V3), shortcut, permissions
@@ -57,6 +61,7 @@ When you run out of free guides or tutor questions, an upgrade sheet explains th
 - `tutor-chat.js` – Cordia Tutor chat in the panel
 - `background.js` – talks to the Cordia Classroom server, downloads documents, adds the right-click item
 - `content.js` – finds the selection, document, or page text to read
+- `examGuard.js` – the quiz and exam page check (see below)
 - `asai-bridge.js` – shares your sign-in from classroom.cordiaai.io
 
 The server address is set in `background.js` (`const API = 'https://autostudy-ai.fly.dev'`).
@@ -65,5 +70,6 @@ See the main [README](../README.md) for the rest of the project.
 
 ## Versions
 
+- **2.1.7** also adds the quiz and exam page check (`examGuard.js`). No version bump: 2.1.7 has not been released yet.
 - **2.1.7** – A page that can't be read no longer blocks a Tutor message: the question is sent with no page, so the server's crisis screen (the 988 reply) always sees it.
 - **2.1.7** also carries (from main, since 2.1.6) the Tutor reply fix in `tutor-chat.js`: a `> ` at the start of a list item or numbered step shows as a note instead of a literal `>`.

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { MessageCircle } from 'lucide-react';
 import { askGuide } from '../lib/socialActivity';
+import CrisisReply from './CrisisReply';
 
 // Ask the Tutor about this guide (Stage 10). It answers only from this guide's outline and
 // questions, names the ideas it used, and says plainly when the guide doesn't cover something.
@@ -32,7 +33,8 @@ export default function GuideAsk({ guideId }) {
       </form>
       <div aria-live="polite">
         {result?.error && <p className="ga-error" role="alert">{result.error}</p>}
-        {result && !result.error && (
+        {result?.crisis && <CrisisReply text={result.crisis} />}
+        {result && !result.error && !result.crisis && (
           <div className={'ga-answer' + (result.covered ? '' : ' is-uncovered')}>
             <p className="c-meta ga-asked">{asked}</p>
             {result.answer.split(/\n{2,}/).map((part, index) => <p key={index}>{part}</p>)}

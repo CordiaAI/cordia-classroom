@@ -84,7 +84,7 @@ function cleanTitle(value) {
 }
 
 function isGenericTitle(value) {
-  return !value || /^(file\s*preview|document|study material|slides?|page|untitled)$/i.test(value.trim());
+  return !value || /^(file\s*preview|document|study material|slides?(\s*#?\d+)?|page|untitled)$/i.test(value.trim());
 }
 
 function chooseGuideTitle() {
@@ -101,7 +101,7 @@ function chooseGuideTitle() {
 async function initAuth() {
   const auth = await runtime({ action: 'validateClassroomAuth' });
   state.authenticated = Boolean(auth?.authenticated);
-  makeButton.disabled = !state.authenticated;
+  makeButton.disabled = !state.authenticated || state.examPage;
   tutorInput.disabled = !state.authenticated;
   tutorSend.disabled = !state.authenticated;
   connectLink.href = 'https://classroom.cordiaai.io';
@@ -112,6 +112,8 @@ async function initAuth() {
     : (auth?.error || 'Connect Cordia Classroom to make and save a guide.'), state.authenticated ? 'ready' : 'warning');
   if (state.authenticated) await refreshPlan();
 }
+
+const checkExamPage = window.CordiaExamNote.watch(document.getElementById('exam-note'), runtime, blocked => { state.examPage = blocked; makeButton.disabled = !state.authenticated || blocked; }); // quiz and exam pages are never read
 
 async function capture() {
   step('capture', 'active');
@@ -197,7 +199,7 @@ async function makeStudyGuide() {
     } catch (scrapeError) {
       // A document we found but couldn't use (too large, unreadable) must not silently
       // become a screenshot of one visible page; only protected pages fall back.
-      if (/^(The document|Document)/.test(scrapeError?.message || '')) throw scrapeError;
+      if (scrapeError?.message === window.CordiaExamGuard.MESSAGE || /^(The document|Document)/.test(scrapeError?.message || '')) throw scrapeError;
       step('scrape', 'skipped');
       announce('The page is protected. Using the visible capture instead…', 'working');
     }
@@ -212,7 +214,7 @@ async function makeStudyGuide() {
   } catch (error) {
     announce(error.message || 'The guide could not be created.', 'error');
   } finally {
-    makeButton.disabled = false;
+    makeButton.disabled = state.examPage || !state.authenticated;
   }
 }
 
@@ -287,6 +289,7 @@ async function saveStudyGuide() { // runs by itself once a guide is ready; then 
     studyGuide: state.generated.study_guide,
     flashcards: state.generated.flashcards,
     url: source.url || '',
+    pageTitle: source.title || '',
     sourceType: source.sourceType || 'webpage',
   });
   if (!response?.success || !response.savedGuide?.id) {
@@ -322,8 +325,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && ['authToken', 'userEmail'].some(key => changes[key])) initAuth();
   if (area === 'session' && changes.pendingGuide?.newValue) startPendingGuide();
 });
-const showPage = () => chrome.tabs.query({ active: true, currentWindow: true }, ([tab] = []) => { document.getElementById('page-title').textContent = cleanTitle(tab?.title) || 'The page you have open'; }); // the tab the panel reads
-showPage(); chrome.tabs.onActivated?.addListener(showPage); chrome.tabs.onUpdated?.addListener((id, change) => change.title && showPage());
+const showPage = () => { checkExamPage(); chrome.tabs.query({ active: true, currentWindow: true }, ([tab] = []) => { document.getElementById('page-title').textContent = cleanTitle(tab?.title) || 'The page you have open'; }); }; // the tab the panel reads
+showPage(); chrome.tabs.onActivated?.addListener(showPage); chrome.tabs.onUpdated?.addListener((id, change) => (change.title || change.url || change.status === 'complete') && showPage());
 window.addEventListener('focus', initAuth);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) initAuth(); });
 const authCheck = initAuth();

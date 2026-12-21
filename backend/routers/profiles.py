@@ -103,8 +103,10 @@ def _me(db, user_id: str) -> dict:
     except Exception:
         out["honor_code_accepted"] = False
     if not profile.get("username"):
-        email_name = (profile.get("email") or "").split("@")[0]
-        out["suggestions"] = usernames.suggestions(db, user_id, profile.get("display_name") or "", profile.get("name") or "", email_name)
+        # From the person's name only, never the email address; with no name they get neutral ideas.
+        email_name = usernames.normalize((profile.get("email") or "").split("@")[0])
+        names = [n for n in (profile.get("display_name") or "", profile.get("name") or "") if n and usernames.normalize(n) != email_name]
+        out["suggestions"] = usernames.suggestions(db, user_id, *names)
     return out
 
 

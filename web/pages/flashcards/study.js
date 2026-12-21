@@ -51,15 +51,15 @@ export default function FlashcardStudy() {
   const onFinish = useCallback(async ({ known, missed, seconds }) => {
     const cards = guide?.flashcards || [];
     // Merged into what was saved before, so one round never erases earlier progress.
-    const progress = applyResults(guide?.flashcard_progress, { known, missed });
+    const progress = applyResults(guide?.flashcard_progress, { known, missed }, new Date(), cards);
     setGuide(current => ({ ...current, flashcard_progress: progress }));
     await Promise.all([
-      saveStudyResults(guideId, guide?.flashcard_progress, { known, missed }, null, guide?.viewer).then(saved => {
+      saveStudyResults(guideId, guide?.flashcard_progress, { known, missed }, null, guide?.viewer, cards).then(saved => {
         if (guide?.viewer && saved) setGuide(current => ({ ...current, flashcard_progress: saved }));
       }),
       apiFetch('/stats/log-session', {
         method: 'POST',
-        body: JSON.stringify({ guide_id: guideId, session_type: 'flashcard', duration_seconds: seconds, metadata: { cards_studied: cards.length, cards_correct: known.length } }),
+        body: JSON.stringify({ guide_id: guideId, session_type: 'flashcard', duration_seconds: seconds, metadata: { cards_studied: known.length + missed.length, cards_correct: known.length } }),
       }),
     ]);
   }, [guide, guideId]);

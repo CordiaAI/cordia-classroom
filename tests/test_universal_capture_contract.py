@@ -61,8 +61,8 @@ class UniversalCaptureContractTests(unittest.TestCase):
         self.assertEqual(response.json()["sections"][0]["text"], "Cells divide through mitosis.")
 
     @patch("routers.materials.learning_guidance", return_value="")
-    @patch("routers.materials.record")
-    @patch("routers.materials.require", return_value={"used": 0})
+    @patch("routers.materials.release")
+    @patch("routers.materials.reserve", return_value="guide:k")
     @patch("routers.materials.generate_study_guide", return_value="Q1: What is mitosis?\nA1: Cell division.")
     @patch("routers.materials.generate_notes_ai", return_value=["Study note"])
     @patch("routers.materials.get_user_id", return_value="student-1")
@@ -116,12 +116,12 @@ class UniversalCaptureContractTests(unittest.TestCase):
                 self.assertEqual([card["front"] for card in study_guide_to_flashcards(guide)], ["What is mitosis?", "What follows?"])
 
     @patch("routers.materials.learning_guidance", return_value="")
-    @patch("routers.materials.record")
-    @patch("routers.materials.require", return_value={"used": 0})
+    @patch("routers.materials.release")
+    @patch("routers.materials.reserve", return_value="guide:k")
     @patch("routers.materials.generate_study_guide", return_value="Q1: What is mitosis?\nA1: Cell division.\nQ2: What follows?")
     @patch("routers.materials.generate_notes_ai", return_value=[])
     @patch("routers.materials.get_user_id", return_value="student-1")
-    def test_malformed_generation_is_rejected(self, _auth, _notes, _guide, _usage, record, _guidance):
+    def test_malformed_generation_is_rejected(self, _auth, _notes, _guide, _usage, release, _guidance):
         response = self.client.post(
             "/generate",
             headers={"Authorization": "Bearer test"},
@@ -129,15 +129,15 @@ class UniversalCaptureContractTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 422)
         self.assertEqual(response.json()["detail"], "Cordia Classroom received an incomplete guide. Please try again.")
-        record.assert_not_called()
+        release.assert_called_once_with("student-1", "guide:k")  # the use reserved up front is given back
 
     @patch("routers.materials.learning_guidance", return_value="")
-    @patch("routers.materials.record")
-    @patch("routers.materials.require", return_value={"used": 0})
+    @patch("routers.materials.release")
+    @patch("routers.materials.reserve", return_value="guide:k")
     @patch("routers.materials.generate_study_guide", return_value="")
     @patch("routers.materials.generate_notes_ai", return_value=[])
     @patch("routers.materials.get_user_id", return_value="student-1")
-    def test_failed_generation_is_not_returned_as_a_guide(self, _auth, _notes, _guide, _usage, record, _guidance):
+    def test_failed_generation_is_not_returned_as_a_guide(self, _auth, _notes, _guide, _usage, release, _guidance):
         response = self.client.post(
             "/generate",
             headers={"Authorization": "Bearer test"},
@@ -145,11 +145,11 @@ class UniversalCaptureContractTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 422)
         self.assertEqual(response.json()["detail"], "Cordia Classroom could not build a guide from this material.")
-        record.assert_not_called()
+        release.assert_called_once_with("student-1", "guide:k")  # the use reserved up front is given back
 
     @patch("routers.materials.learning_guidance", return_value="")
-    @patch("routers.materials.record")
-    @patch("routers.materials.require", return_value={"used": 0})
+    @patch("routers.materials.release")
+    @patch("routers.materials.reserve", return_value="guide:k")
     @patch("routers.materials.generate_study_guide", return_value="Q1: What is required?\nA1: A deployment diagram.")
     @patch("routers.materials.generate_notes_ai", return_value=[])
     @patch("routers.materials.get_user_id", return_value="student-1")
