@@ -23,7 +23,6 @@ import { loadStudyGuide } from '../../lib/studyGuide';
 import UpdateAvailable, { GuideUnavailable } from '../../components/UpdateAvailable';
 import { clearResume, readResume, writeResume } from '../../lib/resume';
 import SegmentedControl from '../../components/SegmentedControl';
-import { useToolPane } from '../../lib/toolPaneContext';
 import { studentSet } from '../../lib/browserStore.mjs';
 import { withPictures } from '../../lib/cardPictures.mjs';
 import { isCardImage } from '../../lib/cardImages';
@@ -56,13 +55,10 @@ function rememberedTypes() {
   }
 }
 
-// Also the Quiz tool in the chat's tool pane (lib/toolPaneContext.js): the pane's guide and query, and its
-// way back to the guide opens the guide's Outline in the pane.
 export default function QuizPage() {
   const router = useRouter();
-  const pane = useToolPane();
-  const query = pane ? pane.query : router.query;
-  const guideId = pane ? pane.guideId : router.query.guideId;
+  const query = router.query;
+  const guideId = router.query.guideId;
   // ?check=1: a new guide's "Check yourself", five quick questions that start on their own.
   const check = query.check === '1';
   const { ready } = useRequireAuth();
@@ -163,8 +159,7 @@ export default function QuizPage() {
     start();
   }, [ready, guideId, check]);
   const guideHref = (viewer ? '/sets/' : '/guide/') + guideId;
-  // In the pane, the guide opens beside the chat too (someone else's shared set opens its page).
-  const toGuide = () => (pane && !viewer ? pane.open({ tool: 'outline' }) : goTo(router, guideHref));
+  const toGuide = () => goTo(router, guideHref);
 
   async function start() {
     setStarting(true);
@@ -181,7 +176,7 @@ export default function QuizPage() {
     ]);
     setStarting(false);
     // No questions to check (a notes page, or the quiz couldn't be built): straight to reading.
-    if (check && !data?.cards?.length) { if (pane) pane.open({ tool: 'outline' }); else router.replace('/guide/' + guideId); return; }
+    if (check && !data?.cards?.length) { router.replace('/guide/' + guideId); return; }
     if (check) data.cards = spreadCards(data.cards);
     if (data?.cards?.length) {
       // Short-answer types (Fill in, Pairs) the student picked that no question here could use.
@@ -221,13 +216,10 @@ export default function QuizPage() {
     <Reveal phase={gate}>
     <div className="c-page quiz-page">
       <header className="c-page-head">
-        {/* In the pane its header names the tool; Check yourself still says what it is. */}
-        {pane ? (check ? <p className="c-section-title">Check yourself</p> : <span />) : (
         <div className="c-row">
           <button type="button" className="c-icon-btn" onClick={() => goBack(router, guideHref)} aria-label="Back to guide" data-agent-target="quiz.back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>
           <h1 className="c-title">{check ? 'Check yourself' : 'Quiz'}</h1>
         </div>
-        )}
         {check ? (
           <button type="button" className="c-btn c-btn--quiet" onClick={toGuide} data-agent-target="quiz.skip">Skip to reading</button>
         ) : viewer ? null : (
@@ -236,7 +228,7 @@ export default function QuizPage() {
           </button>
         )}
       </header>
-      {title && !pane && <p className="c-section-title quiz-guide">{title}</p>}
+      {title && <p className="c-section-title quiz-guide">{title}</p>}
       {viewer && !session && <UpdateAvailable guideId={guideId} viewer={viewer} onChanged={() => setReload(n => n + 1)} />}
       {check && <p className="c-meta quiz-check-note">Five quick questions before you read. It doesn't count, and mistakes help you learn.</p>}
       {error && <div className="retain-action-error" role="alert">{error}</div>}
@@ -260,7 +252,7 @@ export default function QuizPage() {
             resume={resumed?.feedback === 'submit' ? resumed : null}
             onProgress={snapshot => (snapshot ? writeResume('quiz', guideId, { page: session, quiz: snapshot }) : clearResume('quiz', guideId))}
             onRestart={() => setSession(null)}
-            onDone={() => { walkthroughEvent('guide-open'); if (pane) pane.open({ tool: 'outline' }); else goTo(router, '/guide/' + guideId); }}
+            onDone={() => { walkthroughEvent('guide-open'); goTo(router, '/guide/' + guideId); }}
           />
         ) : (
         <QuizMode

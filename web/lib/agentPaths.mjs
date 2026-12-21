@@ -181,7 +181,7 @@ function guideSteps(destination, state) {
 export const LIBRARY_UNFILED_WAYS = ['library.misc', 'library.class-toggle:none'];
 
 // resolvePath(destination, state) -> { steps: [{ target, caption, turn? }], direct: bool, reason }
-// state: { pathname, query, layout: 'shell' | 'legacy' | 'phone', sidebarClassIds, folded, paneHost, tutorOpen }
+// state: { pathname, query, layout: 'shell' | 'legacy' | 'phone', sidebarClassIds, folded, tutorOpen }
 // `direct` (no steps): open it without the cursor (already there, or no path through the UI yet).
 // A folded sidebar keeps its class dots and the rail (styles/system.css), so a fold changes no row here. An open
 // pane changes nothing either: the walk leaves the chat for the real page whatever the pane shows.
@@ -233,9 +233,9 @@ function resolveSteps(destination, state = {}) {
       const name = 'Opening ' + TOOL_NAMES[destination.tool];
       const guide = pageGuide(ctx);
       const rail = step('rail.' + destination.tool, name);
-      // On another tool's page of the same guide (shell, no chat pane on the page): the rail's link opens this tool's
+      // On another tool's page of the same guide (shell): the rail's link opens this tool's
       // page on it, the way a person would.
-      if (layout === 'shell' && guide === destination.guideId && !ctx.paneHost && ctx.pathname !== '/guide/[id]') return { steps: [rail], direct: false };
+      if (layout === 'shell' && guide === destination.guideId && ctx.pathname !== '/guide/[id]') return { steps: [rail], direct: false };
       // The guide's page has a tab for Learn, Flashcards and Practice. Quiz has none (round 5: the tab only shows in a
       // walkthrough, so the walk missed it): in the shell the rail opens Quiz on the guide; elsewhere Learn's
       // "Test yourself › Quiz".
