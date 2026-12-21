@@ -1,4 +1,4 @@
-"""Cordia Assistant entitlement: Academic Weapon, or an active/trialing assistant_subscriptions row.
+"""Cordia Assistant entitlement: Academic Weapon, or an active, past_due or trialing assistant_subscriptions row.
 
 The rule lives in SQL (public.has_cordia_assistant, supabase/migrations/20261221120000_assistant_entitlement.sql) so
 Classroom and the Assistant read the same answer. entitlements.assistant_included is its Python mirror. Both run the

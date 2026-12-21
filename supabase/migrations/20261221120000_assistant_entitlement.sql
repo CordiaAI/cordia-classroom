@@ -1,4 +1,4 @@
--- Cordia Assistant as its own app (assistant.cordiaai.io). NOT APPLIED: Jude runs this in the SQL editor after review.
+-- Cordia Assistant as its own app (assistant.cordiaai.io). Applied to production by Jude in the SQL editor on 2026-12-21; this file matches the live function.
 --
 -- Who has the Assistant, decided in ONE place that Classroom and the Assistant both read:
 --   public.has_cordia_assistant(user_id) is true when
