@@ -5,6 +5,7 @@ import Anthropic from '@anthropic-ai/sdk';
 // `retries` 0 keeps a call inside its timeout (a retry after a timeout would double it).
 // `onText` (Claude only) streams the answer: it gets each piece of text as it is written.
 export async function aiChat(provider, { system, user, maxTokens, json = false, timeoutMs = 30000, retries = 1, fetchImpl = globalThis.fetch, onText = null, signal = null, effort = 'low' }) {
+  if (signal?.aborted) return null; // the caller already gave up (the student left): nothing is started or paid for
   if (!provider?.key) return null;
   if (provider.name === 'anthropic') return claude(provider, { system, user, maxTokens, json, timeoutMs, retries, fetchImpl, onText, signal, effort });
   const controller = new AbortController();

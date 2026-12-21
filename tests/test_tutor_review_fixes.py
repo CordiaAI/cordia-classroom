@@ -544,6 +544,11 @@ class VisualDetailTests(unittest.TestCase):
         _result, keep = kept("draw a jet engine", calling("make_visual", {"request": "a jet engine"}), selected="ready")
         self.assertEqual(keep["body"]["visual"]["detail"], "basic")
 
+    def test_a_wrong_level_is_drawn_basic_not_refused(self):
+        result, keep = kept("draw a jet engine", calling("make_visual", {"request": "a jet engine", "detail": "Super"}), selected="ready")
+        self.assertEqual(result.outcome, "visual", result.answer)
+        self.assertEqual(keep["body"]["visual"]["detail"], "basic")
+
     def test_the_visual_carries_its_level(self):
         from routers import chat
         with patch("routers.chat.write_visual_text", return_value={"title": "Jet engine", "text": "Fan, compressor."}), \

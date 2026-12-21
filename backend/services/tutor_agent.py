@@ -108,7 +108,7 @@ TOOLS = [
     # actions: only when asked
     _fn("make_visual", "Draw one visual (a diagram, timeline, chart, concept map or interactive 3D model) the student asked for.",
         {"request": {"type": "string", "maxLength": REQUEST_CHARS, "description": "What to draw, in the student's words."},
-         "detail": {"type": "string", "enum": list(VISUAL_DETAIL), "description": (
+         "detail": {"type": "string", "enum": list(VISUAL_DETAIL), "default": "basic", "description": (
              "basic unless the student asks for more detail in any way: a detailed or realistic version, every part, "
              "a closer look at one part, or a better version of a visual already shown. Then detailed.")}}, ["request"]),
     _fn("edit_outline", "Change the selected guide's outline the way the student asked (fix, add, remove, reword, reorder).",

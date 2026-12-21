@@ -1062,6 +1062,8 @@ def tool_arguments(name: str, raw) -> dict:
                 value = value[:spec["maxLength"]]
             elif len(value) > ARGUMENT_CHARS:
                 raise ValueError(f"{name}: {key} is too long.")
+            if "enum" in spec and value not in spec["enum"] and "default" in spec:
+                value = spec["default"]  # an optional choice the model got wrong: its safe default, never a refused action
             if "enum" in spec and value not in spec["enum"]:
                 raise ValueError(f"{name}: {key} must be one of {', '.join(spec['enum'])}.")
         elif kind == "integer":

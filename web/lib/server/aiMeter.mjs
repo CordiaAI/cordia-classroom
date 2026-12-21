@@ -43,15 +43,16 @@ const STATUS_TIMEOUT_MS = 8000;
 // Take `units` uses of one plan feature before the work runs (reserve_feature_usage, one ledger row each), all or
 // nothing: the first row is taken only if every unit fits under `limit`, and if a later one is refused (another
 // request took the last room in between) the ones already taken are given back. rpc(name, params) -> Response.
-// Returns { ok: true, keys, release() } (release gives them all back when the work fails), or { limit: true },
+// Returns { ok: true, keys, release(only?) } (release gives them all back when the work fails, or just the keys in
+// `only`), or { limit: true },
 // { missing: true } (the database function isn't there yet) or { unavailable: true }. Shared by every metered
 // route, so a per-plan cap added here covers them all.
 export async function reserveUnits(rpc, { userId, feature, month, key, limit, units = 1 }) {
   const count = Math.max(1, Math.trunc(units) || 1);
   const keys = Array.from({ length: count }, (_, at) => (at ? `${key}:${at + 1}` : key).slice(0, 120));
   const taken = [];
-  const release = async () => {
-    await Promise.all(taken.map(item => rpc('release_feature_usage', { p_user_id: userId, p_request_key: item }).catch(() => null)));
+  const release = async (only = null) => {
+    await Promise.all(taken.filter(item => !only || only.includes(item)).map(item => rpc('release_feature_usage', { p_user_id: userId, p_request_key: item }).catch(() => null)));
   };
   for (const [at, item] of keys.entries()) {
     let response;

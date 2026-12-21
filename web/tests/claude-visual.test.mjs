@@ -654,5 +654,29 @@ const WATER_MOLECULE = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen 
   assert.match(src, /detail === 'detailed' \? \{ detail \} : \{\}/, 'the level goes to /api/visual');
   const tutor = readFileSync(new URL('../components/TutorMessages.js', import.meta.url), 'utf8');
   assert.match(tutor, /detail=\{message\.visual\.detail === 'detailed' \? 'detailed' : 'basic'\}/, "the Tutor model's pick reaches the visual");
+  // A failed More detail goes back to basic, and Regenerate shows its cost while the level is detailed.
+  assert.match(src, /if \(more\) level\.current = before;/);
+  assert.match(src, /Regenerate\{level\.current === 'detailed' && <span className="nv-cost"> · uses \{DETAILED_UNITS\}<\/span>\}/);
+  // Asked from More detail with fewer than 4 left: the basic one already shown stays, with the reason.
+  assert.match(src, /if \(data\.downgraded && earlier\) \{ setState\(\{ \.\.\.earlier, note: 'downgraded' \}\); return; \}/);
   console.log('ok   More detail action');
+}
+
+{
+  // Review fixes: each try reserves under its own key (one request's give-back can't refund another's),
+  // a flat result from a detailed ask is charged 1, and a request the student already left starts nothing.
+  const { readFileSync } = await import('node:fs');
+  const server = readFileSync(new URL('../lib/server/napkinVisual.mjs', import.meta.url), 'utf8');
+  assert.match(server, /key: `visual:\$\{key\.slice\(0, 40\)\}:\$\{randomUUID\(\)\}`/);
+  assert.match(server, /if \(hold && units > 1 && spec\.kind !== 'scene3d'\) \{ await hold\.release\(hold\.keys\.slice\(1\)\); charged = 1; \}/);
+  const { aiChat } = await import('../lib/server/aiChat.mjs');
+  let called = 0;
+  const gone = new AbortController(); gone.abort();
+  const out = await aiChat({ name: 'anthropic', key: 'k', model: 'm' }, { system: 's', user: 'u', maxTokens: 10, signal: gone.signal, fetchImpl: async () => { called += 1; throw new Error('should not run'); } });
+  assert.equal(out, null); assert.equal(called, 0);
+  // A plain redraw reuses one plain material per shared original, and later parts are plain too.
+  const scene = readFileSync(new URL('../components/visuals/Scene3D.js', import.meta.url), 'utf8');
+  assert.match(scene, /if \(!swapped\.has\(old\)\) \{ swapped\.set\(old, flat\(old\)\); old\.dispose\(\); \}/);
+  assert.match(scene, /if \(look\.plain && material\.isMeshStandardMaterial\) \{ used = flat\(material\); material\.dispose\(\); \}/);
+  console.log('ok   review fixes: own reservation keys, flat charged 1, aborted starts nothing, plain redraw');
 }

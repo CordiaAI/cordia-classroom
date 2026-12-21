@@ -148,7 +148,7 @@ async function planVisual(provider, { text, context, request, kinds, fix = [], t
     maxTokens: 3000,
     json: true,
     timeoutMs,
-    retries: 1,
+    retries: 0, // one try: a second would eat the time the build needs
     fetchImpl,
     signal,
     effort: 'medium',
@@ -235,6 +235,7 @@ async function planned({ provider, ask, allowed, env, left, canRetry, timeoutMs 
       if (again) plan = again;
     }
   }
+  if (signal?.aborted) return { fallback: 'aborted', why: 'the student left while it was planned' };
   if (!plan) console.warn('[visual] no plan: building without one');
   const kinds = plan ? [plan.kind] : allowed;
   onEvent?.({ type: 'planned', kind: plan?.kind || '', title: plan?.title || '', parts: (plan?.parts || []).map(part => part.name) });

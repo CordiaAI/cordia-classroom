@@ -121,7 +121,15 @@ export default function Scene3D({ scene, label, theme }) {
       world.add(group);
       const color = role => new THREE.Color(colorOf(role, palette));
       const painted = [];
-      const paint = (material, role) => { painted.push({ material, role }); return material; };
+      // Once the model has been redrawn plain (see plainer below), parts added after that are plain too.
+      const look = { plain: false };
+      const flat = old => new THREE.MeshLambertMaterial({ color: old.color.clone(), transparent: old.transparent, opacity: old.opacity, depthWrite: old.depthWrite, side: old.side });
+      const paint = (material, role) => {
+        let used = material;
+        if (look.plain && material.isMeshStandardMaterial) { used = flat(material); material.dispose(); }
+        painted.push({ material: used, role });
+        return used;
+      };
       // A theme switch recolors the scene in place: the view and any motion carry on.
       const recolor = () => {
         const now = visualPalette();
@@ -473,15 +481,15 @@ export default function Scene3D({ scene, label, theme }) {
       // blank the model is redrawn once in plain materials before the frame gives up.
       const plainer = () => {
         check.plain = true;
+        look.plain = true;
         world.environment = null;
+        // A link's shaft and arrow head share one material: swap it once and give both the same plain one.
         const swapped = new Map();
         group.traverse(object => {
           const old = object.isMesh ? object.material : null;
           if (!old?.isMeshStandardMaterial) return;
-          const plain = new THREE.MeshLambertMaterial({ color: old.color.clone(), transparent: old.transparent, opacity: old.opacity, depthWrite: old.depthWrite, side: old.side });
-          swapped.set(old, plain);
-          object.material = plain;
-          old.dispose();
+          if (!swapped.has(old)) { swapped.set(old, flat(old)); old.dispose(); }
+          object.material = swapped.get(old);
         });
         painted.forEach(entry => { if (swapped.has(entry.material)) entry.material = swapped.get(entry.material); });
         Object.assign(check, { settled: 0, attempt: 0 });

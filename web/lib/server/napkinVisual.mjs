@@ -11,7 +11,7 @@
 // again with `resume` (a signed ticket) to keep waiting, up to 3 minutes in all, so a slow
 // drawing never runs into the serverless time limit. Anything that goes wrong on Napkin's side
 // returns { status: 'fallback' } so the page shows its own themed diagram instead.
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { supabaseUrlFrom } from '../supabaseUrl.mjs';
 import { chatProvider } from './aiProvider.mjs';
 import { reserveUnits } from './aiMeter.mjs';
@@ -255,7 +255,7 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
 
     const round = Math.trunc(Number(redraw) || 0);
     if (round < 0 || round > MAX_REDRAWS) return { httpStatus: 400, body: { detail: `You can redraw a visual ${MAX_REDRAWS} times.` } };
-    const asked = String(request || '').trim().slice(0, 400);
+    const asked = String(request || '').trim().slice(0, 3000); // as long as the Tutor sends (REQUEST_CHARS)
     // Which kinds this request may draw. Within them the model chooses from what the student asked
     // (no word lists here); the server only checks the answer is one of them.
     const kinds = forCard ? ['svg'] : Array.isArray(only) && only.length ? only.filter(kind => KINDS_ALL.includes(kind)) : (allow3d ? KINDS_ALL : KINDS_2D);
@@ -337,7 +337,9 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
     let hold = null;
     if (units) {
       const rpc = (name, params) => db(`/rest/v1/rpc/${name}`, { method: 'POST', body: JSON.stringify(params) });
-      const reserved = await reserveUnits(rpc, { userId: who.userId, feature: 'visual', month: currentMonth(new Date(now())), key: `visual:${key}`, limit: counts.limit, units });
+      // Each try has its own rows (never shared with a same-key request running at once), so giving back one try's
+      // charge can never refund another's.
+      const reserved = await reserveUnits(rpc, { userId: who.userId, feature: 'visual', month: currentMonth(new Date(now())), key: `visual:${key.slice(0, 40)}:${randomUUID()}`, limit: counts.limit, units });
       if (reserved.limit) return limitReached();
       if (reserved.unavailable) return { httpStatus: 503, body: { detail: "Couldn't check your visuals left right now. Try again in a moment." } };
       hold = reserved.ok ? reserved : null; // { missing }: the database function isn't there yet; recorded after, as before
@@ -371,12 +373,19 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
         visual.darkUrl = dark;
       }
     }
+    // A detailed ask that came out flat (the plan chose a diagram, or the 3D build failed into one) is a basic visual:
+    // the extra units go back.
+    let charged = units;
+    if (hold && units > 1 && spec.kind !== 'scene3d') { await hold.release(hold.keys.slice(1)); charged = 1; }
     const alt = spec.alt || altText(content);
+    const month = currentMonth(new Date(now()));
     await Promise.all([
-      units && !hold ? db('/rest/v1/rpc/record_feature_usage', { method: 'POST', body: JSON.stringify({ p_user_id: who.userId, p_feature: 'visual', p_month: currentMonth(new Date(now())), p_request_key: `visual:${key}`.slice(0, 120) }) }) : null,
-      db('/rest/v1/visual_cache', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ key, user_id: who.userId, theme: mode, alt, files: [visual] }) }),
+      // Before reserve_feature_usage is deployed: recorded once drawn, one row per unit.
+      ...(units && !hold ? Array.from({ length: charged }, (_, at) => db('/rest/v1/rpc/record_feature_usage', { method: 'POST', body: JSON.stringify({ p_user_id: who.userId, p_feature: 'visual', p_month: month, p_request_key: `visual:${key}${at ? `:${at + 1}` : ''}`.slice(0, 120) }) }).catch(() => null)) : []),
+      // The visual is shown even if the cache write fails; it is just drawn again next time.
+      db('/rest/v1/visual_cache', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ key, user_id: who.userId, theme: mode, alt, files: [visual] }) }).catch(() => null),
     ]);
-    const left = who.unlimited ? counts.limit : Math.max(0, counts.left - (hold ? units : 1));
+    const left = who.unlimited ? counts.limit : Math.max(0, counts.left - charged);
     return { httpStatus: 200, body: { engine: 'claude', status: 'ok', cached: false, visuals: [visual], alt, title: spec.title, theme: mode, left, limit: counts.limit, detail, ...(downgraded ? { downgraded } : {}) } };
   }
 

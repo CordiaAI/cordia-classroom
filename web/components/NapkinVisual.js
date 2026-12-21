@@ -202,10 +202,15 @@ export default function NapkinVisual({ text, context = '', request = '', detail 
   // redraw 0 is the first drawing; 1-3 ask Napkin for a new one, added beside the earlier ones. more:
   // the same model again in detail (planned, then built), added beside the basic one; no redraw is spent.
   async function make(redraw = 0, more = false) {
+    const before = level.current;
     if (more) level.current = 'detailed';
     const earlier = (redraw > 0 || more) && state.phase === 'ready' ? state : null;
-    // A failed redraw goes back to the versions already made, with the reason under them.
-    const giveUp = fallbackState => (earlier ? setState({ ...earlier, note: fallbackState.reason || 'error', detail: fallbackState.detail }) : setState(fallbackState));
+    // A failed redraw goes back to the versions already made, with the reason under them. A failed More detail
+    // also goes back to the basic level, so Regenerate never spends a detailed model's visuals unasked.
+    const giveUp = fallbackState => {
+      if (more) level.current = before;
+      return earlier ? setState({ ...earlier, note: fallbackState.reason || 'error', detail: fallbackState.detail }) : setState(fallbackState);
+    };
     setState({ phase: 'loading', redraw });
     if (!earlier) setIndex(0);
     setUsed(false);
@@ -238,8 +243,10 @@ export default function NapkinVisual({ text, context = '', request = '', detail 
       // The server screens the student's own typed request (pages/api/visual.js) and answers a crisis with the supportive reply.
       if (data?.status === 'crisis' && data.reply) { setState({ phase: 'crisis', reply: data.reply }); return; }
       if (data?.status === 'ok' && data.visuals?.length) {
-        // Fewer visuals left than a detailed model uses: the server drew the basic one (data.downgraded).
+        // Fewer visuals left than a detailed model uses: the server drew the basic one (data.downgraded). Asked from
+        // More detail, that basic one is already shown: keep the versions as they were and just say why.
         if (data.downgraded) level.current = 'basic';
+        if (data.downgraded && earlier) { setState({ ...earlier, note: 'downgraded' }); return; }
         const made = data.detail === 'detailed' || data.detail === 'basic' ? data.detail : level.current;
         const visuals = [...(earlier?.visuals || []), ...data.visuals.map((item, at) => ({ ...item, key: `${made === 'detailed' ? 'd' : ''}${redraw}-${at}`, detail: made }))];
         setState({ phase: 'ready', visuals, alt: data.alt, rendered: data.theme, redraws: redraw, ...(data.downgraded ? { note: 'downgraded' } : {}) });
@@ -360,7 +367,7 @@ export default function NapkinVisual({ text, context = '', request = '', detail 
               <button type="button" className="c-btn c-btn--sm c-btn--quiet" onClick={() => make(state.redraws || 0, true)} disabled={!detailFits} title={detailFits ? 'Build this model again with every part' : `A detailed model uses ${DETAILED_UNITS} visuals. You have ${usage.left} left this month.`}><Layers aria-hidden="true" />More detail<span className="nv-cost">{detailFits ? ` · uses ${DETAILED_UNITS}` : ` · needs ${DETAILED_UNITS}, ${usage.left} left`}</span></button>
             )}
             {!used && (state.redraws || 0) < MAX_REDRAWS && (
-              <button type="button" className="c-btn c-btn--sm c-btn--quiet" onClick={() => make((state.redraws || 0) + 1)} title={`${MAX_REDRAWS - (state.redraws || 0)} redraw${MAX_REDRAWS - (state.redraws || 0) === 1 ? '' : 's'} left`}><RefreshCw aria-hidden="true" />Regenerate</button>
+              <button type="button" className="c-btn c-btn--sm c-btn--quiet" onClick={() => make((state.redraws || 0) + 1)} title={`${MAX_REDRAWS - (state.redraws || 0)} redraw${MAX_REDRAWS - (state.redraws || 0) === 1 ? '' : 's'} left`}><RefreshCw aria-hidden="true" />Regenerate{level.current === 'detailed' && <span className="nv-cost"> · uses {DETAILED_UNITS}</span>}</button>
             )}
             {flat && <button type="button" className="c-icon-btn" aria-label="Download SVG" title="Download SVG" onClick={() => download(visual, 'svg', name, spec ? drawn.current?.toSvg?.() : '')}><Download size={18} strokeWidth={1.75} aria-hidden="true" /></button>}
             {flat && <button type="button" className="c-btn c-btn--sm c-btn--quiet" onClick={() => download(visual, 'png', name, spec ? drawn.current?.toSvg?.() : '')}>PNG</button>}
