@@ -9,7 +9,7 @@ import test from 'node:test';
 const web = join(fileURLToPath(import.meta.url), '..', '..');
 const source = readFileSync(join(web, 'lib/featureReleases.js'), 'utf8');
 const lib = await import('data:text/javascript,' + encodeURIComponent(source));
-const { FEATURE_RELEASES, FOCUS_ROUTES, available, bellCount, eligible, matchesAudience, nextAnnouncement, tipForPage, usedOnPage, whatsNewList } = lib;
+const { FEATURE_RELEASES, available, bellCount, eligible, isRecent, matchesAudience, nextAnnouncement, usedOnPage, whatsNewList } = lib;
 
 const TODAY = '2026-11-20';
 const release = (id, releasedAt, extra = {}) => ({ id, title: id, description: '', releasedAt, where: { route: '/x', anchor: '#x' }, audience: 'all', flag: null, ...extra });
@@ -79,15 +79,28 @@ test('Notifications lists everything available, newest first; new ones are count
   assert.deepEqual(newcomer.map(item => [item.id, item.isNew]), [['b', false], ['a', false]]);
 });
 
-test('pointer tips never on focus-mode study screens; visits count as use', () => {
+test('visits count as use', () => {
   const guideRelease = release('g', '2026-10-01', { where: { route: 'guide', anchor: '[data-spot="learn-pill"]' }, usedOn: ['/learn/[guideId]'] });
-  assert.equal(tipForPage([guideRelease], '/guide/[id]', OLD, NONE, {}, TODAY).id, 'g');
-  assert.equal(tipForPage([guideRelease], '/library', OLD, NONE, {}, TODAY), null);
-  for (const route of FOCUS_ROUTES) {
-    assert.equal(tipForPage([release('f', '2026-10-01', { where: { route, anchor: '#x' } })], route, OLD, NONE, {}, TODAY), null, route);
-  }
   assert.deepEqual(usedOnPage([guideRelease, release('x', '2026-10-01')], '/learn/[guideId]'), ['g']);
   assert.deepEqual(usedOnPage([release('x', '2026-10-01')], '/x'), ['x'], 'usedOn defaults to where.route');
+});
+
+test('a feature is new for 30 days, then stays in the list with no dot and no count', () => {
+  const older = release('older', '2026-10-20');
+  assert.equal(isRecent(older, '2026-11-19'), true, 'day 30');
+  assert.equal(isRecent(older, '2026-11-20'), false, 'day 31');
+  assert.equal(eligible(older, OLD, NONE, {}, '2026-11-20'), false);
+  const list = whatsNewList([older], OLD, NONE, {}, '2026-11-20');
+  assert.deepEqual(list.map(item => [item.id, item.isNew]), [['older', false]]);
+  assert.equal(bellCount([older], OLD, NONE, {}, '2026-11-20'), 0);
+  assert.equal(nextAnnouncement([older], OLD, NONE, {}, '2026-11-20'), null);
+});
+
+test('announcements are never popped over a working page', async () => {
+  const read = file => import('node:fs').then(fs => fs.readFileSync(new URL('../' + file, import.meta.url), 'utf8'));
+  assert.doesNotMatch(await read('components/Layout.js'), /FeatureOnboarding/);
+  assert.doesNotMatch(await read('components/WhatsNew.js'), /requestTip|registerTip/);
+  assert.equal(lib.tipForPage, undefined);
 });
 
 test('the seeded registry is well formed', () => {

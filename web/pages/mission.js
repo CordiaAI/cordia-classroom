@@ -45,7 +45,7 @@ export default function MissionPage() {
         Cordia Classroom was built by a college student, for college students. Our mission is to make studying smarter, faster, and more accessible for every student — regardless of major or learning style.
       </p>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div id="features" style={{ display: 'flex', flexDirection: 'column', gap: 16, scrollMarginTop: 80 }}>
         {features.map((f, i) => (
           <div key={i} style={{
             background: 'var(--bg-secondary)',

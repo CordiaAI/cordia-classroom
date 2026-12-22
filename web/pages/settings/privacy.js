@@ -4,6 +4,7 @@ import { ArrowLeft, ExternalLink } from 'lucide-react';
 import { useRequireAuth } from '../../lib/auth';
 import { LoadingArea, Reveal, useLoadGate } from '../../components/CordiaLoader';
 import Toggle from '../../components/Toggle';
+import SharingSettings from '../../components/SharingSettings';
 import UsernameField from '../../components/UsernameField';
 import { claimUsername, loadBlocks, loadMyProfile, saveProfileSettings, unblockUser } from '../../lib/profiles';
 import { toasts } from '../../lib/toasts';
@@ -153,6 +154,8 @@ export default function PrivacySettings() {
                 <Toggle label="Show me on the weekly friends leaderboard" checked={Boolean(me.leaderboard_opt_in)} onChange={value => save({ leaderboard_opt_in: value })} />
               )}
             </section>
+
+            <SharingSettings />
 
             <section className="c-card pv-card" aria-labelledby="pv-connect">
               <h2 id="pv-connect" className="c-section-title">Follows and friends</h2>

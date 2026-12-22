@@ -2,10 +2,9 @@ import { useEffect, useRef } from 'react';
 import { useRouter } from 'next/router';
 import { Compass, Gauge, Globe, GraduationCap, Sparkles, Timer, X } from 'lucide-react';
 import { getProgress } from '../lib/progress';
-import { isTipDismissed, registerTip, requestTip } from '../lib/tips';
 import { showMe } from '../lib/showMe';
 import { lastGuide } from '../lib/userStore';
-import { FOCUS_ROUTES, nextAnnouncement, tipForPage, usedOnPage } from '../lib/featureReleases';
+import { nextAnnouncement, usedOnPage } from '../lib/featureReleases';
 import {
   cardShownThisSession, claimSurface, dismissFeature, featureHref, markAnnounced, markCardShown, markOpened, releaseSurface,
   surfaceTaken, useWhatsNew,
@@ -20,25 +19,15 @@ export async function openRelease(router, release) {
   await router.push(featureHref(release, lastGuide()?.id));
 }
 
-// In the app shell: visiting a feature's page counts as using it (its Learn Cordia item ticks),
-// and the first time a student lands where a new feature lives, a one-time pointer tip shows it.
-// Nothing happens on focus-mode study screens beyond counting the visit.
+// In the app shell: visiting a feature's page counts as using it (its Learn Cordia item ticks). Nothing is
+// ever popped over the page.
 export function WhatsNewWatcher() {
   const router = useRouter();
-  const { ready, user, seen, releases, flags } = useWhatsNew();
+  const { ready, releases } = useWhatsNew();
 
   useEffect(() => {
     if (!ready || !router.isReady) return;
-    const path = router.pathname;
-    if (!FOCUS_ROUTES.includes(path) && !getProgress().wt && !surfaceTaken('tip')) {
-      const release = tipForPage(releases, path, user, seen, flags);
-      const id = release && `new-${release.id}`;
-      if (release && !isTipDismissed(id)) {
-        registerTip(id, { text: release.title, icon: release.icon, selector: release.where.anchor, release: release.id });
-        requestTip(id);
-      }
-    }
-    const used = usedOnPage(releases, path);
+    const used = usedOnPage(releases, router.pathname);
     if (used.length) markOpened(used);
   }, [ready, router.isReady, router.pathname]);
 

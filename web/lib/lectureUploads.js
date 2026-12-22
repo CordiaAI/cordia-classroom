@@ -275,7 +275,7 @@ export class ChunkUploader {
       this.queue.sort((a, b) => a.seq - b.seq);
       if (!this.held) {
         this.held = true;
-        this.error = 'limit';
+        this.error = data?.detail?.feature === 'ai_budget' ? 'paused' : 'limit';
         window.dispatchEvent(new CustomEvent(LIMIT_EVENT, { detail: data?.detail || { feature: 'lecture_minute' } }));
         this.onLimit?.();
       }
@@ -311,7 +311,7 @@ export class ChunkUploader {
       const check = () => {
         if (this.stopped || (!this.queue.length && !this.inFlight.size)) { clearInterval(timer); resolve({ ok: true, missing: 0 }); return; }
         // Retrying can't fix these; say so now instead of waiting out the timer.
-        if ((this.error === 'unavailable' || this.error === 'auth' || this.error === 'limit') && !this.inFlight.size) { clearInterval(timer); resolve({ ok: false, missing: this.queue.length }); return; }
+        if ((this.error === 'unavailable' || this.error === 'auth' || this.error === 'limit' || this.error === 'paused') && !this.inFlight.size) { clearInterval(timer); resolve({ ok: false, missing: this.queue.length }); return; }
         if (Date.now() >= deadline) { clearInterval(timer); resolve({ ok: false, missing: this.queue.length + this.inFlight.size }); return; }
         this.pump();
       };

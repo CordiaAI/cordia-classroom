@@ -37,17 +37,17 @@ export async function explainPart(ask, { env = process.env, fetch: fetchImpl = g
   }
 }
 
-// POST /api/visual-part: signed in, rate limited (no plan feature is charged), then explained.
+// POST /api/visual-part: signed in, rate limited (no plan feature is charged), inside the month's AI budget, then explained.
 export function createPartExplain({ env = process.env, fetch: fetchImpl = globalThis.fetch } = {}) {
   const meter = createAiMeter({ env, fetch: fetchImpl });
   async function explain(authorization, body = {}) {
     const who = await meter.account(authorization);
     if (!who) return { status: 401, body: { detail: 'Sign in again.' } };
     if (!clip(body.part, 80)) return { status: 400, body: { detail: 'Pick a part.' } };
-    const taken = await meter.guard(who, { route: 'visual_part', windows: PART_RATE });
+    const taken = await meter.guard(who, { route: 'visual_part', estimate: 'visual_part', windows: PART_RATE });
     if (!taken.ok) return { status: taken.status, headers: taken.headers, body: taken.body };
     const { title, alt, request, part, parts, deeper } = body;
-    const text = await explainPart({ title, alt, request, part, parts: Array.isArray(parts) ? parts : [], deeper: deeper === true }, { env, fetch: fetchImpl });
+    const text = await taken.run(() => explainPart({ title, alt, request, part, parts: Array.isArray(parts) ? parts : [], deeper: deeper === true }, { env, fetch: fetchImpl }));
     if (!text) { await taken.release(); return { status: 502, body: { detail: "Couldn't explain that part just now. Try again." } }; }
     return { status: 200, body: { text } };
   }

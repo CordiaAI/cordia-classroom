@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { ExternalLink, ListChecks } from 'lucide-react';
 import DoneCheck from './DoneCheck';
 import { deadlineTitle, safeHref } from '../lib/formatters';
 import SegmentedControl from './SegmentedControl';
+import { splitUpcoming } from '../lib/courseWork.mjs';
 
 // The Dashboard's course work, like Canvas's: how much is upcoming, missing and completed this
 // term (GET /calendar/coursework), each a tab with its list. Lecture to-dos join Upcoming.
@@ -45,12 +46,13 @@ export default function CourseWork({ data, extraUpcoming = [], onPlan, actions }
   const [tab, setTab] = useState(() => (data?.counts?.missing ? 'missing' : 'upcoming'));
   const [all, setAll] = useState(false);
   const [doneNow, setDoneNow] = useState({});
+  const split = splitUpcoming(data, extraUpcoming);
   const lists = {
-    upcoming: [...(data?.upcoming || []), ...extraUpcoming].sort((a, b) => String(a.due_at || '9').localeCompare(String(b.due_at || '9'))),
+    upcoming: [...split.upcoming, ...(tab === 'upcoming' ? split.undated : [])],
     missing: data?.missing || [],
     completed: data?.completed || [],
   };
-  const counts = { upcoming: lists.upcoming.length, missing: data?.counts?.missing ?? lists.missing.length, completed: data?.counts?.completed ?? lists.completed.length };
+  const counts = { upcoming: split.upcoming.length, missing: data?.counts?.missing ?? lists.missing.length, completed: data?.counts?.completed ?? lists.completed.length };
   const list = lists[tab];
   const shown = all ? list : list.slice(0, SHOWN);
 
@@ -72,13 +74,16 @@ export default function CourseWork({ data, extraUpcoming = [], onPlan, actions }
           ))}
         </SegmentedControl>
         <div className="cw-list" role="tabpanel" aria-label={TABS.find(item => item.key === tab).label}>
-          {!list.length && <p className="c-meta cw-empty">{TABS.find(item => item.key === tab).empty}</p>}
-          {shown.map(item => {
+          {(tab === 'upcoming' ? !split.upcoming.length : !list.length) && <p className="c-meta cw-empty">{TABS.find(item => item.key === tab).empty}</p>}
+          {shown.map((item, index) => {
             const done = doneNow[item.id] ?? Boolean(item.done);
             const day = dayParts(item.due_at);
             const late = tab === 'missing' ? lateLabel(item.due_at) : '';
+            const firstUndated = tab === 'upcoming' && !day && (index === 0 || dayParts(shown[index - 1].due_at));
             return (
-              <div key={item.id} className={'cw-row' + (done && tab !== 'completed' ? ' is-done' : '')}>
+              <Fragment key={item.id}>
+              {firstUndated && <p className="c-meta cw-group">No due date</p>}
+              <div className={'cw-row' + (done && tab !== 'completed' ? ' is-done' : '')}>
                 <DoneCheck id={item.id} title={item.title} done={done} onChange={value => setDoneNow(current => ({ ...current, [item.id]: value }))} />
                 <span className={'cw-date' + (tab === 'missing' ? ' is-late' : '')} aria-hidden="true">
                   {day ? <><small>{day.month}</small><strong>{day.day}</strong></> : <small>—</small>}
@@ -88,7 +93,7 @@ export default function CourseWork({ data, extraUpcoming = [], onPlan, actions }
                     <span className="c-truncate">{deadlineTitle(item)}</span>{item.url && !item.internal && <ExternalLink size={14} strokeWidth={1.75} aria-hidden="true" />}
                   </a>
                   <span className="c-meta c-truncate">
-                    {[dueLabel(item.due_at), item.course, item.points != null && (tab === 'completed' && item.score != null ? `${item.score}/${item.points} pts` : `${item.points} pts`)].filter(Boolean).join(' · ')}
+                    {[tab === 'upcoming' && !day ? '' : dueLabel(item.due_at), item.course, item.points != null && (tab === 'completed' && item.score != null ? `${item.score}/${item.points} pts` : `${item.points} pts`)].filter(Boolean).join(' · ')}
                   </span>
                 </span>
                 {late && <span className="cw-late">{late}</span>}
@@ -98,6 +103,7 @@ export default function CourseWork({ data, extraUpcoming = [], onPlan, actions }
                   </button>
                 )}
               </div>
+              </Fragment>
             );
           })}
           {list.length > SHOWN && (
@@ -129,6 +135,7 @@ export default function CourseWork({ data, extraUpcoming = [], onPlan, actions }
         .cw-row:hover .cw-title :global(.lucide), .cw-title:focus-visible :global(.lucide) { opacity: 1; }
         .cw-row.is-done .cw-title { color: var(--muted); text-decoration: line-through; }
         .cw-late { flex: none; padding: 3px 9px; border-radius: var(--r-pill); background: var(--error-bg); color: var(--error); font: 600 0.75rem/1.3 var(--font-sans); white-space: nowrap; }
+        .cw-group { margin: 0; padding: 16px 12px 4px; font-weight: 600; }
         .cw-empty { margin: 0; padding: 18px 12px; }
         .cw-more { justify-self: start; margin: 4px 8px 6px; }
         @media (max-width: 520px) {
