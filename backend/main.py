@@ -107,6 +107,19 @@ ALLOWED_ORIGINS = [
 ]
 if os.getenv("FRONTEND_URL"):
     ALLOWED_ORIGINS.append(os.getenv("FRONTEND_URL"))
+# Cordia Assistant's own app (ASSISTANT_ORIGIN, e.g. https://assistant.cordiaai.io) reads the student's plan
+# from here with the same sign-in. Only an https origin with no path is accepted.
+def assistant_cors_origin(value: str) -> str | None:
+    """The Assistant's origin, lowercased with no trailing slash, or None unless it is https with no path."""
+    origin = (value or "").strip().rstrip("/").lower()
+    return origin if re.fullmatch(r"https://[a-z0-9.-]+(:\d+)?", origin) else None
+
+
+ASSISTANT_ORIGIN = assistant_cors_origin(os.getenv("ASSISTANT_ORIGIN") or "https://assistant.cordiaai.io")
+if ASSISTANT_ORIGIN:
+    ALLOWED_ORIGINS.append(ASSISTANT_ORIGIN)
+else:
+    logging.getLogger(__name__).warning("ASSISTANT_ORIGIN is not an https origin; the Assistant app is not allowed by CORS")
 
 # Only the published extension (plus any IDs in EXTENSION_IDS, e.g. an unpacked dev build)
 # and this project's own Vercel previews may call the API from a browser.

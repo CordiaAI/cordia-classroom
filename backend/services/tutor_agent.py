@@ -28,7 +28,14 @@ STEP_TIMEOUT_SECONDS = 20  # one model call (a step or the match check): at most
 TURN_SECONDS = 45  # a turn's deadline: no model call starts after it, and none runs past it (review N1)
 MIN_CALL_SECONDS = 3  # a model call needs at least this much of the turn left to start
 TRY_AGAIN = "I couldn't answer that just now. Try again in a moment."
+# A step that fails after an action could not be done says which action, not the generic line above.
+NOT_DONE = {
+    "make_visual": "I couldn't draw that visual just now. Try again, or ask for a simpler version of it.",
+    "edit_outline": "I couldn't change the outline just now. Try again in a moment.",
+}
 READ_WORKERS = 4
+VISUAL_DETAIL = ("basic", "detailed")  # make_visual: one quick build, or planned and built with every part (costs more)
+REQUEST_CHARS = 3_000  # a request "in the student's words" (make_visual, edit_outline): a long, detailed ask fits whole
 RESULT_CHARS = 4_000  # a tool result the model reads is short: ids, titles, short summaries, never whole documents
 HISTORY_TURNS = 12
 HISTORY_CHARS = 2_000
@@ -100,9 +107,12 @@ TOOLS = [
         "topic."), {"topic": _TOPIC, "source_guide": _SOURCE}, ["topic"]),
     # actions: only when asked
     _fn("make_visual", "Draw one visual (a diagram, timeline, chart, concept map or interactive 3D model) the student asked for.",
-        {"request": {"type": "string", "description": "What to draw, in the student's words."}}, ["request"]),
+        {"request": {"type": "string", "maxLength": REQUEST_CHARS, "description": "What to draw, in the student's words."},
+         "detail": {"type": "string", "enum": list(VISUAL_DETAIL), "default": "basic", "description": (
+             "basic unless the student asks for more detail in any way: a detailed or realistic version, every part, "
+             "a closer look at one part, or a better version of a visual already shown. Then detailed.")}}, ["request"]),
     _fn("edit_outline", "Change the selected guide's outline the way the student asked (fix, add, remove, reword, reorder).",
-        {"request": {"type": "string", "description": "The change, in the student's words."}}, ["request"]),
+        {"request": {"type": "string", "maxLength": REQUEST_CHARS, "description": "The change, in the student's words."}}, ["request"]),
     _fn("study_plan", "A short plan for a test the student is getting ready for, with buttons to start (a check-in in "
         "Learn, or building the set first).", {"test": {"type": "string", "description": "The test as they named it, with its date if given."}}),
     _fn("move_guide", "Put one of the student's guides in a class, or take it out of its class (no class_name).",
@@ -310,6 +320,7 @@ class Outcome:
     prompt_tokens: int = 0
     completion_tokens: int = 0
     out_of_steps: bool = False
+    not_done: str = ""  # an action that was tried this turn and could not be done
 
     @property
     def kinds(self) -> set:
@@ -395,13 +406,13 @@ def _loop(system, messages, tools, execute, step, max_steps, outcome, offered) -
             return outcome
         except provider_errors():
             logger.warning("Tutor step failed: the turn ends with a try-again line", exc_info=True)
-            outcome.text, outcome.failed = TRY_AGAIN, True
+            outcome.text, outcome.failed = NOT_DONE.get(outcome.not_done, TRY_AGAIN), True
             return outcome
         except Exception:
             # TU2 round 15 (a Tutor turn never 500s): a model call that breaks in a way no provider error names (a stream the
             # SDK says ended early, a reply it cannot read) ends the turn the same way, logged with its traceback.
             logger.error("Tutor step failed unexpectedly: the turn ends with a try-again line", exc_info=True)
-            outcome.text, outcome.failed = TRY_AGAIN, True
+            outcome.text, outcome.failed = NOT_DONE.get(outcome.not_done, TRY_AGAIN), True
             return outcome
         outcome.steps = number
         outcome.prompt_tokens += answer.prompt_tokens
@@ -430,6 +441,7 @@ def _loop(system, messages, tools, execute, step, max_steps, outcome, offered) -
             if not isinstance(reply, Continue):
                 outcome.final, outcome.reply, outcome.step_text = final.name, reply, answer.text or ""
                 return outcome
+            outcome.not_done = final.name
             # It couldn't be done: every call of this step gets a result (the API needs one each), and the model goes on,
             # without that tool for the rest of the turn, so a failing action is never tried over and over (final round).
             results = [(str(reply), True) if call is final else (("Noted.", False) if call.name == INFO else ("Not run: one action at a time.", True))

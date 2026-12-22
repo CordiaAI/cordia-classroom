@@ -594,6 +594,15 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     return send(input.trim());
   }
 
+  // A message from a button (the model explorer's Quiz me and the like), sent exactly as a typed one.
+  // It leaves whatever the student was typing in the box alone, and says why when it can't go.
+  async function ask(text) {
+    if (!canSubmit || !session?.id) { setLocalError("The Tutor isn't ready for that yet. Try again in a moment."); return { ok: false, status: 0, message: '' }; }
+    const result = await send(String(text || '').trim(), { button: true });
+    if (!result?.ok && result?.message) setLocalError(result.message);
+    return result;
+  }
+
   // Voice mode (components/VoiceMode.js): one spoken turn, sent exactly as a typed message is (the same chat,
   // material, skill, class and limits), with voice: true so the reply is written to be heard. The box keeps
   // whatever was typed in it. Resolves to { ok: true, answer } or { ok: false, status, message }.
@@ -671,12 +680,12 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   }
   const dismissUnsent = id => queue.dismiss(id);
 
-  async function send(question, { voice = false, fromQueue = null } = {}) {
+  async function send(question, { voice = false, fromQueue = null, button = false } = {}) {
     if (!question || !canSubmit || !session?.id) return { ok: false, status: 0, message: '' };
     if (busy && !fromQueue) return voice ? { ok: false, status: 0, message: '' } : sendWhileTutorBusy(question);
     // A message that did not go out goes back in the box. A queued one is the queue's to keep (it tries again, then shows it
     // as "Didn't send"): it is never put in a box that may hold something newer.
-    const giveBack = () => { if (!fromQueue && !voice) setInput(question); };
+    const giveBack = () => { if (!fromQueue && !voice && !button) setInput(question); };
     if (remaining <= 0 && !carryOn) {
       // A full chat still screens the message (POST /tutor/crisis-screen: nothing is saved, no model is called): a
       // crisis gets the supportive reply as a normal Tutor message; anything else is "This chat is full".
@@ -689,7 +698,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       // L1b: the pasted chips this crisis message carried clear, like the typed text, so the next message is not sent with them.
       if (clearIds.length) setAttachments(current => withoutSentPastes(current, clearIds));
       stopDictation();
-      if (!voice) setInput(current => withoutSent(current, question)); // only what was sent (H2b M-1)
+      if (!voice && !button) setInput(current => withoutSent(current, question)); // only what was sent (H2b M-1)
       setLocalError('');
       keepCrisisTurn(turnsKey, counted.length, question, reply, { list: counted });
       return { ok: true, answer: reply, action: '' };
@@ -707,7 +716,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     pendingTool.current = null;
     const named = pendingConfirm.current?.prompt === question ? { confirm: pendingConfirm.current.token } : {};
     pendingConfirm.current = null;
-    if (!voice && !fromQueue) { setInput(''); setRefused(current => nextRefused(current, { type: 'sent' })); } // a message is sent: the line for a turned-away one goes (H2b M-2)
+    if (!voice && !fromQueue) { if (!button) setInput(''); setRefused(current => nextRefused(current, { type: 'sent' })); } // a message is sent: the line for a turned-away one goes (H2b M-2)
     setLocalError('');
     sendingRef.current = true;
     setLoading(true);
@@ -1061,7 +1070,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     router, rootRef, endRef, fileRef,
     working, setWorking, guides, notes, classes, materials, material, general,
     contextKey, setContextKey, attachments, setAttachments, combinedAttachments, removeAttachment, attachFiles, pasteLongText, extracting, attachDropActive,
-    browserMaterial, session, connecting, messages, input, setInput, sendMessage, sendVoice, sentHere,
+    browserMaterial, session, connecting, messages, input, setInput, sendMessage, sendVoice, ask, sentHere,
     scopeGuideId, scopeGuide, setScopeGuide: setScopeGuideId,
     savedMode, skillOverride, setSkillOverride, selectedSkillId, needsTargetClass, targetClassId, setTargetClassId,
     hasRequiredContext, canSubmit, remaining, continuesInNewChat: carryOn, busy, queued: waiting.queued, unsent: waiting.failed, unscreened: Boolean(refused), restoreUnsent, dismissUnsent, loading, thinking, localError, setLocalError,

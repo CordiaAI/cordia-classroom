@@ -139,6 +139,13 @@ export function getUserId() {
   return localStorage.getItem('userId') || tokenPayload().sub || '';
 }
 
+// The signed-in account's Supabase user metadata as the token carries it (Google's name and photo address, for one).
+export function getUserMetadata() {
+  if (typeof window === 'undefined') return {};
+  const metadata = tokenPayload().user_metadata;
+  return metadata && typeof metadata === 'object' ? metadata : {};
+}
+
 export function getUserName() {
   return typeof window !== 'undefined'
     ? localStorage.getItem('userName') || tokenIdentity().name
