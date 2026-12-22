@@ -21,7 +21,7 @@ import { dayOneFinished, startWalkthrough } from '../lib/walkthrough';
 import { chatTitle } from '../lib/shellTools.mjs';
 import { HOME_ROUTE } from '../lib/newShell.mjs';
 import { pageTitle } from '../lib/pageTitle';
-import { MESSAGES, outcome, sameConversation } from '../lib/chatStore.mjs';
+import { MESSAGES, outcome, sameConversation, shouldRecheckConversation } from '../lib/chatStore.mjs';
 import {
   chatHref, deleteChat, getChat, keepOpenChat, loadChats, moveChat, openChat, renameChat, showChatMessage, startChat, tutorPageFor, useChats,
 } from '../lib/chats';
@@ -284,7 +284,7 @@ function ChatScreen({ routeId, goTo, progress }) {
   const checked = useRef(null);
   const version = tutor.session?.conversation_version;
   useEffect(() => {
-    if (!chat?.live || trusted || tutor.loading || checked.current === version) return;
+    if (!shouldRecheckConversation({ live: chat?.live, trusted, loading: tutor.loading, session: tutor.session, checked: checked.current, version })) return;
     checked.current = version;
     getChat(chat.id).then(result => {
       if (!alive.current || chatRef.current?.id !== chat.id) return;
@@ -294,7 +294,7 @@ function ChatScreen({ routeId, goTo, progress }) {
       setNotice({ reason: 'moved', text: MESSAGES.moved });
       loadChats({ fresh: true });
     });
-  }, [chat?.id, chat?.live, trusted, version, tutor.loading]);
+  }, [chat?.id, chat?.live, trusted, version, tutor.loading, tutor.session?.id]);
 
   // Once the Tutor has answered, the chat is a chat: a later failure no longer sends the page home.
   useEffect(() => { if (createdHere.current && tutor.messages.some(message => message.role !== 'user')) createdHere.current = false; }, [tutor.messages]);

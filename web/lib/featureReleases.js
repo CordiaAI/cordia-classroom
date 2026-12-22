@@ -1,6 +1,7 @@
 // What's new: features released to students who joined before them. New students meet them in
-// onboarding; everyone else hears about them here (a Dashboard card, a pointer tip where the
-// feature lives, and a "What's new" list in the Notifications panel, counted on the bell).
+// onboarding; everyone else hears about them here, once and never over a working page: a Dashboard
+// card, and a "What's new" list in the Notifications panel, counted on the bell. A feature is new for
+// 30 days after its release.
 //
 // Each entry:
 //   id          short and stable (it's stored per student; never reuse one)
@@ -88,9 +89,16 @@ export function available(release, user, flags, today = new Date().toISOString()
   return day(release.releasedAt) <= day(today) && matchesAudience(release, user) && flagOn(release, flags);
 }
 
-// Worth announcing: available, joined before it, and not yet dismissed or used.
+// A feature is new for this long after its release; after that it stays in the list, with no dot and no count.
+export const NEW_DAYS = 30;
+export function isRecent(release, today = new Date().toISOString()) {
+  const age = (Date.parse(`${day(today)}T00:00:00Z`) - Date.parse(`${day(release.releasedAt)}T00:00:00Z`)) / 86400000;
+  return age <= NEW_DAYS;
+}
+
+// Worth announcing: available, released in the last 30 days, joined before it, and not yet dismissed or used.
 export function eligible(release, user, seen, flags, today) {
-  return available(release, user, flags, today) && joinedBefore(release, user)
+  return available(release, user, flags, today) && isRecent(release, today) && joinedBefore(release, user)
     && !has(seen, 'dismissed', release.id) && !has(seen, 'opened', release.id);
 }
 
@@ -123,16 +131,6 @@ export function usedRoutes(release) {
 // Releases a page counts as using (pathname is Next's pattern, e.g. '/learn/[guideId]').
 export function usedOnPage(releases, pathname) {
   return releases.filter(release => usedRoutes(release).includes(pathname)).map(release => release.id);
-}
-
-// Where the pointer tip goes: the release whose `where` is this page and that's still eligible.
-export function tipForPage(releases, pathname, user, seen, flags, today) {
-  if (FOCUS_ROUTES.includes(pathname)) return null;
-  return releases.find(release => {
-    const route = release.where?.route;
-    const here = route === 'guide' ? pathname === '/guide/[id]' : route === pathname;
-    return here && release.where?.anchor && eligible(release, user, seen, flags, today);
-  }) || null;
 }
 
 export function mergeSeen(...lists) {

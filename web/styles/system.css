@@ -738,11 +738,14 @@ html.is-restyling :not(.miy-sheet, .miy-sheet *), html.is-restyling :not(.miy-sh
    and the Tutor's message box show no ring at all: the caret shows focus (feedback V4). The tool pane's heading takes focus only so a screen
    reader starts there when the pane opens; it is not a control, so it has no ring. A dialog's title (data-dialog-start) and the dialog
    itself take focus when it opens so they are read first; neither is a control, so neither draws a ring. */
-:focus-visible:not(.cordia-tutor-input textarea, .search-input, .composer-box, [data-dialog-start], [role='dialog']) {
+:focus-visible:not(.cordia-tutor-input textarea, .search-input, .composer-box, [data-dialog-start], [role='dialog'], h1[tabindex='-1'], h2[tabindex='-1'], h3[tabindex='-1'], h4[tabindex='-1'], h5[tabindex='-1'], h6[tabindex='-1'], main[tabindex='-1']) {
   outline: 2px solid var(--focus-ring) !important;
   outline-offset: 2px !important;
 }
 :is([data-dialog-start], [role='dialog']):focus-visible { outline: none; }
+/* A page title (or the main region) takes focus only when the Tutor's cursor or a route change lands on it, so a
+   screen reader starts there. It is not a control: no box on any focus, pointer or key. Controls keep the ring above. */
+:is(h1, h2, h3, h4, h5, h6, main)[tabindex='-1']:is(:focus, :focus-visible) { outline: none; }
 
 /* Keyboard focus: the same lift as hover; the ring is the rule above. A keyboard change shows on
    the next frame (DESIGN-SPEC 6.1), so the lift doesn't ease in; pointer hover keeps its 180ms. */
@@ -944,7 +947,7 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
     .c-side-section { flex: none; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
     .c-side-heading-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 32px; margin: 0; padding: 0 4px 0 12px; }
     /* The sidebar's headings are the one place in caps (DESIGN-SPEC 5). */
-    .c-side-heading { margin: 0; color: var(--muted); font: 700 0.8125rem/1 var(--font-sans); letter-spacing: 0.06em; text-transform: uppercase; }
+    .c-side-heading { margin: 0; color: var(--muted); font: 600 var(--fs-12)/1 var(--font-sans); letter-spacing: 0.06em; text-transform: uppercase; }
     .c-side-add {
       position: relative; display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: var(--r-pill);
       color: var(--muted); text-decoration: none; transition: background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);

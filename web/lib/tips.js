@@ -14,12 +14,6 @@ export const TIPS = {
 export const TIP_EVENT = 'cordia:tip';
 export const TIP_DONE_EVENT = 'cordia:tip-done';
 
-// What's new adds a tip per new feature at runtime (lib/whatsNew.js): its anchor is any selector,
-// and `release` names the feature, so dismissing the tip dismisses the feature too.
-export function registerTip(id, tip) {
-  if (!TIPS[id]) TIPS[id] = tip;
-}
-
 export function tipSelector(id) {
   return TIPS[id]?.selector || `[data-tip="${id}"]`;
 }

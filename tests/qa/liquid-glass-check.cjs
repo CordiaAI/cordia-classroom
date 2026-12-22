@@ -255,7 +255,7 @@ async function textContrast(page) {
   const litOk = r => r && !r.missing && r.outline && r.border && r.ring && r.lit && r.bar && r.neighbourCalm;
 
   for (const theme of ['light', 'dark']) {
-    await check(`A ${theme}: the question list (guide › By page), the Make it yours tiles and the Learn pips mark the current one without an outline`, async () => {
+    await check(`A ${theme}: the question list (guide › Questions), the Make it yours tiles and the Learn pips mark the current one without an outline`, async () => {
       const s = await session(browser, { theme });
       await open(s.page, `/guide/${GUIDE}`);
       await s.page.locator('[data-agent-target="guide.view.pages"]').click();

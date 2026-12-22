@@ -254,7 +254,7 @@ export default function LecturePage() {
                   <span className="c-chip">{WHY[item.why] || 'Stressed'}</span>
                 </div>
                 <blockquote className="lecture-quote">“{item.quote}”</blockquote>
-                {timed && <button type="button" className="c-btn c-btn--quiet c-btn--sm lecture-time" onClick={() => jump(item.at_ms)}>{clock(item.at_ms)}</button>}
+                {timed && Number.isFinite(item.at_ms) && <button type="button" className="c-btn c-btn--quiet c-btn--sm lecture-time" onClick={() => jump(item.at_ms)}>{clock(item.at_ms)}</button>}
               </li>
             ))}
           </ul>

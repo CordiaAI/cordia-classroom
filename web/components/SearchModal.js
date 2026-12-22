@@ -3,6 +3,9 @@ import BodyPortal from './BodyPortal';
 import { useRouter } from 'next/router';
 import { ArrowRight, BookOpen, CalendarDays, Compass, Globe, Layers, Library, Mic, NotebookPen, Palette, Search, Settings, X } from 'lucide-react';
 import { matchesMakeItYours, openMakeItYours } from '../lib/makeItYours.mjs';
+import { featureRows } from '../lib/appFeatures.mjs';
+import { openNewSheet } from '../lib/newSheet';
+import { CLASSROOMS_ON } from '../lib/featureFlags';
 import { apiFetch } from '../lib/api';
 import { onStudentReset } from '../lib/browserStore.mjs';
 import { supabaseRest } from '../lib/serverCopies';
@@ -143,7 +146,7 @@ export default function SearchModal({ onClose, instant = false }) {
     const recentNotes = (library?.notes || []).slice(0, 2).map(note => ({ key: 'n' + note.id, kind: 'recent', icon: NotebookPen, title: note.title || 'Untitled', href: '/smartnotes?id=' + note.id }));
     const recent = uniqueRows([...recentRows, ...recentNotes, ...JUMPS]);
     if (!q) return { recent, answered: [], publicOnly: [] };
-    const settings = matchesMakeItYours(q) ? [MAKE_IT_YOURS] : [];
+    const settings = [...(matchesMakeItYours(q) ? [MAKE_IT_YOURS] : []), ...featureRows(q, { classrooms: CLASSROOMS_ON })];
     const publicGuides = publicHits.q === q ? publicHits.guides : [];
     // Every guide in the library is the student's own, so none of them shows again under Public sets.
     const publicFor = rows => publicSetRows(publicGuides, q, ownedGuideIds(library?.guides, rows));
@@ -187,6 +190,7 @@ export default function SearchModal({ onClose, instant = false }) {
   function go(result) {
     if (result.sheet) handedOffRef.current = true;
     onClose();
+    if (result.record) { openNewSheet('record'); return; }
     if (result.sheet) { openMakeItYours(openerRef.current); return; }
     router.push(result.href);
   }
@@ -233,10 +237,10 @@ export default function SearchModal({ onClose, instant = false }) {
     }
   }
 
-  const ICON = { setting: Palette, guide: BookOpen, card: Layers, note: NotebookPen, lecture: Mic, recent: BookOpen, jump: ArrowRight, public: Globe, explore: Compass };
-  const GROUP = { setting: 'Settings', guide: 'Guides', card: 'Cards', note: 'Notes', lecture: 'Lectures', recent: 'Recent', jump: 'Go to', public: 'Public sets', explore: '' };
+  const ICON = { feature: ArrowRight, setting: Settings, guide: BookOpen, card: Layers, note: NotebookPen, lecture: Mic, recent: BookOpen, jump: ArrowRight, public: Globe, explore: Compass };
+  const GROUP = { feature: 'Features', setting: 'Settings', guide: 'Guides', card: 'Cards', note: 'Notes', lecture: 'Lectures', recent: 'Recent', jump: 'Go to', public: 'Public sets', explore: '' };
   // Public sets are other people's: only the student's own rows (and the recent list) mean something was found.
-  const ownCount = results.filter(result => !['explore', 'setting', 'public'].includes(result.kind)).length;
+  const ownCount = results.filter(result => !['explore', 'setting', 'feature', 'public'].includes(result.kind)).length;
   const status = unreachable ? "Search isn't reachable." : q && !ownCount ? (searching ? 'Searching' : 'Nothing of yours matches') : '';
   // Rows sit in groups by kind; "See all in Discover" belongs with the public sets above it.
   const groups = [];

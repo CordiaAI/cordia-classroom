@@ -283,7 +283,7 @@ async function suite(label, browserType, prefixed) {
   };
   const openAid = async (width, height) => {
     const opened = await open(browser, prefixed, { width, height, url: state => `/guide/${state.guides[0].id}?learn=1`, before: aidRoutes });
-    await opened.page.getByText('By page', { exact: true }).click({ timeout: 90000 });
+    await opened.page.getByText('Questions', { exact: true }).click({ timeout: 90000 });
     await opened.page.waitForSelector('.study-aid-attempt textarea', { timeout: 60000 });
     await opened.page.waitForTimeout(2500);
     await opened.page.locator('.study-aid-attempt textarea').scrollIntoViewIfNeeded();
