@@ -203,6 +203,9 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
       const orbiting = [];
       const moving = [];
       const joins = [];
+      const joinA = new THREE.Vector3();
+      const joinB = new THREE.Vector3();
+      const upward = new THREE.Vector3(0, 1, 0);
       const named = new Map(); // a part's id (never shown) -> its mesh, for the parts joined to it
       const growing = [];
       const toRad = THREE.MathUtils.degToRad;
@@ -372,6 +375,26 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         addTag({ object: point, text: tag.text, offset: 0, small: true });
         return null; // nothing to grow
       };
+      // Each joined part spans the centres of its two ends (a rod between a crank pin and a piston). A part whose ends
+      // aren't drawn yet (still streaming in) stays hidden rather than floating where it was put.
+      const placeJoins = () => {
+        if (!joins.length) return;
+        group.updateMatrixWorld(true);
+        for (const item of joins) {
+          const from = named.get(item.from);
+          const to = named.get(item.to);
+          item.mesh.visible = Boolean(from && to);
+          if (!from || !to) continue;
+          const a = group.worldToLocal(from.getWorldPosition(joinA));
+          const b = group.worldToLocal(to.getWorldPosition(joinB));
+          const span = joinB.copy(b).sub(a);
+          const length = span.length();
+          if (length < 1e-4) continue;
+          item.mesh.position.copy(a).addScaledVector(span, 0.5);
+          item.mesh.quaternion.setFromUnitVectors(upward, span.divideScalar(length));
+          item.mesh.scale.set(1, length / item.length, 1);
+        }
+      };
       const added = { objects: 0, links: 0, tags: 0 };
       let controls = null;
       let moved = false;
@@ -385,8 +408,9 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         added.objects = next.objects.length;
         added.links = next.links.length;
         added.tags = (next.tags || []).length;
+        placeJoins(); // in place before the view is measured
         fit(); // measured at full size, before the new parts start small
-        made.forEach(object => grow(object, animate));
+        made.forEach(object => { if (!joins.some(join => join.mesh === object)) grow(object, animate); }); // a joined part's length is its ends'
         return true;
       };
       sync(latest.current, false);
@@ -604,9 +628,6 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         check.attempt += 1;
       };
       const timer = new THREE.Timer();
-      const joinA = new THREE.Vector3();
-      const joinB = new THREE.Vector3();
-      const upward = new THREE.Vector3(0, 1, 0);
       const draw = time => {
         frame = 0;
         if (!visible || disposed) return;
@@ -627,23 +648,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
             item.mesh.position.set(item.center[0] + x, item.center[1] + z * Math.sin(tilt), item.center[2] + z * Math.cos(tilt));
           }
         }
-        // Joined parts follow their ends, with reduced motion too (placed once, then still).
-        if (joins.length) {
-          group.updateMatrixWorld(true);
-          for (const item of joins) {
-            const from = named.get(item.from);
-            const to = named.get(item.to);
-            if (!from || !to) continue;
-            const a = group.worldToLocal(from.getWorldPosition(joinA));
-            const b = group.worldToLocal(to.getWorldPosition(joinB));
-            const span = joinB.copy(b).sub(a);
-            const length = span.length();
-            if (length < 1e-4) continue;
-            item.mesh.position.copy(a).addScaledVector(span, 0.5);
-            item.mesh.quaternion.setFromUnitVectors(upward, span.divideScalar(length));
-            item.mesh.scale.set(1, length / item.length, 1);
-          }
-        }
+        placeJoins(); // joined parts follow their ends, with reduced motion too
         if (growing.length) {
           const at = performance.now();
           for (let i = growing.length - 1; i >= 0; i -= 1) {

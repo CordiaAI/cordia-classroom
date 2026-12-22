@@ -115,6 +115,8 @@ function checkScene(scene) {
   // The same part twice in one place.
   const unique = [];
   objects.forEach(item => {
+    // A named part (another is joined to it) or a joined part (drawn between its ends, wherever it was put) is never a copy.
+    if (item.id || item.motion?.type === 'join') { unique.push(item); return; }
     if (!unique.some(other => other.shape === item.shape && length(sub(other.position, item.position)) < 0.05 && Math.abs(other.size[0] - item.size[0]) < 0.05
       && other.rotation.every((v, k) => Math.abs(v - item.rotation[k]) < 0.5))) unique.push(item);
   });

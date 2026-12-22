@@ -45,6 +45,6 @@ test('a server-built card is shown as sent: no drawing, no Regenerate, a paper b
   assert.match(napkin, /spec: given = null/);
   assert.match(napkin, /if \(!auto \|\| !text \|\| state\.fixed\) return;/);
   assert.match(napkin, /!used && !state\.fixed && \(state\.redraws/);
-  assert.match(read('components/TutorMessages.js'), /<NapkinVisual spec=\{message\.visual\.spec \|\| null\}/);
+  assert.match(read('components/TutorMessages.js'), /<NapkinVisual key=\{message\.visual\.spec \? JSON\.stringify\(message\.visual\.spec\) : message\.visual\.text\} spec=\{message\.visual\.spec \|\| null\}/);
   assert.match(read('components/visuals/StatsVisual.js'), /<rect width="100%" height="100%" rx="16" fill="\$\{paper\}"\/>/);
 });

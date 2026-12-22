@@ -33,17 +33,31 @@ class PressTests(unittest.TestCase):
 
     def test_the_press_draws_exactly_its_message(self):
         drawn = ChatResponse(answer="Here's a visual: Threads.", action="visual", visual={"title": "Threads", "text": "t"})
-        with patch.object(chat, "_visual", return_value=drawn) as visual:
+        with patch.object(chat, "_visual", return_value=drawn) as visual, patch.object(chat, "require"):
             reply = chat._pressed_visual("u1", "Make a 3D model of just the Threaded section", self.material)
         visual.assert_called_once_with("u1", "Make a 3D model of just the Threaded section", self.material)
         self.assertEqual(reply.action, "visual")
 
     def test_nothing_drawn_says_so_and_claims_no_visual(self):
-        with patch.object(chat, "_visual", return_value=None):
+        with patch.object(chat, "_visual", return_value=None), patch.object(chat, "require"):
             reply = chat._pressed_visual("u1", "Make a 3D model of just the Threaded section", self.material)
         self.assertEqual(reply.answer, tutor_agent.NOT_DONE["make_visual"])
         self.assertIsNone(reply.visual)
         self.assertNotIn("Here's a visual", reply.answer)
+
+    def test_a_press_is_held_to_the_tutor_limit(self):
+        from fastapi import HTTPException
+        with patch.object(chat, "require", side_effect=HTTPException(status_code=402, detail="limit")), \
+             patch.object(chat, "_visual") as visual:
+            with self.assertRaises(HTTPException):
+                chat._pressed_visual("u1", "Make a 3D model of just the Hex", self.material)
+        visual.assert_not_called()
+
+    def test_a_press_mixed_with_another_kind_is_not_drawn(self):
+        body = MagicMock(make="visual", tool=None, confirm="tok")
+        with patch.object(chat, "_pressed_visual") as pressed, patch.object(chat, "_run_confirmed", return_value=ChatResponse(answer="x")):
+            chat._reply(body, "u1", "q", self.material, None, None, None, "Bearer x")
+        pressed.assert_not_called()
 
     def test_a_press_never_asks_the_model(self):
         body = MagicMock(make="visual", tool=None, confirm=None)

@@ -22,7 +22,7 @@ test('a prism, a coil and a gear keep what shapes them, within limits', () => {
   assert.equal(spring.turns, 9);
   assert.deepEqual([gear.teeth, gear.hole], [32, 0.3]);
   assert.equal(bad.teeth, 80, 'teeth are capped');
-  assert.equal(bad.hole, 0.8, 'a hole is held inside the wheel');
+  assert.equal(bad.hole, 0.7, 'a hole is held inside the tooth roots');
   assert.equal(scene([{ shape: 'cylinder', size: [1, 1] }]).objects[0].sides, undefined, 'a plain cylinder stays round');
 });
 
@@ -60,7 +60,9 @@ test('the renderer draws the new shapes, rounds box edges and moves joined parts
   assert.match(scene3d, /CylinderGeometry\(a, c, b, sides \|\| 48\)/);
   // The joins are placed outside the reduced-motion branch.
   const draw = scene3d.slice(scene3d.indexOf('const draw = time =>'));
-  assert.ok(draw.indexOf('if (joins.length)') > draw.indexOf('for (const item of orbiting)'));
+  assert.ok(draw.indexOf('placeJoins();') > draw.indexOf('for (const item of orbiting)'));
+  assert.match(scene3d, /placeJoins\(\); \/\/ in place before the view is measured\n\s*fit\(\);/);
+  assert.match(scene3d, /item\.mesh\.visible = Boolean\(from && to\)/);
 });
 
 test('a label with no leader sits only over its own part', () => {
@@ -82,4 +84,21 @@ test('the build prompt names the new shapes and the plan asks a detailed model f
   assert.match(prompt, /"coil" \| "gear"/);
   assert.match(prompt, /"type": "join", "from": id, "to": id/);
   assert.match(prompt, /40 to 80, each major part split into the sub-parts/);
+});
+
+test('four joined rods stay four, and a join with a missing end is left out', () => {
+  const ends = [0, 1, 2, 3].flatMap(i => [
+    { shape: 'cylinder', id: `pin${i}`, size: [0.1, 0.3], position: [i, -1, 0] },
+    { shape: 'cylinder', id: `piston${i}`, size: [0.4, 0.5], position: [i, 1, 0] },
+  ]);
+  const rods = [0, 1, 2, 3].map(i => ({ shape: 'box', size: [0.1, 2, 0.1], motion: { type: 'join', from: `pin${i}`, to: `piston${i}` } }));
+  const spec = cleanSpec({ kind: 'scene3d', title: 'T', alt: 'a', scene: { objects: [...ends, ...rods, { shape: 'box', size: [0.1, 2, 0.1], motion: { type: 'join', from: 'pin0', to: 'nowhere' } }] } }, KINDS_ALL);
+  assert.equal(spec.scene.objects.filter(item => item.motion?.type === 'join').length, 4, 'the rod to nowhere is dropped');
+  const { spec: checked } = checkVisual(spec);
+  assert.equal(checked.scene.objects.filter(item => item.motion?.type === 'join').length, 4, 'rods left at the same spot are not merged');
+  assert.equal(checked.scene.objects.filter(item => item.id).length, 8);
+});
+
+test('a Model this part press while the Tutor is answering is refused, not queued as text', () => {
+  assert.match(source('lib/useTutorChat.js'), /if \(busy && !fromQueue && make\) return \{ ok: false/);
 });

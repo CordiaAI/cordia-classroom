@@ -330,6 +330,7 @@ def _visual(user_id: str, question: str, material: Material, timeout: float = TU
 def _pressed_visual(user_id: str, question: str, material: Material) -> ChatResponse:
     """A press of "Model this part": its message is the request, drawn at the basic level (More detail stays the
     student's own choice), as the make_visual tool draws it. Not drawn: the reply says so and asks them to try again."""
+    require(user_id, "tutor")  # within the plan's Tutor limit, like a typed message
     drawn = _visual(user_id, question, material)
     return drawn or ChatResponse(answer=tutor_agent.NOT_DONE["make_visual"])
 
@@ -1778,7 +1779,7 @@ class TurnTools:
             if not card:  # fewer than two figures could be read: none is drawn (or invented)
                 return tutor_agent.Continue("The student's progress figures can't be read right now. Say so in one plain line; draw nothing.")
             record(self.user_id, "tutor")
-            return ChatResponse(answer=f"Here's a visual: {card['title']}.", action="visual", source=self.material.source,
+            return ChatResponse(answer=f"Here's a visual: {card['title']}.", action="visual",  # no source: no material was used
                                 visual={"title": card["title"], "text": card["alt"], "request": "", "detail": "basic", "spec": card})
         detail = args.get("detail") if args.get("detail") in tutor_agent.VISUAL_DETAIL else "basic"
         drawn = _visual(self.user_id, request, self.material, *allowed, detail=detail)
@@ -2216,7 +2217,7 @@ def _run_confirmed(body: ChatRequest, user_id: str, question: str, material: Mat
 def _reply(body: ChatRequest, user_id: str, question: str, material: Material, class_id: Optional[str],
            skill: Optional[str], turn: Optional[dict], authorization: str) -> ChatResponse:
     # The model explorer's "Model this part": drawn as asked, or an honest line that it wasn't (never a claimed visual).
-    if body.make == "visual":
+    if body.make == "visual" and not (body.tool or body.confirm):  # a press is one kind only, never mixed with another
         return _pressed_visual(user_id, question, material)
     # A button that names a tool (an offer's "Make a Learn set from …") runs it without asking the model.
     if body.tool:
