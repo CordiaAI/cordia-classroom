@@ -2,9 +2,11 @@
 // so two versions of the code can be compared on real output (not mocks). Costs about $1.50 a run (3 detailed models
 // at about 20 cents, 3 basic at about 5 cents).
 //
-//   ANTHROPIC_API_KEY=... node web/scripts/visual-eval.mjs --out <folder> [--lib <another checkout's web/lib>]
+//   ANTHROPIC_API_KEY=... node web/scripts/visual-eval.mjs --out <folder> [--lib <another checkout's web/lib>] [--only car-engine] [--detail detailed] [--runs 3]
 //
-// --lib runs another checkout's code (origin/main, for the "before"); without it, this checkout's.
+// --lib runs another checkout's code (origin/main, for the "before"); without it, this checkout's. --only and --detail
+// pick one case or level; --runs repeats each one (for reliability). Each row says how long each step took and how
+// much the build wrote, so a slow or failed model shows where its time went.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -14,6 +16,8 @@ const out = resolve(arg('out') || 'visual-eval');
 const lib = resolve(arg('lib') || new URL('../lib', import.meta.url).pathname);
 if (!process.env.ANTHROPIC_API_KEY) { console.error('Set ANTHROPIC_API_KEY first.'); process.exit(1); }
 const only = arg('only');
+const level = arg('detail');
+const runs = Math.max(1, Math.min(10, Number(arg('runs')) || 1));
 
 const { writeVisual } = await import(pathToFileURL(join(lib, 'server/claudeVisual.mjs')).href);
 const { KINDS_ALL } = await import(pathToFileURL(join(lib, 'visualSpec.mjs')).href);
@@ -28,21 +32,27 @@ const CASES = [
 mkdirSync(out, { recursive: true });
 const rows = [];
 for (const item of CASES.filter(c => !only || c.name === only)) {
-  for (const detail of ['basic', 'detailed']) {
+  for (const detail of ['basic', 'detailed'].filter(name => !level || name === level)) for (let run = 1; run <= runs; run += 1) {
     const started = Date.now();
+    const steps = [];
+    let parts = 0;
+    let firstPart = 0;
+    const onEvent = event => { if (event.type === 'part') { parts = event.objects.length; firstPart ||= Date.now() - started; } };
     let result;
     try {
-      result = await writeVisual({ text: item.text, request: item.request, detail, kinds: KINDS_ALL, timeoutMs: 75000, budgetMs: 140000 });
+      // The same limits as the live route (pages/api/visual.js).
+      result = await writeVisual({ text: item.text, request: item.request, detail, kinds: KINDS_ALL, timeoutMs: 75000, budgetMs: 140000, onEvent, trace: step => steps.push(step) });
     } catch (error) {
       result = { fallback: 'error', why: String(error?.message || error) };
     }
     const seconds = Math.round((Date.now() - started) / 1000);
     const objects = result.spec?.scene?.objects || [];
     const shapes = Object.entries(objects.reduce((all, part) => ({ ...all, [part.shape]: (all[part.shape] || 0) + 1 }), {})).map(([shape, count]) => `${shape} ${count}`).join(', ');
-    const row = { case: item.name, detail, seconds, kind: result.spec?.kind || '', parts: objects.length, shapes, joined: objects.filter(part => part.motion?.type === 'join').length, fallback: result.fallback || '', why: result.why || '' };
+    const timing = steps.map(step => `${step.stage} ${Math.round(step.ms / 1000)} s${step.usage ? ` (${step.usage.output} tokens out)` : step.chars ? ` (${step.chars} chars)` : ''}`).join(', ');
+    const row = { case: item.name, detail, run, seconds, partial: Boolean(result.partial), streamedParts: parts, firstPartSeconds: Math.round(firstPart / 1000), timing, kind: result.spec?.kind || '', parts: objects.length, shapes, joined: objects.filter(part => part.motion?.type === 'join').length, fallback: result.fallback || '', why: result.why || '' };
     rows.push(row);
-    writeFileSync(join(out, `${item.name}-${detail}.json`), JSON.stringify({ ...row, request: item.request, text: item.text, spec: result.spec || null }, null, 2));
-    console.log(`${item.name} ${detail}: ${row.kind || row.fallback} · ${row.parts} parts · ${seconds} s · ${shapes}`);
+    writeFileSync(join(out, `${item.name}-${detail}${runs > 1 ? `-${run}` : ''}.json`), JSON.stringify({ ...row, request: item.request, text: item.text, plan: steps.filter(step => step.plan).map(step => step.plan), problems: steps.flatMap(step => step.problems || []), spec: result.spec || null }, null, 2));
+    console.log(`${item.name} ${detail}${runs > 1 ? ` #${run}` : ''}: ${row.kind || row.fallback}${row.partial ? ' (partial, ran out of time)' : ''} · ${row.parts} parts · ${seconds} s · ${shapes}${timing ? ` · ${timing}` : ''}`);
   }
 }
 writeFileSync(join(out, 'summary.json'), JSON.stringify(rows, null, 2));

@@ -386,9 +386,12 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
     // A detailed ask that came out flat (the plan chose a diagram, or the 3D build failed into one) is a basic visual:
     // the extra units go back.
     let charged = units;
-    // A molecule is the same at either level (there is nothing more to add), so it is charged as basic too.
+    // A molecule is the same at either level (there is nothing more to add), so it is charged as basic too, and so is
+    // a model that ran out of time and kept only the parts it had finished (written.partial). It is
+    // cached as it was shown; Regenerate builds it again.
     const flat = spec.kind !== 'scene3d' || Boolean(spec.scene?.measured);
-    if (units > 1 && flat) { await hold?.release(hold.keys.slice(1)); charged = 1; }
+    const partial = Boolean(written.partial);
+    if (units > 1 && (flat || partial)) { await hold?.release(hold.keys.slice(1)); charged = 1; }
     const alt = spec.alt || altText(content);
     const month = currentMonth(new Date(now()));
     await Promise.all([
@@ -398,7 +401,7 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
       db('/rest/v1/visual_cache', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ key, user_id: who.userId, theme: mode, alt, files: [visual] }) }).catch(() => null),
     ]);
     const left = who.unlimited ? counts.limit : Math.max(0, counts.left - charged);
-    return { httpStatus: 200, body: { engine: 'claude', status: 'ok', cached: false, visuals: [visual], alt, title: spec.title, theme: mode, left, limit: counts.limit, detail: flat ? 'basic' : detail, ...(downgraded ? { downgraded } : {}) } };
+    return { httpStatus: 200, body: { engine: 'claude', status: 'ok', cached: false, visuals: [visual], alt, title: spec.title, theme: mode, left, limit: counts.limit, detail: flat ? 'basic' : detail, ...(downgraded ? { downgraded } : {}), ...(partial ? { partial } : {}) } };
   }
 
   async function usageFor(authorization) {

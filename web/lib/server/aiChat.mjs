@@ -71,7 +71,7 @@ async function claude(provider, { system, user, maxTokens, json, timeoutMs, retr
     }
     if (message.stop_reason === 'refusal') return null;
     const text = message.content.filter(block => block.type === 'text').map(block => block.text).join('').trim();
-    return { text: json ? text.replace(/^```(?:json)?\s*|\s*```$/g, '') : text, cutOff: message.stop_reason === 'max_tokens' };
+    return { text: json ? text.replace(/^```(?:json)?\s*|\s*```$/g, '') : text, cutOff: message.stop_reason === 'max_tokens', usage: message.usage ? { output: message.usage.output_tokens, input: message.usage.input_tokens } : null };
   } catch (error) {
     if (error instanceof Anthropic.APIError) console.error('Claude call failed', error.status, String(error.message).slice(0, 300));
     else console.error('Claude call failed', error?.name || error);

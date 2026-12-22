@@ -6,7 +6,7 @@ import { chatProvider, smallChatProvider } from './aiProvider.mjs';
 import { KINDS_2D, KINDS_ALL, cleanSpec, specProblem, svgPaint } from '../visualSpec.mjs';
 import { checkVisual, factCheck } from './visualCheck.mjs';
 import { LIGHT_PALETTE } from '../visualPalette.mjs';
-import { partialReader } from '../visualStream.mjs';
+import { partialReader, readPartial } from '../visualStream.mjs';
 
 export { LIGHT_PALETTE };
 
@@ -17,7 +17,7 @@ const KIND_RULES = {
   svg: `- "svg": a labeled picture of parts and how they fit together: a structure, a layout, an annotated figure, a side-by-side comparison, an infographic. Field "svg": one <svg viewBox="0 0 800 500"> using only g, rect, circle, ellipse, line, polyline, polygon, path, text and tspan. Color only through class: "box" (neutral shape), "box-c1" to "box-c6" (tinted shape), "solid-c1" to "solid-c6", "line", "line-c1" to "line-c6", "arrow" (adds an arrowhead, e.g. class="arrow line-c2"), "dash" (dashed, e.g. class="line dash"), "atom-H", "atom-C", "atom-O", "atom-N" and any element symbol (an atom in its standard element color), and for text "ink", "muted", "label-c1" to "label-c6". No fill, stroke, style or color attributes, no images, links, scripts or fonts. Text 20 to 28 units tall (it is read on phones too), at most 8 labels, with text-anchor where it helps; labels never overlap each other or cross a shape's edge, and everything stays inside the viewBox with 24 units of margin.`,
   scene3d: `- "scene3d": only when the idea is about shape, arrangement or motion in space (a molecule, a solid, a structure, an arrangement of parts in space, vectors, an orbit) and a flat picture would lose that. Field "scene", one of two forms:
   A molecule or polyatomic ion: {"spin": true, "molecule": {"atoms": [{"el": "O", "label": "Oxygen", "charge": 0}, {"el": "H"}, {"el": "H"}], "bonds": [[0, 1, 1], [0, 2, 1]]}}. List every atom, every hydrogen included, by element symbol; each bond once as [atom index, atom index, order] with order 1, 2, 3, or 1.5 for aromatic and resonance bonds; "charge" only on charged atoms. Give no positions, sizes or colors: the shape, bond lengths, angles and element colors are worked out from measured chemistry. Label at most one atom of each element plus what the question is about, 1 to 3 words each. Use this for every molecule, never spheres placed by hand. Keep it under 80 atoms (for a big molecule show the part that matters).
-  Anything else: {"camera": [x, y, z], "spin": true, "objects": [{"shape": "sphere" | "box" | "cylinder" | "cone" | "torus" | "capsule" | "plane" | "tube" | "lathe" | "extrude" | "coil" | "gear", "position": [x, y, z], "size": [...], "rotation": [degrees x, y, z], "color": "c1" to "c6" | "ink" | "muted" | "black" | "white" | "grey" | "metal" | "brown" | "gold", "finish": "matte" | "satin" | "gloss" | "metal" | "glass", "opacity": 0.15 to 1, "label": "short name", "orbit": {"center": [x, y, z], "radius": r, "seconds": s, "tilt": degrees}, "motion": {"type": "spin" | "slide" | "swing", "axis": "x" | "y" | "z", "seconds": s, "phase": 0 to 1, "about": [x, y, z], "distance": d, "angle": degrees}}], "links": [{"from": [x, y, z], "to": [x, y, z], "color": "muted", "arrow": false, "dashed": false, "label": ""}]}. size: sphere [radius]; box [width, height, depth]; cylinder [radius, height] or [top radius, height, bottom radius], with "sides": 3 to 12 for a part with flat faces (a hex nut, a prism); cone and capsule [radius, height]; torus [radius, tube]; plane [width, depth]; tube [radius] with "points": [[x, y, z], ...] (a smooth tube through them, relative to position: a DNA backbone, a pipe, a wire, a vessel); lathe with "profile": [[radius, height], ...] from bottom to top, turned around the y axis (a round turned part: a piston, a bottle, a bowl, a cell's outline); extrude [depth] with "outline": [[x, y], ...] (a flat outline given depth, facing z: a lid, a bracket, a blade); coil [radius, wire radius, height] with "turns" (a spring, a coiled wire, a spiral), its axis along y; gear [radius, depth] with "teeth" and "hole" (0.05 to 0.7 of the radius, optional), facing z (a gear, a sprocket, a toothed wheel). "id": a short name, never shown, for a part another part is joined to. Build each major part from the sub-shapes that give it its real outline and features (a shaft with its offsets and collars, a housing with its flanges and fixings, an organ with its chambers and vessels), never one primitive standing in for it. Build each real part from the shape that matches it, so the model looks like the object (a curved or shaped part is never a plain box), and give a detailed object as many parts as it needs (up to 120). "repeat" copies one part: {"count": 2 to 64, "axis": "x" | "y" | "z", "about": [x, y, z]} around an axis (fan or turbine blades, gear teeth, spokes, bolts in a ring; add "angle" for less than a full turn and "rise" to climb the axis like a helix), or {"count": 2 to 64, "step": [dx, dy, dz]} along a line (cylinders in a row, ribs, rungs); "phase_step" offsets each copy's motion. Use it for every set of identical parts, so a fan has all its blades. For example, a jet engine's fan: {"shape": "lathe", "profile": [[0, 0], [0.45, 0.25], [0.8, 0.8]], "position": [0, 0, 2.6], "rotation": [-90, 0, 0], "color": "metal", "finish": "metal", "label": "Spinner", "motion": {"type": "spin", "axis": "z", "about": [0, 0, 0], "seconds": 1.2}} and {"shape": "box", "size": [0.32, 1.4, 0.04], "position": [0, 1.15, 2.4], "rotation": [0, 28, 0], "color": "metal", "finish": "metal", "label": "Fan blades", "repeat": {"count": 22, "axis": "z", "about": [0, 0, 0]}, "motion": {"type": "spin", "axis": "z", "about": [0, 0, 0], "seconds": 1.2}}. finish is how the surface looks (metal for steel and aluminium, glass for a clear part, gloss for paint or plastic shells, matte for rubber and tissue). Keep everything within -8 to 8. Parts that touch or attach in reality touch in the model; parts inside another (organelles in a cell, a core in a planet) sit fully inside it and show through a lower opacity on the outer part. Keep real proportions where they matter and say in the alt text what is not to scale. Show a fixed connection (a bond, a line between nodes) with a link from centre to centre, never a cylinder placed by hand (a real part that moves with two others, such as a rod or a lever, is joined instead); dashed true for an attraction rather than a bond (a hydrogen bond from an H to the O, N or F of the next molecule). Atoms in a picture of many molecules use the element colors el-H, el-O, el-C, el-N (and so on), the same as a molecule model. c1 to c6, ink and muted follow the page theme (ink turns light in dark mode); a part whose real color is a fact (black tyres, white bone, steel, a wooden frame, gold) uses black, white, grey, metal, brown or gold, which stay the same in every theme. Label only the parts that matter, each part once, 1 to 3 words. orbit is for things that move around a center (leave it out otherwise). motion is for parts that move in reality: a machine or living mechanism (an engine, a turbine, gears, a pump, a heart) is shown running, every moving part moving, unless the student asks for it still; it is also for anything whose idea is how it moves: spin turns a part about an axis through "about" (a crankshaft, a gear, a wheel); slide moves it back and forth by "distance" along the axis (a piston, a valve); swing rocks it by "angle" (a pendulum, a rocker arm); join {"type": "join", "from": id, "to": id} makes the part (its length along y) span the centres of those two parts and follow them as they move (a rod between a turning crank and a sliding piston, a lever, a cable, a tendon between two bones). Parts that move together share seconds, and phase keeps their timing (the pistons of an engine fire in order). Leave motion out otherwise. Links also draw forces and directions (arrow true).`,
+  Anything else: {"camera": [x, y, z], "spin": true, "objects": [{"shape": "sphere" | "box" | "cylinder" | "cone" | "torus" | "capsule" | "plane" | "tube" | "lathe" | "extrude" | "coil" | "gear", "position": [x, y, z], "size": [...], "rotation": [degrees x, y, z], "color": "c1" to "c6" | "ink" | "muted" | "black" | "white" | "grey" | "metal" | "brown" | "gold", "finish": "matte" | "satin" | "gloss" | "metal" | "glass", "opacity": 0.15 to 1, "label": "short name", "orbit": {"center": [x, y, z], "radius": r, "seconds": s, "tilt": degrees}, "motion": {"type": "spin" | "slide" | "swing", "axis": "x" | "y" | "z", "seconds": s, "phase": 0 to 1, "about": [x, y, z], "distance": d, "angle": degrees}}], "links": [{"from": [x, y, z], "to": [x, y, z], "color": "muted", "arrow": false, "dashed": false, "label": ""}]}. size: sphere [radius]; box [width, height, depth]; cylinder [radius, height] or [top radius, height, bottom radius], with "sides": 3 to 12 for a part with flat faces (a hex nut, a prism); cone and capsule [radius, height]; torus [radius, tube]; plane [width, depth]; tube [radius] with "points": [[x, y, z], ...] (a smooth tube through them, relative to position: a DNA backbone, a pipe, a wire, a vessel); lathe with "profile": [[radius, height], ...] from bottom to top, turned around the y axis (a round turned part: a piston, a bottle, a bowl, a cell's outline); extrude [depth] with "outline": [[x, y], ...] (a flat outline given depth, facing z: a lid, a bracket, a blade); coil [radius, wire radius, height] with "turns" (a spring, a coiled wire, a spiral), its axis along y; gear [radius, depth] with "teeth" and "hole" (0.05 to 0.7 of the radius, optional), facing z (a gear, a sprocket, a toothed wheel). "id": a short name, never shown, for a part another part is joined to. Build each major part from the sub-shapes that give it its real outline and features (a shaft with its offsets and collars, a housing with its flanges and fixings, an organ with its chambers and vessels), never one primitive standing in for it. Build each real part from the shape that matches it, so the model looks like the object (a curved or shaped part is never a plain box), and give a detailed object as many parts as it needs (up to 120). "repeat" copies one part: {"count": 2 to 64, "axis": "x" | "y" | "z", "about": [x, y, z]} around an axis (fan or turbine blades, gear teeth, spokes, bolts in a ring; add "angle" for less than a full turn and "rise" to climb the axis like a helix), or {"count": 2 to 64, "step": [dx, dy, dz]} along a line (cylinders in a row, ribs, rungs); "phase_step" offsets each copy's motion. Use it for every set of identical parts, so a fan has all its blades. A repeated part with an "id" names its copies id#2, id#3 and so on, and a joined part with a repeat ({"count": n}) joins copy n of each end: four pistons, four crank pins and four rods are three parts, not twelve. For example, a jet engine's fan: {"shape": "lathe", "profile": [[0, 0], [0.45, 0.25], [0.8, 0.8]], "position": [0, 0, 2.6], "rotation": [-90, 0, 0], "color": "metal", "finish": "metal", "label": "Spinner", "motion": {"type": "spin", "axis": "z", "about": [0, 0, 0], "seconds": 1.2}} and {"shape": "box", "size": [0.32, 1.4, 0.04], "position": [0, 1.15, 2.4], "rotation": [0, 28, 0], "color": "metal", "finish": "metal", "label": "Fan blades", "repeat": {"count": 22, "axis": "z", "about": [0, 0, 0]}, "motion": {"type": "spin", "axis": "z", "about": [0, 0, 0], "seconds": 1.2}}. finish is how the surface looks (metal for steel and aluminium, glass for a clear part, gloss for paint or plastic shells, matte for rubber and tissue). Keep everything within -8 to 8. Parts that touch or attach in reality touch in the model; parts inside another (organelles in a cell, a core in a planet) sit fully inside it and show through a lower opacity on the outer part. Keep real proportions where they matter and say in the alt text what is not to scale. Show a fixed connection (a bond, a line between nodes) with a link from centre to centre, never a cylinder placed by hand (a real part that moves with two others, such as a rod or a lever, is joined instead); dashed true for an attraction rather than a bond (a hydrogen bond from an H to the O, N or F of the next molecule). Atoms in a picture of many molecules use the element colors el-H, el-O, el-C, el-N (and so on), the same as a molecule model. c1 to c6, ink and muted follow the page theme (ink turns light in dark mode); a part whose real color is a fact (black tyres, white bone, steel, a wooden frame, gold) uses black, white, grey, metal, brown or gold, which stay the same in every theme. Label only the parts that matter, each part once, 1 to 3 words. orbit is for things that move around a center (leave it out otherwise). motion is for parts that move in reality: a machine or living mechanism (an engine, a turbine, gears, a pump, a heart) is shown running, every moving part moving, unless the student asks for it still; it is also for anything whose idea is how it moves: spin turns a part about an axis through "about" (a crankshaft, a gear, a wheel); slide moves it back and forth by "distance" along the axis (a piston, a valve); swing rocks it by "angle" (a pendulum, a rocker arm); join {"type": "join", "from": id, "to": id} makes the part (its length along y) span the centres of those two parts and follow them as they move (a rod between a turning crank and a sliding piston, a lever, a cable, a tendon between two bones). Parts that move together share seconds, and phase keeps their timing (the pistons of an engine fire in order). Leave motion out otherwise. Links also draw forces and directions (arrow true).`,
 };
 
 export function visualPrompt(kinds) {
@@ -68,9 +68,14 @@ export function bakeSvg(svg, palette = LIGHT_PALETTE) {
 
 // One attempt: { spec } or { fallback, why, problem } (why is for the logs and the page's note; problem,
 // when there is one, says what a second try should fix).
-async function attempt(provider, { text, context, request, kinds, fix = [], plan = null, detailed = false, timeoutMs, fetchImpl, onEvent, signal, now = Date.now }) {
+// A 3D model that runs out of time (or room) keeps the parts it finished, which the student already watched
+// appear, when there are at least this many: a usable model instead of nothing.
+const KEEP_PARTS = 8;
+
+async function attempt(provider, { text, context, request, kinds, fix = [], plan = null, detailed = false, timeoutMs, fetchImpl, onEvent, signal, now = Date.now, trace = null }) {
   const reader = onEvent ? partialReader(onEvent) : null;
   const began = now();
+  let written = '';
   const reply = await aiChat(provider, {
     system: visualPrompt(kinds),
     user: visualRequest({ text, context, request, fix, plan }),
@@ -82,14 +87,17 @@ async function attempt(provider, { text, context, request, kinds, fix = [], plan
     timeoutMs,
     retries: 0,
     fetchImpl,
-    onText: reader ? delta => reader.push(delta) : null,
+    onText: delta => { written += delta; reader?.push(delta); },
     signal,
   });
-  if (!reply?.text) {
+  trace?.({ stage: detailed ? 'build' : 'attempt', ms: now() - began, chars: written.length, ...(reply?.usage ? { usage: reply.usage } : {}), ...(reply?.cutOff ? { cutOff: true } : {}) });
+  if (!reply?.text || reply.cutOff) {
+    const kept = signal?.aborted ? null : keptParts(written, kinds);
+    if (kept) { console.warn(`[visual] kept ${kept.scene.objects.length} finished parts of a model that ${reply?.cutOff ? 'was cut off' : 'ran out of time'}`); return { spec: kept, partial: true }; }
+    if (reply?.cutOff) return { fallback: 'model_error', why: 'answer was cut off' };
     const late = now() - began >= timeoutMs - 1000;
     return late ? { fallback: 'timeout', why: `no answer within ${Math.round(timeoutMs / 1000)} s` } : { fallback: 'model_error', why: 'no answer (API error, see "Claude call failed" above)' };
   }
-  if (reply.cutOff) return { fallback: 'model_error', why: 'answer was cut off' };
   let parsed;
   try { parsed = JSON.parse(reply.text); } catch { return { fallback: 'model_error', why: `not JSON: ${reply.text.slice(0, 120)}` }; }
   const spec = cleanSpec(parsed, kinds);
@@ -100,11 +108,20 @@ async function attempt(provider, { text, context, request, kinds, fix = [], plan
   return { spec };
 }
 
+// The finished parts of a 3D answer that stopped early, as a spec (null with fewer than KEEP_PARTS).
+export function keptParts(written, kinds) {
+  if (!kinds.includes('scene3d')) return null;
+  const now = readPartial(written);
+  if (now.kind !== 'scene3d' || now.objects.length < KEEP_PARTS) return null;
+  const title = now.title || 'Model';
+  return cleanSpec({ kind: 'scene3d', title, alt: `${title}, partly built: it ran out of time before every part was added.`, scene: { objects: now.objects, links: now.links, camera: now.camera, spin: now.spin } }, ['scene3d']);
+}
+
 // The plan a visual is built from: { kind, title, parts: [{ name, build, count, moves }], facts }.
 const PLAN_PROMPT = kinds => `You plan one visual for a student before it is drawn. Nothing is drawn from this plan until it has been checked, so get it right here. Reply with only a JSON object:
 {"kind": ${kinds.map(kind => `"${kind}"`).join(' | ')}, "title": "3 to 8 words", "molecule": false, "parts": [{"name": "1 to 3 words", "build": "how it is drawn", "count": 1, "moves": ""}], "facts": ["..."]}
 - kind: the kind that makes the idea clearest.${kinds.includes('scene3d') ? ' When the student asks for something in 3D or a model they can turn, it is "scene3d", if the subject has a shape in space; a subject with no physical shape (code, a process, an argument) gets the clearest 2D kind.' : ''}
-- parts, for a 3D object (not a molecule): the real parts a good textbook cutaway shows, in the order they are built (the main body first, then what sits on it or inside it), as many as the detail asked for needs: about 12 to 20 for a plain request; when they ask for detail, 40 to 80, each major part split into the sub-parts that give it its real outline and features (never one shape standing in for a whole part). A set of identical parts (blades, teeth, cylinders, spokes, valves) is one entry with its count, and every real one is counted (a fan has all its blades). build says which shape draws it and how, choosing the shape that looks like the real part: lathe (a profile turned round an axis: a spinner, a nozzle, a casing, a piston), extrude (a flat outline given depth: a blade, a gear, a bracket), tube (a smooth path: a pipe, a manifold, a shaft line), coil (a spring, a coiled wire), gear (a toothed wheel), a cylinder with sides (a part with flat faces), tapered cylinder, cone, torus, sphere, capsule, box only for a part that really is a block. A part that links two moving parts (a rod, a lever, a cable) is joined to them, so it follows them. A machine or living mechanism is shown running: moves says how each moving part moves (spins, slides, swings) and their timing; empty when it doesn't move.
+- parts, for a 3D object (not a molecule): the real parts a good textbook cutaway shows, in the order they are built (the main body first, then what sits on it or inside it), as many as the detail asked for needs: about 12 to 20 for a plain request; when they ask for detail, 40 to 120 in all, each major part split into the sub-parts that give it its real outline and features (never one shape standing in for a whole part), written as 20 to 35 entries. A set of identical parts (blades, teeth, cylinders, spokes, valves, and the rods or levers joined to them) is one entry with its count, never listed one by one, and every real one is counted (a fan has all its blades): the model is built in the time it takes to write each entry once. build says which shape draws it and how, choosing the shape that looks like the real part: lathe (a profile turned round an axis: a spinner, a nozzle, a casing, a piston), extrude (a flat outline given depth: a blade, a gear, a bracket), tube (a smooth path: a pipe, a manifold, a shaft line), coil (a spring, a coiled wire), gear (a toothed wheel), a cylinder with sides (a part with flat faces), tapered cylinder, cone, torus, sphere, capsule, box only for a part that really is a block. A part that links two moving parts (a rod, a lever, a cable) is joined to them, so it follows them. A machine or living mechanism is shown running: moves says how each moving part moves (spins, slides, swings) and their timing; empty when it doesn't move.
 - molecule: true only for a single molecule or ion (it is then built from measured chemistry). parts, for a molecule: its atoms and bonds. For a 2D kind: the nodes, labels, bars or shapes it shows.
 - facts: the names, numbers, proportions and relationships the visual must get right, each short.
 - Everything must be correct: right parts, names, numbers and structure. Leave out what you are unsure of.`;
@@ -144,6 +161,7 @@ export function planProblems(plan) {
   const problems = [];
   if (plan.parts.length < 20) problems.push(`Only ${plan.parts.length} distinct parts for a detailed model: split each major part into the sub-parts that give it its real outline and features (20 or more distinct parts).`);
   else if (total < 30) problems.push('Too few parts in all: count every real one (all the blades, teeth, cylinders).');
+  if (plan.parts.length > 40) problems.push(`${plan.parts.length} entries is more than the build can write in time: make each set of identical parts one entry with its count (35 entries at most).`);
   const plain = plan.parts.filter(part => PLAIN.test(part.build));
   if (plain.length > plan.parts.length * 0.4) problems.push(`${plain.length} of ${plan.parts.length} parts are planned as a plain box or rod (${plain.slice(0, 4).map(part => part.name).join(', ')}): build each from the shape that looks like it (lathe, extrude, tube, coil, gear, a cylinder with sides, or several sub-shapes).`);
   return problems;
@@ -192,14 +210,15 @@ async function checkPlan({ plan, request, text, env, fetchImpl, signal, timeoutM
 // never a word list.
 // onEvent (optional) streams progress: { type: 'plan' | 'planned' | 'start' | 'part' | 'check' |
 // 'retry', ... } (lib/visualStream.mjs).
-export async function writeVisual({ text, context = '', request = '', detail = 'basic', kinds = KINDS_2D, env = process.env, fetch: fetchImpl = globalThis.fetch, timeoutMs = 50000, budgetMs = 0, signal = null, onEvent = null, now = Date.now }) {
+// trace (optional, for scripts/visual-eval.mjs): gets { stage, ms, ... } after each model call.
+export async function writeVisual({ text, context = '', request = '', detail = 'basic', kinds = KINDS_2D, env = process.env, fetch: fetchImpl = globalThis.fetch, timeoutMs = 50000, budgetMs = 0, signal = null, onEvent = null, now = Date.now, trace = null }) {
   const provider = chatProvider(env);
   if (!provider.key) return { fallback: 'not_configured' };
   const allowed = kinds.filter(kind => KINDS_ALL.includes(kind));
   const started = now();
   const left = () => budgetMs - (now() - started);
   const canRetry = () => left() >= 20000 && !signal?.aborted;
-  const ask = { text, context, request, fetchImpl, onEvent, signal, now };
+  const ask = { text, context, request, fetchImpl, onEvent, signal, now, trace };
   if (detail === 'detailed' && allowed.includes('scene3d') && budgetMs) return planned({ provider, ask, allowed, env, left, canRetry, timeoutMs });
 
   const first = await attempt(provider, { ...ask, kinds: allowed, timeoutMs });
@@ -217,7 +236,7 @@ export async function writeVisual({ text, context = '', request = '', detail = '
   }
   const checked = checkVisual(first.spec);
   // A 3D model was shown part by part as it was built: it is fixed in place, not built again.
-  if (checked.spec.kind === 'scene3d') return { spec: checked.spec };
+  if (checked.spec.kind === 'scene3d') return { spec: checked.spec, ...(first.partial ? { partial: true } : {}) };
   let problems = checked.problems;
   if (!problems.length && canRetry()) {
     onEvent?.({ type: 'check' });
@@ -231,15 +250,21 @@ export async function writeVisual({ text, context = '', request = '', detail = '
   return { spec: checkVisual(second.spec).spec };
 }
 
+// The build of a detailed model writes every planned part: planning, checking and planning again only use the
+// time left over after this much is kept for it, so a slow plan never leaves the build too little.
+const BUILD_MS = 100000;
+
 async function planned({ provider, ask, allowed, env, left, canRetry, timeoutMs }) {
-  const { text, request, fetchImpl, onEvent, signal } = ask;
+  const { text, request, fetchImpl, onEvent, signal, now, trace } = ask;
+  const spare = () => left() - BUILD_MS - 5000;
+  const timed = async (stage, work) => { const began = now(); const result = await work(); trace?.({ stage, ms: now() - began, ...(Array.isArray(result) ? { problems: result } : result ? { plan: planText(result) } : {}) }); return result; };
   onEvent?.({ type: 'plan' });
-  let plan = await planVisual(provider, { ...ask, kinds: allowed, timeoutMs: Math.min(40000, left() - 60000) });
-  if (plan && left() > 80000) {
-    const problems = await checkPlan({ plan, request, text, env, fetchImpl, signal, timeoutMs: 10000 });
+  let plan = await timed('plan', () => planVisual(provider, { ...ask, kinds: allowed, timeoutMs: Math.max(10000, Math.min(35000, spare())) }));
+  if (plan && spare() > 15000) {
+    const problems = await timed('plan check', () => checkPlan({ plan, request, text, env, fetchImpl, signal, timeoutMs: Math.min(10000, spare()) }));
     if (problems.length) {
       console.warn('[visual] plan check found:', problems.join(' | '));
-      const again = left() > 75000 ? await planVisual(provider, { ...ask, kinds: allowed, fix: problems, timeoutMs: Math.min(40000, left() - 60000) }) : null;
+      const again = spare() > 15000 ? await timed('plan again', () => planVisual(provider, { ...ask, kinds: allowed, fix: problems, timeoutMs: Math.min(35000, spare()) })) : null;
       if (again) plan = again;
     }
   }
@@ -250,7 +275,7 @@ async function planned({ provider, ask, allowed, env, left, canRetry, timeoutMs 
   const built = await attempt(provider, { ...ask, kinds, plan, detailed: true, timeoutMs: Math.max(20000, Math.min(110000, left() - 5000)) });
   if (built.spec) {
     const { spec } = checkVisual(built.spec);
-    return { spec };
+    return { spec, ...(built.partial ? { partial: true } : {}) };
   }
   console.warn('[visual] Claude visual failed:', built.why);
   if (!canRetry()) return built;

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { cleanSpec, KINDS_ALL, MAX_PARTS } from '../lib/visualSpec.mjs';
 import { checkVisual } from '../lib/server/visualCheck.mjs';
 import { readPlan, planProblems, planText } from '../lib/server/claudeVisual.mjs';
+import { readFileSync } from 'node:fs';
 
 const scene = objects => cleanSpec({ kind: 'scene3d', title: 'T', alt: 'A model.', scene: { objects } }, KINDS_ALL);
 
@@ -75,6 +76,12 @@ const scene = objects => cleanSpec({ kind: 'scene3d', title: 'T', alt: 'A model.
   assert.ok(planProblems(boxy).some(p => /plain box or rod/.test(p)), 'a detailed plan of plain blocks and rods is sent back');
   const shaped = readPlan({ kind: 'scene3d', title: 'Engine', parts: Array.from({ length: 24 }, (_, i) => ({ name: `P${i}`, build: i < 12 ? 'cylinder with 6 sides' : 'cylinder joined between the crank pin and the piston', count: 2 })) }, ['scene3d']);
   assert.deepEqual(planProblems(shaped), [], 'a prism or a joined rod is not a plain rod');
+  const long = readPlan({ kind: 'scene3d', title: 'Engine', parts: Array.from({ length: 50 }, (_, i) => ({ name: `P${i}`, build: 'lathe' })) }, ['scene3d']);
+  assert.ok(planProblems(long).some(p => /more than the build can write in time/.test(p)), 'a plan too long to build in time is sent back');
+  // The build keeps its time: planning, checking and planning again only use what is left over.
+  const visualSource = readFileSync(new URL('../lib/server/claudeVisual.mjs', import.meta.url), 'utf8');
+  assert.match(visualSource, /const BUILD_MS = 100000;/);
+  assert.match(visualSource, /const spare = \(\) => left\(\) - BUILD_MS - 5000;/);
   const fewDetailed = readPlan({ kind: 'scene3d', title: 'Engine', parts: Array.from({ length: 12 }, (_, i) => ({ name: `P${i}`, build: 'lathe', count: 2 })) }, ['scene3d']);
   assert.match(planProblems(fewDetailed)[0], /Only 12 distinct parts for a detailed model/);
   const rich = readPlan({ kind: 'scene3d', title: 'Jet engine', parts: Array.from({ length: 24 }, (_, i) => ({ name: `P${i}`, build: 'lathe profile', count: i === 2 ? 22 : 1, moves: i === 2 ? 'spins' : '' })) }, ['scene3d']);
@@ -90,7 +97,7 @@ const scene = objects => cleanSpec({ kind: 'scene3d', title: 'T', alt: 'A model.
 {
   // The draw check reads the model alone (a shadow on the floor is not a model), and a model that
   // drew nothing is redrawn once in plain materials before the frame gives up.
-  const { readFileSync } = await import('node:fs');
+
   const src = readFileSync(new URL('../components/visuals/Scene3D.js', import.meta.url), 'utf8');
   const verify = src.slice(src.indexOf('const verify = () =>'), src.indexOf('const timer = new THREE.Timer()'));
   assert.ok(verify.indexOf('floor.visible = false') > -1 && verify.indexOf('floor.visible = false') < verify.indexOf('gl.readPixels'), 'the floor is hidden while the frame is read');

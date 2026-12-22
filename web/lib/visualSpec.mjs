@@ -247,6 +247,14 @@ const round3 = v => v.map(n => Math.round(n * 10000) / 10000);
 export const DETAILED_UNITS = 4;
 
 export const MAX_PARTS = 240;
+const copyId = (id, i) => (i ? `${id}#${i + 1}` : id);
+// A joined part with a repeat: copy n joins copy n of each end (one rod per piston and crank pin). Its own place
+// comes from its ends, so only the count is read.
+function repeatedJoin(item, raw) {
+  const count = Math.round(num(raw?.count, 2, 64) ?? 0);
+  if (!count) return [item];
+  return Array.from({ length: count }, (_, i) => (i === 0 ? item : { ...item, label: '', motion: { ...item.motion, from: copyId(item.motion.from, i), to: copyId(item.motion.to, i) } }));
+}
 function repeated(item, raw) {
   const count = Math.round(num(raw?.count, 2, 64) ?? 0);
   if (!count) return [item];
@@ -258,15 +266,14 @@ function repeated(item, raw) {
   const rise = num(raw.rise, -4, 4) ?? 0;
   const phaseStep = num(raw.phase_step ?? raw.phaseStep, -1, 1) ?? 0;
   const base = quatEuler(item.rotation);
-  const first = item;
-  const { id: _id, ...unnamed } = item; // an id names one part: the copies have none
-  item = unnamed;
+  // An id names each copy: the first keeps it, the next are id#2, id#3 (so a repeated rod can join copy n of each end).
+  const named = i => (item.id ? { id: copyId(item.id, i) } : {});
   return Array.from({ length: count }, (_, i) => {
-    if (i === 0) return first;
+    if (i === 0) return item;
     const motion = item.motion ? { ...item.motion, phase: ((item.motion.phase + phaseStep * i) % 1 + 1) % 1 } : null;
     if (step) {
       const shift = step.map(v => v * i);
-      return { ...item, label: '', position: round3(item.position.map((v, k) => v + shift[k])), ...(motion ? { motion: { ...motion, ...(motion.about ? { about: round3(motion.about.map((v, k) => v + shift[k])) } : {}) } } : {}) };
+      return { ...item, ...named(i), label: '', position: round3(item.position.map((v, k) => v + shift[k])), ...(motion ? { motion: { ...motion, ...(motion.about ? { about: round3(motion.about.map((v, k) => v + shift[k])) } : {}) } } : {}) };
     }
     const angle = total >= 360 ? (360 * i) / count : (total * i) / (count - 1);
     const q = quatAxis(axis, angle);
@@ -274,6 +281,7 @@ function repeated(item, raw) {
     const moved = (point, shiftToo = true) => round3(turn(q, point.map((v, k) => v - about[k])).map((v, k) => v + about[k] + (shiftToo ? lift[k] : 0)));
     return {
       ...item,
+      ...named(i),
       label: '',
       position: moved(item.position),
       rotation: eulerQuat(quatMul(q, base)),
@@ -331,8 +339,8 @@ export function cleanScene(scene) {
     const finish = FINISHES.includes(item.finish) ? item.finish : null;
     const motion = motionOf(item.motion);
     const part = { shape: item.shape, position, size, rotation, color: role(item.color), opacity: num(item.opacity, 0.15, 1) ?? 1, label: text(item.label, 60), ...extra, ...(id ? { id } : {}), ...(finish ? { finish } : {}), ...(orbit ? { orbit } : {}), ...(motion && !orbit ? { motion } : {}) };
-    // A joined part spans its own two ends, so it is never repeated (each copy would sit on the same ends).
-    return orbit || motion?.type === 'join' ? [part] : repeated(part, item.repeat);
+    if (orbit) return [part];
+    return motion?.type === 'join' ? repeatedJoin(part, item.repeat) : repeated(part, item.repeat);
   }).filter(Boolean).flat().slice(0, MAX_PARTS); // a join whose ends never come is dropped once the model is done (visualCheck)
   const links = (Array.isArray(scene.links) ? scene.links : []).slice(0, 300).map(item => {
     const from = vec(item?.from);

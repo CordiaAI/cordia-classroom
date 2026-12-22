@@ -25,6 +25,7 @@ const REASONS = {
   no_visuals: "There wasn't enough here to draw. Try a longer passage.",
   download_failed: "That one didn't come through. Try again.",
   downgraded: `A detailed model uses ${DETAILED_UNITS} visuals and you have fewer left this month, so this is the basic one.`,
+  partial: 'This model ran out of time, so some parts are missing. It counted as 1 visual. Regenerate to build it again.',
 };
 
 // "3 atoms" for a molecule (its sticks and angle arc aren't parts a student counts), else "12 parts".
@@ -261,7 +262,7 @@ export default function NapkinVisual({ text, context = '', request = '', detail 
         // Keys stay unique even when a cached round comes back again (a version is never listed twice under one key).
         const keyOf = at => { const base = `${asked === 'detailed' ? 'd' : ''}${redraw}-${at}`; return shown.has(base) ? `${base}-${shown.size}` : base; };
         const visuals = [...(earlier?.visuals || []), ...data.visuals.map((item, at) => ({ ...item, key: keyOf(at), detail: made }))];
-        setState({ phase: 'ready', visuals, alt: data.alt, rendered: data.theme, redraws: redraw, ...(data.downgraded ? { note: 'downgraded' } : {}) });
+        setState({ phase: 'ready', visuals, alt: data.alt, rendered: data.theme, redraws: redraw, ...(data.downgraded ? { note: 'downgraded' } : data.partial ? { note: 'partial' } : {}) });
         setIndex(visuals.length - data.visuals.length);
         return;
       }

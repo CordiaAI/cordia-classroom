@@ -74,13 +74,13 @@ const AUTH = `Bearer ${b64({ alg: 'HS256' })}.${b64({ sub: USER })}.sig`;
 const ENV = { VISUAL_CLAUDE_USERS: ` ${'11111111-2222-4333-8444-555555555555'.toUpperCase()} , someone-else`, OPENAI_API_KEY: 'sk_test', NEXT_PUBLIC_SUPABASE_URL: 'https://db.example.co', SUPABASE_SERVICE_ROLE_KEY: 'service', NEXT_PUBLIC_API_URL: 'https://api.example.com' };
 
 // Claude's streamed answer, as the API sends it: the text in small pieces.
-function sse(model, text) {
+function sse(model, text, stopReason = 'end_turn') {
   const events = [
     ['message_start', { type: 'message_start', message: { id: 'msg_1', type: 'message', role: 'assistant', model, content: [], stop_reason: null, usage: { input_tokens: 1, output_tokens: 0 } } }],
     ['content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }],
     ...(text.match(/[\s\S]{1,9}/g) || []).map(piece => ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: piece } }]),
     ['content_block_stop', { type: 'content_block_stop', index: 0 }],
-    ['message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1 } }],
+    ['message_delta', { type: 'message_delta', delta: { stop_reason: stopReason }, usage: { output_tokens: 1 } }],
     ['message_stop', { type: 'message_stop' }],
   ];
   return new Response(events.map(([name, data]) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } });
@@ -148,7 +148,7 @@ function world(replies, env = ENV) {
       }
       state.prompts.push(body.messages); (state.maxTokens ??= []).push(body.max_tokens); (state.efforts ??= []).push(body.output_config?.effort);
       state.systems.push(body.system?.[0]?.text || '');
-      if (body.stream) return sse(body.model, replies.shift());
+      if (body.stream) return sse(body.model, replies.shift(), state.stopReasons?.shift() || 'end_turn');
       return json({ id: 'msg_1', type: 'message', role: 'assistant', model: body.model, stop_reason: 'end_turn', content: [{ type: 'text', text: replies.shift() }], usage: { input_tokens: 1, output_tokens: 1 } });
     }
     throw new Error(`unexpected ${init.method || 'GET'} ${url}`);
@@ -585,6 +585,23 @@ const WATER_MOLECULE = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen 
   assert.equal(detailed.state.efforts.at(-1), 'medium', 'a detailed build thinks at medium effort');
   assert.equal(basic.state.efforts[0], 'low', 'a basic build stays at low effort');
   assert.equal(DETAILED_UNITS, 4);
+  // A detailed build that stops before it is done (out of time, or out of room) keeps the parts it finished, which
+  // the student already watched appear: a usable model, charged as 1 visual, said in a note.
+  const cut = world([JSON.stringify({ kind: 'scene3d', title: 'Engine block', alt: 'a', scene: { objects: Array.from({ length: 12 }, (_, i) => ({ shape: 'box', size: [0.4, 0.4, 0.4], position: [i * 0.5 - 3, 0, 0], label: `Part ${i}` })) } }).slice(0, -120)], env);
+  cut.state.planReplies.push(plan);
+  cut.state.stopReasons = ['max_tokens'];
+  const kept = await cut.service.generate({ authorization: AUTH, text: 'A car engine', allow3d: true, detail: 'detailed' });
+  assert.equal(kept.body.status, 'ok', 'the finished parts are shown, not an error');
+  assert.equal(kept.body.partial, true);
+  assert.ok(kept.body.visuals[0].spec.scene.objects.length >= 8 && kept.body.visuals[0].spec.scene.objects.length < 12);
+  assert.match(kept.body.alt, /partly built/);
+  assert.equal(cut.state.records, 1, 'a partial model is charged as 1 visual, the other 3 go back');
+  const few = world([JSON.stringify({ kind: 'scene3d', title: 'Engine block', alt: 'a', scene: { objects: Array.from({ length: 12 }, (_, i) => ({ shape: 'box', size: [0.4, 0.4, 0.4], position: [i * 0.5 - 3, 0, 0] })) } }).slice(0, 300)], env);
+  few.state.planReplies.push(plan);
+  few.state.stopReasons = ['max_tokens'];
+  const none = await few.service.generate({ authorization: AUTH, text: 'A car engine', allow3d: true, detail: 'detailed' });
+  assert.equal(none.body.status, 'fallback', 'too few finished parts is not a model');
+  assert.equal(few.state.records, 0, 'and nothing is charged');
   assert.equal(detailed.state.records, 4, 'detailed uses 4 visuals');
   assert.equal(detailed.state.reserved[0].p_limit, 10 - 3, 'the first unit is taken only if all 4 fit');
   assert.equal(deep.body.left, 10 - 4);
@@ -684,7 +701,7 @@ const WATER_MOLECULE = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen 
   const { readFileSync } = await import('node:fs');
   const server = readFileSync(new URL('../lib/server/napkinVisual.mjs', import.meta.url), 'utf8');
   assert.match(server, /key: `visual:\$\{key\.slice\(0, 40\)\}:\$\{randomUUID\(\)\}`/);
-  assert.match(server, /if \(units > 1 && flat\) \{ await hold\?\.release\(hold\.keys\.slice\(1\)\); charged = 1; \}/);
+  assert.match(server, /if \(units > 1 && \(flat \|\| partial\)\) \{ await hold\?\.release\(hold\.keys\.slice\(1\)\); charged = 1; \}/);
   const { aiChat } = await import('../lib/server/aiChat.mjs');
   let called = 0;
   const gone = new AbortController(); gone.abort();

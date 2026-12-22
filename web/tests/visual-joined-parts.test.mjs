@@ -26,19 +26,31 @@ test('a prism, a coil and a gear keep what shapes them, within limits', () => {
   assert.equal(scene([{ shape: 'cylinder', size: [1, 1] }]).objects[0].sides, undefined, 'a plain cylinder stays round');
 });
 
-test('a part joined between two named parts keeps the join; a bad join is dropped; a join is never repeated', () => {
+test('a part joined between two named parts keeps the join; a bad join is dropped; a repeated join joins copy n of each end', () => {
   const objects = scene([
     { shape: 'cylinder', id: 'pin', size: [0.1, 0.3], position: [0, -1, 0.4], motion: { type: 'spin', axis: 'z', about: [0, -1, 0], seconds: 1 } },
     { shape: 'cylinder', id: 'piston', size: [0.5, 0.6], position: [0, 1, 0], motion: { type: 'slide', axis: 'y', distance: 0.8, seconds: 1 } },
     { shape: 'box', size: [0.12, 2, 0.08], label: 'Connecting rod', motion: { type: 'join', from: 'pin', to: 'piston' }, repeat: { count: 4, step: [1, 0, 0] } },
     { shape: 'box', size: [0.1, 1, 0.1], motion: { type: 'join', from: 'pin', to: 'pin' } },
   ]).objects;
-  assert.equal(objects.length, 4, 'the joined rod is not copied');
-  assert.deepEqual(objects[2].motion, { type: 'join', from: 'pin', to: 'piston' });
-  assert.equal(objects[3].motion, undefined, 'a part joined to itself has no join');
+  assert.equal(objects.length, 7, 'the joined rod is copied 4 times');
+  assert.deepEqual(objects.slice(2, 6).map(item => item.motion), [
+    { type: 'join', from: 'pin', to: 'piston' }, { type: 'join', from: 'pin#2', to: 'piston#2' },
+    { type: 'join', from: 'pin#3', to: 'piston#3' }, { type: 'join', from: 'pin#4', to: 'piston#4' },
+  ]);
+  assert.deepEqual(objects.slice(2, 6).map(item => item.label), ['Connecting rod', '', '', ''], 'labelled once');
+  assert.equal(objects[6].motion, undefined, 'a part joined to itself has no join');
   assert.equal(objects[0].id, 'pin');
   const copies = scene([{ shape: 'box', id: 'blade', size: [0.1, 1, 0.02], repeat: { count: 3, axis: 'z' } }]).objects;
-  assert.deepEqual(copies.map(item => item.id), ['blade', undefined, undefined], 'an id names one part, never its copies');
+  assert.deepEqual(copies.map(item => item.id), ['blade', 'blade#2', 'blade#3'], 'each copy of a named part has its own name');
+  // Four pistons, four crank pins and four rods written as three parts: every rod finds both its ends.
+  const engine = cleanSpec({ kind: 'scene3d', title: 'T', alt: 'a', scene: { objects: [
+    { shape: 'cylinder', id: 'piston', size: [0.4, 0.5], position: [-1.5, 1, 0], motion: { type: 'slide', axis: 'y', distance: 0.5, seconds: 1 }, repeat: { count: 4, step: [1, 0, 0], phase_step: 0.25 } },
+    { shape: 'cylinder', id: 'pin', size: [0.1, 0.3], position: [-1.5, -1, 0.3], motion: { type: 'spin', axis: 'x', about: [-1.5, -1, 0], seconds: 1 }, repeat: { count: 4, step: [1, 0, 0], phase_step: 0.25 } },
+    { shape: 'box', size: [0.1, 2, 0.1], label: 'Connecting rod', motion: { type: 'join', from: 'piston', to: 'pin' }, repeat: { count: 4 } },
+  ] } }, KINDS_ALL);
+  const built = checkVisual(engine).spec.scene.objects;
+  assert.equal(built.filter(item => item.motion?.type === 'join').length, 4, 'no rod is dropped as dangling');
 });
 
 test('a joined rod labelled as a connector is not snapped or flagged as a loose stick', () => {
@@ -83,7 +95,9 @@ test('the build prompt names the new shapes and the plan asks a detailed model f
   const prompt = source('lib/server/claudeVisual.mjs');
   assert.match(prompt, /"coil" \| "gear"/);
   assert.match(prompt, /"type": "join", "from": id, "to": id/);
-  assert.match(prompt, /40 to 80, each major part split into the sub-parts/);
+  assert.match(prompt, /40 to 120 in all, each major part split into the sub-parts/);
+  assert.match(prompt, /written as 20 to 35 entries/);
+  assert.match(prompt, /joins copy n of each end/);
 });
 
 test('four joined rods stay four, and a join with a missing end is left out', () => {
