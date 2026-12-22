@@ -1,24 +1,40 @@
 """One wrapper for every chat completion: picks model/max_tokens from services.models and logs usage."""
 
+import contextlib
 import functools
 import json
 import logging
 import threading
+import time
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Optional
 
-from services import models, request_watch
+import httpx
+from anthropic import APITimeoutError
+from postgrest.exceptions import APIError
+
+from services import ai_budget, models, request_watch
 
 logger = logging.getLogger(__name__)
 
 
 def _insert_usage(row: dict) -> None:
-    try:
-        from database import get_supabase
-        get_supabase().table("usage_events").insert(row).execute()
-    except Exception:
-        logger.warning("usage_events insert failed", exc_info=True)
+    """Write one usage row: a lost row is spend nobody sees. Tried again only when the first try can't have been written
+    (the database refused it, or was never reached), so no call is counted twice. cache_write_tokens is left out when
+    the database doesn't have that column yet (before the ai_budget migration)."""
+    from database import get_supabase
+    for attempt in range(2):
+        try:
+            get_supabase().table("usage_events").insert(row).execute()
+            return
+        except Exception as error:
+            refused = isinstance(error, APIError) and len(str(error.code or "")) >= 5  # the database's own code, not a gateway's 504
+            if attempt or not (refused or isinstance(error, httpx.ConnectError)):
+                logger.warning("usage_events insert failed", exc_info=True)
+                return
+            if "cache_write_tokens" in str(error):
+                row = {key: value for key, value in row.items() if key != "cache_write_tokens"}
 
 
 def log_usage(response, feature: str, model: str, user_id: Optional[str] = None) -> None:
@@ -36,11 +52,25 @@ def log_usage(response, feature: str, model: str, user_id: Optional[str] = None)
             "completion_tokens": int(getattr(usage, "completion_tokens", 0) or 0),
             "cached_tokens": int(getattr(details, "cached_tokens", 0) or 0),
         }
+        written = int(getattr(details, "cache_write_tokens", 0) or 0)
+        if written:
+            row["cache_write_tokens"] = written
         logger.info("usage feature=%s model=%s prompt=%d completion=%d cached=%d",
                     feature, model, row["prompt_tokens"], row["completion_tokens"], row["cached_tokens"])
         threading.Thread(target=_insert_usage, args=(row,), daemon=True).start()
     except Exception:
         logger.warning("usage logging failed", exc_info=True)
+
+
+def _model(feature: str, model: Optional[str]) -> str:
+    """The model a call uses: the one asked for, else its feature's. Past the student's AI cap, the light one."""
+    light = ai_budget.light_only(feature, models.current_user_id.get())
+    role = models.FEATURES[feature].role
+    if models.GROQ and role == models.VISION:  # Groq's light model can't read pictures
+        light = False
+    if light and role != models.LIGHT:
+        return models.LIGHT_MODEL
+    return model or models.model_for(feature)
 
 
 # Groq's models reason before answering, and the reasoning counts against max_tokens. Keep it
@@ -65,7 +95,7 @@ def _chat(client, feature: str, *, model: Optional[str] = None, max_tokens: Opti
     tools: OpenAI-style function tools the model may call instead of answering (the Tutor's build_guide and
     practice); a call comes back as choices[0].message.tool_calls, and the usage row is logged as
     tutor_tool_<name>, so usage_events tells a tool decision apart from an answer."""
-    model = model or models.model_for(feature)
+    model = _model(feature, model)
     limit = max_tokens or models.FEATURES[feature].max_tokens
     thinking = kwargs.pop("thinking", None)  # Claude only (e.g. {"type": "disabled"}); other providers never get it
     if models.ANTHROPIC:
@@ -177,6 +207,49 @@ def _claude_tool_call(block) -> SimpleNamespace:
                            function=SimpleNamespace(name=block.name, arguments=json.dumps(getattr(block, "input", None) or {})))
 
 
+# A call that ends early is still paid for: what the model had read and written until then.
+OUTPUT_TOKENS_A_SECOND = 120  # an estimate, on the high side
+IMAGE_TOKENS = 1600
+
+
+def _estimated_tokens(part) -> int:
+    """About how many tokens a request's text and pictures are (used only when Claude never said)."""
+    if isinstance(part, str):
+        return len(part) // 3 + 1
+    if isinstance(part, dict):
+        return IMAGE_TOKENS if part.get("type") == "image" else sum(map(_estimated_tokens, part.values()))
+    return sum(map(_estimated_tokens, part)) if isinstance(part, (list, tuple)) else 0
+
+
+def _log_cut_off(stream, error: Exception, feature: str, request: dict, seconds: float) -> None:
+    """The usage row of a streamed call that failed part way. Nothing is logged when Claude refused the request itself."""
+    try:
+        usage = stream.current_message_snapshot.usage
+    except Exception:  # it ended before Claude's first event
+        usage = None
+    if usage is None and not isinstance(error, (TimeoutError, APITimeoutError)):
+        return
+    cached = int(getattr(usage, "cache_read_input_tokens", 0) or 0)
+    written = int(getattr(usage, "cache_creation_input_tokens", 0) or 0)
+    prompt = (int(getattr(usage, "input_tokens", 0) or 0) + cached + written if usage
+              else sum(_estimated_tokens(request.get(part)) for part in ("system", "messages", "tools")))
+    wrote = max(int(getattr(usage, "output_tokens", 0) or 0), min(request["max_tokens"], int(seconds * OUTPUT_TOKENS_A_SECOND)))
+    log_usage(SimpleNamespace(usage=SimpleNamespace(prompt_tokens=prompt, completion_tokens=wrote, prompt_tokens_details=SimpleNamespace(
+        cached_tokens=cached, cache_write_tokens=written))), feature, request["model"])
+
+
+@contextlib.contextmanager
+def _claude_stream(client, feature: str, **request):
+    """client.beta.messages.stream, with a usage row also for a call that is cut off."""
+    started, stream = time.monotonic(), None
+    try:
+        with client.beta.messages.stream(**request) as stream:
+            yield stream
+    except Exception as error:
+        _log_cut_off(stream, error, feature, request, time.monotonic() - started)
+        raise
+
+
 # ---- One step of a tool-use loop (the Tutor's agent, services/tutor_agent) ----
 # Messages are OpenAI-style, so one loop works for every provider: {"role": "user"|"assistant", "content": str},
 # an assistant step that called tools carries "tool_calls": [{"id", "name", "arguments": dict}] (and, from Claude,
@@ -201,6 +274,7 @@ class AgentStep:
     prompt_tokens: int = 0
     completion_tokens: int = 0
     cached_tokens: int = 0
+    cache_write_tokens: int = 0  # part of prompt_tokens
 
 
 def _json_arguments(value) -> dict:
@@ -294,7 +368,7 @@ def agent_call(client, feature: str, *, system: list, messages: list, tools: lis
     cache. tool_choice "none" keeps the tools in the request (earlier steps used them) but asks for text. Logged to
     usage_events as `feature`, or tutor_tool_<name> when the step calls a tool. timeout: seconds for this call, which
     is tried at most 1 + max_retries times, so a slow provider can't hold a turn for the client's default ten minutes."""
-    model = model or models.model_for(feature)
+    model = _model(feature, model)
     if timeout:
         client = client.with_options(max_retries=max_retries)
     limit = max_tokens or models.FEATURES[feature].max_tokens
@@ -302,7 +376,8 @@ def agent_call(client, feature: str, *, system: list, messages: list, tools: lis
         role = models.FEATURES[feature].role
         blocks = [{"type": "text", "text": block, "cache_control": {"type": "ephemeral"}}
                   for block in system if block][:MAX_CACHED_BLOCKS]
-        with client.beta.messages.stream(
+        with _claude_stream(
+            client, feature,
             model=model,
             max_tokens=limit + CLAUDE_HEADROOM.get(role, 4000),
             output_config={"effort": models.CLAUDE_EFFORT.get(role, "medium")},
@@ -338,7 +413,8 @@ def agent_call(client, feature: str, *, system: list, messages: list, tools: lis
             step = AgentStep(text, calls, raw)
         usage = message.usage
         cached = int(getattr(usage, "cache_read_input_tokens", 0) or 0)
-        step.prompt_tokens = int(usage.input_tokens or 0) + cached + int(getattr(usage, "cache_creation_input_tokens", 0) or 0)
+        step.cache_write_tokens = int(getattr(usage, "cache_creation_input_tokens", 0) or 0)
+        step.prompt_tokens = int(usage.input_tokens or 0) + cached + step.cache_write_tokens
         step.completion_tokens = int(usage.output_tokens or 0)
         step.cached_tokens = cached
     else:
@@ -356,7 +432,8 @@ def agent_call(client, feature: str, *, system: list, messages: list, tools: lis
                          int(getattr(usage, "prompt_tokens", 0) or 0), int(getattr(usage, "completion_tokens", 0) or 0),
                          int(getattr(details, "cached_tokens", 0) or 0))
     logged = SimpleNamespace(usage=SimpleNamespace(prompt_tokens=step.prompt_tokens, completion_tokens=step.completion_tokens,
-                                                   prompt_tokens_details=SimpleNamespace(cached_tokens=step.cached_tokens)))
+                                                   prompt_tokens_details=SimpleNamespace(
+                                                       cached_tokens=step.cached_tokens, cache_write_tokens=step.cache_write_tokens)))
     named = [call.name for call in step.calls if call.name != "reply_info"]  # reply_info only reports on an answer
     log_usage(logged, f"tutor_tool_{named[0]}" if named else feature, model)
     return step
@@ -374,7 +451,8 @@ def _claude(client, feature: str, model: str, limit: int, *, messages: list, res
         output_config["format"] = {"type": "json_schema", "schema": response_format["json_schema"]["schema"]}
     # Streamed, so long guides never hit the request timeout; get_final_message() collects it.
     # No server-side `fallbacks`: its targets are Opus models only, which Classroom never uses.
-    with client.beta.messages.stream(
+    with _claude_stream(
+        client, feature,
         model=model,
         max_tokens=limit + CLAUDE_HEADROOM.get(role, 4000),
         output_config=output_config,

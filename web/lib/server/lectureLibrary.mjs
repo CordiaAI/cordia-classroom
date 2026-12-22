@@ -274,7 +274,7 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
 
   // Check and charge one AI reading action before any model call. { ok: true, release } or the response to return.
   async function gate(authorization, route, { charge = true, windows = SAVE_RATE } = {}) {
-    const taken = await meter.guard(await status(authorization), { route, feature: charge ? 'light' : '', windows });
+    const taken = await meter.guard(await status(authorization), { route, feature: charge ? 'light' : '', estimate: charge ? 'lecture_save' : '', windows });
     return taken.ok ? taken : { ok: false, status: taken.status, headers: taken.headers, body: taken.body };
   }
   const refusal = ({ status, headers, body }) => ({ status, ...(headers ? { headers } : {}), body });
@@ -401,10 +401,10 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
     const folders = await fetchImpl(`${apiBase}/folders`, { headers: { Authorization: authorization } }).then(response => (response.ok ? response.json() : null)).catch(() => null);
     const classes = (folders?.folders || []).map(item => ({ id: item.id, name: item.name }));
     const already = lecture.analysis?.analyzed;
-    const [raw, outlineMd] = await Promise.all([
+    const [raw, outlineMd] = await taken.run(() => Promise.all([
       already ? null : analyze(text, { lectureDate: lecture.lecture_date, classes }),
       writeOutline(lecture.transcript, { lectureDate: lecture.lecture_date }),
-    ]);
+    ]));
     if (!raw && !outlineMd) await taken.release(); // nothing was written: the use is given back
     if (!already && !raw && !outlineMd) return keepNote(lecture.analysis || {}, 'failed');
     const analysis = raw ? cleanAnalysis(raw, { text, starts: segments.map(item => item.start_ms), segments, classes }) : { ...(lecture.analysis || {}), todos: [] };
@@ -438,7 +438,7 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
     if (!taken.ok && !keepOnRefusal) return refusal(taken);
     const skipped = taken.ok ? '' : taken.status === 402 || taken.status === 429 ? 'limit_reached' : 'unavailable';
     const text = lectureText(transcript, segments);
-    const [raw, outlineMd] = skipped ? [null, ''] : await Promise.all([analyze(text, { lectureDate, classes }), writeOutline(transcript, { lectureDate })]);
+    const [raw, outlineMd] = skipped ? [null, ''] : await taken.run(() => Promise.all([analyze(text, { lectureDate, classes }), writeOutline(transcript, { lectureDate })]));
     if (!skipped && !raw && !outlineMd) await taken.release(); // nothing was written: the use is given back, the transcript is still saved
     const analysis = raw ? cleanAnalysis(raw, { text, starts: segments.map(item => item.start_ms), segments, classes }) : { summary: [], watch_for: [], todos: [], outline: [], terms: [], questions: [] };
     const folderId = UUID.test(body.folder_id || '') ? body.folder_id : analysis.class_id || null;

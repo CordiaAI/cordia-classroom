@@ -16,12 +16,13 @@ export function createCoverIcons({ env = process.env, fetch: fetchImpl = globalT
   async function pick(authorization, { name: rawName, titles: rawTitles } = {}) {
     const who = await meter.account(authorization);
     if (!who) return { status: 401, body: { detail: 'Sign in again.' } };
-    const taken = await meter.guard(who, { route: 'cover_icons', windows: COVER_RATE });
-    if (!taken.ok) return { status: taken.status, headers: taken.headers, body: taken.body };
+    const taken = await meter.guard(who, { route: 'cover_icons', estimate: 'cover_icons', windows: COVER_RATE });
+    if (!taken.ok && !taken.paused) return { status: taken.status, headers: taken.headers, body: taken.body };
     const name = String(rawName || '').slice(0, 200);
     const titles = (Array.isArray(rawTitles) ? rawTitles : []).map(item => String(item || '').slice(0, 160)).filter(Boolean).slice(0, 15);
     const fallback = keywordIcons(name, titles);
-    const out = await aiChat(smallChatProvider(env), { system: RULES, user: `Class: ${name}\nMaterial:\n${titles.map(title => `- ${title}`).join('\n') || '(none yet)'}`, maxTokens: 200, json: true, timeoutMs: 12000, retries: 0, fetchImpl }).catch(() => null);
+    if (taken.paused) return { status: 200, body: { icons: fallback, ai: false } };
+    const out = await taken.run(() => aiChat(smallChatProvider(env), { system: RULES, user: `Class: ${name}\nMaterial:\n${titles.map(title => `- ${title}`).join('\n') || '(none yet)'}`, maxTokens: 200, json: true, timeoutMs: 12000, retries: 0, fetchImpl })).catch(() => null);
     let icons = [];
     try { icons = cleanIcons(JSON.parse(out?.text || '{}').icons); } catch { /* not JSON */ }
     if (!icons.length) await taken.release();

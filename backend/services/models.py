@@ -23,6 +23,7 @@ Env vars (all optional)
                           Long/dense batches and any batch with images always keep BUILD_MODEL.
 """
 
+import contextlib
 import os
 from contextvars import ContextVar
 from typing import NamedTuple, Optional
@@ -153,3 +154,13 @@ def study_guide_model(batch_chars: int, has_images: bool) -> str:
 
 # Set by auth_utils.get_user_id so usage rows carry the caller without threading user_id through every function.
 current_user_id: ContextVar[Optional[str]] = ContextVar("current_user_id", default=None)
+
+
+@contextlib.contextmanager
+def as_student(user_id: str):
+    """Background work for one student: its usage rows carry them, and the next one's never do."""
+    token = current_user_id.set(user_id)
+    try:
+        yield
+    finally:
+        current_user_id.reset(token)

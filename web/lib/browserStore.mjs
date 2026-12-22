@@ -35,6 +35,7 @@ export const STORE_KEYS = [
   { name: 'cordiaShell', area: 'local', kind: 'student', what: 'The new shell answer for this account { user, on }' },
   { name: 'cordiaLastGuide', area: 'local', kind: 'student', what: 'The last guide opened (id, title, page): Continue and the Tutor\'s default scope' },
   { name: 'cordiaRetainMisses', area: 'local', kind: 'student', what: 'Missed questions per guide; the server restores it' },
+  { name: 'cordiaAiLimitClosed', area: 'local', kind: 'student', what: 'Which AI limit notice was closed (mode, month and plan), so it stays closed (components/AiBudgetNotice.js)' },
   { name: 'cordiaAppSetupHidden', area: 'local', kind: 'student', what: 'App setup card hidden' },
   { name: 'guideVisuals', area: 'local', kind: 'student', what: 'Pictures added to a guide outline, not yet saved' },
   { name: 'guideVisualSizes', area: 'local', kind: 'student', what: 'Picture sizes in a guide outline' },

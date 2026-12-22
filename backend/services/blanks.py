@@ -17,6 +17,7 @@ import logging
 import os
 import re
 import threading
+from contextvars import copy_context
 from typing import Callable, Optional
 
 logger = logging.getLogger(__name__)
@@ -160,5 +161,6 @@ def start_blanks(supabase, guide_id: str, user_id: str, questions) -> bool:
     """In the background, so a round never waits. True when a build was started."""
     if not learn_ladder_v2() or not needs_blanks(questions):
         return False
-    threading.Thread(target=ensure_blanks, args=(supabase, guide_id, user_id), daemon=True).start()
+    # copy_context: the usage rows name the student, as in the request that asked.
+    threading.Thread(target=copy_context().run, args=(ensure_blanks, supabase, guide_id, user_id), daemon=True).start()
     return True
