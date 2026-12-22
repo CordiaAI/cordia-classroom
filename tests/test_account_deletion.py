@@ -15,13 +15,15 @@ from services import composio  # noqa: E402
 class DeleteAccountTests(unittest.TestCase):
     def setUp(self):
         self.db = MagicMock()
-        self.buckets = {name: MagicMock() for name in ("lecture-audio", "visuals", "card-images", "wallpapers", "feedback-attachments")}
+        self.buckets = {name: MagicMock() for name in ("lecture-audio", "visuals", "card-images", "wallpapers", "avatars", "feedback-attachments")}
         self.db.storage.from_.side_effect = lambda name: self.buckets[name]
         self.buckets["lecture-audio"].list.side_effect = lambda path: [{"name": "rec-1", "id": None}] if path == "u1" else [{"name": "00000.webm", "id": "x"}]
         photos = [[{"name": "a.jpg", "id": "1"}, {"name": "b.png", "id": "2"}], []]
         self.buckets["card-images"].list.side_effect = lambda path, options=None: photos.pop(0) if photos else []
         walls = [[{"name": "w.webp", "id": "3"}], []]
         self.buckets["wallpapers"].list.side_effect = lambda path, options=None: walls.pop(0) if walls else []
+        faces = [[{"name": "f.webp", "id": "4"}], []]
+        self.buckets["avatars"].list.side_effect = lambda path, options=None: faces.pop(0) if faces else []
         shots = [[{"name": "s.png", "id": "4"}], []]
         self.buckets["feedback-attachments"].list.side_effect = lambda path, options=None: shots.pop(0) if shots else []
 
@@ -50,6 +52,7 @@ class DeleteAccountTests(unittest.TestCase):
         self.buckets["lecture-audio"].remove.assert_called_once_with(["u1/rec-1/00000.webm"])
         self.buckets["card-images"].remove.assert_called_once_with(["u1/a.jpg", "u1/b.png"])
         self.buckets["wallpapers"].remove.assert_called_once_with(["u1/w.webp"])
+        self.buckets["avatars"].remove.assert_called_once_with(["u1/f.webp"])
         self.buckets["feedback-attachments"].remove.assert_called_once_with(["u1/s.png"])
         self.customer.assert_called_once_with("u1")
         self.apps.assert_called_once_with("u1")

@@ -103,7 +103,7 @@ class SpeakRouteTests(unittest.TestCase):
         self.assertIn(("id", SESSION), query.filters)
         text = "Think of it as water following the salt."
         self.require.assert_called_once_with("student-1", "voice_characters", amount=len(text))
-        self.record.assert_called_once_with("student-1", "voice_characters", amount=len(text), model="eleven_flash_v2_5")
+        self.record.assert_called_once_with("student-1", "voice_characters", amount=len(text), model="eleven_flash_v2_5", usage_feature="")
         request = seen[0]
         self.assertEqual(request.headers["xi-api-key"], SECRET)
         self.assertIn(tutor_speech.VOICES["george"], str(request.url))

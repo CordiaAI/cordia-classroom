@@ -12,6 +12,8 @@
 // development) there is nowhere to count, so nothing is limited, as in lib/server/lectures.mjs; in production
 // (VERCEL_ENV or NODE_ENV "production") a missing key is a misconfiguration and the request is refused (503).
 import { supabaseUrlFrom } from '../supabaseUrl.mjs';
+import { createAiBudget } from './aiBudget.mjs';
+import { functionMissing } from './databaseErrors.mjs';
 
 // Only used when /billing/status doesn't send a limit.
 export const FALLBACK_LIMITS = { light: { free: 30, pro: 500, weapon: 500 } };
@@ -26,19 +28,43 @@ export function userIdFromToken(authorization) {
   }
 }
 
-// The database function (or the older path) is not there yet: PostgREST says PGRST202, Postgres 42883.
-export function functionMissing(text) {
-  try {
-    const code = String(JSON.parse(text)?.code || '');
-    return code === 'PGRST202' || code === '42883';
-  } catch {
-    return /PGRST202|42883/.test(String(text || ''));
-  }
-}
+export { functionMissing };
 export const isProduction = env => env.VERCEL_ENV === 'production' || env.NODE_ENV === 'production';
 // What account() returns when the Classroom API can't be reached (not the same as a refused sign-in).
 export const ACCOUNT_UNAVAILABLE = Object.freeze({ unavailable: true });
 const STATUS_TIMEOUT_MS = 8000;
+
+// Take `units` uses of one plan feature before the work runs (reserve_feature_usage, one ledger row each), all or
+// nothing: the first row is taken only if every unit fits under `limit`, and if a later one is refused (another
+// request took the last room in between) the ones already taken are given back. rpc(name, params) -> Response.
+// Returns { ok: true, keys, release(only?) } (release gives them all back when the work fails, or just the keys in
+// `only`), or { limit: true },
+// { missing: true } (the database function isn't there yet) or { unavailable: true }. Shared by every metered
+// route, so a per-plan cap added here covers them all.
+export async function reserveUnits(rpc, { userId, feature, month, key, limit, units = 1 }) {
+  const count = Math.max(1, Math.trunc(units) || 1);
+  const keys = Array.from({ length: count }, (_, at) => (at ? `${key}:${at + 1}` : key).slice(0, 120));
+  const taken = [];
+  const release = async (only = null) => {
+    await Promise.all(taken.filter(item => !only || only.includes(item)).map(item => rpc('release_feature_usage', { p_user_id: userId, p_request_key: item }).catch(() => null)));
+  };
+  for (const [at, item] of keys.entries()) {
+    let response;
+    try {
+      response = await rpc('reserve_feature_usage', { p_user_id: userId, p_feature: feature, p_month: month, p_request_key: item, p_limit: at ? limit : limit - (count - 1) });
+    } catch { taken.push(item); await release(); return { unavailable: true }; } // the row may have been written before the error
+    if (!response?.ok) {
+      const text = await response?.text?.().catch(() => '') ?? '';
+      await release();
+      return functionMissing(text) ? { missing: true } : { unavailable: true };
+    }
+    const granted = await response.json().catch(() => undefined);
+    if (granted === undefined) { taken.push(item); await release(); return { unavailable: true }; } // unreadable: the row may exist
+    if (granted !== true) { await release(); return { limit: true }; }
+    taken.push(item);
+  }
+  return { ok: true, keys, release };
+}
 
 const refuse = (status, code, message, extra = {}, headers = undefined) => ({ ok: false, status, ...(headers ? { headers } : {}), body: { detail: { code, message, ...extra } } });
 export const UNAVAILABLE = refuse(503, 'metering_unavailable', "Couldn't check your usage right now. Try again in a moment.");
@@ -53,6 +79,7 @@ export function createAiMeter({ env = process.env, fetch: fetchImpl = globalThis
     signal: AbortSignal.timeout(8000),
     ...init, headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, 'Content-Type': 'application/json', ...(init.headers || {}) },
   });
+  const budget = createAiBudget({ env, fetch: fetchImpl });
   const rpc = (name, params) => db(`/rest/v1/rpc/${name}`, { method: 'POST', body: JSON.stringify(params) });
 
   // The signed-in student and their plan, from the Classroom API. null when the sign-in is not accepted;
@@ -71,7 +98,7 @@ export function createAiMeter({ env = process.env, fetch: fetchImpl = globalThis
     if (!userId) return null;
     const plan = !data?.plan || data.plan === 'free' ? 'free' : 'pro';
     const tier = ['free', 'pro', 'weapon'].includes(data?.tier) ? data.tier : (plan === 'free' ? 'free' : 'weapon');
-    return { userId, plan, tier, unlimited: Boolean(data?.unlimited), features: data?.features || {} };
+    return { userId, plan, tier, budgetTier: data?.on_trial ? 'trial' : tier, unlimited: Boolean(data?.unlimited), features: data?.features || {} };
   }
 
   // One try in the rate window(s). null = fine, otherwise the refusal to send back.
@@ -136,10 +163,10 @@ export function createAiMeter({ env = process.env, fetch: fetchImpl = globalThis
     const key = `${feature}:${route}:${makeKey()}`.slice(0, 120);
     const month = currentMonth(now());
     try {
-      const reserved = await rpc('reserve_feature_usage', { p_user_id: who.userId, p_feature: feature, p_month: month, p_request_key: key, p_limit: limit });
-      if (reserved.ok) return (await reserved.json()) === true ? { ok: true, key } : limitRefusal(who, feature, limit);
-      const text = await reserved.text().catch(() => '');
-      if (!functionMissing(text)) return UNAVAILABLE;
+      const reserved = await reserveUnits(rpc, { userId: who.userId, feature, month, key, limit });
+      if (reserved.ok) return { ok: true, key };
+      if (reserved.limit) return limitRefusal(who, feature, limit);
+      if (!reserved.missing) return UNAVAILABLE;
       // The migration with reserve_feature_usage isn't applied yet: check, then charge under the same server key.
       const counts = await rpc('feature_usage_counts', { p_user_id: who.userId, p_month: month });
       if (!counts.ok) return UNAVAILABLE;
@@ -157,14 +184,15 @@ export function createAiMeter({ env = process.env, fetch: fetchImpl = globalThis
     try { await rpc('release_feature_usage', { p_user_id: who.userId, p_request_key: key }); } catch { /* a refund that fails must not hide the real result */ }
   }
 
-  // Before a model call: { ok: true, release() } or { ok: false, status, body, headers? } to send back as is.
+  // Before a model call: { ok: true, release(), run(fn) } or { ok: false, status, body, headers? } to send back as is.
   //   route: the name the rate limit and the charge are kept under.   feature: charge this plan feature, or leave out
-  //   for a rate limit alone.   windows: [{ max, windowMs }] tries per student.
-  async function guard(who, { route, feature = '', windows = [{ max: 6, windowMs: 60_000 }] }) {
-    const free = { ok: true, key: '', release: async () => {} };
+  //   for a rate limit alone.   estimate: what the call may cost (aiBudget.mjs ESTIMATES); then the model is called inside
+  //   run(), and a refusal with `paused` means the month's AI budget is used up.   windows: [{ max, windowMs }] tries per student.
+  async function guard(who, { route, feature = '', estimate = '', windows = [{ max: 6, windowMs: 60_000 }] }) {
+    const free = { ok: true, key: '', release: async () => {}, run: fn => fn() };
     if (!who) return { ok: false, status: 401, body: { detail: 'Sign in again.' } };
     if (who.unavailable) return UNAVAILABLE;
-    if (who.unlimited) return free;
+    if (who.unlimited) return estimate ? { ...free, ...(await budget.start(who, { feature: route, estimate })) } : free;
     if (!metered) {
       if (!production) return free;
       console.error('[ai-meter] SUPABASE_SERVICE_ROLE_KEY or the Supabase URL is missing in production: refusing the request instead of running it unmetered');
@@ -172,10 +200,12 @@ export function createAiMeter({ env = process.env, fetch: fetchImpl = globalThis
     }
     const slowed = await rateCheck(who, route, windows);
     if (slowed) return slowed;
-    if (!feature) return free;
+    const spend = estimate ? await budget.start(who, { feature: route, estimate }) : free;
+    if (!spend.ok) return spend;
+    if (!feature) return { ...free, ...spend };
     const taken = await charge(who, feature, route);
-    if (!taken.ok) return taken;
-    return { ok: true, key: taken.key, release: () => release(who, taken.key) };
+    if (!taken.ok) { await spend.finish?.(); return taken; }
+    return { ...free, ...spend, key: taken.key, release: () => release(who, taken.key) };
   }
 
   return { account, guard, metered, production };

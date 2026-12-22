@@ -46,7 +46,7 @@ OWN_ROWS = (
     ("monthly_usage", "monthly_usage", ("user_id",), ("id",), ()),
     ("usage_ledger", "usage_ledger", ("user_id",), ("id",), ()),
     ("free_plan_usage", "free_plan_usage", ("user_id",), ("user_id",), ()),
-    ("ai_usage", "usage_events", ("user_id",), ("id",), ()),
+    ("ai_usage", "usage_events", ("user_id",), ("id",), ("cost_microusd",)),  # cost_microusd: what the call cost Cordia
     ("recording_minutes", "lecture_audio_charges", ("user_id",), ("recording",), ()),
     ("learner_settings", "learner_settings", ("user_id",), ("user_id",), ()),
     ("learning_events", "learning_events", ("user_id",), ("id",), ()),
@@ -89,6 +89,7 @@ OWN_ROWS = (
     ("connector_settings", "connector_settings", ("user_id",), ("connector",), ()),
     ("connector_links", "connector_links", ("user_id",), ("connector", "kind", "cordia_id"), ()),
     ("assistant_link", "assistant_links", ("user_id",), ("user_id",), ()),
+    ("assistant_subscription", "assistant_subscriptions", ("user_id",), ("user_id",), ()),
     ("assignment_plans", "assignment_plans", ("user_id",), ("item_key",), ()),
     ("assignment_steps", "assignment_steps", ("user_id",), ("id",), ()),
     ("study_blocks", "study_blocks", ("user_id",), ("id",), ()),
@@ -109,6 +110,9 @@ EXCLUDED = {
     "mcp_rate_counters": "request counters that keep a connected app within its limits; no content, reset every minute",
     "mcp_answer_receipts": "30-day receipts that stop a recorded answer being counted twice; the answers themselves are in learning_events",
     "social_rate_events": "counters that limit follow and friend requests; no content",
+    "ai_spend_months": "one running total per month worked out from ai_usage, which is included",
+    "ai_spend_holds": "what the student has running right now, removed when it finishes",
+    "ai_spend_daily": "Cordia's daily cost totals worked out from ai_usage, which is included",
     "ai_rate_events": "timestamps that keep AI requests within the per-minute limit; no content, only the route name",
     "visual_cache": "a cache of drawings made for text; the drawings you use are listed under guide_visuals and files",
 }

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import SpecVisual from './visuals/SpecVisual';
-import { Download, RefreshCw, Sparkles } from 'lucide-react';
+import { Download, Layers, Maximize2, RefreshCw, Sparkles } from 'lucide-react';
+import { DETAILED_UNITS } from '../lib/visualSpec.mjs';
+import ModelExplorer from './visuals/ModelExplorer';
 import { authOnlyHeaders, openUpgrade } from '../lib/api';
 import CrisisReply from './CrisisReply';
 import CordiaLoader from './CordiaLoader';
@@ -19,9 +21,12 @@ const REASONS = {
   model_error: "That one didn't come out right. Try again.",
   stream_cut: 'The connection dropped while drawing. Try again.',
   render_error: "That one didn't draw. Try again.",
+  ai_saver: "You're near this month's AI limit, so this is a simpler visual instead of a detailed model.",
+  ai_paused: "You've hit this month's AI limit, so this is a simple diagram.",
   no_credits: "Visuals are paused for now. We're on it.",
   no_visuals: "There wasn't enough here to draw. Try a longer passage.",
   download_failed: "That one didn't come through. Try again.",
+  downgraded: `A detailed model uses ${DETAILED_UNITS} visuals and you have fewer left this month, so this is the basic one.`,
 };
 
 // "3 atoms" for a molecule (its sticks and angle arc aren't parts a student counts), else "12 parts".
@@ -29,6 +34,12 @@ function partCount(scene) {
   const atoms = scene.objects.length && scene.objects.every(item => String(item.color).startsWith('el-'));
   const count = atoms ? scene.objects.length : scene.objects.length + scene.links.length;
   return `${count} ${atoms ? 'atom' : 'part'}${count === 1 ? '' : 's'}`;
+}
+
+// While a model is built: the part going on now, and how many are up.
+function buildingLine(live) {
+  const named = [...live.objects].reverse().find(item => item.label)?.label || '';
+  return `Building the 3D model · ${partCount(live)}${named ? ` · ${named}` : ''}`;
 }
 
 // Visuals left this month, shared by every NapkinVisual on the page.
@@ -66,12 +77,12 @@ export function useVisualUsage() {
 // ticket (the server stops at 3 minutes). Keeps the shared "visuals left" count current.
 // onEvent gets a Claude visual's progress while it is written ({ type: 'start' | 'part' | 'retry' });
 // the answer then ends like any other.
-export async function requestVisual({ text, context = '', theme = 'light', redraw = 0, request = '', allow3d = false, onSlow, onEvent, signal }) {
+export async function requestVisual({ text, context = '', theme = 'light', redraw = 0, request = '', detail = 'basic', allow3d = false, onSlow, onEvent, signal }) {
   const ask = resume => fetch('/api/visual', {
     method: 'POST',
     signal,
     headers: { ...authOnlyHeaders(), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text, context, theme, stream: true, ...(request ? { request } : {}), ...(allow3d ? { allow3d } : {}), ...(redraw ? { redraw } : {}), ...(resume ? { resume } : {}) }),
+    body: JSON.stringify({ text, context, theme, stream: true, ...(request ? { request } : {}), ...(detail === 'detailed' ? { detail } : {}), ...(allow3d ? { allow3d } : {}), ...(redraw ? { redraw } : {}), ...(resume ? { resume } : {}) }),
   });
   const read = async response => {
     if (!/ndjson/.test(response.headers.get('content-type') || '') || !response.body) {
@@ -170,8 +181,12 @@ async function download(visual, format, name, drawn = '') {
 // image (Napkin, or one kept earlier). `fallback()` renders the page's own themed diagram whenever
 // there is no visual (not set up, timed out, rate limited, failed).
 // auto: start at once (Notes' "Make diagram"); otherwise a "Make visual" button shows.
-// request: the student's own words, when they asked for it; allow3d: an interactive 3D scene may be picked.
-export default function NapkinVisual({ text, context = '', request = '', allow3d = false, fallback, auto = false, onUse, useLabel = 'Use this', name = 'cordia-visual' }) {
+// request: the student's own words, when they asked for it; allow3d: an interactive 3D scene may be picked;
+// detail: 'detailed' when the student asked for more detail (the Tutor model decides), else 'basic'.
+// onAsk(text): sends a message to the Tutor (the model explorer's Make flashcards, Quiz me, Model this part).
+export default function NapkinVisual({ text, context = '', request = '', detail = 'basic', allow3d = false, fallback, auto = false, onUse, useLabel = 'Use this', name = 'cordia-visual', onAsk = null }) {
+  // The full-screen model explorer: null, or { part } (the part it opens on; '' for the parts list).
+  const [explore, setExplore] = useState(null);
   const usage = useVisualUsage();
   const theme = useTheme();
   const [state, setState] = useState({ phase: 'idle' }); // idle | loading | ready | fallback | limit
@@ -188,11 +203,20 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
     autoStarted.current = ''; // mounted again (React's dev double mount): start over
   }, []);
 
-  // redraw 0 is the first drawing; 1-3 ask Napkin for a new one, added beside the earlier ones.
-  async function make(redraw = 0) {
-    const earlier = redraw > 0 && state.phase === 'ready' ? state : null;
-    // A failed redraw goes back to the versions already made, with the reason under them.
-    const giveUp = fallbackState => (earlier ? setState({ ...earlier, note: fallbackState.reason || 'error', detail: fallbackState.detail }) : setState(fallbackState));
+  // The level later drawings keep: More detail moves a model up to 'detailed' for good.
+  const level = useRef(detail === 'detailed' ? 'detailed' : 'basic');
+  // redraw 0 is the first drawing; 1-3 ask Napkin for a new one, added beside the earlier ones. more:
+  // the same model again in detail (planned, then built), added beside the basic one; no redraw is spent.
+  async function make(redraw = 0, more = false) {
+    const before = level.current;
+    if (more) level.current = 'detailed';
+    const earlier = (redraw > 0 || more) && state.phase === 'ready' ? state : null;
+    // A failed redraw goes back to the versions already made, with the reason under them. A failed More detail
+    // also goes back to the basic level, so Regenerate never spends a detailed model's visuals unasked.
+    const giveUp = fallbackState => {
+      if (more) level.current = before;
+      return earlier ? setState({ ...earlier, note: fallbackState.reason || 'error', detail: fallbackState.detail }) : setState(fallbackState);
+    };
     setState({ phase: 'loading', redraw });
     if (!earlier) setIndex(0);
     setUsed(false);
@@ -200,7 +224,10 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
       // A Claude visual reports its progress while it is written; a 3D model is shown as it is built.
       const onEvent = event => setState(current => {
         if (current.phase !== 'loading') return current;
-        if (event.type === 'start') return { ...current, live: { kind: event.kind, title: event.title, objects: [], links: [], camera: null } };
+        // Planned (and checked) first, out of sight; then built in front of the student from that plan.
+        if (event.type === 'plan') return { ...current, live: { planning: true } };
+        if (event.type === 'planned') return { ...current, live: { planned: { kind: event.kind || '', title: event.title || '', parts: event.parts || [] } } };
+        if (event.type === 'start') return { ...current, live: { planned: current.live?.planned || null, kind: event.kind, title: event.title, objects: [], links: [], camera: null } };
         if (event.type === 'part' && current.live?.kind === 'scene3d') return { ...current, live: { ...current.live, title: event.title || current.live.title || '', objects: event.objects || [], links: event.links || [], tags: event.tags || [], camera: event.camera, spin: event.spin !== false } };
         if (event.type === 'check') return { ...current, live: { ...current.live, checking: true } };
         if (event.type === 'retry') return { ...current, live: { retry: true, flat: Boolean(event.flat), fix: Boolean(event.fix) } };
@@ -209,7 +236,8 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
       inFlight.current?.abort();
       const mine = new AbortController();
       inFlight.current = mine;
-      const { status, data } = await requestVisual({ text, context, request, allow3d, theme: currentTheme(), redraw, onEvent, signal: mine.signal, onSlow: () => setState(current => ({ ...current, phase: 'loading', redraw, slow: true })) });
+      const asked = level.current; // the item keys follow the level asked for, like the frame drawn while it streams
+      const { status, data } = await requestVisual({ text, context, request, detail: asked, allow3d, theme: currentTheme(), redraw, onEvent, signal: mine.signal, onSlow: () => setState(current => ({ ...current, phase: 'loading', redraw, slow: true })) });
       if (mine.signal.aborted) return; // a newer request (or leaving) replaced this one
       if (status === 402) {
         const detail = data?.detail || {};
@@ -222,8 +250,17 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
       // The server screens the student's own typed request (pages/api/visual.js) and answers a crisis with the supportive reply.
       if (data?.status === 'crisis' && data.reply) { setState({ phase: 'crisis', reply: data.reply }); return; }
       if (data?.status === 'ok' && data.visuals?.length) {
-        const visuals = [...(earlier?.visuals || []), ...data.visuals.map((item, at) => ({ ...item, key: `${redraw}-${at}` }))];
-        setState({ phase: 'ready', visuals, alt: data.alt, rendered: data.theme, redraws: redraw });
+        // Fewer visuals left than a detailed model uses: the server drew the basic one (data.downgraded). Asked from
+        // More detail, that basic one is already shown when it came from the cache: keep the versions as they were and just say why.
+        // A detailed ask that came out flat, or a molecule, is a basic visual (charged 1): Regenerate stays basic.
+        if (data.downgraded || data.detail === 'basic') level.current = 'basic';
+        if (data.downgraded && data.cached && more && earlier) { setState({ ...earlier, note: data.saver ? 'ai_saver' : 'downgraded' }); return; }
+        const made = data.detail === 'detailed' || data.detail === 'basic' ? data.detail : level.current;
+        const shown = new Set((earlier?.visuals || []).map(item => item.key));
+        // Keys stay unique even when a cached round comes back again (a version is never listed twice under one key).
+        const keyOf = at => { const base = `${asked === 'detailed' ? 'd' : ''}${redraw}-${at}`; return shown.has(base) ? `${base}-${shown.size}` : base; };
+        const visuals = [...(earlier?.visuals || []), ...data.visuals.map((item, at) => ({ ...item, key: keyOf(at), detail: made }))];
+        setState({ phase: 'ready', visuals, alt: data.alt, rendered: data.theme, redraws: redraw, ...(data.saver ? { note: 'ai_saver' } : data.downgraded ? { note: 'downgraded' } : {}) });
         setIndex(visuals.length - data.visuals.length);
         return;
       }
@@ -257,20 +294,24 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
   }
 
   const left = visualsLeftLabel(usage);
+  // More detail needs DETAILED_UNITS of the month's visuals; with fewer left it stays, greyed, saying why.
+  const detailFits = typeof usage?.left !== 'number' || usage.left >= DETAILED_UNITS;
   const visual = state.visuals?.[index];
 
   // While a 3D model is being written its parts are drawn as they come, in the same frame (same key)
   // the finished model then keeps, so it never flashes or jumps.
   const live = state.phase === 'loading' ? state.live : null;
   const building = live?.kind === 'scene3d' && (live.objects.length || live.links.length) ? {
-    key: `${state.redraw || 0}-0`,
+    key: `${level.current === 'detailed' ? 'd' : ''}${state.redraw || 0}-0`,
     spec: { kind: 'scene3d', title: live.title, alt: '', scene: { objects: live.objects, links: live.links, tags: live.tags || [], camera: live.camera || [6, 4, 8], spin: live.spin !== false } },
   } : null;
   // One line above the visual says what is happening, so it is seen first.
   const statusText = state.phase !== 'loading' ? '' : live?.retry
     ? (live.flat ? "The 3D model didn't come together. Drawing a flat diagram instead…" : live.fix ? 'Fixing something the accuracy check found…' : 'Trying that again…')
     : live?.checking ? 'Checking it for accuracy…'
-    : live?.kind === 'scene3d' ? (building ? `Building the 3D model · ${partCount(live)}` : 'Building the 3D model…')
+    : live?.planning ? 'Planning the model…'
+    : live?.kind === 'scene3d' ? (building ? buildingLine(live) : `Building ${live.title || live.planned?.title || 'the 3D model'}…`)
+    : live?.planned && !live.kind ? (live.planned.kind === 'scene3d' ? `Building ${live.planned.title || 'the 3D model'}…` : 'Drawing it…')
     : live?.kind === 'chart' ? 'Drawing the chart…'
     : live?.kind ? 'Drawing the diagram…'
     : state.slow ? 'Still drawing. Detailed visuals can take a minute.'
@@ -316,7 +357,7 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
         <figure className={'nv-frame' + (spec ? ` nv-frame--spec nv-frame--${spec.kind}` : '')}>
           {spec
             // A visual that won't draw falls back like any failed one; Try again asks for a new version.
-            ? <SpecVisual key={shown.url || shown.key || index} ref={drawn} spec={spec} alt={state.alt || spec.title} onError={() => (building ? null : dropBroken(index))} />
+            ? <SpecVisual key={shown.url || shown.key || index} ref={drawn} spec={spec} alt={state.alt || spec.title} onError={() => (building ? null : dropBroken(index))} onPart={!building && spec.kind === 'scene3d' ? part => setExplore({ part }) : null} />
             : <img className={'nv-image' + (inverted ? ' is-inverted' : '')} src={shown.url} alt={state.alt || 'Diagram'} width={shown.width || undefined} height={shown.height || undefined} />}
         </figure>
         {!building && (<div className="nv-bar">
@@ -331,16 +372,25 @@ export default function NapkinVisual({ text, context = '', request = '', allow3d
             </div>
           )}
           <div className="nv-actions">
-            {!used && (state.redraws || 0) < MAX_REDRAWS && (
-              <button type="button" className="c-btn c-btn--sm c-btn--quiet" onClick={() => make((state.redraws || 0) + 1)} title={`${MAX_REDRAWS - (state.redraws || 0)} redraw${MAX_REDRAWS - (state.redraws || 0) === 1 ? '' : 's'} left`}><RefreshCw aria-hidden="true" />Regenerate</button>
+            {/* A finished 3D model can be built again in detail: planned first, every part, moving. Not a molecule:
+                its atoms come from measured geometry, so there is no more detail to add. */}
+            {!used && spec?.kind === 'scene3d' && !spec.scene?.measured && !state.visuals.some(item => item.detail === 'detailed' || item.key?.startsWith('d')) && (
+              <button type="button" className="c-btn c-btn--sm c-btn--quiet" onClick={() => make(state.redraws || 0, true)} disabled={!detailFits} title={detailFits ? 'Build this model again with every part' : `A detailed model uses ${DETAILED_UNITS} visuals. You have ${usage.left} left this month.`}><Layers aria-hidden="true" />More detail<span className="nv-cost">{detailFits ? ` · uses ${DETAILED_UNITS}` : ` · needs ${DETAILED_UNITS}, ${usage.left} left`}</span></button>
             )}
+            {!used && (state.redraws || 0) < MAX_REDRAWS && (
+              <button type="button" className="c-btn c-btn--sm c-btn--quiet" onClick={() => make((state.redraws || 0) + 1)} title={`${MAX_REDRAWS - (state.redraws || 0)} redraw${MAX_REDRAWS - (state.redraws || 0) === 1 ? '' : 's'} left`}><RefreshCw aria-hidden="true" />Regenerate{level.current === 'detailed' && <span className="nv-cost"> · uses {DETAILED_UNITS}</span>}</button>
+            )}
+            {!flat && spec && <button type="button" className="c-btn c-btn--sm c-btn--quiet" onClick={() => setExplore({ part: '' })}><Maximize2 aria-hidden="true" />Explore</button>}
             {flat && <button type="button" className="c-icon-btn" aria-label="Download SVG" title="Download SVG" onClick={() => download(visual, 'svg', name, spec ? drawn.current?.toSvg?.() : '')}><Download size={18} strokeWidth={1.75} aria-hidden="true" /></button>}
             {flat && <button type="button" className="c-btn c-btn--sm c-btn--quiet" onClick={() => download(visual, 'png', name, spec ? drawn.current?.toSvg?.() : '')}>PNG</button>}
           </div>
         </div>)}
+        {explore && spec?.kind === 'scene3d' && (
+          <ModelExplorer spec={spec} label={state.alt || spec.title} theme={theme} request={request} start={explore.part} onAsk={onAsk} onClose={() => setExplore(null)} />
+        )}
         {!building && state.note && (
           <p className="nv-error" role="alert">
-            {state.note === 'limit' ? "You've used this month's visuals." : REASONS[state.note] || VISUAL_ERROR}
+            {state.note === 'limit' ? "You've used this month's visuals." : state.note === 'ai_paused' ? "You've hit this month's AI limit, so nothing new was drawn." : REASONS[state.note] || VISUAL_ERROR}
           </p>
         )}
         <VisualStyle />
@@ -394,6 +444,7 @@ function VisualStyle() {
       .nv-dot::before { content: ''; width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--muted); opacity: .5; }
       .nv-dot.is-on::before { background: var(--olive); opacity: 1; }
       .nv-actions { display: inline-flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+      .nv-cost { color: var(--muted); font-variant-numeric: tabular-nums; }
       .nv-error { margin: 0; color: var(--muted); font: 500 var(--fs-13)/var(--lh-body) var(--font-sans); }
       img.nv-inline { display: block; max-width: 100%; height: auto; margin: 16px 0; border-radius: var(--r-row); }
       [data-theme='dark'] img.nv-inline.nv-light, :root:not([data-theme='dark']) img.nv-inline.nv-dark { filter: invert(1) hue-rotate(180deg); }

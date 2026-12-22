@@ -25,7 +25,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from database import get_supabase
-from services import sync_state
+from services import models, sync_state
 
 log = logging.getLogger(__name__)
 TICK_SECONDS = 300      # the shortest sync interval is 15 minutes (Google), so 5 minutes is plenty
@@ -121,7 +121,8 @@ def tick() -> None:
         if not _claim_canvas(row, now):
             continue
         try:
-            canvas.sync(get_supabase(), row["user_id"])
+            with models.as_student(row["user_id"]):
+                canvas.sync(get_supabase(), row["user_id"])
         except Exception as error:
             log.info("background canvas sync failed: %s", type(error).__name__)
     runners = _runners()
@@ -131,7 +132,8 @@ def tick() -> None:
             if not sync_state.claim(row["user_id"], connector, row.get("last_synced_at")):
                 continue
             try:
-                run(row["user_id"], connector)
+                with models.as_student(row["user_id"]):
+                    run(row["user_id"], connector)
             except Exception as error:
                 log.info("background %s sync failed: %s", connector, type(error).__name__)
                 sync_state.record(row["user_id"], connector, error=message)

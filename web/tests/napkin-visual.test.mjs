@@ -2,17 +2,21 @@
 // one Notes highlight, a forced timeout, a rate-limit response, the monthly limit and the cache.
 import assert from 'node:assert/strict';
 import { BUDGET_MS, TOTAL_MS, DEFAULT_STYLE_ID, altText, cleanSvg, createVisualService, resetRateState } from '../lib/server/napkinVisual.mjs';
+import { fakeBudget } from './helpers/budget-fake.mjs';
 
 const ENV = { NAPKIN_API_KEY: 'nk_test', NEXT_PUBLIC_SUPABASE_URL: 'https://db.example.co', SUPABASE_SERVICE_ROLE_KEY: 'service', NEXT_PUBLIC_API_URL: 'https://api.example.com' };
 const USER = '11111111-2222-4333-8444-555555555555';
 const b64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
 const AUTH = `Bearer ${b64({ alg: 'HS256' })}.${b64({ sub: USER })}.sig`;
 
-function world({ plan = 'free', used = 0, statusAfter = 2, createResponses = [], pendingForever = false } = {}) {
+function world({ plan = 'free', used = 0, statusAfter = 2, createResponses = [], pendingForever = false, mode = 'full' } = {}) {
+  const budget = fakeBudget(mode);
   const state = { clock: 0, used, calls: [], creates: [], stored: [], cache: new Map(), records: [], polls: 0 };
   const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
   const fetch = async (url, init = {}) => {
     const method = init.method || 'GET';
+    const spent = budget.handle(url, init);
+    if (spent) return spent;
     state.calls.push(`${method} ${url}`);
     if (url === 'https://api.example.com/billing/status') return init.headers?.Authorization === AUTH ? json({ plan: plan === 'pro' ? 'classroom_plus' : 'free' }) : json({ detail: 'no' }, 401);
     if (url.endsWith('/rest/v1/rpc/feature_usage_counts')) return json([{ feature: 'visual', used: state.used }]);
@@ -40,7 +44,7 @@ function world({ plan = 'free', used = 0, statusAfter = 2, createResponses = [],
     throw new Error(`unexpected ${method} ${url}`);
   };
   const service = createVisualService({ env: ENV, fetch, sleep: async ms => { state.clock += ms; }, now: () => state.clock });
-  return { state, service };
+  return { state, budget: budget.state, service };
 }
 
 resetRateState();

@@ -637,3 +637,18 @@ test('the browser store is keyed to the signed-in account and hears sign-in, sig
   assert.match(chats, /CORDIA_AUTH_UPDATED/);
   assert.match(chats, /addEventListener\('storage'/);
 });
+
+test('a page that has not got the Tutor session yet never reads the chat as moved on in another tab', async () => {
+  const { shouldRecheckConversation } = await import('../lib/chatStore.mjs');
+  const base = { live: true, trusted: false, loading: false, session: { id: 's1' }, checked: null, version: 3 };
+  // The way back from a new guide: the page is new, the session is still loading, its messages are empty.
+  assert.equal(shouldRecheckConversation({ ...base, session: null, version: undefined }), false);
+  assert.equal(shouldRecheckConversation({ ...base, session: undefined }), false);
+  // Another tab really moved the conversation on: the session is here and differs.
+  assert.equal(shouldRecheckConversation(base), true);
+  // Already looked at this version, still answering, the same conversation, or not the live chat.
+  assert.equal(shouldRecheckConversation({ ...base, checked: 3 }), false);
+  assert.equal(shouldRecheckConversation({ ...base, loading: true }), false);
+  assert.equal(shouldRecheckConversation({ ...base, trusted: true }), false);
+  assert.equal(shouldRecheckConversation({ ...base, live: false }), false);
+});

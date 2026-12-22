@@ -6,6 +6,7 @@ import { LIGHT_PALETTE, bakeSvg, visualPrompt } from '../lib/server/claudeVisual
 import { createVisualService } from '../lib/server/napkinVisual.mjs';
 import { niceTicks, formatValue } from '../components/visuals/chartMath.mjs';
 import { partialReader, readPartial } from '../lib/visualStream.mjs';
+import { fakeBudget } from './helpers/budget-fake.mjs';
 
 const SVG = '<svg viewBox="0 0 800 500"><rect class="box-c1" x="20" y="20" width="200" height="80" rx="12"/><text class="ink" x="120" y="66" text-anchor="middle">Nucleus</text><line class="arrow line-c2" x1="220" y1="60" x2="400" y2="60"/></svg>';
 
@@ -87,13 +88,34 @@ function sse(model, text) {
 }
 
 function world(replies, env = ENV) {
-  const state = { prompts: [], systems: [], stored: [], cache: new Map(), records: 0, checks: [], verdicts: [] };
+  const budget = fakeBudget();
+  const state = { prompts: [], systems: [], stored: [], cache: new Map(), records: 0, checks: [], verdicts: [], plans: [], planReplies: [], planChecks: [], planVerdicts: [] };
   const fail = { store: () => false };
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const fetch = async (url, init = {}) => {
+    const spent = budget.handle(String(url), init);
+    if (spent) return spent;
     if (url === 'https://api.example.com/billing/status') return json({ plan: 'free' });
     if (url.endsWith('/rest/v1/rpc/feature_usage_counts')) return json([{ feature: 'visual', used: state.records }]);
     if (url.endsWith('/rest/v1/rpc/record_feature_usage')) { state.records += 1; return json(true); }
+    // The shared reserve-before-run metering (lib/server/aiMeter.mjs reserveUnits): one ledger row per use.
+    if (url.endsWith('/rest/v1/rpc/reserve_feature_usage')) {
+      if (state.noReserve) return json({ code: 'PGRST202', message: 'not found' }, 404);
+      const ask = JSON.parse(init.body);
+      // Another draw takes some visuals between the count and the reserve.
+      if (state.takenMeanwhile) { state.records += state.takenMeanwhile; state.takenMeanwhile = 0; }
+      state.ledger ??= new Set();
+      if (state.ledger.has(ask.p_request_key)) return json(true);
+      if (state.records >= ask.p_limit) return json(false);
+      state.ledger.add(ask.p_request_key); state.records += 1; state.reserved = [...(state.reserved || []), ask];
+      return json(true);
+    }
+    if (url.endsWith('/rest/v1/rpc/release_feature_usage')) {
+      const ask = JSON.parse(init.body);
+      if (state.ledger?.delete(ask.p_request_key)) state.records -= 1;
+      state.released = [...(state.released || []), ask.p_request_key];
+      return json(null);
+    }
     if (url.includes('/rest/v1/visual_cache?key=eq.')) { const key = url.split('eq.')[1].split('&')[0]; return json(state.cache.has(key) ? [state.cache.get(key)] : []); }
     if (url.endsWith('/rest/v1/visual_cache')) { const row = JSON.parse(init.body); state.cache.set(row.key, row); return json(null, 201); }
     if (url.includes('/storage/v1/object/visuals/') && init.method === 'DELETE') { state.removed = [...(state.removed || []), url]; return json({}); }
@@ -102,19 +124,33 @@ function world(replies, env = ENV) {
     if (url === 'https://api.openai.com/v1/chat/completions') {
       const body = JSON.parse(init.body);
       // The accuracy check (lib/server/visualCheck.mjs): answered from state.verdicts, ok by default.
+      if (body.messages[0].content.startsWith('You plan one visual')) { state.plans.push(body.messages[1].content); return json({ choices: [{ message: { content: state.planReplies.shift() || '{}' }, finish_reason: 'stop' }] }); }
+      if (body.messages[0].content.startsWith('You check the plan')) { state.planChecks.push(body.messages[1].content); return json({ choices: [{ message: { content: state.planVerdicts.shift() || '{"ok": true}' }, finish_reason: 'stop' }] }); }
       if (body.messages[0].content.startsWith('You check a study visual')) { state.checks.push(body.messages[1].content); return json({ choices: [{ message: { content: state.verdicts.shift() || '{"ok": true}' }, finish_reason: 'stop' }] }); }
-      state.prompts.push(body.messages);
+      state.prompts.push(body.messages); (state.maxTokens ??= []).push(body.max_tokens ?? body.max_completion_tokens);
       return json({ choices: [{ message: { content: replies.shift() }, finish_reason: 'stop' }] });
     }
     if (String(url).startsWith('https://api.anthropic.com/v1/messages')) {
       const body = JSON.parse(init.body);
+      // The plan (lib/server/claudeVisual.mjs planVisual): from state.plans, else none (the visual is built without one).
+      if ((body.system?.[0]?.text || '').startsWith('You plan one visual')) {
+        state.plans.push(body.messages[0].content);
+        const plan = state.planReplies.shift() || '{}';
+        if (body.stream) return sse(body.model, plan);
+        return json({ id: 'msg_p', type: 'message', role: 'assistant', model: body.model, stop_reason: 'end_turn', content: [{ type: 'text', text: plan }], usage: { input_tokens: 1, output_tokens: 1 } });
+      }
+      if ((body.system?.[0]?.text || '').startsWith('You check the plan')) {
+        state.planChecks.push(body.messages[0].content);
+        const verdict = state.planVerdicts.shift() || '{"ok": true}';
+        return json({ id: 'msg_k', type: 'message', role: 'assistant', model: body.model, stop_reason: 'end_turn', content: [{ type: 'text', text: verdict }], usage: { input_tokens: 1, output_tokens: 1 } });
+      }
       if ((body.system?.[0]?.text || '').startsWith('You check a study visual')) {
         state.checks.push(body.messages[0].content);
         const verdict = state.verdicts.shift() || '{"ok": true}';
         if (body.stream) return sse(body.model, verdict);
         return json({ id: 'msg_c', type: 'message', role: 'assistant', model: body.model, stop_reason: 'end_turn', content: [{ type: 'text', text: verdict }], usage: { input_tokens: 1, output_tokens: 1 } });
       }
-      state.prompts.push(body.messages);
+      state.prompts.push(body.messages); (state.maxTokens ??= []).push(body.max_tokens);
       state.systems.push(body.system?.[0]?.text || '');
       if (body.stream) return sse(body.model, replies.shift());
       return json({ id: 'msg_1', type: 'message', role: 'assistant', model: body.model, stop_reason: 'end_turn', content: [{ type: 'text', text: replies.shift() }], usage: { input_tokens: 1, output_tokens: 1 } });
@@ -123,7 +159,7 @@ function world(replies, env = ENV) {
   };
   const service = createVisualService({ env, fetch });
   // As /api/visual calls it: with time for one more try (note covers pass none).
-  return { state, fail, service: { ...service, generate: ask => service.generate({ budgetMs: 140000, ...ask }) } };
+  return { state, budget: budget.state, fail, service: { ...service, generate: ask => service.generate({ budgetMs: 140000, ...ask }) } };
 }
 
 {
@@ -278,19 +314,45 @@ const WATER_MOLECULE = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen 
 }
 
 {
-  // Streamed from Claude through the service: progress events, then the usual result.
+  // Planned, the plan checked, then built in front of the student from it: progress events, then the result.
   const { state, service } = world([JSON.stringify(ORBIT)], { ...ENV, OPENAI_API_KEY: '', ANTHROPIC_API_KEY: 'sk-ant-test' });
+  state.planReplies.push(JSON.stringify({ kind: 'scene3d', title: 'The Moon orbits the Earth', molecule: false, parts: [
+    { name: 'Earth', build: 'sphere' }, { name: 'Moon', build: 'sphere', moves: 'orbits the Earth' }, { name: 'Orbit path', build: 'torus' },
+    { name: 'Axis', build: 'arrow link' }, { name: 'Sunlight', build: 'arrow link' }, { name: 'Atmosphere', build: 'sphere, clear' },
+    { name: 'Equator', build: 'torus' }, { name: 'Craters', build: 'sphere', count: 6 },
+  ], facts: ['The Moon orbits about every 27.3 days'] }));
   const events = [];
-  const made = await service.generate({ authorization: AUTH, text: 'The Moon orbits the Earth', allow3d: true, onEvent: event => events.push(event) });
+  const made = await service.generate({ authorization: AUTH, text: 'The Moon orbits the Earth', allow3d: true, detail: 'detailed', onEvent: event => events.push(event) });
   assert.equal(made.body.status, 'ok');
   assert.equal(made.body.visuals[0].spec.scene.objects.length, 3);
-  assert.equal(events[0].type, 'start');
+  assert.deepEqual(events.slice(0, 3).map(event => event.type), ['plan', 'planned', 'start'], 'planned and checked before anything is built');
+  assert.deepEqual(events[1].parts.slice(0, 2), ['Earth', 'Moon']);
   assert.equal(events.filter(event => event.type === 'part').length, 5);
-  assert.equal(events.at(-1).type, 'check', 'checked for accuracy before it is shown');
+  assert.ok(!events.some(event => event.type === 'check' || event.type === 'retry'), 'nothing is checked, redone or replaced after it is shown');
+  assert.equal(state.planChecks.length, 1, 'the plan was checked once');
+  assert.match(state.planChecks[0], /- Moon: sphere; moves: orbits the Earth/);
+  assert.equal(state.checks.length, 0, 'no check of the finished model');
   assert.equal(state.prompts.length, 1);
-  assert.equal(state.checks.length, 1);
-  assert.match(state.checks[0], /Labels on parts: Earth; Moon/);
-  console.log('ok   streamed 3D model, checked once');
+  assert.match(state.prompts[0].at(-1).content, /PLAN \(already checked; build exactly this/);
+  assert.match(state.prompts[0].at(-1).content, /- Craters ×6: sphere/);
+  assert.match(state.systems[0], /"scene3d"/);
+  assert.doesNotMatch(state.systems[0], /"mermaid": steps/, 'built as the kind the plan chose');
+  console.log('ok   planned, checked, then built in front of the student');
+}
+
+{
+  // A plan the check finds wrong is planned again, out of sight, before anything is built.
+  const { state, service } = world([JSON.stringify(ORBIT)], { ...ENV, OPENAI_API_KEY: '', ANTHROPIC_API_KEY: 'sk-ant-test' });
+  const thin = JSON.stringify({ kind: 'scene3d', title: 'Jet engine', parts: [{ name: 'Engine', build: 'box' }, { name: 'Fan', build: 'box' }] });
+  const rich = JSON.stringify({ kind: 'scene3d', title: 'Jet engine', parts: Array.from({ length: 14 }, (_, i) => ({ name: `Part ${i + 1}`, build: 'lathe profile', count: i === 3 ? 22 : 1 })) });
+  state.planReplies.push(thin, rich);
+  const events = [];
+  await service.generate({ authorization: AUTH, text: 'A jet engine', request: 'make me a detailed 3d jet engine', allow3d: true, detail: 'detailed', onEvent: event => events.push(event) });
+  assert.equal(state.plans.length, 2, 'planned again');
+  assert.match(state.plans[1], /A CHECK OF YOUR LAST PLAN FOUND THESE PROBLEMS[\s\S]*Only 2 distinct parts/);
+  assert.equal(events.filter(event => event.type === 'planned').length, 1, 'the student sees one plan being built');
+  assert.equal(events.find(event => event.type === 'planned').parts.length, 14);
+  console.log('ok   a thin plan is redone before anything is built');
 }
 
 {
@@ -395,35 +457,39 @@ const WATER_MOLECULE = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen 
 }
 
 {
-  // Atoms placed by hand go back once, as a molecule, and stay 3D.
+  // Planned as a molecule, it is built as one: the build is told never to place atoms by hand.
   const env = { ...ENV, OPENAI_API_KEY: '', ANTHROPIC_API_KEY: 'sk-ant-test' };
-  const { state, service } = world([JSON.stringify(WATER), JSON.stringify(WATER_MOLECULE)], env);
+  const { state, service } = world([JSON.stringify(WATER_MOLECULE)], env);
+  state.planReplies.push(JSON.stringify({ kind: 'scene3d', title: 'Water', molecule: true, parts: [{ name: 'Oxygen', build: 'atom O' }, { name: 'Hydrogen', build: 'atom H', count: 2 }] }));
   const events = [];
-  const made = await service.generate({ authorization: AUTH, text: 'Water is a bent molecule.', request: 'make me a 3d model of a water molecule', allow3d: true, onEvent: event => events.push(event) });
+  const made = await service.generate({ authorization: AUTH, text: 'Water is a bent molecule.', request: 'make me a 3d model of a water molecule', allow3d: true, detail: 'detailed', onEvent: event => events.push(event) });
   assert.deepEqual(made.body.visuals[0].spec.scene.objects.map(item => item.color), ['el-O', 'el-H', 'el-H']);
-  assert.deepEqual(events.find(event => event.type === 'retry'), { type: 'retry', flat: false, fix: true });
-  assert.match(state.prompts[1].at(-1).content, /CHECK OF YOUR LAST VISUAL FOUND THESE PROBLEMS[\s\S]*atoms placed by hand/);
-  assert.match(state.systems[1], /"scene3d"/, 'the second try is still 3D');
-  assert.equal(state.checks.length, 0, 'no fact check when a check already sends it back');
-  // A molecule with a mistake (a missing hydrogen) is fixed in 3D, not dropped to a flat diagram.
+  assert.ok(!events.some(event => event.type === 'retry'));
+  assert.match(state.prompts[0].at(-1).content, /Build it as scene\.molecule[\s\S]*Never place atoms by hand/);
+  assert.equal(state.checks.length, 0, 'no check of the finished model');
+  // A molecule with a mistake (a missing hydrogen) is refused before any of it shows, and built again in 3D, not dropped to a flat diagram.
   const methyl = JSON.stringify({ kind: 'scene3d', title: 'Methane', alt: 'Methane.', scene: { molecule: { atoms: ['C', 'H', 'H', 'H'], bonds: [[0, 1, 1], [0, 2, 1], [0, 3, 1]] } } });
   const methane = JSON.stringify({ kind: 'scene3d', title: 'Methane', alt: 'Methane.', scene: { molecule: { atoms: ['C', 'H', 'H', 'H', 'H'], bonds: [[0, 1, 1], [0, 2, 1], [0, 3, 1], [0, 4, 1]] } } });
   const second = world([methyl, methane], env);
   const fixedEvents = [];
-  const fixed = await second.service.generate({ authorization: AUTH, text: 'Methane is tetrahedral.', request: 'methane in 3d', allow3d: true, onEvent: event => fixedEvents.push(event) });
+  const fixed = await second.service.generate({ authorization: AUTH, text: 'Methane is tetrahedral.', request: 'methane in 3d', allow3d: true, detail: 'detailed', onEvent: event => fixedEvents.push(event) });
   assert.equal(fixed.body.visuals[0].spec.scene.objects.length, 5);
   assert.deepEqual(fixedEvents.find(event => event.type === 'retry'), { type: 'retry', flat: false, fix: true });
+  assert.ok(!fixedEvents.slice(0, fixedEvents.findIndex(event => event.type === 'retry')).some(event => event.type === 'part'), 'nothing was shown before the fix');
   assert.match(second.state.prompts[1].at(-1).content, /carbon 0 has bond orders adding to 3/);
-  // A factual error the check finds goes back once with what to fix.
-  const third = world([JSON.stringify(ORBIT), JSON.stringify(ORBIT)], env);
-  third.state.verdicts.push('{"ok": false, "problems": ["The Moon is labelled as orbiting Mars."]}');
-  await third.service.generate({ authorization: AUTH, text: 'The Moon orbits the Earth', allow3d: true });
+  assert.match(second.state.systems[1], /"scene3d"/, 'the second try is still 3D');
+  // 2D only (notes, outlines: nothing shown until done): a factual error the check finds goes back once with what to fix.
+  const STEPS = { kind: 'mermaid', title: 'Stages of mitosis', alt: 'Four stages in order.', mermaid: 'flowchart LR\n  A["Prophase"] --> B["Metaphase"]' };
+  const third = world([JSON.stringify(STEPS), JSON.stringify(STEPS)], env);
+  third.state.verdicts.push('{"ok": false, "problems": ["Step 2 comes before step 1."]}');
+  await third.service.generate({ authorization: AUTH, text: 'Mitosis has four phases' });
   assert.equal(third.state.prompts.length, 2);
-  assert.match(third.state.prompts[1].at(-1).content, /The Moon is labelled as orbiting Mars/);
+  assert.match(third.state.prompts[1].at(-1).content, /Step 2 comes before step 1/);
   assert.equal(third.state.checks.length, 1, 'checked once; the fixed version is not checked again');
+  assert.equal(third.state.plans.length, 0, '2D is not planned');
   // Without time for a second try (a note cover), no fact check at all.
-  const quick = world([JSON.stringify(ORBIT)], env);
-  await quick.service.generate({ authorization: AUTH, text: 'The Moon orbits the Earth', allow3d: true, budgetMs: 0 });
+  const quick = world([JSON.stringify(STEPS)], env);
+  await quick.service.generate({ authorization: AUTH, text: 'Mitosis has four phases', budgetMs: 0 });
   assert.equal(quick.state.checks.length, 0);
   console.log('ok   checked visuals go back once with what to fix');
 }
@@ -496,4 +562,139 @@ const WATER_MOLECULE = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen 
   const built = cleanSpec({ kind: 'scene3d', title: 'W', alt: 'w', scene: { molecule: { atoms: [{ el: 'O' }, { el: 'H' }, { el: 'H' }], bonds: [[0, 1, 1], [0, 2, 1]] } } }, KINDS_ALL);
   assert.equal(built.scene.measured, true);
   assert.equal(cleanSpec(built, KINDS_ALL).scene.measured, true, 'kept when a stored spec is cleaned again');
+}
+
+{
+  // Two levels. Basic (the default): one build, no plan, the smaller budget, 1 of the month's visuals.
+  // Detailed (the Tutor model picked it, or More detail): planned, checked, built from the plan, 4 visuals.
+  const { cacheKey, DETAILED_UNITS } = await import('../lib/server/napkinVisual.mjs');
+  const env = { ...ENV, OPENAI_API_KEY: '', ANTHROPIC_API_KEY: 'sk-ant-test' };
+  const plan = JSON.stringify({ kind: 'scene3d', title: 'The Moon orbits the Earth', parts: Array.from({ length: 12 }, (_, i) => ({ name: `Part ${i + 1}`, build: 'sphere' })) });
+  const basic = world([JSON.stringify(ORBIT)], env);
+  const made = await basic.service.generate({ authorization: AUTH, text: 'The Moon orbits the Earth', allow3d: true });
+  assert.equal(made.body.status, 'ok');
+  assert.equal(made.body.detail, 'basic');
+  assert.equal(basic.state.plans.length, 0, 'basic is never planned');
+  assert.equal(basic.state.records, 1, 'basic uses 1 visual');
+  assert.equal(basic.state.reserved.length, 1, 'charged before the model ran');
+  // More detail on the same model: its own cache entry, planned, the larger budget, 4 visuals.
+  basic.state.planReplies.push(plan);
+  basic.state.replies = null;
+  const detailed = world([JSON.stringify(ORBIT)], env);
+  detailed.state.planReplies.push(plan);
+  const deep = await detailed.service.generate({ authorization: AUTH, text: 'The Moon orbits the Earth', allow3d: true, detail: 'detailed' });
+  assert.equal(deep.body.detail, 'detailed');
+  assert.equal(detailed.state.plans.length, 1);
+  assert.equal(detailed.state.maxTokens.at(-1) - basic.state.maxTokens[0], 4000, 'basic 3D keeps the smaller budget (8000 against 12000)');
+  assert.equal(DETAILED_UNITS, 4);
+  assert.equal(detailed.state.records, 4, 'detailed uses 4 visuals');
+  assert.equal(detailed.state.reserved[0].p_limit, 10 - 3, 'the first unit is taken only if all 4 fit');
+  assert.equal(deep.body.left, 10 - 4);
+  const key = level => cacheKey({ text: 't', engine: 'claude', kinds: KINDS_ALL, request: 'r', theme: 'light', detail: level });
+  assert.notEqual(key('basic'), key('detailed'), 'basic and detailed are cached apart');
+  assert.equal(key('basic'), cacheKey({ text: 't', engine: 'claude', kinds: KINDS_ALL, request: 'r', theme: 'light' }), 'basic is the default key');
+  // A detailed ask from a 2D-only place (notes, covers) is just a visual.
+  assert.equal(cacheKey({ text: 't', engine: 'claude', kinds: KINDS_2D, detail: 'basic' }), cacheKey({ text: 't', engine: 'claude', kinds: KINDS_2D }));
+  console.log('ok   basic by default, detailed planned and charged 4');
+}
+
+{
+  // Fewer than 4 left: a detailed ask gets the basic model (1 visual) instead of a refusal, and says so.
+  const env = { ...ENV, OPENAI_API_KEY: '', ANTHROPIC_API_KEY: 'sk-ant-test' };
+  const low = world([JSON.stringify(ORBIT)], env);
+  low.state.records = 8; // 2 of 10 left
+  const made = await low.service.generate({ authorization: AUTH, text: 'The Moon orbits the Earth', allow3d: true, detail: 'detailed' });
+  assert.equal(made.body.status, 'ok');
+  assert.equal(made.body.detail, 'basic');
+  assert.equal(made.body.downgraded, true);
+  assert.equal(low.state.plans.length, 0);
+  assert.equal(low.state.records, 9, 'charged 1, not 4');
+  // None left: refused as before.
+  const none = world([JSON.stringify(ORBIT)], env);
+  none.state.records = 10;
+  assert.equal((await none.service.generate({ authorization: AUTH, text: 'The Moon orbits the Earth', allow3d: true, detail: 'detailed' })).httpStatus, 402);
+  // Nothing drawn: every unit taken is given back.
+  const broken = world(['not json', 'still not json'], env);
+  broken.state.planReplies.push(JSON.stringify({ kind: 'scene3d', title: 'X', parts: Array.from({ length: 12 }, (_, i) => ({ name: `P${i}`, build: 'lathe' })) }));
+  const failed = await broken.service.generate({ authorization: AUTH, text: 'The Moon orbits the Earth', allow3d: true, detail: 'detailed' });
+  assert.equal(failed.body.status, 'fallback');
+  assert.equal(broken.state.records, 0, 'all 4 given back');
+  assert.equal(broken.state.released.length, 4);
+  // Before the reserve function is deployed: drawn, then recorded once, as before.
+  const old = world([JSON.stringify(ORBIT)], env);
+  old.state.noReserve = true;
+  const drawn = await old.service.generate({ authorization: AUTH, text: 'The Moon orbits the Earth', allow3d: true });
+  assert.equal(drawn.body.status, 'ok');
+  assert.equal(old.state.records, 1);
+  // The count said 10 left, but another draw took 8 before the 4 could be reserved: basic, not a refusal.
+  const race = world([JSON.stringify(ORBIT)], env);
+  race.state.takenMeanwhile = 8;
+  const raced = await race.service.generate({ authorization: AUTH, text: 'The Moon orbits the Earth', allow3d: true, detail: 'detailed' });
+  assert.equal(raced.body.status, 'ok');
+  assert.equal(raced.body.detail, 'basic');
+  assert.equal(raced.body.downgraded, true);
+  assert.equal(race.state.plans.length, 0, 'not planned');
+  assert.equal(race.state.records, 9, 'charged 1');
+  assert.equal(raced.body.left, 1, 'the count left is read again');
+  console.log('ok   detailed falls back to basic when fewer than 4 are left; failures give back');
+}
+
+{
+  // reserveUnits: all or nothing. A unit refused part way gives back the ones already taken.
+  const { reserveUnits } = await import('../lib/server/aiMeter.mjs');
+  const rows = new Set();
+  let room = 2;
+  const rpc = async (name, params) => {
+    if (name === 'reserve_feature_usage') { if (room <= 0) return new Response('false', { status: 200 }); room -= 1; rows.add(params.p_request_key); return new Response('true', { status: 200 }); }
+    if (name === 'release_feature_usage') { rows.delete(params.p_request_key); room += 1; return new Response('null', { status: 200 }); }
+    throw new Error(name);
+  };
+  const refused = await reserveUnits(rpc, { userId: 'u', feature: 'visual', month: '2026-12', key: 'visual:k', limit: 10, units: 4 });
+  assert.deepEqual(refused, { limit: true });
+  assert.equal(rows.size, 0, 'nothing kept');
+  room = 4;
+  const taken = await reserveUnits(rpc, { userId: 'u', feature: 'visual', month: '2026-12', key: 'visual:k', limit: 10, units: 4 });
+  assert.deepEqual(taken.keys, ['visual:k', 'visual:k:2', 'visual:k:3', 'visual:k:4']);
+  await taken.release();
+  assert.equal(rows.size, 0);
+  console.log('ok   reserveUnits takes all or nothing');
+}
+
+{
+  // The More detail action: shown on a finished 3D model, with its cost, greyed when fewer than 4 are left.
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../components/NapkinVisual.js', import.meta.url), 'utf8');
+  assert.match(src, /make\(state\.redraws \|\| 0, true\)[^\n]*More detail<span className="nv-cost">\{detailFits \? ` · uses \$\{DETAILED_UNITS\}` : ` · needs \$\{DETAILED_UNITS\}, \$\{usage\.left\} left`\}<\/span>/, 'the cost on the button, and why it is greyed');
+  assert.match(src, /spec\?\.kind === 'scene3d' && !spec\.scene\?\.measured && !state\.visuals\.some\(item => item\.detail === 'detailed' \|\| item\.key\?\.startsWith\('d'\)\)/, 'only on a 3D model (not a molecule) without a detailed version yet');
+  assert.match(src, /disabled=\{!detailFits\}/);
+  assert.match(src, /detail === 'detailed' \? \{ detail \} : \{\}/, 'the level goes to /api/visual');
+  const tutor = readFileSync(new URL('../components/TutorMessages.js', import.meta.url), 'utf8');
+  assert.match(tutor, /detail=\{message\.visual\.detail === 'detailed' \? 'detailed' : 'basic'\}/, "the Tutor model's pick reaches the visual");
+  // A failed More detail goes back to basic, and Regenerate shows its cost while the level is detailed.
+  assert.match(src, /if \(more\) level\.current = before;/);
+  assert.match(src, /Regenerate\{level\.current === 'detailed' && <span className="nv-cost"> · uses \{DETAILED_UNITS\}<\/span>\}/);
+  // Asked from More detail with fewer than 4 left: the basic one already shown stays, with the reason.
+  assert.match(src, /if \(data\.downgraded && data\.cached && more && earlier\) \{ setState\(\{ \.\.\.earlier, note: data\.saver \? 'ai_saver' : 'downgraded' \}\); return; \}/);
+  assert.match(src, /if \(data\.downgraded \|\| data\.detail === 'basic'\) level\.current = 'basic';/, 'a flat or molecule result keeps Regenerate basic');
+  assert.match(src, /const base = `\$\{asked === 'detailed' \? 'd' : ''\}\$\{redraw\}-\$\{at\}`; return shown\.has\(base\)/, 'keyed by the level asked, like the streaming frame');
+  console.log('ok   More detail action');
+}
+
+{
+  // Review fixes: each try reserves under its own key (one request's give-back can't refund another's),
+  // a flat result from a detailed ask is charged 1, and a request the student already left starts nothing.
+  const { readFileSync } = await import('node:fs');
+  const server = readFileSync(new URL('../lib/server/napkinVisual.mjs', import.meta.url), 'utf8');
+  assert.match(server, /key: `visual:\$\{key\.slice\(0, 40\)\}:\$\{randomUUID\(\)\}`/);
+  assert.match(server, /if \(units > 1 && flat\) \{ await hold\?\.release\(hold\.keys\.slice\(1\)\); charged = 1; \}/);
+  const { aiChat } = await import('../lib/server/aiChat.mjs');
+  let called = 0;
+  const gone = new AbortController(); gone.abort();
+  const out = await aiChat({ name: 'anthropic', key: 'k', model: 'm' }, { system: 's', user: 'u', maxTokens: 10, signal: gone.signal, fetchImpl: async () => { called += 1; throw new Error('should not run'); } });
+  assert.equal(out, null); assert.equal(called, 0);
+  // A plain redraw reuses one plain material per shared original, and later parts are plain too.
+  const scene = readFileSync(new URL('../components/visuals/Scene3D.js', import.meta.url), 'utf8');
+  assert.match(scene, /if \(!swapped\.has\(old\)\) \{ swapped\.set\(old, flat\(old\)\); old\.dispose\(\); \}/);
+  assert.match(scene, /if \(look\.plain && material\.isMeshStandardMaterial\) \{ used = flat\(material\); material\.dispose\(\); \}/);
+  console.log('ok   review fixes: own reservation keys, flat charged 1, aborted starts nothing, plain redraw');
 }

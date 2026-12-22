@@ -4,7 +4,8 @@ import { useRouter } from 'next/router';
 import { ArrowLeft, ArrowRight, CalendarCheck } from 'lucide-react';
 import SegmentedControl from '../SegmentedControl';
 import AssignmentSheet from '../AssignmentSheet';
-import { addDays, monthLabel, PHONE_MAX, pickView, sameDay, span, startOfWeek, VIEW_LABELS, VIEWS, weekRangeLabel } from '../../lib/calendarViews.mjs';
+import Toggle from '../Toggle';
+import { addDays, monthLabel, PHONE_MAX, pickView, sameDay, span, startOfWeek, VIEW_LABELS, VIEWS, visibleEntries, weekRangeLabel } from '../../lib/calendarViews.mjs';
 import { addBlock, findTime, moveBlock } from '../../lib/calendarData';
 import { scheduleNotice } from '../../lib/studyPlans';
 import { ICON, SharedStyles } from './parts';
@@ -16,6 +17,7 @@ import { toasts } from '../../lib/toasts';
 import { deviceSet } from '../../lib/browserStore.mjs';
 
 const VIEW_KEY = 'cordiaCalendarView';
+const DONE_KEY = 'cordiaCalendarShowDone';
 const UNDO_MS = 6000;
 
 // Undo puts focus back on the block it moved (the toast's button goes away with the toast).
@@ -29,6 +31,10 @@ function savedView() {
 }
 function saveView(view) {
   try { deviceSet('local', VIEW_KEY, view); } catch { /* private window: the default next time */ }
+}
+
+function savedShowDone() {
+  try { return localStorage.getItem(DONE_KEY) !== '0'; } catch { return true; }
 }
 
 // Wide (768px and up) shows the four views; a phone shows Agenda only.
@@ -58,14 +64,20 @@ function useNow() {
 // Week, Board, Month or Agenda. The views share the model (lib/calendarViews.mjs) and the writes
 // here: moving and adding study time (with Undo or a clear error) and Find time.
 // loading: what shows under the title until the data is in (the title itself never moves).
-export default function CalendarViews({ deadlines = [], blocks = [], needs = [], readiness = {}, readinessIn = true, setRawBlocks, reloadBlocks, tools, below, loading = null }) {
+export default function CalendarViews({ deadlines: allDeadlines = [], blocks: allBlocks = [], needs = [], readiness = {}, readinessIn = true, setRawBlocks, reloadBlocks, tools, below, loading = null }) {
   const wide = useWide();
   const now = useNow();
   const router = useRouter();
   const [chosen, setChosen] = useState(() => (typeof window === 'undefined' ? null : savedView()));
   const view = pickView(chosen, wide);
+  // Finished work shows struck through by default; turning "Show done" off hides it (the choice stays on this device).
+  const [showDone, setShowDone] = useState(true);
+  useEffect(() => { setShowDone(savedShowDone()); }, []);
+  const chooseDone = on => { setShowDone(on); try { deviceSet('local', DONE_KEY, on ? '1' : '0'); } catch { /* private window */ } };
+  const { deadlines, blocks } = visibleEntries(allDeadlines, allBlocks, showDone);
   const [anchor, setAnchor] = useState(() => new Date());
   const weekStart = startOfWeek(anchor);
+  const doneThisWeek = allDeadlines.filter(entry => entry.done && addDays(weekStart, 7) > entry.at && entry.at >= weekStart).length;
   const [saving, setSaving] = useState(() => new Set());
   const [finding, setFinding] = useState(false);
   const [sheet, setSheet] = useState(null);
@@ -145,7 +157,7 @@ export default function CalendarViews({ deadlines = [], blocks = [], needs = [],
   const isNow = view === 'month' ? anchor.getMonth() === now.getMonth() && anchor.getFullYear() === now.getFullYear() : sameDay(weekStart, startOfWeek(now));
   const range = view === 'month' ? monthLabel(anchor) : weekRangeLabel(weekStart);
 
-  const shared = { deadlines, blocks, needs, readiness, readinessIn, now, weekStart, saving, onOpen: open, onFind: find, finding };
+  const shared = { deadlines, blocks, doneThisWeek, needs, readiness, readinessIn, now, weekStart, saving, onOpen: open, onFind: find, finding };
   return (
     <div className="cal">
       <header className="cal-head">
@@ -159,6 +171,7 @@ export default function CalendarViews({ deadlines = [], blocks = [], needs = [],
           </div>}
         </div>
         {!loading && <div className="cal-head-actions">
+          <Toggle checked={showDone} onChange={chooseDone} label="Show done" />
           {wide && (
             <SegmentedControl kind="tabs" label="Calendar view" className="cal-switch">
               {VIEWS.map(name => (
@@ -194,6 +207,7 @@ export default function CalendarViews({ deadlines = [], blocks = [], needs = [],
         .cal-nav :global(.c-icon-btn) { color: var(--ink); }
         .cal-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
         .cal-head-actions :global(.cal-switch) { flex: 0 0 auto; }
+        .cal-head-actions :global(.c-toggle) { white-space: nowrap; }
         .cal-head-actions :global(.cal-plan) { white-space: nowrap; }
         .cal-view { min-width: 0; }
         @media (max-width: 767px) {

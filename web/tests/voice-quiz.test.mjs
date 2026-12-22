@@ -170,3 +170,18 @@ test('the engine screens before it re-listens after a failed quiz turn, and the 
   assert.ok(failure.indexOf("after.next === 'tutor'") < failure.indexOf('listen()'));
   assert.match(engine, /data\?\.crisis === true && data\.say\) \{ giveCrisis\(data\.say, turn\); return true; \}/);
 });
+
+// The month's AI limit (or a plan limit) on a graded answer: the words are screened first, then voice mode ends with the
+// upgrade window, and the crisis reply always asks the cloud voice again (the AI limit never applies to it).
+test('a 402 quiz turn is screened before voice mode ends, and a crisis reply always asks the cloud voice', () => {
+  const engine = read('../lib/useVoiceMode.js');
+  const turn = engine.slice(engine.indexOf('const quizTurn = useCallback'), engine.indexOf('const finishTurn = useCallback'));
+  const failure = turn.slice(turn.indexOf('if (!data?.say) {'), turn.indexOf('// A crisis ends the quiz'));
+  assert.ok(failure.indexOf("after.next === 'crisis'") > -1);
+  assert.ok(failure.indexOf("after.next === 'crisis'") < failure.indexOf('data?.httpStatus === 402'));
+  assert.match(failure, /if \(data\?\.httpStatus === 402\) \{ end\(\); return true; \}/);
+  assert.match(turn, /\}, \[end, giveCrisis, listen, showQuiz\]\);/);
+  const speak = engine.slice(engine.indexOf('const speak = useCallback'), engine.indexOf('// A crisis reply: the quiz'));
+  assert.match(speak, /let cloud = s\.voice\.cloud\(crisisReply\);/);
+  assert.doesNotMatch(engine, /\bs\.cloud\b/);
+});

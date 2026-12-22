@@ -9,6 +9,7 @@ You are a senior full-stack engineer maintaining a production Chrome extension +
 - **Frontend** (Next.js on Vercel): `web/` — guide viewer, NCLEX quiz, flashcards, AI chat
 - **PPTX**: `backend/services/file_extraction.py` (uploaded PPTX text via python-pptx) and `backend/services/pptx_rendering.py` (server-side slide rendering)
 - **AI**: Anthropic when `ANTHROPIC_API_KEY` is set (backend `services/models.py` + `services/llm_calls.py`, web `web/lib/server/aiProvider.mjs` `chatProvider` + `aiChat.mjs`): `claude-sonnet-5-5` for guides, questions and vision (effort medium) and `claude-haiku-5-5` for the Tutor and small jobs (effort low); the web's writing jobs use Sonnet. Opus is never used: `CLASSROOM_*_MODEL` / `ANTHROPIC_MODEL` overrides naming Opus are ignored. Lecture transcription stays on Whisper (`whisper-large-v3-turbo` on Groq, else OpenAI). Without the Anthropic key: Groq when `GROQ_API_KEY` is set (`openai/gpt-oss-120b`, `qwen/qwen3.8-27b` for vision), otherwise OpenAI (GPT-4o / GPT-4o-mini)
+- **AI budget**: every AI call must write a `usage_events` row (backend `llm_calls`, web `aiChat` inside a meter's `run()`); a database trigger prices it and `ai_budget.py` / `aiBudget.mjs` cap each student's month. New model: add its price to `ai_prices`. The crisis check is exempt and must stay so
 - **DB**: Supabase (PostgreSQL) — `study_guides`, `quiz_attempts`, `study_sessions`, `folders`, `user_streaks`
 - **Deploy**: Frontend auto-deploys on `git push`. Backend requires manual `cd backend && fly deploy`
 

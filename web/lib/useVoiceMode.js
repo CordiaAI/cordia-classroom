@@ -3,7 +3,7 @@ import { LIMIT_EVENT, apiFetch, authOnlyHeaders, authorizedFetch } from './api';
 import { applyResults, dictationInterim, dictationText, finishDictation, startDictation } from './dictation.mjs';
 import { tutorVoice } from './tutorPrefs';
 import {
-  cloudVoiceAllowed, createBargeIn, createTurnDetector, fallbackNote, levelFrom, micProblem, pickBrowserVoice,
+  cloudVoiceAllowed, createBargeIn, createTurnDetector, createVoiceChoice, fallbackNote, levelFrom, micProblem, pickBrowserVoice,
   listenFallback, recordingType, speakableReply, splitSentences, isCrisisSpoken,
 } from './voiceMode.mjs';
 import { QUIZ_COUNT, advance, eventFor, progressLine, screenAfterQuizFailure, spokenIntent, startQuiz, turnBody, VERDICT_LABEL } from './voiceQuiz.mjs';
@@ -53,7 +53,7 @@ export default function useVoiceMode({ tutor, onClose }) {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const live = useRef(null);
-  if (!live.current) live.current = { turn: 0, phase: 'starting', cloud: false, whisper: true, fetches: new Map(), aborts: new Set() };
+  if (!live.current) live.current = { turn: 0, phase: 'starting', voice: createVoiceChoice(), whisper: true, fetches: new Map(), aborts: new Set() };
 
   const go = useCallback(next => { live.current.phase = next; setPhase(next); }, []);
 
@@ -72,7 +72,7 @@ export default function useVoiceMode({ tutor, onClose }) {
     done?.();
   }, []);
 
-  // One sentence from the cloud voice: { url } to play, or { fail: 'limit' | 'unavailable' }.
+  // One sentence from the cloud voice: { url } to play, or { fail: 'limit' | 'paused' | 'unavailable' }.
   const fetchSentence = useCallback(text => {
     const s = live.current;
     const controller = new AbortController();
@@ -82,7 +82,7 @@ export default function useVoiceMode({ tutor, onClose }) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ session_id: tutorRef.current.session?.id, text, voice: tutorVoice() }),
     }).then(async response => {
-      if (response.status === 402) return { fail: 'limit' };
+      if (response.status === 402) return { fail: (await response.json().catch(() => null))?.detail?.feature === 'ai_budget' ? 'paused' : 'limit' };
       if (!response.ok) return { fail: 'unavailable' };
       return { url: URL.createObjectURL(await response.blob()) };
     }).catch(() => ({ fail: controller.signal.aborted ? 'stopped' : 'unavailable' }))
@@ -260,6 +260,7 @@ export default function useVoiceMode({ tutor, onClose }) {
   const speak = useCallback(async (answer, turn, { crisisReply = false } = {}) => {
     const s = live.current;
     const after = () => (crisisReply ? rest() : listen());
+    let cloud = s.voice.cloud(crisisReply); // a crisis reply always asks the cloud voice again (never capped)
     const sentences = splitSentences(speakableReply(answer));
     if (!sentences.length) { after(); return; }
     go('speaking');
@@ -273,7 +274,7 @@ export default function useVoiceMode({ tutor, onClose }) {
       if (stale()) return;
       setSaid(sentences[index]);
       let spoken = false;
-      if (s.cloud) {
+      if (cloud) {
         const result = await cloudAudio(index);
         s.fetches.delete(index);
         if (stale()) { if (result?.url) URL.revokeObjectURL(result.url); return; }
@@ -281,7 +282,8 @@ export default function useVoiceMode({ tutor, onClose }) {
           if (index + 1 < sentences.length) cloudAudio(index + 1); // the next one is ready when this one ends
           spoken = await playUrl(result.url);
         } else if (result?.fail !== 'stopped') {
-          s.cloud = false;
+          cloud = false;
+          s.voice.fail();
           stopSpeaking();
           setNote(fallbackNote(result?.fail));
         }
@@ -342,6 +344,9 @@ export default function useVoiceMode({ tutor, onClose }) {
       const after = await screenAfterQuizFailure(apiFetch, text);
       if (s.turn !== turn) return true;
       if (after.next === 'crisis') { giveCrisis(after.reply, turn); return true; }
+      // A plan limit or the month's AI limit (402, its upgrade window already open): words the screen cleared end voice
+      // mode, as a 402 on the Tutor path does, rather than being sent to the Tutor for a second 402.
+      if (data?.httpStatus === 402) { end(); return true; }
       if (after.next === 'tutor') { showQuiz(advance(state, { type: 'decline' })); return false; }
       setError(data?.detail && typeof data.detail === 'string' ? data.detail : 'Cordia could not check that answer yet.');
       listen();
@@ -352,7 +357,7 @@ export default function useVoiceMode({ tutor, onClose }) {
     showQuiz(advance(state, eventFor(kind, data.credit)));
     speak(data.say, turn);
     return true;
-  }, [giveCrisis, listen, showQuiz]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [end, giveCrisis, listen, showQuiz]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const finishTurn = useCallback(async () => {
     const s = live.current;
@@ -481,7 +486,7 @@ export default function useVoiceMode({ tutor, onClose }) {
     clearInterval(s.timer);
     s.timer = setInterval(frame, FRAME_MS);
     // Pro and trial accounts with voice characters left hear the cloud voice; everyone else the browser's.
-    apiFetch('/billing/status').then(status => { s.cloud = cloudVoiceAllowed(status); });
+    apiFetch('/billing/status').then(status => { s.voice.allow(cloudVoiceAllowed(status)); });
     if (typeof window !== 'undefined' && window.speechSynthesis) window.speechSynthesis.getVoices(); // loads the list early
     listen();
   }, [frame, go, listen]);
