@@ -277,7 +277,7 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
     if (detail === 'detailed' && !hit?.files?.length && !who.unlimited && counts.left < DETAILED_UNITS) await toBasic();
     // A detailed ask that came out flat is labelled basic, so Regenerate doesn't show a detailed cost for it.
     const levelOf = files => (files?.[0]?.spec?.kind === 'scene3d' && !files[0].spec.scene?.measured ? detail : 'basic');
-    const fromCache = () => ({ httpStatus: 200, body: { status: 'ok', cached: true, visuals: hit.files, alt: hit.alt, theme: hit.theme || mode, left: counts.left, limit: counts.limit, ...(engine === 'claude' ? { detail: levelOf(hit.files), ...(downgraded ? { downgraded } : {}) } : {}) } });
+    const fromCache = () => ({ httpStatus: 200, body: { status: 'ok', cached: true, visuals: hit.files, alt: hit.alt, theme: hit.theme || mode, left: counts.left, limit: counts.limit, ...(engine === 'claude' ? { detail: levelOf(hit.files), ...(downgraded ? { downgraded } : {}), ...(hit.files[0]?.partial === true ? { partial: true } : {}) } : {}) } });
     if (hit?.files?.length) return fromCache();
     const resumed = resume ? readTicket(resume, who.userId, key) : null;
     if (resume && !resumed) return { httpStatus: 400, body: { detail: 'That drawing request expired. Try again.' } };
@@ -388,7 +388,7 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
     let charged = units;
     // A molecule is the same at either level (there is nothing more to add), so it is charged as basic too, and so is
     // a model that ran out of time and kept only the parts it had finished (written.partial). It is
-    // cached as it was shown; Regenerate builds it again.
+    // cached as it was shown, marked partial, so the cache gives it back with the same note; Regenerate builds it again.
     const flat = spec.kind !== 'scene3d' || Boolean(spec.scene?.measured);
     const partial = Boolean(written.partial);
     if (units > 1 && (flat || partial)) { await hold?.release(hold.keys.slice(1)); charged = 1; }
@@ -398,7 +398,7 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
       // Before reserve_feature_usage is deployed: recorded once drawn, one row per unit.
       ...(units && !hold ? Array.from({ length: charged }, (_, at) => db('/rest/v1/rpc/record_feature_usage', { method: 'POST', body: JSON.stringify({ p_user_id: who.userId, p_feature: 'visual', p_month: month, p_request_key: `visual:${key}${at ? `:${at + 1}` : ''}`.slice(0, 120) }) }).catch(() => null)) : []),
       // The visual is shown even if the cache write fails; it is just drawn again next time.
-      db('/rest/v1/visual_cache', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ key, user_id: who.userId, theme: mode, alt, files: [visual] }) }).catch(() => null),
+      db('/rest/v1/visual_cache', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ key, user_id: who.userId, theme: mode, alt, files: [partial ? { ...visual, partial: true } : visual] }) }).catch(() => null),
     ]);
     const left = who.unlimited ? counts.limit : Math.max(0, counts.left - charged);
     return { httpStatus: 200, body: { engine: 'claude', status: 'ok', cached: false, visuals: [visual], alt, title: spec.title, theme: mode, left, limit: counts.limit, detail: flat ? 'basic' : detail, ...(downgraded ? { downgraded } : {}), ...(partial ? { partial } : {}) } };

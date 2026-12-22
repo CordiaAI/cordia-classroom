@@ -114,7 +114,8 @@ export function keptParts(written, kinds) {
   const now = readPartial(written);
   if (now.kind !== 'scene3d' || now.objects.length < KEEP_PARTS) return null;
   const title = now.title || 'Model';
-  return cleanSpec({ kind: 'scene3d', title, alt: `${title}, partly built: it ran out of time before every part was added.`, scene: { objects: now.objects, links: now.links, camera: now.camera, spin: now.spin } }, ['scene3d']);
+  // readPartial's parts are already checked (cleanScene); cleaning them again would cut repeated sets at 120 entries.
+  return { kind: 'scene3d', title, alt: `${title}, partly built: it ran out of time before every part was added.`, scene: { objects: now.objects, links: now.links, ...(now.tags.length ? { tags: now.tags } : {}), camera: now.camera || [6, 4, 8], spin: now.spin } };
 }
 
 // The plan a visual is built from: { kind, title, parts: [{ name, build, count, moves }], facts }.
@@ -154,6 +155,8 @@ export function readPlan(raw, kinds) {
 // A plan is only made for a detailed model, so it is held to one: enough distinct parts, and each built
 // from a shape that looks like it (a plain block or a plain round rod standing in for a part is what made
 // a detailed engine look like grey bricks). Reads only the plan's own shape words, never the subject.
+// The most plan entries a detailed build writes in its time (the plan asks for 20 to 35).
+const MAX_ENTRIES = 40;
 const PLAIN = /^\s*(?:an?\s+)?(?:plain\s+|simple\s+)?(box|cylinder)\b(?![^.;]*\b(?:sides|tapered|joined)\b)/i;
 export function planProblems(plan) {
   if (plan.kind !== 'scene3d' || plan.molecule) return [];
@@ -161,7 +164,7 @@ export function planProblems(plan) {
   const problems = [];
   if (plan.parts.length < 20) problems.push(`Only ${plan.parts.length} distinct parts for a detailed model: split each major part into the sub-parts that give it its real outline and features (20 or more distinct parts).`);
   else if (total < 30) problems.push('Too few parts in all: count every real one (all the blades, teeth, cylinders).');
-  if (plan.parts.length > 40) problems.push(`${plan.parts.length} entries is more than the build can write in time: make each set of identical parts one entry with its count (35 entries at most).`);
+  if (plan.parts.length > MAX_ENTRIES) problems.push(`${plan.parts.length} entries is more than the build can write in time: make each set of identical parts one entry with its count (35 entries at most).`);
   const plain = plan.parts.filter(part => PLAIN.test(part.build));
   if (plain.length > plan.parts.length * 0.4) problems.push(`${plain.length} of ${plan.parts.length} parts are planned as a plain box or rod (${plain.slice(0, 4).map(part => part.name).join(', ')}): build each from the shape that looks like it (lathe, extrude, tube, coil, gear, a cylinder with sides, or several sub-shapes).`);
   return problems;
@@ -260,13 +263,17 @@ async function planned({ provider, ask, allowed, env, left, canRetry, timeoutMs 
   const timed = async (stage, work) => { const began = now(); const result = await work(); trace?.({ stage, ms: now() - began, ...(Array.isArray(result) ? { problems: result } : result ? { plan: planText(result) } : {}) }); return result; };
   onEvent?.({ type: 'plan' });
   let plan = await timed('plan', () => planVisual(provider, { ...ask, kinds: allowed, timeoutMs: Math.max(10000, Math.min(35000, spare())) }));
-  if (plan && spare() > 15000) {
-    const problems = await timed('plan check', () => checkPlan({ plan, request, text, env, fetchImpl, signal, timeoutMs: Math.min(10000, spare()) }));
+  if (plan) {
+    // The plan's own problems cost no model call; the model check only runs with time to spare. With no time to plan
+    // again, a plan too long to build is cut to the entries the build can write (the main body comes first).
+    const own = planProblems(plan);
+    const problems = spare() > 15000 ? await timed('plan check', () => checkPlan({ plan, request, text, env, fetchImpl, signal, timeoutMs: Math.min(10000, spare()) })) : own;
     if (problems.length) {
       console.warn('[visual] plan check found:', problems.join(' | '));
       const again = spare() > 15000 ? await timed('plan again', () => planVisual(provider, { ...ask, kinds: allowed, fix: problems, timeoutMs: Math.min(35000, spare()) })) : null;
       if (again) plan = again;
     }
+    if (plan.parts.length > MAX_ENTRIES) plan = { ...plan, parts: plan.parts.slice(0, MAX_ENTRIES) };
   }
   if (signal?.aborted) return { fallback: 'aborted', why: 'the student left while it was planned' };
   if (!plan) console.warn('[visual] no plan: building without one');

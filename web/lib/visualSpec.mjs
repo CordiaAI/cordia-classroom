@@ -176,7 +176,7 @@ export const outlineArea = points => points.reduce((sum, [x, y], i) => { const [
 const AXES = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
 // join: the part spans two other parts' centres (named by their "id") and follows them as they move:
 // a rod between a crank and a piston, a lever, a cable, a tendon between two bones.
-const idOf = value => String(value ?? '').trim().slice(0, 40);
+const idOf = value => String(value ?? '').replace(/#/g, '').trim().slice(0, 40); // # is kept for the copies of a repeated part (id#2)
 const motionOf = value => {
   if (value && typeof value === 'object' && value.type === 'join') {
     const from = idOf(value.from);
@@ -253,7 +253,8 @@ const copyId = (id, i) => (i ? `${id}#${i + 1}` : id);
 function repeatedJoin(item, raw) {
   const count = Math.round(num(raw?.count, 2, 64) ?? 0);
   if (!count) return [item];
-  return Array.from({ length: count }, (_, i) => (i === 0 ? item : { ...item, label: '', motion: { ...item.motion, from: copyId(item.motion.from, i), to: copyId(item.motion.to, i) } }));
+  const { id: _id, ...copy } = item; // a joined part's own id names the first one only
+  return Array.from({ length: count }, (_, i) => (i === 0 ? item : { ...copy, label: '', motion: { ...item.motion, from: copyId(item.motion.from, i), to: copyId(item.motion.to, i) } }));
 }
 function repeated(item, raw) {
   const count = Math.round(num(raw?.count, 2, 64) ?? 0);

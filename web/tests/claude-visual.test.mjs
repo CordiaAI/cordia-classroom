@@ -596,12 +596,13 @@ const WATER_MOLECULE = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen 
   assert.ok(kept.body.visuals[0].spec.scene.objects.length >= 8 && kept.body.visuals[0].spec.scene.objects.length < 12);
   assert.match(kept.body.alt, /partly built/);
   assert.equal(cut.state.records, 1, 'a partial model is charged as 1 visual, the other 3 go back');
-  const few = world([JSON.stringify({ kind: 'scene3d', title: 'Engine block', alt: 'a', scene: { objects: Array.from({ length: 12 }, (_, i) => ({ shape: 'box', size: [0.4, 0.4, 0.4], position: [i * 0.5 - 3, 0, 0] })) } }).slice(0, 300)], env);
+  const few = world([JSON.stringify({ kind: 'scene3d', title: 'Engine block', alt: 'a', scene: { objects: Array.from({ length: 12 }, (_, i) => ({ shape: 'box', size: [0.4, 0.4, 0.4], position: [i * 0.5 - 3, 0, 0] })) } }).slice(0, 300), 'not json'], env); // the cut model, then the flat diagram it is tried as, which fails too
   few.state.planReplies.push(plan);
   few.state.stopReasons = ['max_tokens'];
   const none = await few.service.generate({ authorization: AUTH, text: 'A car engine', allow3d: true, detail: 'detailed' });
   assert.equal(none.body.status, 'fallback', 'too few finished parts is not a model');
   assert.equal(few.state.records, 0, 'and nothing is charged');
+  assert.equal(few.state.prompts.length, 2, 'the flat retry ran and failed on its own reply');
   assert.equal(detailed.state.records, 4, 'detailed uses 4 visuals');
   assert.equal(detailed.state.reserved[0].p_limit, 10 - 3, 'the first unit is taken only if all 4 fit');
   assert.equal(deep.body.left, 10 - 4);
