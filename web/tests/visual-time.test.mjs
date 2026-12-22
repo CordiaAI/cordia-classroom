@@ -33,7 +33,7 @@ function claude({ plans = [PLAN], builds = [], clock = null }) {
   const fetch = async (url, init = {}) => {
     const body = JSON.parse(init.body);
     const system = body.system?.[0]?.text || '';
-    if (system.startsWith('You plan one visual')) { seen.plans += 1; clock?.tick(30000); return message(plans.shift() || '{}'); }
+    if (system.startsWith('You plan one visual')) { seen.plans += 1; clock?.tick(55000); return message(plans.shift() || '{}'); }
     if (system.startsWith('You check the plan')) { seen.checks += 1; return new Response(JSON.stringify({ id: 'k', type: 'message', role: 'assistant', model: 'x', stop_reason: 'end_turn', content: [{ type: 'text', text: '{"ok": false, "problems": ["Add the oil pan."]}' }], usage: { input_tokens: 1, output_tokens: 1 } }), { headers: { 'content-type': 'application/json' } }); }
     seen.builds += 1;
     const next = builds.shift();
@@ -66,7 +66,7 @@ test('a slow plan never leaves the build too little time: no plan check or secon
   const fake = claude({ builds: [MODEL], clock });
   const made = await writeVisual({ text: 'A car engine', detail: 'detailed', kinds: KINDS_ALL, env: ENV, fetch: fake.fetch, timeoutMs: 75000, budgetMs: 140000, now: () => t });
   assert.ok(made.spec);
-  assert.deepEqual(fake.seen, { plans: 1, checks: 0, builds: 1 }, 'a 30 s plan leaves 110 s: straight to the build');
+  assert.deepEqual(fake.seen, { plans: 1, checks: 0, builds: 1 }, 'a 55 s plan leaves 85 s: straight to the build');
   // A quick plan is checked, and planned again when the check finds a problem.
   let quick = 0;
   const fast = claude({ plans: [PLAN, PLAN], builds: [MODEL] });
@@ -117,4 +117,17 @@ test('a spec cleaned twice (server, then the page) comes out the same, over 120 
 test('a cut-off molecule is never kept as a partial model', () => {
   const molecule = JSON.stringify({ kind: 'scene3d', title: 'Water', alt: 'a', scene: { molecule: { atoms: [{ el: 'O' }, { el: 'H' }, { el: 'H' }], bonds: [[0, 1, 1], [0, 2, 1]] } } });
   assert.equal(keptParts(molecule.slice(0, -10), KINDS_ALL), null);
+});
+
+test('the plan lays the model out, the build copies it at low effort, and the frame shows only as many labels as read well', async () => {
+  const { readPlan, planText } = await import('../lib/server/claudeVisual.mjs');
+  const plan = readPlan({ kind: 'scene3d', title: 'Engine', parts: [{ name: 'Block', build: 'box with rounded edges', where: 'centre [0, 0, 0], 4 wide, 3 tall', count: 1 }] }, ['scene3d']);
+  assert.match(planText(plan), /- Block: box with rounded edges; at centre \[0, 0, 0\], 4 wide, 3 tall/);
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../lib/server/claudeVisual.mjs', import.meta.url), 'utf8');
+  assert.match(source, /"where": ""/, 'the plan asks where each part goes');
+  assert.doesNotMatch(source, /detailed \? \{ effort: 'medium' \}/, 'the build no longer thinks at medium');
+  const scene = readFileSync(new URL('../components/visuals/Scene3D.js', import.meta.url), 'utf8');
+  assert.match(scene, /const budget = Math\.max\(6, Math\.min\(14, Math\.round\(\(width \* height\) \/ 24000\)\)\);/);
+  assert.match(scene, /!shown\.has\(item\.i\)/, 'labels past the budget are hidden (and take no click)');
 });

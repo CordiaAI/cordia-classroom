@@ -80,7 +80,7 @@ const scene = objects => cleanSpec({ kind: 'scene3d', title: 'T', alt: 'A model.
   assert.ok(planProblems(long).some(p => /more than the build can write in time/.test(p)), 'a plan too long to build in time is sent back');
   // The build keeps its time: planning, checking and planning again only use what is left over.
   const visualSource = readFileSync(new URL('../lib/server/claudeVisual.mjs', import.meta.url), 'utf8');
-  assert.match(visualSource, /const BUILD_MS = 100000;/);
+  assert.match(visualSource, /const BUILD_MS = 70000;/);
   assert.match(visualSource, /const spare = \(\) => left\(\) - BUILD_MS - 5000;/);
   const fewDetailed = readPlan({ kind: 'scene3d', title: 'Engine', parts: Array.from({ length: 12 }, (_, i) => ({ name: `P${i}`, build: 'lathe', count: 2 })) }, ['scene3d']);
   assert.match(planProblems(fewDetailed)[0], /Only 12 distinct parts for a detailed model/);

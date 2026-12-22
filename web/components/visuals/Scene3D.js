@@ -258,7 +258,8 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
           const anchor = new THREE.Object3D();
           anchor.position.set(...item.points[Math.floor(item.points.length / 2)]);
           mesh.add(anchor);
-          addTag({ object: anchor, text: item.label, offset: item.size[0] * 1.6, faint: item.opacity < 0.5 });
+          const reach = new THREE.Box3().setFromPoints(item.points.map(point => new THREE.Vector3(...point))).getSize(new THREE.Vector3()).length();
+          addTag({ object: anchor, text: item.label, offset: item.size[0] * 1.6, faint: item.opacity < 0.5, weight: reach });
         } else if (item.label) {
           // The label sits over the middle of the part's own shape (an outline or profile need not be
           // centred on the part's position).
@@ -269,7 +270,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
           group.updateMatrixWorld(true);
           const box = new THREE.Box3().setFromObject(mesh);
           const centre = anchor.getWorldPosition(new THREE.Vector3());
-          addTag({ object: anchor, text: item.label, offset: Math.max(0.05, box.max.y - centre.y) * 1.05, faint: item.opacity < 0.5 });
+          addTag({ object: anchor, text: item.label, offset: Math.max(0.05, box.max.y - centre.y) * 1.05, faint: item.opacity < 0.5, weight: box.getSize(new THREE.Vector3()).length() });
         }
         return mesh;
       };
@@ -512,6 +513,11 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
           const size = tag.size || (tag.size = { w: tag.offsetWidth, h: tag.offsetHeight });
           return { i, cx, cy, reach: Math.max(0, cy - ay), depth: projected.z, behind, size, small: labelled[i].small, faint: labelled[i].faint };
         }).sort((p, q) => (p.faint === q.faint ? p.depth - q.depth : p.faint ? 1 : -1)); // see-through shells place last
+        // A detailed model names 30 parts; all at once they bury the model. The frame shows as many as its size reads
+        // well (6 on a phone, up to 14 on a wide screen), the biggest parts first; every part is still named in the
+        // explorer and on a click. Fixed per frame size, so the same labels stay put while the model turns.
+        const budget = Math.max(6, Math.min(14, Math.round((width * height) / 24000)));
+        const shown = new Set(labelled.map((entry, i) => [i, entry.small ? Infinity : entry.weight || 0]).sort((p, q) => q[1] - p[1]).slice(0, budget).map(([i]) => i));
         // The drag hint in the bottom corner counts as taken, so no label covers it.
         const hint = host.current?.querySelector('.cv-3d-hint');
         const hintBox = hint && hint.offsetWidth ? { left: hint.offsetLeft, right: hint.offsetLeft + hint.offsetWidth, top: hint.offsetTop, bottom: hint.offsetTop + hint.offsetHeight } : null;
@@ -521,7 +527,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         for (const item of order) {
           const tag = tags[item.i];
           // Behind the camera, or on a joined part still hidden (its ends not drawn): no label.
-          if (item.behind || labelled[item.i].object.parent?.visible === false) { tag.style.opacity = '0'; labelled[item.i].leader.style.opacity = '0'; continue; }
+          if (item.behind || !shown.has(item.i) || labelled[item.i].object.parent?.visible === false) { tag.style.opacity = '0'; labelled[item.i].leader.style.opacity = '0'; continue; }
           const { w, h } = item.size;
           const r = item.reach;
           // Each spot is the label's centre.

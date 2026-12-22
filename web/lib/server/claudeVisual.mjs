@@ -45,7 +45,7 @@ export function visualRequest({ text, context = '', request = '', fix = [], plan
   return [
     fix.length ? `A CHECK OF YOUR LAST VISUAL FOUND THESE PROBLEMS. Write it again with them fixed:\n${fix.map(item => `- ${item}`).join('\n')}` : '',
     request ? `STUDENT ASKED FOR:\n${String(request).slice(0, 3000)}` : '',
-    plan ? `PLAN (already checked; build exactly this: every part, in this order, with these shapes and motions, and these facts):\n${planText(plan)}` : '',
+    plan ? `PLAN (already checked; build exactly this: every part, in this order, with these shapes, places, sizes and motions, and these facts):\n${planText(plan)}` : '',
     `TEXT:\n${String(text).slice(0, 2000)}`,
     context ? `MATERIAL AROUND IT (context only):\n${String(context).slice(0, 1500)}` : '',
   ].filter(Boolean).join('\n\n');
@@ -79,10 +79,10 @@ async function attempt(provider, { text, context, request, kinds, fix = [], plan
   const reply = await aiChat(provider, {
     system: visualPrompt(kinds),
     user: visualRequest({ text, context, request, fix, plan }),
-    // A 3D model is long; a detailed build writes from a checked plan of 40 to 80 parts: it thinks at medium effort (at low it took the
-    // shortest route, one plain rod for a whole crankshaft), with room for the longer answer.
+    // A 3D model is long; a detailed build writes from a checked plan that already says each part's shape, place and
+    // size (worked out at medium effort while planning), so the build itself writes at low effort. At medium it spent
+    // 70 to 95 s thinking before its first part and ran out of time (car engine, 12-22); the plan carries that thinking.
     maxTokens: kinds.includes('scene3d') ? (detailed ? 16000 : 8000) : 6000,
-    ...(detailed ? { effort: 'medium' } : {}),
     json: true,
     timeoutMs,
     retries: 0,
@@ -121,9 +121,9 @@ export function keptParts(written, kinds) {
 
 // The plan a visual is built from: { kind, title, parts: [{ name, build, count, moves }], facts }.
 const PLAN_PROMPT = kinds => `You plan one visual for a student before it is drawn. Nothing is drawn from this plan until it has been checked, so get it right here. Reply with only a JSON object:
-{"kind": ${kinds.map(kind => `"${kind}"`).join(' | ')}, "title": "3 to 8 words", "molecule": false, "parts": [{"name": "1 to 3 words", "build": "how it is drawn", "count": 1, "moves": ""}], "facts": ["..."]}
+{"kind": ${kinds.map(kind => `"${kind}"`).join(' | ')}, "title": "3 to 8 words", "molecule": false, "parts": [{"name": "1 to 3 words", "build": "how it is drawn", "where": "", "count": 1, "moves": ""}], "facts": ["..."]}
 - kind: the kind that makes the idea clearest.${kinds.includes('scene3d') ? ' When the student asks for something in 3D or a model they can turn, it is "scene3d", if the subject has a shape in space; a subject with no physical shape (code, a process, an argument) gets the clearest 2D kind.' : ''}
-- parts, for a 3D object (not a molecule): the real parts a good textbook cutaway shows, in the order they are built (the main body first, then what sits on it or inside it), as many as the detail asked for needs: about 12 to 20 for a plain request; when they ask for detail, 40 to 120 in all, each major part split into the sub-parts that give it its real outline and features (never one shape standing in for a whole part), written as 20 to 35 entries. A set of identical parts (blades, teeth, cylinders, spokes, valves, and the rods or levers joined to them) is one entry with its count, never listed one by one, and every real one is counted (a fan has all its blades): the model is built in the time it takes to write each entry once. build says which shape draws it and how, choosing the shape that looks like the real part: lathe (a profile turned round an axis: a spinner, a nozzle, a casing, a piston), extrude (a flat outline given depth: a blade, a gear, a bracket), tube (a smooth path: a pipe, a manifold, a shaft line), coil (a spring, a coiled wire), gear (a toothed wheel), a cylinder with sides (a part with flat faces), tapered cylinder, cone, torus, sphere, capsule, box only for a part that really is a block. A part that links two moving parts (a rod, a lever, a cable) is joined to them, so it follows them. A machine or living mechanism is shown running: moves says how each moving part moves (spins, slides, swings) and their timing; empty when it doesn't move.
+- parts, for a 3D object (not a molecule): the real parts a good textbook cutaway shows, in the order they are built (the main body first, then what sits on it or inside it), as many as the detail asked for needs: about 12 to 20 for a plain request; when they ask for detail, 40 to 120 in all, each major part split into the sub-parts that give it its real outline and features (never one shape standing in for a whole part), written as 20 to 35 entries. A set of identical parts (blades, teeth, cylinders, spokes, valves, and the rods or levers joined to them) is one entry with its count, never listed one by one, and every real one is counted (a fan has all its blades): the model is built in the time it takes to write each entry once. build says which shape draws it and how, choosing the shape that looks like the real part: lathe (a profile turned round an axis: a spinner, a nozzle, a casing, a piston), extrude (a flat outline given depth: a blade, a gear, a bracket), tube (a smooth path: a pipe, a manifold, a shaft line), coil (a spring, a coiled wire), gear (a toothed wheel), a cylinder with sides (a part with flat faces), tapered cylinder, cone, torus, sphere, capsule, box only for a part that really is a block. A part that links two moving parts (a rod, a lever, a cable) is joined to them, so it follows them. A soft or living part (an organ, a chamber, a vessel, tissue) keeps its rounded form: sphere, capsule, lathe or tube, never flat plates or blocks. For a 3D object, where gives the part's place and size in the model's units (-8 to 8, y up), such as "centre [0, 1.2, 0], 3.6 wide, 1 tall", worked out so the parts fit together as in the real object (what sits on what, what turns about which axis); the build copies these, so get the layout right here. A machine or living mechanism is shown running: moves says how each moving part moves (spins, slides, swings) and their timing; empty when it doesn't move.
 - molecule: true only for a single molecule or ion (it is then built from measured chemistry). parts, for a molecule: its atoms and bonds. For a 2D kind: the nodes, labels, bars or shapes it shows.
 - facts: the names, numbers, proportions and relationships the visual must get right, each short.
 - Everything must be correct: right parts, names, numbers and structure. Leave out what you are unsure of.`;
@@ -132,10 +132,10 @@ const PLAN_CHECK_PROMPT = `You check the plan for a study visual before it is bu
 Flag only: a factual error (a wrong part, name, number, structure or order); a part the request clearly needs that is missing; a plan too simple for what was asked (a detailed model planned as a handful of parts, a set of identical parts with the wrong count); a machine or mechanism planned with nothing moving; a curved or shaped part planned as a plain box. Do not flag style or wording. Each problem is one short sentence saying what to change.`;
 
 export function planText(plan) {
-  const lines = (plan?.parts || []).map(part => `- ${part.name}${part.count > 1 ? ` ×${part.count}` : ''}: ${part.build}${part.moves ? `; moves: ${part.moves}` : ''}`);
+  const lines = (plan?.parts || []).map(part => `- ${part.name}${part.count > 1 ? ` ×${part.count}` : ''}: ${part.build}${part.where ? `; at ${part.where}` : ''}${part.moves ? `; moves: ${part.moves}` : ''}`);
   const facts = (plan?.facts || []).map(fact => `- ${fact}`);
   const form = plan?.molecule ? ['Build it as scene.molecule (atoms and bonds only; the app places them). Never place atoms by hand.'] : [];
-  return [`Kind: ${plan?.kind}. Title: ${plan?.title}`, ...form, 'Parts:', ...lines, ...(facts.length ? ['Facts:', ...facts] : [])].join('\n').slice(0, 6000);
+  return [`Kind: ${plan?.kind}. Title: ${plan?.title}`, ...form, 'Parts:', ...lines, ...(facts.length ? ['Facts:', ...facts] : [])].join('\n').slice(0, 12000);
 }
 
 // A plan read from the model's JSON, or null.
@@ -145,6 +145,7 @@ export function readPlan(raw, kinds) {
   const parts = (Array.isArray(raw.parts) ? raw.parts : []).slice(0, 80).map(part => ({
     name: clip(part?.name, 60),
     build: clip(part?.build, 220),
+    where: clip(part?.where, 120),
     count: Math.max(1, Math.min(64, Math.round(Number(part?.count) || 1))),
     moves: clip(part?.moves, 160),
   })).filter(part => part.name);
@@ -175,7 +176,7 @@ async function planVisual(provider, { text, context, request, kinds, fix = [], t
   const reply = await aiChat(provider, {
     system: PLAN_PROMPT(kinds),
     user: [fix.length ? `A CHECK OF YOUR LAST PLAN FOUND THESE PROBLEMS. Plan it again with them fixed:\n${fix.map(item => `- ${item}`).join('\n')}` : '', visualRequest({ text, context, request })].filter(Boolean).join('\n\n'),
-    maxTokens: 5000, // up to 80 planned parts, each with how it is built
+    maxTokens: 7000, // up to 40 planned entries, each with how it is built and where it goes
     json: true,
     timeoutMs,
     retries: 0, // one try: a second would eat the time the build needs
@@ -255,8 +256,9 @@ export async function writeVisual({ text, context = '', request = '', detail = '
 }
 
 // The build of a detailed model writes every planned part: planning, checking and planning again only use the
-// time left over after this much is kept for it, so a slow plan never leaves the build too little.
-const BUILD_MS = 100000;
+// time left over after this much is kept for it, so a slow plan never leaves the build too little. A low-effort build
+// from a laid-out plan writes about 5k to 8k tokens in 25 to 45 s.
+const BUILD_MS = 70000;
 
 async function planned({ provider, ask, allowed, env, left, canRetry, timeoutMs }) {
   const { text, request, fetchImpl, onEvent, signal, now, trace } = ask;

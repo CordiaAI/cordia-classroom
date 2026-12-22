@@ -582,7 +582,7 @@ const WATER_MOLECULE = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen 
   assert.equal(deep.body.detail, 'detailed');
   assert.equal(detailed.state.plans.length, 1);
   assert.equal(detailed.state.maxTokens.at(-1) - basic.state.maxTokens[0], 8000, 'basic 3D keeps the smaller budget (8000 against 16000)');
-  assert.equal(detailed.state.efforts.at(-1), 'medium', 'a detailed build thinks at medium effort');
+  assert.equal(detailed.state.efforts.at(-1), 'low', 'a detailed build writes at low effort: its plan, at medium, already laid it out');
   assert.equal(basic.state.efforts[0], 'low', 'a basic build stays at low effort');
   assert.equal(DETAILED_UNITS, 4);
   // A detailed build that stops before it is done (out of time, or out of room) keeps the parts it finished, which
