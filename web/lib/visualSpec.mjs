@@ -333,11 +333,7 @@ export function cleanScene(scene) {
     const part = { shape: item.shape, position, size, rotation, color: role(item.color), opacity: num(item.opacity, 0.15, 1) ?? 1, label: text(item.label, 60), ...extra, ...(id ? { id } : {}), ...(finish ? { finish } : {}), ...(orbit ? { orbit } : {}), ...(motion && !orbit ? { motion } : {}) };
     // A joined part spans its own two ends, so it is never repeated (each copy would sit on the same ends).
     return orbit || motion?.type === 'join' ? [part] : repeated(part, item.repeat);
-  }).filter(Boolean).flat().slice(0, MAX_PARTS).filter((item, _, all) => {
-    // A joined part whose ends aren't both in the model would float where it was put: it is left out.
-    if (item.motion?.type !== 'join') return true;
-    return [item.motion.from, item.motion.to].every(id => all.some(other => other.id === id && other.motion?.type !== 'join'));
-  });
+  }).filter(Boolean).flat().slice(0, MAX_PARTS); // a join whose ends never come is dropped once the model is done (visualCheck)
   const links = (Array.isArray(scene.links) ? scene.links : []).slice(0, 300).map(item => {
     const from = vec(item?.from);
     const to = vec(item?.to);

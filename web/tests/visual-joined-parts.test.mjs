@@ -93,12 +93,29 @@ test('four joined rods stay four, and a join with a missing end is left out', ()
   ]);
   const rods = [0, 1, 2, 3].map(i => ({ shape: 'box', size: [0.1, 2, 0.1], motion: { type: 'join', from: `pin${i}`, to: `piston${i}` } }));
   const spec = cleanSpec({ kind: 'scene3d', title: 'T', alt: 'a', scene: { objects: [...ends, ...rods, { shape: 'box', size: [0.1, 2, 0.1], motion: { type: 'join', from: 'pin0', to: 'nowhere' } }] } }, KINDS_ALL);
-  assert.equal(spec.scene.objects.filter(item => item.motion?.type === 'join').length, 4, 'the rod to nowhere is dropped');
+  assert.equal(spec.scene.objects.filter(item => item.motion?.type === 'join').length, 5, 'cleaning keeps it: its ends may still be streaming in');
   const { spec: checked } = checkVisual(spec);
-  assert.equal(checked.scene.objects.filter(item => item.motion?.type === 'join').length, 4, 'rods left at the same spot are not merged');
+  assert.equal(checked.scene.objects.filter(item => item.motion?.type === 'join').length, 4, 'the finished model drops the rod to nowhere, and keeps rods left at the same spot');
   assert.equal(checked.scene.objects.filter(item => item.id).length, 8);
 });
 
 test('a Model this part press while the Tutor is answering is refused, not queued as text', () => {
   assert.match(source('lib/useTutorChat.js'), /if \(busy && !fromQueue && make\) return \{ ok: false/);
+});
+
+test('a model streaming in only ever grows at its end, joins written before their ends included', async () => {
+  const { readPartial } = await import('../lib/visualStream.mjs');
+  const parts = [
+    { shape: 'cylinder', id: 'pin', size: [0.1, 0.3], position: [0, -1, 0] },
+    { shape: 'box', size: [0.1, 2, 0.1], motion: { type: 'join', from: 'pin', to: 'piston' } },
+    { shape: 'box', size: [2, 1, 1], position: [0, -2, 0], label: 'Block' },
+    { shape: 'cylinder', id: 'piston', size: [0.4, 0.5], position: [0, 1, 0] },
+  ];
+  const full = JSON.stringify({ kind: 'scene3d', title: 'T', alt: 'a', scene: { camera: [6, 4, 8], objects: parts, links: [] } });
+  let before = [];
+  for (let cut = 20; cut <= full.length; cut += 7) {
+    const objects = readPartial(full.slice(0, cut))?.objects || [];
+    assert.deepEqual(objects.slice(0, before.length), before, `parts already drawn never shift (at ${cut})`);
+    before = objects;
+  }
 });

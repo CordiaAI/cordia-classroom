@@ -112,6 +112,10 @@ function checkScene(scene) {
     seen.add(key);
     return item;
   });
+  // A joined part whose ends aren't both in the finished model would float where it was put: it is left out. (Only here,
+  // on the finished spec: while a model streams in, its ends may still be coming, and the renderer hides it until then.)
+  objects = objects.filter(item => item.motion?.type !== 'join'
+    || [item.motion.from, item.motion.to].every(id => objects.some(other => other.id === id && other.motion?.type !== 'join')));
   // The same part twice in one place.
   const unique = [];
   objects.forEach(item => {
