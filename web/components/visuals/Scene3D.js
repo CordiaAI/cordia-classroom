@@ -144,9 +144,11 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         sun.intensity = night ? 1.7 : 1.5;
         renderer.toneMappingExposure = night ? 1.05 : 1.0;
       };
-      const geometryFor = ({ shape, size: [a = 1, b = a, c = a], points, closed, profile, outline, sides, turns, teeth, hole }) => {
+      const geometryFor = ({ shape, size: [a = 1, b = a, c = a], points, closed, profile, outline, sides, turns, teeth, hole, cutaway, cap }) => {
         switch (shape) {
-          case 'sphere': return new THREE.SphereGeometry(a, 48, 32);
+          // A cutaway sphere opens toward +z (the gap centred on it); a cap is the patch of surface around +y.
+          case 'sphere': return cutaway ? new THREE.SphereGeometry(a, 64, 32, Math.PI / 2 + THREE.MathUtils.degToRad(cutaway) / 2, Math.PI * 2 - THREE.MathUtils.degToRad(cutaway))
+            : cap ? new THREE.SphereGeometry(a, 48, 12, 0, Math.PI * 2, 0, THREE.MathUtils.degToRad(cap)) : new THREE.SphereGeometry(a, 48, 32);
           // Edges softly rounded, as made things are: a box reads as a part, not a placeholder block.
           case 'box': return new RoundedBoxGeometry(a, b, c, 2, Math.min(a, b, c) * 0.08);
           // [radius, height] or [top radius, height, bottom radius] (a tapered part); sides makes it a
@@ -200,6 +202,25 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         }
       };
       const labelled = [];
+      // Layers cut open alike (same centre and cut): each one's label anchor sits halfway across its own band of the cut
+      // face (between it and the next layer in), the layers taking turns above and below the middle so their labels part.
+      const cuts = [];
+      const placeCuts = () => {
+        cuts.forEach(cut => {
+          const inner = cuts.filter(other => other.at === cut.at && other.cutaway === cut.cutaway && other.radius < cut.radius);
+          const next = Math.max(0, ...inner.map(other => other.radius));
+          // Its faces are the half ring from the next layer in to its own edge, so no two layers' faces overlap.
+          if (cut.next !== next) {
+            cut.next = next;
+            (cut.mesh.userData.faces || []).forEach(disc => { disc.geometry.dispose(); disc.geometry = next ? new THREE.RingGeometry(next, cut.radius, 48, 1, -Math.PI / 2, Math.PI) : new THREE.CircleGeometry(cut.radius, 48, -Math.PI / 2, Math.PI); });
+          }
+          const r = (cut.radius + next) / 2;
+          const lift = (inner.length % 2 ? -1 : 1) * 0.6;
+          const phi = Math.PI / 2 - THREE.MathUtils.degToRad(cut.cutaway) / 2;
+          cut.anchor?.position.set(-Math.cos(phi) * r * Math.cos(lift), r * Math.sin(lift), Math.sin(phi) * r * Math.cos(lift));
+        });
+      };
+      let set = null; // the named part whose copies may follow: { sig, entry }
       const orbiting = [];
       const moving = [];
       const joins = [];
@@ -221,12 +242,29 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         const material = paint(new THREE.MeshStandardMaterial({
           color: color(item.color), roughness: surface.roughness, metalness: surface.metalness,
           // A see-through part (a cell membrane) doesn't hide what is inside it.
-          transparent: item.opacity < 1, opacity: item.opacity, depthWrite: item.opacity >= 1, side: item.shape === 'plane' ? THREE.DoubleSide : THREE.FrontSide,
+          transparent: item.opacity < 1, opacity: item.opacity, depthWrite: item.opacity >= 1, side: item.shape === 'plane' || item.cutaway || item.cap ? THREE.DoubleSide : THREE.FrontSide,
           flatShading: Boolean(item.sides), // a prism's faces read as flat faces
         }), item.color);
         if (item.finish === 'glass') { material.transparent = true; material.opacity = Math.min(material.opacity, 0.25); material.depthWrite = false; }
         const mesh = new THREE.Mesh(geometryFor(item), material);
         mesh.castShadow = material.opacity >= 0.5;
+        if (item.cutaway) {
+          // The two flat faces of the cut, in the layer's color. Layers cut alike share these planes: a smaller one is drawn
+          // in front, so each layer shows as its own band (core, then mantle, then crust).
+          const face = paint(material.clone(), item.color);
+          face.side = THREE.DoubleSide;
+          const half = THREE.MathUtils.degToRad(item.cutaway) / 2;
+          mesh.userData.faces = [Math.PI / 2 - half, Math.PI / 2 + half].map(phi => {
+            const disc = new THREE.Mesh(new THREE.CircleGeometry(item.size[0], 48, -Math.PI / 2, Math.PI), face);
+            disc.rotation.y = phi + Math.PI; // the half disc's +x side turned to lie along the cut edge at phi
+            disc.userData.part = item.label || ''; // a click on the cut face opens the layer
+            mesh.add(disc);
+            return disc;
+          });
+          // Every cut layer counts, named or not, so the layer around it starts its band at its edge.
+          cuts.push({ mesh, anchor: null, radius: item.size[0], cutaway: item.cutaway, at: item.position.join() });
+          placeCuts();
+        }
         mesh.position.set(...item.position);
         mesh.rotation.set(toRad(item.rotation[0]), toRad(item.rotation[1]), toRad(item.rotation[2]));
         if (item.shape === 'plane' && !item.rotation.some(Boolean)) mesh.rotation.x = -Math.PI / 2;
@@ -253,6 +291,17 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         // The label sits just above the part's top, whatever its shape and turn (a wide flat chassis
         // gets its label on its top, not a width above it).
         mesh.userData.part = item.label || ''; // which part this is (a click on it opens it in the explorer)
+        // The unnamed copies that follow a named part (its repeat, or the same shape written out again) are that part:
+        // a click on any of them opens it, and its label can stand on whichever copy shows (see placeLabels).
+        const sig = JSON.stringify([item.shape, item.size, item.profile, item.outline, item.points, item.teeth, item.sides, item.cutaway, item.cap]);
+        if (!item.label && set && set.sig === sig) {
+          mesh.userData.part = set.entry.text;
+          mesh.geometry.computeBoundingBox();
+          const anchor = new THREE.Object3D();
+          mesh.geometry.boundingBox.getCenter(anchor.position);
+          mesh.add(anchor);
+          set.entry.copies.push(anchor);
+        } else if (!item.label) set = null;
         if (item.label && item.shape === 'tube') {
           // A tube's label sits on the tube itself (halfway along it), not at the middle of its bounds.
           const anchor = new THREE.Object3D();
@@ -267,11 +316,14 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
           const anchor = new THREE.Object3D();
           mesh.geometry.boundingBox.getCenter(anchor.position);
           mesh.add(anchor);
+          // A cut-open layer is named on its own band of the cut face (see placeCuts), not at the centre all layers share.
+          if (item.cutaway) { cuts.find(cut => cut.mesh === mesh).anchor = anchor; placeCuts(); }
           group.updateMatrixWorld(true);
           const box = new THREE.Box3().setFromObject(mesh);
           const centre = anchor.getWorldPosition(new THREE.Vector3());
-          addTag({ object: anchor, text: item.label, offset: Math.max(0.05, box.max.y - centre.y) * 1.05, faint: item.opacity < 0.5, weight: box.getSize(new THREE.Vector3()).length() });
+          addTag({ object: anchor, text: item.label, offset: item.cutaway ? 0.05 : Math.max(0.05, box.max.y - centre.y) * 1.05, faint: item.opacity < 0.5, weight: box.getSize(new THREE.Vector3()).length() });
         }
+        if (item.label) set = item.shape === 'tube' ? null : { sig, entry: labelled[labelled.length - 1] };
         return mesh;
       };
       const addLink = link => {
@@ -333,6 +385,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         // A part's label opens it in the explorer (a measurement is not a part). A hidden label takes no click.
         if (!entry.small) tag.addEventListener('click', () => { if (tag.style.opacity !== '0') partClick.current?.(entry.text); });
         labelsRef.current?.appendChild(tag);
+        entry.copies = [entry.object];
         labelled.push(entry);
         tags.push(tag);
       };
@@ -459,6 +512,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
 
       // A click (not a drag) on a part opens it, like its label.
       const ray = new THREE.Raycaster();
+      const sight = new THREE.Raycaster();
       let pressed = null;
       // Only a main-button press or one finger counts: a second finger (a pinch) or another button cancels it.
       let fingers = 0;
@@ -501,6 +555,50 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
       const placeLabels = () => {
         const { width, height } = canvas.getBoundingClientRect();
         const toScreen = vector => [((vector.x + 1) / 2) * width, ((1 - vector.y) / 2) * height];
+        // A part with copies (squares, pistons, blades) is named on a copy that shows: when the one it stands on is covered
+        // (a piece on a square), the label moves to a copy whose middle is that part, so its leader never points at another.
+        const stamp = performance.now();
+        // A part hidden behind another solid part (a core inside a closed shell, a far-side feature) is not named: a label
+        // never points at something the student can't see. Labels on see-through shells and measurements always show.
+        labelled.forEach((entry, i) => {
+          // Each label is looked at every 150 ms, the labels taking turns (not all in one frame).
+          entry.seen ??= stamp - (i * 11) % 150;
+          if (entry.small || stamp - entry.seen < 150) return;
+          entry.seen = stamp - ((stamp - entry.seen) % 150); // keeps its turn after a pause, so labels never all check in one frame
+          // Seen when nothing solid stands between the camera and some point of it: its middle, where its label stands, or
+          // one of a few points on its own surface (a board's rim around its squares, a chassis under an engine). See-through
+          // shells (below 0.85) never hide what is inside them.
+          const points = anchor => {
+            const mesh = anchor.parent;
+            const middle = anchor.getWorldPosition(new THREE.Vector3());
+            const own = [middle, middle.clone().setY(middle.y + entry.offset * 0.9)];
+            const where = mesh?.isMesh ? mesh.geometry?.attributes?.position : null;
+            if (!where) return own;
+            mesh.userData.samples ??= Array.from({ length: Math.min(12, where.count) }, (_, k) => new THREE.Vector3().fromBufferAttribute(where, Math.floor((k * where.count) / Math.min(12, where.count))));
+            return [...own, ...mesh.userData.samples.map(point => mesh.localToWorld(point.clone()))];
+          };
+          const blocks = (anchor, found) => found.object.isMesh && found.object.visible && found.object !== floor && (found.object.material?.opacity ?? 1) >= 0.85
+            && found.object !== anchor.parent && !(anchor.parent?.isMesh && found.object.parent === anchor.parent) && found.object.userData.part !== entry.text;
+          const shows = anchor => points(anchor).some(point => {
+            projected.copy(point).project(camera);
+            if (projected.z > 1 || Math.abs(projected.x) > 0.98 || Math.abs(projected.y) > 0.98) return false;
+            const far = camera.position.distanceTo(point);
+            sight.set(camera.position, point.sub(camera.position).normalize());
+            sight.far = far * 0.98;
+            return !sight.intersectObjects(group.children, true).some(found => blocks(anchor, found));
+          });
+          if (entry.faint || shows(entry.object)) { entry.covered = false; entry.misses = 0; return; }
+          // A set tries a few of its other copies each turn, starting where the last turn stopped.
+          const others = entry.copies.filter(anchor => anchor !== entry.object);
+          const start = entry.next || 0;
+          const tried = Array.from({ length: Math.min(12, others.length) }, (_, k) => others[(start + k) % others.length]);
+          entry.next = (start + tried.length) % Math.max(1, others.length);
+          const better = tried.find(shows);
+          // Hidden once every copy has been tried and none shows.
+          entry.misses = better ? 0 : (entry.misses || 0) + tried.length;
+          entry.covered = !better && entry.misses >= others.length;
+          if (better) { entry.object = better; tags[i].spot = undefined; tags[i].own = undefined; }
+        });
         const order = labelled.map(({ object, offset }, i) => {
           object.getWorldPosition(centre);
           projected.copy(centre).project(camera);
@@ -523,7 +621,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         // explorer and on a click. Fixed per frame size, so the same labels stay put while the model turns.
         const budget = Math.max(6, Math.min(14, Math.round((width * height) / 24000)));
         // A part still hidden (a joined part whose ends aren't drawn) takes no slot; the part open in the explorer always has one.
-        const shown = new Set(labelled.map((entry, i) => [i, entry.small || tags[i].classList.contains('is-active') ? Infinity : entry.weight || 0]).filter(([i]) => labelled[i].object.parent?.visible !== false).sort((p, q) => q[1] - p[1]).slice(0, budget).map(([i]) => i));
+        const shown = new Set(labelled.map((entry, i) => [i, entry.small || tags[i].classList.contains('is-active') ? Infinity : entry.weight || 0]).filter(([i]) => labelled[i].object.parent?.visible !== false && (!labelled[i].covered || tags[i].classList.contains('is-active'))).sort((p, q) => q[1] - p[1]).slice(0, budget).map(([i]) => i));
         // The drag hint in the bottom corner counts as taken, so no label covers it.
         const hint = host.current?.querySelector('.cv-3d-hint');
         const hintBox = hint && hint.offsetWidth ? { left: hint.offsetLeft, right: hint.offsetLeft + hint.offsetWidth, top: hint.offsetTop, bottom: hint.offsetTop + hint.offsetHeight } : null;

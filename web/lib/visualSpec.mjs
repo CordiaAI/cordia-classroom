@@ -19,7 +19,7 @@ export const KINDS_ALL = [...KINDS_2D, 'scene3d'];
 // Colors a spec may name. Each maps to a --draw-* token, so light and dark both stay readable.
 export const COLOR_ROLES = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'ink', 'muted'];
 // 3D only: real-object colors that stay the same in every theme (lib/visualPalette.mjs REAL_COLORS).
-export const REAL_ROLES = ['black', 'white', 'grey', 'metal', 'brown', 'gold'];
+export const REAL_ROLES = ['black', 'white', 'grey', 'metal', 'brown', 'gold', 'ivory', 'tan', 'red', 'green', 'blue', 'yellow'];
 
 const MERMAID_START = /^(flowchart|graph|sequenceDiagram|timeline|mindmap|stateDiagram(-v2)?|classDiagram|erDiagram|journey|quadrantChart|block-beta)\b/;
 const MAX_MERMAID = 6000;
@@ -256,10 +256,18 @@ function repeatedJoin(item, raw) {
   const { id: _id, ...copy } = item; // a joined part's own id names the first one only
   return Array.from({ length: count }, (_, i) => (i === 0 ? item : { ...copy, label: '', motion: { ...item.motion, from: copyId(item.motion.from, i), to: copyId(item.motion.to, i) } }));
 }
+// A row repeated along "step" can also be repeated in rows ({"rows": m, "row_step": [dx, dy, dz]}: a grid of tiles,
+// keys, cells, seats), and "alternate" gives every other copy a second color (a checkered board, striped bands).
+const MAX_COPIES = 100;
 function repeated(item, raw) {
-  const count = Math.round(num(raw?.count, 2, 64) ?? 0);
-  if (!count) return [item];
+  const across = Math.round(num(raw?.count, 2, 64) ?? 0);
+  if (!across) return [item];
   const step = vec(raw.step, 6);
+  const rowStep = step ? vec(raw.row_step ?? raw.rowStep, 6) : null;
+  const rows = rowStep ? Math.round(num(raw.rows, 1, 64) ?? 1) : 1;
+  const count = Math.min(MAX_COPIES, across * rows);
+  const other = raw.alternate === undefined ? null : role(raw.alternate, null);
+  const tint = i => (other && ((i % across) + Math.floor(i / across)) % 2 ? { color: other } : {});
   const axis = AXES[raw.axis] || vec(raw.axis, 1);
   if (!step && !(axis && Math.hypot(...axis) > 1e-3)) return [item];
   const about = vec(raw.about) || [0, 0, 0];
@@ -273,8 +281,8 @@ function repeated(item, raw) {
     if (i === 0) return item;
     const motion = item.motion ? { ...item.motion, phase: ((item.motion.phase + phaseStep * i) % 1 + 1) % 1 } : null;
     if (step) {
-      const shift = step.map(v => v * i);
-      return { ...item, ...named(i), label: '', position: round3(item.position.map((v, k) => v + shift[k])), ...(motion ? { motion: { ...motion, ...(motion.about ? { about: round3(motion.about.map((v, k) => v + shift[k])) } : {}) } } : {}) };
+      const shift = step.map((v, k) => v * (i % across) + (rowStep ? rowStep[k] * Math.floor(i / across) : 0));
+      return { ...item, ...named(i), label: '', ...tint(i), position: round3(item.position.map((v, k) => v + shift[k])), ...(motion ? { motion: { ...motion, ...(motion.about ? { about: round3(motion.about.map((v, k) => v + shift[k])) } : {}) } } : {}) };
     }
     const angle = total >= 360 ? (360 * i) / count : (total * i) / (count - 1);
     const q = quatAxis(axis, angle);
@@ -284,6 +292,7 @@ function repeated(item, raw) {
       ...item,
       ...named(i),
       label: '',
+      ...tint(i),
       position: moved(item.position),
       rotation: eulerQuat(quatMul(q, base)),
       ...(motion ? { motion: { ...motion, axis: round3(turn(q, motion.axis)), ...(motion.about ? { about: moved(motion.about) } : {}) } } : {}),
@@ -333,6 +342,13 @@ export function cleanScene(scene) {
       extra.teeth = Math.round(num(item.teeth, 6, 80) ?? 20); // size [radius, depth]
       const hole = num(item.hole, 0.05, 0.7); // inside the tooth roots, however few the teeth
       if (hole !== null) extra.hole = hole;
+    } else if (item.shape === 'sphere') {
+      // A body shown inside: a wedge of "cutaway" degrees taken out, facing +z, so its layers show as bands on the cut.
+      // A feature on a surface: only the "cap" of the sphere around +y (a patch, a crater floor, an ice cap).
+      const cutaway = num(item.cutaway, 10, 180);
+      const cap = cutaway === null ? num(item.cap, 2, 90) : null;
+      if (cutaway !== null) extra.cutaway = cutaway;
+      if (cap !== null) extra.cap = cap;
     } else if (item.shape === 'cylinder') {
       const sides = Math.round(num(item.sides, 3, 12) ?? 0); // a prism: a hex nut, a triangular prism
       if (sides) extra.sides = sides;

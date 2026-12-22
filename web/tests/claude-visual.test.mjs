@@ -522,7 +522,7 @@ const WATER_MOLECULE = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen 
     { shape: 'sphere', position: [0, 2, 0], size: [0.3], color: 'neon' },
   ] } }, KINDS_ALL);
   assert.deepEqual(spec.scene.objects.map(o => o.color), ['black', 'ink', 'c1']);
-  assert.match(visualPrompt(KINDS_ALL), /black, white, grey, metal, brown or gold/);
+  assert.match(visualPrompt(KINDS_ALL), /black, white, grey, metal, brown, gold, ivory, tan, red, green, blue or yellow/);
 }
 
 // Science conventions: dashed attractions and element-colored atoms in SVG, the rules in the prompt,
