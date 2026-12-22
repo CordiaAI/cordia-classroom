@@ -161,6 +161,13 @@ export function classFor(course, index) {
 
 // ---- Entries ----
 
+// What the views draw: finished deadlines and study time only when "Show done" is on.
+export function visibleEntries(deadlines, blocks, showDone) {
+  if (showDone) return { deadlines: deadlines || [], blocks: blocks || [] };
+  return { deadlines: (deadlines || []).filter(entry => !entry.done), blocks: (blocks || []).filter(block => !block.done) };
+}
+
+
 const time = value => {
   const parsed = new Date(value || '').getTime();
   return Number.isNaN(parsed) ? null : parsed;

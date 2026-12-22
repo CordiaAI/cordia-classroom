@@ -260,8 +260,9 @@ def _token_payload(user_id: str) -> dict | None:
         return None
     domain = rows[0]["canvas_domain"]
     now = datetime.now(timezone.utc)
-    start, end = (now - timedelta(days=7)).isoformat(), (now + timedelta(days=90)).isoformat()
-    assignments = select_assignments(db, user_id, start=start, end=end, limit=100)
+    # Eight weeks back, so finished work still shows in recent weeks with "Show done".
+    start, end = (now - timedelta(days=56)).isoformat(), (now + timedelta(days=90)).isoformat()
+    assignments = select_assignments(db, user_id, start=start, end=end, limit=250)
     marked = marks(db, user_id)
     courses = {row["canvas_course_id"]: row.get("course_code") or row.get("name") or None
                for row in db.table("canvas_courses").select("canvas_course_id,name,course_code").eq("user_id", user_id).execute().data or []}
@@ -291,8 +292,8 @@ TERM_DAYS = 150  # how far back "this term" reaches for course work
 
 
 def build_coursework(assignments: list, marked: dict, changes: dict, courses: dict, domain: str, now: datetime) -> dict:
-    """Canvas's own split of the term's work, like its Dashboard: upcoming (not turned in, not yet
-    due), missing (Canvas says missing, or past due and not turned in) and completed (turned in,
+    """Canvas's own split of the term's work, like its Dashboard: upcoming (not turned in, a future
+    due date; open work with no due date is listed apart as undated), missing (Canvas says missing, or past due and not turned in) and completed (turned in,
     or checked off here). Accepted date changes apply first, so a moved deadline sorts right."""
     items = [{
         "id": canvas_item_key(row["canvas_assignment_id"]),
@@ -314,7 +315,7 @@ def build_coursework(assignments: list, marked: dict, changes: dict, courses: di
         except ValueError:
             return None
 
-    upcoming, missing, completed = [], [], []
+    upcoming, undated, missing, completed = [], [], [], []
     for item in items:
         when = due(item)
         if item.get("cancelled"):
@@ -323,14 +324,16 @@ def build_coursework(assignments: list, marked: dict, changes: dict, courses: di
             completed.append(item)
         elif item["canvas_missing"] or (when and when < now):
             missing.append(item)
-        else:
+        elif when:
             upcoming.append(item)
+        else:
+            undated.append(item)  # open work with no due date: listed apart, never counted as upcoming
     far = datetime.max.replace(tzinfo=timezone.utc)
     upcoming.sort(key=lambda item: due(item) or far)
     missing.sort(key=lambda item: due(item) or far, reverse=True)
     completed.sort(key=lambda item: due(item) or far, reverse=True)
-    return {"counts": {"upcoming": len(upcoming), "missing": len(missing), "completed": len(completed)},
-            "upcoming": upcoming[:60], "missing": missing[:60], "completed": completed[:60]}
+    return {"counts": {"upcoming": len(upcoming), "missing": len(missing), "completed": len(completed), "undated": len(undated)},
+            "upcoming": upcoming[:60], "undated": undated[:60], "missing": missing[:60], "completed": completed[:60]}
 
 
 @router.get("/coursework")

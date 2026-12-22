@@ -12,7 +12,7 @@ const longDay = day => day.toLocaleDateString('en-US', { weekday: 'long', month:
 // small bar, the exam card with its readiness ring and "Add study time" per day. "Needs a time" sits
 // on top: drag an item onto a day (or pick the day from its menu) to make a study block there, or
 // let Find time place them all with Plan my week's own scheduling.
-export default function BoardView({ deadlines, blocks, needs, readiness, readinessIn, now, weekStart, saving, onOpen, onFind, finding, onAdd }) {
+export default function BoardView({ deadlines, blocks, doneThisWeek, needs, readiness, readinessIn, now, weekStart, saving, onOpen, onFind, finding, onAdd }) {
   const days = weekDays(weekStart);
   const [over, setOver] = useState('');
   const [dragging, setDragging] = useState('');
@@ -20,7 +20,7 @@ export default function BoardView({ deadlines, blocks, needs, readiness, readine
   const open = day => startOfDay(day) >= today;
 
   const weekDue = deadlines.filter(entry => days.some(day => sameDay(day, entry.at)));
-  const doneCount = weekDue.filter(entry => entry.done).length;
+  const doneCount = doneThisWeek ?? weekDue.filter(entry => entry.done).length;
   const hours = days.map(day => plannedHours(day, blocks));
   const totalHours = hours.reduce((sum, value) => sum + value, 0);
   const scale = Math.max(4, ...hours);
@@ -96,7 +96,7 @@ export default function BoardView({ deadlines, blocks, needs, readiness, readine
   return (
     <div className="bd">
       <p className="bd-summary">
-        <span><strong>{weekDue.length}</strong> due this week · <strong>{doneCount}</strong> done</span>
+        <span><strong>{weekDue.filter(entry => !entry.done).length + doneCount}</strong> due this week · <strong>{doneCount}</strong> done</span>
         <span><strong>{hoursLabel(totalHours)}</strong> of study planned</span>
         {exams.length > 0 && <span>Exam: {exams.map(entry => `${entry.cls ? entry.cls.code + ' ' : ''}${entry.at.toLocaleDateString('en-US', { weekday: 'long' })}`).join(', ')}</span>}
       </p>

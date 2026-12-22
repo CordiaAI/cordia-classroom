@@ -481,7 +481,7 @@ export default function NewSheet() {
         <header className="c-sheet-head">
           <div className="c-row">
             {mode && status === 'idle' && !recording && <button type="button" className="c-icon-btn" onClick={() => { setMode(''); setError(''); }} aria-label="Back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>}
-            <h2 id="new-sheet-title" className="c-title">{status === 'building' ? 'Building' : mode ? 'New guide' : 'New'}</h2>
+            <h2 id="new-sheet-title" className="c-title">{status === 'building' ? 'Building' : mode === 'record' ? 'Record lecture' : mode ? 'New guide' : 'New'}</h2>
           </div>
           {recording
             ? <button type="button" className="c-btn c-btn--secondary c-btn--sm" onClick={() => setMinimized(true)} title="Keeps recording while you take notes anywhere in Cordia"><Minimize2 size={16} strokeWidth={1.75} aria-hidden="true" />Minimize</button>

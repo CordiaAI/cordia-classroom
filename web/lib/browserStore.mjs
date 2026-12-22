@@ -80,6 +80,7 @@ export const STORE_KEYS = [
   { name: 'cordiaPaneWidth', area: 'local', kind: 'device', what: 'The tool pane\'s width' },
   { name: 'cordiaLibraryView', area: 'local', kind: 'device', what: 'Library as a list or cards' },
   { name: 'cordiaCalendarView', area: 'local', kind: 'device', what: 'Calendar view (month, week, ...)' },
+  { name: 'cordiaCalendarShowDone', area: 'local', kind: 'device', what: 'Calendar: show finished deadlines and study time' },
   { name: 'cordiaShuffle', area: 'local', kind: 'device', what: 'Flashcards shuffle on or off' },
   { name: 'cordiaLearnAskSure', area: 'local', kind: 'device', what: 'Learn: ask "how sure" on or off' },
   { name: 'cordiaLearnTypes', area: 'local', kind: 'device', what: 'Learn: question formats chosen' },
