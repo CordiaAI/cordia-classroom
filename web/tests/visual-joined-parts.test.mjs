@@ -119,3 +119,15 @@ test('a model streaming in only ever grows at its end, joins written before thei
     before = objects;
   }
 });
+
+test('a dangling join takes no label from a real part, and a hidden part shows no label or click', () => {
+  const spec = cleanSpec({ kind: 'scene3d', title: 'T', alt: 'a', scene: { objects: [
+    { shape: 'box', size: [0.1, 2, 0.1], label: 'Rod', motion: { type: 'join', from: 'x', to: 'y' } },
+    { shape: 'box', size: [0.1, 2, 0.1], position: [2, 0, 0], label: 'Rod' },
+  ] } }, KINDS_ALL);
+  const { spec: checked } = checkVisual(spec);
+  assert.deepEqual(checked.scene.objects.map(item => item.label), ['Rod']);
+  const scene3d = source('components/visuals/Scene3D.js');
+  assert.match(scene3d, /labelled\[item\.i\]\.object\.parent\?\.visible === false/);
+  assert.match(scene3d, /found\.object\.userData\.part && found\.object\.visible/);
+});

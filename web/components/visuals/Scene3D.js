@@ -473,7 +473,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         const box = canvas.getBoundingClientRect();
         ray.setFromCamera(new THREE.Vector2(((event.clientX - box.left) / box.width) * 2 - 1, -((event.clientY - box.top) / box.height) * 2 + 1), camera);
         // A see-through shell (a cell membrane) doesn't take the click from the parts inside it.
-        const hits = ray.intersectObjects(group.children, true).filter(found => found.object.userData.part);
+        const hits = ray.intersectObjects(group.children, true).filter(found => found.object.userData.part && found.object.visible);
         const hit = hits.find(found => (found.object.material?.opacity ?? 1) >= 0.5) || hits[0];
         if (hit) partClick.current(hit.object.userData.part);
       };
@@ -520,7 +520,8 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
           && !taken.some(other => box.left < other.right + 4 && box.right > other.left - 4 && box.top < other.bottom + 3 && box.bottom > other.top - 3);
         for (const item of order) {
           const tag = tags[item.i];
-          if (item.behind) { tag.style.opacity = '0'; labelled[item.i].leader.style.opacity = '0'; continue; }
+          // Behind the camera, or on a joined part still hidden (its ends not drawn): no label.
+          if (item.behind || labelled[item.i].object.parent?.visible === false) { tag.style.opacity = '0'; labelled[item.i].leader.style.opacity = '0'; continue; }
           const { w, h } = item.size;
           const r = item.reach;
           // Each spot is the label's centre.
