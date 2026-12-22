@@ -146,7 +146,7 @@ function world(replies, env = ENV) {
         if (body.stream) return sse(body.model, verdict);
         return json({ id: 'msg_c', type: 'message', role: 'assistant', model: body.model, stop_reason: 'end_turn', content: [{ type: 'text', text: verdict }], usage: { input_tokens: 1, output_tokens: 1 } });
       }
-      state.prompts.push(body.messages); (state.maxTokens ??= []).push(body.max_tokens);
+      state.prompts.push(body.messages); (state.maxTokens ??= []).push(body.max_tokens); (state.efforts ??= []).push(body.output_config?.effort);
       state.systems.push(body.system?.[0]?.text || '');
       if (body.stream) return sse(body.model, replies.shift());
       return json({ id: 'msg_1', type: 'message', role: 'assistant', model: body.model, stop_reason: 'end_turn', content: [{ type: 'text', text: replies.shift() }], usage: { input_tokens: 1, output_tokens: 1 } });
@@ -565,7 +565,7 @@ const WATER_MOLECULE = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen 
   // Detailed (the Tutor model picked it, or More detail): planned, checked, built from the plan, 4 visuals.
   const { cacheKey, DETAILED_UNITS } = await import('../lib/server/napkinVisual.mjs');
   const env = { ...ENV, OPENAI_API_KEY: '', ANTHROPIC_API_KEY: 'sk-ant-test' };
-  const plan = JSON.stringify({ kind: 'scene3d', title: 'The Moon orbits the Earth', parts: Array.from({ length: 12 }, (_, i) => ({ name: `Part ${i + 1}`, build: 'sphere' })) });
+  const plan = JSON.stringify({ kind: 'scene3d', title: 'The Moon orbits the Earth', parts: Array.from({ length: 24 }, (_, i) => ({ name: `Part ${i + 1}`, build: 'sphere', count: 2 })) });
   const basic = world([JSON.stringify(ORBIT)], env);
   const made = await basic.service.generate({ authorization: AUTH, text: 'The Moon orbits the Earth', allow3d: true });
   assert.equal(made.body.status, 'ok');
@@ -581,7 +581,9 @@ const WATER_MOLECULE = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen 
   const deep = await detailed.service.generate({ authorization: AUTH, text: 'The Moon orbits the Earth', allow3d: true, detail: 'detailed' });
   assert.equal(deep.body.detail, 'detailed');
   assert.equal(detailed.state.plans.length, 1);
-  assert.equal(detailed.state.maxTokens.at(-1) - basic.state.maxTokens[0], 4000, 'basic 3D keeps the smaller budget (8000 against 12000)');
+  assert.equal(detailed.state.maxTokens.at(-1) - basic.state.maxTokens[0], 8000, 'basic 3D keeps the smaller budget (8000 against 16000)');
+  assert.equal(detailed.state.efforts.at(-1), 'medium', 'a detailed build thinks at medium effort');
+  assert.equal(basic.state.efforts[0], 'low', 'a basic build stays at low effort');
   assert.equal(DETAILED_UNITS, 4);
   assert.equal(detailed.state.records, 4, 'detailed uses 4 visuals');
   assert.equal(detailed.state.reserved[0].p_limit, 10 - 3, 'the first unit is taken only if all 4 fit');

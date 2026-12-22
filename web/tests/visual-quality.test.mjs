@@ -71,9 +71,13 @@ const scene = objects => cleanSpec({ kind: 'scene3d', title: 'T', alt: 'A model.
   assert.equal(readPlan({ kind: 'scene3d', parts: [] }, ['scene3d']), null);
   const thin = readPlan({ kind: 'scene3d', title: 'Car engine', parts: [{ name: 'Block', build: 'box' }, { name: 'Cylinders', build: 'cylinder', count: 4 }] }, ['scene3d']);
   assert.match(planProblems(thin)[0], /Only 2 distinct parts/);
-  const boxy = readPlan({ kind: 'scene3d', title: 'Engine', parts: Array.from({ length: 10 }, (_, i) => ({ name: `P${i}`, build: i < 7 ? 'box' : 'lathe', count: 2 })) }, ['scene3d']);
-  assert.ok(planProblems(boxy).some(p => /plain boxes/.test(p)));
-  const rich = readPlan({ kind: 'scene3d', title: 'Jet engine', parts: Array.from({ length: 14 }, (_, i) => ({ name: `P${i}`, build: 'lathe profile', count: i === 2 ? 22 : 1, moves: i === 2 ? 'spins' : '' })) }, ['scene3d']);
+  const boxy = readPlan({ kind: 'scene3d', title: 'Engine', parts: Array.from({ length: 24 }, (_, i) => ({ name: `P${i}`, build: i < 12 ? (i % 2 ? 'box' : 'cylinder, 7.2 long') : 'lathe', count: 2 })) }, ['scene3d']);
+  assert.ok(planProblems(boxy).some(p => /plain box or rod/.test(p)), 'a detailed plan of plain blocks and rods is sent back');
+  const shaped = readPlan({ kind: 'scene3d', title: 'Engine', parts: Array.from({ length: 24 }, (_, i) => ({ name: `P${i}`, build: i < 12 ? 'cylinder with 6 sides' : 'cylinder joined between the crank pin and the piston', count: 2 })) }, ['scene3d']);
+  assert.deepEqual(planProblems(shaped), [], 'a prism or a joined rod is not a plain rod');
+  const fewDetailed = readPlan({ kind: 'scene3d', title: 'Engine', parts: Array.from({ length: 12 }, (_, i) => ({ name: `P${i}`, build: 'lathe', count: 2 })) }, ['scene3d']);
+  assert.match(planProblems(fewDetailed)[0], /Only 12 distinct parts for a detailed model/);
+  const rich = readPlan({ kind: 'scene3d', title: 'Jet engine', parts: Array.from({ length: 24 }, (_, i) => ({ name: `P${i}`, build: 'lathe profile', count: i === 2 ? 22 : 1, moves: i === 2 ? 'spins' : '' })) }, ['scene3d']);
   assert.deepEqual(planProblems(rich), []);
   assert.equal(rich.parts[2].count, 22);
   const water = readPlan({ kind: 'scene3d', title: 'Water', molecule: true, parts: [{ name: 'O', build: 'atom' }] }, ['scene3d']);

@@ -28,6 +28,7 @@ function reach({ shape, size: [a = 1, b = a, c = a], points, profile, outline })
   if (shape === 'extrude') return Math.max(...outline.map(([x, y]) => Math.hypot(x, y, a / 2)));
   if (shape === 'box') return Math.hypot(a, b, c) / 2;
   if (shape === 'torus') return a + b;
+  if (shape === 'coil') return Math.hypot(a + b, c / 2);
   if (shape === 'plane') return Math.hypot(a, b) / 2;
   return Math.hypot(a, b / 2); // cylinder, cone, capsule: radius, height
 }
@@ -68,7 +69,7 @@ function checkScene(scene) {
   // Thin cylinders placed by hand as connectors: snapped to the two parts they join, or flagged.
   const drop = new Set();
   objects.forEach((item, i) => {
-    if (!['cylinder', 'capsule'].includes(item.shape)) return;
+    if (!['cylinder', 'capsule'].includes(item.shape) || item.motion?.type === 'join') return; // a joined part follows its own ends
     const [radius, height = radius] = item.size;
     if (radius > height * 0.3) return; // a real cylindrical part, not a stick
     const axis = axisOf(item.rotation);

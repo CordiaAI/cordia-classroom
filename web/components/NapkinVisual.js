@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import SpecVisual from './visuals/SpecVisual';
 import { Download, Layers, Maximize2, RefreshCw, Sparkles } from 'lucide-react';
-import { DETAILED_UNITS } from '../lib/visualSpec.mjs';
+import { DETAILED_UNITS, KINDS_2D, cleanSpec } from '../lib/visualSpec.mjs';
 import ModelExplorer from './visuals/ModelExplorer';
 import { authOnlyHeaders, openUpgrade } from '../lib/api';
 import CrisisReply from './CrisisReply';
@@ -182,12 +182,15 @@ async function download(visual, format, name, drawn = '') {
 // request: the student's own words, when they asked for it; allow3d: an interactive 3D scene may be picked;
 // detail: 'detailed' when the student asked for more detail (the Tutor model decides), else 'basic'.
 // onAsk(text): sends a message to the Tutor (the model explorer's Make flashcards, Quiz me, Model this part).
-export default function NapkinVisual({ text, context = '', request = '', detail = 'basic', allow3d = false, fallback, auto = false, onUse, useLabel = 'Use this', name = 'cordia-visual', onAsk = null }) {
+// spec: a visual the server already built (the Tutor's progress share card, built from the student's own figures with no
+// model): shown as it is, with nothing to draw, regenerate or charge.
+export default function NapkinVisual({ text, context = '', request = '', detail = 'basic', allow3d = false, fallback, auto = false, onUse, useLabel = 'Use this', name = 'cordia-visual', onAsk = null, spec: given = null }) {
   // The full-screen model explorer: null, or { part } (the part it opens on; '' for the parts list).
   const [explore, setExplore] = useState(null);
   const usage = useVisualUsage();
   const theme = useTheme();
-  const [state, setState] = useState({ phase: 'idle' }); // idle | loading | ready | fallback | limit
+  const built = given ? cleanSpec(given, KINDS_2D) : null;
+  const [state, setState] = useState(() => (built ? { phase: 'ready', fixed: true, visuals: [{ key: 'card-0', spec: built, detail: 'basic' }], alt: built.alt, redraws: 0 } : { phase: 'idle' })); // idle | loading | ready | fallback | limit
   const [index, setIndex] = useState(0);
   const [used, setUsed] = useState(false);
   const disabled = usage?.enabled === false;
@@ -270,7 +273,7 @@ export default function NapkinVisual({ text, context = '', request = '', detail 
   }
 
   useEffect(() => {
-    if (!auto || !text) return;
+    if (!auto || !text || state.fixed) return;
     if (disabled) { setState({ phase: 'fallback', reason: 'not_configured', quiet: Boolean(fallback) }); return; }
     // Start drawing at once, once per text (each request is a paid Napkin drawing); the server
     // says if visuals aren't set up or none are left.
@@ -375,7 +378,7 @@ export default function NapkinVisual({ text, context = '', request = '', detail 
             {!used && spec?.kind === 'scene3d' && !spec.scene?.measured && !state.visuals.some(item => item.detail === 'detailed' || item.key?.startsWith('d')) && (
               <button type="button" className="c-btn c-btn--sm c-btn--quiet" onClick={() => make(state.redraws || 0, true)} disabled={!detailFits} title={detailFits ? 'Build this model again with every part' : `A detailed model uses ${DETAILED_UNITS} visuals. You have ${usage.left} left this month.`}><Layers aria-hidden="true" />More detail<span className="nv-cost">{detailFits ? ` · uses ${DETAILED_UNITS}` : ` · needs ${DETAILED_UNITS}, ${usage.left} left`}</span></button>
             )}
-            {!used && (state.redraws || 0) < MAX_REDRAWS && (
+            {!used && !state.fixed && (state.redraws || 0) < MAX_REDRAWS && (
               <button type="button" className="c-btn c-btn--sm c-btn--quiet" onClick={() => make((state.redraws || 0) + 1)} title={`${MAX_REDRAWS - (state.redraws || 0)} redraw${MAX_REDRAWS - (state.redraws || 0) === 1 ? '' : 's'} left`}><RefreshCw aria-hidden="true" />Regenerate{level.current === 'detailed' && <span className="nv-cost"> · uses {DETAILED_UNITS}</span>}</button>
             )}
             {!flat && spec && <button type="button" className="c-btn c-btn--sm c-btn--quiet" onClick={() => setExplore({ part: '' })}><Maximize2 aria-hidden="true" />Explore</button>}

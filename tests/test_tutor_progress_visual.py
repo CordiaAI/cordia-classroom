@@ -1,6 +1,5 @@
 """A visual of the student's own progress ("make me a visual showing off my progress so I can brag") is drawn from
 their real figures, read by the server, never from the course material or figures the model wrote."""
-import json
 import sys
 import unittest
 from datetime import date
@@ -27,23 +26,29 @@ def run(message, args):
 
 
 class ProgressVisualTests(unittest.TestCase):
-    def test_own_progress_is_drawn_from_the_figures_the_server_reads(self):
+    def test_own_progress_is_built_by_the_server_with_no_model(self):
         with patch.object(tutor_snapshot, "progress_facts", return_value=FACTS) as facts:
             result, keep = run("make me a visual showing off my progress so I can brag",
-                               {"request": "my progress so I can brag", "own_progress": True})
+                               {"request": "my 99 day streak and 100% scores", "own_progress": True})
         self.assertEqual(result.outcome, "visual", result.answer)
+        self.assertEqual(result.answer, "Here's a visual: My last 30 days on Cordia.")
         facts.assert_called_once()
-        material = keep["changes"]["visual"].call_args.args[1]
-        self.assertTrue(material.startswith("STUDENT DATA"), material[:80])
-        self.assertEqual(json.loads(material.split("\n", 1)[1]), FACTS)
+        keep["changes"]["visual"].assert_not_called()  # no model writes or draws any figure on it
 
-    def test_figures_in_the_request_are_dropped_and_no_figures_draw_nothing(self):
-        with patch.object(tutor_snapshot, "progress_facts", return_value=FACTS):
-            result, keep = run("brag card", {"request": "my 99 day streak and 100% scores", "own_progress": True})
-        self.assertNotRegex(keep["changes"]["visual"].call_args.args[0], r"\d")
+    def test_the_card_shows_only_the_figures_the_server_read(self):
+        card = tutor_snapshot.progress_card(FACTS, TODAY)
+        self.assertEqual(card["kind"], "stats")
+        values = [item["value"] for item in card["stats"]["items"]]
+        self.assertEqual(values, ["12", "10.7", "86%", "14", "9"])  # 640 minutes is 10.7 hours
+        self.assertNotIn("99", card["alt"])
+        self.assertEqual(card["stats"]["note"], "Nov 19 to Dec 18, 2026, from my Cordia study log")
+
+    def test_fewer_than_two_figures_draw_nothing(self):
+        self.assertIsNone(tutor_snapshot.progress_card({"window": "last 30 days", "current_streak_days": 3}, TODAY))
         with patch.object(tutor_snapshot, "progress_facts", return_value={"window": "last 30 days"}):
             result, keep = run("brag card", {"request": "my progress", "own_progress": True})
         keep["changes"]["visual"].assert_not_called()
+        self.assertNotEqual(result.outcome, "visual")
 
     def test_any_other_visual_uses_the_material_and_reads_no_figures(self):
         with patch.object(tutor_snapshot, "progress_facts") as facts:
@@ -51,7 +56,7 @@ class ProgressVisualTests(unittest.TestCase):
                 with self.subTest(args=args):
                     result, keep = run("draw the stages", args)
                     self.assertEqual(result.outcome, "visual", result.answer)
-                    self.assertFalse(keep["changes"]["visual"].call_args.args[1].startswith("STUDENT DATA"))
+                    keep["changes"]["visual"].assert_called_once()
             result, keep = run("draw the stages", {"request": "the stages", "own_progress": "yes"})  # not true/false: refused
             keep["changes"]["visual"].assert_not_called()
         facts.assert_not_called()

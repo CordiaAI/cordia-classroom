@@ -37,3 +37,14 @@ test('the fact check reads every figure on the card', () => {
   assert.match(described, /86%/);
   assert.match(described, /Average quiz score/);
 });
+
+test('a server-built card is shown as sent: no drawing, no Regenerate, a paper background in the download', async () => {
+  const { readFileSync } = await import('node:fs');
+  const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+  const napkin = read('components/NapkinVisual.js');
+  assert.match(napkin, /spec: given = null/);
+  assert.match(napkin, /if \(!auto \|\| !text \|\| state\.fixed\) return;/);
+  assert.match(napkin, /!used && !state\.fixed && \(state\.redraws/);
+  assert.match(read('components/TutorMessages.js'), /<NapkinVisual spec=\{message\.visual\.spec \|\| null\}/);
+  assert.match(read('components/visuals/StatsVisual.js'), /<rect width="100%" height="100%" rx="16" fill="\$\{paper\}"\/>/);
+});

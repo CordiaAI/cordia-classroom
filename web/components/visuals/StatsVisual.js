@@ -12,7 +12,15 @@ const ACCENTS = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6'];
 const StatsVisual = forwardRef(function StatsVisual({ stats, title, label, theme }, ref) {
   const svgRef = useRef(null);
   const [W, setW] = useState(MAX_W);
-  useImperativeHandle(ref, () => ({ toSvg: () => svgRef.current?.outerHTML || '' }), []);
+  // The downloaded card gets the page's paper behind it (the frame shows through on screen, but a PNG has no frame:
+  // dark mode's light ink on a clear PNG was unreadable once shared).
+  useImperativeHandle(ref, () => ({
+    toSvg: () => {
+      const svg = svgRef.current?.outerHTML || '';
+      const paper = visualPalette().paper;
+      return svg.replace(/^(<svg[^>]*>)/, `$1<rect width="100%" height="100%" rx="16" fill="${paper}"/>`);
+    },
+  }), []);
   useEffect(() => {
     const host = svgRef.current?.parentElement;
     if (!host) return undefined;

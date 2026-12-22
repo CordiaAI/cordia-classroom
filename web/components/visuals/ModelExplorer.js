@@ -132,7 +132,7 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
               {asks.map(item => {
                 const Icon = ICONS[item.key];
                 return (
-                  <button key={item.key} type="button" className="mx-part mx-ask" onClick={() => { onAsk(item.text); onClose(); }}>
+                  <button key={item.key} type="button" className="mx-part mx-ask" onClick={() => { onAsk(item.text, item.make ? { make: item.make } : undefined); onClose(); }}>
                     <Icon size={16} strokeWidth={1.75} aria-hidden="true" />{item.label}
                   </button>
                 );

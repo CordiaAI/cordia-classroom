@@ -148,7 +148,7 @@ export function cleanStats(stats) {
   return { headline: text(stats.headline, 60), items, ...(text(stats.note, 90) ? { note: text(stats.note, 90) } : {}) };
 }
 
-const SHAPES = ['sphere', 'box', 'cylinder', 'cone', 'torus', 'capsule', 'plane', 'tube', 'lathe', 'extrude'];
+const SHAPES = ['sphere', 'box', 'cylinder', 'cone', 'torus', 'capsule', 'plane', 'tube', 'lathe', 'extrude', 'coil', 'gear'];
 // How a surface looks: matte paint, satin plastic, gloss, metal or glass.
 export const FINISHES = ['matte', 'satin', 'gloss', 'metal', 'glass'];
 
@@ -174,7 +174,15 @@ export const outlineArea = points => points.reduce((sum, [x, y], i) => { const [
 // and forth along `axis` by `distance`. `phase` (0 to 1) offsets parts that move together, so pistons
 // and valves keep their timing.
 const AXES = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
+// join: the part spans two other parts' centres (named by their "id") and follows them as they move:
+// a rod between a crank and a piston, a lever, a cable, a tendon between two bones.
+const idOf = value => String(value ?? '').trim().slice(0, 40);
 const motionOf = value => {
+  if (value && typeof value === 'object' && value.type === 'join') {
+    const from = idOf(value.from);
+    const to = idOf(value.to);
+    return from && to && from !== to ? { type: 'join', from, to } : null;
+  }
   if (!value || typeof value !== 'object' || !['spin', 'slide', 'swing'].includes(value.type)) return null;
   const axis = AXES[value.axis] || vec(value.axis, 1);
   if (!axis || Math.hypot(...axis) < 1e-3) return null;
@@ -250,8 +258,11 @@ function repeated(item, raw) {
   const rise = num(raw.rise, -4, 4) ?? 0;
   const phaseStep = num(raw.phase_step ?? raw.phaseStep, -1, 1) ?? 0;
   const base = quatEuler(item.rotation);
+  const first = item;
+  const { id: _id, ...unnamed } = item; // an id names one part: the copies have none
+  item = unnamed;
   return Array.from({ length: count }, (_, i) => {
-    if (i === 0) return item;
+    if (i === 0) return first;
     const motion = item.motion ? { ...item.motion, phase: ((item.motion.phase + phaseStep * i) % 1 + 1) % 1 } : null;
     if (step) {
       const shift = step.map(v => v * i);
@@ -306,11 +317,22 @@ export function cleanScene(scene) {
       const outline = pathOf(item.outline, 2, 3, 64, 12);
       if (!outline || Math.abs(outlineArea(outline)) < 0.005) return null;
       extra.outline = outline;
+    } else if (item.shape === 'coil') {
+      extra.turns = num(item.turns, 1, 40) ?? 6; // size [radius, wire radius, height]
+    } else if (item.shape === 'gear') {
+      extra.teeth = Math.round(num(item.teeth, 6, 80) ?? 20); // size [radius, depth]
+      const hole = num(item.hole, 0.05, 0.8);
+      if (hole !== null) extra.hole = hole;
+    } else if (item.shape === 'cylinder') {
+      const sides = Math.round(num(item.sides, 3, 12) ?? 0); // a prism: a hex nut, a triangular prism
+      if (sides) extra.sides = sides;
     }
+    const id = idOf(item.id); // never shown: names the part for a joined part's ends
     const finish = FINISHES.includes(item.finish) ? item.finish : null;
     const motion = motionOf(item.motion);
-    const part = { shape: item.shape, position, size, rotation, color: role(item.color), opacity: num(item.opacity, 0.15, 1) ?? 1, label: text(item.label, 60), ...extra, ...(finish ? { finish } : {}), ...(orbit ? { orbit } : {}), ...(motion && !orbit ? { motion } : {}) };
-    return orbit ? [part] : repeated(part, item.repeat);
+    const part = { shape: item.shape, position, size, rotation, color: role(item.color), opacity: num(item.opacity, 0.15, 1) ?? 1, label: text(item.label, 60), ...extra, ...(id ? { id } : {}), ...(finish ? { finish } : {}), ...(orbit ? { orbit } : {}), ...(motion && !orbit ? { motion } : {}) };
+    // A joined part spans its own two ends, so it is never repeated (each copy would sit on the same ends).
+    return orbit || motion?.type === 'join' ? [part] : repeated(part, item.repeat);
   }).filter(Boolean).flat().slice(0, MAX_PARTS);
   const links = (Array.isArray(scene.links) ? scene.links : []).slice(0, 300).map(item => {
     const from = vec(item?.from);

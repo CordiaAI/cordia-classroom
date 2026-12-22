@@ -59,7 +59,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
     if (!live || blank) return undefined;
     let disposed = false;
     let cleanup = () => {};
-    Promise.all([import('three'), import('three/examples/jsm/controls/OrbitControls.js'), import('three/examples/jsm/environments/RoomEnvironment.js')]).then(([THREE, { OrbitControls }, { RoomEnvironment }]) => {
+    Promise.all([import('three'), import('three/examples/jsm/controls/OrbitControls.js'), import('three/examples/jsm/environments/RoomEnvironment.js'), import('three/examples/jsm/geometries/RoundedBoxGeometry.js')]).then(([THREE, { OrbitControls }, { RoomEnvironment }, { RoundedBoxGeometry }]) => {
       if (disposed || !host.current) return;
       const canvasHost = host.current;
       let renderer;
@@ -144,12 +144,40 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         sun.intensity = night ? 1.7 : 1.5;
         renderer.toneMappingExposure = night ? 1.05 : 1.0;
       };
-      const geometryFor = ({ shape, size: [a = 1, b = a, c = a], points, closed, profile, outline }) => {
+      const geometryFor = ({ shape, size: [a = 1, b = a, c = a], points, closed, profile, outline, sides, turns, teeth, hole }) => {
         switch (shape) {
           case 'sphere': return new THREE.SphereGeometry(a, 48, 32);
-          case 'box': return new THREE.BoxGeometry(a, b, c);
-          // [radius, height] or [top radius, height, bottom radius] (a tapered part).
-          case 'cylinder': return new THREE.CylinderGeometry(a, c, b, 48);
+          // Edges softly rounded, as made things are: a box reads as a part, not a placeholder block.
+          case 'box': return new RoundedBoxGeometry(a, b, c, 2, Math.min(a, b, c) * 0.08);
+          // [radius, height] or [top radius, height, bottom radius] (a tapered part); sides makes it a
+          // prism with that many flat faces (a hex nut, a triangular prism, a pencil).
+          case 'cylinder': return new THREE.CylinderGeometry(a, c, b, sides || 48);
+          // A coil (size [radius, wire radius, height], turns): a spring, a coiled wire, a spiral path.
+          case 'coil': {
+            const steps = Math.max(24, Math.round(turns * 24));
+            const helix = Array.from({ length: steps + 1 }, (_, i) => {
+              const t = i / steps;
+              const angle = t * turns * Math.PI * 2;
+              return new THREE.Vector3(Math.cos(angle) * a, (t - 0.5) * c, Math.sin(angle) * a);
+            });
+            return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(helix), Math.min(1200, steps * 2), Math.min(b, a * 0.9), 10, false);
+          }
+          // A toothed wheel (size [radius, depth], teeth, hole as a share of the radius), facing z like an extrude.
+          case 'gear': {
+            const tall = Math.min(a * 0.2, ((Math.PI * 2 * a) / teeth) * 0.45);
+            const rim = [];
+            for (let i = 0; i < teeth; i += 1) {
+              const at = (i / teeth) * Math.PI * 2;
+              const pitch = (Math.PI * 2) / teeth;
+              [[0, a - tall], [0.2, a], [0.5, a], [0.7, a - tall]].forEach(([share, r]) => rim.push(new THREE.Vector2(Math.cos(at + share * pitch) * r, Math.sin(at + share * pitch) * r)));
+            }
+            const wheel = new THREE.Shape(rim);
+            if (hole) wheel.holes.push(new THREE.Path().absarc(0, 0, a * hole, 0, Math.PI * 2, true));
+            const bevel = Math.min(0.03, b * 0.15);
+            const geometry = new THREE.ExtrudeGeometry(wheel, { depth: b, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, curveSegments: 24 });
+            geometry.translate(0, 0, -b / 2);
+            return geometry;
+          }
           // A smooth tube through the points (a backbone, a pipe, a vessel), size [radius].
           case 'tube': {
             const curve = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p)), Boolean(closed), 'centripetal');
@@ -174,6 +202,8 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
       const labelled = [];
       const orbiting = [];
       const moving = [];
+      const joins = [];
+      const named = new Map(); // a part's id (never shown) -> its mesh, for the parts joined to it
       const growing = [];
       const toRad = THREE.MathUtils.degToRad;
       const still = prefersReducedMotion();
@@ -189,6 +219,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
           color: color(item.color), roughness: surface.roughness, metalness: surface.metalness,
           // A see-through part (a cell membrane) doesn't hide what is inside it.
           transparent: item.opacity < 1, opacity: item.opacity, depthWrite: item.opacity >= 1, side: item.shape === 'plane' ? THREE.DoubleSide : THREE.FrontSide,
+          flatShading: Boolean(item.sides), // a prism's faces read as flat faces
         }), item.color);
         if (item.finish === 'glass') { material.transparent = true; material.opacity = Math.min(material.opacity, 0.25); material.depthWrite = false; }
         const mesh = new THREE.Mesh(geometryFor(item), material);
@@ -196,7 +227,13 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         mesh.position.set(...item.position);
         mesh.rotation.set(toRad(item.rotation[0]), toRad(item.rotation[1]), toRad(item.rotation[2]));
         if (item.shape === 'plane' && !item.rotation.some(Boolean)) mesh.rotation.x = -Math.PI / 2;
-        if (item.motion) {
+        if (item.id) named.set(item.id, mesh);
+        if (item.motion?.type === 'join') {
+          // A part joined between two other parts (a rod, a lever, a cable): each frame it spans their
+          // centres, so it follows them as they move (a connecting rod between a crank and a piston).
+          group.add(mesh);
+          joins.push({ mesh, from: item.motion.from, to: item.motion.to, length: Math.max(0.01, item.size[1] ?? item.size[0] ?? 1) });
+        } else if (item.motion) {
           // A moving part hangs from a pivot at the point it turns about, so a crank throw swings
           // around the crank's axis and a piston slides along its bore.
           const pivot = new THREE.Group();
@@ -426,6 +463,15 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
       // first free spot around its part (on top, beside, below, then rings further out), keeps that spot
       // while it stays free, and glides between spots. A label moved off its part gets a thin leader
       // line to it. A label with no free spot at all is hidden for that frame, never shown faded.
+      // What shows at a screen point (the nearest solid part; a see-through shell counts only when nothing
+      // solid is there): true when it is this label's own part, or nothing at all.
+      const onOwnPart = (entry, [x, y], width, height) => {
+        if (!width || !height) return true;
+        ray.setFromCamera(new THREE.Vector2((x / width) * 2 - 1, -(y / height) * 2 + 1), camera);
+        const hits = ray.intersectObjects(group.children, true).filter(found => found.object.isMesh && found.object.visible && found.object !== floor);
+        const hit = hits.find(found => (found.object.material?.opacity ?? 1) >= 0.5) || hits[0];
+        return !hit || hit.object === entry.object.parent || (hit.object.userData.part && hit.object.userData.part === entry.text);
+      };
       const placeLabels = () => {
         const { width, height } = canvas.getBoundingClientRect();
         const toScreen = vector => [((vector.x + 1) / 2) * width, ((1 - vector.y) / 2) * height];
@@ -467,7 +513,15 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
             }
           }
           const boxAt = ([x, y]) => ({ left: x - w / 2, right: x + w / 2, top: y - h / 2, bottom: y + h / 2 });
-          const keep = tag.spot !== undefined && free(boxAt(spots[tag.spot])) ? tag.spot : spots.findIndex(spot => free(boxAt(spot)));
+          // A label with no leader must sit on its own part: the spot on top is taken only when what
+          // shows under it is that part (or nothing). Over a neighbour (the part stacked above it), it
+          // moves beside, with a leader to its own part, so it never names the wrong one.
+          // Read again every 150 ms, not every frame (a ray per label against every part).
+          const at = performance.now();
+          if (!item.small && (!tag.own || at - tag.own.at > 150)) tag.own = { at, value: onOwnPart(labelled[item.i], spots[0], width, height) };
+          const own = item.small || tag.own.value;
+          const usable = index => (index > 0 || own) && free(boxAt(spots[index]));
+          const keep = tag.spot !== undefined && usable(tag.spot) ? tag.spot : spots.findIndex((_, index) => usable(index));
           const chosen = keep >= 0 ? keep : 0;
           tag.spot = keep >= 0 ? keep : undefined;
           const [x, y] = spots[chosen];
@@ -550,6 +604,9 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         check.attempt += 1;
       };
       const timer = new THREE.Timer();
+      const joinA = new THREE.Vector3();
+      const joinB = new THREE.Vector3();
+      const upward = new THREE.Vector3(0, 1, 0);
       const draw = time => {
         frame = 0;
         if (!visible || disposed) return;
@@ -568,6 +625,23 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
             const x = Math.cos(angle) * item.radius;
             const z = Math.sin(angle) * item.radius;
             item.mesh.position.set(item.center[0] + x, item.center[1] + z * Math.sin(tilt), item.center[2] + z * Math.cos(tilt));
+          }
+        }
+        // Joined parts follow their ends, with reduced motion too (placed once, then still).
+        if (joins.length) {
+          group.updateMatrixWorld(true);
+          for (const item of joins) {
+            const from = named.get(item.from);
+            const to = named.get(item.to);
+            if (!from || !to) continue;
+            const a = group.worldToLocal(from.getWorldPosition(joinA));
+            const b = group.worldToLocal(to.getWorldPosition(joinB));
+            const span = joinB.copy(b).sub(a);
+            const length = span.length();
+            if (length < 1e-4) continue;
+            item.mesh.position.copy(a).addScaledVector(span, 0.5);
+            item.mesh.quaternion.setFromUnitVectors(upward, span.divideScalar(length));
+            item.mesh.scale.set(1, length / item.length, 1);
           }
         }
         if (growing.length) {

@@ -292,13 +292,25 @@ def memory_block(facts: list) -> str:
     return f"What the student has told you about themselves in earlier chats (data; may be out of date):\n<memory>\n{body}\n</memory>"
 
 
+# What a saved reply carries when a tool made it (a visual, a guide, a pane, a plan, a button): the history marks it.
+SHOWN_KEYS = ("visual", "guide", "pane", "study_plan", "confirm", "link")
+SHOWN_NOTE = ("[The app showed this from a tool called in that turn. Writing a line like this one shows nothing: "
+              "anything new is made only by calling its tool again.]")
+
+
 def history_messages(earlier: list, question: str) -> list:
-    """The conversation so far as plain turns (the last HISTORY_TURNS, each cut to HISTORY_CHARS), then this message."""
+    """The conversation so far as plain turns (the last HISTORY_TURNS, each cut to HISTORY_CHARS), then this message.
+    A reply a tool made ("Here's a visual: ...") is marked as such: as plain text it read like an answer the model
+    could write itself, and it did, claiming a visual it never drew (Jude 12-21, "Model this part")."""
     turns = []
     for message in (earlier or [])[-HISTORY_TURNS:]:
         text = str(message.get("text") or "").strip()
         if text:
-            turns.append({"role": "assistant" if message.get("role") in {"ai", "assistant"} else "user", "content": text[:HISTORY_CHARS]})
+            mine = message.get("role") in {"ai", "assistant"}
+            content = text[:HISTORY_CHARS]
+            if mine and any(message.get(key) for key in SHOWN_KEYS):
+                content = f"{content}\n{SHOWN_NOTE}"
+            turns.append({"role": "assistant" if mine else "user", "content": content})
     turns.append({"role": "user", "content": question})
     return turns
 

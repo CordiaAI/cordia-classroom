@@ -327,6 +327,13 @@ def _visual(user_id: str, question: str, material: Material, timeout: float = TU
     )
 
 
+def _pressed_visual(user_id: str, question: str, material: Material) -> ChatResponse:
+    """A press of "Model this part": its message is the request, drawn at the basic level (More detail stays the
+    student's own choice), as the make_visual tool draws it. Not drawn: the reply says so and asks them to try again."""
+    drawn = _visual(user_id, question, material)
+    return drawn or ChatResponse(answer=tutor_agent.NOT_DONE["make_visual"])
+
+
 # ---- The Tutor as a study helper (services/study_helper): a test to study for gets a plan with buttons ----
 
 BUILD_WINDOW = timedelta(minutes=15)
@@ -2208,6 +2215,9 @@ def _run_confirmed(body: ChatRequest, user_id: str, question: str, material: Mat
 
 def _reply(body: ChatRequest, user_id: str, question: str, material: Material, class_id: Optional[str],
            skill: Optional[str], turn: Optional[dict], authorization: str) -> ChatResponse:
+    # The model explorer's "Model this part": drawn as asked, or an honest line that it wasn't (never a claimed visual).
+    if body.make == "visual":
+        return _pressed_visual(user_id, question, material)
     # A button that names a tool (an offer's "Make a Learn set from …") runs it without asking the model.
     if body.tool:
         # It builds only from exactly what its button named: the hash the offer issued must match what is selected now
