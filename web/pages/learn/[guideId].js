@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import Head from 'next/head';
 import { useRouter } from 'next/router';
+import { pageTitle } from '../../lib/pageTitle';
+import { scrollToTop } from '../../lib/scrollTop.mjs';
+import { prefersReducedMotion } from '../../lib/motion';
 import { goBack } from '../../lib/navBack.mjs';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, Brain, X, CalendarClock, Check, GraduationCap, Layers, ListChecks, MessageCircle, NotebookPen, PenLine, Play, Repeat, Shuffle, Target, TextCursorInput, Timer } from 'lucide-react';
@@ -524,6 +528,15 @@ export default function LearnPage() {
     setRound(current => ({ ...current, queue: current.queue.map((item, index) => (index === current.position ? { ...item, type: 'self' } : item)) }));
   }
 
+  // Back to the top on opening and on every new question (a position change), so the round header and
+  // the way out are never left off screen after a card grew.
+  const pageRef = useRef(null);
+  const viewKey = screen === 'round' && round ? `round:${round.position}:${round.queue.length}` : screen;
+  useEffect(() => {
+    if (gate === 'waiting' || gate === 'loader') return;
+    if (!scrollToTop(pageRef.current, prefersReducedMotion()) && typeof window !== 'undefined') window.scrollTo(0, 0);
+  }, [viewKey, gate]);
+
   if (gate === 'waiting' || gate === 'loader') return <LoadingArea phase={gate} label="Getting Learn ready" />;
   if (gone) return <GuideUnavailable title={gone.title} reason={gone.unavailable} />;
   if (making || questions === null) return (
@@ -559,7 +572,8 @@ export default function LearnPage() {
 
   return (
     <Reveal phase={gate}>
-    <div className="c-page learn-page">
+    <div className="c-page learn-page" ref={pageRef}>
+      <Head><title>{pageTitle(title ? `Learn: ${title}` : 'Learn')}</title></Head>
       {!(shellRound && screen === 'round') && (
       <header className="c-page-head">
         <div className="c-row">
@@ -743,7 +757,7 @@ export default function LearnPage() {
               {Object.entries(round.results).map(([concept, item]) => (
                 <li key={concept}>
                   <span className="c-truncate">{questions[concept].question}</span>
-                  <span className={'learn-chip ' + LEVEL_CLASS[item.to]}>{item.to > item.from ? '↑ ' : item.to < item.from ? '↓ ' : ''}{LEVELS[item.to]}</span>
+                  <span className={'learn-chip ' + LEVEL_CLASS[item.to]}>{item.from === 0 && item.to === 1 ? 'Started' : <>{item.to > item.from ? '↑ ' : item.to < item.from ? '↓ ' : ''}{LEVELS[item.to]}</>}</span>
                 </li>
               ))}
             </ul>
@@ -883,6 +897,7 @@ export default function LearnPage() {
         .learn-shell-ready .c-ring { display: inline-grid; }
         .learn-shell-ready strong { font: 600 0.9375rem/1.3 var(--font-sans); color: var(--ink); }
         .learn-shell-ways { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
+        @media (pointer: coarse) { .learn-shell-ways .c-chip { height: 44px !important; } }
         .learn-shell-ways .c-meta { margin-right: 4px; }
         .learn-shell-way { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px; font-size: var(--fs-13); }
         .learn-shell-way.is-on .lucide { color: var(--olive-ink); }

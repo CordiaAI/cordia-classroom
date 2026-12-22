@@ -159,6 +159,7 @@ export default function PrintQuizSheet({ guideId, onClose }) {
         .pqs .retain-action-error { margin: 0; justify-self: start; }
         .pqs-title { margin: 0; font: 500 1.75rem/1.15 var(--font-display); color: var(--ink); }
         .pqs-presets { display: flex; flex-wrap: wrap; gap: 8px; }
+        @media (pointer: coarse) { .pqs-chip { height: 44px !important; } }
         .pqs-chip.is-on { background: var(--olive-tint); border-color: var(--olive); color: var(--olive-ink); }
         .pqs-types { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
         .pqs-type { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--hairline); }

@@ -39,10 +39,12 @@ class WalkthroughContractTests(unittest.TestCase):
             self.assertIn(field, about)
             self.assertNotIn(field, auth)
 
-    def test_one_time_tips_are_the_three_agreed(self):
+    def test_one_time_tips_are_the_two_agreed(self):
         tips = read("lib", "tips.js")
-        for text in ("'Ask why'", "'Add deadlines'", "'Your weak spots'"):
+        for text in ("'Add deadlines'", "'Your weak spots'"):
             self.assertIn(text, tips)
+        # Ask why lives only in the card's own button; the floating hint covered the memory trick.
+        self.assertNotIn("'Ask why'", tips)
         # "Take a break" was removed everywhere (tip, 25-minute trigger, Focus card).
         self.assertNotIn("Take a break", tips)
         self.assertNotIn("requestTip('break')", read("pages", "dashboard.js"))
