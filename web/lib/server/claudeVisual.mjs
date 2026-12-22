@@ -72,7 +72,7 @@ export function bakeSvg(svg, palette = LIGHT_PALETTE) {
 // appear, when there are at least this many: a usable model instead of nothing.
 const KEEP_PARTS = 8;
 
-async function attempt(provider, { text, context, request, kinds, fix = [], plan = null, detailed = false, timeoutMs, fetchImpl, onEvent, signal, now = Date.now, trace = null }) {
+async function attempt(provider, { text, context, request, kinds, fix = [], plan = null, detailed = false, effort = 'low', timeoutMs, fetchImpl, onEvent, signal, now = Date.now, trace = null }) {
   const reader = onEvent ? partialReader(onEvent) : null;
   const began = now();
   let written = '';
@@ -83,6 +83,7 @@ async function attempt(provider, { text, context, request, kinds, fix = [], plan
     // size (worked out at medium effort while planning), so the build itself writes at low effort. At medium it spent
     // 70 to 95 s thinking before its first part and ran out of time (car engine, 12-22); the plan carries that thinking.
     maxTokens: kinds.includes('scene3d') ? (detailed ? 16000 : 8000) : 6000,
+    effort,
     json: true,
     timeoutMs,
     retries: 0,
@@ -123,7 +124,7 @@ export function keptParts(written, kinds) {
 const PLAN_PROMPT = kinds => `You plan one visual for a student before it is drawn. Nothing is drawn from this plan until it has been checked, so get it right here. Reply with only a JSON object:
 {"kind": ${kinds.map(kind => `"${kind}"`).join(' | ')}, "title": "3 to 8 words", "molecule": false, "parts": [{"name": "1 to 3 words", "build": "how it is drawn", "where": "", "count": 1, "moves": ""}], "facts": ["..."]}
 - kind: the kind that makes the idea clearest.${kinds.includes('scene3d') ? ' When the student asks for something in 3D or a model they can turn, it is "scene3d", if the subject has a shape in space; a subject with no physical shape (code, a process, an argument) gets the clearest 2D kind.' : ''}
-- parts, for a 3D object (not a molecule): the real parts a good textbook cutaway shows, in the order they are built (the main body first, then what sits on it or inside it), as many as the detail asked for needs: about 12 to 20 for a plain request; when they ask for detail, 40 to 120 in all, each major part split into the sub-parts that give it its real outline and features (never one shape standing in for a whole part), written as 20 to 35 entries. A set of identical parts (blades, teeth, cylinders, spokes, valves, and the rods or levers joined to them) is one entry with its count, never listed one by one, and every real one is counted (a fan has all its blades): the model is built in the time it takes to write each entry once. build says which shape draws it and how, choosing the shape that looks like the real part: lathe (a profile turned round an axis: a spinner, a nozzle, a casing, a piston), extrude (a flat outline given depth: a blade, a gear, a bracket), tube (a smooth path: a pipe, a manifold, a shaft line), coil (a spring, a coiled wire), gear (a toothed wheel), a cylinder with sides (a part with flat faces), tapered cylinder, cone, torus, sphere, capsule, box only for a part that really is a block. A part that links two moving parts (a rod, a lever, a cable) is joined to them, so it follows them. A soft or living part (an organ, a chamber, a vessel, tissue) keeps its rounded form: sphere, capsule, lathe or tube, never flat plates or blocks. For a 3D object, where gives the part's place and size in the model's units (-8 to 8, y up), such as "centre [0, 1.2, 0], 3.6 wide, 1 tall", worked out so the parts fit together as in the real object (what sits on what, what turns about which axis); the build copies these, so get the layout right here. A machine or living mechanism is shown running: moves says how each moving part moves (spins, slides, swings) and their timing; empty when it doesn't move.
+- parts, for a 3D object (not a molecule): the real parts a good textbook cutaway shows, in the order they are built (the main body first, then what sits on it or inside it), as many as the detail asked for needs: about 12 to 20 for a plain request; when they ask for detail, 40 to 120 in all, each major part split into the sub-parts that give it its real outline and features (never one shape standing in for a whole part), written as 20 to 35 entries. A set of identical parts (blades, teeth, cylinders, spokes, valves, and the rods or levers joined to them) is one entry with its count, never listed one by one, and every real one is counted (a fan has all its blades): the model is built in the time it takes to write each entry once. build says which shape draws it and how, choosing the shape that looks like the real part: lathe (a profile turned round an axis: a spinner, a nozzle, a casing, a piston), extrude (a flat outline given depth: a blade, a gear, a bracket), tube (a smooth path: a pipe, a manifold, a shaft line), coil (a spring, a coiled wire), gear (a toothed wheel), a cylinder with sides (a part with flat faces), tapered cylinder, cone, torus, sphere, capsule, box only for a part that really is a block. A part that links two moving parts (a rod, a lever, a cable) is joined to them, so it follows them. A soft or living part (an organ, a chamber, a vessel, tissue) keeps its rounded form: sphere, capsule, lathe or tube, never flat plates or blocks. For a 3D object, where gives the part's place and size in the model's units (-8 to 8, y up), such as "centre [0, 1.2, 0], 3.6 wide, 1 tall" (for a set, the first one's place and how the rest follow: a step, or an axis to turn about), worked out so the parts fit together as in the real object (what sits on what, what turns about which axis); the build copies these, so get the layout right here. A machine or living mechanism is shown running: moves says how each moving part moves (spins, slides, swings) and their timing; empty when it doesn't move.
 - molecule: true only for a single molecule or ion (it is then built from measured chemistry). parts, for a molecule: its atoms and bonds. For a 2D kind: the nodes, labels, bars or shapes it shows.
 - facts: the names, numbers, proportions and relationships the visual must get right, each short.
 - Everything must be correct: right parts, names, numbers and structure. Leave out what you are unsure of.`;
@@ -135,13 +136,14 @@ export function planText(plan) {
   const lines = (plan?.parts || []).map(part => `- ${part.name}${part.count > 1 ? ` ×${part.count}` : ''}: ${part.build}${part.where ? `; at ${part.where}` : ''}${part.moves ? `; moves: ${part.moves}` : ''}`);
   const facts = (plan?.facts || []).map(fact => `- ${fact}`);
   const form = plan?.molecule ? ['Build it as scene.molecule (atoms and bonds only; the app places them). Never place atoms by hand.'] : [];
-  return [`Kind: ${plan?.kind}. Title: ${plan?.title}`, ...form, 'Parts:', ...lines, ...(facts.length ? ['Facts:', ...facts] : [])].join('\n').slice(0, 12000);
+  // The facts come first, so a long plan never loses them to the cut.
+  return [`Kind: ${plan?.kind}. Title: ${plan?.title}`, ...form, ...(facts.length ? ['Facts:', ...facts] : []), 'Parts:', ...lines].join('\n').slice(0, 14000);
 }
 
 // A plan read from the model's JSON, or null.
 export function readPlan(raw, kinds) {
   if (!raw || typeof raw !== 'object' || !kinds.includes(raw.kind)) return null;
-  const clip = (value, size) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, size);
+  const clip = (value, size) => String(value && typeof value === 'object' ? JSON.stringify(value) : value ?? '').replace(/\s+/g, ' ').trim().slice(0, size);
   const parts = (Array.isArray(raw.parts) ? raw.parts : []).slice(0, 80).map(part => ({
     name: clip(part?.name, 60),
     build: clip(part?.build, 220),
@@ -265,7 +267,7 @@ async function planned({ provider, ask, allowed, env, left, canRetry, timeoutMs 
   const spare = () => left() - BUILD_MS - 5000;
   const timed = async (stage, work) => { const began = now(); const result = await work(); trace?.({ stage, ms: now() - began, ...(Array.isArray(result) ? { problems: result } : result ? { plan: planText(result) } : {}) }); return result; };
   onEvent?.({ type: 'plan' });
-  let plan = await timed('plan', () => planVisual(provider, { ...ask, kinds: allowed, timeoutMs: Math.max(10000, Math.min(35000, spare())) }));
+  let plan = await timed('plan', () => planVisual(provider, { ...ask, kinds: allowed, timeoutMs: Math.max(10000, Math.min(50000, spare())) }));
   if (plan) {
     // The plan's own problems cost no model call; the model check only runs with time to spare. With no time to plan
     // again, a plan too long to build is cut to the entries the build can write (the main body comes first).
@@ -273,7 +275,7 @@ async function planned({ provider, ask, allowed, env, left, canRetry, timeoutMs 
     const problems = spare() > 15000 ? await timed('plan check', () => checkPlan({ plan, request, text, env, fetchImpl, signal, timeoutMs: Math.min(10000, spare()) })) : own;
     if (problems.length) {
       console.warn('[visual] plan check found:', problems.join(' | '));
-      const again = spare() > 15000 ? await timed('plan again', () => planVisual(provider, { ...ask, kinds: allowed, fix: problems, timeoutMs: Math.min(35000, spare()) })) : null;
+      const again = spare() > 30000 ? await timed('plan again', () => planVisual(provider, { ...ask, kinds: allowed, fix: problems, timeoutMs: Math.min(35000, spare()) })) : null;
       if (again) plan = again;
     }
     if (plan.parts.length > MAX_ENTRIES) plan = { ...plan, parts: plan.parts.slice(0, MAX_ENTRIES) };
@@ -282,7 +284,8 @@ async function planned({ provider, ask, allowed, env, left, canRetry, timeoutMs 
   if (!plan) console.warn('[visual] no plan: building without one');
   const kinds = plan ? [plan.kind] : allowed;
   onEvent?.({ type: 'planned', kind: plan?.kind || '', title: plan?.title || '', parts: (plan?.parts || []).map(part => part.name) });
-  const built = await attempt(provider, { ...ask, kinds, plan, detailed: true, timeoutMs: Math.max(20000, Math.min(110000, left() - 5000)) });
+  // With no plan (it timed out), the build does its own thinking, at medium effort.
+  const built = await attempt(provider, { ...ask, kinds, plan, detailed: true, ...(plan ? {} : { effort: 'medium' }), timeoutMs: Math.max(20000, Math.min(110000, left() - 5000)) });
   if (built.spec) {
     const { spec } = checkVisual(built.spec);
     return { spec, ...(built.partial ? { partial: true } : {}) };

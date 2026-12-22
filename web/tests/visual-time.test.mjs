@@ -131,3 +131,19 @@ test('the plan lays the model out, the build copies it at low effort, and the fr
   assert.match(scene, /const budget = Math\.max\(6, Math\.min\(14, Math\.round\(\(width \* height\) \/ 24000\)\)\);/);
   assert.match(scene, /!shown\.has\(item\.i\)/, 'labels past the budget are hidden (and take no click)');
 });
+
+test('with no plan (it timed out), the build thinks for itself at medium effort; with one, it writes at low', async () => {
+  const efforts = [];
+  const run = async plans => {
+    const fake = claude({ plans, builds: [MODEL] });
+    const spy = async (url, init) => { const body = JSON.parse(init.body); if (!(body.system?.[0]?.text || '').startsWith('You plan') && !(body.system?.[0]?.text || '').startsWith('You check')) efforts.push(body.output_config?.effort); return fake.fetch(url, init); };
+    let t = 0;
+    return writeVisual({ text: 'A car engine', detail: 'detailed', kinds: KINDS_ALL, env: ENV, fetch: spy, timeoutMs: 75000, budgetMs: 140000, now: () => (t += 10) });
+  };
+  await run(['not a plan']);
+  await run([PLAN, PLAN]);
+  assert.deepEqual(efforts, ['medium', 'low']);
+  const { readPlan, planText } = await import('../lib/server/claudeVisual.mjs');
+  const plan = readPlan({ kind: 'scene3d', title: 'T', parts: [{ name: 'Fan', build: 'extrude', where: { centre: [0, 1, 0] } }], facts: ['22 blades'] }, ['scene3d']);
+  assert.match(planText(plan), /Facts:\n- 22 blades\nParts:\n- Fan: extrude; at \{"centre":\[0,1,0\]\}/, 'facts first; a where given as an object is kept readable');
+});

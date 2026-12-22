@@ -312,7 +312,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
           const middle = new THREE.Object3D();
           middle.position.copy(from.clone().add(to).multiplyScalar(0.5));
           group.add(middle);
-          addTag({ object: middle, text: link.label, offset: 0.35 });
+          addTag({ object: middle, text: link.label, offset: 0.35, weight: length });
         }
         return holder;
       };
@@ -329,6 +329,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         tag.dataset.part = entry.text;
         tag.textContent = entry.text;
         tag.style.opacity = '0';
+        tag.style.pointerEvents = 'none'; // a hidden label never catches a drag or a click meant for the model
         // A part's label opens it in the explorer (a measurement is not a part). A hidden label takes no click.
         if (!entry.small) tag.addEventListener('click', () => { if (tag.style.opacity !== '0') partClick.current?.(entry.text); });
         labelsRef.current?.appendChild(tag);
@@ -517,7 +518,8 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         // well (6 on a phone, up to 14 on a wide screen), the biggest parts first; every part is still named in the
         // explorer and on a click. Fixed per frame size, so the same labels stay put while the model turns.
         const budget = Math.max(6, Math.min(14, Math.round((width * height) / 24000)));
-        const shown = new Set(labelled.map((entry, i) => [i, entry.small ? Infinity : entry.weight || 0]).sort((p, q) => q[1] - p[1]).slice(0, budget).map(([i]) => i));
+        // A part still hidden (a joined part whose ends aren't drawn) takes no slot; the part open in the explorer always has one.
+        const shown = new Set(labelled.map((entry, i) => [i, entry.small || tags[i].classList.contains('is-active') ? Infinity : entry.weight || 0]).filter(([i]) => labelled[i].object.parent?.visible !== false).sort((p, q) => q[1] - p[1]).slice(0, budget).map(([i]) => i));
         // The drag hint in the bottom corner counts as taken, so no label covers it.
         const hint = host.current?.querySelector('.cv-3d-hint');
         const hintBox = hint && hint.offsetWidth ? { left: hint.offsetLeft, right: hint.offsetLeft + hint.offsetWidth, top: hint.offsetTop, bottom: hint.offsetTop + hint.offsetHeight } : null;
@@ -527,7 +529,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         for (const item of order) {
           const tag = tags[item.i];
           // Behind the camera, or on a joined part still hidden (its ends not drawn): no label.
-          if (item.behind || !shown.has(item.i) || labelled[item.i].object.parent?.visible === false) { tag.style.opacity = '0'; labelled[item.i].leader.style.opacity = '0'; continue; }
+          if (item.behind || !shown.has(item.i) || labelled[item.i].object.parent?.visible === false) { tag.style.opacity = '0'; tag.style.pointerEvents = 'none'; labelled[item.i].leader.style.opacity = '0'; continue; }
           const { w, h } = item.size;
           const r = item.reach;
           // Each spot is the label's centre.
@@ -573,6 +575,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
           leader.style.opacity = away ? '1' : '0';
           // No free spot anywhere near: hidden this frame rather than shown faded and unreadable.
           tag.style.opacity = keep >= 0 ? '1' : '0';
+          tag.style.pointerEvents = keep >= 0 ? '' : 'none';
         }
       };
 
