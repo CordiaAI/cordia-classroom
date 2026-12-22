@@ -44,7 +44,7 @@ test('the explorer is wired: a part click or Explore opens it, Escape closes, Ta
   assert.match(explorer, /Tab stays inside the explorer/);
   assert.match(source('components/TutorMessages.js'), /onAsk=\{tutor\.ask\}/);
   // The explorer's panels are frosted glass, never plain white.
-  assert.match(source('styles/globals.css'), /\.cv-3d\[data-explorable\] \.cv-3d-label:not\(\.is-measure\) \{ pointer-events: auto/, 'labels open parts on the chat card too, not only in the explorer');
+  assert.match(source('styles/globals.css'), /\.cv-3d\.is-drawn\[data-explorable\] \.cv-3d-label:not\(\.is-measure\) \{ pointer-events: auto/, 'labels open parts on the chat card too, not only in the explorer');
   assert.match(explorer, /\.mx-panel \{[^}]*background: var\(--glass-fill-strong\)[^}]*backdrop-filter/);
   const scene = source('components/visuals/Scene3D.js');
   assert.match(scene, /data-explorable=\{onPart \? '' : undefined\}/, 'not a class: a className change would wipe is-drawn and hide every label');

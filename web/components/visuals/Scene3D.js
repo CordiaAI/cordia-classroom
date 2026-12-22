@@ -513,7 +513,11 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
           const tag = tags[i];
           const size = tag.size || (tag.size = { w: tag.offsetWidth, h: tag.offsetHeight });
           return { i, cx, cy, reach: Math.max(0, cy - ay), depth: projected.z, behind, size, small: labelled[i].small, faint: labelled[i].faint };
-        }).sort((p, q) => (p.faint === q.faint ? p.depth - q.depth : p.faint ? 1 : -1)); // see-through shells place last
+        }).sort((p, q) => {
+          // The part open in the explorer places first (it always has its label); see-through shells place last.
+          const active = Number(tags[q.i].classList.contains('is-active')) - Number(tags[p.i].classList.contains('is-active'));
+          return active || (p.faint === q.faint ? p.depth - q.depth : p.faint ? 1 : -1);
+        });
         // A detailed model names 30 parts; all at once they bury the model. The frame shows as many as its size reads
         // well (6 on a phone, up to 14 on a wide screen), the biggest parts first; every part is still named in the
         // explorer and on a click. Fixed per frame size, so the same labels stay put while the model turns.

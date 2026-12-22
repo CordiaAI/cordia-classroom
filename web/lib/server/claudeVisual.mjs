@@ -137,7 +137,7 @@ export function planText(plan) {
   const facts = (plan?.facts || []).map(fact => `- ${fact}`);
   const form = plan?.molecule ? ['Build it as scene.molecule (atoms and bonds only; the app places them). Never place atoms by hand.'] : [];
   // The facts come first, so a long plan never loses them to the cut.
-  return [`Kind: ${plan?.kind}. Title: ${plan?.title}`, ...form, ...(facts.length ? ['Facts:', ...facts] : []), 'Parts:', ...lines].join('\n').slice(0, 14000);
+  return [`Kind: ${plan?.kind}. Title: ${plan?.title}`, ...form, ...(facts.length ? ['Facts:', ...facts] : []), 'Parts:', ...lines].join('\n'); // bounded by MAX_ENTRIES and the clipped fields, so the build sees every part listed
 }
 
 // A plan read from the model's JSON, or null.
@@ -284,8 +284,10 @@ async function planned({ provider, ask, allowed, env, left, canRetry, timeoutMs 
   if (!plan) console.warn('[visual] no plan: building without one');
   const kinds = plan ? [plan.kind] : allowed;
   onEvent?.({ type: 'planned', kind: plan?.kind || '', title: plan?.title || '', parts: (plan?.parts || []).map(part => part.name) });
-  // With no plan (it timed out), the build does its own thinking, at medium effort.
-  const built = await attempt(provider, { ...ask, kinds, plan, detailed: true, ...(plan ? {} : { effort: 'medium' }), timeoutMs: Math.max(20000, Math.min(110000, left() - 5000)) });
+  // With no plan, the build does its own thinking at medium effort, but only when the plan failed fast and there is time
+  // for it (a medium build thought 70 to 95 s before its first part); after a plan that used its time, it writes at low.
+  const effort = !plan && left() >= 115000 ? 'medium' : 'low';
+  const built = await attempt(provider, { ...ask, kinds, plan, detailed: true, effort, timeoutMs: Math.max(20000, Math.min(110000, left() - 5000)) });
   if (built.spec) {
     const { spec } = checkVisual(built.spec);
     return { spec, ...(built.partial ? { partial: true } : {}) };
@@ -296,7 +298,7 @@ async function planned({ provider, ask, allowed, env, left, canRetry, timeoutMs 
   // is built again in 3D with the mistake named.
   if (built.problem && kinds.includes('scene3d')) {
     onEvent?.({ type: 'retry', flat: false, fix: true });
-    const fixed = await attempt(provider, { ...ask, kinds, plan, detailed: true, fix: [built.problem], timeoutMs: Math.min(timeoutMs, left() - 5000) });
+    const fixed = await attempt(provider, { ...ask, kinds, plan, detailed: true, effort, fix: [built.problem], timeoutMs: Math.min(timeoutMs, left() - 5000) });
     if (fixed.spec) return { spec: checkVisual(fixed.spec).spec, ...(fixed.partial ? { partial: true } : {}) };
     console.warn('[visual] fix attempt failed:', fixed.why);
     if (!canRetry()) return fixed;

@@ -142,7 +142,14 @@ test('with no plan (it timed out), the build thinks for itself at medium effort;
   };
   await run(['not a plan']);
   await run([PLAN, PLAN]);
-  assert.deepEqual(efforts, ['medium', 'low']);
+  assert.deepEqual(efforts, ['medium', 'low'], 'a plan that failed fast leaves time to think; a plan writes at low');
+  // A plan that used its whole time (timed out): the build writes at low, or it would think past the limit.
+  efforts.length = 0;
+  let t = 0;
+  const slow = claude({ plans: ['not a plan'], builds: [MODEL], clock: { tick: () => { t += 50000; } } });
+  const spy = async (url, init) => { const body = JSON.parse(init.body); if (!(body.system?.[0]?.text || '').startsWith('You plan')) efforts.push(body.output_config?.effort); return slow.fetch(url, init); };
+  await writeVisual({ text: 'A car engine', detail: 'detailed', kinds: KINDS_ALL, env: ENV, fetch: spy, timeoutMs: 75000, budgetMs: 140000, now: () => t });
+  assert.deepEqual(efforts, ['low']);
   const { readPlan, planText } = await import('../lib/server/claudeVisual.mjs');
   const plan = readPlan({ kind: 'scene3d', title: 'T', parts: [{ name: 'Fan', build: 'extrude', where: { centre: [0, 1, 0] } }], facts: ['22 blades'] }, ['scene3d']);
   assert.match(planText(plan), /Facts:\n- 22 blades\nParts:\n- Fan: extrude; at \{"centre":\[0,1,0\]\}/, 'facts first; a where given as an object is kept readable');
