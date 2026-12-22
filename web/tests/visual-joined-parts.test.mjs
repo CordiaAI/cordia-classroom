@@ -131,3 +131,8 @@ test('a dangling join takes no label from a real part, and a hidden part shows n
   assert.match(scene3d, /labelled\[item\.i\]\.object\.parent\?\.visible === false/);
   assert.match(scene3d, /found\.object\.userData\.part && found\.object\.visible/);
 });
+
+test('a scene of nothing but joins with missing ends is sent back, not shown empty', () => {
+  const spec = cleanSpec({ kind: 'scene3d', title: 'T', alt: 'a', scene: { objects: [{ shape: 'box', size: [0.1, 2, 0.1], motion: { type: 'join', from: 'x', to: 'y' } }] } }, KINDS_ALL);
+  assert.ok(checkVisual(spec).problems.some(problem => /Nothing in this scene is visible/.test(problem)));
+});

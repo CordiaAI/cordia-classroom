@@ -100,13 +100,13 @@ function checkScene(scene) {
     // Never fold a link onto one point: a link whose two ends met the same ball stays as drawn.
     return length(sub(fixed.to, fixed.from)) > 0.05 ? fixed : link;
   });
-  // Something must be drawn: at least one part with a size, or a link with a length.
-  const drawn = objects.filter(item => item.size.some(v => v > 0.01)).length + links.filter(link => length(sub(link.to, link.from)) > 0.05).length;
-  if (!drawn) problems.push('Nothing in this scene is visible: every part has no size and every link has no length.');
   // A joined part whose ends aren't both in the finished model would float where it was put: it is left out. (Only here,
   // on the finished spec: while a model streams in, its ends may still be coming, and the renderer hides it until then.)
   objects = objects.filter(item => item.motion?.type !== 'join'
     || [item.motion.from, item.motion.to].every(id => objects.some(other => other.id === id && other.motion?.type !== 'join')));
+  // Something must be drawn: at least one part with a size, or a link with a length.
+  const drawn = objects.filter(item => item.size.some(v => v > 0.01)).length + links.filter(link => length(sub(link.to, link.from)) > 0.05).length;
+  if (!drawn) problems.push('Nothing in this scene is visible: every part has no size and every link has no length.');
   // A label repeated on several parts is shown once (the first).
   const seen = new Set();
   objects = objects.map(item => {
