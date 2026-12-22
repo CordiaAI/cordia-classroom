@@ -45,7 +45,7 @@ test('the explorer is wired: a part click or Explore opens it, Escape closes, Ta
   assert.match(source('components/TutorMessages.js'), /onAsk=\{tutor\.ask\}/);
   // The explorer's panels are frosted glass, never plain white.
   assert.match(source('styles/globals.css'), /\.cv-3d\.is-drawn\[data-explorable\] \.cv-3d-label:not\(\.is-measure\) \{ pointer-events: auto/, 'labels open parts on the chat card too, not only in the explorer');
-  assert.match(explorer, /\.mx-panel \{[^}]*background: var\(--glass-fill-strong\)[^}]*backdrop-filter/);
+  assert.match(explorer, /\.mx-panel \{[^}]*background: var\(--glass-fill\)[^}]*backdrop-filter/);
   const scene = source('components/visuals/Scene3D.js');
   assert.match(scene, /data-explorable=\{onPart \? '' : undefined\}/, 'not a class: a className change would wipe is-drawn and hide every label');
   assert.match(scene, /holder\.children\.forEach\(piece => \{ piece\.userData\.part = link\.label/, 'a link opens like a shape');
@@ -54,11 +54,16 @@ test('the explorer is wired: a part click or Explore opens it, Escape closes, Ta
   assert.match(scene, /Math\.hypot\(event\.clientX - pressed\.x, event\.clientY - pressed\.y\) > 5/, 'a drag to turn the model is not a click');
 });
 
-test('Hide labels: one pressed-state toggle in Explore hides every label and leader, held while Explore is open', () => {
+test('Hide labels: one toggle in Explore hides every label and leader, held while Explore is open', () => {
   const explorer = source('components/visuals/ModelExplorer.js');
   assert.match(explorer, /const \[bare, setBare\] = useState\(false\);/, 'labels start on');
-  assert.match(explorer, /className="c-chip mx-labels" aria-pressed=\{bare\}/, 'a real button with a pressed state');
-  assert.match(explorer, /\}Hide labels\n/, 'the name stays the same pressed or not (no layout shift, a toggle reads by its pressed state)');
+  // The words say what a press does (Hide labels, then Show labels); no aria-pressed, so the two never disagree.
+  assert.match(explorer, /className="c-chip mx-labels" onClick=\{\(\) => setBare\(on => !on\)\}>/);
+  assert.doesNotMatch(explorer, /mx-labels" aria-pressed/);
+  assert.match(explorer, /<span className=\{bare \? 'is-off' : ''\}>Hide labels<\/span><span className=\{bare \? '' : 'is-off'\}>Show labels<\/span>/);
+  // Both words share one grid cell, so the button keeps one width (no shift); the unseen one leaves the name.
+  assert.match(explorer, /\.mx-labels-text > span \{ grid-area: 1 \/ 1; \}/);
+  assert.match(explorer, /\.mx-labels-text > \.is-off \{ visibility: hidden; \}/);
   assert.match(explorer, /className=\{'mx' \+ \(bare \? ' is-bare' : ''\)\}/);
   // The leaders are drawn inside .cv-3d-labels (Scene3D), so hiding the layer takes the lines and dots with it.
   assert.match(source('components/visuals/Scene3D.js'), /cv-3d-labels/);
@@ -66,4 +71,10 @@ test('Hide labels: one pressed-state toggle in Explore hides every label and lea
   // Picking a part or Go deeper never sets it back: only the button changes it.
   assert.equal((explorer.match(/setBare\(/g) || []).length, 1);
   assert.match(explorer, /@media \(max-width: 760px\), \(pointer: coarse\) \{ \.mx-labels \{ min-height: 40px; \} \}/, 'a phone-size tap target');
+});
+
+test('Explore is frosted glass the page shows through, never a near-solid white sheet', () => {
+  const explorer = source('components/visuals/ModelExplorer.js');
+  assert.match(explorer, /\.mx \{[^}]*background: var\(--glass-fill\);/);
+  assert.match(explorer, /\.mx-panel \{[^}]*background: var\(--glass-fill\);/);
 });

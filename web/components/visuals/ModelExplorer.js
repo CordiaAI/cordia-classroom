@@ -99,8 +99,10 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
         </div>
         <header className="mx-top">
           <p className="mx-title">{spec.title || 'Model'}</p>
-          <button type="button" className="c-chip mx-labels" aria-pressed={bare} title={bare ? 'Labels are hidden. Press to show them.' : 'Hide the part labels'} onClick={() => setBare(on => !on)}>
-            {bare ? <EyeOff size={16} strokeWidth={1.75} aria-hidden="true" /> : <Tag size={16} strokeWidth={1.75} aria-hidden="true" />}Hide labels
+          <button type="button" className="c-chip mx-labels" onClick={() => setBare(on => !on)}>
+            {bare ? <Tag size={16} strokeWidth={1.75} aria-hidden="true" /> : <EyeOff size={16} strokeWidth={1.75} aria-hidden="true" />}
+            {/* Both words sit in one cell so the button keeps the wider one's width; the unseen one is out of the name too. */}
+            <span className="mx-labels-text"><span className={bare ? 'is-off' : ''}>Hide labels</span><span className={bare ? '' : 'is-off'}>Show labels</span></span>
           </button>
           <button ref={closeRef} type="button" className="c-icon-btn mx-close" aria-label="Close full screen" title="Close (Esc)" onClick={onClose}>
             <X size={18} strokeWidth={1.75} aria-hidden="true" />
@@ -147,19 +149,22 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
         </aside>
       </div>
       <style jsx global>{`
-        .mx { position: fixed; inset: 0; z-index: 400; display: grid; grid-template-columns: minmax(0, 1fr) 360px; background: var(--glass-fill-strong); -webkit-backdrop-filter: blur(48px) saturate(140%); backdrop-filter: blur(48px) saturate(140%); animation: mx-in 200ms var(--ease) both; }
+        .mx { position: fixed; inset: 0; z-index: 400; display: grid; grid-template-columns: minmax(0, 1fr) 360px; background: var(--glass-fill); -webkit-backdrop-filter: blur(48px) saturate(140%); backdrop-filter: blur(48px) saturate(140%); animation: mx-in 200ms var(--ease) both; }
         @keyframes mx-in { from { opacity: 0; } to { opacity: 1; } }
         .mx-stage { position: relative; min-width: 0; min-height: 0; display: grid; padding: 64px 16px 16px; }
         .cv-3d--fill { aspect-ratio: auto; max-height: none; height: 100%; border-radius: var(--r-panel); }
         .mx-top { position: absolute; left: 0; right: 360px; top: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px 0 28px; pointer-events: none; }
         .mx-title { margin: 0; color: var(--ink); font: 650 var(--fs-17, 1.0625rem)/1.3 var(--font-sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .mx-labels { pointer-events: auto; flex: none; margin-left: auto; min-height: 36px; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px 0 12px; --current-mark-size: 0 0; -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); font: 500 var(--fs-13)/1 var(--font-sans); }
+        .mx-labels { pointer-events: auto; flex: none; margin-left: auto; min-height: 36px; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px 0 12px; -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); font: 500 var(--fs-13)/1 var(--font-sans); }
         .mx-labels svg { flex: none; }
+        .mx-labels-text { display: inline-grid; }
+        .mx-labels-text > span { grid-area: 1 / 1; }
+        .mx-labels-text > .is-off { visibility: hidden; }
         /* Hide labels: every name tag and its leader line go; a part still opens on a click, and turning, zoom and motion carry on. */
         .mx .cv-3d-labels { transition: opacity 160ms var(--ease), visibility 0s linear 0s; }
         .mx.is-bare .cv-3d-labels { opacity: 0; visibility: hidden; transition: opacity 160ms var(--ease), visibility 0s linear 160ms; }
         .mx-close { pointer-events: auto; background: var(--glass-fill-strong); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow-rest); }
-        .mx-panel { margin: 16px 16px 16px 0; padding: 20px; min-height: 0; overflow: hidden; border-radius: var(--r-panel); background: var(--glass-fill-strong); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow); display: flex; flex-direction: column; gap: 12px; }
+        .mx-panel { margin: 16px 16px 16px 0; padding: 20px; min-height: 0; overflow: hidden; border-radius: var(--r-panel); background: var(--glass-fill); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow); display: flex; flex-direction: column; gap: 12px; }
         .mx-kicker { margin: 0; display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font: 600 var(--fs-12, 0.75rem)/1.4 var(--font-sans); letter-spacing: .02em; text-transform: uppercase; }
         .mx-lead { margin: 0; color: var(--ink); font: 500 var(--fs-15, 0.9375rem)/1.5 var(--font-sans); }
         .mx-parts { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
