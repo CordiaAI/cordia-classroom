@@ -27,12 +27,19 @@ async function handler(req, res) {
       // This route has room (maxDuration) for a long 3D answer and one more try. purpose 'card': a flashcard's
       // visual (a drawing, baked light and dark; Claude accounts only).
       const ask = { authorization, text, context, theme, redraw, resume, request: typeof request === 'string' ? request : '', detail: detail === 'detailed' ? 'detailed' : 'basic', allow3d: allow3d === true, forCard: purpose === 'card', timeoutMs: 75000, budgetMs: 140000 };
+      // The student closed the page: stop Claude rather than finish (and count) a visual nobody sees.
+      const gone = new AbortController();
+      // On Vercel this needs supportsCancellation (web/vercel.json); then a cancelled request errors with 'aborted'.
+      res.on('close', () => { if (!res.writableEnded) gone.abort(); });
+      req.on('error', error => { if (error?.message === 'aborted') gone.abort(); });
+      ask.signal = gone.signal;
       if (ask.request.trim()) {
         const screened = await screenRequest(authorization, ask.request);
         if (screened.crisis) return res.status(200).json({ status: 'crisis', reply: screened.reply });
         if (screened.unavailable) return res.status(503).json({ status: 'fallback', reason: 'screen_unavailable', detail: "We couldn't check your request just now, so nothing was drawn. Try again in a moment." });
+        if (gone.signal.aborted) return res.end();
       }
-      if (stream === true) return streamed(req, res, service, ask);
+      if (stream === true) return streamed(res, service, ask);
       result = await keepAlive(service.generate(ask));
     } else {
       res.setHeader('Allow', 'GET, POST');
@@ -47,7 +54,7 @@ async function handler(req, res) {
 
 // Progress lines go out as soon as Claude writes them; the last line is the result. Napkin, the
 // cache and errors simply send that last line.
-async function streamed(req, res, service, ask) {
+async function streamed(res, service, ask) {
   let open = false;
   const line = value => {
     if (!open) {
@@ -56,14 +63,9 @@ async function streamed(req, res, service, ask) {
     }
     res.write(`${JSON.stringify(value)}\n`);
   };
-  // The student closed the page: stop Claude rather than finish (and count) a visual nobody sees.
-  const gone = new AbortController();
-  // On Vercel this needs supportsCancellation (web/vercel.json); then a cancelled request errors with 'aborted'.
-  res.on('close', () => { if (!res.writableEnded) gone.abort(); });
-  req.on('error', error => { if (error?.message === 'aborted') gone.abort(); });
   try {
-    const result = await keepAlive(service.generate({ ...ask, signal: gone.signal, onEvent: event => line(event) }));
-    if (gone.signal.aborted) return res.end();
+    const result = await keepAlive(service.generate({ ...ask, onEvent: event => line(event) }));
+    if (ask.signal.aborted) return res.end();
     // Before anything was sent the status code still says what happened (401, 402...).
     if (!open) return res.status(result.httpStatus).json(result.body);
     line({ type: 'done', httpStatus: result.httpStatus, ...result.body });

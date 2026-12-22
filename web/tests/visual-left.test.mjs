@@ -20,35 +20,56 @@ function response() {
   });
 }
 
-test('a visual stopped because the student left is still written down and its hold given back', { timeout: 10000 }, async t => {
+// Sends one request; resolves `asked` when Claude is called and `screening` when the student's words are being checked.
+function send(t, body) {
   const store = fakeMeterStore({});
   const kept = [];
   const before = { env: { ...process.env }, fetch: globalThis.fetch, context: globalThis[CONTEXT] };
   t.after(() => { process.env = before.env; globalThis.fetch = before.fetch; globalThis[CONTEXT] = before.context; });
   Object.assign(process.env, ENV);
   globalThis[CONTEXT] = { get: () => ({ waitUntil: work => kept.push(work) }) };
-  let asked;
-  const thinking = new Promise(resolve => { asked = resolve; });
+  const asked = Promise.withResolvers();
+  const screening = Promise.withResolvers();
+  const screened = Promise.withResolvers();
+  const calls = { claude: 0 };
   globalThis.fetch = async (address, init = {}) => {
     const url = String(address);
     const metered = store.handle(url, init);
     if (metered) return metered;
     if (url === 'https://api.example.com/billing/status') return json({ plan: 'classroom_plus', tier: 'pro', features: { visual: { limit: 30 } } });
     if (url.startsWith('https://api.anthropic.com/')) {
-      asked();
+      calls.claude += 1;
+      asked.resolve();
       return new Promise((resolve, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)));
     }
+    if (url.includes('screen')) { screening.resolve(); await screened.promise; return json({ crisis: false }); }
     return json([]);
   };
-
-  const req = Object.assign(new EventEmitter(), { method: 'POST', headers: { authorization: `Bearer ${b64({ alg: 'HS256' })}.${b64({ sub: USER })}.sig` }, body: { text: 'Parts of a cell', allow3d: true, stream: true } });
+  const req = Object.assign(new EventEmitter(), { method: 'POST', headers: { authorization: `Bearer ${b64({ alg: 'HS256' })}.${b64({ sub: USER })}.sig` }, body: { text: 'Parts of a cell', allow3d: true, ...body } });
   const res = response();
-  handler(req, res);
-  await thinking;
-  assert.equal(kept.length, 1, 'handed over before the student leaves');
-  assert.equal(store.state.budget.finished.length, 0);
-  res.emit('close');
-  await kept[0];
-  assert.equal(store.state.events.filter(row => row.feature === 'visual' && row.model.startsWith('claude')).length, 1);
-  assert.deepEqual(store.state.budget.finished, store.state.budget.started.map(row => row.p_key));
+  return { done: handler(req, res), req, res, kept, calls, asked: asked.promise, screening: screening.promise, passScreen: screened.resolve, store: store.state };
+}
+
+for (const stream of [true, false]) {
+  test(`a visual stopped because the student left is still written down and its hold given back (stream: ${stream})`, { timeout: 10000 }, async t => {
+    const { res, kept, asked, store } = send(t, { stream });
+    await asked;
+    assert.equal(kept.length, 1, 'handed over before the student leaves');
+    assert.equal(store.budget.finished.length, 0);
+    res.emit('close');
+    await kept[0];
+    assert.equal(store.events.filter(row => row.feature === 'visual' && row.model.startsWith('claude')).length, 1);
+    assert.equal(store.budget.started.length, 1);
+    assert.deepEqual(store.budget.finished, store.budget.started.map(row => row.p_key));
+  });
+}
+
+test('a student who leaves while their request is checked gets no visual made or counted', { timeout: 10000 }, async t => {
+  const { done, req, screening, passScreen, calls, store } = send(t, { stream: true, request: 'show the nucleus' });
+  await screening;
+  req.emit('error', new Error('aborted')); // how Vercel says a request was cancelled
+  passScreen();
+  await done;
+  assert.equal(calls.claude, 0);
+  assert.equal(store.budget.started.length, 0);
 });
