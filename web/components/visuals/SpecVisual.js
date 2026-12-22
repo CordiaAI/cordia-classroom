@@ -11,7 +11,7 @@ const Scene3D = dynamic(() => import('./Scene3D'), { ssr: false, loading: () => 
 
 // One visual Claude wrote, drawn in the page's colors. toSvg() (through ref) gives a self-contained
 // SVG of a 2D visual, so it can be kept in an Outline or downloaded; 3D gives ''.
-const SpecVisual = forwardRef(function SpecVisual({ spec: given, alt, onError }, ref) {
+const SpecVisual = forwardRef(function SpecVisual({ spec: given, alt, onError, onPart = null }, ref) {
   const theme = useTheme();
   // Checked again here: whatever reaches a renderer has the shape lib/visualSpec.mjs allows.
   const spec = useMemo(() => cleanSpec(given, KINDS_ALL), [given]);
@@ -30,7 +30,7 @@ const SpecVisual = forwardRef(function SpecVisual({ spec: given, alt, onError },
   }
   if (spec.kind === 'svg') return <SvgVisual ref={inner} svg={spec.svg} label={label} theme={theme} onError={onError} />;
   if (spec.kind === 'chart') return <ChartVisual ref={inner} chart={spec.chart} label={label} theme={theme} />;
-  if (spec.kind === 'scene3d') return <Scene3D scene={spec.scene} label={label} theme={theme} />;
+  if (spec.kind === 'scene3d') return <Scene3D scene={spec.scene} label={label} theme={theme} onPart={onPart} />;
   return null;
 });
 

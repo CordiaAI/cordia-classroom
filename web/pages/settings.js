@@ -11,6 +11,7 @@ import { EXTENSION_STORE_URL } from '../lib/extension';
 import { FEATURE_COPY, FREE_SUMMARY, METERED, TIERS, TIER_ORDER, isPaid, resetLabel, tierName } from '../lib/plans';
 import { PLAN_EVENT, cardState, isUnlimited, planLabel, settingsTabFrom } from '../lib/planState.mjs';
 import PlanSkeleton from '../components/PlanSkeleton';
+import AssistantPlanCard from '../components/assistant/AssistantPlanCard';
 import LearningStylePicker from '../components/LearningStylePicker';
 import { useLearningStyle } from '../lib/learningStyle';
 import TutorSettings from '../components/TutorSettings';
@@ -21,6 +22,8 @@ import { downloadMyData } from '../lib/accountExport';
 import BodyPortal from '../components/BodyPortal';
 import SharingSettings from '../components/SharingSettings';
 import PhoneSettings from '../components/PhoneSettings';
+import { AccountPhotoButton, useAccountPhoto } from '../components/AccountPhoto';
+import { initialsFor } from '../lib/avatar.mjs';
 import ConnectorsSettings from '../components/ConnectorsSettings';
 import ConnectedApps from '../components/ConnectedApps';
 import useScrollerTabs from '../lib/useScrollerTabs';
@@ -85,6 +88,7 @@ export default function SettingsPage() {
   // Study style (in Tutor)
   const { learningStyle, saveStyle } = useLearningStyle();
   const [savingStyle, setSavingStyle] = useState(false);
+  const photo = useAccountPhoto();
 
   async function chooseStyle(style) {
     setSavingStyle(true);
@@ -229,7 +233,7 @@ export default function SettingsPage() {
     { key: 'plan', label: 'Plan & billing' },
     { key: 'connectors', label: 'Connectors' },
   ];
-  const initials = (profileName || email.split('@')[0] || '').split(/[\s._-]+/).filter(part => /^[a-z]/i.test(part)).slice(0, 2).map(part => part[0]).join('').toUpperCase();
+  const initials = initialsFor(profileName, email);
 
   function onTabKey(event) {
     const index = sections.findIndex(section => section.key === activeSection);
@@ -310,6 +314,8 @@ export default function SettingsPage() {
                   )}
                   {status?.past_due && <div className="plan-warning" role="alert">Payment failed. Update your card.</div>}
                 </div>
+
+                <AssistantPlanCard status={status} />
 
                 <div className="billing-plans">
                   <div className={'c-card settings-card plan-card' + (!isPlus ? ' plan-card-current' : '')}>
@@ -402,10 +408,15 @@ export default function SettingsPage() {
         {activeSection === 'account' && (
           <div className="profile-section c-stack" role="tabpanel" id="panel-account" aria-labelledby="tab-account">
             <div className="c-card settings-card me-card">
-              <div className="me-avatar" aria-hidden="true">{initials}</div>
+              <AccountPhotoButton initials={initials} inputRef={photo.inputRef} busy={photo.busy} />
+              {photo.input}
               <div className="me-names">
                 <strong>{profileName || 'Your account'}</strong>
                 <span className="c-meta">{email}</span>
+                <span className="me-photo-actions">
+                  <button type="button" className="c-chip" disabled={photo.busy} onClick={() => photo.inputRef.current?.click()}>{photo.slow ? 'Uploading…' : photo.own ? 'Change photo' : 'Upload photo'}</button>
+                  {photo.own && !photo.busy && <button type="button" className="c-chip" onClick={photo.remove} aria-label="Remove photo">Remove</button>}
+                </span>
               </div>
               <button type="button" className="c-btn c-btn--secondary" data-agent-wait="wait.signout" onClick={async () => { await signOutCarefully(); router.push('/'); }}><LogOut size={20} strokeWidth={1.75} aria-hidden="true" />Sign out</button>
             </div>
@@ -479,9 +490,18 @@ export default function SettingsPage() {
         /* Straight on the page backdrop, so the strong muted ink (4.5:1 there), not the card muted. */
         .settings-links a { color: var(--muted-strong); }
         .me-card { display: flex; align-items: center; gap: 1rem; }
-        .me-avatar { display: grid; place-items: center; width: 56px; height: 56px; flex: 0 0 auto; border-radius:50%; background: var(--meter); color: var(--on-meter); font:600 1.25rem/1 var(--font-sans); }
+        .me-card :global(.me-avatar) { position: relative; display: grid; place-items: center; width: 64px; height: 64px; flex: 0 0 auto; padding: 0; border: 0; border-radius:50%; background: var(--meter); color: var(--on-meter); font:600 1.375rem/1 var(--font-sans); cursor: pointer; }
+        .me-card :global(.me-avatar .c-avatar-photo) { border-radius: 50%; }
+        .me-card :global(.me-avatar) { transition: transform 150ms ease, box-shadow 150ms ease; }
+        @media (hover: hover) { .me-card :global(.me-avatar:not(:disabled):hover) { transform: var(--lift); box-shadow: var(--lift-shadow); } }
+        .me-card :global(.me-avatar:not(:disabled):active) { transform: scale(0.96); transition-duration: 120ms; }
+        .me-card :global(.me-avatar:focus-visible) { box-shadow: var(--lift-shadow); }
+        .me-card :global(.me-avatar[aria-busy]) { cursor: progress; }
+        @media (prefers-reduced-motion: reduce) { .me-card :global(.me-avatar), .me-card :global(.me-avatar *) { transition: none !important; transform: none !important; } }
+        .me-card :global(.me-avatar[aria-busy] .c-avatar-photo), .me-card :global(.me-avatar[aria-busy] > span:first-child) { opacity: .55; transition: opacity .2s ease; }
+        .me-photo-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
         .me-names { display: grid; gap: 2px; flex: 1; min-width: 0; }
-        .me-names > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .me-names > :not(.me-photo-actions) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .me-names strong { font:600 1.25rem/1.15 var(--font-sans); }
         .billing-current-plan { margin-bottom: 1rem; }
         .plan-badge { justify-self: start; padding: 6px 14px; border-radius:var(--r-pill); background: var(--card-sunk); font-weight:600; }

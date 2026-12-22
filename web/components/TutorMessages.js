@@ -8,7 +8,7 @@ import AcademicInfinityMark from './AcademicInfinityMark';
 import StudyPlanActions from './StudyPlanActions';
 import ToolCard from './ToolCard';
 import { paneFromMessage, paneHref } from '../lib/toolPane.mjs';
-import { inlineParts, isCrisisReply, parseTutorAnswer, sourceChip, uncheckedLine } from '../lib/tutorFormat.mjs';
+import { inlineParts, isCrisisReply, parseTutorAnswer, sourceChip } from '../lib/tutorFormat.mjs';
 import { NOT_SENT, NOT_SENT_FULL, QUEUED_NOTE, showsStandingReply } from '../lib/tutorQueue.mjs';
 import { CRISIS_TEXT } from '../lib/tutorCrisis.mjs';
 
@@ -69,22 +69,6 @@ function TutorAnswer({ text }) {
         </div>
       ) : <TutorLine key={index} block={block} />))}
     </div>
-  );
-}
-
-// Under a general answer: the specific claims the student's material couldn't confirm, once the check after the
-// answer finds any (lib/useTutorChat.js checkClaims). Nothing when there are none or the check failed.
-function UncheckedLine({ claims }) {
-  const line = uncheckedLine(claims);
-  if (!line) return null;
-  return (
-    <p className="cordia-tutor-unchecked">
-      {line.lead}{' '}
-      {line.claims.map((claim, index) => (
-        <span key={index}><span className="cordia-tutor-claim">{claim}</span>{index < line.claims.length - 1 ? ', ' : '. '}</span>
-      ))}
-      {line.offer}
-    </p>
   );
 }
 
@@ -150,7 +134,7 @@ export default function TutorMessages({ tutor, avatar = false }) {
             (cached, so reopening is free). */}
         {!crisis && message.visual?.text && (
           <div className="cordia-tutor-visual">
-            <NapkinVisual text={message.visual.text} context={message.visual.title || ''} request={message.visual.request || (index === messages.length - 1 ? askedBefore(messages, index) : '')} allow3d auto name={(message.visual.title || 'tutor-visual').replace(/[^a-z0-9]+/gi, '-').toLowerCase()} />
+            <NapkinVisual text={message.visual.text} context={message.visual.title || ''} detail={message.visual.detail === 'detailed' ? 'detailed' : 'basic'} request={message.visual.request || (index === messages.length - 1 ? askedBefore(messages, index) : '')} allow3d auto onAsk={tutor.ask} name={(message.visual.title || 'tutor-visual').replace(/[^a-z0-9]+/gi, '-').toLowerCase()} />
           </div>
         )}
         {/* A study plan's buttons come straight after it: they are the next step. */}
@@ -178,7 +162,6 @@ export default function TutorMessages({ tutor, avatar = false }) {
           </button>
         )}
         {/* Last in the message, so when it lands a moment after the answer nothing above it moves. */}
-        {message.role !== 'user' && !crisis && <UncheckedLine claims={message.unchecked} />}
         {!crisis && message.confirm?.kind === 'delete_guide' && index === messages.length - 1 && (
           <button type="button" className="c-btn c-btn--secondary cordia-tutor-confirm is-danger" onClick={() => deleteFromTutor(message.confirm)} disabled={busy}>
             <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />Delete {message.confirm.title}

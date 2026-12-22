@@ -24,6 +24,8 @@ import { HELP_EVENT } from '../lib/help';
 import { hasOpenDialog } from '../lib/dialogFocus.mjs';
 import { openMakeItYours } from '../lib/makeItYours.mjs';
 import { deviceSet } from '../lib/browserStore.mjs';
+import { initialsFor } from '../lib/avatar.mjs';
+import AvatarPhoto from './AvatarPhoto';
 
 // TODAY'S NAVIGATION, restored as it is on main (git show origin/main:web/components/Sidebar.js).
 // Layout shows it when the new shell's switch is off (lib/newShell.mjs) and on every phone; the
@@ -243,12 +245,7 @@ export default function Sidebar({ timerState, setTimerState }) {
   // Initials come only from the real name, or from the email's local part ("jane.doe" -> JD).
   const emailName = email ? email.split('@')[0] : '';
   const displayName = name || emailName;
-  const initials = (name ? name.split(/\s+/) : emailName.split(/[._-]+/))
-    .filter(part => /^[a-z]/i.test(part))
-    .slice(0, 2)
-    .map(part => part[0])
-    .join('')
-    .toUpperCase();
+  const initials = initialsFor(name, email);
   const onProfile = ['/settings', '/billing'].includes(router.pathname);
   const { minutes = 25, seconds = 0, isRunning = false } = timerState || {};
   const clock = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
@@ -314,7 +311,7 @@ export default function Sidebar({ timerState, setTimerState }) {
         <div className="c-side-foot">
           <button ref={sideAvatarRef} type="button" className={'c-side-item c-side-account' + (onProfile ? ' is-active' : '')} onClick={() => toggleMenu('side')} aria-expanded={menuOpen && menuFrom === 'side'} aria-haspopup="menu"
             aria-label={`${displayName || 'Account'}, account menu`} title={tip(displayName || 'Account')}>
-            <span className="c-avatar c-side-avatar" aria-hidden="true">{initials || <User size={18} strokeWidth={1.75} />}</span>
+            <span className="c-avatar c-side-avatar" aria-hidden="true"><AvatarPhoto>{initials || <User size={18} strokeWidth={1.75} />}</AvatarPhoto></span>
             <span className="c-side-label c-side-who"><strong className="c-truncate">{name || emailName || 'Account'}</strong>{email && <span className="c-truncate">{email}</span>}</span>
             <Ellipsis className="c-side-dots" size={18} strokeWidth={1.75} aria-hidden="true" />
           </button>
@@ -348,7 +345,7 @@ export default function Sidebar({ timerState, setTimerState }) {
           </button>
           <div className="c-menu-wrap">
             <button ref={avatarRef} type="button" className={'c-avatar' + (onProfile ? ' is-active' : '')} onClick={() => toggleMenu('top')} aria-expanded={menuOpen && menuFrom === 'top'} aria-haspopup="menu" aria-label={initials ? `${initials} account menu` : 'Account menu'}>
-              {initials || <User size={20} strokeWidth={1.75} aria-hidden="true" />}
+              <AvatarPhoto>{initials || <User size={20} strokeWidth={1.75} aria-hidden="true" />}</AvatarPhoto>
             </button>
             <AccountMenu open={menuOpen} onClose={closeMenu} anchorRef={menuFrom === 'side' ? sideAvatarRef : avatarRef} placement={menuFrom === 'side' ? 'above' : 'below'}
               items={menuFrom === 'side' ? sideMenuItems : accountItems} />
