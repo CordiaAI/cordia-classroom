@@ -176,7 +176,7 @@ export const outlineArea = points => points.reduce((sum, [x, y], i) => { const [
 const AXES = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
 // join: the part spans two other parts' centres (named by their "id") and follows them as they move:
 // a rod between a crank and a piston, a lever, a cable, a tendon between two bones.
-const idOf = value => String(value ?? '').replace(/#/g, '').trim().slice(0, 40); // # is kept for the copies of a repeated part (id#2)
+const idOf = value => String(value ?? '').trim().slice(0, 40);
 const motionOf = value => {
   if (value && typeof value === 'object' && value.type === 'join') {
     const from = idOf(value.from);
@@ -298,7 +298,8 @@ export function cleanScene(scene) {
     if (made.problem) return null;
     return cleanScene({ objects: made.objects, links: made.links, tags: made.tags, camera: made.camera, spin: scene.spin, measured: true });
   }
-  const objects = (Array.isArray(scene.objects) ? scene.objects : []).slice(0, 120).map(item => {
+  // Up to MAX_PARTS entries: a spec cleaned once (repeats already expanded) is cleaned again in the page, and must come out the same.
+  const objects = (Array.isArray(scene.objects) ? scene.objects : []).slice(0, MAX_PARTS).map(item => {
     if (!SHAPES.includes(item?.shape)) return null;
     const position = vec(item.position) || [0, 0, 0];
     const rawSize = Array.isArray(item.size) ? item.size : [item.size ?? 1];
@@ -342,7 +343,10 @@ export function cleanScene(scene) {
     const part = { shape: item.shape, position, size, rotation, color: role(item.color), opacity: num(item.opacity, 0.15, 1) ?? 1, label: text(item.label, 60), ...extra, ...(id ? { id } : {}), ...(finish ? { finish } : {}), ...(orbit ? { orbit } : {}), ...(motion && !orbit ? { motion } : {}) };
     if (orbit) return [part];
     return motion?.type === 'join' ? repeatedJoin(part, item.repeat) : repeated(part, item.repeat);
-  }).filter(Boolean).flat().slice(0, MAX_PARTS); // a join whose ends never come is dropped once the model is done (visualCheck)
+  }).filter(Boolean).flat().slice(0, MAX_PARTS) // a join whose ends never come is dropped once the model is done (visualCheck)
+    // An id names one part: a later part with the same id (a written "rod#2" after the copies of "rod") loses it. Keeps the
+    // first, so a streamed prefix and a second clean come out the same.
+    .map((item, at, all) => (item.id && all.findIndex(other => other.id === item.id) !== at ? (({ id: _id, ...rest }) => rest)(item) : item));
   const links = (Array.isArray(scene.links) ? scene.links : []).slice(0, 300).map(item => {
     const from = vec(item?.from);
     const to = vec(item?.to);

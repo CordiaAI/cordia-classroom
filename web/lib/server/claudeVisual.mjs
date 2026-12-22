@@ -110,7 +110,8 @@ async function attempt(provider, { text, context, request, kinds, fix = [], plan
 
 // The finished parts of a 3D answer that stopped early, as a spec (null with fewer than KEEP_PARTS).
 export function keptParts(written, kinds) {
-  if (!kinds.includes('scene3d')) return null;
+  // A molecule appears whole or not at all: a cut-off one is never kept.
+  if (!kinds.includes('scene3d') || /"molecule"\s*:/.test(written)) return null;
   const now = readPartial(written);
   if (now.kind !== 'scene3d' || now.objects.length < KEEP_PARTS) return null;
   const title = now.title || 'Model';
@@ -235,7 +236,7 @@ export async function writeVisual({ text, context = '', request = '', detail = '
     onEvent?.({ type: 'retry', flat: !keep3d && allowed.includes('scene3d'), fix: keep3d });
     const second = await attempt(provider, { ...ask, kinds: flat.length ? flat : allowed, fix: first.problem ? [first.problem] : [], timeoutMs: Math.min(timeoutMs, left() - 5000) });
     if (!second.spec) { console.warn('[visual] Claude visual failed again:', second.why); return second; }
-    return { spec: checkVisual(second.spec).spec };
+    return { spec: checkVisual(second.spec).spec, ...(second.partial ? { partial: true } : {}) };
   }
   const checked = checkVisual(first.spec);
   // A 3D model was shown part by part as it was built: it is fixed in place, not built again.
@@ -250,7 +251,7 @@ export async function writeVisual({ text, context = '', request = '', detail = '
   console.warn('[visual] check found:', problems.join(' | '));
   const second = await attempt(provider, { ...ask, kinds: allowed, fix: problems, timeoutMs: Math.min(timeoutMs, left() - 5000) });
   if (!second.spec) { console.warn('[visual] fix attempt failed:', second.why); return { spec: checked.spec }; }
-  return { spec: checkVisual(second.spec).spec };
+  return { spec: checkVisual(second.spec).spec, ...(second.partial ? { partial: true } : {}) };
 }
 
 // The build of a detailed model writes every planned part: planning, checking and planning again only use the
@@ -291,7 +292,7 @@ async function planned({ provider, ask, allowed, env, left, canRetry, timeoutMs 
   if (built.problem && kinds.includes('scene3d')) {
     onEvent?.({ type: 'retry', flat: false, fix: true });
     const fixed = await attempt(provider, { ...ask, kinds, plan, detailed: true, fix: [built.problem], timeoutMs: Math.min(timeoutMs, left() - 5000) });
-    if (fixed.spec) return { spec: checkVisual(fixed.spec).spec };
+    if (fixed.spec) return { spec: checkVisual(fixed.spec).spec, ...(fixed.partial ? { partial: true } : {}) };
     console.warn('[visual] fix attempt failed:', fixed.why);
     if (!canRetry()) return fixed;
   }

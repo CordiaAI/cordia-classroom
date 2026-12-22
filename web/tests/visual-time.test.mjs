@@ -95,5 +95,26 @@ test('kept parts are not cut at 120 entries, keep their names, and a model-writt
     { shape: 'box', id: 'rod#2', size: [0.1, 1, 0.1], position: [0, 3, 0] },
     { shape: 'box', id: 'link', size: [0.1, 1, 0.1], motion: { type: 'join', from: 'rod', to: 'rod#2' }, repeat: { count: 2 } },
   ] } }, KINDS_ALL).scene.objects.map(item => item.id);
-  assert.deepEqual(ids, ['rod', 'rod#2', 'rod#3', 'rod2', 'link', undefined], 'a written # is dropped; only the first joined copy keeps its own id');
+  assert.deepEqual(ids, ['rod', 'rod#2', 'rod#3', undefined, 'link', undefined], 'a written id that a copy already has is dropped; only the first joined copy keeps its own id');
+});
+
+test('a spec cleaned twice (server, then the page) comes out the same, over 120 parts and with joins naming copies', () => {
+  const objects = [
+    { shape: 'cylinder', id: 'pin', size: [0.1, 0.3], position: [-1.5, -1, 0.3], motion: { type: 'spin', axis: 'x', about: [-1.5, -1, 0], seconds: 1 }, repeat: { count: 4, step: [1, 0, 0], phase_step: 0.25 } },
+    { shape: 'cylinder', id: 'piston', size: [0.4, 0.5], position: [-1.5, 1, 0], motion: { type: 'slide', axis: 'y', distance: 0.5, seconds: 1 }, repeat: { count: 4, step: [1, 0, 0], phase_step: 0.25 } },
+    { shape: 'box', size: [0.1, 2, 0.1], label: 'Rod 3', motion: { type: 'join', from: 'pin#3', to: 'piston#3' } },
+    { shape: 'cylinder', id: 'pin2', size: [0.1, 0.3], position: [4, 0, 0] },
+    ...Array.from({ length: 70 }, (_, i) => ({ shape: 'box', size: [0.1, 0.1, 0.1], position: [i * 0.1 - 3, 3, 0], repeat: { count: 2, step: [0, 0.3, 0] } })),
+  ];
+  const once = cleanSpec({ kind: 'scene3d', title: 'T', alt: 'a', scene: { objects } }, KINDS_ALL);
+  const twice = cleanSpec(once, KINDS_ALL);
+  assert.ok(once.scene.objects.length > 120);
+  assert.deepEqual(twice, once);
+  assert.deepEqual(once.scene.objects[8].motion, { type: 'join', from: 'pin#3', to: 'piston#3' }, 'a join can name one copy');
+  assert.equal(new Set(once.scene.objects.map(item => item.id).filter(Boolean)).size, once.scene.objects.filter(item => item.id).length, 'no two parts share an id');
+});
+
+test('a cut-off molecule is never kept as a partial model', () => {
+  const molecule = JSON.stringify({ kind: 'scene3d', title: 'Water', alt: 'a', scene: { molecule: { atoms: [{ el: 'O' }, { el: 'H' }, { el: 'H' }], bonds: [[0, 1, 1], [0, 2, 1]] } } });
+  assert.equal(keptParts(molecule.slice(0, -10), KINDS_ALL), null);
 });
