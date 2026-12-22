@@ -7,6 +7,7 @@
 // { status: 'pending', resume } and are called again. With stream: true, a Claude visual answers as
 // NDJSON lines while it is written ({ type: 'start' | 'part' | 'retry' }) and ends with
 // { type: 'done', ...the usual body }, so a 3D model can be built in front of the student.
+import { keepAlive } from '../../lib/server/keepAlive.mjs';
 import { createVisualService } from '../../lib/server/napkinVisual.mjs';
 import { screenRequest } from '../../lib/server/visualScreen.mjs';
 import { withAppTokensOnly } from '../../lib/server/connectedApps.mjs';
@@ -32,7 +33,7 @@ async function handler(req, res) {
         if (screened.unavailable) return res.status(503).json({ status: 'fallback', reason: 'screen_unavailable', detail: "We couldn't check your request just now, so nothing was drawn. Try again in a moment." });
       }
       if (stream === true) return streamed(req, res, service, ask);
-      result = await service.generate(ask);
+      result = await keepAlive(service.generate(ask));
     } else {
       res.setHeader('Allow', 'GET, POST');
       return res.status(405).json({ detail: 'Method not allowed' });
@@ -61,7 +62,7 @@ async function streamed(req, res, service, ask) {
   res.on('close', () => { if (!res.writableEnded) gone.abort(); });
   req.on('error', error => { if (error?.message === 'aborted') gone.abort(); });
   try {
-    const result = await service.generate({ ...ask, signal: gone.signal, onEvent: event => line(event) });
+    const result = await keepAlive(service.generate({ ...ask, signal: gone.signal, onEvent: event => line(event) }));
     if (gone.signal.aborted) return res.end();
     // Before anything was sent the status code still says what happened (401, 402...).
     if (!open) return res.status(result.httpStatus).json(result.body);
