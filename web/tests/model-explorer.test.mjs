@@ -53,3 +53,17 @@ test('the explorer is wired: a part click or Explore opens it, Escape closes, Ta
   assert.match(source('lib/useTutorChat.js'), /if \(!voice && !fromQueue\) \{ if \(!button\) setInput\(''\);/, "a button's ask leaves the student's draft alone");
   assert.match(scene, /Math\.hypot\(event\.clientX - pressed\.x, event\.clientY - pressed\.y\) > 5/, 'a drag to turn the model is not a click');
 });
+
+test('Hide labels: one pressed-state toggle in Explore hides every label and leader, held while Explore is open', () => {
+  const explorer = source('components/visuals/ModelExplorer.js');
+  assert.match(explorer, /const \[bare, setBare\] = useState\(false\);/, 'labels start on');
+  assert.match(explorer, /className="c-chip mx-labels" aria-pressed=\{bare\}/, 'a real button with a pressed state');
+  assert.match(explorer, /\}Hide labels\n/, 'the name stays the same pressed or not (no layout shift, a toggle reads by its pressed state)');
+  assert.match(explorer, /className=\{'mx' \+ \(bare \? ' is-bare' : ''\)\}/);
+  // The leaders are drawn inside .cv-3d-labels (Scene3D), so hiding the layer takes the lines and dots with it.
+  assert.match(source('components/visuals/Scene3D.js'), /cv-3d-labels/);
+  assert.match(explorer, /\.mx\.is-bare \.cv-3d-labels \{ opacity: 0; visibility: hidden;/);
+  // Picking a part or Go deeper never sets it back: only the button changes it.
+  assert.equal((explorer.match(/setBare\(/g) || []).length, 1);
+  assert.match(explorer, /@media \(max-width: 760px\), \(pointer: coarse\) \{ \.mx-labels \{ min-height: 40px; \} \}/, 'a phone-size tap target');
+});

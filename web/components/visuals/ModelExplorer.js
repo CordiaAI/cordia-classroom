@@ -1,6 +1,6 @@
 import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Box, GalleryVerticalEnd, Layers, ListChecks, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, Box, EyeOff, GalleryVerticalEnd, Layers, ListChecks, Sparkles, Tag, X } from 'lucide-react';
 import BodyPortal from '../BodyPortal';
 import { authOnlyHeaders } from '../../lib/api';
 import { modelParts, partAsks } from '../../lib/modelExplorer.mjs';
@@ -18,6 +18,8 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
   const spec = useMemo(() => cleanSpec(given, KINDS_ALL), [given]);
   const parts = modelParts(spec?.scene);
   const [part, setPart] = useState(start);
+  // Hide labels: the model on its own, clean. Held while the explorer is open (a part picked or Go deeper keeps it).
+  const [bare, setBare] = useState(false);
   // Each part's explanations, kept while the explorer is open: { [part]: { short, deep, loading, error } }.
   const [notes, setNotes] = useState({});
   const closeRef = useRef(null);
@@ -91,12 +93,15 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
 
   return (
     <BodyPortal>
-      <div className="mx" ref={rootRef} role="dialog" aria-modal="true" aria-label={`${spec.title || 'Model'}, full screen`}>
+      <div className={'mx' + (bare ? ' is-bare' : '')} ref={rootRef} role="dialog" aria-modal="true" aria-label={`${spec.title || 'Model'}, full screen`}>
         <div className="mx-stage">
           <Scene3D scene={spec.scene} label={label} theme={theme} onPart={setPart} fill />
         </div>
         <header className="mx-top">
           <p className="mx-title">{spec.title || 'Model'}</p>
+          <button type="button" className="c-chip mx-labels" aria-pressed={bare} title={bare ? 'Labels are hidden. Press to show them.' : 'Hide the part labels'} onClick={() => setBare(on => !on)}>
+            {bare ? <EyeOff size={16} strokeWidth={1.75} aria-hidden="true" /> : <Tag size={16} strokeWidth={1.75} aria-hidden="true" />}Hide labels
+          </button>
           <button ref={closeRef} type="button" className="c-icon-btn mx-close" aria-label="Close full screen" title="Close (Esc)" onClick={onClose}>
             <X size={18} strokeWidth={1.75} aria-hidden="true" />
           </button>
@@ -148,6 +153,11 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
         .cv-3d--fill { aspect-ratio: auto; max-height: none; height: 100%; border-radius: var(--r-panel); }
         .mx-top { position: absolute; left: 0; right: 360px; top: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px 0 28px; pointer-events: none; }
         .mx-title { margin: 0; color: var(--ink); font: 650 var(--fs-17, 1.0625rem)/1.3 var(--font-sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .mx-labels { pointer-events: auto; flex: none; margin-left: auto; min-height: 36px; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px 0 12px; --current-mark-size: 0 0; -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); font: 500 var(--fs-13)/1 var(--font-sans); }
+        .mx-labels svg { flex: none; }
+        /* Hide labels: every name tag and its leader line go; a part still opens on a click, and turning, zoom and motion carry on. */
+        .mx .cv-3d-labels { transition: opacity 160ms var(--ease), visibility 0s linear 0s; }
+        .mx.is-bare .cv-3d-labels { opacity: 0; visibility: hidden; transition: opacity 160ms var(--ease), visibility 0s linear 160ms; }
         .mx-close { pointer-events: auto; background: var(--glass-fill-strong); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow-rest); }
         .mx-panel { margin: 16px 16px 16px 0; padding: 20px; min-height: 0; overflow: hidden; border-radius: var(--r-panel); background: var(--glass-fill-strong); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow); display: flex; flex-direction: column; gap: 12px; }
         .mx-kicker { margin: 0; display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font: 600 var(--fs-12, 0.75rem)/1.4 var(--font-sans); letter-spacing: .02em; text-transform: uppercase; }
@@ -185,7 +195,8 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
           .mx-ask { flex-direction: column; gap: 4px; padding: 8px 4px; text-align: center; font-size: var(--fs-13); }
           .mx-panel:not(.is-part) .mx-parts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
-        @media (prefers-reduced-motion: reduce) { .mx, .mx-wait span { animation: none; } }
+        @media (max-width: 760px), (pointer: coarse) { .mx-labels { min-height: 40px; } }
+        @media (prefers-reduced-motion: reduce) { .mx, .mx-wait span { animation: none; } .mx .cv-3d-labels, .mx.is-bare .cv-3d-labels { transition: none; } }
       `}</style>
     </BodyPortal>
   );
