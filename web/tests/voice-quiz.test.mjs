@@ -142,11 +142,12 @@ test('crisis: after the spoken reply the engine rests (no listen), a tap while i
 });
 
 test('crisis: the view shows the existing CrisisReply card, the microphone-off state and a Talk again button', () => {
-  const view = read('../components/VoiceMode.js');
+  const view = ['VoiceWords', 'VoiceControls', 'VoiceMode'].map(name => read(`../components/${name}.js`)).join('\n');
   assert.match(view, /import CrisisReply from '\.\/CrisisReply';/);
   assert.match(view, /\{crisis \? <div className="voice-crisis"><CrisisReply text=\{crisis\} \/><\/div> :/);
   assert.match(view, /resting: 'Microphone off'/);
-  assert.match(view, /phase === 'resting' && <button[\s\S]*?interrupt\(\);[\s\S]*?Talk again/);
+  assert.match(view, /phase === 'resting' && <button[^>]*onClick=\{onAgain\}>[\s\S]*?Talk again/);
+  assert.match(view, /onAgain=\{interrupt\}/);
 });
 
 // A quiz turn the server did not answer is never "just listen again": the words are screened first.
