@@ -155,9 +155,10 @@ button:not(:disabled):active, .btn:not(:disabled):active { transform: var(--pres
 .cordia-tutor-answer .tutor-code { margin: 8px 0; padding: 10px 12px; overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--hover-wash); font-family: var(--font-mono, ui-monospace, monospace); font-size:0.8125rem; line-height: 1.5; white-space: pre; }
 .cordia-tutor-answer .tutor-inline-code { padding: 1px 4px; border-radius: 4px; background: var(--olive-tint); font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.875em; }
 /* The crisis reply's numbers: each phrase calls or texts. Lines sit a little apart and each phrase fills its own line's
-   height, never the next one's: a tap meant for 988 must not reach 911. */
+   height, never the next one's: a tap meant for 988 must not reach 911. The accent leans toward the text colour, so the
+   numbers hold 4.5:1 straight on every built-in background too (Dusk is the darkest). */
 .tutor-crisis-text { margin: 0; line-height: 1.75; }
-.tutor-crisis-link { position: relative; color: var(--olive-ink); font-weight: 700; white-space: nowrap; }
+.tutor-crisis-link { position: relative; color: color-mix(in srgb, var(--olive-ink) 75%, var(--ink)); font-weight: 700; white-space: nowrap; }
 .tutor-crisis-link::after { content: ''; position: absolute; inset: -0.25em -4px; }
 /* Over the student's own photo the crisis reply always reads on a pane dense enough for its links, whatever the photo and
    the Glass slider, wherever it shows (a chat, /tutor, the drawer, unsent on Home): saved ([data-crisis]) or standing

@@ -70,7 +70,7 @@ test('the crisis reply keeps its exact words, and its numbers call and text', as
 test('the crisis links use the accent made for text and hold 4.5:1 over any photo', async () => {
   const { contrast, over, deriveAccent } = await import('../lib/accentMath.mjs');
   const classroom = read('styles/classroom.css');
-  assert.match(classroom, /\.tutor-crisis-link \{[^}]*color: var\(--olive-ink\)/);
+  assert.match(classroom, /\.tutor-crisis-link \{[^}]*color: color-mix\(in srgb, var\(--olive-ink\) 75%, var\(--ink\)\)/);
   // Saved and standing replies, in every place a Tutor message shows: no place is named, so none is left out.
   const messages = read('components/TutorMessages.js');
   assert.match(messages, /<div data-crisis=\{crisis \? 'true' : undefined\}[^>]*cordia-tutor-message/);
