@@ -22,7 +22,7 @@ from services.llm import (
     analyze_images_for_slides, generate_flashcards, generate_notes_ai, generate_study_guide,
     study_guide_is_complete, study_guide_to_flashcards, transcribe_document_pages, transcribe_study_image,
 )
-from services.pptx_rendering import PptxRenderError, PptxRenderTimeout, PptxRenderUnavailable, render_pptx_to_pdf
+from services.pptx_rendering import PptxRenderBusy, PptxRenderError, PptxRenderTimeout, PptxRenderUnavailable, render_pptx_to_pdf
 from services.text_processing import (
     build_review_sections, chunk_text, clean_text, extract_slideshow_content, format_slideshow_text,
     inject_image_descriptions, inject_page_image_descriptions, is_slideshow_content, mark_noise_slides,
@@ -77,6 +77,8 @@ def _ppt_text(data: bytes) -> str:
     """An old .ppt deck read through the same LibreOffice conversion as the slide viewer (/render-pptx)."""
     try:
         pdf = render_pptx_to_pdf(data, ".ppt")
+    except PptxRenderBusy:
+        raise HTTPException(status_code=503, detail="Cordia is busy reading other slides. Try again in a moment.")
     except PptxRenderTimeout:
         raise HTTPException(status_code=504, detail="This PowerPoint file took too long to read. Save it as .pptx and try again.")
     except PptxRenderUnavailable:

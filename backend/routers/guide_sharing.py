@@ -228,7 +228,7 @@ class AskRequest(BaseModel):
     detail: Literal["short", "long"] = "short"
 
 
-@router.post("/{guide_id}/ask", dependencies=[Depends(ai_rate_limit(20, 60))])
+@router.post("/{guide_id}/ask", dependencies=[Depends(ai_rate_limit(20, 60, shared=False))])
 def ask_guide(body: AskRequest, ctx: Ctx = Depends(access.guide("view"))):
     """Ask the Tutor about a guide you can see. It answers only from this guide (services/
     guide_tutor.py), names the ideas it used, and says so when the guide doesn't cover it. Short

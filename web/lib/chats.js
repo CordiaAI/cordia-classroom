@@ -2,6 +2,9 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { apiFetch, getUserId } from './api';
 import { onTutorChats } from './tutorChats';
 import { createChatStore } from './chatStore.mjs';
+import { keepTutorChat, peekKeptTutorChat } from './tutorKept.mjs';
+import { TURNS_PREFIX } from './tutorCrisis.mjs';
+import { HOME_ROUTE } from './newShell.mjs';
 
 // Saved chats in the browser: one store for this page load (the rules: lib/chatStore.mjs). The chat
 // page (pages/home.js, also at /chat/[id]), the sidebar's Recent chats (components/Sidebar.js) and a
@@ -67,7 +70,35 @@ export const onChatsChanged = listener => store.subscribe(listener);
 // A guide moved to another class or was deleted (lib/guideActions.js): chats are filed by their guide's class.
 export const guidesChanged = () => store.guidesChanged();
 
-// Where a chat opens without the new shell (switch off, or a phone): the Tutor page with that chat.
+// Unsaved crisis replies kept in this tab under no listed chat: a listed chat's own page shows its own.
+function hasLooseTurns(chats) {
+  const own = `${TURNS_PREFIX}${getUserId()}:`;
+  const listed = new Set((chats || []).map(chat => String(chat.id)));
+  try { return Object.keys(window.sessionStorage).some(key => key.startsWith(own) && !listed.has(key.slice(own.length))); } catch { return false; }
+}
+
+// Where a phone's Tutor button goes with the new shell on: back to the live chat when one was kept for this account
+// (Cordia's cursor closed the Tutor, Learn's Back to Tutor: lib/tutorKept.mjs), else the chat home, on the guide the
+// student is looking at.
+export async function phoneTutorHref(guideId = '') {
+  if (peekKeptTutorChat(getUserId())) {
+    await store.load({ fresh: true });
+    const live = liveChatHref();
+    if (live) return live;
+  }
+  // A crisis reply that could not be saved has no chat to open: the Tutor page shows it (lib/tutorCrisis.mjs keeps it).
+  // It opens on that conversation (the kept mark): a new one there would drop the reply. A kept draft stays as it is.
+  if (hasLooseTurns([])) {
+    await store.load();
+    if (hasLooseTurns(store.snapshot().chats)) {
+      if (!peekKeptTutorChat(getUserId())) keepTutorChat(getUserId());
+      return '/tutor';
+    }
+  }
+  return guideId ? `${HOME_ROUTE}?guide=${encodeURIComponent(guideId)}` : HOME_ROUTE;
+}
+
+// Where a chat opens with the new shell's switch off: the Tutor page with that chat.
 // The live conversation reopens as it is; a saved one through the Tutor page's own resume
 // (/tutor?chat=<id>); a chat that can't be found sends the student to the Dashboard.
 export async function tutorPageFor(id) {

@@ -200,7 +200,7 @@ def tutor_checkin(body: CheckinResult, request: Request, authorization: str = He
 
 # Per student (the Authorization header), beside the per-address limit: each status call spends model tokens, and a
 # student behind a shared address (a campus, a phone network) must not use up everyone else's.
-@router.post("/status", dependencies=[Depends(ai_rate_limit(20, 60))])
+@router.post("/status", dependencies=[Depends(ai_rate_limit(20, 60, shared=False))])
 @limiter.limit("30/minute")
 def tutor_status_lines(body: TutorStatusRequest, request: Request, authorization: str = Header(default="")):
     """Lines about the question for the web app to show while the Tutor works (one light-tier call, run beside
@@ -327,7 +327,7 @@ class SpeakRequest(BaseModel):
 # Per student, beside a per-address ceiling: each call can spend ElevenLabs characters, and a student behind a shared
 # address (a campus, a phone network) must not use up everyone else's. A reply is a sentence a call, about one every
 # few seconds, so 60 a minute is well above real talking; the ceiling lets a dozen students talk at once from one address.
-@router.post("/speak", dependencies=[Depends(ai_rate_limit(60, 60))])
+@router.post("/speak", dependencies=[Depends(ai_rate_limit(60, 60, shared=False))])
 @limiter.limit("600/minute")
 def tutor_speak(body: SpeakRequest, request: Request, authorization: str = Header(default="")):
     """Speak one sentence in the student's chosen voice (ElevenLabs, streamed as mp3). Only words from the latest
