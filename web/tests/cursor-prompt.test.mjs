@@ -48,8 +48,8 @@ test('a named button is sent as itself, and a waiting message keeps the question
   assert.doesNotMatch(chat, /confirm_writes/, 'asking first is the server\'s rule, not something the page turns on');
   const buttons = read('components/StudyPlanActions.js');
   for (const kind of ['choice', 'do']) assert.match(buttons, new RegExp(`kind === '${kind}'\\)[^\n]*button: true`), kind);
-  assert.match(chat, /askedOn\.current\.set\(question, screenFields\(router\.pathname\)\)/);
-  assert.match(chat, /fromQueue \? askedOn\.current\.get\(question\) : screenFields/);
+  assert.match(chat, /queue\.submit\(question, \{[^\n]*seen: screenFields\(router\.pathname\)/);
+  assert.match(chat, /fromQueue \? fromQueue\.seen : screenFields/);
 });
 
 test('what is on screen: a known page, and only the question showing', () => {

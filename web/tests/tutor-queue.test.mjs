@@ -796,3 +796,14 @@ test('QA: a crisis reply with messages waiting under it is scrolled to from its 
   assert.match(hook, /isCrisisReply\(messages\.at\(-1\)\) \? \[\.\.\.container\.querySelectorAll\('\[data-crisis="true"\]'\)\]\.at\(-1\)/);
   assert.match(read('components/TutorMessages.js'), /data-crisis=\{crisis \? 'true' : undefined\}/);
 });
+
+test('each waiting message goes out with what was on screen when it was typed, also when the words are the same', async () => {
+  const sent = []; let idle = false;
+  const queue = createSendQueue({ screen: async () => ({ reply: '', failed: false }), deliver: async item => { sent.push(item.seen); return { ok: true }; }, isIdle: () => idle, userId: () => 'u1' });
+  queue.open({ chatId: 'c1', loaded: true });
+  await queue.submit('what is this asking?', { seen: { screen: { page: 'quiz', question: 'one' } } });
+  await queue.submit('what is this asking?', { seen: { screen: { page: 'quiz', question: 'two' } } });
+  idle = true; queue.pump();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(sent.map(seen => seen.screen.question), ['one', 'two']);
+});

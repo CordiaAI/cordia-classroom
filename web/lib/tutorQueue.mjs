@@ -35,6 +35,7 @@ export const BACKOFF_MS = [1000, 3000, 8000];
 // message) and the same text can be sent again.
 export const SCREEN_LIMIT_MS = 20_000;
 export const QUEUED_NOTE = 'Sending after your last message…';
+export const CONNECTING_NOTE = 'Sending as soon as the Tutor connects…';
 export const QUEUE_FULL = 'Three messages are already waiting. Send more once the Tutor catches up.';
 export const NOT_SENT_FULL = 'Not sent: this chat is full. Start a new chat, then put this back in the box to send it there.';
 export const NOT_SENT = "Didn't send. Put it back in the box to try again.";
@@ -51,8 +52,9 @@ export const STORE_PREFIX = `${STORE_NAME}:`;
 export const queueKey = userId => (userId ? `${STORE_PREFIX}${userId}` : '');
 
 let counter = 0;
-export const queuedItem = (question, screenFailed = false, chatId = '') => (
-  { id: `q${Date.now().toString(36)}${(counter += 1)}`, question, attempts: 0, notBefore: 0, screenFailed: Boolean(screenFailed), chatId: String(chatId || '') });
+// seen: what was on screen when they typed it (lib/onScreen.mjs), so it goes out with that and not what shows by then.
+export const queuedItem = (question, screenFailed = false, chatId = '', seen = null) => (
+  { id: `q${Date.now().toString(36)}${(counter += 1)}`, question, attempts: 0, notBefore: 0, screenFailed: Boolean(screenFailed), chatId: String(chatId || ''), ...(seen ? { seen } : {}) });
 
 // The message goes to the back of the queue, unless the queue is full.
 export function enqueue(queue, item, max = MAX_QUEUED) {
@@ -80,7 +82,7 @@ export function withoutSent(box, sent) {
 // `screen(question)` resolves to the crisis reply ('' when none) or { reply, failed } (failed: the screen could not be
 // reached). `getQueue()` reads the queue as it is now (another send may have joined it while the screen was out) and
 // `setQueue(next)` stores it.
-export async function sendWhileBusy({ question, getQueue, setQueue, screen, chatFull = false, max = MAX_QUEUED }) {
+export async function sendWhileBusy({ question, getQueue, setQueue, screen, chatFull = false, max = MAX_QUEUED, seen = null }) {
   const screened = await screen(question);
   const reply = typeof screened === 'string' ? screened : screened?.reply || '';
   const screenFailed = typeof screened === 'object' && Boolean(screened?.failed);
@@ -89,7 +91,7 @@ export async function sendWhileBusy({ question, getQueue, setQueue, screen, chat
   const unscreened = screenFailed ? { screenFailed: true } : {};
   if (chatFull) return { full: true, ...unscreened };
   // Read and written with nothing awaited between, so two sends racing the screen both join, in the order they were screened.
-  const joined = enqueue(getQueue(), queuedItem(question, screenFailed), max);
+  const joined = enqueue(getQueue(), queuedItem(question, screenFailed, '', seen), max);
   if (!joined.accepted) return { limit: true, ...unscreened };
   setQueue(joined.queue);
   return { queued: true, screenFailed };
@@ -106,7 +108,7 @@ export async function screenWhileBusy(apiFetch, text, attachments = [], attached
 }
 
 const own = item => ({ id: item.id, question: item.question, attempts: item.attempts || 0,
-  notBefore: item.notBefore || 0, screenFailed: Boolean(item.screenFailed), chatId: String(item.chatId || '') });
+  notBefore: item.notBefore || 0, screenFailed: Boolean(item.screenFailed), chatId: String(item.chatId || ''), ...(item.seen ? { seen: item.seen } : {}) });
 
 // Whether the standing 988 reply shows: some message on screen was never screened because the screen could not be reached. It
 // may be waiting, unsent (its chat filled up, or its tries ran out: the server never saw it), or turned away with the text
@@ -336,22 +338,22 @@ export function createSendQueue({ screen, deliver, isIdle, store = null, userId 
   //   { accountChanged: true }     someone signed out (or another account signed in) while it was screened: the words, the verdict
   //                                and the reply belong to the first account, so nothing is kept or shown
   //   { queued: true, screenFailed }
-  async function submit(question, { chatFull = false } = {}) {
+  async function submit(question, { chatFull = false, seen = null } = {}) {
     // The same text sent again while its crisis screen is still out (Enter pressed twice before the box emptied) is the same
     // message: it is not queued twice.
     if (screening.has(question)) return { duplicate: true };
     screening.add(question);
-    try { return await take(question, chatFull); } finally { screening.delete(question); }
+    try { return await take(question, chatFull, seen); } finally { screening.delete(question); }
   }
 
-  async function take(question, chatFull) {
+  async function take(question, chatFull, seen) {
     const startedConvo = convo;
     const startedUser = user;
     const startedAccount = userId() || '';
     const here = () => convo === startedConvo && user === startedUser && !gone;
     let details = {};
     const outcome = await sendWhileBusy({
-      question, chatFull, max,
+      question, chatFull, max, seen,
       // Read and written after the screen: if the student moved on meanwhile, nothing joins the conversation they are in now.
       getQueue: () => (here() ? queued : []),
       setQueue: next => { if (here()) queued = next.map(item => (item.chatId || !where.chatId ? item : { ...item, chatId: where.chatId })); },

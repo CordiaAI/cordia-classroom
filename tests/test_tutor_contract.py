@@ -604,57 +604,26 @@ class TutorContractTests(unittest.TestCase):
         self.assertIn("calendar reminders", response.json()["answer"])
 
     @patch("routers.chat.get_user_id", return_value="student-1")
-    def test_organize_requires_and_uses_explicit_destination_class(self, _auth):
+    def test_organize_moves_to_the_explicit_destination_class_on_the_press(self, _auth):
         target_class = "55555555-5555-4555-8555-555555555555"
-        db, _table = self.guide_db(owned=(target_class,))
-        turn = {
-            "id": "session-1",
-            "run_id": "run-4",
-            "active_skill": "organize",
-            "conversation_version": 11,
-            "messages": [{"role": "user", "text": "Move this guide"}],
-        }
-        completed = {**turn, "status": "idle", "conversation_version": 12}
-        with patch("routers.chat.get_supabase", return_value=db), \
-             patch("routers.chat.claim_tutor_turn", return_value=turn), \
-             patch("routers.guides.move_guide", return_value={"updated": True}) as move, \
-             patch("routers.chat.complete_tutor_turn", return_value=completed), \
-             patch("routers.chat.public_tutor_session", return_value={"id": "session-1", "status": "idle"}):
-            response = self.client.post(
-                "/chat",
-                headers={"Authorization": "Bearer test"},
-                json={
-                    "question": "Move this guide",
-                    "content": "",
-                    "guide_id": self.guide_id,
-                    "class_id": target_class,
-                    "session_id": "session-1",
-                    "conversation_version": 11,
-                    "skill": "organize",
-                },
-            )
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["action"], "organized_material")
+        fields = {"content": "", "guide_id": self.guide_id, "session_id": "session-1", "conversation_version": 1}
+        question = "Move this guide"
+        with patch("routers.chat.TurnTools.find_class", return_value={"id": target_class, "name": "MGT 301"}), \
+             patch("routers.chat.TurnTools.find_guide", return_value={"id": self.guide_id, "title": "Biology"}), \
+             patch("routers.guides.move_guide", return_value={"updated": True, "unshared_from": "MGT 300"}) as move:
+            with patch("routers.chat.get_supabase", return_value=self.guide_db(owned=(target_class,))[0]), \
+                 session(question, skill="organize"), agent(Scripted()):
+                asked = self.client.post("/chat", headers=AUTH, json={"question": question, "class_id": target_class, "skill": "organize", **fields}).json()
+            move.assert_not_called()
+            yes = asked["study_plan"]["actions"][0]
+            history = [{"role": "user", "text": question}, {"role": "ai", "text": asked["answer"], "study_plan": asked["study_plan"]}]
+            with patch("routers.chat.get_supabase", return_value=self.guide_db()[0]), session(yes["prompt"], history), agent(Scripted()):
+                done = self.client.post("/chat", headers=AUTH, json={"question": yes["prompt"], "confirm": yes["token"], **fields}).json()
+        self.assertEqual(done["action"], "organized_material")
         self.assertEqual(move.call_args.args[0], self.guide_id)
         self.assertEqual(move.call_args.args[1].folder_id, target_class)
-
-    @patch("routers.chat.get_user_id", return_value="student-1")
-    def test_organize_skill_says_when_the_guide_stopped_being_shared(self, _auth):
-        target_class = "55555555-5555-4555-8555-555555555555"
-        db, _table = self.guide_db(owned=(target_class,))
-        turn = {"id": "session-1", "run_id": "run-4", "active_skill": "organize", "conversation_version": 11,
-                "messages": [{"role": "user", "text": "Move this guide"}]}
-        completed = {**turn, "status": "idle", "conversation_version": 12}
-        with patch("routers.chat.get_supabase", return_value=db), \
-             patch("routers.chat.claim_tutor_turn", return_value=turn), \
-             patch("routers.guides.move_guide", return_value={"updated": True, "unshared_from": "MGT 300"}), \
-             patch("routers.chat.complete_tutor_turn", return_value=completed), \
-             patch("routers.chat.public_tutor_session", return_value={"id": "session-1", "status": "idle"}):
-            response = self.client.post("/chat", headers={"Authorization": "Bearer test"}, json={
-                "question": "Move this guide", "content": "", "guide_id": self.guide_id, "class_id": target_class,
-                "session_id": "session-1", "conversation_version": 11, "skill": "organize"})
-        self.assertTrue(response.json()["answer"].endswith("to the selected class. No longer shared with MGT 300."))
+        # T7: the move says when the guide stopped being shared with its old class.
+        self.assertTrue(done["answer"].endswith("No longer shared with MGT 300."), done["answer"])
 
     @patch("routers.chat.get_user_id", return_value="student-1")
     def test_browser_material_guide_uses_explicitly_selected_class(self, _auth):

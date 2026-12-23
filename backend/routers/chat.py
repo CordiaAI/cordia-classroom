@@ -1449,6 +1449,15 @@ class TurnTools:
                             study_plan={"guide": None, "test_date": None, "exam": None,
                                         "actions": [action, {"kind": "choice", "label": "No", "prompt": "No, don't"}]})
 
+    def confirm_organize(self, class_id: str) -> ChatResponse:
+        """Organize mode (a class picked in the app): the selected guide or note moves on the press."""
+        folder = self.find_class(class_id)
+        if not folder:
+            return self.not_found(class_id)
+        kind = "guide" if self.material.guide else "note"
+        row = self.material.guide or self.material.note
+        return self.confirm("move_guide", {kind: row["id"], "class_name": folder["id"]}, {"guide": row, "class": folder})
+
     def which(self, name: str, args: dict, many: Ambiguous) -> ChatResponse:
         """Two or more rows match: a question naming the action, one button per row, each carrying its row's id."""
         key = "guide" if many.kind == "guide" else "class_name"
@@ -1490,8 +1499,8 @@ class TurnTools:
                 return self.ask_build(name, args, rows, lead, failed=bool(verdict.get("error")))
             return self.confirm(name, args, rows, lead=lead)
         named = next((action for action in self.offered_actions() if action.get("tool") == name), None)
-        if named and len(self.offered_actions()) == 1 and (verdict.get("agrees") is True or named.get("arguments") == args):
-            # Only a plain yes, or the same action asked for again. "No, call it Beta" is a new request: it falls through.
+        if named and len(self.offered_actions()) == 1 and verdict.get("agrees") is True:
+            # Only a plain yes. "No, call it Beta" is a new request: it falls through and asks again.
             return self.run_named(named)
         if verdict.get("covers") != "yes" and self.topic_guide(name, rows) and not self.model_chose(name, rows):
             # TU2 round 7: the check decides whether the guide covers what was asked; only a clear yes acts at once.
@@ -1554,6 +1563,10 @@ class TurnTools:
         self.named = True
         try:
             saved = action.get("arguments") or {}
+            if name == "move_guide" and saved.get("note"):
+                if (self.material.note or {}).get("id") != saved["note"]:
+                    return ChatResponse(answer="Another page is selected now, so I moved nothing. Ask me again with the right one open.")
+                return _organize(self.material, saved.get("class_name"), self.authorization)
             args = tool_arguments(name, saved)
             if name == "edit_outline":
                 if saved.get("guide") and (self.material.guide or {}).get("id") != saved["guide"]:
@@ -2129,6 +2142,10 @@ def tried_to_open(outcome) -> bool:
 
 
 def with_step_text(reply, text: str, opening: bool = False):
+    if isinstance(reply, ChatResponse) and reply.action in {"confirm_action", "which_action"}:
+        # The app's own question stands alone: a typed "yes" is checked against it, so it can't sit beside another
+        # question the model wrote (which what is on screen could have shaped).
+        return reply
     text = str(text or "").strip()
     if opening and isinstance(reply, ChatResponse) and reply.action != "navigate":
         text = without_open_promises(text)  # nothing opened: no "I'll open it now" ahead of the reply
@@ -2251,11 +2268,16 @@ def _reply(body: ChatRequest, user_id: str, question: str, material: Material, c
     if body.retain_context:
         return _tutor_reply(body, user_id, question, material, skill, turn, class_id)
     # The modes a student picks (never a word match): Organize into the picked class, Edit outline, and the build modes.
+    # Both change something, so both end in their one named button; a skill kept from an earlier message goes to the model.
     if skill == "organize" and (body.skill == "organize" or not turn):
-        return _organize(material, body.class_id, authorization)
-    if skill == "edit_outline" and turn and material.guide:
+        if not material.owned or not body.class_id:
+            return _organize(material, body.class_id, authorization)  # moves nothing: it asks what is missing
+        if not turn:
+            return ChatResponse(answer="I haven't moved anything. Moving needs your OK on the Cordia website: ask me there.")
+        return TurnTools(body, user_id, question, material, class_id, turn, authorization, _today(body)).confirm_organize(body.class_id)
+    if skill == "edit_outline" and turn and body.skill == "edit_outline" and material.guide:
         return TurnTools(body, user_id, question, material, class_id, turn, authorization, _today(body)).confirm("edit_outline", {}, {})
-    if skill == "edit_outline":
+    if skill == "edit_outline" and (body.skill == "edit_outline" or not turn):
         # No session: a client that can't show the button this change must be confirmed with (the side panel).
         return ChatResponse(answer=("I haven't changed anything. Outline changes need your OK on the Cordia website: open this guide there and ask again."
                                     if material.guide else "Which guide's outline should I change? Tell me its name and what to change."))

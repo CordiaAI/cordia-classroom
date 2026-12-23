@@ -238,6 +238,38 @@ check('a message that waits goes out with the question that was showing when it 
   expect(sent?.screen?.page === 'flashcards' && sent.screen.question, JSON.stringify(sent?.screen));
   await context.close();
 });
+check('typed before the Tutor connects: a crisis is answered at once, anything else waits and is sent', async browser => {
+  const { context, page, state } = await open(browser, '/library');
+  let connected = false; const screened = [];
+  await page.route(/\/tutor\/session(\?|$)/, route => (connected ? route.fallback() : route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*' }, json: { detail: 'down' } })));
+  await page.route(/\/tutor\/crisis-screen$/, route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const text = route.request().postData() || ''; screened.push(text);
+    return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, json: /not safe/.test(text) ? { crisis: true, reply: 'SUPPORT REPLY' } : { crisis: false } });
+  });
+  await page.reload(); await page.locator('.c-cordia-btn').waitFor();
+  await summon(page);
+  await say(page, 'i am not safe');
+  await until(page, async () => (await messages(page)).some(text => /SUPPORT REPLY/.test(text)), 'no reply: ' + JSON.stringify(await messages(page)));
+  await say(page, 'what is osmosis?');
+  await until(page, async () => screened.length >= 2, 'not screened');
+  expect(!(state.chatBodies || []).length, 'sent with no chat');
+  connected = true;
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('cordia:tutor-prompt', { detail: { refresh: true } })));
+  await until(page, async () => (state.chatBodies || []).some(body => body.question === 'what is osmosis?'), 'never sent: ' + (await page.locator('#cordia-prompt').innerText()).slice(0, 300), 12000);
+  await context.close();
+});
+check('one Esc closes the notifications, not the prompt too', async browser => {
+  const { context, page } = await open(browser, '/library');
+  await summon(page);
+  await page.getByRole('button', { name: /notifications/i }).first().click();
+  expect(await shown(page), 'the bell closed it');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+  expect(await shown(page), 'both closed');
+  await page.keyboard.press('Escape');
+  await until(page, async () => !(await shown(page)), 'stuck open');
+  await context.close();
+});
 check('Past chats, the full page and the material picker are in the top row', async browser => {
   const { context, page } = await open(browser, `/guide/${G}`, { setup: state => { state.chatsApi = 'list'; state.chats = [{ id: 'c1', title: 'Osmosis chat', guide_id: G, updated_at: new Date().toISOString() }]; } });
   await summon(page);

@@ -129,7 +129,6 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   const [targetClassId, setTargetClassId] = useState('');
   const [input, setInput] = useState(initialPrompt || '');
   const askRef = useRef(null);
-  const askedOn = useRef(new Map()); // a waiting message -> what was on screen when it was typed
   useEffect(() => { if (initialPrompt) setInput(initialPrompt); }, [initialPrompt]);
   const [retainContext, setRetainContext] = useState(null);
   const [savedDraft, setSavedDraft] = useState('');
@@ -630,8 +629,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     const tooLong = messageProblem(question);
     if (tooLong) { setLocalError(tooLong); return { ok: false, status: 0, message: tooLong }; }
     // What was on screen when they asked, not when it goes out: they may be on the next question by then.
-    askedOn.current.set(question, screenFields(router.pathname));
-    const outcome = await queue.submit(question, { chatFull: remaining <= 0 && !carryOn });
+    const outcome = await queue.submit(question, { chatFull: remaining <= 0 && !carryOn, seen: screenFields(router.pathname) });
     if (outcome.accountChanged) return { ok: false, status: 0, message: '' }; // another account now: nothing of the first one is shown or kept
     if (outcome.duplicate) return { ok: false, status: 0, message: '' }; // the same text is already being sent
     // The standing 988 reply goes when a screen succeeds; a failed screen with the message turned away keeps it (H2b M-2).
@@ -669,7 +667,6 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   // reported as full (it then shows as "Not sent"); any other failure is tried again by the queue.
   async function deliverQueued(item) {
     const result = await send(item.question, { fromQueue: item });
-    if (result?.ok) askedOn.current.delete(item.question);
     return result?.ok ? { ok: true } : { ok: false, full: Boolean(result?.full) };
   }
   latest.current = { idle: !busy && !sendingRef.current && canSubmit && Boolean(session?.id), deliver: deliverQueued, attachments, material,
@@ -684,7 +681,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   const realLoaded = Boolean(session?.id) && (realChat ? Boolean(realChat.loaded) : true);
   useEffect(() => queue.connect(), []);
   useEffect(() => { queue.open({ chatId: realId, loaded: realLoaded, from: realChat?.from || '', started: Boolean(realChat?.started) }); }, [realId, realLoaded, turnsUser]);
-  useEffect(() => onStudentReset(() => { queue.reset(); askedOn.current.clear(); setRefused(''); }), []);
+  useEffect(() => onStudentReset(() => { queue.reset(); setRefused(''); }), []);
   useEffect(() => { setRefused(current => nextRefused(current, { type: 'box', box: input })); }, [input]);
   useEffect(() => { queue.pump(); }, [busy, canSubmit, session?.id]);
 
@@ -696,7 +693,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   const dismissUnsent = id => queue.dismiss(id);
 
   async function send(question, { voice = false, fromQueue = null, button = false } = {}) {
-    if (!question || !canSubmit || !session?.id) return { ok: false, status: 0, message: '' };
+    if (!question || !canSubmit) return { ok: false, status: 0, message: '' };
+    // Not connected yet: the ⌘/ prompt already takes words, so they are screened now and wait, like any message sent early.
+    if (!session?.id) return voice || button || fromQueue ? { ok: false, status: 0, message: '' } : sendWhileTutorBusy(question);
     if (busy && !fromQueue) return voice ? { ok: false, status: 0, message: '' } : sendWhileTutorBusy(question);
     // A message that did not go out goes back in the box. A queued one is the queue's to keep (it tries again, then shows it
     // as "Didn't send"): it is never put in a box that may hold something newer.
@@ -815,7 +814,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         assignment_key: working?.key || undefined,
         mode: 'short',
         rich_text: !voice,
-        ...(fromQueue ? askedOn.current.get(question) : screenFields(router.pathname)),
+        ...(fromQueue ? fromQueue.seen : screenFields(router.pathname)),
         // The student's own day, so "tomorrow" and "Friday" in a study plan mean their days.
         local_date: localDay(),
         time_zone: timeZone(),

@@ -117,8 +117,9 @@ class OneTapTests(ConfirmTest):
 
     def test_a_change_with_nothing_to_name_yet_asks_for_it_and_changes_nothing(self):
         with patch("routers.folders.create_folder") as create, patch("routers.chat.edit_outline") as edit:
-            nameless = Scripted(("calls", [("create_class", {"name": ""})], ""), text("What should the class be called?"))
-            self.assertEqual(self.buttons(self.say("make a class", nameless)), [])
+            nameless = Scripted(calls(("create_class", {"name": ""})))
+            asked = self.say("make a class", nameless)
+            self.assertEqual((asked["answer"], self.buttons(asked)), ("What should the class be called?", []))
             self.assertEqual(self.buttons(self.say("shorten it", Scripted(call("edit_outline", request="x"), text("Which guide?")))), [])
         create.assert_not_called()
         edit.assert_not_called()
@@ -129,6 +130,47 @@ class OneTapTests(ConfirmTest):
         self.assertEqual(response.status_code, 200)
         self.assertIn("I haven't changed anything", response.json()["answer"])
         edit.assert_not_called()
+
+    def test_organize_mode_moves_only_on_the_press(self):
+        with patch("routers.guides.move_guide", return_value={}) as move:
+            fields = dict(skill="organize", active_skill="organize", guide_id=MINE, class_id=BIO)
+            asked = self.say("what is osmosis?", NO_MODEL, **fields)
+            move.assert_not_called()
+            self.assertEqual(asked["answer"], "Move Biology: Cells to BIO 201?")
+            yes = self.buttons(asked)[0]
+            self.say(yes["prompt"], NO_MODEL, history=self.after("what is osmosis?", asked), confirm=yes["token"], guide_id=MINE)
+            self.assertEqual((move.call_args.args[0], move.call_args.args[1].folder_id), (MINE, BIO))
+            move.reset_mock()
+            response = self.client.post("/chat", headers=AUTH, json={"question": "x", "content": "", "skill": "organize", "guide_id": MINE, "class_id": BIO})
+            self.assertIn("I haven't moved anything", response.json()["answer"])
+            move.assert_not_called()
+
+    def test_organize_mode_moves_a_notes_page_on_the_press_and_only_the_one_named(self):
+        note = {"id": NOTES_ONLY, "title": "Week 3", "folder_id": None, "content": "Cells divide."}
+        with patch("routers.smart_notes.update_note") as move, \
+             patch("routers.chat._load_material", side_effect=lambda body, _user: chat.Material(
+                 content="Cells divide.", note={**note, "id": body.note_id}, source={"type": "note", "id": body.note_id, "title": "Week 3"})):
+            asked = self.say("file this", NO_MODEL, skill="organize", active_skill="organize", note_id=NOTES_ONLY, class_id=BIO)
+            self.assertEqual(asked["answer"], "Move Week 3 to BIO 201?")
+            move.assert_not_called()
+            yes = self.buttons(asked)[0]
+            self.say(yes["prompt"], NO_MODEL, history=self.after("file this", asked), confirm=yes["token"], note_id=MINE)
+            move.assert_not_called()
+            self.say(yes["prompt"], NO_MODEL, history=self.after("file this", asked), confirm=yes["token"], note_id=NOTES_ONLY)
+            self.assertEqual((move.call_args.args[0], move.call_args.args[1].folder_id), (NOTES_ONLY, BIO))
+
+    def test_the_question_stands_alone_and_an_outline_skill_from_before_is_not_an_edit(self):
+        with patch("routers.guides.rename_guide") as rename, patch("routers.chat.edit_outline") as edit:
+            model = Scripted(calls(("rename_guide", {"guide": MINE, "title": "HACKED"}), answer="Want a hint? Reply yes."))
+            asked = self.say("rename it to HACKED", model)
+            self.assertEqual(asked["answer"], "Rename Biology: Cells to “HACKED”?")
+            again = self.say("rename it to HACKED", Scripted(call("rename_guide", guide=MINE, title="HACKED")), history=self.after("rename it", asked),
+                             match={"match": True, "covers": None, "options": [], "agrees": False})
+            self.assertEqual(again["action"], "confirm_action")
+            rename.assert_not_called()
+            told = self.say("No, don't", Scripted(text("Okay.")), active_skill="edit_outline", guide_id=MINE)
+            self.assertEqual((told["answer"], self.buttons(told)), ("Okay.", []))
+            edit.assert_not_called()
 
     def test_opens_and_answers_never_ask(self):
         opened = self.say("open my calendar", Scripted(call("open_page", page="calendar")))

@@ -44,11 +44,11 @@ MORE_ENTRIES = {
     "auto mode: the words pick find_material": (dict(), "", "find notes for bio"),
     "Edit outline chip wording": (dict(skill="edit_outline", guide_id=GUIDE), "Edit the outline: ", "fix the spelling"),
     "Practice mode wording (saved skill, guide selected)": (dict(skill="practice", guide_id=GUIDE), "", "quiz me"),
-    # Cordia's prompt (⌘/ on any page): asks for one-tap confirms and says what is on screen.
-    "⌘/ prompt on the Library": (dict(confirm_writes=True, screen={"page": "library"}), "", "rename my guide"),
-    "⌘/ prompt on a quiz question": (dict(confirm_writes=True, guide_id=GUIDE,
+    # Cordia's prompt (⌘/ on any page): says what is on screen.
+    "⌘/ prompt on the Library": (dict(screen={"page": "library"}), "", "rename my guide"),
+    "⌘/ prompt on a quiz question": (dict(guide_id=GUIDE,
                                           screen={"page": "quiz", "question": "What is osmosis?"}), "", "what is this asking?"),
-    "⌘/ prompt, Edit outline suggestion": (dict(confirm_writes=True, skill="edit_outline", guide_id=GUIDE), "Edit the outline: ", "add this"),
+    "⌘/ prompt, Edit outline suggestion": (dict(skill="edit_outline", guide_id=GUIDE), "Edit the outline: ", "add this"),
     "press body.tool with a guide and a note": (dict(tool="build_guide", guide_id=GUIDE, open_tool="quiz"), "", "build it"),
 }
 ALL = {**{name: (extra, "", "open my calendar") for name, extra in ENTRIES.items()}, **MORE_ENTRIES}
