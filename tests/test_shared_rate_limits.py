@@ -3,8 +3,8 @@
 1. The shared count: off by default (no database call); on, the database's answer decides; any failure counts in this
    process instead and the database is left alone for FALLBACK_SECONDS. A database problem never refuses a request.
 2. The crisis screen's allowances (LOCAL_ONLY) never reach the database, and their names still match the crisis files.
-3. A route limit runs before the route's own crisis screen, so every route that screens keeps its limit in this process
-   (ai_rate_limit(..., shared=False)): no crisis reply ever waits on the shared count.
+3. Routes that screen for a crisis count their limit after the screen (tests/test_screen_before_limits.py), so no crisis
+   reply ever waits on the shared count.
 4. The SQL: security definer, empty search_path, callable by the service role only.
 Every model call is mocked: no test calls a paid API."""
 import ast
@@ -113,12 +113,14 @@ class SharedCount(unittest.TestCase):
         self.assertEqual(chat.OVERSIZED_ALLOWANCE, "chat_oversized_crisis")
         from routers import voice_quiz
         self.assertEqual(voice_quiz.SCREEN_ALLOWANCE, "voice_quiz_screen")
-        self.assertEqual(LOCAL_ONLY, {"crisis_screen", chat.OVERSIZED_ALLOWANCE, voice_quiz.SCREEN_ALLOWANCE})
+        self.assertEqual(LOCAL_ONLY, {"crisis_screen", chat.OVERSIZED_ALLOWANCE, voice_quiz.SCREEN_ALLOWANCE,
+                                      "crisis_check", "crisis_event", "chip_screen"})
 
 
 class CrisisRoutesCountLocally(unittest.TestCase):
-    """A route limit is a dependency, so it runs before the route's own crisis screen: on every route that screens (its
-    body, or a function of its module it calls, mentions a crisis), the limit must stay in this process."""
+    """A route limit given as a dependency runs before the route's own crisis screen: on every route that screens (its
+    body, or a function of its module it calls, mentions a crisis) and still has one, the limit must stay in this process.
+    The grading routes and POST /chat count after the screen instead (tests/test_screen_before_limits.py)."""
 
     def test_every_route_that_screens_keeps_its_limit_local(self):
         found = set()
@@ -142,8 +144,7 @@ class CrisisRoutesCountLocally(unittest.TestCase):
                 if limits and screens(node, {node.name}):
                     found.add(f"{path.name}:{node.name}")
                     self.assertIn("shared=False", ast.unparse(limits[0]), f"{path.name}:{node.name}")
-        self.assertGreaterEqual(found, {"quiz.py:grade_written", "quiz.py:explain_miss", "practice.py:grade_practice",
-                                        "learning.py:check_study_aid", "guide_sharing.py:ask_guide", "tutor.py:tutor_speak"})
+        self.assertGreaterEqual(found, {"tutor.py:tutor_speak"})
 
     def test_a_local_route_limit_never_asks_the_database(self):
         request = MagicMock(headers={}, scope={"route": MagicMock(path="/grade")}, client=MagicMock(host="1.2.3.4"))
