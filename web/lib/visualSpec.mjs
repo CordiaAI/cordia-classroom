@@ -224,6 +224,7 @@ const quatMul = (a, b) => [
   a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1],
   a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0],
 ];
+const quatInv = ([w, x, y, z]) => [w, -x, -y, -z];
 const quatEuler = ([x, y, z]) => quatMul(quatMul(quatAxis([1, 0, 0], x), quatAxis([0, 1, 0], y)), quatAxis([0, 0, 1], z));
 const eulerQuat = ([w, x, y, z]) => {
   const deg = 180 / Math.PI;
@@ -266,6 +267,19 @@ const quatUp = v => {
   return quatAxis(axis, (Math.acos(Math.max(-1, Math.min(1, v[1]))) * 180) / Math.PI);
 };
 const unit = v => { const n = Math.hypot(...v); return n > 1e-6 ? v.map(x => x / n) : null; };
+// A copy of a part moved to `position` and turned by q about `centre` (q's turn is on top of the part's own): a moving
+// copy turns about its own axle, the first one's moved and turned with it.
+const movedMotion = (motion, q, centre, shift) => {
+  if (!motion || motion.type === 'join') return motion;
+  return { ...motion, ...(motion.axis ? { axis: round3(turn(q, motion.axis)) } : {}), ...(motion.about ? { about: round3(turn(q, motion.about.map((v, k) => v - centre[k])).map((v, k) => v + centre[k] + shift[k])) } : {}) };
+};
+// The copy of `item` at `position`, turned to `rotation` (its motion moved and turned with it).
+export function copyAt(item, position, rotation = item.rotation) {
+  const q = quatMul(quatEuler(rotation), quatInv(quatEuler(item.rotation)));
+  const shift = position.map((v, k) => v - item.position[k]);
+  const motion = movedMotion(item.motion, q, item.position, shift);
+  return { ...item, position: round3(position), rotation, ...(motion ? { motion } : {}) };
+}
 // A set whose members stand at known places ({"at": [[x, y, z], ...]}: the pieces of a set on their squares, a pair on
 // either side): the first stays at "position", each copy at the next place, so no step has to be worked out.
 function placedAt(item, places) {
@@ -296,7 +310,8 @@ function scattered(item, count, raw) {
     const r = Math.sqrt(Math.max(0, 1 - y * y));
     const a = i * 2.399963;
     const q = quatMul(quatMul(frame, quatUp([r * Math.cos(a), y, r * Math.sin(a)])), back);
-    return { ...item, ...named(i), label: '', position: round3(turn(q, item.position.map((v, k) => v - about[k])).map((v, k) => v + about[k])), rotation: eulerQuat(quatMul(q, base)) };
+    const motion = movedMotion(item.motion, q, about, [0, 0, 0]);
+    return { ...item, ...named(i), label: '', position: round3(turn(q, item.position.map((v, k) => v - about[k])).map((v, k) => v + about[k])), rotation: eulerQuat(quatMul(q, base)), ...(motion ? { motion } : {}) };
   });
 }
 function repeated(item, raw) {

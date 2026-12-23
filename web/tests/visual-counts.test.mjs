@@ -121,5 +121,16 @@ test('sets of one shape stay apart: a copy counts for the nearest named part bef
   const spec = { kind: 'scene3d', scene: { objects: [valve(0, 'Inlet valves'), valve(1), valve(2), valve(3), valve(0.5, 'Exhaust valves'), valve(1.5), valve(2.5), valve(3.5)] } };
   assert.deepEqual(countProblems(plan, spec), []);
   const scene = source('components/visuals/Scene3D.js');
-  assert.match(scene, /if \(item\.label\) \{ if \(item\.shape === 'tube'\) sets\.delete\(sig\); else sets\.set\(sig, labelled\[labelled\.length - 1\]\); \}/);
+  assert.match(scene, /if \(item\.label && item\.shape !== 'tube'\) sets\.set\(sig, labelled\[labelled\.length - 1\]\);/);
+});
+
+test('a moving copy placed and turned elsewhere turns about its own axle', async () => {
+  const { copyAt } = await import('../lib/visualSpec.mjs');
+  const blade = { shape: 'box', size: [0.2, 1, 0.05], position: [0, 1, 0], rotation: [0, 0, 0], motion: { type: 'spin', axis: [0, 0, 1], about: [0, 0, 0], seconds: 2, phase: 0 } };
+  const moved = copyAt(blade, [5, 0, 0], [0, 0, -90]);
+  assert.deepEqual(moved.position, [5, 0, 0]);
+  assert.deepEqual(moved.motion.about.map(v => Math.round(v * 1000) / 1000 + 0), [4, 0, 0], 'the hub moved and turned with the blade');
+  assert.deepEqual(moved.motion.axis.map(v => Math.round(v * 1000) / 1000 + 0), [0, 0, 1]);
+  const still = copyAt(blade, [0, 1, 3]);
+  assert.deepEqual(still.motion.about, [0, 0, 3], 'no turn: the axle only moves');
 });

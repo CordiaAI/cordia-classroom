@@ -372,7 +372,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
           addTag({ object: anchor, text: item.label, offset: item.cutaway ? 0.05 : Math.max(0.05, box.max.y - centre.y) * 1.05, faint: item.opacity < 0.5, weight: box.getSize(new THREE.Vector3()).length() });
         }
         // An unnamed part belongs to the nearest named part before it of the same shape (inlet and exhaust valves stay apart).
-        if (item.label) { if (item.shape === 'tube') sets.delete(sig); else sets.set(sig, labelled[labelled.length - 1]); }
+        if (item.label && item.shape !== 'tube') sets.set(sig, labelled[labelled.length - 1]);
         // A part that moves or orbits is never cut: the planes reach past the body, and it would vanish as it passed them.
         if (!item.cutaway && !item.motion && !item.orbit) features.push({ mesh, cap: Boolean(item.cap), radius: item.size[0], clip: null });
         return mesh;
@@ -600,7 +600,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
       const onOwnPart = (entry, [x, y], width, height) => {
         if (!width || !height) return true;
         ray.setFromCamera(new THREE.Vector2((x / width) * 2 - 1, -(y / height) * 2 + 1), camera);
-        const hits = ray.intersectObjects(group.children, true).filter(found => found.object.isMesh && found.object.visible && found.object !== floor);
+        const hits = ray.intersectObjects(group.children, true).filter(found => found.object.isMesh && found.object.visible && found.object !== floor && !cutOff(found.object, found.point));
         const hit = hits.find(found => (found.object.material?.opacity ?? 1) >= 0.5) || hits[0];
         return !hit || hit.object === entry.object.parent || (hit.object.userData.part && hit.object.userData.part === entry.text);
       };

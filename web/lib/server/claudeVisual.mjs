@@ -3,7 +3,7 @@
 // and returns it as data; lib/visualSpec.mjs checks it before it is cached or sent to the browser.
 import { aiChat } from './aiChat.mjs';
 import { chatProvider, smallChatProvider } from './aiProvider.mjs';
-import { KINDS_2D, KINDS_ALL, MAX_PARTS, cleanSpec, specProblem, svgPaint } from '../visualSpec.mjs';
+import { KINDS_2D, KINDS_ALL, MAX_PARTS, cleanSpec, copyAt, specProblem, svgPaint } from '../visualSpec.mjs';
 import { checkVisual, factCheck } from './visualCheck.mjs';
 import { LIGHT_PALETTE } from '../visualPalette.mjs';
 import { partialReader, readPartial } from '../visualStream.mjs';
@@ -188,6 +188,8 @@ const builtSets = objects => {
   objects.forEach(part => {
     if (part.label) {
       const key = setKey(part.label);
+      // A named tube owns no copies (the page never groups tubes: each runs its own path).
+      if (part.shape === 'tube') { built.set(key, (built.get(key) || 0) + 1); return; }
       owner.set(shapeOf(part), key);
       built.set(key, (built.get(key) || 0) + 1);
       return;
@@ -205,7 +207,7 @@ const shortSets = (plan, spec) => {
     const have = built.get(setKey(part.name));
     const template = objects.find(item => item.label && setKey(item.label) === setKey(part.name));
     // Only a set whose shape is its own can be repaired: copies of a shared shape would count for another set.
-    const own = template && !objects.some(item => item.label && setKey(item.label) !== setKey(part.name) && shapeOf(item) === shapeOf(template));
+    const own = template && template.shape !== 'tube' && !objects.some(item => item.label && setKey(item.label) !== setKey(part.name) && shapeOf(item) === shapeOf(template));
     return have !== undefined && have < part.count ? [{ part, have, template: own ? template : null }] : [];
   });
 };
@@ -220,7 +222,7 @@ export function countProblems(plan, spec) {
 const REPAIR_PROMPT = `You place the missing copies of parts in a 3D study model that was built short of its plan. Reply with only a JSON object:
 {"add": [{"set": "name as given", "places": [{"position": [x, y, z], "rotation": [degrees x, y, z]}]}]}
 Each place is where one more copy of that part goes, as the plan says (its known arrangement, its spacing, spread over its surface, facing outward), never on top of a copy already there. rotation turns the copy as the first one is turned to face its own spot; leave it out when the copy is turned the same way. Give exactly as many places as each set is missing. Keep everything within -8 to 8.`;
-async function repairShort({ provider, plan, spec, timeoutMs, fetchImpl, signal }) {
+async function repairShort({ provider, plan, spec, room, timeoutMs, fetchImpl, signal }) {
   const sets = shortSets(plan, spec).filter(({ template }) => template && template.motion?.type !== 'join').slice(0, 6);
   if (!sets.length) return [];
   const where = item => JSON.stringify({ position: item.position, rotation: item.rotation });
@@ -242,14 +244,12 @@ async function repairShort({ provider, plan, spec, timeoutMs, fetchImpl, signal 
     const places = (Array.isArray(asked?.places) ? asked.places : []).slice(0, part.count - have);
     const { id: _id, label: _label, ...copy } = template;
     places.filter(place => point(place?.position)).forEach(place => {
-      // A moving copy turns about its own axle: the first one's, moved with it.
-      const shift = place.position.map((v, k) => v - template.position[k]);
-      const motion = copy.motion?.about ? { ...copy.motion, about: copy.motion.about.map((v, k) => v + shift[k]) } : copy.motion;
-      const moved = cleanSpec({ kind: 'scene3d', title: 't', alt: 't', scene: { objects: [{ ...copy, ...(motion ? { motion } : {}), position: place.position, rotation: point(place.rotation) ? place.rotation : template.rotation }] } }, ['scene3d'])?.scene.objects[0];
+      // A moving copy turns about its own axle: the first one's, moved and turned with it.
+      const moved = cleanSpec({ kind: 'scene3d', title: 't', alt: 't', scene: { objects: [copyAt(copy, place.position, point(place.rotation) ? place.rotation : template.rotation)] } }, ['scene3d'])?.scene.objects[0];
       if (moved) added.push({ ...moved, label: '' });
     });
   }
-  return added.slice(0, Math.max(0, MAX_PARTS - spec.scene.objects.length));
+  return added.slice(0, Math.max(0, room));
 }
 
 async function planVisual(provider, { text, context, request, kinds, fix = [], timeoutMs, fetchImpl, signal }) {
@@ -373,7 +373,7 @@ async function planned({ provider, ask, allowed, env, left, canRetry, timeoutMs 
     if (short.length && !built.partial && left() > 15000 && !signal?.aborted) {
       console.warn('[visual] built short of the plan:', short.join(' | '));
       const began = now();
-      const copies = await repairShort({ provider, plan, spec, timeoutMs: Math.min(25000, left() - 5000), fetchImpl, signal });
+      const copies = await repairShort({ provider, plan, spec, room: MAX_PARTS - built.spec.scene.objects.length, timeoutMs: Math.min(25000, left() - 5000), fetchImpl, signal });
       if (copies.length) {
         spec = checkVisual({ ...spec, scene: { ...spec.scene, objects: [...spec.scene.objects, ...copies] } }).spec;
         // The page holds the model as it was streamed (not yet checked): the copies follow that, so they are added in order.
