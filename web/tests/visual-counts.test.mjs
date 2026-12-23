@@ -228,3 +228,12 @@ test('a body\'s centre is settled once (cleaning again never moves a layer), its
   const earth = cleanScene({ objects: [{ shape: 'sphere', size: [4], position: [0, 0, 0], color: 'brown' }, { shape: 'sphere', size: [4.03], position: [0, 0, 0], color: 'blue', opacity: 0.6, label: 'Ocean' }] });
   assert.equal(earth.objects.length, 2);
 });
+
+test('a cut body\'s centre is followed to its first layer; a patch on a layer that stays is left there; a skin recolored to its body goes', () => {
+  const layer = (r, x) => ({ shape: 'sphere', size: [r], position: [x, 0, 0], color: 'grey', cutaway: 90 });
+  const twice = objects => { const once = cleanScene({ objects }); assert.deepEqual(cleanScene(once), once); return once.objects; };
+  assert.deepEqual(twice([layer(1, 0), layer(1, 0.08), layer(4, 0.25)]).map(item => item.position[0]), [0, 0.08, 0]);
+  assert.deepEqual(twice([layer(1, 0), layer(1, 0.08), layer(4, 0.08), { shape: 'sphere', size: [1.01], cap: 20, position: [0.08, 0, 0], color: 'black' }]).map(item => item.position[0]), [0, 0.08, 0, 0.08]);
+  const box = { shape: 'box', size: [1, 1, 1], position: [3, 0, 0], color: 'metal', finish: 'metal' };
+  assert.equal(twice([{ shape: 'sphere', size: [2], position: [0, 0, 0], color: 'c1' }, { shape: 'sphere', size: [2.01], position: [0, 0, 0], color: 'c2', opacity: 0.3 }, box, box, box, box]).length, 5);
+});

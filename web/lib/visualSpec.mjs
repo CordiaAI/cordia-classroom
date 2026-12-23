@@ -372,11 +372,14 @@ function oneCentre(objects) {
   return objects.map(item => {
     if (item.shape === 'sphere' && item.cap && moves.has(item.position.join())) return { ...item, position: moves.get(item.position.join()) };
     if (item.shape !== 'sphere' || !item.cutaway) return item;
-    const body = anchors.find(other => other.cutaway === item.cutaway
-      && Math.hypot(...item.position.map((v, k) => v - other.position[k])) < Math.max(other.size[0], item.size[0]) * 0.05);
+    const near = position => anchors.find(other => other.cutaway === item.cutaway
+      && Math.hypot(...position.map((v, k) => v - other.position[k])) < Math.max(other.size[0], item.size[0]) * 0.05);
+    let body = near(item.position);
     if (!body) { anchors.push(item); return item; }
+    // Followed to the first anchor its new centre is near, so a second clean finds it already there.
+    for (let next = near(body.position); next && next !== body; next = near(body.position)) body = next;
     if (body.position.join() === item.position.join()) return item;
-    moves.set(item.position.join(), body.position);
+    if (!anchors.some(other => other.position.join() === item.position.join())) moves.set(item.position.join(), body.position);
     return { ...item, position: body.position };
   });
 }
@@ -497,7 +500,7 @@ export function cleanScene(scene) {
     // An id names one part: a later part with the same id (a written "rod#2" after the copies of "rod") loses it. Keeps the
     // first, so a streamed prefix and a second clean come out the same.
     .map((item, at, all) => (item.id && all.findIndex(other => other.id === item.id) !== at ? (({ id: _id, ...rest }) => rest)(item) : item));
-  const objects = realColored(onSurface(noHaze(oneCentre(drawn))));
+  const objects = noHaze(realColored(onSurface(noHaze(oneCentre(drawn))))); // again once recolored: a skin may now match its body
   const links = (Array.isArray(scene.links) ? scene.links : []).slice(0, 300).map(item => {
     const from = vec(item?.from);
     const to = vec(item?.to);
