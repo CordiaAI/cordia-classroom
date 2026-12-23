@@ -51,6 +51,9 @@ export default function App({ Component, pageProps }) {
     // A classroom invite: signed-out visitors see who's inviting them, then sign up.
     || (router.pathname === '/join/[token]' && !signedIn);
 
+  const [usedApp, setUsedApp] = useState(false);
+  useEffect(() => { if (!isLoginPage) setUsedApp(true); }, [isLoginPage]);
+
   // Authentication pages stay light; workspace routes honor the saved preference.
   useEffect(() => { applyTheme(router.pathname); }, [router.pathname]);
   useEffect(() => { installErrorReporting(); }, []);
@@ -127,12 +130,12 @@ export default function App({ Component, pageProps }) {
     return <>{brandHead}<Component {...pageProps} /></>;
   }
 
-  // Outside the shell and keyed, so it stays mounted when a signed-in student goes Back to a public page: a lecture
-  // being recorded in it carries on. Signing out removes it, which ends the recording.
+  // Outside the shell and keyed, so it stays mounted when a student in the app lands on a public page (Back, or an expired
+  // sign-in): a lecture being recorded in it carries on. With nothing recording it closes there (components/NewSheet.js).
   const newSheet = <NewSheet key="new-sheet" inApp={!isLoginPage} />;
 
   if (isLoginPage) {
-    return <>{brandHead}<Component {...pageProps} /><ToastHost />{signedIn && newSheet}<Analytics /><SpeedInsights /></>;
+    return <>{brandHead}<Component {...pageProps} /><ToastHost />{usedApp && newSheet}<Analytics /><SpeedInsights /></>;
   }
 
   return (

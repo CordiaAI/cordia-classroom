@@ -12,7 +12,7 @@ import { UPLOAD_ACCEPT } from '../lib/uploadTypes.mjs';
 import { dismissGuideJob, startGuideJob, useGuideJobs } from '../lib/guideJobs';
 import { newGuideHref } from '../lib/checkYourself';
 import { MAX_SOURCE_CHARS, baseName, combinedSource, extractFileText, fileKey, generateAndSave, newRequestId, titleFor } from '../lib/guideCreate';
-import { NEW_SHEET_EVENT } from '../lib/newSheet';
+import { END_SHEET_EVENT, NEW_SHEET_EVENT } from '../lib/newSheet';
 import { SAMPLE_GUIDE, SAMPLE_HEADINGS } from '../lib/sampleGuide';
 import { walkthroughEvent } from '../lib/walkthrough';
 import { onStudentReset } from '../lib/browserStore.mjs';
@@ -185,7 +185,7 @@ export default function NewSheet({ inApp = true }) {
   const someoneElse = who => { const now = getUserId(); return Boolean(now) && now !== who; };
   // Opens what was just made. A recording started meanwhile stays put, and keeps the student on this page.
   function openMade(href, left) {
-    if (left() && recordingRef.current) return;
+    if (recordingRef.current) { if (!left()) setStatus('idle'); return; }
     if (!left()) { reset(); setOpen(false); }
     router.push(href);
   }
@@ -205,7 +205,7 @@ export default function NewSheet({ inApp = true }) {
       if (recordingRef.current) { setMinimized(false); return; }
       // A build card on show stays, and so does the work behind it.
       if (statusRef.current !== 'building') { turn.current += 1; setStatus('idle'); }
-      owner.current = getUserId();
+      owner.current = getUserId() || owner.current;
       setMode(event.detail?.mode || '');
       setError('');
       setNotice(event.detail?.notice || '');
@@ -229,15 +229,18 @@ export default function NewSheet({ inApp = true }) {
   useEffect(() => { setNeeds(false); }, [mode]);
 
   // Signed out, or another account signed in: the sheet goes with everything else of the student's. A recording goes on when
-  // only the sign-in is gone (it may just have expired: the recorder asks them to sign in again) and ends for another account.
-  // The menus' Sign out ends it by leaving the app (pages/_app.js).
-  useEffect(() => onStudentReset(() => {
-    if (recordingRef.current && !someoneElse(owner.current)) return;
-    turn.current += 1;
-    setRecording(false);
-    reset();
-    setOpen(false);
-  }), []);
+  // only the sign-in is gone (it expired: the recorder asks them to sign in again). It ends for another account, and for a
+  // sign-out on purpose (endNewSheet).
+  useEffect(() => {
+    owner.current = getUserId();
+    const end = () => { turn.current += 1; setRecording(false); reset(); setOpen(false); };
+    const offReset = onStudentReset(() => {
+      if (!recordingRef.current || someoneElse(owner.current)) end();
+      owner.current = getUserId() || owner.current;
+    });
+    window.addEventListener(END_SHEET_EVENT, end);
+    return () => { offReset(); window.removeEventListener(END_SHEET_EVENT, end); };
+  }, []);
 
   useEffect(() => { if (!inApp && open && !recordingRef.current) closeRef.current(); }, [inApp]);
 
@@ -428,6 +431,7 @@ export default function NewSheet({ inApp = true }) {
     setBuildTitle(name);
     setStep(0);
     setStatus('building');
+    if (someoneElse(who)) return;
     const saved = await saveLecture({ title: name, transcript, segments, duration_ms: durationMs, source, my_notes: myNotes, ...(recordingId ? { recording_id: recordingId } : {}), folder_id: classId || folderId || '', lecture_date: localDate(), classes: folders.map(folder => ({ id: folder.id, name: folder.name })) });
     if (someoneElse(who)) return;
     if (saved?.lecture?.id) {

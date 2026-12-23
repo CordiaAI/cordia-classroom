@@ -17,12 +17,12 @@ async function recordingSheet({ props = {}, slow = null } = {}) {
     modules: {
       'next/router': { useRouter: () => ({ push: href => pushed.push(href) }) },
       '../lib/guideJobs': { useGuideJobs: () => [], startGuideJob: job => { jobs.push(job.title); return 'job'; }, dismissGuideJob() {} },
-      '../lib/newSheet': { NEW_SHEET_EVENT: 'cordia:new' },
+      '../lib/newSheet': { NEW_SHEET_EVENT: 'cordia:new', END_SHEET_EVENT: 'cordia:end-sheet' },
       '../lib/fileDrop': { useFileDropZone: () => false, unsupportedFileMessage: () => '' },
       '../lib/walkthrough': { walkthroughEvent() {} },
       '../lib/folders': { loadFolders: async () => null },
       '../lib/sheetClass.mjs': { classLoadResult: () => ({ folders: [], folderId: '', state: 'ready' }) },
-      '../lib/api': { apiFetch: async () => null, authHeaders: () => ({}), getUserId: () => user },
+      '../lib/api': { apiFetch: () => slow || Promise.resolve(null), authHeaders: () => ({}), getUserId: () => user },
       '../lib/browserStore.mjs': { onStudentReset: fn => { resets.add(fn); return () => resets.delete(fn); } },
       '../lib/guideCreate': { MAX_SOURCE_CHARS: 1e6, newRequestId: () => 'r', fileKey: file => file.name, baseName: name => name, combinedSource: items => items.map(item => item.text).join(' '), extractFileText: () => slow },
       '../lib/noteMeta.mjs': { heuristicTitle: () => 'T', sensibleTitle: title => title },
@@ -147,6 +147,44 @@ test('an expired sign-in keeps recording, also after the same student signs in a
   assert.equal(page.render(), null, 'someone else');
 });
 
+test('a recording started after the sign-in expired survives the same student signing in again', async () => {
+  const page = await recordingSheet();
+  page.signIn('');
+  page.fire('cordia:new', { detail: { mode: 'record' } });
+  page.recorder().props.onActiveChange(true);
+  page.render();
+  page.signIn('user-a');
+  assert.ok(page.recorder());
+});
+
+test('signing out on purpose ends the recording', async () => {
+  const page = await recordingSheet();
+  page.recorder().props.onActiveChange(true);
+  page.render();
+  page.fire('cordia:end-sheet');
+  assert.equal(page.render(), null);
+  for (const [file, before] of [['../lib/signOut.js', 'clearAuth();'], ['../lib/ageCheck.js', 'clearAuth();'], ['../pages/settings.js', 'clearAuth();']]) {
+    const source = readFileSync(new URL(file, import.meta.url), 'utf8');
+    const at = source.indexOf('endNewSheet();');
+    assert.ok(at > 0 && at < source.indexOf(before, at), `${file} ends it before the account goes`);
+  }
+});
+
+test('a new note still being made never closes a recording started meanwhile', async () => {
+  const note = later();
+  const page = await recordingSheet({ slow: note.promise });
+  page.fire('cordia:new', { detail: {} });
+  await settle();
+  page.all().find(node => node.props.onNote).props.onNote();
+  page.all().find(node => node.props.onPick).props.onPick('record');
+  page.recorder().props.onActiveChange(true);
+  page.render();
+  note.done({ guide: { id: 'g1' } });
+  await settle();
+  assert.ok(page.recorder());
+  assert.deepEqual(page.pushed, []);
+});
+
 test('signed out with nothing recording: the sheet closes', async () => {
   const page = await recordingSheet();
   page.signIn('');
@@ -168,7 +206,7 @@ test('on a public page only a recording keeps the sheet open', async () => {
 test('the sheet sits outside the shell under one key, so going Back to a public page keeps the recording', () => {
   const app = readFileSync(new URL('../pages/_app.js', import.meta.url), 'utf8');
   assert.match(app, /const newSheet = <NewSheet key="new-sheet" inApp=\{!isLoginPage\} \/>;/);
-  assert.match(app, /<ToastHost \/>\{signedIn && newSheet\}/, 'public pages, signed in');
+  assert.match(app, /<ToastHost \/>\{usedApp && newSheet\}/, 'public pages, whatever has become of the sign-in');
   assert.match(app, /\n {6}\{newSheet\}\n/, 'the app');
   assert.doesNotMatch(readFileSync(new URL('../components/Layout.js', import.meta.url), 'utf8'), /NewSheet/, 'the shell unmounts there');
 });

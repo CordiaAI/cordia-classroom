@@ -139,6 +139,11 @@ const seconds = text => text.split(':').reduce((sum, part) => sum * 60 + Number(
     await signIn('');
     await wait(800);
     expect(await page.locator('.rec-timer').count() === 1, 'an expired sign-in ended the recording');
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => { window.next.router.push('/library'); }); // signed out, the app sends them to the front page
+    await page.waitForURL(BASE + '/');
+    await wait(400);
+    expect(await page.locator('.rec-pill').count() === 1, 'moving to another page after the sign-in expired ended the recording');
     await signIn(USER);
     await wait(800);
     expect(await page.locator('.rec-timer').count() === 1, 'signing in again ended the recording');
@@ -147,10 +152,16 @@ const seconds = text => text.split(':').reduce((sum, part) => sum * 60 + Number(
     await context.close();
 
     const own = await session(browser);
+    own.page.on('dialog', dialog => dialog.dismiss());
     await own.page.click('.rec-start');
     await own.page.locator('.rec-timer').waitFor({ timeout: 10000 });
-    await own.page.evaluate(() => { ['authToken', 'userId'].forEach(key => localStorage.removeItem(key)); window.next.router.push('/'); }); // what the menus' Sign out does last
-    await own.page.locator('.rec-timer').waitFor({ state: 'detached', timeout: 5000 });
+    await own.page.keyboard.press('Escape');
+    await own.page.evaluate(() => { window.next.router.push('/settings?section=account'); });
+    await own.page.locator('[data-agent-wait="wait.signout"]').first().click();
+    const keep = own.page.getByRole('button', { name: /^Keep/ }); // asked about a part not uploaded yet, if there is one
+    await Promise.race([keep.click({ timeout: 4000 }).catch(() => {}), own.page.waitForURL(BASE + '/', { timeout: 8000 })]);
+    await own.page.waitForURL(BASE + '/', { timeout: 8000 });
+    expect(!(await own.page.locator('.rec-timer').count()), 'Sign out left the recorder on');
     await own.context.close();
   });
 
