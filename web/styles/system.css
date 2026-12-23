@@ -1320,7 +1320,7 @@ html:is([data-size='large'], [data-size='larger'], [data-size='largest']) .chat-
   color: var(--ink); font: 500 0.9375rem/1.4 var(--font-sans);
 }
 .chat-home-assignment { box-sizing: border-box; width: calc(100% - 48px); max-width: 760px; margin: 0 auto; background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); }
-.tutor-unsent { box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; width: calc(100% - 48px); max-width: 760px; max-height: 50vh; margin: 0 auto; overflow-y: auto; border-radius: var(--r-card); }
+.tutor-unsent { box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; width: calc(100% - 48px); max-width: 760px; flex-shrink: 0; max-height: 50vh; margin: 0 auto; overflow-y: auto; border-radius: var(--r-card); }
 /* The 988 reply comes first here, whatever else is waiting. */
 .tutor-unsent > .is-crisis { order: -1; }
 .tutor-unsent > * { flex-shrink: 0; }
