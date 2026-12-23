@@ -12,7 +12,10 @@ function mount({ user = 'user-a', consentFor = [], permission = 'prompt' } = {})
   const now = { user, permission };
   const tracks = [];
   const prompt = { wait: null }; // a promise: the browser's prompt is up until it resolves
+  const upload = { wait: null };
+  const saved = [];
   const page = mountComponent('LectureRecorder.js', {
+    props: { onDone: lecture => saved.push(lecture) },
     modules: {
       '../lib/lectureRecorder': {
         ChunkedRecorder: class { start() { calls.started += 1; } stop() { return Promise.resolve(); } elapsed() { return 0; } },
@@ -27,13 +30,14 @@ function mount({ user = 'user-a', consentFor = [], permission = 'prompt' } = {})
         pickMimeType: () => 'audio/webm', recordingSupported: () => true,
         roomVoice: async stream => ({ stream, context: null, release: () => stream.getTracks().forEach(track => track.stop()) }),
       },
-      '../lib/lectureUploads': { ChunkUploader: class { dispose() {} } },
+      '../lib/lectureFile': { fileKind: () => 'mp3', audioDuration: async () => 1, splitAudioFile: async () => [] },
+      '../lib/lectureUploads': { ChunkUploader: class { dispose() {} drained() { return Promise.resolve(upload.wait).then(() => ({ ok: true })); } } },
       '../lib/api': { apiFetch: async () => null, authHeaders: () => ({}), authOnlyHeaders: () => ({}), getUserId: () => now.user, openUpgrade() {} },
       '../lib/recordConsent.mjs': recordConsent,
       '../lib/browserStore.mjs': { onStudentReset: () => () => {}, studentSet: (area, key, value) => store.set(key, value) },
       '../lib/agentTargets.mjs': { agentAttrs: () => ({}) },
       '../lib/walkthrough': { walkthroughEvent() {} },
-      '../lib/lectureText.mjs': { fallbackTitle: () => '', mergedSegments: () => [], transcriptText: () => '' },
+      '../lib/lectureText.mjs': { fallbackTitle: () => '', mergedSegments: () => [], transcriptText: () => 'A transcript that is long enough to be saved as a lecture.' },
     },
     globals: {
       localStorage: { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value), removeItem: key => store.delete(key) },
@@ -41,10 +45,11 @@ function mount({ user = 'user-a', consentFor = [], permission = 'prompt' } = {})
       navigator: {},
       fetch: async () => ({ ok: false }),
       setInterval: () => 0,
+      clearInterval() {},
     },
   });
   return {
-    ...page, calls, now, store, prompt,
+    ...page, calls, now, store, prompt, upload, saved,
     live: () => tracks.filter(track => track.readyState === 'live').length,
     shows: words => page.text().includes(words),
     box: () => page.all().find(node => node.props.type === 'checkbox'),
@@ -116,6 +121,32 @@ test('closed while the browser asks for the microphone: pressing Allow afterward
   await settle();
   assert.equal(page.calls.started, 0);
   assert.equal(page.live(), 0, 'the microphone is released');
+});
+
+test('choosing a file to upload while the browser asks for the microphone cancels that recording', async () => {
+  const page = mount({ consentFor: ['user-a'] });
+  let allow;
+  page.prompt.wait = new Promise(resolve => { allow = resolve; });
+  await page.click('Record');
+  page.all().find(node => node.props.type === 'file').props.onChange({ target: { files: [{ name: 'a.mp3' }] } });
+  allow();
+  await settle();
+  assert.equal(page.calls.started, 0);
+  assert.equal(page.live(), 0);
+});
+
+test('closed while the last part is transcribed (signed out, say): nothing is saved afterwards', async () => {
+  for (const close of [true, false]) {
+    const page = mount({ consentFor: ['user-a'] });
+    let drained;
+    page.upload.wait = new Promise(resolve => { drained = resolve; });
+    await page.click('Record');
+    await page.click('Stop');
+    if (close) page.unmount();
+    drained();
+    await settle();
+    assert.equal(page.saved.length, close ? 0 : 1);
+  }
 });
 
 test('a double click on Record opens one microphone, not two', async () => {

@@ -129,7 +129,7 @@ export default function App({ Component, pageProps }) {
 
   // Outside the shell and keyed, so it stays mounted when a signed-in student goes Back to a public page: a lecture
   // being recorded in it carries on. Signing out removes it, which ends the recording.
-  const newSheet = <NewSheet key="new-sheet" />;
+  const newSheet = <NewSheet key="new-sheet" inApp={!isLoginPage} />;
 
   if (isLoginPage) {
     return <>{brandHead}<Component {...pageProps} /><ToastHost />{signedIn && newSheet}<Analytics /><SpeedInsights /></>;

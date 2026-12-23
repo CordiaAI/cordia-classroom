@@ -5,18 +5,26 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { mountComponent, settle } from './helpers/component.mjs';
 
-async function recordingSheet() {
+async function recordingSheet({ props = {}, slow = null } = {}) {
   const listeners = {};
+  const resets = new Set();
+  const pushed = [];
+  const jobs = [];
   const page = mountComponent('NewSheet.js', {
+    props,
     modules: {
-      'next/router': { useRouter: () => ({ push() {} }) },
-      '../lib/guideJobs': { useGuideJobs: () => [], startGuideJob() {}, dismissGuideJob() {} },
+      'next/router': { useRouter: () => ({ push: href => pushed.push(href) }) },
+      '../lib/guideJobs': { useGuideJobs: () => [], startGuideJob: job => { jobs.push(job.title); return 'job'; }, dismissGuideJob() {} },
       '../lib/newSheet': { NEW_SHEET_EVENT: 'cordia:new' },
-      '../lib/fileDrop': { useFileDropZone: () => false },
+      '../lib/fileDrop': { useFileDropZone: () => false, unsupportedFileMessage: () => '' },
       '../lib/walkthrough': { walkthroughEvent() {} },
       '../lib/folders': { loadFolders: async () => null },
       '../lib/sheetClass.mjs': { classLoadResult: () => ({ folders: [], folderId: '', state: 'ready' }) },
-      '../lib/api': { apiFetch: async () => null },
+      '../lib/api': { apiFetch: async () => null, authHeaders: () => ({}) },
+      '../lib/browserStore.mjs': { onStudentReset: fn => { resets.add(fn); return () => resets.delete(fn); } },
+      '../lib/guideCreate': { MAX_SOURCE_CHARS: 1e6, newRequestId: () => 'r', fileKey: file => file.name, baseName: name => name, combinedSource: items => items.map(item => item.text).join(' '), extractFileText: () => slow },
+      '../lib/noteMeta.mjs': { heuristicTitle: () => 'T', sensibleTitle: title => title },
+      '../lib/lectures': { localDate: () => '', saveLecture: () => slow, saveTranscriptNote: async () => null },
     },
     globals: {
       window: {
@@ -30,7 +38,7 @@ async function recordingSheet() {
   const recorder = () => page.all().find(node => node.type === 'LectureRecorder');
   fire('cordia:new', { detail: { mode: 'record' } });
   await settle();
-  return { ...page, fire, recorder, scrim: () => page.all().find(node => String(node.props.className).startsWith('c-scrim')) };
+  return { ...page, fire, recorder, pushed, jobs, signOut: () => { resets.forEach(fn => fn()); page.render(); }, scrim: () => page.all().find(node => String(node.props.className).startsWith('c-scrim')) };
 }
 
 test('Escape during a recording minimizes it, again and again, and never closes it', async () => {
@@ -59,9 +67,70 @@ test('with nothing recording, Escape still closes the sheet', async () => {
   assert.equal(page.render(), null);
 });
 
+const later = () => { let done; const promise = new Promise(resolve => { done = resolve; }); return { promise, done }; };
+
+test('a guide still being read when the sheet is closed never takes over a recording started since', async () => {
+  const file = later();
+  const page = await recordingSheet({ slow: file.promise });
+  page.fire('cordia:new', { detail: { mode: 'upload' } });
+  await settle(); // the class list
+  const input = page.all().find(node => node.type === 'input' && node.props.type === 'file');
+  input.props.onChange({ target: { files: [{ name: 'week1.pdf', type: 'application/pdf' }] } });
+  page.press(page.button('Create'));
+  page.press(page.button('Close'));
+  page.fire('cordia:new', { detail: { mode: 'record' } });
+  page.recorder().props.onActiveChange(true);
+  file.done('Enough text to build a study guide from.');
+  await settle();
+  assert.equal(page.jobs.length, 1, 'the guide still builds, at the top right');
+  assert.ok(page.recorder(), 'and the recording goes on');
+});
+
+test('a lecture still being saved when the next one starts never closes it', async () => {
+  const save = later();
+  const page = await recordingSheet({ slow: save.promise });
+  page.recorder().props.onDone({ title: 'First', transcript: 'words' });
+  page.press(page.button('Close'));
+  page.fire('cordia:new', { detail: { mode: 'record' } });
+  page.recorder().props.onActiveChange(true);
+  page.render();
+  save.done({ lecture: { id: 'l1' } });
+  await settle();
+  assert.ok(page.recorder());
+  assert.deepEqual(page.pushed, [], 'nor takes the student off the page');
+});
+
+test('a lecture saved with the sheet still open opens its page', async () => {
+  const page = await recordingSheet({ slow: Promise.resolve({ lecture: { id: 'l1' } }) });
+  page.recorder().props.onDone({ title: 'First', transcript: 'words' });
+  await settle();
+  assert.equal(page.render(), null);
+  assert.deepEqual(page.pushed, ['/lecture/l1']);
+});
+
+test('signing out, in any way, removes the recorder even if the page never changes', async () => {
+  const page = await recordingSheet();
+  page.recorder().props.onActiveChange(true);
+  page.render();
+  page.signOut();
+  assert.equal(page.render(), null);
+});
+
+test('on a public page only a recording keeps the sheet open', async () => {
+  for (const recording of [true, false]) {
+    const props = { inApp: true };
+    const page = await recordingSheet({ props });
+    page.recorder().props.onActiveChange(recording);
+    page.render();
+    props.inApp = false;
+    page.render();
+    assert.equal(Boolean(page.render()), recording);
+  }
+});
+
 test('the sheet sits outside the shell under one key, so going Back to a public page keeps the recording', () => {
   const app = readFileSync(new URL('../pages/_app.js', import.meta.url), 'utf8');
-  assert.match(app, /const newSheet = <NewSheet key="new-sheet" \/>;/);
+  assert.match(app, /const newSheet = <NewSheet key="new-sheet" inApp=\{!isLoginPage\} \/>;/);
   assert.match(app, /<ToastHost \/>\{signedIn && newSheet\}/, 'public pages, signed in');
   assert.match(app, /\n {6}\{newSheet\}\n/, 'the app');
   assert.doesNotMatch(readFileSync(new URL('../components/Layout.js', import.meta.url), 'utf8'), /NewSheet/, 'the shell unmounts there');
