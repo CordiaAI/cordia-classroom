@@ -332,7 +332,8 @@ const WATER_MOLECULE = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen 
   assert.equal(state.planChecks.length, 1, 'the plan was checked once');
   assert.match(state.planChecks[0], /- Moon: sphere; moves: orbits the Earth/);
   assert.equal(state.checks.length, 0, 'no check of the finished model');
-  assert.equal(state.prompts.length, 1);
+  assert.equal(state.prompts.length, 2, 'the build, then one short call for the entries it left out');
+  assert.match(state.systems[1], /^You add the parts/);
   assert.match(state.prompts[0].at(-1).content, /PLAN \(already checked; build exactly this/);
   assert.match(state.prompts[0].at(-1).content, /- Craters ×6: sphere/);
   assert.match(state.systems[0], /"scene3d"/);
@@ -585,7 +586,7 @@ const WATER_MOLECULE = { kind: 'scene3d', title: 'Water molecule', alt: 'Oxygen 
   const deep = await detailed.service.generate({ authorization: AUTH, text: 'The Moon orbits the Earth', allow3d: true, detail: 'detailed' });
   assert.equal(deep.body.detail, 'detailed');
   assert.equal(detailed.state.plans.length, 1);
-  assert.equal(detailed.state.maxTokens.at(-1) - basic.state.maxTokens[0], 8000, 'basic 3D keeps the smaller budget (8000 against 16000)');
+  assert.equal(Math.max(...detailed.state.maxTokens) - basic.state.maxTokens[0], 8000, 'basic 3D keeps the smaller budget (8000 against 16000)');
   assert.equal(detailed.state.efforts.at(-1), 'low', 'a detailed build writes at low effort: its plan, at medium, already laid it out');
   assert.equal(basic.state.efforts[0], 'low', 'a basic build stays at low effort');
   assert.equal(DETAILED_UNITS, 4);

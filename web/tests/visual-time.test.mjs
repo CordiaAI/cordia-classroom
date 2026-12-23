@@ -28,13 +28,16 @@ const stream = (text, { breaks = false, onSent = null } = {}) => new Response(ne
 
 const message = text => new Response(JSON.stringify({ id: 'p', type: 'message', role: 'assistant', model: 'x', stop_reason: 'end_turn', content: [{ type: 'text', text }], usage: { input_tokens: 1, output_tokens: 1 } }), { headers: { 'content-type': 'application/json' } });
 
-function claude({ plans = [PLAN], builds = [], clock = null, repairs = [] }) {
+function claude({ plans = [PLAN], builds = [], clock = null, repairs = [], adds = [] }) {
   const seen = { plans: 0, checks: 0, builds: 0 };
   const repaired = [];
+  const added = [];
   const fetch = async (url, init = {}) => {
     const body = JSON.parse(init.body);
     const system = body.system?.[0]?.text || '';
     // The repair of a model built short of its plan (counted apart from the builds).
+    // The parts of plan entries the build left out (counted apart too).
+    if (system.startsWith('You add the parts')) { added.push(body.messages[0].content); return message(adds.shift() || '{"parts": []}'); }
     if (system.startsWith('You place the missing copies')) { repaired.push(body.messages[0].content); return message(repairs.shift() || '{"add": []}'); }
     if (system.startsWith('You plan one visual')) { seen.plans += 1; clock?.tick(55000); return message(plans.shift() || '{}'); }
     if (system.startsWith('You check the plan')) { seen.checks += 1; return new Response(JSON.stringify({ id: 'k', type: 'message', role: 'assistant', model: 'x', stop_reason: 'end_turn', content: [{ type: 'text', text: '{"ok": false, "problems": ["Add the oil pan."]}' }], usage: { input_tokens: 1, output_tokens: 1 } }), { headers: { 'content-type': 'application/json' } }); }
@@ -42,7 +45,7 @@ function claude({ plans = [PLAN], builds = [], clock = null, repairs = [] }) {
     const next = builds.shift();
     return typeof next === 'function' ? next() : stream(next || 'not json');
   };
-  return { fetch, seen, repaired };
+  return { fetch, seen, repaired, added };
 }
 
 test('a build cut off by its timer keeps the parts it finished', async () => {
@@ -139,7 +142,7 @@ test('with no plan (it timed out), the build thinks for itself at medium effort;
   const efforts = [];
   const run = async plans => {
     const fake = claude({ plans, builds: [MODEL] });
-    const spy = async (url, init) => { const body = JSON.parse(init.body); if (!/^You (plan|check|place)/.test(body.system?.[0]?.text || '')) efforts.push(body.output_config?.effort); return fake.fetch(url, init); };
+    const spy = async (url, init) => { const body = JSON.parse(init.body); if (!/^You (plan|check|place|add)/.test(body.system?.[0]?.text || '')) efforts.push(body.output_config?.effort); return fake.fetch(url, init); };
     let t = 0;
     return writeVisual({ text: 'A car engine', detail: 'detailed', kinds: KINDS_ALL, env: ENV, fetch: spy, timeoutMs: 75000, budgetMs: 140000, now: () => (t += 10) });
   };
@@ -150,7 +153,7 @@ test('with no plan (it timed out), the build thinks for itself at medium effort;
   efforts.length = 0;
   let t = 0;
   const slow = claude({ plans: ['not a plan'], builds: [MODEL], clock: { tick: () => { t += 50000; } } });
-  const spy = async (url, init) => { const body = JSON.parse(init.body); if (!/^You (plan|place)/.test(body.system?.[0]?.text || '')) efforts.push(body.output_config?.effort); return slow.fetch(url, init); };
+  const spy = async (url, init) => { const body = JSON.parse(init.body); if (!/^You (plan|place|add)/.test(body.system?.[0]?.text || '')) efforts.push(body.output_config?.effort); return slow.fetch(url, init); };
   await writeVisual({ text: 'A car engine', detail: 'detailed', kinds: KINDS_ALL, env: ENV, fetch: spy, timeoutMs: 75000, budgetMs: 140000, now: () => t });
   assert.deepEqual(efforts, ['low']);
   const { readPlan, planText } = await import('../lib/server/claudeVisual.mjs');
@@ -198,4 +201,24 @@ test('a model built short of its plan gets the missing copies, placed as the fir
   const whole = claude({ plans: [PLAN, PLAN], builds: [JSON.stringify({ kind: 'scene3d', title: 'T', alt: 'a', scene: { objects: [{ shape: 'box', size: [1, 1, 1], position: [0, 0, 0], label: 'Part 1', repeat: { count: 2, step: [1, 0, 0] } }] } })] });
   await writeVisual({ text: 'T', detail: 'detailed', kinds: KINDS_ALL, env: ENV, fetch: whole.fetch, timeoutMs: 75000, budgetMs: 140000, now: () => (t += 10) });
   assert.equal(whole.repaired.length, 0);
+});
+
+test('plan entries the build left out get their parts from one short call, added after the model and streamed', async () => {
+  const plan = JSON.stringify({ kind: 'scene3d', title: 'Earth', parts: [{ name: 'Crust', build: 'sphere', count: 1 }, { name: 'Continents', build: 'sphere cap', count: 3 }, { name: 'Partial melt layer', build: 'sphere', count: 1 }] });
+  const model = JSON.stringify({ kind: 'scene3d', title: 'Earth', alt: 'Earth', scene: { camera: [0, 2, 12], objects: [
+    { shape: 'sphere', size: [4], position: [0, 0, 0], color: 'grey', label: 'Crust' },
+    { shape: 'sphere', size: [2], position: [0, 0, 0], color: 'red', label: 'Partial melt' } ] } });
+  const parts = JSON.stringify({ parts: [{ shape: 'sphere', size: [4.04], cap: 25, position: [0, 0, 0], rotation: [70, 0, 0], color: 'green', label: 'Continents', repeat: { at: [[0, 0, 0], [0, 0, 0], [0, 0, 0]] } }] });
+  const fake = claude({ plans: [plan, plan], builds: [model], adds: [parts] });
+  const streamed = [];
+  let t = 0;
+  const made = await writeVisual({ text: 'Earth', detail: 'detailed', kinds: KINDS_ALL, env: ENV, fetch: fake.fetch, timeoutMs: 75000, budgetMs: 140000, now: () => (t += 10), onEvent: event => { if (event.type === 'part') streamed.push(event.objects.length); } });
+  assert.equal(fake.added.length, 1, 'one call');
+  assert.match(fake.added[0], /MISSING ENTRIES:\n- Continents ×3$/, '"Partial melt" counts as "Partial melt layer"');
+  assert.equal(made.spec.scene.objects.at(-1).label, 'Continents');
+  assert.equal(streamed.at(-1), made.spec.scene.objects.length);
+  // Nothing left out: no call.
+  const whole = claude({ plans: [plan, plan], builds: [JSON.stringify({ kind: 'scene3d', title: 'Earth', alt: 'Earth', scene: { objects: [...JSON.parse(model).scene.objects, JSON.parse(parts).parts[0]] } })] });
+  await writeVisual({ text: 'Earth', detail: 'detailed', kinds: KINDS_ALL, env: ENV, fetch: whole.fetch, timeoutMs: 75000, budgetMs: 140000, now: () => (t += 10) });
+  assert.equal(whole.added.length, 0);
 });
