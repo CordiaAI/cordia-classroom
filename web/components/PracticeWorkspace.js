@@ -20,6 +20,7 @@ import CrisisReply from './CrisisReply';
 import { crisisReply, screenTyped } from '../lib/tutorCrisis.mjs';
 import { useNewShell } from '../lib/useNewShell';
 import { studentSet } from '../lib/browserStore.mjs';
+import { noteGuide } from '../lib/guideInfo';
 
 // Drawing in the air with the webcam is off on the live site until it tracks well enough.
 const WEBCAM_DRAWING = false;
@@ -119,7 +120,7 @@ export default function PracticeWorkspace() {
   useEffect(() => {
     if (!ready || !guideId) return;
     apiFetch('/guides/' + guideId).then(data => {
-      if (data?.guide) setGuide(data.guide);
+      if (data?.guide) { setGuide(data.guide); noteGuide(data.guide); }
       else setError(apiErrorMessage(data?.detail, 'This study guide could not be loaded.'));
     });
   }, [ready, guideId]);

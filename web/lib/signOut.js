@@ -1,6 +1,7 @@
 import { clearAuth, getUserId } from './api';
 import { flushLearningEvents } from './learningEvents';
 import { countUnsent, uploadUnsent } from './lectureResume';
+import { endNewSheet } from './newSheet';
 
 // A sign-out the student clicked (the account menus, Settings). TU4a round 6, Jude:
 //  1. "Unsent learning events: at sign-out, try to send them first (2-second timeout), then clear."
@@ -30,6 +31,7 @@ export function signOut() {
     let count = 0;
     try { count = owner ? await countUnsent(owner, { includeLive: true }) : 0; } catch { count = 0; }
     if (count > 0) await ask(count);
+    endNewSheet();
     clearAuth();
   })().finally(() => { running = null; });
   return running;

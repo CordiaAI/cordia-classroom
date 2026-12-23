@@ -334,7 +334,7 @@ function ChatScreen({ routeId, goTo, progress }) {
     if (wanted && classes.some(item => String(item.id) === wanted)) setClassId(wanted);
   }, [router.query.class, classes.length]);
 
-  // The rail's Make guide builds from the files already in the composer, through the New sheet.
+  // The sidebar's Make guide builds from the files already in the composer, through the New sheet.
   useEffect(() => {
     const onMake = event => {
       const files = tutor.attachments.map(file => file.file).filter(Boolean);
@@ -353,13 +353,13 @@ function ChatScreen({ routeId, goTo, progress }) {
   useStickToBottom(threadElement, `${messages.length}:${tutor.loading ? 1 : 0}`);
   const row = chat ? (store.chats || []).find(item => item.id === chat.id) : null;
   const title = row?.title || chat?.title || chatTitle(messages);
-  // The class the chat is filed in (the ⋯ menu's Move to class, the rail's tools); the header's chip is the picker's scope.
+  // The class the chat is filed in (the ⋯ menu's Move to class, the sidebar's tools); the header's chip is the picker's scope.
   const chipId = chat ? (row && store.editable ? row.class_id : chat.class_id) : scopeClass;
   const scopeChip = scopeLabel({
     guideId: tutor.scopeGuideId, guide: tutor.scopeGuide,
     classRow: classes.find(item => String(item.id) === String(classId)) || null,
   });
-  // The New sheet (rail Make guide, More tools, New) starts on this chat's class.
+  // The New sheet (Make guide, Record lecture, New) starts on this chat's class.
   useEffect(() => { setSheetScopeClass(chipId || ''); return () => setSheetScopeClass(''); }, [chipId]);
 
   // Filing and scope are separate. The chat is filed once (the class of its first message) or by Move to class; the picker

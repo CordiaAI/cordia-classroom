@@ -241,7 +241,9 @@ The crisis screen (C1, C1b, C2, L1b: pasted-text chips get the strict layer), th
    - **SEC1-e** (later): signing-key refetch throttle; check `ENVIRONMENT=production` on Fly for the API's HSTS; staging copy (S2) before any authorized attack-tool run.
    - **AI-BUDGET** (2026-12-21; SQL first, then web, then backend deploy): a monthly AI budget per plan from each call's real cost (`supabase/migrations/20261221180000_ai_budget.sql`: prices, caps, totals; `backend/services/ai_budget.py`, `web/lib/server/aiBudget.mjs`). Past the cap: lighter models, flat visuals, the browser's voice, and a glass notice. Past the stop line: new AI work waits for the 1st. The crisis check and reply never ask the budget. Napkin's price is an estimate until its invoice is checked.
 9. **TB1**, in review (see above).
-10. **SB1** (#335).
+10. **SB1** (replaces #335, in three web-only PRs: the sidebar, the class page, the Today page).
+   - **SB1-1, the sidebar** (in review): one labelled sidebar (Make guide, Search, Dashboard, Library, Calendar, Plan my week, Progress, More), then every class with its icon, then Recent chats. The right-hand tool rail is gone: the study tools are tabs on a guide and on each of its study screens (`web/components/GuideTabs.js`), and a row on the class page that opens the Library picker for that class. The order lives in `web/lib/shellTools.mjs` (`SIDEBAR_PLACES`, `MORE_TOOLS`, `GUIDE_TABS`). The account menu is one glass panel (GL-MENU). The cursor's ids moved from `rail.*` to `sidebar.*` and `guide.tab.*`.
+   - **Not started:** the chat-first class page with a class's chats under it; one Today page for Dashboard, Your week and the Calendar overview, which also removes `/canvas`.
 11. **GLASS G0 to G5:** the rest of the glass system (chips, tabs, cards, composer, guardrail, sweep, drawer removal, proof). Steps in `docs/GLASS.md`, not card **G1**.
 12. **V3b:** done (#346, merged 2026-12-16): sky tint on all backgrounds, plus a warm dawn.
 13. **ONB1:** onboarding audit and redesign (after TB1 and SB1, which change what a new student first sees).

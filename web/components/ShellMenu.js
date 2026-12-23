@@ -6,12 +6,12 @@ const GAP = 14;
 const EDGE = 8;
 const EXIT_MS = 100;
 
-// A menu that opens beside the shell: More tools to the left of the rail, Recent chats to the right
-// of the folded sidebar. Its bottom lines up with its button and it never covers the pane it came
+// A menu that opens beside the shell: the sidebar's More, and the folded sidebar's Recent chats,
+// to its right. Its bottom lines up with its button and it never covers the pane it came
 // from. Opens with a 150ms fade from 6px out (none when opened from the keyboard, DESIGN-SPEC 6.1),
 // closes with a 100ms fade. Arrow keys, Home and End move, Escape closes and returns focus.
 // items: [{ key, label, meta, icon, href, onSelect, current }]
-export default function ShellMenu({ open, onClose, anchorRef, side = 'left', label, items, instant = false }) {
+export default function ShellMenu({ open, onClose, anchorRef, side = 'right', label, items, instant = false }) {
   const [phase, setPhase] = useState(open ? 'open' : 'closed'); // open | closing | closed
   const [place, setPlace] = useState(null);
   const listRef = useRef(null);
@@ -34,7 +34,7 @@ export default function ShellMenu({ open, onClose, anchorRef, side = 'left', lab
       const button = anchorRef.current;
       if (!button) return;
       const rect = button.getBoundingClientRect();
-      const pane = button.closest('.c-rail, .c-side')?.getBoundingClientRect() || rect;
+      const pane = button.closest('.c-side')?.getBoundingClientRect() || rect;
       const bottom = Math.max(EDGE, window.innerHeight - rect.bottom - 6);
       setPlace(side === 'left' ? { bottom, right: window.innerWidth - pane.left + GAP } : { bottom, left: pane.right + GAP });
     }

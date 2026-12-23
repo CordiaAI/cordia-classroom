@@ -2,10 +2,9 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import Sidebar from './Sidebar';
 import LegacySidebar from './LegacySidebar';
-import ToolRail from './ToolRail';
+import { StudyTabs } from './GuideTabs';
 import TutorDrawer from './TutorDrawer';
 import GuideJobIndicator from './GuideJobIndicator';
-import NewSheet from './NewSheet';
 import TipHost from './TipHost';
 import Walkthrough from './Walkthrough';
 import TimerEngine from './TimerEngine';
@@ -32,7 +31,7 @@ const CHAT_ROUTES = ['/home', '/chat/[id]'];
 export default function Layout({ children, timerState, setTimerState }) {
   const router = useRouter();
   const dragging = useFileDragging();
-  // The new shell (sidebar and tool rail) or today's navigation, by the switch in lib/newShell.mjs
+  // The new shell (the sidebar) or today's navigation, by the switch in lib/newShell.mjs
   // and the window's width; null while the page hydrates (lib/useNewShell.js).
   const shell = useNewShell();
   // The Tutor page and the home show the Tutor full size, so the side panel stays out of the way there.
@@ -42,8 +41,8 @@ export default function Layout({ children, timerState, setTimerState }) {
   const activeGuideId = router.query.guideId || (router.pathname === '/guide/[id]' ? router.query.id : '');
   const activeNoteId = router.pathname === '/smartnotes' ? router.query.id : '';
   // Remount the page when the material changes (guide A -> guide B), not on every query tweak.
-  // Study screens in the new shell (docs/redesign/PLAN.md T8): the sidebar folds to icons and the rail stays,
-  // with the current tool lit; the sidebar's toggle brings it back for this visit to the screen. The
+  // Study screens in the new shell (docs/redesign/PLAN.md T8): the sidebar folds to icons, and the
+  // guide's tabs sit across the top with the current tool chosen; the sidebar's toggle brings it back for this visit to the screen. The
   // class is in the server's HTML, so the folded width holds from the first paint (system.css).
   const focus = FOCUS.includes(router.pathname);
   const [sideBack, setSideBack] = useState(false);
@@ -58,17 +57,15 @@ export default function Layout({ children, timerState, setTimerState }) {
       )}
       {shell === null && <>
         <div className="c-glass c-shell-ghost is-side" aria-hidden="true" />
-        <div className="c-glass c-shell-ghost is-rail" aria-hidden="true" />
       </>}
       <main id="classroom-main" className="main-content" tabIndex={-1}>
+        {shell && focus && <StudyTabs />}
         <div key={routeKey} className={'workspace-route' + (WIDE.includes(router.pathname) && !(router.pathname === '/smartnotes' && !router.query.id) ? ' is-wide' : '')}>
           {children}
         </div>
       </main>
-      {shell && <ToolRail />}
       {dragging && <div className="c-drop-hint" role="status">Drop to upload</div>}
       <GuideJobIndicator />
-      <NewSheet />
       <TipHost />
       <WhatsNewWatcher />
       <CanvasReminder />

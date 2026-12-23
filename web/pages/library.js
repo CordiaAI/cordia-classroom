@@ -77,7 +77,7 @@ function shortDate(value) {
 export default function LibraryPage() {
   const router = useRouter();
   const { ready } = useRequireAuth();
-  // From the rail with no guide open (?for=learn and so on): the Library picks a set for that tool,
+  // From a class page's tools (?for=learn&class=<id>, and so on): the Library picks a set for that tool,
   // with its own heading and only that list (lib/shellTools.mjs LIBRARY_PICKS).
   const pick = libraryPick(router.query);
   const asked = String(router.query.tab || router.query.filter || 'all');
@@ -595,7 +595,7 @@ export default function LibraryPage() {
 
       {loading ? null : pick ? (
         <div data-spot={pick === 'practice' ? 'practice-picker' : undefined}>
-          <ToolPicker tool={pick} guides={guides.filter(guide => !hidden.has(guide.id))} folders={folders} query={query} sort={sort} />
+          <ToolPicker tool={pick} guides={guides.filter(guide => !hidden.has(guide.id))} folders={folders} query={query} sort={sort} classId={String(router.query.class || '')} />
         </div>
       ) : (
         <div className="c-stack" data-spot={filter === 'practice' ? 'practice-picker' : undefined}>
