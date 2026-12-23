@@ -7,7 +7,7 @@ paid model. Built on tests/smoke_local_harness.py, with three changes for load:
   * a model that takes time: each Tutor model step sleeps MODEL_SECONDS (default 6).
 
 Run:  python scripts/loadtest/local_stack.py   then, in another shell,  k6 run scripts/loadtest/student_session.js
-Env:  PORT (8765), DB_RTT_MS, MODEL_SECONDS, LIGHT_SECONDS (background title calls, 1), THREADS (worker threads for sync routes; 0 = the default 40). The API prints its end lines to stderr; tee them to a file to read
+Env:  PORT (8765), DB_RTT_MS, MODEL_SECONDS, LIGHT_SECONDS (background title calls, 1), THREADS (worker threads for sync routes; 0 = the app's own WORKER_THREADS). The API prints its end lines to stderr; tee them to a file to read
 db_calls per path afterwards (scripts/loadtest/summarize_end_lines.py).
 """
 import logging
@@ -26,7 +26,7 @@ import smoke_local_harness as harness  # noqa: E402  (sets the env the backend n
 PORT = int(os.environ.get("PORT", "8765"))
 DB_RTT = float(os.environ.get("DB_RTT_MS", "20")) / 1000
 MODEL_SECONDS = float(os.environ.get("MODEL_SECONDS", "6"))
-THREADS = int(os.environ.get("THREADS", "0"))  # 0 = anyio's default (40), as production runs today
+THREADS = int(os.environ.get("THREADS", "0"))  # 0 = the app's own setting (main.WORKER_THREADS)
 TOKEN_PREFIX = "load-"
 
 
@@ -114,7 +114,7 @@ def main() -> None:
         for p in patches:
             p.start()
         print(f"Load stack up at {env['API_URL']} (database round trip {DB_RTT * 1000:.0f} ms, model step "
-              f"{MODEL_SECONDS:g} s, {THREADS or 40} threads). Ctrl-C to stop.", flush=True)
+              f"{MODEL_SECONDS:g} s, {THREADS or 'app default'} threads). Ctrl-C to stop.", flush=True)
         try:
             while True:
                 time.sleep(3600)

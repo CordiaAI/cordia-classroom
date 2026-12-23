@@ -1,6 +1,6 @@
 /* Today's navigation on wide screens: the sidebar as it is on main, with T1's glass (styles from
    the T1 merge, 30976d3). It shows while the new shell's switch is off (lib/newShell.mjs); the new
-   shell's sidebar and tool rail are in system.css under :root[data-shell='new']. Goes away with
+   shell's sidebar is in system.css under :root[data-shell='new']. Goes away with
    components/LegacySidebar.js once the new shell is on for everyone.
 
    Replaces the top bar from 768px up: a rounded glass panel floating 12px in from the edges. New,
@@ -109,8 +109,8 @@
 .c-legacy-nav { display: contents; }
 
 /* While a page hydrates, the HTML from the server holds today's navigation (the server can't know
-   who is signed in). With the switch on, that navigation stays hidden and two empty panes hold the
-   new shell's places until the new shell renders (lib/useNewShell.js), so neither shell flashes. */
+   who is signed in). With the switch on, that navigation stays hidden and an empty pane holds the
+   new sidebar's place until the new shell renders (lib/useNewShell.js), so neither shell flashes. */
 .c-shell-ghost { display: none; }
 @media (min-width: 768px) {
   :root[data-shell='new'] .c-legacy-nav .c-side { display: none; }
@@ -119,5 +119,4 @@
     border-radius: var(--r-pane); pointer-events: none;
   }
   :root[data-shell='new'] .c-shell-ghost.is-side { left: var(--side-gap); width: var(--side-w); }
-  :root[data-shell='new'] .c-shell-ghost.is-rail { right: var(--side-gap); width: var(--rail-w); }
 }

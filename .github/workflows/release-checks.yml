@@ -75,6 +75,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      # The local Supabase stack listens on 54321 to 54329, inside the range Linux hands to outgoing connections, so one of
+      # those could already hold its port ("address already in use", main 2b50ce86). Reserving them keeps them free.
+      - run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
       # The probe also runs the backend's /mcp/* routes (create_study_set, the answer log).
       - uses: actions/setup-python@v7
         with:

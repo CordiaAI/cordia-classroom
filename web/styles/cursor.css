@@ -119,6 +119,8 @@
   background: var(--lg-sheen), var(--cursor-top-fill); box-shadow: var(--cursor-top-shadow), var(--lg-highlight);
   animation: agent-top-in 200ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
+/* Under a guide's tabs, so it never covers the tab the cursor is on its way to. */
+body:has(.guide-strip) .agent-cursor-top { top: calc(84px + env(safe-area-inset-top)); }
 .agent-cursor-top > span { white-space: nowrap; }
 .agent-cursor-top-phone { display: none; }
 @media (max-width: 767px) {

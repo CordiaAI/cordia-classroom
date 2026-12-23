@@ -1572,7 +1572,7 @@ class TurnTools:
         except ValueError as problem:
             if reading:
                 raise HTTPException(status_code=422, detail=str(problem))
-            return tutor_agent.Continue(f"{problem} Call it again with valid arguments, or answer in text.")
+            return tutor_agent.Again(f"{problem} Call it again with valid arguments, or answer in text.")
         if reading:
             try:
                 return handler(args, text)
@@ -1757,7 +1757,7 @@ class TurnTools:
         if not answer and not buttons and named:
             return tutor_agent.Continue("None of those ids is one of the student's guides. Answer the student in your next message.")
         if not answer and not named:
-            return tutor_agent.Continue("Write your answer to the student in the same message as this call.")
+            return tutor_agent.Again("Write your answer to the student in the same message as this call.")
         if not named:
             buttons = [{"kind": "attach", "label": f"Attach notes to make {OPEN_MAKES[tool]}"}]
         plan = {"guide": None, "test_date": None, "exam": None, "actions": buttons} if buttons else None

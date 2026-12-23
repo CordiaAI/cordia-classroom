@@ -5,11 +5,14 @@
 // that's since been hidden comes back as { unavailable, title }.
 import { apiFetch } from './api';
 import { PER_VIEWER_PROGRESS } from './featureFlags';
+import { noteGuide } from './guideInfo';
 
 export async function loadStudyGuide(guideId, fields = '') {
   const own = await apiFetch(`/guides/${guideId}${fields ? `?fields=${fields}` : ''}`);
+  if (own?.guide) noteGuide({ ...own.guide, id: guideId });
   if (own?.guide || !PER_VIEWER_PROGRESS) return own;
   const shared = await apiFetch(`/guides/${guideId}/study`);
+  if (shared?.guide) noteGuide({ ...shared.guide, id: guideId });
   return shared?.guide || shared?.unavailable ? shared : own;
 }
 

@@ -1,4 +1,4 @@
-// The new app shell (docs/redesign: the sidebar and tool rail, the chat home as the signed-in
+// The new app shell (docs/redesign: the sidebar, the chat home as the signed-in
 // landing route, the composer) sits behind one switch, decided on the server. Pure, so it can be
 // tested in Node (web/tests/new-shell.test.mjs); lib/useNewShell.js uses it in the browser and
 // pages/_document.js applies it before the first paint.
