@@ -9,8 +9,7 @@ A new session resumes from here: read `docs/CORDIA-HANDOFF.md`, then the Roadmap
 This is the current state. Where a later section disagrees, this one wins. "Done" means checked live; everything else that merged is listed as verifying.
 
 ### Waiting on Jude
-- **Merge the AI spend cap follow-up once its checks are green** (#426): It also restarts backend deploys. None has gone out since Dec 21, so the server half of #423 and #410 is not live yet.
-- **Merge flashcard pictures** (#419): Its security check clears once #426 is in.
+- **Merge flashcard pictures** (#419): Its security check clears once the branch takes in main, now that #426 is merged.
 - **Run the paid 3D test, about $2** (#425): #425 gets no merge link until its real models look right.
 - **Outline Source view: keep students' original files, only the text, or neither** (G1): The options are with the coordinator.
 - **Database backups and error monitoring** (P0-I · SEC1-c, d): Approved Dec 18. Needs the paid database plan and a monitoring account set up.
@@ -19,19 +18,18 @@ This is the current state. Where a later section disagrees, this one wins. "Done
 - **Repo visibility** (REPO): Deferred. Private on a paid plan, or stay public.
 
 ### In progress
-- **Phone redesign** (MOBILE1 · P1 · high): Full mobile rework so the web app matches every recent change. Mockups of two directions first. Includes the Home text showing through the bottom bar, phone chats still on the old Tutor page, and 44 px touch targets.
+- **Phone redesign** (MOBILE1 · P1 · high): Full mobile rework so the web app matches every recent change. Mockups of two directions first. Includes the Home text showing through the bottom bar, phone chats still on the old Tutor page, 44 px touch targets, and the not-found page showing the app's bottom bar to signed-out visitors.
 - **Class sidebar, class page and Today** (SB1 · P1-A · old draft #335): Every class in a labelled sidebar with its chosen icon (not initials), a chat-first class page with the tools inside it, and one Today page replacing Dashboard, Your week and the Calendar overview. /canvas goes away. Building mockup B.
 - **Tutor brain** (TB1 · old draft #336): Sees the entire library, picks the right guide itself, never deflects, and answers or quizzes in chat when no guide fits. Shows a "Using Music 101" chip. Knows Cordia's own features, uses recent chats, and answers everyday questions as well as ChatGPT or Claude. No false "cut off" replies, no odd openers like "Friend." Also reword the Features page, which says Cordia uses only the material you captured. Graded by a replay of real messages.
 - **Honest source labels** (TU-SRC · CHIP-RULE · GREY-LABEL): A source pill only when a guide, lecture or note was really used. No "General knowledge" pill, no grey label on greetings. Built with Tutor brain.
-- **Voice mode redesign** (VOICE-UI · VOICE): Fix the overlapping text and half-blurred overlay first, then two mockup directions. Then the agreed upgrades: speak while streaming, one-tap confirms, cursor in voice, crisis-safe voice, phone voice.
+- **Voice mode redesign** (VOICE-UI · VOICE · #429): Fix the overlapping text and half-blurred overlay first, in draft #429, then two mockup directions. Then the agreed upgrades: speak while streaming, one-tap confirms, cursor in voice, crisis-safe voice, phone voice.
 - **⌘/ Cordia cursor everywhere** (AC1–3 · GL-DRAWER): ⌘/ or a small glass button summons the cursor on any page and replaces the Tutor drawer and bubble completely.
-- **Outline** (G1): Remove the "By page" view for every guide type, fix cut-off text, add a topic jump bar. A Source view for PDFs and slides waits on Jude.
+- **Outline** (G1 · #430): Remove the "By page" view for every guide type, fix cut-off text, add a topic list to jump around. Built, in draft. A Source view for PDFs and slides waits on Jude.
 - **Practice, print and feedback fixes** (FB2-6, 8–11): Feedback screenshot comes out black (FB2-6); AI short answers on printed quizzes (FB2-8); Exact and numeric grading in Practice (FB2-9); Outline Tab indent and dictation (FB2-10); Full markdown formatter (FB2-11).
-- **"Add to Chrome" at the top of the install page** (INSTALL-CTA): Checked live Dec 23: the only store button is at the very bottom of a long page, and step 1 says to open the store listing without linking it. Needs a glass button up top and a screenshot.
+- **"Add to Chrome" at the top of the install page** (INSTALL-CTA · #430): Checked live Dec 23: the only store button is at the very bottom of a long page, and step 1 says to open the store listing without linking it. A button near the top, a store link in step 1 and a picture are built, in draft.
 - **Message actions** (MSG-ACTIONS · #392): Copy and Listen, then Flashcards, Quiz, Practice and Guide chips under an answer. Copy and Edit on your own messages, and actions on highlighted text. Being brought up to date with main. Listen stays as a small icon: the look Jude picked later on Dec 18 replaces the earlier ask to remove it.
-- **AI spend cap follow-up** (AI-BUDGET · #426): Counts visuals a student leaves mid-drawing, Canvas syncs and scanned pages. Also unblocks the backend deploy.
-- **Quiz out loud** (P0-H · #412): Voice mode asks, listens and grades, and saves the transcript. Jude signed off on its crisis behavior Dec 23. Waits for #426.
-- **Tutor honesty** (P0-F · #413): No pretending to add calendar events, claims check skips the student's own words, no source label on app replies. Waits for #426.
+- **Quiz out loud** (P0-H · #412): Voice mode asks, listens and grades, and saves the transcript. Jude signed off on its crisis behavior Dec 23. Needs an update from main, now that #426 is merged.
+- **Tutor honesty** (P0-F · #413): No pretending to add calendar events, claims check skips the student's own words, no source label on app replies. Needs an update from main, now that #426 is merged.
 - **Flashcard pictures** (#419): Make a visual shows its preview, and row pictures are readable and open larger. Review passed.
 - **3D model quality** (VISUALS · #425): Correct counts, colors, shapes and labels (car engine, chess, Moon, Earth), the "Model this part" fix, and the progress share card.
 - **Buttons, fields, menus and glass finish** (GLASS-FINISH · P1-B · P1-C): One button, icon button and field; 44 px targets; one main action per screen; One dropdown, dialog, toast, empty state and page header; class picker matches guide picker; Glass thumb on every toggle, keeping the Library toggles' depth; No white borders anywhere; white rim off the remaining 14 sheets and menus; Glass circles on X and arrow buttons, no ring on click (FB2-3, FB2-4); "Study now" and "+ New" in accent-tinted glass; Subtle raised 3D icons and text on buttons; Same role, same shape: New dialog tiles at radius 20; Account menu as one glass panel; Dark "Clouds" tile shows plain charcoal: fix or rename; Dark mode over a bright own photo: text sitting on the photo is faint; Search box draws a second box inside itself.
@@ -40,6 +38,10 @@ This is the current state. Where a later section disagrees, this one wins. "Done
 
 ### Merged, verifying live
 Most of these need a signed-in test account to check.
+
+**Merged Dec 23**
+
+- **AI spend cap follow-up** (AI-BUDGET · #426): Counts visuals a student leaves mid-drawing, Canvas syncs and scanned pages. The website half is on main; the server half waits for the next backend deploy.
 
 **Merged Dec 22**
 
@@ -266,7 +268,7 @@ Then the backlog below, in its current order.
 
 ### Decided 2026-12-18
 - **V8d backfill:** dropped. It will not be run. Old chats keep their current titles; new chats already get the cleaned fallback.
-- **Three feedback items, checked live on the test account:** 4634db25 (quiz method switch) passes and 484b0bb5 (guide from pasted text) passes, so both are closed. 8a439d80 (extension download page) fails: `/install-extension` has its only Chrome Web Store button at the very bottom of the page (corrected 2026-12-23). Card **INSTALL-CTA** adds an "Add to Chrome" button at the top and a screenshot.
+- **Three feedback items, checked live on the test account:** 4634db25 (quiz method switch) passes and 484b0bb5 (guide from pasted text) passes, so both are closed. 8a439d80 (extension download page) fails: `/install-extension` has no link or button to the Chrome Web Store. Card **INSTALL-CTA** adds an "Add to Chrome" button and a screenshot.
 - **VOICE (voice mode decisions):** all accepted as recommended.
   1. Oral quiz ("quiz me out loud on chapter 4"): asks, listens, grades with the written-answer grader.
   2. Speak while the answer is still streaming, after TU1.
