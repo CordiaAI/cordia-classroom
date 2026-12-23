@@ -8,6 +8,7 @@ import pathlib
 import sys
 import unittest
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import parse_qsl, urlparse
 
@@ -21,6 +22,7 @@ os.environ["CANVAS_TOKEN_KEY"] = base64.b64encode(b"z" * 32).decode()
 from fake_supabase import FakeDB  # noqa: E402
 from routers import canvas, classes  # noqa: E402
 from services import canvas_client, canvas_files, log_scrub, models, sync_state  # noqa: E402
+from services.entitlements import BudgetReached  # noqa: E402
 
 TOKEN = "1234~" + "Zq9" * 21 + "w"
 HOST = "testu.instructure.com"
@@ -349,6 +351,18 @@ class BackgroundSyncStudentTests(unittest.TestCase):
             canvas._sync_in_background("student-1")
             seen.append(models.current_user_id.get())
         self.assertEqual(seen, ["student-1", None])
+
+    def test_a_date_change_that_could_not_be_read_is_still_shown(self):
+        """An announcement is read once: when the AI can't (the month is paused), one about a date is flagged, not lost."""
+        db = FakeDB()
+        posts = [{"id": 1, "context_code": "course_101", "title": "Midterm moved", "message": "<p>The midterm is now Friday at 2 pm.</p>"},
+                 {"id": 2, "context_code": "course_101", "title": "Welcome", "message": "<p>Glad to have you all here.</p>"}]
+        client = SimpleNamespace(announcements=lambda courses, since: posts)
+        with patch.object(canvas, "read_announcement", side_effect=BudgetReached("free")), \
+                patch.object(canvas.mail_watch, "propose", return_value=0):
+            canvas._sync_announcements(db, "student-1", client, {101: {"name": "Management"}})
+        self.assertEqual({row["title"]: row["changes"] for row in db.rows("canvas_announcements")},
+                         {"Midterm moved": "deadline", "Welcome": "none"})
 
 
 if __name__ == "__main__":
