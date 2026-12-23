@@ -196,7 +196,7 @@ async function agentPaths() { resolver ||= await import(require('url').pathToFil
 // The page's own state for the resolver (what lib/agentCursor.js readState reads).
 const pageState = page => page.evaluate(() => ({
   pathname: window.next.router.pathname, query: window.next.router.query,
-  layout: window.matchMedia('(max-width: 767px)').matches ? 'phone' : document.documentElement.getAttribute('data-shell') === 'new' && document.querySelector('.c-rail') ? 'shell' : 'legacy',
+  layout: window.matchMedia('(max-width: 767px)').matches ? 'phone' : document.documentElement.getAttribute('data-shell') === 'new' && document.querySelector('[data-agent-target="sidebar.more"]') ? 'shell' : 'legacy',
   sidebarClassIds: [...document.querySelectorAll('[data-agent-target^="sidebar.class:"]')].map(el => el.getAttribute('data-agent-target').slice('sidebar.class:'.length)),
   folded: false, paneHost: false, tutorOpen: false,
 }));
@@ -230,15 +230,15 @@ function walkProblem(r, { expectReveal = false } = {}) {
   return '';
 }
 async function main() {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
   const learnPath = [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.learn'];
 
   // ---- 10 flows ----
   await check('flow 1: Open Learn from Progress walks sidebar class, Guides tab, the guide\'s row, Learn', () => flow(browser, { start: '/progress', question: 'open learn on pledge test', ids: learnPath, end: `/learn/${G}` }));
-  await check('flow 2 (round 5): in a chat, a Quiz reply walks the real navigation to Quiz: sidebar class, Guides tab, the guide\'s row, the rail\'s Quiz (never the tool card or a pane)', () => flow(browser, { start: '/home', question: 'quiz me on pledge test', ids: [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'rail.quiz'], end: `/quiz/${G}` }));
+  await check('flow 2 (round 5): in a chat, a Quiz reply walks the real navigation to Quiz: sidebar class, Guides tab, the guide\'s row, the guide\'s Quiz tab (never the tool card or a pane)', () => flow(browser, { start: '/home', question: 'quiz me on pledge test', ids: [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.quiz'], end: `/quiz/${G}` }));
   await check('round 5: after a build, the walk also goes to the real page (Learn through the class), never the pane', () => flow(browser, { start: '/home', question: 'open learn on pledge test', ids: learnPath, end: `/learn/${G}` }));
   await check('round 5 desktop: the chat is kept: one Back from the tool the cursor opened returns to the chat, with its messages', async () => {
-    const { page, context } = await flow(browser, { start: '/home', question: 'quiz me on pledge test', ids: [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'rail.quiz'], end: `/quiz/${G}`, keep: true });
+    const { page, context } = await flow(browser, { start: '/home', question: 'quiz me on pledge test', ids: [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.quiz'], end: `/quiz/${G}`, keep: true });
     try {
       const chatPath = await page.evaluate(() => [...document.querySelectorAll('a[href^="/chat/"]')].map(a => a.getAttribute('href'))[0] || '');
       await page.waitForTimeout(400);
@@ -263,11 +263,11 @@ async function main() {
     } finally { await context.close(); }
   });
   await check('flow 3: in a chat, "open my class" goes through the sidebar', () => flow(browser, { start: '/home', question: 'open my class', ids: [`sidebar.class:${C}`], end: `/folder/${C}` }));
-  await check('flow 4: Plan my week from Calendar, through the rail', () => flow(browser, { start: '/calendar', question: 'plan my week', ids: ['rail.week'], end: '/week' }));
+  await check('flow 4: Plan my week from Calendar, through the sidebar', () => flow(browser, { start: '/calendar', question: 'plan my week', ids: ['sidebar.week'], end: '/week' }));
   await check('flow 5: Flashcards from the guide page, its own tab', () => flow(browser, { start: `/guide/${G}`, question: 'open cards', ids: ['guide.tab.flashcards'], end: '/flashcards/study' }));
-  await check('flow 6: Quiz from Learn on the same guide (folded sidebar), the rail', () => flow(browser, { start: `/learn/${G}`, question: 'open quiz', ids: ['rail.quiz'], end: `/quiz/${G}` }));
-  await check('flow 7: the Dashboard from Progress, through More tools', () => flow(browser, { start: '/progress', question: 'open dashboard', ids: ['rail.more', 'rail.dashboard'], end: '/dashboard' }));
-  await check('flow 8: a guide in no class, through Library', () => flow(browser, { start: '/progress', question: 'open cell biology', ids: ['rail.library', `library.row:guide:${G2}`], end: `/guide/${G2}` }));
+  await check('flow 6: Quiz from Learn on the same guide (folded sidebar), the guide\'s tab', () => flow(browser, { start: `/learn/${G}`, question: 'open quiz', ids: ['guide.tab.quiz'], end: `/quiz/${G}` }));
+  await check('flow 7: the Dashboard from Progress, through the sidebar', () => flow(browser, { start: '/progress', question: 'open dashboard', ids: ['sidebar.dashboard'], end: '/dashboard' }));
+  await check('flow 8: a guide in no class, through Library', () => flow(browser, { start: '/progress', question: 'open cell biology', ids: ['sidebar.library', `library.row:guide:${G2}`], end: `/guide/${G2}` }));
   await check('flow 9: Flashcards from the Dashboard: sidebar class, Guides tab, the guide\'s row, Flashcards', () => flow(browser, { start: '/dashboard', question: 'open cards', ids: [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.flashcards'], end: '/flashcards/study' }));
   await check('flow 10: today\'s navigation (switch off): a class through Library', () => flow(browser, { start: '/progress', question: 'open my class', ids: ['nav.library', `library.class:${C}`], end: `/folder/${C}`, shell: false }));
   await check('phone: a class through the tab bar, with the touch dot; the full-screen Tutor is closed first with its own Close (M1)', async () => {
@@ -355,7 +355,7 @@ async function main() {
     try {
       await open(page, '/progress');
       expect(await drawerClosed(page), 'the drawer starts open');
-      // A walk with the Tutor closed (Dashboard: More tools, then Dashboard), stopped with Esc after its first click.
+      // A walk with the Tutor closed (Dashboard, from the sidebar), stopped with Esc after its first click.
       await page.evaluate(() => { window.__w = window.cordiaCursor.walk({ kind: 'page', page: 'dashboard', href: '/dashboard' }, '/dashboard'); });
       await page.waitForFunction(() => window.__events.some(e => !e.trusted && e.type === 'click'), null, { timeout: 15000 });
       await page.keyboard.press('Escape');
@@ -785,20 +785,20 @@ async function main() {
       const misses = await page.evaluate(() => window.cordiaCursor.misses());
       expect(misses.length === 1 && misses[0].target === `library.row:guide:${GONE}` && misses[0].page === '/library' && misses[0].tool === 'learn', JSON.stringify(misses));
       const ids = await clicked(page);
-      expect(JSON.stringify(ids) === JSON.stringify(['rail.library']), JSON.stringify(ids));
+      expect(JSON.stringify(ids) === JSON.stringify(['sidebar.library']), JSON.stringify(ids));
     } finally { await context.close(); }
   });
 
   // ---- Fix round 2 (review of 592978e2) ----
-  await check('M1: Search open over the page: the cursor never presses rail.library through its scrim; it misses', async () => {
+  await check('M1: Search open over the page: the cursor never presses sidebar.library through its scrim; it misses', async () => {
     const { context, page } = await session(browser);
     try {
       await open(page, '/progress');
       await page.keyboard.press('Control+k');
       await page.waitForFunction(() => document.querySelector('[role="dialog"]'), null, { timeout: 5000 });
-      const result = await page.evaluate(() => window.cordiaCursor.steps([{ target: 'rail.library', caption: 'Opening Library' }]));
+      const result = await page.evaluate(() => window.cordiaCursor.steps([{ target: 'sidebar.library', caption: 'Opening Library' }]));
       expect(result.status === 'missed', JSON.stringify(result));
-      const through = await page.evaluate(() => window.__events.filter(e => !e.trusted && e.id === 'rail.library').map(e => e.type));
+      const through = await page.evaluate(() => window.__events.filter(e => !e.trusted && e.id === 'sidebar.library').map(e => e.type));
       expect(through.length === 0, 'events through the scrim: ' + through.join(','));
       expect((await pathname(page)) === '/progress', 'it went to ' + await pathname(page));
     } finally { await context.close(); }
@@ -823,7 +823,7 @@ async function main() {
       expect(!opens.includes('reply 1'), JSON.stringify(opens));
       const note = await page.evaluate(() => window.cordiaCursor.state().note);
       expect(!note || note.kind !== 'stopped', JSON.stringify(note));
-      expect(JSON.stringify(await clicked(page)).endsWith('"rail.calendar"]'), JSON.stringify(await clicked(page)));
+      expect(JSON.stringify(await clicked(page)).endsWith('"sidebar.calendar"]'), JSON.stringify(await clicked(page)));
     } finally { await context.close(); }
   });
   await check('M3: a walk that fails part-way still opens the place exactly once, and the top pill goes', async () => {
@@ -862,7 +862,7 @@ async function main() {
     try {
       const rings = {};
       const cases = [
-        ['tool', { kind: 'tool', tool: 'learn', guideId: G, classId: C, href: `/learn/${G}` }, ['learn.start', 'learn.set', 'learn.overview', 'rail.learn']],
+        ['tool', { kind: 'tool', tool: 'learn', guideId: G, classId: C, href: `/learn/${G}` }, ['learn.start', 'learn.set', 'learn.overview', 'guide.tab.learn']],
         ['guide', { kind: 'guide', guideId: G, classId: C, href: `/guide/${G}` }, ['guide.title']],
         ['class', { kind: 'class', classId: C, href: `/folder/${C}` }, ['class.tab.guides', `sidebar.class:${C}`]],
         ['settings (no path: a direct open)', { kind: 'page', page: 'settings', href: '/settings' }, ['settings.tab.account']],
@@ -953,14 +953,14 @@ async function main() {
   });
 
   // ---- Never the student's turn (non-negotiable 2), on the real rendered controls ----
-  await check('Record lecture walks More tools, Record lecture, Record; the consent is the student\'s turn and is never touched', async () => {
+  await check('Record lecture walks More, Record lecture, Record; the consent is the student\'s turn and is never touched', async () => {
     const { context, page } = await session(browser);
     try {
       await open(page, '/progress');
       // No saved consent: Record asks for it first (components/LectureRecorder.js).
       const result = await page.evaluate(() => window.cordiaCursor.walk({ kind: 'record' }));
       expect(result.status === 'turn', JSON.stringify(result));
-      expect(JSON.stringify(await clicked(page)) === JSON.stringify(['rail.more', 'rail.record', 'record.start']), JSON.stringify(await clicked(page)));
+      expect(JSON.stringify(await clicked(page)) === JSON.stringify(['sidebar.more', 'sidebar.record', 'record.start']), JSON.stringify(await clicked(page)));
       const waits = await page.evaluate(() => window.__events.filter(e => e.wait));
       expect(waits.length === 0, JSON.stringify(waits));
       expect(await page.locator('[data-agent-wait="wait.record.consent"]').count() === 1, 'the consent is up');

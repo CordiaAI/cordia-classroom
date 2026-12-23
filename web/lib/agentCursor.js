@@ -129,7 +129,7 @@ function findRegistered(id) {
 
 function readState() {
   const sidebarClassIds = [...document.querySelectorAll('[data-agent-target^="sidebar.class:"]')].map(element => element.getAttribute('data-agent-target').slice('sidebar.class:'.length));
-  const shell = document.documentElement.getAttribute('data-shell') === 'new' && Boolean(document.querySelector('.c-rail'));
+  const shell = document.documentElement.getAttribute('data-shell') === 'new' && Boolean(document.querySelector('[data-agent-target="sidebar.more"]'));
   return {
     pathname: Router.pathname, query: Router.query || {},
     layout: touchLayout() ? 'phone' : shell ? 'shell' : 'legacy',

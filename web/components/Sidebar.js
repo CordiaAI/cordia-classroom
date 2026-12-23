@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { CalendarDays, ChartNoAxesColumn, CircleHelp, CreditCard, Ellipsis, House, Library, Link2, LogOut, MessageCircle, MessagesSquare, Megaphone, PanelLeftClose, PanelLeftOpen, Palette, Plus, Search, Settings, SquarePen, User, Users } from 'lucide-react';
+import { BookOpen, Calendar, CalendarCheck, CalendarDays, ChartLine, ChartNoAxesColumn, CircleHelp, Compass, CreditCard, Ellipsis, FilePlus, House, Library, Link2, LogOut, MessageCircle, MessagesSquare, Megaphone, Mic, PanelLeftClose, PanelLeftOpen, Palette, PenLine, Plus, Search, Settings, SquarePen, Stethoscope, User, Users, Zap } from 'lucide-react';
 import { apiFetch, cacheUserIdentity, getUserEmail, getUserName } from '../lib/api';
 import { signOut as signOutCarefully } from '../lib/signOut';
 import FeedbackModal from './FeedbackModal';
@@ -32,11 +32,17 @@ import { tierName } from '../lib/plans';
 import { loadClassReadiness } from '../lib/classReadiness';
 import { useChats } from '../lib/chats';
 import { MAX_LIMIT } from '../lib/chatStore.mjs';
-import { MAX_CLASSES, recentChats, sidebarCurrent } from '../lib/shellTools.mjs';
+import { moreHref, moreTools, placeCurrent, recentChats, sidebarCurrent, sidebarPlaces } from '../lib/shellTools.mjs';
+import { useWhatsNew } from '../lib/whatsNew';
+import { walkthroughEvent } from '../lib/walkthrough';
 import SidebarChats from './SidebarChats';
 import ChatToast from './ChatToast';
 import { HOME_ROUTE } from '../lib/newShell.mjs';
 import { deviceSet } from '../lib/browserStore.mjs';
+
+// The icons lib/shellTools.mjs names.
+const PLACE_ICONS = { BookOpen, Calendar, CalendarCheck, ChartLine, Compass, House, MessageCircle, Mic, PenLine, Stethoscope, Zap };
+const DISCOVER = process.env.NEXT_PUBLIC_DISCOVER === '1';
 
 // Phones (under 768px) keep the top bar and tab bar until the phone layout (T9). The top bar's
 // links and its account menu cover the places; the tab bar keeps its five.
@@ -56,14 +62,14 @@ const tabItems = [
   { label: 'Assistant', href: '/assistant', icon: MessageCircle, spot: 'nav-assistant' },
 ];
 
-// Classes: the first five by what the sidebar shows (course code, else name), each with its cover colour
-// and what its dot carries in the folded sidebar: its cover icon, or two letters when it has none (lib/classInitials.mjs).
+// Every class, by what the sidebar shows (course code, else name), each with its cover colour and what its disc
+// carries: its cover icon, or two letters when it has none (lib/classInitials.mjs).
 export function sidebarClasses(folders) {
   return (folders || []).map(folder => {
     const { title, code } = classLabel(folder.name);
     const cover = coverFor(folder);
-    // icon: the class's own cover icon, the one its page header shows (lib/coverDesign.mjs); the folded sidebar draws
-    // it in the class's bubble, and the two letters only when the class has none.
+    // icon: the class's own cover icon, the one its page header shows (lib/coverDesign.mjs); the two
+    // letters show only when the class has none.
     return { id: folder.id, name: title || 'Class', code: code || title || 'Class', tone: (cover.color % 8) + 1, icon: COVER_ICON_COMPONENTS[cover.icons[0]] ? cover.icons[0] : '', initials: classInitials(code, title || folder.name) || 'CL' };
   }).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
 }
@@ -85,9 +91,10 @@ function isMac() {
 }
 
 // The sidebar (DESIGN-SPEC 3.2), from 768px up: the mark and "cordia" with the bell and the fold
-// toggle; New chat and Search; Classes (up to five, with a readiness ring when an exam is coming);
-// Recent chats, which fill the rest and scroll; the account row. No tools: those are in the rail
-// (components/ToolRail.js, after the page in Layout so the keyboard reaches the page first). Folded, it is 72px of icons, each with a tooltip and a name.
+// toggle; New chat, Make guide and Search; then one scroll with the places (lib/shellTools.mjs SIDEBAR_PLACES and
+// More), every class with its icon (and a readiness ring when an exam is coming) and the recent chats; the account
+// row. A guide's study tools are not here: they are the tabs on the guide (components/GuideTabs.js), and a class's
+// are on its page. Folded, it is 72px of icons, each with a tooltip and a name.
 export default function Sidebar({ studyFold = false, onStudyFold = null }) {
   const router = useRouter();
   const [email, setEmail] = useState('');
@@ -164,7 +171,7 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
     const off = onFoldersChanged(load);
     return () => { live = false; off(); };
   }, []);
-  const shownClasses = (classes || []).slice(0, MAX_CLASSES);
+  const shownClasses = classes || [];
   const classKey = shownClasses.map(item => item.id).join(',');
 
   // Readiness rings: Learn's own number for each class's next exam (lib/classReadiness.js). Asked
@@ -247,24 +254,33 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
     setMenuOpen(false);
     if (refocus) (menuFrom === 'side' ? sideAvatarRef : avatarRef).current?.focus({ preventScroll: true });
   }, [menuFrom]);
-  function toggleMenu(from) {
+  function toggleMenu(from, event) {
     hide();
+    setMenuInstant(event.detail === 0); // From the keyboard it is simply there.
     setMenuFrom(from);
     setMenuOpen(open => !open);
   }
+  const [menuInstant, setMenuInstant] = useState(false);
+  const moreRef = useRef(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [moreInstant, setMoreInstant] = useState(false);
+  const closeMore = useCallback(refocus => {
+    setMoreOpen(false);
+    if (refocus) moreRef.current?.focus({ preventScroll: true });
+  }, []);
   const closeChats = useCallback(refocus => {
     setChatsOpen(false);
     if (refocus) chatsRef.current?.focus({ preventScroll: true });
   }, []);
 
   useEffect(() => {
-    const closeAll = () => { setMenuOpen(false); setSearch(null); setChatsOpen(false); };
+    const closeAll = () => { setMenuOpen(false); setSearch(null); setChatsOpen(false); setMoreOpen(false); };
     router.events.on('routeChangeStart', closeAll);
     return () => router.events.off('routeChangeStart', closeAll);
   }, [router.events]);
 
   // The phone top bar's menu has everything; the sidebar's has Settings, Plan, Friends, Help,
-  // Send feedback, Make it yours and Sign out (Progress is in the rail).
+  // Send feedback, Make it yours and Sign out (Progress is a place of its own).
   const accountItems = [
     { key: 'progress', label: 'Progress', icon: ChartNoAxesColumn, onSelect: () => router.push('/progress') },
     { key: 'friends', label: 'Friends', icon: Users, badge: requests || null, badgeLabel: `${requests} ${requests === 1 ? 'request' : 'requests'}`, onSelect: () => router.push('/friends') },
@@ -305,12 +321,34 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
       window.dispatchEvent(new Event('cordia:tutor-new'));
     }
   }
+  // Make guide opens the New sheet; on the chat home or a class page, files already in the composer go with it
+  // (the page takes the event and builds from them through the New sheet).
+  function makeGuide() {
+    const event = new CustomEvent('cordia:make-guide', { cancelable: true });
+    if (window.dispatchEvent(event)) openNewSheet();
+  }
+  // With many classes the current one can sit outside the scroll: bring it in, moving only as far as it needs.
+  const navRef = useRef(null);
+  useEffect(() => { navRef.current?.querySelector("[aria-current='page']")?.scrollIntoView({ block: 'nearest' }); }, [current, classKey, folded]);
+  const whatsNew = useWhatsNew();
+  const places = sidebarPlaces({ discover: DISCOVER });
+  const moreItems = moreTools({ nursing: Boolean(whatsNew.user?.nursing) }).map(item => {
+    const href = moreHref(item.key, router.pathname, query);
+    return {
+      key: item.key, label: item.label, meta: item.meta, icon: PLACE_ICONS[item.icon], target: 'sidebar.' + item.key, href,
+      onSelect: item.key === 'record' ? () => { walkthroughEvent('record-opened'); openNewSheet('record'); } : undefined,
+      current: placeCurrent(router.pathname) === 'more' && href === router.pathname,
+    };
+  });
   const sideTips = [
     { key: 'home', title: 'Home' },
     { key: 'toggle', title: shut ? 'Expand sidebar' : 'Collapse sidebar' },
     { key: 'bell', title: 'Notifications' },
     { key: 'new', title: 'New chat' },
+    { key: 'make', title: 'Make guide' },
     { key: 'search', title: `Search (${shortcut})` },
+    ...places.map(place => ({ key: 'place:' + place.key, title: place.label })),
+    { key: 'more', title: 'More' },
     { key: 'add', title: 'Add a class' },
     // A class: its name, then its code and readiness on the line under it.
     ...shownClasses.map(item => ({
@@ -342,18 +380,38 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
           <Link href={HOME_ROUTE} className="c-btn c-btn--primary c-side-new" aria-label="New chat" aria-current={current === 'new' ? 'page' : undefined} onClick={newChat} {...tipFor('new')}>
             <SquarePen size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-side-label">New chat</span>
           </Link>
+          <button type="button" className="c-side-item c-side-link" data-spot="new" data-agent-target="sidebar.make" onClick={makeGuide} aria-label="Make guide" {...tipFor('make')}>
+            <FilePlus size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-side-label">Make guide</span>
+          </button>
           <button type="button" className="c-side-item c-side-search" onClick={() => setSearch({ instant: false })} data-search-button aria-label={`Search (${shortcut})`} aria-keyshortcuts={shortcut === '⌘K' ? 'Meta+K' : 'Control+K'} {...tipFor('search')}>
             <Search size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-side-label">Search</span><kbd className="c-side-kbd" aria-hidden="true">{shortcut}</kbd>
           </button>
         </div>
 
-        <nav className="c-side-nav" aria-label="Classes and chats" onScroll={hide}>
+        <nav ref={navRef} className="c-side-nav" aria-label="Places, classes and chats" onScroll={hide}>
+          <ul className="c-side-list c-side-places">
+            {places.map(place => {
+              const Icon = PLACE_ICONS[place.icon];
+              return (
+                <li key={place.key}>
+                  <Link className="c-side-item c-side-link" href={place.href} aria-label={place.label} aria-current={current === 'place:' + place.key ? 'page' : undefined}
+                    data-agent-target={'sidebar.' + place.key} data-tip={place.key === 'calendar' ? 'calendar' : undefined} {...tipFor('place:' + place.key)}>
+                    <Icon size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-side-label">{place.label}</span>
+                  </Link>
+                </li>
+              );
+            })}
+            <li>
+              <button ref={moreRef} type="button" className="c-side-item c-side-link" aria-label="More" aria-haspopup="menu" aria-expanded={moreOpen} aria-current={current === 'place:more' ? 'page' : undefined}
+                data-agent-target="sidebar.more" {...tipFor('more')} onClick={event => { hide(); setMoreInstant(event.detail === 0); setMoreOpen(open => !open); }}>
+                <Ellipsis size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-side-label">More</span>
+              </button>
+            </li>
+          </ul>
+
           <div className="c-side-section" role="group" aria-labelledby="c-side-classes">
             <div className="c-side-heading-row">
               <h2 id="c-side-classes" className="c-side-heading">Classes</h2>
-              <Link className="c-side-add" href="/library?add=class" aria-label="Add a class" {...bind('add')}>
-                <Plus size={16} strokeWidth={2} aria-hidden="true" />
-              </Link>
             </div>
             {shownClasses.length > 0 && (
               <ul className="c-side-list">
@@ -381,8 +439,7 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
                 })}
               </ul>
             )}
-            {classes && classes.length > 0 && <Link className="c-side-all" href="/library">See all</Link>}
-            {classes && classes.length === 0 && <p className="c-side-empty c-side-label">No classes yet</p>}
+            {classes && classes.length === 0 && <Link className="c-side-item c-side-link" href="/library?add=class" aria-label="Add a class" {...tipFor('add')}><Plus size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-side-label">Add a class</span></Link>}
           </div>
 
           <SidebarChats chats={chats} current={current} editable={saved.editable} classes={classes || []} failed={saved.failed} loaded={saved.loaded} more={saved.more} limited={saved.limited} />
@@ -394,7 +451,7 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
         </nav>
 
         <div className="c-side-foot">
-          <button ref={sideAvatarRef} type="button" className="c-side-item c-side-account" onClick={() => toggleMenu('side')} aria-expanded={menuOpen && menuFrom === 'side'} aria-haspopup="menu"
+          <button ref={sideAvatarRef} type="button" className="c-side-item c-side-account" onClick={event => toggleMenu('side', event)} aria-expanded={menuOpen && menuFrom === 'side'} aria-haspopup="menu"
             aria-current={current === 'account' ? 'page' : undefined} aria-label={`${displayName || 'Account'}, account menu`} {...tipFor('account')}>
             <span className="c-avatar c-side-avatar" aria-hidden="true"><AvatarPhoto>{initials || <User size={18} strokeWidth={1.75} />}</AvatarPhoto></span>
             <span className="c-side-label c-side-who"><strong className="c-truncate">{displayName || 'Account'}</strong>{planLine && <span className="c-truncate">{planLine}</span>}</span>
@@ -402,9 +459,10 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
           </button>
         </div>
       </aside>
-      <ShellTipLayer tip={menuOpen || chatsOpen ? null : tip} items={sideTips} side="right" />
+      <ShellTipLayer tip={menuOpen || chatsOpen || moreOpen ? null : tip} items={sideTips} />
       <ShellMenu open={chatsOpen && folded} onClose={closeChats} anchorRef={chatsRef} side="right" label="Recent chats"
         items={chats.slice(0, 12).map(chat => ({ key: chat.key, label: chat.title, href: chat.href, current: current === chat.key }))} />
+      <ShellMenu open={moreOpen} onClose={closeMore} anchorRef={moreRef} side="right" label="More" items={moreItems} instant={moreInstant} />
       <ChatToast />
 
 
@@ -434,10 +492,10 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
             <Plus size={20} strokeWidth={1.75} aria-hidden="true" />New
           </button>
           <div className="c-menu-wrap">
-            <button ref={avatarRef} type="button" className={'c-avatar' + (onProfile ? ' is-active' : '')} onClick={() => toggleMenu('top')} aria-expanded={menuOpen && menuFrom === 'top'} aria-haspopup="menu" aria-label={initials ? `${initials} account menu` : 'Account menu'}>
+            <button ref={avatarRef} type="button" className={'c-avatar' + (onProfile ? ' is-active' : '')} onClick={event => toggleMenu('top', event)} aria-expanded={menuOpen && menuFrom === 'top'} aria-haspopup="menu" aria-label={initials ? `${initials} account menu` : 'Account menu'}>
               <AvatarPhoto>{initials || <User size={20} strokeWidth={1.75} aria-hidden="true" />}</AvatarPhoto>
             </button>
-            <AccountMenu open={menuOpen} onClose={closeMenu} anchorRef={menuFrom === 'side' ? sideAvatarRef : avatarRef} placement={menuFrom === 'side' ? 'above' : 'below'}
+            <AccountMenu open={menuOpen} onClose={closeMenu} anchorRef={menuFrom === 'side' ? sideAvatarRef : avatarRef} placement={menuFrom === 'side' ? 'above' : 'below'} instant={menuInstant}
               items={menuFrom === 'side' ? sideMenuItems : accountItems} />
           </div>
         </div>

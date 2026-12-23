@@ -10,7 +10,7 @@ const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
 const parse = s => { const m = s.match(/[\d.]+/g).map(Number); return [m[0], m[1], m[2], m[3] ?? 1]; };
 const over = (fg, bg) => fg.slice(0, 3).map((c, i) => c * fg[3] + bg[i] * (1 - fg[3]));
 (async () => {
-  const b = await chromium.launch();
+  const b = await chromium.launch({ executablePath: process.env.CHROME || undefined });
   for (const theme of ['light', 'dark']) {
     const c = await b.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: theme });
     const st = createState(true); await install(c, st); const p = await c.newPage();

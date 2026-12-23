@@ -11,12 +11,14 @@
 // or leave for the Chrome Web Store (components/ConnectorsSettings.js, the connectors panel of pages/settings.js);
 // web/tests/agent-targets.test.mjs asserts they carry no id.
 
-import { MORE_TOOLS, RAIL_TOOLS } from './shellTools.mjs';
+import { MORE_TOOLS, SIDEBAR_PLACES } from './shellTools.mjs';
 
 // Ids written in the source (as data-agent-target="…" or a component's target="…"): { id, file, what }. file is
 // relative to web/.
 export const AGENT_TARGETS = [
-  { id: 'rail.more', file: 'components/ToolRail.js', what: 'More tools (opens the menu)' },
+  { id: 'picker.all-classes', file: 'components/ToolPicker.js', what: 'Tool picker on one class: show every class' },
+  { id: 'sidebar.more', file: 'components/Sidebar.js', what: 'More (opens the menu)' },
+  { id: 'sidebar.make', file: 'components/Sidebar.js', what: 'Make guide (opens the New sheet)' },
   { id: 'sidebar.toggle', file: 'components/Sidebar.js', what: 'Fold or bring back the sidebar (also on study screens)' },
   { id: 'guide.view.outline', file: 'pages/guide/[id].js', what: 'Outline view' },
   { id: 'guide.view.pages', file: 'pages/guide/[id].js', what: 'Questions view' },
@@ -133,9 +135,11 @@ export const AGENT_TARGETS = [
 // Ids made from a key or a record id: { pattern, file, source (the expression in the file), keys? }.
 // keys lists every value when they are fixed; '<id>' patterns take a guide, set, class or record id.
 export const AGENT_TARGET_PATTERNS = [
-  { pattern: 'rail.<tool>', file: 'components/ToolRail.js', source: "'rail.' + tool.key", keys: RAIL_TOOLS.map(tool => tool.key), what: 'A rail button' },
-  { pattern: 'rail.<more tool>', file: 'components/ToolRail.js', source: "'rail.' + item.key", keys: MORE_TOOLS.map(item => item.key), what: 'A More tools menu item (rail.record is Record lecture; rail.nclex shows with nursing material)' },
-  { pattern: 'guide.tab.<tool>', file: 'pages/guide/[id].js', source: "'guide.tab.' + tab.key", keys: ['learn', 'flashcards', 'quiz', 'practice', 'nclex'], what: 'A guide page study tab' },
+  { pattern: 'sidebar.<place>', file: 'components/Sidebar.js', source: "'sidebar.' + place.key", keys: SIDEBAR_PLACES.map(place => place.key), what: 'A place in the sidebar' },
+  { pattern: 'sidebar.<more tool>', file: 'components/Sidebar.js', source: "'sidebar.' + item.key", keys: MORE_TOOLS.map(item => item.key), what: 'A More menu item (sidebar.record is Record lecture; sidebar.nclex shows with nursing material)' },
+  { pattern: 'guide.tab.<tool>', file: 'pages/guide/[id].js', source: "'guide.tab.' + tab.key", keys: ['learn', 'flashcards', 'quiz', 'practice', 'nclex'], what: 'A guide page study tab (phones and today\'s navigation); the new shell\'s strip uses the same ids' },
+  { pattern: 'class.tool.<tool>', file: 'components/ClassProject.js', source: "'class.tool.' + tool.key", keys: ['learn', 'flashcards', 'quiz', 'practice'], what: 'Class page: a study tool on this class\'s sets' },
+  { pattern: 'guide.tab.<tab>', file: 'components/GuideTabs.js', source: "'guide.tab.' + tab.key", keys: ['outline'], what: 'The new shell: a tab on a guide, on its page and on every study screen of it (the study tabs are guide.tab.<tool>)' },
   { pattern: 'learn.way:<type>', file: 'pages/learn/[guideId].js', source: "'learn.way:' + type", keys: ['mc', 'fill', 'written', 'self', 'type', 'cloze'], what: 'Learn: a way to learn (overview tile, or chip in a shell round)' },
   { pattern: 'learn.choice:<n>', file: 'components/RetainCards.js', source: '`${prefix}.choice:${index}`', keys: ['0', '1', '2', '3'], what: 'Learn round: an answer choice (the cards name their controls by AgentTargetPrefix)' },
   { pattern: 'learn.sure:<level>', file: 'components/RetainCards.js', source: '`${prefix}.sure:${level.key}`', keys: ['sure', 'think', 'guess'], what: 'Learn round: how sure (Sure, Think so, Guess)' },

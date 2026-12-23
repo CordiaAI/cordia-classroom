@@ -1,4 +1,4 @@
-// The folded sidebar's buttons are the tool rail's round buttons (feedback V4). Real browser, local dev
+// The folded sidebar's buttons are one set of round buttons (feedback V4); More is the reference the others match. Real browser, local dev
 // server, mock API. Run the app first:
 //   npm run dev --prefix web -- -p 3122
 //   BASE=http://localhost:3122 node tests/qa/folded-sidebar-check.cjs
@@ -7,9 +7,9 @@
 // the same for the shell-off layout. SHOTS=dir saves the folded column in light and dark.
 // ONLY=regex runs some checks.
 // Checks, folded at 1440 (the fold toggle), 1100 (the same) and on a study screen (Learn, folded on open),
-// and at 1000 (always folded) and with the chat's tool pane (data-pane-fold): every button in the column
-// is a circle the rail button's size (width = height = 44, radius at least half), on one centre line,
-// even gaps of the rail's gap; the icon buttons match the rail button's computed background, shadow,
+// and at 1000 (always folded): every button in the column
+// is a circle the More button's size (width = height = 44, radius at least half), on one centre line,
+// even gaps; the icon buttons match the More button's computed background, shadow,
 // colour, transform, outline and icon size at rest, hover, keyboard focus, pressed and open
 // (aria-expanded) and current (aria-current); New chat and the class initials are 44px circles whose
 // hover and current marks are circles; tooltips and menus open beside the round buttons.
@@ -85,10 +85,10 @@ async function open(page, url) {
 // The column's buttons, top to bottom, as the student sees them.
 const BUTTONS = [
   ['bell', '.c-side .nb-side'], ['toggle', '.c-side .c-side-toggle'], ['new', '.c-side .c-side-new'], ['search', '.c-side .c-side-search'],
-  ['add', '.c-side .c-side-add'], ['class', '.c-side .c-side-class'], ['chats', '.c-side .c-side-chats-icon'], ['account', '.c-side .c-side-account'],
+  ['make', '.c-side [data-agent-target="sidebar.make"]'], ['place', '.c-side .c-side-places .c-side-link'], ['class', '.c-side .c-side-class'], ['chats', '.c-side .c-side-chats-icon'], ['account', '.c-side .c-side-account'],
 ];
-// Icon buttons: the rail's states exactly. New chat (olive) and the class initials (their colours) keep their fills.
-const ICON_KEYS = ['bell', 'toggle', 'search', 'add', 'chats', 'account'];
+// Icon buttons: More's states exactly. New chat (olive) and the class initials (their colours) keep their fills.
+const ICON_KEYS = ['bell', 'toggle', 'search', 'make', 'place', 'chats', 'account'];
 
 const measure = (page, selector, index = 0) => page.evaluate(([sel, i]) => {
   const el = document.querySelectorAll(sel)[i];
@@ -105,10 +105,11 @@ const measure = (page, selector, index = 0) => page.evaluate(([sel, i]) => {
   };
 }, [selector, index]);
 
+const MORE = '.c-side [data-agent-target="sidebar.more"]';
 const LOOK = ['background', 'shadow', 'color', 'transform', 'outline', 'icon'];
 function same(a, b, label) {
   const off = LOOK.filter(key => a[key] !== null && b[key] !== null && a[key] !== b[key]);
-  expect(!off.length, `${label}: ${off.map(key => `${key} ${a[key]} ≠ rail ${b[key]}`).join('; ')}`);
+  expect(!off.length, `${label}: ${off.map(key => `${key} ${a[key]} ≠ more ${b[key]}`).join('; ')}`);
 }
 
 // A button's look in a state. 'focus': keyboard focus (a key first, so :focus-visible holds); 'press': held
@@ -133,12 +134,12 @@ async function inState(page, selector, state, index = 0) {
 }
 
 async function columnGeometry(page, label) {
-  const rail = await measure(page, '.c-rail .c-rail-more');
+  const more = await measure(page, MORE);
   const gap = await page.evaluate(() => {
-    const items = [...document.querySelectorAll('.c-rail-tools .c-rail-btn')].map(el => el.getBoundingClientRect());
+    const items = [...document.querySelectorAll('.c-side-places .c-side-link')].map(el => el.getBoundingClientRect());
     return items[1].top - items[0].bottom;
   });
-  expect(rail.w === 44 && rail.h === 44, `${label}: rail button ${rail.w}x${rail.h}`);
+  expect(more.w === 44 && more.h === 44, `${label}: more button ${more.w}x${more.h}`);
   const side = await page.evaluate(() => document.querySelector('.c-side').getBoundingClientRect().width);
   expect(side === 72, `${label}: column ${side}px wide`);
   const list = [];
@@ -150,41 +151,43 @@ async function columnGeometry(page, label) {
     }
   }
   const shown = list.map(item => item.key);
-  for (const key of ['bell', 'new', 'search', 'add', 'class', 'chats', 'account']) expect(shown.includes(key), `${label}: no ${key} button`);
+  for (const key of ['bell', 'new', 'search', 'make', 'place', 'class', 'chats', 'account']) expect(shown.includes(key), `${label}: no ${key} button`);
   for (const item of list) {
-    expect(item.w === rail.w && item.h === rail.h, `${label}: ${item.key} is ${item.w}x${item.h}, rail ${rail.w}x${rail.h}`);
+    expect(item.w === more.w && item.h === more.h, `${label}: ${item.key} is ${item.w}x${item.h}, more ${more.w}x${more.h}`);
     expect(item.radius >= item.w / 2, `${label}: ${item.key} radius ${item.radius}`);
     expect(Math.abs(item.cx - list[0].cx) <= 1, `${label}: ${item.key} centre ${item.cx} vs ${list[0].cx}`);
   }
-  // Even gaps of the rail's gap between the stacked buttons (the account sits alone at the bottom, as More tools).
+  // Even gaps between the stacked buttons of a group (the account sits alone at the bottom).
   const stack = list.filter(item => item.key !== 'account').sort((a, b) => a.y - b.y);
   const gaps = stack.slice(1).map((item, i) => Math.round((item.y - (stack[i].y + stack[i].h)) * 10) / 10);
-  expect(gaps.every(g => Math.abs(g - gap) <= 0.5), `${label}: gaps ${gaps.join(', ')} (rail ${gap})`);
+  // Between the places and the classes sits a 1px line with its own room: one wider gap.
+  const wide = gaps.filter(g => Math.abs(g - gap) > 0.5);
+  expect(wide.length <= 1 && wide.every(g => g > gap && g <= gap * 2 + 12), `${label}: gaps ${gaps.join(', ')} (more ${gap})`);
   // The class initials' discs are the button's size.
   const discs = await page.evaluate(() => [...document.querySelectorAll('.c-side .c-side-class .c-side-dot')].map(el => { const r = el.getBoundingClientRect(); return [r.width, r.height, parseFloat(getComputedStyle(el).borderTopLeftRadius)]; }));
   expect(discs.every(([w, h, r]) => w === 44 && h === 44 && r >= 22), `${label}: class discs ${JSON.stringify(discs)}`);
-  return { list, gap, rail };
+  return { list, gap, more };
 }
 
-async function statesMatchRail(page, label, keys = ICON_KEYS) {
-  const railSel = '.c-rail .c-rail-more';
+async function statesMatch(page, label, keys = ICON_KEYS) {
+  const moreSel = MORE;
   for (const state of ['rest', 'hover', 'focus', 'press']) {
-    const rail = await inState(page, railSel, state);
+    const more = await inState(page, moreSel, state);
     for (const key of keys) {
       const selector = BUTTONS.find(([k]) => k === key)[1];
       if (!(await page.locator(selector).first().isVisible())) continue;
       const look = await inState(page, selector, state);
-      same(look, rail, `${label} ${key} ${state}`);
+      same(look, more, `${label} ${key} ${state}`);
     }
   }
 }
 
-// Open (aria-expanded): the rail's More tools menu, then each of the column's menus.
-async function expandedMatchRail(page, label) {
-  await page.click('.c-rail .c-rail-more');
+// Open (aria-expanded): the More menu, then each of the column's menus.
+async function expandedMatch(page, label) {
+  await page.click(MORE);
   await page.mouse.move(700, 450);
   await page.waitForTimeout(400);
-  const rail = await measure(page, '.c-rail .c-rail-more');
+  const more = await measure(page, MORE);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(300);
   for (const key of ['bell', 'chats', 'account']) {
@@ -195,7 +198,7 @@ async function expandedMatchRail(page, label) {
     const look = await measure(page, selector);
     const expanded = await page.getAttribute(selector, 'aria-expanded');
     expect(expanded === 'true', `${label} ${key}: not open`);
-    same({ ...look, outline: null }, { ...rail, outline: null }, `${label} ${key} open`);
+    same({ ...look, outline: null }, { ...more, outline: null }, `${label} ${key} open`);
     // The menu or panel opens beside the round button, to its right, not over it.
     const box = await page.evaluate(sel => {
       const button = document.querySelector(sel).getBoundingClientRect();
@@ -216,6 +219,8 @@ async function tipsBeside(page, label) {
     const el = page.locator(selector).first();
     if (!(await el.isVisible())) continue;
     await page.mouse.move(700, 450); await page.waitForTimeout(200);
+    // In view first: the column scrolls with many classes, and scrolling rightly hides a tip.
+    await el.scrollIntoViewIfNeeded(); await page.waitForTimeout(100);
     await el.hover(); await page.waitForTimeout(500);
     const box = await page.evaluate(sel => {
       const button = document.querySelector(sel).getBoundingClientRect();
@@ -256,7 +261,7 @@ async function samePixels(page, a, b) {
 }
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
 
   // The expanded sidebar, phones and the shell-off layout: unchanged against main.
   const unchanged = [
@@ -315,13 +320,13 @@ async function samePixels(page, a, b) {
   }
 
   for (const theme of ['light', 'dark']) {
-    await check(`folded 1440 ${theme}: circles on one line, the rail's states`, async () => {
+    await check(`folded 1440 ${theme}: circles on one line, the More button's states`, async () => {
       const s = await session(browser, { theme });
       await open(s.page, '/home');
       await shot(s.page, `folded-1440-${theme}`);
       await columnGeometry(s.page, `1440 ${theme}`);
-      await statesMatchRail(s.page, `1440 ${theme}`);
-      await expandedMatchRail(s.page, `1440 ${theme}`);
+      await statesMatch(s.page, `1440 ${theme}`);
+      await expandedMatch(s.page, `1440 ${theme}`);
       await tipsBeside(s.page, `1440 ${theme}`);
       // Hover on New chat and a class: the mark around each is a circle.
       for (const [key, sel] of [['new', '.c-side .c-side-new'], ['class', '.c-side .c-side-class .c-side-dot']]) {
@@ -334,11 +339,11 @@ async function samePixels(page, a, b) {
     });
   }
 
-  await check('folded 1100: circles on one line, the rail\'s states', async () => {
+  await check('folded 1100: circles on one line, the More button\'s states', async () => {
     const s = await session(browser, { width: 1100, height: 800 });
     await open(s.page, '/home');
     await columnGeometry(s.page, '1100');
-    await statesMatchRail(s.page, '1100');
+    await statesMatch(s.page, '1100');
     await s.context.close();
   });
 
@@ -346,43 +351,34 @@ async function samePixels(page, a, b) {
     const s = await session(browser, { width: 1000, height: 800, side: 'open' });
     await open(s.page, '/home');
     await columnGeometry(s.page, '1000');
-    await statesMatchRail(s.page, '1000', ['bell', 'search', 'add', 'chats', 'account']);
+    await statesMatch(s.page, '1000', ['bell', 'search', 'make', 'place', 'chats', 'account']);
     await s.context.close();
   });
 
-  await check('study screen (Learn, folded on open): circles, the rail\'s states, current tool', async () => {
+  await check('study screen (Learn, folded on open): circles, the More button\'s states, current tool', async () => {
     const s = await session(browser, { side: 'open' });
     await open(s.page, `/learn/${GUIDE}`);
     const folded = await s.page.evaluate(() => document.querySelector('.app-shell.is-study-fold') !== null);
     expect(folded, 'Learn did not open folded');
     await columnGeometry(s.page, 'study');
-    await statesMatchRail(s.page, 'study');
+    await statesMatch(s.page, 'study');
     await s.context.close();
   });
 
-  await check('pane fold (data-pane-fold): circles on one line', async () => {
-    const s = await session(browser, { side: 'open' });
-    await open(s.page, '/home');
-    await s.page.evaluate(() => document.documentElement.setAttribute('data-pane-fold', ''));
-    await s.page.waitForTimeout(300);
-    await columnGeometry(s.page, 'pane fold');
-    await s.context.close();
-  });
-
-  await check('current: the account (Settings), a class and a chat take the rail\'s current look', async () => {
+  await check('current: the account (Settings), a class and a chat take the More button\'s current look', async () => {
     const s = await session(browser);
     await open(s.page, `/learn/${GUIDE}`);
-    const rail = await measure(s.page, '.c-rail .c-rail-btn[aria-current="page"]');
-    expect(rail, 'no current rail tool on Learn');
+    const more = await measure(s.page, '.c-side .c-side-places [aria-current="page"]');
+    expect(more, 'Library is not current on Learn');
     await open(s.page, '/settings');
     const account = await measure(s.page, '.c-side .c-side-account');
     expect((await s.page.getAttribute('.c-side .c-side-account', 'aria-current')) === 'page', 'account not current');
-    same({ ...account, icon: null, color: null }, { ...rail, icon: null, color: null }, 'account current');
+    same({ ...account, icon: null, color: null }, { ...more, icon: null, color: null }, 'account current');
     await open(s.page, '/chat/' + LIVE);
     if ((await s.page.getAttribute('.c-side .c-side-chats-icon', 'aria-current')) === 'page') {
-      // The glass is the rail's; the icon is olive as DESIGN-SPEC 3.2 asks (the rail's own icon stays muted:
-      // refine.css colours every svg.lucide muted, which the rail never overrides — out of scope here).
-      same({ ...(await measure(s.page, '.c-side .c-side-chats-icon')), color: null }, { ...rail, color: null }, 'chats current');
+      // The glass is the More button's; the icon is olive as DESIGN-SPEC 3.2 asks (the More button's own icon stays muted:
+      // refine.css colours every svg.lucide muted, which nothing overrides — out of scope here).
+      same({ ...(await measure(s.page, '.c-side .c-side-chats-icon')), color: null }, { ...more, color: null }, 'chats current');
     }
     await open(s.page, `/folder/${CLASS}`);
     const cls = s.page.locator('.c-side .c-side-class[aria-current="page"]');
