@@ -2,6 +2,7 @@ import { apiFetch, clearAuth, getToken } from './api';
 import { AGE_BLOCK_KEY, PENDING_AGE_KEY } from './age.mjs';
 import { firstTouchForSignup } from './attribution.mjs';
 import { authSet } from './browserStore.mjs';
+import { endNewSheet } from './newSheet';
 
 // Sending the sign-up age to the server (POST /auth/age; social plan, Stage 9). Under 13, the server
 // deletes the account; this browser then remembers it and signs out. Storage can be blocked
@@ -42,6 +43,7 @@ export async function sendAge(answer = null) {
   const data = await apiFetch('/auth/age', { method: 'POST', reportFailure: true, body: JSON.stringify(body) });
   if (data?.detail === 'under_13') {
     blockAge();
+    endNewSheet();
     clearAuth();  // the Supabase client keeps no session of its own (persistSession: false)
     window.location.assign('/signup?age=1');
     return 'under_13';
