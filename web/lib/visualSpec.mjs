@@ -370,12 +370,13 @@ function oneCentre(objects) {
   const anchors = []; // layers left where they were written: the first one near a layer is its body's centre
   const moves = new Map(); // a moved layer's old centre -> its new one, for the patches written on that old centre
   return objects.map(item => {
-    if (item.shape === 'sphere' && item.cap && moves.has(item.position.join())) return { ...item, position: moves.get(item.position.join()) };
+    if (item.shape === 'sphere' && item.cap && moves.has(item.position.join()) && !anchors.some(other => other.position.join() === item.position.join())) return { ...item, position: moves.get(item.position.join()) };
     if (item.shape !== 'sphere' || !item.cutaway) return item;
     const near = position => anchors.find(other => other.cutaway === item.cutaway
       && Math.hypot(...position.map((v, k) => v - other.position[k])) < Math.max(other.size[0], item.size[0]) * 0.05);
     let body = near(item.position);
-    if (!body) { anchors.push(item); return item; }
+    // Only a layer that stays drawn anchors others (an unnamed see-through skin may be left out by noHaze).
+    if (!body) { if (item.label || item.opacity >= 0.85) anchors.push(item); return item; }
     // Followed to the first anchor its new centre is near, so a second clean finds it already there.
     for (let next = near(body.position); next && next !== body; next = near(body.position)) body = next;
     if (body.position.join() === item.position.join()) return item;
@@ -387,7 +388,9 @@ function oneCentre(objects) {
 // layer of its own and only greys the body and its cut: it is left out. An atmosphere stands clearly above its body.
 function noHaze(objects) {
   // Only an unnamed one in the body's own color: a named or colored shell (an ocean, a membrane, clouds) is a layer.
-  return objects.filter((item, i) => !(item.shape === 'sphere' && !item.cap && !item.label && item.opacity < 0.85 && objects.slice(0, i).some(other => other.shape === 'sphere' && other.color === item.color
+  return objects.filter((item, i) => !(item.shape === 'sphere' && !item.cap && !item.label && item.opacity < 0.85 && objects.slice(0, i).some(other => other.shape === 'sphere'
+    // The same color, or a theme color on either (a recolor makes it the body's own, so it counts as the same now).
+    && (other.color === item.color || THEME.test(other.color) || THEME.test(item.color))
     && !other.cap && other.opacity >= 0.85 && Math.hypot(...item.position.map((v, k) => v - other.position[k])) < other.size[0] * 0.05
     && Math.abs(item.size[0] - other.size[0]) <= other.size[0] * 0.01 + 0.005)));
 }
@@ -500,7 +503,7 @@ export function cleanScene(scene) {
     // An id names one part: a later part with the same id (a written "rod#2" after the copies of "rod") loses it. Keeps the
     // first, so a streamed prefix and a second clean come out the same.
     .map((item, at, all) => (item.id && all.findIndex(other => other.id === item.id) !== at ? (({ id: _id, ...rest }) => rest)(item) : item));
-  const objects = noHaze(realColored(onSurface(noHaze(oneCentre(drawn))))); // again once recolored: a skin may now match its body
+  const objects = realColored(onSurface(noHaze(oneCentre(drawn))));
   const links = (Array.isArray(scene.links) ? scene.links : []).slice(0, 300).map(item => {
     const from = vec(item?.from);
     const to = vec(item?.to);
