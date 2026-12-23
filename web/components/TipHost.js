@@ -4,7 +4,6 @@ import { CalendarDays, ChartColumn, Compass, Gauge, Globe, GraduationCap, Highli
 
 const ICONS = { CalendarDays, ChartColumn, Compass, Gauge, Globe, GraduationCap, Highlighter, Keyboard, MessageCircle, Timer };
 import { TIPS, TIP_DONE_EVENT, TIP_EVENT, dismissTip, isTipDismissed, markTipShown, tipSelector } from '../lib/tips';
-import { claimSurface, dismissFeature, markAnnounced, releaseSurface } from '../lib/whatsNew';
 
 const WAIT_MS = 4000;
 const EDGE = 12;
@@ -39,10 +38,6 @@ export default function TipHost() {
           clearInterval(timer.current);
           // Done before it could show (finishTip): nothing to teach.
           if (isTipDismissed(id)) return;
-          // A What's new tip waits its turn: never at the same moment as the Dashboard card.
-          const release = TIPS[id].release;
-          if (release && !claimSurface('tip')) return;
-          if (release) markAnnounced(release);
           markTipShown(id);
           setTip({ id, text: text || TIPS[id].text, rect: target.getBoundingClientRect() });
         } else if (Date.now() - started > WAIT_MS) clearInterval(timer.current);
@@ -84,16 +79,9 @@ export default function TipHost() {
     };
   }, [tip?.id, router.events]);
 
-  useEffect(() => {
-    if (!tip) releaseSurface('tip');
-  }, [tip]);
-
   function close(useIt) {
     if (!tip) return;
     dismissTip(tip.id);
-    const release = TIPS[tip.id]?.release;
-    // Closing a What's new tip with X or Escape dismisses the feature for good.
-    if (release && !useIt) dismissFeature(release);
     const target = document.querySelector(tipSelector(tip.id));
     setTip(null);
     if (useIt && target) target.click?.();

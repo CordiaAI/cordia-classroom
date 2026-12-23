@@ -16,6 +16,10 @@ import QuizMode from '../../components/QuizMode';
 import SubmitFlow from '../../components/SubmitFlow';
 import FeedbackChoice, { useFeedbackChoice } from '../../components/FeedbackChoice';
 import { inDayOne, walkthroughEvent } from '../../lib/walkthrough';
+import { useProgress } from '../../lib/progress';
+
+// The first-run walkthrough's three questions start by themselves: no setup screen to configure.
+const inFirstQuiz = () => inDayOne('quiz') || inDayOne('quiz-start');
 import { spreadCards } from '../../lib/checkYourself';
 import { needsStudySet } from '../../lib/studySet.mjs';
 import { makeStudySet } from '../../lib/autoStudySet';
@@ -23,8 +27,9 @@ import { loadStudyGuide } from '../../lib/studyGuide';
 import UpdateAvailable, { GuideUnavailable } from '../../components/UpdateAvailable';
 import { clearResume, readResume, writeResume } from '../../lib/resume';
 import SegmentedControl from '../../components/SegmentedControl';
-import { useToolPane } from '../../lib/toolPaneContext';
 import { studentSet } from '../../lib/browserStore.mjs';
+import { withPictures } from '../../lib/cardPictures.mjs';
+import { isCardImage } from '../../lib/cardImages';
 
 // Short tile names; TYPE_LABELS stays the engine's own naming.
 const MODES = {
@@ -54,13 +59,10 @@ function rememberedTypes() {
   }
 }
 
-// Also the Quiz tool in the chat's tool pane (lib/toolPaneContext.js): the pane's guide and query, and its
-// way back to the guide opens the guide's Outline in the pane.
 export default function QuizPage() {
   const router = useRouter();
-  const pane = useToolPane();
-  const query = pane ? pane.query : router.query;
-  const guideId = pane ? pane.guideId : router.query.guideId;
+  const query = router.query;
+  const guideId = router.query.guideId;
   // ?check=1: a new guide's "Check yourself", five quick questions that start on their own.
   const check = query.check === '1';
   const { ready } = useRequireAuth();
@@ -71,6 +73,9 @@ export default function QuizPage() {
   // A quiz left mid-way (a refresh) that QuizMode picks up again.
   const [resumed, setResumed] = useState(null);
   const [starting, setStarting] = useState(false);
+  // The first-run quiz: its questions are being fetched, shown as one short wait rather than the setup.
+  const [quick, setQuick] = useState(false);
+  const progress = useProgress(); // the walkthrough step is known only once this has loaded
   const [regenerating, setRegenerating] = useState(false);
   const [error, setError] = useState('');
   const [history, setHistory] = useState([]);
@@ -89,6 +94,9 @@ export default function QuizPage() {
   const [count, setCount] = useState(0);
   const [countText, setCountText] = useState('');
 
+  // The guide's flashcards, for their pictures (lib/cardPictures.mjs): a promise, so a quiz started (or auto-started)
+  // before the guide arrives still waits for them.
+  const cardsRef = useRef(Promise.resolve([]));
   useEffect(() => {
     if (!ready || !guideId) return;
     setTypes(linkedTypes(query.types) || rememberedTypes());
@@ -99,7 +107,9 @@ export default function QuizPage() {
     }
     // Title, past scores and plan arrive together, so the page appears once, whole.
     const safe = promise => promise.catch(() => null);
-    Promise.all([safe(apiFetch(`/quiz/${guideId}/history`)), safe(loadStudyGuide(guideId)), safe(apiFetch('/billing/status'))]).then(async ([past, guide, billing]) => {
+    const guideLoad = safe(loadStudyGuide(guideId));
+    cardsRef.current = guideLoad.then(guide => guide?.guide?.flashcards || []);
+    Promise.all([safe(apiFetch(`/quiz/${guideId}/history`)), guideLoad, safe(apiFetch('/billing/status'))]).then(async ([past, guide, billing]) => {
       setHistory(past?.attempts || []);
       setTitle(guide?.guide?.title || '');
       setViewer(guide?.guide?.viewer || null);
@@ -151,32 +161,40 @@ export default function QuizPage() {
   useEffect(() => { if (ready && guideId) walkthroughEvent('quiz-opened'); }, [ready, guideId]);
   const autoStarted = useRef(false);
   useEffect(() => {
-    if (!ready || !guideId || !check || autoStarted.current) return;
+    if (!ready || !guideId || !loaded || autoStarted.current) return;
+    const first = !check && !viewer && !session && inFirstQuiz();
+    if (!check && !first) return;
     autoStarted.current = true;
+    if (first) setQuick(true);
     start();
-  }, [ready, guideId, check]);
+  }, [ready, guideId, check, loaded, progress]);
   const guideHref = (viewer ? '/sets/' : '/guide/') + guideId;
-  // In the pane, the guide opens beside the chat too (someone else's shared set opens its page).
-  const toGuide = () => (pane && !viewer ? pane.open({ tool: 'outline' }) : goTo(router, guideHref));
+  const toGuide = () => goTo(router, guideHref);
 
   async function start() {
     setStarting(true);
     setError('');
     // The day-one walkthrough runs a short 3-question multiple-choice round.
-    const short = inDayOne('quiz-start');
+    const short = inFirstQuiz();
     const chosen = short || race || check ? ['mc'] : types;
     // A chosen size asks that many questions picked at random; the order is always shuffled.
     const sized = !short && !race && !check && count > 0 && count < quizLimit(available);
-    const data = await apiFetch(`/quiz/${guideId}/session`, { method: 'POST', body: JSON.stringify({ types: chosen, ...(sized ? { count } : {}) }) });
+    const [data, cards] = await Promise.all([
+      apiFetch(`/quiz/${guideId}/session`, { method: 'POST', body: JSON.stringify({ types: chosen, ...(sized ? { count } : {}) }) }),
+      // A guide that's slow to load costs the pictures, never the quiz.
+      Promise.race([cardsRef.current, new Promise(resolve => setTimeout(resolve, 8000, []))]),
+    ]);
     setStarting(false);
+    setQuick(false);
     // No questions to check (a notes page, or the quiz couldn't be built): straight to reading.
-    if (check && !data?.cards?.length) { if (pane) pane.open({ tool: 'outline' }); else router.replace('/guide/' + guideId); return; }
+    if (check && !data?.cards?.length) { router.replace('/guide/' + guideId); return; }
     if (check) data.cards = spreadCards(data.cards);
     if (data?.cards?.length) {
       // Short-answer types (Fill in, Pairs) the student picked that no question here could use.
       const unused = chosen.filter(type => PRO_TYPES.includes(type) && Array.isArray(data.types) && !data.types.includes(type));
       setResumed(null);
-      setSession({ ...data, cards: short ? data.cards.slice(0, 3) : data.cards, selected: chosen, unused, race: race && !short, version: Date.now(), feedback: short || race || check ? 'each' : feedback });
+      // A question shows the picture on the front of its flashcard (lib/cardPictures.mjs).
+      setSession({ ...data, questions: withPictures(data.questions, cards, isCardImage), cards: short ? data.cards.slice(0, 3) : data.cards, selected: chosen, unused, race: race && !short, short, version: Date.now(), feedback: short || race || check ? 'each' : feedback });
       walkthroughEvent('quiz-started');
     }
     else setError(data?.detail || 'The quiz could not start. Make sure this guide has questions and answers.');
@@ -209,13 +227,10 @@ export default function QuizPage() {
     <Reveal phase={gate}>
     <div className="c-page quiz-page">
       <header className="c-page-head">
-        {/* In the pane its header names the tool; Check yourself still says what it is. */}
-        {pane ? (check ? <p className="c-section-title">Check yourself</p> : <span />) : (
         <div className="c-row">
           <button type="button" className="c-icon-btn" onClick={() => goBack(router, guideHref)} aria-label="Back to guide" data-agent-target="quiz.back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>
           <h1 className="c-title">{check ? 'Check yourself' : 'Quiz'}</h1>
         </div>
-        )}
         {check ? (
           <button type="button" className="c-btn c-btn--quiet" onClick={toGuide} data-agent-target="quiz.skip">Skip to reading</button>
         ) : viewer ? null : (
@@ -224,7 +239,7 @@ export default function QuizPage() {
           </button>
         )}
       </header>
-      {title && !pane && <p className="c-section-title quiz-guide">{title}</p>}
+      {title && <p className="c-section-title quiz-guide">{title}</p>}
       {viewer && !session && <UpdateAvailable guideId={guideId} viewer={viewer} onChanged={() => setReload(n => n + 1)} />}
       {check && <p className="c-meta quiz-check-note">Five quick questions before you read. It doesn't count, and mistakes help you learn.</p>}
       {error && <div className="retain-action-error" role="alert">{error}</div>}
@@ -248,7 +263,7 @@ export default function QuizPage() {
             resume={resumed?.feedback === 'submit' ? resumed : null}
             onProgress={snapshot => (snapshot ? writeResume('quiz', guideId, { page: session, quiz: snapshot }) : clearResume('quiz', guideId))}
             onRestart={() => setSession(null)}
-            onDone={() => { walkthroughEvent('guide-open'); if (pane) pane.open({ tool: 'outline' }); else goTo(router, '/guide/' + guideId); }}
+            onDone={() => { walkthroughEvent('guide-open'); goTo(router, '/guide/' + guideId); }}
           />
         ) : (
         <QuizMode
@@ -261,6 +276,7 @@ export default function QuizPage() {
           onDone={() => { walkthroughEvent('guide-open'); toGuide(); }}
           doneLabel={check ? 'Read the guide' : undefined}
           mode={check ? 'check' : 'quiz'}
+          onboarding={Boolean(session.short)}
           resume={resumed}
           onProgress={check ? undefined : snapshot => (snapshot ? writeResume('quiz', guideId, { page: session, quiz: snapshot }) : clearResume('quiz', guideId))}
         />
@@ -268,7 +284,7 @@ export default function QuizPage() {
         </>
       ) : making ? (
         <div className="quiz-check-wait"><CordiaLoader size={28} label="Making questions from your notes" /><span className="c-meta">Making questions from your notes…</span></div>
-      ) : check ? (
+      ) : check || quick ? (
         <div className="quiz-check-wait"><CordiaLoader size={28} label="Getting your questions ready" /><span className="c-meta">Getting your questions ready…</span></div>
       ) : (
         <>

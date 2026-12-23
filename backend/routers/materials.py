@@ -16,7 +16,7 @@ from auth_utils import get_user_id
 from rate_limit import limiter
 from schemas import GenerateRequest, GenerateResponse, IngestRequest, IngestResponse
 from services import file_extraction as files
-from services.entitlements import record, require
+from services.entitlements import record, release, require, reserve
 from services.guidance import learning_guidance
 from services.llm import (
     analyze_images_for_slides, generate_flashcards, generate_notes_ai, generate_study_guide,
@@ -25,7 +25,8 @@ from services.llm import (
 from services.pptx_rendering import PptxRenderError, PptxRenderTimeout, PptxRenderUnavailable, render_pptx_to_pdf
 from services.text_processing import (
     build_review_sections, chunk_text, clean_text, extract_slideshow_content, format_slideshow_text,
-    inject_image_descriptions, inject_page_image_descriptions, is_slideshow_content,
+    inject_image_descriptions, inject_page_image_descriptions, is_slideshow_content, mark_noise_slides,
+    without_noise_lines,
 )
 
 logger = logging.getLogger(__name__)
@@ -102,14 +103,14 @@ def readable_text(user_id: str, filename: str, data: bytes) -> dict:
         if len(text.strip()) < 200:
             scans = files.pdf_page_scans(reader)
             if scans:
-                require(user_id, "light")
+                require(user_id, "light", images=len(scans))
                 text = transcribe_document_pages(scans) or text
                 record(user_id, "light")
     elif extension == "docx":
         text = files.docx_text(data)
     elif extension in files.IMAGE_TYPES or extension in files.CONVERTED_IMAGE_TYPES:
         image_url = files.image_data_url(data, extension)
-        require(user_id, "light")
+        require(user_id, "light", images=1)
         text = transcribe_study_image(image_url)
         if not text:
             raise HTTPException(status_code=422, detail="No educational content found in this image.")
@@ -137,7 +138,7 @@ def ingest(body: IngestRequest, request: Request, authorization: str = Header(de
     # A screenshot-only capture has no page text: transcribe it now so the student
     # reviews it like any other text, and don't send the image to vision a second time.
     if images and content.strip() == SCREENSHOT_ONLY:
-        require(user_id, "light")
+        require(user_id, "light", images=len(images))
         descriptions = analyze_images_for_slides(images)
         visual_text = "\n\n".join(descriptions.values()) if descriptions else ""
         if visual_text:
@@ -173,10 +174,12 @@ def _study_chunks(raw_text: str, images: list) -> tuple:
     """
     slides = extract_slideshow_content(raw_text) if is_slideshow_content(raw_text)[0] else None
     if slides:
-        logger.info("Extracted %s slides", len(slides))
+        # Publisher, polling, learning-objective and "Name that ..." slides never reach cards, quiz or notes.
+        slides = mark_noise_slides(slides)
+        logger.info("Extracted %s slides (%s left out as deck furniture)", len(slides), sum(1 for slide in slides if slide.get("noise")))
         text = format_slideshow_text(slides)
     else:
-        text = clean_text(raw_text)
+        text = without_noise_lines(clean_text(raw_text))
 
     if images:
         slide_text = {i: slide.get("content", []) for i, slide in enumerate(slides or [])}
@@ -241,9 +244,15 @@ def generate(body: GenerateRequest, request: Request, authorization: str = Heade
     raw_text = (body.content or "")[:MAX_CONTENT_LENGTH]
     if not raw_text:
         raise HTTPException(status_code=422, detail="Select at least one study section")
-    require(user_id, "guide")
-    built = build_materials(user_id, raw_text, [image.model_dump() for image in body.images], body.notes, body.study_guide, body.flashcards)
+    # Charged up front under a key made here (never the client's request_id, which a caller can repeat to
+    # rebuild for free), and given back if the build fails or finds nothing.
+    key = reserve(user_id, "guide", chars=len(raw_text), images=len(body.images))
+    try:
+        built = build_materials(user_id, raw_text, [image.model_dump() for image in body.images], body.notes, body.study_guide, body.flashcards)
+    except BaseException:
+        release(user_id, key)
+        raise
     if built["empty"]:
+        release(user_id, key)
         return GenerateResponse(notes=built["notes"])
-    record(user_id, "guide", body.request_id)
     return GenerateResponse(notes=built["notes"], study_guide=built["study_guide"], flashcards=built["flashcards"])

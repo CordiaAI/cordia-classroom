@@ -82,8 +82,6 @@ const MAX_MESSAGES = 30;
 // chatContext: { key, guideId } for a chat that was opened (not one just started here): the picker's first value
 // is that chat's guide (none when it has none); after that the picker is the student's.
 // dropFiles: files dropped on the page attach here (off where another Tutor takes them).
-// openTool: the chat page's tool pane (components/ToolPane.js), for the student's own tool cards. A reply that starts a study tool
-// (lib/toolPane.mjs paneFromMessage) never opens it: Cordia's cursor walks to the tool's real page (round 5).
 // startNewChat: the chat page's way to start a new chat for a message (same contract as startWith). A full chat that
 // has just given the crisis reply sends its next message to a new chat this way (or /tutor/session/new without it).
 // realChat: { id, loaded, from, started } on a page that has chats of its own (the chat page, a class page): the REAL id of the open chat ('' on the
@@ -93,7 +91,7 @@ const MAX_MESSAGES = 30;
 // pass nothing: the server's session payload carries no chat id, so a stored message shows there as "Didn't send".
 const CRISIS_TURNS_EVENT = 'cordia:crisis-turns';
 
-export function useTutorChat({ guides: providedGuides = null, preferredGuideId = '', preferredNoteId = '', freshOnMount = false, resumeChatId = '', assignment = null, initialPrompt = '', freshOnSend = false, startWith = null, startMessages = null, onSendFailed = null, scopeClassId = '', chatContext = null, dropFiles = true, openTool = null, startGeneral = false, startNewChat = null, realChat = null } = {}) {
+export function useTutorChat({ guides: providedGuides = null, preferredGuideId = '', preferredNoteId = '', freshOnMount = false, resumeChatId = '', assignment = null, initialPrompt = '', freshOnSend = false, startWith = null, startMessages = null, onSendFailed = null, scopeClassId = '', chatContext = null, dropFiles = true, startGeneral = false, startNewChat = null, realChat = null } = {}) {
   // An assignment being worked on: its instructions and rubric go with every question until cleared.
   const [working, setWorking] = useState(assignment);
   useEffect(() => { setWorking(assignment); }, [assignment?.key]);
@@ -596,10 +594,13 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     return send(input.trim());
   }
 
-  // A message the page writes for the student (a reply's Go deeper, Edit, a highlight's Explain this): sent exactly as
-  // a typed one, crisis screen first, queued while the Tutor is answering. The box keeps whatever was typed in it.
-  function ask(text) {
-    return send(String(text || '').trim());
+  // A message from a button (the model explorer's Quiz me and the like), sent exactly as a typed one.
+  // It leaves whatever the student was typing in the box alone, and says why when it can't go.
+  async function ask(text) {
+    if (!canSubmit || !session?.id) { setLocalError("The Tutor isn't ready for that yet. Try again in a moment."); return { ok: false, status: 0, message: '' }; }
+    const result = await send(String(text || '').trim(), { button: true });
+    if (!result?.ok && result?.message) setLocalError(result.message);
+    return result;
   }
 
   // Voice mode (components/VoiceMode.js): one spoken turn, sent exactly as a typed message is (the same chat,
@@ -634,7 +635,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         keepCrisisTurn([now.turnsKey, now.sessionId], outcome.gone ? END : now.countedLength, question, outcome.crisis, { show: !outcome.gone, list: now.counted });
         if (outcome.gone && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(CRISIS_TURNS_EVENT));
       } else keepCrisisTurn(turnsKey, counted.length, question, outcome.crisis, { list: counted });
-      return { ok: true, answer: outcome.crisis, action: '' };
+      return { ok: true, answer: outcome.crisis, action: '', crisis: true };
     }
     if (outcome.full) return { ok: false, status: 0, message: FULL_CHAT_MESSAGE };
     if (outcome.limit) { setLocalError(QUEUE_FULL); return { ok: false, status: 0, message: QUEUE_FULL }; }
@@ -679,12 +680,12 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   }
   const dismissUnsent = id => queue.dismiss(id);
 
-  async function send(question, { voice = false, fromQueue = null } = {}) {
+  async function send(question, { voice = false, fromQueue = null, button = false } = {}) {
     if (!question || !canSubmit || !session?.id) return { ok: false, status: 0, message: '' };
     if (busy && !fromQueue) return voice ? { ok: false, status: 0, message: '' } : sendWhileTutorBusy(question);
     // A message that did not go out goes back in the box. A queued one is the queue's to keep (it tries again, then shows it
     // as "Didn't send"): it is never put in a box that may hold something newer.
-    const giveBack = () => { if (!fromQueue && !voice) setInput(question); };
+    const giveBack = () => { if (!fromQueue && !voice && !button) setInput(question); };
     if (remaining <= 0 && !carryOn) {
       // A full chat still screens the message (POST /tutor/crisis-screen: nothing is saved, no model is called): a
       // crisis gets the supportive reply as a normal Tutor message; anything else is "This chat is full".
@@ -697,10 +698,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       // L1b: the pasted chips this crisis message carried clear, like the typed text, so the next message is not sent with them.
       if (clearIds.length) setAttachments(current => withoutSentPastes(current, clearIds));
       stopDictation();
-      if (!voice) setInput(current => withoutSent(current, question)); // only what was sent (H2b M-1)
+      if (!voice && !button) setInput(current => withoutSent(current, question)); // only what was sent (H2b M-1)
       setLocalError('');
       keepCrisisTurn(turnsKey, counted.length, question, reply, { list: counted });
-      return { ok: true, answer: reply, action: '' };
+      return { ok: true, answer: reply, action: '', crisis: true };
     }
     // Over the limit: said here, before anything is sent, with the message left in the box.
     const tooLong = messageProblem(question);
@@ -715,7 +716,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     pendingTool.current = null;
     const named = pendingConfirm.current?.prompt === question ? { confirm: pendingConfirm.current.token } : {};
     pendingConfirm.current = null;
-    if (!voice && !fromQueue) { setInput(''); setRefused(current => nextRefused(current, { type: 'sent' })); } // a message is sent: the line for a turned-away one goes (H2b M-2)
+    if (!voice && !fromQueue) { if (!button) setInput(''); setRefused(current => nextRefused(current, { type: 'sent' })); } // a message is sent: the line for a turned-away one goes (H2b M-2)
     setLocalError('');
     sendingRef.current = true;
     setLoading(true);
@@ -821,7 +822,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       setLoading(false);
       const refreshed = await apiFetch('/tutor/session');
       if (refreshed?.id) setSession(refreshed);
-      return { ok: true, answer: data.answer, action: '' };
+      return { ok: true, answer: data.answer, action: '', crisis: true };
     }
     if (data?.action === 'created_guide' && !providedGuides) {
       const refreshed = await apiFetch('/guides?fields=summary&limit=200');
@@ -832,12 +833,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     }
     // The Tutor filed a guide in a class (or took it out of one): the lists on the page and the chats by class follow.
     if (data?.action === 'organized_material') guidesReorganized();
-    // The Tutor opened something in the app ("open my BUS 101 class"). A study tool opens beside the chat
-    // when the page has a pane for it (new practice problems too); anything else is the page itself.
-    const pane = openTool && (data?.action === 'navigate' || data?.pane) ? paneFromMessage(data) : null;
+    // The Tutor opened something in the app ("open my BUS 101 class"). A study tool opens on its own full page
+    // (new practice problems too), never beside the chat; anything else is the page itself.
+    const pane = data?.action === 'navigate' || data?.pane ? paneFromMessage(data) : null;
     // TU4a: Cordia's cursor walks there through the real app (lib/agentCursor.js); `open` is the jump it replaces.
-    // An open the Tutor decides goes to the tool's real page, never the pane (round 5, Jude): the pane is only for
-    // the student's own click on a tool card.
     if (pane) walkTo({ reply: data, pane, open: () => router.push(pageForPane(pane)) });
     else if (data?.action === 'navigate' && data.link?.href) walkTo({ reply: data, open: () => router.push(data.link.href) });
     // A renamed guide that is open refreshes like an edited outline does.
@@ -873,7 +872,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       return { ok: false, status: data?.httpStatus || 0, message };
     }
     setLoading(false);
-    return { ok: true, answer: data.answer || '', action: data.action || '' };
+    return { ok: true, answer: data.answer || '', action: data.action || '', crisis: isCrisisReply(data.session.messages?.at(-1)) };
   }
 
   // Keeps an unsaved crisis reply in the chat it was written in, after the messages that chat has saved.

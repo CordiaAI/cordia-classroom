@@ -27,3 +27,8 @@ test("the thinking row's mark has no disc, ring or padding behind it", () => {
   assert.match(read('components/TutorThinking.js'), /className="cordia-tutor-avatar is-bare"/);
   assert.match(read('styles/system.css'), /\.cordia-tutor-avatar\.is-bare \{ background: none; box-shadow: none; padding: 0; \}/);
 });
+
+test("in dark mode the Tutor's answer avatar shows the light-glass mark, so it is not dark on dark", () => {
+  assert.match(read('styles/system.css'), /\[data-theme='dark'\] \.cordia-tutor-avatar:not\(\.is-bare\) img \{ content: url\('\/loader\/cordia-loader-dark-still\.png'\); \}/);
+  assert.ok(existsSync(new URL('../public/loader/cordia-loader-dark-still.png', import.meta.url)));
+});

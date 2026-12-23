@@ -21,14 +21,17 @@ import { conceptAnswer } from './retainEngine.mjs';
 // is the student's local day (the server passes the one in their time zone).
 export function dueCards(guide, today = dayKey()) {
   const cards = Array.isArray(guide?.flashcards) ? guide.flashcards : [];
-  const due = new Set(dueIndices(guide?.flashcard_progress, cards.length, today));
+  const due = new Set(dueIndices(guide?.flashcard_progress, cards.length, today, cards));
   return cards.map((card, index) => ({ ...card, index })).filter(card => due.has(card.index));
 }
 
-// Works on a full guide or a list summary (flashcard_count plus flashcard_progress).
+// Works on a full guide or a list summary (flashcard_count, flashcard_progress and card_ids: the
+// cards' idea ids in order, '' for none), aligned to the cards the same way dueCards is.
 export function dueCount(guide) {
-  if (!Array.isArray(guide?.flashcards)) return dueIndices(guide?.flashcard_progress, Number(guide?.flashcard_count) || 0).length;
-  return dueCards(guide).length;
+  if (Array.isArray(guide?.flashcards)) return dueCards(guide).length;
+  const ids = Array.isArray(guide?.card_ids) ? guide.card_ids : null;
+  const count = Number(guide?.flashcard_count) || 0;
+  return dueIndices(guide?.flashcard_progress, count, dayKey(), ids ? ids.map(id => ({ idea_id: id })) : null).length;
 }
 
 // Open practice problems: saved sets with problems not yet answered right.
@@ -87,7 +90,7 @@ export function buildStudyQueue(guides, stored = {}, { guideId = '', today = day
     const due = dueCards(guide, today);
     const pool = guideId && !due.length ? (guide.flashcards || []).map((card, index) => ({ ...card, index })) : due;
     for (const card of pool) {
-      cards.push({ kind: 'card', guideId: guide.id, guideTitle: guide.title, index: card.index, front: card.front, back: card.back, image: card.image, front_image: card.front_image });
+      cards.push({ kind: 'card', guideId: guide.id, guideTitle: guide.title, index: card.index, front: card.front, back: card.back, image: card.image, front_image: card.front_image, image_dark: card.image_dark, front_image_dark: card.front_image_dark });
     }
     for (const idea of learnIdeas(guide, today)) {
       learn.push({ kind: 'learn', guideId: guide.id, guideTitle: guide.title, concept: idea.concept, front: idea.front, back: idea.back });
@@ -117,7 +120,7 @@ export function buildStudyQueue(guides, stored = {}, { guideId = '', today = day
     // Two flashcards (or two ideas) with the same words stay two items; anything else joins the first.
     const clash = (item.index !== undefined && first.index !== undefined) || (item.concept !== undefined && first.concept !== undefined);
     if (clash) { items.push({ ...item }); continue; }
-    if (item.index !== undefined && first.index === undefined) Object.assign(first, { index: item.index, image: first.image || item.image, front_image: first.front_image || item.front_image });
+    if (item.index !== undefined && first.index === undefined) Object.assign(first, { index: item.index, image: first.image || item.image, front_image: first.front_image || item.front_image, image_dark: first.image ? first.image_dark : item.image_dark, front_image_dark: first.front_image ? first.front_image_dark : item.front_image_dark });
     if (item.concept !== undefined && first.concept === undefined) first.concept = item.concept;
     if (item.miss) { first.miss = true; first.sure = first.sure || item.sure; }
   }

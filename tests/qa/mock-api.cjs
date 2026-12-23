@@ -267,7 +267,8 @@ async function install(context, state) {
       const upcoming = [mk(1, 'Concert Report #2', 'MUL-101-102', 1, { points: 60 }), mk(2, 'Concert #2 program', 'MUL-101-102', 1), mk(3, 'Narrative Timeline', 'REL-200-101', 3), mk(4, 'A05 Seven Ethical Frameworks Quiz', 'BUS-101-101', 6, { points: 100 }), mk(5, 'Packback #9', 'REL-200-101', 6, { points: 10 }), mk(6, 'A07AA Rough Draft, Resume', 'BUS-101-101', 7), mk(7, 'Reading response 8', 'ENG-102-104', 9)];
       const missing = [mk(10, 'A03 Career Vision Statement Video Assignment', 'BUS-101-101', -6), mk(11, 'SMART Goals', 'BUS-150-103', -4), mk(12, 'Melody Video', 'MUL-101-102', -3), mk(13, 'Develop Your Skills | Financial Literacy', 'BUS-150-103', -2), mk(14, 'Week 8 quiz', 'REL-200-101', -9)];
       const completed = Array.from({ length: 12 }, (_, i) => mk(30 + i, `Assignment ${i + 1}`, 'BUS-101-101', -(i * 3 + 1), { done: true, score: 40 + i }));
-      return json({ connected: true, counts: { upcoming: upcoming.length, missing: missing.length, completed: 170 }, upcoming, missing, completed });
+      const undated = [mk(50, 'Reflection journal', 'REL-200-101', 0, { due_at: null }), mk(51, 'Optional reading notes', 'MUL-101-102', 0, { due_at: null, points: null })];
+      return json({ connected: true, counts: { upcoming: upcoming.length, missing: missing.length, completed: 170, undated: undated.length }, upcoming, undated, missing, completed });
     }
     if (path === '/stats/week') return json({ minutes: state.populated ? 95 : 0, previous_minutes: state.populated ? 60 : 0 });
     if (path === '/stats/activity') {
@@ -278,7 +279,7 @@ async function install(context, state) {
       return json({
         days: [...older.reverse(), ...recent.filter(d => d.minutes).map(d => ({ ...d, sessions: 2 }))],
         recent,
-        by_kind: state.populated ? { read: 420, flashcard: 310, quiz: 95, timer: 60, browse: 25 } : { read: 0, flashcard: 0, quiz: 0, timer: 0, browse: 0 },
+        by_kind: state.populated ? { read: 420, flashcard: 310, quiz: 95, timer: 60 } : { read: 0, flashcard: 0, quiz: 0, timer: 0 },
         hours: state.populated ? [0, 0, 0, 0, 0, 0, 0, 10, 25, 40, 30, 15, 20, 35, 45, 30, 25, 40, 60, 85, 110, 70, 30, 5] : Array(24).fill(0),
         classes: state.populated ? [{ id: state.folders[0]?.id || 'f1', name: 'Biology 101', minutes: 520 }, { id: 'f2', name: 'CS 101 · Intro to Programming', minutes: 260 }, { id: 'f3', name: 'Art History: Renaissance', minutes: 130 }] : [],
         quizzes: state.populated ? [62, 70, 68, 75, 81, 78, 88, 92].map((score, i) => ({ date: day(28 - i * 4), score, title: ['Cell Biology Basics', 'Nursing Pharmacology', 'Pledge Test'][i % 3] })) : [],

@@ -59,7 +59,7 @@ def user_rate_limit(user_id: str, name: str, limit: int, window_seconds: float =
         raise HTTPException(status_code=429, detail="Too many requests. Wait a moment and try again.")
 
 
-def _caller_key(request: Request) -> str:
+def caller_key(request: Request) -> str:
     """The signed-in student when the token checks out, else the address. Keying on the raw header
     let anyone get a fresh window per request by sending a made-up token (and fill the table until
     it was cleared for everyone); a token that doesn't verify now counts against its address."""
@@ -76,7 +76,7 @@ def _caller_key(request: Request) -> str:
 def ai_rate_limit(max_calls: int = 10, window_seconds: int = 60):
     def dependency(request: Request):
         route = request.scope.get("route")
-        key = f"{getattr(route, 'path', request.url.path)}:{_caller_key(request)}"
+        key = f"{getattr(route, 'path', request.url.path)}:{caller_key(request)}"
         now = time.monotonic()
         with _lock:
             hits = _hits[key]

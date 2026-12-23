@@ -4,6 +4,7 @@ import { apiErrorMessage, apiFetch, getToken, LIMIT_EVENT, UPGRADE_EVENT } from 
 import useDialogFocus from '../lib/useDialogFocus';
 import { FEATURE_COPY, FREE_SUMMARY, TIERS, isPaid, resetLabel, tierName } from '../lib/plans';
 import { toasts } from '../lib/toasts';
+import { announcePlan } from '../lib/planState.mjs';
 
 // One upgrade window for the whole app. It opens when:
 //   - any API call returns 402 limit_reached (lib/api.js fires LIMIT_EVENT)
@@ -14,6 +15,8 @@ import { toasts } from '../lib/toasts';
 // Academic Weapon on the subscription they already have (/billing/change-plan).
 // Features only Academic Weapon raises, so their upgrade window starts on it.
 const WEAPON_FEATURES = new Set(['visual']);
+// Its message is the window's own title, so the text under it starts with what helps.
+const messageFor = limit => (limit?.feature === 'ai_budget' ? '' : limitMessage(limit?.message));
 // "You've used all 1 practice sets this month." reads oddly; say it the way a person would.
 function limitMessage(message = '') {
   return message.replace(/You've used all 1 ([A-Za-z ]+?)(?:zes|s) this month\./, (match, label) => `You've used your free ${match.includes('zes') ? `${label}z` : label}.`);
@@ -88,7 +91,7 @@ export default function UpgradeModal() {
     apiFetch('/billing/confirm-checkout', { method: 'POST', body: JSON.stringify({ session_id: sessionId }) })
       .then(data => {
         setToast(isPaid(data) ? `${tierName(data.tier)} is active. Try that again.` : 'We are still confirming your payment. Refresh in a minute.');
-        if (data?.plan) setStatus(data);
+        if (data?.plan) { setStatus(data); announcePlan(data); }
         clean();
       });
   }, [router.isReady, router.query, router.pathname]);
@@ -121,6 +124,7 @@ export default function UpgradeModal() {
     const data = await apiFetch('/billing/change-plan', { method: 'POST', body: JSON.stringify({ tier }) });
     if (data?.tier === tier) {
       setStatus(data);
+      announcePlan(data);
       setOpen(false);
       setToast(`You're on ${tierName(tier)} now. Try that again.`);
     } else {
@@ -135,6 +139,7 @@ export default function UpgradeModal() {
     const data = await apiFetch('/billing/start-trial', { method: 'POST' });
     if (isPaid(data)) {
       setStatus(data);
+      announcePlan(data);
       setOpen(false);
       setToast('Your 7-day Academic Weapon trial has started. No card needed. It ends on its own.');
     } else {
@@ -170,10 +175,10 @@ export default function UpgradeModal() {
     body = `You've reached this month's fair-use limit for ${copy?.label || 'this feature'}. It resets ${resets}.`;
   } else if (mode === 'limit' && canSwitch) {
     title = copy?.title || "You've reached this month's Pro limit";
-    body = `${limitMessage(limit?.message)} Academic Weapon raises it now, or it resets ${resets}.`.trim();
+    body = `${messageFor(limit)} Academic Weapon raises it now, or it resets ${resets}.`.trim();
   } else if (mode === 'limit') {
     title = copy?.title || "You've reached a free limit";
-    body = `${limitMessage(limit?.message)}${resets ? ` Your free plan resets ${resets}.` : ''}`.trim();
+    body = `${messageFor(limit)}${resets ? ` ${onTrial ? "Your trial's limits reset" : 'Your free plan resets'} ${resets}.` : ''}`.trim();
   }
 
   return (

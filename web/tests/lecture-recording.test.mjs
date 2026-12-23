@@ -19,7 +19,8 @@ assert.match(sheet, /sourceType: 'lecture'/, 'recordings build guides with sourc
 
 const recorder = read('lib/lectureRecorder.js');
 assert.match(recorder, /export const CHUNK_MS = 20000/);
-assert.match(recorder, /export const OVERLAP_MS = 2000/);
+assert.match(recorder, /export \{ OVERLAP_MS \}/);
+assert.match(read('lib/lectureOverlap.mjs'), /export const OVERLAP_MS = 2000/);
 assert.match(recorder, /audio\/webm;codecs=opus/, 'Chrome records Opus in WebM');
 assert.match(recorder, /'audio\/mp4'/, 'Safari records AAC in MP4');
 assert.match(recorder, /wakeLock/, 'the screen stays awake while recording');
@@ -32,7 +33,7 @@ assert.match(uploads, /\/api\/lectures\/chunk/, 'chunks go to the web server rou
 assert.match(uploads, /drained\(\{ timeoutMs/, 'Stop waits for uploads with a time limit, never forever');
 
 const ui = read('components/LectureRecorder.js');
-for (const text of ['I have permission to record this lecture', 'Upload recording', 'min left', 'beforeunload']) {
+for (const text of ['I have permission to record this lecture', 'Upload recording', 'minutesLeftLabel', 'beforeunload']) {
   assert.ok(ui.includes(text), `LectureRecorder is missing "${text}"`);
 }
 

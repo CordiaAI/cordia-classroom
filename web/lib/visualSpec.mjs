@@ -134,7 +134,44 @@ export function cleanChart(chart) {
   return { type, labels, series, x: text(chart.x, 40), y: text(chart.y, 40), unit: text(chart.unit, 8) };
 }
 
-const SHAPES = ['sphere', 'box', 'cylinder', 'cone', 'torus', 'capsule', 'plane'];
+const SHAPES = ['sphere', 'box', 'cylinder', 'cone', 'torus', 'capsule', 'plane', 'tube', 'lathe', 'extrude'];
+// How a surface looks: matte paint, satin plastic, gloss, metal or glass.
+export const FINISHES = ['matte', 'satin', 'gloss', 'metal', 'glass'];
+
+// Points for the shapes built from a path or an outline. Repeated neighbours are dropped; null when
+// too few remain to make a shape.
+const pathOf = (value, size, min, max, limit) => {
+  if (!Array.isArray(value)) return null;
+  const points = [];
+  for (const point of value.slice(0, max)) {
+    if (!Array.isArray(point) || point.length < size) return null;
+    const read = point.slice(0, size).map(v => num(v, -limit, limit));
+    if (read.some(v => v === null)) return null;
+    const last = points[points.length - 1];
+    if (!last || Math.hypot(...read.map((v, i) => v - last[i])) > 1e-3) points.push(read);
+  }
+  return points.length >= min ? points : null;
+};
+
+// Twice the signed area of a flat outline (zero: the outline encloses nothing).
+export const outlineArea = points => points.reduce((sum, [x, y], i) => { const [nx, ny] = points[(i + 1) % points.length]; return sum + x * ny - nx * y; }, 0) / 2;
+
+// A part that moves: spins about an axis through `about` (its own centre by default), or slides back
+// and forth along `axis` by `distance`. `phase` (0 to 1) offsets parts that move together, so pistons
+// and valves keep their timing.
+const AXES = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
+const motionOf = value => {
+  if (!value || typeof value !== 'object' || !['spin', 'slide', 'swing'].includes(value.type)) return null;
+  const axis = AXES[value.axis] || vec(value.axis, 1);
+  if (!axis || Math.hypot(...axis) < 1e-3) return null;
+  const seconds = num(value.seconds, 0.4, 60) ?? 2;
+  const phase = num(value.phase, 0, 1) ?? 0;
+  const about = vec(value.about);
+  if (value.type === 'spin') return { type: 'spin', axis, seconds, phase, ...(about ? { about } : {}) };
+  if (value.type === 'swing') return { type: 'swing', axis, seconds, phase, angle: num(value.angle, 1, 90) ?? 20, ...(about ? { about } : {}) };
+  const distance = num(value.distance, 0.02, 6);
+  return distance === null ? null : { type: 'slide', axis, seconds, phase, distance };
+};
 
 // A molecule's parts: { objects, links, tags, camera, facts } or { problem } (what a retry should fix).
 // The same atoms and bonds always give the same model.
@@ -152,14 +189,82 @@ export function moleculeScene(raw) {
   return result;
 }
 
+// Rotations as quaternions [w, x, y, z], for the copies of a repeated part (three.js Euler order XYZ).
+const quatAxis = (axis, degrees) => {
+  const n = Math.hypot(...axis) || 1;
+  const half = (degrees * Math.PI) / 360;
+  const s = Math.sin(half) / n;
+  return [Math.cos(half), axis[0] * s, axis[1] * s, axis[2] * s];
+};
+const quatMul = (a, b) => [
+  a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3],
+  a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2],
+  a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1],
+  a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0],
+];
+const quatEuler = ([x, y, z]) => quatMul(quatMul(quatAxis([1, 0, 0], x), quatAxis([0, 1, 0], y)), quatAxis([0, 0, 1], z));
+const eulerQuat = ([w, x, y, z]) => {
+  const deg = 180 / Math.PI;
+  const m11 = 1 - 2 * (y * y + z * z); const m12 = 2 * (x * y - w * z); const m13 = 2 * (x * z + w * y);
+  const m22 = 1 - 2 * (x * x + z * z); const m23 = 2 * (y * z - w * x); const m32 = 2 * (y * z + w * x); const m33 = 1 - 2 * (x * x + y * y);
+  const ry = Math.asin(Math.max(-1, Math.min(1, m13)));
+  const [rx, rz] = Math.abs(m13) < 0.9999999 ? [Math.atan2(-m23, m33), Math.atan2(-m12, m11)] : [Math.atan2(m32, m22), 0];
+  return [rx * deg, ry * deg, rz * deg].map(v => Math.round(v * 1000) / 1000);
+};
+const turn = (q, v) => {
+  const p = quatMul(quatMul(q, [0, ...v]), [q[0], -q[1], -q[2], -q[3]]);
+  return [p[1], p[2], p[3]];
+};
+const round3 = v => v.map(n => Math.round(n * 10000) / 10000);
+
+// A part repeated around an axis ({"count", "axis", "about"}: fan blades, gear teeth, spokes, the
+// rungs of a helix with "rise") or along a line ({"count", "step"}: cylinders in a row, ribs). The
+// copies are ordinary parts (only the first keeps the label); a moving part's copies move with it.
+// A detailed 3D model (planned, then built with every part: about 4 times a basic one's cost) uses this many of
+// the month's visuals; a basic one uses 1.
+export const DETAILED_UNITS = 4;
+
+export const MAX_PARTS = 240;
+function repeated(item, raw) {
+  const count = Math.round(num(raw?.count, 2, 64) ?? 0);
+  if (!count) return [item];
+  const step = vec(raw.step, 6);
+  const axis = AXES[raw.axis] || vec(raw.axis, 1);
+  if (!step && !(axis && Math.hypot(...axis) > 1e-3)) return [item];
+  const about = vec(raw.about) || [0, 0, 0];
+  const total = num(raw.angle, 1, 360) ?? 360;
+  const rise = num(raw.rise, -4, 4) ?? 0;
+  const phaseStep = num(raw.phase_step ?? raw.phaseStep, -1, 1) ?? 0;
+  const base = quatEuler(item.rotation);
+  return Array.from({ length: count }, (_, i) => {
+    if (i === 0) return item;
+    const motion = item.motion ? { ...item.motion, phase: ((item.motion.phase + phaseStep * i) % 1 + 1) % 1 } : null;
+    if (step) {
+      const shift = step.map(v => v * i);
+      return { ...item, label: '', position: round3(item.position.map((v, k) => v + shift[k])), ...(motion ? { motion: { ...motion, ...(motion.about ? { about: round3(motion.about.map((v, k) => v + shift[k])) } : {}) } } : {}) };
+    }
+    const angle = total >= 360 ? (360 * i) / count : (total * i) / (count - 1);
+    const q = quatAxis(axis, angle);
+    const lift = axis.map(v => (v / Math.hypot(...axis)) * rise * i);
+    const moved = (point, shiftToo = true) => round3(turn(q, point.map((v, k) => v - about[k])).map((v, k) => v + about[k] + (shiftToo ? lift[k] : 0)));
+    return {
+      ...item,
+      label: '',
+      position: moved(item.position),
+      rotation: eulerQuat(quatMul(q, base)),
+      ...(motion ? { motion: { ...motion, axis: round3(turn(q, motion.axis)), ...(motion.about ? { about: moved(motion.about) } : {}) } } : {}),
+    };
+  });
+}
+
 export function cleanScene(scene) {
   if (!scene || typeof scene !== 'object') return null;
   if (scene.molecule) {
     const made = moleculeScene(scene.molecule);
     if (made.problem) return null;
-    return cleanScene({ objects: made.objects, links: made.links, tags: made.tags, camera: made.camera, spin: scene.spin });
+    return cleanScene({ objects: made.objects, links: made.links, tags: made.tags, camera: made.camera, spin: scene.spin, measured: true });
   }
-  const objects = (Array.isArray(scene.objects) ? scene.objects : []).slice(0, 90).map(item => {
+  const objects = (Array.isArray(scene.objects) ? scene.objects : []).slice(0, 120).map(item => {
     if (!SHAPES.includes(item?.shape)) return null;
     const position = vec(item.position) || [0, 0, 0];
     const rawSize = Array.isArray(item.size) ? item.size : [item.size ?? 1];
@@ -171,15 +276,35 @@ export function cleanScene(scene) {
       seconds: num(item.orbit.seconds, 2, 120) ?? 12,
       tilt: num(item.orbit.tilt, -90, 90) ?? 0,
     } : null;
-    return { shape: item.shape, position, size, rotation, color: role(item.color), opacity: num(item.opacity, 0.15, 1) ?? 1, label: text(item.label, 60), ...(orbit ? { orbit } : {}) };
-  }).filter(Boolean);
+    // Path and outline shapes: a tube follows points; a lathe turns a [radius, height] profile around
+    // the y axis; an extrude gives a flat [x, y] outline its depth (size [depth]).
+    const extra = {};
+    if (item.shape === 'tube') {
+      const points = pathOf(item.points, 3, 2, 64, 12);
+      if (!points) return null;
+      extra.points = points;
+      if (item.closed === true && points.length >= 3) extra.closed = true;
+    } else if (item.shape === 'lathe') {
+      const profile = pathOf(item.profile, 2, 2, 48, 12);
+      if (!profile || profile.some(([r]) => r < 0) || !profile.some(([r]) => r > 0.01)) return null;
+      extra.profile = profile;
+    } else if (item.shape === 'extrude') {
+      const outline = pathOf(item.outline, 2, 3, 64, 12);
+      if (!outline || Math.abs(outlineArea(outline)) < 0.005) return null;
+      extra.outline = outline;
+    }
+    const finish = FINISHES.includes(item.finish) ? item.finish : null;
+    const motion = motionOf(item.motion);
+    const part = { shape: item.shape, position, size, rotation, color: role(item.color), opacity: num(item.opacity, 0.15, 1) ?? 1, label: text(item.label, 60), ...extra, ...(finish ? { finish } : {}), ...(orbit ? { orbit } : {}), ...(motion && !orbit ? { motion } : {}) };
+    return orbit ? [part] : repeated(part, item.repeat);
+  }).filter(Boolean).flat().slice(0, MAX_PARTS);
   const links = (Array.isArray(scene.links) ? scene.links : []).slice(0, 300).map(item => {
     const from = vec(item?.from);
     const to = vec(item?.to);
     if (!from || !to) return null;
     const radius = num(item.radius, 0.01, 0.4);
     const opacity = num(item.opacity, 0.15, 1);
-    return { from, to, color: role(item.color || 'muted', 'muted'), arrow: Boolean(item.arrow), label: text(item.label, 60), ...(radius !== null ? { radius } : {}), ...(opacity !== null && opacity < 1 ? { opacity } : {}) };
+    return { from, to, color: role(item.color || 'muted', 'muted'), arrow: Boolean(item.arrow), ...(item.dashed && !item.arrow ? { dashed: true } : {}), label: text(item.label, 60), ...(radius !== null ? { radius } : {}), ...(opacity !== null && opacity < 1 ? { opacity } : {}) };
   }).filter(Boolean);
   // Labels on their own (a bond angle, a direction): a point and a short text.
   const tags = (Array.isArray(scene.tags) ? scene.tags : []).slice(0, 20).map(item => {
@@ -188,7 +313,8 @@ export function cleanScene(scene) {
     return position && label ? { position, text: label } : null;
   }).filter(Boolean);
   if (!objects.length && !links.length) return null;
-  return { objects, links, ...(tags.length ? { tags } : {}), camera: vec(scene.camera, 40) || [6, 4, 8], spin: scene.spin !== false };
+  // measured: built by lib/molecule.mjs from measured chemistry (kept when a stored spec is cleaned again).
+  return { objects, links, ...(tags.length ? { tags } : {}), camera: vec(scene.camera, 40) || [6, 4, 8], spin: scene.spin !== false, ...(scene.measured === true ? { measured: true } : {}) };
 }
 
 // One spec from Claude's JSON, or null. `kinds` is what this request may draw.
@@ -213,7 +339,7 @@ export function specProblem(raw) {
 
 // ---- SVG colors: classes Claude may use, turned into real colors ----
 // box / box-cN: soft tinted shape with a colored edge; solid-cN: filled; line / line-cN: stroke only;
-// arrow: a stroke with an arrowhead; ink / muted / label-cN: text.
+// arrow: a stroke with an arrowhead; dash: dashed stroke; atom-XX: an atom in its element color; ink / muted / label-cN: text.
 export function svgPaint(classes, palette) {
   const list = String(classes || '').split(/\s+/).filter(Boolean);
   const color = name => palette[name] || palette.ink;
@@ -229,6 +355,10 @@ export function svgPaint(classes, palette) {
     else if (cls === 'ink') paint.fill = palette.ink;
     else if (cls === 'muted') paint.fill = palette.muted;
     else if ((match = /^label-(c[1-6])$/.exec(cls))) paint.fill = color(match[1]);
+    // An atom in its element color (CPK, the same in every theme), with a thin edge so white hydrogen shows.
+    else if ((match = /^atom-([A-Z][a-z]?)$/.exec(cls)) && ELEMENTS[match[1]]) Object.assign(paint, { fill: ELEMENTS[match[1]].color, stroke: palette.ink, 'stroke-opacity': '0.35', 'stroke-width': '1.5' });
+    // A dashed stroke: hydrogen bonds and other attractions between molecules, hidden or projected edges.
+    else if (cls === 'dash') paint['stroke-dasharray'] = '7 6';
   }
   return paint;
 }

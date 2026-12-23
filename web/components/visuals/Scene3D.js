@@ -2,8 +2,18 @@ import { useEffect, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { prefersReducedMotion, visualPalette } from './palette';
 import { ELEMENTS } from '../../lib/molecule.mjs';
+import { CHECK_FRAMES, drawVerdict, paintedShare, tooManyLosses } from '../../lib/drawCheck.mjs';
 
 // A spec color: a palette role (follows the theme) or an element's CPK color (el-O, el-H...).
+// Surface finishes (lib/visualSpec.mjs FINISHES). Satin is the default look of every part.
+const FINISH = {
+  matte: { roughness: 0.85, metalness: 0 },
+  satin: { roughness: 0.42, metalness: 0.05 },
+  gloss: { roughness: 0.15, metalness: 0.05 },
+  metal: { roughness: 0.3, metalness: 0.9 },
+  glass: { roughness: 0.05, metalness: 0 },
+};
+
 const colorOf = (role, palette) => palette[role] || ELEMENTS[String(role).slice(3)]?.color || palette.c1;
 
 // An interactive three.js scene built from a checked scene spec (lib/visualSpec.mjs cleanScene):
@@ -11,12 +21,16 @@ const colorOf = (role, palette) => palette[role] || ELEMENTS[String(role).slice(
 // it too. Draws only while on screen, and holds still with reduced motion. While Claude is still
 // writing it, `scene` grows: new parts are added to the same scene (each grows in) and the view
 // widens to fit them, so the model builds in front of the student.
-export default function Scene3D({ scene, label, theme }) {
+// onPart(name): a part's label or the part itself was clicked (the model explorer opens on it).
+// fill: the model fills its box (the full-screen explorer) instead of keeping the card's shape.
+export default function Scene3D({ scene, label, theme, onPart = null, fill = false }) {
   const host = useRef(null);
   const labelsRef = useRef(null);
   const api = useRef(null);
   const latest = useRef(scene);
   latest.current = scene;
+  const partClick = useRef(onPart);
+  partClick.current = onPart;
   const labelText = useRef(label);
   labelText.current = label;
   const [failed, setFailed] = useState(false);
@@ -27,6 +41,11 @@ export default function Scene3D({ scene, label, theme }) {
   // if the browser takes it anyway.
   const [live, setLive] = useState(false);
   const [build, setBuild] = useState(0);
+  // A frame the browser "renders" but the GPU leaves blank (a broken or repeatedly lost context)
+  // must never show floating labels over nothing: the labels wait until pixels are seen, and a
+  // blank frame turns into a plain note with the parts and a Try again button.
+  const [blank, setBlank] = useState(false);
+  const losses = useRef([]);
 
   useEffect(() => {
     const node = host.current;
@@ -34,13 +53,13 @@ export default function Scene3D({ scene, label, theme }) {
     const near = new IntersectionObserver(([entry]) => setLive(entry.isIntersecting), { rootMargin: '400px 0px' });
     near.observe(node);
     return () => near.disconnect();
-  }, [failed]);
+  }, [failed, blank]);
 
   useEffect(() => {
-    if (!live) return undefined;
+    if (!live || blank) return undefined;
     let disposed = false;
     let cleanup = () => {};
-    Promise.all([import('three'), import('three/examples/jsm/controls/OrbitControls.js')]).then(([THREE, { OrbitControls }]) => {
+    Promise.all([import('three'), import('three/examples/jsm/controls/OrbitControls.js'), import('three/examples/jsm/environments/RoomEnvironment.js')]).then(([THREE, { OrbitControls }, { RoomEnvironment }]) => {
       if (disposed || !host.current) return;
       const canvasHost = host.current;
       let renderer;
@@ -57,7 +76,11 @@ export default function Scene3D({ scene, label, theme }) {
       const canvas = renderer.domElement;
       const onLost = event => {
         event.preventDefault();
-        if (!disposed) setBuild(n => n + 1); // a fresh scene with a fresh context
+        if (disposed) return;
+        const { losses: kept, giveUp } = tooManyLosses(losses.current, performance.now());
+        losses.current = kept;
+        if (giveUp) { console.warn('[visual] 3D context keeps being lost; showing the parts instead'); setBlank(true); }
+        else setBuild(n => n + 1); // a fresh scene with a fresh context
       };
       canvas.addEventListener('webglcontextlost', onLost);
       canvas.className = 'cv-3d-canvas';
@@ -68,13 +91,32 @@ export default function Scene3D({ scene, label, theme }) {
       canvasHost.prepend(canvas);
 
       const world = new THREE.Scene();
+      // A soft studio room reflected in metal and gloss, so steel reads as steel rather than grey paint.
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const room = new RoomEnvironment();
+      world.environment = pmrem.fromScene(room, 0.04).texture;
+      world.environmentIntensity = 0.45;
+      room.dispose?.();
+      pmrem.dispose();
+      // A soft shadow under the model grounds it on the card (a shadow-only floor, nothing drawn around it).
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoftShadowMap is gone from this three.js
       const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 200);
       camera.position.set(...latest.current.camera);
       const sky = new THREE.HemisphereLight(0xffffff, 0xd9dcd5, 1.9);
       world.add(sky);
       const sun = new THREE.DirectionalLight(0xffffff, 1.5);
       sun.position.set(6, 10, 8);
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(1024, 1024);
+      sun.shadow.radius = 6;
+      sun.shadow.bias = -0.0005;
       world.add(sun);
+      world.add(sun.target);
+      const floor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.16 }));
+      floor.rotation.x = -Math.PI / 2;
+      floor.receiveShadow = true;
+      world.add(floor);
       const rim = new THREE.DirectionalLight(0xffffff, 0.45);
       rim.position.set(-8, 4, -6);
       world.add(rim);
@@ -83,7 +125,15 @@ export default function Scene3D({ scene, label, theme }) {
       world.add(group);
       const color = role => new THREE.Color(colorOf(role, palette));
       const painted = [];
-      const paint = (material, role) => { painted.push({ material, role }); return material; };
+      // Once the model has been redrawn plain (see plainer below), parts added after that are plain too.
+      const look = { plain: false };
+      const flat = old => new THREE.MeshLambertMaterial({ color: old.color.clone(), transparent: old.transparent, opacity: old.opacity, depthWrite: old.depthWrite, side: old.side });
+      const paint = (material, role) => {
+        let used = material;
+        if (look.plain && material.isMeshStandardMaterial) { used = flat(material); material.dispose(); }
+        painted.push({ material: used, role });
+        return used;
+      };
       // A theme switch recolors the scene in place: the view and any motion carry on.
       const recolor = () => {
         const now = visualPalette();
@@ -94,11 +144,27 @@ export default function Scene3D({ scene, label, theme }) {
         sun.intensity = night ? 1.7 : 1.5;
         renderer.toneMappingExposure = night ? 1.05 : 1.0;
       };
-      const geometryFor = ({ shape, size: [a = 1, b = a, c = a] }) => {
+      const geometryFor = ({ shape, size: [a = 1, b = a, c = a], points, closed, profile, outline }) => {
         switch (shape) {
           case 'sphere': return new THREE.SphereGeometry(a, 48, 32);
           case 'box': return new THREE.BoxGeometry(a, b, c);
-          case 'cylinder': return new THREE.CylinderGeometry(a, a, b, 48);
+          // [radius, height] or [top radius, height, bottom radius] (a tapered part).
+          case 'cylinder': return new THREE.CylinderGeometry(a, c, b, 48);
+          // A smooth tube through the points (a backbone, a pipe, a vessel), size [radius].
+          case 'tube': {
+            const curve = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p)), Boolean(closed), 'centripetal');
+            return new THREE.TubeGeometry(curve, Math.min(400, points.length * 16), a, 16, Boolean(closed));
+          }
+          // A round turned part: the [radius, height] profile spun around the y axis.
+          case 'lathe': return new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), 64);
+          // A flat outline given depth (size [depth]), centred on its depth, edges softly rounded.
+          case 'extrude': {
+            const outlineShape = new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y)));
+            const bevel = Math.min(0.04, a * 0.15);
+            const geometry = new THREE.ExtrudeGeometry(outlineShape, { depth: a, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, curveSegments: 24 });
+            geometry.translate(0, 0, -a / 2);
+            return geometry;
+          }
           case 'cone': return new THREE.ConeGeometry(a, b, 48);
           case 'torus': return new THREE.TorusGeometry(a, Math.min(b, a), 24, 96);
           case 'capsule': return new THREE.CapsuleGeometry(a, b, 8, 24);
@@ -107,6 +173,7 @@ export default function Scene3D({ scene, label, theme }) {
       };
       const labelled = [];
       const orbiting = [];
+      const moving = [];
       const growing = [];
       const toRad = THREE.MathUtils.degToRad;
       const still = prefersReducedMotion();
@@ -117,24 +184,52 @@ export default function Scene3D({ scene, label, theme }) {
         growing.push({ object, start: performance.now() });
       };
       const addObject = item => {
+        const surface = FINISH[item.finish] || FINISH.satin;
         const material = paint(new THREE.MeshStandardMaterial({
-          color: color(item.color), roughness: 0.42, metalness: 0.05,
+          color: color(item.color), roughness: surface.roughness, metalness: surface.metalness,
           // A see-through part (a cell membrane) doesn't hide what is inside it.
           transparent: item.opacity < 1, opacity: item.opacity, depthWrite: item.opacity >= 1, side: item.shape === 'plane' ? THREE.DoubleSide : THREE.FrontSide,
         }), item.color);
+        if (item.finish === 'glass') { material.transparent = true; material.opacity = Math.min(material.opacity, 0.25); material.depthWrite = false; }
         const mesh = new THREE.Mesh(geometryFor(item), material);
+        mesh.castShadow = material.opacity >= 0.5;
         mesh.position.set(...item.position);
         mesh.rotation.set(toRad(item.rotation[0]), toRad(item.rotation[1]), toRad(item.rotation[2]));
         if (item.shape === 'plane' && !item.rotation.some(Boolean)) mesh.rotation.x = -Math.PI / 2;
-        group.add(mesh);
+        if (item.motion) {
+          // A moving part hangs from a pivot at the point it turns about, so a crank throw swings
+          // around the crank's axis and a piston slides along its bore.
+          const pivot = new THREE.Group();
+          const about = item.motion.about || item.position;
+          pivot.position.set(...about);
+          mesh.position.set(item.position[0] - about[0], item.position[1] - about[1], item.position[2] - about[2]);
+          pivot.add(mesh);
+          group.add(pivot);
+          moving.push({ ...item.motion, pivot, home: pivot.position.clone(), axis: new THREE.Vector3(...item.motion.axis).normalize() });
+        } else {
+          group.add(mesh);
+        }
         if (item.orbit) orbiting.push({ mesh, ...item.orbit, phase: Math.atan2(item.position[2] - item.orbit.center[2], item.position[0] - item.orbit.center[0]) || 0 });
         // The label sits just above the part's top, whatever its shape and turn (a wide flat chassis
         // gets its label on its top, not a width above it).
-        mesh.userData.part = item.label || ''; // which part this is (for a later "explain this part" click)
-        if (item.label) {
-          mesh.updateMatrixWorld(true);
+        mesh.userData.part = item.label || ''; // which part this is (a click on it opens it in the explorer)
+        if (item.label && item.shape === 'tube') {
+          // A tube's label sits on the tube itself (halfway along it), not at the middle of its bounds.
+          const anchor = new THREE.Object3D();
+          anchor.position.set(...item.points[Math.floor(item.points.length / 2)]);
+          mesh.add(anchor);
+          addTag({ object: anchor, text: item.label, offset: item.size[0] * 1.6, faint: item.opacity < 0.5 });
+        } else if (item.label) {
+          // The label sits over the middle of the part's own shape (an outline or profile need not be
+          // centred on the part's position).
+          mesh.geometry.computeBoundingBox();
+          const anchor = new THREE.Object3D();
+          mesh.geometry.boundingBox.getCenter(anchor.position);
+          mesh.add(anchor);
+          group.updateMatrixWorld(true);
           const box = new THREE.Box3().setFromObject(mesh);
-          addTag({ object: mesh, text: item.label, offset: Math.max(0.05, box.max.y - mesh.position.y) * 1.05, faint: item.opacity < 0.5 });
+          const centre = anchor.getWorldPosition(new THREE.Vector3());
+          addTag({ object: anchor, text: item.label, offset: Math.max(0.05, box.max.y - centre.y) * 1.05, faint: item.opacity < 0.5 });
         }
         return mesh;
       };
@@ -147,17 +242,30 @@ export default function Scene3D({ scene, label, theme }) {
         const material = paint(new THREE.MeshStandardMaterial({ color: color(link.color), roughness: 0.5, transparent: link.opacity < 1, opacity: link.opacity ?? 1, depthWrite: !(link.opacity < 1) }), link.color);
         const radius = link.radius || Math.max(0.03, Math.min(0.08, length * 0.02));
         const shaftLength = link.arrow ? Math.max(length - radius * 6, length * 0.6) : length;
-        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, shaftLength, 16), material);
         const holder = new THREE.Object3D();
         holder.position.copy(from);
         holder.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.clone().normalize());
-        shaft.position.y = shaftLength / 2;
-        holder.add(shaft);
+        if (link.dashed) {
+          // A dashed link (a hydrogen bond, an attraction between molecules): short dashes with gaps.
+          const count = Math.max(2, Math.round(shaftLength / 0.32));
+          const dash = (shaftLength / count) * 0.55;
+          const piece = new THREE.CylinderGeometry(radius, radius, dash, 12);
+          for (let k = 0; k < count; k += 1) {
+            const segment = new THREE.Mesh(piece, material);
+            segment.position.y = (shaftLength / count) * (k + 0.5);
+            holder.add(segment);
+          }
+        } else {
+          const shaft = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, shaftLength, 16), material);
+          shaft.position.y = shaftLength / 2;
+          holder.add(shaft);
+        }
         if (link.arrow) {
           const head = new THREE.Mesh(new THREE.ConeGeometry(radius * 3, length - shaftLength, 24), material);
           head.position.y = shaftLength + (length - shaftLength) / 2;
           holder.add(head);
         }
+        holder.children.forEach(piece => { piece.userData.part = link.label || ''; }); // a click on it opens it, like its label
         group.add(holder);
         if (link.label) {
           const middle = new THREE.Object3D();
@@ -180,6 +288,8 @@ export default function Scene3D({ scene, label, theme }) {
         tag.dataset.part = entry.text;
         tag.textContent = entry.text;
         tag.style.opacity = '0';
+        // A part's label opens it in the explorer (a measurement is not a part). A hidden label takes no click.
+        if (!entry.small) tag.addEventListener('click', () => { if (tag.style.opacity !== '0') partClick.current?.(entry.text); });
         labelsRef.current?.appendChild(tag);
         labelled.push(entry);
         tags.push(tag);
@@ -210,6 +320,13 @@ export default function Scene3D({ scene, label, theme }) {
         view.distance = reach / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * 0.94; // the part spheres already overstate the size
         view.position.copy(center.clone().add(towards.multiplyScalar(view.distance)));
         view.target.copy(center);
+        // The floor sits just under the model, the sun's shadow box just covers it.
+        floor.position.set(center.x, bounds.min.y - 0.02, center.z);
+        floor.scale.setScalar(reach * 4);
+        sun.target.position.copy(center);
+        sun.position.copy(center).add(new THREE.Vector3(6, 10, 8).setLength(reach * 3));
+        Object.assign(sun.shadow.camera, { left: -reach * 1.5, right: reach * 1.5, top: reach * 1.5, bottom: -reach * 1.5, near: 0.1, far: reach * 6 });
+        sun.shadow.camera.updateProjectionMatrix();
       };
       const addPoint = tag => {
         const point = new THREE.Object3D();
@@ -276,6 +393,32 @@ export default function Scene3D({ scene, label, theme }) {
         controls.update();
       };
       canvas.addEventListener('keydown', onKey);
+
+      // A click (not a drag) on a part opens it, like its label.
+      const ray = new THREE.Raycaster();
+      let pressed = null;
+      // Only a main-button press or one finger counts: a second finger (a pinch) or another button cancels it.
+      let fingers = 0;
+      const onDown = event => {
+        if (event.isPrimary) fingers = 0; // a new first touch: a release lost earlier (the window lost focus) can't stick
+        fingers += 1;
+        pressed = event.isPrimary && event.button === 0 && fingers === 1 ? { x: event.clientX, y: event.clientY } : null;
+      };
+      const onCancel = () => { fingers = Math.max(0, fingers - 1); pressed = null; };
+      const onUp = event => {
+        fingers = Math.max(0, fingers - 1);
+        if (!event.isPrimary || !pressed || !partClick.current || Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > 5) { pressed = null; return; }
+        pressed = null;
+        const box = canvas.getBoundingClientRect();
+        ray.setFromCamera(new THREE.Vector2(((event.clientX - box.left) / box.width) * 2 - 1, -((event.clientY - box.top) / box.height) * 2 + 1), camera);
+        // A see-through shell (a cell membrane) doesn't take the click from the parts inside it.
+        const hits = ray.intersectObjects(group.children, true).filter(found => found.object.userData.part);
+        const hit = hits.find(found => (found.object.material?.opacity ?? 1) >= 0.5) || hits[0];
+        if (hit) partClick.current(hit.object.userData.part);
+      };
+      canvas.addEventListener('pointerdown', onDown);
+      canvas.addEventListener('pointerup', onUp);
+      canvas.addEventListener('pointercancel', onCancel);
 
       const projected = new THREE.Vector3();
       const centre = new THREE.Vector3();
@@ -361,6 +504,51 @@ export default function Scene3D({ scene, label, theme }) {
 
       let visible = true;
       let frame = 0;
+      // Pixel check (lib/drawCheck.mjs): counts frames once every part is full size, reads the
+      // frame back at CHECK_FRAMES, and shows the labels only once the model is really there.
+      const gl = renderer.getContext();
+      const check = { drawn: false, settled: 0, attempt: 0, plain: false };
+      // Some GPUs draw the shadow floor but not the model (a lit, reflective material that fails on
+      // that driver): the frame then showed only labels over a faint shadow, and the old check, which
+      // counted the shadow, called it drawn. The check now reads the model alone; when it stays
+      // blank the model is redrawn once in plain materials before the frame gives up.
+      const plainer = () => {
+        check.plain = true;
+        look.plain = true;
+        world.environment = null;
+        // A link's shaft and arrow head share one material: swap it once and give both the same plain one.
+        const swapped = new Map();
+        group.traverse(object => {
+          const old = object.isMesh ? object.material : null;
+          if (!old?.isMeshStandardMaterial) return;
+          if (!swapped.has(old)) { swapped.set(old, flat(old)); old.dispose(); }
+          object.material = swapped.get(old);
+        });
+        painted.forEach(entry => { if (swapped.has(entry.material)) entry.material = swapped.get(entry.material); });
+        Object.assign(check, { settled: 0, attempt: 0 });
+      };
+      const verify = () => {
+        if (check.drawn || growing.length || !group.children.some(child => child.isMesh || child.children.length)) return;
+        check.settled += 1;
+        if (check.settled !== CHECK_FRAMES[check.attempt]) return;
+        let share = 0;
+        if (!gl.isContextLost()) {
+          const w = gl.drawingBufferWidth;
+          const h = gl.drawingBufferHeight;
+          const pixels = new Uint8Array(w * h * 4);
+          floor.visible = false; // the model alone: a shadow is not a model
+          renderer.render(world, camera);
+          gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+          floor.visible = true;
+          renderer.render(world, camera);
+          share = paintedShare(pixels);
+        }
+        const verdict = drawVerdict({ share, attempt: check.attempt });
+        if (verdict === 'drawn') { check.drawn = true; canvasHost.classList.add('is-drawn'); return; }
+        if (verdict === 'blank' && !check.plain && !gl.isContextLost()) { console.warn('[visual] 3D model drew nothing; redrawing it in plain materials'); plainer(); return; }
+        if (verdict === 'blank') { console.warn('[visual] 3D frame stayed blank; showing the parts instead'); setBlank(true); return; }
+        check.attempt += 1;
+      };
       const timer = new THREE.Timer();
       const draw = time => {
         frame = 0;
@@ -368,6 +556,12 @@ export default function Scene3D({ scene, label, theme }) {
         timer.update(time);
         const elapsed = timer.getElapsed();
         if (!still) {
+          for (const item of moving) {
+            const turn = ((elapsed / item.seconds) + item.phase) % 1;
+            if (item.type === 'spin') item.pivot.quaternion.setFromAxisAngle(item.axis, turn * Math.PI * 2);
+            else if (item.type === 'swing') item.pivot.quaternion.setFromAxisAngle(item.axis, toRad(item.angle) * Math.sin(turn * Math.PI * 2));
+            else item.pivot.position.copy(item.home).addScaledVector(item.axis, item.distance * 0.5 * (1 - Math.cos(turn * Math.PI * 2)));
+          }
           for (const item of orbiting) {
             const angle = item.phase + (elapsed / item.seconds) * Math.PI * 2;
             const tilt = toRad(item.tilt);
@@ -396,6 +590,7 @@ export default function Scene3D({ scene, label, theme }) {
         }
         controls.update();
         renderer.render(world, camera);
+        verify(); // same task as the render, so the drawing buffer is still readable
         placeLabels();
         frame = requestAnimationFrame(draw);
       };
@@ -438,6 +633,9 @@ export default function Scene3D({ scene, label, theme }) {
         sizeObserver.disconnect();
         viewObserver.disconnect();
         canvas.removeEventListener('keydown', onKey);
+        canvas.removeEventListener('pointerdown', onDown);
+        canvas.removeEventListener('pointerup', onUp);
+        canvas.removeEventListener('pointercancel', onCancel);
         canvas.removeEventListener('webglcontextlost', onLost);
         controls.dispose();
         tags.forEach(tag => tag.remove());
@@ -446,14 +644,18 @@ export default function Scene3D({ scene, label, theme }) {
           object.geometry?.dispose();
           object.material?.dispose();
         });
+        world.environment?.dispose();
+        floor.geometry.dispose();
+        floor.material.dispose();
         renderer.dispose();
         renderer.forceContextLoss(); // free the context now, not whenever the page is collected
         canvas.remove();
+        canvasHost.classList.remove('is-drawn');
         api.current = null;
       };
     }).catch(error => { console.error('[visual] 3D scene failed', error); if (!disposed) setFailed(true); });
     return () => { disposed = true; cleanup(); setMoved(false); };
-  }, [live, build]);
+  }, [live, build, blank]);
 
   useEffect(() => { api.current?.sync(scene); }, [scene]);
   useEffect(() => { api.current?.describe(label); }, [label]);
@@ -466,8 +668,24 @@ export default function Scene3D({ scene, label, theme }) {
       </div>
     );
   }
+  if (blank) {
+    const parts = [...new Set([...(scene?.objects || []), ...(scene?.links || []), ...(scene?.tags || [])]
+      .map(part => String(part.label || part.text || '').trim()).filter(Boolean))];
+    return (
+      <div className="cv-3d cv-3d--blank">
+        <div className="cv-3d-blank">
+          <p className="cv-3d-blank-title">This 3D model couldn’t be drawn in this browser.</p>
+          {label ? <p className="cv-note">{label}</p> : null}
+          {parts.length ? <ul className="cv-3d-parts" aria-label="Parts of the model">{parts.map(part => <li key={part}>{part}</li>)}</ul> : null}
+          <button type="button" className="c-btn c-btn--sm" onClick={() => { losses.current = []; setBlank(false); setBuild(n => n + 1); }}>Try again</button>
+        </div>
+      </div>
+    );
+  }
   return (
-    <div className="cv-3d" ref={host}>
+    // Explorable is a data attribute, not a class: the class list also holds is-drawn (set by the draw check), which a
+    // className change when onPart arrives after a streamed build would wipe, hiding every label.
+    <div className={'cv-3d' + (fill ? ' cv-3d--fill' : '')} data-explorable={onPart ? '' : undefined} ref={host}>
       <div className="cv-3d-labels" ref={labelsRef} aria-hidden="true" />
       <div className="cv-3d-hint" aria-hidden="true"><span className="is-mouse">Drag to turn · scroll to zoom</span><span className="is-touch">Drag to turn · pinch to zoom</span></div>
       <button type="button" className={'c-icon-btn c-icon-btn--sm cv-3d-reset' + (moved ? ' is-shown' : '')} aria-label="Reset view" title="Reset view" onClick={() => api.current?.reset()} tabIndex={moved ? 0 : -1}>

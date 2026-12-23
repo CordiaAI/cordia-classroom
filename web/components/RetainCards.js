@@ -2,14 +2,13 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import { apiFetch } from '../lib/api';
 import { onStudentReset } from '../lib/browserStore.mjs';
 import { BookOpen, Check, CircleDot, Lightbulb, Link2, MessageCircle, X } from 'lucide-react';
-import { dismissTip, requestTip } from '../lib/tips';
 import { walkthroughEvent } from '../lib/walkthrough';
 import { noteView, useAnswerTiming } from '../lib/learningEvents';
-import { choiceText, conceptAnswer, fillVerdict, normalize, shuffled } from '../lib/retainEngine.mjs';
+import { choiceText, conceptAnswer, fillVerdict, normalize, placeOptions, seedFrom, shuffled } from '../lib/retainEngine.mjs';
 import { makeCloze } from '../lib/learnEngine.mjs';
-import { keyOutsidePane } from '../lib/toolPaneContext';
 import { crisisReply, screenTyped } from '../lib/tutorCrisis.mjs';
 import CrisisReply from './CrisisReply';
+import CardPicture from './CardPicture';
 
 // Learn's format ladder (LEARN_LADDER_V2) wraps a round in <QuietLimits.Provider value>: a plan limit
 // reached mid-round falls back quietly (Written becomes a self-check) instead of opening the upgrade
@@ -43,17 +42,15 @@ export const lastMissSnapshot = () => lastMiss; // tests (tests/qa/privacy-check
 export function askTutorAboutMiss(guideId, question, selectedAnswer, options = []) {
   lastMiss = missDetail(guideId, question, selectedAnswer, options);
   walkthroughEvent('quiz-miss');
-  requestTip('ask');
 }
 
 // One "Ask why" after a miss. onExplain (multiple choice, fill-in, cloze): the card shows why the
 // right answer is right and why the student's isn't, on the spot. Without one (matching, written)
-// it opens the Tutor on the miss. The Tutor stays a tap away in the corner either way.
+// it opens the Tutor on the miss. This is the one Ask why control: no floating hint repeats it.
 export function AskWhy({ onExplain }) {
   return (
-    <button type="button" className="c-btn c-btn--secondary quiz-ask" data-spot="ask-why" data-tip="ask" onClick={() => {
+    <button type="button" className="c-btn c-btn--secondary quiz-ask" data-spot="ask-why" onClick={() => {
       walkthroughEvent('ask');
-      dismissTip('ask'); // found it: the "Ask why" tip never needs to show again
       if (onExplain) { onExplain(); return; }
       if (lastMiss) noteView(lastMiss.guideId, lastMiss.retainContext.question, 'ask_why');
       if (lastMiss) window.dispatchEvent(new CustomEvent('cordia:tutor-prompt', { detail: { ...lastMiss, send: true } }));
@@ -163,7 +160,7 @@ export function ConfidencePrompt({ onPick }) {
   useEffect(() => {
     // Keys 1-3 pick, matching the order shown.
     function onKey(event) {
-      if (event.target.closest?.('input, textarea, [contenteditable="true"]') || keyOutsidePane(event)) return;
+      if (event.target.closest?.('input, textarea, [contenteditable="true"]')) return;
       const level = CONFIDENCE[Number(event.key) - 1];
       if (level) { event.preventDefault(); onPick(level.key); }
     }
@@ -221,7 +218,8 @@ export function McCard({ card, question, guideId, onResult, onNext, askSure = tr
   // Choices are shown with matching endings (choiceText), so the answer's period doesn't give it away.
   const answer = choiceText(conceptAnswer(question));
   // Always shuffled, so the right answer's position never gives it away (saved quizzes kept it first).
-  const [options] = useState(() => shuffled((question.options || []).map(choiceText), Math.floor(Math.random() * 233280)));
+  // A repeat gets a new order (so its place can't be learned); a re-render never does.
+  const [options] = useState(() => placeOptions((question.options || []).map(choiceText), seedFrom(question.question) + (card.reask ? Math.imul(card.id + 1, 40503) : 0)));
   // An answer is picked, then "How sure?" (first asks only), then it's revealed.
   const [pending, setPending] = useState(null);
   const [selected, setSelected] = useState(null);
@@ -250,7 +248,7 @@ export function McCard({ card, question, guideId, onResult, onNext, askSure = tr
   useEffect(() => {
     if (selected !== null || pending !== null) return undefined;
     function onKey(event) {
-      if (event.target.closest?.('input, textarea, select, [contenteditable="true"]') || event.metaKey || event.ctrlKey || event.altKey || keyOutsidePane(event)) return;
+      if (event.target.closest?.('input, textarea, select, [contenteditable="true"]') || event.metaKey || event.ctrlKey || event.altKey) return;
       const option = options[Number(event.key) - 1];
       if (option !== undefined && Number(event.key) <= 4) { event.preventDefault(); choose(option); }
     }
@@ -277,6 +275,7 @@ export function McCard({ card, question, guideId, onResult, onNext, askSure = tr
   return (
     <>
       <div className="quiz-question-text">{question.question}</div>
+      <CardPicture src={question.picture?.src} dark={question.picture?.dark} size="question" />
       {options.map((option, index) => (
         <button key={option} type="button" className={optionClass(option)} aria-pressed={selected === null ? pending === option : option === selected} onClick={() => choose(option)} data-agent-target={prefix ? `${prefix}.choice:${index}` : undefined}>
           <span className="quiz-option-text">{option}</span>{optionMark(option)}
@@ -404,6 +403,7 @@ export function FillCard({ card, question, guideId, onResult, onNext, askSure = 
   return (
     <form onSubmit={check}>
       <div className="quiz-question-text">{question.question}</div>
+      <CardPicture src={question.picture?.src} dark={question.picture?.dark} size="question" />
       <div className="retain-fill-row">
         <input
           className={'retain-fill-input' + verdictClass(typed.crisis ? null : typed.verdict)}
@@ -456,6 +456,7 @@ export function ClozeCard({ card, question, guideId, onResult, onNext, askSure =
   return (
     <form onSubmit={check}>
       <div className="quiz-question-text">{question.question}</div>
+      <CardPicture src={question.picture?.src} dark={question.picture?.dark} size="question" />
       <p className="retain-cloze">
         {cloze.before}
         <span className={'retain-cloze-blank' + verdictClass(typed.crisis ? null : typed.verdict)}>{typed.verdict === null || typed.crisis ? <span aria-label="missing word">______</span> : cloze.missing}</span>
@@ -618,6 +619,7 @@ export function WrittenCard({ card, question, guideId, onResult, onNext, onSwitc
   return (
     <form onSubmit={check}>
       <div className="quiz-question-text">{question.question}</div>
+      <CardPicture src={question.picture?.src} dark={question.picture?.dark} size="question" />
       <textarea
         className="retain-written-input"
         value={value}

@@ -39,11 +39,6 @@ import MergeSheet from '../../components/MergeSheet';
 import { carryNotice, deleteGuide as deleteGuideRequest, moveGuide, offerMoveUndo } from '../../lib/guideActions';
 import { toasts } from '../../lib/toasts';
 import { GUIDES_CHANGED, mergedInto, restoreMerged, useDuplicates } from '../../lib/duplicates';
-import PaneLink from '../../components/PaneLink';
-import { useToolPane } from '../../lib/toolPaneContext';
-
-// The guide's study tabs that open in the chat's tool pane when the guide is there (components/ToolPane.js).
-const PANE_TABS = ['learn', 'flashcards', 'quiz', 'practice'];
 
 const NURSING_TERMS = ['nursing', 'nurse', 'nclex', 'patient', 'vital signs', 'medication administration', 'care plan', 'nursing diagnosis', 'iv therapy', 'delegation', 'scope of practice', 'sbar', 'discharge planning', 'wound care', 'fall prevention', 'infection control', 'postoperative', 'preoperative', 'lab values', 'contraindications'];
 
@@ -106,23 +101,25 @@ function MakeCard({ front: initialFront, onSave, onClose }) {
   const [front, setFront] = useState(initialFront);
   const [back, setBack] = useState('');
   const [frontImage, setFrontImage] = useState('');
+  const [frontImageDark, setFrontImageDark] = useState('');
   const [image, setImage] = useState('');
+  const [imageDark, setImageDark] = useState('');
   const [photoError, setPhotoError] = useState('');
   const [saving, setSaving] = useState(false);
   return (
     <BodyPortal>
     <div className="c-scrim" onClick={onClose}>
-      <form className="c-sheet make-card" role="dialog" aria-modal="true" aria-labelledby="make-card-title" onClick={event => event.stopPropagation()} onSubmit={async event => { event.preventDefault(); setSaving(true); await onSave({ front: front.trim(), back: back.trim(), ...(frontImage ? { front_image: frontImage } : {}), ...(image ? { image } : {}) }); setSaving(false); }}>
+      <form className="c-sheet make-card" role="dialog" aria-modal="true" aria-labelledby="make-card-title" onClick={event => event.stopPropagation()} onSubmit={async event => { event.preventDefault(); setSaving(true); await onSave({ front: front.trim(), back: back.trim(), ...(frontImage ? { front_image: frontImage } : {}), ...(frontImage && frontImageDark ? { front_image_dark: frontImageDark } : {}), ...(image ? { image } : {}), ...(image && imageDark ? { image_dark: imageDark } : {}) }); setSaving(false); }}>
         <header className="c-sheet-head">
           <h2 id="make-card-title" className="c-title">New card</h2>
           <button type="button" className="c-icon-btn" onClick={onClose} aria-label="Close"><X size={20} strokeWidth={1.75} aria-hidden="true" /></button>
         </header>
         <div className="c-field">
-          <div className="make-card-label"><label htmlFor="make-card-front">Front</label><CardPhoto value={frontImage} onChange={setFrontImage} onError={setPhotoError} label="Add photo to front" /></div>
+          <div className="make-card-label"><label htmlFor="make-card-front">Front</label><CardPhoto value={frontImage} dark={frontImageDark} onChange={(url, dark = '') => { setFrontImage(url); setFrontImageDark(dark); }} onError={setPhotoError} label="Add photo to front" side={front} other={back} /></div>
           <textarea id="make-card-front" className="c-input" value={front} onChange={event => setFront(event.target.value)} rows={3} />
         </div>
         <div className="c-field">
-          <div className="make-card-label"><label htmlFor="make-card-back">Back</label><CardPhoto value={image} onChange={setImage} onError={setPhotoError} label="Add photo to back" /></div>
+          <div className="make-card-label"><label htmlFor="make-card-back">Back</label><CardPhoto value={image} dark={imageDark} onChange={(url, dark = '') => { setImage(url); setImageDark(dark); }} onError={setPhotoError} label="Add photo to back" side={back} other={front} /></div>
           <textarea id="make-card-back" className="c-input" value={back} onChange={event => setBack(event.target.value)} rows={3} autoFocus />
         </div>
         {photoError && <p className="make-card-error" role="alert">{photoError}</p>}
@@ -141,14 +138,10 @@ function MakeCard({ front: initialFront, onSave, onClose }) {
   );
 }
 
-// Also a guide's Outline in the chat's tool pane (lib/toolPaneContext.js): the pane's guide and query, the
-// address and the tab's title left alone, Learn, Flashcards, Quiz and Practice opening in the pane, and the
-// pane's own header in place of the way back.
 export default function GuidePage() {
   const router = useRouter();
-  const pane = useToolPane();
-  const query = pane ? pane.query : router.query;
-  const id = pane ? pane.guideId : router.query.id;
+  const query = router.query;
+  const id = router.query.id;
   const { ready } = useRequireAuth();
   useSessionTracker('read', id || null);
   const [guide, setGuide] = useState(null);
@@ -349,9 +342,7 @@ export default function GuidePage() {
   function changePage(next) {
     setPage(next);
     rememberGuidePage(id, next);
-    // Beside the chat the address is the chat's; full screen opens on the page this one remembers.
-    if (pane) pane.setQuery({ ...pane.query, page: String(next + 1) });
-    else router.replace({ pathname: router.pathname, query: { ...router.query, page: next + 1 } }, undefined, { shallow: true, scroll: false });
+    router.replace({ pathname: router.pathname, query: { ...router.query, page: next + 1 } }, undefined, { shallow: true, scroll: false });
   }
 
   async function toggleStar() {
@@ -430,8 +421,7 @@ export default function GuidePage() {
     const noteId = String(guide?.source_type || '').startsWith('note:') ? guide.source_type.slice(5) : '';
     const result = await deleteGuideRequest(id, noteId ? ['/smart_notes/' + noteId] : []);
     // Partly done (the guide is gone, its note is not): this page is for something that no longer exists,
-    // so Library shows what is left, with the reason. Deleted from the chat's tool pane, the pane closes.
-    if (result.ok && pane) { pane.close(); return; }
+    // so Library shows what is left, with the reason.
     if (result.partial) { carryNotice(result.message); router.push('/library'); return; }
     if (!result.ok) { toasts.problem(result.message); return; }
     router.push('/library');
@@ -541,8 +531,6 @@ export default function GuidePage() {
   const autoSet = makesStudySetOnOpen(guide);
   // A practice set the Tutor made: its Practice board opens straight away; nothing is made on open.
   const practiceOnly = isPracticeSet(guide);
-  // In the pane the guide's title sits under the pane's own heading.
-  const TitleTag = pane ? 'h3' : 'h1';
   const tabs = [
     { key: 'outline', label: 'Outline', icon: NotebookText, view: true },
     // A guide that's only notes so far shows these too: opening one makes the cards and quiz first.
@@ -555,19 +543,19 @@ export default function GuidePage() {
 
   return (
     <Reveal phase={gate}>
-    <article className={'c-page guide' + (pane ? ' is-in-pane' : '')}>
-      {!pane && <Head><title>{pageTitle(guide.title)}</title></Head>}
+    <article className="c-page guide">
+      <Head><title>{pageTitle(guide.title)}</title></Head>
       <header className="guide-head">
-        {!pane && <button type="button" className="c-icon-btn" onClick={() => goBack(router, guide.folder_id ? '/folder/' + guide.folder_id : '/library', previous => isToolOf(previous, id))} aria-label="Back" data-agent-target="guide.back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>}
+        <button type="button" className="c-icon-btn" onClick={() => goBack(router, guide.folder_id ? '/folder/' + guide.folder_id : '/library', previous => isToolOf(previous, id))} aria-label="Back" data-agent-target="guide.back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>
         {renaming !== null ? (
           <form className="guide-rename" onSubmit={saveTitle}>
             <input className="c-input guide-title-input" value={renaming} onChange={event => setRenaming(event.target.value)} onBlur={saveTitle} onKeyDown={event => { if (event.key === 'Escape') setRenaming(null); }} aria-label="Guide title" autoFocus />
           </form>
         ) : (
-          <TitleTag className="c-title guide-title">
+          <h1 className="c-title guide-title">
             <button type="button" ref={titleRef} className="guide-title-btn" onClick={() => setRenaming(guide.title)} data-agent-target="guide.title">{breakAfterUnderscores(guide.title)}</button>
             <span className="guide-rename-slot"><button type="button" className="c-icon-btn guide-rename-btn" onClick={() => setRenaming(guide.title)} aria-label="Rename guide" data-agent-target="guide.rename"><Pencil size={18} strokeWidth={1.75} aria-hidden="true" /></button></span>
-          </TitleTag>
+          </h1>
         )}
         <button type="button" className={'c-icon-btn c-star' + (guide.is_bookmarked ? ' guide-starred' : '')} onClick={toggleStar} data-agent-target="guide.star" aria-pressed={Boolean(guide.is_bookmarked)} aria-label={guide.is_bookmarked ? 'Unstar' : 'Star'}>
           <Star size={20} strokeWidth={1.75} aria-hidden="true" fill={guide.is_bookmarked ? 'currentColor' : 'none'} />
@@ -666,14 +654,12 @@ export default function GuidePage() {
                     setOpening(tab.key);
                     const made = await makeStudySet();
                     setOpening('');
-                    if (made) { if (tab.event) walkthroughEvent(tab.event); if (pane && PANE_TABS.includes(tab.key)) pane.open({ tool: tab.key }); else router.push(tab.href); }
+                    if (made) { if (tab.event) walkthroughEvent(tab.event); router.push(tab.href); }
                   }}>
                   {busy ? <><CordiaLoader size={20} label="" />Making cards…</> : content}
                 </button>
               );
             }
-            // Beside the chat, Learn, Flashcards, Quiz and Practice open in the pane; NCLEX opens its page.
-            if (pane && PANE_TABS.includes(tab.key)) return <PaneLink key={tab.key} className="c-pill" href={tab.href} tool={tab.key} data-spot={tab.spot} data-agent-target={'guide.tab.' + tab.key} onClick={tab.event ? () => walkthroughEvent(tab.event) : undefined}>{content}</PaneLink>;
             return <Link key={tab.key} className="c-pill" href={tab.href} data-spot={tab.spot} data-agent-target={'guide.tab.' + tab.key} onClick={tab.event ? () => walkthroughEvent(tab.event) : undefined}>{content}</Link>;
           })}
         </nav>
@@ -681,8 +667,7 @@ export default function GuidePage() {
       {practiceOnly && !hasMaterial && (
         <p className="c-meta guide-practice-only">
           Practice problems the Tutor made{guide.source_title ? ` from ${guide.source_title}` : ''}.
-          {pane ? <PaneLink className="c-btn c-btn--secondary c-btn--sm" href={'/practice/' + id} tool="practice">Open Practice</PaneLink>
-            : <Link className="c-btn c-btn--secondary c-btn--sm" href={'/practice/' + id}>Open Practice</Link>}
+          <Link className="c-btn c-btn--secondary c-btn--sm" href={'/practice/' + id}>Open Practice</Link>
         </p>
       )}
       {making === 'cards' && (autoSet
@@ -697,7 +682,7 @@ export default function GuidePage() {
 
       {hasMaterial && <SegmentedControl kind="tabs" label="Outline view" className="guide-view">
         <button type="button" role="tab" aria-selected={view === 'outline'} className={view === 'outline' ? 'is-active' : ''} onClick={() => setView('outline')} data-agent-target="guide.view.outline">Outline</button>
-        <button type="button" role="tab" aria-selected={view === 'pages'} className={view === 'pages' ? 'is-active' : ''} onClick={() => setView('pages')} data-agent-target="guide.view.pages">By page</button>
+        <button type="button" role="tab" aria-selected={view === 'pages'} className={view === 'pages' ? 'is-active' : ''} onClick={() => setView('pages')} data-agent-target="guide.view.pages">Questions</button>
       </SegmentedControl>}
 
       {view === 'outline' || !hasMaterial ? (
@@ -758,10 +743,6 @@ export default function GuidePage() {
         /* A finger needs 44px: the same quiet circle with a larger target around it, measured from the padding box so its border doesn't shorten it. */
         @media (pointer: coarse) { .guide-title :global(.guide-rename-btn)::after { content: ''; position: absolute; inset: calc((var(--hit) - 100%) / -2); } }
         .guide-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin: -8px 0 0 48px; }
-        /* In the pane there is no back button to line up with, and the title is the pane's second level. */
-        .is-in-pane .guide-meta, .is-in-pane .guide-origin { margin-left: 0; }
-        .is-in-pane .guide-title, .is-in-pane :global(:is(.guide-title-btn, .guide-title-input)) { font-size: var(--fs-20) !important; }
-        .is-in-pane .guide-notes { padding: 24px 24px; }
         .guide-nclex { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 16px; border-radius: var(--r-row); background: var(--olive-tint); font: 600 0.9375rem/1.4 var(--font-sans); }
         .guide-nclex :global(.lucide) { color: var(--olive-ink); flex: 0 0 auto; }
         .guide-making { margin: -4px 0 0; }

@@ -39,3 +39,19 @@ test('no empty band under the button row: the dictation slot folds while idle an
   assert.match(css, /\.composer > \.dictation-slot\.is-open \{ grid-template-rows: 1fr; margin-top: 0; \}/);
   assert.match(css, /\.composer:has\(> \.dictation-slot\.is-open\) \{ padding-bottom: 11px; \}/);
 });
+
+test('the + menu wears the shared dense menu glass, never the solid white menu fill', () => {
+  const menus = read('styles/glass-menus.css');
+  assert.match(menus, /:is\(\.c-menu, [^)]*\) \{[^}]*background: var\(--glass-sheen\), var\(--menu-frost\) !important[^}]*backdrop-filter: var\(--glass-blur\) !important/, 'the shared menu glass covers .c-menu');
+  const own = read('styles/glass.css').match(/\.c-menu\.composer-tools \{[^}]*\}/)?.[0] || '';
+  assert.doesNotMatch(own, /background|--lg-menu|--lg-fill-menu|#fff|white/i, 'the + menu draws no fill of its own');
+});
+
+test('opened by a click, no row looks picked; the menu opens above the whole bar', () => {
+  const menu = read('components/Menu.js');
+  const composer = read('components/Composer.js');
+  assert.match(composer, /anchorRef=\{formRef\} pointerFocus="menu"/);
+  assert.match(menu, /if \(pointerFocus === 'menu' && byPointer\.current && !sub && !back\) menu\?\.focus\(/);
+  assert.match(menu, /byPointer\.current = event\.detail > 0;/, 'a key press (detail 0) still focuses the first row');
+  assert.match(menu, /const anchor = \(anchorRef\?\.current \|\| button\)\.getBoundingClientRect\(\);/);
+});

@@ -24,8 +24,8 @@ from routers import (
     nclex, practice, quiz, search, smart_notes, stats, tutor,
 )
 from routers import canvas, classes, admin, public_forms, connectors, drive, plans, workspace, apps, mcp, jobs
-from routers import notifications, profiles, social, guide_sharing, guide_moves, study, classrooms, discover, reports, crisis_screen
-from services import log_scrub, request_watch, tutor_deadline
+from routers import notifications, profiles, social, guide_sharing, guide_moves, guide_save, study, classrooms, discover, reports, crisis_screen
+from services import ai_budget, log_scrub, request_watch, tutor_deadline
 from services.tutor_limits import friendly_errors
 
 # Load environment variables
@@ -107,6 +107,19 @@ ALLOWED_ORIGINS = [
 ]
 if os.getenv("FRONTEND_URL"):
     ALLOWED_ORIGINS.append(os.getenv("FRONTEND_URL"))
+# Cordia Assistant's own app (ASSISTANT_ORIGIN, e.g. https://assistant.cordiaai.io) reads the student's plan
+# from here with the same sign-in. Only an https origin with no path is accepted.
+def assistant_cors_origin(value: str) -> str | None:
+    """The Assistant's origin, lowercased with no trailing slash, or None unless it is https with no path."""
+    origin = (value or "").strip().rstrip("/").lower()
+    return origin if re.fullmatch(r"https://[a-z0-9.-]+(:\d+)?", origin) else None
+
+
+ASSISTANT_ORIGIN = assistant_cors_origin(os.getenv("ASSISTANT_ORIGIN") or "https://assistant.cordiaai.io")
+if ASSISTANT_ORIGIN:
+    ALLOWED_ORIGINS.append(ASSISTANT_ORIGIN)
+else:
+    logging.getLogger(__name__).warning("ASSISTANT_ORIGIN is not an https origin; the Assistant app is not allowed by CORS")
 
 # Only the published extension (plus any IDs in EXTENSION_IDS, e.g. an unpacked dev build)
 # and this project's own Vercel previews may call the API from a browser.
@@ -165,6 +178,9 @@ async def add_security_headers(request: Request, call_next):
     return response
 
 
+# One AI budget scope per request: how its model calls run, and the estimate it holds (services/ai_budget).
+app.add_middleware(ai_budget.BudgetMiddleware)
+
 # The 60 s cap on /chat and /tutor/*: inside CORSMiddleware, so its 504 carries CORS headers (services/tutor_deadline).
 app.add_middleware(tutor_deadline.TutorDeadlineMiddleware)
 
@@ -191,6 +207,7 @@ app.include_router(auth.router)
 app.include_router(folders.router)
 app.include_router(guide_sharing.router)  # before guides: /guides/saved isn't a guide id
 app.include_router(study.router)  # someone else's guide, with your own progress (Stage 4)
+app.include_router(guide_save.router)  # POST /guides: Canvas class filing and extension naming; before guides
 app.include_router(guide_moves.router)  # PATCH /guides/{id}/move and its Undo (restore_share); before guides
 app.include_router(guides.router)
 app.include_router(stats.router)

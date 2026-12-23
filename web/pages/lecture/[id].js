@@ -43,7 +43,7 @@ export default function LecturePage() {
   // Messages go through the app's one toast host (lib/toasts.js); this page draws none of its own.
   const setToast = text => toasts.say(text, { ms: 3000 });
   const [making, setMaking] = useState(false);
-  const [notes, setNotes] = useState('idle'); // idle | writing | failed | unavailable
+  const [notes, setNotes] = useState('idle'); // idle | writing | failed | unavailable | limit | paused
   const notesAsked = useRef(false);
   const gate = useLoadGate(Boolean(data) || Boolean(error));
 
@@ -61,7 +61,7 @@ export default function LecturePage() {
     setNotes(data?.lecture?.analysis?.analyzed && !rewrite ? 'idle' : 'writing');
     const result = await analyzeLecture(id, { rewrite });
     if (result?.analysis) setData(current => ({ ...current, lecture: { ...current.lecture, analysis: result.analysis }, todos: result.todos || current.todos }));
-    setNotes(result?.analysis?.analyzed ? 'idle' : result?.reason === 'not_configured' ? 'unavailable' : 'failed');
+    setNotes(result?.analysis?.analyzed ? 'idle' : result?.reason === 'not_configured' ? 'unavailable' : result?.status === 402 ? (result.detail?.feature === 'ai_budget' ? 'paused' : 'limit') : 'failed');
   }
 
   useEffect(() => {
@@ -237,7 +237,7 @@ export default function LecturePage() {
           </div>
         ) : (
           <div className="lecture-notes-empty">
-            <p className="c-meta">{notes === 'unavailable' ? "AI notes aren't set up on this site yet. The full transcript is below." : analysis.analyzed ? 'There was too little in this lecture to outline. The full transcript is below.' : "Couldn't write notes yet. The full transcript is below."}</p>
+            <p className="c-meta">{notes === 'paused' ? "Your transcript is saved. The summary wasn't made because you've hit this month's AI limit. You can make it once the limit resets." : notes === 'limit' ? "Your transcript is saved. The summary wasn't made because this month's AI reading is used up. You can make it later, once your plan renews or you upgrade." : notes === 'unavailable' ? "AI notes aren't set up on this site yet. The full transcript is below." : analysis.analyzed ? 'There was too little in this lecture to outline. The full transcript is below.' : "Couldn't write notes yet. The full transcript is below."}</p>
             {notes === 'failed' && <button type="button" className="c-btn c-btn--secondary" onClick={writeNotes}><Sparkles {...ICON} />Try again</button>}
           </div>
         )}
@@ -254,7 +254,7 @@ export default function LecturePage() {
                   <span className="c-chip">{WHY[item.why] || 'Stressed'}</span>
                 </div>
                 <blockquote className="lecture-quote">“{item.quote}”</blockquote>
-                {timed && <button type="button" className="c-btn c-btn--quiet c-btn--sm lecture-time" onClick={() => jump(item.at_ms)}>{clock(item.at_ms)}</button>}
+                {timed && Number.isFinite(item.at_ms) && <button type="button" className="c-btn c-btn--quiet c-btn--sm lecture-time" onClick={() => jump(item.at_ms)}>{clock(item.at_ms)}</button>}
               </li>
             ))}
           </ul>

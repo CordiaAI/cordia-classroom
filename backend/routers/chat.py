@@ -270,7 +270,7 @@ def _create_guide(user_id: str, material: Material, class_id: Optional[str], fea
     """Build a guide or practice set from the selected material and save it beside its source.
     step: what the student is shown while it builds (a tool's confirm line). focus: the topic practice is on."""
     tutor_deadline.allow_build()  # a build may run to the longer build cap (services/tutor_deadline)
-    require(user_id, feature)
+    require(user_id, feature, chars=len(material.content))
     suffix, saved_name, build = GUIDE_KINDS[feature]
     tutor_status.note_step(step or ("Building your study guide" if feature == "guide" else "Building your practice set"))
     study_guide, flashcards = build(user_id, material, focus)
@@ -308,8 +308,10 @@ def _create_guide(user_id: str, material: Material, class_id: Optional[str], fea
     )
 
 
-def _visual(user_id: str, question: str, material: Material, timeout: float = TUTOR_TOOL_TIMEOUT, retries: int = 1) -> Optional[ChatResponse]:
-    """A visual the student described: the Tutor writes its text and the app draws it (web /api/visual, Claude)."""
+def _visual(user_id: str, question: str, material: Material, timeout: float = TUTOR_TOOL_TIMEOUT, retries: int = 1,
+            detail: str = "basic") -> Optional[ChatResponse]:
+    """A visual the student described: the Tutor writes its text and the app draws it (web /api/visual, Claude).
+    detail: 'detailed' when the student asked for more detail (the Tutor model decides); the app then plans the model first."""
     tutor_status.note_step("Drawing a diagram")
     written = write_visual_text(question, material.content, timeout=timeout, retries=retries)
     if not written:
@@ -320,7 +322,7 @@ def _visual(user_id: str, question: str, material: Material, timeout: float = TU
         answer=f"Here's a visual: {written['title']}." if written["title"] else "Here's a visual.",
         action="visual",
         # The student's own words go with it, so the web app can pick how to show it (3D only when it fits).
-        visual={**written, "request": question[:400]},
+        visual={**written, "request": question[:tutor_agent.REQUEST_CHARS], "detail": detail},
         source=material.source,
     )
 
@@ -718,7 +720,7 @@ def _build_on_guide(user_id: str, source: Material, guide: dict, line: str, when
     (routers/quiz._load_quiz, as a new guide's warmup made them). Its notes are never touched. Then the tool opens on
     that same guide. A failed build leaves the guide as it was and says why."""
     tutor_deadline.allow_build()
-    require(user_id, "guide")
+    require(user_id, "guide", chars=len(source.content))
     tutor_status.note_step(line)
     rows = get_supabase().table("study_guides")
     try:
@@ -1056,8 +1058,12 @@ def tool_arguments(name: str, raw) -> dict:
             if isinstance(value, bool) or not isinstance(value, (str, int, float)):
                 raise ValueError(f"{name}: {key} must be text.")
             value = str(value)
-            if len(value) > ARGUMENT_CHARS:
+            if "maxLength" in spec:  # a request in the student's own words: a long, detailed ask is cut to fit, never refused
+                value = value[:spec["maxLength"]]
+            elif len(value) > ARGUMENT_CHARS:
                 raise ValueError(f"{name}: {key} is too long.")
+            if "enum" in spec and value not in spec["enum"] and "default" in spec:
+                value = spec["default"]  # an optional choice the model got wrong: its safe default, never a refused action
             if "enum" in spec and value not in spec["enum"]:
                 raise ValueError(f"{name}: {key} must be one of {', '.join(spec['enum'])}.")
         elif kind == "integer":
@@ -1751,11 +1757,12 @@ class TurnTools:
     # -- actions the regex routers used to reach --
 
     def tool_make_visual(self, args: dict, _text_=""):
-        request = _text(args.get("request"), 1500) or self.question
+        request = _text(args.get("request"), tutor_agent.REQUEST_CHARS) or self.question
         allowed = tutor_agent.budget(TUTOR_TOOL_TIMEOUT, minimum=TUTOR_TOOL_TIMEOUT)
         if allowed is None:  # it needs more of the turn than is left: not started (review N1)
             return ChatResponse(answer=OUT_OF_TURN)
-        drawn = _visual(self.user_id, request, self.material, *allowed)
+        detail = args.get("detail") if args.get("detail") in tutor_agent.VISUAL_DETAIL else "basic"
+        drawn = _visual(self.user_id, request, self.material, *allowed, detail=detail)
         return drawn or tutor_agent.Continue("The visual could not be drawn. Answer in text instead, and don't say it was drawn.")
 
     def tool_edit_outline(self, args: dict, _text_=""):
@@ -1766,7 +1773,7 @@ class TurnTools:
         if allowed is None:  # it needs more of the turn than is left: not started (review N1)
             return ChatResponse(answer=OUT_OF_TURN)
         # The student's own words are the edit; the model's restatement only fills in when they are empty.
-        edited = _edit_outline(self.user_id, self.material, self.question or _text(args.get("request"), 2000), *allowed)
+        edited = _edit_outline(self.user_id, self.material, self.question or _text(args.get("request"), tutor_agent.REQUEST_CHARS), *allowed)
         # Nothing changed (it wasn't really an edit): the model answers it as a question instead, as before.
         return edited or tutor_agent.Continue("The outline was not changed. Answer the message in text instead, and don't say it was changed.")
 

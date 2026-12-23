@@ -1,5 +1,7 @@
 // Discover (Stage 7), the parts with no network: addresses and the search panel's "Public sets"
 // rows. lib/discover.js adds the API calls.
+import { outlineLine } from './guideVisibility.mjs';
+
 const TABS = ['guides', 'classrooms', 'people'];
 export const FILTERS = ['school', 'course', 'term', 'creator_type', 'size', 'updated_within', 'from_my_classrooms'];
 
@@ -39,6 +41,15 @@ export function publicSetRows(guides, query, owned = new Set()) {
     verified: Boolean(guide.verified),
   }));
   return [...rows, { key: 'explore', kind: 'explore', title: 'See all in Discover', href: explorePath(q) }];
+}
+
+// A set card's one-line preview: the first outline line that has words, as plain text.
+export function previewLine(outline) {
+  for (const raw of Array.isArray(outline) ? outline : []) {
+    const { text } = outlineLine(raw);
+    if (text) return text;
+  }
+  return '';
 }
 
 // "Studied by 3", "Studied by 1", or nothing for none.

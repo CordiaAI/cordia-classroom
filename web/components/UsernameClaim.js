@@ -5,6 +5,7 @@ import BodyPortal from './BodyPortal';
 import UsernameField from './UsernameField';
 import { getToken } from '../lib/api';
 import { currentWalkthrough } from '../lib/walkthrough';
+import { useProgress } from '../lib/progress';
 import { claimUsername, loadMyProfile } from '../lib/profiles';
 import useDialogFocus, { useWhenNoDialog } from '../lib/useDialogFocus';
 import { studentSet } from '../lib/browserStore.mjs';
@@ -23,6 +24,8 @@ export default function UsernameClaim() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const asking = useRef(false);
+  // One onboarding layer at a time: while the walkthrough runs, the question waits (and returns when it ends).
+  const touring = useProgress().wt?.status === 'active';
 
   useEffect(() => {
     if (me || asking.current || !getToken() || QUIET.includes(router.pathname) || currentWalkthrough()) return;
@@ -40,7 +43,7 @@ export default function UsernameClaim() {
   // It waits while another dialog is open (Make it yours, Send feedback, the shortcuts sheet...) and shows as soon as
   // the last one closes; then it is on the dialog stack itself: focus moves in, Tab stays inside, Escape is Not now.
   const formRef = useRef(null);
-  const showing = useWhenNoDialog(Boolean(me));
+  const showing = useWhenNoDialog(Boolean(me) && !touring);
   useDialogFocus(formRef, () => setMe(null), showing);
 
   if (!me || !showing) return null;

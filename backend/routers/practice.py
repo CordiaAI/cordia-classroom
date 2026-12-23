@@ -70,7 +70,7 @@ def _practice_set(user_id: str, content: str, title: str, source) -> dict:
     if not content.strip():
         raise HTTPException(status_code=400, detail="Add a study guide or upload readable study material first.")
 
-    require(user_id, "practice")
+    require(user_id, "practice", chars=len(content))
     practice = generate_verified_practice_set(content, learning_guidance(user_id))
     problems = practice.get("problems", []) if isinstance(practice, dict) else []
     if len(problems) != PROBLEMS_PER_SET:

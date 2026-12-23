@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { agentAttrs } from '../lib/agentTargets.mjs';
 import { Mic, Pause, Play, RefreshCw, Square, Upload } from 'lucide-react';
 import { walkthroughEvent } from '../lib/walkthrough';
+import { minutesLeftLabel } from '../lib/minutesLeft.mjs';
 import { apiFetch, authHeaders, authOnlyHeaders, getUserId, openUpgrade } from '../lib/api';
 import { ChunkedRecorder, keepAwake, levelMeter, micPermission, openMicrophone, pickMimeType, recordingSupported, roomVoice } from '../lib/lectureRecorder';
 import { ChunkUploader } from '../lib/lectureUploads';
@@ -9,7 +10,8 @@ import { audioDuration, fileKind, splitAudioFile } from '../lib/lectureFile';
 import { fallbackTitle, mergedSegments, transcriptText } from '../lib/lectureText.mjs';
 import CordiaLoader from './CordiaLoader';
 import MicHelp from './MicHelp';
-import { studentSet } from '../lib/browserStore.mjs';
+import { onStudentReset, studentSet } from '../lib/browserStore.mjs';
+import { dropSharedConsent, hasConsent as hasStoredConsent, saveConsent as saveStoredConsent } from '../lib/recordConsent.mjs';
 
 const NOTES_EVERY_MS = 3 * 60 * 1000;
 const AUDIO_ACCEPT = '.mp3,.m4a,.wav,.webm,.ogg,audio/mpeg,audio/mp4,audio/x-m4a,audio/wav,audio/webm,audio/ogg';
@@ -19,6 +21,7 @@ const UPLOAD_PROBLEMS = {
   auth: 'Sign in again to transcribe. Your audio is saved on this device.',
   retrying: 'Connection trouble. Retrying; your audio is saved on this device.',
   limit: "You've used your recording minutes. Still recording and saving here; upgrade and press Stop to transcribe the rest.",
+  paused: "You've hit this month's AI limit. Still recording and saving here; it can be transcribed once the limit resets.",
 };
 const MIC_RETRY_MS = 2000;
 // Notes typed while recording stay on this device until the lecture is saved (a reload keeps them).
@@ -46,9 +49,9 @@ function newRecordingId() {
   return `rec_${random.slice(0, 24)}`;
 }
 
-function consentKey() { return `cordiaRecordConsent:${getUserId() || 'anon'}`; }
-function hasConsent() { try { return localStorage.getItem(consentKey()) === '1'; } catch { return false; } }
-function saveConsent() { try { studentSet('local', consentKey(), '1'); } catch { /* storage blocked */ } }
+// Consent is kept per signed-in account (lib/recordConsent.mjs); with no account id it is never read or saved.
+function hasConsent() { try { return hasStoredConsent(localStorage, getUserId()); } catch { return false; } }
+function saveConsent() { saveStoredConsent((key, value) => studentSet('local', key, value), getUserId()); }
 
 async function postJson(path, body, timeoutMs) {
   const controller = new AbortController();
@@ -97,6 +100,13 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
   const [micNote, setMicNote] = useState('');
   const [myNotes, setMyNotes] = useState('');
   const myNotesRef = useRef('');
+  // The box is never pre-ticked: it is cleared on mount, whenever the consent screen is left or opened, and when the account
+  // changes or signs out (this screen can outlive a sign-in); the old shared 'anon' answer is removed.
+  useEffect(() => {
+    try { dropSharedConsent(localStorage); } catch { /* storage blocked */ }
+    return onStudentReset(() => setConsentChecked(false));
+  }, []);
+  useEffect(() => { if (phase === 'consent') setConsentChecked(false); }, [phase]);
   useEffect(() => { const draft = readDraft(); myNotesRef.current = draft; setMyNotes(draft); }, []);
   function typeNotes(text) { myNotesRef.current = text; setMyNotes(text); writeDraft(text); }
   const mic = useRef(null);          // the raw microphone stream
@@ -221,9 +231,10 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
     });
   }
 
-  async function begin() {
+  // `ticked`: the box was just ticked on the consent screen (it counts for this recording even when it can't be kept).
+  async function begin(ticked = false) {
     setError('');
-    if (!hasConsent()) { setPhase('consent'); return; }
+    if (!ticked && !hasConsent()) { setConsentChecked(false); setPhase('consent'); return; }
     if ((await micPermission()) === 'denied') { setPhase('denied'); return; }
     setPhase('asking');
     let stream;
@@ -440,8 +451,8 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
           <span>I have permission to record this lecture</span>
         </label>
         <div className="rec-row">
-          <button type="button" className="c-btn c-btn--secondary" onClick={() => setPhase('start')}>Back</button>
-          <button type="button" className="c-btn c-btn--primary" data-agent-wait="wait.record.consent" disabled={!consentChecked} onClick={() => { saveConsent(); begin(); }}><Mic aria-hidden="true" />Continue</button>
+          <button type="button" className="c-btn c-btn--secondary" onClick={() => { setConsentChecked(false); setPhase('start'); }}>Back</button>
+          <button type="button" className="c-btn c-btn--primary" data-agent-wait="wait.record.consent" disabled={!consentChecked} onClick={() => { if (!consentChecked) return; saveConsent(); begin(true); }}><Mic aria-hidden="true" />Continue</button>
         </div>
         <RecorderStyle />
       </div>
@@ -551,7 +562,7 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
         <Mic aria-hidden="true" />
         <span>{phase === 'asking' ? 'Allow the microphone' : 'Record'}</span>
       </button>
-      {typeof minutesLeft === 'number' && <p className="rec-note rec-center">{outOfMinutes ? 'No recording minutes left this month' : `${minutesLeft} min left`}</p>}
+      {typeof minutesLeft === 'number' && <p className="rec-note rec-center">{outOfMinutes ? 'No recording minutes left this month' : minutesLeftLabel(minutesLeft)}</p>}
       {usage && usage.ready === false && (speechRecognition()
         ? <p className="rec-note rec-center">Transcribed by your browser's speech recognition.</p>
         : <p className="rec-error">Transcription isn't set up on this site yet.</p>)}
@@ -571,7 +582,7 @@ function RecorderStyle() {
       .rec { display: grid; gap: 16px; }
       .rec-center { justify-self: center; text-align: center; }
       .rec-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
-      .rec-note { margin: 0; color: var(--muted); font: 500 var(--fs-15)/var(--lh-body) var(--font-sans); }
+      .rec-note { margin: 0; font-variant-numeric: tabular-nums; color: var(--muted); font: 500 var(--fs-15)/var(--lh-body) var(--font-sans); }
       .rec-error { margin: 0; color: var(--error); font: 600 var(--fs-15)/var(--lh-body) var(--font-sans); text-align: center; }
       .rec-check { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--ink); font: 500 var(--fs-15)/1.5 var(--font-sans); cursor: pointer; }
       .rec-check input { width: 20px; height: 20px; accent-color: var(--olive); }

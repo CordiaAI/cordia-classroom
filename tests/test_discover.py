@@ -278,8 +278,11 @@ class MinorsRulesTests(DiscoverTests):
         for row in self.db.rows("user_profiles"):
             row["honor_code_accepted_at"] = "2026-10-01T00:00:00+00:00"
         body = {"title": "New", "keep_title": True, "notes": "Cells", "share_default": True}
-        signed_in = patch("routers.guides.get_user_id", side_effect=lambda header: IDS[header.split(" ", 1)[-1]])
-        with signed_in, patch("routers.guides.get_supabase", return_value=self.db), patch("routers.guides.start_quiz_warmup"):
+        who = lambda header: IDS[header.split(" ", 1)[-1]]
+        # POST /guides is answered by routers/guide_save.py (which calls guides.create_guide).
+        with patch("routers.guide_save.get_user_id", side_effect=who), patch("routers.guide_save.get_supabase", return_value=self.db), \
+                patch("routers.guides.get_user_id", side_effect=who), patch("routers.guides.get_supabase", return_value=self.db), \
+                patch("routers.guides.start_quiz_warmup"):
             for who in ("cat", "ben"):
                 response = self.client.post("/guides", json=body, headers={"Authorization": f"Bearer {who}"})
                 self.assertEqual(response.status_code, 200, response.text)

@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowUpRight, ChevronDown, Download, FileImage, FileSpreadsheet, FileText, FileVideo, Presentation, Search, Settings2, Sparkles } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Download, FileImage, FileSpreadsheet, FileText, FileVideo, Images, Presentation, Search, Settings2, Sparkles } from 'lucide-react';
 import { apiErrorMessage, apiFetch, authorizedFetch } from '../lib/api';
 import { openNewSheet } from '../lib/newSheet';
-import { SectionLoader } from './CordiaLoader';
+import CordiaLoader from './CordiaLoader';
 import CanvasCourseList from './CanvasCourseList';
 import ClassCard from './ClassCard';
 import ViewToggle from './ViewToggle';
@@ -25,6 +25,17 @@ const KINDS = [
   [/\.(png|jpe?g|gif|webp|heic|svg)$|^image\//i, 'Image', FileImage],
   [/\.(mp4|mov|m4v|webm)$|^video\//i, 'Video', FileVideo],
 ];
+// True once `waiting` has stayed true for `ms`; false again as soon as it ends.
+function useAfter(waiting, ms) {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!waiting) { setLate(false); return undefined; }
+    const timer = setTimeout(() => setLate(true), ms);
+    return () => clearTimeout(timer);
+  }, [waiting, ms]);
+  return late;
+}
+
 function fileKind(file) {
   const found = KINDS.find(([pattern]) => pattern.test(file.name || '') || pattern.test(file.type || ''));
   return found ? { label: found[1], Icon: found[2] } : { label: 'File', Icon: FileText };
@@ -55,6 +66,8 @@ export function CourseFiles({ course }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
   const [query, setQuery] = useState('');
+  const [images, setImages] = useState(false);
+  const slow = useAfter(!files, 3000);
 
   useEffect(() => {
     // A class that hides its Files page is read link by link, which can take a while.
@@ -88,15 +101,35 @@ export function CourseFiles({ course }) {
     setBusy('');
   }
 
-  if (!files) return <SectionLoader height={120} label="Loading course material" />;
+  if (!files) {
+    return (
+      <div className="cc-loading" aria-busy="true">
+        <CordiaLoader size={20} label="Loading course material" />
+        <span className="c-meta cc-step" aria-live="polite">{slow ? 'Reading the modules, pages and assignments for linked files…' : ''}</span>
+        <style jsx global>{`
+          .cc-loading { display: grid; justify-items: center; align-content: center; gap: 8px; min-height: 120px; padding: 12px; text-align: center; }
+          .cc-step { min-height: 1.4em; animation: cc-step-in 200ms var(--ease) both; }
+          @keyframes cc-step-in { from { opacity: 0; } to { opacity: 1; } }
+          @media (prefers-reduced-motion: reduce) { .cc-step { animation: none; } }
+        `}</style>
+      </div>
+    );
+  }
   const needle = query.trim().toLowerCase();
-  const shown = needle ? files.filter(file => String(file.name || '').toLowerCase().includes(needle)) : files;
+  const hiddenCount = files.filter(file => file.hidden).length;
+  const pool = images ? files : files.filter(file => !file.hidden);
+  const shown = needle ? pool.filter(file => String(file.name || '').toLowerCase().includes(needle)) : pool;
   return (
     <div className="cc-files-wrap">
       {files.length > 0 && (
         <div className="cc-files-head">
-          <span className="c-meta">{files.length === 1 ? '1 file' : `${files.length} files`} from Canvas</span>
-          {files.length > 8 && (
+          <span className="c-meta cc-count">{pool.length === 1 ? '1 file' : `${pool.length} files`} from Canvas</span>
+          {hiddenCount > 0 && (
+            <button type="button" className="c-chip cc-images" aria-pressed={images} onClick={() => setImages(on => !on)}>
+              <Images size={16} strokeWidth={1.75} aria-hidden="true" />{images ? 'Hide images' : `Show images (${hiddenCount})`}
+            </button>
+          )}
+          {pool.length > 8 && (
             <label className="cc-files-search">
               <Search size={16} strokeWidth={1.75} aria-hidden="true" />
               <input className="c-input" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Find a file" aria-label="Find a file" />
@@ -126,10 +159,13 @@ export function CourseFiles({ course }) {
             );
           })}
         </ul>
-      ) : !error && <p className="c-meta cc-none">{needle ? 'No file matches that.' : 'No files shared in this class yet.'}</p>}
+      ) : !error && <p className="c-meta cc-none">{needle ? 'No file matches that.' : hiddenCount ? 'Only images so far. Show images to see them.' : 'No files shared in this class yet.'}</p>}
       <style jsx global>{`
         .cc-files-wrap { display: grid; gap: 4px; min-width: 0; }
         .cc-files-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 8px 12px 4px; }
+        .cc-count, .cc-images { font-variant-numeric: tabular-nums; }
+        .cc-files-head .cc-images { margin-right: auto; position: relative; }
+        .cc-files-head .cc-images::after { content: ''; position: absolute; inset: -4px 0; }
         .cc-files-search { position: relative; display: flex; align-items: center; flex: 0 1 260px; min-width: 0; }
         .cc-files-search .lucide { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
         .cc-files-search .c-input { width: 100%; height: max(40px, 2.5rem); margin: 0; padding: 0 12px 0 36px; line-height: 2.5rem; }

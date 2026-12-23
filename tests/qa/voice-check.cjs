@@ -17,6 +17,10 @@ const REPLY = 'Osmosis is water moving across a membrane toward the side with mo
 const results = [];
 let current = null; // the page under test, to say what was on screen when a check fails
 const expect = (condition, message) => { if (!condition) throw new Error(message); };
+expect.soon = async (done, message) => {
+  for (let tries = 0; tries < 60 && !done(); tries += 1) await new Promise(resolve => setTimeout(resolve, 250));
+  expect(done(), message);
+};
 
 // A mono 16-bit WAV: `parts` is [[seconds, amplitude, hz]], amplitude 0 for silence.
 function wav(parts, rate = 16000) {
@@ -59,6 +63,10 @@ function fakeMicrophone() {
     gain.gain.setValueAtTime(0, now);
     gain.gain.setValueAtTime(0.5, now + 0.6);
     gain.gain.setValueAtTime(0, now + 2.2);
+    window.talkAgain = () => { // one more spoken turn
+      gain.gain.setValueAtTime(0.5, context.currentTime + 0.3);
+      gain.gain.setValueAtTime(0, context.currentTime + 1.9);
+    };
     const out = context.createMediaStreamDestination();
     tone.connect(gain).connect(out);
     tone.start();
@@ -97,6 +105,7 @@ async function session(browser, { width, height, theme, reduced, plan = 'pro', s
   await context.route(/localhost:8000\/tutor\/speak/, route => {
     const body = JSON.parse(route.request().postData() || '{}');
     state.voiceCalls.push(body);
+    if (speak === 'paused' && !body.text.includes('988')) return route.fulfill({ status: 503, json: { detail: 'voice_unavailable' } });
     if (speak === 'limit' || plan === 'limit') return route.fulfill({ status: 402, json: { detail: { code: 'limit_reached', feature: 'voice_characters' } } });
     return route.fulfill({ status: 200, body: SPOKEN, headers: { 'content-type': 'audio/wav', 'cache-control': 'no-store' } });
   });
@@ -221,6 +230,19 @@ const SIZES = [
         const thread = await page.$eval('.chat-home-thread', node => node.textContent);
         expect(thread.includes('Why does water follow salt?') && thread.includes('Osmosis is water moving'), 'the exchange is saved as normal messages');
         expect(state.transcribed === 1, `transcribed ${state.transcribed}`);
+        expect(!problems.length, problems.join(' | '));
+        await context.close();
+      });
+
+      await check(`${tag}: past the AI limit the browser voice takes over, and a crisis reply still gets the Tutor's voice`, async () => {
+        const { page, state, problems, context } = await session(browser, { ...size, theme, speak: 'paused', chatDelay: 400 });
+        const crisis = 'You matter. Call or text 988 any time.';
+        state.chatReply = () => (state.voiceCalls.length ? { answer: crisis, crisis: true } : { answer: 'Water follows the salt.' });
+        await openVoice(page);
+        await page.waitForSelector('.voice-note', { timeout: 15000 });
+        await page.waitForFunction(() => /listening/i.test(document.querySelector('.voice-state')?.textContent || ''), null, { timeout: 15000 });
+        await page.evaluate(() => window.talkAgain());
+        await expect.soon(() => state.voiceCalls.some(call => call.text.includes('988')), 'the crisis reply never asked for the Tutor voice');
         expect(!problems.length, problems.join(' | '));
         await context.close();
       });

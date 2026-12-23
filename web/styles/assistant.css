@@ -104,3 +104,11 @@
   .asst-row { padding: 16px; }
   .asst-row .asst-actions { width: 100%; }
 }
+
+/* Settings › Plan: the Cordia Assistant row (components/assistant/AssistantPlanCard.js), between the plan and
+   the plan cards. The offer's label is long, so it wraps instead of widening the row on a phone. */
+.asst-plan { margin-bottom: 1rem; }
+.asst-plan .c-btn { white-space: normal; text-wrap: balance; text-align: center; height: auto; min-height: 44px; padding-top: 12px; padding-bottom: 12px; line-height: 1.25; max-width: 100%; }
+.asst-plan .c-btn .lucide, .assistant-page .c-page-head .c-btn .lucide { flex: none; }
+.asst-plan .asst-row-label { align-items: flex-start; }
+.asst-plan .asst-row-label > .lucide { margin-top: 2px; }

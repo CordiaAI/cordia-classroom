@@ -21,8 +21,11 @@ const scale = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
 const length = a => Math.hypot(a[0], a[1], a[2]);
 
 // The radius of the smallest sphere around a part (good enough to tell "touches" from "floats").
-function reach({ shape, size: [a = 1, b = a, c = a] }) {
+function reach({ shape, size: [a = 1, b = a, c = a], points, profile, outline }) {
   if (shape === 'sphere') return a;
+  if (shape === 'tube') return Math.max(...points.map(p => length(p))) + a;
+  if (shape === 'lathe') return Math.max(...profile.map(([r, y]) => Math.hypot(r, y)));
+  if (shape === 'extrude') return Math.max(...outline.map(([x, y]) => Math.hypot(x, y, a / 2)));
   if (shape === 'box') return Math.hypot(a, b, c) / 2;
   if (shape === 'torus') return a + b;
   if (shape === 'plane') return Math.hypot(a, b) / 2;
@@ -55,8 +58,10 @@ function checkScene(scene) {
   const problems = [];
   let objects = scene.objects.map(item => ({ ...item }));
   let links = scene.links.map(link => ({ ...link }));
-  const molecule = objects.length > 0 && objects.every(item => String(item.color).startsWith('el-'));
-  if (!molecule) {
+  const molecule = scene.measured === true;
+  // One molecule drawn as hand-placed balls goes through the builder instead. A picture of many molecules
+  // (with dashed attractions between them) is drawn by hand on purpose.
+  if (!molecule && !links.some(link => link.dashed)) {
     const atoms = objects.filter(item => item.shape === 'sphere' && looksLikeAtom(String(item.label || '').trim()));
     if (atoms.length >= 2) problems.push('This shows atoms placed by hand. Give the molecule as "molecule" (atoms and bonds) so its real shape, bond lengths and angles are used.');
   }
@@ -109,8 +114,20 @@ function checkScene(scene) {
   // The same part twice in one place.
   const unique = [];
   objects.forEach(item => {
-    if (!unique.some(other => other.shape === item.shape && length(sub(other.position, item.position)) < 0.05 && Math.abs(other.size[0] - item.size[0]) < 0.05)) unique.push(item);
+    if (!unique.some(other => other.shape === item.shape && length(sub(other.position, item.position)) < 0.05 && Math.abs(other.size[0] - item.size[0]) < 0.05
+      && other.rotation.every((v, k) => Math.abs(v - item.rotation[k]) < 0.5))) unique.push(item);
   });
+  // A model must read as solid: when nearly every part is see-through (a jet engine drawn all in glass
+  // showed only its labels), the inner parts are made solid and only the biggest shell stays clear.
+  const clear = item => item.opacity < 0.5 || item.finish === 'glass';
+  if (!molecule && unique.length >= 3 && unique.filter(item => !clear(item)).length < unique.length * 0.3) {
+    const volume = item => item.size.reduce((a, b) => a * Math.max(b, 0.05), 1);
+    const shell = unique.reduce((best, item, i) => (volume(item) > volume(unique[best]) ? i : best), 0);
+    unique.forEach((item, i) => {
+      if (i === shell || !clear(item)) return;
+      unique[i] = { ...item, opacity: 1, ...(item.finish === 'glass' ? { finish: 'satin' } : {}) };
+    });
+  }
   return { scene: { ...scene, objects: unique, links }, problems };
 }
 
@@ -178,6 +195,40 @@ export function checkVisual(spec) {
 }
 
 // What a visual says, in plain lines, for the fact check.
+// The part a 3D point sits on or nearest to, by label (for describing arrows).
+function nearestPart(objects, point) {
+  let best = null;
+  objects.forEach((item, i) => {
+    const gap = length(sub(point, item.position)) - reach(item);
+    if (!best || gap < best.gap) best = { gap, name: item.label || `${item.shape} ${i + 1}` };
+  });
+  return best ? `${best.name}${best.gap > 0.5 ? ' (not touching it)' : ''}` : 'empty space';
+}
+
+function svgView(svg) {
+  return /viewBox="([\d.\s-]+)"/.exec(svg)?.[1]?.trim().split(/\s+/).map(Number) || [0, 0, 800, 500];
+}
+
+// The drawn shapes of an SVG in words, for the fact check: where each atom, line and arrow is and how
+// it is styled, so conventions (dashed hydrogen bonds, where force arrows start) can be checked.
+function svgShapes(svg) {
+  const out = [];
+  const num = (attrs, name) => { const value = Number(new RegExp(`\\s${name}="([-\\d.]+)"`).exec(attrs)?.[1]); return Number.isFinite(value) ? Math.round(value) : null; };
+  const cls = attrs => /\sclass="([^"]*)"/.exec(attrs)?.[1] || 'unstyled';
+  for (const match of svg.matchAll(/<(circle|ellipse|line|rect|polyline|polygon|path)\b([^>]*)>/g)) {
+    const [, tag, attrs] = match;
+    if (tag === 'circle' || tag === 'ellipse') out.push(`${tag} [${cls(attrs)}] at ${num(attrs, 'cx')},${num(attrs, 'cy')} r ${num(attrs, 'r') ?? num(attrs, 'rx')}`);
+    else if (tag === 'line') out.push(`line [${cls(attrs)}] ${num(attrs, 'x1')},${num(attrs, 'y1')} to ${num(attrs, 'x2')},${num(attrs, 'y2')}`);
+    else if (tag === 'rect') out.push(`rect [${cls(attrs)}] at ${num(attrs, 'x')},${num(attrs, 'y')} size ${num(attrs, 'width')}x${num(attrs, 'height')}`);
+    else {
+      const points = (/\s(?:points|d)="([^"]*)"/.exec(attrs)?.[1] || '').match(/-?\d+(?:\.\d+)?/g) || [];
+      if (points.length >= 4) out.push(`${tag} [${cls(attrs)}] from ${Math.round(points[0])},${Math.round(points[1])} to ${Math.round(points[points.length - 2])},${Math.round(points[points.length - 1])}`);
+    }
+    if (out.length >= 60) break;
+  }
+  return out;
+}
+
 export function describeVisual(spec) {
   const lines = [`Kind: ${spec.kind}`, `Title: ${spec.title}`, `Alt text: ${spec.alt}`];
   if (spec.kind === 'scene3d') {
@@ -187,12 +238,20 @@ export function describeVisual(spec) {
     if (tags.length) lines.push(`Other labels: ${tags.join('; ')}`);
     const counts = {};
     spec.scene.objects.forEach(item => { if (String(item.color).startsWith('el-')) counts[item.color.slice(3)] = (counts[item.color.slice(3)] || 0) + 1; });
-    if (Object.keys(counts).length) lines.push(`Atoms drawn: ${Object.entries(counts).map(([el, n]) => `${n} ${el}`).join(', ')} (shape and geometry computed from measured chemistry)`);
+    if (Object.keys(counts).length) lines.push(`Atoms drawn: ${Object.entries(counts).map(([el, n]) => `${n} ${el}`).join(', ')}${spec.scene.measured ? ' (shape and geometry computed from measured chemistry)' : ' (placed by hand)'}`);
+    const dashed = spec.scene.links.filter(link => link.dashed).map(link => `${nearestPart(spec.scene.objects, link.from)} to ${nearestPart(spec.scene.objects, link.to)}`);
+    if (dashed.length) lines.push(`Dashed links (attractions): ${dashed.slice(0, 10).join('; ')}`);
     const linkLabels = spec.scene.links.map(link => link.label).filter(Boolean);
     if (linkLabels.length) lines.push(`Labels on links: ${linkLabels.join('; ')}`);
+    const moving = spec.scene.objects.filter(item => item.motion).map(item => `${item.label || item.shape} ${item.motion.type === 'slide' ? `slides ${item.motion.distance} along` : item.motion.type === 'spin' ? 'spins about' : 'swings about'} [${item.motion.axis.join(', ')}] every ${item.motion.seconds}s${item.motion.phase ? ` (phase ${item.motion.phase})` : ''}`);
+    if (moving.length) lines.push(`Moving parts: ${moving.slice(0, 12).join('; ')}`);
+    const arrows = spec.scene.links.filter(link => link.arrow).map(link => `arrow from ${nearestPart(spec.scene.objects, link.from)} towards ${nearestPart(spec.scene.objects, link.to)}${link.label ? ` ("${link.label}")` : ''}`);
+    if (arrows.length) lines.push(`Arrows: ${arrows.slice(0, 12).join('; ')}`);
   } else if (spec.kind === 'svg') {
-    const words = [...spec.svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(m => m[1].replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const words = [...spec.svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(m => visibleText(m[1]).replace(/\s+/g, ' ')).filter(Boolean);
     lines.push(`Text in the picture: ${words.join('; ')}`);
+    const shapes = svgShapes(spec.svg);
+    if (shapes.length) lines.push(`Shapes (x, y in a ${svgView(spec.svg).slice(2).join(' by ')} picture; class says color and style):\n${shapes.join('\n')}`);
   } else if (spec.kind === 'mermaid') {
     lines.push(`Mermaid source:\n${spec.code}`);
   } else if (spec.kind === 'chart') {
@@ -202,7 +261,7 @@ export function describeVisual(spec) {
 }
 
 const CHECK_PROMPT = `You check a study visual for factual errors before a student sees it. Reply with only a JSON object: {"ok": true} or {"ok": false, "problems": ["..."]}.
-Flag only clear errors a teacher would mark wrong: a wrong name or label, a wrong number, a wrong part or structure, a part the request needs that is missing, a caption that contradicts the drawing. Do not flag style, simplification, layout or wording choices. Each problem is one short sentence saying what to change.`;
+Flag only clear errors a teacher would mark wrong: a wrong name or label, a wrong number, a wrong part or structure, a part the request needs that is missing, a caption that contradicts the drawing, or a broken convention of the field: a hydrogen bond or other attraction between molecules drawn solid or between two heavy atoms instead of dashed from H to O, N or F; one element in different colors; a force arrow that does not start on the object it acts on, or forces that should balance but don't; a quantity shown as something else (a pressure drawn as one single force); wrong notation or units. Do not flag style, simplification, layout or wording choices. Each problem is one short sentence saying what to change.`;
 
 // { ok, problems } from a quick model; any failure counts as ok (the check never blocks a visual).
 export async function factCheck({ spec, request = '', text = '', env = process.env, fetch: fetchImpl = globalThis.fetch, timeoutMs = 12000, signal = null }) {

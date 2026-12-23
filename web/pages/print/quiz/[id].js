@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, createContext, useContext, useEffect, useMemo, useState } from 'react';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import { apiErrorMessage, apiFetch } from '../../../lib/api';
@@ -6,6 +6,10 @@ import { useRequireAuth } from '../../../lib/auth';
 import { classLabel } from '../../../lib/classLabel';
 import { nextReset } from '../../../lib/plans';
 import UsedUpNote from '../../../components/UsedUpNote';
+import CardPicture from '../../../components/CardPicture';
+import { isCardImage } from '../../../lib/cardImages';
+import { frontPictures, pictureFor } from '../../../lib/cardPictures.mjs';
+import { loadStudyGuide } from '../../../lib/studyGuide';
 import { TYPE_NAMES, buildPrint, decodeFormat, listTypes, nothingReady, writeNeeds } from '../../../lib/printQuiz.mjs';
 
 // A printable quiz: the student's format (?f=, lib/printQuiz.mjs) laid out on Letter paper, then
@@ -13,6 +17,14 @@ import { TYPE_NAMES, buildPrint, decodeFormat, listTypes, nothingReady, writeNee
 // ?print=0 skips the dialog (previews and tests); ?seed= fixes the shuffle.
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+// The pictures on the guide's flashcard fronts: a question prints its card's picture (always the light drawing:
+// paper is light). lib/cardPictures.mjs
+const Pictures = createContext(null);
+function QuestionPicture({ item }) {
+  const picture = pictureFor(useContext(Pictures), item);
+  return picture ? <CardPicture src={picture.src} size="print" /> : null;
+}
 
 // "Romantic Era & Early 20th-Century Music: Exam Review" -> title and italic subtitle.
 function splitTitle(title) {
@@ -58,6 +70,7 @@ function Choice({ item }) {
       <span className="pq-num">{item.number}</span>
       <div className="pq-body">
         <p className="pq-text">{item.question}</p>
+        <QuestionPicture item={item} />
         <ol className="pq-options">
           {item.options.map((option, i) => <li key={i}><span className="pq-circle">{LETTERS[i]}</span>{option}</li>)}
         </ol>
@@ -94,6 +107,7 @@ function Short({ item, lines }) {
       <span className="pq-num">{item.number}</span>
       <div className="pq-body">
         <p className="pq-text">{item.question}</p>
+        <QuestionPicture item={item} />
         {Array.from({ length: lines }, (_, i) => <span key={i} className="pq-line" />)}
       </div>
     </div>
@@ -187,6 +201,7 @@ export default function PrintQuizPage() {
   const [held, setHeld] = useState([]); // types a write could not supply: their own note says why, so no "enough for N" on top
   const [usedUp, setUsedUp] = useState({ types: [], resetsAt: '' }); // types refused because no AI quiz is left, and when they come back
   const [seed] = useState(() => Number(router.query.seed) || (Date.now() % 100000) + 1);
+  const [pictures, setPictures] = useState(null);
   const format = useMemo(() => decodeFormat(router.query.f), [router.query.f]);
 
   // The guide's free items first. Then, only for the types the format needs beyond what is ready and the
@@ -195,6 +210,7 @@ export default function PrintQuizPage() {
   useEffect(() => {
     if (!ready || !id || !router.isReady) return undefined;
     let alive = true;
+    const guideLoad = loadStudyGuide(id).catch(() => null);
     (async () => {
       let result = await apiFetch(`/quiz/${id}/print-items`, { method: 'POST', timeoutMs: 90000, body: JSON.stringify({ write: [] }) });
       if (!alive) return;
@@ -224,6 +240,11 @@ export default function PrintQuizPage() {
       setProblems(problems);
       setUsedUp(refused);
       setHeld(heldBack);
+      // Pictures before the paper renders, so the print dialog never opens on a quiz still missing them.
+      // A guide that's slow to load costs the pictures, never the paper.
+      const loaded = await Promise.race([guideLoad, new Promise(resolve => setTimeout(resolve, 8000, null))]);
+      if (!alive) return;
+      setPictures(frontPictures(loaded?.guide?.flashcards, isCardImage));
       setData(result);
     })();
     return () => { alive = false; };
@@ -234,11 +255,13 @@ export default function PrintQuizPage() {
   // ("This guide has enough for N ..."), so a shortfall never prints silently.
   const print = useMemo(() => (data ? buildPrint({ mc: data.mc, matching: data.matching, fill: data.fill || [], short: data.short }, format, Number(router.query.seed) || seed, { locked: [...needs.locked, ...held] }) : null), [data, format, needs, held, seed, router.query.seed]);
 
-  // The print dialog opens once the fonts are in, so the page breaks are the real ones.
+  // The print dialog opens once the fonts are in, so the page breaks are the real ones,
   useEffect(() => {
     if (!print || !print.questions || router.query.print === '0') return undefined;
     let cancelled = false;
-    Promise.all([document.fonts.load('16px Newsreader'), document.fonts.load('500 16px Quicksand')]).then(() => document.fonts.ready).then(() => {
+    // ...and the card pictures have loaded (or failed), so none prints as a blank box.
+    const images = () => Promise.all([...document.querySelectorAll('.pq-paper img')].map(img => (img.complete ? null : new Promise(done => { img.addEventListener('load', done, { once: true }); img.addEventListener('error', done, { once: true }); }))));
+    Promise.all([document.fonts.load('16px Newsreader'), document.fonts.load('500 16px Quicksand')]).then(() => document.fonts.ready).then(images).then(() => {
       if (!cancelled) window.print();
     });
     return () => { cancelled = true; };
@@ -265,7 +288,9 @@ export default function PrintQuizPage() {
       </div>
       {print && print.questions > 0 && (
         <div className="pq-paper">
+          <Pictures.Provider value={pictures}>
           {print.versions.map((version, i) => <Version key={version.label || 'one'} version={version} print={print} title={title} subtitle={subtitle} classLine={data.class_name ? className(data.class_name) : ''} first={i === 0} />)}
+          </Pictures.Provider>
         </div>
       )}
       <style jsx global>{`

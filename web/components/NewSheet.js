@@ -28,6 +28,13 @@ const MAX_FILES = 5;
 const BUILD_STEPS = ['Reading your material', 'Finding the key ideas', 'Writing questions and answers', 'Making flashcards'];
 const STEP_MS = 7000;
 
+// Said under the field when Create is pressed too early.
+const NEEDS = {
+  paste: 'Add a sentence or two to build from.',
+  link: 'Paste a full link, starting with https://',
+  upload: 'Choose a file to build from.',
+};
+
 const AUDIO_FILE = /\.(mp3|m4a|wav|webm|ogg|aac)$/i;
 
 export const NEW_OPTIONS = [
@@ -145,6 +152,8 @@ export default function NewSheet() {
   const [folderId, setFolderId] = useState('');
   const [status, setStatus] = useState('idle'); // idle | reading | building | note
   const [error, setError] = useState('');
+  // Set when Create is pressed before there is anything to build from: says what is missing, in the sheet.
+  const [needs, setNeeds] = useState(false);
   const [buildTitle, setBuildTitle] = useState('');
   const [step, setStep] = useState(0);
   const [jobId, setJobId] = useState(null);
@@ -193,6 +202,8 @@ export default function NewSheet() {
     setAutoCreate(false);
     if (mode === 'upload' ? files.length > 0 : mode === 'link' ? /^https?:\/\/\S+\.\S+/.test(url.trim()) : text.trim().length >= 10) create();
   }, [autoCreate, open, status, mode, files, url, text, classState]);
+
+  useEffect(() => { setNeeds(false); }, [mode]);
 
   // The sheet closes when a recording ends (it becomes a lecture), so the pill never outlives it.
   useEffect(() => { if (!open) setMinimized(false); }, [open]);
@@ -251,7 +262,7 @@ export default function NewSheet() {
 
   function reset() {
     pasteTitleRef.current = '';
-    setMode(''); setFiles([]); setText(''); setUrl(''); setStatus('idle'); setError(''); setNotice(''); setBuildTitle(''); setStep(0); setJobId(null);
+    setMode(''); setFiles([]); setText(''); setUrl(''); setStatus('idle'); setError(''); setNeeds(false); setNotice(''); setBuildTitle(''); setStep(0); setJobId(null);
   }
 
   function close() {
@@ -281,9 +292,17 @@ export default function NewSheet() {
     setError([...new Set(problems)].join(' '));
   }
 
+  // Create stays pressable while there is nothing to build from, so a press explains why and keeps focus in
+  // the sheet (a disabled button would drop it to the page).
+  function needMore() {
+    setNeeds(true);
+    sheetRef.current?.querySelector(mode === 'upload' ? '.new-drop' : 'textarea, input[type="url"]')?.focus();
+  }
+
   async function create() {
     if (classState === 'loading') return; // every path waits for the class list, not just the button
     setError('');
+    setNeeds(false);
     setStatus('reading');
     try {
       let source = '';
@@ -447,7 +466,7 @@ export default function NewSheet() {
         <header className="c-sheet-head">
           <div className="c-row">
             {mode && status === 'idle' && !recording && <button type="button" className="c-icon-btn" onClick={() => { setMode(''); setError(''); }} aria-label="Back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>}
-            <h2 id="new-sheet-title" className="c-title">{status === 'building' ? 'Building' : mode ? 'New guide' : 'New'}</h2>
+            <h2 id="new-sheet-title" className="c-title">{status === 'building' ? 'Building' : mode === 'record' ? 'Record lecture' : mode ? 'New guide' : 'New'}</h2>
           </div>
           {recording
             ? <button type="button" className="c-btn c-btn--secondary c-btn--sm" onClick={() => setMinimized(true)} title="Keeps recording while you take notes anywhere in Cordia"><Minimize2 size={16} strokeWidth={1.75} aria-hidden="true" />Minimize</button>
@@ -504,14 +523,14 @@ export default function NewSheet() {
                 {notice && <p id="new-paste-notice" className="cn-warning" role="status">{notice}</p>}
                 <label className="c-field">
                   <span className="sr-only">Text</span>
-                  <textarea className="c-input new-text" value={text} onChange={event => setText(event.target.value)} placeholder="Paste notes" aria-describedby={notice ? 'new-paste-notice' : undefined} autoFocus />
+                  <textarea className="c-input new-text" value={text} onChange={event => { setText(event.target.value); setNeeds(false); }} placeholder="Paste notes" aria-describedby={[notice && 'new-paste-notice', needs && 'new-needs'].filter(Boolean).join(' ') || undefined} autoFocus />
                 </label>
               </>
             )}
             {mode === 'link' && (
               <label className="c-field">
                 <span className="sr-only">Link</span>
-                <input className="c-input" type="url" inputMode="url" value={url} onChange={event => setUrl(event.target.value)} placeholder="A page, PDF, YouTube video or Quizlet set" autoFocus onKeyDown={event => { if (event.key === 'Enter' && ready) create(); }} />
+                <input className="c-input" type="url" inputMode="url" value={url} onChange={event => { setUrl(event.target.value); setNeeds(false); }} aria-describedby={needs ? 'new-needs' : undefined} placeholder="A page, PDF, YouTube video or Quizlet set" autoFocus onKeyDown={event => { if (event.key === 'Enter' && ready) create(); }} />
               </label>
             )}
             {mode === 'record' && (
@@ -531,12 +550,13 @@ export default function NewSheet() {
           </div>
         )}
 
+        {needs && !ready && !error && <p id="new-needs" className="new-needs" role="status">{NEEDS[mode]}</p>}
         {error && <p className="new-error" role="alert">{error}{/Chrome extension/.test(error) && <> <a href="/install-extension">Get the extension</a></>}</p>}
 
         {mode && mode !== 'sample' && mode !== 'record' && status !== 'building' && (
           <div className="new-foot">
             <button type="button" className="c-btn c-btn--quiet" onClick={() => { close(); router.push('/create'); }}>Write cards</button>
-            <button type="button" className="c-btn c-btn--primary" onClick={create} disabled={!ready || status !== 'idle' || classState === 'loading'}>
+            <button type="button" className={'c-btn c-btn--primary' + (ready ? '' : ' is-needs')} onClick={ready ? create : needMore} aria-disabled={!ready || undefined} disabled={status !== 'idle' || classState === 'loading'}>
               {option && <option.icon size={20} strokeWidth={1.75} aria-hidden="true" />}
               {status === 'reading' ? 'Reading…' : 'Create'}
             </button>
@@ -560,6 +580,10 @@ export default function NewSheet() {
         .new-text { min-height: 200px; }
         .new-class { max-width: 280px; }
         .new-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 20px; }
+        .new-needs { margin: 12px 0 0; animation: new-note 150ms var(--ease) both; color: var(--ink); font: 600 0.9375rem/1.5 var(--font-sans); }
+        @keyframes new-note { from { opacity: 0; } to { opacity: 1; } }
+        @media (prefers-reduced-motion: reduce) { .new-needs { animation: none; } }
+        .new-foot :global(.c-btn.is-needs) { opacity: .6; }
         .new-error { margin: 16px 0 0; color: var(--error); font:600 0.9375rem/1.5 var(--font-sans); }
         .new-build { display: grid; gap: 16px; }
         .new-build-title { margin: 0; font: 600 var(--fs-20)/var(--lh-title) var(--font-sans); letter-spacing: var(--track-title); color: var(--ink); text-wrap: balance; }

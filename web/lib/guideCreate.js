@@ -34,7 +34,9 @@ export function pairsToCards(pairs) {
     front: pair.term.trim(),
     back: pair.definition.trim(),
     ...(pair.frontImage ? { front_image: pair.frontImage } : {}),
+    ...(pair.frontImage && pair.frontImageDark ? { front_image_dark: pair.frontImageDark } : {}),
     ...(pair.image ? { image: pair.image } : {}),
+    ...(pair.image && pair.imageDark ? { image_dark: pair.imageDark } : {}),
   }));
 }
 

@@ -3,17 +3,16 @@ import { ArrowLeft, MessageCircle, Pencil, Shuffle, Star } from 'lucide-react';
 import { walkthroughEvent } from '../lib/walkthrough';
 import { requestTip } from '../lib/tips';
 import SessionFinish from './SessionFinish';
-import { isCardImage } from '../lib/cardImages';
+import CardPicture from './CardPicture';
 import { useActiveClock } from '../lib/activeClock';
 import { logAnswer } from '../lib/learningEvents';
 import { answerTimer } from '../lib/learningEvents.mjs';
 import { againStep, gotItStep, roundResults, roundToSave, savedRound } from '../lib/flashcardRound.mjs';
 import { clearResume, readResume, writeResume } from '../lib/resume';
-import { keyOutsidePane, usePaneProgress, useToolPane } from '../lib/toolPaneContext';
 import { deviceSet } from '../lib/browserStore.mjs';
 
 const SHUFFLE_KEY = 'cordiaShuffle';
-// Swipe: past this many pixels the card is answered (right = Got it, left = Again).
+// Swipe: past this many pixels the card is answered (right = Got it, left = Still learning).
 const SWIPE_PX = 110;
 const FLY_MS = 220;
 
@@ -39,15 +38,13 @@ export function askAboutCard(card, guideId) {
 // One flashcard session. Missed cards go to the back of the queue until known.
 // cards: [{ front, back, image?, guideId? }]. onFinish({ known: [i], missed: [i], seconds }): every
 // card ends the round known; missed lists the ones missed at least once, which are in known too.
-// logMode: how each Got it / Again is logged ('flashcards', 'study_now'); none logs nothing.
+// logMode: how each Got it / Still learning is logged ('flashcards', 'study_now'); none logs nothing.
 // resumeId: the guide whose round is kept in this browser after every answer (lib/resume.js), so a refresh,
 // or "Open full screen" from the chat's tool pane, carries on at the same card with the same tallies.
 export default function FlashcardViewer({
   flashcards, guideId, title, onBack, onFinish, onExit, starred, onToggleStar, onEdit, finishExtra, logMode = '', resumeId = '',
 }) {
   const total = flashcards.length;
-  // In the chat's tool pane its header names the set and shows the progress (lib/toolPaneContext.js).
-  const inPane = Boolean(useToolPane());
   // Shuffle is a setting, not a one-off: on, cards come in random order (and stay that way
   // next session); off, they go back to the guide's order.
   const [shuffleOn, setShuffleOn] = useState(() => {
@@ -75,7 +72,7 @@ export default function FlashcardViewer({
   const [bump, setBump] = useState({ know: 0, learning: 0 });
 
   const current = queue[0];
-  // Each card is timed from when it shows to Got it / Again.
+  // Each card is timed from when it shows to Got it / Still learning.
   const cardTimer = useRef(null);
   useEffect(() => { cardTimer.current = answerTimer(() => performance.now(), document.hidden); }, [queue]);
   useEffect(() => {
@@ -199,7 +196,7 @@ export default function FlashcardViewer({
 
   useEffect(() => {
     function onKey(event) {
-      if (event.target.closest?.('input, textarea, select, [contenteditable="true"], .tutor-drawer') || keyOutsidePane(event)) return;
+      if (event.target.closest?.('input, textarea, select, [contenteditable="true"], .tutor-drawer')) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (done) return;
       if (event.key === ' ' || event.key === 'Enter') {
@@ -222,7 +219,6 @@ export default function FlashcardViewer({
   }, [resumeId, done, queue, known, missed, flashcards]);
 
   const position = Math.min(total, known.length + 1);
-  usePaneProgress(done ? null : { label: `Card ${position} of ${total}`, done: known.length, total });
   // Quizlet-style tallies: cards missed and not yet known, and cards known.
   const learning = [...missed].filter(index => !known.includes(index)).length;
   const gotRight = known.filter(index => !missed.has(index));
@@ -231,20 +227,16 @@ export default function FlashcardViewer({
     ? { transform: `translateX(${drag.leaving === 'right' ? 130 : -130}%) rotate(${drag.leaving === 'right' ? 18 : -18}deg)`, opacity: 0, transition: `transform ${FLY_MS}ms ease-in, opacity ${FLY_MS}ms ease-in` }
     : drag.active ? { transform: `translate(${drag.dx}px, ${drag.dy}px) rotate(${drag.dx / 18}deg)`, transition: 'none' } : undefined;
 
-  // The set's tools (SetTools below): on the page in a glass bar with Back and the title; in the chat's tool pane,
-  // whose header names the set and counts the cards, between the two tallies instead of a strip of their own.
+  // The set's tools (SetTools below): in the glass bar with Back and the title.
   const tools = { shuffleOn, done, starred, onToggleStar, onEdit, onShuffle: toggleShuffle, onAsk: () => card && askAboutCard(card, guideId) };
 
   return (
-    <div className={'fc' + (inPane ? ' is-in-pane' : '')}>
-      {!inPane && (
-        <div className="c-glass fc-bar" role="toolbar" aria-label="Flashcards">
-          <button type="button" className="c-icon-btn" onClick={onBack} aria-label="Back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>
-          <span className="fc-name c-truncate">{title}</span>
-          <SetTools {...tools} />
-        </div>
-      )}
-      {inPane && done && <div className="fc-tools is-end" role="toolbar" aria-label="Flashcards"><SetTools {...tools} /></div>}
+    <div className="fc">
+      <div className="c-glass fc-bar" role="toolbar" aria-label="Flashcards">
+        <button type="button" className="c-icon-btn" onClick={onBack} aria-label="Back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>
+        <span className="fc-name c-truncate">{title}</span>
+        <SetTools {...tools} />
+      </div>
 
       {done ? (
         <SessionFinish
@@ -267,13 +259,9 @@ export default function FlashcardViewer({
         <>
           <div className="fc-progress">
             <span className="fc-count is-learning" title="Still learning"><span className="fc-count-label">Still learning</span><strong key={'l' + bump.learning} className={bump.learning ? 'is-bumped' : ''} aria-label={`Still learning: ${learning}`}>{learning}</strong></span>
-            {inPane ? <div className="fc-tools" role="toolbar" aria-label="Flashcards"><SetTools {...tools} /></div> : (
-              <>
-                <div className="c-bar" role="progressbar" aria-label="Progress" aria-valuemin={0} aria-valuemax={total} aria-valuenow={known.length}><span style={{ width: `${(known.length / total) * 100}%` }} /></div>
-                <span className="c-meta">{position} / {total}</span>
-              </>
-            )}
-            <span className="fc-count is-know" title="Know"><strong key={'k' + bump.know} className={bump.know ? 'is-bumped' : ''} aria-label={`Know: ${known.length}`}>{known.length}</strong><span className="fc-count-label">Know</span></span>
+            <div className="c-bar" role="progressbar" aria-label="Progress" aria-valuemin={0} aria-valuemax={total} aria-valuenow={known.length}><span style={{ width: `${(known.length / total) * 100}%` }} /></div>
+            <span className="c-meta">{position} / {total}</span>
+            <span className="fc-count is-know" title="Got it"><strong key={'k' + bump.know} className={bump.know ? 'is-bumped' : ''} aria-label={`Got it: ${known.length}`}>{known.length}</strong><span className="fc-count-label">Got it</span></span>
           </div>
           <div className="fc-deck">
             {/* A new key per card, so a swiped card's position never carries over to the next. */}
@@ -295,15 +283,15 @@ export default function FlashcardViewer({
               >
                 <div className="fc-face fc-front" aria-hidden={flipped}>
                   {card?.guideTitle && <span className="c-meta">{card.guideTitle}</span>}
-                  {isCardImage(card?.front_image) && <img src={card.front_image} alt="" />}
+                  <CardPicture src={card?.front_image} dark={card?.front_image_dark} />
                   <p>{card?.front}</p>
                 </div>
                 <div className="fc-face fc-back" aria-hidden={!flipped}>
                   <p>{card?.back}</p>
-                  {isCardImage(card?.image) && <img src={card.image} alt="" />}
+                  <CardPicture src={card?.image} dark={card?.image_dark} />
                 </div>
-                {/* Leaning while dragged: green toward Know, amber toward Still learning. */}
-                <span className="fc-lean is-know" style={{ opacity: Math.max(0, lean) }} aria-hidden="true">Know</span>
+                {/* Leaning while dragged: green toward Got it, amber toward Still learning. */}
+                <span className="fc-lean is-know" style={{ opacity: Math.max(0, lean) }} aria-hidden="true">Got it</span>
                 <span className="fc-lean is-learning" style={{ opacity: Math.max(0, -lean) }} aria-hidden="true">Still learning</span>
               </div>
             </div>
@@ -312,7 +300,7 @@ export default function FlashcardViewer({
           <div className="fc-actions" data-tip="keys">
             {flipped ? (
               <>
-                <button type="button" className="c-btn c-btn--secondary c-btn--lg" onClick={() => answer(false)}>Again <kbd>1</kbd></button>
+                <button type="button" className="c-btn c-btn--secondary c-btn--lg" onClick={() => answer(false)}>Still learning <kbd>1</kbd></button>
                 <button type="button" className="c-btn c-btn--primary c-btn--lg" onClick={() => answer(true)}>Got it <kbd>2</kbd></button>
               </>
             ) : (
@@ -326,14 +314,12 @@ export default function FlashcardViewer({
         .fc > * { min-width: 0; }
         .fc-bar { position: sticky; top: calc(var(--bar-h) + 12px); z-index: 20; display: flex; align-items: center; gap: 4px; padding: 6px; border-radius:var(--r-pill); }
         .fc-name { flex: 1; min-width: 0; padding: 0 8px; font:600 1.0625rem/1.15 var(--font-sans); }
-        .fc-tools { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; }
-        .fc-tools.is-end { justify-content: flex-end; }
         .fc-progress { display: flex; align-items: center; gap: 12px; }
         .fc-progress .c-bar { flex: 1; }
         .fc-count { display: inline-flex; align-items: center; gap: 8px; font: 500 var(--fs-13)/1 var(--font-sans); color: var(--muted); }
         .fc-count strong { min-width: 36px; height: 28px; padding: 0 10px; display: inline-grid; place-items: center; border-radius: var(--r-pill); font: 700 0.9375rem/1 var(--font-sans); font-variant-numeric: tabular-nums; }
-        .fc-count.is-learning strong { color: var(--warning); background: var(--warning-bg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warning) 35%, transparent); }
-        .fc-count.is-know strong { color: var(--success); background: var(--success-bg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--success) 35%, transparent); }
+        .fc-count.is-learning strong { color: var(--warning); background: var(--warning-bg); }
+        .fc-count.is-know strong { color: var(--success); background: var(--success-bg); }
         .fc-results { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; width: 100%; text-align: left; }
         .fc-deck { position: relative; display: grid; }
         .fc-deck > * { grid-area: 1 / 1; }
@@ -341,9 +327,6 @@ export default function FlashcardViewer({
         @keyframes fc-in { from { opacity: 0; } }
         .fc-card { position: relative; min-height: 340px; perspective: 1400px; cursor: grab; border-radius:var(--r-card); user-select: none; -webkit-user-select: none; }
         .fc-card:active { cursor: grabbing; }
-        /* In the chat's tool pane on a short window the card gives up a little height, so Flip and the hint
-           under it stay in view. */
-        .is-in-pane .fc-card { min-height: clamp(260px, calc(100dvh - 320px), 340px); }
         /* A light sheen sweeps across the card as it turns. */
         .fc-face::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: linear-gradient(115deg, transparent 38%, var(--sheen) 50%, transparent 62%) no-repeat; background-size: 260% 100%; background-position: 130% 0; transition: background-position 700ms var(--ease); }
         .is-flipped .fc-face::after { background-position: -40% 0; }
@@ -354,12 +337,16 @@ export default function FlashcardViewer({
         @media (hover: hover) and (pointer: fine) { .fc-swipe-hint { display: none; } }
         .fc-count strong.is-bumped { animation: fc-bump 380ms var(--ease); }
         @keyframes fc-bump { 0% { transform: scale(1); } 40% { transform: scale(1.35); } 100% { transform: scale(1); } }
-        .fc-face { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: 12px; padding: 32px; overflow: auto; border: 1px solid var(--line); border-radius:var(--r-card); background: var(--card); box-shadow: var(--shadow); backface-visibility: hidden; transition: transform var(--dur) var(--ease); text-align: center; }
+        .fc-face { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: 12px; padding: 32px; overflow: auto; border: 1px solid var(--line); border-radius:var(--r-card); background: var(--card); box-shadow: var(--shadow); backface-visibility: hidden; -webkit-backface-visibility: hidden; transition: transform var(--flip-ms) var(--ease), visibility 0s linear calc(var(--flip-ms) / 2); text-align: center; }
         .fc-face p { margin: 0; max-width: 34ch; font:500 1.25rem/1.15 var(--font-sans); color: var(--ink); }
-        .fc-face img { max-width: 100%; max-height: 180px; object-fit: contain; border-radius:var(--r-input); }
-        .fc-back { transform: rotateY(180deg); }
-        .is-flipped .fc-front { transform: rotateY(-180deg); }
-        .is-flipped .fc-back { transform: rotateY(0); }
+        .fc-face :global(.card-pic) { max-width: 100%; }
+        /* Only the facing side is ever visible: backface-visibility hides the turned-away face, and visibility
+           switches at the midpoint of the turn, when the card is edge-on, so a face with its own layer (a scroller,
+           a masked rim, a translucent glass fill) can never show through or draw over the other side. */
+        .fc-card { --flip-ms: 360ms; }
+        .fc-back { transform: rotateY(180deg); visibility: hidden; }
+        .is-flipped .fc-front { transform: rotateY(-180deg); visibility: hidden; }
+        .is-flipped .fc-back { transform: rotateY(0); visibility: visible; }
         .fc-actions { display: flex; justify-content: center; gap: 12px; }
         .fc-actions :global(.c-btn) { min-width: 150px; }
         @media (max-width: 767px) {
@@ -369,12 +356,11 @@ export default function FlashcardViewer({
           .fc-results { grid-template-columns: minmax(0, 1fr); }
         }
         @media (prefers-reduced-motion: reduce) {
+          .fc-card { --flip-ms: 0ms; }
           .fc-face { transition: none; }
           .fc-top, .fc-count strong.is-bumped { animation: none; }
           .fc-face::after { display: none; }
-          .fc-back { transform: none; opacity: 0; }
-          .is-flipped .fc-front { transform: none; opacity: 0; }
-          .is-flipped .fc-back { opacity: 1; }
+          .fc-back, .is-flipped .fc-front, .is-flipped .fc-back { transform: none; }
         }
       `}</style>
     </div>

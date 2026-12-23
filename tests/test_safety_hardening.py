@@ -275,7 +275,7 @@ class AgeTests(Base):
     def setUp(self):
         super().setUp()
         self.db.auth.admin.delete_user = MagicMock()
-        self.erase = [patch("routers.billing.cancel_subscription_for_deletion"), patch("routers.auth._remove_lecture_audio"),
+        self.erase = [patch("routers.billing.cancel_subscription_for_deletion"), patch("routers.billing.delete_customer_for_deletion"), patch("routers.auth._disconnect_apps"), patch("routers.auth._remove_lecture_audio"),
                       patch("routers.auth._remove_visuals"), patch("routers.auth._remove_card_images")]
         for p in self.erase:
             p.start()
@@ -355,6 +355,20 @@ class TakedownTests(Base):
     def test_an_unknown_profile_is_just_recorded(self):
         self.takedown("https://classroom.cordiaai.io/u/nobody")
         self.assertIsNone(self.db.rows("copyright_takedowns")[0].get("profile_id"))
+
+
+class VisualCleanupTests(unittest.TestCase):
+    def test_account_deletion_removes_card_dark_drawings_too(self):
+        from routers import auth as auth_router
+        base = "https://db.example.co/storage/v1/object/public/visuals/"
+        db = MagicMock()
+        tables = {
+            "visual_cache": [{"files": [{"url": base + "ab/abc/0.svg", "darkUrl": base + "ab/abc/1.svg"}, {"url": "data:image/svg+xml;base64,x"}]}],
+            "note_covers": [],
+        }
+        db.table.side_effect = lambda name: SimpleNamespace(select=lambda *_: SimpleNamespace(eq=lambda *_: SimpleNamespace(execute=lambda: SimpleNamespace(data=tables[name]))), delete=lambda: SimpleNamespace(eq=lambda *_: SimpleNamespace(execute=lambda: None)))
+        auth_router._remove_visuals(db, "user-1")
+        db.storage.from_.return_value.remove.assert_called_once_with(["ab/abc/0.svg", "ab/abc/1.svg"])
 
 
 if __name__ == "__main__":

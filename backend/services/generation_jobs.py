@@ -125,21 +125,33 @@ def _request_for(job: dict) -> tuple:
 
 
 def run(job: dict) -> None:
+    """Build one queued study set, as its student: their usage rows, and their AI budget held while it runs."""
+    from services import ai_budget, models
+    with models.as_student(job["user_id"]), ai_budget.scope():
+        _run(job)
+
+
+def _run(job: dict) -> None:
     from routers.guides import SaveGuideRequest, create_guide
     from routers.materials import build_materials
     from services import url_fetch
-    from services.entitlements import LimitReached, record, require
+    from services.entitlements import LimitReached, release, reserve
     job_id, user_id = job["id"], job["user_id"]
     try:
         fields, text, build = _request_for(job)
         if len(text.strip()) < 10:
             raise HTTPException(status_code=422, detail="Not enough text to build a study set.")
         _update(job_id, {"progress": 0.15})
-        require(user_id, "guide")
-        built = build_materials(user_id, text, [], build["notes"], build["study_guide"], build["flashcards"])
-        if built["empty"]:
-            raise HTTPException(status_code=422, detail="Cordia found no study material in this text.")
-        record(user_id, "guide", f"job:{job_id}")
+        # Charged up front, atomically, under a key made from the job id: if the job is put back in the queue after
+        # its worker died, the second run finds the same key and is not charged again. Given back if nothing is built.
+        key = reserve(user_id, "guide", key=f"guide:job:{job_id}", chars=len(text))
+        try:
+            built = build_materials(user_id, text, [], build["notes"], build["study_guide"], build["flashcards"])
+            if built["empty"]:
+                raise HTTPException(status_code=422, detail="Cordia found no study material in this text.")
+        except BaseException:
+            release(user_id, key)
+            raise
         _update(job_id, {"progress": 0.85})
         extra = {"origin": "mcp", "origin_client": job.get("client_name")} if job.get("source") == "mcp" else None
         guide = create_guide(user_id, SaveGuideRequest(**fields, notes=built["notes"], study_guide=built["study_guide"], flashcards=built["flashcards"]), extra)

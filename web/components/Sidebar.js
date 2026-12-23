@@ -15,11 +15,14 @@ import TutorBubble from './TutorBubble';
 import NotificationBell from './NotificationBell';
 import ProgressRing from './ProgressRing';
 import ShellMenu from './ShellMenu';
+import { COVER_ICON_COMPONENTS } from './CoverArt';
 import { ShellTipLayer, useShellTips } from './ShellTips';
 import { loadSocialSummary, onSocialSummary } from '../lib/social';
 import { openNewSheet } from '../lib/newSheet';
 import { classLabel } from '../lib/classLabel';
 import { classInitials } from '../lib/classInitials.mjs';
+import { initialsFor } from '../lib/avatar.mjs';
+import AvatarPhoto from './AvatarPhoto';
 import { coverFor } from '../lib/coverDesign.mjs';
 import { latestFolders, loadFolders, onFoldersChanged } from '../lib/folders';
 import { HELP_EVENT } from '../lib/help';
@@ -28,7 +31,6 @@ import { openMakeItYours } from '../lib/makeItYours.mjs';
 import { tierName } from '../lib/plans';
 import { loadClassReadiness } from '../lib/classReadiness';
 import { useChats } from '../lib/chats';
-import { keepSideOpen, useOpenPaneTool, usePaneFold } from '../lib/toolPaneContext';
 import { MAX_LIMIT } from '../lib/chatStore.mjs';
 import { MAX_CLASSES, recentChats, sidebarCurrent } from '../lib/shellTools.mjs';
 import SidebarChats from './SidebarChats';
@@ -55,11 +57,14 @@ const tabItems = [
 ];
 
 // Classes: the first five by what the sidebar shows (course code, else name), each with its cover colour
-// and the two letters its dot carries in the folded sidebar (lib/classInitials.mjs).
+// and what its dot carries in the folded sidebar: its cover icon, or two letters when it has none (lib/classInitials.mjs).
 export function sidebarClasses(folders) {
   return (folders || []).map(folder => {
     const { title, code } = classLabel(folder.name);
-    return { id: folder.id, name: title || 'Class', code: code || title || 'Class', tone: (coverFor(folder).color % 8) + 1, initials: classInitials(code, title || folder.name) || 'CL' };
+    const cover = coverFor(folder);
+    // icon: the class's own cover icon, the one its page header shows (lib/coverDesign.mjs); the folded sidebar draws
+    // it in the class's bubble, and the two letters only when the class has none.
+    return { id: folder.id, name: title || 'Class', code: code || title || 'Class', tone: (cover.color % 8) + 1, icon: COVER_ICON_COMPONENTS[cover.icons[0]] ? cover.icons[0] : '', initials: classInitials(code, title || folder.name) || 'CL' };
   }).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
 }
 
@@ -121,9 +126,6 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
     media.addEventListener('change', update);
     return () => media.removeEventListener('change', update);
   }, []);
-  // Opened while the chat's tool pane is open: the sidebar stays open (it doesn't fold for the pane) and the
-  // pane covers the chat until it closes (lib/toolPaneContext.js keepSideOpen).
-  const paneTool = useOpenPaneTool();
   function toggleSide() {
     // A study screen (Learn, Flashcards, Quiz, NCLEX, Practice, Study now) opens folded (components/Layout.js):
     // the toggle brings the sidebar back for this visit, and folds it again, without changing the saved choice
@@ -145,11 +147,8 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
     setCollapsed(next);
     document.documentElement.dataset.side = next ? 'collapsed' : 'open';
     try { deviceSet('local', 'cordiaSide', next ? 'collapsed' : 'open'); } catch { /* storage blocked */ }
-    if (!next && paneTool) keepSideOpen(true);
   }
-  // Folded for the chat's tool pane while it is open (lib/toolPaneContext.js), as if narrow.
-  const paneFold = usePaneFold();
-  const folded = collapsed || narrow || paneFold || studyFold;
+  const folded = collapsed || narrow || studyFold;
   // Folded by its own toggle or for a study screen: the toggle says Expand.
   const shut = collapsed || studyFold;
   // Folded, every item shows its name as a tooltip; open, the labels already say it.
@@ -295,12 +294,7 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
   // Initials come only from the real name, or from the email's local part ("jane.doe" -> JD).
   const emailName = email ? email.split('@')[0] : '';
   const displayName = name || emailName;
-  const initials = (name ? name.split(/\s+/) : emailName.split(/[._-]+/))
-    .filter(part => /^[a-z]/i.test(part))
-    .slice(0, 2)
-    .map(part => part[0])
-    .join('')
-    .toUpperCase();
+  const initials = initialsFor(name, email);
   const onProfile = ['/settings', '/billing'].includes(router.pathname);
   const planLine = [plan, school].filter(Boolean).join(' · ') || email;
 
@@ -365,13 +359,14 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
               <ul className="c-side-list">
                 {shownClasses.map(item => {
                   const ready = readiness[item.id];
+                  const ClassIcon = COVER_ICON_COMPONENTS[item.icon];
                   return (
                     <li key={item.id}>
                       <Link className="c-side-item c-side-class" href={`/folder/${item.id}`} data-agent-target={'sidebar.class:' + item.id} aria-current={current === 'class:' + item.id ? 'page' : undefined}
                         aria-label={[item.code === item.name ? item.name : `${item.code}, ${item.name}`, ready && `${ready.percent}% ready for the next exam`].filter(Boolean).join(', ')}
                         {...tipFor('class:' + item.id)}>
                         <span className="c-side-dot" style={{ '--dot': `var(--cover-ink-${item.tone})`, '--dot-wash': `var(--cover-${item.tone})` }} aria-hidden="true">
-                          <span className="c-side-initials">{item.initials}</span>
+                          <span className="c-side-initials">{ClassIcon ? <ClassIcon size={20} strokeWidth={1.75} aria-hidden="true" /> : item.initials}</span>
                         </span>
                         <span className="c-side-label">{item.code}</span>
                         {ready && (
@@ -401,7 +396,7 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
         <div className="c-side-foot">
           <button ref={sideAvatarRef} type="button" className="c-side-item c-side-account" onClick={() => toggleMenu('side')} aria-expanded={menuOpen && menuFrom === 'side'} aria-haspopup="menu"
             aria-current={current === 'account' ? 'page' : undefined} aria-label={`${displayName || 'Account'}, account menu`} {...tipFor('account')}>
-            <span className="c-avatar c-side-avatar" aria-hidden="true">{initials || <User size={18} strokeWidth={1.75} />}</span>
+            <span className="c-avatar c-side-avatar" aria-hidden="true"><AvatarPhoto>{initials || <User size={18} strokeWidth={1.75} />}</AvatarPhoto></span>
             <span className="c-side-label c-side-who"><strong className="c-truncate">{displayName || 'Account'}</strong>{planLine && <span className="c-truncate">{planLine}</span>}</span>
             <Ellipsis className="c-side-dots" size={20} strokeWidth={1.75} aria-hidden="true" />
           </button>
@@ -440,7 +435,7 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
           </button>
           <div className="c-menu-wrap">
             <button ref={avatarRef} type="button" className={'c-avatar' + (onProfile ? ' is-active' : '')} onClick={() => toggleMenu('top')} aria-expanded={menuOpen && menuFrom === 'top'} aria-haspopup="menu" aria-label={initials ? `${initials} account menu` : 'Account menu'}>
-              {initials || <User size={20} strokeWidth={1.75} aria-hidden="true" />}
+              <AvatarPhoto>{initials || <User size={20} strokeWidth={1.75} aria-hidden="true" />}</AvatarPhoto>
             </button>
             <AccountMenu open={menuOpen} onClose={closeMenu} anchorRef={menuFrom === 'side' ? sideAvatarRef : avatarRef} placement={menuFrom === 'side' ? 'above' : 'below'}
               items={menuFrom === 'side' ? sideMenuItems : accountItems} />

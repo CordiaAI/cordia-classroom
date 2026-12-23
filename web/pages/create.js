@@ -8,6 +8,7 @@ import { pairsToCards, pairsToGuide } from '../lib/guideCreate';
 import { openNewSheet } from '../lib/newSheet';
 import QuizletImport from '../components/QuizletImport';
 import CardPhoto from '../components/CardPhoto';
+import CardVisualsBulk from '../components/CardVisualsBulk';
 import { studentSet } from '../lib/browserStore.mjs';
 
 // Write cards by hand, edit a guide's cards, or import a Quizlet set. Guides from files, pasted
@@ -86,7 +87,9 @@ export default function CreateGuidePage() {
       pairs.forEach((pair, index) => {
         const card = cards.find(item => item?.front?.trim() === pair.term) || cards[index];
         if (card?.front_image) pair.frontImage = card.front_image;
+        if (card?.front_image_dark) pair.frontImageDark = card.front_image_dark;
         if (card?.image) pair.image = card.image;
+        if (card?.image_dark) pair.imageDark = card.image_dark;
       });
       if (pairs.length) setManualPairs(pairs);
     });
@@ -152,6 +155,21 @@ export default function CreateGuidePage() {
     setManualPairs(previous => previous.map((pair, pairIndex) => pairIndex === index ? { ...pair, [field]: value } : pair));
   }
 
+  // A side's picture and, for a visual Cordia drew, its dark-mode drawing ('' clears both).
+  function updatePicture(index, field, url, dark = '') {
+    setManualPairs(previous => previous.map((pair, pairIndex) => pairIndex === index ? { ...pair, [field]: url, [`${field}Dark`]: url ? dark : '' } : pair));
+  }
+
+  // A drawing from Make visuals: on the card it was made for, found again by its term if rows moved meanwhile, and
+  // never over a picture the student added while it drew.
+  function placeVisual({ index, term }, url, dark) {
+    setManualPairs(previous => {
+      const at = previous[index]?.term.trim() === term ? index : previous.findIndex(pair => pair.term.trim() === term && !pair.frontImage);
+      if (at < 0 || previous[at].frontImage) return previous;
+      return previous.map((pair, pairIndex) => pairIndex === at ? { ...pair, frontImage: url, frontImageDark: dark } : pair);
+    });
+  }
+
   async function saveManualGuide() {
     setError('');
     if (!completePairs.length) {
@@ -203,12 +221,15 @@ export default function CreateGuidePage() {
         <section className="create-window">
           <div className="create-window-head">
             <h2 className="c-section-title create-window-title">Cards</h2>
-            {!isEdit && (
-              <div className="c-row c-row--wrap">
-                <button type="button" className="c-btn c-btn--quiet create-import" data-agent-target="create.import" onClick={() => setQuizletOpen(true)}><Download size={18} strokeWidth={1.75} aria-hidden="true" />Import from Quizlet</button>
-                <button type="button" className="c-btn c-btn--quiet" onClick={() => openNewSheet('upload')} data-agent-target="create.from-file"><Upload size={18} strokeWidth={1.75} aria-hidden="true" />Make from a file</button>
-              </div>
-            )}
+            <div className="c-row c-row--wrap">
+              {!isEdit && (
+                <>
+                  <button type="button" className="c-btn c-btn--quiet create-import" data-agent-target="create.import" onClick={() => setQuizletOpen(true)}><Download size={18} strokeWidth={1.75} aria-hidden="true" />Import from Quizlet</button>
+                  <button type="button" className="c-btn c-btn--quiet" onClick={() => openNewSheet('upload')} data-agent-target="create.from-file"><Upload size={18} strokeWidth={1.75} aria-hidden="true" />Make from a file</button>
+                </>
+              )}
+              <CardVisualsBulk pairs={manualPairs} onPicture={placeVisual} saveLabel={isEdit ? 'Update' : 'Create'} />
+            </div>
           </div>
           <div className="create-manual-header"><span className="c-meta">{completePairs.length} cards</span><label>Card slots <input className="c-input" type="number" inputMode="numeric" min="1" max="100" data-agent-target="create.slots" placeholder={String(manualPairs.length)} value={cardCount} onChange={event => setCardCount(event.target.value)} onBlur={() => applyCardCount(cardCount)} /></label></div>
           <div className="create-cards-list">
@@ -218,12 +239,12 @@ export default function CreateGuidePage() {
                 <div className="create-card-body">
                   <div className="create-card-side">
                     <input ref={element => { termInputs.current[index] = element; }} onKeyDown={event => handleCardKey(event, index, 'term')} className="create-card-input create-card-term" value={pair.term} onChange={event => updatePair(index, 'term', event.target.value)} placeholder="Term" aria-label={`Term ${index + 1}`} data-agent-target={`create.term:${index}`} />
-                    <CardPhoto value={pair.frontImage} onChange={url => updatePair(index, 'frontImage', url)} onError={setError} label={`Add photo to term ${index + 1}`} target={`create.term-photo:${index}`} removeTarget={`create.term-photo.clear:${index}`} />
+                    <CardPhoto value={pair.frontImage} dark={pair.frontImageDark} onChange={(url, dark) => updatePicture(index, 'frontImage', url, dark)} onError={setError} label={`Add photo to term ${index + 1}`} side={pair.term} other={pair.definition} target={`create.term-photo:${index}`} removeTarget={`create.term-photo.clear:${index}`} visualTarget={`create.term-visual:${index}`} />
                   </div>
                   <div className="create-card-divider" />
                   <div className="create-card-side">
                     <input ref={element => { answerInputs.current[index] = element; }} onKeyDown={event => handleCardKey(event, index, 'definition')} className="create-card-input create-card-def" value={pair.definition} onChange={event => updatePair(index, 'definition', event.target.value)} placeholder="Definition" aria-label={`Definition ${index + 1}`} data-agent-target={`create.definition:${index}`} />
-                    <CardPhoto value={pair.image} onChange={url => updatePair(index, 'image', url)} onError={setError} label={`Add photo to definition ${index + 1}`} target={`create.definition-photo:${index}`} removeTarget={`create.definition-photo.clear:${index}`} />
+                    <CardPhoto value={pair.image} dark={pair.imageDark} onChange={(url, dark) => updatePicture(index, 'image', url, dark)} onError={setError} label={`Add photo to definition ${index + 1}`} side={pair.definition} other={pair.term} target={`create.definition-photo:${index}`} removeTarget={`create.definition-photo.clear:${index}`} visualTarget={`create.definition-visual:${index}`} />
                   </div>
                 </div>
                 {manualPairs.length > 1 && <button type="button" className="create-card-remove" onClick={() => setManualPairs(pairs => pairs.filter((_, pairIndex) => pairIndex !== index))} aria-label={`Remove card ${index + 1}`} data-agent-wait={`wait.delete.card:${index}`}><X size={18} strokeWidth={1.75} aria-hidden="true" /></button>}

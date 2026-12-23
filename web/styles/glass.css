@@ -75,7 +75,7 @@
 .c-side { background: var(--glass-sheen), var(--surface-sidebar) !important; }
 /* Menus and popovers float over text, so their fill stays solid; they keep their own frost and rim. */
 :is(.c-menu, .c-search-results, .tutor-select-options, .sn-notes-dropdown, .account-menu-panel) {
-  background: var(--lg-menu) !important;
+  background: var(--glass-sheen), var(--menu-frost) !important;
   box-shadow: var(--glass-shadow-edge), var(--lg-depth-float) !important;
 }
 /* Dialogs with a form (Send feedback, Upgrade) float over the page's text too, and people read and type in them: at
@@ -86,6 +86,10 @@
   -webkit-backdrop-filter: blur(28px) saturate(120%) !important;
   backdrop-filter: blur(28px) saturate(120%) !important;
 }
+/* The Tutor composer's + menu (components/Composer.js) is the composer's own glass, like the Practice tools tray: the
+   sheen and grain over the strong glass fill with the glass frost, following the Glass slider, never the solid menu
+   fill (that read as a flat white card, Jude 2026-12-18 "incorrect style"). A look and Solid set those tokens solid. */
+.c-menu.composer-tools { isolation: isolate; } /* only its motion and size are its own (system.css); the surface is the shared menu glass */
 /* Make it yours is the same kind of dialog: the same dense frost on Cordia's glass, in place of the solid menu fill
    that read as a plain white panel. Solid, a look and reduced transparency keep the solid fill (--lg-menu); under
    reduced transparency that holds at every glass level, Frosted included, since people type and read in it. */
@@ -589,9 +593,9 @@ body { touch-action: manipulation; }
 .c-btn--primary:disabled { background: var(--glass-sheen), var(--olive-tint) !important; color: var(--olive-ink) !important; }
 
 /* Card faces flip in 3D, where a backdrop blur breaks the flip: raised fill, sheen, shadow and the
-   rim (on ::before; ::after is the flashcard's own sweep), no frost. */
+   rim (on ::before; ::after is the flashcard's own sweep), no frost. The fill is the plain glass fill, so a card over the sky reads as glass, not a white slab. */
 :is(.fc-face, .learn-flip-face) {
-  background: var(--glass-sheen), var(--glass-fill-strong) !important;
+  background: var(--glass-sheen), var(--glass-fill) !important;
   border-color: transparent !important;
   box-shadow: var(--glass-shadow) !important;
   -webkit-backdrop-filter: none;
@@ -604,7 +608,7 @@ body { touch-action: manipulation; }
   -webkit-mask: var(--glass-rim-mask-webkit); -webkit-mask-composite: xor;
   mask: var(--glass-rim-mask);
 }
-.learn-flip-back { background: linear-gradient(var(--olive-tint), var(--olive-tint)), var(--glass-sheen), var(--glass-fill-strong) !important; }
+.learn-flip-back { background: linear-gradient(var(--olive-tint), var(--olive-tint)), var(--glass-sheen), var(--glass-fill) !important; }
 .practice-board {
   background: var(--lg-card) !important;
   border-color: var(--lg-edge) !important;
@@ -686,14 +690,14 @@ textarea:not(.c-input) {
   opacity: 0;
   transition: opacity var(--dur) var(--ease);
 }
-:is(.c-chip:is([aria-pressed='true'], [aria-checked='true']), .tool-card.is-open, .reader-thumb.is-active, .sq-cell.is-current, .bg-tray-piece.is-selected, .tutor-select-option[aria-selected='true'],
+:is(.c-chip:is([aria-pressed='true'], [aria-checked='true']), .reader-thumb.is-active, .sq-cell.is-current, .bg-tray-piece.is-selected, .tutor-select-option[aria-selected='true'],
   .document-thumbnails > button.active, .upgrade-tiers button.active, .miy-tile[aria-checked='true'],
   .quiz-option.selected:not(.correct, .correct-shine, .correct-glow, .wrong, .wrong-shake), .retain-chip.picked, .race-tile.is-picked,
   .learning-style-option.selected, .quiz-mode.is-on, .learn-way.is-on, .upgrade-intervals button:is(.active, [aria-checked='true']),
   .feedback-review-list button.selected, .create-upload-button.selected) {
   transform: var(--current-lift);
 }
-:is(.c-chip:is([aria-pressed='true'], [aria-checked='true']), .tool-card.is-open, .reader-thumb.is-active, .sq-cell.is-current, .bg-tray-piece.is-selected, .tutor-select-option[aria-selected='true'],
+:is(.c-chip:is([aria-pressed='true'], [aria-checked='true']), .reader-thumb.is-active, .sq-cell.is-current, .bg-tray-piece.is-selected, .tutor-select-option[aria-selected='true'],
   .document-thumbnails > button.active, .upgrade-tiers button.active, .miy-tile[aria-checked='true'],
   .quiz-option.selected:not(.correct, .correct-shine, .correct-glow, .wrong, .wrong-shake), .retain-chip.picked, .race-tile.is-picked,
   .learning-style-option.selected, .quiz-mode.is-on, .learn-way.is-on, .upgrade-intervals button:is(.active, [aria-checked='true']),
@@ -711,7 +715,10 @@ textarea:not(.c-input) {
 :is(.reader-thumb, .tutor-select-option, .sq-cell, .document-thumbnails > button, .feedback-review-list button, .create-upload-button) { --current-inset: -1px; }
 .miy-tile { --current-mark-at: center bottom 3px; }
 /* Chips keep their own selected-glass fill (above); the layer adds the bar and the lift. */
-.c-chip { --current-fill: linear-gradient(transparent, transparent); --current-sheen: linear-gradient(transparent, transparent); --current-mark-at: left 7px center; --current-mark-size: 3px 14px; }
+/* Chips and the Learn way tiles carry their label to the edge, so the leading bar would sit against the text:
+   they show selection by the selected glass, the lift and the ink alone. */
+.c-chip { --current-fill: linear-gradient(transparent, transparent); --current-sheen: linear-gradient(transparent, transparent); --current-mark-size: 0 0; }
+.learn-way { --current-mark-size: 0 0; }
 .miy-sheet.is-keyed .miy-tile::after { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   :is(.c-chip, .tool-card, .reader-thumb, .sq-cell, .bg-tray-piece, .tutor-select-option, .document-thumbnails > button, .upgrade-tiers button,

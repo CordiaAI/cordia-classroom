@@ -23,12 +23,13 @@ class CourseworkTests(unittest.TestCase):
 
     def test_three_lists_and_counts(self):
         result = self.split([
-            row(1, 1), row(2, 5), row(3, None),            # upcoming (no due date sorts last)
+            row(1, 1), row(2, 5), row(3, None),            # upcoming; no due date is listed apart
             row(4, -2), row(5, 3, missing=True),           # missing: past due, or Canvas says so
             row(6, -1, submitted=True), row(7, 2, submitted=True),
         ])
-        self.assertEqual(result["counts"], {"upcoming": 3, "missing": 2, "completed": 2})
-        self.assertEqual([item["id"] for item in result["upcoming"]], ["canvas-1", "canvas-2", "canvas-3"])
+        self.assertEqual(result["counts"], {"upcoming": 2, "missing": 2, "completed": 2, "undated": 1})
+        self.assertEqual([item["id"] for item in result["upcoming"]], ["canvas-1", "canvas-2"])
+        self.assertEqual([item["id"] for item in result["undated"]], ["canvas-3"])
         self.assertEqual(result["upcoming"][0]["course"], "MUL-101")
         self.assertEqual(result["upcoming"][0]["url"], "https://school.instructure.com/courses/7/assignments/1")
 
@@ -44,7 +45,7 @@ class CourseworkTests(unittest.TestCase):
 
     def test_cancelled_work_is_left_out(self):
         change = {"canvas-1": {"kind": "cancelled", "decided_at": NOW.isoformat()}}
-        self.assertEqual(self.split([row(1, 2)], changes=change)["counts"], {"upcoming": 0, "missing": 0, "completed": 0})
+        self.assertEqual(self.split([row(1, 2)], changes=change)["counts"], {"upcoming": 0, "missing": 0, "completed": 0, "undated": 0})
 
 
 if __name__ == "__main__":
