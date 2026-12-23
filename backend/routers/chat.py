@@ -1917,7 +1917,8 @@ MEMORY_CATEGORIES = {"goal", "interest", "course", "preference"}
 # the Tutor (SOCIAL_WORDS). One word that names a subject ("define osmosis", "capital of Peru", "ok cool, Marie Curie
 # facts") makes it an answer, and the check runs. It can never skip the check otherwise.
 SMALL_TALK_MAX_WORDS = 8
-REPLY_KINDS = {"small_talk", "about_tutor", "answer"}
+REPLY_KINDS = {"small_talk", "about_tutor", "app_help", "answer"}
+APP_HELP_MAX_WORDS = 80  # an app_help reply is short; a longer one may hold facts, so the check still runs
 SOCIAL_WORDS = frozenset("""
 hi hii hey heya hello hallo hola yo sup hiya howdy greetings morning afternoon evening night good gm gn
 thanks thank thx ty you so much very a lot appreciate it that this helped helpful great nice cool awesome perfect
@@ -1969,20 +1970,24 @@ def greeting_message(question: str) -> bool:
 # the persona asks for a brief, kind word and then the thing asked for. The round 8 DISTRESS pattern is gone.
 
 
-def reply_source(question: str, info: dict, material: Material, sources: list) -> Optional[dict]:
+def reply_source(question: str, info: dict, material: Material, sources: list, answer: str = "") -> Optional[dict]:
     """The source a text answer carries (TU2 final round). The material's "Based on" chip only when the model reports
     it used it (reply_info, default: it didn't); a connected app it read; nothing for small talk or a question about
-    the Tutor (the student's message is one: reply_info's kind, held to a short message with no question); otherwise
+    the Tutor (the student's message is one: reply_info's kind, held to a short message with no question); nothing for a
+    short app_help reply (what the Tutor did, can do or can't do in the app, no fact about the subject); otherwise
     GENERAL_SOURCE, so F6b's claims check runs on it. The web shows that chip only when the check finds something."""
     said = info.get("kind")
     kind = said if isinstance(said, str) and said in REPLY_KINDS else "answer"  # a kind that is not text (a list) is "answer"
-    if kind != "answer" and not social_message(question):
+    if kind == "app_help":
+        if len(answer.split()) > APP_HELP_MAX_WORDS:
+            kind = "answer"
+    elif kind != "answer" and not social_message(question):
         kind = "answer"
     if info.get("used_material") is True and material.source and material.content.strip():
         return material.source
     if sources:
         return sources[-1]
-    return None if kind in {"small_talk", "about_tutor"} else GENERAL_SOURCE
+    return None if kind in {"small_talk", "about_tutor", "app_help"} else GENERAL_SOURCE
 
 
 def _remembered(user_id: str) -> list:
@@ -2141,7 +2146,7 @@ def _agent_reply(body: ChatRequest, user_id: str, question: str, material: Mater
     record(user_id, "tutor")
     # TU2 round 7 (Jude): no reply is trimmed, stripped or replaced here; the prompt holds greetings and answers
     # about the Tutor to their length, and the eval's bars measure it.
-    source = reply_source(question, outcome.info, material, handlers.sources)
+    source = reply_source(question, outcome.info, material, handlers.sources, answer)
     return ChatResponse(answer=answer, source=source)
 
 
