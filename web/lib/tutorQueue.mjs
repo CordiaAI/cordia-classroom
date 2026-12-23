@@ -35,7 +35,6 @@ export const BACKOFF_MS = [1000, 3000, 8000];
 // message) and the same text can be sent again.
 export const SCREEN_LIMIT_MS = 20_000;
 export const QUEUED_NOTE = 'Sending after your last message…';
-export const CONNECTING_NOTE = 'Sending as soon as the Tutor connects…';
 export const QUEUE_FULL = 'Three messages are already waiting. Send more once the Tutor catches up.';
 export const NOT_SENT_FULL = 'Not sent: this chat is full. Start a new chat, then put this back in the box to send it there.';
 export const NOT_SENT = "Didn't send. Put it back in the box to try again.";

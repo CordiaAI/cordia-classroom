@@ -550,9 +550,9 @@ async function main() {
       await page.waitForTimeout(600);
       // The student opens the Tutor again (the kept chat) and closes it themselves with a real tap.
       await page.evaluate(() => window.dispatchEvent(new Event('cordia:tutor-toggle')));
-      await page.locator('#cordia-prompt .cordia-prompt-close').waitFor({ state: 'visible', timeout: 5000 });
+      await page.locator('#cordia-prompt [aria-label="Close Tutor"]').waitFor({ state: 'visible', timeout: 5000 });
       await page.waitForTimeout(500);
-      await page.locator('#cordia-prompt .cordia-prompt-close').tap();
+      await page.locator('#cordia-prompt [aria-label="Close Tutor"]').tap();
       await page.waitForTimeout(600);
       const flags = await page.evaluate(() => ({ kept: sessionStorage.getItem('cordiaTutorKept'), keep: sessionStorage.getItem('cordiaTutorKeep'), draft: sessionStorage.getItem('cordiaTutorDraft') }));
       numbers.ownClose = flags;

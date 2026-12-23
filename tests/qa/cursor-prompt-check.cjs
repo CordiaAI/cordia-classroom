@@ -18,6 +18,7 @@ const check = (name, fn) => { if (!process.env.ONLY || new RegExp(process.env.ON
 const CONFIRM = { answer: 'Rename Pledge Test to “Unit 3”?', action: 'confirm_action', study_plan: { guide: null, test_date: null, exam: null, actions: [
   { kind: 'do', label: 'Yes, rename it', prompt: 'Yes, rename it', token: 'tok-1', tool: 'rename_guide' }, { kind: 'choice', label: 'No', prompt: 'No' }] } };
 function reply(body) {
+  if (/not safe/.test(body.question)) return { answer: CRISIS_TEXT };
   if (body.confirm) return { answer: 'Renamed to “Unit 3”.', action: 'renamed_guide' };
   if (/^rename/i.test(body.question)) return CONFIRM;
   if (/calendar/i.test(body.question)) return { answer: 'Opening Calendar.', action: 'navigate', link: { href: '/calendar', label: 'Calendar' } };
@@ -239,40 +240,40 @@ check('a message that waits goes out with the question that was showing when it 
   expect(sent?.screen?.page === 'flashcards' && sent.screen.question, JSON.stringify(sent?.screen));
   await context.close();
 });
-// The chat is being set up in one of three ways when the student types: not connected (with no chat before, or with one, which the
-// opening saves and replaces), or connected with the new chat still on its way. `slowScreen`: the screen answers only after that.
+// The student types while the chat is still being set up: not connected (with no chat before, or with one, which the opening
+// saves and replaces), or connected with the new chat still on its way. `slowScreen`: the screen answers only after that.
+// The words wait in the box; a crisis is answered at once and never goes blank again.
 for (const [when, old, down, slowScreen] of [['before it connects', false, true, false], ['before it connects, with an older chat', true, true, false],
   ['while its new chat starts', true, false, false], ['before it connects, screened only after', true, true, true], ['while its new chat starts, screened only after', true, false, true]]) {
-  check(`typed ${when}: a crisis is answered and stays, anything else is sent once`, async browser => {
+  for (const crisis of [true, false]) check(`typed ${when}: ${crisis ? 'a crisis is answered at once and stays answered' : 'the message waits in the box and is sent once'}`, async browser => {
     const said = [{ role: 'user', text: 'an older question' }, { role: 'ai', text: 'an older answer' }];
     const { context, page, state } = await open(browser, '/library', { setup: made => { if (old) made.tutor.messages = said; } });
     let release; const ready = new Promise(resolve => { release = resolve; });
-    let screens = 0;
-    const cors = { 'access-control-allow-origin': '*' };
+    const later = ms => new Promise(resolve => setTimeout(resolve, ms));
     if (down) await page.route(/\/tutor\/session(\?|$)/, async route => { await ready; await route.fallback(); });
-    else await page.route(/\/tutor\/session\/new$/, async route => { if (route.request().method() === 'POST') await ready; await route.fallback(); });
+    await page.route(/\/tutor\/session\/new$/, async route => { if (route.request().method() === 'POST') { await ready; await later(400); } await route.fallback(); });
+    await page.route(/\/chat$/, async route => { if (route.request().method() === 'POST') await later(400); await route.fallback(); });
     await page.route(/\/tutor\/crisis-screen$/, async route => {
       if (route.request().method() !== 'POST') return route.fallback();
-      const crisis = /not safe/.test(route.request().postData() || ''); screens += 1;
-      if (slowScreen) { await ready; await new Promise(resolve => setTimeout(resolve, 700)); }
-      return route.fulfill({ status: 200, headers: cors, json: crisis ? { crisis: true, reply: CRISIS_TEXT } : { crisis: false } });
+      if (slowScreen) { await ready; await later(200); }
+      return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, json: crisis ? { crisis: true, reply: CRISIS_TEXT } : { crisis: false } });
     });
     if (down) { await page.reload(); await page.locator('.c-cordia-btn').waitFor(); }
     await summon(page);
     await until(page, async () => (await focused(page)) === 'prompt', 'the box does not take words yet');
-    const answered = async () => (await messages(page)).filter(text => text.includes(CRISIS_TEXT.slice(0, 30))).length;
-    await say(page, 'i am not safe');
-    if (!slowScreen) await until(page, async () => (await answered()) === 1, 'no reply: ' + JSON.stringify(await messages(page)));
-    await say(page, 'what is osmosis?');
-    await until(page, async () => screens >= (slowScreen ? 1 : 2), 'not screened');
+    // How many times the reply is on screen, looked at every frame from now on.
+    await page.evaluate(start => { window.seen = []; const look = () => { const count = [...document.querySelectorAll('#cordia-prompt .cordia-tutor-message')].filter(item => item.textContent.includes(start)).length; if (window.seen.at(-1) !== count) window.seen.push(count); requestAnimationFrame(look); }; look(); }, CRISIS_TEXT.slice(0, 30));
+    const words = crisis ? 'i am not safe' : 'what is osmosis?';
+    await say(page, words);
+    if (crisis && !slowScreen) await until(page, async () => (await page.evaluate(() => window.seen.at(-1))) === 1, 'not answered at once');
     expect(!(state.chatBodies || []).length, 'sent before the chat was there');
+    expect(await box(page).inputValue() === words, 'the words left the box');
     release();
-    await until(page, async () => (state.chatBodies || []).some(body => body.question === 'what is osmosis?'), 'never sent: ' + (await page.locator('#cordia-prompt').innerText()).slice(0, 300), 12000);
-    await until(page, async () => (await messages(page)).some(text => /saltier/.test(text)), 'no answer shown');
-    await page.waitForTimeout(400);
-    expect(await answered() === 1, `the crisis reply shows ${await answered()} times: ` + JSON.stringify(await messages(page)));
-    expect(!(await messages(page)).some(text => /an older/.test(text)), 'the older chat is still there');
-    expect(state.chatBodies.filter(body => /osmosis/.test(body.question)).length === 1, 'sent twice');
+    await until(page, async () => (await messages(page)).some(text => text.includes(crisis ? CRISIS_TEXT.slice(0, 30) : 'saltier')) && (state.chatBodies || []).length === 1, 'never answered: ' + JSON.stringify(await messages(page)), 12000);
+    await page.waitForTimeout(700);
+    const seen = await page.evaluate(() => window.seen.join());
+    expect(seen === (crisis ? '0,1' : '0'), 'the 988 reply on screen, frame by frame: ' + seen);
+    expect((await messages(page)).length === 2 && state.chatBodies.length === 1 && state.chatBodies[0].question === words && await box(page).inputValue() === '', JSON.stringify(await messages(page)));
     await context.close();
   });
 }

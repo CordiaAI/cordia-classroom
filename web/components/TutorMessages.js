@@ -9,7 +9,7 @@ import StudyPlanActions from './StudyPlanActions';
 import ToolCard from './ToolCard';
 import { paneFromMessage, paneHref } from '../lib/toolPane.mjs';
 import { inlineParts, isCrisisReply, parseTutorAnswer, sourceChip } from '../lib/tutorFormat.mjs';
-import { CONNECTING_NOTE, NOT_SENT, NOT_SENT_FULL, QUEUED_NOTE, showsStandingReply } from '../lib/tutorQueue.mjs';
+import { NOT_SENT, NOT_SENT_FULL, QUEUED_NOTE, showsStandingReply } from '../lib/tutorQueue.mjs';
 import { CRISIS_TEXT } from '../lib/tutorCrisis.mjs';
 import { AnswerActions, AnswerSelectionMenu, CopyButton, UserActions, UserEdit } from './MessageActions';
 
@@ -232,7 +232,7 @@ export default function TutorMessages({ tutor, avatar = false }) {
     {waiting.map(item => (
       <div key={item.id} className="cordia-tutor-message user is-queued">
         <span className="cordia-tutor-text">{item.question}</span>
-        <small className="c-meta cordia-tutor-queued" role="status">{tutor.session ? QUEUED_NOTE : CONNECTING_NOTE}</small>
+        <small className="c-meta cordia-tutor-queued" role="status">{QUEUED_NOTE}</small>
       </div>
     ))}
     {/* H2b 2, 3: a message that could not be sent stays here with its text until the student puts it back or lets it go. */}

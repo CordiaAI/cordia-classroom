@@ -203,10 +203,10 @@ export default function CursorPrompt({ owned = false, preferredGuideId = '', pre
         <aside id="cordia-prompt" className="cordia-prompt c-glass" aria-label="Tutor" aria-hidden={!open} inert={!open}>
           <AIChatWidget preferredGuideId={preferredGuideId} preferredNoteId={preferredNoteId} initialPrompt={draft} prompt focusBox={focusBox}
             bar={<>
-              <Link href="/tutor" className="c-icon-btn cordia-prompt-expand" aria-label="Open full page" title="Open full page" onClick={() => { changeOpen(false, { byCursor: true }); keepTutorChat(getUserId()); }}>
+              <Link href="/tutor" className="c-icon-btn" aria-label="Open full page" title="Open full page" onClick={() => { changeOpen(false, { byCursor: true }); keepTutorChat(getUserId(), shellRef.current?.querySelector('textarea')?.value || ''); }}>
                 <Maximize2 size={18} strokeWidth={1.75} aria-hidden="true" />
               </Link>
-              <button type="button" className="c-icon-btn cordia-prompt-close" data-spot="tutor-close" data-agent-target="tutor.close" aria-label="Close Tutor" title="Close (Esc)"
+              <button type="button" className="c-icon-btn" data-spot="tutor-close" data-agent-target="tutor.close" aria-label="Close Tutor" title="Close (Esc)"
                 onClick={event => changeOpen(false, { byCursor: !event.nativeEvent.isTrusted && cursorRunning() })}>
                 <X size={18} strokeWidth={1.75} aria-hidden="true" />
               </button>

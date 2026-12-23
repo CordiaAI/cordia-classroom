@@ -420,7 +420,7 @@ async function assertNotMarked(page) {
         await page.waitForSelector('.practice-evaluation');
         await page.waitForSelector('.practice-solution');
         // A miss opens the Tutor on it (a drawer over the page on a phone): closed to answer again.
-        const close = page.locator('.cordia-prompt-close');
+        const close = page.locator('#cordia-prompt [aria-label="Close Tutor"]');
         if (await close.isVisible().catch(() => false)) { await close.click(); await page.waitForTimeout(400); }
         await page.fill('#practice-answer-input', TYPED);
         await page.click('[data-agent-target="practice.check"]');
