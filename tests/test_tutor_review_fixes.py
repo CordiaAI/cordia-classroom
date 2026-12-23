@@ -446,21 +446,39 @@ class FinalRoundTests(unittest.TestCase):
         self.assertEqual((outcome.text, outcome.info["kind"], outcome.final), ("Hey!", "small_talk", ""))
         self.assertEqual(tutor_agent.KINDS["reply_info"], "info")
 
-    def test_a_failing_action_leaves_the_tool_list_after_it_fails(self):
-        # The reviewer's probe: a visual that keeps failing was tried 7 times in one turn.
+    def test_a_failing_action_runs_once_and_the_tool_list_never_changes(self):
+        # The reviewer's probe: a visual that keeps failing was tried 7 times in one turn. It is refused, not taken off the
+        # list: Claude's thinking blocks are bound to the exact list, and another one is a 400 ("Try again in a moment").
         tries = [("calls", [("make_visual", {"request": "the stages"})], "")] * 7 + [("text", "Here it is in words.")]
         result, keep = kept("draw the stages", plan(*tries), selected="ready", raising={"visual": RuntimeError("down")})
         self.assertLessEqual(keep["changes"]["visual"].call_count, 1)
         self.assertEqual(result.outcome, "text")
-        offered = []
+        offered, ran, sent = [], [], []
 
         def step(system, messages, tools, last):
-            offered.append({tool["function"]["name"] for tool in tools})
+            offered.append(tools)
+            sent.append(list(messages))
             return harness.scripted(tries)(system, messages, tools, last)
-        tutor_agent.run(["p"], [{"role": "user", "content": "draw"}], tutor_agent.TOOLS,
-                        lambda call, text: tutor_agent.Continue("could not draw"), step=step)
-        self.assertIn("make_visual", offered[0])
-        self.assertTrue(all("make_visual" not in names for names in offered[1:]))
+
+        def execute(call, _text):
+            ran.append(call.name)
+            return tutor_agent.Continue("could not draw")
+        outcome = tutor_agent.run(["p"], [{"role": "user", "content": "draw"}], tutor_agent.TOOLS, execute, step=step)
+        self.assertEqual((ran, outcome.text), (["make_visual"], "Here it is in words."))
+        self.assertGreater(len(offered), 2)
+        self.assertTrue(all(tools == tutor_agent.TOOLS for tools in offered))
+        refusals = [message["content"] for message in sent[-1] if message["role"] == "tool"][1:]
+        self.assertTrue(refusals and all("can't be used again" in text for text in refusals))
+
+    def test_a_call_that_was_only_made_wrong_may_be_made_once_more(self):
+        five = "1. What light does a leaf use?\nReply with yours."
+        empty, whole = ("calls", [("offer_guides", {"guides": [], "tool": "quiz"})], ""), ("calls", [("offer_guides", {"guides": [], "tool": "quiz"})], five)
+        result, keep = kept("quiz me on photosynthesis", plan(empty, whole))
+        self.assertIn("What light", result.answer)
+        self.assertEqual([action["kind"] for action in keep["body"]["study_plan"]["actions"]], ["attach"])
+        result, keep = kept("quiz me on photosynthesis", plan(empty, empty, whole, ("text", five)))  # twice wrong: refused after that
+        self.assertIn("What light", result.answer)
+        self.assertFalse(keep["body"].get("study_plan"))
 
     def test_the_outline_edit_starts_with_the_time_left_once_about_20_seconds_are_left(self):
         from routers import chat

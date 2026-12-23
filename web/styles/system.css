@@ -358,7 +358,7 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
    because the panes that would reach the top of the column start below it (--toast-clear-top). Where it is comes
    only from the layout (these rules); nothing is measured, so nothing that shows, opens or leaves moves it.
    - Phones: over the top bar, 12px from each side.
-   - From 768px: centred in the column between the sidebar and the tool rail, up to 560px wide, 12px from the top.
+   - From 768px: centred in the column right of the sidebar, up to 560px wide, 12px from the top.
    It holds the current message (left) and the "Undo <item>" chip (at its right end). With the chip, the message takes
    what its text needs up to the room left beside a chip of min(220px, 44vw); the chip takes the rest, so a short
    message (or none, once it has gone) gives the chip more room (F3 review M-3). */
@@ -375,7 +375,7 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
 @media (min-width: 768px) {
   :root { --toast-top: calc(var(--bar-h, 0px) + var(--side-gap)); }
   :root:has(.app-shell:not(.is-focus) .c-side) { --toast-col-l: calc(var(--side-w) + var(--side-gap) * 2); }
-  :root:has(.app-shell .c-rail) { --toast-col-r: calc(var(--rail-w) + var(--side-gap) * 2); }
+  :root:has(.app-shell .c-side) { --toast-col-r: calc(var(--side-gap) * 2); }
 }
 .c-toast-host {
   position: fixed; top: var(--toast-top); left: var(--toast-left); width: var(--toast-w); z-index: var(--z-toast);
@@ -867,29 +867,30 @@ html.is-restyling :not(.miy-sheet, .miy-sheet *), html.is-restyling :not(.miy-sh
 .rec-pill-time { font-variant-numeric: tabular-nums; }
 .rec-pill-label { color: var(--muted); font-weight: 500; }
 body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
+/* Under a guide's tabs, so they stay clickable while a lecture records. */
+body:has(.app-shell .guide-strip) .rec-pill { top: 84px; }
+/* With room beside the tabs, there instead, clear of the guide's title. */
+@media (min-width: 1400px) { body:has(.app-shell .guide-strip) .rec-pill { top: 16px; right: calc(var(--side-gap) * 2); left: auto; } }
 @keyframes rec-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .rec-pill-dot { animation: none; } }
 
-/* ---------- App shell: the sidebar and the tool rail (wide screens) ----------
-   DESIGN-SPEC 3.1, 3.2, 3.4. From 768px up two panes of glass float 12px in from the edges: the
-   sidebar on the left (264px; folded, 72px of icons) and the tool rail on the right (64px). The page
-   fills the space between them. The sidebar folds with its toggle, remembered on this device
-   (_document sets data-side before paint); from 768 to 1099px it is always folded and the rail never
-   folds. On short windows only the sidebar's middle and the rail's tools scroll: the brand row, New
-   chat, Search, the account row and More tools stay put. Phones keep the top bar and tab bar. */
-:root { --side-gap: 12px; --rail-w: 0px; }
-/* The new shell's widths; today's navigation (the switch off: styles/legacy-shell.css) sets its own. */
-:root[data-shell='new'] { --side-w: 264px; --rail-w: 64px; }
-/* The tool rail's round button (DESIGN-SPEC 3.4): its size, the gap between two, its icon and stroke. The
-   folded sidebar's buttons use the same four (feedback V4), so the two columns can't drift apart. */
-:root[data-shell='new'] { --rail-btn: 44px; --rail-btn-gap: 6px; --rail-icon: 20px; --rail-icon-stroke: 1.75; }
+/* ---------- App shell: the sidebar (wide screens) ----------
+   From 768px up one pane of glass floats 12px in from the left edge: the sidebar (264px; folded, 72px of icons).
+   The page fills the rest. It folds with its toggle, remembered on this device (_document sets data-side before
+   paint); from 768 to 1099px it is always folded. New chat, Make guide, Search and the account row stay put; the
+   places, every class and the recent chats scroll between them. Phones keep the top bar and tab bar. */
+:root { --side-gap: 12px; }
+/* The new shell's width; today's navigation (the switch off: styles/legacy-shell.css) sets its own. */
+:root[data-shell='new'] { --side-w: 264px; }
+/* The folded sidebar's round button: its size, the gap between two, its icon and stroke. */
+:root[data-shell='new'] { --side-btn: 44px; --side-btn-gap: 6px; --side-icon: 20px; --side-icon-stroke: 1.75; }
 :root[data-shell='new'][data-side='collapsed'] { --side-w: 72px; }
 /* Study screens (Learn, Flashcards, Quiz, NCLEX, Practice, Study now; components/Layout.js) open with the
-   sidebar folded and the rail showing; the sidebar's toggle brings it back (docs/redesign/PLAN.md T8). */
+   sidebar folded; the sidebar's toggle brings it back (docs/redesign/PLAN.md T8). */
 :root[data-shell='new']:has(.app-shell.is-study-fold) { --side-w: 72px; }
 @media (min-width: 768px) and (max-width: 1099px) { :root[data-shell='new'], :root[data-shell='new'][data-side] { --side-w: 72px; } }
 @media (min-width: 768px) { :root[data-shell='new']:has(.app-shell) { --bar-h: 0px; } }
-.c-side, .c-rail { display: none; }
+.c-side { display: none; }
 /* Everything below applies only while the new shell's switch is on (lib/newShell.mjs sets
    data-shell on <html> before the first paint). :where() keeps each rule's own weight. */
 :where(:root[data-shell='new']) {
@@ -897,7 +898,7 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
     .app-shell .c-topbar { display: none; }
     /* Folding is instant: the page and the pane change width on the next frame, so nothing animates
        a layout property and no text reflows mid-move. */
-    .app-shell { padding-left: calc(var(--side-w) + var(--side-gap)); padding-right: calc(var(--rail-w) + var(--side-gap)); }
+    .app-shell { padding-left: calc(var(--side-w) + var(--side-gap)); padding-right: var(--side-gap); }
 
     /* The sidebar: brand row, New chat and Search, the scrolling middle, the account row; 14px apart. */
     .c-side {
@@ -928,41 +929,39 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
       transition: background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
     }
     .c-side-item .lucide { flex: none; }
-    .c-side-search { height: 38px; margin-top: 4px; }
-    /* The ⌘K keycap: 12px/600 muted on a 1px hairline ring, no fill. */
+        /* The ⌘K keycap: 12px/600 muted on a 1px hairline ring, no fill. */
     .c-side-kbd { margin-left: auto; padding: 4px 7px; border-radius: var(--r-pill); background: transparent; box-shadow: 0 0 0 1px var(--hairline); color: var(--muted); font: 600 0.75rem/1 var(--font-sans); }
     /* Line height above 1, so the ellipsis clip never cuts off descenders (y, g, p). */
     .c-side-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; padding-block: 1px; }
 
-    /* The middle: Classes, then Recent chats filling the rest and scrolling inside it. When even that
-       doesn't fit (a short window), the whole middle scrolls. */
+    /* The middle: the places, every class, then the recent chats, in one scroll. */
     .c-side-nav {
       flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 14px;
       /* 4px of padding keeps the first item's focus ring inside the scroll box. */
-      margin: 0 -12px; padding: 4px 12px; overflow: hidden auto; overscroll-behavior: contain;
+      margin: 0 -12px; padding: 4px 12px 16px; overflow: hidden auto; overscroll-behavior: contain;
+      /* The last 16px fade, so a list that goes on reads as going on; the padding keeps the end of it clear. */
+      -webkit-mask-image: linear-gradient(to bottom, var(--ink) calc(100% - 16px), transparent); mask-image: linear-gradient(to bottom, var(--ink) calc(100% - 16px), transparent);
     }
     .c-side-section { flex: none; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
     .c-side-heading-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 32px; margin: 0; padding: 0 4px 0 12px; }
     /* The sidebar's headings are the one place in caps (DESIGN-SPEC 5). */
     .c-side-heading { margin: 0; color: var(--muted); font: 600 var(--fs-12)/1 var(--font-sans); letter-spacing: 0.06em; text-transform: uppercase; }
-    .c-side-add {
-      position: relative; display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: var(--r-pill);
-      color: var(--muted); text-decoration: none; transition: background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
-    }
     .c-side-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
     .c-side-class { font-size: 0.875rem; }
-    /* The class's colour dot takes an icon's 20px slot. */
-    .c-side-dot { flex: none; width: 10px; height: 10px; margin: 0 5px; border-radius: 50%; background: var(--dot, var(--olive)); box-shadow: inset 0 0 0 1px var(--hairline); }
-    /* Its two letters show only when the sidebar is folded (below). */
-    .c-side-initials { display: none; }
+    /* A class's own cover icon (two letters when it has none) on a disc of glass in the class's colour. The disc is
+       26px in an icon's 20px slot, so every label in the sidebar starts on one line. */
+    .c-side-dot {
+      flex: none; display: grid; place-items: center; width: 26px; height: 26px; margin: 0 -3px; border-radius: 50%;
+      background: var(--dot-wash, var(--selected-glass)); box-shadow: var(--glass-inner-shadow); color: var(--dot, var(--olive-ink));
+    }
+    .c-side-initials { display: block; font: 700 0.6875rem/1 var(--font-sans); }
+    .c-side-initials > svg { display: block; width: 16px; height: 16px; }
     /* Readiness (DESIGN-SPEC 3.3): the % in tabular 13px muted, then a 16px ring. */
     .c-side-ready { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; color: var(--muted); font: 500 0.8125rem/1 var(--font-sans); font-variant-numeric: tabular-nums; }
     .c-side-ready .c-ring svg { display: block; }
     .c-side-ready .c-ring-track { stroke: var(--ring-track); }
     .c-side-all { display: flex; align-items: center; height: 32px; padding: 0 12px 0 44px; border-radius: var(--r-input); color: var(--muted); font: 600 0.8125rem/1.3 var(--font-sans); text-decoration: none; transition: background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease); }
     .c-side-empty { margin: 0; padding: 4px 12px; color: var(--muted); font: 500 0.8125rem/1.4 var(--font-sans); white-space: normal; }
-    .c-side-chats { flex: 1 1 0; min-height: 148px; }
-    .c-side-chat-list { flex: 1 1 0; min-height: 0; margin: 0 -12px; padding: 0 12px 4px; overflow: hidden auto; overscroll-behavior: contain; }
     .c-side-chat { flex: none; font: 500 0.875rem/1.3 var(--font-sans); }
     /* A chat row's ⋯ sits over the row's right end, shown on hover and on keyboard focus (always on
        touch screens); the title stops short of it. Hovering the ⋯ keeps the row's hover pane. */
@@ -1009,82 +1008,54 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
 
     /* Hover (DESIGN-SPEC 3.2, 6.1): the inner pane with its white top line; no colour or weight change. */
     @media (hover: hover) {
-      :is(.c-side-item:not([aria-current='page']), .c-side-icon, .c-side-add, .c-side-all):hover {
+      :is(.c-side-item:not([aria-current='page']), .c-side-icon, .c-side-all):hover {
         background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); text-decoration: none;
       }
     }
 
-    /* The tool rail (DESIGN-SPEC 3.4): 44px round buttons 6px apart, More tools alone at the bottom. */
-    .c-rail {
-      position: fixed; top: var(--side-gap); bottom: var(--side-gap); right: var(--side-gap); z-index: 95; width: var(--rail-w);
-      display: flex; flex-direction: column; align-items: center; padding: 10px 0;
-      border: 1px solid transparent; border-radius: var(--r-pane); /* glass.css */
-    }
-    .c-rail-tools {
-      flex: 0 1 auto; min-height: 0; width: 100%; margin: 0; padding: 2px 0; list-style: none;
-      display: flex; flex-direction: column; align-items: center; gap: var(--rail-btn-gap);
-      overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none;
-    }
-    .c-rail-tools::-webkit-scrollbar { display: none; }
-    .c-rail-tools li { display: grid; }
-    .c-rail-btn {
-      display: grid; place-items: center; flex: none; width: var(--rail-btn); height: var(--rail-btn); padding: 0;
-      border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); cursor: pointer; text-decoration: none;
-      transition: background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease), color var(--dur) var(--ease), transform var(--dur) var(--ease);
-    }
-    .c-rail-btn .lucide { width: var(--rail-icon); height: var(--rail-icon); stroke-width: var(--rail-icon-stroke); }
-    .c-rail-more { margin-top: auto; }
-    /* Hover: the inner pane, and the icon turns ink (DESIGN-SPEC 3.4 names this one change). */
-    @media (hover: hover) {
-      .c-rail-btn:not([aria-current='page']):hover { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); }
-    }
-    .c-rail-btn[aria-expanded='true'] { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); }
-    .c-rail-btn[aria-current='page'] { background: var(--selected-glass); box-shadow: var(--selected-glass-shadow); color: var(--olive-ink); }
-    .c-rail-btn:active { transform: var(--press); }
-
-    /* Things that sat in the bottom-right corner move left of the rail. */
-    .app-shell .c-tutor-bubble { right: calc(var(--rail-w) + var(--side-gap) * 2); }
-    .app-shell .tutor-drawer-shell { right: calc(var(--rail-w) + var(--side-gap) * 2); }
-    .app-shell .guide-jobs { right: calc(var(--rail-w) + var(--side-gap) * 2 + 8px); }
+    /* Things that sat in the bottom-right corner line up with the page's 12px edge. */
+    .app-shell .c-tutor-bubble { right: calc(var(--side-gap) * 2); }
+    .app-shell .tutor-drawer-shell { right: calc(var(--side-gap) * 2); }
+    .app-shell .guide-jobs { right: calc(var(--side-gap) * 2 + 8px); }
   }
 
-  /* Folded: 72px, one column of the tool rail's round buttons (feedback V4), on one centre line, the rail's
-     gap apart. Each keeps its name as a tooltip and an accessible name; a class's initials fill its button
+  /* Folded: 72px, one column of 44px round buttons (feedback V4), on one centre line, 6px apart. Each keeps its name as a tooltip and an accessible name; a class's initials fill its button
      in the class's ink on its cover wash (the Library cover pair, 4.5:1 or better in both themes); Recent
-     chats becomes one button with a menu; the + stays for adding a class; New chat stays the olive circle.
+     chats becomes one button with a menu; New chat stays the olive circle.
      The same rules apply from 768 to 1099px, where the sidebar is always folded. */
   @media (min-width: 768px) {
     &:is([data-side='collapsed'], :has(.app-shell.is-study-fold)) .c-side {
-      gap: var(--rail-btn-gap);
+      gap: var(--side-btn-gap);
       & :is(.c-side-label, .c-side-kbd, .c-side-heading, .c-side-all, .c-side-dots, .c-side-ready, .c-side-chats, .c-side-empty) { display: none; }
-      & .c-side-head { flex-direction: column; padding: 0; gap: var(--rail-btn-gap); }
-      & .c-side-head-tools { flex-direction: column; margin-left: 0; gap: var(--rail-btn-gap); }
-      & :is(.c-side-top, .c-side-nav, .c-side-section, .c-side-list) { align-items: center; gap: var(--rail-btn-gap); }
-      /* The middle keeps its 4px of room for a focus ring, pulled back out so the gaps stay the rail's. */
+      & .c-side-head { flex-direction: column; padding: 0; gap: var(--side-btn-gap); }
+      & .c-side-head-tools { flex-direction: column; margin-left: 0; gap: var(--side-btn-gap); }
+      & :is(.c-side-top, .c-side-nav, .c-side-section, .c-side-list) { align-items: center; gap: var(--side-btn-gap); }
+      /* The middle keeps its 4px of room for a focus ring, pulled back out so the gaps stay even. */
       & .c-side-nav { margin-block: -4px; }
-      & .c-side-heading-row { justify-content: center; height: auto; padding: 0; }
+      /* The Classes heading folds to a short hairline between the places and the classes. */
+      & .c-side-heading-row { flex: none; width: 24px; height: 1px; margin: 4px 0; padding: 0; background: var(--line); }
       & .c-side-foot { display: flex; justify-content: center; }
-      & .c-side-new { flex: none; width: var(--rail-btn); height: var(--rail-btn); min-height: var(--rail-btn); padding: 0; justify-content: center; }
+      & .c-side-new { flex: none; width: var(--side-btn); height: var(--side-btn); min-height: var(--side-btn); padding: 0; justify-content: center; }
       & .c-side-chats-icon { display: flex; }
-      /* The icon buttons are the rail's button: a bare muted icon at rest, the inner pane and an ink icon on
+      /* The icon buttons: a bare muted icon at rest, the inner pane and an ink icon on
          hover and while open, selected glass and an olive icon when current, --press when pressed. */
-      & :is(.c-side-icon, .c-side-search, .c-side-add, .c-side-class, .c-side-chats-icon, .c-side-account) {
-        flex: none; justify-content: center; width: var(--rail-btn); height: var(--rail-btn); min-height: var(--rail-btn); margin: 0; padding: 0;
+      & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account) {
+        flex: none; justify-content: center; width: var(--side-btn); height: var(--side-btn); min-height: var(--side-btn); margin: 0; padding: 0;
         border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted);
         transition: background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease), color var(--dur) var(--ease), transform var(--dur) var(--ease);
       }
-      & :is(.c-side-icon, .c-side-search, .c-side-add, .c-side-chats-icon) .lucide { width: var(--rail-icon); height: var(--rail-icon); stroke-width: var(--rail-icon-stroke); }
+      & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-chats-icon) .lucide { width: var(--side-icon); height: var(--side-icon); stroke-width: var(--side-icon-stroke); }
       @media (hover: hover) {
-        & :is(.c-side-icon, .c-side-search, .c-side-add, .c-side-class, .c-side-chats-icon, .c-side-account):not([aria-current='page']):hover { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); }
+        & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account):not([aria-current='page']):hover { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); }
       }
-      & :is(.c-side-icon, .c-side-search, .c-side-add, .c-side-class, .c-side-chats-icon, .c-side-account):not(.c-side-toggle)[aria-expanded='true'] { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); }
-      & :is(.c-side-icon, .c-side-search, .c-side-add, .c-side-class, .c-side-chats-icon, .c-side-account)[aria-current='page'] { background: var(--selected-glass); box-shadow: var(--selected-glass-shadow); color: var(--olive-ink); }
-      & :is(.c-side-icon, .c-side-search, .c-side-add, .c-side-class, .c-side-chats-icon, .c-side-account):active { transform: var(--press); }
+      & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account):not(.c-side-toggle)[aria-expanded='true'] { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); }
+      & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account)[aria-current='page'] { background: var(--selected-glass); box-shadow: var(--selected-glass-shadow); color: var(--olive-ink); }
+      & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account):active { transform: var(--press); }
       /* A class's initials fill its round button; hovered, a 2px hover-edge ring with the glass controls' hover depth;
          current, a 2px ring of the accent's ink. */
-      & .c-side-dot { width: var(--rail-btn); height: var(--rail-btn); margin: 0; display: grid; place-items: center; background: var(--dot-wash, var(--selected-glass)); color: var(--dot, var(--olive-ink)); transition: box-shadow var(--dur) var(--ease); }
-      & .c-side-initials { display: block; font: 700 0.8125rem/1 var(--font-sans); letter-spacing: 0.02em; }
-      & .c-side-initials > svg { display: block; }
+      & .c-side-dot { width: var(--side-btn); height: var(--side-btn); margin: 0; box-shadow: none; transition: box-shadow var(--dur) var(--ease); }
+      & .c-side-initials { font: 700 0.8125rem/1 var(--font-sans); letter-spacing: 0.02em; }
+      & .c-side-initials > svg { width: 20px; height: 20px; }
       @media (hover: hover) {
         & .c-side-class:not([aria-current='page']):hover .c-side-dot { box-shadow: var(--glass-control-shadow-hover), 0 0 0 2px var(--hover-edge); }
       }
@@ -1093,36 +1064,37 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
   }
   @media (min-width: 768px) and (max-width: 1099px) {
     .c-side {
-      gap: var(--rail-btn-gap);
+      gap: var(--side-btn-gap);
       & :is(.c-side-label, .c-side-kbd, .c-side-heading, .c-side-all, .c-side-dots, .c-side-ready, .c-side-chats, .c-side-empty) { display: none; }
-      & .c-side-head { flex-direction: column; padding: 0; gap: var(--rail-btn-gap); }
-      & .c-side-head-tools { flex-direction: column; margin-left: 0; gap: var(--rail-btn-gap); }
-      & :is(.c-side-top, .c-side-nav, .c-side-section, .c-side-list) { align-items: center; gap: var(--rail-btn-gap); }
-      /* The middle keeps its 4px of room for a focus ring, pulled back out so the gaps stay the rail's. */
+      & .c-side-head { flex-direction: column; padding: 0; gap: var(--side-btn-gap); }
+      & .c-side-head-tools { flex-direction: column; margin-left: 0; gap: var(--side-btn-gap); }
+      & :is(.c-side-top, .c-side-nav, .c-side-section, .c-side-list) { align-items: center; gap: var(--side-btn-gap); }
+      /* The middle keeps its 4px of room for a focus ring, pulled back out so the gaps stay even. */
       & .c-side-nav { margin-block: -4px; }
-      & .c-side-heading-row { justify-content: center; height: auto; padding: 0; }
+      /* The Classes heading folds to a short hairline between the places and the classes. */
+      & .c-side-heading-row { flex: none; width: 24px; height: 1px; margin: 4px 0; padding: 0; background: var(--line); }
       & .c-side-foot { display: flex; justify-content: center; }
-      & .c-side-new { flex: none; width: var(--rail-btn); height: var(--rail-btn); min-height: var(--rail-btn); padding: 0; justify-content: center; }
+      & .c-side-new { flex: none; width: var(--side-btn); height: var(--side-btn); min-height: var(--side-btn); padding: 0; justify-content: center; }
       & .c-side-chats-icon { display: flex; }
-      /* The icon buttons are the rail's button: a bare muted icon at rest, the inner pane and an ink icon on
+      /* The icon buttons: a bare muted icon at rest, the inner pane and an ink icon on
          hover and while open, selected glass and an olive icon when current, --press when pressed. */
-      & :is(.c-side-icon, .c-side-search, .c-side-add, .c-side-class, .c-side-chats-icon, .c-side-account) {
-        flex: none; justify-content: center; width: var(--rail-btn); height: var(--rail-btn); min-height: var(--rail-btn); margin: 0; padding: 0;
+      & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account) {
+        flex: none; justify-content: center; width: var(--side-btn); height: var(--side-btn); min-height: var(--side-btn); margin: 0; padding: 0;
         border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted);
         transition: background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease), color var(--dur) var(--ease), transform var(--dur) var(--ease);
       }
-      & :is(.c-side-icon, .c-side-search, .c-side-add, .c-side-chats-icon) .lucide { width: var(--rail-icon); height: var(--rail-icon); stroke-width: var(--rail-icon-stroke); }
+      & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-chats-icon) .lucide { width: var(--side-icon); height: var(--side-icon); stroke-width: var(--side-icon-stroke); }
       @media (hover: hover) {
-        & :is(.c-side-icon, .c-side-search, .c-side-add, .c-side-class, .c-side-chats-icon, .c-side-account):not([aria-current='page']):hover { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); }
+        & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account):not([aria-current='page']):hover { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); }
       }
-      & :is(.c-side-icon, .c-side-search, .c-side-add, .c-side-class, .c-side-chats-icon, .c-side-account):not(.c-side-toggle)[aria-expanded='true'] { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); }
-      & :is(.c-side-icon, .c-side-search, .c-side-add, .c-side-class, .c-side-chats-icon, .c-side-account)[aria-current='page'] { background: var(--selected-glass); box-shadow: var(--selected-glass-shadow); color: var(--olive-ink); }
-      & :is(.c-side-icon, .c-side-search, .c-side-add, .c-side-class, .c-side-chats-icon, .c-side-account):active { transform: var(--press); }
+      & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account):not(.c-side-toggle)[aria-expanded='true'] { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); }
+      & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account)[aria-current='page'] { background: var(--selected-glass); box-shadow: var(--selected-glass-shadow); color: var(--olive-ink); }
+      & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account):active { transform: var(--press); }
       /* A class's initials fill its round button; hovered, a 2px hover-edge ring with the glass controls' hover depth;
          current, a 2px ring of the accent's ink. */
-      & .c-side-dot { width: var(--rail-btn); height: var(--rail-btn); margin: 0; display: grid; place-items: center; background: var(--dot-wash, var(--selected-glass)); color: var(--dot, var(--olive-ink)); transition: box-shadow var(--dur) var(--ease); }
-      & .c-side-initials { display: block; font: 700 0.8125rem/1 var(--font-sans); letter-spacing: 0.02em; }
-      & .c-side-initials > svg { display: block; }
+      & .c-side-dot { width: var(--side-btn); height: var(--side-btn); margin: 0; box-shadow: none; transition: box-shadow var(--dur) var(--ease); }
+      & .c-side-initials { font: 700 0.8125rem/1 var(--font-sans); letter-spacing: 0.02em; }
+      & .c-side-initials > svg { width: 20px; height: 20px; }
       @media (hover: hover) {
         & .c-side-class:not([aria-current='page']):hover .c-side-dot { box-shadow: var(--glass-control-shadow-hover), 0 0 0 2px var(--hover-edge); }
       }
@@ -1132,7 +1104,21 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
   }
 }
 
-/* Popovers for the rail (name and one line) and the folded sidebar (the name): the raised glass the toasts and
+/* A guide's tabs (components/GuideTabs.js): the segmented glass control, centred over the guide and every screen
+   that studies it, so moving between tools moves only the thumb. --guide-strip is the room it takes, for the
+   screens that size themselves by the window. Medium windows drop the icons to keep one line. */
+.guide-strip { display: flex; justify-content: center; min-width: 0; margin-bottom: 20px; }
+.c-page > .guide-strip { margin-bottom: 4px; }
+.guide-strip .c-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.guide-strip .c-seg::-webkit-scrollbar { display: none; }
+.guide-strip .c-seg > :is(a, button) { display: inline-flex; flex: none; align-items: center; gap: 8px; padding: 0 16px; white-space: nowrap; }
+.guide-strip-count { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+.app-shell:has(#classroom-main > .guide-strip) { --guide-strip: 66px; }
+/* Learn scrolls itself to its top on opening and on each question: the strip comes into view with it. */
+.guide-strip ~ .workspace-route .learn-page { scroll-margin-top: 100px; }
+@media (max-width: 1099px) { .guide-strip .c-seg > :is(a, button) > .lucide { display: none; } }
+
+/* Popovers for the folded sidebar (the name, and a class's code and readiness): the raised glass the toasts and
    sheets use (sheen, strong fill, frost, rim and the glass shadow), never in the way of a click. Past Frosted the
    fill stays raised and keeps a frost, because they sit over page text (as the onboarding card does).
    Enter: a 150ms fade from 6px out; exit: a 100ms fade; from the
@@ -1220,7 +1206,7 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
 .create-card-remove::before { content: ''; position: absolute; inset: -4px; }
 
 /* ---------- Chat home and composer (DESIGN-SPEC 4.1, 4.2, 4.3; pages/home.js, components/Composer.js) ----------
-   The home fills the space between the sidebar and the rail, 12px from each, and never scrolls:
+   The home fills the space right of the sidebar, 12px in, and never scrolls:
    the headline, composer and suggestions sit a little above the middle in a 760px column. After the
    first message only the conversation scrolls, with the composer at the bottom. */
 @media (min-width: 768px) {

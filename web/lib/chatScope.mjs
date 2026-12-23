@@ -41,7 +41,7 @@ export function scopeLabel({ guideId = '', guide = null, classRow = null } = {})
   return { kind: 'all', text: 'All classes' };
 }
 
-// The class the page works in while the picker shows a guide: that guide's own class (the rail's tools, the
+// The class the page works in while the picker shows a guide: that guide's own class (the sidebar's tools, the
 // guide builder, the home headline), else the picked class.
 export function effectiveClassId({ guideId = '', guide = null, classId = '' } = {}) {
   return guideId ? String(guide?.folder_id || '') : String(classId || '');

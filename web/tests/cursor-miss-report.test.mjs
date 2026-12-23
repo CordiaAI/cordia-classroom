@@ -8,7 +8,7 @@ import handler from '../pages/api/client-error.js';
 test('fix8: the miss report carries the target pattern, route, tool and reason: no ids, no query, no user content', () => {
   const body = cursorMissBody({ target: 'guide.row:a0000000-0000-4000-8000-000000000207', page: '/folder/[id]?tab=guides', tool: 'learn', reason: 'not found', layout: 'shell', title: 'Music 101: Midterm Review', text: 'typed words' });
   assert.deepEqual(body, { kind: 'cursor-miss', target: 'guide.row:<id>', page: '/folder/[id]', tool: 'learn', reason: 'not found', layout: 'shell' });
-  assert.equal(cursorMissBody({ target: 'rail.library', page: '/progress', tool: 'page', reason: 'covered' }).target, 'rail.library', 'a fixed id is sent as it is');
+  assert.equal(cursorMissBody({ target: 'sidebar.library', page: '/progress', tool: 'page', reason: 'covered' }).target, 'sidebar.library', 'a fixed id is sent as it is');
   assert.ok(JSON.stringify(cursorMissBody({ target: 'x'.repeat(500), page: 'p'.repeat(500), tool: 't'.repeat(500), reason: 'r'.repeat(500) })).length < 400, 'clipped');
 });
 

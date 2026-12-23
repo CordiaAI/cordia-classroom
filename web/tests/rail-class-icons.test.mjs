@@ -5,12 +5,12 @@ import { coverFor } from '../lib/coverDesign.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
-test("the folded sidebar's class bubble shows the class's cover icon, and its letters only without one", () => {
+test("a class in the sidebar shows the class's cover icon, and its letters only without one", () => {
   const sidebar = read('components/Sidebar.js');
   assert.match(sidebar, /const cover = coverFor\(folder\);/, 'the same cover the class header reads');
   assert.match(sidebar, /icon: COVER_ICON_COMPONENTS\[cover\.icons\[0\]\] \? cover\.icons\[0\] : ''/);
   assert.match(sidebar, /<span className="c-side-initials">\{ClassIcon \? <ClassIcon size=\{20\}.*?\/> : item\.initials\}<\/span>/);
-  assert.match(read('styles/system.css'), /\.c-side-initials > svg \{ display: block; \}/);
+  assert.match(read('styles/system.css'), /\.c-side-initials > svg \{ display: block; width: 16px; height: 16px; \}/);
 });
 
 test('a chosen cover icon is the one the bubble gets; a class with none falls back to letters', () => {

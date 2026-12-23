@@ -15,3 +15,10 @@ export function openNewSheet(mode = '', { files, text, title, url, folderId, not
   const classId = defaultSheetClass({ explicit: folderId, pathname: window.location.pathname, scope: getSheetScopeClass() });
   window.dispatchEvent(new CustomEvent(NEW_SHEET_EVENT, { detail: { mode, files, text, title, url, folderId: classId, notice, create } }));
 }
+
+// The student signed out on purpose (or the account is gone): the sheet closes and a recording in it ends. An expired
+// sign-in never calls this, so it can't cost a student their lecture.
+export const END_SHEET_EVENT = 'cordia:end-sheet';
+export function endNewSheet() {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(END_SHEET_EVENT));
+}
