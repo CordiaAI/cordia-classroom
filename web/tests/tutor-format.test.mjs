@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_SHOWN_CLAIMS, inlineParts, isCrisisReply, parseTutorAnswer, readableMath, scopeLabel, sourceChip, uncheckedLine } from '../lib/tutorFormat.mjs';
+import { inlineParts, isCrisisReply, parseTutorAnswer, readableMath, sourceHref, usingParts } from '../lib/tutorFormat.mjs';
+
+const usingLabel = (message) => { const parts = usingParts(message); return parts && parts.name + parts.more; };
 
 test('LaTeX math becomes symbols a student can read', () => {
   assert.equal(readableMath('\\(x^2 \\times 3 \\leq \\frac{a}{b}\\)'), 'x² × 3 ≤ (a)/(b)');
@@ -31,19 +33,6 @@ test('answers become paragraphs, bullets, numbered steps with work, and notes', 
   assert.deepEqual(blocks[2].children, [{ type: 'bullet', text: '5 × 21 = 105' }]);
 });
 
-test('the unchecked line shows only when the check found claims, and names them', () => {
-  assert.equal(uncheckedLine([]), null);
-  assert.equal(uncheckedLine(undefined), null);
-  assert.equal(uncheckedLine(['', '  ', 7, null]), null);
-  const one = uncheckedLine(['Ra']);
-  assert.deepEqual(one.claims, ['Ra']);
-  assert.equal(one.offer, undefined, 'no "pick a guide" offer under the line');
-  const many = uncheckedLine(['Rembrandt', '1642', '“The Night Watch”']);
-  assert.deepEqual(many.claims, ['Rembrandt', '1642', '“The Night Watch”']);
-  assert.ok(!JSON.stringify(many).match(/pick a guide/i));
-  assert.equal(uncheckedLine(Array.from({ length: 20 }, (_, n) => `claim ${n}`)).claims.length, MAX_SHOWN_CLAIMS);
-});
-
 test('italics (TU2 final round): *x* and _x_ render as emphasis, and bold, lists, a lone asterisk, multiplication, snake_case and math stay as they were', () => {
   const parts = text => inlineParts(text).map(part => [part.text, part.bold, part.italic]);
   assert.deepEqual(parts('*Pierrot lunaire* by Schoenberg'), [['Pierrot lunaire', false, true], [' by Schoenberg', false, false]]);
@@ -58,26 +47,27 @@ test('italics (TU2 final round): *x* and _x_ render as emphasis, and bold, lists
   assert.deepEqual(parts('the *allegro* movement').map(([text, , italic]) => [text, italic]), [['the ', false], ['allegro', true], [' movement', false]]);
 });
 
-test('the general-knowledge label follows the claims check (TU2 round 15)', () => {
+test('the "Using" chip names the material an answer drew on, and nothing labels a general answer', () => {
+  const guide = { type: 'study_guide', id: 'g1', title: 'Medieval Trade' };
+  assert.equal(usingLabel({ source: guide }), 'Using Medieval Trade');
+  assert.equal(usingLabel({ source: { type: 'class', id: 'c1', title: 'HIST 201' } }), 'Using HIST 201');
+  assert.equal(usingLabel({ source: { ...guide, more: 2 } }), 'Using Medieval Trade and 2 more');
   const general = { type: 'general', title: 'General knowledge, not your study material' };
-  // The check ran and found a factual claim: the label shows.
-  assert.equal(sourceChip({ source: general, unchecked: ['1642'] }), 'general', 'a factual claim found');
-  assert.equal(sourceChip({ source: general, unchecked: ['', '1642'] }), 'general');
-  // The check ran and found no claims (a greeting, a mood reply, small talk): the label is hidden.
-  assert.equal(sourceChip({ source: general, unchecked: [] }), null, 'no claims');
-  assert.equal(sourceChip({ source: general, unchecked: ['', ' '] }), null, 'no claims, only blanks');
-  // The check did not run or failed (no result on the message): the label stays, the safe default.
-  assert.equal(sourceChip({ source: general }), 'general', 'never ran');
-  assert.equal(sourceChip({ source: general, unchecked: undefined }), 'general', 'failed: no result kept');
-  assert.equal(sourceChip({ source: general, unchecked: null }), 'general', 'failed: a null result');
-  // While the check is in flight the label is held back, so it never appears and vanishes.
-  assert.equal(sourceChip({ source: general, checking: true }), null, 'checking');
-  assert.equal(sourceChip({ source: general, checking: true, unchecked: ['1642'] }), null, 'checking');
-  assert.equal(sourceChip({ source: { type: 'guide', title: 'Cardiac Pharmacology' } }), 'material');
-  assert.equal(sourceChip({ source: { type: 'guide', title: 'Cardiac Pharmacology' }, checking: true }), 'material');
-  assert.equal(sourceChip({ text: 'Hey!' }), null, 'small talk carries no source');
-  assert.equal(sourceChip({ source: null }), null);
-  assert.equal(sourceChip(null), null);
+  // Messages saved before this change carry the old source, some with the claims check's result: still no label.
+  for (const message of [{ source: general }, { source: general, unchecked: ['1642'] }, { source: general, unchecked: [] }, { source: null }, { text: 'Hey!' }, null]) {
+    assert.equal(usingLabel(message), null);
+  }
+});
+
+test('the "Using" chip opens the material, and is plain text when there is no page for it', () => {
+  assert.equal(sourceHref({ type: 'study_guide', id: 'g1' }), '/guide/g1');
+  assert.equal(sourceHref({ type: 'lecture', id: 'l1' }), '/lecture/l1');
+  assert.equal(sourceHref({ type: 'smartnote', id: 'n1' }), '/smartnotes?id=n1');
+  assert.equal(sourceHref({ type: 'class', id: 'c1' }), '/folder/c1');
+  assert.equal(sourceHref({ type: 'browser', url: 'https://example.com/a' }), 'https://example.com/a');
+  for (const source of [{ type: 'browser', url: 'javascript:alert(1)' }, { type: 'file', title: 'notes.pdf' }, { type: 'connector', id: 'x' }, { type: 'study_guide' }, null]) {
+    assert.equal(sourceHref(source), null);
+  }
 });
 
 // FB2-5: safe markdown. Each element, each non-markdown case, the Psalm 24 reply, and hostile input.
@@ -197,24 +187,20 @@ test('hostile input: markers nested 5,000 deep render as text without slowing do
   assert.ok(ratio < 3.5, `16,000 vs 8,000: ${ratio.toFixed(2)}x`);
 });
 
-test('a crisis reply shows no "Based on" label, saved or reloaded, and any other reply keeps its label', () => {
+test('a crisis reply shows no "Using" chip, saved or reloaded, and any other reply keeps its chip', () => {
   const source = { type: 'study_guide', id: 'g1', title: 'Music Appreciation Final \u2014 120 Key Flashcards' };
   // As saved in the chat (backend complete_tutor_turn marks it) and read again when the chat is reopened.
   assert.equal(isCrisisReply({ role: 'ai', text: 'I\u2019m really glad you told me.', crisis: true }), true);
-  assert.equal(scopeLabel({ role: 'ai', text: 'x', crisis: true }), null);
+  assert.equal(usingLabel({ role: 'ai', text: 'x', crisis: true }), null);
   // Even if a source were stored with it, the label is not shown.
-  assert.equal(scopeLabel({ role: 'ai', text: 'x', crisis: true, source }), null);
-  assert.equal(scopeLabel({ role: 'ai', text: 'x', crisis: true, source: { type: 'general', title: 'General' } }), null);
+  assert.equal(usingLabel({ role: 'ai', text: 'x', crisis: true, source }), null);
+  assert.equal(usingLabel({ role: 'ai', text: 'x', crisis: true, source: { type: 'general', title: 'General' } }), null);
   // Other replies are as before.
-  assert.deepEqual(scopeLabel({ role: 'ai', text: 'x', source }), source);
-  assert.equal(scopeLabel({ role: 'ai', text: 'x' }), null);
+  assert.equal(usingLabel({ role: 'ai', text: 'x', source }), `Using ${source.title}`);
+  assert.equal(usingLabel({ role: 'ai', text: 'x' }), null);
   assert.equal(isCrisisReply({ role: 'ai', text: 'x', source }), false);
   for (const nothing of [null, undefined, {}, { crisis: 'yes' }, { crisis: 1 }]) assert.equal(isCrisisReply(nothing), false);
-  assert.equal(scopeLabel(null), null);
-  // The general-knowledge chip follows the same rule (TU2 round 15 merged with the crisis rule): none on a crisis reply.
-  assert.equal(sourceChip({ role: 'ai', text: 'x', crisis: true, source }), null);
-  assert.equal(sourceChip({ role: 'ai', text: 'x', crisis: true, source: { type: 'general', title: 'General' } }), null);
-  assert.equal(sourceChip({ role: 'ai', text: 'x', source }), 'material');
+  assert.equal(usingLabel(null), null);
 });
 
 test('a quote inside a list item shows as a note without the ">"; a ">" in the content stays', () => {

@@ -8,7 +8,7 @@ import AcademicInfinityMark from './AcademicInfinityMark';
 import StudyPlanActions from './StudyPlanActions';
 import ToolCard from './ToolCard';
 import { paneFromMessage, paneHref } from '../lib/toolPane.mjs';
-import { inlineParts, isCrisisReply, parseTutorAnswer, sourceChip } from '../lib/tutorFormat.mjs';
+import { inlineParts, isCrisisReply, parseTutorAnswer, sourceHref, usingParts } from '../lib/tutorFormat.mjs';
 import { NOT_SENT, NOT_SENT_FULL, QUEUED_NOTE, showsStandingReply } from '../lib/tutorQueue.mjs';
 import { CRISIS_TEXT } from '../lib/tutorCrisis.mjs';
 
@@ -99,6 +99,16 @@ function noteBelongsHere(note, messages) {
   return noteAnchors.get(note) === here;
 }
 
+// "Using <material>" over a reply. The title gives way to an ellipsis on a narrow screen; " and 2 more" always stays readable.
+function UsingChip({ message, openSource }) {
+  const parts = usingParts(message);
+  if (!parts) return null;
+  const words = <><span>{parts.name}</span>{parts.more && <span className="cordia-tutor-more">{parts.more}</span>}</>;
+  return sourceHref(message.source)
+    ? <button type="button" className="cordia-tutor-source" onClick={() => openSource(message.source)}>{words}</button>
+    : <span className="cordia-tutor-source is-plain">{words}</span>;
+}
+
 export default function TutorMessages({ tutor, avatar = false }) {
   // The queue (lib/tutorQueue.mjs) hands over only what belongs in this thread: the open conversation's waiting messages, and every
   // "Didn't send" message whose chat cannot be confirmed (or is this one).
@@ -113,22 +123,14 @@ export default function TutorMessages({ tutor, avatar = false }) {
     {/* Marks this chat as a place the cursor's note can be read (seen only while its list is on screen). */}
     <span ref={hostRef} hidden />
     {messages.map((message, index) => {
-      // A crisis reply (isCrisisReply) is only its words: no "Based on" label, link, tool card, visual, plan or evidence.
+      // A crisis reply (isCrisisReply) is only its words: no "Using" chip, link, tool card, visual, plan or evidence.
       const crisis = isCrisisReply(message);
       const opens = tutor.toolCards && message.role !== 'user' ? paneFromMessage(message) : null;
       const tool = opens && paneHref(opens) ? opens : null;
       return (
       <div key={`${index}-${message.role}`} data-crisis={crisis ? 'true' : undefined} className={`cordia-tutor-message ${message.role}${!crisis && message.visual?.text ? ' has-visual' : ''}`}>
         {avatar && message.role !== 'user' && <span className="cordia-tutor-avatar" aria-hidden="true"><AcademicInfinityMark title="" /></span>}
-        {/* A general answer's chip shows only once F6b's claims check found something to flag (TU2 final round): nothing
-            shows when the check finds nothing. */}
-        {sourceChip(message) === 'general' ? (
-          <span className="cordia-tutor-source is-general">{message.source.title}</span>
-        ) : sourceChip(message) === 'material' && (
-          <button type="button" className="cordia-tutor-source" onClick={() => openSource(message.source)} disabled={message.source.type === 'file'}>
-            Based on {message.source.title}
-          </button>
-        )}
+        <UsingChip message={message} openSource={openSource} />
         <TutorMessageText text={message.text} plain={message.role === 'user'} />
         {/* A visual the student described: the Tutor wrote its text, Claude picks how to show it, 3D included
             (cached, so reopening is free). */}

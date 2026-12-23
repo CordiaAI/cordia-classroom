@@ -183,45 +183,24 @@ export function parseTutorAnswer(text) {
   return blocks;
 }
 
-// The "unchecked" line under a general answer (no material selected): the specific claims a light model call
-// found that the student's material doesn't support (POST /tutor/check-claims, backend services/llm.py
-// check_unsupported_claims). Shown only when there are any; null otherwise. Same words for every subject.
-export const MAX_SHOWN_CLAIMS = 8;
-
-// Which chip a Tutor reply shows: 'material' for "Based on <material>" (the server sends that source only when the answer
-// used it); 'general' for "General knowledge, not your study material", on a general answer only when the claims check
-// ran and found a factual claim, or when it did not run or failed (the safe default, TU2 round 15); null for small talk, a
-// question about the Tutor, a general answer the check found no claim in, and while the check is running (message.checking).
-export function sourceChip(message) {
-  if (!message || isCrisisReply(message)) return null; // a crisis reply shows only its words (L1b/MD1 crisis rule)
-  const source = message.source;
-  if (!source) return null;
-  if (source.type === 'general') {
-    if (message.checking) return null;
-    return Array.isArray(message.unchecked) ? (uncheckedLine(message.unchecked) ? 'general' : null) : 'general';
-  }
-  return 'material';
+// The chip over a Tutor reply: "Using <guide, lecture, note or class>", only when the answer really drew on that material (the
+// server names it from what the turn read, backend routers/chat.py TurnTools.used_source). Null for a crisis reply, and for
+// a general answer: nothing labels an answer as general knowledge, on new messages or saved ones.
+export function usingParts(message) {
+  const source = message?.source;
+  if (!source || typeof source !== 'object' || isCrisisReply(message) || source.type === 'general' || !source.title) return null;
+  return { name: `Using ${source.title}`, more: source.more > 0 ? ` and ${source.more} more` : '' };
 }
-export function uncheckedLine(claims) {
-  const shown = (Array.isArray(claims) ? claims : [])
-    .filter(claim => typeof claim === 'string' && claim.trim())
-    .map(claim => claim.trim().slice(0, 120))
-    .slice(0, MAX_SHOWN_CLAIMS);
-  if (!shown.length) return null;
-  return {
-    lead: 'Unchecked:',
-    claims: shown,
-  };
+// Where the chip goes when pressed; null when there is no page for it (an attached file, a connected app).
+export function sourceHref(source) {
+  const page = { study_guide: '/guide/', lecture: '/lecture/', class: '/folder/', smartnote: '/smartnotes?id=' }[source?.type];
+  if (page && source.id) return page + source.id;
+  return source?.type === 'browser' && /^https?:/i.test(source.url || '') ? source.url : null;
 }
 
 // The supportive reply to a crisis message (backend services/tutor_crisis; saved on the message as `crisis: true`) shows
-// no scope label ("Based on ..."), no source, guide link, tool card, visual, study plan or evidence: only its words.
+// no "Using" chip, no source, guide link, tool card, visual, study plan or evidence: only its words.
 // This is true for a saved message when the chat is reopened too, since the flag is stored with the message.
 export function isCrisisReply(message) {
   return Boolean(message) && message.crisis === true;
-}
-// The material label under a reply: the message's source, or null when there is none or the reply is a crisis reply.
-export function scopeLabel(message) {
-  if (!message || isCrisisReply(message)) return null;
-  return message.source && typeof message.source === 'object' ? message.source : null;
 }

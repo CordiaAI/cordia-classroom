@@ -17,7 +17,7 @@ The crisis screen (C1, C1b, C2, L1b: pasted-text chips get the strict layer), th
 
 ### Stopped part-way (drafts, both conflict with main)
 - **SB1 #335**, branch `feedback/SB1-sidebar-classes`: every class in the sidebar, class icons, chat-first class page. Needs a backend deploy.
-- **TB1 #336**, branch `tutor/TU3-tutor-brain`: Tutor brain. Its own library adapter overlaps `services/library_index.py` (live from H2). Also for TB1, from the H2b live test: (1) drop the "Unchecked: … Pick a guide or attach your notes" offer (`web/lib/tutorFormat.mjs`, `uncheckedLine`); (2) `history_messages` in `backend/services/tutor_agent.py` cuts each earlier turn to `HISTORY_CHARS` (2,000) with no marker, so after a long answer the model says its last message "cut off". Mark a shortened turn as shortened.
+- **TB1**: rebuilt on main (branch `claude/project-thread-6gvitr`), in review; #336 stays stopped and is not merged. The Tutor reads any guide, lecture or note it picks (`services/tutor_reading.py`), quizzes from it, shows "Using <guide or class>" only for what it read, has no general-knowledge label, sees recent chats, and marks a shortened history turn as shortened.
 
 ### Open, started by others
 - **#339** Tutor streaming (web): rebase now that H2b is merged.
@@ -53,7 +53,7 @@ The crisis screen (C1, C1b, C2, L1b: pasted-text chips get the strict layer), th
    - **SEC1-d** (Jude decides): error monitoring (Sentry) and shared request limits across machines (Postgres counter or Redis, with SCALE1).
    - **SEC1-e** (later): signing-key refetch throttle; check `ENVIRONMENT=production` on Fly for the API's HSTS; staging copy (S2) before any authorized attack-tool run.
    - **AI-BUDGET** (2026-12-21; SQL first, then web, then backend deploy): a monthly AI budget per plan from each call's real cost (`supabase/migrations/20261221180000_ai_budget.sql`: prices, caps, totals; `backend/services/ai_budget.py`, `web/lib/server/aiBudget.mjs`). Past the cap: lighter models, flat visuals, the browser's voice, and a glass notice. Past the stop line: new AI work waits for the 1st. The crisis check and reply never ask the budget. Napkin's price is an estimate until its invoice is checked.
-9. **TB1** (#336), with the two additions above.
+9. **TB1**, in review (see above).
 10. **SB1** (#335).
 11. **GLASS G0 to G5:** the rest of the glass system (chips, tabs, cards, composer, guardrail, sweep, drawer removal, proof). Steps in `docs/GLASS.md`, not card **G1**.
 12. **V3b:** done (#346, merged 2026-12-16): sky tint on all backgrounds, plus a warm dawn.
@@ -74,7 +74,7 @@ Then the backlog below, in its current order.
 - **NO-UNDERLINE** (standing rule): nothing in the app ever shows a hyperlink-style underline (a sidebar class item underlined on hover or focus was seen 2026-12-16). Part of GLASS-BTN; a standing rule in `docs/GLASS.md`, checked by the GLASS G1 guardrail.
 - **GLASS rows** (each its own Roadmap row): GL-BTN (glass on every button), GL-PRIMARY (accent-tinted primary buttons), GL-ICON (glass circle icon buttons), GL-THUMB (glass toggle thumb), GL-SELECT (one matching dropdown), GL-MENU (account menu as one panel), GL-CHIP, GL-TABS, GL-CARD (no white border or white half on class cards), GL-LIFT (raised icons and text), GL-TILE (one tile radius), GL-COMPOSER (recessed input well), GL-RING (no click ring), GL-BORDER (no white borders anywhere), GL-DRAWER (drawer removal, with AC1 to AC3).
 - **SB1 parts:** all classes visible (NEW-3), class icons (FB2-2), no "See all" or "+" (SB1-c), chats below the classes (SB1-d).
-- **CHIP-RULE** ("Based on…" only when the guide's text was read; S1b, in TB1) and **GREY-LABEL** (never on greetings; only when the claims check finds factual claims).
+- **CHIP-RULE** ("Using…" only when the guide's text was read; S1b, in TB1); **GREY-LABEL** is gone: nothing labels an answer as general knowledge (TB1).
 - **P1** (the new design on phones), **S2** (staging), **THINK** (thinking-budget experiment), **REC-IDX** (unique index on recording id, needs a migration), **D1b** (deploy workflow follow-ups).
 
 ### Waiting on Jude

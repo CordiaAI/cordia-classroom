@@ -3,7 +3,7 @@
 //   cd web && node node_modules/next/dist/bin/next dev -p 3187
 //   BASE=http://localhost:3187 SHOTS=/some/dir node tests/qa/chat-scope-check.cjs   (ONLY=regex runs some checks; WIDTH=390)
 // What it proves: every message is sent with the scope the picker shows at send time (a guide, a class or neither),
-// whatever the chat was started from, the header says that scope and follows the picker, "Based on" shows on the
+// whatever the chat was started from, the header says that scope and follows the picker, "Using" shows on the
 // messages that carry a source and never on the others, and reopening a chat restores the scope it was last sent with.
 const path = require('path');
 const { chromium } = require(path.join(__dirname, '../../node_modules/playwright'));
@@ -160,7 +160,7 @@ async function shot(page, name) { if (SHOTS) await page.screenshot({ path: path.
     await openOnGuide(page, state);
     same(await header(page), FINAL_TITLE, 'header');
     same(await picked(page), FINAL_TITLE, 'picker');
-    same(await chips(page), [`Based on ${FINAL_TITLE}`], 'the earlier answer');
+    same(await chips(page), [`Using ${FINAL_TITLE}`], 'the earlier answer');
     await shot(page, '1-opened-on-a-guide');
     same(problems, [], 'page errors');
     await context.close();
@@ -175,7 +175,7 @@ async function shot(page, name) { if (SHOTS) await page.screenshot({ path: path.
     await send(page, state, 'Hello');
     const body = lastBody(state);
     expect(!body.guide_id && !body.class_id && !body.note_id, `sent with no scope: ${JSON.stringify({ g: body.guide_id, c: body.class_id })}`);
-    same(await chips(page), [`Based on ${FINAL_TITLE}`], 'the old chip stays, the greeting has none');
+    same(await chips(page), [`Using ${FINAL_TITLE}`], 'the old chip stays, the greeting has none');
     same(await header(page), 'All classes', 'header after the send');
     await shot(page, '2-all-classes-greeting');
     // An action ("Open my calendar") opens the page it names: sent with no scope either, and its reply carries no source.
@@ -196,7 +196,7 @@ async function shot(page, name) { if (SHOTS) await page.screenshot({ path: path.
     same(await header(page), 'MUS 101', 'header');
     await send(page, state, 'And for music?');
     same([lastBody(state).class_id, lastBody(state).guide_id], [MUS, undefined], 'class MUS only');
-    same(await chips(page), [`Based on ${FINAL_TITLE}`], 'only the first answer carries a chip');
+    same(await chips(page), [`Using ${FINAL_TITLE}`], 'only the first answer carries a chip');
     await shot(page, '3-a-class');
     await context.close();
   });
@@ -210,14 +210,14 @@ async function shot(page, name) { if (SHOTS) await page.screenshot({ path: path.
     same(await picked(page), BASICS_TITLE, 'the picker shows the guide');
     await send(page, state, 'What is the main idea?');
     same([lastBody(state).guide_id, lastBody(state).class_id], [BASICS, undefined], 'the guide alone');
-    same(await chips(page), [`Based on ${BASICS_TITLE}`], 'the answer that used it');
+    same(await chips(page), [`Using ${BASICS_TITLE}`], 'the answer that used it');
     same(await header(page), BASICS_TITLE, 'header');
     await send(page, state, 'Hello');
-    same(await chips(page), [`Based on ${BASICS_TITLE}`], 'no chip on the greeting');
+    same(await chips(page), [`Using ${BASICS_TITLE}`], 'no chip on the greeting');
     await pick(page, 'All classes');
     await send(page, state, 'And now a general thing');
     expect(!lastBody(state).guide_id && !lastBody(state).class_id, 'All classes sends neither');
-    same(await chips(page), [`Based on ${BASICS_TITLE}`], 'the first answer keeps its chip');
+    same(await chips(page), [`Using ${BASICS_TITLE}`], 'the first answer keeps its chip');
     await shot(page, '4-a-guide-then-all-classes');
     await context.close();
   });

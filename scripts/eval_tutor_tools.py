@@ -345,12 +345,12 @@ def claim_check_plan() -> tuple:
     """(claims checks the plan now runs, the ones it ran before), from each case's planned reply and the route's own
     rule (routers/chat.reply_source; nothing is called). Now: every text answer but small talk and questions about
     the Tutor, unless it used the selected material."""
-    from routers.chat import Material, reply_source
+    from routers.chat import reply_source
     now = before = 0
     for item in runs():
         text, info = planned_text(item["plan"])
-        material = Material("notes", {"type": "guide", "title": "x"}) if item["selected"] != "none" else Material("")
-        now += int(text and (reply_source(item["message"], info, material, []) or {}).get("type") == "general")
+        used = {"type": "guide", "title": "x"} if item["selected"] != "none" and info.get("used_material") is True else None
+        now += int(text and (reply_source(item["message"], info, used, []) or {}).get("type") == "general")
         before += int(old_claims_rule(item, text))
     return now, before
 

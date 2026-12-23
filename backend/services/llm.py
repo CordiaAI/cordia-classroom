@@ -14,6 +14,7 @@ from contextvars import copy_context
 from dataclasses import dataclass, field
 from typing import List, Optional, Union
 
+from services.chat_history import shortened_all
 from services.llm_calls import chat, tool_calls
 from services.models import ANTHROPIC, GROQ, GROQ_BASE_URL, study_guide_model
 from services.practice_areas import PRACTICE_AREAS, PRACTICE_BASE, classifier_prompt
@@ -1345,6 +1346,11 @@ def answer_question(
         system_prompt += RICH_TEXT_FORMAT
         feature = "tutor_rich"
 
+    if tools == PANEL_TOOLS:
+        system_prompt += (
+            "\nFrom this side panel you can answer and link to guides; you can't rename, move, create, change or delete anything. "
+            "Asked to, say in one line that nothing was changed here and that the Tutor on the Cordia Classroom website does it."
+        )
     if library:
         system_prompt += (
             "\nThe student's own guides, as data (id | title | ready tools): the ones that might fit what they ask for. Answer "
@@ -1370,7 +1376,10 @@ Answer based on the context above:""" if not general else f"Question: {question}
         role = "assistant" if message.get("role") in {"ai", "assistant"} else "user"
         text = str(message.get("text") or "").strip()
         if text:
-            messages.append({"role": role, "content": text if full_history else text[:2_000]})
+            messages.append({"role": role, "content": text})
+    if not full_history:
+        for message, text in zip(messages[1:], shortened_all([message["content"] for message in messages[1:]])):
+            message["content"] = text
     messages.append({"role": "user", "content": prompt})
     response = chat(client, feature,
         messages=messages,
