@@ -641,14 +641,13 @@ textarea:not(.c-input) {
 /* ---------- Where you are, on glass (V5 Part A) ----------
    One recipe for the current or selected item on every glass surface, in place of the outlines, borders and rings
    that marked it before. The item is LIT: one layer under its content (::after at z-index -1 in the isolated item)
-   holds the selected-glass fill, the stronger sheen, the bright top edge and the lift shadow, plus a short accent
-   bar on the leading edge (tokens.css --current-*). The layer fades in and out over --dur, so moving from one item
+   holds the selected-glass fill, the stronger sheen, the bright top edge and the lift shadow (tokens.css
+   --current-*); no accent bar (Jude). The layer fades in and out over --dur, so moving from one item
    to the next animates on the glass; the item rises 1px (transform: nothing moves in the layout); its label takes
    the accent ink at a heavier weight. Selection never changes a border colour and draws no outline or ring, so
    keyboard focus (the 2px ring, system.css) always looks different from it, and a focused current item shows both.
-   aria-current / aria-selected / aria-checked are untouched. Each surface sets where its bar sits:
-   --current-mark-at / --current-mark-size (default: the leading edge, 3 x 16px), --current-inset (to cover a 1px
-   border). */
+   aria-current / aria-selected / aria-checked are untouched. --current-inset lets the layer cover a 1px
+   border. */
 :is(.c-chip, .tool-card, .topic-row, .sq-cell, .bg-tray-piece, .tutor-select-option, .document-thumbnails > button, .upgrade-tiers button,
   .miy-tile, .quiz-option, .retain-chip, .race-tile, .learning-style-option, .quiz-mode, .learn-way,
   .upgrade-intervals button, .feedback-review-list button, .create-upload-button) {
@@ -659,8 +658,7 @@ textarea:not(.c-input) {
   .miy-tile, .quiz-option, .retain-chip, .race-tile, .learning-style-option, .quiz-mode, .learn-way,
   .upgrade-intervals button, .feedback-review-list button, .create-upload-button)::after {
   content: ''; position: absolute; inset: var(--current-inset, 0); z-index: -1; border-radius: inherit; pointer-events: none;
-  background: linear-gradient(var(--current-mark), var(--current-mark)) var(--current-mark-at) / var(--current-mark-size) no-repeat,
-    var(--current-sheen), var(--current-fill);
+  background: var(--current-sheen), var(--current-fill);
   box-shadow: var(--current-shadow);
   opacity: 0;
   transition: opacity var(--dur) var(--ease);
@@ -685,15 +683,9 @@ textarea:not(.c-input) {
   .quiz-mode.is-on, .learn-way.is-on, .upgrade-intervals button:is(.active, [aria-checked='true'])) {
   color: var(--current-ink) !important; font-weight: var(--current-weight) !important;
 }
-/* Where the bar sits: under the label on small square cells and on tiles; at the leading edge everywhere else. */
-:is(.sq-cell, .miy-tile, .bg-tray-piece) { --current-mark-at: center bottom 4px; --current-mark-size: 14px 3px; }
 :is(.tutor-select-option, .sq-cell, .document-thumbnails > button, .feedback-review-list button, .create-upload-button) { --current-inset: -1px; }
-.miy-tile { --current-mark-at: center bottom 3px; }
-/* Chips keep their own selected-glass fill (above); the layer adds the bar and the lift. */
-/* Chips and the Learn way tiles carry their label to the edge, so the leading bar would sit against the text:
-   they show selection by the selected glass, the lift and the ink alone. */
-.c-chip { --current-fill: linear-gradient(transparent, transparent); --current-sheen: linear-gradient(transparent, transparent); --current-mark-size: 0 0; }
-.learn-way { --current-mark-size: 0 0; }
+/* Chips keep their own selected-glass fill (above); the layer adds the lift alone. */
+.c-chip { --current-fill: linear-gradient(transparent, transparent); --current-sheen: linear-gradient(transparent, transparent); }
 .miy-sheet.is-keyed .miy-tile::after { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   :is(.c-chip, .tool-card, .topic-row, .sq-cell, .bg-tray-piece, .tutor-select-option, .document-thumbnails > button, .upgrade-tiers button,
@@ -823,4 +815,37 @@ textarea:not(.c-input) {
 }
 @media (prefers-reduced-motion: reduce) {
   :root:root:root:root:root :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .cordia-tutor-send, .composer-send.is-ready, .confirm-danger, .delete-confirm, .asst-delete-confirm):is(:hover, :active) { transform: none !important; }
+}
+
+/* ---------- Desktop, dark, the student's own photo: words that sat straight on the photo get a pane ----------
+   White and muted text read at about 1:1 to 2:1 on a bright photo, halo or not. The photo stays as they set it;
+   the words sit on the dense dark frost (--glass-fill-strong: charcoal .86 here, solid at Solid). Phones have
+   their own rules (under 768px). */
+@media (min-width: 768px) {
+  :root[data-theme='dark'][data-bg='own'] .chat-home.is-chat .chat-home-top,
+  :root[data-theme='dark'][data-bg='own'] .chat-home:not(.is-chat) .chat-home-top :is(.c-class-picker, .chat-home-date:not(:empty)),
+  :root[data-theme='dark'][data-bg='own'] .chat-home-thread .cordia-tutor-message:is(.ai, .tutor-thinking),
+  :root[data-theme='dark'][data-bg='own'] .chat-home :is(.chat-home-copy-stack, .chat-home-missing, .chat-home-pill, .chat-notice, .chat-home-note),
+  :root[data-theme='dark'][data-bg='own'] .library .c-page-head h1.c-title,
+  :root[data-theme='dark'][data-bg='own'] .library .lib-add-class,
+  :root[data-theme='dark'][data-bg='own'] :is(.guide-title-btn, .guide-meta) {
+    background: var(--glass-sheen), var(--glass-fill-strong) !important; box-shadow: var(--glass-shadow-rest); text-shadow: none;
+  }
+  /* The controls keep their hover and open states: the inner glass lightens the pane, the pills keep their lift. */
+  @media (hover: hover) {
+    :root[data-theme='dark'][data-bg='own'] :is(.chat-home .c-class-picker, .library .lib-add-class):hover,
+    :root[data-theme='dark'][data-bg='own'] .chat-home .c-class-picker[aria-expanded='true'] { background: linear-gradient(var(--glass-inner), var(--glass-inner)), var(--glass-fill-strong) !important; }
+    :root[data-theme='dark'][data-bg='own'] .chat-home .chat-home-pill:hover { box-shadow: var(--glass-inner-shadow), var(--lift-shadow); }
+  }
+  :root[data-theme='dark'][data-bg='own'] .chat-home.is-chat .chat-home-top { padding: 0 8px 0 16px; border-radius: 26px; }
+  :root[data-theme='dark'][data-bg='own'] .chat-home:not(.is-chat) .chat-home-top .chat-home-date { padding: 8px 14px; border-radius: var(--r-pill); }
+  :root[data-theme='dark'][data-bg='own'] .chat-home-thread .cordia-tutor-message:is(.ai, .tutor-thinking) { padding: 16px 20px 16px 60px; border-radius: 20px; }
+  :root[data-theme='dark'][data-bg='own'] .chat-home-thread .cordia-tutor-message.ai:has(.msg-actions) { padding-bottom: 8px; } /* the actions row keeps its room while hidden */
+  :root[data-theme='dark'][data-bg='own'] .chat-home-thread .cordia-tutor-message:is(.ai, .tutor-thinking) > .cordia-tutor-avatar:not(.is-bare) { left: 16px; top: 14px; }
+  :root[data-theme='dark'][data-bg='own'] .chat-home .chat-home-copy-stack { justify-self: start; padding: 16px 24px; margin-inline: -8px; border-radius: 24px; } /* one still pane, to the composer's edges at most; the words cross-fade on it */
+  :root[data-theme='dark'][data-bg='own'] .chat-home .chat-home-missing { padding: 16px 24px; border-radius: 24px; }
+  :root[data-theme='dark'][data-bg='own'] .chat-home .chat-home-note { align-self: center; max-width: calc(100% - 32px); padding: 6px 14px; border-radius: var(--r-pill); }
+  :root[data-theme='dark'][data-bg='own'] .library .c-page-head h1.c-title { padding: 6px 20px; border-radius: var(--r-pill); }
+  :root[data-theme='dark'][data-bg='own'] .guide-title-btn { padding: 2px 18px; border-radius: 24px; }
+  :root[data-theme='dark'][data-bg='own'] .guide-meta { width: fit-content; max-width: calc(100% - 48px); padding: 4px 8px 4px 16px; border-radius: var(--r-pill); }
 }

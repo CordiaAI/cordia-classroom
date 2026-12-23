@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 import { useRouter } from 'next/router';
 import { apiErrorMessage, apiFetch, getToken, LIMIT_EVENT, UPGRADE_EVENT } from '../lib/api';
 import useDialogFocus from '../lib/useDialogFocus';
@@ -186,7 +187,7 @@ export default function UpgradeModal() {
       {open && (
         <div className="upgrade-overlay" onClick={close}>
           <div ref={dialogRef} tabIndex={-1} className="upgrade-dialog" role="dialog" aria-modal="true" aria-labelledby="upgrade-title" onClick={e => e.stopPropagation()}>
-            <button className="upgrade-close" aria-label="Close" onClick={close}>×</button>
+            <button type="button" className="c-icon-btn upgrade-close" aria-label="Close" onClick={close}><X size={20} strokeWidth={1.75} aria-hidden="true" /></button>
             <h3 id="upgrade-title" tabIndex={-1} data-dialog-start>{title}</h3>
             <p className="upgrade-body">{body}</p>
             {copy?.pro && !atTop && <p className="upgrade-highlight">{copy.pro}.</p>}
@@ -262,14 +263,14 @@ export default function UpgradeModal() {
       <style jsx>{`
         .upgrade-overlay { position: fixed; inset: 0; background: var(--scrim); display: flex; align-items: center; justify-content: center; z-index: 2000; padding: 16px; }
         .upgrade-dialog { position: relative; width: 100%; max-width: 440px; max-height: 92vh; overflow-y: auto; background: var(--lg-panel); -webkit-backdrop-filter: var(--lg-filter); backdrop-filter: var(--lg-filter); border: 1px solid var(--lg-edge); color: var(--ink); border-radius:20px; padding: 28px 24px 20px; box-shadow: var(--lg-highlight), var(--lg-shadow); }
-        .upgrade-close { position: absolute; top: 10px; right: 14px; border: none; background: none; font-size:1.75rem; line-height:1; cursor: pointer; color: var(--ink); }
-        h3 { margin: 0 0 8px; font-size:1.25rem; color: var(--ink); }
+        .upgrade-close { position: absolute; top: 12px; right: 12px; }
+        h3 { margin: 0 0 8px; padding-right: 40px; font-size:1.25rem; color: var(--ink); }
         .upgrade-body { margin: 0 0 10px; color: var(--ink); }
         .upgrade-highlight { margin: 0 0 12px; font-weight:600; }
         .upgrade-benefits { margin: 0 0 16px; padding-left: 18px; }
         .upgrade-benefits li { margin: 4px 0; }
         .upgrade-tiers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
-        .upgrade-tiers button { border: 1.5px solid var(--line); background: transparent; border-radius:12px; padding: 10px; cursor: pointer; color: inherit; text-align: left; }
+        .upgrade-tiers button { border: 1.5px solid var(--line); background: transparent; border-radius:12px; padding: 10px; font-size:0.8125rem; line-height:1.35; cursor: pointer; color: inherit; text-align: left; }
         .upgrade-tiers span { display: block; font-size: 0.8125rem; color: var(--olive-ink); margin-top: 2px; }
         .upgrade-pitch { margin: 0 0 8px; color: var(--muted); }
         .upgrade-actions { display: flex; flex-direction: column; gap: 8px; }
