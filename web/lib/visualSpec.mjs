@@ -361,11 +361,14 @@ function repeated(item, raw) {
 // A real object is drawn in its real colors: when most of a model's parts have one (an engine in metal and grey), a part
 // still in a theme color (a blue cylinder head, an orange crankcase) is a real part painted as a diagram, and takes the
 // plain real color of its finish (metal, else grey). A model of an idea (mostly theme colors) and a molecule are kept.
+// Only the colors of materials (metal, wood, ivory...) say it is a real object: a diagram may be drawn in red, green,
+// blue and yellow too.
 const THEME = /^c[1-6]$/;
+const MATERIALS = ['black', 'white', 'grey', 'metal', 'brown', 'gold', 'ivory', 'tan'];
 function realColored(objects) {
-  const real = objects.filter(item => REAL_ROLES.includes(item.color)).length;
-  const theme = objects.filter(item => THEME.test(item.color)).length;
-  if (!theme || real < (real + theme) * 0.6 || objects.some(item => item.color.startsWith('el-'))) return objects;
+  const material = objects.filter(item => MATERIALS.includes(item.color)).length;
+  const colored = objects.filter(item => THEME.test(item.color) || REAL_ROLES.includes(item.color)).length;
+  if (!objects.some(item => THEME.test(item.color)) || material < colored * 0.6 || objects.some(item => item.color.startsWith('el-'))) return objects;
   return objects.map(item => (THEME.test(item.color) ? { ...item, color: item.finish === 'metal' ? 'metal' : 'grey' } : item));
 }
 export function cleanScene(scene) {

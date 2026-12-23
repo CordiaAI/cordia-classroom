@@ -146,3 +146,10 @@ test('a real object keeps its real colors: a part left in a theme color takes th
   assert.match(scene, /part\.paints\.forEach\(entry => \{ entry\.role = item\.color; \}\);/, 'a part streamed in a theme color is repainted');
   assert.match(visualPrompt(KINDS_ALL), /never in c1 to c6/);
 });
+
+test('a diagram in red, green, blue and yellow is not taken for a real object; a repaint only reaches the same part', () => {
+  const part = color => ({ shape: 'sphere', size: [1], position: [0, 0, 0], color });
+  const idea = cleanScene({ objects: [part('red'), part('green'), part('blue'), part('yellow'), part('c1')] });
+  assert.equal(idea.objects[4].color, 'c1');
+  assert.match(source('components/visuals/Scene3D.js'), /part\.shape !== item\.shape \|\| part\.at !== item\.position\.join\(\)/);
+});

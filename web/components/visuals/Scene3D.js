@@ -377,7 +377,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         if (item.label && item.shape !== 'tube') sets.set(sig, labelled[labelled.length - 1]);
         // A part that moves or orbits is never cut: the planes reach past the body, and it would vanish as it passed them.
         if (!item.cutaway && !item.motion && !item.orbit) features.push({ mesh, cap: Boolean(item.cap), radius: item.size[0], clip: null });
-        colored.push({ color: item.color, paints: painted.slice(first) });
+        colored.push({ color: item.color, shape: item.shape, at: item.position.join(), paints: painted.slice(first) });
         return mesh;
       };
       const addLink = link => {
@@ -512,8 +512,9 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         // A part drawn while the model streamed in can come back in another color once the model is whole (its real color).
         let repainted = false;
         next.objects.slice(0, added.objects).forEach((item, i) => {
+          // Only the same part: the finished model can have lost a part the stream drew (a stick turned into a link).
           const part = colored[i];
-          if (!part || part.color === item.color) return;
+          if (!part || part.color === item.color || part.shape !== item.shape || part.at !== item.position.join()) return;
           part.color = item.color;
           part.paints.forEach(entry => { entry.role = item.color; });
           repainted = true;
