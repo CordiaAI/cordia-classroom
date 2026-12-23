@@ -1,13 +1,8 @@
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
-import { ArrowUpRight, ChevronDown, Download, FileImage, FileSpreadsheet, FileText, FileVideo, Images, Presentation, Search, Settings2, Sparkles } from 'lucide-react';
+import { Download, FileImage, FileSpreadsheet, FileText, FileVideo, Images, Presentation, Search, Sparkles } from 'lucide-react';
 import { apiErrorMessage, apiFetch, authorizedFetch } from '../lib/api';
 import { openNewSheet } from '../lib/newSheet';
 import CordiaLoader from './CordiaLoader';
-import CanvasCourseList from './CanvasCourseList';
-import ClassCard from './ClassCard';
-import ViewToggle from './ViewToggle';
-import { useListView } from '../lib/listView';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 
@@ -185,81 +180,6 @@ export function CourseFiles({ course }) {
           .cc-file-guide { width: 40px; padding: 0; justify-content: center; }
           .cc-file-guide-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
         }
-      `}</style>
-    </div>
-  );
-}
-
-// Canvas → Classes: every imported class with its course material and its Cordia class.
-export default function CanvasClasses({ status, onStatus, folders: given }) {
-  const [folders, setFolders] = useState(given || []);
-  const [open, setOpen] = useState(() => new Set());
-  const [choosing, setChoosing] = useState(false);
-  const [view, chooseView] = useListView();
-  // The page passes the classes it loaded; a change in Canvas courses (Choose classes) reloads them.
-  const courseCount = status?.courses?.length;
-  const [loadedFor, setLoadedFor] = useState(given ? courseCount : null);
-  useEffect(() => {
-    if (loadedFor === courseCount) return;
-    apiFetch('/folders').then(data => { setFolders(data?.folders || []); setLoadedFor(courseCount); });
-  }, [courseCount, loadedFor]);
-
-  const imported = (status?.courses || []).filter(course => course.imported);
-  const folderFor = course => folders.find(folder => course.class_id && folder.class_id === course.class_id);
-  const toggle = id => setOpen(current => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
-
-  return (
-    <div className="c-stack cc">
-      <div className="c-row">
-        <span className="c-meta">{imported.length} class{imported.length === 1 ? '' : 'es'} from {status.domain}</span>
-        <span className="c-spacer" />
-        <button type="button" className="c-btn c-btn--quiet" onClick={() => setChoosing(value => !value)} aria-expanded={choosing}><Settings2 {...ICON} />Choose classes</button>
-        {imported.length > 0 && <ViewToggle view={view} onChange={chooseView} />}
-      </div>
-      {choosing && <div className="c-card cc-choose"><CanvasCourseList courses={status.courses || []} onChange={onStatus} /></div>}
-      {!imported.length && !choosing && (
-        <div className="c-empty">
-          <span className="c-section-title">No classes brought in yet</span>
-          <button type="button" className="c-btn c-btn--primary" onClick={() => setChoosing(true)}>Choose classes</button>
-        </div>
-      )}
-      {view === 'cards' && imported.length > 0 && (
-        <div className="cc-grid">
-          {imported.map(course => {
-            const folder = folderFor(course);
-            return <ClassCard key={course.id} folder={folder} name={folder?.name || (course.code && !String(course.name || '').includes(course.code) ? `${course.code}: ${course.name || ''}` : course.name || course.code)} href={folder ? '/folder/' + folder.id : undefined} meta={course.term || 'Canvas'} />;
-          })}
-        </div>
-      )}
-      {view === 'rows' && imported.map(course => {
-        const folder = folderFor(course);
-        const expanded = open.has(course.id);
-        return (
-          <section key={course.id} className="c-card cc-class" aria-label={course.code || course.name}>
-            <div className="cc-head">
-              <button type="button" className="c-icon-btn" onClick={() => toggle(course.id)} aria-expanded={expanded} aria-label={expanded ? 'Hide course material' : 'Show course material'}>
-                <ChevronDown {...ICON} className={expanded ? '' : 'cc-closed'} />
-              </button>
-              <button type="button" className="cc-name" onClick={() => toggle(course.id)}>
-                <strong className="c-truncate">{course.code || course.name}</strong>
-                <span className="c-meta c-truncate">{[course.code ? course.name : '', course.term].filter(Boolean).join(' · ')}</span>
-              </button>
-              {folder && <Link href={'/folder/' + folder.id} className="c-btn c-btn--quiet"><ArrowUpRight {...ICON} />Open class</Link>}
-            </div>
-            {expanded && <CourseFiles course={course} />}
-          </section>
-        );
-      })}
-      <style jsx global>{`
-        .cc-choose { padding: 8px 20px; }
-        .cc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; }
-        @media (max-width: 767px) { .cc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } }
-        .cc-class { padding: 8px; }
-        .cc-head { display: flex; align-items: center; gap: 6px; min-height: 56px; }
-        .cc-head .cc-closed { transform: rotate(-90deg); }
-        .cc-head .lucide { transition: transform var(--dur) var(--ease); }
-        .cc-name { flex: 1; min-width: 0; display: grid; gap: 2px; padding: 6px 4px; border: 0; background: none; color: var(--ink); text-align: left; cursor: pointer; }
-        .cc-name strong { font: 600 1.25rem/1.15 var(--font-sans); }
       `}</style>
     </div>
   );

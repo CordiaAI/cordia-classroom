@@ -37,7 +37,7 @@ const DETAILS = {
   gsheets: 'Export your grades and the time you study each day to a spreadsheet you own, once or kept updated daily. You can also text Cordia Assistant to add a row or read a sheet.',
   gmail: 'Cordia Assistant can text you about emails that need a reply and read recent mail when you ask.',
   outlook: 'Cordia Assistant can text you about emails that need a reply and read recent mail when you ask.',
-  slack: 'Watch your class and study-group channels: a moved exam becomes a change to confirm on your Dashboard, and class announcements show there too. Post study sessions with a reminder before they start.',
+  slack: 'Watch your class and study-group channels: a moved exam becomes a change to confirm on Today, and class announcements show there too. Post study sessions with a reminder before they start.',
   ynab: 'Ask Cordia Assistant what is left in a budget category before you spend.',
   dropbox: 'Link a Dropbox folder to a class and new slides and readings come into Library on their own, or import one file at a time.',
   github: 'Link the repo you\'re coding an assignment in: see your commits against the due date, and the Tutor reads your code with the instructions and rubric. Cordia never changes anything on GitHub.',
@@ -304,7 +304,7 @@ export default function ConnectorsSettings() {
     const working = busy === 'canvas';
     if (status.status === 'needs_reconnect') return <button type="button" className="c-btn c-btn--primary" data-agent-wait="wait.connect:canvas" onClick={() => setCanvasConnecting(true)}>Reconnect</button>;
     if (!status.connected) {
-      return <button type="button" className="c-btn c-btn--primary" data-agent-wait="wait.connect:canvas" onClick={() => setCanvasConnecting(true)}>{feed ? 'Add access token' : 'Connect'}</button>;
+      return <button type="button" className="c-btn c-btn--primary" data-agent-wait="wait.connect:canvas" data-spot="canvas-connect" onClick={() => { setCanvasConnecting(true); walkthroughEvent('canvas-opened'); }}>{feed ? 'Add access token' : 'Connect'}</button>;
     }
     return (
       <>
@@ -341,7 +341,7 @@ export default function ConnectorsSettings() {
     });
   }, [router.isReady]);
 
-  // Sent here for one app (?open=gdocs, from the Dashboard or Learn Cordia): open its sheet, then
+  // Sent here for one app (?open=gdocs, from Today or Learn Cordia): open its sheet, then
   // drop the parameter so closing the sheet keeps it closed.
   useEffect(() => {
     const want = router.query.open;
@@ -425,7 +425,7 @@ export default function ConnectorsSettings() {
     fail(data?.detail || "That didn't save. Try again.");
   }
 
-  // Gmail and Outlook: read school mail for deadline changes to confirm on the Dashboard.
+  // Gmail and Outlook: read school mail for deadline changes to confirm on Today.
   async function setWatch(connector, on) {
     setBusy(`watch-${connector.id}`);
     setConnectors(list => list.map(item => (item.id === connector.id ? { ...item, watch_dates: on } : item)));
@@ -437,7 +437,7 @@ export default function ConnectorsSettings() {
       return;
     }
     if (on) walkthroughEvent('email-watch');
-    if (on) say(data.found ? `Found ${data.found} date change${data.found === 1 ? '' : 's'}. They're on your Dashboard to confirm.` : 'Watching for date changes. Anything found shows up on your Dashboard to confirm.');
+    if (on) say(data.found ? `Found ${data.found} date change${data.found === 1 ? '' : 's'}. They're on Today to confirm.` : 'Watching for date changes. Anything found shows up on Today to confirm.');
   }
 
   function watchDates(connector) {
@@ -445,7 +445,7 @@ export default function ConnectorsSettings() {
     return (
       <div className="cn-uses">
         <Toggle label={busy === `watch-${connector.id}` ? 'Checking your mail…' : 'Watch for date changes'} checked={Boolean(connector.watch_dates)}
-          description="Reads only mail from your school. When a professor moves a date or gives you an extension, it shows on your Dashboard. Nothing changes until you confirm."
+          description="Reads only mail from your school. When a professor moves a date or gives you an extension, it shows on Today. Nothing changes until you confirm."
           disabled={busy === `watch-${connector.id}`} onChange={on => setWatch(connector, on)} />
       </div>
     );
@@ -560,8 +560,6 @@ export default function ConnectorsSettings() {
               {canvas.feed && !canvas.status.connected && <p className="c-meta">Your deadlines come from a calendar link. An access token also brings what you turned in, grades and course files.</p>}
               <div className="cn-actions">
                 {canvasActions()}
-                {/* Canvas left the sidebar; its page (classes and course material) opens from here. */}
-                <Link className="c-btn c-btn--quiet" href="/canvas">Open Canvas page</Link>
               </div>
               {tryIt('canvas', Boolean(canvas.status.connected || canvas.feed))}
               {showClasses && canvas.status.connected && (
@@ -570,7 +568,7 @@ export default function ConnectorsSettings() {
                 </div>
               )}
               {!canvas.status.connected && !canvas.feed && (
-                <p className="c-meta">School blocks access tokens? Use a calendar link instead: on the Canvas page, open Calendar.</p>
+                <p className="c-meta">School blocks access tokens? Use a calendar link instead: open <Link href="/calendar">Calendar</Link> and connect it there.</p>
               )}
               {notice && <p className="cn-notice" role="status">{notice}</p>}
               {error && <p className="cn-error" role="alert">{error}</p>}

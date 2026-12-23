@@ -1,4 +1,5 @@
 import { getProgress, markUsed, updateProgress } from './progress';
+import { CANVAS_HREF, WEEK_HREF } from './moved.mjs';
 
 // Interactive walkthroughs. Each step spotlights one real control and moves on only
 // when the student does the real action, reported here with walkthroughEvent(name).
@@ -63,8 +64,8 @@ export const MINI = {
     { target: '[data-spot="practice-picker"]', label: 'Pick a set', where: path => path === '/library', on: 'practice-guide' },
     { target: '[data-spot="practice-canvas"]', label: 'Show your work', where: path => path === '/practice/[guideId]', on: 'practice-drew' },
   ] },
-  canvas: { label: 'Canvas', route: '/canvas', steps: [
-    { target: '[data-spot="canvas-connect"]', label: 'Connect Canvas', where: path => path === '/canvas', on: 'canvas-opened', finishable: true },
+  canvas: { label: 'Canvas', route: CANVAS_HREF, steps: [
+    { target: '[data-spot="canvas-connect"]', label: 'Connect Canvas', where: path => path === '/settings', on: 'canvas-opened', finishable: true },
   ] },
   calendar: { label: 'Calendar', route: '/calendar', steps: [
     { target: '[data-spot="calendar-feed"]', label: 'Connect Canvas', where: path => path === '/calendar', on: 'calendar-connected', finishable: true },
@@ -95,7 +96,7 @@ export const MINI = {
   // A public page outside the app shell: "Show me" just opens it.
   extension: { label: 'Extension', route: '/install-extension', steps: [] },
   // Apps: the app's sheet opens on its own (?open=), with what to do under "Try it".
-  'plan-week': { label: 'Plan your week', route: '/week', steps: [] },
+  'plan-week': { label: 'Plan your week', route: WEEK_HREF, steps: [] },
   docs: { label: 'Google Docs', route: '/settings?section=connectors&open=gdocs', steps: [] },
   notion: { label: 'Notion', route: '/settings?section=connectors&open=notion', steps: [] },
   drive: { label: 'Drive folders', route: '/settings?section=connectors&open=gdrive', steps: [] },

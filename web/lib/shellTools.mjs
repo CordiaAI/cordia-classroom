@@ -96,13 +96,13 @@ export function placeCurrent(pathname) {
   if (pathname === '/calendar' || pathname.startsWith('/calendar/')) return 'calendar';
   if (pathname === '/explore') return 'discover';
   if (MORE_PAGES[pathname]) return MORE_PAGES[pathname];
-  return ['/dashboard', '/week', '/progress'].includes(pathname) ? pathname.slice(1) : '';
+  return ['/dashboard', '/progress'].includes(pathname) ? pathname.slice(1) : '';
 }
 
 const DEFAULT_SHOWN = SIDEBAR_PLACES.map(item => item.key);
 // The one sidebar item for this page, or '': 'new' (the chat home, or a new Tutor chat), 'chat:<id>' (the
 // open chat: /chat/<id>, or the Tutor page's live conversation, liveChatId), 'class:<id>' (a class
-// listed in the sidebar), 'account' (Settings, Billing), 'place:<key>' (Dashboard, Library and so on) or 'place:more'
+// listed in the sidebar), 'account' (Settings, Billing), 'place:<key>' (Today, Library and so on) or 'place:more'
 // for a page whose item is not in the sidebar. `shown`: the keys that are (navLayout), else today's layout.
 export function sidebarCurrent(pathname, query = {}, { classIds = [], liveChatId = '', shown = DEFAULT_SHOWN } = {}) {
   if (pathname === '/home') return 'new';

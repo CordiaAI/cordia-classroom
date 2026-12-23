@@ -19,6 +19,7 @@
 // bottom tab bar). T9 redoes the phone layout and updates the phone rows here.
 
 import { navLayout } from './navItems.mjs';
+import { movedHref } from './moved.mjs';
 import { paneFromLink, paneHref, PANE_TOOLS } from './toolPane.mjs';
 
 // Ids the cursor may never step on: a chat message's tool card and the pane's own controls. The rule above in code.
@@ -26,9 +27,10 @@ export const CHAT_AND_PANE_IDS = /^(pane\.|tool-card|chat\.card|toolpane\.)/;
 
 const GUIDE_TOOLS = ['learn', 'flashcards', 'quiz', 'practice'];
 const TOOL_NAMES = { learn: 'Learn', flashcards: 'Flashcards', quiz: 'Quiz', practice: 'Practice', outline: 'Outline', week: 'Plan my week' };
-const PAGE_NAMES = { library: 'Library', calendar: 'Calendar', progress: 'Progress', dashboard: 'Dashboard', assistant: 'Assistant', settings: 'Settings', canvas: 'Canvas', week: 'Plan my week' };
-// The pages the Tutor opens by name (backend/routers/chat.py PAGES) plus Plan my week.
-const PAGE_PATHS = { '/library': 'library', '/calendar': 'calendar', '/progress': 'progress', '/dashboard': 'dashboard', '/assistant': 'assistant', '/settings': 'settings', '/canvas': 'canvas', '/week': 'week' };
+const PAGE_NAMES = { library: 'Library', calendar: 'Calendar', progress: 'Progress', dashboard: 'Today', assistant: 'Assistant', settings: 'Settings', week: 'Plan my week' };
+// The pages the Tutor opens by name (backend/routers/chat.py PAGES) (/canvas opens its place in
+// Settings now, lib/moved.mjs). Plan my week is on Today: paneFromLink reads its link.
+const PAGE_PATHS = { '/library': 'library', '/calendar': 'calendar', '/progress': 'progress', '/dashboard': 'dashboard', '/assistant': 'assistant', '/settings': 'settings' };
 
 export const MAX_CAPTION = 32;
 
@@ -65,6 +67,7 @@ export const pageForPane = pane => paneHref(pane);
 
 export function destinationFromHref(href, classId = '') {
   if (typeof href !== 'string' || !href.startsWith('/') || href.startsWith('//')) return null;
+  href = movedHref(href);
   const tool = paneFromLink(href);
   if (tool && tool.tool === 'week') return { kind: 'page', page: 'week', href };
   if (tool && tool.tool === 'outline') return { kind: 'guide', guideId: tool.guideId, classId: String(classId || ''), href };
@@ -123,7 +126,7 @@ export function alreadyThere(destination, state) {
     case 'tool': return state.pathname === TOOL_ROUTES[destination.tool] && guide === destination.guideId;
     case 'guide': return state.pathname === '/guide/[id]' && guide === destination.guideId;
     case 'class': return state.pathname === '/folder/[id]' && String(one(state.query?.id) || '') === destination.classId;
-    case 'page': return state.pathname === '/' + destination.page;
+    case 'page': return destination.page === 'week' ? state.pathname === '/dashboard' && one(state.query?.plan) === 'week' : state.pathname === '/' + destination.page;
     default: return false;
   }
 }
@@ -134,7 +137,7 @@ const step = (target, text, extra = {}) => ({ target, caption: caption(text), ..
 
 // The new shell's sidebar holds what the student keeps in it (Edit sidebar…, lib/navItems.mjs); the rest is in More, so
 // the walk opens More first and presses the item there.
-const SHELL_PAGES = ['dashboard', 'library', 'calendar', 'progress', 'week', 'assistant'];
+const SHELL_PAGES = ['dashboard', 'library', 'calendar', 'progress', 'assistant'];
 const DEFAULT_SHOWN = navLayout(null).shown.map(item => item.key);
 function sidebarSteps(key, text, shown = DEFAULT_SHOWN) {
   return [...(shown.includes(key) ? [] : [step('sidebar.more', 'Opening More')]), step('sidebar.' + key, text)];
@@ -144,10 +147,9 @@ function sidebarSteps(key, text, shown = DEFAULT_SHOWN) {
 function placeSteps(page, { layout, sidebarItems }) {
   if (layout === 'shell') return SHELL_PAGES.includes(page) ? sidebarSteps(page, 'Opening ' + PAGE_NAMES[page], sidebarItems) : null;
   const bar = layout === 'phone' ? 'tabbar.' : 'nav.';
-  // Phones have Dashboard, Library, Calendar and Assistant in the tab bar; the wide legacy nav has Progress too.
+  // Phones have Today, Library, Calendar and Assistant in the tab bar; the wide legacy nav has Progress too.
   const there = layout === 'phone' ? ['dashboard', 'library', 'calendar', 'assistant'] : ['dashboard', 'library', 'calendar', 'progress', 'assistant'];
   if (there.includes(page)) return [step(bar + page, 'Opening ' + PAGE_NAMES[page])];
-  if (page === 'week') return [step(bar + 'calendar', 'Opening Calendar'), step('calendar.week', 'Opening Plan my week')];
   return null;
 }
 
@@ -211,7 +213,7 @@ export function resolvePath(destination, state = {}) {
 export function arrivalTargets(destination, layout = 'shell') {
   if (!destination) return [];
   // The place's own button in the navigation, where it has one (the sidebar, the wide nav, the phone tab bar).
-  const navs = { shell: ['dashboard', 'library', 'calendar', 'progress', 'week'], legacy: ['dashboard', 'library', 'calendar', 'progress', 'assistant'], phone: ['dashboard', 'library', 'calendar', 'assistant'] };
+  const navs = { shell: ['dashboard', 'library', 'calendar', 'progress'], legacy: ['dashboard', 'library', 'calendar', 'progress', 'assistant'], phone: ['dashboard', 'library', 'calendar', 'assistant'] };
   // In the shell a page the student took out of the sidebar is in More: that is what lights, so the ring lands there.
   const nav = page => ((navs[layout] || []).includes(page) ? [(layout === 'shell' ? 'sidebar.' : layout === 'phone' ? 'tabbar.' : 'nav.') + page, ...(layout === 'shell' ? ['sidebar.more'] : [])] : []);
   switch (destination.kind) {
@@ -225,7 +227,7 @@ export function arrivalTargets(destination, layout = 'shell') {
     case 'page': {
       // Settings rings the tab it opens on (?section=tutor), else Account.
       const section = String(destination.href || '').match(/[?&]section=([a-z]+)/)?.[1] || 'account';
-      const own = { library: ['library.search'], calendar: ['calendar.week'], week: ['week.plan'], settings: ['settings.tab.' + section] }[destination.page] || [];
+      const own = { library: ['library.search'], calendar: ['calendar.week'], week: ['week.plan', 'today.plan'], settings: ['settings.tab.' + section] }[destination.page] || [];
       return [...own, ...nav(destination.page)];
     }
     default: return [];
@@ -261,6 +263,8 @@ function resolveSteps(destination, state = {}) {
       return { steps: classSteps(destination.classId, ctx), direct: false };
     }
     case 'page': {
+      // Plan my week is a button on Today.
+      if (destination.page === 'week') return { steps: [...(ctx.pathname === '/dashboard' ? [] : placeSteps('dashboard', ctx)), step('today.plan', 'Opening Plan my week')], direct: false };
       const steps = placeSteps(destination.page, ctx);
       return steps ? { steps, direct: false } : none('no path to ' + destination.page);
     }

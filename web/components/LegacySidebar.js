@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { CalendarDays, ChartNoAxesColumn, CircleHelp, CreditCard, Ellipsis, FolderPlus, House, Library, Link2, LogOut, MessageCircle, Megaphone, Palette, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, User, Users } from 'lucide-react';
+import { CalendarDays, ChartNoAxesColumn, CircleHelp, CreditCard, Ellipsis, FolderPlus, Library, Link2, LogOut, MessageCircle, Megaphone, Palette, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Sun, User, Users } from 'lucide-react';
 import { apiFetch, cacheUserIdentity, getUserEmail, getUserName } from '../lib/api';
 import { signOut as signOutCarefully } from '../lib/signOut';
 import FeedbackModal from './FeedbackModal';
@@ -38,7 +38,7 @@ import AvatarPhoto from './AvatarPhoto';
 // practice) are Library filters and guide tabs; Canvas is in Settings › Connectors and on the
 // Dashboard. The Tutor is the bubble in the corner (TutorBubble).
 const navItems = [
-  { key: 'dashboard', label: 'Dashboard', href: '/dashboard', icon: House, spot: 'nav-today' },
+  { key: 'dashboard', label: 'Today', href: '/dashboard', icon: Sun, spot: 'nav-today' },
   { key: 'library', label: 'Library', href: '/library', icon: Library, spot: 'nav-library' },
   { key: 'calendar', label: 'Calendar', href: '/calendar', icon: CalendarDays, spot: 'nav-calendar', tip: 'calendar' },
   { key: 'progress', label: 'Progress', href: '/progress', icon: ChartNoAxesColumn, spot: 'nav-progress' },
@@ -46,9 +46,9 @@ const navItems = [
 // Cordia Assistant has its own page (pages/assistant.js); it sits under the classes.
 const assistantItem = { key: 'assistant', label: 'Assistant', href: '/assistant', icon: MessageCircle, spot: 'nav-assistant' };
 
-// The phone tab bar keeps its five: Dashboard, Library, New (between them), Calendar, Assistant.
+// The phone tab bar keeps its five: Today, Library, New (between them), Calendar, Assistant.
 const tabItems = [
-  { key: 'dashboard', label: 'Dashboard', href: '/dashboard', icon: House, spot: 'nav-today' },
+  { key: 'dashboard', label: 'Today', href: '/dashboard', icon: Sun, spot: 'nav-today' },
   { key: 'library', label: 'Library', href: '/library', icon: Library, spot: 'nav-library' },
   { key: 'calendar', label: 'Calendar', href: '/calendar', icon: CalendarDays, spot: 'nav-calendar' },
   { key: 'assistant', label: 'Assistant', href: '/assistant', icon: MessageCircle, spot: 'nav-assistant' },
@@ -70,8 +70,7 @@ export function activeNavHref(pathname, section = '') {
   if (pathname === '/dashboard') return '/dashboard';
   if (pathname === '/assistant') return '/assistant';
   if (LIBRARY_PATHS.some(path => pathname === path || pathname.startsWith(path + '/'))) return '/library';
-  if (pathname.startsWith('/calendar') || pathname === '/week') return '/calendar';
-  if (pathname.startsWith('/canvas')) return '/canvas';
+  if (pathname.startsWith('/calendar')) return '/calendar';
   return '';
 }
 
@@ -263,7 +262,7 @@ export default function Sidebar({ timerState, setTimerState }) {
       {/* Wide screens: the sidebar. Every item has a label; folded, the label shows on hover. */}
       <aside className={'c-side' + (collapsed ? ' is-collapsed' : '')} aria-label="Sidebar">
         <div className="c-side-head">
-          <Link className="c-side-brand" href="/dashboard" aria-label="Cordia Classroom, Dashboard">
+          <Link className="c-side-brand" href="/dashboard" aria-label="Cordia Classroom, Today">
             <AcademicInfinityMark className="top-navigation-mark" title="" />
             <span className="c-side-label"><BrandName /></span>
           </Link>
@@ -321,7 +320,7 @@ export default function Sidebar({ timerState, setTimerState }) {
 
       {/* Phones: brand, search and account on top; the tab bar below. */}
       <header className="c-topbar">
-        <Link className="c-brand" href="/dashboard" aria-label="Cordia Classroom, Dashboard">
+        <Link className="c-brand" href="/dashboard" aria-label="Cordia Classroom, Today">
           <AcademicInfinityMark className="top-navigation-mark" title="" />
           <span><BrandName /></span>
         </Link>

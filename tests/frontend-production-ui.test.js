@@ -77,7 +77,7 @@ assert.match(calendarDashboard, /Due today/);
 assert.match(calendarPage, /<CalendarDashboard \/>/);
 // Canvas is not in the sidebar; its page opens from Settings › Connectors.
 assert.doesNotMatch(navigation, /label: 'Canvas', href: '\/canvas'/);
-assert.match(read('web', 'components', 'ConnectorsSettings.js'), /href="\/canvas"/);
+assert.doesNotMatch(read('web', 'components', 'ConnectorsSettings.js'), /href="\/canvas"/); // The Canvas page is gone (lib/moved.mjs).
 assert.match(dashboard, /calendar: '\/calendar'/);
 assert.match(dashboard, /Some Classroom data could not be refreshed/);
 assert.match(dashboard, /guides: guideList/);

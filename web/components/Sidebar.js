@@ -50,16 +50,16 @@ const DISCOVER = process.env.NEXT_PUBLIC_DISCOVER === '1';
 // Phones (under 768px) keep the top bar and tab bar until the phone layout (T9). The top bar's
 // links and its account menu cover the places; the tab bar keeps its five.
 const navItems = [
-  { key: 'dashboard', label: 'Dashboard', href: '/dashboard', icon: House, spot: 'nav-today' },
+  { key: 'dashboard', label: 'Today', href: '/dashboard', icon: Sun, spot: 'nav-today' },
   { key: 'library', label: 'Library', href: '/library', icon: Library, spot: 'nav-library' },
   { key: 'calendar', label: 'Calendar', href: '/calendar', icon: CalendarDays, spot: 'nav-calendar', tip: 'calendar' },
   { key: 'progress', label: 'Progress', href: '/progress', icon: ChartNoAxesColumn, spot: 'nav-progress' },
 ];
 const assistantItem = { key: 'assistant', label: 'Assistant', href: '/assistant', icon: MessageCircle, spot: 'nav-assistant' };
 
-// The phone tab bar keeps its five: Dashboard, Library, New (between them), Calendar, Assistant.
+// The phone tab bar keeps its five: Today, Library, New (between them), Calendar, Assistant.
 const tabItems = [
-  { label: 'Dashboard', href: '/dashboard', icon: House, spot: 'nav-today' },
+  { label: 'Today', href: '/dashboard', icon: Sun, spot: 'nav-today' },
   { label: 'Library', href: '/library', icon: Library, spot: 'nav-library' },
   { label: 'Calendar', href: '/calendar', icon: CalendarDays, spot: 'nav-calendar' },
   { label: 'Assistant', href: '/assistant', icon: MessageCircle, spot: 'nav-assistant' },
@@ -84,8 +84,7 @@ export function activeNavHref(pathname) {
   if (pathname === '/dashboard') return '/dashboard';
   if (pathname === '/assistant') return '/assistant';
   if (LIBRARY_PATHS.some(path => pathname === path || pathname.startsWith(path + '/'))) return '/library';
-  if (pathname.startsWith('/calendar') || pathname === '/week') return '/calendar';
-  if (pathname.startsWith('/canvas')) return '/canvas';
+  if (pathname.startsWith('/calendar')) return '/calendar';
   return '';
 }
 
@@ -463,7 +462,7 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
 
       {/* Phones: brand, search and account on top; the tab bar below. */}
       <header className="c-topbar">
-        <Link className="c-brand" href="/dashboard" aria-label="Cordia Classroom, Dashboard">
+        <Link className="c-brand" href="/dashboard" aria-label="Cordia Classroom, Today">
           <AcademicInfinityMark className="top-navigation-mark" title="" />
           <span><BrandName /></span>
         </Link>

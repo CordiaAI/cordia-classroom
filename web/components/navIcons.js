@@ -1,4 +1,4 @@
-import { BookOpen, Calendar, CalendarCheck, ChartLine, Compass, FilePlus, House, MessageCircle, Mic, PenLine, Search, Stethoscope, Zap } from 'lucide-react';
+import { BookOpen, Calendar, ChartLine, Compass, FilePlus, MessageCircle, Mic, PenLine, Search, Stethoscope, Sun, Zap } from 'lucide-react';
 
 // The icons lib/navItems.mjs names.
-export const NAV_ICONS = { BookOpen, Calendar, CalendarCheck, ChartLine, Compass, FilePlus, House, MessageCircle, Mic, PenLine, Search, Stethoscope, Zap };
+export const NAV_ICONS = { BookOpen, Calendar, ChartLine, Compass, FilePlus, MessageCircle, Mic, PenLine, Search, Stethoscope, Sun, Zap };

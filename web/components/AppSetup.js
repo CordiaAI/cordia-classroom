@@ -74,7 +74,7 @@ export default function AppSetup({ canvasConnected = false, apps, canvas: canvas
       </ul>
       <style jsx>{`
         .setup { display: grid; gap: 8px; padding: 20px; }
-        .setup-head { display: flex; align-items: flex-start; gap: 12px; }
+        .setup-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
         .setup-head .c-grow { display: grid; gap: 4px; }
         .setup-head .c-section-title { margin: 0; }
         .setup-list { list-style: none; margin: 0; padding: 0; display: grid; }
