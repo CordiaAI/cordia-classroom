@@ -126,6 +126,34 @@ const seconds = text => text.split(':').reduce((sum, part) => sum * 60 + Number(
     await context.close();
   });
 
+  await check('An expired sign-in keeps recording, as does signing in again; another account ends it; Sign out ends it', async () => {
+    const { context, page } = await session(browser);
+    page.on('dialog', dialog => dialog.dismiss()); // the student stays on the page
+    const record = async () => { await page.click('.rec-start'); await page.locator('.rec-timer').waitFor({ timeout: 10000 }); };
+    const other = await context.newPage();
+    await other.goto(BASE + '/privacy');
+    const signIn = user => other.evaluate(([token, id]) => {
+      if (id) { localStorage.setItem('authToken', token); localStorage.setItem('userId', id); } else { localStorage.removeItem('userId'); localStorage.removeItem('authToken'); }
+    }, [TOKEN, user]);
+    await record();
+    await signIn('');
+    await wait(800);
+    expect(await page.locator('.rec-timer').count() === 1, 'an expired sign-in ended the recording');
+    await signIn(USER);
+    await wait(800);
+    expect(await page.locator('.rec-timer').count() === 1, 'signing in again ended the recording');
+    await signIn('someone-else');
+    await page.locator('.rec-timer').waitFor({ state: 'detached', timeout: 5000 });
+    await context.close();
+
+    const own = await session(browser);
+    await own.page.click('.rec-start');
+    await own.page.locator('.rec-timer').waitFor({ timeout: 10000 });
+    await own.page.evaluate(() => { ['authToken', 'userId'].forEach(key => localStorage.removeItem(key)); window.next.router.push('/'); }); // what the menus' Sign out does last
+    await own.page.locator('.rec-timer').waitFor({ state: 'detached', timeout: 5000 });
+    await own.context.close();
+  });
+
   await check('The sheet closed while the browser asks for the microphone: Allow records nothing and the microphone is released', async () => {
     const { context, page } = await session(browser);
     await page.evaluate(() => {

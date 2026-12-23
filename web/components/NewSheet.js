@@ -4,7 +4,7 @@ import { useRouter } from 'next/router';
 import {
   ArrowLeft, Brain, Check, ClipboardPaste, FileImage, FileText, Layers, Link as LinkIcon, Mic, Minimize2, NotebookPen, PencilRuler, Presentation, Sparkles, Upload, X,
 } from 'lucide-react';
-import { apiErrorMessage, apiFetch } from '../lib/api';
+import { apiErrorMessage, apiFetch, getUserId } from '../lib/api';
 import { loadFolders } from '../lib/folders';
 import { classLoadResult } from '../lib/sheetClass.mjs';
 import { unsupportedFileMessage, useFileDropZone } from '../lib/fileDrop';
@@ -180,7 +180,9 @@ export default function NewSheet({ inApp = true }) {
   // Each takes a turn; once the sheet has moved on, its result must not change what the sheet shows now.
   const turn = useRef(0);
   function takeTurn() { const mine = turn.current += 1; return () => turn.current !== mine; }
-  const account = useRef(0); // goes up at every sign-out: work begun before it is dropped, never saved under the next account
+  // Whose sheet this is. What was begun under one account is never saved under another; the same one signing in again is fine.
+  const owner = useRef('');
+  const someoneElse = who => { const now = getUserId(); return Boolean(now) && now !== who; };
   // Opens what was just made. A recording started meanwhile stays put, and keeps the student on this page.
   function openMade(href, left) {
     if (left() && recordingRef.current) return;
@@ -203,6 +205,7 @@ export default function NewSheet({ inApp = true }) {
       if (recordingRef.current) { setMinimized(false); return; }
       // A build card on show stays, and so does the work behind it.
       if (statusRef.current !== 'building') { turn.current += 1; setStatus('idle'); }
+      owner.current = getUserId();
       setMode(event.detail?.mode || '');
       setError('');
       setNotice(event.detail?.notice || '');
@@ -225,9 +228,16 @@ export default function NewSheet({ inApp = true }) {
 
   useEffect(() => { setNeeds(false); }, [mode]);
 
-  // Signed out, or another account signed in: the sheet goes with everything else of the student's, and a recording in it ends
-  // (its unsent audio stays on this device for its owner).
-  useEffect(() => onStudentReset(() => { turn.current += 1; account.current += 1; setRecording(false); reset(); setOpen(false); }), []);
+  // Signed out, or another account signed in: the sheet goes with everything else of the student's. A recording goes on when
+  // only the sign-in is gone (it may just have expired: the recorder asks them to sign in again) and ends for another account.
+  // The menus' Sign out ends it by leaving the app (pages/_app.js).
+  useEffect(() => onStudentReset(() => {
+    if (recordingRef.current && !someoneElse(owner.current)) return;
+    turn.current += 1;
+    setRecording(false);
+    reset();
+    setOpen(false);
+  }), []);
 
   useEffect(() => { if (!inApp && open && !recordingRef.current) closeRef.current(); }, [inApp]);
 
@@ -332,7 +342,7 @@ export default function NewSheet({ inApp = true }) {
     setNeeds(false);
     setStatus('reading');
     const left = takeTurn();
-    const mine = account.current;
+    const who = owner.current;
     try {
       let source = '';
       let title = '';
@@ -379,7 +389,7 @@ export default function NewSheet({ inApp = true }) {
         title = pasteTitleRef.current.slice(0, 120) || (source.length >= 10 ? await titleFor(source) : '') || 'Pasted notes';
         sourceTitle = title;
       }
-      if (account.current !== mine) return;
+      if (someoneElse(who)) return;
       startBuild({ source, title, sourceTitle, sourceType, sourceUrl, folderId }, left());
     } catch (caught) {
       if (left()) return;
@@ -411,7 +421,7 @@ export default function NewSheet({ inApp = true }) {
   async function buildFromRecording({ title, transcript, folderId: classId, segments = [], durationMs = 0, source = 'recording', myNotes = '', recordingId = '' }) {
     const name = sensibleTitle(title, transcript) || `Lecture ${new Date().toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
     const left = takeTurn();
-    const mine = account.current;
+    const who = owner.current;
     setRecording(false);
     setError('');
     if (classId) setFolderId(classId);
@@ -419,14 +429,14 @@ export default function NewSheet({ inApp = true }) {
     setStep(0);
     setStatus('building');
     const saved = await saveLecture({ title: name, transcript, segments, duration_ms: durationMs, source, my_notes: myNotes, ...(recordingId ? { recording_id: recordingId } : {}), folder_id: classId || folderId || '', lecture_date: localDate(), classes: folders.map(folder => ({ id: folder.id, name: folder.name })) });
-    if (account.current !== mine) return;
+    if (someoneElse(who)) return;
     if (saved?.lecture?.id) {
       openMade('/lecture/' + saved.lecture.id, left);
       return;
     }
     // Lectures aren't available: keep the recording as a note (it can become a guide from there).
     const noteId = await saveTranscriptNote({ title: name, transcript: myNotes.trim() ? `My notes:\n${myNotes.trim()}\n\nTranscript:\n${transcript}` : transcript, folderId: classId || folderId });
-    if (account.current !== mine) return;
+    if (someoneElse(who)) return;
     if (noteId) {
       openMade('/smartnotes?id=' + noteId, left);
       return;
@@ -446,9 +456,9 @@ export default function NewSheet({ inApp = true }) {
     setError('');
     setStatus('note');
     const left = takeTurn();
-    const mine = account.current;
+    const who = owner.current;
     const saved = await apiFetch('/guides', { method: 'POST', body: JSON.stringify({ title: 'Untitled notes', keep_title: true, notes: '', source_type: 'notes', ...(folderId ? { folder_id: folderId } : {}) }) });
-    if (account.current !== mine) return;
+    if (someoneElse(who)) return;
     if (!saved?.guide) {
       if (left()) return;
       setStatus('idle');
