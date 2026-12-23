@@ -237,6 +237,23 @@ export function countProblems(plan, spec) {
 const REPAIR_PROMPT = `You place the missing copies of parts in a 3D study model that was built short of its plan. Reply with only a JSON object:
 {"add": [{"set": "name as given", "places": [{"position": [x, y, z], "rotation": [degrees x, y, z]}]}]}
 Each place is where one more copy of that part goes, as the plan says (its known arrangement, its spacing, spread over its surface, facing outward), never on top of a copy already there. rotation turns the copy as the first one is turned to face its own spot; leave it out when the copy is turned the same way. Give exactly as many places as each set is missing. Keep everything within -8 to 8.`;
+// The answer's shape, held by the API (structured output): the places can't come back as prose. A place's position may
+// be left out (a patch on a body is only turned).
+const POINT = { type: 'array', items: { type: 'number' } };
+const REPAIR_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['add'],
+  properties: { add: { type: 'array', items: {
+    type: 'object', additionalProperties: false, required: ['set', 'places'],
+    properties: { set: { type: 'string' }, places: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { position: POINT, rotation: POINT } } } },
+  } } },
+};
+// The repair's JSON from its reply: the whole reply, or else its last {"add": ...} object (a provider without structured
+// output may still write its working first).
+export function repairJson(text) {
+  const tries = [text, text.slice(Math.max(0, text.lastIndexOf('{"add"')))];
+  for (const attempt of tries) { try { const parsed = JSON.parse(attempt.trim()); if (Array.isArray(parsed?.add)) return parsed; } catch { /* the next try */ } }
+  return null;
+}
 // Returns { copies, why }: why says what was left as it was (a set that can't be copied, an answer with no places).
 async function repairShort({ provider, plan, spec, room, timeoutMs, fetchImpl, signal }) {
   const short = shortSets(plan, spec);
@@ -250,10 +267,10 @@ async function repairShort({ provider, plan, spec, room, timeoutMs, fetchImpl, s
   const reply = await aiChat(provider, {
     system: REPAIR_PROMPT,
     user: [`THE PLAN:\n${planText(plan)}`, `SHORT SETS:\n${brief.join('\n')}`].join('\n\n'),
-    maxTokens: 4000, json: true, timeoutMs, retries: 0, fetchImpl, signal, effort: 'low',
+    maxTokens: 4000, json: true, schema: REPAIR_SCHEMA, timeoutMs, retries: 0, fetchImpl, signal, effort: 'low',
   }).catch(() => null);
-  let parsed;
-  try { parsed = JSON.parse(reply?.text || ''); } catch { return { copies: [], why: reply?.text ? `not JSON: ${reply.text.slice(0, 200)}` : 'no answer' }; }
+  const parsed = repairJson(reply?.text || '');
+  if (!parsed) return { copies: [], why: reply?.text ? `not JSON: ${reply.text.slice(0, 200)}` : 'no answer' };
   const added = [];
   const point = value => Array.isArray(value) && value.length === 3 && value.every(v => typeof v === 'number' && Number.isFinite(v));
   for (const { part, have, template } of sets) {

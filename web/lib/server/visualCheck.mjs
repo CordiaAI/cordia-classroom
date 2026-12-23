@@ -121,8 +121,8 @@ function checkScene(scene) {
   objects.forEach(item => {
     // A named part (another is joined to it) or a joined part (drawn between its ends, wherever it was put) is never a copy.
     if (item.id || item.motion?.type === 'join') { unique.push(item); return; }
-    // A patch (cap) or a cut layer just over a body is its own part, not the body again.
-    if (!unique.some(other => other.shape === item.shape && (other.cap || 0) === (item.cap || 0) && (other.cutaway || 0) === (item.cutaway || 0) && length(sub(other.position, item.position)) < 0.05 && Math.abs(other.size[0] - item.size[0]) < 0.05
+    // A patch (cap), or a layer just over a body in its own color or see-through (an ocean over the crust), is its own part.
+    if (!unique.some(other => other.shape === item.shape && other.color === item.color && other.opacity === item.opacity && (other.cap || 0) === (item.cap || 0) && (other.cutaway || 0) === (item.cutaway || 0) && length(sub(other.position, item.position)) < 0.05 && Math.abs(other.size[0] - item.size[0]) < 0.05
       && other.rotation.every((v, k) => Math.abs(v - item.rotation[k]) < 0.5))) unique.push(item);
   });
   // A model must read as solid: when nearly every part is see-through (a jet engine drawn all in glass

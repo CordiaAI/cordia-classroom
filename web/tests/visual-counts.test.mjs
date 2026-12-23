@@ -237,3 +237,20 @@ test('a cut body\'s centre is followed to its first layer; a patch on a layer th
   const box = { shape: 'box', size: [1, 1, 1], position: [3, 0, 0], color: 'metal', finish: 'metal' };
   assert.equal(twice([{ shape: 'sphere', size: [2], position: [0, 0, 0], color: 'c1' }, { shape: 'sphere', size: [2.01], position: [0, 0, 0], color: 'c2', opacity: 0.3 }, box, box, box, box]).length, 5);
 });
+
+test('the repair asks for structured output and still reads its JSON when working is written first', async () => {
+  const { repairJson } = await import('../lib/server/claudeVisual.mjs');
+  const json = '{"add":[{"set":"Valve flaps","places":[{"position":[2,-0.3,-0.3]}]}]}';
+  assert.equal(repairJson(json).add[0].set, 'Valve flaps');
+  assert.equal(repairJson(`Valve flaps: the plan has 3 under one valve and 2 under the other.\n\n${json}`).add[0].places.length, 1);
+  assert.equal(repairJson('only prose, no places'), null);
+  assert.match(source('lib/server/claudeVisual.mjs'), /schema: REPAIR_SCHEMA/);
+  assert.match(source('lib/server/aiChat.mjs'), /format: \{ type: 'json_schema', schema \}/);
+});
+
+test('a see-through layer over a body (an ocean over the crust) is not taken for a copy of the body', async () => {
+  const { checkVisual } = await import('../lib/server/visualCheck.mjs');
+  const layer = (r, color, opacity = 1, label) => ({ shape: 'sphere', size: [r], position: [0, 0, 0], color, opacity, cutaway: 90, label });
+  const spec = { kind: 'scene3d', title: 'Earth', alt: 'Earth', scene: { objects: [layer(6.4, 'grey', 1, 'Crust'), layer(6.43, 'blue', 0.55, 'Ocean')] } };
+  assert.equal(checkVisual(cleanSpec(spec, KINDS_ALL)).spec.scene.objects.length, 2);
+});
