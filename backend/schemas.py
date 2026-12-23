@@ -90,6 +90,16 @@ class ChatTurn(BaseModel):
     text: str = Field(..., max_length=MAX_MESSAGE_CHARS)
 
 
+class OnScreen(BaseModel):
+    """What the student is looking at in the web app (web/lib/onScreen.mjs): one page of a fixed list and, in a quiz, Learn,
+    Practice or a flashcard round, the question showing from their own set. Told to the model as data
+    (tutor_agent.screen_block); it is course text, so the crisis screen, which reads what a student writes, never reads it."""
+    page: Literal["home", "library", "calendar", "week", "progress", "settings", "guide", "class", "lecture", "learn", "quiz",
+                  "practice", "flashcards"]
+    question: str = Field(default="", max_length=1_500)
+    answered: bool = False
+
+
 class ChatRequest(BaseModel):
     """Request for chat Q&A."""
     # The student's message: services/tutor_limits.MAX_MESSAGE_CHARS (20,000). A longer text is attached as a file.
@@ -136,6 +146,12 @@ class ChatRequest(BaseModel):
     # A pressed button that names an action (TU2 round 2: the Tutor's named Yes, or one row of "Which one?"): its token.
     # The server runs only what it saved with that reply under this token. Sent only by such a press.
     confirm: Optional[str] = Field(default=None, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
+    # The client shows a named action's Yes button (above), so every change the Tutor makes to the student's own things
+    # (rename, move, create, an outline edit, a notes page) is asked first and runs on that one press
+    # (routers/chat.TurnTools.asks_first). The web app sends it; the extension's panel has no such buttons yet.
+    confirm_writes: bool = False
+    # The page and question on screen, so "what is this asking?" has an answer. Sent only by the web app.
+    screen: Optional[OnScreen] = None
 
     @field_validator("pasted_text")
     @classmethod

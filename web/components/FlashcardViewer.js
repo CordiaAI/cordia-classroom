@@ -10,6 +10,7 @@ import { answerTimer } from '../lib/learningEvents.mjs';
 import { againStep, gotItStep, roundResults, roundToSave, savedRound } from '../lib/flashcardRound.mjs';
 import { clearResume, readResume, writeResume } from '../lib/resume';
 import { deviceSet } from '../lib/browserStore.mjs';
+import useOnScreen from '../lib/useOnScreen';
 
 const SHUFFLE_KEY = 'cordiaShuffle';
 // Swipe: past this many pixels the card is answered (right = Got it, left = Still learning).
@@ -88,6 +89,7 @@ export default function FlashcardViewer({
   // First flashcard session on a keyboard computer: point out Space, 1 and 2.
   useEffect(() => { if (window.matchMedia('(pointer: fine)').matches) requestTip('keys'); }, []);
   const card = flashcards[current];
+  useOnScreen(done ? '' : card?.front, flipped);
 
   const finish = useCallback(round => {
     const elapsed = clock.current?.seconds() || 0;
@@ -196,7 +198,7 @@ export default function FlashcardViewer({
 
   useEffect(() => {
     function onKey(event) {
-      if (event.target.closest?.('input, textarea, select, [contenteditable="true"], .tutor-drawer')) return;
+      if (event.target.closest?.('input, textarea, select, [contenteditable="true"], .cordia-prompt')) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (done) return;
       if (event.key === ' ' || event.key === 'Enter') {

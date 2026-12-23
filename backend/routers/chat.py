@@ -973,6 +973,10 @@ LIST_GUIDES = 25
 SCHEDULE_ITEMS = 15
 
 
+# What changes the student's own things: asked with one named button first (TurnTools.asks_first). Delete always is.
+WRITES = frozenset({"rename_guide", "rename_class", "move_guide", "create_class", "new_note", "edit_outline"})
+
+
 def _choice(question: str, options: list) -> ChatResponse:
     """A question with 2 to 4 options as plain buttons, in the study plan's actions shape (each sends its label)."""
     actions = [{"kind": "choice", "label": option, "prompt": option} for option in options]
@@ -1436,6 +1440,10 @@ class TurnTools:
         """One named Yes or No question for the action (review N5): Yes runs exactly this action with these rows (its
         button carries them, saved by the server); No answers in text."""
         question, yes = self.describe(name, args, rows)
+        if name == "edit_outline":
+            # The press sends the button's label, not the edit, and could come with another guide selected: the button
+            # keeps the student's own words and the guide they were about.
+            args = {**args, "request": _text(self.question, tutor_agent.REQUEST_CHARS), "guide": (self.material.guide or {}).get("id")}
         action = {"kind": "do", "label": yes, "prompt": yes, "token": secrets.token_urlsafe(9), "tool": name, "arguments": args}
         return ChatResponse(answer=f"{lead}{question}", action="confirm_action",
                             study_plan={"guide": None, "test_date": None, "exam": None,
@@ -1488,9 +1496,16 @@ class TurnTools:
             # TU2 round 7: the check decides whether the guide covers what was asked; only a clear yes acts at once.
             self.mismatch = True
             return self.not_covered(name, args, rows, verdict.get("covers"), verdict.get("fits"))
+        if self.asks_first(name):
+            return self.confirm(name, args, rows)
         if not self.offered_actions():  # not a "yes" to a button or question the app showed last turn
             self.typed_yes.add(name)
         return run()
+
+    def asks_first(self, name: str) -> bool:
+        """Rename, move, create, delete, outline edits and new notes end in a one-tap confirm; opens, quizzes and
+        answers don't. Only where the client can show that button (delete has its own confirm everywhere)."""
+        return self.body.confirm_writes and name in WRITES and not self.named
 
     def model_chose(self, name: str, rows: dict) -> bool:
         """H2 (Jude: "let the model choose and open the guide, with the server only validating ownership"). The model was
@@ -1531,7 +1546,10 @@ class TurnTools:
             return ChatResponse(answer="That button doesn't do anything any more. Ask me again.")
         self.named = True
         try:
-            args = tool_arguments(name, action.get("arguments") or {})
+            saved = action.get("arguments") or {}
+            args = tool_arguments(name, saved)
+            if name == "edit_outline" and saved.get("guide") and (self.material.guide or {}).get("id") != saved["guide"]:
+                return ChatResponse(answer="Another guide is selected now, so I changed nothing. Ask me again with the right one open.")
             reply = handler(args, "")
         except (ValueError, Ambiguous):
             return ChatResponse(answer="That isn't there any more, so I did nothing. Ask me again.")
@@ -1772,8 +1790,11 @@ class TurnTools:
         allowed = tutor_agent.budget(OUTLINE_EDIT_TIMEOUT, minimum=OUTLINE_EDIT_MIN_SECONDS)
         if allowed is None:  # it needs more of the turn than is left: not started (review N1)
             return ChatResponse(answer=OUT_OF_TURN)
-        # The student's own words are the edit; the model's restatement only fills in when they are empty.
-        edited = _edit_outline(self.user_id, self.material, self.question or _text(args.get("request"), tutor_agent.REQUEST_CHARS), *allowed)
+        # The student's own words are the edit; the model's restatement only fills in when they are empty. On a press the
+        # message is the button's label, and their words are the ones the button kept (confirm).
+        words = _text(args.get("request"), tutor_agent.REQUEST_CHARS)
+        words = (words or self.question) if self.named else (self.question or words)
+        edited = _edit_outline(self.user_id, self.material, words, *allowed)
         # Nothing changed (it wasn't really an edit): the model answers it as a question instead, as before.
         return edited or tutor_agent.Continue("The outline was not changed. Answer the message in text instead, and don't say it was changed.")
 
@@ -2026,7 +2047,7 @@ def agent_system(body: ChatRequest, user_id: str, material: Material, skill: Opt
     else:
         snapshot = tutor_snapshot.snapshot(user_id, today) + (f"\nQuestion style that suits this student: {guidance}" if guidance else "")
     system = [tutor_agent.PERSONA, tutor_agent.scope_block(scope), tutor_agent.snapshot_block(snapshot),
-              tutor_agent.memory_block(_remembered(user_id))]
+              "\n\n".join(filter(None, [tutor_agent.memory_block(_remembered(user_id)), tutor_agent.screen_block(body.screen)]))]
     return system, bool(class_name)
 
 
@@ -2217,6 +2238,8 @@ def _reply(body: ChatRequest, user_id: str, question: str, material: Material, c
     # The modes a student picks (never a word match): Organize into the picked class, Edit outline, and the build modes.
     if skill == "organize" and (body.skill == "organize" or not turn):
         return _organize(material, body.class_id, authorization)
+    if skill == "edit_outline" and body.confirm_writes and turn and material.guide:
+        return TurnTools(body, user_id, question, material, class_id, turn, authorization, _today(body)).confirm("edit_outline", {}, {})
     if skill == "edit_outline":
         edited = _edit_outline(user_id, material, question) if material.guide else None
         return edited or ChatResponse(answer=(

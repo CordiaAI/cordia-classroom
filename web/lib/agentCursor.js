@@ -101,7 +101,7 @@ export function useCursorNoteHost(ref) {
   }, [ref]);
 }
 
-// Whether Cordia's cursor is mid-walk (components/TutorDrawer.js: its click on Close Tutor is not the student closing it).
+// Whether Cordia's cursor is mid-walk (components/CursorPrompt.js: its click on Close Tutor is not the student closing it).
 export function cursorRunning() { return Boolean(executor?.running); }
 
 // ---- The engine and its view ----
@@ -135,7 +135,7 @@ function readState() {
     layout: touchLayout() ? 'phone' : shell ? 'shell' : 'legacy',
     sidebarClassIds,
     folded: document.documentElement.dataset.side === 'collapsed',
-    // The Tutor drawer is open when its own registered Close shows (findRegistered skips an inert, hidden drawer).
+    // The Tutor prompt is open when its own registered Close shows (findRegistered skips it while it is closed and inert).
     tutorOpen: Boolean(findRegistered('tutor.close')),
   };
 }

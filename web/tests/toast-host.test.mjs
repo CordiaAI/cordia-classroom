@@ -197,7 +197,11 @@ test('the host draws one fixed slot: no stack, no measuring, no became-final lin
   // The slot's place is CSS from the layout alone.
   const css = read('styles/system.css');
   assert.match(css, /\.c-toast-host \{\n  position: fixed; top: var\(--toast-top\); left: var\(--toast-left\); width: var\(--toast-w\);/);
-  assert.match(css, /:root \.tutor-drawer-shell \{ top: var\(--toast-clear-top\); \}/);
+  // Cordia's prompt grows up to the slot and stops under it; full screen on a phone it starts there.
+  const prompt = read('styles/cursor-prompt.css');
+  assert.match(prompt, /--prompt-top: calc\(var\(--toast-clear-top, 72px\) \+ 8px\);/);
+  assert.match(prompt, /max-height: min\(640px, calc\(100dvh - var\(--prompt-top\) - 24px\)\)/);
+  assert.match(prompt, /\.cordia-prompt-shell \{ top: var\(--toast-clear-top\);/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\n  \.c-toast-host \.c-toast, \.c-toast-host \.c-toast\[data-leaving\], \.c-toast-chip-label, \.c-toast-chip-label\[data-leaving\] \{ animation: none; \}/);
   // The delete queue is the app's, not a page's: leaving a page never sends or drops its Undo.
   const undo = read('lib/undoDelete.js');

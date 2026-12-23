@@ -3,7 +3,7 @@ import { useRouter } from 'next/router';
 import Sidebar from './Sidebar';
 import LegacySidebar from './LegacySidebar';
 import ToolRail from './ToolRail';
-import TutorDrawer from './TutorDrawer';
+import CursorPrompt from './CursorPrompt';
 import GuideJobIndicator from './GuideJobIndicator';
 import NewSheet from './NewSheet';
 import TipHost from './TipHost';
@@ -35,7 +35,7 @@ export default function Layout({ children, timerState, setTimerState }) {
   // The new shell (sidebar and tool rail) or today's navigation, by the switch in lib/newShell.mjs
   // and the window's width; null while the page hydrates (lib/useNewShell.js).
   const shell = useNewShell();
-  // The Tutor page and the home show the Tutor full size, so the side panel stays out of the way there.
+  // The Tutor page and the home show the Tutor full size, so Cordia's prompt uses their message box instead of its own.
   // So does a chat, and a class page in the new shell: its own composer talks to the Tutor (components/ClassProject.js).
   const pageOwnsTutor = OWNS_TUTOR.includes(router.pathname) || CHAT_ROUTES.includes(router.pathname)
     || Boolean(shell && router.pathname === '/folder/[id]');
@@ -79,7 +79,8 @@ export default function Layout({ children, timerState, setTimerState }) {
       {/* Make it yours opens from the account menus, Settings and Search, in either shell and at every width. */}
       <MakeItYoursHost />
       <TimerEngine timerState={timerState} setTimerState={setTimerState} />
-      {!pageOwnsTutor && <TutorDrawer preferredGuideId={activeGuideId} preferredNoteId={activeNoteId} />}
+      {/* Cordia's cursor, a ⌘/ away on every page (components/CursorPrompt.js). */}
+      <CursorPrompt owned={pageOwnsTutor} preferredGuideId={activeGuideId} preferredNoteId={activeNoteId} />
     </div>
   );
 }

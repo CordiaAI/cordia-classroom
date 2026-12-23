@@ -23,6 +23,7 @@ import { chatFailureMessage, messageProblem, pastedTextField, sendAnswered, sent
 import { CONNECT_GRACE_MS, nextPollDelay, sessionPollPath, sessionUnchanged, showsConnecting } from './tutorSessionPoll.mjs';
 import { isCrisisReply } from './tutorFormat.mjs';
 import { QUEUE_FULL, createSendQueue, nextRefused, screenWhileBusy, showsStandingReply, withRestored, withoutSent } from './tutorQueue.mjs';
+import { screenFields } from './onScreen.mjs';
 import { onStudentReset, storeGet, storeRemove, studentSet } from './browserStore.mjs';
 
 // The Tutor client: one conversation with the server's Tutor session (GET /tutor/session,
@@ -36,8 +37,8 @@ export function speakableText(text) {
   return String(text || '').replace(/```mermaid[\s\S]*?```/g, ' ').replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim();
 }
 
-// Skills done once (organizing into a class): afterwards Auto is Explain again.
-const ONE_TIME_SKILLS = ['organize'];
+// Skills done once (organizing into a class, one outline edit): afterwards Auto is Explain again.
+const ONE_TIME_SKILLS = ['organize', 'edit_outline'];
 export const MAX_ATTACHMENTS = 5;
 // The Tutor model reads this much of the selected material (context[:25000] in backend/services/llm.py).
 const TUTOR_CONTEXT_CHARS = 25_000;
@@ -800,6 +801,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         assignment_key: working?.key || undefined,
         mode: 'short',
         rich_text: !voice,
+        // Rename, move, create, an outline edit and a new notes page come back as one button to press, never done outright.
+        confirm_writes: true,
+        ...screenFields(router.pathname),
         // The student's own day, so "tomorrow" and "Friday" in a study plan mean their days.
         local_date: localDay(),
         time_zone: timeZone(),
@@ -953,8 +957,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     readMode();
     // Read once per mount (React's development double effects mustn't read it twice).
     // Only a Tutor that would open on a new chat (the full Tutor page) takes the flag: one that keeps its chat anyway
-    // (the drawer, a class page, the chat home) leaves it for the next one. With it comes the draft, when Cordia's
-    // cursor closed the Tutor mid-message (components/TutorDrawer.js, M-a).
+    // (the prompt, a class page, the chat home) leaves it for the next one. With it comes the draft, when Cordia's
+    // cursor closed the Tutor mid-message (components/CursorPrompt.js, M-a).
     // Only this account's, and only within the hour (lib/tutorKept.mjs): another account's is dropped unread.
     if (keepRef.current === null) {
       const kept = freshOnMount ? takeKeptTutorChat(getUserId()) : null;

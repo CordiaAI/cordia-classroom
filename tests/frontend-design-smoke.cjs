@@ -127,8 +127,8 @@ test('Classroom glass workspace renders responsively and preserves study interac
     assert.equal(await page.locator('.document-paper').evaluate(element => element.style.getPropertyValue('--document-scale')), '1.1');
     await page.getByRole('button', { name: 'Mark as read' }).first().click();
     await page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('button', { name: 'Tutor', exact: true }).click();
-    await page.waitForFunction(() => document.querySelector('.tutor-drawer')?.getAttribute('aria-hidden') === 'false');
-    await page.waitForFunction(() => document.querySelector('.guide-reader-window').getBoundingClientRect().right + 16 <= document.querySelector('.tutor-drawer').getBoundingClientRect().left);
+    await page.waitForFunction(() => document.querySelector('.cordia-prompt')?.getAttribute('aria-hidden') === 'false');
+    await page.waitForFunction(() => document.querySelector('.guide-reader-window').getBoundingClientRect().right + 16 <= document.querySelector('.cordia-prompt').getBoundingClientRect().left);
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
     await page.screenshot({ path: path.join(output, 'study-tutor-light.png'), fullPage: true });
     const primary = page.getByRole('navigation', { name: 'Primary navigation' });
@@ -142,12 +142,12 @@ test('Classroom glass workspace renders responsively and preserves study interac
       const underline = document.querySelector('.navigation-indicator').getBoundingClientRect();
       return Math.abs(underline.left - selected.left) < 1 && Math.abs(underline.width - selected.width) < 1;
     });
-    assert.equal(await page.locator('.tutor-drawer').getAttribute('aria-hidden'), 'false');
+    assert.equal(await page.locator('.cordia-prompt').getAttribute('aria-hidden'), 'false');
     const sidebarTutor = page.getByRole('navigation', { name: 'Study navigation' }).getByRole('button', { name: 'Tutor', exact: true });
     await sidebarTutor.click();
-    await page.waitForFunction(() => document.querySelector('.tutor-drawer').getAttribute('aria-hidden') === 'true');
+    await page.waitForFunction(() => document.querySelector('.cordia-prompt').getAttribute('aria-hidden') === 'true');
     await sidebarTutor.click();
-    await page.waitForFunction(() => document.querySelector('.tutor-drawer').getAttribute('aria-hidden') === 'false');
+    await page.waitForFunction(() => document.querySelector('.cordia-prompt').getAttribute('aria-hidden') === 'false');
     await page.locator('.tutor-context-controls summary').click();
     await page.getByRole('button', { name: 'Tutor skill', exact: true }).click();
     const skillOptions = page.getByRole('listbox', { name: 'Tutor skill', exact: true });
@@ -168,9 +168,9 @@ test('Classroom glass workspace renders responsively and preserves study interac
     await page.waitForFunction(() => [...document.querySelectorAll('.tutor-select-option')].every(element => getComputedStyle(element).opacity === '1' && getComputedStyle(element).transform === 'matrix(1, 0, 0, 1, 0, 0)'));
     await page.screenshot({ path: path.join(output, 'tutor-dropdown-light.png') });
     await page.keyboard.press('Escape');
-    assert.equal(await page.locator('.tutor-drawer').getAttribute('aria-hidden'), 'false', 'Escape closes the dropdown before the Tutor');
+    assert.equal(await page.locator('.cordia-prompt').getAttribute('aria-hidden'), 'false', 'Escape closes the dropdown before the Tutor');
     await page.getByRole('button', { name: 'Close Cordia Tutor', exact: true }).click();
-    await page.waitForFunction(() => document.querySelector('.tutor-drawer')?.getAttribute('aria-hidden') === 'true');
+    await page.waitForFunction(() => document.querySelector('.cordia-prompt')?.getAttribute('aria-hidden') === 'true');
     await page.getByRole('button', { name: 'Open account menu' }).click();
     await page.getByRole('button', { name: 'Dark', exact: true }).click();
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
@@ -188,9 +188,9 @@ test('Classroom glass workspace renders responsively and preserves study interac
     }
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('button', { name: 'Open Cordia Tutor', exact: true }).click();
-    await page.waitForFunction(() => document.querySelector('.tutor-drawer')?.getAttribute('aria-hidden') === 'false');
+    await page.waitForFunction(() => document.querySelector('.cordia-prompt')?.getAttribute('aria-hidden') === 'false');
     await noOverflow('mobile Tutor');
-    assert.ok(await page.locator('.tutor-drawer .cordia-tutor-input').evaluate(element => element.getBoundingClientRect().bottom <= innerHeight), 'expanded context controls must keep the mobile question field visible');
+    assert.ok(await page.locator('.cordia-prompt .cordia-tutor-input').evaluate(element => element.getBoundingClientRect().bottom <= innerHeight), 'expanded context controls must keep the mobile question field visible');
     await page.screenshot({ path: path.join(output, 'study-tutor-mobile.png'), fullPage: true });
     await page.getByRole('button', { name: 'Close Cordia Tutor', exact: true }).first().click();
     await visit('/flashcards/study?guideId=design-guide');

@@ -47,11 +47,11 @@ const rows = page => page.$$eval('.tutor-thinking', items => items.length);
 async function ask(page, text, { drawer = false } = {}) {
   if (drawer) {
     await page.goto(BASE + '/dashboard');
-    await page.waitForSelector('.c-tutor-bubble');
-    await page.click('.c-tutor-bubble');
-    await page.waitForSelector('#cordia-tutor-drawer textarea', { state: 'visible' });
+    await page.waitForSelector('.c-cordia-btn');
+    await page.click('.c-cordia-btn');
+    await page.waitForSelector('#cordia-prompt textarea', { state: 'visible' });
     await page.waitForTimeout(700);
-    await page.fill('#cordia-tutor-drawer textarea', text);
+    await page.fill('#cordia-prompt textarea', text);
     await page.keyboard.press('Enter');
   } else {
     await page.goto(BASE + '/home');

@@ -11,7 +11,8 @@ function placeList(trigger) {
   const above = rect.top - gap - edge;
   const place = { left: rect.left, width: rect.width };
   if (below >= 240 || below >= above) return { ...place, top: rect.bottom + gap, maxHeight: Math.min(360, below) };
-  return { ...place, bottom: height - rect.top + gap, maxHeight: Math.min(360, above) };
+  // top: the stylesheet's own (100% + 6px) would hold the list below the window.
+  return { ...place, top: 'auto', bottom: height - rect.top + gap, maxHeight: Math.min(360, above) };
 }
 
 export default function TutorSelect({ label, value, options, onChange, disabled = false }) {

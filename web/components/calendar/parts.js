@@ -91,7 +91,7 @@ function placeMenu(menu, button, placement) {
   const at = button.getBoundingClientRect();
   const box = menu.getBoundingClientRect();
   let floor = window.innerHeight;
-  const tutor = document.querySelector('.c-tutor-bubble');
+  const tutor = document.querySelector('.c-cordia-btn');
   const bubble = tutor?.getBoundingClientRect();
   const overTutor = Boolean(bubble && bubble.width && bubble.left < box.right && bubble.right > box.left);
   if (overTutor) floor = Math.min(floor, bubble.top);

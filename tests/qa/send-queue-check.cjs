@@ -166,7 +166,7 @@ async function until_watching(done, ok, what, timeout = 40000) {
 const SURFACES = {
   chat: (label) => ({ url: `/chat/${LIVE}`, box: label === '390' ? '.cordia-tutor-input textarea' : '.composer-box' }),
   tutorPage: () => ({ url: '/tutor', box: 'textarea[aria-label="Message"]' }),
-  drawer: () => ({ url: '/guide/a0000000-0000-4000-8000-000000000002', box: '.tutor-drawer textarea[aria-label="Message"]', drawer: true }),
+  drawer: () => ({ url: '/guide/a0000000-0000-4000-8000-000000000002', box: '.cordia-prompt textarea[aria-label="Message"]', drawer: true }),
 };
 
 async function load(page, surface) {

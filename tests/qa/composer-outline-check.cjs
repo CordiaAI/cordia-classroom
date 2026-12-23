@@ -51,7 +51,7 @@ const PLACES = [
   { name: 'home', url: '/home', box: '.composer', field: '.composer .composer-box', attach: '.composer [aria-label="Attach files"]' },
   { name: 'chat', url: '/chat/' + LIVE, box: '.composer', field: '.composer .composer-box', attach: '.composer [aria-label="Attach files"]' },
   { name: 'class', url: `/folder/${CLASS}`, box: '.composer', field: '.composer .composer-box', attach: '.composer [aria-label="Attach files"]' },
-  { name: 'drawer', url: '/calendar', open: '.c-tutor-bubble', box: '.cordia-tutor-input', field: '.cordia-tutor-input textarea', attach: '.cordia-tutor-input .cordia-tutor-clip', wide: true },
+  { name: 'drawer', url: '/calendar', open: '.c-cordia-btn', box: '.cordia-tutor-input', field: '.cordia-tutor-input textarea', attach: '.cordia-tutor-input .cordia-tutor-clip', wide: true },
 ];
 
 const edge = (page, sel) => page.evaluate(s => {
@@ -87,7 +87,7 @@ async function samePixels(page, a, b) {
     // composer there: its Tutor opens from the bubble, with the same box.
     const TUTOR = { box: '.cordia-tutor-input', field: '.cordia-tutor-input textarea', attach: '.cordia-tutor-input .cordia-tutor-clip' };
     const place = width < 768 && spot.name === 'chat' ? { ...spot, ...TUTOR }
-      : width < 768 && spot.name === 'class' ? { ...spot, ...TUTOR, open: '.c-tutor-bubble' } : spot;
+      : width < 768 && spot.name === 'class' ? { ...spot, ...TUTOR, open: '.c-cordia-btn' } : spot;
     await check(`${place.name} ${theme} ${width}: no outline around the composer`, async () => {
       const { context, page } = await session(browser, { width, theme, chat: place.name === 'chat' });
       await page.goto(BASE + place.url, { waitUntil: 'domcontentloaded' });

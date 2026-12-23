@@ -84,7 +84,7 @@ test('Spotlight reads the control\'s computed corners and the Tutor button, and 
   const spotlight = await readFile(new URL('../components/Spotlight.js', import.meta.url), 'utf8');
   assert.match(spotlight, /getComputedStyle\(element\)/);
   assert.match(spotlight, /borderTopLeftRadius/);
-  assert.match(spotlight, /visibleElement\('\.c-tutor-bubble'\)/);
+  assert.match(spotlight, /visibleElement\('\.c-cordia-btn'\)/);
   assert.match(spotlight, /clipPath: `path\(evenodd/);
   assert.doesNotMatch(spotlight, /border-radius:12px/);
   assert.doesNotMatch(spotlight, /transition: all/);
