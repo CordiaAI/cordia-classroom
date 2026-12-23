@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { onStudentReset } from './browserStore.mjs';
 
 // What the guide's tabs (components/GuideTabs.js) need to know about the guide the page has already loaded: is it
 // someone else's shared guide, and is it nursing material. In memory only, for this page load.
@@ -13,6 +14,8 @@ export function isNursing(guide) {
 
 const known = new Map();
 const listeners = new Set();
+// Sign-out or another account: what one student's guides are is not the next one's.
+onStudentReset(() => { known.clear(); listeners.forEach(listener => listener()); });
 
 export function noteGuide(guide) {
   if (!guide?.id) return;

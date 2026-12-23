@@ -219,6 +219,21 @@ function environment() {
       return Boolean(hit) && (hit === element || element.contains(hit));
     },
     viewport: () => ({ width: window.innerWidth, height: window.innerHeight }),
+    // Inside the window, but scrolled out of its own list (a class far down the sidebar): its middle is outside an
+    // ancestor that scrolls.
+    clipped: element => {
+      const box = element.getBoundingClientRect();
+      const x = box.left + box.width / 2;
+      const y = box.top + box.height / 2;
+      for (let parent = element.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+        if (parent.scrollHeight <= parent.clientHeight && parent.scrollWidth <= parent.clientWidth) continue;
+        const { overflowX, overflowY } = getComputedStyle(parent);
+        if (!/auto|scroll/.test(overflowX + overflowY)) continue;
+        const view = parent.getBoundingClientRect();
+        if (y < view.top || y > view.bottom || x < view.left || x > view.right) return true;
+      }
+      return false;
+    },
     async scrollIntoView(element) {
       // Smooth-scrolled into view, the pointer riding the scroll, then still for a few frames before the aim.
       let last = element.getBoundingClientRect().top;

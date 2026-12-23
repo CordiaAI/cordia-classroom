@@ -1463,6 +1463,24 @@ async function main() {
     });
   }
 
+  // The sidebar scrolls its places, classes and chats together: a row scrolled out of it is still inside the window.
+  await check('sidebar: rows scrolled out of a short sidebar are scrolled to and clicked, both ways', async () => {
+    const { context, page } = await session(browser, { width: 1280, height: 720, setup: realAccount });
+    const problems = [];
+    try {
+      const last = `/folder/${CLASS_IDS[6]}`;
+      const walks = [
+        ...CLASS_IDS.map(id => [{ label: `class ${id.slice(-1)}`, destination: { kind: 'class', classId: id, href: `/folder/${id}` }, href: `/folder/${id}`, end: `/folder/${id}` }, '/progress']),
+        ...['dashboard', 'library', 'calendar'].map(name => [{ label: `${name} from the last class`, destination: { kind: 'page', page: name, href: '/' + name }, href: '/' + name, end: '/' + name, start: last }, last]),
+      ];
+      for (const [entry, from] of walks) {
+        const problem = walkProblem(await walkOne(page, entry, from), {});
+        if (problem) problems.push(`${entry.label}: ${problem}`);
+      }
+      expect(!problems.length, problems.join('\n'));
+    } finally { await context.close(); }
+  });
+
   if (SHOTS) await check('recording: flow-open-learn (4 clicks from Progress)', async () => {
     const dir = path.join(SHOTS, 'video');
     const { context, page } = await session(browser, { video: dir });

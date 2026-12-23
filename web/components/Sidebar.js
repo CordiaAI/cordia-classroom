@@ -327,9 +327,10 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
     const event = new CustomEvent('cordia:make-guide', { cancelable: true });
     if (window.dispatchEvent(event)) openNewSheet();
   }
-  // With many classes the current one can sit outside the scroll: bring it in, moving only as far as it needs.
+  // With many classes the current one can sit outside the scroll: bring it in, moving only as far as it needs. Classes
+  // only: a new chat becomes the current row on its first message, and must not scroll the places away.
   const navRef = useRef(null);
-  useEffect(() => { navRef.current?.querySelector("[aria-current='page']")?.scrollIntoView({ block: 'nearest' }); }, [current, classKey, folded]);
+  useEffect(() => { navRef.current?.querySelector("[aria-current='page'][data-agent-target^='sidebar.class:']")?.scrollIntoView({ block: 'nearest' }); }, [current, classKey, folded]);
   const whatsNew = useWhatsNew();
   const places = sidebarPlaces({ discover: DISCOVER });
   const moreItems = moreTools({ nursing: Boolean(whatsNew.user?.nursing) }).map(item => {

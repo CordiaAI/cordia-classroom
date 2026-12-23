@@ -870,6 +870,8 @@ html.is-restyling :not(.miy-sheet, .miy-sheet *), html.is-restyling :not(.miy-sh
 .rec-pill-time { font-variant-numeric: tabular-nums; }
 .rec-pill-label { color: var(--muted); font-weight: 500; }
 body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
+/* Under a guide's tabs, so they stay clickable while a lecture records. */
+body:has(.app-shell .guide-strip) .rec-pill { top: 84px; }
 @keyframes rec-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .rec-pill-dot { animation: none; } }
 

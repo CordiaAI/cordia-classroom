@@ -1,9 +1,11 @@
+import { useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { GraduationCap, Layers, ListChecks, NotebookText, PencilLine, Stethoscope } from 'lucide-react';
 import SegmentedControl from './SegmentedControl';
 import CordiaLoader from './CordiaLoader';
 import { useGuideInfo } from '../lib/guideInfo';
+import { loadStudyGuide } from '../lib/studyGuide';
 import { useWhatsNew } from '../lib/whatsNew';
 import { guideTabCurrent, guideTabHref, guideTabs, pageGuideId } from '../lib/shellTools.mjs';
 
@@ -45,6 +47,10 @@ export function StudyTabs() {
   const current = guideTabCurrent(router.pathname, router.query);
   const info = useGuideInfo(guideId);
   const { user } = useWhatsNew();
+  // Flashcards reads only the cards, which don't say whether the guide is nursing material: read the guide once, so
+  // the NCLEX tab is the same on every screen of it. Until then the student's own subject decides.
+  const unread = Boolean(info && !info.viewer && info.nursing === undefined);
+  useEffect(() => { if (unread) loadStudyGuide(guideId).catch(() => {}); }, [unread, guideId]);
   if (!guideId || !current || current === 'outline') return null;
   // Someone else's shared guide has its own page and no drawing board or NCLEX of yours.
   const shared = Boolean(info?.viewer);

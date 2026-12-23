@@ -714,3 +714,16 @@ test('fix8: "Loading…" shows after 700ms and, once shown, stays at least 500ms
   await quick.executor.walk({ steps: [{ target: 'sidebar.library', caption: 'Opening Library' }], open: quick.open });
   assert.ok(!quick.log.captions.includes('~Loading…'));
 });
+
+test('cursor engine: a control scrolled out of its own list is scrolled to before the aim, though it is inside the window', async () => {
+  for (const clipped of [true, false]) {
+    let scrolled = 0;
+    const row = element({ 'data-agent-target': 'sidebar.class:c9' });
+    const h = harness([row]);
+    h.env.clipped = () => clipped;
+    h.env.scrollIntoView = async () => { scrolled += 1; };
+    await h.executor.walk({ steps: [{ target: 'sidebar.class:c9', caption: 'Opening your class' }], open: h.open, arrive: async () => true });
+    assert.equal(scrolled, clipped ? 1 : 0);
+    assert.ok(row.events.includes('click'));
+  }
+});
