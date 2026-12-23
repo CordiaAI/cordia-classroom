@@ -48,6 +48,18 @@ app = FastAPI(
     redoc_url=None,
 )
 
+# Sync routes run in anyio's worker-thread pool (40 threads by default). A Tutor turn holds a thread for its whole model
+# call and every database round trip holds one too, so a small pool makes page reads wait behind Tutor turns.
+# WORKER_THREADS sets the pool (SCALE1; measure with scripts/loadtest).
+WORKER_THREADS = max(40, int(os.getenv("WORKER_THREADS", "200")))
+
+
+@app.on_event("startup")
+async def _size_worker_pool() -> None:
+    import anyio.to_thread
+    anyio.to_thread.current_default_thread_limiter().total_tokens = WORKER_THREADS
+
+
 @app.on_event("startup")
 def _start_sync_worker() -> None:
     from services import generation_jobs, sync_worker
