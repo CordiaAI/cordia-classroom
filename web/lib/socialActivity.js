@@ -28,7 +28,7 @@ export async function loadGroupStreak(classroomId) {
 // detail: 'short' (a few sentences) or 'long' (Explain more). Returns { covered, answer, cited } or { error }.
 export async function askGuide(guideId, question, detail = 'short') {
   const data = await apiFetch(`/guides/${guideId}/ask`, { method: 'POST', reportFailure: true, quietLimit: true, body: JSON.stringify({ question, detail }) });
-  const { reply: support, failed } = await screenMarked(apiFetch, data, question);
+  const { reply: support, failed } = await screenMarked(apiFetch, data, question, { light: true });
   if (support) return { crisis: support }; // the supportive reply, never an answer (nothing is counted against the allowance)
   if (data && typeof data.answer === 'string') return data;
   if (data?.limit?.feature === 'ai_budget') return { error: crisisLineIf(failed, 'You’ve hit this month’s AI limit. Questions work again once it resets.') };

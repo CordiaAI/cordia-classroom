@@ -73,13 +73,13 @@ export const needsScreen = (question, result) => Boolean(question) && !result?.o
 // A typed answer sent to be marked, checked or answered. Those endpoints screen first and answer { crisis, reply }; an answer that
 // came back with no mark (a limit, an error, no connection) may never have been read, so it is screened here, by the same free
 // screen they use. Resolves to { reply, failed }: the supportive reply or '', and whether the screen could not be reached.
-// `texts`: the typed text, or several (an answer and its work), each screened on its own as the server does.
-export async function screenMarked(call, data, texts) {
+// `light`: the guide's Ask box, whose endpoint runs the full screen. `texts`: the typed text, or several (an answer and its work), each screened on its own as the server does.
+export async function screenMarked(call, data, texts, { light = false } = {}) {
   const marked = typeof data?.credit === 'number' || typeof data?.correct === 'boolean' || Boolean(data?.verdict) || typeof data?.answer === 'string';
   if (marked || crisisReply(data)) return { reply: crisisReply(data), failed: false };
   const screened = await Promise.all([].concat(texts).filter(text => String(text || '').trim()).map(async text => {
     let verdict = null;
-    const reply = await screenTyped(async (...args) => { verdict = await call(...args); return verdict; }, text);
+    const reply = await screenTyped(async (...args) => { verdict = await call(...args); return verdict; }, text, {}, { light });
     return { reply, failed: typeof verdict?.crisis !== 'boolean' };
   }));
   const reply = screened.find(item => item.reply)?.reply || '';

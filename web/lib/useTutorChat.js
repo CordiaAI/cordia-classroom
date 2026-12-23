@@ -617,6 +617,15 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     return screenUnsent(String(text || '').trim(), { ok: false, status: 0, message: '' }, { voice: true });
   }
 
+  // A spoken crisis the server has not saved, kept where the student is.
+  function keepSpokenCrisis(question, reply) {
+    setLocalError('');
+    const now = latest.current;
+    // With no chat open (the home, a class page) there is no thread to keep it in: the standing reply shows there instead.
+    if (now.noChat) setRefused(current => nextRefused(current, { type: 'turned-away', question }));
+    else keepCrisisTurn(now.turnsKey, now.countedLength, question, reply, { list: now.counted });
+  }
+
   // Every message the student types or says is read by a crisis screen. One that goes out is screened by the server; one that
   // does not (the Tutor is busy with another answer, the chat can't take it, the connection failed) is screened here. A queued
   // message was screened when it joined the queue.
@@ -635,11 +644,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     if (getUserId() !== user) return { ok: false, status: 0, message: '' };
     if (reply && voice) {
       if (clearIds.length) setAttachments(current => withoutSentPastes(current, clearIds));
-      setLocalError('');
-      const now = latest.current;
-      // With no chat open (the home, a class page) there is no thread to keep it in: the standing reply shows there instead.
-      if (now.noChat) setRefused(current => nextRefused(current, { type: 'turned-away', question }));
-      else keepCrisisTurn(now.turnsKey, now.countedLength, question, reply, { list: now.counted });
+      keepSpokenCrisis(question, reply);
       return { ok: true, answer: reply, action: '', crisis: true };
     }
     if (reply) setRefused(current => nextRefused(current, { type: 'turned-away', question }));
@@ -1116,7 +1121,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     router, rootRef, endRef, fileRef,
     working, setWorking, guides, notes, classes, materials, material, general,
     contextKey, setContextKey, attachments, setAttachments, combinedAttachments, removeAttachment, attachFiles, pasteLongText, extracting, attachDropActive,
-    browserMaterial, session, connecting, messages, input, setInput, sendMessage, sendVoice, screenSpoken, ask, sentHere,
+    browserMaterial, session, connecting, messages, input, setInput, sendMessage, sendVoice, screenSpoken, keepSpokenCrisis, ask, sentHere,
     scopeGuideId, scopeGuide, setScopeGuide: setScopeGuideId,
     savedMode, skillOverride, setSkillOverride, selectedSkillId, needsTargetClass, targetClassId, setTargetClassId,
     hasRequiredContext, canSubmit, remaining, continuesInNewChat: carryOn, busy, queued: waiting.queued, unsent: waiting.failed, unscreened: Boolean(refused), restoreUnsent, dismissUnsent, loading, thinking, localError, setLocalError,

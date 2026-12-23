@@ -348,8 +348,9 @@ export default function useVoiceMode({ tutor, onClose }) {
     const kind = intent === 'stop' && state.phase === 'offer' ? 'decline' : { answer: 'answer', skip: 'skip', repeat: 'repeat', stop: 'stop', yes: 'summary', no: 'decline' }[intent];
     const data = await apiFetch('/tutor/voice-quiz/turn', { method: 'POST', withStatus: true, reportFailure: true, body: JSON.stringify(turnBody(state, kind, text)) });
     if (s.turn !== turn) {
-      // Voice mode was closed meanwhile: a crisis the server did not answer, or could not save, shows in the chat.
-      if (!data?.say || (data.crisis && !data.saved)) tutorRef.current.screenSpoken(text);
+      // Voice mode was closed meanwhile: a crisis the server could not save, or never answered, shows in the chat.
+      if (data?.crisis && data.say && !data.saved) tutorRef.current.keepSpokenCrisis(text, data.say);
+      else if (!data?.say) tutorRef.current.screenSpoken(text);
       return true;
     }
     if (!data?.say) {
@@ -357,7 +358,11 @@ export default function useVoiceMode({ tutor, onClose }) {
       // the 988 reply; an unreachable screen sends them through the Tutor path (POST /chat screens); only words the screen
       // cleared go back to listening.
       const after = await screenAfterQuizFailure(apiFetch, text);
-      if (s.turn !== turn) return true;
+      if (s.turn !== turn) {
+        if (after.next === 'crisis') tutorRef.current.keepSpokenCrisis(text, after.reply);
+        else tutorRef.current.screenSpoken(text); // closed before the full screen (the Tutor path) could read them
+        return true;
+      }
       if (after.next === 'crisis') { giveCrisis(after.reply, turn); return true; }
       // A plan limit or the month's AI limit (402, its upgrade window already open): words the screen cleared end voice
       // mode, as a 402 on the Tutor path does, rather than being sent to the Tutor for a second 402.
