@@ -9,6 +9,7 @@ const { install, createState, TOKEN, USER } = require('./mock-api.cjs');
 const BASE = process.env.BASE || 'http://localhost:3141';
 const C = 'f0000000-0000-4000-8000-000000000001';
 const G = 'a0000000-0000-4000-8000-000000000001';
+let CRISIS_TEXT = ''; // the app's own reply, read from web/lib/tutorCrisis.mjs before the checks run
 const results = [];
 const jobs = [];
 const expect = (condition, message) => { if (!condition) throw new Error(message); };
@@ -238,27 +239,43 @@ check('a message that waits goes out with the question that was showing when it 
   expect(sent?.screen?.page === 'flashcards' && sent.screen.question, JSON.stringify(sent?.screen));
   await context.close();
 });
-check('typed before the Tutor connects: a crisis is answered at once, anything else waits and is sent', async browser => {
-  const { context, page, state } = await open(browser, '/library');
-  let connected = false; const screened = [];
-  await page.route(/\/tutor\/session(\?|$)/, route => (connected ? route.fallback() : route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*' }, json: { detail: 'down' } })));
-  await page.route(/\/tutor\/crisis-screen$/, route => {
-    if (route.request().method() !== 'POST') return route.fallback();
-    const text = route.request().postData() || ''; screened.push(text);
-    return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, json: /not safe/.test(text) ? { crisis: true, reply: 'SUPPORT REPLY' } : { crisis: false } });
+// The chat is being set up in one of three ways when the student types: not connected (with no chat before, or with one, which the
+// opening saves and replaces), or connected with the new chat still on its way. `slowScreen`: the screen answers only after that.
+for (const [when, old, down, slowScreen] of [['before it connects', false, true, false], ['before it connects, with an older chat', true, true, false],
+  ['while its new chat starts', true, false, false], ['before it connects, screened only after', true, true, true], ['while its new chat starts, screened only after', true, false, true]]) {
+  check(`typed ${when}: a crisis is answered and stays, anything else is sent once`, async browser => {
+    const said = [{ role: 'user', text: 'an older question' }, { role: 'ai', text: 'an older answer' }];
+    const { context, page, state } = await open(browser, '/library', { setup: made => { if (old) made.tutor.messages = said; } });
+    let release; const ready = new Promise(resolve => { release = resolve; });
+    let screens = 0;
+    const cors = { 'access-control-allow-origin': '*' };
+    if (down) await page.route(/\/tutor\/session(\?|$)/, async route => { await ready; await route.fallback(); });
+    else await page.route(/\/tutor\/session\/new$/, async route => { if (route.request().method() === 'POST') await ready; await route.fallback(); });
+    await page.route(/\/tutor\/crisis-screen$/, async route => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      const crisis = /not safe/.test(route.request().postData() || ''); screens += 1;
+      if (slowScreen) { await ready; await new Promise(resolve => setTimeout(resolve, 700)); }
+      return route.fulfill({ status: 200, headers: cors, json: crisis ? { crisis: true, reply: CRISIS_TEXT } : { crisis: false } });
+    });
+    if (down) { await page.reload(); await page.locator('.c-cordia-btn').waitFor(); }
+    await summon(page);
+    await until(page, async () => (await focused(page)) === 'prompt', 'the box does not take words yet');
+    const answered = async () => (await messages(page)).filter(text => text.includes(CRISIS_TEXT.slice(0, 30))).length;
+    await say(page, 'i am not safe');
+    if (!slowScreen) await until(page, async () => (await answered()) === 1, 'no reply: ' + JSON.stringify(await messages(page)));
+    await say(page, 'what is osmosis?');
+    await until(page, async () => screens >= (slowScreen ? 1 : 2), 'not screened');
+    expect(!(state.chatBodies || []).length, 'sent before the chat was there');
+    release();
+    await until(page, async () => (state.chatBodies || []).some(body => body.question === 'what is osmosis?'), 'never sent: ' + (await page.locator('#cordia-prompt').innerText()).slice(0, 300), 12000);
+    await until(page, async () => (await messages(page)).some(text => /saltier/.test(text)), 'no answer shown');
+    await page.waitForTimeout(400);
+    expect(await answered() === 1, `the crisis reply shows ${await answered()} times: ` + JSON.stringify(await messages(page)));
+    expect(!(await messages(page)).some(text => /an older/.test(text)), 'the older chat is still there');
+    expect(state.chatBodies.filter(body => /osmosis/.test(body.question)).length === 1, 'sent twice');
+    await context.close();
   });
-  await page.reload(); await page.locator('.c-cordia-btn').waitFor();
-  await summon(page);
-  await say(page, 'i am not safe');
-  await until(page, async () => (await messages(page)).some(text => /SUPPORT REPLY/.test(text)), 'no reply: ' + JSON.stringify(await messages(page)));
-  await say(page, 'what is osmosis?');
-  await until(page, async () => screened.length >= 2, 'not screened');
-  expect(!(state.chatBodies || []).length, 'sent with no chat');
-  connected = true;
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent('cordia:tutor-prompt', { detail: { refresh: true } })));
-  await until(page, async () => (state.chatBodies || []).some(body => body.question === 'what is osmosis?'), 'never sent: ' + (await page.locator('#cordia-prompt').innerText()).slice(0, 300), 12000);
-  await context.close();
-});
+}
 check('one Esc closes the notifications, not the prompt too', async browser => {
   const { context, page } = await open(browser, '/library');
   await summon(page);
@@ -331,6 +348,7 @@ check('phone: the button opens the full Tutor page, as before', async browser =>
 });
 
 (async () => {
+  ({ CRISIS_TEXT } = await import('../../web/lib/tutorCrisis.mjs'));
   const browser = await chromium.launch();
   const run = async () => {
     for (let job = jobs.shift(); job; job = jobs.shift()) {

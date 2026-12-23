@@ -196,7 +196,7 @@ export default function AIChatWidget({ prompt = false, bar = null, focusBox = 0,
           </button>
         )}
         {input.trim() && (
-          <button type="button" className="cordia-tutor-send" onClick={sendMessage} disabled={!canSubmit || !session} aria-label="Send">
+          <button type="button" className="cordia-tutor-send" onClick={sendMessage} disabled={boxOff} aria-label="Send">
             <ArrowUp size={20} strokeWidth={1.75} aria-hidden="true" />
           </button>
         )}
