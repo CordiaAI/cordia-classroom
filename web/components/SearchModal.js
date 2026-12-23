@@ -337,7 +337,7 @@ export default function SearchModal({ onClose, instant = false }) {
         .search-input::-webkit-search-cancel-button { display: none; }
         /* A glass circle (.c-icon-btn) holding "esc", or an X on a phone; the ::after keeps the 44px hit area. */
         .search-close { position: relative; color: var(--muted); }
-        .search-close::after { content: ''; position: absolute; inset: -2px; border-radius: 50%; }
+        .search-close::after { content: ''; position: absolute; inset: -3px; border-radius: 50%; }
         .search-esc { font: 600 0.8125rem/1 var(--font-sans); color: var(--muted); }
         .search-close :global(.search-x) { display: none; }
         .c-search-scrim.is-instant, .c-search-scrim.is-instant .c-search-palette { animation: none; }
