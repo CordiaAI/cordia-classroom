@@ -1,0 +1,57 @@
+"""Practice marks a plainly matching answer right without a model (services/exact_answer.py). It may only say right."""
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+import main  # noqa: E402
+import rate_limit  # noqa: E402
+from routers import practice  # noqa: E402
+from services import exact_answer  # noqa: E402
+
+RIGHT = [("54", "54"), ("54", " 54. "), ("54", "54.0"), ("54 mL/hr", "54"), ("54 mL/hr", "54 ml/hr"), ("x = 54", "54"), ("54", "x=54"),
+         ("The answer is 54.", "54"), ("$1,200", "1200"), ("1,200.50", "1200.5"), ("3/4", "0.75"), ("0.5", ".5"), ("-3", "\u22123"), ("54%", "54"),
+         ("Photosynthesis", "photosynthesis"), ("The French Revolution", "the french revolution"), ("print(x)", "print(x)"), ("$54$", "54")]
+UNDECIDED = [("54", "55"), ("54", "-54"), ("54 mL", "54 L"), ("54%", "0.54"), ("5.4", "54"), ("The answer is not 54", "54"), ("Chapter 3 covers osmosis and diffusion in cells", "3"),
+             ("54 and 60", "54"), ("6 x 9 = 54", "6"), ("2^5", "2"), ("5 * 3", "5"), ("Na", "NA"), ("print(X)", "print(x)"), ("", "54"), ("54", ""), ("1/0", "1"),
+             ("1,5", "15"), ("1.2 x 10^3", "1.2"), ("In 1789, the Revolution began", "1789"), ("54 to 60", "54"), ("3 or more", "3"), ("54 ± 2", "54")]
+
+
+class Matching(unittest.TestCase):
+    def test_right(self):
+        for reference, answer in RIGHT:
+            self.assertTrue(exact_answer.matches(reference, answer), (reference, answer))
+
+    def test_left_to_the_model(self):
+        for reference, answer in UNDECIDED:
+            self.assertFalse(exact_answer.matches(reference, answer), (reference, answer))
+
+
+class Route(unittest.TestCase):
+    def grade(self, answer, crisis=False):
+        rate_limit._hits.clear()
+        with patch.object(practice, "get_user_id", return_value="u1"), patch.object(practice, "require") as require, patch.object(practice, "record") as record, \
+                patch.object(practice, "append_tutor_message"), patch.object(practice.tutor_crisis, "screens_typed", return_value=crisis) as screen, \
+                patch.object(practice.tutor_crisis, "crisis_response", return_value={"crisis": True}), \
+                patch.object(practice, "grade_practice_answer", return_value={"correct": False, "explanation": "Not quite."}) as model:
+            out = TestClient(main.app).post("/practice/grade", json={"prompt": "6 times 9?", "reference": "54", "worked_solution": "", "student_answer": answer}, headers={"Authorization": "Bearer t"})
+        return out.json(), model.called, require.called or record.called, screen.called
+
+    def test_a_match_is_right_with_no_model_and_no_charge(self):
+        out, model, charged, screened = self.grade("54")
+        self.assertEqual((out["correct"], model, charged, screened), (True, False, False, True))
+
+    def test_anything_else_still_goes_to_the_model(self):
+        out, model, charged, _ = self.grade("55")
+        self.assertEqual((out["correct"], model, charged), (False, True, True))
+
+    def test_the_crisis_screen_still_comes_first(self):
+        self.assertEqual(self.grade("54", crisis=True)[0], {"crisis": True})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -11,7 +11,7 @@ from database import get_supabase
 from rate_limit import ai_rate_limit, limiter
 from schemas import PracticeGradeRequest, PracticeProgressRequest, PracticeRecognizeRequest, PracticeRequest
 from services.entitlements import record, require
-from services import tutor_deadline
+from services import exact_answer, tutor_deadline
 from services.guidance import learning_guidance
 from services.llm import generate_verified_practice_set, grade_practice_answer, recognize_handwriting
 from services import tutor_crisis
@@ -132,6 +132,9 @@ def grade_practice(body: PracticeGradeRequest, request: Request, authorization: 
         except Exception:
             logger.warning("Could not post the supportive reply to the Tutor", exc_info=True)
         return tutor_crisis.crisis_response(user_id)
+    # The reference itself, or the same number: right, with no model to get it wrong and nothing charged.
+    if exact_answer.matches(body.reference, body.student_answer):
+        return {"correct": True, "explanation": "That matches the answer."}
     require(user_id, "light")
     result = grade_practice_answer(body.prompt, body.reference, body.worked_solution, body.student_answer, body.work)
     if not result:
