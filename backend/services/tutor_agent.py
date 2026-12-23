@@ -263,7 +263,7 @@ def scope_block(scope: Scope) -> str:
         lines.append(f"Scope: a class chat for the student's class \"{scope.class_name}\".")
         lines.append("Class-chat topic rule: anything about this class or studying is answered fully, and small talk like a "
                      "person would. A clearly unrelated ask (not about this class or studying at all) gets one answer of a "
-                     "sentence or two, written in the same message as a call to offer_new_chat. That puts a "
+                     "sentence or two (longer only when they asked for something to be written out, like a message or a recipe), in the same message as a call to offer_new_chat. That puts a "
                      "button under it, so don't mention another chat yourself.")
         if scope.class_guides and not scope.library:
             lines.append("Guides in this class: " + "; ".join(scope.class_guides[:30]) + ".")
