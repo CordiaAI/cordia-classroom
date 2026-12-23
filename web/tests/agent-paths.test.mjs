@@ -271,6 +271,7 @@ test('L2/M4: the ring lands on the destination\'s own registered element (a tool
 
 test('the stop note: every stop by the student; none for their own turn or a reply that took over', () => {
   assert.equal(stopNote({ status: 'stopped', reason: 'esc', done: ['Opening your class'], at: 'Opening Guides' }, { kind: 'guide' }), 'Stopped while opening Guides. Done: opened your class.');
+  assert.equal(stopNote({ status: 'stopped', reason: 'esc', done: ['Leaving the chat'], at: 'Opening Library' }, { kind: 'page', page: 'library' }), 'Stopped while opening Library. Done: left the chat.');
   assert.equal(stopNote({ status: 'stopped', reason: 'click', done: [], at: '' }, { kind: 'class' }), 'Stopped while opening your class. Nothing was opened yet.');
   assert.equal(stopNote({ status: 'stopped', reason: 'turn', done: [], at: 'x' }), null);
   assert.equal(stopNote({ status: 'stopped', reason: 'superseded', done: [], at: 'x' }), null);

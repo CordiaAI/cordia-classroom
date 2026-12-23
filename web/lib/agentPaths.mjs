@@ -93,7 +93,7 @@ export function destinationLabel(destination) {
 
 // The chat's line when the student stopped a walk (any stop by them, their turn included), or null: none when they
 // did their turn (reason 'turn') or a new reply took over ('superseded').
-const past = text => String(text || '').replace(/^Opening /, 'opened ').replace(/^Starting /, 'started ').replace(/^Closing /, 'closed ');
+const past = text => String(text || '').replace(/^Opening /, 'opened ').replace(/^Starting /, 'started ').replace(/^Closing /, 'closed ').replace(/^Leaving /, 'left ');
 export function stopNote(result, destination) {
   if (!result || result.status !== 'stopped' || ['turn', 'superseded'].includes(result.reason)) return null;
   const done = result.done?.length ? ' Done: ' + result.done.map(past).join(', ') + '.' : ' Nothing was opened yet.';
