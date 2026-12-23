@@ -135,11 +135,11 @@ test('no client module or next.config.js reads the switch\'s variable or hashes 
   assert.equal(SHELL_CACHE, 'cordiaShell');
 });
 
-test('Layout renders the new shell or today\'s navigation, and only the new shell has the rail', () => {
+test('Layout renders the new shell or today\'s navigation, and only the new shell has the guide tabs', () => {
   const layout = read('components/Layout.js');
   assert.match(layout, /shell \? <Sidebar /);
   assert.match(layout, /<LegacySidebar /);
-  assert.match(layout, /\{shell && <ToolRail \/>\}/);
+  assert.match(layout, /\{shell && focus && <StudyTabs \/>\}/);
   assert.match(layout, /OWNS_TUTOR = \['\/tutor', '\/home'\]/);
   // Today's navigation is main's sidebar, unchanged: Dashboard, Library, Calendar, Progress, the
   // Assistant, and New opening the New sheet.

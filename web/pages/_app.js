@@ -25,6 +25,7 @@ import { useState, useEffect } from 'react';
 import { installErrorReporting } from '../lib/errorReport';
 import { installNavTrail } from '../lib/navBack.mjs';
 import Layout from '../components/Layout';
+import NewSheet from '../components/NewSheet';
 import UpgradeModal from '../components/UpgradeModal';
 import AgentCursor from '../components/AgentCursor';
 import RecordingsPrompt from '../components/RecordingsPrompt';
@@ -53,6 +54,9 @@ export default function App({ Component, pageProps }) {
     || (router.pathname === '/join/[token]' && !signedIn)
     // An unknown address, signed out: the public header, not the app's bars (pages/404.js).
     || (router.pathname === '/404' && !signedIn);
+
+  const [usedApp, setUsedApp] = useState(false);
+  useEffect(() => { if (!isLoginPage) setUsedApp(true); }, [isLoginPage]);
 
   // Authentication pages stay light; workspace routes honor the saved preference.
   useEffect(() => { applyTheme(router.pathname); }, [router.pathname]);
@@ -130,8 +134,12 @@ export default function App({ Component, pageProps }) {
     return <>{brandHead}<Component {...pageProps} /></>;
   }
 
+  // Outside the shell and keyed, so it stays mounted when a student in the app lands on a public page (Back, or an expired
+  // sign-in): a lecture being recorded in it carries on. With nothing recording it closes there (components/NewSheet.js).
+  const newSheet = <NewSheet key="new-sheet" inApp={!isLoginPage} />;
+
   if (isLoginPage) {
-    return <>{brandHead}<Component {...pageProps} /><ToastHost /><Analytics /><SpeedInsights /></>;
+    return <>{brandHead}<Component {...pageProps} /><ToastHost />{usedApp && newSheet}<Analytics /><SpeedInsights /></>;
   }
 
   return (
@@ -140,6 +148,7 @@ export default function App({ Component, pageProps }) {
       <Layout timerState={timerState} setTimerState={setTimerState}>
         <Component {...pageProps} timerState={timerState} setTimerState={setTimerState} />
       </Layout>
+      {newSheet}
       <UpgradeModal />
       {/* The app's one toast host: every Undo and message goes through it, and it outlives every page. */}
       <ToastHost />

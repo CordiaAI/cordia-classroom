@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { ArrowLeft, ArrowUpRight, AudioLines, BookOpen, CalendarCheck, Check, ChevronDown, FileText, FolderInput, Hash, Image as ImageIcon, Lock, MessageCircle, NotebookPen, PenLine, Pencil, Play, Plus, RefreshCw, Star, Trash2, UserRound, Users } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, AudioLines, BookOpen, CalendarCheck, Check, ChevronDown, FileText, FolderInput, GraduationCap, Hash, Image as ImageIcon, Layers, ListChecks, Lock, MessageCircle, NotebookPen, PenLine, Pencil, PencilLine, Play, Plus, RefreshCw, Star, Trash2, UserRound, Users } from 'lucide-react';
 import { apiErrorMessage, apiFetch } from '../lib/api';
 import { useRequireAuth } from '../lib/auth';
 import { pageTitle } from '../lib/pageTitle';
@@ -19,7 +19,7 @@ import { GUIDES_ORGANIZED, NO_CLASS, carryNotice, createLocalChanges, moveAndRep
 import { useTutorChat } from '../lib/useTutorChat';
 import { scopeFromChat } from '../lib/chatScope.mjs';
 import { chatHref, classChats, deleteChat, getChat, keepOpenChat, moveChat, onChatsChanged, openChat, renameChat, showChatMessage, startChat, useChats } from '../lib/chats';
-import { chatTitle } from '../lib/shellTools.mjs';
+import { GUIDE_TABS, chatTitle, classToolHref } from '../lib/shellTools.mjs';
 import { loadClassPage } from '../lib/classPageData';
 import { saveShareDefault } from '../lib/classShare';
 import { DEFAULT_TAB, classTabs, dueSoon, dueWhen, gradeEstimate, guideMeta, isReviewSet, masteredLine, masteryParts, orderGuides, pickTab, shortDay, syncAgo, syncLine } from '../lib/classPage.mjs';
@@ -44,6 +44,7 @@ import { CourseFiles } from './CanvasClasses';
 import ClassExamCard from './ClassExamCard';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
+const CLASS_TOOL_ICONS = { learn: GraduationCap, flashcards: Layers, quiz: ListChecks, practice: PencilLine };
 const SMALL = { size: 18, strokeWidth: 1.75, 'aria-hidden': true };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Every row's ⋯ (F3): at the row's right end, shown on hover and keyboard focus, always on touch.
@@ -295,7 +296,7 @@ export default function ClassProject() {
     router.replace({ pathname: router.pathname, query: { id } }, undefined, { shallow: true });
   }, [data?.folder?.id, router.query.rename]);
 
-  // The rail's Make guide builds from the files already in the composer, through the New sheet.
+  // The sidebar's Make guide builds from the files already in the composer, through the New sheet.
   useEffect(() => {
     const onMake = event => {
       const files = tutor.attachments.map(file => file.file).filter(Boolean);
@@ -929,6 +930,15 @@ export default function ClassProject() {
         <div className="cls-composer">
           <UnsentMessages tutor={tutor} />
           <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} lockClass variant="chat" showError />
+          {/* The class's own study tools: each opens on this class's sets. */}
+          {guides.length > 0 && (
+            <nav className="cls-tools" aria-label="Study this class">
+              {GUIDE_TABS.filter(tool => CLASS_TOOL_ICONS[tool.key]).map(tool => {
+                const Icon = CLASS_TOOL_ICONS[tool.key];
+                return <Link key={tool.key} className="c-btn c-btn--secondary c-btn--sm" href={classToolHref(tool.key, classId)} data-agent-target={'class.tool.' + tool.key}><Icon {...SMALL} />{tool.label}</Link>;
+              })}
+            </nav>
+          )}
         </div>
 
         <div className="cls-cols">
@@ -993,7 +1003,7 @@ export default function ClassProject() {
 function ClassProjectStyles() {
   return (
     <style jsx global>{`
-      /* The page fills the space between the sidebar and the rail, 12px from each (DESIGN-SPEC 3.1). */
+      /* The page fills the space right of the sidebar, 12px in (DESIGN-SPEC 3.1). */
       @media (min-width: 768px) {
         :root[data-shell='new'] .app-shell:has(.cls-v2) .main-content { padding: 0 var(--side-gap) !important; }
         :root[data-shell='new'] .app-shell:has(:is(.cls-v2, .cls-chat)) .workspace-route { max-width: none; }
@@ -1018,7 +1028,8 @@ function ClassProjectStyles() {
       .cls-head-actions .cls-share { height: 40px; min-height: 40px; padding: 0 16px; gap: 8px; }
       .cls-head-actions .cls-share .lucide { color: var(--muted); }
 
-      .cls-composer { min-width: 0; }
+      .cls-composer { display: grid; gap: 12px; min-width: 0; }
+      .cls-tools { display: flex; flex-wrap: wrap; gap: 8px; }
 
       /* Two columns: the tabs and list (flex 2, at least 520px) and the exam aside (flex 1, at least
          300px). With less room than both need (below 900px), the aside goes below. */

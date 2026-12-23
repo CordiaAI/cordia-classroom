@@ -115,11 +115,11 @@ test('never the student\'s turn: an element with both attributes, with neither, 
 
   const plain = element({});
   h = harness([], { find: () => plain });
-  const result = await h.executor.walk({ steps: [{ target: 'rail.more', caption: 'Opening More tools' }], open: h.open, tool: 'record' });
+  const result = await h.executor.walk({ steps: [{ target: 'sidebar.more', caption: 'Opening More' }], open: h.open, tool: 'record' });
   assert.equal(result.status, 'missed');
   assert.deepEqual(plain.events, [], 'unregistered: never clicked, not even hovered');
   assert.equal(h.log.opened, 1, 'it went straight there instead');
-  assert.equal(clickable(plain, { target: 'rail.more' }), false);
+  assert.equal(clickable(plain, { target: 'sidebar.more' }), false);
 
   // Gains data-agent-wait while the pointer is on its way.
   const turning = element({ 'data-agent-target': 'record.start' });
@@ -139,16 +139,16 @@ test('never the student\'s turn: an element with both attributes, with neither, 
   assert.equal((await h.executor.walk({ steps: [{ target: 'guide.tab.quiz', caption: 'Opening Quiz' }], open: h.open })).status, 'missed');
   assert.ok(!builds.events.includes('click'));
   // Its id must be the step's own id: an element found for another id is not clicked.
-  assert.equal(clickable(element({ 'data-agent-target': 'rail.learn' }), { target: 'rail.quiz' }), false);
+  assert.equal(clickable(element({ 'data-agent-target': 'guide.tab.learn' }), { target: 'guide.tab.quiz' }), false);
 });
 
 test('a genuinely missing target: after the 10 second ceiling it goes straight there, says so, logs the miss and clicks nothing else', async () => {
-  const other = element({ 'data-agent-target': 'rail.quiz' });
+  const other = element({ 'data-agent-target': 'guide.tab.quiz' });
   const h = harness([other]);
-  const result = await h.executor.walk({ steps: [{ target: 'rail.learn', caption: 'Opening Learn' }], open: h.open, tool: 'learn' });
+  const result = await h.executor.walk({ steps: [{ target: 'guide.tab.learn', caption: 'Opening Learn' }], open: h.open, tool: 'learn' });
   assert.equal(result.status, 'missed');
   assert.equal(h.log.opened, 1);
-  assert.deepEqual(h.log.misses, [{ target: 'rail.learn', page: '/home', tool: 'learn', reason: 'not found' }]);
+  assert.deepEqual(h.log.misses, [{ target: 'guide.tab.learn', page: '/home', tool: 'learn', reason: 'not found' }]);
   assert.equal(h.log.captions.at(-1), WENT_STRAIGHT);
   assert.deepEqual(other.events, []);
   assert.equal(TIMING.waitForTarget, 10000, 'the ceiling is generous: a slow page is not a miss');
@@ -171,9 +171,9 @@ test('stopping mid-run: nothing after the current step happens, and it says wher
 
 test('stopping during the move: the click never comes', async () => {
   let h;
-  const target = element({ 'data-agent-target': 'rail.learn' });
+  const target = element({ 'data-agent-target': 'guide.tab.learn' });
   h = harness([target], { duringMove: () => h.executor.stop('click') });
-  const result = await h.executor.walk({ steps: [{ target: 'rail.learn', caption: 'Opening Learn' }], open: h.open });
+  const result = await h.executor.walk({ steps: [{ target: 'guide.tab.learn', caption: 'Opening Learn' }], open: h.open });
   assert.equal(result.status, 'stopped');
   assert.deepEqual(target.events, []);
 });
@@ -193,9 +193,9 @@ test('Fast, Instant, demo and reduced motion', async () => {
   const reduced = motionProfile({ reduced: true });
   assert.deepEqual([reduced.glide, reduced.trail, reduced.overshoot], [false, false, false]);
   // Reduced motion: it appears beside each target (no glide), the ring shows, then it clicks.
-  const target = element({ 'data-agent-target': 'rail.learn' });
+  const target = element({ 'data-agent-target': 'guide.tab.learn' });
   const h = harness([target]);
-  await h.executor.walk({ steps: [{ target: 'rail.learn', caption: 'Opening Learn' }], open: h.open, settings: { reduced: true } });
+  await h.executor.walk({ steps: [{ target: 'guide.tab.learn', caption: 'Opening Learn' }], open: h.open, settings: { reduced: true } });
   assert.equal(h.log.moves, 0);
   assert.equal(h.log.jumps, 1);
   assert.equal(h.log.rings, 1);
@@ -206,8 +206,8 @@ test('Fast, Instant, demo and reduced motion', async () => {
   await p.executor.walk({ steps: [{ target: 'tabbar.library', caption: 'Opening Library' }], open: p.open, settings: { touch: true } });
   assert.ok(!tap.events.includes('pointerover') && tap.events.includes('click'));
   // Captions off: nothing is announced and the pill shows no caption, but the student's turn is still said.
-  const quiet = harness([element({ 'data-agent-target': 'rail.learn' })]);
-  await quiet.executor.walk({ steps: [{ target: 'rail.learn', caption: 'Opening Learn' }], open: quiet.open, settings: { captions: false } });
+  const quiet = harness([element({ 'data-agent-target': 'guide.tab.learn' })]);
+  await quiet.executor.walk({ steps: [{ target: 'guide.tab.learn', caption: 'Opening Learn' }], open: quiet.open, settings: { captions: false } });
   assert.deepEqual(quiet.log.announced, []);
 });
 
@@ -306,9 +306,9 @@ test('H1: a stop swept into every await point of a multi-step walk opens nothing
 });
 
 test('H1: a stop during the arrival wait (probe P1), and a miss after a stop, open nothing', async () => {
-  const target = element({ 'data-agent-target': 'rail.library' });
+  const target = element({ 'data-agent-target': 'sidebar.library' });
   const h = harness([target]);
-  const result = await h.executor.walk({ steps: [{ target: 'rail.library', caption: 'Opening Library' }], open: h.open,
+  const result = await h.executor.walk({ steps: [{ target: 'sidebar.library', caption: 'Opening Library' }], open: h.open,
     arrive: async ({ stopped }) => { h.executor.stop('click'); assert.equal(stopped(), true, 'arrive is told'); return false; } });
   assert.equal(result.status, 'stopped');
   assert.equal(h.log.opened, 0);
@@ -317,34 +317,34 @@ test('H1: a stop during the arrival wait (probe P1), and a miss after a stop, op
   // Stopped while waiting for a target that never comes: no fallback open either.
   let h2;
   h2 = harness([], { find: () => { h2.executor.stop('esc'); return null; } });
-  const missed = await h2.executor.walk({ steps: [{ target: 'rail.library', caption: 'Opening Library' }], open: h2.open });
+  const missed = await h2.executor.walk({ steps: [{ target: 'sidebar.library', caption: 'Opening Library' }], open: h2.open });
   assert.equal(missed.status, 'stopped');
   assert.equal(h2.log.opened, 0);
 });
 
 // M1: something over the aim point (a dialog's scrim, the phone's full-screen Tutor) means not clickable.
 test('M1: a covered target is never pressed; it waits up to 3s for the cover to go, then misses', async () => {
-  const target = element({ 'data-agent-target': 'rail.library' });
+  const target = element({ 'data-agent-target': 'sidebar.library' });
   const h = harness([target]);
   h.env.hitTest = () => false; // a scrim over it, forever
-  const result = await h.executor.walk({ steps: [{ target: 'rail.library', caption: 'Opening Library' }], open: h.open });
+  const result = await h.executor.walk({ steps: [{ target: 'sidebar.library', caption: 'Opening Library' }], open: h.open });
   assert.equal(result.status, 'missed');
   assert.deepEqual(target.events.filter(type => POINTER.test(type)), [], 'not one event through the cover');
   assert.equal(h.log.opened, 1);
   assert.ok(h.env.now() >= TIMING.waitUncovered);
   // The cover goes after a second: it clicks then.
-  const later = element({ 'data-agent-target': 'rail.library' });
+  const later = element({ 'data-agent-target': 'sidebar.library' });
   const h2 = harness([later]);
   h2.env.hitTest = (el, point) => { assert.ok(point && el === later); return h2.env.now() >= 1000; };
-  const clicked = await h2.executor.walk({ steps: [{ target: 'rail.library', caption: 'Opening Library' }], open: h2.open });
+  const clicked = await h2.executor.walk({ steps: [{ target: 'sidebar.library', caption: 'Opening Library' }], open: h2.open });
   assert.equal(clicked.status, 'done');
   assert.ok(later.events.includes('click'));
   // Covered between the press and the click: the click never comes.
   let pressed = false;
-  const third = element({ 'data-agent-target': 'rail.library' }, { onEvent: event => { if (event.type === 'pointerdown') pressed = true; } });
+  const third = element({ 'data-agent-target': 'sidebar.library' }, { onEvent: event => { if (event.type === 'pointerdown') pressed = true; } });
   const h3 = harness([third]);
   h3.env.hitTest = () => !pressed;
-  const covered = await h3.executor.walk({ steps: [{ target: 'rail.library', caption: 'Opening Library' }], open: h3.open });
+  const covered = await h3.executor.walk({ steps: [{ target: 'sidebar.library', caption: 'Opening Library' }], open: h3.open });
   assert.equal(covered.status, 'missed');
   assert.ok(third.events.includes('pointerdown') && !third.events.includes('click'));
 });
@@ -361,9 +361,9 @@ test('M2: a walk superseded by the next reply opens nothing and writes no note (
   const r1 = await walk1;
   assert.equal(r1.status, 'stopped');
   assert.equal(stopNote(r1, { kind: 'class' }), null, 'no "stopped" note for a reply that took over');
-  const calendar = element({ 'data-agent-target': 'rail.calendar' });
+  const calendar = element({ 'data-agent-target': 'sidebar.calendar' });
   h.show(calendar);
-  const r2 = await h.executor.walk({ steps: [{ target: 'rail.calendar', caption: 'Opening Calendar' }], open: () => opens.push('reply 2') });
+  const r2 = await h.executor.walk({ steps: [{ target: 'sidebar.calendar', caption: 'Opening Calendar' }], open: () => opens.push('reply 2') });
   assert.equal(r2.status, 'done');
   assert.deepEqual(opens, [], 'reply 1 never opened its place');
   assert.ok(calendar.events.includes('click'));
@@ -384,14 +384,14 @@ test('M3: openOnFailure opens exactly once on a failure, never on a stop, never 
   assert.equal(stopped.status, 'stopped');
   assert.equal(opened, 0);
   // The executor rethrows a real failure (so the guard opens), but a stop that came first wins over it.
-  const target = element({ 'data-agent-target': 'rail.learn' });
+  const target = element({ 'data-agent-target': 'guide.tab.learn' });
   const h = harness([target]);
   h.env.view.move = async () => { throw new Error('view broke'); };
-  await assert.rejects(h.executor.walk({ steps: [{ target: 'rail.learn', caption: 'Opening Learn' }], open: h.open }), /view broke/);
+  await assert.rejects(h.executor.walk({ steps: [{ target: 'guide.tab.learn', caption: 'Opening Learn' }], open: h.open }), /view broke/);
   assert.equal(h.executor.running, false);
-  const h2 = harness([element({ 'data-agent-target': 'rail.learn' })]);
+  const h2 = harness([element({ 'data-agent-target': 'guide.tab.learn' })]);
   h2.env.view.move = async () => { h2.executor.stop('click'); throw new Error('view broke'); };
-  const result = await h2.executor.walk({ steps: [{ target: 'rail.learn', caption: 'Opening Learn' }], open: h2.open });
+  const result = await h2.executor.walk({ steps: [{ target: 'guide.tab.learn', caption: 'Opening Learn' }], open: h2.open });
   assert.equal(result.status, 'stopped');
 });
 
@@ -437,18 +437,18 @@ test('L4: a control that turns point-only between press and click becomes the st
 
 // L5 (probe P4): replaced by a new node with the same id mid-move: found again by id and clicked.
 test('L5: a target re-rendered mid-move is found again by its id and clicked', async () => {
-  const old = element({ 'data-agent-target': 'rail.library' });
-  const fresh = element({ 'data-agent-target': 'rail.library' }, { rect: { left: 300, top: 120, width: 40, height: 40 } });
+  const old = element({ 'data-agent-target': 'sidebar.library' });
+  const fresh = element({ 'data-agent-target': 'sidebar.library' }, { rect: { left: 300, top: 120, width: 40, height: 40 } });
   let h;
   h = harness([old], { duringMove: () => { old.isConnected = false; h.hide(old); h.show(fresh); } });
-  const result = await h.executor.walk({ steps: [{ target: 'rail.library', caption: 'Opening Library' }], open: h.open });
+  const result = await h.executor.walk({ steps: [{ target: 'sidebar.library', caption: 'Opening Library' }], open: h.open });
   assert.equal(result.status, 'done');
   assert.deepEqual(old.events, []);
   assert.ok(fresh.events.includes('click'));
   assert.equal(h.log.opened, 0);
   // Replaced after the last frame: waits for it by id (within the 3s), glides on, clicks.
-  const a = element({ 'data-agent-target': 'rail.library' });
-  const b = element({ 'data-agent-target': 'rail.library' }, { rect: { left: 400, top: 300, width: 40, height: 40 } });
+  const a = element({ 'data-agent-target': 'sidebar.library' });
+  const b = element({ 'data-agent-target': 'sidebar.library' }, { rect: { left: 400, top: 300, width: 40, height: 40 } });
   let h2;
   let moves = 0;
   h2 = harness([a], { duringMove: () => { moves += 1; } });
@@ -457,7 +457,7 @@ test('L5: a target re-rendered mid-move is found again by its id and clicked', a
   h2.env.view.move = async options => { const point = await move(options); if (moves === 1) { a.isConnected = false; h2.hide(a); pending = true; } return point; };
   const sleep2 = h2.env.sleep;
   h2.env.sleep = async ms => { if (pending) { pending = false; h2.show(b); } return sleep2(ms); }; // back after one wait
-  const later = await h2.executor.walk({ steps: [{ target: 'rail.library', caption: 'Opening Library' }], open: h2.open });
+  const later = await h2.executor.walk({ steps: [{ target: 'sidebar.library', caption: 'Opening Library' }], open: h2.open });
   assert.equal(later.status, 'done');
   assert.ok(b.events.includes('click'));
   assert.equal(moves, 2, 'a short glide on to the new node');
@@ -468,15 +468,15 @@ test('L5: a target re-rendered mid-move is found again by its id and clicked', a
 test('L6: a target inside a data-agent-wait ancestor is not clickable and becomes the student\'s turn', async () => {
   for (const id of allWaitIds()) {
     const dialog = element({ 'data-agent-wait': id });
-    const inner = element({ 'data-agent-target': 'rail.library' });
+    const inner = element({ 'data-agent-target': 'sidebar.library' });
     inner.parent = { getAttribute: () => null, parent: dialog };
     assert.equal(waitHolder(inner), dialog);
-    assert.equal(clickable(inner, { target: 'rail.library' }), false, id);
+    assert.equal(clickable(inner, { target: 'sidebar.library' }), false, id);
     let h;
     h = harness([inner]);
     const sleep = h.env.sleep;
     h.env.sleep = async ms => { if (h.executor.studentsTurn) h.executor.stop('turn'); return sleep(ms); };
-    const result = await h.executor.walk({ steps: [{ target: 'rail.library', caption: 'Opening Library' }], open: h.open });
+    const result = await h.executor.walk({ steps: [{ target: 'sidebar.library', caption: 'Opening Library' }], open: h.open });
     assert.equal(result.status, 'turn', id);
     assert.deepEqual(inner.events.filter(type => POINTER.test(type)), [], id);
     assert.deepEqual(dialog.events, [], id);
@@ -485,9 +485,9 @@ test('L6: a target inside a data-agent-wait ancestor is not clickable and become
 
 // L7 (probe P12): typing only into the registered input target, and only while it is editable.
 test('L7: typing goes only into composer.input while it is editable; anything else is refused', async () => {
-  const button = element({ 'data-agent-target': 'rail.library' });
+  const button = element({ 'data-agent-target': 'sidebar.library' });
   const h = harness([button]);
-  await h.executor.walk({ steps: [{ target: 'rail.library', caption: 'Opening Library', text: 'hi' }], open: h.open });
+  await h.executor.walk({ steps: [{ target: 'sidebar.library', caption: 'Opening Library', text: 'hi' }], open: h.open });
   assert.equal(button.value, '');
   assert.ok(!button.events.includes('input'));
   assert.equal(h.log.misses.at(-1).refused, 'not an input target');
@@ -506,13 +506,13 @@ test('L7: typing goes only into composer.input while it is editable; anything el
 
 // Round 3, L2 (reviewer N2): after a stop nothing opens, whatever throws on the way out.
 test('L2: a stop followed by view.finish throwing opens nothing; openOnFailure checks the stop before opening', async () => {
-  const target = element({ 'data-agent-target': 'rail.learn' });
+  const target = element({ 'data-agent-target': 'guide.tab.learn' });
   const h = harness([target]);
   h.env.view.move = async () => { h.executor.stop('click'); return { x: 0, y: 0 }; };
   h.env.view.finish = () => { throw new Error('view gone'); };
   const token = {};
   let opened = 0;
-  const result = await openOnFailure(() => h.executor.walk({ steps: [{ target: 'rail.learn', caption: 'Opening Learn' }], open: h.open, token }), () => { opened += 1; }, { stopped: () => Boolean(token.run?.stopped) });
+  const result = await openOnFailure(() => h.executor.walk({ steps: [{ target: 'guide.tab.learn', caption: 'Opening Learn' }], open: h.open, token }), () => { opened += 1; }, { stopped: () => Boolean(token.run?.stopped) });
   assert.equal(result.status, 'stopped');
   assert.equal(opened, 0, 'the throw from finish did not open the place');
   assert.equal(h.log.opened, 0);
@@ -530,10 +530,10 @@ test('L2: a stop followed by view.finish throwing opens nothing; openOnFailure c
 });
 
 test('L2: view.finish throwing after a normal walk does not escape or leave the executor running', async () => {
-  const target = element({ 'data-agent-target': 'rail.learn' });
+  const target = element({ 'data-agent-target': 'guide.tab.learn' });
   const h = harness([target]);
   h.env.view.finish = () => { throw new Error('view gone'); };
-  const result = await h.executor.walk({ steps: [{ target: 'rail.learn', caption: 'Opening Learn' }], open: h.open });
+  const result = await h.executor.walk({ steps: [{ target: 'guide.tab.learn', caption: 'Opening Learn' }], open: h.open });
   assert.equal(result.status, 'done');
   assert.equal(h.executor.running, false);
 });
@@ -541,11 +541,11 @@ test('L2: view.finish throwing after a normal walk does not escape or leave the 
 // L4: the press focuses through env.focus when given (lib/agentCursor.js focusQuietly), so a browser that ignores
 // focusVisible:false still shows no ring (the root attribute covers it).
 test('L4: the click focuses through env.focus when the page supplies one', async () => {
-  const target = element({ 'data-agent-target': 'rail.learn' });
+  const target = element({ 'data-agent-target': 'guide.tab.learn' });
   const h = harness([target]);
   const focused = [];
   h.env.focus = el => focused.push(el);
-  await h.executor.walk({ steps: [{ target: 'rail.learn', caption: 'Opening Learn' }], open: h.open });
+  await h.executor.walk({ steps: [{ target: 'guide.tab.learn', caption: 'Opening Learn' }], open: h.open });
   assert.deepEqual(focused, [target]);
   assert.ok(!target.events.includes('focus'), 'not focused a second way');
 });
@@ -648,11 +648,11 @@ test('fix8: a reveal control is clicked only when the target is not there, only 
 });
 
 test('fix8: the walk ends only when the page has arrived: a slow arrival is waited for with Loading…, and only a page that never arrives is a miss', async () => {
-  const target = element({ 'data-agent-target': 'rail.library' });
+  const target = element({ 'data-agent-target': 'sidebar.library' });
   const h = harness([target]);
   let arrivedAt = null;
   const result = await h.executor.walk({
-    steps: [{ target: 'rail.library', caption: 'Opening Library' }], open: h.open,
+    steps: [{ target: 'sidebar.library', caption: 'Opening Library' }], open: h.open,
     arrive: async ({ stopped, loading }) => { while (h.env.now() < 7000 && !stopped()) { loading?.(); await h.env.sleep(100); } arrivedAt = h.env.now(); return true; },
   });
   assert.equal(result.status, 'done');
@@ -710,7 +710,20 @@ test('fix8: "Loading…" shows after 700ms and, once shown, stays at least 500ms
   assert.ok(h.log.captions.includes('~Loading…'));
   assert.ok(clickedAt >= TIMING.loadingAfter + TIMING.loadingHold, `clicked at ${clickedAt}`);
   // A page already there shows no Loading… at all.
-  const quick = harness([element({ 'data-agent-target': 'rail.library' })]);
-  await quick.executor.walk({ steps: [{ target: 'rail.library', caption: 'Opening Library' }], open: quick.open });
+  const quick = harness([element({ 'data-agent-target': 'sidebar.library' })]);
+  await quick.executor.walk({ steps: [{ target: 'sidebar.library', caption: 'Opening Library' }], open: quick.open });
   assert.ok(!quick.log.captions.includes('~Loading…'));
+});
+
+test('cursor engine: a control scrolled out of its own list is scrolled to before the aim, though it is inside the window', async () => {
+  for (const clipped of [true, false]) {
+    let scrolled = 0;
+    const row = element({ 'data-agent-target': 'sidebar.class:c9' });
+    const h = harness([row]);
+    h.env.clipped = () => clipped;
+    h.env.scrollIntoView = async () => { scrolled += 1; };
+    await h.executor.walk({ steps: [{ target: 'sidebar.class:c9', caption: 'Opening your class' }], open: h.open, arrive: async () => true });
+    assert.equal(scrolled, clipped ? 1 : 0);
+    assert.ok(row.events.includes('click'));
+  }
 });

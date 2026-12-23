@@ -73,19 +73,22 @@ const ChartVisual = forwardRef(function ChartVisual({ chart, label, theme }, ref
   const narrow2 = W < 560;
   const legendRows = legend ? Math.ceil(series.length / (narrow2 ? 2 : 5)) : 0;
   const top = PAD.top + legendRows * 22;
-  const plotW = W - PAD.left - PAD.right;
+  // The left margin fits the widest tick label, and the axis title beside it, so neither runs into the other.
+  const tickChars = Math.max(...ticks.map(t => formatValue(t, unit).length));
+  const padLeft = Math.max(PAD.left, Math.ceil(tickChars * 7.2) + (chart.y ? 40 : 16));
+  const plotW = W - padLeft - PAD.right;
   const plotH = H - top - PAD.bottom;
   const y = v => top + plotH - ((v - lo) / (hi - lo)) * plotH;
   const band = plotW / labels.length;
-  const x = i => PAD.left + band * i + band / 2;
+  const x = i => padLeft + band * i + band / 2;
   const rotate = labels.some(item => item.length * 7 > band);
 
   return (
     <svg ref={svgRef} xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} className="cv-chart" style={font}>
       {ticks.map(t => (
         <g key={t}>
-          <line x1={PAD.left} x2={W - PAD.right} y1={y(t)} y2={y(t)} stroke={palette.hairline} strokeWidth={t === 0 ? 1.25 : 1} />
-          <text x={PAD.left - 10} y={y(t) + 4} textAnchor="end" fontSize="12" fill={palette.muted} style={{ fontVariantNumeric: 'tabular-nums' }}>{formatValue(t, unit)}</text>
+          <line x1={padLeft} x2={W - PAD.right} y1={y(t)} y2={y(t)} stroke={palette.hairline} strokeWidth={t === 0 ? 1.25 : 1} />
+          <text x={padLeft - 10} y={y(t) + 4} textAnchor="end" fontSize="12" fill={palette.muted} style={{ fontVariantNumeric: 'tabular-nums' }}>{formatValue(t, unit)}</text>
         </g>
       ))}
       {type === 'bar' && series.map((item, s) => {
@@ -95,13 +98,21 @@ const ChartVisual = forwardRef(function ChartVisual({ chart, label, theme }, ref
         return item.values.map((v, i) => {
           const left = x(i) - groupW / 2 + s * (width + gap);
           const y0 = y(0); const y1 = y(v);
-          return <rect key={`${s}-${i}`} x={left} y={Math.min(y0, y1)} width={width} height={Math.max(1, Math.abs(y1 - y0))} rx="4" fill={palette[SERIES[s]]}><title>{`${labels[i]}: ${formatValue(v, unit)}`}</title></rect>;
+          // Every bar says its value (just past its end), so no number has to be read off the scale.
+          return (
+            <g key={`${s}-${i}`}>
+              <rect x={left} y={Math.min(y0, y1)} width={width} height={Math.max(1, Math.abs(y1 - y0))} rx="4" fill={palette[SERIES[s]]}><title>{`${labels[i]}: ${formatValue(v, unit)}`}</title></rect>
+              {width >= 16 && <text x={left + width / 2} y={v >= 0 ? y1 - 6 : y1 + 15} textAnchor="middle" fontSize={width >= 28 ? 12 : 10} fontWeight="600" fill={palette.ink} style={{ fontVariantNumeric: 'tabular-nums' }}>{formatValue(v, unit)}</text>}
+            </g>
+          );
         });
       })}
       {type === 'line' && series.map((item, s) => (
         <g key={item.name || s}>
           <polyline points={item.values.map((v, i) => `${x(i)},${y(v)}`).join(' ')} fill="none" stroke={palette[SERIES[s]]} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
           {item.values.map((v, i) => <circle key={i} cx={x(i)} cy={y(v)} r="4" fill={palette[SERIES[s]]} stroke={palette.paper} strokeWidth="1.5"><title>{`${labels[i]}: ${formatValue(v, unit)}`}</title></circle>)}
+          {/* Each point says its value when there is room (one series, up to 12 points). */}
+          {series.length === 1 && item.values.length <= 12 && item.values.map((v, i) => <text key={`v${i}`} x={x(i)} y={y(v) - 10} textAnchor="middle" fontSize="12" fontWeight="600" fill={palette.ink} style={{ fontVariantNumeric: 'tabular-nums' }}>{formatValue(v, unit)}</text>)}
         </g>
       ))}
       {labels.map((item, i) => (
@@ -109,9 +120,9 @@ const ChartVisual = forwardRef(function ChartVisual({ chart, label, theme }, ref
           textAnchor={rotate ? 'end' : 'middle'} transform={rotate ? `rotate(-30 ${x(i)} ${top + plotH + 20})` : undefined}>{item}</text>
       ))}
       {chart.y && <text x={16} y={top + plotH / 2} fontSize="12" fill={palette.muted} textAnchor="middle" transform={`rotate(-90 16 ${top + plotH / 2})`}>{chart.y}</text>}
-      {chart.x && !rotate && <text x={PAD.left + plotW / 2} y={H - 12} fontSize="12" fill={palette.muted} textAnchor="middle">{chart.x}</text>}
+      {chart.x && !rotate && <text x={padLeft + plotW / 2} y={H - 12} fontSize="12" fill={palette.muted} textAnchor="middle">{chart.x}</text>}
       {legend && series.map((item, s) => (
-        <g key={item.name || s} transform={`translate(${PAD.left + (s % (narrow2 ? 2 : 5)) * 150} ${18 + Math.floor(s / (narrow2 ? 2 : 5)) * 20})`}>
+        <g key={item.name || s} transform={`translate(${padLeft + (s % (narrow2 ? 2 : 5)) * 150} ${18 + Math.floor(s / (narrow2 ? 2 : 5)) * 20})`}>
           <rect x="0" y="-9" width="12" height="12" rx="3" fill={palette[SERIES[s]]} />
           <text x="18" y="1" fontSize="13" fill={palette.ink}>{item.name}</text>
         </g>
