@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Mic, MicOff, X } from 'lucide-react';
-import TutorThinking from './TutorThinking';
-import CrisisReply from './CrisisReply';
+import VoiceControls from './VoiceControls';
+import VoiceRibbon from './VoiceRibbon';
+import VoiceWords from './VoiceWords';
 import useVoiceMode from '../lib/useVoiceMode';
 import { CRISIS_REST_HINT, PRIVACY_NOTE, micHelp } from '../lib/voiceMode.mjs';
 
-// Tutor voice mode (F11): a full-screen view over the chat, started from the composer. The breathing Cordia mark,
-// live captions of both sides (T4b's thinking line while the Tutor works, never spoken), a microphone indicator
-// while the microphone is on, End, and the privacy line. Tap anywhere or press Space to interrupt; Escape or End
-// returns to the chat, where every turn is already saved as a normal message. The engine is lib/useVoiceMode.js.
+// Tutor voice mode (F11): a full-screen view over the chat, started from the composer. This file is the view and its layout:
+// focus, keys, taps, the fade and what fits in a short window. What it holds are three parts that don't know where they
+// sit: the ribbon (VoiceRibbon.js), the live words of both sides (VoiceWords.js) and one bar with the microphone button,
+// the state and End (VoiceControls.js). Tap anywhere or press Space to interrupt; Escape or End returns to the chat, where
+// every turn is already saved as a normal message. The engine is lib/useVoiceMode.js.
 // tutor: lib/useTutorChat.js (the one Tutor client). onClose: back to the chat.
 
 const STATE = {
@@ -18,13 +19,17 @@ const STATE = {
   thinking: 'Thinking',
   speaking: 'Speaking',
   resting: 'Microphone off',
-  blocked: '', // the problem card says what is wrong
+  muted: 'Microphone off',
+  blocked: 'Microphone off', // the words say what is wrong
 };
 const CUE = { stopped: 'Stopped. Go ahead.', missed: "Didn't catch that. Go ahead." };
 const HINT = {
   listening: 'Pause when you finish, or tap anywhere to send now.',
   speaking: 'Tap anywhere or press Space to interrupt.',
+  muted: 'Turn it on when you want to talk.',
+  resting: CRISIS_REST_HINT,
 };
+const RIBBON = { listening: 'hear', thinking: 'think', speaking: 'speak' }; // anything else: off
 const PROBLEM = {
   blocked: { title: "Cordia can't hear you", text: 'The microphone is blocked for this site.' },
   missing: { title: 'No microphone found', text: 'Plug in or turn on a microphone.', steps: ['Then press Try again.'] },
@@ -47,8 +52,10 @@ export default function VoiceMode({ tutor, onClose }) {
     setTimeout(onClose, still ? 0 : LEAVE_MS);
   };
   const voice = useVoiceMode({ tutor, onClose: leave });
-  const { phase, heard, sent, said, cue, note, error, problem, micOn, quiz, crisis, meterRef, start, interrupt, end } = voice;
+  const { phase, heard, said, cue, note, error, problem, crisis, meterRef, start, interrupt, end } = voice;
   const rootRef = useRef(null);
+  const stageRef = useRef(null);
+  const cardRef = useRef(null); // the card already brought into view
 
   // The microphone goes on now, after the student opened voice mode, and off when it closes.
   useEffect(() => { start(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -69,36 +76,54 @@ export default function VoiceMode({ tutor, onClose }) {
     return () => { document.body.style.overflow = overflow; };
   }, []);
 
-  // In a short window the captions scroll: what matters now is brought into view. A card (a crisis reply, a microphone
-  // problem) always starts at the top of the space, whatever is above it; captions move only when they would be cut.
+  // A button that goes away while it has focus (the microphone button when a crisis reply comes, Talk again once it is
+  // pressed) hands focus back to the view, so Space and Escape keep working.
   useEffect(() => {
-    const root = rootRef.current;
-    const card = root?.querySelector('.voice-crisis, .voice-problem');
-    if (card) card.scrollIntoView({ block: 'start' });
-    else root?.querySelector(said ? '.voice-said' : '.voice-heard')?.scrollIntoView({ block: 'nearest' });
-  }, [said, heard, phase]);
+    if (!rootRef.current?.contains(document.activeElement)) rootRef.current?.focus({ preventScroll: true });
+  }, [phase, crisis]);
+
+  // In a short window the words scroll: what matters now is brought into view. A card (a crisis reply, a microphone
+  // problem) comes to the top of the space once, when it appears, and is then the student's to scroll. Captions move only
+  // when they would be cut; one taller than the space shows the student's newest words, or the start of the Tutor's sentence.
+  useEffect(() => {
+    const stage = stageRef.current;
+    const card = stage?.querySelector('.voice-crisis, .voice-problem') || null;
+    if (card) {
+      if (card !== cardRef.current) card.scrollIntoView({ block: 'start' });
+    } else {
+      const words = stage?.querySelector(said ? '.voice-said' : '.voice-heard');
+      if (words) words.scrollIntoView({ block: words.offsetHeight < stage.clientHeight ? 'nearest' : said ? 'start' : 'end' });
+      else if (stage) stage.scrollTop = 0;
+    }
+    cardRef.current = card;
+  }, [said, heard, phase, crisis]);
 
   // The view is drawn in a portal, but React still passes its events up to the composer's form: they stop here.
   function onKeyDown(event) {
     event.stopPropagation();
     if (event.key === 'Escape') { event.preventDefault(); end(); return; }
-    if (event.key === ' ' && !event.target.closest?.('button, a, input, textarea')) { event.preventDefault(); interrupt(); return; }
+    if (event.key === ' ' && !event.target.closest?.('button, a, input, textarea')) { event.preventDefault(); if (!event.repeat) interrupt(); return; } // holding Space is one press: it never stops a crisis reply and then turns the microphone on
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
     // The captions scroll from the keyboard too (focus stays on the view, so Space keeps interrupting).
     const step = { ArrowDown: 60, ArrowUp: -60, PageDown: 240, PageUp: -240 }[event.key];
-    if (step) { event.preventDefault(); rootRef.current?.querySelector('.voice-stage')?.scrollBy({ top: step }); return; }
+    if (step) { event.preventDefault(); stageRef.current?.scrollBy({ top: step }); return; }
     if (event.key === 'Tab') {
       const items = [...rootRef.current.querySelectorAll('button:not(:disabled), a[href]')];
       if (!items.length) return;
       const first = items[0];
       const last = items[items.length - 1];
-      if (event.shiftKey && (document.activeElement === first || document.activeElement === rootRef.current)) { event.preventDefault(); last.focus(); }
+      if (event.shiftKey && (document.activeElement === first || !items.includes(document.activeElement))) { event.preventDefault(); last.focus(); }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     }
   }
 
   function onClick(event) {
     event.stopPropagation();
-    if (event.target.closest('button, a')) return;
+    if (event.target.closest('button, a')) {
+      // After a click (not a key press) focus goes back to the view, so Space interrupts instead of pressing the button again.
+      if (event.detail > 0) rootRef.current?.focus({ preventScroll: true });
+      return;
+    }
     interrupt();
   }
 
@@ -109,67 +134,24 @@ export default function VoiceMode({ tutor, onClose }) {
   const view = (
     <div ref={node => { rootRef.current = node; meterRef.current = node; }} className={`voice-view is-${phase}${open && !leaving ? ' is-open' : ''}${leaving ? ' is-leaving' : ''}`} role="dialog" aria-modal="true" aria-labelledby="voice-title" aria-describedby="voice-privacy"
       tabIndex={-1} onKeyDown={onKeyDown} onClick={onClick}>
-      <header className="voice-top">
-        <h2 id="voice-title" className="voice-title">Voice mode</h2>
-        {micOn
-          ? <span className="voice-mic"><Mic size={18} strokeWidth={1.75} aria-hidden="true" /><span>Microphone on</span><span className="voice-meter" aria-hidden="true" /></span>
-          : <span className="voice-mic is-off"><MicOff size={18} strokeWidth={1.75} aria-hidden="true" /><span>Microphone off</span></span>}
-      </header>
+      <h2 id="voice-title" className="sr-only">Voice mode</h2>
 
-      <div className="voice-stage">
-        <div className="voice-orb" aria-hidden="true">
-          <span className="voice-ring" />
-          <img className="voice-mark" src="/academic-butterfly-open-book.png" alt="" />
-        </div>
-        <p className="voice-state" aria-live="polite">{stateLine || ''}</p>
-        {quiz && (
-          <p className="voice-quiz" aria-label="Spoken quiz">
-            <span className="voice-quiz-title">{quiz.title ? `Quiz: ${quiz.title}` : 'Quiz'}</span>
-            <span className="voice-quiz-step">{quiz.offer ? 'Summary offered' : quiz.progress}</span>
-          </p>
-        )}
-        {/* What was heard, read out once when Thinking starts (the captions below change too often to be live). */}
-        <p className="sr-only" aria-live="polite" aria-atomic="true">{sent ? `You said: ${sent}` : ''}</p>
-
-        {phase === 'blocked' ? (
-          <div className="voice-problem" role="alert">
-            <h3 className="voice-problem-title">{help.title}</h3>
-            <p className="voice-problem-text">{help.text}</p>
-            {steps.length > 0 && <ol className="voice-problem-steps">{steps.map(step => <li key={step}>{step}</li>)}</ol>}
-            {problem !== 'unsupported' && <button type="button" className="c-btn c-btn--primary voice-retry" onClick={start}>Try again</button>}
-          </div>
-        ) : (
-          <div className="voice-captions">
-            {/* Each side is labelled only once it has something to show; the space stays reserved, so nothing moves. */}
-            <p className="voice-caption is-you">
-              {heard && <span className="voice-who">You</span>}
-              {heard && <span className="voice-heard">{heard}</span>}
-            </p>
-            {crisis ? <div className="voice-crisis"><CrisisReply text={crisis} /></div> : <p className="voice-caption is-tutor">
-              {(phase === 'thinking' || said) && <span className="voice-who">Tutor{quiz?.verdict && phase !== 'thinking' ? <span className={`voice-verdict is-${quiz.verdict.split(' ')[0].toLowerCase()}`}>{quiz.verdict}</span> : null}</span>}
-              {phase === 'thinking'
-                ? <span className="voice-thinking"><TutorThinking steps={tutor.thinking?.steps} lines={tutor.thinking?.lines} mark={false} /></span>
-                : said && <span key={said} className="voice-said">{said}</span>}
-            </p>}
-          </div>
-        )}
+      <div ref={stageRef} className="voice-stage" tabIndex={-1}>
+        <VoiceRibbon mode={RIBBON[phase] || 'off'} levelRef={meterRef} />
+        <VoiceWords voice={voice} thinking={tutor.thinking} help={help} steps={steps} />
       </div>
 
       <footer className="voice-bottom">
         {note && <p className="voice-note" role="status">{note}</p>}
         {error && <p className="voice-note is-error" role="alert">{error}</p>}
-        <p className="voice-hint">{phase === 'resting' ? CRISIS_REST_HINT : HINT[phase] || ''}</p>
-        {phase === 'resting' && <button type="button" className="c-btn c-btn--primary voice-retry" onClick={() => { rootRef.current?.focus({ preventScroll: true }); interrupt(); }}><Mic size={20} strokeWidth={1.75} aria-hidden="true" />Talk again</button>}
-        <button type="button" className="c-btn c-btn--secondary voice-end" onClick={end}>
-          <X size={20} strokeWidth={1.75} aria-hidden="true" />End
-        </button>
+        <VoiceControls voice={voice} stateLine={stateLine || ''} hint={HINT[phase] || ''} canRetry={problem !== 'unsupported'} onAgain={interrupt} onRetry={start} />
         <p id="voice-privacy" className="voice-privacy">{PRIVACY_NOTE}</p>
       </footer>
 
       <style jsx>{`
         .voice-view {
           position: fixed; inset: 0; z-index: 300; isolation: isolate;
-          display: grid; grid-template-rows: auto minmax(180px, 1fr) auto; justify-items: center;
+          display: grid; grid-template-rows: minmax(180px, 1fr) auto; justify-items: center;
           padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
           background: linear-gradient(var(--overlay-fill), var(--overlay-fill));
           -webkit-backdrop-filter: var(--overlay-frost); backdrop-filter: var(--overlay-frost);
@@ -182,102 +164,30 @@ export default function VoiceMode({ tutor, onClose }) {
         @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .voice-view { background: var(--surface-raised); } }
         @media (prefers-reduced-transparency: reduce) { .voice-view { background: var(--glass-solid); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 
-        .voice-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; max-width: 760px; min-height: 52px; }
-        .voice-title { margin: 0; font: 600 var(--fs-17)/1.3 var(--font-sans); color: var(--ink); }
-        .voice-mic {
-          display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px 0 12px; border-radius: var(--r-pill);
-          background: var(--selected-glass); box-shadow: var(--selected-glass-shadow); color: var(--olive-ink);
-          font: 600 var(--fs-13)/1 var(--font-sans); white-space: nowrap;
+        /* Anchored from the top, not centred: a longer caption grows downward and the ribbon never moves between states.
+           Words too long for the window scroll here, over the controls, which stay put. */
+        .voice-stage {
+          display: flex; flex-direction: column; align-items: center; gap: 32px; width: 100%; max-width: 800px; min-height: 0; padding: clamp(24px, 25vh, 300px) 0 32px;
+          overflow-y: auto; scrollbar-width: thin; outline: none;
+          -webkit-mask-image: linear-gradient(black calc(100% - 24px), transparent); mask-image: linear-gradient(black calc(100% - 24px), transparent);
         }
-        .voice-mic.is-off { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--muted-strong); }
-        /* The live level: a short olive bar that follows the microphone (set each frame by lib/useVoiceMode.js). */
-        .voice-meter { position: relative; width: 22px; height: 6px; border-radius: var(--r-pill); background: var(--olive-tint); overflow: hidden; }
-        .voice-meter::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--olive); transform-origin: left center; transform: scaleX(calc(0.15 + var(--voice-level, 0) * 0.85)); transition: transform 80ms linear; }
-
-        /* Anchored from the top, not centred: a longer caption grows downward and the mark never moves between states.
-           Captions too long for the window scroll here, between the header and End, which both stay put. */
-        .voice-stage { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 20px; width: 100%; max-width: 640px; padding: clamp(24px, 12vh, 132px) 0 24px; text-align: center; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; -webkit-mask-image: linear-gradient(black calc(100% - 24px), transparent); mask-image: linear-gradient(black calc(100% - 24px), transparent); }
         .voice-stage > :global(*) { flex-shrink: 0; }
-        .voice-orb { position: relative; display: grid; place-items: center; width: 160px; height: 160px; }
-        .voice-ring {
-          position: absolute; inset: 16px; border-radius: 50%;
-          background: var(--glass-inner); box-shadow: var(--glass-inner-shadow), 0 0 0 1.5px var(--olive-tint);
-          transform: scale(1); transition: transform 120ms linear, box-shadow var(--dur) var(--ease);
-        }
-        .voice-view.is-listening .voice-ring { box-shadow: var(--glass-inner-shadow), 0 0 0 1.5px var(--olive); }
-        .voice-mark { position: relative; width: 72px; height: auto; }
-        /* Breathing while the Tutor thinks or speaks: the same breath as the app's loading mark. */
-        .voice-view.is-starting .voice-mark, .voice-view.is-thinking .voice-mark, .voice-view.is-speaking .voice-mark { animation: voice-breathe 2.4s var(--ease) infinite; }
-        :global([data-theme='dark']) .voice-mark { filter: brightness(0) invert(1); }
-
-        .voice-state { margin: 0; min-height: 1.3em; color: var(--muted-strong); font: 600 var(--fs-15)/1.3 var(--font-sans); font-variant-numeric: tabular-nums; }
-
-        /* A spoken quiz: its name and place on one quiet line under the state, so the question never moves. */
-        .voice-quiz { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; margin: -8px 0 0; max-width: 100%; color: var(--muted); font: 500 var(--fs-13)/1.4 var(--font-sans); font-variant-numeric: tabular-nums; }
-        .voice-quiz-title { overflow-wrap: anywhere; }
-        .voice-quiz-step { color: var(--muted-strong); font-weight: 600; }
-        .voice-verdict { margin-left: 8px; animation: voice-said-in 150ms var(--ease) both; padding: 3px 9px; border-radius: var(--r-pill); background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--muted-strong); }
-        .voice-verdict.is-right { background: var(--selected-glass); box-shadow: var(--selected-glass-shadow); color: var(--olive-ink); }
-        .voice-crisis { width: 100%; }
-        .voice-crisis :global(.crisis-reply) { margin: 0; }
-        .voice-captions { display: grid; gap: 16px; width: 100%; }
-        .voice-caption { display: grid; gap: 6px; margin: 0; }
-        .voice-caption.is-you { min-height: calc(13px + 6px + 1.5em * 2); }
-        .voice-who { color: var(--muted-strong); font: 600 var(--fs-13)/1 var(--font-sans); }
-        .voice-said { color: var(--ink); font: 500 1.375rem/1.45 var(--font-reply, var(--font-sans)); overflow-wrap: anywhere; text-wrap: balance; scroll-margin-bottom: 28px; animation: voice-said-in 150ms var(--ease) both; }
-        .voice-heard { color: var(--muted-strong); font: 500 var(--fs-17)/1.5 var(--font-sans); overflow-wrap: anywhere; text-wrap: pretty; }
-        .voice-thinking { display: flex; justify-content: center; gap: 8px; min-width: 0; font: 500 1.375rem/1.45 var(--font-reply, var(--font-sans)); }
-
-        .voice-problem { display: grid; justify-items: center; gap: 10px; max-width: 460px; padding: 20px 24px; border-radius: var(--r-card); background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); }
-        .voice-problem-title { margin: 0; font: 600 var(--fs-20)/1.3 var(--font-sans); color: var(--ink); }
-        .voice-problem-text { margin: 0; color: var(--muted-strong); font: 500 var(--fs-15)/1.5 var(--font-sans); }
-        .voice-problem-steps { margin: 0; padding-left: 1.25em; text-align: left; color: var(--ink); font: 500 var(--fs-15)/1.5 var(--font-sans); }
-        .voice-retry { margin-top: 6px; background-color: var(--olive); background-image: var(--olive-glass-sheen); box-shadow: var(--olive-glass-shadow); }
-
-        .voice-bottom { display: grid; justify-items: center; gap: 10px; width: 100%; max-width: 640px; text-align: center; }
-        .voice-note { margin: 0; color: var(--muted-strong); font: 500 var(--fs-13)/1.4 var(--font-sans); }
+        .voice-bottom { display: grid; justify-items: center; gap: 12px; width: 100%; max-width: 640px; padding-bottom: 12px; text-align: center; }
+        .voice-note { margin: 0; color: var(--ink); font: 500 var(--fs-15)/1.45 var(--font-sans); text-wrap: balance; }
         .voice-note.is-error { color: var(--error); }
-        .voice-hint { margin: 0; min-height: 1.4em; color: var(--muted-strong); font: 500 var(--fs-13)/1.4 var(--font-sans); }
-        .voice-end { min-width: 120px; height: 48px; min-height: 48px; }
         .voice-privacy { margin: 0; color: var(--muted-strong); font: 500 var(--fs-13)/1.4 var(--font-sans); }
 
-        @media (hover: hover) {
-          .voice-end:hover { transform: var(--lift); box-shadow: var(--lift-shadow); }
-          .voice-retry:hover { transform: var(--lift); box-shadow: var(--olive-glass-shadow-hover); }
-        }
-        .voice-end:active, .voice-retry:active { transform: var(--press); }
-
-        @media (max-width: 520px) {
-          .voice-orb { width: 128px; height: 128px; }
-          .voice-mark { width: 60px; }
-          .voice-said, .voice-thinking { font-size: var(--fs-20); }
-        }
-        /* A short window: the mark and the space over it give way to the words. */
+        /* A short window: the space over the ribbon gives way to the words. */
         @media (max-height: 720px) {
-          .voice-top { min-height: 40px; }
-          .voice-stage { gap: 12px; padding-top: 12px; }
-          .voice-bottom { gap: 6px; }
-          .voice-orb { width: 96px; height: 96px; }
-          .voice-ring { inset: 8px; }
-          .voice-mark { width: 48px; }
+          .voice-stage { gap: 16px; padding-top: 12px; }
+          .voice-bottom { gap: 6px; padding-bottom: 0; }
         }
         .voice-view.is-leaving { opacity: 0; transition: opacity ${LEAVE_MS}ms var(--ease-exit); pointer-events: none; }
-        /* Each new sentence fades in, so the eye sees the caption move on (live captions change every few seconds). */
-        @keyframes voice-said-in { from { opacity: 0; } to { opacity: 1; } }
-        @keyframes voice-breathe { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
         @media (prefers-reduced-motion: reduce) {
           .voice-view, .voice-view.is-leaving { transition: none; }
           .voice-view { opacity: 1; }
           .voice-view.is-leaving { opacity: 0; }
-          .voice-said, .voice-verdict { animation: none; }
-          .voice-view .voice-mark { animation: none !important; opacity: 1; }
-          .voice-ring, .voice-meter::after { transition: none; }
         }
-      `}</style>
-      <style jsx>{`
-        /* While the student talks, the ring grows with their voice (live, so it moves only when they do). */
-        .voice-view.is-listening .voice-ring { transform: scale(calc(1 + var(--voice-level, 0) * 0.22)); }
-        @media (prefers-reduced-motion: reduce) { .voice-view.is-listening .voice-ring { transform: none; } }
       `}</style>
     </div>
   );
