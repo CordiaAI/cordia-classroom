@@ -129,7 +129,7 @@ function findRegistered(id) {
 
 function readState() {
   const sidebarClassIds = [...document.querySelectorAll('[data-agent-target^="sidebar.class:"]')].map(element => element.getAttribute('data-agent-target').slice('sidebar.class:'.length));
-  const shell = document.documentElement.getAttribute('data-shell') === 'new' && Boolean(document.querySelector('.c-rail'));
+  const shell = document.documentElement.getAttribute('data-shell') === 'new' && Boolean(document.querySelector('[data-agent-target="sidebar.more"]'));
   return {
     pathname: Router.pathname, query: Router.query || {},
     layout: touchLayout() ? 'phone' : shell ? 'shell' : 'legacy',
@@ -137,6 +137,8 @@ function readState() {
     folded: document.documentElement.dataset.side === 'collapsed',
     // The Tutor drawer is open when its own registered Close shows (findRegistered skips an inert, hidden drawer).
     tutorOpen: Boolean(findRegistered('tutor.close')),
+    // A phone's chat is full screen (styles/phone.css): its own Back shows and the tab bar does not.
+    chatOpen: Boolean(findRegistered('chat.back')),
   };
 }
 
@@ -219,6 +221,21 @@ function environment() {
       return Boolean(hit) && (hit === element || element.contains(hit));
     },
     viewport: () => ({ width: window.innerWidth, height: window.innerHeight }),
+    // Inside the window, but scrolled out of its own list (a class far down the sidebar): its middle is outside an
+    // ancestor that scrolls.
+    clipped: element => {
+      const box = element.getBoundingClientRect();
+      const x = box.left + box.width / 2;
+      const y = box.top + box.height / 2;
+      for (let parent = element.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+        if (parent.scrollHeight <= parent.clientHeight && parent.scrollWidth <= parent.clientWidth) continue;
+        const { overflowX, overflowY } = getComputedStyle(parent);
+        if (!/auto|scroll/.test(overflowX + overflowY)) continue;
+        const view = parent.getBoundingClientRect();
+        if (y <= view.top || y >= view.bottom || x <= view.left || x >= view.right) return true;
+      }
+      return false;
+    },
     async scrollIntoView(element) {
       // Smooth-scrolled into view, the pointer riding the scroll, then still for a few frames before the aim.
       let last = element.getBoundingClientRect().top;

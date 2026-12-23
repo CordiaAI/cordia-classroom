@@ -1,4 +1,4 @@
-// Rail clicks in a Tutor chat go to the tool's own full page (never a pane beside or over the chat), a Tutor
+// Sidebar clicks in a Tutor chat go to the place's own full page (never a pane beside or over the chat), a Tutor
 // tool card is a link to the tool's page, and a flashcard flip shows one side at a time (front, midpoint, back).
 // Run the app on the port first (next start: the mock answers /api/new-shell):
 //   BASE=http://localhost:3201 LABEL=after OUT=/tmp/shots node tests/qa/rail-nav-check.cjs
@@ -55,24 +55,24 @@ async function run() {
       await chatWithReply(page);
       await page.screenshot({ path: path.join(OUT, `${tag}-0-chat.png`) });
       if (device === 'desktop') {
-        await check(`${scheme}: the rail Flashcards button is a link to a full page`, async () => {
-          const rail = page.locator('.c-rail a[aria-label="Flashcards"]');
-          expect(await rail.count() === 1, 'rail link missing');
-          expect(await rail.getAttribute('href') === '/library?for=flashcards', 'href ' + await rail.getAttribute('href'));
+        await check(`${scheme}: the sidebar's Library is a link to a full page`, async () => {
+          const place = page.locator('.c-side a[aria-label="Library"]');
+          expect(await place.count() === 1, 'sidebar link missing');
+          expect(await place.getAttribute('href') === '/library', 'href ' + await place.getAttribute('href'));
         });
-        await page.locator('.c-rail [aria-label="Flashcards"]').click();
+        await page.locator('.c-side [aria-label="Library"]').click();
         await page.waitForTimeout(1200);
         await page.screenshot({ path: path.join(OUT, `${tag}-1-after-click.png`) });
-        await check(`${scheme}: the click navigates to /library?for=flashcards, with no pane and no squeezed chat`, async () => {
-          expect(page.url().includes('/library?for=flashcards'), 'url ' + page.url());
+        await check(`${scheme}: the click navigates to /library, with no pane and no squeezed chat`, async () => {
+          expect(new URL(page.url()).pathname === '/library', 'url ' + page.url());
           expect(await page.locator('.tool-pane, .tool-pane-slot, .chat-split').count() === 0, 'a pane element is mounted');
-          expect(await page.locator('.c-rail [aria-label="Flashcards"][aria-current="page"]').count() === 1, 'rail not lit on the picker');
+          expect(await page.locator('.c-side [aria-label="Library"][aria-current="page"]').count() === 1, 'Library is not lit');
         });
-        await check(`${scheme}: keyboard: Tab to a rail link and Enter navigates`, async () => {
+        await check(`${scheme}: keyboard: Tab to a sidebar link and Enter navigates`, async () => {
           await page.goBack(); await page.waitForTimeout(800);
-          await page.locator('.c-rail a[aria-label="Quiz"]').focus();
+          await page.locator('.c-side a[aria-label="Progress"]').focus();
           await page.keyboard.press('Enter');
-          await page.waitForURL(/\/library\?for=quiz/, { timeout: 8000 });
+          await page.waitForURL(/\/progress$/, { timeout: 8000 });
         });
         // A Tutor tool card is a link to the page.
         await page.goto(BASE + '/home'); await chatWithReply(page);

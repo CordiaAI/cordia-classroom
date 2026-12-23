@@ -36,13 +36,14 @@ import {
 } from '../../lib/learnLadder.mjs';
 import CordiaLoader, { LoadingArea, Reveal, useLoadGate, useWorkingMark } from '../../components/CordiaLoader';
 import Toggle from '../../components/Toggle';
-import { useNewShell } from '../../lib/useNewShell';
+import { shellOnPhone, useNewShell } from '../../lib/useNewShell';
 import { latestFolders, loadFolders } from '../../lib/folders';
 import { sidebarClasses } from '../../components/Sidebar';
 import ProgressRing from '../../components/ProgressRing';
 import { examWhen, learnAskPrompt, roundDots } from '../../lib/learnShell.mjs';
 import { studentSet, deviceSet } from '../../lib/browserStore.mjs';
 import { keepTutorChat } from '../../lib/tutorKept.mjs';
+import { phoneTutorHref } from '../../lib/chats';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 const TYPE_NAMES = { mc: 'Choose', fill: 'Type it', written: 'Type it', cloze: 'Fill the blank', self: 'Flashcard' };
@@ -499,7 +500,8 @@ export default function LearnPage() {
 
   function backToTutor() {
     keepTutorChat(getUserId());
-    router.push('/tutor');
+    if (shellOnPhone()) phoneTutorHref().then(href => router.push(href));
+    else router.push('/tutor');
   }
 
   // "Ask the Tutor about this": the Tutor beside the page opens on this set with the question in its box
@@ -547,7 +549,7 @@ export default function LearnPage() {
         <p className="c-meta">This takes about a minute. Learn opens when they're ready.</p>
       </div>
       <style jsx>{`
-        .learn-making { display: grid; justify-items: center; gap: 12px; min-height: calc(100vh - var(--bar-h) - 160px); align-content: center; text-align: center; }
+        .learn-making { display: grid; justify-items: center; gap: 12px; min-height: calc(100vh - var(--bar-h) - 160px - var(--guide-strip, 0px)); align-content: center; text-align: center; }
         .learn-making p { margin: 0; }
       `}</style>
     </div>
@@ -882,12 +884,12 @@ export default function LearnPage() {
         .learn-round { display: grid; gap: 20px; }
         /* In the shell the card and its line sit in the middle of the space, and Ask the Tutor at the bottom right
            (screens/4-learn-in-shell.html). */
-        .learn-round.is-shell { display: flex; flex-direction: column; min-height: calc(100dvh - 160px); }
+        .learn-round.is-shell { display: flex; flex-direction: column; min-height: calc(100dvh - 160px - var(--guide-strip, 0px)); }
         /* Ask the Tutor stands in for the Tutor bubble while a round shows (screens/4-learn-in-shell.html), so the
            bubble never covers it. */
         body:has(.learn-round.is-shell) .c-tutor-bubble { display: none; }
         /* The card's top is fixed by the window's height only, so it grows downward when feedback shows. */
-        .learn-round.is-shell > .learn-card { margin-top: max(12px, calc((100dvh - 760px) / 2)); }
+        .learn-round.is-shell > .learn-card { margin-top: max(12px, calc((100dvh - 760px) / 2 - var(--guide-strip, 0px))); }
         .learn-round.is-shell > .learn-shell-ask { margin-top: auto; }
         .learn-round.is-shell .quiz-question-text { font: 600 1.375rem/1.35 var(--font-sans); text-wrap: balance; max-width: 60ch; }
         .learn-round.is-shell .learn-card { width: 100%; max-width: none; padding: 28px 28px 24px; border-radius: 28px; background: var(--glass-sheen), var(--glass-fill-strong) !important; }

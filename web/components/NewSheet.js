@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import BodyPortal from './BodyPortal';
 import { useRouter } from 'next/router';
 import {
-  ArrowLeft, Brain, Check, ClipboardPaste, FileImage, FileText, Layers, Link as LinkIcon, Mic, Minimize2, NotebookPen, PencilRuler, Presentation, Sparkles, Upload, X,
+  ArrowLeft, Brain, Check, ClipboardPaste, FileImage, FileText, FolderPlus, Layers, Link as LinkIcon, Mic, Minimize2, NotebookPen, PencilRuler, Presentation, Sparkles, Upload, X,
 } from 'lucide-react';
 import { apiErrorMessage, apiFetch, getUserId } from '../lib/api';
 import { loadFolders } from '../lib/folders';
@@ -53,7 +53,7 @@ const FORMATS = [
   { label: 'Image', icon: FileImage },
 ];
 
-// Study tools made from what's already in Classroom: a quiz on the last guide, cards, practice, a note.
+// Study tools made from what's already in Classroom: a quiz on the last guide, cards, practice, a note; and a class.
 // A note is a guide with no material yet: the student's own notes, opened straight away.
 function MakeOptions({ onGo, onNote, busy }) {
   const guide = lastGuide();
@@ -62,6 +62,7 @@ function MakeOptions({ onGo, onNote, busy }) {
     { label: 'Flashcards', icon: Layers, href: '/create' },
     { label: 'Practice', icon: PencilRuler, href: '/library?tab=practice' },
     { label: 'Note', icon: NotebookPen, note: true, event: 'note-created', spot: 'new-note' },
+    { label: 'Class', icon: FolderPlus, href: '/library?add=class' },
   ];
   return (
     <section className="new-make" aria-labelledby="new-make-title">
@@ -76,12 +77,12 @@ function MakeOptions({ onGo, onNote, busy }) {
       <style jsx>{`
         .new-make { display: grid; gap: 8px; margin-top: 16px; }
         .new-make-title { margin: 0; font-weight: 600; }
-        .new-make-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-        .new-make-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--card); color: var(--ink); font: 600 0.9375rem/1 var(--font-sans); cursor: pointer; transition: border-color var(--dur); }
+        .new-make-row { display: grid; grid-template-columns: repeat(5, minmax(0, auto)); gap: 8px; }
+        .new-make-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 48px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--card); color: var(--ink); font: 600 0.875rem/1 var(--font-sans); cursor: pointer; transition: border-color var(--dur); }
         .new-make-btn:hover { border-color: var(--olive); }
         .new-make-btn:disabled { opacity: .6; cursor: default; }
         .new-make-btn :global(.lucide) { color: var(--olive-ink); }
-        @media (max-width: 520px) { .new-make-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        @media (max-width: 520px) { .new-make-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .new-make-btn:last-child { grid-column: 1 / -1; } }
       `}</style>
     </section>
   );

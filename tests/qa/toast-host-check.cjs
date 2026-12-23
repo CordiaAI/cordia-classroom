@@ -188,18 +188,8 @@ async function main() {
         await page.waitForSelector(ready, { timeout: 90000 });
         await page.waitForTimeout(700);
         await look(url);
-        if (url === '/chat/' + LIVE) {
-          // A tool pane: beside the chat from 1100px, over it below (L-b: the slot is never on the pane).
-          await page.click('.c-rail a[aria-label="Flashcards"]');
-          await page.waitForSelector('.tool-pane-slot .tool-pane', { timeout: 20000 });
-          await page.waitForFunction(() => document.querySelector('.tool-pane-slot')?.dataset.phase === 'open', null, { timeout: 15000 }).catch(() => {});
-          await page.waitForTimeout(500);
-          const mode = await page.evaluate(() => document.querySelector('.tool-pane-slot').className);
-          expect(mode.includes(width >= 1100 ? 'is-split' : 'is-over'), `pane mode at ${width}: ${mode}`);
-          await look(`pane ${width >= 1100 ? 'split' : 'over'}`);
-        }
       }
-      // The Tutor panel open (from the bubble on Library; on phones the bubble opens the Tutor page, so the panel is
+      // The Tutor panel open (from the bubble on Library; on phones the bubble opens the chat home, so the panel is
       // opened the way the app's Ask buttons do, with cordia:tutor-toggle, where it is full width below the slot).
       if (await page.locator('.c-tutor-bubble').isVisible().catch(() => false)) {
         if (width >= 768) await page.click('.c-tutor-bubble');
