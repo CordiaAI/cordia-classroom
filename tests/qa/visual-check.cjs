@@ -10,6 +10,7 @@ const SHOTS = process.env.SHOTS || '/tmp';
 const G = 'a0000000-0000-4000-8000-000000000001';
 const STORE = 'https://db.example.co/storage/v1/object/public/visuals/ab/';
 const SVG = color => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500"><rect x="40" y="40" width="300" height="160" rx="16" fill="none" stroke="${color}" stroke-width="4"/><text x="70" y="130" font-size="36" fill="${color}">Concept</text><path d="M340 120 L560 300" stroke="${color}" stroke-width="4"/><circle cx="620" cy="340" r="80" fill="none" stroke="${color}" stroke-width="4"/></svg>`;
+const asks = (state, n) => state.guides.find(guide => guide.id === G).study_guide.match(new RegExp(`Q${n}: (.*)`))[1];
 const results = [];
 const expect = (condition, message) => { if (!condition) throw new Error(message); };
 
@@ -27,7 +28,7 @@ async function session(browser, { width = 1440, theme = 'light', visual = 'ok', 
     if (route.request().url().endsWith('learning-style')) return route.fulfill({ json: { enabled: true, style: 'visual', prompted: true } });
     return route.fulfill({ json: { mode: 'visual', caption: 'How the idea connects', mermaid: 'graph TD; A[Concept] --> B[Example]', practice_mermaid: 'graph TD; A[1] --> B[2]', blanks: [] } });
   });
-  await context.route(/localhost:3100\/api\/visual$/, async route => {
+  await context.route(/localhost:\d+\/api\/visual$/, async route => {
     const req = route.request();
     if (req.method() === 'GET') return route.fulfill({ json: { enabled: true, plan: 'free', limit: 10, left } });
     const body = JSON.parse(req.postData() || '{}');
@@ -55,10 +56,9 @@ async function noOverflow(page) {
   for (const [width, theme] of [[1440, 'light'], [390, 'dark']]) {
     await check(`Guide → Explain → Diagram: three sections at ${width}px ${theme}`, async () => {
       const { context, page, state } = await session(browser, { width, theme });
-      await page.goto(`${BASE}/guide/${G}`);
-      await page.click('.c-pill:has-text("Cards")');
       for (let section = 0; section < 3; section += 1) {
-        await page.locator('.reader-actions button:has-text("Explain")').nth(section).click();
+        await page.goto(`${BASE}/guide/${G}?find=${encodeURIComponent(asks(state, section + 1))}`);
+        await page.locator('.guide-question button:has-text("Explain")').click();
         await page.locator('.study-aid-tab:has-text("Diagram")').click();
         const make = page.locator('.nv button:has-text("Make visual")');
         await make.waitFor({ timeout: 10000 });
@@ -116,10 +116,9 @@ async function noOverflow(page) {
   });
 
   await check('Timeout/failure falls back to the built-in diagram with one short message', async () => {
-    const { context, page } = await session(browser, { visual: 'fallback' });
-    await page.goto(`${BASE}/guide/${G}`);
-      await page.click('.c-pill:has-text("Cards")');
-    await page.locator('.reader-actions button:has-text("Explain")').first().click();
+    const { context, page, state } = await session(browser, { visual: 'fallback' });
+    await page.goto(`${BASE}/guide/${G}?find=${encodeURIComponent(asks(state, 1))}`);
+    await page.locator('.guide-question button:has-text("Explain")').click();
     await page.locator('.study-aid-tab:has-text("Diagram")').click();
     await page.locator('.nv button:has-text("Make visual")').click();
     await page.locator('.nv-error').waitFor({ timeout: 10000 });
@@ -129,10 +128,9 @@ async function noOverflow(page) {
   });
 
   await check('Free limit opens the upgrade popup', async () => {
-    const { context, page } = await session(browser, { visual: 'limit', left: 0 });
-    await page.goto(`${BASE}/guide/${G}`);
-      await page.click('.c-pill:has-text("Cards")');
-    await page.locator('.reader-actions button:has-text("Explain")').first().click();
+    const { context, page, state } = await session(browser, { visual: 'limit', left: 0 });
+    await page.goto(`${BASE}/guide/${G}?find=${encodeURIComponent(asks(state, 1))}`);
+    await page.locator('.guide-question button:has-text("Explain")').click();
     await page.locator('.study-aid-tab:has-text("Diagram")').click();
     await page.locator('.nv button:has-text("Make visual")').click();
     await page.locator('[role="dialog"]').filter({ hasText: /visual/i }).first().waitFor({ timeout: 10000 });

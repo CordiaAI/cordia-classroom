@@ -387,6 +387,32 @@ def append_tutor_message(user_id: str, text: str, extra: dict | None = None, onc
     return None
 
 
+def append_tutor_exchange(user_id: str, heard: str, reply: str, extra: dict | None = None, crisis: bool = False):
+    """Voice mode's spoken quiz: what the student said and the Tutor's reply, saved together as two normal messages in
+    the live conversation, so a voice chat keeps its transcript (both sides) like a typed one. The write is the same
+    compare-and-set as append_tutor_message (the conversation it read, never an older copy of it). None when the
+    Tutor was busy or the conversation kept changing: the caller then says nothing was saved."""
+    for _ in range(3):
+        row = get_or_create_tutor_session(user_id)
+        if row.get("status") in {"running", "waiting_browser"} and not _run_is_stale(row):
+            return None
+        messages = list(row.get("messages") or [])
+        messages.append({"role": "user", "text": heard})
+        ai = {"role": "ai", "text": reply, **(extra or {})}
+        if crisis:
+            ai["crisis"] = True
+        messages.append(ai)
+        query = get_supabase().table("tutor_sessions").update({
+            "messages": messages[-MAX_SESSION_MESSAGES:],
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }).eq("id", row["id"]).eq("user_id", user_id)
+        query = query.eq("updated_at", row["updated_at"]) if row.get("updated_at") else query.is_("updated_at", "null")
+        written = query.execute().data
+        if written:
+            return written[0]
+    return None
+
+
 def general_answer_to_check(user_id: str, session_id: str, version: int | None) -> dict | None:
     """The session's latest reply, when it is a general answer (no material selected; routers/chat.GENERAL_SOURCE),
     with the question it answers: {"row", "question", "answer", "checked"}. "checked" holds the claims already found
@@ -457,50 +483,58 @@ def claim_tutor_turn(
     guide_id: str | None = None,
     class_id: str | None = None,
 ):
-    row = _owned_session(user_id, session_id)
-    version = row.get("conversation_version") or 0
-    if expected_version is not None and expected_version != version:
-        raise HTTPException(status_code=409, detail="Tutor conversation changed. Refresh and try again.")
-    if row.get("status") in {"running", "waiting_browser"}:
-        if not _run_is_stale(row):
-            raise HTTPException(status_code=409, detail="Cordia Tutor is already working on a request.")
-        recovered = (
+    for _ in range(3):
+        row = _owned_session(user_id, session_id)
+        version = row.get("conversation_version") or 0
+        if expected_version is not None and expected_version != version:
+            raise HTTPException(status_code=409, detail="Tutor conversation changed. Refresh and try again.")
+        if row.get("status") in {"running", "waiting_browser"}:
+            if not _run_is_stale(row):
+                raise HTTPException(status_code=409, detail="Cordia Tutor is already working on a request.")
+            recovered = (
+                get_supabase().table("tutor_sessions")
+                .update({"status": "idle", "run_id": None, "run_started_at": None})
+                .eq("id", session_id)
+                .eq("user_id", user_id)
+                .eq("run_id", row.get("run_id"))
+                .execute()
+            )
+            if not recovered.data:
+                raise HTTPException(status_code=409, detail="Cordia Tutor is already working on a request.")
+            row = recovered.data[0]
+
+        skill = validate_skill(requested_skill, message)
+        run_id = str(uuid4())
+        messages = list(row.get("messages") or [])[-(MAX_SESSION_MESSAGES - 1):]
+        messages.append({"role": "user", "text": message})
+        payload = {
+            "status": "running",
+            "run_id": run_id,
+            "run_started_at": datetime.now(timezone.utc).isoformat(),
+            "active_skill": skill,
+            "current_goal": message,
+            "active_guide_id": guide_id,
+            "active_class_id": class_id,
+            "messages": messages,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        query = (
             get_supabase().table("tutor_sessions")
-            .update({"status": "idle", "run_id": None, "run_started_at": None})
+            .update(payload)
             .eq("id", session_id)
             .eq("user_id", user_id)
-            .eq("run_id", row.get("run_id"))
-            .execute()
+            .eq("conversation_version", version)
+            .eq("status", "idle")
         )
-        if not recovered.data:
-            raise HTTPException(status_code=409, detail="Cordia Tutor is already working on a request.")
-        row = recovered.data[0]
-
-    skill = validate_skill(requested_skill, message)
-    run_id = str(uuid4())
-    messages = list(row.get("messages") or [])[-(MAX_SESSION_MESSAGES - 1):]
-    messages.append({"role": "user", "text": message})
-    payload = {
-        "status": "running",
-        "run_id": run_id,
-        "run_started_at": datetime.now(timezone.utc).isoformat(),
-        "active_skill": skill,
-        "current_goal": message,
-        "active_guide_id": guide_id,
-        "active_class_id": class_id,
-        "messages": messages,
-        "updated_at": datetime.now(timezone.utc).isoformat(),
-    }
-    result = (
-        get_supabase().table("tutor_sessions")
-        .update(payload)
-        .eq("id", session_id)
-        .eq("user_id", user_id)
-        .eq("conversation_version", version)
-        .eq("status", "idle")
-        .execute()
-    )
-    if not result.data:
+        # Only the copy that was read: a write that landed since changed updated_at (see complete_tutor_turn).
+        query = query.eq("updated_at", row["updated_at"]) if row.get("updated_at") else query.is_("updated_at", "null")
+        result = query.execute()
+        if result.data:
+            break
+        # Something else wrote the conversation after it was read (a reply posted outside a turn: a spoken quiz exchange, a
+        # check-in, practice feedback): claiming from that older copy would drop it, so read again and claim from the new one.
+        # A claim by another request shows on the next read as a running turn (409 above).
+    else:
         raise HTTPException(status_code=409, detail="Cordia Tutor received another request first. Refresh and try again.")
     claimed = result.data[0]
     claimed["run_id"] = run_id
