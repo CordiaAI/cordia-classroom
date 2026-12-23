@@ -153,3 +153,47 @@ test('a diagram in red, green, blue and yellow is not taken for a real object; a
   assert.equal(idea.objects[4].color, 'c1');
   assert.match(source('components/visuals/Scene3D.js'), /part\.shape !== item\.shape \|\| part\.at !== \[item\.position, item\.size, item\.rotation\]\.join\('\|'\)/);
 });
+
+test('a named tube counts the tubes of its width written right after it (a vessel and its branches)', () => {
+  const plan = { kind: 'scene3d', title: 'Heart', parts: [{ name: 'Pulmonary veins', build: 'tube', count: 4 }, { name: 'Coronary arteries', build: 'tube', count: 2 }] };
+  const tube = (label, r = 0.4) => ({ shape: 'tube', size: [r], position: [0, 0, 0], points: [[0, 0, 0], [1, 1, 0]], label });
+  const spec = { kind: 'scene3d', scene: { objects: [tube('Pulmonary veins'), tube(''), tube(''), tube(''), tube('Coronary arteries', 0.12), tube('', 0.3)] } };
+  assert.deepEqual(countProblems(plan, spec), ['Coronary arteries: 1 of 2 built'], 'four veins; a wider tube after the artery is another part');
+});
+
+test('a patch drawn as a dome standing on a body is moved onto its surface; "cutaway": true is a quarter cut', () => {
+  const scene = cleanScene({ objects: [
+    { shape: 'sphere', size: [3.5], position: [0, 0, 0], color: 'grey', cutaway: true, label: 'Crust' },
+    { shape: 'sphere', size: [1.1], cap: 40, position: [0, 3.5, 0], color: 'black', label: 'Maria' },
+  ] });
+  assert.equal(scene.objects[0].cutaway, 90);
+  const patch = scene.objects[1];
+  assert.deepEqual(patch.position, [0, 0, 0], 'centred on the body');
+  assert.ok(patch.size[0] > 3.5 && patch.size[0] < 3.6, 'just over its surface');
+  assert.ok(Math.abs(patch.cap - (Math.asin((1.1 * Math.sin(40 * Math.PI / 180)) / 3.5) * 180) / Math.PI) < 0.1, 'as wide across as it was');
+  assert.deepEqual(patch.rotation.map(v => Math.round(v) + 0), [0, 0, 0], 'facing where it stood (straight up)');
+  assert.deepEqual(cleanScene(scene), scene, 'cleaned twice, the same');
+});
+
+test('plan fields are cut at a whole word, never mid-word', async () => {
+  const { readPlan } = await import('../lib/server/claudeVisual.mjs');
+  const where = `5 patches placed at about lat/long: ${'North America (45N, 100W), South America (15S, 60W), '.repeat(6)}`;
+  const plan = readPlan({ kind: 'scene3d', title: 'Earth', parts: [{ name: 'Continents', build: 'cap', where, count: 5 }] }, ['scene3d']);
+  assert.ok(plan.parts[0].where.length <= 240);
+  assert.match(plan.parts[0].where, /\)$/, 'ends at the end of a clause');
+});
+
+test('a bulge standing out from a body (a cornea) is left as it is; a patch moved once is not moved again', () => {
+  const eye = cleanScene({ objects: [
+    { shape: 'sphere', size: [3], position: [0, 0, 0], color: 'white', label: 'Eyeball' },
+    { shape: 'sphere', size: [1.6], cap: 50, position: [0, 0, 2.2], rotation: [90, 0, 0], color: 'grey', opacity: 0.4, label: 'Cornea' },
+  ] });
+  assert.deepEqual(eye.objects[1].position, [0, 0, 2.2]);
+  const nested = cleanScene({ objects: [
+    { shape: 'sphere', size: [6], position: [0, 0, 0], color: 'grey', label: 'Planet' },
+    { shape: 'sphere', size: [2], position: [6, 0, 0], color: 'grey', label: 'Moon' },
+    { shape: 'sphere', size: [0.8], cap: 40, position: [8, 0, 0], color: 'black', label: 'Mare' },
+  ] });
+  assert.deepEqual(nested.objects[2].position, [6, 0, 0], 'onto the small body it stood on');
+  assert.deepEqual(cleanScene(nested), nested);
+});

@@ -3,7 +3,7 @@
 // and returns it as data; lib/visualSpec.mjs checks it before it is cached or sent to the browser.
 import { aiChat } from './aiChat.mjs';
 import { chatProvider, smallChatProvider } from './aiProvider.mjs';
-import { KINDS_2D, KINDS_ALL, MAX_PARTS, cleanSpec, copyAt, specProblem, svgPaint } from '../visualSpec.mjs';
+import { KINDS_2D, KINDS_ALL, MAX_PARTS, bodyUnder, cleanSpec, copyAt, facing, specProblem, svgPaint } from '../visualSpec.mjs';
 import { checkVisual, factCheck } from './visualCheck.mjs';
 import { LIGHT_PALETTE } from '../visualPalette.mjs';
 import { partialReader, readPartial } from '../visualStream.mjs';
@@ -143,11 +143,20 @@ export function planText(plan) {
 // A plan read from the model's JSON, or null.
 export function readPlan(raw, kinds) {
   if (!raw || typeof raw !== 'object' || !kinds.includes(raw.kind)) return null;
-  const clip = (value, size) => String(value && typeof value === 'object' ? JSON.stringify(value) : value ?? '').replace(/\s+/g, ' ').trim().slice(0, size);
+  // A long field is cut at the end of its last whole clause or word, never mid-word (the plan check read a cut word as
+  // a mistake in the plan and planned it again, 13 to 35 s).
+  const clip = (value, size) => {
+    const whole = String(value && typeof value === 'object' ? JSON.stringify(value) : value ?? '').replace(/\s+/g, ' ').trim();
+    if (whole.length <= size) return whole;
+    const cut = whole.slice(0, size);
+    const at = Math.max(cut.lastIndexOf('; '), cut.lastIndexOf(', '), cut.lastIndexOf('. '));
+    const space = cut.lastIndexOf(' ');
+    return (at > size * 0.6 ? cut.slice(0, at) : space > size * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,;.(]+$/, '');
+  };
   const parts = (Array.isArray(raw.parts) ? raw.parts : []).slice(0, 80).map(part => ({
     name: clip(part?.name, 60),
-    build: clip(part?.build, 220),
-    where: clip(part?.where, 120),
+    build: clip(part?.build, 260),
+    where: clip(part?.where, 240),
     count: Math.max(1, Math.min(64, Math.round(Number(part?.count) || 1))),
     moves: clip(part?.moves, 160),
   })).filter(part => part.name);
@@ -185,11 +194,17 @@ const shapeOf = part => JSON.stringify([part.shape, part.size, part.profile, par
 const builtSets = objects => {
   const owner = new Map();
   const built = new Map();
-  objects.forEach(part => {
+  objects.forEach((part, i) => {
     if (part.label) {
       const key = setKey(part.label);
-      // A named tube owns no copies (the page never groups tubes: each runs its own path).
-      if (part.shape === 'tube') { built.set(key, (built.get(key) || 0) + 1); return; }
+      // A named tube owns no copies by shape (each runs its own path): it counts the unnamed tubes of its width written
+      // right after it (a vessel's branches, the veins of a pair).
+      if (part.shape === 'tube') {
+        let more = 0;
+        while (objects[i + 1 + more] && !objects[i + 1 + more].label && objects[i + 1 + more].shape === 'tube' && objects[i + 1 + more].size[0] === part.size[0]) more += 1;
+        built.set(key, (built.get(key) || 0) + 1 + more);
+        return;
+      }
       owner.set(shapeOf(part), key);
       built.set(key, (built.get(key) || 0) + 1);
       return;
@@ -222,9 +237,11 @@ export function countProblems(plan, spec) {
 const REPAIR_PROMPT = `You place the missing copies of parts in a 3D study model that was built short of its plan. Reply with only a JSON object:
 {"add": [{"set": "name as given", "places": [{"position": [x, y, z], "rotation": [degrees x, y, z]}]}]}
 Each place is where one more copy of that part goes, as the plan says (its known arrangement, its spacing, spread over its surface, facing outward), never on top of a copy already there. rotation turns the copy as the first one is turned to face its own spot; leave it out when the copy is turned the same way. Give exactly as many places as each set is missing. Keep everything within -8 to 8.`;
+// Returns { copies, why }: why says what was left as it was (a set that can't be copied, an answer with no places).
 async function repairShort({ provider, plan, spec, room, timeoutMs, fetchImpl, signal }) {
-  const sets = shortSets(plan, spec).filter(({ template }) => template && template.motion?.type !== 'join').slice(0, 6);
-  if (!sets.length) return [];
+  const short = shortSets(plan, spec);
+  const sets = short.filter(({ template }) => template && template.motion?.type !== 'join').slice(0, 6);
+  if (!sets.length) return { copies: [], why: `no set can be copied (${short.map(({ part }) => part.name).join(', ')}: a path, a joined part, or a shape another named part shares)` };
   const where = item => JSON.stringify({ position: item.position, rotation: item.rotation });
   const brief = sets.map(({ part, have, template }) => {
     const copies = spec.scene.objects.filter(item => shapeOf(item) === shapeOf(template)).slice(0, 24);
@@ -236,20 +253,31 @@ async function repairShort({ provider, plan, spec, room, timeoutMs, fetchImpl, s
     maxTokens: 4000, json: true, timeoutMs, retries: 0, fetchImpl, signal, effort: 'low',
   }).catch(() => null);
   let parsed;
-  try { parsed = JSON.parse(reply?.text || ''); } catch { return []; }
+  try { parsed = JSON.parse(reply?.text || ''); } catch { return { copies: [], why: reply?.text ? `not JSON: ${reply.text.slice(0, 200)}` : 'no answer' }; }
   const added = [];
   const point = value => Array.isArray(value) && value.length === 3 && value.every(v => typeof v === 'number' && Number.isFinite(v));
   for (const { part, have, template } of sets) {
     const asked = (Array.isArray(parsed?.add) ? parsed.add : []).find(item => setKey(item?.set) === setKey(part.name));
     const places = (Array.isArray(asked?.places) ? asked.places : []).slice(0, part.count - have);
     const { id: _id, label: _label, ...copy } = template;
-    places.filter(place => point(place?.position)).forEach(place => {
+    // A patch on a body stays centred on the body: a place there only turns it, toward its position on the surface or, given
+    // as the centre or left out, by its rotation.
+    const body = bodyUnder(spec.scene.objects, template);
+    const turn = place => {
+      const out = point(place?.position) ? place.position.map((v, k) => v - body.position[k]) : [0, 0, 0];
+      return Math.hypot(...out) > body.size[0] * 0.2 ? facing(out) : point(place?.rotation) ? place.rotation : null;
+    };
+    const at = place => body
+      ? turn(place) && [body.position, turn(place)]
+      : point(place?.position) && [place.position, point(place.rotation) ? place.rotation : template.rotation];
+    places.map(at).filter(Boolean).forEach(([position, rotation]) => {
       // A moving copy turns about its own axle: the first one's, moved and turned with it.
-      const moved = cleanSpec({ kind: 'scene3d', title: 't', alt: 't', scene: { objects: [copyAt(copy, place.position, point(place.rotation) ? place.rotation : template.rotation)] } }, ['scene3d'])?.scene.objects[0];
+      const moved = cleanSpec({ kind: 'scene3d', title: 't', alt: 't', scene: { objects: [{ ...copyAt(copy, position, rotation), ...(body && copy.motion ? { motion: copy.motion } : {}) }] } }, ['scene3d'])?.scene.objects[0];
       if (moved) added.push({ ...moved, label: '' });
     });
   }
-  return added.slice(0, Math.max(0, room));
+  const copies = added.slice(0, Math.max(0, room));
+  return { copies, why: copies.length ? '' : `no usable places: ${String(reply?.text || '').slice(0, 200)}` };
 }
 
 async function planVisual(provider, { text, context, request, kinds, fix = [], timeoutMs, fetchImpl, signal }) {
@@ -373,14 +401,15 @@ async function planned({ provider, ask, allowed, env, left, canRetry, timeoutMs 
     if (short.length && !built.partial && left() > 15000 && !signal?.aborted) {
       console.warn('[visual] built short of the plan:', short.join(' | '));
       const began = now();
-      const copies = await repairShort({ provider, plan, spec, room: MAX_PARTS - built.spec.scene.objects.length, timeoutMs: Math.min(25000, left() - 5000), fetchImpl, signal });
+      const { copies, why } = await repairShort({ provider, plan, spec, room: MAX_PARTS - built.spec.scene.objects.length, timeoutMs: Math.min(25000, left() - 5000), fetchImpl, signal });
       if (copies.length) {
         spec = checkVisual({ ...spec, scene: { ...spec.scene, objects: [...spec.scene.objects, ...copies] } }).spec;
         // The page holds the model as it was streamed (not yet checked): the copies follow that, so they are added in order.
         const { objects, links, tags, camera, spin } = built.spec.scene;
         onEvent?.({ type: 'part', title: built.spec.title, objects: [...objects, ...copies], links, tags: tags || [], camera, spin });
       }
-      trace?.({ stage: 'repair', ms: now() - began, added: copies.length, left: countProblems(plan, spec) });
+      if (why) console.warn('[visual] repair added nothing:', why);
+      trace?.({ stage: 'repair', ms: now() - began, added: copies.length, left: countProblems(plan, spec), ...(why ? { why } : {}) });
     }
     return { spec, ...(built.partial ? { partial: true } : {}) };
   }

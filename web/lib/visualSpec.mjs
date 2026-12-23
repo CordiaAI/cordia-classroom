@@ -361,6 +361,37 @@ function repeated(item, raw) {
 // A real object is drawn in its real colors: when most of a model's parts have one (an engine in metal and grey), a part
 // still in a theme color (a blue cylinder head, an orange crankcase) is a real part painted as a diagram, and takes the
 // plain real color of its finish (metal, else grey). A model of an idea (mostly theme colors) and a molecule are kept.
+// A patch written as the cap of a small sphere standing on a body's surface (a dark mare drawn as a dome sitting on
+// the Moon) is moved onto the body: the cap of a sphere just over the body's, turned to face where it stood, as wide
+// across as it was. Only bodies written before it count, so a model streamed in comes out the same as when whole.
+// A patch already on a body: a cap sphere centred on an earlier whole sphere, just over its radius.
+export function bodyUnder(objects, item) {
+  if (item.shape !== 'sphere' || !item.cap) return null;
+  return objects.find(other => other !== item && other.shape === 'sphere' && !other.cap
+    && Math.hypot(...item.position.map((v, k) => v - other.position[k])) < 1e-3
+    && Math.abs(item.size[0] - other.size[0]) <= other.size[0] * 0.05 + 0.01) || null;
+}
+// The rotation that turns a cap's top (+y) to face along a direction.
+export const facing = direction => {
+  const length = Math.hypot(...direction);
+  return length > 1e-6 ? eulerQuat(quatUp(direction.map(v => v / length))) : [0, 0, 0];
+};
+function onSurface(objects) {
+  return objects.map((item, i) => {
+    if (item.shape !== 'sphere' || !item.cap || bodyUnder(objects.slice(0, i), item)) return item;
+    // Only a dome whose centre is near the surface of a clearly larger body (a bulge such as a cornea stands further out).
+    const body = objects.slice(0, i).filter(other => other.shape === 'sphere' && !other.cap && other.size[0] > item.size[0] * 1.5).map(other => {
+      const away = item.position.map((v, k) => v - other.position[k]);
+      return { other, away, gap: Math.hypot(...away) };
+    }).filter(({ other, gap }) => Math.abs(gap - other.size[0]) < other.size[0] * 0.15)
+      .sort((a, b) => b.other.size[0] - a.other.size[0])[0];
+    if (!body) return item;
+    const radius = body.other.size[0];
+    const across = item.size[0] * Math.sin((item.cap * Math.PI) / 180);
+    const cap = Math.round(Math.min(90, Math.max(2, (Math.asin(Math.min(1, across / radius)) * 180) / Math.PI)) * 10) / 10;
+    return { ...item, position: body.other.position, size: [Math.min(12, Math.round(radius * 1.01 * 1000) / 1000)], cap, rotation: facing(body.away) };
+  });
+}
 // Only the colors of materials (metal, wood, ivory...) say it is a real object: a diagram may be drawn in red, green,
 // blue and yellow too.
 const THEME = /^c[1-6]$/;
@@ -416,7 +447,7 @@ export function cleanScene(scene) {
     } else if (item.shape === 'sphere') {
       // A body shown inside: a wedge of "cutaway" degrees taken out, facing +z, so its layers show as bands on the cut.
       // A feature on a surface: only the "cap" of the sphere around +y (a patch, a crater floor, an ice cap).
-      const cutaway = num(item.cutaway, 10, 180);
+      const cutaway = item.cutaway === true ? 90 : num(item.cutaway, 10, 180); // true: the usual quarter cut
       const cap = cutaway === null ? num(item.cap, 2, 90) : null;
       if (cutaway !== null) extra.cutaway = cutaway;
       if (cap !== null) extra.cap = cap;
@@ -434,7 +465,7 @@ export function cleanScene(scene) {
     // An id names one part: a later part with the same id (a written "rod#2" after the copies of "rod") loses it. Keeps the
     // first, so a streamed prefix and a second clean come out the same.
     .map((item, at, all) => (item.id && all.findIndex(other => other.id === item.id) !== at ? (({ id: _id, ...rest }) => rest)(item) : item));
-  const objects = realColored(drawn);
+  const objects = realColored(onSurface(drawn));
   const links = (Array.isArray(scene.links) ? scene.links : []).slice(0, 300).map(item => {
     const from = vec(item?.from);
     const to = vec(item?.to);

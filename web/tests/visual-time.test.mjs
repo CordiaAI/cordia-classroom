@@ -179,6 +179,21 @@ test('a model built short of its plan gets the missing copies, placed as the fir
   assert.deepEqual(objects[4].rotation, [10, 0, 0], 'the extra fourth place is left out');
   assert.equal(parts.at(-1), 5, 'the page is sent the added copies');
   assert.deepEqual(countProblems(readPlan(JSON.parse(plan), KINDS_ALL), made.spec), []);
+  // A place given only as a turn keeps the first one's position (a patch stays centred on its body).
+  const turnsOnly = claude({ plans: [plan, plan], builds: [model], repairs: [JSON.stringify({ add: [{ set: 'Craters', places: [{ rotation: [40, 0, 20] }, { rotation: [120, 0, -30] }, { rotation: [10, 0, 0] }] }] })] });
+  const turned = await writeVisual({ text: 'The Moon', detail: 'detailed', kinds: KINDS_ALL, env: ENV, fetch: turnsOnly.fetch, timeoutMs: 75000, budgetMs: 140000, now: () => (t += 10) });
+  assert.equal(turned.spec.scene.objects.length, 5);
+  assert.ok(turned.spec.scene.objects.slice(2).every(part => part.position.every(v => v === 0)));
+  // A patch on a body given surface positions stays centred on the body, turned toward each one.
+  const patchModel = JSON.stringify({ kind: 'scene3d', title: 'Moon', alt: 'Moon', scene: { objects: [
+    { shape: 'sphere', size: [3.5], position: [0, 0, 0], color: 'grey', label: 'Moon' },
+    { shape: 'sphere', size: [3.53], cap: 12, position: [0, 0, 0], color: 'black', label: 'Craters' } ] } });
+  const onBody = claude({ plans: [plan, plan], builds: [patchModel], repairs: [JSON.stringify({ add: [{ set: 'Craters', places: [{ position: [3.5, 0, 0] }, { position: [0, 0, 3.5] }, { position: [0, -3.5, 0] }] }] })] });
+  const patched = await writeVisual({ text: 'The Moon', detail: 'detailed', kinds: KINDS_ALL, env: ENV, fetch: onBody.fetch, timeoutMs: 75000, budgetMs: 140000, now: () => (t += 10) });
+  const added = patched.spec.scene.objects.slice(2);
+  assert.equal(added.length, 3);
+  assert.ok(added.every(part => part.position.every(v => v === 0) && part.size[0] === 3.53));
+  assert.deepEqual(added[0].rotation.map(v => Math.round(v) + 0), [0, 0, -90]);
   // A model built in full is never repaired.
   const whole = claude({ plans: [PLAN, PLAN], builds: [JSON.stringify({ kind: 'scene3d', title: 'T', alt: 'a', scene: { objects: [{ shape: 'box', size: [1, 1, 1], position: [0, 0, 0], label: 'Part 1', repeat: { count: 2, step: [1, 0, 0] } }] } })] });
   await writeVisual({ text: 'T', detail: 'detailed', kinds: KINDS_ALL, env: ENV, fetch: whole.fetch, timeoutMs: 75000, budgetMs: 140000, now: () => (t += 10) });
