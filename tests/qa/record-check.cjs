@@ -73,6 +73,27 @@ const seconds = text => text.split(':').reduce((sum, part) => sum * 60 + Number(
     await context.close();
   });
 
+  await check('No saved consent (or only another account\'s): Record shows the screen and never asks for the microphone', async () => {
+    const { context, page } = await session(browser);
+    await page.evaluate(user => {
+      localStorage.removeItem(`cordiaRecordConsent:${user}`);
+      localStorage.setItem('cordiaRecordConsent:someone-else', '1');
+      window.__mic = 0;
+      const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia = options => { window.__mic += 1; return open(options); };
+    }, USER);
+    await page.click('.rec-start');
+    await page.locator('text=I have permission to record this lecture').waitFor();
+    await wait(500);
+    expect(await page.evaluate(() => window.__mic) === 0, 'the microphone was requested before consent');
+    expect(!(await page.locator('.rec-check input').isChecked()), 'the box was already ticked');
+    await page.check('.rec-check input');
+    await page.click('.rec button.c-btn--primary');
+    await page.locator('.rec-timer').waitFor({ timeout: 10000 });
+    expect(await page.evaluate(() => window.__mic) === 1, 'the microphone was not requested once after consent');
+    await context.close();
+  });
+
   await check('Record: live transcript within ~12 s; 2 min with pause/resume and a 30 s drop; Stop saves it fast (as a note when lectures are not set up)', async () => {
     const { context, page, state } = await session(browser);
     expect((await page.locator('.rec-note.rec-center').innerText()) === '84 min left', 'minutes left not shown');
