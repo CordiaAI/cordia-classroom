@@ -387,7 +387,7 @@ test('the view fades by an opacity transition both ways, so End during the entra
 });
 
 test('what was heard is read to screen readers once, when Thinking starts', () => {
-  assert.match(engine, /setHeard\(text\);\s*setSent\(text\);\s*const result = await tutorRef\.current\.sendVoice\(text\)/);
+  assert.match(engine, /setHeard\(text\);\s*setSent\(text\);[^]*?const result = await tutorRef\.current\.sendVoice\(text\)/);
   assert.equal((engine.match(/setSent\(text\)/g) || []).length, 1);
   assert.match(engine, /setSent\(''\);/); // cleared when listening starts again
   assert.match(view, /<p className="sr-only" aria-live="polite" aria-atomic="true">\{sent \? `You said: \$\{sent\}` : ''\}<\/p>/);
@@ -413,8 +413,38 @@ test('a crisis reply asks for the cloud voice again after an earlier reply lost 
   assert.equal(voice.cloud(), false, 'the next ordinary reply');
   assert.equal(voice.cloud(true), true, 'the next crisis reply');
   const mode = read('../lib/useVoiceMode.js');
-  assert.match(mode, /let cloud = s\.voice\.cloud\(crisis\);/);
-  assert.match(mode, /speak\(result\.answer, turn, result\.crisis\)/);
+  assert.match(mode, /let cloud = s\.voice\.cloud\(crisisReply\);/);
+  // a Tutor reply the server flagged as the crisis reply goes through giveCrisis, which speaks it as one
+  assert.match(mode, /if \(isCrisisSpoken\(result\.answer, result\.crisis\)\) \{ giveCrisis\(result\.answer, turn\); return; \}/);
+  assert.match(mode, /speak\(text, turn, \{ crisisReply: true \}\)/);
   const chat = read('../lib/useTutorChat.js');
   assert.equal(chat.match(/ok: true, answer: [^}]*crisis: /g).length, 4, 'every answered send says whether it is a crisis reply');
+});
+
+// ---- The page never reads through the view, and End is never pushed off a short window (VOICE-UI) ----
+
+test('the view keeps its own dense frost at every glass level, and only the captions scroll', () => {
+  const rule = view.match(/\.voice-view \{([\s\S]*?)\n {8}\}/)[1];
+  assert.match(rule, /background: linear-gradient\(var\(--overlay-fill\), var\(--overlay-fill\)\)/);
+  assert.match(rule, /[^-]backdrop-filter: var\(--overlay-frost\)/);
+  assert.match(rule, /grid-template-rows: auto minmax\(180px, 1fr\) auto/);
+  assert.match(rule, /overflow-y: auto/); // a window too short even for that scrolls as a whole: End is always reachable
+  assert.match(view, /\.voice-stage \{[^}]*overflow-y: auto/);
+  const tokens = read('../styles/tokens.css');
+  const fills = [...tokens.matchAll(/--overlay-fill: (.+?);(?:\n|\s)/g)].map(match => match[1]);
+  assert.equal(fills.length, 3);
+  // The slider's clear end (--gl-b, --gl-c, --glass-level) never thins it; below Frosted it turns solid (--gl-solid).
+  for (const fill of fills) assert.doesNotMatch(fill, /--gl-[abc]|--glass-level|--glass-fill/);
+  for (const fill of fills.slice(0, 2)) assert.ok(Number(fill.match(/([\d.]+)\)\)$/)[1]) >= 0.7, fill);
+  for (const frost of tokens.matchAll(/--overlay-frost: blur\((\d+)px\)/g)) assert.ok(Number(frost[1]) >= 28);
+  // Solid and a full look come after the dark block, so they win there too.
+  assert.ok(tokens.indexOf(":root:is([data-glass='solid'], [data-look]) { --overlay-fill: var(--glass-solid); --overlay-frost: none; }") > tokens.indexOf(":root[data-theme='dark'] {\n  --overlay-fill"));
+  assert.match(view, /prefers-reduced-transparency: reduce\) \{ \.voice-view \{ background: var\(--glass-solid\)/);
+});
+
+test('in a short window a crisis reply or a microphone problem is brought to the top of the captions, before any caption', () => {
+  const effect = view.slice(view.indexOf("const card = root?.querySelector("), view.indexOf('}, [said, heard, phase]);'));
+  assert.match(effect, /querySelector\('\.voice-crisis, \.voice-problem'\)/);
+  assert.match(effect, /if \(card\) card\.scrollIntoView\(\{ block: 'start' \}\);\s*else/);
+  assert.match(view, /ArrowDown: 60, ArrowUp: -60/);
 });
