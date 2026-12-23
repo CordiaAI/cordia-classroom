@@ -224,11 +224,15 @@ class UsingChipTests(Base):
             def step(_scripted):
                 raise TimeoutError("slow")
             return step
-        for name, step in (("the next step breaks", broken), ("it calls again with no answer", lambda empty: call("offer_guides", **empty))):
+        for name, step in (("the next step breaks", broken), ("it calls again with no answer", lambda empty: call("offer_guides", **empty)),
+                           ("it ends with nothing", lambda _empty: calls(answer=""))):
             quiz, body = self.after_the_check(step)
             self.assertEqual(body["answer"], quiz, name)
             self.assertEqual(body["study_plan"]["actions"][0]["kind"], "attach", name)
-        _quiz, body = self.after_the_check(lambda empty: call("read_material", id=LECTURE), lambda empty: calls(("offer_guides", empty), answer="From your lecture: 1. Which port?"))
+        read = lambda _empty: call("read_material", id=LECTURE)
+        quiz, body = self.after_the_check(read, lambda empty: calls(("offer_guides", empty), ("reply_info", {"kind": "answer", "used_material": False, "used": [LECTURE]})))
+        self.assertEqual((body["answer"], body["source"]["type"]), (quiz, "general"), "written before the lecture was read, so not \"Using\" it")
+        _quiz, body = self.after_the_check(read, lambda empty: calls(("offer_guides", empty), answer="From your lecture: 1. Which port?"))
         self.assertEqual(body["answer"], "From your lecture: 1. Which port?")
 
     def test_what_was_read_or_is_nowhere_does_not_hold_the_answer_up(self):
@@ -243,6 +247,11 @@ class UsingChipTests(Base):
         self.assertIn(TRADE, str(self.tools().tool_build_guide({"topic": "Hansa", "opens": "flashcards"})))
         self.assertNotIn("title or text", str(self.tools().tool_build_guide({"topic": "photosynthesis"})))
 
+    def test_a_class_search_is_not_crowded_out_by_newer_ones_elsewhere(self):
+        self.db.rows("study_guides").extend({"id": uid(100 + n), "user_id": ME, "title": f"Later {n}", "folder_id": LAW, "notes": "the Hansa",
+                                             "study_guide": "", "updated_at": f"2026-12-1{n}"} for n in range(library_index.SEARCH_ROWS))
+        self.assertEqual([row["id"] for row in self.tools().tool_list_guides({"contains": "hansa", "class_name": "HIST 201"})["guides"]], [TRADE])
+
     def test_a_search_that_fails_costs_nothing_else(self):
         with patch.object(FakeDB, "table", side_effect=RuntimeError("down")):
             self.assertEqual(library_index.search(ME, "Hansa"), {})
@@ -252,7 +261,7 @@ class UsingChipTests(Base):
         told = tutor_agent.written_from_material([said("ai", "1. What was the Hansa?", source={"type": "study_guide", "id": TRADE, "title": "Medieval Trade"}), general])
         self.assertIn("before you wrote earlier replies", told)
         self.assertNotIn("Medieval", told, "a guide the student has put away is not brought back")
-        for earlier in ([], [general, said("ai", "Hi!"), said("user", "hey")]):
+        for earlier in ([], [said("ai", "Your page says so.", source={"type": "connector", "id": "notion", "title": "A page"})], [general, said("ai", "Hi!"), said("user", "hey")]):
             self.assertEqual(tutor_agent.written_from_material(earlier), "")
         system, _ = chat.agent_system(chat.ChatRequest(question="is it nine?", content=""), ME, chat.Material(""), None, date(2026, 12, 23), None,
                                       [said("ai", "1. What was the Hansa?", source={"type": "study_guide", "id": TRADE, "title": "Medieval Trade"})])

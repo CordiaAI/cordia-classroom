@@ -2258,7 +2258,8 @@ def _agent_reply(body: ChatRequest, user_id: str, question: str, material: Mater
         tools = [tool for tool in tools if tool["function"]["name"] not in TOOL_KINDS]
     handlers = TurnTools(body, user_id, question, material, class_id, turn, authorization, today)
     outcome = tutor_agent.run(system, tutor_agent.history_messages(earlier, question), tools, handlers.execute)
-    if handlers.held and (outcome.failed or outcome.out_of_steps):  # its answer was written: a later step that broke doesn't cost it
+    broke = outcome.failed or outcome.out_of_steps or (outcome.reply is None and not (outcome.text or "").strip())
+    if handlers.held and broke:  # its answer was written: a later step that broke or said nothing doesn't cost it
         record(user_id, "tutor")
         return handlers.held
     if outcome.reply is not None:
@@ -2266,7 +2267,8 @@ def _agent_reply(body: ChatRequest, user_id: str, question: str, material: Mater
             record(user_id, "tutor")
         opening = tried_to_open(outcome)
         shown = with_step_text(outcome.reply, outcome.step_text, opening)
-        if outcome.final in {"offer_guides", "offer_new_chat"} and isinstance(shown, ChatResponse) and shown.source:
+        # The held answer was written before anything was read after it, so it names no source.
+        if outcome.final in {"offer_guides", "offer_new_chat"} and isinstance(shown, ChatResponse) and shown.source and outcome.reply is not handlers.held:
             shown = shown.model_copy(update={"source": handlers.used_source(outcome.info, handlers.offered_guides) or shown.source})
         if opening and isinstance(shown, ChatResponse) and shown.answer and shown.action in {None, "not_found", "needs_material"}:
             shown = shown.model_copy(update={"answer": with_way_forward(shown.answer)})
