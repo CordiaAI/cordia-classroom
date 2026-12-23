@@ -157,7 +157,6 @@ button:not(:disabled):active, .btn:not(:disabled):active { transform: var(--pres
 /* The crisis reply's numbers: each phrase calls or texts. Lines sit a little apart and each phrase fills its own line's
    height, never the next one's: a tap meant for 988 must not reach 911. */
 .tutor-crisis-text { margin: 0; line-height: 1.75; }
-.tutor-crisis-text + .cordia-tutor-speak { margin-top: 8px; }
 .tutor-crisis-link { position: relative; color: var(--accent-strong); font-weight: 700; white-space: nowrap; }
 .tutor-crisis-link::after { content: ''; position: absolute; inset: -0.25em -4px; }
 .cordia-tutor-answer .tutor-link { color: var(--accent-strong); font-weight: 600; }
