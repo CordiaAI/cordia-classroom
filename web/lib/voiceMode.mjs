@@ -244,4 +244,6 @@ export function isCrisisSpoken(answer, flagged = false) {
   const text = String(answer || '').trim();
   return flagged === true || text === CRISIS_TEXT || (/\b988\b/.test(text) && LIFELINE.test(text));
 }
+// The microphone would not open again while a reply was on its way: the reply goes on without it.
+export const MIC_AGAIN_NOTE = "The microphone didn't turn back on. Try it again after this reply.";
 export const CRISIS_REST_HINT = 'Tap anywhere to talk again.';

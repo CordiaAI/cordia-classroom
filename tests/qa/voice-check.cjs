@@ -137,7 +137,7 @@ async function session(browser, { width, height, theme, reduced, plan = 'pro', s
 // photographed, and each line's colour is laid over the average of the pixels in its box. 4.5:1 (3:1 for large text).
 async function contrastProblems(page, scope = '.voice-view') {
   const items = await page.$$eval(`${scope} :is(p, h2, h3, li, span, button)`, nodes => nodes
-    .filter(node => [...node.childNodes].some(child => child.nodeType === 3 && child.textContent.trim()))
+    .filter(node => !node.closest('.sr-only') && [...node.childNodes].some(child => child.nodeType === 3 && child.textContent.trim()))
     .map(node => {
       const box = node.getBoundingClientRect();
       const style = getComputedStyle(node);
@@ -205,7 +205,7 @@ const SIZES = [
         const { page, state, problems, context } = await session(browser, { ...size, theme });
         await openVoice(page);
         await page.waitForFunction(() => document.querySelector('.voice-state')?.textContent === 'Listening', null, { timeout: 8000 });
-        expect(await page.$eval('.voice-mic', node => node.textContent.includes('Microphone on')), 'microphone indicator');
+        expect(await page.$('.voice-meter[aria-label="Microphone on"]') !== null, 'microphone indicator');
         expect(await page.$eval('.voice-privacy', node => node.textContent) === 'Voice audio is transcribed and not stored.', 'privacy line');
         expect(await page.evaluate(() => document.activeElement?.classList.contains('voice-view')), 'the view holds focus');
         await shot(page, `voice-listening-${tag}`);
@@ -272,7 +272,7 @@ const SIZES = [
         await page.waitForSelector('.voice-problem', { timeout: 10000 });
         const text = await page.$eval('.voice-problem', node => node.textContent);
         expect(text.includes("Cordia can't hear you") && text.includes('Try again'), text);
-        expect(await page.$eval('.voice-mic', node => node.textContent.includes('Microphone off')), 'indicator says off');
+        expect(await stateLine(page) === 'Microphone off' && await page.$('.voice-meter') === null, 'indicator says off');
         await shot(page, `voice-blocked-${tag}`);
         const low = await contrastProblems(page);
         expect(!low.length, `contrast when blocked: ${low.join('; ')}`);
@@ -453,6 +453,128 @@ const SIZES = [
         await context.close();
       });
     }
+  }
+
+  // The microphone button: off really stops the microphone (every track ended), a reply in progress finishes and then
+  // nothing listens, and only the button turns it on. `mics` is every microphone stream the page was given.
+  const watchMicrophones = page => page.addInitScript(() => {
+    window.mics = [];
+    const given = navigator.mediaDevices.getUserMedia;
+    navigator.mediaDevices.getUserMedia = async (...args) => { if (window.slowMicrophone) await new Promise(done => setTimeout(done, window.slowMicrophone)); const stream = await given(...args); window.mics.push(stream); return stream; };
+  });
+  const liveMics = page => page.evaluate(() => window.mics.filter(stream => stream.getTracks().some(track => track.readyState === 'live')).length);
+  const inPhase = (page, name, timeout = 15000) => page.waitForSelector(`.voice-view.is-${name}`, { timeout });
+  for (const theme of ['light', 'dark']) {
+    const size = theme === 'light' ? SIZES[0] : SIZES[1];
+    const tag = `${size.tag}-${theme}`;
+    await check(`${tag}: microphone button while listening: off for real, tap and Space leave it off, the button turns it on`, async () => {
+      const { page, state, problems, context } = await session(browser, { ...size, theme });
+      await watchMicrophones(page);
+      await openVoice(page);
+      await inPhase(page, 'listening');
+      await page.click('button.voice-mic');
+      await inPhase(page, 'muted');
+      expect(await liveMics(page) === 0, 'every track stopped');
+      const given = await page.evaluate(() => window.mics.length);
+      expect(await page.evaluate(() => document.activeElement?.classList.contains('voice-view')), 'after a click Space belongs to the view again');
+      await page.keyboard.press('Space');
+      await page.mouse.click(size.width / 2, 40);
+      await page.waitForTimeout(2500);
+      expect(await page.$('.voice-view.is-muted') !== null && await page.evaluate(() => window.mics.length) === given, 'nothing but the button turned it on');
+      expect(!state.transcribed, 'the turn being heard was dropped');
+      await shot(page, `voice-muted-${tag}`);
+      const low = await contrastProblems(page);
+      expect(!low.length, `contrast: ${low.join('; ')}`);
+      await page.click('button.voice-mic');
+      await inPhase(page, 'listening');
+      expect(await liveMics(page) === 1, 'one live microphone');
+      expect(!problems.length, problems.join(' | '));
+      await context.close();
+    });
+
+    await check(`${tag}: microphone button during a reply: the reply finishes, then rests; back on during a reply, it listens after`, async () => {
+      const { page, state, problems, context } = await session(browser, { ...size, theme, chatDelay: 300, speakShort: true });
+      await watchMicrophones(page);
+      await openVoice(page);
+      await inPhase(page, 'speaking');
+      await page.click('button.voice-mic');
+      expect(await liveMics(page) === 0 && await page.$('.voice-view.is-speaking') !== null, 'the microphone is off and the reply goes on');
+      await inPhase(page, 'muted');
+      expect(state.voiceCalls.length === 3, `the whole reply was spoken: ${state.voiceCalls.length}`);
+      expect((await page.$eval('.voice-said', node => node.textContent)).length > 0, 'the last words stay on screen');
+      await page.click('button.voice-mic');
+      await inPhase(page, 'speaking');
+      await page.click('button.voice-mic');
+      await page.click('button.voice-mic');
+      await inPhase(page, 'listening');
+      expect(await liveMics(page) === 1, 'one live microphone after off and on during the reply');
+      expect(!problems.length, problems.join(' | '));
+      await context.close();
+    });
+
+    await check(`${tag}: a turn that could not be written down is still said with the microphone off, and held Enter is one press`, async () => {
+      const { page, problems, context } = await session(browser, { ...size, theme });
+      await context.route(/\/api\/lectures\/transcribe/, async route => { await new Promise(resolve => setTimeout(resolve, 2500)); await route.fulfill({ json: { text: '' } }); });
+      await openVoice(page);
+      await inPhase(page, 'thinking');
+      await page.focus('button.voice-mic');
+      await page.keyboard.down('Enter');
+      for (let press = 0; press < 4; press += 1) await page.keyboard.down('Enter'); // the key held: repeats
+      await page.keyboard.up('Enter');
+      expect(await page.$('button.voice-mic.is-off'), 'off, not flickering');
+      await inPhase(page, 'muted');
+      const line = await page.$eval('.voice-state', node => node.textContent.trim());
+      expect(line === "Didn't catch that. Mic is off.", line);
+      expect(!problems.length, problems.join(' | '));
+      await context.close();
+    });
+
+    await check(`${tag}: a crisis reply still comes when the microphone is off, or fails to open again, while the Tutor thinks`, async () => {
+      for (const again of [false, true]) {
+        const { page, state, problems, context } = await session(browser, { ...size, theme, chatDelay: 2500, speakShort: true });
+        state.chatReply = () => ({ answer: CRISIS_REPLY, crisis: true });
+        await watchMicrophones(page);
+        await openVoice(page);
+        await inPhase(page, 'thinking');
+        await page.click('button.voice-mic');
+        if (again) {
+          await page.evaluate(() => { navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('In use', 'NotReadableError')); });
+          await page.click('button.voice-mic');
+          await page.waitForSelector('.voice-note', { timeout: 3000 });
+        }
+        await page.waitForSelector('.voice-crisis .crisis-reply', { timeout: 15000 });
+        await inPhase(page, 'speaking');
+        expect(!(await page.$('.voice-note')), 'nothing beside the card asks for the microphone');
+        expect(await page.$eval('.voice-off-note', node => node.textContent) === 'Microphone off', 'the bar says the microphone is off while the reply is spoken');
+        await inPhase(page, 'resting', 20000);
+        expect(state.voiceCalls.some(call => call.text.includes('988')), 'the reply was spoken');
+        expect(await liveMics(page) === 0, 'nothing listens');
+        expect(!problems.length, problems.join(' | '));
+        await context.close();
+      }
+    });
+
+    await check(`${tag}: a crisis reply while the microphone is opening again leaves it off until a tap`, async () => {
+      const { page, state, problems, context } = await session(browser, { ...size, theme, chatDelay: 2500, speakShort: true });
+      state.chatReply = () => ({ answer: CRISIS_REPLY, crisis: true });
+      await watchMicrophones(page);
+      await openVoice(page);
+      await inPhase(page, 'thinking');
+      await page.click('button.voice-mic');
+      await page.evaluate(() => { window.slowMicrophone = 4000; });
+      await page.click('button.voice-mic'); // on again, but the microphone opens only after the crisis reply has come
+      await page.waitForSelector('.voice-crisis .crisis-reply', { timeout: 15000 });
+      expect(await page.$('button.voice-mic') === null, 'no microphone button for a crisis reply');
+      await inPhase(page, 'resting', 20000);
+      await page.waitForTimeout(4500);
+      expect(await page.$('.voice-view.is-resting') !== null && await liveMics(page) === 0, 'the late microphone was dropped, nothing listens');
+      await page.evaluate(() => { window.slowMicrophone = 0; });
+      await page.click('.voice-retry');
+      await inPhase(page, 'listening');
+      expect(await liveMics(page) === 1, 'the tap turns it on');
+      expect(!problems.length, problems.join(' | '));
+      await context.close();
+    });
   }
 
   // A crisis in voice mode: the reply is shown with the 988 card and spoken, then the microphone is off and stays off

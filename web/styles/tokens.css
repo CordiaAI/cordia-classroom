@@ -898,12 +898,17 @@
 :root {
   --overlay-fill: color-mix(in srgb, var(--glass-solid) var(--gl-solid, 0%), rgba(248, 250, 247, 0.70));
   --overlay-frost: blur(36px) saturate(140%);
+  /* Voice mode's ribbon: the accent, deepest in the middle, with a soft light along the line. */
+  --ribbon-edge: rgba(var(--sea-rgb), 0.56);
+  --ribbon-deep: rgba(var(--sea-rgb), 0.86);
+  --ribbon-light: rgba(255, 255, 255, 0.42);
 }
 :root[data-theme='dark'] {
   --overlay-fill: color-mix(in srgb, var(--glass-solid) var(--gl-solid, 0%), rgba(34, 34, 36, 0.84));
   --overlay-frost: blur(36px) saturate(115%);
 }
 :root:is([data-glass='solid'], [data-look]) { --overlay-fill: var(--glass-solid); --overlay-frost: none; }
+:root[data-look] { --overlay-fill: var(--canvas); }  /* a full look: its own page colour, so its panes still show on it */
 
 /* ---- Text size: <html data-size> scales the root size, so every rem size follows, and --text-scale, so the type
    scale does. Apple's Dynamic Type standard steps, body size over 17 pt (lib/themeSettings.mjs SIZE_SCALE): xsmall,
