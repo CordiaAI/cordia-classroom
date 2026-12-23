@@ -28,7 +28,9 @@ jobs:
           node-version: '22'
       - run: pip install bandit pip-audit
       # Published vulnerabilities in the exact pinned backend versions.
-      - run: pip-audit -r backend/requirements.txt --disable-pip
+      # One exception: GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940) in pillow 13.0.0, which has no fixed release yet. Only ImageMath
+      # divide and modulo can crash, and nothing in the backend uses ImageMath. Once a fixed pillow is out, upgrade and remove it.
+      - run: pip-audit -r backend/requirements.txt --disable-pip --ignore-vuln GHSA-rr9w-vmjp-9cg9
       # Shell/SQL injection, unsafe deserialization, weak crypto, etc. (medium severity and up).
       - run: bandit -q -r backend -x backend/tests,backend/scripts -ll
       # High or critical advisories in what ships to browsers and the extension.
