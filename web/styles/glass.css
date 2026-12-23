@@ -849,3 +849,36 @@ textarea:not(.c-input) {
 @media (prefers-reduced-motion: reduce) {
   :root:root:root:root:root :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .cordia-tutor-send, .composer-send.is-ready, .confirm-danger, .delete-confirm, .asst-delete-confirm):is(:hover, :active) { transform: none !important; }
 }
+
+/* ---------- Desktop, dark, the student's own photo: words that sat straight on the photo get a pane ----------
+   White and muted text read at about 1:1 to 2:1 on a bright photo, halo or not. The photo stays as they set it;
+   the words sit on the dense dark frost (--glass-fill-strong: charcoal .86 here, solid at Solid). Phones have
+   their own rules (under 768px). */
+@media (min-width: 768px) {
+  :root[data-theme='dark'][data-bg='own'] .chat-home.is-chat .chat-home-top,
+  :root[data-theme='dark'][data-bg='own'] .chat-home:not(.is-chat) .chat-home-top :is(.c-class-picker, .chat-home-date:not(:empty)),
+  :root[data-theme='dark'][data-bg='own'] .chat-home-thread .cordia-tutor-message:is(.ai, .tutor-thinking),
+  :root[data-theme='dark'][data-bg='own'] .chat-home :is(.chat-home-copy-stack, .chat-home-missing, .chat-home-pill, .chat-notice, .chat-home-note),
+  :root[data-theme='dark'][data-bg='own'] .library .c-page-head h1.c-title,
+  :root[data-theme='dark'][data-bg='own'] .library .lib-add-class,
+  :root[data-theme='dark'][data-bg='own'] :is(.guide-title-btn, .guide-meta) {
+    background: var(--glass-sheen), var(--glass-fill-strong) !important; box-shadow: var(--glass-shadow-rest); text-shadow: none;
+  }
+  /* The controls keep their hover and open states: the inner glass lightens the pane, the pills keep their lift. */
+  @media (hover: hover) {
+    :root[data-theme='dark'][data-bg='own'] :is(.chat-home .c-class-picker, .library .lib-add-class):hover,
+    :root[data-theme='dark'][data-bg='own'] .chat-home .c-class-picker[aria-expanded='true'] { background: linear-gradient(var(--glass-inner), var(--glass-inner)), var(--glass-fill-strong) !important; }
+    :root[data-theme='dark'][data-bg='own'] .chat-home .chat-home-pill:hover { box-shadow: var(--glass-inner-shadow), var(--lift-shadow); }
+  }
+  :root[data-theme='dark'][data-bg='own'] .chat-home.is-chat .chat-home-top { padding: 0 8px 0 16px; border-radius: 26px; }
+  :root[data-theme='dark'][data-bg='own'] .chat-home:not(.is-chat) .chat-home-top .chat-home-date { padding: 8px 14px; border-radius: var(--r-pill); }
+  :root[data-theme='dark'][data-bg='own'] .chat-home-thread .cordia-tutor-message:is(.ai, .tutor-thinking) { padding: 16px 20px 16px 60px; border-radius: 20px; }
+  :root[data-theme='dark'][data-bg='own'] .chat-home-thread .cordia-tutor-message.ai:has(.msg-actions) { padding-bottom: 8px; } /* the actions row keeps its room while hidden */
+  :root[data-theme='dark'][data-bg='own'] .chat-home-thread .cordia-tutor-message:is(.ai, .tutor-thinking) > .cordia-tutor-avatar:not(.is-bare) { left: 16px; top: 14px; }
+  :root[data-theme='dark'][data-bg='own'] .chat-home .chat-home-copy-stack { justify-self: start; padding: 16px 24px; margin-inline: -8px; border-radius: 24px; } /* one still pane, to the composer's edges at most; the words cross-fade on it */
+  :root[data-theme='dark'][data-bg='own'] .chat-home .chat-home-missing { padding: 16px 24px; border-radius: 24px; }
+  :root[data-theme='dark'][data-bg='own'] .chat-home .chat-home-note { align-self: center; max-width: calc(100% - 32px); padding: 6px 14px; border-radius: var(--r-pill); }
+  :root[data-theme='dark'][data-bg='own'] .library .c-page-head h1.c-title { padding: 6px 20px; border-radius: var(--r-pill); }
+  :root[data-theme='dark'][data-bg='own'] .guide-title-btn { padding: 2px 18px; border-radius: 24px; }
+  :root[data-theme='dark'][data-bg='own'] .guide-meta { width: fit-content; max-width: calc(100% - 48px); padding: 4px 8px 4px 16px; border-radius: var(--r-pill); }
+}
