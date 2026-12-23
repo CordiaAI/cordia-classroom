@@ -8,6 +8,7 @@
 //      voice for Pro and trial accounts (POST /tutor/speak) or the browser's best English voice (pickBrowserVoice).
 //   4. Interrupting: talking (bargeIn) or a tap stops the voice at once and listens.
 
+import { CRISIS_TEXT } from './tutorCrisis.mjs';
 export const SILENCE_MS = 800;
 export const PUT_IN_CHAT = "I've put that in the chat.";
 const MAX_SENTENCE = 280; // /tutor/speak takes up to 600 characters
@@ -233,3 +234,14 @@ export function listenFallback(reason, heardByBrowser) {
 }
 
 export const PRIVACY_NOTE = 'Voice audio is transcribed and not stored.';
+
+// A crisis reply in voice mode (Tutor turn or quiz turn): shown with the 988 card and spoken, then the microphone goes off and
+// stays off until the student taps (never a re-listen). Recognized by, in order: the server's `crisis` flag (POST /chat and
+// POST /tutor/voice-quiz/*, saved or not), the supportive reply's own words, and a model-written reply that gives the 988
+// line when the screen missed (the persona's rule: "reply warmly and in full and give the 988 Suicide & Crisis Lifeline").
+const LIFELINE = /\b(?:suicide\s*(?:&|and)\s*crisis|crisis\s+(?:life)?line|988\s+lifeline|lifeline)\b/i;
+export function isCrisisSpoken(answer, flagged = false) {
+  const text = String(answer || '').trim();
+  return flagged === true || text === CRISIS_TEXT || (/\b988\b/.test(text) && LIFELINE.test(text));
+}
+export const CRISIS_REST_HINT = 'Tap anywhere to talk again.';

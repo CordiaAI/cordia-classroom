@@ -23,6 +23,6 @@ export function pickStatus(tool, guide) {
     const due = dueCount(guide);
     return { line: due ? `${due} due · ${cards} cards` : `All caught up · ${cards} cards`, done: null, hot: due > 0 };
   }
-  const read = Math.round(Number(guide.read_progress) || 0);
+  const read = Math.round((Number(guide.read_progress) || 0) * 100);
   return { line: [read > 0 ? `Read ${read}%` : '', `Added ${shortDate(guide.created_at)}`].filter(Boolean).join(' · '), done: null };
 }

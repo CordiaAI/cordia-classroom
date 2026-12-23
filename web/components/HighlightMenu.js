@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import BodyPortal from './BodyPortal';
 
-// The highlight menu: one component for the Outline (Visualize, Make card, Ask) and By page (Ask, Make card).
+// The highlight menu: one component, used by the Outline (Visualize, Make card, Ask).
 // A small pane of menu glass stuck to the words the student marked: it sits just above them (below on touch
 // screens, where the phone's own Copy menu takes the space above, or when there is no room), centred on the
 // nearest line, inside the viewport and the reading column, with a nib pointing at the selection. It never
