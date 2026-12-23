@@ -551,7 +551,7 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
         <header className="chat-home-top">
           {chatting ? (
             <>
-              {phone && <Link href={HOME_ROUTE} className="c-icon-btn chat-home-back" aria-label="Back to the home"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></Link>}
+              {phone && <Link href={HOME_ROUTE} className="c-icon-btn chat-home-back" aria-label="Back to the home" data-agent-target="chat.back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></Link>}
               {renaming ? (
                 <input className="chat-home-rename" defaultValue={title} aria-label="Chat title" maxLength={120} autoFocus
                   onFocus={event => event.currentTarget.select()}

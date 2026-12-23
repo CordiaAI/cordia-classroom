@@ -278,6 +278,9 @@ async function main() {
     expect(hovers === 0, 'no hover on a phone');
     expect(!drawerOpen, 'the Tutor drawer is still over the page');
   });
+  await check('phone: from a full-screen chat, Back first, then the tab bar', async () => {
+    await flow(browser, { start: '/home', question: 'open my class', ids: ['chat.back', 'tabbar.library', `library.class:${C}`], end: `/folder/${C}`, width: 390, height: 844, touch: true });
+  });
   await check('phone: the top pill is one line, with Stop (L8)', async () => {
     const { context, page } = await session(browser, { width: 390, height: 844, touch: true });
     try {
