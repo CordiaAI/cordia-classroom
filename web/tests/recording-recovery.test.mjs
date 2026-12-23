@@ -186,6 +186,17 @@ test('the account deleted: a recorder closing just then does not write its words
   assert.deepEqual([...page.items.values()], []);
 });
 
+test('the account deleted while its first words are still being written: they go too, and nobody else\'s', async () => {
+  const page = device();
+  await page.keepText({ ...text, recordingId: 'rec_someone_else', owner: 'user-b' });
+  const writing = page.keepText(text);
+  assert.equal(await page.deleteRecordingsOf('user-a'), 1);
+  await writing;
+  assert.equal(await page.keepText(text), false);
+  assert.deepEqual(await page.find('user-a'), []);
+  assert.equal((await page.find('user-b')).length, 1);
+});
+
 test('deleted or saved, late words do not bring it back', async () => {
   const page = device(new Map([['rec_12345678:1', chunk]]));
   await page.keepText(text);

@@ -241,15 +241,18 @@ export async function recordingsOf(owner) {
 // Deletes every chunk of `owner`'s (and nobody else's). Resolves how many recordings went.
 export async function deleteRecordingsOf(owner) {
   if (!owner) return 0;
-  const items = (await readAll()) || [];
-  const theirs = item => item && !isClaimRecord(item) && item.owner === owner && item.recordingId;
-  let mine = items.filter(theirs);
-  if (!mine.length) return 0;
-  mine.forEach(item => done.add(item.recordingId)); // a recorder closing just now must not write its words back
-  await textWrites;
-  mine = ((await readAll()) || []).filter(theirs);
-  try { await withStore('readwrite', store => { mine.forEach(item => store.delete(item.key)); }); } catch { return 0; }
-  return new Set([...items.filter(theirs), ...mine].map(item => item.recordingId)).size;
+  const theirs = new Map(); // key -> recording id, over both reads: a read that fails must not leave anything behind
+  const find = async () => ((await readAll()) || []).forEach(item => {
+    if (!item || isClaimRecord(item) || item.owner !== owner || !item.recordingId) return;
+    theirs.set(item.key, item.recordingId);
+    done.add(item.recordingId); // a recorder closing just now must not write its words back
+  });
+  await find();
+  await textWrites; // words being written as this began
+  await find();
+  if (!theirs.size) return 0;
+  try { await withStore('readwrite', store => { theirs.forEach((id, key) => store.delete(key)); }); } catch { return 0; }
+  return new Set(theirs.values()).size;
 }
 
 function base64(text) {
