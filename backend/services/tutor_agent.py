@@ -332,6 +332,10 @@ class Continue(str):
     changed nothing): the turn goes on, and the model reads this and answers in text instead."""
 
 
+class Again(Continue):
+    """A Continue for a call that was only made wrong (arguments missing, no answer beside it): it may be made once more."""
+
+
 @dataclass
 class Outcome:
     """A turn's end: the tool reply that ended it (any object the caller made), or the model's text answer."""
@@ -428,6 +432,7 @@ def run(system: list, messages: list, tools: list, execute: Callable, step: Call
 
 
 def _loop(system, messages, tools, execute, step, max_steps, outcome, offered) -> Outcome:
+    retried = set()
     for number in range(1, max_steps + 1):
         if time_left() < MIN_CALL_SECONDS:
             outcome.text, outcome.out_of_steps = OUT_OF_STEPS, True
@@ -476,12 +481,15 @@ def _loop(system, messages, tools, execute, step, max_steps, outcome, offered) -
                 outcome.final, outcome.reply, outcome.step_text = final.name, reply, answer.text or ""
                 return outcome
             outcome.not_done = final.name
-            # It couldn't be done: every call of this step gets a result (the API needs one each), and the model goes on,
-            # without that tool for the rest of the turn, so a failing action is never tried over and over (final round).
+            # It couldn't be done: every call of this step gets a result (the API needs one each), and the model goes on.
+            # That tool is refused for the rest of the turn (_read's answer), so a failing action is never tried over and
+            # over (final round). It stays in `tools`: Claude's thinking blocks are bound to the exact tool list, and sending
+            # them back with another list is a 400, which ended the turn with TRY_AGAIN.
             results = [(str(reply), True) if call is final else (("Noted.", False) if call.name == INFO else ("Not run: one action at a time.", True))
                        for call in calls]
-            tools = [tool for tool in tools if tool["function"]["name"] != final.name]
-            offered = {tool["function"]["name"] for tool in tools}
+            if not isinstance(reply, Again) or final.name in retried:
+                offered = offered - {final.name}
+            retried.add(final.name)
         else:
             reads = [(call, copy_context()) for call in calls if call.name != INFO]
             with ThreadPoolExecutor(max_workers=min(READ_WORKERS, len(reads))) as pool:
@@ -497,6 +505,8 @@ def _loop(system, messages, tools, execute, step, max_steps, outcome, offered) -
 def _read(execute: Callable, call, offered: set) -> tuple[str, bool]:
     from fastapi import HTTPException
     if call.name not in offered:
+        if call.name in KINDS:
+            return f"{call.name} can't be used again in this reply. Help the student without it.", True
         return f"There is no tool called {call.name} here.", True
     try:
         return _result_text(execute(call, "")), False
