@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { Fragment, useRef, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import NapkinVisual from './NapkinVisual';
 import MermaidDiagram from './MermaidDiagram';
@@ -11,6 +11,7 @@ import { paneFromMessage, paneHref } from '../lib/toolPane.mjs';
 import { inlineParts, isCrisisReply, parseTutorAnswer, sourceChip } from '../lib/tutorFormat.mjs';
 import { NOT_SENT, NOT_SENT_FULL, QUEUED_NOTE, showsStandingReply } from '../lib/tutorQueue.mjs';
 import { CRISIS_TEXT } from '../lib/tutorCrisis.mjs';
+import { AnswerActions, AnswerSelectionMenu, CopyButton, UserActions, UserEdit } from './MessageActions';
 
 // Tutor replies may include ```mermaid blocks; render them as diagrams (strict Mermaid, the visuals'
 // colors) and keep the rest as text.
@@ -44,7 +45,12 @@ const TUTOR_LINE_CLASS = { paragraph: '', bullet: 'tutor-bullet', note: 'tutor-n
 
 function TutorLine({ block }) {
   if (block.type === 'code') {
-    return <pre className="tutor-code" data-lang={block.lang || undefined}><code>{block.text}</code></pre>;
+    return (
+      <div className="tutor-code-wrap">
+        <pre className="tutor-code" data-lang={block.lang || undefined}><code>{block.text}</code></pre>
+        <CopyButton getText={() => block.text} label="Copy code" className="msg-action tutor-code-copy" iconOnly />
+      </div>
+    );
   }
   const className = [TUTOR_LINE_CLASS[block.type], block.depth ? 'tutor-depth-1' : ''].filter(Boolean).join(' ');
   return (
@@ -108,8 +114,35 @@ export default function TutorMessages({ tutor, avatar = false }) {
   const cursor = useCursorState();
   const hostRef = useRef(null);
   useCursorNoteHost(hostRef);
+  // Message actions (components/MessageActions.js): the thread the highlight bar reads selections in, the student
+  // message open for editing, and each answer's drawn text (copied with its formatting).
+  const threadRef = useRef(null);
+  const answerRefs = useRef(new Map());
+  const [editing, setEditing] = useState(null); // { index, text } while a message of the student's is open to edit
+  const lastAnswer = messages.findLastIndex(message => message.role !== 'user');
+  // Closing an edit puts focus back on that message's Edit button (UserActions focuses it as it comes back).
+  const [refocus, setRefocus] = useState(null);
+  function closeEdit(index) {
+    setEditing(null);
+    setRefocus(index);
+  }
+  // An edit that could not go (the Tutor not ready, the queue full): it opens again with the student's words in it.
+  async function sendEdit(index, text) {
+    setEditing(null);
+    const result = await tutor.ask(text);
+    if (result && result.ok === false) setEditing({ index, text, original: messages[index]?.text || messages[index]?.content || '' });
+  }
+  // This chat's identity (its first message): a different chat (or a new one) closes any edit and starts each answer's row afresh, so
+  // nothing made or typed under one chat shows under another.
+  const chatKey = String(messages[0]?.text || messages[0]?.content || '').slice(0, 120); // the thread's first message: a carried-on chat keeps it
+  const [editingChat, setEditingChat] = useState(chatKey);
+  if (editingChat !== chatKey) {
+    setEditingChat(chatKey);
+    setEditing(null);
+    setRefocus(null);
+  }
   return (
-    <>
+    <div ref={threadRef} className="tutor-thread-root">
     {/* Marks this chat as a place the cursor's note can be read (seen only while its list is on screen). */}
     <span ref={hostRef} hidden />
     {messages.map((message, index) => {
@@ -117,8 +150,18 @@ export default function TutorMessages({ tutor, avatar = false }) {
       const crisis = isCrisisReply(message);
       const opens = tutor.toolCards && message.role !== 'user' ? paneFromMessage(message) : null;
       const tool = opens && paneHref(opens) ? opens : null;
+      const mine = message.role === 'user';
+      const words = message.text || message.content || '';
+      if (mine && editing?.index === index && words === editing.original) {
+        return (
+          <div key={`${index}-${message.role}`} className="cordia-tutor-message user is-editing" data-msg={index}>
+            <UserEdit text={editing.text ?? words} original={words} onCancel={() => closeEdit(index)} onSend={text => sendEdit(index, text)} />
+          </div>
+        );
+      }
       return (
-      <div key={`${index}-${message.role}`} data-crisis={crisis ? 'true' : undefined} className={`cordia-tutor-message ${message.role}${!crisis && message.visual?.text ? ' has-visual' : ''}`}>
+      <Fragment key={`${index}-${message.role}`}>
+      <div data-crisis={crisis ? 'true' : undefined} data-msg={index} className={`cordia-tutor-message ${message.role}${!crisis && message.visual?.text ? ' has-visual' : ''}${index === lastAnswer ? ' is-latest' : ''}`}>
         {avatar && message.role !== 'user' && <span className="cordia-tutor-avatar" aria-hidden="true"><AcademicInfinityMark title="" /></span>}
         {/* A general answer's chip shows only once F6b's claims check found something to flag (TU2 final round): nothing
             shows when the check finds nothing. */}
@@ -129,22 +172,20 @@ export default function TutorMessages({ tutor, avatar = false }) {
             Based on {message.source.title}
           </button>
         )}
-        <TutorMessageText text={message.text} plain={message.role === 'user'} />
+        {mine ? <TutorMessageText text={message.text} plain /> : (
+          <div className="cordia-tutor-body" ref={element => { if (element) answerRefs.current.set(index, element); else answerRefs.current.delete(index); }}>
+            <TutorMessageText text={message.text} />
+          </div>
+        )}
         {/* A visual the student described: the Tutor wrote its text, Claude picks how to show it, 3D included
             (cached, so reopening is free). */}
         {!crisis && message.visual?.text && (
           <div className="cordia-tutor-visual">
-            <NapkinVisual text={message.visual.text} context={message.visual.title || ''} detail={message.visual.detail === 'detailed' ? 'detailed' : 'basic'} request={message.visual.request || (index === messages.length - 1 ? askedBefore(messages, index) : '')} allow3d auto onAsk={tutor.ask} name={(message.visual.title || 'tutor-visual').replace(/[^a-z0-9]+/gi, '-').toLowerCase()} />
+            <NapkinVisual key={message.visual.spec ? JSON.stringify(message.visual.spec) : message.visual.text} spec={message.visual.spec || null} text={message.visual.text} context={message.visual.title || ''} detail={message.visual.detail === 'detailed' ? 'detailed' : 'basic'} request={message.visual.request || (index === messages.length - 1 ? askedBefore(messages, index) : '')} allow3d auto onAsk={tutor.ask} name={(message.visual.title || 'tutor-visual').replace(/[^a-z0-9]+/gi, '-').toLowerCase()} />
           </div>
         )}
         {/* A study plan's buttons come straight after it: they are the next step. */}
         {!crisis && message.study_plan && <StudyPlanActions plan={message.study_plan} tutor={tutor} latest={index === messages.length - 1} />}
-        {/* A visual answer is shown, not read out: no Listen under it. */}
-        {canSpeak && message.role !== 'user' && message.text && !message.visual && (
-          <button type="button" className="cordia-tutor-speak" onClick={() => toggleSpeech(index, message.text)} aria-pressed={speakingIndex === index}>
-            {speakingIndex === index ? 'Stop' : 'Listen'}
-          </button>
-        )}
         {(crisis ? [] : message.evidence || []).map(item => (
           <button key={item.url} type="button" className="cordia-tutor-evidence" onClick={() => window.open(item.url, '_blank', 'noopener,noreferrer')}>
             {item.title || item.url}
@@ -161,6 +202,12 @@ export default function TutorMessages({ tutor, avatar = false }) {
             Open {message.guide.title}
           </button>
         )}
+        {/* Copy, Listen and set chips, and the follow-ups under the latest answer (a crisis reply: Copy only). Above the unchecked line, so that line landing moves nothing. */}
+        {/* Listen sits in the row too; a visual answer is shown, not read out, and a crisis reply is Copy only: no Listen. */}
+        {!mine && message.text && (
+          <AnswerActions key={`${chatKey}:${index}:${String(message.text).length}`} message={message} tutor={tutor} crisis={crisis} latest={index === messages.length - 1 && !busy} answerRef={{ get current() { return answerRefs.current.get(index); } }}
+            listen={!crisis && canSpeak && !message.visual ? { on: speakingIndex === index, toggle: () => toggleSpeech(index, message.text) } : null} />
+        )}
         {/* Last in the message, so when it lands a moment after the answer nothing above it moves. */}
         {!crisis && message.confirm?.kind === 'delete_guide' && index === messages.length - 1 && (
           <button type="button" className="c-btn c-btn--secondary cordia-tutor-confirm is-danger" onClick={() => deleteFromTutor(message.confirm)} disabled={busy}>
@@ -168,8 +215,12 @@ export default function TutorMessages({ tutor, avatar = false }) {
           </button>
         )}
       </div>
+      {mine && words && <UserActions index={index} text={words} canEdit={Boolean(tutor.ask)} onEdit={() => { setRefocus(null); setEditing({ index, text: words, original: words }); }} focusEdit={refocus === index} />}
+      </Fragment>
       );
     })}
+    {/* Text highlighted in an answer: Copy, Explain this, Make flashcards. */}
+    <AnswerSelectionMenu rootRef={threadRef} tutor={tutor} />
     {/* Cordia's cursor: its one line under the reply (the first time, or where a stopped run stopped). */}
     {noteBelongsHere(cursor.note, messages) && <p className="cordia-cursor-note" role="status">{cursor.note.text}</p>}
     {busy && messages.at(-1)?.role === 'user' && (
@@ -203,6 +254,6 @@ export default function TutorMessages({ tutor, avatar = false }) {
         <TutorMessageText text={CRISIS_TEXT} plain />
       </div>
     )}
-    </>
+    </div>
   );
 }

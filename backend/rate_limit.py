@@ -54,9 +54,10 @@ limiter = _Limiter(key_func=client_ip)
 
 logger = logging.getLogger(__name__)
 
-# Allowances that stay in this process even when SHARED_RATE_LIMITS=1: the crisis screen's (routers/crisis_screen.py and
-# routers/chat.py OVERSIZED_ALLOWANCE). tests/test_shared_rate_limits.py checks the names still match those files.
-LOCAL_ONLY = frozenset({"crisis_screen", "chat_oversized_crisis"})
+# Allowances that stay in this process even when SHARED_RATE_LIMITS=1: the crisis screen's (routers/crisis_screen.py,
+# routers/chat.py OVERSIZED_ALLOWANCE and routers/voice_quiz.py SCREEN_ALLOWANCE). tests/test_shared_rate_limits.py
+# checks the names still match those files.
+LOCAL_ONLY = frozenset({"crisis_screen", "chat_oversized_crisis", "voice_quiz_screen"})
 FALLBACK_SECONDS = 30  # after a failed shared count, count in this process for this long before trying the database again
 SHARED_WAIT_SECONDS = 0.75  # a shared count that takes longer than this counts locally instead
 _shared_down_until = 0.0

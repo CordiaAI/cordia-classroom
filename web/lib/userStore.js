@@ -28,16 +28,11 @@ export function writeUserValue(name, value) {
 // The last guide the student opened, for "Continue" and the Tutor's default context.
 export function rememberLastGuide(guide) {
   if (!guide?.id) return;
-  writeUserValue('cordiaLastGuide', { id: guide.id, title: guide.title || '', page: Number(guide.page) || 0, at: Date.now() });
+  writeUserValue('cordiaLastGuide', { id: guide.id, title: guide.title || '', at: Date.now() });
 }
 
 export function lastGuide() {
   return readUserValue('cordiaLastGuide', null);
-}
-
-export function rememberGuidePage(guideId, page) {
-  const last = lastGuide();
-  if (last?.id === guideId) writeUserValue('cordiaLastGuide', { ...last, page });
 }
 
 // Retain misses (Quiz and Learn rounds) live on the server (retain_misses) with a copy in this

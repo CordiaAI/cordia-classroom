@@ -111,7 +111,9 @@ class SharedCount(unittest.TestCase):
         screen = (ROOT / "backend" / "routers" / "crisis_screen.py").read_text()
         self.assertIn('user_allowance(user_id, "crisis_screen", ', screen)
         self.assertEqual(chat.OVERSIZED_ALLOWANCE, "chat_oversized_crisis")
-        self.assertEqual(LOCAL_ONLY, {"crisis_screen", chat.OVERSIZED_ALLOWANCE})
+        from routers import voice_quiz
+        self.assertEqual(voice_quiz.SCREEN_ALLOWANCE, "voice_quiz_screen")
+        self.assertEqual(LOCAL_ONLY, {"crisis_screen", chat.OVERSIZED_ALLOWANCE, voice_quiz.SCREEN_ALLOWANCE})
 
 
 class CrisisRoutesCountLocally(unittest.TestCase):

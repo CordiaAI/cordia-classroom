@@ -293,7 +293,10 @@ test('Free can still use voice mode at a modest level, and a counting problem re
 
 // ---- What the view and its engine promise ----
 
-const view = read('../components/VoiceMode.js');
+// The view is its parts: the ribbon, the words, the controls, and the layout that holds them.
+const words = read('../components/VoiceWords.js');
+const controls = read('../components/VoiceControls.js');
+const view = [read('../components/VoiceRibbon.js'), words, controls, read('../components/VoiceMode.js')].join('\n');
 const engine = read('../lib/useVoiceMode.js');
 const client = read('../lib/useTutorChat.js');
 const composer = read('../components/Composer.js');
@@ -319,6 +322,7 @@ test('the microphone goes on only in start(), after the student opens voice mode
 test('the view: dialog, Space and tap interrupt, Escape ends, live state, indicator, privacy line, T4b captions', () => {
   assert.match(view, /role="dialog" aria-modal="true"/);
   assert.match(view, /event\.key === ' '/);
+  assert.match(view, /if \(!event\.repeat\) interrupt\(\)/);
   assert.match(view, /event\.key === 'Escape'/);
   assert.match(view, /onClick=\{onClick\}/);
   assert.match(view, /aria-live="polite"/);
@@ -387,12 +391,12 @@ test('the view fades by an opacity transition both ways, so End during the entra
 });
 
 test('what was heard is read to screen readers once, when Thinking starts', () => {
-  assert.match(engine, /setHeard\(text\);\s*setSent\(text\);\s*const result = await tutorRef\.current\.sendVoice\(text\)/);
+  assert.match(engine, /setHeard\(text\);\s*setSent\(text\);[^]*?const result = await tutorRef\.current\.sendVoice\(text\)/);
   assert.equal((engine.match(/setSent\(text\)/g) || []).length, 1);
   assert.match(engine, /setSent\(''\);/); // cleared when listening starts again
   assert.match(view, /<p className="sr-only" aria-live="polite" aria-atomic="true">\{sent \? `You said: \$\{sent\}` : ''\}<\/p>/);
   // The live captions themselves are not live regions.
-  assert.doesNotMatch(view.slice(view.indexOf('className="voice-captions"'), view.indexOf('<footer')), /aria-live/);
+  assert.doesNotMatch(words.slice(words.indexOf('className="voice-captions"')), /aria-live/);
 });
 
 test("Settings > Tutor: on Free the voice picker is preview-only, and at 390px it is two rows of two", () => {
@@ -413,8 +417,75 @@ test('a crisis reply asks for the cloud voice again after an earlier reply lost 
   assert.equal(voice.cloud(), false, 'the next ordinary reply');
   assert.equal(voice.cloud(true), true, 'the next crisis reply');
   const mode = read('../lib/useVoiceMode.js');
-  assert.match(mode, /let cloud = s\.voice\.cloud\(crisis\);/);
-  assert.match(mode, /speak\(result\.answer, turn, result\.crisis\)/);
+  assert.match(mode, /let cloud = s\.voice\.cloud\(crisisReply\);/);
+  // a Tutor reply the server flagged as the crisis reply goes through giveCrisis, which speaks it as one
+  assert.match(mode, /if \(isCrisisSpoken\(result\.answer, result\.crisis\)\) \{ giveCrisis\(result\.answer, turn\); return; \}/);
+  assert.match(mode, /speak\(text, turn, \{ crisisReply: true \}\)/);
   const chat = read('../lib/useTutorChat.js');
   assert.equal(chat.match(/ok: true, answer: [^}]*crisis: /g).length, 4, 'every answered send says whether it is a crisis reply');
+});
+
+// ---- The page never reads through the view, and End is never pushed off a short window (VOICE-UI) ----
+
+test('the view keeps its own dense frost at every glass level, and only the captions scroll', () => {
+  const rule = view.match(/\.voice-view \{([\s\S]*?)\n {8}\}/)[1];
+  assert.match(rule, /background: linear-gradient\(var\(--overlay-fill\), var\(--overlay-fill\)\)/);
+  assert.match(rule, /[^-]backdrop-filter: var\(--overlay-frost\)/);
+  assert.match(rule, /grid-template-rows: minmax\(180px, 1fr\) auto/);
+  assert.match(rule, /overflow-y: auto/); // a window too short even for that scrolls as a whole: End is always reachable
+  assert.match(view, /\.voice-stage \{[^}]*overflow-y: auto/);
+  const tokens = read('../styles/tokens.css');
+  const fills = [...tokens.matchAll(/--overlay-fill: (.+?);(?:\n|\s)/g)].map(match => match[1]);
+  assert.equal(fills.length, 4); // light, dark, solid, and a full look's own page colour
+  // The slider's clear end (--gl-b, --gl-c, --glass-level) never thins it; below Frosted it turns solid (--gl-solid).
+  for (const fill of fills) assert.doesNotMatch(fill, /--gl-[abc]|--glass-level|--glass-fill/);
+  for (const fill of fills.slice(0, 2)) assert.ok(Number(fill.match(/([\d.]+)\)\)$/)[1]) >= 0.7, fill);
+  for (const frost of tokens.matchAll(/--overlay-frost: blur\((\d+)px\)/g)) assert.ok(Number(frost[1]) >= 28);
+  // Solid and a full look come after the dark block, so they win there too.
+  assert.ok(tokens.indexOf(":root:is([data-glass='solid'], [data-look]) { --overlay-fill: var(--glass-solid); --overlay-frost: none; }") > tokens.indexOf(":root[data-theme='dark'] {\n  --overlay-fill"));
+  assert.match(view, /prefers-reduced-transparency: reduce\) \{ \.voice-view \{ background: var\(--glass-solid\)/);
+});
+
+test('in a short window a crisis reply or a microphone problem is brought to the top of the captions, before any caption', () => {
+  const effect = view.slice(view.indexOf('const card = stage?.querySelector('), view.indexOf('}, [said, heard, phase, crisis]);'));
+  assert.match(effect, /querySelector\('\.voice-crisis, \.voice-problem'\)/);
+  assert.match(effect, /if \(card\) \{\s*if \(card !== cardRef\.current\) card\.scrollIntoView\(\{ block: 'start' \}\);\s*\} else/);
+  assert.match(view, /ArrowDown: 60, ArrowUp: -60/);
+});
+
+// ---- The microphone button (VOICE-UI look A) ----
+
+const body = (from, to) => engine.slice(engine.indexOf(from), engine.indexOf(to));
+
+test('the microphone button stops the microphone for real, and a reply in progress finishes without listening after it', () => {
+  const toggle = body('const toggleMic = useCallback', '// Leaving the page');
+  assert.match(toggle, /s\.muted = true;[\s\S]*?micOff\(\);/);
+  assert.match(toggle, /if \(s\.phase === 'thinking' \|\| s\.phase === 'speaking'\) return;/);
+  const listen = body('const listen = useCallback', 'const transcribe');
+  assert.ok(listen.indexOf("if (s.muted) { setCue(''); go('muted'); return; }") < listen.indexOf('startRecorder();'));
+  assert.ok(listen.indexOf('if (s.muted)') < listen.indexOf("go('listening')"));
+  // A microphone still opening when it is turned off (or when a crisis reply comes) is dropped when it arrives.
+  assert.match(body('const micOff = useCallback', 'const end = useCallback'), /s\.mic \+= 1;/);
+  assert.match(engine, /if \(s\.mic !== mic \|\| s\.closed\) \{ stream\.getTracks\(\)\.forEach\(track => track\.stop\(\)\); return; \}/);
+});
+
+test('crisis: the microphone button is not there, does nothing, and nothing but the tap turns the microphone on', () => {
+  const toggle = body('const toggleMic = useCallback', '// Leaving the page');
+  assert.ok(toggle.indexOf('if (s.closed || s.crisisRest) return;') < toggle.indexOf('start('));
+  // The flag that keeps the button away is up before the reply is spoken, not only at the rest after it.
+  const give = body('const giveCrisis = useCallback', '// ---- The spoken quiz ----');
+  assert.ok(give.indexOf('s.crisisRest = true;') > 0 && give.indexOf('s.crisisRest = true;') < give.indexOf('speak('));
+  // A microphone that fails to open again during a reply never drops that reply: it may be the crisis reply.
+  const fail = body('const fail = why =>', "if (!navigator.mediaDevices?.getUserMedia");
+  assert.match(fail, /if \(s\.phase === 'thinking' \|\| s\.phase === 'speaking'\) \{ s\.muted = true;[^}]*return; \}/);
+  assert.doesNotMatch(fail, /s\.turn|stopSpeaking/);
+  assert.match(body('const rest = useCallback', 'const speak = useCallback'), /s\.crisisRest = true/);
+  // start() is the only way on: the view opening it, Try again, the tap after a crisis reply (resume) and the button.
+  const code = engine.replace(/\/\/.*$/gm, '');
+  assert.equal(code.match(/(?<![\w.])start\(/g).length, 1);
+  assert.equal(code.match(/= start;/g).length, 1, 'only resume hands it on');
+  assert.equal(engine.match(/s\.resume\?\.\(\)/g).length, 1);
+  assert.match(engine, /else if \(s\.crisisRest && s\.phase === 'resting'\) s\.resume\?\.\(\);/);
+  assert.match(controls, /const noButton = Boolean\(crisis\) \|\| phase === 'resting' \|\| phase === 'blocked';/);
+  assert.match(controls, /\{noButton\s*\? <span className="voice-mic is-off" aria-hidden="true">/);
 });

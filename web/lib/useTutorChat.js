@@ -14,6 +14,7 @@ import { pollSteps, requestStatusLines } from './tutorStatus.mjs';
 import { paneFromMessage } from './toolPane.mjs';
 import { pressFields } from './tutorPress.mjs';
 import { walkTo } from './agentCursor';
+import { quizTarget } from './voiceQuiz.mjs';
 import { pageForPane } from './agentPaths.mjs';
 import { takeKeptTutorChat } from './tutorKept.mjs';
 import { timeZone } from './studyPlans';
@@ -596,9 +597,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
 
   // A message from a button (the model explorer's Quiz me and the like), sent exactly as a typed one.
   // It leaves whatever the student was typing in the box alone, and says why when it can't go.
-  async function ask(text) {
+  // make: 'visual' (the explorer's Model this part): the server draws exactly this message, without asking the model.
+  async function ask(text, { make = '' } = {}) {
     if (!canSubmit || !session?.id) { setLocalError("The Tutor isn't ready for that yet. Try again in a moment."); return { ok: false, status: 0, message: '' }; }
-    const result = await send(String(text || '').trim(), { button: true });
+    const result = await send(String(text || '').trim(), { button: true, make });
     if (!result?.ok && result?.message) setLocalError(result.message);
     return result;
   }
@@ -680,8 +682,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   }
   const dismissUnsent = id => queue.dismiss(id);
 
-  async function send(question, { voice = false, fromQueue = null, button = false } = {}) {
+  async function send(question, { voice = false, fromQueue = null, button = false, make = '' } = {}) {
     if (!question || !canSubmit || !session?.id) return { ok: false, status: 0, message: '' };
+    // A Model this part press is never queued: the queue keeps only text, and sent later as text the model would answer it.
+    if (busy && !fromQueue && make) return { ok: false, status: 0, message: 'The Tutor is still answering. Press Model this part again when it’s done.' };
     if (busy && !fromQueue) return voice ? { ok: false, status: 0, message: '' } : sendWhileTutorBusy(question);
     // A message that did not go out goes back in the box. A queued one is the queue's to keep (it tries again, then shows it
     // as "Didn't send"): it is never put in a box that may hold something newer.
@@ -806,6 +810,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         ...(voice ? { voice: true } : {}),
         ...press,
         ...named,
+        ...(make === 'visual' ? { make: 'visual' } : {}),
       }),
     });
     sendingRef.current = false;
@@ -837,7 +842,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     // (new practice problems too), never beside the chat; anything else is the page itself.
     const pane = data?.action === 'navigate' || data?.pane ? paneFromMessage(data) : null;
     // TU4a: Cordia's cursor walks there through the real app (lib/agentCursor.js); `open` is the jump it replaces.
-    if (pane) walkTo({ reply: data, pane, open: () => router.push(pageForPane(pane)) });
+    // Voice mode never leaves for a quiz: the spoken quiz starts there instead (lib/voiceQuiz.mjs, useVoiceMode.js).
+    const spokenQuiz = voice ? quizTarget(data) : null;
+    if (spokenQuiz) { /* stays in voice mode */ }
+    else if (pane) walkTo({ reply: data, pane, open: () => router.push(pageForPane(pane)) });
     else if (data?.action === 'navigate' && data.link?.href) walkTo({ reply: data, open: () => router.push(data.link.href) });
     // A renamed guide that is open refreshes like an edited outline does.
     const renamedId = data?.action === 'renamed_guide' && data.link?.href?.match(/^\/guide\/([^/?]+)/)?.[1];
@@ -872,7 +880,11 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       return { ok: false, status: data?.httpStatus || 0, message };
     }
     setLoading(false);
-    return { ok: true, answer: data.answer || '', action: data.action || '', crisis: isCrisisReply(data.session.messages?.at(-1)) };
+    return {
+      ok: true, answer: data.answer || '', action: data.action || '',
+      crisis: data.crisis === true || isCrisisReply(data.session?.messages?.at(-1)),
+      ...(spokenQuiz ? { quiz: spokenQuiz } : {}),
+    };
   }
 
   // Keeps an unsaved crisis reply in the chat it was written in, after the messages that chat has saved.

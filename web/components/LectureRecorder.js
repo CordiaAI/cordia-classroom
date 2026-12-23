@@ -232,9 +232,10 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
   }
 
   // `ticked`: the box was just ticked on the consent screen (it counts for this recording even when it can't be kept).
+  // Only a real `true` counts: anything else a caller passes, such as a click event, still needs the saved answer.
   async function begin(ticked = false) {
     setError('');
-    if (!ticked && !hasConsent()) { setConsentChecked(false); setPhase('consent'); return; }
+    if (ticked !== true && !hasConsent()) { setConsentChecked(false); setPhase('consent'); return; }
     if ((await micPermission()) === 'denied') { setPhase('denied'); return; }
     setPhase('asking');
     let stream;
@@ -467,7 +468,7 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
         <p className="rec-note">Click the icon left of the address, then set Microphone to Allow.</p>
         <div className="rec-row">
           <button type="button" className="c-btn c-btn--secondary" onClick={() => setPhase('start')}>Back</button>
-          <button type="button" className="c-btn c-btn--primary" onClick={begin}>Try again</button>
+          <button type="button" className="c-btn c-btn--primary" onClick={() => begin()}>Try again</button>
         </div>
         <RecorderStyle />
       </div>
@@ -558,7 +559,7 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
   // Start (and "asking" while the browser shows its microphone prompt)
   return (
     <div className="rec">
-      <button type="button" className="rec-start" data-spot="rec-start" {...agentAttrs('record.start', outOfMinutes ? 'wait.upgrade.record' : phase === 'asking' ? 'wait.record.mic' : '')} onClick={outOfMinutes ? () => openUpgrade({ feature: 'lecture_minute' }) : begin} disabled={phase === 'asking'}>
+      <button type="button" className="rec-start" data-spot="rec-start" {...agentAttrs('record.start', outOfMinutes ? 'wait.upgrade.record' : phase === 'asking' ? 'wait.record.mic' : '')} onClick={outOfMinutes ? () => openUpgrade({ feature: 'lecture_minute' }) : () => begin()} disabled={phase === 'asking'}>
         <Mic aria-hidden="true" />
         <span>{phase === 'asking' ? 'Allow the microphone' : 'Record'}</span>
       </button>

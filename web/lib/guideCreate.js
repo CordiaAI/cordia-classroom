@@ -1,4 +1,5 @@
-import { apiFetch, getToken, responseJson } from './api';
+import { apiFetch, authHeaders, getToken, responseJson } from './api';
+import { heuristicTitle, sensibleTitle } from './noteMeta.mjs';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 // A long document can take a few minutes to become a guide.
@@ -139,4 +140,19 @@ export async function extractFileText(file) {
   const data = await responseJson(response);
   if (!response.ok || !data.text) throw new Error(`${file.name}: ${data.detail || 'Could not read this file.'}`);
   return data.text;
+}
+
+// A name for pasted text: a short AI title when it reads like one, else its first line or sentence.
+export async function titleFor(source) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const response = await fetch('/api/lectures/title', { method: 'POST', headers: authHeaders(), body: JSON.stringify({ text: source.slice(0, 6000) }), signal: controller.signal });
+    const data = response.ok ? await response.json() : null;
+    return sensibleTitle(data?.title, source) || heuristicTitle(source);
+  } catch {
+    return heuristicTitle(source);
+  } finally {
+    clearTimeout(timer);
+  }
 }
