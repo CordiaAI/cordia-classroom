@@ -23,6 +23,7 @@ import { useState, useEffect } from 'react';
 import { installErrorReporting } from '../lib/errorReport';
 import { installNavTrail } from '../lib/navBack.mjs';
 import Layout from '../components/Layout';
+import NewSheet from '../components/NewSheet';
 import UpgradeModal from '../components/UpgradeModal';
 import AgentCursor from '../components/AgentCursor';
 import RecordingsPrompt from '../components/RecordingsPrompt';
@@ -126,8 +127,12 @@ export default function App({ Component, pageProps }) {
     return <>{brandHead}<Component {...pageProps} /></>;
   }
 
+  // Outside the shell and keyed, so it stays mounted when a signed-in student goes Back to a public page: a lecture
+  // being recorded in it carries on. Signing out removes it, which ends the recording.
+  const newSheet = <NewSheet key="new-sheet" />;
+
   if (isLoginPage) {
-    return <>{brandHead}<Component {...pageProps} /><ToastHost /><Analytics /><SpeedInsights /></>;
+    return <>{brandHead}<Component {...pageProps} /><ToastHost />{signedIn && newSheet}<Analytics /><SpeedInsights /></>;
   }
 
   return (
@@ -136,6 +141,7 @@ export default function App({ Component, pageProps }) {
       <Layout timerState={timerState} setTimerState={setTimerState}>
         <Component {...pageProps} timerState={timerState} setTimerState={setTimerState} />
       </Layout>
+      {newSheet}
       <UpgradeModal />
       {/* The app's one toast host: every Undo and message goes through it, and it outlives every page. */}
       <ToastHost />

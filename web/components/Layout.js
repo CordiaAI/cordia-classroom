@@ -5,7 +5,6 @@ import LegacySidebar from './LegacySidebar';
 import ToolRail from './ToolRail';
 import TutorDrawer from './TutorDrawer';
 import GuideJobIndicator from './GuideJobIndicator';
-import NewSheet from './NewSheet';
 import TipHost from './TipHost';
 import Walkthrough from './Walkthrough';
 import TimerEngine from './TimerEngine';
@@ -68,7 +67,6 @@ export default function Layout({ children, timerState, setTimerState }) {
       {shell && <ToolRail />}
       {dragging && <div className="c-drop-hint" role="status">Drop to upload</div>}
       <GuideJobIndicator />
-      <NewSheet />
       <TipHost />
       <WhatsNewWatcher />
       <CanvasReminder />

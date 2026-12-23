@@ -184,6 +184,9 @@ export default function NewSheet() {
   const openerRef = useRef(null);
   const recordingRef = useRef(false);
   recordingRef.current = recording;
+  // Escape's listener outlives many renders, so it calls the latest close(): an old one thinks nothing is recording.
+  const closeRef = useRef(close);
+  closeRef.current = close;
   // The name an opened-with text comes with (an imported Doc), used instead of a made-up one.
   const pasteTitleRef = useRef('');
   const [notice, setNotice] = useState(''); // said above the pasted text, outside its label (an import that came in only in part)
@@ -236,7 +239,7 @@ export default function NewSheet() {
       setClassState(result.state);
     };
     loadFolders().then(settle, () => settle(null));
-    const onKey = event => { if (event.key === 'Escape') close(); };
+    const onKey = event => { if (event.key === 'Escape') closeRef.current(); };
     window.addEventListener('keydown', onKey);
     sheetRef.current?.querySelector('button, input, textarea')?.focus();
     return () => { live = false; window.removeEventListener('keydown', onKey); };
