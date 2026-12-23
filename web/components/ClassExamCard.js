@@ -4,7 +4,8 @@ import { useRouter } from 'next/router';
 import { ArrowUpRight, BookOpenCheck, CalendarCheck, GraduationCap, Timer } from 'lucide-react';
 import ProgressRing from './ProgressRing';
 import Menu from './Menu';
-import { buildExamReview, buildReview } from '../lib/studyPlans';
+import { READY_IN_LIBRARY, buildExamReview, buildReview } from '../lib/studyPlans';
+import { crisisMark, mayLeave } from '../lib/crisisStay.mjs';
 import { dayKey } from '../lib/learnEngine.mjs';
 import { examPace } from '../lib/homeText.mjs';
 import { examWhen } from '../lib/classPage.mjs';
@@ -28,12 +29,15 @@ export default function ClassExamCard({ exam, folderId, className, hasGuides, on
   async function build() {
     setBusy(true);
     setError('');
+    const since = crisisMark();
     const result = exam?.itemId
       ? await buildExamReview(exam.itemId)
       : await buildReview({ folderId, title: `${className || 'Class'}: review` });
     setBusy(false);
     const date = exam ? dayKey(result?.due_at || exam.dueAt || exam.date) : '';
-    if (result?.guide?.id) router.push(`/learn/${encodeURIComponent(result.guide.id)}${date ? `?test=${date}` : ''}`);
+    // A 988 reply showed while it was building: the student stays on it (lib/crisisStay.mjs).
+    if (result?.guide?.id && !(await mayLeave(since))) setError(READY_IN_LIBRARY);
+    else if (result?.guide?.id) router.push(`/learn/${encodeURIComponent(result.guide.id)}${date ? `?test=${date}` : ''}`);
     else setError(result?.detail || "That didn't work. Try again.");
   }
 

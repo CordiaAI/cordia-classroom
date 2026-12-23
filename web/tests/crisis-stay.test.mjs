@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { NEVER_LEAVE, crisisMark, crisisShown, mayLeave, onCrisisShown, whileScreening } from '../lib/crisisStay.mjs';
+import { NEVER_LEAVE, crisisMark, crisisShown, mayLeave, onCrisisShown, unscreenedShown, whileScreening } from '../lib/crisisStay.mjs';
 import { createSendQueue, parseStored } from '../lib/tutorQueue.mjs';
 
 const read = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
@@ -66,10 +66,22 @@ test('a message whose own screen was out when the reply showed is marked too', a
   assert.equal(queue.getSnapshot().queued[0].stay, true);
 });
 
-test('every place a crisis reply shows says so, and every page an answer opens asks first', () => {
+test('the standing reply counts once for each unscreened message, not each time a page draws it', () => {
+  const start = crisisMark();
+  unscreenedShown(['a']);
+  unscreenedShown(['a']);
+  assert.equal(crisisMark(), start + 1);
+  unscreenedShown(['a', 'b']);
+  assert.equal(crisisMark(), start + 2);
+  unscreenedShown(['b']);
+  assert.equal(crisisMark(), start + 2);
+});
+
+test('the known places that show a crisis reply say so, and the known openers ask first', () => {
   const hook = read('lib/useTutorChat.js');
   assert.match(hook, /if \(result\.crisis \|\| result\.screenFailed\) crisisShown\(\);/);
-  assert.match(hook, /if \(standingShown\) crisisShown\(\);/);
+  assert.match(hook, /if \(refused\) crisisShown\(\);/);
+  assert.match(hook, /unscreenedShown\(unscreenedIds/);
   assert.match(hook, /if \(!anchor\) crisisShown\(\);/);
   assert.match(hook, /data\?\.crisis === true \|\| isCrisisReply\(data\?\.session\?\.messages\?\.at\(-1\)\)\) crisisShown\(\);/);
   assert.match(read('components/CrisisReply.js'), /if \(text\) crisisShown\(\);/);
@@ -77,5 +89,13 @@ test('every place a crisis reply shows says so, and every page an answer opens a
   assert.ok(walks.length >= 2 && walks.every(call => /\bsince\b/.test(call)), 'each walk says when it was asked for');
   assert.match(read('lib/agentCursor.js'), /if \(!\(await mayLeave\(since\)\)\) return/);
   assert.match(read('lib/agentCursor.js'), /onCrisisShown\(\(\) => \{ stopCursor\('superseded'\)/);
-  assert.match(read('components/StudyPlanActions.js'), /!\(await mayLeave\(since\)\)/);
+  for (const file of ['components/StudyPlanActions.js', 'components/ClassExamCard.js', 'components/AssignmentSheet.js', 'pages/dashboard.js']) assert.match(read(file), /!\(await mayLeave\(since\)\)/, file);
+  assert.equal((read('lib/useVoiceMode.js').match(/stopCursor\('superseded'\)/g) || []).length, 3, 'talking ends a walk as soon as it is heard');
+});
+
+test('the chat home keeps its screen, and the words being typed, when its address becomes the chat', () => {
+  const home = read('pages/home.js');
+  const rendering = home.slice(home.indexOf('const handoff = useRef(null)'), home.indexOf('const goTo = useCallback'));
+  assert.match(rendering, /const own = handoff\.current === routeId;\n\s+setScreen\(/, 'nothing is cleared while rendering');
+  assert.match(rendering, /useEffect\(\(\) => \{ handoff\.current = null; \}, \[screen\.id\]\);/);
 });

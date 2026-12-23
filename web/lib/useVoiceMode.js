@@ -1,3 +1,4 @@
+import { stopCursor } from './agentCursor';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LIMIT_EVENT, apiFetch, authOnlyHeaders, authorizedFetch } from './api';
 import { applyResults, dictationInterim, dictationText, finishDictation, startDictation } from './dictation.mjs';
@@ -155,6 +156,7 @@ export default function useVoiceMode({ tutor, onClose }) {
     recognition.interimResults = true;
     const item = { recognition, state: startDictation(''), ended: false, onEnded: null };
     recognition.onresult = event => {
+      if (!live.current.analyser) stopCursor('superseded');
       if (s.recognition !== item) return;
       item.state = applyResults(item.state, event);
       const words = [dictationText(item.state), dictationInterim(item.state)].filter(Boolean).join(' ');
@@ -443,13 +445,14 @@ export default function useVoiceMode({ tutor, onClose }) {
     meterRef.current?.style.setProperty('--voice-level', Math.min(1, level * 6).toFixed(3));
     if (s.phase === 'listening') {
       const event = s.vad.step(level, now);
-      if (event === 'start') { s.heardAt = now; setCue(''); }
+      if (event === 'start') { s.heardAt = now; setCue(''); stopCursor('superseded'); } // talking ends a walk, as a key does: the words are heard and screened here
       if (event === 'end') s.finishTurn();
       else if (s.heardAt === null && now - s.turnStart > IDLE_RESTART_MS) {
         s.turnStart = now;
         stopRecorder(false).then(() => { if (s.phase === 'listening' && !s.closed) startRecorder(); });
       } else if (s.heardAt !== null && now - s.heardAt > MAX_TURN_MS) s.finishTurn();
     } else if (s.phase === 'speaking' && s.barge.step(level, now)) {
+      stopCursor('superseded');
       s.interrupt();
     }
   }, [startRecorder, stopRecorder]);

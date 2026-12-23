@@ -4,6 +4,7 @@ import { Check, Hammer, Link2, MessageCircle, Paperclip, Play } from 'lucide-rea
 import { apiFetch } from '../lib/api';
 import CordiaLoader, { useWorkingMark } from './CordiaLoader';
 import { crisisMark, mayLeave } from '../lib/crisisStay.mjs';
+import { READY_IN_LIBRARY } from '../lib/studyPlans';
 import { pressKey, stillOffered } from '../lib/tutorPress.mjs';
 
 // The buttons under a Tutor study plan (backend services/study_helper.plan_reply): start the check-in
@@ -44,7 +45,7 @@ export default function StudyPlanActions({ plan, tutor, latest }) {
     const made = await apiFetch(`/plans/${encodeURIComponent(action.item_key)}/review-set`, { method: 'POST', body: JSON.stringify({ time_zone: timeZone }) });
     if (made?.guide?.id && !(await mayLeave(since))) { // a 988 reply showed while it was building: the student stays on it
       setWorking('');
-      setProblem('Your review set is ready in your Library.');
+      setProblem(READY_IN_LIBRARY);
       return;
     }
     if (made?.guide?.id) {

@@ -23,7 +23,7 @@ import { CRISIS_TEXT, END, FULL_CHAT_MESSAGE, addTurn, anchorFor, continuesInNew
 import { chatFailureMessage, messageProblem, pastedTextField, sendAnswered, sentPasteIds, takeLongPaste, withoutSentPastes } from './tutorLimits.mjs';
 import { CONNECT_GRACE_MS, nextPollDelay, sessionPollPath, sessionUnchanged, showsConnecting } from './tutorSessionPoll.mjs';
 import { isCrisisReply } from './tutorFormat.mjs';
-import { NEVER_LEAVE, crisisMark, crisisShown, onCrisisShown, whileScreening } from './crisisStay.mjs';
+import { NEVER_LEAVE, crisisMark, crisisShown, onCrisisShown, unscreenedShown, whileScreening } from './crisisStay.mjs';
 import { QUEUE_FULL, createSendQueue, nextRefused, screenWhileBusy, showsStandingReply, withRestored, withoutSent } from './tutorQueue.mjs';
 import { onStudentReset, storeGet, storeRemove, studentSet } from './browserStore.mjs';
 
@@ -471,8 +471,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   // (H2b: on a phone they were added below the fold, where the student could not see them).
   const lastLength = useRef(0);
   const standingShown = showsStandingReply(waiting.queued, waiting.failed, Boolean(refused));
-  const unscreenedCount = [...waiting.queued, ...waiting.failed].filter(item => item.screenFailed).length;
-  useEffect(() => { if (standingShown) crisisShown(); }, [standingShown, refused, unscreenedCount]);
+  const unscreenedIds = [...waiting.queued, ...waiting.failed].filter(item => item.screenFailed).map(item => item.id).join(' ');
+  useEffect(() => { if (unscreenedIds) unscreenedShown(unscreenedIds.split(' ')); }, [unscreenedIds]);
+  useEffect(() => { if (refused) crisisShown(); }, [refused]);
   const readingCrisis = useRef(false); // a 988 reply was the last thing to come: later answers to earlier messages don't scroll it away
   useEffect(() => onCrisisShown(() => { readingCrisis.current = true; queue.stayHere(); }), []);
   useEffect(() => {
@@ -482,7 +483,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     // bubbles and its last words (on a phone, not the 988 line itself).
     const grew = messages.length !== lastLength.current;
     lastLength.current = messages.length;
-    const shownReply = [...container.querySelectorAll('[data-crisis="true"]')].at(-1);
+    const shownReply = [...container.querySelectorAll('[data-crisis="true"], .is-crisis')].at(-1); // .is-crisis: the standing one
     const reply = readingCrisis.current || (grew && isCrisisReply(messages.at(-1))) ? shownReply : null;
     if (reply) {
       const top = container.scrollTop + reply.getBoundingClientRect().top - container.getBoundingClientRect().top - 8;
@@ -617,6 +618,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   // material, skill, class and limits), with voice: true so the reply is written to be heard. The box keeps
   // whatever was typed in it. Resolves to { ok: true, answer } or { ok: false, status, message }.
   function sendVoice(text) {
+    readingCrisis.current = false;
     return send(String(text || '').trim(), { voice: true });
   }
 
@@ -934,6 +936,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     const sessionId = latest.current?.sessionId || '';
     dropTurns(storage, getUserId(), sessionId);
     crisisConvo.current += 1;
+    readingCrisis.current = false;
     setCrisisTurns([]); // in the same update as the chat change, so nothing of the chat being left is shown or settled
     setTurnsStamp(count => count + 1); // read again: what the open chat kept under its own id stays
   }

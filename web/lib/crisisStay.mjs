@@ -23,6 +23,15 @@ export function onCrisisShown(listener) {
   return () => { listeners.delete(listener); };
 }
 
+// The standing 988 reply for messages that never got a screen: it counts when one of them is new here, not each time a page draws
+// the same ones again (a walk to another page would stop itself).
+const unscreened = new Set();
+export function unscreenedShown(ids) {
+  const fresh = ids.filter(id => !unscreened.has(id));
+  fresh.forEach(id => unscreened.add(id));
+  if (fresh.length) crisisShown();
+}
+
 // A message whose crisis screen is still out: nothing opens until its verdict is in. Resolves to what `promise` does.
 export function whileScreening(promise) {
   const settled = Promise.resolve(promise).then(() => {}, () => {});

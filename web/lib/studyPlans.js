@@ -36,6 +36,8 @@ export function agoLabel(iso, now = Date.now()) {
 }
 
 // Exam prep: gather the class's material into one review guide (and space review sessions).
+// Said instead of opening the set, when the student should stay where they are (lib/crisisStay.mjs).
+export const READY_IN_LIBRARY = 'Your review set is ready in your Library.';
 export const buildExamReview = key => apiFetch(`${path(key)}/review-set`, { method: 'POST', body: JSON.stringify({ time_zone: timeZone() }), timeoutMs: 120000 });
 // A review set for part of a class, e.g. a finished Canvas module.
 export const buildReview = ({ folderId, prefix, title }) => apiFetch('/review-sets', { method: 'POST', body: JSON.stringify({ folder_id: folderId, prefix: prefix || '', title: title || '' }), timeoutMs: 120000 });

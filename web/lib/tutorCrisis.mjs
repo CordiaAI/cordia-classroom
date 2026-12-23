@@ -10,6 +10,7 @@
 // Pure functions with the browser's storage passed in, so node tests can run them.
 
 // Byte for byte the server's tutor_crisis.CRISIS_TEXT (tests/test_crisis_clients_web keeps the two in step).
+import { crisisShown, whileScreening } from './crisisStay.mjs';
 import { pastedTextField, sentPasteIds } from './tutorLimits.mjs';
 export const CRISIS_TEXT = "I'm really glad you told me, and I'm sorry you're hurting. I'm not able to help with this the way a person "
   + "can. Please call or text 988 (Suicide & Crisis Lifeline) now, or call 911 if you're in danger. I'm here "
@@ -43,8 +44,12 @@ export const forScreen = text => {
 export async function screenTyped(call, text, pasted = {}) {
   try {
     const chips = Array.isArray(pasted?.pasted_text) ? { pasted_text: pasted.pasted_text } : {};
-    const data = await call('/tutor/crisis-screen', { method: 'POST', quiet: true, quietLimit: true, timeoutMs: 15000, body: JSON.stringify({ question: forScreen(text), ...chips }) });
-    return crisisReply(data);
+    // No page opens by itself while it is out, or once it says crisis (crisisStay.mjs).
+    return await whileScreening(Promise.resolve(call('/tutor/crisis-screen', { method: 'POST', quiet: true, quietLimit: true, timeoutMs: 15000, body: JSON.stringify({ question: forScreen(text), ...chips }) })).then(data => {
+      const reply = crisisReply(data);
+      if (reply) crisisShown();
+      return reply;
+    }));
   } catch {
     return '';
   }

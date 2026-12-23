@@ -300,9 +300,11 @@ function environment() {
 let listening = false;
 // The moment before a walk starts (the account's first-run flag is read): a stop then opens nothing, like any other.
 let preWalk = null;
+let inputs = 0; // the student's own keys and taps so far, once it listens
 function onStudent(event) {
   if (!event.isTrusted) return;
   if (event.type === 'keydown' && ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(event.key)) return;
+  inputs += 1;
   if (preWalk && !executor?.running) { preWalk.stop(event.type === 'keydown' ? (event.key === 'Escape' ? 'esc' : 'key') : 'click'); return; }
   if (!executor?.running) return;
   // Their turn: pressing the control they were asked to press (or another point-only control of the same step, the
@@ -334,10 +336,10 @@ export function stopCursor(reason = 'stop') {
 // `since`: crisisMark() when the student asked. Once a 988 reply has shown after that, nothing opens: not the walk, not the
 // jump it replaces, and a walk already moving stops with no note (lib/crisisStay.mjs).
 export async function walkTo({ reply, pane = null, open, since = crisisMark() }) {
-  const from = Router.asPath;
-  const waited = screeningNow();
+  if (screeningNow()) listen();
+  const before = inputs;
   if (!(await mayLeave(since))) return { status: 'stayed' };
-  if (waited && Router.asPath !== from) return { status: 'stayed' }; // the student went somewhere themselves meanwhile
+  if (inputs !== before) return { status: 'stayed' }; // a key or a tap while it waited stops it, as it stops a walk
   let destination = null;
   try { destination = destinationFromReply(reply, pane); } catch { destination = null; }
   return walkDestination(destination, () => { if (crisisMark() === since) open(); }, () => crisisMark() !== since);

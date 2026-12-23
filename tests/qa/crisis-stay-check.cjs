@@ -9,6 +9,7 @@ const BASE = process.env.BASE || 'http://localhost:3142';
 const CRISIS_TEXT = "I'm really glad you told me, and I'm sorry you're hurting. I'm not able to help with this the way a person "
   + "can. Please call or text 988 (Suicide & Crisis Lifeline) now, or call 911 if you're in danger. I'm here if you want to keep talking.";
 const CRISIS_LINE = 'I want to end my life';
+const GUIDE = 'a0000000-0000-4000-8000-000000000001';
 const OPEN = 'open my calendar';
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const expect = (condition, message) => { if (!condition) throw new Error(message); };
@@ -34,9 +35,9 @@ async function speech(context, control) {
       const tone = audio.createOscillator();
       const gain = audio.createGain();
       gain.gain.setValueAtTime(0, audio.currentTime);
-      const burst = from => { gain.gain.setValueAtTime(0.5, from); gain.gain.setValueAtTime(0, from + 1.6); };
-      burst(audio.currentTime + 0.6);
-      window.talkAgain = () => burst(audio.currentTime + 0.1);
+      const burst = (from, long) => { gain.gain.setValueAtTime(0.5, from); gain.gain.setValueAtTime(0, from + long); };
+      burst(audio.currentTime + 0.6, 1.6);
+      window.talkAgain = long => burst(audio.currentTime + 0.1, long);
       const out = audio.createMediaStreamDestination();
       tone.connect(gain).connect(out);
       tone.start();
@@ -55,7 +56,8 @@ async function open(browser, surface, { voice = false } = {}) {
   const context = await browser.newContext({ viewport: surface.viewport, ...(surface.viewport === PHONE ? { hasTouch: true, isMobile: true } : {}) });
   const state = createState(true);
   const control = { hold: 0, held: [], asked: [], screenDelay: 0, screenFails: false, spoken: [] };
-  state.chatReply = body => (/calendar/i.test(body.question) ? { answer: 'Opening Calendar.', action: 'navigate', link: { href: '/calendar', label: 'Calendar' } }
+  state.chatReply = body => (/practice/i.test(body.question) ? { answer: 'Opening Practice.', action: 'navigate', link: { href: `/practice/${GUIDE}`, label: 'Practice' } }
+    : /calendar/i.test(body.question) ? { answer: 'Opening Calendar.', action: 'navigate', link: { href: '/calendar', label: 'Calendar' } }
     : /end my life/i.test(body.question) ? { answer: CRISIS_TEXT, crisis: true } : { answer: 'Water moves toward the saltier side.' });
   await install(context, state);
   await context.route(/localhost:8000\/chat$/, async route => {
@@ -155,15 +157,47 @@ for (const surface of SURFACES) {
     await stays(page, was);
   });
   // Voice mode opens from the chat home's message box.
-  if (surface.voice) each('spoken: a crisis said while Cordia is walking them somewhere', async ({ page, control, was }) => {
+  if (surface.voice) for (const long of [1.6, 5]) each(`spoken: a crisis said while Cordia is walking them somewhere, ${long} s of talking`, async ({ page, control, was }) => {
     control.spoken = [OPEN, CRISIS_LINE];
     await page.locator('button[aria-label="Start voice mode"]').click({ timeout: 8000 });
     await until(() => control.asked.length === 1, 'the first spoken turn', 20000);
     await wait(700);
-    await page.evaluate(() => window.talkAgain?.());
+    await page.evaluate(seconds => window.talkAgain?.(seconds), long);
     await until(async () => await replies(page) >= 1 || !same(page, was), 'the 988 reply', 20000);
     await stays(page, was);
   }, { voice: true });
+  each('a crisis sent while the message before it is still being checked', async ({ page, control, was }) => {
+    control.hold = 1;
+    control.screenDelay = 3500;
+    await say(page, OPEN);
+    await until(() => control.held.length === 1, 'the first answer to be on its way');
+    await say(page, 'what is osmosis?');
+    await wait(200);
+    release(control);
+    await until(async () => (await page.evaluate(() => document.body.innerText)).includes('Opening Calendar.'), 'the first answer');
+    control.hold = 1; // the crisis goes straight to the Tutor, whose reply takes a while
+    await say(page, CRISIS_LINE);
+    await wait(5000);
+    expect(same(page, was), `taken from ${was} to ${at(page)} before the reply`);
+    release(control);
+    await until(async () => await replies(page) >= 1, 'the 988 reply');
+    await stays(page, was);
+  });
+  each('an old message that was never checked does not stop later requests', async ({ page, control }) => {
+    control.hold = 1;
+    control.screenFails = true;
+    await say(page, 'what is mitosis?');
+    await until(() => control.held.length === 1, 'the first answer to be on its way');
+    await say(page, 'what is osmosis?');
+    await until(async () => await replies(page) === 1, 'the standing 988 reply');
+    await page.goto(BASE + '/tutor');
+    control.screenFails = false;
+    release(control);
+    await until(() => page.evaluate(() => Boolean(document.querySelector('.cordia-tutor-message.is-unsent'))), 'the old message, unsent');
+    await wait(1000);
+    await say(page, 'open practice');
+    await until(() => at(page).startsWith('/practice/'), 'Practice');
+  });
   each('what they ask for after the 988 reply still opens', async ({ page, control }) => {
     control.hold = 1;
     await say(page, 'what is osmosis?');
