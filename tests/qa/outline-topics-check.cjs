@@ -1,0 +1,95 @@
+// The guide's one continuous outline (G1) in a real browser against a local server and the mock API:
+//   CHROME=/opt/pw-browsers/chromium BASE=http://localhost:3123 PHOTO=/path/photo.jpg SHOTS=/some/dir node tests/qa/outline-topics-check.cjs
+// No second view; every topic shown in full and jumpable, the one being read lit; a missed question's link shows the
+// question and lights its line; reading progress grows. Then one screenshot per cell of desktop/phone x light/dark x
+// Clouds/own wallpaper of the guide and of /install-extension (light and dark; it has no wallpaper).
+const path = require('path');
+const fs = require('fs');
+const { chromium } = require(path.join(__dirname, '../../node_modules/playwright'));
+const { createState } = require('./mock-api.cjs');
+const { openCell, VIEWPORTS } = require('./matrix-setup.cjs');
+
+const base = process.env.BASE || 'http://localhost:3123';
+const SHOTS = process.env.SHOTS || '/tmp/outline';
+const GUIDE = 'a0000000-0000-4000-8000-000000000002';
+fs.mkdirSync(SHOTS, { recursive: true });
+const TOPICS = ['What cells need to stay alive', 'How the cell membrane decides which molecules may enter and which must be turned away', 'Cellular respiration', 'Photosynthesis', 'Electronmicroscopyandimmunofluorescencemicroscopy', 'How cells divide', 'Signals between cells', 'When cells go wrong'];
+const NOTES = ['> Cells turn food into usable energy through a chain of linked reactions, each feeding the next.', ...TOPICS.flatMap(topic => [
+  `## ${topic}`, `- **${topic.slice(0, 18).trim()}** is easier to recall when you can say why it happens, not only what it is called.`,
+  '- Each step depends on the one before it, so a change early on shows up later.', '  - A worked example makes the order easier to keep straight.', '- Compare it with the topic above: what stays the same, and what changes?']),
+'- The mitochondrion releases stored energy from glucose for the rest of the cell.'].join('\n');
+const expect = (ok, message) => { if (!ok) { console.log('FAIL', message); process.exitCode = 1; } else console.log('ok  ', message); };
+
+function makeState() {
+  const state = createState(true);
+  const guide = state.guides.find(item => item.id === GUIDE);
+  Object.assign(guide, { notes: NOTES, read_progress: 0, study_guide: 'Q1: What is a cell?\nA1: The smallest unit of life.\nQ2: Which part of the cell releases energy from glucose?\nA2: The mitochondrion releases stored energy from glucose.' });
+  return state;
+}
+
+async function cell(browser, device, scheme, bg) {
+  const { context, page } = await openCell(browser, { base, device, scheme, bg, photo: process.env.PHOTO, state: makeState() });
+  const name = `${device}-${scheme}-${bg}`;
+  await page.goto(`${base}/guide/${GUIDE}`);
+  await page.waitForSelector('.oe-page li');
+  await page.addStyleTag({ content: '.c-tip { display: none !important; }' });
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: path.join(SHOTS, `guide-${name}.png`) });
+  if (bg === 'clouds') {
+    const fit = await page.evaluate(() => [...document.querySelectorAll('.topic-row, .oe-page li, .oe-page h2, .guide-title-btn')].filter(el => el.getClientRects().length && el.scrollWidth > el.clientWidth + 1).map(el => el.textContent.slice(0, 40)));
+    const past = await page.evaluate(() => { const card = document.querySelector('.guide-notes').getBoundingClientRect().right; return [...document.querySelectorAll('.oe-page :is(h2, li, p)')].filter(el => { const range = document.createRange(); range.selectNodeContents(el); return [...range.getClientRects()].some(rect => rect.right > card); }).map(el => el.textContent.slice(0, 40)); });
+    expect(!past.length, `${name}: every line stays inside the card ${past.slice(0, 3).join(' | ')}`);
+    expect(!fit.length, `${name}: no text is cut off ${fit.join(' | ')}`);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name}: no sideways scroll`);
+  }
+  if (name === 'desktop-light-clouds') await behavior(page);
+  if (bg === 'clouds') {
+    await page.goto(`${base}/install-extension`);
+    await page.waitForSelector('.uc-get a');
+    await page.locator('.uc-shot img').scrollIntoViewIfNeeded(); await page.waitForTimeout(400);
+    await page.evaluate(() => scrollTo(0, 0));
+    await page.screenshot({ path: path.join(SHOTS, `install-${device}-${scheme}.png`), fullPage: true, clip: { x: 0, y: 0, width: VIEWPORTS[device].width, height: device === 'phone' ? 1500 : 1500 } });
+  }
+  await context.close();
+}
+
+async function behavior(page) {
+  expect(await page.getByRole('tab', { name: /Questions|By page/ }).count() === 0, 'no Questions / By page view');
+  const rows = await page.locator('.topic-row').allInnerTexts();
+  expect(rows.length === TOPICS.length && TOPICS.every((topic, i) => rows[i].includes(topic)), 'every topic is listed in full');
+  const beside = await page.evaluate(() => { const list = document.querySelector('.outline-topics').getBoundingClientRect(); const outline = document.querySelector('.guide-notes').getBoundingClientRect(); return list.right < outline.left && Math.abs(list.top - outline.top) < 2; });
+  expect(beside, 'the list sits beside the outline');
+  await page.locator('.topic-row').nth(5).click(); await page.waitForTimeout(1200);
+  const at = await page.evaluate(() => ({ top: document.querySelectorAll('.oe-page h2')[5].getBoundingClientRect().top, lit: [...document.querySelectorAll('.topic-row')].findIndex(el => el.getAttribute('aria-current')), list: document.querySelector('.outline-topics').getBoundingClientRect().top, focus: document.activeElement.textContent }));
+  expect(at.top >= 0 && at.top < 300 && at.lit === 5 && at.focus === TOPICS[5], `a topic jumps there and lights ${JSON.stringify(at)}`);
+  expect(at.list >= 0, 'the list stays on screen while the outline scrolls');
+  await page.screenshot({ path: path.join(SHOTS, 'jumped.png') });
+  const lit = () => page.evaluate(() => [...document.querySelectorAll('.topic-row')].findIndex(el => el.getAttribute('aria-current')));
+  await page.locator('.topic-row').nth(6).click(); await page.waitForTimeout(900);
+  expect(await lit() === 6, 'a topic too near the end to reach the top still lights');
+  await page.mouse.move(800, 500); await page.mouse.wheel(0, -200); await page.waitForTimeout(300); await page.mouse.wheel(0, 900); await page.waitForTimeout(500);
+  expect(await lit() === 7, 'the end of the outline lights the last topic');
+  await page.mouse.wheel(0, -5000); await page.waitForTimeout(700);
+  expect(await lit() === 0, 'the top lights the first');
+  await page.locator('.topic-row').nth(5).click(); await page.waitForTimeout(900);
+  const sent = [];
+  page.on('request', request => { if (/read-progress/.test(request.url())) sent.push(JSON.parse(request.postData() || '{}').read_progress); });
+  await page.waitForTimeout(8600);
+  expect(sent.length >= 2 && sent.every((value, i) => !i || value > sent[i - 1]), `reading progress grows ${JSON.stringify(sent)}`);
+  await page.goto(`${base}/guide/${GUIDE}?find=${encodeURIComponent('Which part of the cell releases energy from glucose?')}`);
+  await page.waitForSelector('.oe-found', { timeout: 8000 }).catch(() => {});
+  await page.waitForTimeout(900);
+  const found = await page.evaluate(() => ({ line: document.querySelector('.oe-found')?.textContent, question: document.querySelector('.guide-question')?.innerText, seen: (r => r && r.top >= 0 && r.bottom <= innerHeight)(document.querySelector('.oe-found')?.getBoundingClientRect()) }));
+  expect(/mitochondrion/.test(found.line || '') && found.seen, `a missed question lights its line ${JSON.stringify(found.line)}`);
+  expect(/Which part of the cell/.test(found.question || '') && /Explain/.test(found.question), 'and shows the question with Explain');
+  await page.screenshot({ path: path.join(SHOTS, 'found.png') });
+  await page.evaluate(() => document.querySelector('.guide-question').scrollIntoView({ block: 'center' })); await page.waitForTimeout(500);
+  await page.screenshot({ path: path.join(SHOTS, 'question.png') });
+}
+
+(async () => {
+  const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
+  const cells = ['desktop', 'phone'].flatMap(d => ['light', 'dark'].flatMap(s => ['clouds', 'wallpaper'].map(b => [d, s, b]))).filter(c => !process.env.ONLY || c.join('-') === process.env.ONLY);
+  for (let i = 0; i < cells.length; i += 2) await Promise.all(cells.slice(i, i + 2).map(c => cell(browser, ...c).catch(error => expect(false, `${c.join('-')}: ${error.message}`))));
+  await browser.close();
+})();
