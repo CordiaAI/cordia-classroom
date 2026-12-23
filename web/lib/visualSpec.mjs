@@ -270,7 +270,9 @@ const unit = v => { const n = Math.hypot(...v); return n > 1e-6 ? v.map(x => x /
 // either side): the first stays at "position", each copy at the next place, so no step has to be worked out.
 function placedAt(item, places) {
   const named = i => (item.id ? { id: copyId(item.id, i) } : {});
-  return [item, ...places.slice(0, 63).map((place, n) => {
+  // The first one's own place, given again, is not another copy.
+  const others = places.filter(place => place.some((v, k) => Math.abs(v - item.position[k]) > 1e-3));
+  return [item, ...others.slice(0, 63).map((place, n) => {
     const shift = place.map((v, k) => v - item.position[k]);
     const motion = item.motion ? { ...item.motion, ...(item.motion.about ? { about: round3(item.motion.about.map((v, k) => v + shift[k])) } : {}) } : null;
     return { ...item, ...named(n + 1), label: '', position: round3(place), ...(motion ? { motion } : {}) };

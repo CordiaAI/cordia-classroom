@@ -114,3 +114,12 @@ test('a set at known places is built at those places; features scattered over a 
   assert.match(prompt, /\{"at": \[\[x, y, z\], \.\.\.\]\}, each copy's own place/);
   assert.match(prompt, /"scatter": true/);
 });
+
+test('sets of one shape stay apart: a copy counts for the nearest named part before it', () => {
+  const plan = { kind: 'scene3d', title: 'Head', parts: [{ name: 'Inlet valves', build: 'lathe', count: 4 }, { name: 'Exhaust valves', build: 'lathe', count: 4 }] };
+  const valve = (x, label = '') => ({ shape: 'cylinder', size: [0.1, 1], position: [x, 0, 0], label });
+  const spec = { kind: 'scene3d', scene: { objects: [valve(0, 'Inlet valves'), valve(1), valve(2), valve(3), valve(0.5, 'Exhaust valves'), valve(1.5), valve(2.5), valve(3.5)] } };
+  assert.deepEqual(countProblems(plan, spec), []);
+  const scene = source('components/visuals/Scene3D.js');
+  assert.match(scene, /if \(item\.label\) \{ if \(item\.shape === 'tube'\) sets\.delete\(sig\); else sets\.set\(sig, labelled\[labelled\.length - 1\]\); \}/);
+});

@@ -221,7 +221,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
           cut.anchor?.position.set(-Math.cos(phi) * r * Math.cos(lift), r * Math.sin(lift), Math.sin(phi) * r * Math.cos(lift));
         });
       };
-      const sets = new Map(); // a named part's shape -> its label entry, for the unnamed copies of it anywhere in the model
+      const sets = new Map(); // a named part's shape -> its label entry, for the unnamed copies of it that come after it
       // A feature on the surface of a body that is cut open (a patch, a crater, a peak) is cut by the same wedge, so it never
       // covers the cut and the layers it shows: two planes through the body's axis, in its own turn, cut away what lies
       // between them (clipIntersection: only what is behind both). Kept in step with the body each frame.
@@ -255,6 +255,11 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
           feature.mesh.material.clipIntersection = true;
           feature.mesh.material.needsUpdate = true;
         });
+      };
+      // Whether a point of a part lies in the wedge cut away with the body it sits on (see clipFeatures).
+      const cutOff = (object, point) => {
+        const planes = object?.material?.clipIntersection ? object.material.clippingPlanes : null;
+        return Boolean(planes?.length) && planes.every(plane => plane.distanceToPoint(point) < 0);
       };
       const placeClips = () => clips.forEach(clip => {
         clip.body.mesh.updateWorldMatrix(true, false);
@@ -366,8 +371,10 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
           const centre = anchor.getWorldPosition(new THREE.Vector3());
           addTag({ object: anchor, text: item.label, offset: item.cutaway ? 0.05 : Math.max(0.05, box.max.y - centre.y) * 1.05, faint: item.opacity < 0.5, weight: box.getSize(new THREE.Vector3()).length() });
         }
-        if (item.label && item.shape !== 'tube' && !sets.has(sig)) sets.set(sig, labelled[labelled.length - 1]);
-        if (!item.cutaway) features.push({ mesh, cap: Boolean(item.cap), radius: item.size[0], clip: null });
+        // An unnamed part belongs to the nearest named part before it of the same shape (inlet and exhaust valves stay apart).
+        if (item.label) { if (item.shape === 'tube') sets.delete(sig); else sets.set(sig, labelled[labelled.length - 1]); }
+        // A part that moves or orbits is never cut: the planes reach past the body, and it would vanish as it passed them.
+        if (!item.cutaway && !item.motion && !item.orbit) features.push({ mesh, cap: Boolean(item.cap), radius: item.size[0], clip: null });
         return mesh;
       };
       const addLink = link => {
@@ -574,7 +581,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         const box = canvas.getBoundingClientRect();
         ray.setFromCamera(new THREE.Vector2(((event.clientX - box.left) / box.width) * 2 - 1, -((event.clientY - box.top) / box.height) * 2 + 1), camera);
         // A see-through shell (a cell membrane) doesn't take the click from the parts inside it.
-        const hits = ray.intersectObjects(group.children, true).filter(found => found.object.userData.part && found.object.visible);
+        const hits = ray.intersectObjects(group.children, true).filter(found => found.object.userData.part && found.object.visible && !cutOff(found.object, found.point));
         const hit = hits.find(found => (found.object.material?.opacity ?? 1) >= 0.5) || hits[0];
         if (hit) partClick.current(hit.object.userData.part);
       };
@@ -596,10 +603,6 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         const hits = ray.intersectObjects(group.children, true).filter(found => found.object.isMesh && found.object.visible && found.object !== floor);
         const hit = hits.find(found => (found.object.material?.opacity ?? 1) >= 0.5) || hits[0];
         return !hit || hit.object === entry.object.parent || (hit.object.userData.part && hit.object.userData.part === entry.text);
-      };
-      const cutOff = (object, point) => {
-        const planes = object?.material?.clipIntersection ? object.material.clippingPlanes : null;
-        return Boolean(planes?.length) && planes.every(plane => plane.distanceToPoint(point) < 0);
       };
       const placeLabels = () => {
         const { width, height } = canvas.getBoundingClientRect();
