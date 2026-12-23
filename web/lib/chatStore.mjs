@@ -21,6 +21,11 @@ import { chatTitle } from './shellTools.mjs';
 
 // Recent chats draws this many until "Show more" (components/SidebarChats.js).
 export const LIST_LIMIT = 30;
+// The chats a short list draws: the newest `limit`, with the chat on screen first when it is older than those.
+export function newestChats(rows, limit, current) {
+  const open = rows.slice(limit).find(row => row.key === current);
+  return open ? [open, ...rows.slice(0, limit)] : rows.slice(0, limit);
+}
 // The most the backend lists at once (GET /chats limit 1-100, no paging). Every list asks for this many: the sidebar
 // also puts each class's newest chats under the class, and those can be older than the 30 it draws in Recent chats.
 export const MAX_LIMIT = 100;

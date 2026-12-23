@@ -37,6 +37,7 @@ import AddClass from './AddClass';
 import AddToClassroom from './AddToClassroom';
 import ClassCoverSheet from './ClassCoverSheet';
 import AssignmentSheet from './AssignmentSheet';
+import { lastInputWasKey } from '../lib/lastInput';
 import ClassGrades from './ClassGrades';
 import CourseClassrooms from './CourseClassrooms';
 import { ClassDeadlines, ClassSets } from './ClassSets';
@@ -55,13 +56,13 @@ const dot = tone => function ClassDot() {
 };
 
 // Whether opening a class puts the cursor in its composer: with a mouse (on a touch screen it would raise the
-// keyboard), not while the student is typing somewhere, moving by keyboard (their focus ring shows) or has a dialog or
+// keyboard), not while the student is typing somewhere, moving by keyboard or has a dialog or
 // a menu open, and not when the address asks for something else.
 function canFocusComposer(query) {
   if (typeof window === 'undefined' || !window.matchMedia('(hover: hover) and (pointer: fine)').matches) return false;
-  if (query.rename || query.chat || query.tab) return false;
+  if (query.rename || query.chat || query.tab || lastInputWasKey()) return false;
   const active = document.activeElement;
-  if (active && active !== document.body && active.matches(':focus-visible, input, textarea, select, [contenteditable="true"], [role="dialog"] *')) return false;
+  if (active && active !== document.body && active.matches('input, textarea, select, [contenteditable="true"], [role="dialog"] *')) return false;
   return !document.querySelector('[role="dialog"][aria-modal="true"], [role="menu"]');
 }
 

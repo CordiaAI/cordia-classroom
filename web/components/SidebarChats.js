@@ -6,7 +6,7 @@ import Menu from './Menu';
 import { focusChatRow } from './ChatToast';
 import { HOME_ROUTE } from '../lib/newShell.mjs';
 import { deleteChat, loadChats, moveChat, renameChat, showChatMessage } from '../lib/chats';
-import { LIST_LIMIT } from '../lib/chatStore.mjs';
+import { LIST_LIMIT, newestChats } from '../lib/chatStore.mjs';
 import { onStudentReset } from '../lib/browserStore.mjs';
 
 const EXIT_MS = 200; // tokens.css --dur-exit
@@ -23,14 +23,14 @@ const dot = tone => function ClassDot() {
 // keyboard focus, once chats can be changed) offers Rename, Move to class and Delete, the same as
 // the chat's own ⋯. Until the first answer the list area stays empty (no "no chats" line that then
 // turns into a list). A row that goes (deleted here or elsewhere) fades and folds shut instead of
-// vanishing (none with reduced motion). The list starts with the newest 30; past that, Show more asks
-// for as many as the backend lists (100). chats: shellTools.recentChats rows; classes: every class
-// (Sidebar sidebarClasses); more, limited: lib/chatStore.mjs snapshot.
+// vanishing (none with reduced motion). The list draws the newest 30, plus the open chat when it is
+// older; Show more draws the rest (up to the 100 the backend lists). chats: shellTools.recentChats rows;
+// classes: every class (Sidebar sidebarClasses); limited: lib/chatStore.mjs snapshot.
 export default function SidebarChats({ chats: all, current, editable, classes, failed, loaded, limited = false }) {
   const router = useRouter();
   const [renaming, setRenaming] = useState('');
   const [everyChat, setEveryChat] = useState(false); // Show more
-  const chats = useMemo(() => (everyChat ? all : all.slice(0, LIST_LIMIT)), [all, everyChat]);
+  const chats = useMemo(() => (everyChat ? all : newestChats(all, LIST_LIMIT, current)), [all, everyChat, current]);
   useEffect(() => onStudentReset(() => setEveryChat(false)), []);
   const [ghosts, setGhosts] = useState([]); // rows on their way out: { chat, index }
   const done = useRef(false);
@@ -58,9 +58,8 @@ export default function SidebarChats({ chats: all, current, editable, classes, f
   // The button goes once the rest is in: focus moves to the first chat that was added.
   function showMore(event) {
     const focused = document.activeElement === event.currentTarget;
-    const shownBefore = chats.length;
     setEveryChat(true);
-    if (focused) requestAnimationFrame(() => document.querySelectorAll('.c-side-chat-list [data-chat-row] .c-side-chat')[shownBefore]?.focus({ preventScroll: false }));
+    if (focused) requestAnimationFrame(() => document.querySelectorAll('.c-side-chat-list [data-chat-row] .c-side-chat')[LIST_LIMIT]?.focus({ preventScroll: false }));
   }
 
   function startRename(chat) {

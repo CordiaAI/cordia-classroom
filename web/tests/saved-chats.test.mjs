@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { LIST_LIMIT, MAX_LIMIT, MESSAGES, createChatStore, outcome, sameConversation, tutorChatList } from '../lib/chatStore.mjs';
+import { LIST_LIMIT, MAX_LIMIT, MESSAGES, createChatStore, newestChats, outcome, sameConversation, tutorChatList } from '../lib/chatStore.mjs';
 import { recentChats, sidebarCurrent } from '../lib/shellTools.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -605,8 +605,13 @@ test('a student with 45 chats has all 45 in the list, for the chats under each c
   await store.classChats(BUS);
   assert.ok(server.calls.some(call => call.startsWith(`GET /chats?limit=${MAX_LIMIT}&class_id=`)));
   const sidebar = readFileSync(new URL('../components/SidebarChats.js', import.meta.url), 'utf8');
-  assert.match(sidebar, /everyChat \? all : all\.slice\(0, LIST_LIMIT\)/);
+  assert.match(sidebar, /everyChat \? all : newestChats\(all, LIST_LIMIT, current\)/);
   assert.equal(LIST_LIMIT, 30);
+  // The chat on screen is drawn first when it is older than the short list, and never twice.
+  const rows = Array.from({ length: 5 }, (_, i) => ({ key: String(i) }));
+  assert.deepEqual(newestChats(rows, 2, '4').map(row => row.key), ['4', '0', '1']);
+  assert.deepEqual(newestChats(rows, 2, '1').map(row => row.key), ['0', '1']);
+  assert.deepEqual(newestChats(rows, 2, '').map(row => row.key), ['0', '1']);
 });
 
 test("only the Tutor's own calls (today's backend) list every chat it keeps", async () => {

@@ -30,7 +30,8 @@ import { openMakeItYours } from '../lib/makeItYours.mjs';
 import { tierName } from '../lib/plans';
 import { loadClassReadiness } from '../lib/classReadiness';
 import { useChats } from '../lib/chats';
-import { MAX_LIMIT } from '../lib/chatStore.mjs';
+import '../lib/lastInput';
+import { MAX_LIMIT, newestChats } from '../lib/chatStore.mjs';
 import { moreHref, moreTools, placeCurrent, recentChats, sidebarCurrent, sidebarPlaces } from '../lib/shellTools.mjs';
 import { useWhatsNew } from '../lib/whatsNew';
 import { walkthroughEvent } from '../lib/walkthrough';
@@ -437,7 +438,7 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
       </aside>
       <ShellTipLayer tip={menuOpen || chatsOpen || moreOpen ? null : tip} items={sideTips} />
       <ShellMenu open={chatsOpen && folded} onClose={closeChats} anchorRef={chatsRef} side="right" label="Recent chats"
-        items={chats.slice(0, 12).map(chat => ({ key: chat.key, label: chat.title, href: chat.href, current: current === chat.key }))} />
+        items={newestChats(chats, 12, current).map(chat => ({ key: chat.key, label: chat.title, href: chat.href, current: current === chat.key }))} />
       <ShellMenu open={moreOpen} onClose={closeMore} anchorRef={moreRef} side="right" label="More" items={moreItems} instant={moreInstant} />
       <ChatToast />
 

@@ -118,7 +118,23 @@ function account() {
     expect((await drawn()) === 30, 'drew ' + (await drawn()));
     await page.click('.c-side-more-btn');
     expect((await drawn()) === 35, 'Show more drew ' + (await drawn()));
+    // The open chat stays in the short list, marked, when it is older than those 30.
+    await go(`/chat/${old[7].id}`);
+    const marked = await page.$$eval('.c-side-chat-list [aria-current="page"]', rows => rows.map(row => row.textContent.trim()));
+    expect(marked.join() === old[7].title && (await drawn()) === 31, `open chat: ${marked} of ${await drawn()}`);
     state.chats = old;
+  });
+
+  await check('a class opened from Library: a click puts the cursor in the composer, Enter does not', async () => {
+    const card = `main a[href^="/folder/${F(1)}"]`;
+    const composing = () => page.evaluate(() => document.activeElement?.matches('.cls-composer textarea') || false);
+    for (const key of [false, true]) {
+      await go('/library');
+      if (key) { await page.focus(card); await page.keyboard.press('Enter'); } else await page.click(card);
+      await page.waitForSelector('.cls-composer textarea');
+      await page.waitForTimeout(500);
+      expect((await composing()) === !key, key ? 'Enter moved focus to the composer' : 'a click left the composer alone');
+    }
   });
 
   await check('chats that fail to load say so, with Retry', async () => {
