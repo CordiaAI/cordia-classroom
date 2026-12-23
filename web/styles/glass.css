@@ -666,14 +666,13 @@ textarea:not(.c-input) {
 /* ---------- Where you are, on glass (V5 Part A) ----------
    One recipe for the current or selected item on every glass surface, in place of the outlines, borders and rings
    that marked it before. The item is LIT: one layer under its content (::after at z-index -1 in the isolated item)
-   holds the selected-glass fill, the stronger sheen, the bright top edge and the lift shadow, plus a short accent
-   bar on the leading edge (tokens.css --current-*). The layer fades in and out over --dur, so moving from one item
+   holds the selected-glass fill, the stronger sheen, the bright top edge and the lift shadow (tokens.css
+   --current-*); no accent bar (Jude). The layer fades in and out over --dur, so moving from one item
    to the next animates on the glass; the item rises 1px (transform: nothing moves in the layout); its label takes
    the accent ink at a heavier weight. Selection never changes a border colour and draws no outline or ring, so
    keyboard focus (the 2px ring, system.css) always looks different from it, and a focused current item shows both.
-   aria-current / aria-selected / aria-checked are untouched. Each surface sets where its bar sits:
-   --current-mark-at / --current-mark-size (default: the leading edge, 3 x 16px), --current-inset (to cover a 1px
-   border). */
+   aria-current / aria-selected / aria-checked are untouched. --current-inset lets the layer cover a 1px
+   border. */
 :is(.c-chip, .tool-card, .reader-thumb, .sq-cell, .bg-tray-piece, .tutor-select-option, .document-thumbnails > button, .upgrade-tiers button,
   .miy-tile, .quiz-option, .retain-chip, .race-tile, .learning-style-option, .quiz-mode, .learn-way,
   .upgrade-intervals button, .feedback-review-list button, .create-upload-button) {
@@ -684,8 +683,7 @@ textarea:not(.c-input) {
   .miy-tile, .quiz-option, .retain-chip, .race-tile, .learning-style-option, .quiz-mode, .learn-way,
   .upgrade-intervals button, .feedback-review-list button, .create-upload-button)::after {
   content: ''; position: absolute; inset: var(--current-inset, 0); z-index: -1; border-radius: inherit; pointer-events: none;
-  background: linear-gradient(var(--current-mark), var(--current-mark)) var(--current-mark-at) / var(--current-mark-size) no-repeat,
-    var(--current-sheen), var(--current-fill);
+  background: var(--current-sheen), var(--current-fill);
   box-shadow: var(--current-shadow);
   opacity: 0;
   transition: opacity var(--dur) var(--ease);
@@ -710,15 +708,9 @@ textarea:not(.c-input) {
   .quiz-mode.is-on, .learn-way.is-on, .upgrade-intervals button:is(.active, [aria-checked='true'])) {
   color: var(--current-ink) !important; font-weight: var(--current-weight) !important;
 }
-/* Where the bar sits: under the label on small square cells and on tiles; at the leading edge everywhere else. */
-:is(.sq-cell, .miy-tile, .bg-tray-piece) { --current-mark-at: center bottom 4px; --current-mark-size: 14px 3px; }
 :is(.reader-thumb, .tutor-select-option, .sq-cell, .document-thumbnails > button, .feedback-review-list button, .create-upload-button) { --current-inset: -1px; }
-.miy-tile { --current-mark-at: center bottom 3px; }
-/* Chips keep their own selected-glass fill (above); the layer adds the bar and the lift. */
-/* Chips and the Learn way tiles carry their label to the edge, so the leading bar would sit against the text:
-   they show selection by the selected glass, the lift and the ink alone. */
-.c-chip { --current-fill: linear-gradient(transparent, transparent); --current-sheen: linear-gradient(transparent, transparent); --current-mark-size: 0 0; }
-.learn-way { --current-mark-size: 0 0; }
+/* Chips keep their own selected-glass fill (above); the layer adds the lift alone. */
+.c-chip { --current-fill: linear-gradient(transparent, transparent); --current-sheen: linear-gradient(transparent, transparent); }
 .miy-sheet.is-keyed .miy-tile::after { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   :is(.c-chip, .tool-card, .reader-thumb, .sq-cell, .bg-tray-piece, .tutor-select-option, .document-thumbnails > button, .upgrade-tiers button,
