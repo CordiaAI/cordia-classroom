@@ -11,14 +11,14 @@
    - No ring on a click (FB2-4): a focused field shows its own edge and a soft glow, never a second stroke. */
 
 /* ---------- Default glass ---------- */
-:root:not([data-look]) :is(.c-btn--secondary, .btn-outline, .btn-gray, .tutor-select-trigger, select.c-select, .c-icon-btn:not([aria-expanded='true'], [aria-pressed='true'], .is-on)):not(:disabled),
+:root:not([data-look]) :is(.c-btn--secondary, .btn-outline, .btn-gray, .c-picker, select.c-select, .c-icon-btn:not([aria-expanded='true'], [aria-pressed='true'], .is-on)):not(:disabled),
 :root:not([data-look]) .c-chip.c-chip:not([aria-pressed='true'], [aria-checked='true']):not(:disabled) {
   background: var(--glass-sheen), var(--gl-btn-edge), var(--glass-control) !important;
   border-color: transparent !important;
   box-shadow: var(--gl-btn-shadow), var(--gl-btn-rim) !important;
 }
 @media (hover: hover) {
-  :root:not([data-look]) :is(.c-btn--secondary, .btn-outline, .btn-gray, .tutor-select-trigger, select.c-select, .c-icon-btn:not([aria-expanded='true'], [aria-pressed='true'], .is-on)):not(:disabled):hover,
+  :root:not([data-look]) :is(.c-btn--secondary, .btn-outline, .btn-gray, .c-picker, select.c-select, .c-icon-btn:not([aria-expanded='true'], [aria-pressed='true'], .is-on)):not(:disabled):hover,
   :root:not([data-look]) :is(button, a).c-chip.c-chip:not([aria-pressed='true'], [aria-checked='true']):not(:disabled):hover {
     box-shadow: var(--gl-btn-shadow-hover), var(--gl-btn-rim) !important;
   }
@@ -29,8 +29,10 @@
 }
 
 /* ---------- One dropdown ----------
-   The native select and the Tutor's material picker are one control: a 40px glass pill with the chevron 14px in. */
-:root:not([data-look]) :is(select.c-select, .tutor-select-trigger) { min-height: 40px; border-radius: var(--r-pill); }
+   The native select, the Tutor's material picker and the class picker are one control (.c-picker): a 40px glass
+   pill (the composer's small class picker stays 34px, with a larger target). */
+:root:not([data-look]) :is(select.c-select, .c-picker:not(.is-sm)) { min-height: 40px; }
+:root:not([data-look]) :is(select.c-select, .c-picker) { border-radius: var(--r-pill); }
 :root:not([data-look]) select.c-select.c-select:not(:disabled) {
   background: var(--select-chevron) no-repeat right 14px center / 16px 16px, var(--glass-sheen), var(--glass-control) !important;
   padding-left: 16px;
@@ -93,10 +95,10 @@
 :root:is([data-glass='solid'], [data-look]) :is(.confirm-danger, .delete-confirm, .asst-delete-confirm):not(:disabled) .lucide { color: inherit !important; }
 
 /* ---------- Glyph lift ---------- */
-:root:not([data-look]) :is(.c-btn, .btn, .btn-outline, .btn-gray, .c-chip, .c-pill, .c-seg > button, .c-seg > a, .tutor-select-trigger, select.c-select, .c-icon-btn, .c-tutor-bubble, .acct-bubble):not(:disabled) {
+:root:not([data-look]) :is(.c-btn, .btn, .btn-outline, .btn-gray, .c-chip, .c-pill, .c-seg > button, .c-seg > a, .c-picker, select.c-select, .c-icon-btn, .c-tutor-bubble, .acct-bubble):not(:disabled) {
   text-shadow: var(--glyph-lift);
 }
-:root:not([data-look]) :is(.c-btn, .btn, .btn-outline, .btn-gray, .c-chip, .c-pill, .c-seg > button, .c-seg > a, .tutor-select-trigger, .c-icon-btn, .c-tutor-bubble, .acct-bubble):not(:disabled) .lucide {
+:root:not([data-look]) :is(.c-btn, .btn, .btn-outline, .btn-gray, .c-chip, .c-pill, .c-seg > button, .c-seg > a, .c-picker, .c-icon-btn, .c-tutor-bubble, .acct-bubble):not(:disabled) .lucide {
   filter: drop-shadow(var(--glyph-lift-icon));
 }
 /* The white label on red glass lifts in shade. */
@@ -105,10 +107,10 @@
 }
 /* Pressed, the glyph sinks with the control. The press goes in faster than it comes back (GLASS.md section 4:
    120 ms in; the way out keeps the control's own --dur). */
-:root:not([data-look]) :is(.c-btn, .btn, .c-chip, .c-pill, .c-icon-btn, .tutor-select-trigger):not(:disabled):active { --glyph-lift: var(--glyph-sink); --glyph-lift-icon: var(--glyph-sink-icon); transition-duration: 120ms; }
+:root:not([data-look]) :is(.c-btn, .btn, .c-chip, .c-pill, .c-icon-btn, .c-picker):not(:disabled):active { --glyph-lift: var(--glyph-sink); --glyph-lift-icon: var(--glyph-sink-icon); transition-duration: 120ms; }
 @media (prefers-reduced-transparency: reduce) {
-  :root:root:root:root:root :is(.c-btn, .btn, .btn-outline, .btn-gray, .c-chip, .c-pill, .c-seg > button, .c-seg > a, .tutor-select-trigger, select.c-select, .c-icon-btn, .c-tutor-bubble, .acct-bubble) { text-shadow: none; }
-  :root:root:root:root:root :is(.c-btn, .btn, .btn-outline, .btn-gray, .c-chip, .c-pill, .c-seg > button, .c-seg > a, .tutor-select-trigger, .c-icon-btn, .c-tutor-bubble, .acct-bubble) .lucide { filter: none; }
+  :root:root:root:root:root :is(.c-btn, .btn, .btn-outline, .btn-gray, .c-chip, .c-pill, .c-seg > button, .c-seg > a, .c-picker, select.c-select, .c-icon-btn, .c-tutor-bubble, .acct-bubble) { text-shadow: none; }
+  :root:root:root:root:root :is(.c-btn, .btn, .btn-outline, .btn-gray, .c-chip, .c-pill, .c-seg > button, .c-seg > a, .c-picker, .c-icon-btn, .c-tutor-bubble, .acct-bubble) .lucide { filter: none; }
 }
 
 /* ---------- Segmented: a glass thumb ----------
