@@ -37,7 +37,7 @@ const CASES = [
 mkdirSync(out, { recursive: true });
 const rows = [];
 // Every model call's reply, kept whole next to the picture (a cause can't be confirmed from the picture alone).
-const STAGES = [[/^You plan/, 'plan'], [/^You check the plan/, 'plan check'], [/^You check a study visual/, 'fact check'], [/^You place the missing copies/, 'repair']];
+const STAGES = [[/^You plan/, 'plan'], [/^You check the plan/, 'plan check'], [/^You check a study visual/, 'fact check'], [/^You place the missing copies/, 'repair'], [/^You add the parts/, 'add missing']];
 function recorded(replies) {
   return async (url, init = {}) => {
     let asked = {};
@@ -81,12 +81,12 @@ for (const item of CASES.filter(c => !only || only.split(',').includes(c.name)))
     const objects = result.spec?.scene?.objects || [];
     const shapes = Object.entries(objects.reduce((all, part) => ({ ...all, [part.shape]: (all[part.shape] || 0) + 1 }), {})).map(([shape, count]) => `${shape} ${count}`).join(', ');
     const timing = steps.filter(step => step.stage !== 'count check').map(step => `${step.stage} ${Math.round(step.ms / 1000)} s${step.usage ? ` (${step.usage.output} tokens out)` : step.chars ? ` (${step.chars} chars)` : ''}`).join(', ');
-    const row = { case: item.name, detail, run, seconds, partial: Boolean(result.partial), streamedParts: parts, firstPartSeconds: Math.round(firstPart / 1000), timing, kind: result.spec?.kind || '', parts: objects.length, shapes, joined: objects.filter(part => part.motion?.type === 'join').length, short: steps.flatMap(step => step.counts || []), repaired: steps.reduce((sum, step) => sum + (step.added || 0), 0), stillShort: steps.flatMap(step => step.left || []), repairWhy: steps.map(step => step.why).filter(Boolean).join(' '), fallback: result.fallback || '', why: result.why || '' };
+    const row = { case: item.name, detail, run, seconds, partial: Boolean(result.partial), streamedParts: parts, firstPartSeconds: Math.round(firstPart / 1000), timing, kind: result.spec?.kind || '', parts: objects.length, shapes, joined: objects.filter(part => part.motion?.type === 'join').length, short: steps.flatMap(step => step.counts || []), repaired: steps.filter(step => step.stage === 'repair').reduce((sum, step) => sum + step.added, 0), stillShort: steps.flatMap(step => step.left || []), repairWhy: steps.map(step => step.why).filter(Boolean).join(' '), leftOut: steps.flatMap(step => step.missing || []), addedForLeftOut: steps.filter(step => step.stage === 'add missing').reduce((sum, step) => sum + step.added, 0), stillLeftOut: steps.flatMap(step => step.still || []), fallback: result.fallback || '', why: result.why || '' };
     rows.push(row);
     await new Promise(done => setTimeout(done, 500)); // the last reply's text finishes reading
     writeFileSync(join(out, `${item.name}-${detail}${runs > 1 ? `-${run}` : ''}-replies.json`), JSON.stringify(replies, null, 2));
     writeFileSync(join(out, `${item.name}-${detail}${runs > 1 ? `-${run}` : ''}.json`), JSON.stringify({ ...row, request: item.request, text: item.text, plan: steps.filter(step => step.plan).map(step => step.plan), problems: steps.flatMap(step => step.problems || []), spec: result.spec || null }, null, 2));
-    console.log(`${item.name} ${detail}${runs > 1 ? ` #${run}` : ''}: ${row.kind || row.fallback}${row.partial ? ' (partial, ran out of time)' : ''} · ${row.parts} parts · ${seconds} s · ${shapes}${timing ? ` · ${timing}` : ''}${row.short.length ? ` · SHORT: ${row.short.join('; ')} · repair added ${row.repaired}${row.stillShort.length ? `, still short: ${row.stillShort.join('; ')}` : ', none short now'}${row.repairWhy ? ` (${row.repairWhy})` : ''}` : ''}`);
+    console.log(`${item.name} ${detail}${runs > 1 ? ` #${run}` : ''}: ${row.kind || row.fallback}${row.partial ? ' (partial, ran out of time)' : ''} · ${row.parts} parts · ${seconds} s · ${shapes}${timing ? ` · ${timing}` : ''}${row.short.length ? ` · SHORT: ${row.short.join('; ')} · repair added ${row.repaired}${row.stillShort.length ? `, still short: ${row.stillShort.join('; ')}` : ', none short now'}${row.repairWhy ? ` (${row.repairWhy})` : ''}` : ''}${row.leftOut.length ? ` · LEFT OUT: ${row.leftOut.join('; ')} · ${row.addedForLeftOut} parts added${row.stillLeftOut.length ? `, still left out: ${row.stillLeftOut.join('; ')}` : ''}` : ''}`);
   }
 }
 writeFileSync(join(out, 'summary.json'), JSON.stringify(rows, null, 2));
