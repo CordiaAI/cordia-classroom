@@ -3,7 +3,7 @@
 Used as a FastAPI dependency so route functions stay plain (and directly callable in
 tests). Counts live in this process, so each Fly machine keeps its own window, unless
 SHARED_RATE_LIMITS=1: then the per-student and per-route counts are kept in the database
-(public.rate_take, supabase/migrations/20261223200000_shared_rate_limits.sql) so every machine
+(public.rate_take, supabase/migrations/20261223210000_shared_rate_limits.sql) so every machine
 shares one window. If the database can't be reached the count falls back to this process for a
 short while, so a database problem never refuses a request that the local count would allow.
 The per-address @limiter.limit counts stay in this process either way.

@@ -24,7 +24,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from rate_limit import LOCAL_ONLY, ai_rate_limit, limiter, user_allowance  # noqa: E402
 from routers import chat  # noqa: E402
 
-SQL = (ROOT / "supabase" / "migrations" / "20261223200000_shared_rate_limits.sql").read_text()
+SQL = (ROOT / "supabase" / "migrations" / "20261223210000_shared_rate_limits.sql").read_text()
 
 
 def database(answer=True, error=None):
