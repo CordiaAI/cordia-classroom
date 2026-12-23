@@ -893,7 +893,7 @@ input::placeholder { color: var(--text-muted); }
   flex-direction: column;
   gap: 8px;
 }
-.cordia-tutor-messages > p { align-self: flex-start; margin: 0; padding: 10px 12px; border-radius:12px; background: var(--sand); color: var(--ink); font-size: 0.8125rem; font-weight:600; line-height:1.5; }
+.cordia-tutor-messages > p, .cordia-tutor-messages > .tutor-thread-root > p { align-self: flex-start; margin: 0; padding: 10px 12px; border-radius:12px; background: var(--sand); color: var(--ink); font-size: 0.8125rem; font-weight:600; line-height:1.5; }
 .cordia-tutor-message { max-width: 90%; padding: 8px 10px; border-radius:12px; font-size: 0.8125rem; line-height:1.5; }
 .cordia-tutor-message.user { align-self: flex-end; background: var(--olive, var(--accent)); color: var(--on-olive); }
 .cordia-tutor-message.ai { align-self: flex-start; background: var(--surface-muted, var(--bg-tertiary)); border: 1px solid var(--line, var(--border-subtle)); }

@@ -118,13 +118,28 @@ export default function TutorMessages({ tutor, avatar = false }) {
   // message open for editing, and each answer's drawn text (copied with its formatting).
   const threadRef = useRef(null);
   const answerRefs = useRef(new Map());
-  const [editing, setEditing] = useState(null);
+  const [editing, setEditing] = useState(null); // { index, text } while a message of the student's is open to edit
   const lastAnswer = messages.findLastIndex(message => message.role !== 'user');
   // Closing an edit puts focus back on that message's Edit button (UserActions focuses it as it comes back).
   const [refocus, setRefocus] = useState(null);
   function closeEdit(index) {
     setEditing(null);
     setRefocus(index);
+  }
+  // An edit that could not go (the Tutor not ready, the queue full): it opens again with the student's words in it.
+  async function sendEdit(index, text) {
+    setEditing(null);
+    const result = await tutor.ask(text);
+    if (result && result.ok === false) setEditing({ index, text });
+  }
+  // This chat's identity: a different chat (or a new one) closes any edit and starts each answer's row afresh, so
+  // nothing made or typed under one chat shows under another.
+  const chatKey = `${tutor.session?.id || ''}|${String(messages[0]?.text || '').slice(0, 80)}`;
+  const [editingChat, setEditingChat] = useState(chatKey);
+  if (editingChat !== chatKey) {
+    setEditingChat(chatKey);
+    setEditing(null);
+    setRefocus(null);
   }
   return (
     <div ref={threadRef} className="tutor-thread-root">
@@ -137,10 +152,10 @@ export default function TutorMessages({ tutor, avatar = false }) {
       const tool = opens && paneHref(opens) ? opens : null;
       const mine = message.role === 'user';
       const words = message.text || message.content || '';
-      if (mine && editing === index) {
+      if (mine && editing?.index === index) {
         return (
           <div key={`${index}-${message.role}`} className="cordia-tutor-message user is-editing" data-msg={index}>
-            <UserEdit text={words} onCancel={() => closeEdit(index)} onSend={text => { setEditing(null); tutor.ask(text); }} />
+            <UserEdit text={editing.text ?? words} original={words} onCancel={() => closeEdit(index)} onSend={text => sendEdit(index, text)} />
           </div>
         );
       }
@@ -188,10 +203,10 @@ export default function TutorMessages({ tutor, avatar = false }) {
           </button>
         )}
         {/* Copy, Listen and set chips, and the follow-ups under the latest answer (a crisis reply: Copy only). Above the unchecked line, so that line landing moves nothing. */}
-        {/* Listen sits in the row too; a visual answer is shown, not read out: no Listen under it. */}
+        {/* Listen sits in the row too; a visual answer is shown, not read out, and a crisis reply is Copy only: no Listen. */}
         {!mine && message.text && (
-          <AnswerActions message={message} tutor={tutor} crisis={crisis} latest={index === messages.length - 1 && !busy} answerRef={{ get current() { return answerRefs.current.get(index); } }}
-            listen={canSpeak && !message.visual ? { on: speakingIndex === index, toggle: () => toggleSpeech(index, message.text) } : null} />
+          <AnswerActions key={`${chatKey}:${index}:${String(message.text).length}`} message={message} tutor={tutor} crisis={crisis} latest={index === messages.length - 1 && !busy} answerRef={{ get current() { return answerRefs.current.get(index); } }}
+            listen={!crisis && canSpeak && !message.visual ? { on: speakingIndex === index, toggle: () => toggleSpeech(index, message.text) } : null} />
         )}
         {/* Last in the message, so when it lands a moment after the answer nothing above it moves. */}
         {!crisis && message.confirm?.kind === 'delete_guide' && index === messages.length - 1 && (
@@ -200,7 +215,7 @@ export default function TutorMessages({ tutor, avatar = false }) {
           </button>
         )}
       </div>
-      {mine && words && <UserActions index={index} text={words} canEdit={Boolean(tutor.ask)} onEdit={() => { setRefocus(null); setEditing(index); }} focusEdit={refocus === index} />}
+      {mine && words && <UserActions index={index} text={words} canEdit={Boolean(tutor.ask)} onEdit={() => { setRefocus(null); setEditing({ index, text: words }); }} focusEdit={refocus === index} />}
       </Fragment>
       );
     })}

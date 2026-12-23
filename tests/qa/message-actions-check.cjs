@@ -295,6 +295,21 @@ async function checks(browser) {
     expect(state.asked.at(-1)?.startsWith('Explain this: “Osmosis is the movement'), state.asked.at(-1));
   });
 
+  await check('No highlight bar on a highlight that runs across two answers (either direction)', async () => {
+    for (const backward of [false, true]) {
+      await page.evaluate(back => {
+        const answers = [...document.querySelectorAll('.cordia-tutor-message.ai .cordia-tutor-answer p')];
+        const first = answers[0].firstChild;
+        const last = answers.at(-1).firstChild;
+        const sel = window.getSelection(); sel.removeAllRanges();
+        if (back) sel.setBaseAndExtent(last, 3, first, 2); else sel.setBaseAndExtent(first, 2, last, 3);
+        document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+      }, backward);
+      await page.waitForTimeout(400);
+      expect(!(await page.locator('.hl-menu').count()), `bar showed (backward ${backward})`);
+    }
+  });
+
   await check('No highlight bar on the student\'s own words', async () => {
     await page.evaluate(() => {
       const target = document.querySelector('.cordia-tutor-message.user .cordia-tutor-text');

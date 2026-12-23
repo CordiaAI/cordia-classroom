@@ -188,7 +188,7 @@ export function UserActions({ onEdit, text, canEdit, index, focusEdit = false })
 
 // The student's message open for editing, in its own bubble: Enter (or Send) sends it as a new message; Escape or
 // Cancel closes it and puts focus back on Edit.
-export function UserEdit({ text, onSend, onCancel }) {
+export function UserEdit({ text, original = text, onSend, onCancel }) {
   const [value, setValue] = useState(String(text || ''));
   const box = useRef(null);
   useEffect(() => {
@@ -203,7 +203,7 @@ export function UserEdit({ text, onSend, onCancel }) {
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, 320)}px`;
   }, [value]);
-  const ready = value.trim().length > 0 && value.trim() !== String(text || '').trim();
+  const ready = value.trim().length > 0 && value.trim() !== String(original || '').trim();
   return (
     <div className="msg-edit">
       <textarea ref={box} className="msg-edit-box" aria-label="Edit your message" value={value} rows={1}
@@ -231,9 +231,11 @@ const SELECTION_ITEMS = [
 export function AnswerSelectionMenu({ rootRef, tutor }) {
   const [selection, setSelection, dismiss] = useTextSelection(rootRef, { minLength: 2 });
   const { make } = useMakeSet(tutor);
-  const answer = selection?.anchorNode && (selection.anchorNode.nodeType === 1 ? selection.anchorNode : selection.anchorNode.parentElement)?.closest?.('.cordia-tutor-message.ai:not([data-crisis]) .cordia-tutor-answer');
-  const focusAnswer = selection?.range && (selection.range.endContainer.nodeType === 1 ? selection.range.endContainer : selection.range.endContainer.parentElement)?.closest?.('.cordia-tutor-answer');
-  const shown = answer && focusAnswer === answer ? selection : null;
+  // Both ends of the highlight must sit in one answer that is not a crisis reply (a drag in either direction).
+  const answerOf = node => node && (node.nodeType === 1 ? node : node.parentElement)?.closest?.('.cordia-tutor-answer');
+  const start = answerOf(selection?.range?.startContainer);
+  const end = answerOf(selection?.range?.endContainer);
+  const shown = start && start === end && start.closest('.cordia-tutor-message.ai:not([data-crisis])') ? selection : null;
   const raw = shown ? window.getSelection()?.toString() || shown.text : '';
   const items = SELECTION_ITEMS.filter(item => (item.kind !== 'cards' || selectionCanMakeCards(shown?.text)) && (item.kind !== 'explain' || tutor.ask));
   async function act(kind) {
