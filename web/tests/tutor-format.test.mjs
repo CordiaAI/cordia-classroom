@@ -235,3 +235,51 @@ test('a quote inside a list item shows as a note without the ">"; a ">" in the c
   assert.deepEqual(text(parseTutorAnswer('> top quote\nplain')), ['note:top quote', 'paragraph:plain']);
   assert.deepEqual(text(parseTutorAnswer('- > <img src=x onerror=alert(1)>')), ['note:<img src=x onerror=alert(1)>']);
 });
+
+test('headings, rules and checklists (FB2-11)', () => {
+  assert.deepEqual(parseTutorAnswer('# Causes\n### Trade ##\n- [ ] Read *ch. 2*\n- [x] Outline\n---\n* * *\nDone'), [
+    { type: 'heading', level: 1, text: 'Causes' },
+    { type: 'heading', level: 2, text: 'Trade' },
+    { type: 'bullet', text: 'Read *ch. 2*', done: false },
+    { type: 'bullet', text: 'Outline', done: true },
+    { type: 'rule' }, { type: 'rule' },
+    { type: 'paragraph', text: 'Done' },
+  ]);
+  // Not headings, rules or checklists: a tag, C#, a blank to fill in, a citation.
+  assert.deepEqual(parseTutorAnswer('#1 reason\nC# is typed\n_____\n- [1] Smith').map(block => [block.type, block.text]), [
+    ['paragraph', '#1 reason'], ['paragraph', 'C# is typed'], ['paragraph', '_____'], ['bullet', '[1] Smith'],
+  ]);
+  // A heading closes the step above it, so what follows is not that step's work.
+  assert.deepEqual(parseTutorAnswer('1. First\n## Next\ntext').map(block => block.type), ['step', 'heading', 'paragraph']);
+});
+
+test('tables: header, alignment, short and long rows, escaped and code pipes (FB2-11)', () => {
+  const [table, after] = parseTutorAnswer('| Term | Count | Note |\n|:---|---:|:-:|\n| **Lied** | 2 |\n| a \\| b | `x|y` | \\(x^2\\) | extra |\n\nAfter');
+  assert.deepEqual(table, {
+    type: 'table', align: ['left', 'right', 'center'], header: ['Term', 'Count', 'Note'],
+    rows: [['**Lied**', '2', ''], ['a | b', '`x|y`', 'x²']],
+  });
+  assert.deepEqual(after, { type: 'paragraph', text: 'After' });
+  assert.equal(parseTutorAnswer('Plan | Cost\n--- | ---\nA | 3')[0].type, 'table'); // outer pipes are optional
+  assert.equal(parseTutorAnswer('1. Compare\n| a | b |\n|---|---|\n| 1 | 2 |')[0].children[0].type, 'table');
+  // Not a table: no row of dashes, or one with another number of cells.
+  assert.deepEqual(parseTutorAnswer('P(A | B)\n|x| = 3').map(block => block.type), ['paragraph', 'paragraph']);
+  assert.ok(parseTutorAnswer('| a | b |\n|---|\n| 1 | 2 |').every(block => block.type !== 'table'));
+  assert.equal(parseTutorAnswer('```\n| a |\n|---|\n```')[0].type, 'code');
+});
+
+test('strikethrough and lists three levels deep (FB2-11)', () => {
+  assert.deepEqual(inlineParts('~~old~~ **~~both~~** ~5 a~~b'), [
+    { text: 'old', bold: false, italic: false, strike: true }, { text: ' ', bold: false, italic: false },
+    { text: 'both', bold: true, italic: false, strike: true }, { text: ' ~5 a~~b', bold: false, italic: false },
+  ]);
+  const depths = text => parseTutorAnswer(text).map(block => block.depth || 0);
+  assert.deepEqual(depths('- a\n  - b\n    - c\n      - d\n        - e\n  - f\n- g'), [0, 1, 2, 3, 3, 1, 0]);
+  assert.deepEqual(depths('- a\n    - b\n        1. c\n    - d'), [0, 1, 2, 1]);
+});
+
+test('hostile tables, rules and headings take time in line with their length (FB2-11)', () => {
+  const start = Date.now();
+  for (const text of ['|'.repeat(50000), '| a '.repeat(12000) + '\n' + '|---'.repeat(12000), '`|'.repeat(25000), '- '.repeat(25000) + 'x', '#'.repeat(50000), `## ${' #'.repeat(25000)}x`, '~~a'.repeat(15000), 'a|b\n'.repeat(12000)]) parseTutorAnswer(text).forEach(block => inlineParts(block.text));
+  assert.ok(Date.now() - start < 2000, `${Date.now() - start} ms`);
+});

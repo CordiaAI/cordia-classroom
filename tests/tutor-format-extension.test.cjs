@@ -46,6 +46,8 @@ const CORPUS = [
   '2*3*4, snake_case, a lone *, **unclosed, `lone, ```js\nno close',
   '\\(x^2 \\times 3\\) and `$keep \\times$`',
   '**the *Allegro* movement** and ***both***',
+  '# Causes\n### Trade ##\n- [ ] Read\n- [x] ~~Outline~~\n---\n1. Step\n| a \\| b | `x|y` |\n|:--|--:|\n| **1** | \\(x^2\\) | 3 |\n\n- a\n  - b\n    - c\n      - d',
+  '#1 reason, _____\nP(A | B)\n|x| = 3\n| a | b |\n|---|',
 ];
 
 test('the extension parses every answer exactly as the web formatter does', async () => {
@@ -141,4 +143,16 @@ test('a ">" that is content stays literal', () => {
 test('a top-level quote is unchanged and markup stays text', () => {
   assert.deepEqual(render('> top quote\nplain'), ['tutor-note:top quote', ':plain']);
   assert.deepEqual(render('- > <img src=x onerror=alert(1)>'), ['tutor-note:<img src=x onerror=alert(1)>']);
+});
+
+test('the side panel builds headings, tables, rules and checklists as elements (FB2-11)', () => {
+  const chat = load();
+  const container = new FakeNode('div');
+  chat.renderAnswer(container, '## Plan\n| Term | Count |\n|---|--:|\n| **Lied** | <b>2</b> |\n\n---\n- [x] Read\n- [ ] ~~Skip~~');
+  assert.deepEqual(container.children.map(node => node.tagName), ['h3', 'div', 'hr', 'p', 'p']);
+  assert.deepEqual(find(container, node => ['th', 'td'].includes(node.tagName)).map(node => [node.className, node.textContent]),
+    [['is-left', 'Term'], ['is-right', 'Count'], ['is-left', 'Lied'], ['is-right', '<b>2</b>']]);
+  assert.deepEqual(container.children.slice(3).map(node => [node.className, node.attributes['aria-label']]),
+    [['tutor-bullet tutor-task is-done', 'Done: Read'], ['tutor-bullet tutor-task', 'To do: Skip']]);
+  assert.equal(find(container, node => node.tagName === 'del').length, 1);
 });
