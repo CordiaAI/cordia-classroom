@@ -186,14 +186,15 @@ def readings(user_id: str) -> dict:
     return tutor_cache.cached(("library_reading", user_id), TTL_SECONDS, build)
 
 
-def search(user_id: str, words) -> dict:
-    """{"Guides": rows, "Lectures": rows, "Notes": rows}: the student's own whose title or text has all these words, newest
-    first (search_doc: Postgres full-text, so word endings don't matter). A title often doesn't name what is inside. A
+def search(user_id: str, words, class_id: Optional[str] = None) -> dict:
+    """{"Guides": rows, "Lectures": rows, "Notes": rows}: the student's own whose title or text has all these words
+    (class_id: only that class's), newest first (search_doc: Postgres full-text, so word endings don't matter). A title often doesn't name what is inside. A
     table that can't be searched is left out."""
     words, found = " ".join(str(words or "").split())[:200], {}
     if not words:
         return found
     def matching(query, newest: str) -> list:
+        query = query.eq("folder_id", class_id) if class_id else query
         return query.eq("user_id", user_id).text_search("search_doc", words, {"type": "web_search", "config": "english"}) \
             .order(newest, desc=True).limit(SEARCH_ROWS).execute().data or []
 

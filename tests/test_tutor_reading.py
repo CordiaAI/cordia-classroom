@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 import tutor_eval_harness as harness  # noqa: E402
+from agent_helpers import Scripted, agent, call, calls, session  # noqa: E402
 from fake_supabase import FakeDB  # noqa: E402
 from routers import chat  # noqa: E402
 from services import library_index, tutor_agent, tutor_cache, tutor_reading  # noqa: E402
@@ -204,6 +205,31 @@ class UsingChipTests(Base):
         self.assertIn("read_material", str(reply))
         again = tools.tool_offer_guides({"guides": [], "tool": "quiz", "topic": "Hansa"}, "It only mentions it in passing.")
         self.assertEqual(again.study_plan["actions"][0]["kind"], "attach", "the model judged what it read: its answer stands")
+
+    def after_the_check(self, *steps):
+        """What the student gets when a quiz came with an empty offer that the library's text questions, then these steps."""
+        quiz = "1. Where did the plague land?\n2. Who paid?"
+        empty = {"guides": [], "tool": "quiz", "topic": "plague"}
+        with patch("routers.chat.get_user_id", return_value=ME), patch("routers.chat.require"), patch("routers.chat.record"), \
+                patch("services.student_memory.learn_from_tutor"), patch("routers.chat.learning_guidance", return_value=""), \
+                session("quiz me on the plague"), agent(Scripted(calls(("offer_guides", empty), answer=quiz), *(step(empty) for step in steps))):
+            from fastapi.testclient import TestClient
+            from main import app
+            body = TestClient(app).post("/chat", headers={"Authorization": "Bearer t"}, json={
+                "question": "quiz me on the plague", "content": "", "session_id": "session-1", "conversation_version": 1}).json()
+        return quiz, body
+
+    def test_an_answer_written_before_the_check_is_never_lost(self):
+        def broken(_empty):
+            def step(_scripted):
+                raise TimeoutError("slow")
+            return step
+        for name, step in (("the next step breaks", broken), ("it calls again with no answer", lambda empty: call("offer_guides", **empty))):
+            quiz, body = self.after_the_check(step)
+            self.assertEqual(body["answer"], quiz, name)
+            self.assertEqual(body["study_plan"]["actions"][0]["kind"], "attach", name)
+        _quiz, body = self.after_the_check(lambda empty: call("read_material", id=LECTURE), lambda empty: calls(("offer_guides", empty), answer="From your lecture: 1. Which port?"))
+        self.assertEqual(body["answer"], "From your lecture: 1. Which port?")
 
     def test_what_was_read_or_is_nowhere_does_not_hold_the_answer_up(self):
         tools = self.tools()

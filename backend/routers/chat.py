@@ -1116,7 +1116,8 @@ class TurnTools:
         self.sources: list = []
         self.reads: list = []  # what read_material and read_chat were asked for this turn, at most MAX_READS
         self.read: dict = {}  # id -> what read_material gave the model this turn: the only material a reply can say it used
-        self.looked_inside = False  # an empty offer_guides was checked against the text of the library (once a turn)
+        self.looked_inside = False  # the model has seen what is inside the library this turn, not only titles
+        self.held: Optional[ChatResponse] = None  # the answer an empty offer_guides came with, while that is checked
         self.offered_guides: list = []  # the guides offer_guides put beside the answer
         self.mismatch = False
         self.typed_yes = set()  # tools the match check passed on the student's own typed message this turn
@@ -1208,6 +1209,7 @@ class TurnTools:
         """The student's guides, lectures and notes with the topic's words in them, for the model to read and judge; "" when
         there are none it hasn't seen (read this turn, or selected). The library list shows titles only, so "nothing covers that" is never said from it."""
         seen = {*self.read, (self.material.source or {}).get("id")}
+        self.looked_inside = self.looked_inside or bool(_text(topic))
         found = [(name, row) for name, rows in library_index.search(self.user_id, topic).items() for row in rows if row["id"] not in seen]
         if not found:
             return ""
@@ -1646,9 +1648,8 @@ class TurnTools:
             reading = {kind: [row for row in found if row.get("folder_id") == folder["id"]] for kind, found in reading.items()}
         words = _text(args.get("contains")).casefold().split()
         if words:
-            inside = library_index.search(self.user_id, " ".join(words))
-            if _text(args.get("class_name")):
-                inside = {kind: [row for row in found if row.get("folder_id") == folder["id"]] for kind, found in inside.items()}
+            self.looked_inside = True
+            inside = library_index.search(self.user_id, " ".join(words), folder["id"] if _text(args.get("class_name")) else None)
 
             def having(listed: list, kind: str) -> list:  # the words in the title, then the ones with them in the text
                 named = [row for row in listed if all(word in str(row.get("title") or "").casefold() for word in words)]
@@ -1681,6 +1682,7 @@ class TurnTools:
         found = tutor_reading.page(item, int(part) if part.isdecimal() else 1)
         if item["text"].strip():
             self.read[item["id"]] = {key: item[key] for key in ("type", "id", "title", "folder_id")}
+            self.looked_inside = True
             tutor_status.note_step(f"Reading {item['title']}")
         return tutor_agent.Reading(found)
 
@@ -1850,22 +1852,25 @@ class TurnTools:
         guides = [row for row in (library_index.owned_guide(self.user_id, item) for item in named) if row]
         buttons = [button for button in (self.guide_button(row, tool) for row in guides) if button]
         self.offered_guides = [row["id"] for row in guides]
-        if not named and not self.looked_inside:  # "none fits" was judged from titles: once a turn, what is inside them is shown
-            self.looked_inside = True
-            found = self.mentions(args.get("topic"))
-            if found:
-                return tutor_agent.Again(f"{found}\nRead the likely one with read_material. If it covers this, write your answer from it and call "
-                                         "offer_guides with its id (an empty list for a lecture or note); if none does, call it again as before.")
+        found = "" if named or self.looked_inside else self.mentions(args.get("topic"))  # "none fits" was judged from titles alone
+        if not answer and not named and self.held:  # called again without its answer: the one it wrote before the check
+            return self.held
         if not answer and not buttons and named:
             return tutor_agent.Continue("None of those ids is one of the student's guides. Answer the student in your next message.")
         if not answer and not named:
-            return tutor_agent.Again("Write your answer to the student in the same message as this call.")
+            return tutor_agent.Again((found + "\nRead the likely one with read_material first. " if found else "") + "Write your answer to the student in the same message as this call.")
         if not named:
             buttons = [{"kind": "attach", "label": f"Attach notes to make {OPEN_MAKES[tool]}"}]
         plan = {"guide": None, "test_date": None, "exam": None, "actions": buttons} if buttons else None
         built = any(button.get("kind") == "build" for button in buttons)
-        return ChatResponse(answer=answer or f"{_clip(guides[0].get('title'), CONFIRM_TITLE_CHARS)} covers that. Press the button to start.",
-                            action="offer_tool" if built else None, study_plan=plan, source=GENERAL_SOURCE)
+        reply = ChatResponse(answer=answer or f"{_clip(guides[0].get('title'), CONFIRM_TITLE_CHARS)} covers that. Press the button to start.",
+                             action="offer_tool" if built else None, study_plan=plan, source=GENERAL_SOURCE)
+        if not found:
+            return reply
+        self.held = reply
+        return tutor_agent.Again(f"{found}\nThe student has not seen your answer yet. Read the likely one with read_material. If it covers this, "
+                                 "write the answer from it; if none does, write your whole answer again. Call offer_guides in that same message, "
+                                 "with the guide's id if one covers it.")
 
     # -- actions the regex routers used to reach --
 
@@ -2253,6 +2258,9 @@ def _agent_reply(body: ChatRequest, user_id: str, question: str, material: Mater
         tools = [tool for tool in tools if tool["function"]["name"] not in TOOL_KINDS]
     handlers = TurnTools(body, user_id, question, material, class_id, turn, authorization, today)
     outcome = tutor_agent.run(system, tutor_agent.history_messages(earlier, question), tools, handlers.execute)
+    if handlers.held and (outcome.failed or outcome.out_of_steps):  # its answer was written: a later step that broke doesn't cost it
+        record(user_id, "tutor")
+        return handlers.held
     if outcome.reply is not None:
         if outcome.final in {"ask_choice", "offer_new_chat", "offer_guides"} and not handlers.mismatch:
             record(user_id, "tutor")

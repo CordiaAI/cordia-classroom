@@ -323,7 +323,7 @@ def written_from_material(earlier: list) -> str:
     took questions it had written from a guide for ones it had made up, and apologised. It names no guide: one the student
     has since put away is not brought back."""
     sources = [message.get("source") or {} for message in (earlier or [])[-HISTORY_TURNS:] if message.get("role") in {"ai", "assistant"}]
-    if all(source.get("type") in {None, "general"} for source in sources):
+    if not any(source.get("type") in {"study_guide", "lecture", "smartnote", "class"} for source in sources):
         return ""
     return ("You read the student's own material before you wrote earlier replies in this chat. Its text is not kept here: "
             "read it again when you need it.")
