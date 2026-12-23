@@ -13,6 +13,7 @@ import AccountMenu from './AccountMenu';
 import ShortcutsSheet from './ShortcutsSheet';
 import StudyTimer from './StudyTimer';
 import TutorBubble from './TutorBubble';
+import ChatToast from './ChatToast';
 import NotificationBell from './NotificationBell';
 import { loadSocialSummary, onSocialSummary } from '../lib/social';
 import { openNewSheet } from '../lib/newSheet';
@@ -372,6 +373,7 @@ export default function Sidebar({ timerState, setTimerState }) {
         ))}
       </nav>
       <TutorBubble />
+      <ChatToast />
 
       {showSearch && <SearchModal onClose={() => setShowSearch(false)} />}
       {showHelp && (

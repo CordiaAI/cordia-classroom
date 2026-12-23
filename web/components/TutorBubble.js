@@ -2,10 +2,13 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import { MessageCircle } from 'lucide-react';
 import { walkthroughEvent } from '../lib/walkthrough';
-import { useNewShell } from '../lib/useNewShell';
+import { shellOnPhone, useNewShell } from '../lib/useNewShell';
+import { phoneTutorHref } from '../lib/chats';
+import { pageGuideId } from '../lib/shellTools.mjs';
 
 // The Tutor, one tap away on every page: a glass bubble in the bottom-right corner.
-// Wide screens open it beside the page; phones open the full Tutor page.
+// Wide screens open it beside the page; phones open the chat home on this page's guide (the full Tutor page with the
+// new shell's switch off).
 export default function TutorBubble() {
   const router = useRouter();
   // In the new shell the class page's own composer is the Tutor there (components/ClassProject.js).
@@ -23,7 +26,8 @@ export default function TutorBubble() {
 
   function show() {
     walkthroughEvent('ask');
-    if (window.matchMedia('(max-width: 767px)').matches) router.push('/tutor');
+    if (shellOnPhone()) phoneTutorHref(pageGuideId(router.pathname, router.query)).then(href => router.push(href));
+    else if (window.matchMedia('(max-width: 767px)').matches) router.push('/tutor');
     else window.dispatchEvent(new Event('cordia:tutor-toggle'));
   }
 

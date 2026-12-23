@@ -4,7 +4,7 @@ import { HOME_ROUTE, SHELL_ENDPOINT, WIDE_QUERY, cachedShell, rememberShell, she
 
 // The new shell in the browser (rules: lib/newShell.mjs). The server decides per account
 // (/api/new-shell); this browser keeps the answer for the signed-in account. The shell itself only
-// shows from 768px up, so phones keep today's layout and navigation.
+// shows from 768px up; phones keep today's navigation, and chat on the same chat page as desktop.
 const CHANGED = 'cordia:shell';
 // A fresh sign-in waits up to LANDING_WAIT_MS for the answer before choosing where to land; the
 // answer is still kept when it comes later (up to ASK_TIMEOUT_MS).
@@ -32,6 +32,11 @@ export function shellFlag() {
 // The new shell is showing: the switch is on and the window is at least 768px wide.
 export function shellActive() {
   return shellFlag() && window.matchMedia(WIDE_QUERY).matches;
+}
+
+// A phone (under 768px) with the switch on: the top bar and tab bar, and the chat page at /home and /chat/<id>.
+export function shellOnPhone() {
+  return shellFlag() && !window.matchMedia(WIDE_QUERY).matches;
 }
 
 // Where a signed-in student lands: the chat home in the new shell, the Dashboard otherwise.

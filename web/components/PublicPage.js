@@ -25,7 +25,7 @@ export default function PublicPage({ path = '/', faq = null, faqInPage = false, 
     <>
       <SeoHead path={path} faq={faq} title={title} description={description} article={article} jsonLd={jsonLd} />
       <div className={'public' + (backdrop ? ' public--photo' : '')} style={backdrop ? { '--public-photo': `url('${backdrop}')` } : { '--public-backdrop': "url('/classroom-clouds.webp')" }}>
-        <header className="public-nav">
+        <header className={'public-nav' + (signedIn ? ' is-signed-in' : '')}>
           <Link href="/" className="public-brand" aria-label="Cordia Classroom home"><AcademicInfinityMark className="public-mark" title="Cordia Classroom" /><span><BrandName /></span></Link>
           <nav aria-label="Public">
             <Link href="/mission#features">Features</Link>
@@ -85,7 +85,10 @@ export default function PublicPage({ path = '/', faq = null, faqInPage = false, 
         .public-entity { width: min(1120px, 100%); margin: 0 auto 12px; color: var(--muted); font: 500 var(--fs-13)/1.5 var(--font-sans); }
         .public-footer a { color: var(--muted); font: 500 var(--fs-13)/1.5 var(--font-sans); text-decoration: none; }
         .public-footer a:hover { color: var(--ink); }
-        @media (max-width: 600px) { .public-nav { padding: 0 12px 0 16px; } .public-nav nav a:not(.public-signin):first-child { display: none; } .public-main { padding: 32px 16px 64px; } .public-footer { padding: 20px 16px; } }
+        /* Phones: Features, Pricing and Sign in all fit; the word beside the mark goes first when there isn't room. */
+        @media (max-width: 600px) { .public-nav { gap: 8px; padding: 0 12px; } .public-brand { gap: 10px; min-width: 44px; min-height: 44px; } .public-brand > span { padding-left: 10px; font-size: 1.25rem; } .public-nav nav { gap: 0; } .public-nav nav a { height: 44px; padding: 0 9px; font-size: 0.875rem; white-space: nowrap; } .public-nav nav a.public-signin { margin-left: 4px; padding: 0 13px; } .public-main { padding: 32px 16px 64px; } .public-footer { padding: 20px 16px; } }
+        @media (max-width: 379px) { .public-brand > span { display: none; } }
+        @media (max-width: 419px) { .public-nav.is-signed-in .public-brand > span { display: none; } }
       `}</style>
     </>
   );
