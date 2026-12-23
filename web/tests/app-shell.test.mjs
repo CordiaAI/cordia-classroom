@@ -1,60 +1,51 @@
-// The app shell (docs/redesign/PLAN.md T2): the tool rail's tools and order, where each one goes,
-// the one current place in the sidebar and the rail, Recent chats, and the sidebar's readiness rings.
+// The app shell (docs/redesign/PLAN.md T2): the sidebar's places, a guide's tabs, where each one goes,
+// the one current item in the sidebar, Recent chats, and the sidebar's readiness rings.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { MAX_CLASSES, MORE_TOOL, MORE_TOOLS, RAIL_TOOLS, chatTitle, moreTools, pageGuideId, railCurrent, recentChats, sidebarCurrent, toolHref } from '../lib/shellTools.mjs';
+import { existsSync, readFileSync } from 'node:fs';
+import { GUIDE_TABS, MORE_TOOLS, chatTitle, classToolHref, guideTabCurrent, guideTabHref, guideTabs, moreHref, moreTools, pageGuideId, placeCurrent, recentChats, sidebarCurrent, sidebarPlaces } from '../lib/shellTools.mjs';
 import { classExams } from '../lib/examCountdown.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
-test('the rail lists the tools in the spec order, each with its one line, and More tools last', () => {
-  assert.deepEqual(RAIL_TOOLS.map(tool => tool.label), ['Make guide', 'Learn', 'Flashcards', 'Quiz', 'Practice', 'Library', 'Calendar', 'Plan my week', 'Progress']);
-  assert.equal(RAIL_TOOLS.find(tool => tool.key === 'learn').line, 'Master every idea before the test, one round at a time.');
-  assert.equal(RAIL_TOOLS.find(tool => tool.key === 'week').line, 'Fit what’s due into the free time you have.');
-  assert.equal(MORE_TOOL.line, 'Record a lecture, NCLEX practice, Study now, Dashboard and the Assistant.');
-  for (const tool of RAIL_TOOLS) assert.ok(tool.line.length > 20 && tool.line.endsWith('.'), tool.key);
-});
-
-test('More tools holds every other tool from the feature map; NCLEX only with nursing material', () => {
-  assert.deepEqual(MORE_TOOLS.map(item => item.label), ['New', 'Write cards', 'Record lecture', 'NCLEX', 'Study now', 'Dashboard', 'Assistant']);
+test('the sidebar lists the places in order, and More holds every other tool; Discover and NCLEX only where they apply', () => {
+  assert.deepEqual(sidebarPlaces().map(place => place.label), ['Dashboard', 'Library', 'Calendar', 'Plan my week', 'Progress']);
+  assert.equal(sidebarPlaces({ discover: true }).at(-1).href, '/explore');
+  assert.deepEqual(MORE_TOOLS.map(item => item.label), ['Write cards', 'Record lecture', 'NCLEX', 'Study now', 'Assistant']);
   assert.ok(!moreTools().some(item => item.key === 'nclex'));
   assert.ok(moreTools({ nursing: true }).some(item => item.key === 'nclex'));
-  assert.equal(toolHref('write'), '/create');
-  assert.equal(toolHref('study'), '/session');
-  assert.equal(toolHref('dashboard'), '/dashboard');
-  assert.equal(toolHref('assistant'), '/assistant');
+  assert.equal(moreHref('write'), '/create');
+  assert.equal(moreHref('study'), '/session');
+  assert.equal(moreHref('assistant'), '/assistant');
+  assert.equal(moreHref('record'), null, 'Record lecture opens the New sheet');
+  assert.equal(moreHref('nclex', '/guide/[id]', { id: 'g1' }), '/nclex/g1');
+  assert.equal(moreHref('nclex', '/dashboard'), '/library?filter=guides');
 });
 
-test('a tool opens on the guide the page is about, otherwise where a set is picked for it', () => {
-  const guide = { id: 'g-cell-biology' };
-  assert.equal(pageGuideId('/guide/[id]', guide), 'g-cell-biology');
+test('a guide has one strip of tabs: the outline and every way to study it, each on that guide', () => {
+  assert.deepEqual(guideTabs().map(tab => tab.label), ['Guide', 'Learn', 'Flashcards', 'Quiz', 'Practice']);
+  assert.deepEqual(guideTabs({ nursing: true }).at(-1).label, 'NCLEX');
+  const guide = 'g-cell-biology';
+  assert.deepEqual(GUIDE_TABS.map(tab => guideTabHref(tab.key, guide)), [`/guide/${guide}`, `/learn/${guide}`, `/flashcards/study?guideId=${guide}`, `/quiz/${guide}`, `/practice/${guide}`, `/nclex/${guide}`]);
+  assert.equal(pageGuideId('/guide/[id]', { id: guide }), guide);
   assert.equal(pageGuideId('/flashcards/study', { guideId: 'g-ethics' }), 'g-ethics');
-  assert.equal(toolHref('learn', '/guide/[id]', guide), '/learn/g-cell-biology');
-  assert.equal(toolHref('quiz', '/learn/[guideId]', { guideId: 'g-ethics' }), '/quiz/g-ethics');
-  assert.equal(toolHref('flashcards', '/guide/[id]', guide), '/flashcards/study?guideId=g-cell-biology');
-  assert.equal(toolHref('practice', '/guide/[id]', guide), '/practice/g-cell-biology');
-  assert.equal(toolHref('learn', '/dashboard'), '/library?for=learn');
-  assert.equal(toolHref('flashcards', '/calendar'), '/library?for=flashcards');
-  assert.equal(toolHref('quiz', '/library'), '/library?for=quiz');
-  assert.equal(toolHref('practice', '/library'), '/library?for=practice');
-  assert.equal(toolHref('week'), '/week');
-  assert.equal(toolHref('make'), null);
+  assert.equal(guideTabCurrent('/guide/[id]', { id: guide }), 'outline');
+  assert.equal(guideTabCurrent('/flashcards/study', { guideId: guide }), 'flashcards');
+  assert.equal(guideTabCurrent('/flashcards/study', {}), '', 'cards with no guide have no strip');
+  assert.equal(guideTabCurrent('/library'), '');
 });
 
-test('at most one rail button is current, and pages under More tools mark More tools', () => {
-  assert.equal(railCurrent('/learn/[guideId]'), 'learn');
-  assert.equal(railCurrent('/guide/[id]'), 'library');
-  assert.equal(railCurrent('/library'), 'library');
-  assert.equal(railCurrent('/library', { filter: 'learn' }), 'library');
-  assert.equal(railCurrent('/library', { for: 'learn' }), 'learn');
-  assert.equal(railCurrent('/library', { for: 'quiz' }), 'quiz');
-  assert.equal(railCurrent('/library', { for: 'nope' }), 'library');
-  assert.equal(railCurrent('/week'), 'week');
-  assert.equal(railCurrent('/dashboard'), 'more');
-  assert.equal(railCurrent('/assistant'), 'more');
-  assert.equal(railCurrent('/settings'), '');
-  assert.equal(railCurrent('/folder/[id]'), '');
+test('a class opens each tool on its own sets', () => {
+  assert.equal(classToolHref('learn', 'c-1'), '/library?for=learn&class=c-1');
+  assert.equal(classToolHref('quiz', 'a/b'), '/library?for=quiz&class=a%2Fb');
+});
+
+test('the lit place: a guide and its study screens are in the Library, and More lights for its own pages', () => {
+  for (const path of ['/library', '/guide/[id]', '/learn/[guideId]', '/quiz/[guideId]', '/nclex/[guideId]', '/flashcards/study']) assert.equal(placeCurrent(path), 'library', path);
+  for (const place of sidebarPlaces({ discover: true })) assert.equal(placeCurrent(place.href), place.key);
+  for (const item of MORE_TOOLS.filter(tool => tool.href)) assert.equal(placeCurrent(item.href), 'more', item.key);
+  assert.equal(placeCurrent('/settings'), '');
+  assert.equal(placeCurrent('/folder/[id]'), '');
 });
 
 test('one sidebar item is current: the class, the open chat or New chat, or the account', () => {
@@ -66,8 +57,8 @@ test('one sidebar item is current: the class, the open chat or New chat, or the 
   assert.equal(sidebarCurrent('/chat/[id]', { id: 'c-2' }), 'chat:c-2');
   assert.equal(sidebarCurrent('/home'), 'new');
   assert.equal(sidebarCurrent('/settings'), 'account');
-  assert.equal(sidebarCurrent('/library'), '');
-  assert.equal(MAX_CLASSES, 5);
+  assert.equal(sidebarCurrent('/library'), 'place:library');
+  assert.equal(sidebarCurrent('/session'), 'place:more');
 });
 
 test('Recent chats: the rows the saved-chats store gives, newest first, each opening at its own address', () => {
@@ -104,17 +95,18 @@ test('a class shows readiness only for an exam in the next 14 days that has a re
   assert.equal(found['c-bus101'].guideId, 'g-paced');
 });
 
-test('the shell wiring: the sidebar has no tools, the rail is mounted, popovers are real tooltips', () => {
+test('the shell wiring: one sidebar with every class, tabs on study screens, folded names are tooltips', () => {
   const sidebar = read('components/Sidebar.js');
-  const rail = read('components/ToolRail.js');
   const tips = read('components/ShellTips.js');
-  assert.match(read('components/Layout.js'), /<\/main>\s*\{shell && <ToolRail \/>\}/);
-  assert.doesNotMatch(sidebar, /<ToolRail/);
+  const layout = read('components/Layout.js');
+  assert.ok(!existsSync(new URL('../components/ToolRail.js', import.meta.url)), 'no second column of tools');
+  assert.match(layout, /\{shell && focus && <StudyTabs \/>\}/);
+  assert.match(sidebar, /sidebarPlaces\(/);
+  assert.doesNotMatch(sidebar, /MAX_CLASSES/, 'every class is listed');
   assert.match(sidebar, /aria-label="New chat"/);
   assert.match(sidebar, /readiness for the next exam|ready for the next exam/);
-  assert.match(rail, /'aria-describedby': tipId\(tool\.key\)/);
-  assert.match(rail, /aria-haspopup="menu"/);
-  assert.match(tips, /role=\{describes \? 'tooltip' : undefined\}/);
+  assert.match(sidebar, /aria-haspopup="menu"/);
+  assert.match(tips, /aria-hidden=\"true\"/, 'a tip only repeats the accessible name');
   assert.match(tips, /HOVER_DELAY = 300/);
   // The readiness % is Learn's own: one copy of the question list, shared with the Dashboard.
   assert.match(read('pages/dashboard.js'), /learnQuestions, nearestExam \} from '\.\.\/lib\/examCountdown\.mjs'/);

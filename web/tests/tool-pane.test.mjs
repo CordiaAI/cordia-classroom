@@ -1,10 +1,10 @@
 // Tool cards and the full-page rule: a reply that starts a study tool points at the tool's own page, and
-// nothing opens beside or over the chat (no split pane, no pane context, no rail interception).
+// nothing opens beside or over the chat (no split pane, no pane context, no click interception).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { PANE_TOOLS, cardTitle, paneFromLink, paneFromMessage, paneHref, paneKey } from '../lib/toolPane.mjs';
-import { LIBRARY_PICKS, RAIL_TOOLS, toolHref } from '../lib/shellTools.mjs';
+import { GUIDE_TABS, LIBRARY_PICKS, SIDEBAR_PLACES, classToolHref, guideTabHref } from '../lib/shellTools.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const GUIDE = '11111111-1111-4111-8111-111111111111';
@@ -67,17 +67,16 @@ test('the card names the tool, the set and the class', () => {
   assert.notEqual(paneKey(pane), paneKey({ ...pane, tool: 'quiz' }));
 });
 
-test('rail clicks are plain links to full pages: no pane host, no click interception, tools with no guide go to the Library picker', () => {
-  const rail = read('components/ToolRail.js');
-  assert.doesNotMatch(rail, /usePaneHost|useOpenPaneTool|toolPaneContext|RAIL_PANE_TOOLS|preventDefault|paneHost/);
-  assert.match(rail, /<Link href=\{toolHref\(tool\.key, router\.pathname, query\)\}/);
-  // Inside a Tutor chat (no guide on the page) each study tool is the Library picker for it: its own full page.
+test('sidebar and guide tab clicks are plain links to full pages: no pane host, no click interception', () => {
+  for (const file of ['components/Sidebar.js', 'components/GuideTabs.js']) assert.doesNotMatch(read(file), /usePaneHost|useOpenPaneTool|toolPaneContext|paneHost/, file);
+  assert.doesNotMatch(read('components/GuideTabs.js'), /preventDefault/);
+  for (const place of SIDEBAR_PLACES) assert.match(place.href, /^\/[a-z]+$/, place.key);
+  for (const tab of GUIDE_TABS) assert.ok(guideTabHref(tab.key, GUIDE).startsWith('/'), tab.key);
+  // From a class (no guide on the page) each study tool is the Library picker for it: its own full page.
   for (const key of ['learn', 'flashcards', 'quiz', 'practice']) {
-    assert.equal(toolHref(key, '/chat/[id]', { id: 'c1' }), `/library?for=${key}`);
-    assert.equal(toolHref(key, '/home', {}), `/library?for=${key}`);
     assert.ok(LIBRARY_PICKS[key]);
+    assert.ok(classToolHref(key, CLASS).startsWith(`/library?for=${key}&`));
   }
-  for (const tool of RAIL_TOOLS.filter(item => item.key !== 'make')) assert.ok(toolHref(tool.key, '/chat/[id]', { id: 'c1' }).startsWith('/'), tool.key);
 });
 
 test('no split pane exists: the files, the mount, the context and the CSS are gone', () => {

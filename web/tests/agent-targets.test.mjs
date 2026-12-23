@@ -123,8 +123,8 @@ test('point-only: no element in the source carries both data-agent-target and da
     const text = read(file);
     for (const tag of openingTags(text)) assert.ok(!(/\{target/.test(tag.attrs) && /data-agent-wait/.test(tag.attrs)), `${file}: a tag renders both`);
   }
-  // The spread rail props carry the clickable id only.
-  assert.ok(!/'data-agent-wait'/.test(read('components/ToolRail.js')));
+  // The spread sidebar props carry the clickable id only.
+  assert.ok(!/'data-agent-wait'/.test(read('components/Sidebar.js')));
 });
 
 test('point-only: every data-agent-wait id is in WAIT_TARGETS, every WAIT_TARGETS id is in the source, and no id is in both lists', () => {
@@ -150,8 +150,8 @@ test('point-only: agentAction, canClick and agentAttrs', () => {
   const el = attrs => ({ getAttribute: name => attrs[name] ?? null });
   assert.equal(agentAction(el({ 'data-agent-wait': 'wait.signout' })), 'point');
   assert.equal(canClick(el({ 'data-agent-wait': 'wait.signout' })), false);
-  assert.equal(agentAction(el({ 'data-agent-target': 'rail.more' })), 'click');
-  assert.equal(canClick(el({ 'data-agent-target': 'rail.more' })), true);
+  assert.equal(agentAction(el({ 'data-agent-target': 'sidebar.more' })), 'click');
+  assert.equal(canClick(el({ 'data-agent-target': 'sidebar.more' })), true);
   assert.equal(agentAction(el({ 'data-agent-target': 'record.start', 'data-agent-wait': 'wait.record.mic' })), 'point');
   assert.equal(canClick(el({ 'data-agent-target': 'record.start', 'data-agent-wait': 'wait.record.mic' })), false);
   assert.equal(agentAction(el({})), null);
