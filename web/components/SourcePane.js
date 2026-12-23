@@ -39,7 +39,7 @@ export default function SourcePane({ guideId, onClose, onSelection }) {
           <HighlightArea onSelection={onSelection}>
             <p className="c-meta source-note">Text only. Pictures and layout aren't kept.</p>
             {files.map((file, index) => (
-              <div key={index} className="source-file">
+              <div key={index}>
                 {several && file.file && <h3 className="source-name">{file.file}</h3>}
                 {file.pages.map(page => (
                   <section key={page.n} className="source-page">
