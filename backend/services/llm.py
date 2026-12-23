@@ -14,6 +14,7 @@ from contextvars import copy_context
 from dataclasses import dataclass, field
 from typing import List, Optional, Union
 
+from services import llm_calls
 from services.llm_calls import chat, tool_calls
 from services.models import ANTHROPIC, GROQ, GROQ_BASE_URL, study_guide_model
 from services.practice_areas import PRACTICE_AREAS, PRACTICE_BASE, classifier_prompt
@@ -740,6 +741,8 @@ def transcribe_document_pages(page_images: list, max_pages: int = 20) -> str:
                 temperature=0,
             )
             return (response.choices[0].message.content or "").strip()
+        except llm_calls.ModelBusy:
+            raise  # busy is not an unreadable page: fail the read (or requeue the job) rather than build from part of it
         except Exception:
             # One unreadable page must not lose the rest of the document.
             logger.warning("Page transcription failed", exc_info=True)
@@ -1740,6 +1743,8 @@ def analyze_images_for_slides(images: list, slide_texts: dict = None) -> dict:
             results[slide_idx] = description
             logger.info(f"Vision analysis for slide {slide_idx}: {len(description)} chars")
 
+        except llm_calls.ModelBusy:
+            raise  # busy: fail (or requeue) rather than quietly drop the slide's picture
         except Exception:
             # The slide's text still reaches the guide; only its image description is lost.
             logger.warning("Vision analysis failed for slide %s", slide_idx, exc_info=True)

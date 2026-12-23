@@ -25,7 +25,7 @@ from routers import (
 )
 from routers import canvas, classes, admin, public_forms, connectors, drive, plans, workspace, apps, mcp, jobs
 from routers import notifications, profiles, social, guide_sharing, guide_moves, guide_save, study, classrooms, discover, reports, crisis_screen
-from services import ai_budget, log_scrub, request_watch, tutor_deadline
+from services import ai_budget, llm_calls, log_scrub, request_watch, tutor_deadline
 from services.tutor_limits import friendly_errors
 
 # Load environment variables
@@ -79,6 +79,20 @@ async def claude_error(request: Request, error: anthropic.APIError):
     if isinstance(error, anthropic.RateLimitError) or status == 529:
         return JSONResponse(status_code=503, content={"detail": "Cordia's AI is busy right now. Please try again in a minute."})
     return JSONResponse(status_code=502, content={"detail": "Cordia's AI service had a problem. Please try again."})
+
+
+@app.exception_handler(llm_calls.ModelBusy)
+async def model_busy(request: Request, error: llm_calls.ModelBusy):
+    """Every model slot on this server stayed taken (services.llm_calls.admitted): ask the student to try again shortly."""
+    return JSONResponse(status_code=503, headers={"Retry-After": str(llm_calls.RETRY_AFTER_SECONDS)},
+                        content={"detail": "Cordia is busy right now. Please try again in a moment."})
+
+
+@app.exception_handler(llm_calls.ModelDeadline)
+async def model_deadline(request: Request, error: llm_calls.ModelDeadline):
+    logger.error("Model call ran past its deadline request_id=%s path=%s %s", request.state.request_id,
+                 request_watch.safe(request.url.path), error)
+    return JSONResponse(status_code=504, content={"detail": "Cordia's AI took too long to answer. Please try again."})
 
 
 @app.exception_handler(RequestValidationError)
