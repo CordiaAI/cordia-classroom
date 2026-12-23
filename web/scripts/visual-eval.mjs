@@ -2,7 +2,7 @@
 // so two versions of the code can be compared on real output (not mocks). Costs about $1.50 a run (3 detailed models
 // at about 20 cents, 3 basic at about 5 cents; the chess set, just the Moon and just the Earth add about 25 cents each).
 //
-//   ANTHROPIC_API_KEY=... node web/scripts/visual-eval.mjs --out <folder> [--lib <another checkout's web/lib>] [--only car-engine] [--detail detailed] [--runs 3]
+//   ANTHROPIC_API_KEY=... node web/scripts/visual-eval.mjs --out <folder> [--lib <another checkout's web/lib>] [--only car-engine,heart] [--detail detailed] [--runs 3]
 //
 // --lib runs another checkout's code (origin/main, for the "before"); without it, this checkout's. --only and --detail
 // pick one case or level; --runs repeats each one (for reliability). Each row says how long each step took and how
@@ -36,17 +36,44 @@ const CASES = [
 
 mkdirSync(out, { recursive: true });
 const rows = [];
-for (const item of CASES.filter(c => !only || c.name === only)) {
+// Every model call's reply, kept whole next to the picture (a cause can't be confirmed from the picture alone).
+const STAGES = [[/^You plan/, 'plan'], [/^You check/, 'plan check'], [/^You place the missing copies/, 'repair']];
+function recorded(replies) {
+  return async (url, init = {}) => {
+    let asked = {};
+    try { asked = JSON.parse(init.body || '{}'); } catch {}
+    const system = Array.isArray(asked.system) ? asked.system.map(block => block.text || '').join('') : String(asked.system || '');
+    const entry = { stage: STAGES.find(([pattern]) => pattern.test(system))?.[1] || 'build or other', model: asked.model || '', started: new Date().toISOString() };
+    replies.push(entry);
+    try {
+      const response = await fetch(url, init);
+      entry.status = response.status;
+      response.clone().text().then(body => {
+        // A streamed reply is kept as its text (and its stop reason); any other reply as it came.
+        if (!body.includes('event: ')) { entry.reply = body; return; }
+        const events = body.split('\n').filter(line => line.startsWith('data: ')).map(line => { try { return JSON.parse(line.slice(6)); } catch { return {}; } });
+        entry.reply = events.map(event => event.delta?.text || '').join('');
+        entry.stop = events.map(event => event.delta?.stop_reason).filter(Boolean).pop() || '';
+      }, error => { entry.error = `reading the reply: ${error?.message || error}`; });
+      return response;
+    } catch (error) {
+      entry.error = String(error?.message || error);
+      throw error;
+    }
+  };
+}
+for (const item of CASES.filter(c => !only || only.split(',').includes(c.name))) {
   for (const detail of ['basic', 'detailed'].filter(name => !level || name === level)) for (let run = 1; run <= runs; run += 1) {
     const started = Date.now();
     const steps = [];
+    const replies = [];
     let parts = 0;
     let firstPart = 0;
     const onEvent = event => { if (event.type === 'part') { parts = event.objects.length; firstPart ||= Date.now() - started; } };
     let result;
     try {
       // The same limits as the live route (pages/api/visual.js).
-      result = await writeVisual({ text: item.text, request: item.request, detail, kinds: KINDS_ALL, timeoutMs: 75000, budgetMs: 140000, onEvent, trace: step => steps.push(step) });
+      result = await writeVisual({ text: item.text, request: item.request, detail, kinds: KINDS_ALL, fetch: recorded(replies), timeoutMs: 75000, budgetMs: 140000, onEvent, trace: step => steps.push(step) });
     } catch (error) {
       result = { fallback: 'error', why: String(error?.message || error) };
     }
@@ -56,6 +83,8 @@ for (const item of CASES.filter(c => !only || c.name === only)) {
     const timing = steps.filter(step => step.stage !== 'count check').map(step => `${step.stage} ${Math.round(step.ms / 1000)} s${step.usage ? ` (${step.usage.output} tokens out)` : step.chars ? ` (${step.chars} chars)` : ''}`).join(', ');
     const row = { case: item.name, detail, run, seconds, partial: Boolean(result.partial), streamedParts: parts, firstPartSeconds: Math.round(firstPart / 1000), timing, kind: result.spec?.kind || '', parts: objects.length, shapes, joined: objects.filter(part => part.motion?.type === 'join').length, short: steps.flatMap(step => step.counts || []), repaired: steps.reduce((sum, step) => sum + (step.added || 0), 0), stillShort: steps.flatMap(step => step.left || []), repairWhy: steps.map(step => step.why).filter(Boolean).join(' '), fallback: result.fallback || '', why: result.why || '' };
     rows.push(row);
+    await new Promise(done => setTimeout(done, 500)); // the last reply's text finishes reading
+    writeFileSync(join(out, `${item.name}-${detail}${runs > 1 ? `-${run}` : ''}-replies.json`), JSON.stringify(replies, null, 2));
     writeFileSync(join(out, `${item.name}-${detail}${runs > 1 ? `-${run}` : ''}.json`), JSON.stringify({ ...row, request: item.request, text: item.text, plan: steps.filter(step => step.plan).map(step => step.plan), problems: steps.flatMap(step => step.problems || []), spec: result.spec || null }, null, 2));
     console.log(`${item.name} ${detail}${runs > 1 ? ` #${run}` : ''}: ${row.kind || row.fallback}${row.partial ? ' (partial, ran out of time)' : ''} · ${row.parts} parts · ${seconds} s · ${shapes}${timing ? ` · ${timing}` : ''}${row.short.length ? ` · SHORT: ${row.short.join('; ')} · repair added ${row.repaired}${row.stillShort.length ? `, still short: ${row.stillShort.join('; ')}` : ', none short now'}${row.repairWhy ? ` (${row.repairWhy})` : ''}` : ''}`);
   }

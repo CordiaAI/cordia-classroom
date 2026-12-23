@@ -364,6 +364,26 @@ function repeated(item, raw) {
 // A patch written as the cap of a small sphere standing on a body's surface (a dark mare drawn as a dome sitting on
 // the Moon) is moved onto the body: the cap of a sphere just over the body's, turned to face where it stood, as wide
 // across as it was. Only bodies written before it count, so a model streamed in comes out the same as when whole.
+// Layers of one body cut open alike share its centre: a layer set a little off it (a crust "thicker on the far side")
+// would be cut on its own and its cut face would cover the layers inside.
+function oneCentre(objects) {
+  const placed = [];
+  return objects.map(item => {
+    if (item.shape !== 'sphere' || !item.cutaway) return item;
+    const body = placed.find(other => other.cutaway === item.cutaway && other.position.join() !== item.position.join()
+      && Math.hypot(...item.position.map((v, k) => v - other.position[k])) < Math.max(other.size[0], item.size[0]) * 0.05);
+    const moved = body ? { ...item, position: body.position } : item;
+    placed.push(moved);
+    return moved;
+  });
+}
+// A see-through sphere laid over a solid one of the same size (the Moon's surface drawn again as a 0.3 shell) shows no
+// layer of its own and only greys the body and its cut: it is left out. An atmosphere stands clearly above its body.
+function noHaze(objects) {
+  return objects.filter((item, i) => !(item.shape === 'sphere' && !item.cap && item.opacity < 0.85 && objects.slice(0, i).some(other => other.shape === 'sphere'
+    && !other.cap && other.opacity >= 0.85 && Math.hypot(...item.position.map((v, k) => v - other.position[k])) < other.size[0] * 0.05
+    && Math.abs(item.size[0] - other.size[0]) <= other.size[0] * 0.01 + 0.005)));
+}
 // A patch already on a body: a cap sphere centred on an earlier whole sphere, just over its radius.
 export function bodyUnder(objects, item) {
   if (item.shape !== 'sphere' || !item.cap) return null;
@@ -397,10 +417,18 @@ function onSurface(objects) {
 const THEME = /^c[1-6]$/;
 const MATERIALS = ['black', 'white', 'grey', 'metal', 'brown', 'gold', 'ivory', 'tan'];
 function realColored(objects) {
+  if (!objects.some(item => THEME.test(item.color)) || objects.some(item => item.color.startsWith('el-'))) return objects;
   const material = objects.filter(item => MATERIALS.includes(item.color)).length;
-  const colored = objects.filter(item => THEME.test(item.color) || REAL_ROLES.includes(item.color)).length;
-  if (!objects.some(item => THEME.test(item.color)) || material < colored * 0.6 || objects.some(item => item.color.startsWith('el-'))) return objects;
-  return objects.map(item => (THEME.test(item.color) ? { ...item, color: item.finish === 'metal' ? 'metal' : 'grey' } : item));
+  const real = objects.filter(item => REAL_ROLES.includes(item.color));
+  const colored = objects.filter(item => THEME.test(item.color)).length + real.length;
+  // A machine or a material object: its theme-colored parts are its plain material.
+  if (material >= colored * 0.6) return objects.map(item => (THEME.test(item.color) ? { ...item, color: item.finish === 'metal' ? 'metal' : 'grey' } : item));
+  // Most parts in real colors, some of them materials (a heart in red and blue with ivory valves): the rest take the
+  // model's own commonest color, never one that changes with the theme. A diagram in a few colors has no materials.
+  if (material < 2 || real.length < colored * 0.6) return objects;
+  const counts = real.reduce((all, item) => all.set(item.color, (all.get(item.color) || 0) + 1), new Map());
+  const commonest = [...counts].reduce((best, entry) => (entry[1] > best[1] ? entry : best))[0];
+  return objects.map(item => (THEME.test(item.color) ? { ...item, color: commonest } : item));
 }
 export function cleanScene(scene) {
   if (!scene || typeof scene !== 'object') return null;
@@ -465,7 +493,7 @@ export function cleanScene(scene) {
     // An id names one part: a later part with the same id (a written "rod#2" after the copies of "rod") loses it. Keeps the
     // first, so a streamed prefix and a second clean come out the same.
     .map((item, at, all) => (item.id && all.findIndex(other => other.id === item.id) !== at ? (({ id: _id, ...rest }) => rest)(item) : item));
-  const objects = realColored(onSurface(drawn));
+  const objects = realColored(onSurface(noHaze(oneCentre(drawn))));
   const links = (Array.isArray(scene.links) ? scene.links : []).slice(0, 300).map(item => {
     const from = vec(item?.from);
     const to = vec(item?.to);

@@ -154,6 +154,13 @@ test('a diagram in red, green, blue and yellow is not taken for a real object; a
   assert.match(source('components/visuals/Scene3D.js'), /part\.shape !== item\.shape \|\| part\.at !== \[item\.position, item\.size, item\.rotation\]\.join\('\|'\)/);
 });
 
+test('a living object mostly in real colors, with a few materials, draws its theme-colored parts in its commonest color', () => {
+  const part = color => ({ shape: 'sphere', size: [1], position: [0, 0, 0], color });
+  const heart = cleanScene({ objects: [part('c5'), part('red'), part('c5'), part('red'), part('red'), part('blue'), part('blue'), part('ivory'), part('ivory'), part('brown'), part('red')] });
+  assert.deepEqual(heart.objects.map(item => item.color), ['red', 'red', 'red', 'red', 'red', 'blue', 'blue', 'ivory', 'ivory', 'brown', 'red']);
+  assert.deepEqual(cleanScene(heart), heart, 'cleaned twice, the same');
+});
+
 test('a named tube counts the tubes of its width written right after it (a vessel and its branches)', () => {
   const plan = { kind: 'scene3d', title: 'Heart', parts: [{ name: 'Pulmonary veins', build: 'tube', count: 4 }, { name: 'Coronary arteries', build: 'tube', count: 2 }] };
   const tube = (label, r = 0.4) => ({ shape: 'tube', size: [r], position: [0, 0, 0], points: [[0, 0, 0], [1, 1, 0]], label });
@@ -196,4 +203,19 @@ test('a bulge standing out from a body (a cornea) is left as it is; a patch move
   ] });
   assert.deepEqual(nested.objects[2].position, [6, 0, 0], 'onto the small body it stood on');
   assert.deepEqual(cleanScene(nested), nested);
+});
+
+test('a see-through shell laid over a solid body of the same size is left out; an atmosphere above it stays', () => {
+  const sphere = (r, opacity = 1, label = '') => ({ shape: 'sphere', size: [r], position: [0, 0, 0], color: 'grey', opacity, cutaway: 90, label });
+  const moon = cleanScene({ objects: [sphere(2, 1, 'Core'), sphere(4, 1, 'Crust'), sphere(4.02, 0.3), sphere(4.4, 0.3, 'Atmosphere')] });
+  assert.deepEqual(moon.objects.map(item => item.size[0]), [2, 4, 4.4]);
+  assert.deepEqual(cleanScene(moon), moon);
+  assert.match(source('lib/server/claudeVisual.mjs'), /the count is how many copies of the one shape its build draws/);
+});
+
+test('layers of one body cut open alike share its centre, so their cut faces never overlap', () => {
+  const layer = (r, position = [0, 0, 0]) => ({ shape: 'sphere', size: [r], position, color: 'grey', cutaway: 90 });
+  const body = cleanScene({ objects: [layer(1), layer(3), layer(4, [0, 0.1, 0]), layer(1, [5, 0, 0])] });
+  assert.deepEqual(body.objects.map(item => item.position), [[0, 0, 0], [0, 0, 0], [0, 0, 0], [5, 0, 0]]);
+  assert.deepEqual(cleanScene(body), body);
 });
