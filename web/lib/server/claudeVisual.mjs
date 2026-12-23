@@ -233,7 +233,8 @@ const shortSets = (plan, spec) => {
 // model has fewer unnamed pieces of their own (not copies of a named part) than they have parts.
 const wordsOf = value => setKey(value).split(' ').map(word => word.replace(/ie$/, 'y'));
 export function missingEntries(plan, spec) {
-  if (!plan || spec?.kind !== 'scene3d') return [];
+  // A measured molecule is placed by its own rules, never by hand.
+  if (!plan || spec?.kind !== 'scene3d' || plan.molecule || spec.scene.measured) return [];
   const { objects, links = [], tags = [] } = spec.scene;
   const names = [...objects, ...links].filter(item => item.label).map(item => wordsOf(item.label))
     .concat(tags.map(item => wordsOf(item.text)));
@@ -242,8 +243,12 @@ export function missingEntries(plan, spec) {
     return !names.some(name => ((name.length > 1 || words.length === 1) && name.every(word => words.includes(word))) || words.every(word => name.includes(word)));
   });
   const named = new Set(objects.filter(item => item.label).map(shapeOf));
-  const unnamed = objects.filter(item => !item.label && !named.has(shapeOf(item))).length + links.filter(item => !item.label).length;
-  return unnamed >= missing.reduce((sum, part) => sum + (part.count || 1), 0) ? [] : missing;
+  // Each unnamed set (one shape) may stand for one entry: enough pieces and enough sets.
+  const loose = objects.filter(item => !item.label && !named.has(shapeOf(item)));
+  const bare = links.filter(item => !item.label).length;
+  const sets = new Set(loose.map(shapeOf)).size + bare;
+  const enough = loose.length + bare >= missing.reduce((sum, part) => sum + (part.count || 1), 0) && sets >= missing.length;
+  return enough ? [] : missing;
 }
 export function countProblems(plan, spec) {
   return shortSets(plan, spec).map(({ part, have }) => `${part.name}: ${have} of ${part.count} built`);

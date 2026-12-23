@@ -262,6 +262,10 @@ test('a plan entry counts as built when a part, a link or a tag carries its name
   assert.deepEqual(missingEntries(plan, scene(some)).map(part => part.name), ['Maria', 'Moon craters']);
   // Copies of a named part (a 64-square board) never stand for another entry.
   assert.equal(missingEntries(plan, scene([...some, ...Array.from({ length: 64 }, () => ({ shape: 'sphere', size: [4] }))])).length, 2);
-  // 8 unnamed pieces of their own may be the 8 left-out parts: nothing is called missing.
-  assert.deepEqual(missingEntries(plan, scene([...some, ...Array.from({ length: 8 }, () => ({ shape: 'sphere', size: [0.3] }))])), []);
+  // One unnamed set (64 squares of one shape) stands for one entry at most, never for two.
+  assert.equal(missingEntries(plan, scene([...some, ...Array.from({ length: 64 }, () => ({ shape: 'box', size: [2, 0.2, 2] }))])).length, 2);
+  // Two unnamed sets of their own, enough pieces: they may be the 8 left-out parts, so nothing is called missing.
+  const sets = [...Array.from({ length: 5 }, () => ({ shape: 'sphere', size: [0.3] })), ...Array.from({ length: 3 }, () => ({ shape: 'sphere', size: [0.2] }))];
+  assert.deepEqual(missingEntries(plan, scene([...some, ...sets])), []);
+  assert.deepEqual(missingEntries({ ...plan, molecule: true }, scene(some)), [], 'a molecule is never added to by hand');
 });
