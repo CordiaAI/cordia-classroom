@@ -12,6 +12,8 @@
 // development) there is nowhere to count, so nothing is limited, as in lib/server/lectures.mjs; in production
 // (VERCEL_ENV or NODE_ENV "production") a missing key is a misconfiguration and the request is refused (503).
 import { supabaseUrlFrom } from '../supabaseUrl.mjs';
+import { createAiBudget } from './aiBudget.mjs';
+import { functionMissing } from './databaseErrors.mjs';
 
 // Only used when /billing/status doesn't send a limit.
 export const FALLBACK_LIMITS = { light: { free: 30, pro: 500, weapon: 500 } };
@@ -26,15 +28,7 @@ export function userIdFromToken(authorization) {
   }
 }
 
-// The database function (or the older path) is not there yet: PostgREST says PGRST202, Postgres 42883.
-export function functionMissing(text) {
-  try {
-    const code = String(JSON.parse(text)?.code || '');
-    return code === 'PGRST202' || code === '42883';
-  } catch {
-    return /PGRST202|42883/.test(String(text || ''));
-  }
-}
+export { functionMissing };
 export const isProduction = env => env.VERCEL_ENV === 'production' || env.NODE_ENV === 'production';
 // What account() returns when the Classroom API can't be reached (not the same as a refused sign-in).
 export const ACCOUNT_UNAVAILABLE = Object.freeze({ unavailable: true });
@@ -85,6 +79,7 @@ export function createAiMeter({ env = process.env, fetch: fetchImpl = globalThis
     signal: AbortSignal.timeout(8000),
     ...init, headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, 'Content-Type': 'application/json', ...(init.headers || {}) },
   });
+  const budget = createAiBudget({ env, fetch: fetchImpl });
   const rpc = (name, params) => db(`/rest/v1/rpc/${name}`, { method: 'POST', body: JSON.stringify(params) });
 
   // The signed-in student and their plan, from the Classroom API. null when the sign-in is not accepted;
@@ -103,7 +98,7 @@ export function createAiMeter({ env = process.env, fetch: fetchImpl = globalThis
     if (!userId) return null;
     const plan = !data?.plan || data.plan === 'free' ? 'free' : 'pro';
     const tier = ['free', 'pro', 'weapon'].includes(data?.tier) ? data.tier : (plan === 'free' ? 'free' : 'weapon');
-    return { userId, plan, tier, unlimited: Boolean(data?.unlimited), features: data?.features || {} };
+    return { userId, plan, tier, budgetTier: data?.on_trial ? 'trial' : tier, unlimited: Boolean(data?.unlimited), features: data?.features || {} };
   }
 
   // One try in the rate window(s). null = fine, otherwise the refusal to send back.
@@ -189,14 +184,15 @@ export function createAiMeter({ env = process.env, fetch: fetchImpl = globalThis
     try { await rpc('release_feature_usage', { p_user_id: who.userId, p_request_key: key }); } catch { /* a refund that fails must not hide the real result */ }
   }
 
-  // Before a model call: { ok: true, release() } or { ok: false, status, body, headers? } to send back as is.
+  // Before a model call: { ok: true, release(), run(fn) } or { ok: false, status, body, headers? } to send back as is.
   //   route: the name the rate limit and the charge are kept under.   feature: charge this plan feature, or leave out
-  //   for a rate limit alone.   windows: [{ max, windowMs }] tries per student.
-  async function guard(who, { route, feature = '', windows = [{ max: 6, windowMs: 60_000 }] }) {
-    const free = { ok: true, key: '', release: async () => {} };
+  //   for a rate limit alone.   estimate: what the call may cost (aiBudget.mjs ESTIMATES); then the model is called inside
+  //   run(), and a refusal with `paused` means the month's AI budget is used up.   windows: [{ max, windowMs }] tries per student.
+  async function guard(who, { route, feature = '', estimate = '', windows = [{ max: 6, windowMs: 60_000 }] }) {
+    const free = { ok: true, key: '', release: async () => {}, run: fn => fn() };
     if (!who) return { ok: false, status: 401, body: { detail: 'Sign in again.' } };
     if (who.unavailable) return UNAVAILABLE;
-    if (who.unlimited) return free;
+    if (who.unlimited) return estimate ? { ...free, ...(await budget.start(who, { feature: route, estimate })) } : free;
     if (!metered) {
       if (!production) return free;
       console.error('[ai-meter] SUPABASE_SERVICE_ROLE_KEY or the Supabase URL is missing in production: refusing the request instead of running it unmetered');
@@ -204,10 +200,12 @@ export function createAiMeter({ env = process.env, fetch: fetchImpl = globalThis
     }
     const slowed = await rateCheck(who, route, windows);
     if (slowed) return slowed;
-    if (!feature) return free;
+    const spend = estimate ? await budget.start(who, { feature: route, estimate }) : free;
+    if (!spend.ok) return spend;
+    if (!feature) return { ...free, ...spend };
     const taken = await charge(who, feature, route);
-    if (!taken.ok) return taken;
-    return { ok: true, key: taken.key, release: () => release(who, taken.key) };
+    if (!taken.ok) { await spend.finish?.(); return taken; }
+    return { ...free, ...spend, key: taken.key, release: () => release(who, taken.key) };
   }
 
   return { account, guard, metered, production };

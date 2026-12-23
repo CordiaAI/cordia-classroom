@@ -34,6 +34,7 @@ class LocalJwtAuthTests(unittest.TestCase):
     def tearDown(self):
         for p in self.patches:
             p.stop()
+        auth_utils.current_user_id.set(None)
 
     def token(self, key=None, **claims):
         payload = {"sub": "student-1", "aud": "authenticated", "iss": f"{URL}/auth/v1", "exp": int(time.time()) + 600}

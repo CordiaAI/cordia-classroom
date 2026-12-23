@@ -7,7 +7,7 @@ import { EXTENSION_STORE_URL } from '../extension.js';
 
 export default {
   slug: 'install-extension',
-  updated: '2026-11-08',
+  updated: '2026-12-23',
   crumb: 'Chrome extension',
   topic: 'Chrome Extension for Study Guides',
   description: 'Add the Cordia Classroom Chrome extension and turn the course page, PDF or Google Doc you have open into a study guide with questions and flashcards.',
@@ -18,11 +18,15 @@ export default {
     'It opens in Chrome\'s side panel, where you can also ask the Tutor about the page.',
   ],
   steps: [
-    'Open the Chrome Web Store listing and choose Add to Chrome.',
+    { action: 'Open Cordia Classroom in the Chrome Web Store', then: ' and choose Add to Chrome.' },
     'Pin it: choose Chrome\'s puzzle-piece Extensions icon, then the pin next to Cordia Classroom.',
     'Sign in on the Cordia Classroom website. The extension connects to that session by itself.',
     'Open a course page, PDF or Google Doc, open the side panel and choose Make study guide. The guide is saved to your account, and Open guide shows it in a new tab.',
   ],
+  screenshots: [
+    { src: '/use-cases/extension-side-panel.webp', width: 1600, height: 1024, alt: 'A course page called Week 6: How memory works with the Cordia Classroom side panel open beside it, showing a Make study guide button and the Tutor', caption: 'The side panel next to the page you are reading.' },
+  ],
+  screenshotNote: 'The course page is a sample.',
   sections: [
     {
       question: 'What does the extension read?',

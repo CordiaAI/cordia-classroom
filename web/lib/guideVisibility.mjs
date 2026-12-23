@@ -10,10 +10,14 @@ export function chipLabel(visibility, course) {
   return key === 'classroom' && course?.code ? `Classroom · ${course.code}` : VISIBILITY_LABELS[key];
 }
 
-// One line of the outline preview as plain text: no heading marks or bullets.
+// One line of the outline preview as plain text: no heading marks, quote marks, bullets or bold.
 export function outlineLine(line) {
-  const text = String(line || '');
-  return { heading: /^#{1,6}\s/.test(text), text: text.replace(/^#{1,6}\s+/, '').replace(/^[-*•]\s+/, '').trim() };
+  const text = String(line || '').trim();
+  return {
+    heading: /^#{1,6}\s/.test(text),
+    text: text.replace(/^#{1,6}\s+/, '').replace(/^>\s*/, '').replace(/^[-*•]\s+/, '')
+      .replace(/\*\*(.+?)\*\*|__(.+?)__/g, '$1$2').replace(/`([^`]+)`/g, '$1').replace(/\s+/g, ' ').trim(),
+  };
 }
 
 // The second line of a saved guide in Library > Saved.

@@ -111,8 +111,8 @@ def main(argv=None) -> int:
                     break
                 tried += 1
                 last_tried = row["id"]
-                models.current_user_id.set(row["user_id"])  # the usage row is the student's, like a live title
-                title, why = chat_titles.make_title_status(ask, answer)
+                with models.as_student(row["user_id"]):  # the usage row is the student's, like a live title
+                    title, why = chat_titles.make_title_status(ask, answer)
                 if title is None:
                     totals["no_title"] += 1
                     # Only a failed call (an error or a timeout: the key, the quota) counts toward giving up; a model that

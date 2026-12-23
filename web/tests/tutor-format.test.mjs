@@ -37,10 +37,10 @@ test('the unchecked line shows only when the check found claims, and names them'
   assert.equal(uncheckedLine(['', '  ', 7, null]), null);
   const one = uncheckedLine(['Ra']);
   assert.deepEqual(one.claims, ['Ra']);
-  assert.match(one.offer, /check it\.$/);
+  assert.equal(one.offer, undefined, 'no "pick a guide" offer under the line');
   const many = uncheckedLine(['Rembrandt', '1642', '“The Night Watch”']);
   assert.deepEqual(many.claims, ['Rembrandt', '1642', '“The Night Watch”']);
-  assert.match(many.offer, /check them\.$/);
+  assert.ok(!JSON.stringify(many).match(/pick a guide/i));
   assert.equal(uncheckedLine(Array.from({ length: 20 }, (_, n) => `claim ${n}`)).claims.length, MAX_SHOWN_CLAIMS);
 });
 

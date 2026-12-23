@@ -2,10 +2,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, Heading2, List, ListIndentIncrease, Pencil, Undo2 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { domToOutline, outlineToHtml } from '../lib/outlineDoc';
+import { prefersReducedMotion } from '../lib/motion';
+import { lineForQuestion } from '../lib/outlineTopics.mjs';
+import { finishTip } from '../lib/tips';
 import { walkthroughEvent } from '../lib/walkthrough';
 import { KeptVisual, OutlineSelectMenu, PendingVisual, findAnchorBlock, ownText, sectionTextOf, useGuideVisuals, useOutlineSelection } from './OutlineVisuals';
 
 const SAVE_MS = 900;
+const FOUND_MS = 4000;
 const GAP = 12;
 const MIN_FIT = 160;
 // Saved versions kept for Undo, newest last.
@@ -17,8 +21,9 @@ const UNDO_LIMIT = 50;
 // highlighted line, and the one kept stays there.
 // It opens read-only; Edit shows the formatting buttons, Undo and the page's tools, and Done
 // goes back to reading. Undo steps back one saved change at a time (a regenerated outline too).
+// find: { question, answer } to bring the line that covers it into view and light it for a moment.
 // tools: extra toolbar buttons from the page (Regenerate outline on a guide with material).
-export default function OutlineEditor({ guide, version = 0, onSaved, onAction, tools = null, placeholder = 'Type your notes…' }) {
+export default function OutlineEditor({ guide, version = 0, find = null, onSaved, onAction, tools = null, placeholder = 'Type your notes…' }) {
   const pageRef = useRef(null);
   const gutterRef = useRef(null);
   const saved = useRef(guide.notes || '');
@@ -43,6 +48,20 @@ export default function OutlineEditor({ guide, version = 0, onSaved, onAction, t
     saved.current = guide.notes || '';
   }, [guide.id, version]);
   useEffect(() => { history.current = []; setCanUndo(false); }, [guide.id]);
+
+  useEffect(() => {
+    if (!find || !pageRef.current) return undefined;
+    const all = lines();
+    const line = all[lineForQuestion(all.map(ownText), find)];
+    if (!line) return undefined;
+    line.scrollIntoView({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+    line.classList.add('oe-found');
+    const done = setTimeout(() => line.classList.remove('oe-found'), FOUND_MS);
+    return () => { clearTimeout(done); line.classList.remove('oe-found'); };
+  }, [find?.at]);
+
+  // The first highlight does what "Highlight to explain" teaches (lib/tips.js), so that tip closes for good.
+  useEffect(() => { if (selection && !editing) { walkthroughEvent('selection'); finishTip('highlight'); } }, [selection, editing]);
 
   function remember(notes) {
     history.current = [...history.current, notes].slice(-UNDO_LIMIT);
@@ -271,6 +290,7 @@ export default function OutlineEditor({ guide, version = 0, onSaved, onAction, t
           aria-label={editing ? 'Outline and notes' : undefined}
           data-placeholder={editing ? placeholder : 'No notes yet. Press Edit to write some.'}
           data-spot="note-new"
+          data-tip="highlight"
           onInput={onInput}
           onBlur={() => { clearTimeout(timer.current); save(); }}
         />
@@ -301,10 +321,14 @@ export default function OutlineEditor({ guide, version = 0, onSaved, onAction, t
         .oe-page.is-editing { max-width: none; box-shadow: 0 0 0 1px var(--line); border-radius: var(--r-input); padding: 12px; margin: -12px; }
         .oe-side { position: relative; display: flex; flex-direction: column; min-width: 0; }
         .oe-side-item + .oe-side-item { margin-top: ${GAP}px; }
-        .oe-page { min-height: 240px; outline: none; display: grid; gap: 12px; align-content: start; }
+        /* One word longer than the column breaks inside it; without this it widens every line past the card (cut off on phones). */
+        .oe-page { min-width: 0; overflow-wrap: anywhere; min-height: 240px; outline: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
         .oe-page:empty::before { content: attr(data-placeholder); color: var(--muted); }
         .oe-page :global(h2) { display: flex; gap: 12px; align-items: baseline; margin: 20px 0 0; font: 600 1.25rem/1.3 var(--font-sans); letter-spacing: 0; counter-increment: oe-section; }
         .oe-page :global(h2:first-child) { margin-top: 0; }
+        .oe-page :global(h2) { scroll-margin-top: calc(var(--bar-h) + 24px); outline: none; }
+        .oe-page :global(.oe-found) { border-radius: 8px; background: var(--olive-tint); box-shadow: 0 0 0 6px var(--olive-tint); }
+        .oe-page :global(:is(li, p, h2)) { transition: background var(--dur) var(--ease), box-shadow var(--dur) var(--ease); }
         .oe-page :global(h2::before) { content: counter(oe-section); flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--olive-tint); color: var(--olive-ink); font: 600 0.8125rem/1 var(--font-sans); user-select: none; }
         .oe-page { counter-reset: oe-section; }
         .oe-page :global(.oe-overview) { margin: 0; padding-bottom: 20px; border-bottom: 1px solid var(--line); font: 400 var(--fs-20, 1.25rem)/1.5 var(--font-sans); color: var(--ink); }

@@ -16,6 +16,7 @@ import { aiChat } from './aiChat.mjs';
 import { supabaseUrlFrom } from '../supabaseUrl.mjs';
 import { collapseLoops, whisperText } from '../lectureText.mjs';
 import { createAiMeter, functionMissing } from './aiMeter.mjs';
+import { recordUsage } from './aiBudget.mjs';
 import { OVERLAP_MS } from '../lectureOverlap.mjs';
 // Fallback only: /billing/status sends each tier's real limit (backend/services/entitlements.py).
 export const LIMITS = { free: 30, pro: 150, weapon: 1200 };
@@ -78,6 +79,9 @@ export function serverDurationMs({ data, bytes, claimedMs }) {
   const claimed = Math.round(Number(claimedMs)) || 0;
   return Math.min(ceiling, Math.max(floor, claimed));
 }
+
+// Transcription is paid for by length, 10 seconds at least.
+const billedMs = ms => Math.max(10_000, ms);
 
 export function extensionFor(contentType) {
   return EXTENSIONS[String(contentType || '').split(';')[0].trim().toLowerCase()] || '';
@@ -233,12 +237,13 @@ export function createLectureService({ env = process.env, fetch: fetchImpl = glo
     }
   }
 
-  async function chargeTurn(who) {
+  // One row per spoken turn. Its prompt_tokens is the milliseconds paid for, which the database prices.
+  async function chargeTurn(who, ms) {
     if (!metered) return;
     try {
       await db('/rest/v1/usage_events', {
         method: 'POST', headers: { Prefer: 'return=minimal' },
-        body: JSON.stringify({ user_id: who.userId, feature: VOICE_FEATURE, model: transcribeModel, prompt_tokens: 1, completion_tokens: 0, cached_tokens: 0 }),
+        body: JSON.stringify({ user_id: who.userId, feature: VOICE_FEATURE, model: transcribeModel, prompt_tokens: billedMs(ms), completion_tokens: 0, cached_tokens: 0 }),
       });
     } catch { /* best effort, like lecture minutes */ }
   }
@@ -290,9 +295,10 @@ export function createLectureService({ env = process.env, fetch: fetchImpl = glo
     if (!ext) return { status: 415, body: { detail: 'Use an mp3, m4a, wav or webm recording.' } };
     const minutesLeft = await left(who);
     if (minutesLeft === null) return unreadable;
-    const slowed = await meter.guard(who, { route: 'lecture_chunk', windows: CHUNK_RATE });
+    const slowed = await meter.guard(who, { route: 'lecture_chunk', estimate: 'lecture_chunk', windows: CHUNK_RATE });
     if (!slowed.ok) return { status: slowed.status, headers: slowed.headers, body: slowed.body };
     if (minutesLeft <= 0) {
+      await slowed.finish?.();
       return { status: 402, body: { detail: { code: 'limit_reached', feature: FEATURE, plan: who.plan === 'pro' ? 'classroom_plus' : 'free', limit: who.limit, message: "You've used this month's recording minutes." } } };
     }
     const form = new FormData();
@@ -304,7 +310,11 @@ export function createLectureService({ env = process.env, fetch: fetchImpl = glo
     // The prompt carries the transcript so far: a loop left in it would be copied into this part.
     const hint = collapseLoops(prompt).slice(-600);
     if (hint) form.append('prompt', hint);
-    const data = await openai('/audio/transcriptions', { method: 'POST', body: form });
+    const data = await slowed.run(async () => {
+      const heard = await openai('/audio/transcriptions', { method: 'POST', body: form });
+      if (heard) await recordUsage({ model: transcribeModel, prompt: billedMs(serverDurationMs({ data: heard, bytes: audio.length, claimedMs: durationMs })) });
+      return heard;
+    });
     if (!data) return { status: 502, body: { detail: "Couldn't transcribe this part. It will be retried." } };
     // A part whose minutes could not be charged is not handed back: the transcript is withheld (503) and the
     // browser sends the part again, so a failing charge can never turn into free recording.
@@ -316,6 +326,7 @@ export function createLectureService({ env = process.env, fetch: fetchImpl = glo
     return { status: 200, body: { seq, start_ms: startMs, text: whisperText(data) } };
   }
 
+  // Never stopped by the AI budget: these words still have to reach the Tutor's crisis screen.
   // Voice mode (components/VoiceMode.js): one spoken turn to the Tutor, written down by the same Whisper call
   // as a lecture part. It is not lecture minutes and the audio is never stored; the student needs Tutor
   // messages left this month, since the words go straight to the Tutor. Limited by VOICE_TURN_RATE (429, with
@@ -350,7 +361,7 @@ export function createLectureService({ env = process.env, fetch: fetchImpl = glo
     form.append('response_format', /^whisper/i.test(transcribeModel) ? 'verbose_json' : 'json');
     const data = await openai('/audio/transcriptions', { method: 'POST', body: form }, { timeoutMs: 15000 });
     if (!data) return { status: 502, body: { detail: "Couldn't hear that clearly. Try again." } };
-    await chargeTurn(who);
+    await chargeTurn(who, serverDurationMs({ data, bytes: audio.length, claimedMs: 0 }));
     return { status: 200, body: { text: whisperText(data) } };
   }
 
@@ -360,14 +371,15 @@ export function createLectureService({ env = process.env, fetch: fetchImpl = glo
     if (who.unavailable) return unreadable;
     const lines = segments.filter(item => String(item?.text || '').trim()).sort((a, b) => a.start_ms - b.start_ms).map(item => `[${Math.round(item.start_ms)}] ${String(item.text).trim()}`);
     if (!lines.length || !writer.key) return { status: 200, body: { notes: [], class_id: '' } };
-    const slowed = await meter.guard(who, { route: 'lecture_notes', windows: NOTES_RATE });
+    const slowed = await meter.guard(who, { route: 'lecture_notes', estimate: 'lecture_notes', windows: NOTES_RATE });
+    if (slowed.paused) return { status: 200, body: { notes: [], class_id: '' } }; // the recording goes on without them
     if (!slowed.ok) return { status: slowed.status, headers: slowed.headers, body: slowed.body };
     const classList = classes.slice(0, 200).map(item => `${item.id}: ${item.name}`).join('\n') || '(none)';
-    const out = await aiChat(writer, {
+    const out = await slowed.run(() => aiChat(writer, {
       system: NOTES_RULES,
       user: `Classes:\n${classList}\n\nTranscript (each line starts with [start_ms]):\n${lines.join('\n').slice(-24000)}`,
       maxTokens: 1400, json: true, timeoutMs: 25000, fetchImpl,
-    });
+    }));
     let parsed = {};
     try { parsed = JSON.parse(out?.text || '{}'); } catch { parsed = {}; }
     const starts = segments.map(item => Math.round(item.start_ms)).sort((a, b) => a - b);
@@ -384,9 +396,10 @@ export function createLectureService({ env = process.env, fetch: fetchImpl = glo
     if (!who) return { status: 401, body: { detail: 'Sign in again.' } };
     if (who.unavailable) return unreadable;
     if (!writer.key || String(text).trim().length < 40) return { status: 200, body: { title: '' } };
-    const slowed = await meter.guard(who, { route: 'lecture_title', windows: TITLE_RATE });
+    const slowed = await meter.guard(who, { route: 'lecture_title', estimate: 'lecture_title', windows: TITLE_RATE });
+    if (slowed.paused) return { status: 200, body: { title: '' } };
     if (!slowed.ok) return { status: slowed.status, headers: slowed.headers, body: slowed.body };
-    const out = await aiChat(writer, { system: TITLE_RULES, user: String(text).slice(0, 6000), maxTokens: 30, timeoutMs: 12000, fetchImpl });
+    const out = await slowed.run(() => aiChat(writer, { system: TITLE_RULES, user: String(text).slice(0, 6000), maxTokens: 30, timeoutMs: 12000, fetchImpl }));
     const raw = String(out?.text || '').trim().replace(/^["']|["'.]+$/g, '');
     return { status: 200, body: { title: raw.slice(0, 120) } };
   }

@@ -753,7 +753,7 @@ class RouteTests(unittest.TestCase):
             # H2: no "pick a guide in the picker": the extension is told where practice is made, and nothing else is promised
             self.assertEqual(body["answer"], "I make practice problems in the Cordia web app, from your guides and notes. Ask me there and I'll set it up.")
             self.assertIsNone(body.get("study_plan"))
-            self.assertEqual(set(body) - {"answer", "action", "guide", "source", "link", "confirm", "visual", "study_plan", "skill", "session", "pane"}, set())
+            self.assertEqual(set(body) - {"answer", "action", "guide", "source", "link", "confirm", "visual", "study_plan", "skill", "session", "pane", "crisis"}, set())  # crisis: an additive flag, false unless the reply is the 988 reply
 
     # ---- the press path (ChatRequest.tool), as before ----
 
@@ -834,7 +834,7 @@ class RouteTests(unittest.TestCase):
         body = self.post("make a learn set for this", model, **extension)
         self.assertEqual(_names(model.call_args.kwargs["tools"]), ["offer_guides"])  # H2: the panel's one tool offers the matching guide
         self.assertEqual(body["answer"], "An answer.")
-        self.assertEqual(set(body) - {"answer", "action", "guide", "source", "link", "confirm", "visual", "study_plan", "skill", "session", "pane"}, set())
+        self.assertEqual(set(body) - {"answer", "action", "guide", "source", "link", "confirm", "visual", "study_plan", "skill", "session", "pane", "crisis"}, set())  # crisis: an additive flag, false unless the reply is the 988 reply
         body = self.post("I need practice problems on moles", MagicMock(return_value=ToolRequest("practice", {"topic": "moles"})), **extension)
         self.assertEqual(body["action"], "needs_material")
 

@@ -31,6 +31,7 @@ export async function askGuide(guideId, question, detail = 'short') {
   const support = crisisReply(data);
   if (support) return { crisis: support }; // the supportive reply, never an answer (nothing is counted against the allowance)
   if (data && typeof data.answer === 'string') return data;
+  if (data?.limit?.feature === 'ai_budget') return { error: 'You’ve hit this month’s AI limit. Questions work again once it resets.' };
   if (data?.limit_reached) return { error: 'You’ve used this month’s Tutor answers. They reset next month, or upgrade for more.' };
   return { error: apiErrorMessage(data?.detail, 'The Tutor couldn’t answer right now. Try again.') };
 }

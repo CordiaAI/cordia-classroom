@@ -16,6 +16,7 @@ import { supabaseUrlFrom } from '../supabaseUrl.mjs';
 import { chatProvider } from './aiProvider.mjs';
 import { reserveUnits } from './aiMeter.mjs';
 import { bakeSvg, writeVisual } from './claudeVisual.mjs';
+import { createAiBudget, recordUsage } from './aiBudget.mjs';
 import { DARK_PALETTE } from '../visualPalette.mjs';
 import { DETAILED_UNITS, KINDS_2D, KINDS_ALL } from '../visualSpec.mjs';
 
@@ -38,7 +39,7 @@ export const BUCKET = 'visuals';
 const MAX_TEXT = 2000;
 const MAX_CONTEXT = 1500;
 
-export function cacheKey({ text, context = '', style, theme, variations = VARIATIONS, redraw = 0, engine = 'napkin', kinds = KINDS_2D, request = '', forCard = false, detail = 'basic' }) {
+export function cacheKey({ text, context = '', style, theme, variations = VARIATIONS, redraw = 0, engine = 'napkin', kinds = KINDS_2D, request = '', forCard = false, detail = 'basic', saver = false }) {
   const parts = engine === 'claude'
     // Claude's visuals are drawn in the page's colors, so one spec serves both themes. v2: molecules from
     // real geometry and checked visuals (v1 models are never served again). v3: no folded bonds.
@@ -46,7 +47,7 @@ export function cacheKey({ text, context = '', style, theme, variations = VARIAT
     // v5: richer 3D (tubes, turned and extruded parts, finishes, moving parts; 2D for shapeless ideas). A card's visual
     // is its own entry (it also carries the dark file). v6: repeated parts (blades, teeth) and solid models. A
     // detailed model (planned, then built) is its own entry beside the basic one.
-    ? ['claude-v6', text, context, kinds.join(','), request, ...(forCard ? ['card'] : []), ...(detail === 'detailed' ? ['detailed'] : [])]
+    ? ['claude-v6', text, context, kinds.join(','), request, ...(forCard ? ['card'] : []), ...(detail === 'detailed' ? ['detailed'] : []), ...(saver ? ['saver'] : [])]
     : variations === 2 ? [text, context, style, theme] : [text, context, style, theme, variations];
   // Each redraw is its own drawing, so it never comes back from the cache as the one already shown.
   if (redraw > 0) parts.push(`redraw:${redraw}`);
@@ -126,6 +127,7 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
     return given.length === expected.length && timingSafeEqual(given, expected) ? { id, startedAt: Number(startedAt) } : null;
   }
 
+  const budget = createAiBudget({ env, fetch: fetchImpl });
   const db = (path, init = {}) => fetchImpl(`${supabaseUrl}${path}`, {
     ...init,
     headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, 'Content-Type': 'application/json', ...(init.headers || {}) },
@@ -141,7 +143,7 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
     const plan = data?.plan === 'free' || !data?.plan ? 'free' : 'pro';
     const tier = LIMITS[data?.tier] !== undefined ? data.tier : (plan === 'free' ? 'free' : 'weapon');
     const limit = Number(data?.features?.visual?.limit) || LIMITS[tier];
-    return { userId, plan, tier, limit, unlimited: Boolean(data?.unlimited) };
+    return { userId, plan, tier, budgetTier: data?.on_trial ? 'trial' : tier, limit, unlimited: Boolean(data?.unlimited) };
   }
 
   async function used(userId) {
@@ -281,20 +283,42 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
     if (hit?.files?.length) return fromCache();
     const resumed = resume ? readTicket(resume, who.userId, key) : null;
     if (resume && !resumed) return { httpStatus: 400, body: { detail: 'That drawing request expired. Try again.' } };
+    const withSaver = drawn => { if (drawn.body.status === 'ok') drawn.body.saver = true; return drawn; }; // the page says why it isn't the detailed one
     const limitReached = () => ({ httpStatus: 402, body: { detail: { code: 'limit_reached', feature: 'visual', plan: who.plan === 'pro' ? 'classroom_plus' : 'free', tier: who.tier, used: counts.used, limit: counts.limit, message: who.plan === 'pro' ? 'Limit reached' : "You've used this month's visuals." } } });
     if (!resumed && !who.unlimited && counts.left <= 0) return limitReached();
 
-    if (engine === 'claude') {
-      const draw = () => drawWithClaude({ who, counts, key, content, context, kinds, request: asked, detail, downgraded, limitReached, mode, onEvent, timeoutMs, budgetMs, signal, forCard });
-      const drawn = await draw();
-      if (!drawn.tooFew) return drawn;
-      // The 4 couldn't be reserved after all (another draw took some meanwhile): the basic one instead of a refusal.
-      [counts] = await Promise.all([usage(who), toBasic()]);
-      return hit?.files?.length ? fromCache() : draw();
+    // The month's AI budget (aiBudget.mjs). A drawing already running at Napkin is paid for, so its later rounds skip it.
+    const estimate = engine === 'napkin' ? 'napkin' : detail === 'detailed' ? 'visual_detailed' : kinds.includes('scene3d') ? 'visual_3d' : 'visual';
+    let spend = resumed ? null : await budget.start(who, { feature: 'visual', estimate });
+    // No room this month for a detailed model: the basic 3D one if that still fits, and only then a flat one.
+    let saver = false;
+    if (detail === 'detailed' && spend?.mode === 'saver') {
+      await spend.finish();
+      saver = true;
+      await toBasic();
+      if (hit?.files?.length) return withSaver(fromCache());
+      spend = await budget.start(who, { feature: 'visual', estimate: 'visual_3d' });
     }
+    if (engine === 'claude') {
+      if (spend.paused) return { httpStatus: 200, body: { engine, status: 'fallback', reason: 'ai_paused' } };
+      const asks = () => ({ who, counts, key, content, context, kinds, request: asked, detail, downgraded, limitReached, mode, onEvent, timeoutMs, budgetMs, signal, forCard });
+      if (spend.mode === 'saver') {
+        const drawn = await spend.run(() => drawBasic({ ...asks(), detail: 'basic', downgraded: false, cache: { text: content, context: String(context || '').slice(0, MAX_CONTEXT), theme: mode, redraw: round, engine, request: asked, forCard } }));
+        return downgraded ? withSaver(drawn) : drawn;
+      }
+      return spend.run(async () => {
+        const drawn = await drawWithClaude(asks());
+        if (!drawn.tooFew) return saver ? withSaver(drawn) : drawn;
+        // The 4 couldn't be reserved after all (another draw took some meanwhile): the basic one instead of a refusal.
+        [counts] = await Promise.all([usage(who), toBasic()]);
+        return hit?.files?.length ? fromCache() : drawWithClaude(asks());
+      });
+    }
+    // Napkin has no lighter drawing: past the cap the page draws its own diagram, which costs nothing.
+    if (spend && spend.mode !== 'full') { await spend.finish?.(); return { httpStatus: 200, body: { status: 'fallback', reason: 'ai_paused' } }; }
 
     const deadline = now() + BUDGET_MS;
-    const created = resumed ? { id: resumed.id } : await createRequest({
+    const ask = {
       format: 'svg',
       content,
       // Napkin replaced context_before/context_after with one context field (API v0.5.1).
@@ -306,7 +330,12 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
       sort_strategy: 'variation',
       transparent_background: true,
       color_mode: mode,
-    }, deadline);
+    };
+    const created = resumed ? { id: resumed.id } : await spend.run(async () => {
+      const made = await createRequest(ask, deadline);
+      if (made.id) await recordUsage({ model: 'napkin', prompt: 1 }); // one drawing, priced per drawing in ai_prices
+      return made;
+    });
     if (created.fallback) return { httpStatus: 200, body: { status: 'fallback', reason: created.fallback, ...(created.detail ? { detail: created.detail } : {}) } };
     const startedAt = resumed?.startedAt || now();
     const result = await waitForFiles(created.id, Math.min(deadline, startedAt + TOTAL_MS));
@@ -338,6 +367,17 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
     ]);
     const left = who.unlimited ? counts.limit : Math.max(0, counts.left - 1);
     return { httpStatus: 200, body: { status: 'ok', cached: false, visuals, alt, theme: mode, left, limit: counts.limit } };
+  }
+
+  // Past the month's AI cap: the lighter model and flat visuals only, kept in the cache under their own key so a basic
+  // drawing is never served later in place of a full one.
+  async function drawBasic({ cache, ...draw }) {
+    const kinds = draw.kinds.filter(kind => kind !== 'scene3d');
+    const flat = kinds.length ? kinds : [...KINDS_2D];
+    const key = cacheKey({ ...cache, kinds: flat, saver: true });
+    const hit = await cached(key);
+    if (hit?.files?.length) return { httpStatus: 200, body: { status: 'ok', cached: true, visuals: hit.files, alt: hit.alt, theme: hit.theme || draw.mode, left: draw.counts.left, limit: draw.counts.limit, detail: 'basic' } };
+    return drawWithClaude({ ...draw, key, kinds: flat });
   }
 
   async function drawWithClaude({ who, counts, key, content, context, kinds, request, detail, downgraded, limitReached, mode, onEvent, timeoutMs, budgetMs, signal, forCard }) {

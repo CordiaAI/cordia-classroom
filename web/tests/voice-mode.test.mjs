@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  PRIVACY_NOTE, PUT_IN_CHAT, SILENCE_MS, cloudVoiceAllowed, createBargeIn, createTurnDetector, fallbackNote, levelFrom, listenFallback,
+  PRIVACY_NOTE, PUT_IN_CHAT, SILENCE_MS, cloudVoiceAllowed, createBargeIn, createTurnDetector, createVoiceChoice, fallbackNote, levelFrom, listenFallback,
   micHelp, micProblem, pickBrowserVoice, recordingType, speakableReply, splitSentences,
 } from '../lib/voiceMode.mjs';
 import { VOICE_FEATURE, VOICE_TURN_LIMITS, VOICE_TURN_RATE, createLectureService, resetVoiceTurns } from '../lib/server/lectures.mjs';
@@ -141,7 +141,7 @@ test('the cloud voice is for accounts with voice characters left; the notes are 
   assert.equal(cloudVoiceAllowed({ features: { voice_characters: { limit: 150000, remaining: 0 } } }), false);
   assert.equal(cloudVoiceAllowed({ unlimited: true }), true);
   assert.equal(cloudVoiceAllowed(null), false);
-  for (const reason of ['limit', 'unavailable']) {
+  for (const reason of ['limit', 'paused', 'unavailable']) {
     const line = fallbackNote(reason);
     assert.ok(line && !line.includes('\n') && !line.includes('!'), line);
   }
@@ -245,7 +245,8 @@ test('each turn written down is one usage_events row for the student, with no au
   const { service, state } = transcriber();
   await turn(service);
   assert.equal(state.rows.length, 1);
-  assert.deepEqual(state.rows[0], { user_id: USER, feature: VOICE_FEATURE, model: 'whisper-large-v3-turbo', prompt_tokens: 1, completion_tokens: 0, cached_tokens: 0 });
+  // prompt_tokens is the milliseconds paid for, 10 seconds at least.
+  assert.deepEqual(state.rows[0], { user_id: USER, feature: VOICE_FEATURE, model: 'whisper-large-v3-turbo', prompt_tokens: 10_000, completion_tokens: 0, cached_tokens: 0 });
   assert.equal(VOICE_FEATURE, 'tutor_voice_turn');
   assert.doesNotMatch(JSON.stringify(state.rows), /water|salt/i);
   // A turn that fails at Whisper is not counted against the month.
@@ -386,7 +387,7 @@ test('the view fades by an opacity transition both ways, so End during the entra
 });
 
 test('what was heard is read to screen readers once, when Thinking starts', () => {
-  assert.match(engine, /setHeard\(text\);\s*setSent\(text\);\s*const result = await tutorRef\.current\.sendVoice\(text\)/);
+  assert.match(engine, /setHeard\(text\);\s*setSent\(text\);[^]*?const result = await tutorRef\.current\.sendVoice\(text\)/);
   assert.equal((engine.match(/setSent\(text\)/g) || []).length, 1);
   assert.match(engine, /setSent\(''\);/); // cleared when listening starts again
   assert.match(view, /<p className="sr-only" aria-live="polite" aria-atomic="true">\{sent \? `You said: \$\{sent\}` : ''\}<\/p>/);
@@ -401,4 +402,49 @@ test("Settings > Tutor: on Free the voice picker is preview-only, and at 390px i
   assert.match(settings, /aria-describedby=\{previewOnly \? 'tutor-voice-note' : undefined\}/);
   assert.match(settings, /id="tutor-voice-note"/);
   assert.match(settings, /@media \(max-width: 520px\) \{\s*:global\(\.c-seg\.tutor-voice-picker\) \{ display: grid; grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
+});
+
+test('a crisis reply asks for the cloud voice again after an earlier reply lost it; an ordinary reply does not', () => {
+  const voice = createVoiceChoice();
+  assert.equal(voice.cloud(true), false, 'a plan without the cloud voice keeps the browser voice');
+  voice.allow(true);
+  assert.equal(voice.cloud(), true);
+  voice.fail(); // the first reply: a 503 past the month's AI limit
+  assert.equal(voice.cloud(), false, 'the next ordinary reply');
+  assert.equal(voice.cloud(true), true, 'the next crisis reply');
+  const mode = read('../lib/useVoiceMode.js');
+  assert.match(mode, /let cloud = s\.voice\.cloud\(crisisReply\);/);
+  // a Tutor reply the server flagged as the crisis reply goes through giveCrisis, which speaks it as one
+  assert.match(mode, /if \(isCrisisSpoken\(result\.answer, result\.crisis\)\) \{ giveCrisis\(result\.answer, turn\); return; \}/);
+  assert.match(mode, /speak\(text, turn, \{ crisisReply: true \}\)/);
+  const chat = read('../lib/useTutorChat.js');
+  assert.equal(chat.match(/ok: true, answer: [^}]*crisis: /g).length, 4, 'every answered send says whether it is a crisis reply');
+});
+
+// ---- The page never reads through the view, and End is never pushed off a short window (VOICE-UI) ----
+
+test('the view keeps its own dense frost at every glass level, and only the captions scroll', () => {
+  const rule = view.match(/\.voice-view \{([\s\S]*?)\n {8}\}/)[1];
+  assert.match(rule, /background: linear-gradient\(var\(--overlay-fill\), var\(--overlay-fill\)\)/);
+  assert.match(rule, /[^-]backdrop-filter: var\(--overlay-frost\)/);
+  assert.match(rule, /grid-template-rows: auto minmax\(180px, 1fr\) auto/);
+  assert.match(rule, /overflow-y: auto/); // a window too short even for that scrolls as a whole: End is always reachable
+  assert.match(view, /\.voice-stage \{[^}]*overflow-y: auto/);
+  const tokens = read('../styles/tokens.css');
+  const fills = [...tokens.matchAll(/--overlay-fill: (.+?);(?:\n|\s)/g)].map(match => match[1]);
+  assert.equal(fills.length, 3);
+  // The slider's clear end (--gl-b, --gl-c, --glass-level) never thins it; below Frosted it turns solid (--gl-solid).
+  for (const fill of fills) assert.doesNotMatch(fill, /--gl-[abc]|--glass-level|--glass-fill/);
+  for (const fill of fills.slice(0, 2)) assert.ok(Number(fill.match(/([\d.]+)\)\)$/)[1]) >= 0.7, fill);
+  for (const frost of tokens.matchAll(/--overlay-frost: blur\((\d+)px\)/g)) assert.ok(Number(frost[1]) >= 28);
+  // Solid and a full look come after the dark block, so they win there too.
+  assert.ok(tokens.indexOf(":root:is([data-glass='solid'], [data-look]) { --overlay-fill: var(--glass-solid); --overlay-frost: none; }") > tokens.indexOf(":root[data-theme='dark'] {\n  --overlay-fill"));
+  assert.match(view, /prefers-reduced-transparency: reduce\) \{ \.voice-view \{ background: var\(--glass-solid\)/);
+});
+
+test('in a short window a crisis reply or a microphone problem is brought to the top of the captions, before any caption', () => {
+  const effect = view.slice(view.indexOf("const card = root?.querySelector("), view.indexOf('}, [said, heard, phase]);'));
+  assert.match(effect, /querySelector\('\.voice-crisis, \.voice-problem'\)/);
+  assert.match(effect, /if \(card\) card\.scrollIntoView\(\{ block: 'start' \}\);\s*else/);
+  assert.match(view, /ArrowDown: 60, ArrowUp: -60/);
 });

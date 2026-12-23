@@ -204,6 +204,8 @@ class ChatResponse(BaseModel):
     study_plan: Optional[dict] = None
     skill: Optional[str] = None
     session: Optional[dict] = None
+    # True on the supportive crisis reply (988), saved or not: voice mode reads it to turn the microphone off.
+    crisis: bool = False
 
 
 class PracticeRequest(BaseModel):

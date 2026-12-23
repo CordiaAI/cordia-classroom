@@ -2,7 +2,6 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import { apiFetch } from '../lib/api';
 import { onStudentReset } from '../lib/browserStore.mjs';
 import { BookOpen, Check, CircleDot, Lightbulb, Link2, MessageCircle, X } from 'lucide-react';
-import { dismissTip, requestTip } from '../lib/tips';
 import { walkthroughEvent } from '../lib/walkthrough';
 import { noteView, useAnswerTiming } from '../lib/learningEvents';
 import { choiceText, conceptAnswer, fillVerdict, normalize, placeOptions, seedFrom, shuffled } from '../lib/retainEngine.mjs';
@@ -43,17 +42,15 @@ export const lastMissSnapshot = () => lastMiss; // tests (tests/qa/privacy-check
 export function askTutorAboutMiss(guideId, question, selectedAnswer, options = []) {
   lastMiss = missDetail(guideId, question, selectedAnswer, options);
   walkthroughEvent('quiz-miss');
-  requestTip('ask');
 }
 
 // One "Ask why" after a miss. onExplain (multiple choice, fill-in, cloze): the card shows why the
 // right answer is right and why the student's isn't, on the spot. Without one (matching, written)
-// it opens the Tutor on the miss. The Tutor stays a tap away in the corner either way.
+// it opens the Tutor on the miss. This is the one Ask why control: no floating hint repeats it.
 export function AskWhy({ onExplain }) {
   return (
-    <button type="button" className="c-btn c-btn--secondary quiz-ask" data-spot="ask-why" data-tip="ask" onClick={() => {
+    <button type="button" className="c-btn c-btn--secondary quiz-ask" data-spot="ask-why" onClick={() => {
       walkthroughEvent('ask');
-      dismissTip('ask'); // found it: the "Ask why" tip never needs to show again
       if (onExplain) { onExplain(); return; }
       if (lastMiss) noteView(lastMiss.guideId, lastMiss.retainContext.question, 'ask_why');
       if (lastMiss) window.dispatchEvent(new CustomEvent('cordia:tutor-prompt', { detail: { ...lastMiss, send: true } }));

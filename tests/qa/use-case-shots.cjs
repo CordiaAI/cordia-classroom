@@ -66,11 +66,6 @@ async function sampleGuide() {
   }, '[role="dialog"]');
   // 2. The finished guide: outline and study tabs.
   await shoot('guide-outline', `/guide/${G}`, null, { selector: 'main', maxHeight: 520 });
-  // 3. The guide's questions, page by page.
-  await shoot('guide-questions', `/guide/${G}`, async () => {
-    const tab = page.getByRole('tab', { name: 'By page' }).first();
-    if (await tab.count()) await tab.click();
-  }, { selector: 'main', maxHeight: 640 });
   // 4. Flashcards from the guide.
   await shoot('flashcards', `/flashcards/study?guideId=${G}`, null, { selector: 'main', maxHeight: 460 });
   // 5. Learn.

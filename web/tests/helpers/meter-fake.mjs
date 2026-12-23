@@ -1,12 +1,16 @@
 // A fake of the shared store the AI routes meter against (lib/server/aiMeter.mjs): usage_events rate rows and the
 // usage_ledger functions, with the database's rules (one use per key, a limit per feature). Used by the route tests.
+import { fakeBudget } from './budget-fake.mjs';
+
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-export function fakeMeterStore({ light = 0, hasReserve = true, hasRate = true, hasCharge = true, chargeFails = 0, readFails = false } = {}) {
-  const state = { events: [], ledger: [], released: [], audio: [], rates: [], nextId: 1, used: { light }, hasReserve, hasRate, hasCharge, chargeFails, readFails };
+export function fakeMeterStore({ light = 0, hasReserve = true, hasRate = true, hasCharge = true, chargeFails = 0, readFails = false, mode = 'full' } = {}) {
+  const budget = fakeBudget(mode);
+  const state = { events: [], ledger: [], released: [], audio: [], rates: [], nextId: 1, used: { light }, hasReserve, hasRate, hasCharge, chargeFails, readFails, budget: budget.state };
   const usedOf = feature => (state.used[feature] || 0) + state.ledger.filter(row => row.feature === feature).length;
   function handle(url, init = {}) {
     const body = () => JSON.parse(init.body || '{}');
+    if (url.includes('/rpc/ai_budget_')) return budget.handle(url, init);
     if (url.includes('/rest/v1/usage_events') && init.method === 'POST') {
       if (state.readFails) return new Response('boom', { status: 500 });
       const row = body();

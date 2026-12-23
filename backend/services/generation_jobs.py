@@ -125,6 +125,13 @@ def _request_for(job: dict) -> tuple:
 
 
 def run(job: dict) -> None:
+    """Build one queued study set, as its student: their usage rows, and their AI budget held while it runs."""
+    from services import ai_budget, models
+    with models.as_student(job["user_id"]), ai_budget.scope():
+        _run(job)
+
+
+def _run(job: dict) -> None:
     from routers.guides import SaveGuideRequest, create_guide
     from routers.materials import build_materials
     from services import url_fetch
@@ -137,7 +144,7 @@ def run(job: dict) -> None:
         _update(job_id, {"progress": 0.15})
         # Charged up front, atomically, under a key made from the job id: if the job is put back in the queue after
         # its worker died, the second run finds the same key and is not charged again. Given back if nothing is built.
-        key = reserve(user_id, "guide", key=f"guide:job:{job_id}")
+        key = reserve(user_id, "guide", key=f"guide:job:{job_id}", chars=len(text))
         try:
             built = build_materials(user_id, text, [], build["notes"], build["study_guide"], build["flashcards"])
             if built["empty"]:

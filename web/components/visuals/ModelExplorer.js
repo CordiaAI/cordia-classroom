@@ -57,15 +57,18 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
     if (notes[name]?.[key] || notes[name]?.loading === key) return;
     setNotes(all => ({ ...all, [name]: { ...all[name], loading: key, error: '' } }));
     let text = '';
+    let paused = false; // the month's AI limit: trying again won't help until it resets
     try {
       const response = await fetch('/api/visual-part', {
         method: 'POST',
         headers: { ...authOnlyHeaders(), 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: spec?.title, alt: label, request, part: name, parts, deeper }),
       });
-      if (response.ok) text = (await response.json())?.text || '';
+      const data = await response.json();
+      if (response.ok) text = data?.text || '';
+      else paused = data?.detail?.feature === 'ai_budget';
     } catch { /* shown below */ }
-    setNotes(all => ({ ...all, [name]: { ...all[name], loading: '', [key]: text, error: text ? '' : "Couldn't explain that part just now. Try again." } }));
+    setNotes(all => ({ ...all, [name]: { ...all[name], loading: '', [key]: text, paused, error: text ? '' : paused ? "You've hit this month's AI limit. Explanations work again once it resets." : "Couldn't explain that part just now. Try again." } }));
   };
 
   useEffect(() => { if (part) explain(part); }, [part]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -126,8 +129,8 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
                 {paragraphs(note.short).map((text, i) => <p key={`s${i}`} className="mx-text">{text}</p>)}
                 {note.deep ? <div className="mx-deep">{paragraphs(note.deep).map((text, i) => <p key={`d${i}`} className="mx-text">{text}</p>)}</div> : null}
                 {note.loading === 'deep' ? <div className="mx-wait" aria-label="Going deeper"><span /><span /><span /></div> : null}
-                {note.error ? <p className="mx-error" role="alert">{note.error} <button type="button" className="mx-retry" onClick={() => explain(part, Boolean(note.short))}>Try again</button></p> : null}
-                {note.short && !note.deep ? (
+                {note.error ? <p className="mx-error" role="alert">{note.error}{!note.paused && <> <button type="button" className="mx-retry" onClick={() => explain(part, Boolean(note.short))}>Try again</button></>}</p> : null}
+                {note.short && !note.deep && !note.paused ? (
                   <button type="button" className="c-btn c-btn--sm c-btn--primary mx-deeper" disabled={note.loading === 'deep'} onClick={() => explain(part, true)}><Sparkles aria-hidden="true" />Go deeper</button>
                 ) : null}
               </>

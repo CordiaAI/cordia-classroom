@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import BodyPortal from './BodyPortal';
 
-// The highlight menu: one component for the Outline (Visualize, Make card, Ask) and By page (Ask, Make card).
+// The highlight menu: one component, used by the Outline (Visualize, Make card, Ask).
 // A small pane of menu glass stuck to the words the student marked: it sits just above them (below on touch
 // screens, where the phone's own Copy menu takes the space above, or when there is no room), centred on the
 // nearest line, inside the viewport and the reading column, with a nib pointing at the selection. It never
@@ -256,7 +256,7 @@ export default function HighlightMenu({ selection, items, lead, onAction, onDism
             display: flex; align-items: center; gap: 4px; padding: 5px;
             width: max-content; max-width: calc(100vw - 16px);
             border: 1px solid; border-color: var(--glass-rim-border); border-radius: var(--r-pill);
-            background: var(--lg-menu);
+            background: var(--glass-sheen), var(--menu-frost-dense);
             box-shadow: var(--glass-shadow-edge), 0 0 0 1px var(--hairline), var(--lg-depth-float);
             color: var(--ink); isolation: isolate;
             transform-origin: var(--hl-nib-x, 50%) 100%;

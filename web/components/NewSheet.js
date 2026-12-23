@@ -4,21 +4,21 @@ import { useRouter } from 'next/router';
 import {
   ArrowLeft, Brain, Check, ClipboardPaste, FileImage, FileText, Layers, Link as LinkIcon, Mic, Minimize2, NotebookPen, PencilRuler, Presentation, Sparkles, Upload, X,
 } from 'lucide-react';
-import { apiErrorMessage, apiFetch, authHeaders } from '../lib/api';
+import { apiErrorMessage, apiFetch } from '../lib/api';
 import { loadFolders } from '../lib/folders';
 import { classLoadResult } from '../lib/sheetClass.mjs';
 import { unsupportedFileMessage, useFileDropZone } from '../lib/fileDrop';
 import { UPLOAD_ACCEPT } from '../lib/uploadTypes.mjs';
 import { dismissGuideJob, startGuideJob, useGuideJobs } from '../lib/guideJobs';
 import { newGuideHref } from '../lib/checkYourself';
-import { MAX_SOURCE_CHARS, baseName, combinedSource, extractFileText, fileKey, generateAndSave, newRequestId } from '../lib/guideCreate';
+import { MAX_SOURCE_CHARS, baseName, combinedSource, extractFileText, fileKey, generateAndSave, newRequestId, titleFor } from '../lib/guideCreate';
 import { NEW_SHEET_EVENT } from '../lib/newSheet';
 import { SAMPLE_GUIDE, SAMPLE_HEADINGS } from '../lib/sampleGuide';
 import { walkthroughEvent } from '../lib/walkthrough';
 import { lastGuide } from '../lib/userStore';
 import LectureRecorder from './LectureRecorder';
 import CordiaLoader from './CordiaLoader';
-import { heuristicTitle, sensibleTitle } from '../lib/noteMeta.mjs';
+import { sensibleTitle } from '../lib/noteMeta.mjs';
 import { localDate, saveLecture, saveTranscriptNote } from '../lib/lectures';
 import { askExtension, extensionCan, extensionReady, isYoutubeUrl, transcriptParagraphs } from '../lib/extensionBridge';
 import { isQuizletUrl } from '../lib/quizletImport';
@@ -27,21 +27,6 @@ const MAX_FILES = 5;
 // What the build card shows while a guide is written: the real stages, not fragments of the source.
 const BUILD_STEPS = ['Reading your material', 'Finding the key ideas', 'Writing questions and answers', 'Making flashcards'];
 const STEP_MS = 7000;
-
-// A short AI title for pasted text (10 s at most); otherwise its first sentence.
-async function titleFor(source) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 10000);
-  try {
-    const response = await fetch('/api/lectures/title', { method: 'POST', headers: authHeaders(), body: JSON.stringify({ text: source.slice(0, 6000) }), signal: controller.signal });
-    const data = response.ok ? await response.json() : null;
-    return sensibleTitle(data?.title, source) || heuristicTitle(source);
-  } catch {
-    return heuristicTitle(source);
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 // Said under the field when Create is pressed too early.
 const NEEDS = {
@@ -481,7 +466,7 @@ export default function NewSheet() {
         <header className="c-sheet-head">
           <div className="c-row">
             {mode && status === 'idle' && !recording && <button type="button" className="c-icon-btn" onClick={() => { setMode(''); setError(''); }} aria-label="Back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>}
-            <h2 id="new-sheet-title" className="c-title">{status === 'building' ? 'Building' : mode ? 'New guide' : 'New'}</h2>
+            <h2 id="new-sheet-title" className="c-title">{status === 'building' ? 'Building' : mode === 'record' ? 'Record lecture' : mode ? 'New guide' : 'New'}</h2>
           </div>
           {recording
             ? <button type="button" className="c-btn c-btn--secondary c-btn--sm" onClick={() => setMinimized(true)} title="Keeps recording while you take notes anywhere in Cordia"><Minimize2 size={16} strokeWidth={1.75} aria-hidden="true" />Minimize</button>
