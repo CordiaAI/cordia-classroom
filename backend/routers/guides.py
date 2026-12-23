@@ -499,6 +499,8 @@ def delete_guide(guide_id: str, authorization: str = Header(default="")):
     if not result.data:
         raise HTTPException(status_code=404, detail="Guide not found")
 
+    from services import guide_merge
+    guide_merge.forget_pages(supabase, user_id, guide_id)
     library_index.invalidate(user_id)
     return {"deleted": True}
 

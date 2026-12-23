@@ -55,7 +55,8 @@ def clean(files) -> list:
             marks.append([number, start, end])
             after, count = end, count + 1
         if marks:
-            kept.append({"name": str(item.get("name") or "")[:MAX_NAME], "kind": item["kind"], "marks": marks})
+            name = str(item.get("name") or "").replace("\x00", "").encode("utf-8", "ignore").decode()  # what the database can store
+            kept.append({"name": name[:MAX_NAME], "kind": item["kind"], "marks": marks})
     return kept
 
 

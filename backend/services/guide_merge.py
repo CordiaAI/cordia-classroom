@@ -336,6 +336,26 @@ def backups_for(db, user_id: str, keep_id: str) -> list:
     return out
 
 
+def forget_pages(db, user_id: str, guide_id: str) -> None:
+    """A deleted guide's page text goes from the merge backups too: its own, and that of every set merged into it."""
+    try:
+        rows = db.table("guide_merge_backups").select("id,kept_guide_id,merged_guide_id,saved_rows").eq("user_id", user_id).execute().data or []
+    except Exception:  # before the migration there are no backups
+        return
+    gone = {guide_id}
+    while True:
+        more = {row["merged_guide_id"] for row in rows if row["kept_guide_id"] in gone} - gone
+        if not more:
+            break
+        gone |= more
+    for row in rows:
+        if row["merged_guide_id"] in gone and (row.get("saved_rows") or {}).get("guide_sources"):
+            try:
+                db.table("guide_merge_backups").update({"saved_rows": {**row["saved_rows"], "guide_sources": []}}).eq("id", row["id"]).eq("user_id", user_id).execute()
+            except Exception:
+                logger.warning("A deleted guide's page text is still in a merge backup", exc_info=True)
+
+
 def restore(db, user_id: str, backup_id: str) -> dict:
     if not available(db):
         raise MergeError(503, "Merging sets isn't available yet.")
@@ -360,11 +380,14 @@ def restore(db, user_id: str, backup_id: str) -> dict:
                 db.table(table).update({"guide_id": guide["id"]}).in_("id", ids).eq("user_id", user_id).execute()
             except Exception:
                 logger.warning("Moving %s back failed", table, exc_info=True)
-    for table, rows in (row.get("saved_rows") or {}).items():
+    saved = dict(row.get("saved_rows") or {})
+    for table, rows in list(saved.items()):
         if table in SAVED_TABLES and rows:
             try:
                 db.table(table).upsert(rows).execute()
+                if table == "guide_sources":  # back with its guide: no second copy may outlive that guide
+                    saved[table] = []
             except Exception:
                 logger.warning("Putting %s back failed", table, exc_info=True)
-    db.table("guide_merge_backups").update({"restored_at": datetime.now(timezone.utc).isoformat()}).eq("id", backup_id).execute()
+    db.table("guide_merge_backups").update({"restored_at": datetime.now(timezone.utc).isoformat(), "saved_rows": saved}).eq("id", backup_id).execute()
     return {"restored": guide["id"], "title": guide.get("title") or "Untitled"}

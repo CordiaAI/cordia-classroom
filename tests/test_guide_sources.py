@@ -82,6 +82,7 @@ class Pages(unittest.TestCase):
         self.assertEqual(guide_sources.clean(overlapping)[0]["marks"], [[1, 0, 5], [3, 5, 9]])
         self.assertEqual(guide_sources.cut("short", [{"name": "a", "kind": "page", "marks": [[1, 90, 99]]}]), [])
         self.assertEqual(guide_sources.cut("a\x00b", [{"name": "a", "kind": "page", "marks": [[1, 0, 3]]}])[0]["text"], "ab")
+        self.assertEqual(guide_sources.clean([{"name": "a\x00\ud800.pdf", "kind": "page", "marks": [[1, 0, 3]]}])[0]["name"], "a.pdf")
         many = [{"name": "a", "kind": "page", "marks": [[n, n * 2, n * 2 + 1] for n in range(1, 900)]}]
         self.assertEqual(len(guide_sources.clean(many)[0]["marks"]), guide_sources.MAX_PAGES)
 
@@ -129,6 +130,28 @@ class Kept(unittest.TestCase):
         self.start(Missing(self.db))
         self.assertFalse(self.get(f"/guides/{GUIDE}").json()["guide"]["has_source"])
         self.assertEqual(self.get(f"/guides/{GUIDE}/source").json(), {"source": None})
+
+    def test_page_text_goes_with_its_guide_even_after_a_merge(self):
+        third = "10000000-0000-4000-8000-000000000003"
+        for restored in (True, False):
+            with self.subTest(restored=restored):
+                for rows in self.db.tables.values():
+                    rows.clear()
+                self.db.rows("study_guides").extend({"id": gid, "user_id": ANA, "title": title, "notes": "", "study_guide": "", "flashcards": [{"front": title, "back": "x"}], "visibility": "private"}
+                                                    for gid, title in ((GUIDE, "Cells"), (BEN_GUIDE, "Tides"), (third, "Rome")))
+                guide_sources.save(self.db, {"id": GUIDE, "user_id": ANA}, "PAGETEXT", [{"name": "a.pdf", "kind": "page", "marks": [[1, 0, 8]]}])
+                ana = {"Authorization": "Bearer ana"}
+                merged = self.client.post(f"/guides/{BEN_GUIDE}/merge", json={"other": GUIDE}, headers=ana).json()
+                self.assertIn("PAGETEXT", str(self.db.rows("guide_merge_backups")))
+                self.db.rows("guide_sources").clear()  # the cascade, which FakeDB doesn't run
+                if restored:
+                    self.assertEqual(self.client.post(f"/guides/merges/{merged['backup_id']}/restore", headers=ana).status_code, 200)
+                    self.assertIn("PAGETEXT", str(self.db.rows("guide_sources")))
+                    self.assertNotIn("PAGETEXT", str(self.db.rows("guide_merge_backups")))
+                else:  # merged again into a third set, and that one is deleted
+                    self.client.post(f"/guides/{third}/merge", json={"other": BEN_GUIDE}, headers=ana)
+                    self.assertEqual(self.client.delete(f"/guides/{third}", headers=ana).status_code, 200)
+                    self.assertNotIn("PAGETEXT", str(self.db.rows("guide_merge_backups")))
 
     def run_job(self, db, user_id=ANA, **extra):
         job = {"id": "j1", "user_id": user_id, "source": "app", "title": "Cells",
