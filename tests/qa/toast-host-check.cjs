@@ -199,7 +199,7 @@ async function main() {
           await look(`pane ${width >= 1100 ? 'split' : 'over'}`);
         }
       }
-      // The Tutor panel open (from the bubble on Library; on phones the bubble opens the Tutor page, so the panel is
+      // The Tutor panel open (from the bubble on Library; on phones the bubble opens the chat home, so the panel is
       // opened the way the app's Ask buttons do, with cordia:tutor-toggle, where it is full width below the slot).
       if (await page.locator('.c-tutor-bubble').isVisible().catch(() => false)) {
         if (width >= 768) await page.click('.c-tutor-bubble');

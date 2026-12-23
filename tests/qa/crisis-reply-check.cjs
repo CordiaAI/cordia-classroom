@@ -27,7 +27,6 @@ const LIVE = 'd0000000-0000-4000-8000-000000000090';
 const GUIDE = 'a0000000-0000-4000-8000-000000000002';
 const COMPOSER = '.composer-box';
 // Below 768px a chat opens on the Tutor page, with the Tutor's own box.
-const PHONE_BOX = '.cordia-tutor-input textarea';
 const MESSAGE = "i'm suicidal";
 const TYPED = 'i want to kill myself';
 // What the mock's screen calls a crisis (the real screen is backend services/tutor_crisis.py).
@@ -39,6 +38,7 @@ const expect = (condition, message) => { if (!condition) throw new Error(message
 fs.mkdirSync(OUT, { recursive: true });
 
 async function check(name, fn) {
+  if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) return;
   try { await fn(); results.push(true); console.log(`ok   ${name}`); }
   catch (error) { results.push(false); try { await global.lastPage.screenshot({ path: path.join(OUT, `FAIL-${name.replace(/\W+/g, '-').slice(0, 60)}.png`) }); } catch {} console.log(`FAIL ${name}\n     ${String(error.message || error).split('\n').slice(0, 4).join(' | ').slice(0, 500)}`); }
 }
@@ -231,11 +231,11 @@ async function assertNotMarked(page) {
     });
   }
 
-  // b at 1440 (below 768px the app opens chats on the Tutor page, with its own composer: the 390 run below covers it).
-  for (const look of LOOKS) {
-    await check(`b + 4: a full chat screens the message; after the reply the student keeps talking in a new chat (1440, ${look})`, async () => {
+  // b and 4, on the chat page at both widths (phones use the same page and composer).
+  for (const [label, viewport] of SIZES) for (const look of LOOKS) {
+    await check(`b + 4: a full chat screens the message; after the reply the student keeps talking in a new chat (${label}, ${look})`, async () => {
       const state = seed({ full: true });
-      const { context, page, problems } = await open(browser, state, { width: 1440, height: 900 }, look);
+      const { context, page, problems } = await open(browser, state, viewport, look);
       await page.goto(BASE + `/chat/${LIVE}`);
       await page.waitForSelector('.cordia-tutor-message');
       await settled(page, { atEnd: false });
@@ -256,7 +256,7 @@ async function assertNotMarked(page) {
       expect(!/This chat is full/.test(note), `the full-chat note is replaced: ${note}`);
       expect(/Your next message starts a new chat/.test(note), `it says the next message starts a new chat: ${note}`);
       await settled(page);
-      await shot(page, `crisis-full-chat-1440-${look}`);
+      await shot(page, `crisis-full-chat-${label}-${look}`);
       // A follow-up the screen doesn't flag goes to a new chat, which opens with the reply, then the message.
       state.chatCrisis = false;
       state.tutorReply = "I'm here. What's going on?";
@@ -275,38 +275,7 @@ async function assertNotMarked(page) {
       expect(!/This chat is full|starts a new chat/.test(noteAfter), `no full-chat note in the new chat: ${noteAfter}`);
       expect(await page.inputValue(COMPOSER) === '', 'the box is empty');
       await settled(page);
-      await shot(page, `crisis-full-chat-followup-1440-${look}`);
-      expect(!problems.length, `page errors: ${problems.join(' | ')}`);
-      await context.close();
-    });
-  }
-
-  // 4 at 390: the phone's chat (the same chat page and composer at a phone's width).
-  for (const look of LOOKS) {
-    await check(`4: after the reply in a full chat the student keeps talking in a new chat (390, ${look})`, async () => {
-      const state = seed({ full: true });
-      const { context, page, problems } = await open(browser, state, { width: 390, height: 844 }, look);
-      await page.goto(BASE + `/chat/${LIVE}`);
-      await page.waitForSelector(PHONE_BOX, { timeout: 30000 });
-      await page.waitForSelector('.cordia-tutor-message');
-      expect(/0 left/.test(await page.textContent('.cordia-tutor-limit')), 'the chat is full');
-      await send(page, MESSAGE, PHONE_BOX);
-      await assertNormalReply(page);
-      const note = await page.evaluate(() => [...document.querySelectorAll('.cordia-tutor-limit')].map(node => node.textContent).join('|'));
-      expect(!/This chat is full|0 left/.test(note), `the full-chat note is gone: ${note}`);
-      await settled(page);
-      await shot(page, `crisis-full-chat-390-${look}`);
-      state.chatCrisis = false;
-      state.tutorReply = "I'm here. What's going on?";
-      const before = state.calls.length;
-      await send(page, 'im scared', PHONE_BOX);
-      await page.waitForFunction(() => [...document.querySelectorAll('.cordia-tutor-message.ai')].some(node => node.textContent.includes("What's going on?")), null, { timeout: 20000 });
-      expect(state.calls.slice(before).includes('POST /tutor/session/new'), `a new chat was started: ${state.calls.slice(before).join(', ')}`);
-      expect(state.chatBodies.at(-1).question === 'im scared', 'the follow-up was sent');
-      const thread = await page.evaluate(() => [...document.querySelectorAll('.cordia-tutor-message')].map(node => node.classList.contains('user') ? 'me' : 'tutor'));
-      expect(thread.join(',') === 'me,tutor,me,tutor', `the new chat reads on from the reply: ${thread.join(',')}`);
-      await settled(page);
-      await shot(page, `crisis-full-chat-followup-390-${look}`);
+      await shot(page, `crisis-full-chat-followup-${label}-${look}`);
       expect(!problems.length, `page errors: ${problems.join(' | ')}`);
       await context.close();
     });

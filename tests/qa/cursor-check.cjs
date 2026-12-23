@@ -511,9 +511,9 @@ async function main() {
     messages: [...document.querySelectorAll('.cordia-tutor-message')].filter(m => !m.closest('#cordia-tutor-drawer')).map(m => m.textContent.trim()),
     draft: [...document.querySelectorAll('textarea')].find(t => !t.closest('#cordia-tutor-drawer'))?.value ?? null,
   }));
-  for (const [how, back] of [
-    ['the Tutor bubble', async page => { await page.goBack(); await page.waitForTimeout(800); await page.locator('.c-tutor-bubble').tap(); }],
-    ['/tutor opened directly', async page => { await page.goto(BASE + '/tutor'); }],
+  for (const [how, arrived, back] of [
+    ['the Tutor bubble', page => page.waitForFunction(() => location.pathname.startsWith('/chat/'), null, { timeout: 15000 }), async page => { await page.goBack(); await page.waitForTimeout(800); await page.locator('.c-tutor-bubble').tap(); }],
+    ['/tutor opened directly', page => page.waitForFunction(() => location.pathname === '/tutor', null, { timeout: 15000 }), async page => { await page.goto(BASE + '/tutor'); }],
   ]) {
     await check(`M-a phone: after the cursor closed the Tutor, ${how} shows the same chat and the draft`, async () => {
       const { context, page, problems } = await session(browser, phone);
@@ -527,7 +527,7 @@ async function main() {
         await idle(page);
         await page.waitForTimeout(600);
         await back(page);
-        await page.waitForFunction(() => location.pathname === '/tutor', null, { timeout: 15000 });
+        await arrived(page);
         await page.waitForFunction(() => document.querySelectorAll('.cordia-tutor-message').length > 0, null, { timeout: 15000 }).catch(() => {});
         await page.waitForTimeout(1500);
         const after = await tutorPageChat(page);

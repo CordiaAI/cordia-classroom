@@ -325,6 +325,7 @@ test('kept chat: this account\'s, within the hour, read once; another account\'s
   fresh();
   const now = 1_000_000;
   kept.keepTutorChat(A, 'half a question', now);
+  assert.deepEqual(kept.peekKeptTutorChat(A, now + 1000), { draft: 'half a question' }, 'a look leaves it in place');
   assert.deepEqual(kept.takeKeptTutorChat(A, now + 1000), { draft: 'half a question' });
   assert.equal(kept.takeKeptTutorChat(A, now + 2000), null, 'read once');
   kept.keepTutorChat(A, 'A only', now);
