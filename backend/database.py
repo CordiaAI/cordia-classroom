@@ -5,9 +5,13 @@ Handles connection to Supabase for user data, folders, and study guides.
 
 import os
 import logging
+import time
+
 import httpx
 from supabase import create_client, Client
 from supabase.lib.client_options import SyncClientOptions
+
+from services import request_watch
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +31,13 @@ class RetryOnceTransport(httpx.BaseTransport):
         self.inner = inner
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
+        started = time.monotonic()
+        try:
+            return self._send(request)
+        finally:
+            request_watch.db_call(time.monotonic() - started)  # one round trip as the request saw it, retry included
+
+    def _send(self, request: httpx.Request) -> httpx.Response:
         try:
             return self.inner.handle_request(request)
         except _RETRY_ANY as exc:

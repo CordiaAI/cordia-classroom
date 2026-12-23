@@ -41,7 +41,7 @@ Better Stack's free plan was the other option considered; its 3 days is below th
 
 ```
 Request start request_id=3f9a1c07d2be method=POST path=/chat user=9c1f0b2a7e44
-Request end request_id=3f9a1c07d2be method=POST path=/chat status=200 duration_ms=34512 model_ms=33901 model_calls=3 server_ms=611
+Request end request_id=3f9a1c07d2be method=POST path=/chat status=200 duration_ms=34512 model_ms=33901 model_calls=3 server_ms=611 db_calls=14 db_ms=980
 Background done request_id=3f9a1c07d2be feature=chat_title model_ms=1900 after_end_ms=1200
 Request still running request_id=3f9a1c07d2be method=POST path=/chat age=93.1s
   thread 140213: <file>:<line> in <function> ... (frames only, never local variables)
@@ -70,6 +70,10 @@ request that never finished (the `still running` lines then show where it is stu
   exceeds `duration_ms`. `model_calls` counts every call started.
 - `server_ms` = `duration_ms` - `model_ms`: everything that was not waiting on a model (database, our own code, waiting
   for a free worker). `server_ms` high with `model_ms` low is slowness on our side.
+- `db_calls`: database round trips (PostgREST and RPC calls through `database.get_supabase()`), and `db_ms` their
+  summed time (SCALE1), from sending the query to the answer's headers (the body's download is left out, small for
+  these answers). Queries that run in parallel each count, so `db_ms` can exceed `server_ms`. Storage and Auth
+  calls are not counted. High `db_calls` on a path is a place to batch queries.
 - Model calls are the ones made through `services/llm_calls.chat`, tied to the request by its id (a context variable),
   so the worker threads the request starts (status lines, guide batches) are counted. The voice route's speech
   service (`/tutor/speak`) is not a `llm_calls` call: its time is in `server_ms`.
