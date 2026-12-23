@@ -187,13 +187,24 @@ export function planProblems(plan) {
 // repeat, or the same shape written out again). A set the model named but built short ("Bishops: 1 of 2") is
 // reported; a set it named some other way can't be matched and is left out. Reads only the plan and the model.
 const setKey = value => String(value).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/(\w)s\b/g, '$1').replace(/\s+/g, ' ').trim();
-// Patches on one body are one shape whatever their extent (five maria of different sizes are one set).
-const shapeOf = part => JSON.stringify([part.shape, part.size, part.profile, part.outline, part.points, part.teeth, part.sides, part.cutaway, part.cap ? 'patch' : 0]);
+const shapeOf = part => JSON.stringify([part.shape, part.size, part.profile, part.outline, part.points, part.teeth, part.sides, part.cutaway, part.cap]);
+// A patch on a body (its sphere and size): unnamed patches of any extent after a named one on that body are its copies
+// (five maria of different sizes are one set).
+const patchOf = part => (part.cap ? JSON.stringify([part.shape, part.size]) : null);
+// Which named part each unnamed part is a copy of: the nearest named part before it of its shape, or of its body for a patch.
+const copiesOf = objects => {
+  const byShape = new Map();
+  const byPatch = new Map();
+  return objects.map(part => {
+    if (part.label) { byShape.set(shapeOf(part), part); if (patchOf(part)) byPatch.set(patchOf(part), part); return null; }
+    return byShape.get(shapeOf(part)) || (patchOf(part) && byPatch.get(patchOf(part))) || null;
+  });
+};
 // An unnamed part is a copy of the nearest named part before it with the same shape, wherever it stands (as the page
 // groups them, see Scene3D): inlet and exhaust valves of one shape stay two sets, and the copies a repair adds at the end
 // of the model count for the set whose shape no other named part has.
 const builtSets = objects => {
-  const owner = new Map();
+  const owners = copiesOf(objects);
   const built = new Map();
   objects.forEach((part, i) => {
     if (part.label) {
@@ -206,11 +217,10 @@ const builtSets = objects => {
         built.set(key, (built.get(key) || 0) + 1 + more);
         return;
       }
-      owner.set(shapeOf(part), key);
       built.set(key, (built.get(key) || 0) + 1);
       return;
     }
-    const key = owner.get(shapeOf(part));
+    const key = owners[i] && owners[i].shape !== 'tube' ? setKey(owners[i].label) : null;
     if (key) built.set(key, built.get(key) + 1);
   });
   return built;
@@ -222,7 +232,8 @@ const shortSets = (plan, spec) => {
   return plan.parts.filter(part => part.count > 1).flatMap(part => {
     // Built under its own name, or under the one word it ends in ("Craters" for "Large craters ×8").
     const last = setKey(part.name).split(' ').at(-1);
-    const key = built.has(setKey(part.name)) ? setKey(part.name) : built.has(last) && last !== setKey(part.name) ? last : setKey(part.name);
+    const alone = plan.parts.filter(other => setKey(other.name).split(' ').at(-1) === last).length === 1;
+    const key = built.has(setKey(part.name)) || !alone || !built.has(last) ? setKey(part.name) : last;
     const have = built.get(key);
     const template = objects.find(item => item.label && setKey(item.label) === key);
     // Only a set whose shape is its own can be repaired: copies of a shared shape would count for another set.
@@ -243,15 +254,19 @@ export function missingEntries(plan, spec) {
   const { objects, links = [], tags = [] } = spec.scene;
   const names = [...objects, ...links].filter(item => item.label).map(item => ({ words: wordsOf(item.label), tag: false }))
     .concat(tags.map(item => ({ words: wordsOf(item.text), tag: true })));
+  // The last word stands for an entry only when no other entry ends in it ("Core" is neither "Inner core" nor "Outer core").
+  const ends = new Map();
+  plan.parts.forEach(part => { const end = wordsOf(part.name).at(-1); ends.set(end, (ends.get(end) || 0) + 1); });
   const within = (name, words) => name.words.length > 1 ? name.words.every(word => words.includes(word))
-    : words.length === 1 ? words[0] === name.words[0] : !name.tag && words.at(-1) === name.words[0];
+    : words.length === 1 ? words[0] === name.words[0] : !name.tag && words.at(-1) === name.words[0] && ends.get(name.words[0]) === 1;
   const missing = plan.parts.filter(part => {
     const words = wordsOf(part.name);
     return !names.some(name => within(name, words) || words.every(word => name.words.includes(word)));
   });
   const named = new Set(objects.filter(item => item.label).map(shapeOf));
+  const owners = copiesOf(objects);
   // Each unnamed set (one shape) may stand for one entry: enough pieces and enough sets.
-  const loose = objects.filter(item => !item.label && !named.has(shapeOf(item)));
+  const loose = objects.filter((item, i) => !item.label && !named.has(shapeOf(item)) && !owners[i]);
   const bare = links.filter(item => !item.label).length;
   const sets = new Set(loose.map(shapeOf)).size + bare;
   const enough = loose.length + bare >= missing.reduce((sum, part) => sum + (part.count || 1), 0) && sets >= missing.length;
@@ -306,10 +321,21 @@ export function partsJson(text) {
 }
 // One flat part as the model format has it: empty fields left out, its copies a repeat.
 const fromFlat = part => {
-  if (!part || typeof part !== 'object') return null;
+  if (!part || typeof part !== 'object') return [];
   const { label, cap, points, at, ...rest } = part;
-  return { ...rest, ...(label ? { label } : {}), ...(Number(cap) > 0 ? { cap } : {}), ...(Array.isArray(points) && points.length ? { points } : {}), ...(Array.isArray(at) && at.length ? { repeat: { at } } : {}) };
+  // Patches stay centred on their body and turn to face each place (a copy moved there would float off the surface).
+  if (Number(cap) > 0) {
+    const centre = Array.isArray(rest.position) && rest.position.length === 3 ? rest.position : [0, 0, 0];
+    const places = (Array.isArray(at) ? at : []).filter(place => Array.isArray(place) && place.length === 3);
+    return [{ ...rest, ...(label ? { label } : {}), cap }, ...places.map(place => ({ ...rest, cap, rotation: facing(place.map((value, k) => value - centre[k])) }))];
+  }
+  return [{ ...rest, ...(label ? { label } : {}), ...(Number(cap) > 0 ? { cap } : {}), ...(Array.isArray(points) && points.length ? { points } : {}), ...(Array.isArray(at) && at.length ? { repeat: { at } } : {}) }];
 };
+// The add call's reply as model parts, cleaned as the model is (repeats expanded): only whole, drawable parts.
+export function addMissingParts(text) {
+  const parsed = partsJson(text || '');
+  return parsed ? cleanSpec({ kind: 'scene3d', title: 't', alt: 't', scene: { objects: parsed.parts.flatMap(fromFlat) } }, ['scene3d'])?.scene.objects || [] : [];
+}
 // Returns { parts, why }. Small and quick on purpose (low effort, a short answer, its own time limit): it only fills gaps.
 async function addMissing({ provider, plan, spec, entries, room, timeoutMs, fetchImpl, signal }) {
   const brief = item => JSON.stringify({ ...(item.label ? { label: item.label } : {}), shape: item.shape, position: item.position, size: item.size, ...(item.cutaway ? { cutaway: item.cutaway } : {}), ...(item.cap ? { cap: item.cap } : {}) });
@@ -322,10 +348,8 @@ async function addMissing({ provider, plan, spec, entries, room, timeoutMs, fetc
     user: [`THE PLAN:\n${planText(plan)}`, `THE MODEL SO FAR (camera ${JSON.stringify(spec.scene.camera || [0, 0, 10])}), its named parts:\n${named.join('\n')}${unnamed.length ? `\nIts unnamed parts:\n${unnamed.join('\n')}` : ''}`, `MISSING ENTRIES:\n${entries.map(part => `- ${part.name}${part.count > 1 ? ` ×${part.count}` : ''}`).join('\n')}`].join('\n\n'),
     maxTokens: 2500, json: true, schema: ADD_SCHEMA, timeoutMs, retries: 0, fetchImpl, signal, effort: 'low',
   }).catch(() => null);
-  const parsed = partsJson(reply?.text || '');
-  if (!parsed) return { parts: [], why: reply?.text ? `not JSON: ${reply.text.slice(0, 200)}` : 'no answer' };
-  // Cleaned as the model is (repeats expanded); only whole, drawable parts are kept, up to the room left.
-  const cleaned = cleanSpec({ kind: 'scene3d', title: 't', alt: 't', scene: { objects: parsed.parts.map(fromFlat).filter(Boolean) } }, ['scene3d'])?.scene.objects || [];
+  if (!partsJson(reply?.text || '')) return { parts: [], why: reply?.text ? `not JSON: ${reply.text.slice(0, 200)}` : 'no answer' };
+  const cleaned = addMissingParts(reply.text);
   const parts = cleaned.slice(0, Math.max(0, room));
   return { parts, why: parts.length ? '' : `no parts: ${String(reply?.text || '').slice(0, 200)}` };
 }

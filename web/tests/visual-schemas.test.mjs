@@ -65,3 +65,13 @@ test('a schema the API refuses never means no answer: the call runs once more wi
   assert.equal(none, null);
   assert.equal(other.length, 1);
 });
+
+test('patches given with more places stay on their body, each turned to face its place', async () => {
+  const { addMissingParts } = await import('../lib/server/claudeVisual.mjs');
+  const parts = addMissingParts('{"parts": [{"shape": "sphere", "label": "Maria", "color": "grey", "opacity": 1, "position": [0, 0, 0], "size": [2.02], "rotation": [0, 0, 0], "cap": 20, "points": [], "at": [[2, 0, 0], [0, 0, 2]]}]}');
+  assert.equal(parts.length, 3);
+  assert.ok(parts.every(part => part.position.every(value => value === 0) && part.cap === 20), 'all centred on the body');
+  assert.notDeepEqual(parts[1].rotation, parts[2].rotation);
+  assert.equal(parts[0].label, 'Maria');
+  assert.ok(!parts[1].label && !parts[2].label);
+});

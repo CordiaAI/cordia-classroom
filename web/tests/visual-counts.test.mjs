@@ -280,3 +280,10 @@ test('a part named by the word its entry ends in counts for the entry; patches o
   assert.deepEqual(countProblems(plan, spec), []);
   assert.deepEqual(countProblems(plan, { kind: 'scene3d', scene: { objects: body.slice(0, 3) } }), ['Near-side maria: 2 of 5 built']);
 });
+
+test('a last word shared by two entries stands for neither; unnamed patches after a named one on its body are its copies', () => {
+  const plan = { parts: [{ name: 'Inner core', count: 1 }, { name: 'Outer core', count: 1 }, { name: 'Large craters', count: 3 }, { name: 'Small craters', count: 10 }] };
+  const spec = { kind: 'scene3d', scene: { objects: [{ shape: 'sphere', size: [2], label: 'Core' }, { shape: 'torus', size: [0.6, 0.1], label: 'Craters' }] } };
+  assert.deepEqual(missingEntries(plan, spec).map(part => part.name), ['Inner core', 'Outer core', 'Large craters', 'Small craters']);
+  assert.deepEqual(countProblems(plan, spec), [], 'neither crater set is matched to the one built under "Craters"');
+});
