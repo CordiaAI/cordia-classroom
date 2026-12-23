@@ -548,8 +548,6 @@ body:has(.about) .c-fab { display: none; }
 .retain-fill-row { display: flex; gap: var(--space-2); }
 .retain-fill-input, .retain-written-input { width: 100%; min-height: 48px; padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius:var(--r-input); background: var(--card); color: var(--ink); font:500 0.9375rem/1.5 var(--font-sans); }
 .retain-feedback { font-weight:600; }
-.retain-feedback.right { color: var(--success); }
-.retain-feedback.wrong { color: var(--error); }
 .retain-action-error { color: var(--error); font-weight:600; }
 .retain-chip { min-height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius:var(--r-pill); background: var(--card); color: var(--ink); font:600 0.8125rem/1.15 var(--font-sans); cursor: pointer; }
 .retain-chip.picked { border-color: var(--state-select-edge); background: var(--state-select-fill); }
