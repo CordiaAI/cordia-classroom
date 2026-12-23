@@ -72,6 +72,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
       const palette = visualPalette();
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.localClippingEnabled = true; // surface features on a cut-open body are cut with it
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       const canvas = renderer.domElement;
       const onLost = event => {
@@ -127,7 +128,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
       const painted = [];
       // Once the model has been redrawn plain (see plainer below), parts added after that are plain too.
       const look = { plain: false };
-      const flat = old => new THREE.MeshLambertMaterial({ color: old.color.clone(), transparent: old.transparent, opacity: old.opacity, depthWrite: old.depthWrite, side: old.side });
+      const flat = old => new THREE.MeshLambertMaterial({ color: old.color.clone(), transparent: old.transparent, opacity: old.opacity, depthWrite: old.depthWrite, side: old.side, clippingPlanes: old.clippingPlanes, clipIntersection: old.clipIntersection });
       const paint = (material, role) => {
         let used = material;
         if (look.plain && material.isMeshStandardMaterial) { used = flat(material); material.dispose(); }
@@ -220,7 +221,45 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
           cut.anchor?.position.set(-Math.cos(phi) * r * Math.cos(lift), r * Math.sin(lift), Math.sin(phi) * r * Math.cos(lift));
         });
       };
-      let set = null; // the named part whose copies may follow: { sig, entry }
+      const sets = new Map(); // a named part's shape -> its label entry, for the unnamed copies of it anywhere in the model
+      // A feature on the surface of a body that is cut open (a patch, a crater, a peak) is cut by the same wedge, so it never
+      // covers the cut and the layers it shows: two planes through the body's axis, in its own turn, cut away what lies
+      // between them (clipIntersection: only what is behind both). Kept in step with the body each frame.
+      const features = [];
+      const clips = [];
+      const clipFeatures = () => {
+        if (!cuts.length) return;
+        group.updateMatrixWorld(true);
+        features.forEach(feature => {
+          if (feature.clip) return;
+          const centre = feature.mesh.getWorldPosition(new THREE.Vector3());
+          const body = cuts.filter(cut => {
+            const at = cut.mesh.getWorldPosition(new THREE.Vector3());
+            const outer = Math.max(...cuts.filter(other => other.at === cut.at).map(other => other.radius));
+            if (cut.radius !== outer) return false;
+            const off = centre.distanceTo(at);
+            // A cap is a piece of a sphere centred on the body; any other feature sits on its surface.
+            return feature.cap ? off < outer * 0.15 && feature.radius > outer * 0.8 && feature.radius < outer * 1.3 : off > outer * 0.75 && off < outer * 1.3;
+          })[0];
+          if (!body) return;
+          let clip = clips.find(item => item.body === body);
+          if (!clip) {
+            const half = toRad(body.cutaway) / 2;
+            const [a, b] = [Math.PI / 2 - half, Math.PI / 2 + half];
+            const local = [new THREE.Plane(new THREE.Vector3(-Math.sin(a), 0, -Math.cos(a)), 0), new THREE.Plane(new THREE.Vector3(Math.sin(b), 0, Math.cos(b)), 0)];
+            clip = { body, local, planes: local.map(plane => plane.clone()) };
+            clips.push(clip);
+          }
+          feature.clip = clip;
+          feature.mesh.material.clippingPlanes = clip.planes;
+          feature.mesh.material.clipIntersection = true;
+          feature.mesh.material.needsUpdate = true;
+        });
+      };
+      const placeClips = () => clips.forEach(clip => {
+        clip.body.mesh.updateWorldMatrix(true, false);
+        clip.planes.forEach((plane, i) => plane.copy(clip.local[i]).applyMatrix4(clip.body.mesh.matrixWorld));
+      });
       const orbiting = [];
       const moving = [];
       const joins = [];
@@ -294,14 +333,16 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         // The unnamed copies that follow a named part (its repeat, or the same shape written out again) are that part:
         // a click on any of them opens it, and its label can stand on whichever copy shows (see placeLabels).
         const sig = JSON.stringify([item.shape, item.size, item.profile, item.outline, item.points, item.teeth, item.sides, item.cutaway, item.cap]);
-        if (!item.label && set && set.sig === sig) {
-          mesh.userData.part = set.entry.text;
+        const owner = item.label ? null : sets.get(sig);
+        if (owner) {
+          mesh.userData.part = owner.text;
           mesh.geometry.computeBoundingBox();
           const anchor = new THREE.Object3D();
-          mesh.geometry.boundingBox.getCenter(anchor.position);
+          if (item.cap) anchor.position.set(0, item.size[0], 0);
+          else mesh.geometry.boundingBox.getCenter(anchor.position);
           mesh.add(anchor);
-          set.entry.copies.push(anchor);
-        } else if (!item.label) set = null;
+          owner.copies.push(anchor);
+        }
         if (item.label && item.shape === 'tube') {
           // A tube's label sits on the tube itself (halfway along it), not at the middle of its bounds.
           const anchor = new THREE.Object3D();
@@ -314,7 +355,9 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
           // centred on the part's position).
           mesh.geometry.computeBoundingBox();
           const anchor = new THREE.Object3D();
-          mesh.geometry.boundingBox.getCenter(anchor.position);
+          // A patch on a surface is named at its middle, on the surface (the middle of its bounds is inside the body).
+          if (item.cap) anchor.position.set(0, item.size[0], 0);
+          else mesh.geometry.boundingBox.getCenter(anchor.position);
           mesh.add(anchor);
           // A cut-open layer is named on its own band of the cut face (see placeCuts), not at the centre all layers share.
           if (item.cutaway) { cuts.find(cut => cut.mesh === mesh).anchor = anchor; placeCuts(); }
@@ -323,7 +366,8 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
           const centre = anchor.getWorldPosition(new THREE.Vector3());
           addTag({ object: anchor, text: item.label, offset: item.cutaway ? 0.05 : Math.max(0.05, box.max.y - centre.y) * 1.05, faint: item.opacity < 0.5, weight: box.getSize(new THREE.Vector3()).length() });
         }
-        if (item.label) set = item.shape === 'tube' ? null : { sig, entry: labelled[labelled.length - 1] };
+        if (item.label && item.shape !== 'tube' && !sets.has(sig)) sets.set(sig, labelled[labelled.length - 1]);
+        if (!item.cutaway) features.push({ mesh, cap: Boolean(item.cap), radius: item.size[0], clip: null });
         return mesh;
       };
       const addLink = link => {
@@ -463,6 +507,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         added.objects = next.objects.length;
         added.links = next.links.length;
         added.tags = (next.tags || []).length;
+        clipFeatures(); // a body cut open may come before or after the features on it
         placeJoins(); // in place before the view is measured
         fit(); // measured at full size, before the new parts start small
         made.forEach(object => { if (!joins.some(join => join.mesh === object)) grow(object, animate); }); // a joined part's length is its ends'
@@ -552,6 +597,10 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         const hit = hits.find(found => (found.object.material?.opacity ?? 1) >= 0.5) || hits[0];
         return !hit || hit.object === entry.object.parent || (hit.object.userData.part && hit.object.userData.part === entry.text);
       };
+      const cutOff = (object, point) => {
+        const planes = object?.material?.clipIntersection ? object.material.clippingPlanes : null;
+        return Boolean(planes?.length) && planes.every(plane => plane.distanceToPoint(point) < 0);
+      };
       const placeLabels = () => {
         const { width, height } = canvas.getBoundingClientRect();
         const toScreen = vector => [((vector.x + 1) / 2) * width, ((1 - vector.y) / 2) * height];
@@ -575,9 +624,10 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
             const where = mesh?.isMesh ? mesh.geometry?.attributes?.position : null;
             if (!where) return own;
             mesh.userData.samples ??= Array.from({ length: Math.min(12, where.count) }, (_, k) => new THREE.Vector3().fromBufferAttribute(where, Math.floor((k * where.count) / Math.min(12, where.count))));
-            return [...own, ...mesh.userData.samples.map(point => mesh.localToWorld(point.clone()))];
+            // A feature cut away with the body it sits on (see clipFeatures) is seen only where it is left.
+            return [...own, ...mesh.userData.samples.map(point => mesh.localToWorld(point.clone()))].filter(point => !cutOff(mesh, point));
           };
-          const blocks = (anchor, found) => found.object.isMesh && found.object.visible && found.object !== floor && (found.object.material?.opacity ?? 1) >= 0.85
+          const blocks = (anchor, found) => found.object.isMesh && found.object.visible && found.object !== floor && (found.object.material?.opacity ?? 1) >= 0.85 && !cutOff(found.object, found.point)
             && found.object !== anchor.parent && !(anchor.parent?.isMesh && found.object.parent === anchor.parent) && found.object.userData.part !== entry.text;
           const shows = anchor => points(anchor).some(point => {
             projected.copy(point).project(camera);
@@ -780,6 +830,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
           if (Math.abs(length - view.distance) < 0.01 && controls.target.distanceTo(view.target) < 0.01) { view.moving = false; limits(); }
         }
         controls.update();
+        placeClips();
         renderer.render(world, camera);
         verify(); // same task as the render, so the drawing buffer is still readable
         placeLabels();

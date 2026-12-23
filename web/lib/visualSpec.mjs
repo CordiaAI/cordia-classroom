@@ -251,7 +251,7 @@ const copyId = (id, i) => (i ? `${id}#${i + 1}` : id);
 // A joined part with a repeat: copy n joins copy n of each end (one rod per piston and crank pin). Its own place
 // comes from its ends, so only the count is read.
 function repeatedJoin(item, raw) {
-  const count = Math.round(num(raw?.count, 2, 64) ?? 0);
+  const count = Array.isArray(raw?.at) && raw.at.length ? Math.min(64, raw.at.length + 1) : Math.round(num(raw?.count, 2, 64) ?? 0);
   if (!count) return [item];
   const { id: _id, ...copy } = item; // a joined part's own id names the first one only
   return Array.from({ length: count }, (_, i) => (i === 0 ? item : { ...copy, label: '', motion: { ...item.motion, from: copyId(item.motion.from, i), to: copyId(item.motion.to, i) } }));
@@ -259,9 +259,50 @@ function repeatedJoin(item, raw) {
 // A row repeated along "step" can also be repeated in rows ({"rows": m, "row_step": [dx, dy, dz]}: a grid of tiles,
 // keys, cells, seats), and "alternate" gives every other copy a second color (a checkered board, striped bands).
 const MAX_COPIES = 100;
+// The turn that takes +y to the unit vector v.
+const quatUp = v => {
+  const axis = [v[2], 0, -v[0]];
+  if (Math.hypot(...axis) < 1e-6) return v[1] > 0 ? [1, 0, 0, 0] : [0, 1, 0, 0];
+  return quatAxis(axis, (Math.acos(Math.max(-1, Math.min(1, v[1]))) * 180) / Math.PI);
+};
+const unit = v => { const n = Math.hypot(...v); return n > 1e-6 ? v.map(x => x / n) : null; };
+// A set whose members stand at known places ({"at": [[x, y, z], ...]}: the pieces of a set on their squares, a pair on
+// either side): the first stays at "position", each copy at the next place, so no step has to be worked out.
+function placedAt(item, places) {
+  const named = i => (item.id ? { id: copyId(item.id, i) } : {});
+  return [item, ...places.slice(0, 63).map((place, n) => {
+    const shift = place.map((v, k) => v - item.position[k]);
+    const motion = item.motion ? { ...item.motion, ...(item.motion.about ? { about: round3(item.motion.about.map((v, k) => v + shift[k])) } : {}) } : null;
+    return { ...item, ...named(n + 1), label: '', position: round3(place), ...(motion ? { motion } : {}) };
+  })];
+}
+// Features spread over a round surface ({"count", "scatter": true, "about": the body's centre, "spread": degrees from
+// the first one, 180 for the whole surface}: craters, spots, clouds, patches): each copy is the first turned about the
+// centre to the next point of an even spiral, so it lies on the surface the first one lies on, facing out.
+function scattered(item, count, raw) {
+  const about = vec(raw.about) || [0, 0, 0];
+  const base = quatEuler(item.rotation);
+  const first = unit(item.position.map((v, k) => v - about[k])) || turn(base, [0, 1, 0]);
+  const spread = num(raw.spread, 5, 180) ?? 180;
+  const frame = quatUp(first);
+  const back = [frame[0], -frame[1], -frame[2], -frame[3]];
+  const low = Math.cos((spread * Math.PI) / 180);
+  const named = i => (item.id ? { id: copyId(item.id, i) } : {});
+  return Array.from({ length: count }, (_, i) => {
+    if (i === 0) return item;
+    const y = 1 - ((1 - low) * i) / (count - 1);
+    const r = Math.sqrt(Math.max(0, 1 - y * y));
+    const a = i * 2.399963;
+    const q = quatMul(quatMul(frame, quatUp([r * Math.cos(a), y, r * Math.sin(a)])), back);
+    return { ...item, ...named(i), label: '', position: round3(turn(q, item.position.map((v, k) => v - about[k])).map((v, k) => v + about[k])), rotation: eulerQuat(quatMul(q, base)) };
+  });
+}
 function repeated(item, raw) {
+  const places = Array.isArray(raw?.at) ? raw.at.map(place => vec(place)).filter(Boolean) : [];
+  if (places.length) return placedAt(item, places);
   const across = Math.round(num(raw?.count, 2, 64) ?? 0);
   if (!across) return [item];
+  if (raw.scatter === true) return scattered(item, across, raw);
   const step = vec(raw.step, 6);
   const rowStep = step ? vec(raw.row_step ?? raw.rowStep, 6) : null;
   const rows = rowStep ? Math.round(num(raw.rows, 1, 64) ?? 1) : 1;

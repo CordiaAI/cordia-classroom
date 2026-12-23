@@ -28,18 +28,21 @@ const stream = (text, { breaks = false, onSent = null } = {}) => new Response(ne
 
 const message = text => new Response(JSON.stringify({ id: 'p', type: 'message', role: 'assistant', model: 'x', stop_reason: 'end_turn', content: [{ type: 'text', text }], usage: { input_tokens: 1, output_tokens: 1 } }), { headers: { 'content-type': 'application/json' } });
 
-function claude({ plans = [PLAN], builds = [], clock = null }) {
+function claude({ plans = [PLAN], builds = [], clock = null, repairs = [] }) {
   const seen = { plans: 0, checks: 0, builds: 0 };
+  const repaired = [];
   const fetch = async (url, init = {}) => {
     const body = JSON.parse(init.body);
     const system = body.system?.[0]?.text || '';
+    // The repair of a model built short of its plan (counted apart from the builds).
+    if (system.startsWith('You place the missing copies')) { repaired.push(body.messages[0].content); return message(repairs.shift() || '{"add": []}'); }
     if (system.startsWith('You plan one visual')) { seen.plans += 1; clock?.tick(55000); return message(plans.shift() || '{}'); }
     if (system.startsWith('You check the plan')) { seen.checks += 1; return new Response(JSON.stringify({ id: 'k', type: 'message', role: 'assistant', model: 'x', stop_reason: 'end_turn', content: [{ type: 'text', text: '{"ok": false, "problems": ["Add the oil pan."]}' }], usage: { input_tokens: 1, output_tokens: 1 } }), { headers: { 'content-type': 'application/json' } }); }
     seen.builds += 1;
     const next = builds.shift();
     return typeof next === 'function' ? next() : stream(next || 'not json');
   };
-  return { fetch, seen };
+  return { fetch, seen, repaired };
 }
 
 test('a build cut off by its timer keeps the parts it finished', async () => {
@@ -136,7 +139,7 @@ test('with no plan (it timed out), the build thinks for itself at medium effort;
   const efforts = [];
   const run = async plans => {
     const fake = claude({ plans, builds: [MODEL] });
-    const spy = async (url, init) => { const body = JSON.parse(init.body); if (!(body.system?.[0]?.text || '').startsWith('You plan') && !(body.system?.[0]?.text || '').startsWith('You check')) efforts.push(body.output_config?.effort); return fake.fetch(url, init); };
+    const spy = async (url, init) => { const body = JSON.parse(init.body); if (!/^You (plan|check|place)/.test(body.system?.[0]?.text || '')) efforts.push(body.output_config?.effort); return fake.fetch(url, init); };
     let t = 0;
     return writeVisual({ text: 'A car engine', detail: 'detailed', kinds: KINDS_ALL, env: ENV, fetch: spy, timeoutMs: 75000, budgetMs: 140000, now: () => (t += 10) });
   };
@@ -147,10 +150,37 @@ test('with no plan (it timed out), the build thinks for itself at medium effort;
   efforts.length = 0;
   let t = 0;
   const slow = claude({ plans: ['not a plan'], builds: [MODEL], clock: { tick: () => { t += 50000; } } });
-  const spy = async (url, init) => { const body = JSON.parse(init.body); if (!(body.system?.[0]?.text || '').startsWith('You plan')) efforts.push(body.output_config?.effort); return slow.fetch(url, init); };
+  const spy = async (url, init) => { const body = JSON.parse(init.body); if (!/^You (plan|place)/.test(body.system?.[0]?.text || '')) efforts.push(body.output_config?.effort); return slow.fetch(url, init); };
   await writeVisual({ text: 'A car engine', detail: 'detailed', kinds: KINDS_ALL, env: ENV, fetch: spy, timeoutMs: 75000, budgetMs: 140000, now: () => t });
   assert.deepEqual(efforts, ['low']);
   const { readPlan, planText } = await import('../lib/server/claudeVisual.mjs');
   const plan = readPlan({ kind: 'scene3d', title: 'T', parts: [{ name: 'Fan', build: 'extrude', where: { centre: [0, 1, 0] } }], facts: ['22 blades'] }, ['scene3d']);
   assert.match(planText(plan), /Facts:\n- 22 blades\nParts:\n- Fan: extrude; at \{"centre":\[0,1,0\]\}/, 'facts first; a where given as an object is kept readable');
+});
+
+test('a model built short of its plan gets the missing copies, placed as the first one, added at the end', async () => {
+  const plan = JSON.stringify({ kind: 'scene3d', title: 'Moon', parts: [{ name: 'Body', build: 'sphere', count: 1 }, { name: 'Craters', build: 'sphere cap', count: 4 }] });
+  const model = JSON.stringify({ kind: 'scene3d', title: 'Moon', alt: 'The Moon.', scene: { objects: [
+    { shape: 'sphere', size: [3], position: [0, 0, 0], color: 'grey', label: 'Body' },
+    { shape: 'sphere', size: [3.02], cap: 8, position: [0, 0, 0], rotation: [90, 0, 0], color: 'muted', label: 'Craters' },
+  ] } });
+  const places = JSON.stringify({ add: [{ set: 'Craters', places: [{ position: [0, 0, 0], rotation: [40, 0, 20] }, { position: [0, 0, 0], rotation: [120, 0, -30] }, { position: [0, 0, 0], rotation: [10, 0, 0] }, { position: [0, 0, 0], rotation: [-60, 0, 0] }] }] });
+  const fake = claude({ plans: [plan, plan], builds: [model], repairs: [places] });
+  const parts = [];
+  let t = 0;
+  const { countProblems, readPlan } = await import('../lib/server/claudeVisual.mjs');
+  const made = await writeVisual({ text: 'The Moon', detail: 'detailed', kinds: KINDS_ALL, env: ENV, fetch: fake.fetch, timeoutMs: 75000, budgetMs: 140000, now: () => (t += 10), onEvent: event => { if (event.type === 'part') parts.push(event.objects.length); } });
+  assert.equal(fake.repaired.length, 1);
+  assert.match(fake.repaired[0], /"Craters": 3 missing \(1 of 4 built\)/);
+  const objects = made.spec.scene.objects;
+  assert.equal(objects.length, 5, 'only as many as were missing');
+  assert.deepEqual(objects.slice(2).map(part => [part.label, part.cap, part.size[0]]), [['', 8, 3.02], ['', 8, 3.02], ['', 8, 3.02]], 'each a copy of the first');
+  assert.deepEqual(objects[2].rotation, [40, 0, 20]);
+  assert.deepEqual(objects[4].rotation, [10, 0, 0], 'the extra fourth place is left out');
+  assert.equal(parts.at(-1), 5, 'the page is sent the added copies');
+  assert.deepEqual(countProblems(readPlan(JSON.parse(plan), KINDS_ALL), made.spec), []);
+  // A model built in full is never repaired.
+  const whole = claude({ plans: [PLAN, PLAN], builds: [JSON.stringify({ kind: 'scene3d', title: 'T', alt: 'a', scene: { objects: [{ shape: 'box', size: [1, 1, 1], position: [0, 0, 0], label: 'Part 1', repeat: { count: 2, step: [1, 0, 0] } }] } })] });
+  await writeVisual({ text: 'T', detail: 'detailed', kinds: KINDS_ALL, env: ENV, fetch: whole.fetch, timeoutMs: 75000, budgetMs: 140000, now: () => (t += 10) });
+  assert.equal(whole.repaired.length, 0);
 });

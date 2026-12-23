@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { cleanScene, REAL_ROLES } from '../lib/visualSpec.mjs';
 import { REAL_COLORS } from '../lib/visualPalette.mjs';
 import { countProblems, visualPrompt } from '../lib/server/claudeVisual.mjs';
-import { KINDS_ALL } from '../lib/visualSpec.mjs';
+import { KINDS_ALL, cleanSpec } from '../lib/visualSpec.mjs';
 
 const source = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const square = { shape: 'box', size: [1, 0.06, 1], position: [-3.5, 0, -3.5], color: 'tan', label: 'Squares', repeat: { count: 8, step: [1, 0, 0], rows: 8, row_step: [0, 0, 1], alternate: 'ivory' } };
@@ -59,7 +59,9 @@ test('a layered body is cut open; a surface feature is a cap of the surface', ()
 
 test('labels: a set is named on a copy that shows, and nothing hidden is named', () => {
   const scene = source('components/visuals/Scene3D.js');
-  assert.match(scene, /if \(!item\.label && set && set\.sig === sig\) \{\n\s+mesh\.userData\.part = set\.entry\.text;/, 'a copy opens its set');
+  assert.match(scene, /const owner = item\.label \? null : sets\.get\(sig\);\n\s+if \(owner\) \{\n\s+mesh\.userData\.part = owner\.text;/, 'a copy opens its set, wherever it stands');
+  assert.match(scene, /\.filter\(point => !cutOff\(mesh, point\)\)/, 'a feature cut away with its body is not named');
+  assert.match(scene, /feature\.mesh\.material\.clipIntersection = true;/, 'surface features are cut with the body they lie on');
   assert.match(scene, /const better = tried\.find\(shows\);/);
   assert.match(scene, /\(found\.object\.material\?\.opacity \?\? 1\) >= 0\.85/, 'a see-through shell never hides what is inside');
   assert.match(scene, /disc\.userData\.part = item\.label \|\| '';/, 'a click on a cut face opens the layer');
@@ -89,4 +91,26 @@ test('a plan\'s counted sets are checked against what was built', () => {
   const short = { kind: 'scene3d', scene: cleanScene({ objects: [{ ...piece, label: 'Bishops' }, { ...piece, position: [1, 0, 0] }, { ...piece, label: 'Pawns', profile: [[0, 0], [0.2, 0], [0, 0.6]], repeat: { count: 7, step: [1, 0, 0] } }] }) };
   assert.deepEqual(countProblems(plan, short), ['Bishops: 2 of 4 built', 'Pawns: 7 of 16 built']);
   assert.deepEqual(countProblems(null, short), []);
+});
+
+test('a set at known places is built at those places; features scattered over a surface lie on it, facing out', () => {
+  const spec = cleanSpec({ kind: 'scene3d', title: 'T', alt: 'a', scene: { objects: [
+    { shape: 'lathe', profile: [[0.3, 0], [0.2, 1]], position: [-3.5, 0, 3.5], label: 'Rook', repeat: { at: [[3.5, 0, 3.5], [-3.5, 0, -3.5], [3.5, 0, -3.5]], count: 9, step: [1, 0, 0] } },
+    { shape: 'cone', size: [0.2, 0.4], position: [0, 3, 0], label: 'Peaks', repeat: { count: 12, scatter: true, about: [0, 0, 0] } },
+    { shape: 'sphere', size: [3.02], cap: 8, position: [0, 0, 0], rotation: [90, 0, 0], label: 'Craters', repeat: { count: 6, scatter: true, spread: 60 } },
+  ] } }, KINDS_ALL);
+  const objects = spec.scene.objects;
+  assert.deepEqual(objects.slice(0, 4).map(part => part.position), [[-3.5, 0, 3.5], [3.5, 0, 3.5], [-3.5, 0, -3.5], [3.5, 0, -3.5]], 'the places, not a step');
+  const peaks = objects.filter((part, i) => i >= 4 && i < 16);
+  assert.equal(peaks.length, 12);
+  for (const part of peaks) assert.ok(Math.abs(Math.hypot(...part.position) - 3) < 1e-3, 'on the surface');
+  assert.equal(new Set(peaks.map(part => part.position.join())).size, 12, 'each in its own place');
+  const craters = objects.slice(16);
+  assert.equal(craters.length, 6);
+  assert.ok(craters.every(part => part.cap === 8 && part.position.every(v => v === 0)), 'a cap stays centred on its body, only turned');
+  assert.equal(new Set(craters.map(part => part.rotation.join())).size, 6);
+  assert.deepEqual(cleanSpec(spec, KINDS_ALL), spec, 'cleaned twice, the same');
+  const prompt = visualPrompt(KINDS_ALL);
+  assert.match(prompt, /\{"at": \[\[x, y, z\], \.\.\.\]\}, each copy's own place/);
+  assert.match(prompt, /"scatter": true/);
 });
