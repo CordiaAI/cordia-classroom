@@ -127,13 +127,13 @@ check('it is resized with the keys and by dragging, and remembers', async browse
   expect(await wide() === dragged, 'forgot ' + dragged);
   await context.close();
 });
-check('a question: sent with the guide, the page, the question showing and one-tap confirms; the answer shows', async browser => {
+check('a question: sent with the guide, the page, and the question showing; the answer shows', async browser => {
   const { context, page, state } = await open(browser, `/flashcards/study?guideId=${G}`);
   await summon(page);
   await say(page, 'what is this asking?');
   await until(page, async () => (await messages(page)).some(text => /saltier/.test(text)), 'no answer');
   const body = state.chatBodies.at(-1);
-  expect(body.confirm_writes === true && body.guide_id === G, JSON.stringify(body));
+  expect(body.guide_id === G, JSON.stringify(body));
   expect(body.screen?.page === 'flashcards' && body.screen.question && body.screen.answered === false, 'screen: ' + JSON.stringify(body.screen));
   await context.close();
 });
@@ -141,11 +141,14 @@ check('a rename asks with one button; the press sends its token once and the cha
   const { context, page, state } = await open(browser, `/guide/${G}`);
   await summon(page);
   await say(page, 'rename this to Unit 3');
+  await page.locator('#cordia-prompt button', { hasText: 'Yes, rename it' }).waitFor();
+  await box(page).fill('and then quiz me on');
   await page.locator('#cordia-prompt button', { hasText: 'Yes, rename it' }).click();
   await until(page, async () => (await messages(page)).some(text => /Renamed/.test(text)), 'not done: ' + JSON.stringify(await messages(page)));
   const presses = state.chatBodies.filter(body => body.confirm);
   expect(presses.length === 1 && presses[0].confirm === 'tok-1', JSON.stringify(presses));
   expect(presses[0].session_id === state.chatBodies[0].session_id, 'the press started another chat');
+  expect(await box(page).inputValue() === 'and then quiz me on', 'the press lost the message in the box: ' + await box(page).inputValue());
   await context.close();
 });
 check('the suggestions fill the box; Edit outline sends its skill, once', async browser => {
@@ -169,10 +172,70 @@ check('"open my calendar": the cursor walks there, never with the prompt in its 
   expect(await page.locator('.cordia-prompt-shell').evaluate(el => getComputedStyle(el).pointerEvents) === 'none', 'takes clicks while the cursor walks');
   await page.waitForFunction(() => location.pathname === '/calendar', null, { timeout: 15000 });
   await until(page, async () => !(await shown(page)), 'still open after the walk');
+  await page.waitForTimeout(150); // no one presses in the same instant it closes
   await summon(page);
   await until(page, async () => (await messages(page)).some(text => /open my calendar/.test(text)), 'the chat is gone: ' + JSON.stringify(await messages(page)));
   await page.keyboard.press('Escape'); await page.waitForTimeout(200); await summon(page); await page.waitForTimeout(500);
   expect((await messages(page)).length === 0, 'a student\'s own close did not start fresh');
+  await context.close();
+});
+check('a dialog over the prompt has Esc and the clicks: closing it leaves the prompt and its chat', async browser => {
+  const { context, page } = await open(browser, '/library');
+  await summon(page);
+  await say(page, 'why does water move?');
+  await until(page, async () => (await messages(page)).length >= 2, 'no answer');
+  // Stands in for any of the app's dialogs (Delete chat?, New class): what the prompt reads is that one is open.
+  await page.evaluate(() => { const d = document.createElement('div'); d.id = 'over'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#0006'; document.body.append(d); });
+  await page.keyboard.press('Escape'); await page.mouse.click(300, 300); await page.waitForTimeout(200);
+  expect(await shown(page), 'closed under the dialog');
+  await page.evaluate(() => document.getElementById('over').remove());
+  expect((await messages(page)).length >= 2, 'the chat is gone');
+  await page.keyboard.press('Escape');
+  await until(page, async () => !(await shown(page)), 'Esc no longer closes it');
+  await context.close();
+});
+check('a page with its own box takes over and gives back: the same chat, and what was typed', async browser => {
+  const { context, page } = await open(browser, '/library');
+  await summon(page);
+  await say(page, 'why does water move?');
+  await until(page, async () => (await messages(page)).length >= 2, 'no answer');
+  await box(page).fill('and what about');
+  await page.evaluate(id => window.next.router.push(`/folder/${id}`), C);
+  await until(page, async () => await page.locator('.cordia-prompt-shell').count() === 0, 'still there on the class page');
+  await page.evaluate(() => window.next.router.push('/calendar'));
+  await page.locator('.c-cordia-btn').waitFor();
+  expect(!(await shown(page)), 'opened by itself');
+  await summon(page);
+  await until(page, async () => (await messages(page)).some(text => /why does water move/.test(text)), 'the chat is gone: ' + JSON.stringify(await messages(page)));
+  expect(await box(page).inputValue() === 'and what about', 'the draft is gone: ' + await box(page).inputValue());
+  await context.close();
+});
+check('⌘/ during a walk stops it and gives the box back', async browser => {
+  const { context, page } = await open(browser, '/progress');
+  await summon(page);
+  await say(page, 'open my calendar');
+  await page.waitForFunction(() => window.cordiaCursor?.state().running, null, { timeout: 10000 });
+  await summon(page);
+  await until(page, async () => !(await page.evaluate(() => window.cordiaCursor.state().running)), 'still walking');
+  await until(page, async () => (await shown(page)) && (await focused(page)) === 'prompt', `focus: ${await focused(page)}`);
+  await context.close();
+});
+check('a message that waits goes out with the question that was showing when it was typed', async browser => {
+  let release; const held = new Promise(resolve => { release = resolve; });
+  const { context, page, state } = await open(browser, `/flashcards/study?guideId=${G}`);
+  await page.route(/\/chat$/, async route => { if (/first/.test(route.request().postData() || '')) await held; await route.fallback(); });
+  await summon(page);
+  await say(page, 'first: what is this?');
+  await page.waitForTimeout(300);
+  await say(page, 'second: and this one?');
+  await page.waitForTimeout(500);
+  const before = await page.evaluate(() => location.pathname);
+  await page.evaluate(() => window.next.router.push('/library'));
+  await page.waitForFunction(from => location.pathname !== from, before);
+  release();
+  await until(page, async () => (state.chatBodies || []).length >= 2, 'the waiting one never went');
+  const sent = state.chatBodies.find(body => /^second/.test(body.question));
+  expect(sent?.screen?.page === 'flashcards' && sent.screen.question, JSON.stringify(sent?.screen));
   await context.close();
 });
 check('Past chats, the full page and the material picker are in the top row', async browser => {

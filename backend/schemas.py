@@ -3,7 +3,7 @@ Pydantic models for API request/response validation.
 All inputs are constrained at the schema level (defense in depth).
 """
 
-from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
+from pydantic import BaseModel, Field, StringConstraints, ValidationError, field_validator, model_validator
 from typing import Annotated, List, Literal, Optional
 from urllib.parse import urlparse
 
@@ -146,10 +146,6 @@ class ChatRequest(BaseModel):
     # A pressed button that names an action (TU2 round 2: the Tutor's named Yes, or one row of "Which one?"): its token.
     # The server runs only what it saved with that reply under this token. Sent only by such a press.
     confirm: Optional[str] = Field(default=None, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
-    # The client shows a named action's Yes button (above), so every change the Tutor makes to the student's own things
-    # (rename, move, create, an outline edit, a notes page) is asked first and runs on that one press
-    # (routers/chat.TurnTools.asks_first). The web app sends it; the extension's panel has no such buttons yet.
-    confirm_writes: bool = False
     # The page and question on screen, so "what is this asking?" has an answer. Sent only by the web app.
     screen: Optional[OnScreen] = None
 
@@ -175,6 +171,15 @@ class ChatRequest(BaseModel):
         if value and urlparse(value).scheme not in {"http", "https"}:
             raise ValueError("context_url must use http or https")
         return value
+
+    @field_validator("screen", mode="before")
+    @classmethod
+    def drop_bad_screen(cls, value):
+        """Only a hint, so it can never fail the request: the student's message must always reach the crisis screen."""
+        try:
+            return OnScreen.model_validate(value) if value is not None else None
+        except ValidationError:
+            return None
 
     @model_validator(mode="after")
     def drop_exam_page(self):

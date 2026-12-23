@@ -127,6 +127,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   const [skillOverride, setSkillOverride] = useState('');
   const [targetClassId, setTargetClassId] = useState('');
   const [input, setInput] = useState(initialPrompt || '');
+  const askRef = useRef(null);
+  const askedOn = useRef(new Map()); // a waiting message -> what was on screen when it was typed
   useEffect(() => { if (initialPrompt) setInput(initialPrompt); }, [initialPrompt]);
   const [retainContext, setRetainContext] = useState(null);
   const [savedDraft, setSavedDraft] = useState('');
@@ -409,6 +411,12 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       if (detail.guideId) setContextKey(`guide:${detail.guideId}`);
       if (detail.skill) setSkillOverride(detail.skill);
       if (detail.retainContext) setRetainContext(detail.retainContext);
+      // A Yes, No or "Which one?" button: sent as itself, so a message the student is part way through stays in the box.
+      if (detail.button && detail.prompt) {
+        pendingConfirm.current = detail.confirm ? { prompt: detail.prompt, token: String(detail.confirm) } : null;
+        askRef.current?.(detail.prompt);
+        return;
+      }
       if (detail.prompt) {
         setInput(current => {
           if (detail.retainContext && current.trim() && current !== detail.prompt) setSavedDraft(current);
@@ -604,6 +612,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     return result;
   }
 
+  askRef.current = ask;
+
   // Voice mode (components/VoiceMode.js): one spoken turn, sent exactly as a typed message is (the same chat,
   // material, skill, class and limits), with voice: true so the reply is written to be heard. The box keeps
   // whatever was typed in it. Resolves to { ok: true, answer } or { ok: false, status, message }.
@@ -618,6 +628,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   async function sendWhileTutorBusy(question) {
     const tooLong = messageProblem(question);
     if (tooLong) { setLocalError(tooLong); return { ok: false, status: 0, message: tooLong }; }
+    // What was on screen when they asked, not when it goes out: they may be on the next question by then.
+    askedOn.current.set(question, screenFields(router.pathname));
     const outcome = await queue.submit(question, { chatFull: remaining <= 0 && !carryOn });
     if (outcome.accountChanged) return { ok: false, status: 0, message: '' }; // another account now: nothing of the first one is shown or kept
     if (outcome.duplicate) return { ok: false, status: 0, message: '' }; // the same text is already being sent
@@ -656,6 +668,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   // reported as full (it then shows as "Not sent"); any other failure is tried again by the queue.
   async function deliverQueued(item) {
     const result = await send(item.question, { fromQueue: item });
+    if (result?.ok) askedOn.current.delete(item.question);
     return result?.ok ? { ok: true } : { ok: false, full: Boolean(result?.full) };
   }
   latest.current = { idle: !busy && !sendingRef.current && canSubmit && Boolean(session?.id), deliver: deliverQueued, attachments, material,
@@ -670,7 +683,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   const realLoaded = Boolean(session?.id) && (realChat ? Boolean(realChat.loaded) : true);
   useEffect(() => queue.connect(), []);
   useEffect(() => { queue.open({ chatId: realId, loaded: realLoaded, from: realChat?.from || '', started: Boolean(realChat?.started) }); }, [realId, realLoaded, turnsUser]);
-  useEffect(() => onStudentReset(() => { queue.reset(); setRefused(''); }), []);
+  useEffect(() => onStudentReset(() => { queue.reset(); askedOn.current.clear(); setRefused(''); }), []);
   useEffect(() => { setRefused(current => nextRefused(current, { type: 'box', box: input })); }, [input]);
   useEffect(() => { queue.pump(); }, [busy, canSubmit, session?.id]);
 
@@ -801,9 +814,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         assignment_key: working?.key || undefined,
         mode: 'short',
         rich_text: !voice,
-        // Rename, move, create, an outline edit and a new notes page come back as one button to press, never done outright.
-        confirm_writes: true,
-        ...screenFields(router.pathname),
+        ...(fromQueue ? askedOn.current.get(question) : screenFields(router.pathname)),
         // The student's own day, so "tomorrow" and "Friday" in a study plan mean their days.
         local_date: localDay(),
         time_zone: timeZone(),

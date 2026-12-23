@@ -1443,7 +1443,7 @@ class TurnTools:
         if name == "edit_outline":
             # The press sends the button's label, not the edit, and could come with another guide selected: the button
             # keeps the student's own words and the guide they were about.
-            args = {**args, "request": _text(self.question, tutor_agent.REQUEST_CHARS), "guide": (self.material.guide or {}).get("id")}
+            args = {**args, "request": self.question, "guide": (self.material.guide or {}).get("id")}
         action = {"kind": "do", "label": yes, "prompt": yes, "token": secrets.token_urlsafe(9), "tool": name, "arguments": args}
         return ChatResponse(answer=f"{lead}{question}", action="confirm_action",
                             study_plan={"guide": None, "test_date": None, "exam": None,
@@ -1490,22 +1490,29 @@ class TurnTools:
                 return self.ask_build(name, args, rows, lead, failed=bool(verdict.get("error")))
             return self.confirm(name, args, rows, lead=lead)
         named = next((action for action in self.offered_actions() if action.get("tool") == name), None)
-        if named and len(self.offered_actions()) == 1:
+        if named and len(self.offered_actions()) == 1 and (verdict.get("agrees") is True or named.get("arguments") == args):
+            # Only a plain yes, or the same action asked for again. "No, call it Beta" is a new request: it falls through.
             return self.run_named(named)
         if verdict.get("covers") != "yes" and self.topic_guide(name, rows) and not self.model_chose(name, rows):
             # TU2 round 7: the check decides whether the guide covers what was asked; only a clear yes acts at once.
             self.mismatch = True
             return self.not_covered(name, args, rows, verdict.get("covers"), verdict.get("fits"))
-        if self.asks_first(name):
+        if self.asks_first(name, args):
             return self.confirm(name, args, rows)
         if not self.offered_actions():  # not a "yes" to a button or question the app showed last turn
             self.typed_yes.add(name)
         return run()
 
-    def asks_first(self, name: str) -> bool:
+    def asks_first(self, name: str, args: dict) -> bool:
         """Rename, move, create, delete, outline edits and new notes end in a one-tap confirm; opens, quizzes and
-        answers don't. Only where the client can show that button (delete has its own confirm everywhere)."""
-        return self.body.confirm_writes and name in WRITES and not self.named
+        answers don't. The server decides, whatever the client sends (delete has its own confirm)."""
+        if name not in WRITES or self.named:
+            return False
+        # Nothing to confirm yet: the tool itself asks for the missing name, or says no guide is selected.
+        if name == "edit_outline":
+            return bool(self.material.guide)
+        key = {"rename_guide": "title", "rename_class": "name", "create_class": "name"}.get(name)
+        return key is None or bool(_text(args.get(key)))
 
     def model_chose(self, name: str, rows: dict) -> bool:
         """H2 (Jude: "let the model choose and open the guide, with the server only validating ownership"). The model was
@@ -1548,8 +1555,10 @@ class TurnTools:
         try:
             saved = action.get("arguments") or {}
             args = tool_arguments(name, saved)
-            if name == "edit_outline" and saved.get("guide") and (self.material.guide or {}).get("id") != saved["guide"]:
-                return ChatResponse(answer="Another guide is selected now, so I changed nothing. Ask me again with the right one open.")
+            if name == "edit_outline":
+                if saved.get("guide") and (self.material.guide or {}).get("id") != saved["guide"]:
+                    return ChatResponse(answer="Another guide is selected now, so I changed nothing. Ask me again with the right one open.")
+                args["request"] = str(saved.get("request") or "")  # the student's own message, whole and with its line breaks
             reply = handler(args, "")
         except (ValueError, Ambiguous):
             return ChatResponse(answer="That isn't there any more, so I did nothing. Ask me again.")
@@ -1792,7 +1801,7 @@ class TurnTools:
             return ChatResponse(answer=OUT_OF_TURN)
         # The student's own words are the edit; the model's restatement only fills in when they are empty. On a press the
         # message is the button's label, and their words are the ones the button kept (confirm).
-        words = _text(args.get("request"), tutor_agent.REQUEST_CHARS)
+        words = str(args.get("request") or "").strip()
         words = (words or self.question) if self.named else (self.question or words)
         edited = _edit_outline(self.user_id, self.material, words, *allowed)
         # Nothing changed (it wasn't really an edit): the model answers it as a question instead, as before.
@@ -2212,7 +2221,8 @@ def _run_confirmed(body: ChatRequest, user_id: str, question: str, material: Mat
     action = next((action for action in tools.offered_actions() if action.get("token") == body.confirm), None) if turn else None
     if not action:
         return ChatResponse(answer="That button is from an earlier reply, so I did nothing. Ask me again.")
-    return tools.run_named(action)
+    with tutor_agent.turn_deadline():
+        return tools.run_named(action)
 
 
 def _reply(body: ChatRequest, user_id: str, question: str, material: Material, class_id: Optional[str],
@@ -2238,7 +2248,7 @@ def _reply(body: ChatRequest, user_id: str, question: str, material: Material, c
     # The modes a student picks (never a word match): Organize into the picked class, Edit outline, and the build modes.
     if skill == "organize" and (body.skill == "organize" or not turn):
         return _organize(material, body.class_id, authorization)
-    if skill == "edit_outline" and body.confirm_writes and turn and material.guide:
+    if skill == "edit_outline" and turn and material.guide:
         return TurnTools(body, user_id, question, material, class_id, turn, authorization, _today(body)).confirm("edit_outline", {}, {})
     if skill == "edit_outline":
         edited = _edit_outline(user_id, material, question) if material.guide else None

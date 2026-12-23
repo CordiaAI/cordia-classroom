@@ -11,6 +11,9 @@ export const MAX_ITEM = 1500; // backend schemas.OnScreen
 
 let item = null;
 
+// A cut can split a two-part character (an emoji, 𝑥); half of one is not valid text, so it goes.
+const whole = text => text.replace(/[\uD800-\uDBFF]$/, '');
+
 // lib/useOnScreen.js sets it. The clean-up it returns clears only its own, so a page change can't clear the next page's.
 export function showing(next) {
   item = next;
@@ -21,6 +24,6 @@ export function showing(next) {
 export function screenFields(pathname) {
   const page = PAGES[pathname];
   if (!page) return {};
-  const question = String(item?.question || '').trim().slice(0, MAX_ITEM);
+  const question = whole(String(item?.question || '').trim().slice(0, MAX_ITEM));
   return { screen: { page, ...(question ? { question, answered: Boolean(item.answered) } : {}) } };
 }

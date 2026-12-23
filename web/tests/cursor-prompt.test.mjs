@@ -43,8 +43,13 @@ test('it asks through the shared Tutor, so the crisis screen, the queue and the 
   assert.match(read('components/AIChatWidget.js'), /useTutorChat\(props\)/);
 });
 
-test('every Tutor message on the web asks for one-tap confirms', () => {
-  assert.match(read('lib/useTutorChat.js'), /apiFetch\('\/chat', \{[\s\S]{0,3000}confirm_writes: true,/);
+test('a named button is sent as itself, and a waiting message keeps the question it was asked about', () => {
+  const chat = read('lib/useTutorChat.js');
+  assert.doesNotMatch(chat, /confirm_writes/, 'asking first is the server\'s rule, not something the page turns on');
+  const buttons = read('components/StudyPlanActions.js');
+  for (const kind of ['choice', 'do']) assert.match(buttons, new RegExp(`kind === '${kind}'\\)[^\n]*button: true`), kind);
+  assert.match(chat, /askedOn\.current\.set\(question, screenFields\(router\.pathname\)\)/);
+  assert.match(chat, /fromQueue \? askedOn\.current\.get\(question\) : screenFields/);
 });
 
 test('what is on screen: a known page, and only the question showing', () => {
@@ -57,4 +62,7 @@ test('what is on screen: a known page, and only the question showing', () => {
   assert.equal(screenFields('/practice/[guideId]').screen.question.length, MAX_ITEM);
   next();
   assert.deepEqual(screenFields('/quiz/[guideId]'), { screen: { page: 'quiz' } });
+  const math = showing({ question: 'x'.repeat(MAX_ITEM - 1) + '\u{1D465}', answered: false });
+  assert.equal(screenFields('/quiz/[guideId]').screen.question, 'x'.repeat(MAX_ITEM - 1), 'a two-part character is never cut in half');
+  math();
 });

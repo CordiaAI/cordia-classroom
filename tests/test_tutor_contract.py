@@ -14,6 +14,7 @@ from routers import chat
 from services.llm import ToolRequest
 
 sys.path.insert(0, str(ROOT / "tests"))
+from rate_limit import limiter  # noqa: E402
 from agent_helpers import Scripted, agent, answer as scripted_answer, call, session, text  # noqa: E402
 from fake_supabase import FakeDB  # noqa: E402
 
@@ -97,14 +98,19 @@ class TutorContractTests(unittest.TestCase):
     def test_tutor_edits_the_outline_when_asked(self, _auth, edit, _usage, _record, _guidance):
         db, table = self.guide_db()
         table.update.return_value = table
-        table.execute.side_effect = [MagicMock(data=[{"id": self.guide_id, "title": "Biology", "folder_id": "f", "study_guide": "Q1: x\nA1: y",
+        table.execute.side_effect = 2 * [MagicMock(data=[{"id": self.guide_id, "title": "Biology", "folder_id": "f", "study_guide": "Q1: x\nA1: y",
                                                       "notes": "## Tools\n- GihHub stores the files", "source_url": None}]),
                                     MagicMock(data=[{"id": "f"}]),  # the guide's own class is checked: it is the student's
-                                    MagicMock(data=[{}])]
+                                    ] + [MagicMock(data=[{}])]
         question = "Fix the spelling of GihHub"
         with patch("routers.chat.get_supabase", return_value=db), session(question), agent(Scripted(call("edit_outline", request=question))):
-            response = self.client.post("/chat", headers=AUTH, json={"question": question, "content": "", "guide_id": self.guide_id,
-                                                                     "session_id": "session-1", "conversation_version": 1})
+            fields = {"content": "", "guide_id": self.guide_id, "session_id": "session-1", "conversation_version": 1}
+            asked = self.client.post("/chat", headers=AUTH, json={"question": question, **fields}).json()
+        table.update.assert_not_called()
+        yes = asked["study_plan"]["actions"][0]
+        history = [{"role": "user", "text": question}, {"role": "ai", "text": asked["answer"], "study_plan": asked["study_plan"]}]
+        with patch("routers.chat.get_supabase", return_value=db), session(yes["prompt"], history), agent(Scripted()):
+            response = self.client.post("/chat", headers=AUTH, json={"question": yes["prompt"], "confirm": yes["token"], **fields})
         self.assertEqual(response.status_code, 200)
         body = response.json()
         self.assertEqual(body["action"], "outline_updated")
@@ -119,11 +125,20 @@ class TutorContractTests(unittest.TestCase):
         db.rows("folders").extend({"user_id": "student-1", **row} for row in classes)
         return db
 
-    def ask(self, db, question, *steps):
-        with patch("routers.chat.get_supabase", return_value=db), session(question), agent(Scripted(*steps)), \
+    def ask_and_press(self, db, question, *steps):
+        """A change asks first: the reply to pressing its one named button."""
+        asked = self.ask(db, question, *steps)
+        self.assertEqual(asked["action"], "confirm_action")
+        yes = asked["study_plan"]["actions"][0]
+        return self.ask(db, yes["prompt"], confirm=yes["token"], history=[
+            {"role": "user", "text": question}, {"role": "ai", "text": asked["answer"], "study_plan": asked["study_plan"]}])
+
+    def ask(self, db, question, *steps, confirm=None, history=None):
+        limiter.reset()
+        with patch("routers.chat.get_supabase", return_value=db), session(question, history), agent(Scripted(*steps)), \
              patch("routers.chat.require"), patch("routers.chat.record"), patch("routers.chat.learning_guidance", return_value=""):
             response = self.client.post("/chat", headers=AUTH, json={"question": question, "content": "", "session_id": "session-1",
-                                                                     "conversation_version": 1})
+                                                                     "conversation_version": 1, "confirm": confirm})
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
@@ -140,7 +155,7 @@ class TutorContractTests(unittest.TestCase):
         class_id = "77777777-7777-4777-8777-777777777777"
         db = self.app_db([{"id": self.guide_id, "title": "Lecture 10/19", "folder_id": None}], [{"id": class_id, "name": "BUS 101"}])
         with patch("routers.guides.move_guide", return_value={"updated": True}) as move:
-            body = self.ask(db, "Put Lecture 10/19 in BUS 101", call("move_guide", guide="Lecture 10/19", class_name="BUS 101"))
+            body = self.ask_and_press(db, "Put Lecture 10/19 in BUS 101", call("move_guide", guide="Lecture 10/19", class_name="BUS 101"))
         self.assertEqual(body["answer"], "Moved Lecture 10/19 to BUS 101.")
         self.assertEqual(move.call_args.args[0], self.guide_id)
         self.assertEqual(move.call_args.args[1].folder_id, class_id)
@@ -152,7 +167,7 @@ class TutorContractTests(unittest.TestCase):
         db = self.app_db([{"id": self.guide_id, "title": "Lecture 10/19", "folder_id": None}], [{"id": class_id, "name": "BUS 101"}])
         answered = {"updated": True, "folder_id": class_id, "unshared_from": "MGT 300"}
         with patch("routers.guides.move_guide", return_value=answered) as move:
-            body = self.ask(db, "Put Lecture 10/19 in BUS 101", call("move_guide", guide="Lecture 10/19", class_name="BUS 101"))
+            body = self.ask_and_press(db, "Put Lecture 10/19 in BUS 101", call("move_guide", guide="Lecture 10/19", class_name="BUS 101"))
         self.assertEqual(body["answer"], "Moved Lecture 10/19 to BUS 101. No longer shared with MGT 300.")
         # A text reply, no Undo button in chat: the Tutor's move never asks for sharing to be restored, and the reply carries no undo.
         self.assertFalse(move.call_args.args[1].restore_share)
@@ -161,7 +176,7 @@ class TutorContractTests(unittest.TestCase):
         # Taking it out of its class says it too.
         db = self.app_db([{"id": self.guide_id, "title": "Lecture 10/19", "folder_id": class_id}], [{"id": class_id, "name": "BUS 101"}])
         with patch("routers.guides.move_guide", return_value={"updated": True, "folder_id": None, "unshared_from": "MGT 300"}):
-            out = self.ask(db, "Move Lecture 10/19 out of its class", call("move_guide", guide="Lecture 10/19"))
+            out = self.ask_and_press(db, "Move Lecture 10/19 out of its class", call("move_guide", guide="Lecture 10/19"))
         self.assertEqual(out["answer"], "Took Lecture 10/19 out of its class. No longer shared with MGT 300.")
 
     @patch("routers.chat.get_user_id", return_value="student-1")

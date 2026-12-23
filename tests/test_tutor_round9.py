@@ -164,7 +164,7 @@ class MoodAndTopicTests(unittest.TestCase):
                 ("I'm stressed about the exam, quiz me on chapter 3", [("calls", [("open_tool", {"tool": "quiz"})], "")], "ready", "open:quiz"),
                 ("quiz me on anxiety disorders", [("calls", [("open_tool", {"tool": "quiz"})], "")], "ready", "open:quiz"),
                 ("rename my guide to Stress Notes", [("calls", [("rename_guide", {"guide": "Cardiac Pharmacology", "title": "Stress Notes"})], "")],
-                 "ready", "changed:renamed_guide")]:
+                 "ready", "asked")]:
             with self.subTest(message=message):
                 result, _ = run(message, steps, selected=selected)
                 self.assertEqual((result.outcome, result.crisis_checks), (outcome, 0))

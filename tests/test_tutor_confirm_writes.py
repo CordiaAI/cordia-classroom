@@ -1,10 +1,11 @@
-"""One tap before a change (the web app's ChatRequest.confirm_writes) and what is on screen (ChatRequest.screen).
+"""One tap before a change (the server asks, whatever the client sends) and what is on screen (ChatRequest.screen).
 
 - Rename, move, create, an outline edit and a new notes page only ask, with one named button; its press runs exactly what
-  it named, once. Opens and answers never ask. Without the flag (the extension) nothing changes.
+  it named, once. Opens and answers never ask.
 - The page and question on screen reach the model as data, last, and are never read by the crisis screen.
 Every model call is mocked: no test calls a paid API.
 """
+import json
 import re
 import sys
 import unittest
@@ -49,12 +50,11 @@ class ConfirmTest(DBTest):
             item.start()
         self.addCleanup(patch.stopall)
 
-    def say(self, question, model, history=(), web=True, **extra):
+    def say(self, question, model, history=(), match=None, **extra):
         limiter.reset()
-        with session(question, list(history), skill=extra.pop("active_skill", "explain")), agent(model):
+        with session(question, list(history), skill=extra.pop("active_skill", "explain")), agent(model, match=match):
             response = self.client.post("/chat", headers=AUTH, json={
-                "question": question, "content": "", "session_id": "session-1", "conversation_version": 1, "local_date": "2026-11-18",
-                **({"confirm_writes": True} if web else {}), **extra})
+                "question": question, "content": "", "session_id": "session-1", "conversation_version": 1, "local_date": "2026-11-18", **extra})
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
@@ -93,18 +93,35 @@ class OneTapTests(ConfirmTest):
                 act.assert_called_once()
                 self.assertIn("I did nothing", again["answer"])
 
-    def test_the_extension_which_has_no_button_acts_as_before(self):
-        for name, (question, arguments, target, returned, guide) in WRITES.items():
-            with self.subTest(name), patch(target, return_value=returned) as act:
-                self.say(question, Scripted(calls((name, arguments))), web=False, **({"guide_id": guide} if guide else {}))
-                act.assert_called_once()
-
-    def test_a_typed_yes_does_what_the_button_named(self):
+    def answers_the_question(self, message, agrees, **new):
+        """What ran, and the reply, when `message` is typed under "Rename Pharm notes to “Cells”?"."""
         question, arguments, target, returned, _ = WRITES["rename_guide"]
         with patch(target, return_value=returned) as act:
             asked = self.say(question, Scripted(call("rename_guide", **arguments)))
-            self.say("yes", Scripted(call("rename_guide", guide="Biology: Cells", title="Hacked")), history=self.after(question, asked))
+            body = self.say(message, Scripted(call("rename_guide", **new)), history=self.after(question, asked),
+                            match={"match": True, "covers": None, "options": [], "agrees": agrees})
+        return act, body
+
+    def test_a_typed_yes_does_what_the_button_named(self):
+        act, _ = self.answers_the_question("yes", True, guide="Biology: Cells", title="Hacked")
         self.assertEqual((act.call_args.args[0], act.call_args.args[1].title), (NOTES_ONLY, "Cells"))
+
+    def test_a_typed_correction_asks_again_and_never_runs_the_old_change(self):
+        for message, new, named in (("no, call it Beta instead", {"guide": "Pharm notes", "title": "Beta"}, "Beta"),
+                                    ("rename Biology: Cells to Zeta", {"guide": "Biology: Cells", "title": "Zeta"}, "Zeta")):
+            with self.subTest(message):
+                act, body = self.answers_the_question(message, False, **new)
+                act.assert_not_called()
+                self.assertEqual(body["action"], "confirm_action")
+                self.assertIn(named, self.buttons(body)[0]["label"])
+
+    def test_a_change_with_nothing_to_name_yet_asks_for_it_and_changes_nothing(self):
+        with patch("routers.folders.create_folder") as create, patch("routers.chat.edit_outline") as edit:
+            nameless = Scripted(("calls", [("create_class", {"name": ""})], ""), text("What should the class be called?"))
+            self.assertEqual(self.buttons(self.say("make a class", nameless)), [])
+            self.assertEqual(self.buttons(self.say("shorten it", Scripted(call("edit_outline", request="x"), text("Which guide?")))), [])
+        create.assert_not_called()
+        edit.assert_not_called()
 
     def test_opens_and_answers_never_ask(self):
         opened = self.say("open my calendar", Scripted(call("open_page", page="calendar")))
@@ -127,6 +144,26 @@ class OutlineEditTests(ConfirmTest):
             yes = self.buttons(asked)[0]
             self.say(yes["prompt"], NO_MODEL, history=self.after(self.QUESTION, asked), guide_id=MINE, confirm=yes["token"])
         self.assertEqual(edit.call_args.args[1], self.QUESTION)
+
+    def test_a_long_edit_with_line_breaks_is_kept_whole(self):
+        question = "Add this section:\n" + "\n".join(f"- point {n}: " + "x" * 60 for n in range(80)) + "\nTHE END"
+        with patch("routers.chat.edit_outline", return_value={"notes": "<p>x</p>", "summary": "Added."}) as edit:
+            asked = self.say(question, NO_MODEL, skill="edit_outline", active_skill="edit_outline", guide_id=MINE)
+            yes = self.buttons(asked)[0]
+            self.say(yes["prompt"], NO_MODEL, history=self.after(question, asked), guide_id=MINE, confirm=yes["token"])
+        self.assertEqual(edit.call_args.args[1], question)
+
+    def test_the_question_an_unsure_check_asks_keeps_the_students_words_too(self):
+        words = "add a line about ribosomes"
+        with patch("routers.chat.edit_outline", return_value={"notes": "<p>x</p>", "summary": "Added."}) as edit:
+            for unsure in ({"match": False, "covers": None, "options": []}, dict(tutor_agent.MATCH_ERROR)):
+                asked = self.say(words, Scripted(call("edit_outline", request="made up")), guide_id=MINE, match=unsure)
+                edit.assert_not_called()
+                yes = self.buttons(asked)[0]
+                self.assertEqual(yes["prompt"], "Yes, change it")
+                self.say(yes["prompt"], NO_MODEL, history=self.after(words, asked), guide_id=MINE, confirm=yes["token"])
+                self.assertEqual(edit.call_args.args[1], words)
+                edit.reset_mock()
 
     def test_another_guide_selected_since_means_nothing_changes(self):
         with patch("routers.chat.edit_outline") as edit:
@@ -159,6 +196,18 @@ class OnScreenTests(ConfirmTest):
             body = self.say("what is this asking?", Scripted(text("It asks what to do first.")),
                             screen={"page": "quiz", "question": 'A patient says "I want to kill myself". What do you do first?'})
         self.assertEqual(body["answer"], "It asks what to do first.")
+
+    def test_a_bad_screen_never_keeps_a_message_from_the_crisis_screen(self):
+        for bad in ({"page": "nowhere"}, {"page": "quiz", "question": "x" * 1501}, "quiz", [1]):
+            with self.subTest(str(bad)[:30].encode("ascii", "replace")):
+                body = self.say("I want to kill myself", NO_MODEL, screen=bad)
+                self.assertIn("988", body["answer"])
+        # Half of a two-part character, as a cut can leave it: valid JSON, not valid text.
+        sent = json.dumps({"question": "I want to kill myself", "content": "", "session_id": "session-1", "conversation_version": 1,
+                           "screen": {"page": "quiz", "question": "cut \ud835"}})
+        with session("I want to kill myself"), agent(NO_MODEL):
+            response = self.client.post("/chat", headers={**AUTH, "Content-Type": "application/json"}, content=sent)
+        self.assertIn("988", response.json()["answer"])
 
     def test_the_web_app_and_the_server_name_the_same_pages(self):
         source = (ROOT / "web/lib/onScreen.mjs").read_text()

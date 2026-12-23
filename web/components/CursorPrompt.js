@@ -7,7 +7,7 @@ import { walkthroughEvent } from '../lib/walkthrough';
 import { cursorRunning, useCursorState } from '../lib/agentCursor';
 import { closesAfterWalk, isSummonKey, summonLabel } from '../lib/cursorPrompt.mjs';
 import { hasOpenDialog } from '../lib/dialogFocus.mjs';
-import { deviceSet } from '../lib/browserStore.mjs';
+import { deviceSet, onStudentReset } from '../lib/browserStore.mjs';
 import { dropKeptTutorChat, keepTutorChat } from '../lib/tutorKept.mjs';
 import { getUserId } from '../lib/api';
 
@@ -52,7 +52,19 @@ export default function CursorPrompt({ owned = false, preferredGuideId = '', pre
   }, []);
 
   // A page with its own box takes over: the prompt goes, and is closed when the student leaves that page again.
-  useEffect(() => { if (owned) setOpen(false); }, [owned]);
+  // That is the app moving on (often the cursor's own walk), not the student closing it: the same chat, and a message they
+  // had begun, are there when it is next opened.
+  const boxRef = useRef(null);
+  const [draft, setDraft] = useState('');
+  useEffect(() => { if (!owned) boxRef.current = shellRef.current?.querySelector('textarea') || null; });
+  useEffect(() => {
+    if (!owned) return;
+    setDraft(open ? boxRef.current?.value || '' : '');
+    if (!open) return;
+    keptRef.current = true;
+    setOpen(false);
+  }, [owned]);
+  useEffect(() => onStudentReset(() => { keptRef.current = false; setDraft(''); }), []);
 
   function summon(byKeys = false) {
     walkthroughEvent('ask');
@@ -68,12 +80,13 @@ export default function CursorPrompt({ owned = false, preferredGuideId = '', pre
       if (dialogOpen()) return; // the dialog has the keyboard, as for every other shortcut (components/Sidebar.js)
       if (owned) { focusOwnBox(); return; }
       if (!open) summon(true);
+      else if (running) setFocusBox(count => count + 1); // the key stopped the walk, so the prompt is back: their next words go in it
       else if (shellRef.current?.contains(document.activeElement)) changeOpen(false, { byKeys: true });
       else setFocusBox(count => count + 1);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, owned]);
+  }, [open, owned, running]);
 
   // The app's own Ask buttons (Ask why, Explain, a study plan's step, files dropped on the page) open it with their message.
   // Focus stays on the button that was pressed.
@@ -93,14 +106,14 @@ export default function CursorPrompt({ owned = false, preferredGuideId = '', pre
     if (!open) return undefined;
     const closeOnEscape = event => {
       // An Escape something in front of the prompt already used (a menu closing) is not for the prompt.
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || dialogOpen()) return;
       changeOpen(false, { byKeys: true });
     };
     // Clicking empty space closes it; clicking anything you can use keeps it open, so you can work beside it.
     const closeOnEmptyClick = event => {
       const target = event.target;
-      if (!(target instanceof Element) || shellRef.current?.contains(target)) return;
-      if (target.closest('button, a, input, textarea, select, label, canvas, [contenteditable="true"], [role="button"], [role="tab"], [role="option"], [role="menuitem"], [role="dialog"], [role="separator"], .practice-token')) return;
+      if (!(target instanceof Element) || shellRef.current?.contains(target) || dialogOpen()) return;
+      if (target.closest('button, a, input, textarea, select, label, canvas, [contenteditable="true"], [role="button"], [role="tab"], [role="option"], [role="listbox"], [role="menuitem"], [role="dialog"], [role="separator"], .practice-token')) return;
       changeOpen(false);
     };
     window.addEventListener('keydown', closeOnEscape);
@@ -188,7 +201,7 @@ export default function CursorPrompt({ owned = false, preferredGuideId = '', pre
       </button>
       <div ref={shellRef} className={`cordia-prompt-shell${open ? ' is-open' : ''}${open && running ? ' is-walking' : ''}${instant ? ' is-instant' : ''}`} style={{ '--prompt-width': `${width}px` }}>
         <aside id="cordia-prompt" className="cordia-prompt c-glass" aria-label="Tutor" aria-hidden={!open} inert={!open}>
-          <AIChatWidget preferredGuideId={preferredGuideId} preferredNoteId={preferredNoteId} prompt focusBox={focusBox}
+          <AIChatWidget preferredGuideId={preferredGuideId} preferredNoteId={preferredNoteId} initialPrompt={draft} prompt focusBox={focusBox}
             bar={<>
               <Link href="/tutor" className="c-icon-btn cordia-prompt-expand" aria-label="Open full page" title="Open full page" onClick={() => { changeOpen(false, { byCursor: true }); keepTutorChat(getUserId()); }}>
                 <Maximize2 size={18} strokeWidth={1.75} aria-hidden="true" />

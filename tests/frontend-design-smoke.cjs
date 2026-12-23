@@ -99,7 +99,6 @@ test('Classroom glass workspace renders responsively and preserves study interac
       localStorage.setItem('userName', 'Jamie Lee');
       localStorage.setItem('userEmail', 'student@example.test');
       localStorage.setItem('theme', 'light');
-      localStorage.setItem('cordiaTutorOpen', 'false');
     });
     await page.setViewportSize({ width: 1440, height: 1000 });
     await visit('/dashboard');
@@ -179,7 +178,7 @@ test('Classroom glass workspace renders responsively and preserves study interac
     await primary.getByRole('button', { name: 'Study', exact: true }).click();
     await page.locator('.draggable-guide').filter({ hasText: 'Relations and Functions' }).click();
     await page.locator('.guide-reader-window').waitFor();
-    await page.waitForFunction(() => !document.body.classList.contains('tutor-open') && getComputedStyle(document.querySelector('.main-content')).paddingRight === '30px');
+    await page.waitForFunction(() => document.querySelector('.c-cordia-btn:not([hidden])') && getComputedStyle(document.querySelector('.main-content')).paddingRight === '30px');
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
     await page.screenshot({ path: path.join(output, 'study-dark.png'), fullPage: true });
     for (const width of [320, 390, 768, 1024]) {
