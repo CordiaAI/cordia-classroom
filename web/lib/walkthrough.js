@@ -40,10 +40,11 @@ export const MINI = {
     { target: '[data-spot="new-options"]', label: 'Pick one', on: 'guide-building' },
   ] },
   explain: { label: 'Explain', route: 'guide', steps: [
-    { target: '[data-spot="explain"]', label: 'Tap Explain', where: onGuide, on: 'explain' },
+    { target: '[data-spot="note-new"]', label: 'Highlight any text', where: onGuide, on: 'selection' },
+    { target: '[data-spot="highlight-ask"]', label: 'Tap Ask', on: 'explain' },
   ] },
   card: { label: 'Make card', route: 'guide', steps: [
-    { target: '[data-spot="reader-text"]', label: 'Highlight any text', where: onGuide, on: 'selection' },
+    { target: '[data-spot="note-new"]', label: 'Highlight any text', where: onGuide, on: 'selection' },
     { target: '[data-spot="make-card"]', label: 'Tap Make card', on: 'make-card-open' },
     { target: '[data-spot="card-save"]', label: 'Save card', on: 'card-made' },
   ] },
@@ -59,7 +60,7 @@ export const MINI = {
     { target: '[data-spot="flashcard"]', label: 'flip', where: onCards, on: 'card-flipped' },
   ] },
   practice: { label: 'Practice', route: '/library?tab=practice', steps: [
-    { target: '[data-spot="practice-picker"]', label: 'Pick a guide', where: path => path === '/library', on: 'practice-guide' },
+    { target: '[data-spot="practice-picker"]', label: 'Pick a set', where: path => path === '/library', on: 'practice-guide' },
     { target: '[data-spot="practice-canvas"]', label: 'Show your work', where: path => path === '/practice/[guideId]', on: 'practice-drew' },
   ] },
   canvas: { label: 'Canvas', route: '/canvas', steps: [

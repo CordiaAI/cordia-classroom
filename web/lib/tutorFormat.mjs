@@ -211,7 +211,6 @@ export function uncheckedLine(claims) {
   return {
     lead: 'Unchecked:',
     claims: shown,
-    offer: shown.length === 1 ? 'Pick a guide or attach your notes and I’ll check it.' : 'Pick a guide or attach your notes and I’ll check them.',
   };
 }
 

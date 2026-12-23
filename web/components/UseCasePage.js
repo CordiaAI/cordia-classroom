@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { Puzzle } from 'lucide-react';
 import PublicPage from './PublicPage';
 import Faq from './Faq';
 import { PLAN_LINE } from '../lib/brand.mjs';
@@ -13,12 +14,14 @@ const longDate = iso => { const [year, month, day] = iso.split('-').map(Number);
 // answer-first opening, how it works, screenshots, question sections, who it's for, the plan line,
 // FAQ, the call to action, then the last-updated date and links. The call to action is "Make your
 // first study guide free" (signup?from=<slug>) unless the page names its own, such as the Chrome
-// Web Store for the extension page, which then keeps the signup link as a second line. The head and JSON-LD (WebPage
-// with dateModified, BreadcrumbList, FAQPage) come from PublicPage and the public pages list.
+// Web Store for the extension page: that button also sits under the opening, a step can link to it ({ action, then }),
+// and the signup link stays as a second line. The head and JSON-LD (WebPage with dateModified, BreadcrumbList, FAQPage) come from PublicPage and the public pages list.
 export default function UseCasePage({ page }) {
   const path = useCasePath(page);
   const siblings = USE_CASES.filter(other => other.slug !== page.slug);
   const signup = `/signup?from=${page.slug}`;
+  const store = page.cta && { href: page.cta.href, target: '_blank', rel: 'noreferrer', onClick: () => page.cta.event && walkthroughEvent(page.cta.event) };
+  const action = store && <a {...store} className="c-btn c-btn--primary"><Puzzle size={20} strokeWidth={1.75} aria-hidden="true" />{page.cta.label}</a>;
   return (
     <PublicPage path={path} faq={page.faq} faqInPage>
       <article className="uc">
@@ -31,10 +34,13 @@ export default function UseCasePage({ page }) {
 
         <h1 className="uc-title">{page.h1}</h1>
         <div className="uc-lede">{page.lede.map(sentence => <p key={sentence}>{sentence}</p>)}</div>
+        {action && <p className="uc-get">{action}</p>}
 
         <section className="uc-section" aria-labelledby="uc-how">
           <h2 id="uc-how">How it works</h2>
-          <ol className="uc-steps">{page.steps.map(step => <li key={step}>{step}</li>)}</ol>
+          <ol className="uc-steps">{page.steps.map(step => (step.action
+            ? <li key={step.action}><a {...store}>{step.action}</a>{step.then}</li>
+            : <li key={step}>{step}</li>))}</ol>
         </section>
 
         {page.screenshots?.length > 0 && (
@@ -74,7 +80,7 @@ export default function UseCasePage({ page }) {
 
         <p className="uc-cta">
           {page.cta
-            ? <a href={page.cta.href} className="c-btn c-btn--primary" target="_blank" rel="noreferrer" onClick={() => page.cta.event && walkthroughEvent(page.cta.event)}>{page.cta.label}</a>
+            ? action
             : <Link href={signup} className="c-btn c-btn--primary">Make your first study guide free</Link>}
         </p>
         {page.cta && <p className="uc-cta-more">No account yet? <Link href={signup}>Make your first study guide free</Link></p>}
@@ -95,6 +101,7 @@ export default function UseCasePage({ page }) {
         .uc-title { margin: 0; max-width: 22em; }
         .uc-lede { max-width: 42em; margin-top: 16px; }
         .uc-lede p { margin: 0 0 8px; color: var(--text-secondary); font: 500 var(--fs-17)/1.55 var(--font-sans); }
+        .uc-get { margin: 24px 0 0; }
         .uc-section { margin-top: 40px; max-width: 46em; }
         /* A question sits 8px above its answer, and paragraphs and links 8px apart: closer to each
            other than the 40px between sections, so each question reads as one group. */
