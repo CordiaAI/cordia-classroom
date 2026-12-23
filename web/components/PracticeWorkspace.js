@@ -17,7 +17,7 @@ import { drawLatestSegment, drawStroke, farEnough, finishStroke } from '../lib/a
 import AirDraw from './AirDraw';
 import SegmentedControl from './SegmentedControl';
 import CrisisReply from './CrisisReply';
-import { crisisReply, screenTyped } from '../lib/tutorCrisis.mjs';
+import { screenMarked, screenTyped } from '../lib/tutorCrisis.mjs';
 import { useNewShell } from '../lib/useNewShell';
 import { studentSet } from '../lib/browserStore.mjs';
 
@@ -532,8 +532,8 @@ export default function PracticeWorkspace() {
         work: workText[index] || '',
       }),
     });
+    const reply = await screenMarked(apiFetch, data, [studentAnswer, workText[index]].filter(Boolean).join('\n'));
     setGrading(false);
-    const reply = crisisReply(data);
     if (reply) {
       // The Tutor's supportive reply, as a normal message: no grade, no "Not quite", nothing logged as an answer.
       setSupport(all => ({ ...all, [index]: reply }));

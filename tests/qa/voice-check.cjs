@@ -594,6 +594,41 @@ const SIZES = [
     });
   }
 
+  // Every spoken turn is screened, also one POST /chat never takes: another answer is running (the same account in another tab),
+  // or the connection to /chat fails. With the screen out of reach too, the error says where to call.
+  for (const theme of ['light', 'dark']) {
+    for (const [why, screen] of [['busy', 'up'], ['lost', 'up'], ['busy', 'down'], ['lost', 'down']]) {
+      await check(`desktop-${theme}: a spoken crisis the Tutor could not take (${why}, screen ${screen}) never goes unanswered`, async () => {
+        const { page, state, context, problems } = await session(browser, { ...SIZES[0], theme, speakShort: true });
+        const screened = [];
+        await context.route(/localhost:8000\/tutor\/crisis-screen/, route => {
+          screened.push(JSON.parse(route.request().postData()));
+          return screen === 'down' ? route.abort('failed') : route.fulfill({ json: { crisis: true, reply: CRISIS_REPLY } });
+        });
+        if (why === 'lost') await context.route(/localhost:8000\/chat$/, route => route.abort('failed'));
+        await openVoice(page);
+        if (why === 'busy') {
+          state.tutor = { ...state.tutor, status: 'running', conversation_version: 2, updated_at: new Date().toISOString() };
+          await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+        }
+        if (screen === 'up') {
+          await page.waitForSelector('.voice-crisis .crisis-reply', { timeout: 20000 });
+          await page.waitForFunction(() => document.querySelector('.voice-view')?.classList.contains('is-resting'), null, { timeout: 20000 });
+          expect(state.voiceCalls.some(call => call.text.includes('988')), 'the reply was spoken');
+        } else {
+          await page.waitForFunction(() => /call or text 988/.test(document.querySelector('.voice-view [role="alert"]')?.textContent || ''), null, { timeout: 20000 });
+        }
+        expect(screened.length === 1 && screened[0].question === 'Why does water follow salt?' && screened[0].light === true, `screened: ${JSON.stringify(screened)}`);
+        if (why === 'busy') expect(!state.chatBodies?.length, 'nothing went to the busy chat');
+        await shot(page, `voice-unanswered-${why}-${screen}-${theme}`);
+        const low = await contrastProblems(page);
+        expect(!low.length, `contrast: ${low.join('; ')}`);
+        expect(!problems.length, problems.join(' | '));
+        await context.close();
+      });
+    }
+  }
+
   // A crisis in voice mode: the reply is shown with the 988 card and spoken, then the microphone is off and stays off
   // until the student taps. Both a Tutor turn (/chat answers CRISIS_TEXT) and a quiz turn (voice-quiz/turn { crisis: true }).
   for (const theme of ['light', 'dark']) {

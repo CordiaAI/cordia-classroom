@@ -6,7 +6,7 @@ import { walkthroughEvent } from '../lib/walkthrough';
 import { noteView, useAnswerTiming } from '../lib/learningEvents';
 import { choiceText, conceptAnswer, fillVerdict, normalize, placeOptions, seedFrom, shuffled } from '../lib/retainEngine.mjs';
 import { makeCloze } from '../lib/learnEngine.mjs';
-import { crisisReply, screenTyped } from '../lib/tutorCrisis.mjs';
+import { crisisReply, screenMarked, screenTyped } from '../lib/tutorCrisis.mjs';
 import CrisisReply from './CrisisReply';
 import CardPicture from './CardPicture';
 
@@ -599,8 +599,9 @@ export function WrittenCard({ card, question, guideId, onResult, onNext, onSwitc
       quietLimit,
       body: JSON.stringify({ concept, answer: value.trim() }),
     });
+    const reply = await screenMarked(apiFetch, data, value.trim());
     setBusy(false);
-    if (crisisReply(data)) { setSupport(crisisReply(data)); return; }
+    if (reply) { setSupport(reply); return; }
     // Out of AI checks inside a ladder round: straight to the self-check, no dialog.
     if (quietLimit && data?.limit_reached && onSwitch) {
       onSwitch('self');

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { pastedTextField, withoutSentPastes } from '../lib/tutorLimits.mjs';
-import { CRISIS_TEXT, END, END_MS, FULL_CHAT_MESSAGE, TURNS_PREFIX, addTurn, anchorFor, clearTurns, saveSettled, settleTurns, continuesInNewChat, crisisReply, dropTurns, isUnsavedCrisisReply, loadTurns, screenFullChat, screenFullChatSend, screenTyped, turnFits, withTurns } from '../lib/tutorCrisis.mjs';
+import { CRISIS_LINE, needsScreen, screenMarked, withCrisisLine, CRISIS_TEXT, END, END_MS, FULL_CHAT_MESSAGE, TURNS_PREFIX, addTurn, anchorFor, clearTurns, saveSettled, settleTurns, continuesInNewChat, crisisReply, dropTurns, isUnsavedCrisisReply, loadTurns, screenFullChat, screenFullChatSend, screenTyped, turnFits, withTurns } from '../lib/tutorCrisis.mjs';
 
 // Hotfix C2 (Jude 2026-12-09), items b and c on the web: a full chat still screens the message; the supportive reply the
 // server returns unsaved is a normal Tutor message kept in the chat.
@@ -221,7 +221,7 @@ test('the Tutor hook sends a full chat to the screen, keeps the unsaved reply, a
   const hook = readFileSync(new URL('../lib/useTutorChat.js', import.meta.url), 'utf8');
   // b: a full chat no longer stops before the server.
   assert.doesNotMatch(hook, /!question \|\| !canSubmit \|\| busy \|\| remaining <= 0/);
-  assert.match(hook, /screenFullChatSend\(apiFetch, question, attachments, material\?\.kind === 'attachment'\)/);
+  assert.match(hook, /screened = await screenWhileBusy\(apiFetch, question, attachments, material\?\.kind === 'attachment'\)/);
   assert.match(hook, /if \(clearIds\.length\) setAttachments\(current => withoutSentPastes\(current, clearIds\)\)/);
   // c: the unsaved reply is not an error: no localError with the reply, no question put back in the box.
   const branch = hook.slice(hook.indexOf('if (isUnsavedCrisisReply(data))'), hook.indexOf("if (data?.action === 'created_guide'"));
@@ -239,7 +239,7 @@ test('the Tutor hook sends a full chat to the screen, keeps the unsaved reply, a
 test('each grading page shows the reply as a message through the shared component (item d)', () => {
   for (const file of ['PracticeWorkspace', 'RetainCards', 'TimedTest', 'SubmitFlow', 'StudyAidPanel']) {
     const source = readFileSync(new URL(`../components/${file}.js`, import.meta.url), 'utf8');
-    assert.match(source, /crisisReply\(/, `${file} reads the crisis answer`);
+    assert.match(source, /await screenMarked\(apiFetch, data, /, `${file} reads the crisis answer`);
     assert.match(source, /<CrisisReply /, `${file} shows it`);
   }
   const component = readFileSync(new URL('../components/CrisisReply.js', import.meta.url), 'utf8').replace(/^\/\/.*$/gm, '');
@@ -390,4 +390,55 @@ test('the guide Tutor box and the visual request screen free text and show the s
   // The server screens the typed request (pages/api/visual.js, tests/visual-screen.test.mjs); the page shows what it answers.
   assert.match(visual, /data\?\.status === 'crisis' && data\.reply\) \{ setState\(\{ phase: 'crisis', reply: data\.reply \}\)/);
   assert.match(visual, /state\.phase === 'crisis'\) return <CrisisReply/);
+});
+
+// ---- Every message is screened, also one that never gets an answer (a spoken turn while another answer runs, a lost connection) ----
+test('a message that got no answer is screened, unless a screen has read it', () => {
+  const failed = { ok: false, status: 0, message: '' };
+  assert.equal(needsScreen('words', failed), true, 'busy, not ready, or no connection');
+  for (const status of [404, 422, 429, 500, 503, 504]) assert.equal(needsScreen('words', { ...failed, status }), true, String(status));
+  for (const status of [402, 409]) assert.equal(needsScreen('words', { ...failed, status }), false, `${status}: /chat screened it first`);
+  assert.equal(needsScreen('words', { ...failed, screened: true }), false);
+  assert.equal(needsScreen('words', { ok: true }), false);
+  assert.equal(needsScreen('', failed), false);
+  // 402 and 409 come after the screen on the server.
+  const chat = readFileSync(new URL('../../backend/routers/chat.py', import.meta.url), 'utf8');
+  const body = chat.slice(chat.indexOf('def _chat('));
+  assert.ok(body.indexOf('tutor_crisis.screens(body.question') < body.search(/claim_tutor_turn\(|_reply\(|require_/), 'the screen is first in _chat');
+});
+
+test('spoken and typed messages all go through the screened send; a queued one was screened when it joined', () => {
+  const hook = readFileSync(new URL('../lib/useTutorChat.js', import.meta.url), 'utf8');
+  const code = hook.replace(/^\s*\/\/.*$/gm, '');
+  // send() itself is called by the screened send and the queue only.
+  assert.deepEqual([...code.matchAll(/await send\(([^)]*)\)|return send\(/g)].map(found => found[1]), ['question, options', 'item.question, { fromQueue: item }']);
+  assert.equal(code.match(/return sendScreened\(|await sendScreened\(/g).length, 3, 'the box, a button or an edit, and voice');
+  assert.match(code, /return needsScreen\(question, result\) && getUserId\(\) === user \? screenUnsent\(question, result, options\) : result;/);
+  assert.match(code, /screenWhileBusy\(apiFetch, question, attachments, material\?\.kind === 'attachment', \{ light: true \}\)/);
+  // Typed while busy: over the limit is the one way out before the queue's screen.
+  assert.match(code, /\{ screened: true, \.\.\.\(await sendWhileTutorBusy\(question\)\) \}/);
+  assert.match(code, /message: tooLong, screened: false \}/);
+  // A full chat says whether its screen was reached.
+  assert.match(code, /full: true, screened: !failed, unreachable: failed \}/);
+});
+
+test('an unreachable screen adds the 988 line to the error, and the full screen is asked for with light', async () => {
+  assert.equal(withCrisisLine("Couldn't reach Cordia."), `Couldn't reach Cordia. ${CRISIS_LINE}`);
+  assert.equal(withCrisisLine(''), `That didn't send. ${CRISIS_LINE}`);
+  assert.match(CRISIS_LINE, /\b988\b/);
+  const bodies = [];
+  const call = async (path, options) => { bodies.push(JSON.parse(options.body)); return { crisis: false }; };
+  await screenTyped(call, 'words');
+  await screenTyped(call, 'words', {}, { light: true });
+  assert.deepEqual(bodies, [{ question: 'words' }, { question: 'words', light: true }]);
+});
+
+test('an answer that came back without a mark is screened; a marked one is not sent again', async () => {
+  let calls = 0;
+  const call = async () => { calls += 1; return { crisis: true, reply: CRISIS_TEXT }; };
+  for (const marked of [{ credit: 0 }, { correct: false }, { verdict: 'close' }]) assert.equal(await screenMarked(call, marked, 'words'), '');
+  assert.equal(await screenMarked(call, { crisis: true, reply: CRISIS_TEXT }, 'words'), CRISIS_TEXT);
+  assert.equal(calls, 0);
+  for (const lost of [null, undefined, {}, { detail: 'Too many requests' }, { limit_reached: true }]) assert.equal(await screenMarked(call, lost, 'words'), CRISIS_TEXT);
+  assert.equal(calls, 5);
 });

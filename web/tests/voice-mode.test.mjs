@@ -422,7 +422,7 @@ test('a crisis reply asks for the cloud voice again after an earlier reply lost 
   assert.match(mode, /if \(isCrisisSpoken\(result\.answer, result\.crisis\)\) \{ giveCrisis\(result\.answer, turn\); return; \}/);
   assert.match(mode, /speak\(text, turn, \{ crisisReply: true \}\)/);
   const chat = read('../lib/useTutorChat.js');
-  assert.equal(chat.match(/ok: true, answer: [^}]*crisis: /g).length, 4, 'every answered send says whether it is a crisis reply');
+  assert.equal(chat.match(/ok: true, answer: [^}]*crisis: /g).length, 5, 'every answered send says whether it is a crisis reply');
 });
 
 // ---- The page never reads through the view, and End is never pushed off a short window (VOICE-UI) ----
@@ -497,4 +497,13 @@ test('crisis: no note about the microphone or writing words down stays beside th
   const give = body('const giveCrisis = useCallback', '// ---- The spoken quiz ----');
   const clears = give.indexOf("setNote(line => (isListeningNote(line) ? '' : line));");
   assert.ok(clears > 0 && clears < give.indexOf('speak('));
+});
+
+test('crisis: words are screened when voice mode closes on a limit, or was closed while a quiz answer was out', () => {
+  const finish = body('const finishTurn = useCallback', 'const interrupt = useCallback');
+  const limit = finish.slice(finish.indexOf('if (written?.limit)'), finish.indexOf("new CustomEvent(LIMIT_EVENT"));
+  assert.match(limit, /recognized \? await tutorRef\.current\.screenSpoken\(recognized\) : null/);
+  assert.match(limit, /if \(checked\?\.crisis\) \{[^}]*giveCrisis\(checked\.answer, turn\); return; \}/);
+  const quiz = body('const quizTurn = useCallback', 'const finishTurn = useCallback');
+  assert.match(quiz, /if \(s\.turn !== turn\) \{\s*if \(!data\?\.say\) tutorRef\.current\.screenSpoken\(text\);/);
 });

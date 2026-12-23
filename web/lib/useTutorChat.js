@@ -19,7 +19,7 @@ import { pageForPane } from './agentPaths.mjs';
 import { takeKeptTutorChat } from './tutorKept.mjs';
 import { timeZone } from './studyPlans';
 import { requestClass, scopedKey } from './chatScope.mjs';
-import { END, FULL_CHAT_MESSAGE, addTurn, anchorFor, continuesInNewChat, dropTurns, isUnsavedCrisisReply, loadTurns, saveSettled, screenFullChatSend, settleTurns, turnFits, withTurns } from './tutorCrisis.mjs';
+import { END, FULL_CHAT_MESSAGE, addTurn, anchorFor, continuesInNewChat, dropTurns, isUnsavedCrisisReply, loadTurns, needsScreen, saveSettled, settleTurns, turnFits, withCrisisLine, withTurns } from './tutorCrisis.mjs';
 import { chatFailureMessage, messageProblem, pastedTextField, sendAnswered, sentPasteIds, takeLongPaste, withoutSentPastes } from './tutorLimits.mjs';
 import { CONNECT_GRACE_MS, nextPollDelay, sessionPollPath, sessionUnchanged, showsConnecting } from './tutorSessionPoll.mjs';
 import { isCrisisReply } from './tutorFormat.mjs';
@@ -592,14 +592,15 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
 
   // The message in the box.
   function sendMessage() {
-    return send(input.trim());
+    return sendScreened(input.trim());
   }
 
   // A message from a button (the model explorer's Quiz me and the like), sent exactly as a typed one.
   // It leaves whatever the student was typing in the box alone, and says why when it can't go.
   async function ask(text) {
-    if (!canSubmit || !session?.id) { setLocalError("The Tutor isn't ready for that yet. Try again in a moment."); return { ok: false, status: 0, message: '' }; }
-    const result = await send(String(text || '').trim(), { button: true });
+    const ready = canSubmit && Boolean(session?.id);
+    if (!ready) setLocalError("The Tutor isn't ready for that yet. Try again in a moment.");
+    const result = await sendScreened(String(text || '').trim(), { button: true });
     if (!result?.ok && result?.message) setLocalError(result.message);
     return result;
   }
@@ -608,7 +609,44 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   // material, skill, class and limits), with voice: true so the reply is written to be heard. The box keeps
   // whatever was typed in it. Resolves to { ok: true, answer } or { ok: false, status, message }.
   function sendVoice(text) {
-    return send(String(text || '').trim(), { voice: true });
+    return sendScreened(String(text || '').trim(), { voice: true });
+  }
+
+  // Spoken words that will not be sent at all (voice mode is closing on a limit): only screened.
+  function screenSpoken(text) {
+    return screenUnsent(String(text || '').trim(), { ok: false, status: 0, message: '' }, { voice: true });
+  }
+
+  // Every message the student types or says is read by a crisis screen. One that goes out is screened by the server; one that
+  // does not (the Tutor is busy with another answer, the chat can't take it, the connection failed) is screened here. A queued
+  // message was screened when it joined the queue.
+  async function sendScreened(question, options = {}) {
+    const user = getUserId();
+    const result = await send(question, options);
+    return needsScreen(question, result) && getUserId() === user ? screenUnsent(question, result, options) : result;
+  }
+
+  // A crisis is answered with the 988 reply: spoken words get it as their answer (kept in the chat too), typed words stay in the
+  // box with the standing reply. When the screen can't be reached, the error says where to call.
+  async function screenUnsent(question, result, { voice = false } = {}) {
+    const user = getUserId();
+    const { reply, clearIds, failed } = result.unreachable ? { failed: true }
+      : await screenWhileBusy(apiFetch, question, attachments, material?.kind === 'attachment', { light: true });
+    if (getUserId() !== user) return { ok: false, status: 0, message: '' };
+    if (reply && voice) {
+      if (clearIds.length) setAttachments(current => withoutSentPastes(current, clearIds));
+      setLocalError('');
+      const now = latest.current;
+      // With no chat open (the home, a class page) there is no thread to keep it in: the standing reply shows there instead.
+      if (now.noChat) setRefused(current => nextRefused(current, { type: 'turned-away', question }));
+      else keepCrisisTurn(now.turnsKey, now.countedLength, question, reply, { list: now.counted });
+      return { ok: true, answer: reply, action: '', crisis: true };
+    }
+    if (reply) setRefused(current => nextRefused(current, { type: 'turned-away', question }));
+    if (!failed) return result;
+    const message = withCrisisLine(result.message);
+    setLocalError(message);
+    return { ...result, message };
   }
 
   // A message sent while the Tutor is still answering (H2). The crisis screen runs at once, before anything else is looked at: a
@@ -617,7 +655,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   // sent. Voice mode keeps its own wait.
   async function sendWhileTutorBusy(question) {
     const tooLong = messageProblem(question);
-    if (tooLong) { setLocalError(tooLong); return { ok: false, status: 0, message: tooLong }; }
+    if (tooLong) { setLocalError(tooLong); return { ok: false, status: 0, message: tooLong, screened: false }; }
     const outcome = await queue.submit(question, { chatFull: remaining <= 0 && !carryOn });
     if (outcome.accountChanged) return { ok: false, status: 0, message: '' }; // another account now: nothing of the first one is shown or kept
     if (outcome.duplicate) return { ok: false, status: 0, message: '' }; // the same text is already being sent
@@ -659,7 +697,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     return result?.ok ? { ok: true } : { ok: false, full: Boolean(result?.full) };
   }
   latest.current = { idle: !busy && !sendingRef.current && canSubmit && Boolean(session?.id), deliver: deliverQueued, attachments, material,
-    turnsKey, sessionId: session?.id || '', countedLength: counted.length, counted };
+    turnsKey, sessionId: session?.id || '', countedLength: counted.length, counted, noChat: typeof startWith === 'function' && !openedKey };
 
   // The queue is told which chat is open (lib/tutorQueue.mjs: its REAL id, from the page that opened or made it, and whether it has
   // loaded; the Tutor page and the panel have none). Waiting messages belong to the open conversation until the student starts or
@@ -683,7 +721,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
 
   async function send(question, { voice = false, fromQueue = null, button = false } = {}) {
     if (!question || !canSubmit || !session?.id) return { ok: false, status: 0, message: '' };
-    if (busy && !fromQueue) return voice ? { ok: false, status: 0, message: '' } : sendWhileTutorBusy(question);
+    if (busy && !fromQueue) return voice ? { ok: false, status: 0, message: '' } : { screened: true, ...(await sendWhileTutorBusy(question)) };
     // A message that did not go out goes back in the box. A queued one is the queue's to keep (it tries again, then shows it
     // as "Didn't send"): it is never put in a box that may hold something newer.
     const giveBack = () => { if (!fromQueue && !voice && !button) setInput(question); };
@@ -692,10 +730,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       // crisis gets the supportive reply as a normal Tutor message; anything else is "This chat is full".
       if (sendingRef.current) return { ok: false, status: 0, message: '' };
       sendingRef.current = true;
-      let screened = { reply: '', clearIds: [] };
-      try { screened = await screenFullChatSend(apiFetch, question, attachments, material?.kind === 'attachment'); } finally { sendingRef.current = false; }
-      const { reply, clearIds } = screened;
-      if (!reply) { setLocalError(''); return { ok: false, status: 0, message: FULL_CHAT_MESSAGE, full: true }; }
+      let screened = { reply: '', clearIds: [], failed: true };
+      try { screened = await screenWhileBusy(apiFetch, question, attachments, material?.kind === 'attachment'); } finally { sendingRef.current = false; }
+      const { reply, clearIds, failed } = screened;
+      if (!reply) { setLocalError(''); return { ok: false, status: 0, message: FULL_CHAT_MESSAGE, full: true, screened: !failed, unreachable: failed }; }
       // L1b: the pasted chips this crisis message carried clear, like the typed text, so the next message is not sent with them.
       if (clearIds.length) setAttachments(current => withoutSentPastes(current, clearIds));
       stopDictation();
@@ -1078,7 +1116,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     router, rootRef, endRef, fileRef,
     working, setWorking, guides, notes, classes, materials, material, general,
     contextKey, setContextKey, attachments, setAttachments, combinedAttachments, removeAttachment, attachFiles, pasteLongText, extracting, attachDropActive,
-    browserMaterial, session, connecting, messages, input, setInput, sendMessage, sendVoice, ask, sentHere,
+    browserMaterial, session, connecting, messages, input, setInput, sendMessage, sendVoice, screenSpoken, ask, sentHere,
     scopeGuideId, scopeGuide, setScopeGuide: setScopeGuideId,
     savedMode, skillOverride, setSkillOverride, selectedSkillId, needsTargetClass, targetClassId, setTargetClassId,
     hasRequiredContext, canSubmit, remaining, continuesInNewChat: carryOn, busy, queued: waiting.queued, unsent: waiting.failed, unscreened: Boolean(refused), restoreUnsent, dismissUnsent, loading, thinking, localError, setLocalError,

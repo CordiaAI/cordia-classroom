@@ -11,7 +11,7 @@ import SessionFinish from './SessionFinish';
 import SubmitQuiz from './SubmitQuiz';
 import { PrintQuizButton } from './PrintQuizSheet';
 import { LEARN_LADDER_V2 } from '../lib/featureFlags';
-import { crisisReply } from '../lib/tutorCrisis.mjs';
+import { screenMarked } from '../lib/tutorCrisis.mjs';
 import CrisisReply from './CrisisReply';
 
 // Quiz with "Show if I'm right: When I submit": answer everything (SubmitQuiz), then every answer
@@ -37,7 +37,8 @@ export default function SubmitFlow({ questions, cards, selected, guideId, resume
     setSupport('');
     const marks = Object.fromEntries(await Promise.all(written.map(async item => {
       const data = await apiFetch(`/quiz/${guideId}/grade`, { method: 'POST', body: JSON.stringify({ concept: item.concepts[0], answer: String(given.answers[item.id]).trim() }) });
-      if (crisisReply(data)) setSupport(crisisReply(data));
+      const reply = await screenMarked(apiFetch, data, String(given.answers[item.id]).trim());
+      if (reply) setSupport(reply);
       return [item.id, typeof data?.credit === 'number' ? { credit: data.credit, token: data.token } : null];
     })));
     setGrades(marks);

@@ -40,10 +40,12 @@ export const forScreen = text => {
 };
 
 // `pasted`: the student's own "Pasted text" chips (the same pastedTextField source /chat uses), screened whole there.
-export async function screenTyped(call, text, pasted = {}) {
+// `light`: the full screen POST /chat runs on typed text (the soft phrases and their one light check too), for words that
+// may never reach /chat.
+export async function screenTyped(call, text, pasted = {}, { light = false } = {}) {
   try {
     const chips = Array.isArray(pasted?.pasted_text) ? { pasted_text: pasted.pasted_text } : {};
-    const data = await call('/tutor/crisis-screen', { method: 'POST', quiet: true, quietLimit: true, timeoutMs: 15000, body: JSON.stringify({ question: forScreen(text), ...chips }) });
+    const data = await call('/tutor/crisis-screen', { method: 'POST', quiet: true, quietLimit: true, timeoutMs: 15000, body: JSON.stringify({ question: forScreen(text), ...chips, ...(light ? { light: true } : {}) }) });
     return crisisReply(data);
   } catch {
     return '';
@@ -51,17 +53,37 @@ export async function screenTyped(call, text, pasted = {}) {
 }
 
 // A message from a full chat (30 questions).
-export function screenFullChat(call, question, pasted = {}) {
-  return screenTyped(call, question, pasted);
+export function screenFullChat(call, question, pasted = {}, options = {}) {
+  return screenTyped(call, question, pasted, options);
+}
+
+// The line shown with the error when a message did not get through and the screen could not be reached either.
+export const CRISIS_LINE = "If you're in crisis, call or text 988.";
+export const withCrisisLine = message => `${message || "That didn't send."} ${CRISIS_LINE}`;
+
+// POST /chat refuses with these only after its crisis screen has read the message (backend routers/chat.py _chat): a plan
+// limit, or a chat that is busy or moved on. Any other failure may have come first (the rate limit, a lost connection).
+const serverScreened = status => status === 402 || status === 409;
+
+// Whether a message (typed or spoken) that got no answer still has to be screened by the web app. `result` is what
+// useTutorChat's send() resolved to; `screened` marks one this app has screened already.
+export const needsScreen = (question, result) => Boolean(question) && !result?.ok && !result?.screened && !serverScreened(result?.status);
+
+// A typed answer sent to be marked or checked: the supportive reply, or ''. The marking endpoints screen first and answer
+// { crisis, reply }; an answer that came back with no mark (a limit, an error, no connection) may never have been read, so it is
+// screened here.
+export async function screenMarked(call, data, text) {
+  const marked = typeof data?.credit === 'number' || typeof data?.correct === 'boolean' || Boolean(data?.verdict);
+  return crisisReply(data) || (marked ? '' : screenTyped(call, text, {}, { light: true }));
 }
 
 // A full chat's send: screens the typed message and the student's pasted chips (only while attachments are the material),
 // and says which chips to clear: exactly the ones sent, and only when the screen answered with the crisis reply (L1b: a
 // crisis paste never makes the next message get a second reply). With no reply (not a crisis, or the screen failed) the
 // chips stay, like the typed text, for the next try.
-export async function screenFullChatSend(call, question, files, usesAttachments) {
+export async function screenFullChatSend(call, question, files, usesAttachments, options = {}) {
   const sent = usesAttachments ? files : [];
-  const reply = await screenFullChat(call, question, pastedTextField(sent));
+  const reply = await screenFullChat(call, question, pastedTextField(sent), options);
   return { reply, clearIds: reply ? sentPasteIds(sent) : [] };
 }
 
