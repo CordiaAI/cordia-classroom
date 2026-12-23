@@ -1607,3 +1607,138 @@ html:is([data-size='large'], [data-size='larger'], [data-size='largest']) .chat-
   .nclex-save :is(input, select) { box-sizing: border-box; max-width: 100%; }
   .nclex-save > div { flex-wrap: wrap; }
 }
+
+/* Message actions (components/MessageActions.js). Under a Tutor answer: Copy and Listen (quiet icons that turn to
+   glass under the pointer) and glass set chips; follow-ups under the newest answer. On a desktop they show on hover or focus (and always under the newest answer); on touch
+   screens they always show. The student's own message: Copy and Edit, tucked under its bubble. No borders, no
+   underlines. */
+.tutor-thread-root { display: contents; }
+.msg-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-height: 32px; margin: 6px 0 0 -10px; }
+.msg-actions .msg-action.cordia-tutor-speak { margin: 0; border: 0; min-height: 0; }
+.msg-action {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 10px;
+  border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted);
+  font: 600 0.8125rem/1 var(--font-sans); white-space: nowrap; cursor: pointer; text-decoration: none;
+  transition: background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease), color var(--dur) var(--ease), transform 120ms var(--ease);
+}
+.msg-action svg { flex: none; }
+.msg-action.is-icon { min-width: 32px; padding: 0 8px; }
+.msg-action.is-on { color: var(--ink); }
+/* Touch: 44px targets (the row grows; the buttons never overlap). */
+@media (pointer: coarse) {
+  .msg-action { height: 44px; }
+  .msg-action.is-icon { min-width: 44px; }
+  .msg-actions { margin-top: 2px; }
+}
+.msg-action { position: relative; }
+.msg-copied {
+  position: absolute; left: 50%; bottom: calc(100% + 6px); translate: -50% 0; padding: 6px 10px; border-radius: var(--r-pill);
+  background: var(--lg-menu); box-shadow: var(--glass-shadow-edge), 0 0 0 1px var(--hairline), var(--lg-depth-float);
+  color: var(--ink); font: 600 0.75rem/1 var(--font-sans); white-space: nowrap; pointer-events: none; z-index: 2;
+  animation: msg-copied-in 160ms var(--ease) both;
+}
+@keyframes msg-copied-in { from { opacity: 0; transform: translateY(3px); } }
+/* The row's first button sits at the column's edge: its note starts there instead of hanging past it. */
+.msg-actions > .msg-action:first-child .msg-copied { left: 4px; translate: 0 0; }
+@media (hover: hover) {
+  .msg-action:hover { background: var(--glass-sheen), var(--glass-control); box-shadow: var(--gl-btn-shadow); color: var(--ink); }
+  .msg-action:hover svg { filter: var(--glyph-lift-icon); }
+}
+.msg-action[aria-expanded='true'] { background: var(--glass-sheen), var(--glass-control); box-shadow: var(--gl-btn-shadow); color: var(--ink); }
+.msg-action:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; color: var(--ink); transition: none; }
+.msg-action:active { transform: var(--press); }
+.msg-action.is-done { color: var(--ink); }
+.msg-action.is-done svg { animation: msg-done 220ms var(--ease) both; }
+@keyframes msg-done { from { opacity: 0; transform: scale(0.6); } }
+/* Set chips: one glass chip per set the answer can become, after a short divider from Copy and Listen. A chip runs in
+   place: "Making flashcards…" with the loader, then "Open flashcards" in sea glass (the app's primary glass). */
+.msg-chips { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: 6px; padding-left: 10px; position: relative; }
+.msg-chips::before { content: ''; position: absolute; left: 0; top: 50%; width: 1px; height: 18px; translate: 0 -50%; background: var(--hairline); pointer-events: none; }
+.msg-chip {
+  position: relative; display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 13px 0 10px; border: 0;
+  border-radius: var(--r-pill); background: var(--glass-sheen), var(--gl-btn-edge), var(--glass-control); box-shadow: var(--gl-btn-shadow), var(--gl-btn-rim);
+  color: var(--ink); font: 600 0.8125rem/1 var(--font-sans); white-space: nowrap; cursor: pointer; text-decoration: none;
+  transition: box-shadow var(--dur) var(--ease), opacity var(--dur) var(--ease), transform 120ms var(--ease);
+}
+.msg-chip svg { flex: none; color: var(--muted); }
+@media (hover: hover) and (pointer: fine) {
+  .msg-chip:not(:disabled, [aria-disabled='true']):hover { box-shadow: var(--gl-btn-shadow-hover), var(--gl-btn-rim); }
+  .msg-chip:not(:disabled, [aria-disabled='true']):hover svg { color: var(--ink); }
+}
+.msg-chip:active:not(:disabled, [aria-disabled='true']) { transform: var(--press); }
+.msg-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; transition: none; }
+.msg-chip:disabled { opacity: 0.45; cursor: default; }
+.msg-chip.is-making { color: var(--muted); cursor: progress; }
+.msg-chip.is-made {
+  background: var(--glass-sheen), var(--gl-btn-edge), linear-gradient(180deg, var(--sea-top), var(--sea-bottom)), var(--sea-cool), var(--glass-control);
+  box-shadow: var(--gl-btn-shadow), var(--gl-btn-rim), inset 0 0 0 0.5px rgba(var(--sea-rgb), 0.22);
+  animation: msg-made-in 200ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+.msg-chip.is-made svg { color: var(--ink); }
+@keyframes msg-made-in { from { opacity: 0.4; transform: scale(0.97); } }
+/* Follow-ups under the newest answer: recessed glass suggestions the student sends with one tap. */
+.msg-follow { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 2px; }
+.msg-suggest {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px 0 11px; border: 0; border-radius: var(--r-pill);
+  background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); font: 500 0.875rem/1.2 var(--font-sans);
+  text-align: left; cursor: pointer; text-decoration: none; transition: box-shadow var(--dur) var(--ease), transform 120ms var(--ease);
+}
+.msg-suggest svg { flex: none; color: var(--muted); }
+@media (hover: hover) and (pointer: fine) {
+  .msg-suggest:hover { box-shadow: var(--glass-inner-shadow), var(--gl-btn-shadow); }
+  .msg-suggest:hover svg { color: var(--ink); }
+}
+.msg-suggest:active { transform: var(--press); }
+.msg-suggest:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; transition: none; }
+/* Touch: 44px targets. On a narrow column the chips take their own line under Copy and Listen (no divider), so they
+   never wrap one chip onto Copy's line. */
+@media (pointer: coarse) {
+  .msg-chip { height: 36px; }
+  .msg-chip::after { content: ''; position: absolute; inset: -4px -3px; }
+  .msg-suggest { min-height: 44px; }
+}
+/* Phone: the chips are one strip on their own line that scrolls sideways (no wrapping onto a second row). */
+@media (max-width: 640px) {
+  .msg-chips {
+    flex: 1 0 100%; flex-wrap: nowrap; min-width: 0; margin: 0 0 0 4px; padding: 4px 6px 6px; overflow-x: auto;
+    overscroll-behavior-x: contain; scrollbar-width: none; scroll-padding-inline: 6px; scroll-snap-type: x proximity;
+    /* The far edge fades, so a chip past it reads as "more this way", not as cut off. */
+    -webkit-mask-image: linear-gradient(90deg, black calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, black calc(100% - 28px), transparent);
+  }
+  .msg-chips::-webkit-scrollbar { display: none; }
+  .msg-chips::before { display: none; }
+  .msg-chip { scroll-snap-align: start; }
+}
+/* Keyboard focus reveals the row on the next frame; only the pointer's hover fades it in. */
+.cordia-tutor-message.ai:focus-within .msg-actions, .msg-actions.is-user:focus-within { transition: none; }
+/* The student's message: its row sits right under the bubble, at its right edge. */
+.msg-actions.is-user { align-self: flex-end; justify-content: flex-end; margin: -6px 0 0; }
+.chat-home-thread .msg-actions.is-user { margin-top: -16px; }
+/* Desktop: shown on hover or focus. The newest answer and a row with a set in it always show. */
+@media (hover: hover) and (pointer: fine) {
+  .cordia-tutor-message.ai .msg-actions, .msg-actions.is-user { opacity: 0; transition: opacity 160ms var(--ease); }
+  .cordia-tutor-message.ai:is(.is-latest, :hover, :focus-within) .msg-actions, .cordia-tutor-message.ai .msg-actions:is([data-pinned], :has([aria-expanded='true'])),
+  .cordia-tutor-message.user:hover + .msg-actions.is-user, .msg-actions.is-user:is(:hover, :focus-within, :has([aria-expanded='true'])) { opacity: 1; }
+  .tutor-code-copy { opacity: 0; transition: opacity 160ms var(--ease); }
+  .tutor-code-wrap:is(:hover, :focus-within) .tutor-code-copy { opacity: 1; }
+}
+/* Code blocks keep their own Copy, top right. */
+.tutor-code-wrap { position: relative; }
+.tutor-code-wrap .tutor-code { padding-right: 48px; }
+.tutor-code-wrap .tutor-code-copy { position: absolute; top: 6px; right: 6px; margin: 0; color: var(--ink); background: var(--glass-sheen), var(--glass-control); box-shadow: var(--gl-btn-shadow); }
+/* Edit: the words in place, in a recessed glass well inside the bubble; Send re-sends them. */
+.cordia-tutor-message.user.is-editing { width: min(78%, 600px); max-width: 100%; }
+.msg-edit-box {
+  box-sizing: border-box; display: block; width: 100%; min-height: 44px; max-height: 320px; margin: 0; padding: 10px 12px;
+  border: 0; border-radius: 14px; background: var(--lg-fill-field); box-shadow: var(--glass-inner-shadow);
+  color: var(--ink); font: inherit; font-size: max(1rem, 1em); resize: none; outline: none; /* at least 16px: no zoom on iPhone */
+}
+.msg-edit-box:focus-visible { box-shadow: var(--glass-inner-shadow), var(--focus-glow); }
+.msg-edit-row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+@media (prefers-reduced-motion: reduce) {
+  .msg-action, .msg-actions, .tutor-code-copy { transition: none !important; }
+  .msg-action:active { transform: none; }
+  .msg-action.is-done svg, .msg-chip.is-made, .msg-copied { animation: none; }
+  .msg-chip, .msg-suggest { transition: none !important; }
+  .msg-chip:active, .msg-suggest:active { transform: none !important; }
+}
