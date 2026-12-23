@@ -337,14 +337,16 @@ def backups_for(db, user_id: str, keep_id: str) -> list:
 
 
 def forget_pages(db, user_id: str, guide_id: str) -> None:
-    """A deleted guide's page text goes from the merge backups too: its own, and that of every set merged into it."""
+    """A deleted guide's page text goes from the merge backups too: its own, and that of every set still merged into it (one that was
+    restored is a guide of its own again)."""
     try:
-        rows = db.table("guide_merge_backups").select("id,kept_guide_id,merged_guide_id,saved_rows").eq("user_id", user_id).execute().data or []
-    except Exception:  # before the migration there are no backups
+        rows = db.table("guide_merge_backups").select("id,kept_guide_id,merged_guide_id,restored_at,saved_rows").eq("user_id", user_id).execute().data or []
+    except Exception:
+        logger.warning("Merge backups could not be read for a deleted guide", exc_info=True)
         return
-    gone = {guide_id}
+    gone = {guide_id.lower()}
     while True:
-        more = {row["merged_guide_id"] for row in rows if row["kept_guide_id"] in gone} - gone
+        more = {row["merged_guide_id"] for row in rows if row["kept_guide_id"] in gone and not row.get("restored_at")} - gone
         if not more:
             break
         gone |= more

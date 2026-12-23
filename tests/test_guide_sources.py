@@ -153,6 +153,20 @@ class Kept(unittest.TestCase):
                     self.assertEqual(self.client.delete(f"/guides/{third}", headers=ana).status_code, 200)
                     self.assertNotIn("PAGETEXT", str(self.db.rows("guide_merge_backups")))
 
+    def test_deleting_a_set_leaves_a_restored_one_alone(self):
+        first, second, third = BEN_GUIDE, "10000000-0000-4000-8000-000000000003", GUIDE
+        self.db.rows("study_guides").clear()
+        self.db.rows("study_guides").extend({"id": gid, "user_id": ANA, "title": title, "notes": "", "study_guide": "", "flashcards": [{"front": title, "back": "x"}], "visibility": "private"}
+                                            for gid, title in ((first, "Tides"), (second, "Rome"), (third, "Cells")))
+        guide_sources.save(self.db, {"id": third, "user_id": ANA}, "PAGETEXT", [{"name": "a.pdf", "kind": "page", "marks": [[1, 0, 8]]}])
+        ana = {"Authorization": "Bearer ana"}
+        backup = self.client.post(f"/guides/{first}/merge", json={"other": third}, headers=ana).json()["backup_id"]
+        self.client.post(f"/guides/merges/{backup}/restore", headers=ana)
+        self.client.post(f"/guides/{second}/merge", json={"other": third}, headers=ana)
+        self.db.rows("guide_sources").clear()
+        self.assertEqual(self.client.delete(f"/guides/{first}", headers=ana).status_code, 200)
+        self.assertIn("PAGETEXT", str(self.db.rows("guide_merge_backups")), "it can still come back out of the second set")
+
     def run_job(self, db, user_id=ANA, **extra):
         job = {"id": "j1", "user_id": user_id, "source": "app", "title": "Cells",
                "input": {"content": "Cells divide by mitosis.", "title": "Cells", "source_pages": [{"name": "a.pdf", "kind": "page", "marks": [[2, 0, 24]]}], **extra}}
