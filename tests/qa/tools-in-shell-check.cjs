@@ -2,11 +2,11 @@
 // mock API. Run the app on the port first:
 //   npm run dev --prefix web -- -p 3108
 //   BASE=http://localhost:3108 node tests/qa/tools-in-shell-check.cjs   (ONLY=regex runs some checks; SHOTS=dir saves screenshots)
-// Checks: every page in criterion 1 opens inside the shell (sidebar and rail showing, nothing sideways);
-// the study screens open with the sidebar folded to 72px, the rail's current tool lit, and a button that
+// Checks: every page in criterion 1 opens inside the shell (sidebar showing, nothing sideways);
+// the study screens open with the sidebar folded to 72px, the guide's current tab lit, and a button that
 // brings the sidebar back (from the keyboard too); Learn's round as screens/4-learn-in-shell.html, with
 // "Ask the Tutor about this" opening the Tutor with the question; Practice's floating toolbar; phones keep
-// today's layout (no sidebar, no rail).
+// today's layout (no sidebar).
 const path = require('path');
 const fs = require('fs');
 const { chromium } = require(path.join(__dirname, '../../node_modules/playwright'));
@@ -25,24 +25,24 @@ async function check(name, fn) {
   catch (error) { results.push(false); console.log(`FAIL ${name}\n     ${String(error.message || error).split('\n').slice(0, 3).join(' | ').slice(0, 400)}`); }
 }
 
-// The pages in criterion 1, with the rail button that is current on each ('' for none).
+// The pages in criterion 1, with the sidebar item that is current on each ('' for none) and, on a guide's study screens, the tab.
 const STUDY = [
-  { name: 'Learn', url: `/learn/${GUIDE}`, rail: 'learn' },
-  { name: 'Flashcards', url: `/flashcards/study?guideId=${GUIDE}`, rail: 'flashcards' },
-  { name: 'Quiz', url: `/quiz/${GUIDE}`, rail: 'quiz' },
-  { name: 'Practice', url: `/practice/${GUIDE}`, rail: 'practice' },
-  { name: 'NCLEX', url: `/nclex/${NURSING}`, rail: 'more' },
-  { name: 'Study now', url: '/session', rail: 'more' },
+  { name: 'Learn', url: `/learn/${GUIDE}`, side: 'library', tab: 'learn' },
+  { name: 'Flashcards', url: `/flashcards/study?guideId=${GUIDE}`, side: 'library', tab: 'flashcards' },
+  { name: 'Quiz', url: `/quiz/${GUIDE}`, side: 'library', tab: 'quiz' },
+  { name: 'Practice', url: `/practice/${GUIDE}`, side: 'library', tab: 'practice' },
+  { name: 'NCLEX', url: `/nclex/${NURSING}`, side: 'library', tab: 'nclex' },
+  { name: 'Study now', url: '/session', side: 'more' },
 ];
 const OTHER = [
-  { name: 'Library', url: '/library', rail: 'library' },
-  { name: 'Calendar', url: '/calendar', rail: 'calendar' },
-  { name: 'Plan my week', url: '/week', rail: 'week' },
-  { name: 'Progress', url: '/progress', rail: 'progress' },
-  { name: 'Write cards and Import', url: '/create', rail: 'more' },
-  { name: 'Notes', url: '/smartnotes', rail: 'library' },
-  { name: 'Assistant settings', url: '/assistant', rail: 'more' },
-  { name: 'Settings', url: '/settings', rail: '' },
+  { name: 'Library', url: '/library', side: 'library' },
+  { name: 'Calendar', url: '/calendar', side: 'calendar' },
+  { name: 'Plan my week', url: '/week', side: 'week' },
+  { name: 'Progress', url: '/progress', side: 'progress' },
+  { name: 'Write cards and Import', url: '/create', side: 'more' },
+  { name: 'Notes', url: '/smartnotes', side: 'library' },
+  { name: 'Assistant settings', url: '/assistant', side: 'more' },
+  { name: 'Settings', url: '/settings', side: '' },
 ];
 
 async function session(browser, { width = 1440, height = 900, theme = 'light', reduced = false, billing = null, chat = false, canvas = false, lockedPro = false } = {}) {
@@ -131,7 +131,7 @@ const slug = name => name.toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-|-$/
 async function open(page, url) {
   await page.goto(BASE + url, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('.c-side', { state: 'visible', timeout: 60000 });
-  await page.waitForSelector('.c-rail', { state: 'visible', timeout: 60000 });
+  await page.waitForSelector('[data-agent-target="sidebar.more"]', { state: 'visible', timeout: 60000 });
   // The page itself has rendered (its own heading or content inside the workspace).
   await page.waitForFunction(() => document.querySelector('#classroom-main .workspace-route')?.innerText.trim().length > 20, null, { timeout: 60000 });
   await page.waitForTimeout(600);
@@ -139,20 +139,20 @@ async function open(page, url) {
 
 const shellState = page => page.evaluate(() => {
   const side = document.querySelector('.c-side').getBoundingClientRect();
-  const rail = document.querySelector('.c-rail').getBoundingClientRect();
   const main = document.querySelector('#classroom-main').getBoundingClientRect();
   const toggle = document.querySelector('[data-agent-target="sidebar.toggle"]');
   return {
-    sideW: Math.round(side.width), railW: Math.round(rail.width), mainLeft: Math.round(main.left), mainRight: Math.round(main.right),
+    sideW: Math.round(side.width), mainLeft: Math.round(main.left), mainRight: Math.round(main.right),
     fold: Boolean(document.querySelector('.app-shell.is-study-fold')),
-    current: document.querySelector('.c-rail [aria-current="page"]')?.dataset.agentTarget || '',
+    current: document.querySelector('.c-side [aria-current="page"][data-agent-target]')?.dataset.agentTarget || '',
+    tab: document.querySelector('.guide-strip [aria-current="page"]')?.dataset.agentTarget || '',
     toggle: toggle ? toggle.getAttribute('aria-label') : null, toggleVisible: Boolean(toggle && toggle.offsetParent),
     scrollW: document.documentElement.scrollWidth, width: window.innerWidth,
   };
 });
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
   if (process.env.OFF) {
     // The new shell switched off (CORDIA_NEW_SHELL=off on the server): Practice's toolbar is today's, in main's order.
     const MAIN_ORDER = ['Draw', 'Erase', 'Type', 'Add +', 'Add −', 'Add ×', 'Add ÷', 'Add =', 'Add √', 'Add π', 'Add Σ', 'Add →', 'Add exponent', 'Add text tile', 'Tidy', 'Clear work', 'Ink'];
@@ -199,27 +199,27 @@ const shellState = page => page.evaluate(() => {
     await check(`${item.name} opens inside the shell`, async () => {
       await open(page, item.url);
       const s = await shellState(page);
-      expect(s.railW === 64, `rail ${s.railW}px`);
-      expect(s.mainLeft >= s.sideW && s.mainRight <= s.width - s.railW, `page sits under the shell: main ${s.mainLeft}-${s.mainRight}, side ${s.sideW}`);
+      expect(s.mainLeft >= s.sideW && s.mainRight <= s.width, `page sits under the shell: main ${s.mainLeft}-${s.mainRight}, side ${s.sideW}`);
       expect(s.scrollW <= s.width, `page scrolls sideways (${s.scrollW}px)`);
-      expect(s.current === (item.rail ? 'rail.' + item.rail : ''), `rail current is "${s.current}", wanted rail.${item.rail}`);
+      expect(s.current === (item.side ? 'sidebar.' + item.side : ''), `sidebar current is "${s.current}", wanted sidebar.${item.side}`);
+      expect(s.tab === (item.tab ? 'guide.tab.' + item.tab : ''), `tab is "${s.tab}", wanted guide.tab.${item.tab}`);
       await shot(page, `${slug(item.name)}-1440`);
     });
   }
 
-  await check('Record lecture opens inside the shell (More tools › Record lecture)', async () => {
+  await check('Record lecture opens inside the shell (More › Record lecture)', async () => {
     await open(page, '/library');
-    await page.click('[data-agent-target="rail.more"]');
-    await page.click('[data-agent-target="rail.record"]');
+    await page.click('[data-agent-target="sidebar.more"]');
+    await page.click('[data-agent-target="sidebar.record"]');
     await page.waitForSelector('[data-agent-target="record.start"]', { timeout: 15000 });
     const s = await shellState(page);
-    expect(s.railW === 64 && s.sideW >= 72, 'shell still showing under the sheet');
+    expect(s.sideW >= 72, 'shell still showing under the sheet');
     await shot(page, 'record-lecture-1440');
     await page.keyboard.press('Escape');
   });
 
   for (const item of STUDY) {
-    await check(`${item.name}: sidebar folded, rail lit, a button brings the sidebar back (keyboard)`, async () => {
+    await check(`${item.name}: sidebar folded, tab lit, a button brings the sidebar back (keyboard)`, async () => {
       await open(page, item.url);
       let s = await shellState(page);
       expect(s.fold && s.sideW === 72, `sidebar not folded (${s.sideW}px)`);
@@ -332,7 +332,7 @@ const shellState = page => page.evaluate(() => {
     await dark.context.close();
   }
 
-  // Phones keep today's layout: no sidebar, no rail, the study screens full screen as before.
+  // Phones keep today's layout: no sidebar, no guide tabs, the study screens full screen as before.
   const phone = await session(browser, { width: 390, height: 844 });
   for (const item of [...STUDY, ...OTHER]) {
     await check(`${item.name} at 390px: today's phone layout, nothing sideways`, async () => {
@@ -340,10 +340,10 @@ const shellState = page => page.evaluate(() => {
       await phone.page.waitForFunction(() => document.querySelector('#classroom-main .workspace-route')?.innerText.trim().length > 20, null, { timeout: 60000 });
       await phone.page.waitForTimeout(500);
       const s = await phone.page.evaluate(() => ({
-        side: Boolean(document.querySelector('.c-side')?.offsetParent), rail: Boolean(document.querySelector('.c-rail')?.offsetParent),
+        side: Boolean(document.querySelector('.c-side')?.offsetParent), strip: Boolean(document.querySelector('.guide-strip')?.offsetParent),
         scrollW: document.documentElement.scrollWidth, shellTop: Boolean(document.querySelector('.learn-shell-top')),
       }));
-      expect(!s.side && !s.rail, 'sidebar or rail showing on a phone');
+      expect(!s.side && !s.strip, 'sidebar or guide tabs showing on a phone');
       expect(s.scrollW <= 390, `sideways scroll ${s.scrollW}px`);
       await shot(phone.page, `${slug(item.name)}-390`);
     });
@@ -390,7 +390,7 @@ const shellState = page => page.evaluate(() => {
         const points = [[box.left + half, mid], [box.right - half, mid], [box.left + box.width / 2, box.top + 2], [box.left + box.width / 2, box.bottom - 2], [box.left + box.width / 2, mid]];
         const covered = points.filter(([x, y]) => { const hit = document.elementFromPoint(x, y); return !hit || !(hit === button || button.contains(hit)); }).length;
         const bubble = document.querySelector('.c-cordia-btn');
-        const others = [...document.querySelectorAll('.c-cordia-btn, .c-rail, .c-side, .guide-jobs')].filter(el => el.offsetParent || getComputedStyle(el).position === 'fixed')
+        const others = [...document.querySelectorAll('.c-cordia-btn, .c-side, .guide-jobs')].filter(el => el.offsetParent || getComputedStyle(el).position === 'fixed')
           .filter(el => { const r = el.getBoundingClientRect(); return r.width && r.height && r.left < box.right && r.right > box.left && r.top < box.bottom && r.bottom > box.top; }).map(el => el.className);
         return { covered, others, cut: button.scrollWidth > button.clientWidth + 1, inView: box.right <= window.innerWidth && box.bottom <= window.innerHeight, bubble: bubble ? getComputedStyle(bubble).display : 'none' };
       });
@@ -595,17 +595,17 @@ const shellState = page => page.evaluate(() => {
     await s.context.close();
   }
 
-  // A: NCLEX with nursing material: in More tools, inside the shell, folded, ids on its controls, nothing covered.
-  await check('A NCLEX: More tools › NCLEX opens it inside the shell, folded, with More tools lit', async () => {
+  // A: NCLEX with nursing material: in More, inside the shell, folded, ids on its controls, nothing covered.
+  await check('A NCLEX: More › NCLEX opens it inside the shell, folded, with its tab lit', async () => {
     const s = await session(browser);
     await open(s.page, `/guide/${NURSING}`);
     expect(await s.page.locator('[data-agent-target="guide.tab.nclex"]').count() === 1, 'guide.tab.nclex on the nursing guide');
-    await s.page.click('[data-agent-target="rail.more"]');
-    await s.page.click('[data-agent-target="rail.nclex"]');
+    await s.page.click('[data-agent-target="sidebar.more"]');
+    await s.page.click('[data-agent-target="sidebar.nclex"]');
     await s.page.waitForURL(/\/nclex\//);
     await s.page.waitForSelector('[data-agent-target="nclex.choice:0"]', { timeout: 30000 });
     const st = await shellState(s.page);
-    expect(st.fold && st.sideW === 72 && st.current === 'rail.more', `fold ${st.fold}, ${st.sideW}px, current ${st.current}`);
+    expect(st.fold && st.sideW === 72 && st.current === 'sidebar.library' && st.tab === 'guide.tab.nclex', `fold ${st.fold}, ${st.sideW}px, current ${st.current}`);
     await s.page.click('[data-agent-target="nclex.choice:0"]');
     await s.page.waitForSelector('[data-agent-target="nclex.next"]');
     const left = await untagged(s.page);
@@ -616,7 +616,7 @@ const shellState = page => page.evaluate(() => {
     await s.context.close();
   });
   for (const width of [390, 1100, 1440]) {
-    await check(`A NCLEX at ${width}px: nothing covered by the bubble, rail or sidebar, no sideways scroll`, async () => {
+    await check(`A NCLEX at ${width}px: nothing covered by the bubble or sidebar, no sideways scroll`, async () => {
       const s = await session(browser, { width, height: width === 390 ? 844 : 900 });
       await s.page.goto(BASE + `/nclex/${NURSING}`, { waitUntil: 'domcontentloaded' });
       await s.page.waitForSelector('[data-agent-target="nclex.choice:0"]', { timeout: 60000 });
@@ -937,8 +937,8 @@ const shellState = page => page.evaluate(() => {
       if (navigator.permissions) { const query = navigator.permissions.query.bind(navigator.permissions); navigator.permissions.query = d => (d && d.name === 'microphone' ? Promise.resolve({ state: 'prompt', addEventListener() {}, removeEventListener() {} }) : query(d)); }
     });
     await open(s.page, '/library');
-    await s.page.click('[data-agent-target="rail.more"]');
-    await s.page.click('[data-agent-target="rail.record"]');
+    await s.page.click('[data-agent-target="sidebar.more"]');
+    await s.page.click('[data-agent-target="sidebar.record"]');
     await s.page.waitForSelector('[data-agent-target="record.start"]');
     await s.page.click('[data-agent-target="record.start"]');
     await s.page.waitForSelector('[data-agent-wait="wait.record.consent"]', { timeout: 10000 });

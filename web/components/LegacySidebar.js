@@ -28,7 +28,7 @@ import AvatarPhoto from './AvatarPhoto';
 
 // TODAY'S NAVIGATION, restored as it is on main (git show origin/main:web/components/Sidebar.js).
 // Layout shows it when the new shell's switch is off (lib/newShell.mjs) and on every phone; the
-// new shell is components/Sidebar.js and components/ToolRail.js. Its wide-screen styles are
+// new shell is components/Sidebar.js. Its wide-screen styles are
 // styles/legacy-shell.css. Remove both once the new shell is on for everyone.
 //
 // The sidebar (wide screens), top to bottom: New, Search, the main places, your classes, the

@@ -137,6 +137,10 @@ class ChatRequest(BaseModel):
     # A Tutor tool the student asked for with a button (a study plan's "Build the Learn set"): it runs without
     # asking the model (routers/chat._run_tool). Typed messages never send it; the extension never does.
     tool: Optional[Literal["build_guide", "practice"]] = None
+    # The model explorer's "Model this part" (web components/visuals/ModelExplorer.js): the press draws a visual of
+    # exactly the message it sends, without asking the model (routers/chat._pressed_visual), so the reply can never
+    # say "Here's a visual" with none drawn. Its text is screened like typed text. The extension never sends it.
+    make: Optional[Literal["visual"]] = None
     # The study tool a pressed offer opens once it has built (routers/chat.tool_reply): Learn unless it named
     # Flashcards or Quiz. Sent only with `tool`; the extension never sends it.
     open_tool: Optional[Literal["learn", "flashcards", "quiz"]] = None

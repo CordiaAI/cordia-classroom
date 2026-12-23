@@ -640,9 +640,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
 
   // A message from a button (the model explorer's Quiz me and the like), sent exactly as a typed one.
   // It leaves whatever the student was typing in the box alone, and says why when it can't go.
-  async function ask(text) {
+  // make: 'visual' (the explorer's Model this part): the server draws exactly this message, without asking the model.
+  async function ask(text, { make = '' } = {}) {
     if (!canSubmit || !session?.id) { setLocalError("The Tutor isn't ready for that yet. Try again in a moment."); return { ok: false, status: 0, message: '' }; }
-    const result = await send(String(text || '').trim(), { button: true });
+    const result = await send(String(text || '').trim(), { button: true, make });
     if (!result?.ok && result?.message) setLocalError(result.message);
     return result;
   }
@@ -727,8 +728,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   }
   const dismissUnsent = id => queue.dismiss(id);
 
-  async function send(question, { voice = false, fromQueue = null, button = false } = {}) {
+  async function send(question, { voice = false, fromQueue = null, button = false, make = '' } = {}) {
     if (!question || !canSubmit || !session?.id) return { ok: false, status: 0, message: '' };
+    // A Model this part press is never queued: the queue keeps only text, and sent later as text the model would answer it.
+    if (busy && !fromQueue && make) return { ok: false, status: 0, message: 'The Tutor is still answering. Press Model this part again when it’s done.' };
     if (busy && !fromQueue) return voice ? { ok: false, status: 0, message: '' } : sendWhileTutorBusy(question);
     // A message that did not go out goes back in the box. A queued one is the queue's to keep (it tries again, then shows it
     // as "Didn't send"): it is never put in a box that may hold something newer.
@@ -854,6 +857,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         ...(voice ? { voice: true } : {}),
         ...press,
         ...named,
+        ...(make === 'visual' ? { make: 'visual' } : {}),
       }),
     });
     sendingRef.current = false;

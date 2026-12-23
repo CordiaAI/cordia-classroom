@@ -1,6 +1,6 @@
 /* Cordia's cursor prompt (components/CursorPrompt.js): the small glass button in the bottom-right corner and the glass
    prompt it opens, both from ⌘/ too. The surface is the raised pane every floating thing uses (glass.css: --glass-fill-strong
-   over the frost); this file only lays it out. --prompt-right clears the tool rail in the new shell (system.css). */
+   over the frost); this file only lays it out. --prompt-right lines it up with the page edge in the new shell (system.css). */
 
 .c-cordia-btn {
   position: fixed; right: var(--prompt-right, 24px); bottom: 24px; z-index: 95;

@@ -1,12 +1,12 @@
-// Every rail button, from every page, changes the view (feedback 12-18: on the Library, Learn,
+// Every sidebar place and guide tab, from every page, changes the view (feedback 12-18: on the Library, Learn,
 // Flashcards, Quiz and Practice only reloaded the Library). Each link goes to a URL other than the
-// page it is clicked on, and once there the rail lights that button, so the student sees it moved.
+// page it is clicked on, and once there that item is lit, so the student sees it moved.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { LIBRARY_PICKS, RAIL_TOOLS, libraryPick, railCurrent, toolHref } from '../lib/shellTools.mjs';
+import { LIBRARY_PICKS, SIDEBAR_PLACES, guideTabCurrent, guideTabHref, guideTabs, libraryPick, pageGuideId, sidebarCurrent } from '../lib/shellTools.mjs';
 
-// Each page the rail shows on, as Next's pathname and query, and its URL.
+// Pages the sidebar shows on, as Next's pathname and query, and its URL.
 const PAGES = [
   { pathname: '/home', query: {}, url: '/home' },
   { pathname: '/library', query: {}, url: '/library' },
@@ -26,7 +26,7 @@ const PAGES = [
   { pathname: '/folder/[id]', query: { id: 'f1' }, url: '/folder/f1' },
 ];
 
-// The pathname and query Next would route a rail link to.
+// The pathname and query Next would route a link to.
 function route(href) {
   const [path, search = ''] = href.split('?');
   const query = Object.fromEntries(new URLSearchParams(search));
@@ -34,24 +34,37 @@ function route(href) {
     [/^\/learn\/([^/]+)$/, '/learn/[guideId]', 'guideId'],
     [/^\/quiz\/([^/]+)$/, '/quiz/[guideId]', 'guideId'],
     [/^\/practice\/([^/]+)$/, '/practice/[guideId]', 'guideId'],
+    [/^\/nclex\/([^/]+)$/, '/nclex/[guideId]', 'guideId'],
     [/^\/guide\/([^/]+)$/, '/guide/[id]', 'id'],
   ].find(([re]) => re.test(path));
   if (dynamic) return { pathname: dynamic[1], query: { ...query, [dynamic[2]]: path.match(dynamic[0])[1] } };
   return { pathname: path, query };
 }
 
-test('every rail button on every page goes somewhere else, and lights itself there', () => {
+test('every sidebar place on every page goes somewhere else, and is lit there', () => {
+  for (const page of PAGES) for (const place of SIDEBAR_PLACES) {
+    if (place.href === page.url) continue; // Already on it.
+    const next = route(place.href);
+    assert.equal(sidebarCurrent(next.pathname, next.query), 'place:' + place.key, `${place.label} on ${page.url}`);
+  }
+});
+
+test('every tab on every screen of a guide goes somewhere else on the same guide, and is lit there', () => {
+  let checked = 0;
   for (const page of PAGES) {
-    for (const tool of RAIL_TOOLS) {
-      const href = toolHref(tool.key, page.pathname, page.query);
-      if (tool.key === 'make') { assert.equal(href, null, 'Make guide opens the New sheet'); continue; }
-      const here = railCurrent(page.pathname, page.query) === tool.key;
-      if (here) continue; // Already this tool's page: its button is lit, nothing to move to.
-      assert.notEqual(href, page.url, `${tool.label} on ${page.url} would reload the same page`);
+    const guide = pageGuideId(page.pathname, page.query);
+    if (!guide) { assert.equal(guideTabCurrent(page.pathname, page.query), ''); continue; }
+    for (const tab of guideTabs({ nursing: true })) {
+      if (guideTabCurrent(page.pathname, page.query) === tab.key) continue;
+      const href = guideTabHref(tab.key, guide);
+      assert.notEqual(href, page.url, `${tab.label} on ${page.url} would reload the same page`);
       const next = route(href);
-      assert.equal(railCurrent(next.pathname, next.query), tool.key, `${tool.label} on ${page.url} -> ${href} lights ${railCurrent(next.pathname, next.query) || 'nothing'}`);
+      assert.equal(guideTabCurrent(next.pathname, next.query), tab.key, `${tab.label} on ${page.url}`);
+      assert.equal(pageGuideId(next.pathname, next.query), guide);
+      checked += 1;
     }
   }
+  assert.ok(checked >= 25, `${checked} tabs checked`);
 });
 
 test('the Library picker for a tool has its own heading and no filter tabs', () => {
@@ -65,8 +78,6 @@ test('the Library picker for a tool has its own heading and no filter tabs', () 
   assert.match(page, /\{!pick && <SectionTabs/);
   assert.match(page, /\{!pick && <div className="c-row lib-filter-row">/);
   assert.match(page, /pick \? \(\s*<div[^>]*>\s*<ToolPicker tool=\{pick\}/);
-  const rail = readFileSync(new URL('../components/ToolRail.js', import.meta.url), 'utf8');
-  assert.match(rail, /railCurrent\(router\.pathname, query\)/);
 });
 
 test('the picker is one flat list: whole rows link to the tool, no repeated buttons, a useful line per set', async () => {
