@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from main import app  # noqa: E402
 from rate_limit import limiter  # noqa: E402
-from services import ai_budget, entitlements, generation_jobs, llm_calls, models, tutor_crisis  # noqa: E402
+from services import ai_budget, entitlements, generation_jobs, llm, llm_calls, models, tutor_crisis  # noqa: E402
 from test_tutor_crisis_hotfix import AUTH, ENTRIES, ME, MUST_BLOCK, _db  # noqa: E402
 from test_tutor_speak import SESSION, audio_ok, elevenlabs, supabase_with  # noqa: E402
 
@@ -351,6 +351,20 @@ class Pictures(BudgetCase):
             entitlements.require(ME, "light", images=20)
             self.assertEqual(ai_budget.current(), "saver")
             self.assertEqual(list(ledger.held.values()), [21_000])
+
+    def test_each_scanned_page_is_read_as_the_student_and_in_their_mode(self):
+        self.ledger(2.30)
+        seen = []
+
+        def chat(_client, _feature, **_kwargs):
+            seen.append((models.current_user_id.get(), ai_budget.current()))
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="text"))])
+
+        with models.as_student(ME), ai_budget.scope(), patch.object(llm, "chat", chat), patch.object(llm, "get_openai_client"):
+            entitlements.require(ME, "light", images=20)
+            text = llm.transcribe_document_pages([f"page-{i}" for i in range(20)])
+        self.assertEqual(seen, [(ME, "saver")] * 20)
+        self.assertEqual(text.count("--- Page"), 20)
 
     def test_groq_keeps_the_model_that_can_see(self):
         self.ledger(3)
