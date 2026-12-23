@@ -195,7 +195,7 @@ export default function Today() {
   const remembered = lastGuide();
   const continueGuide = (remembered && guides.find(guide => guide.id === remembered.id)) || overview.continueGuide;
   const continueHref = continueGuide
-    ? `/guide/${encodeURIComponent(continueGuide.id)}${remembered?.id === continueGuide.id && remembered.page ? `?page=${remembered.page + 1}` : ''}`
+    ? `/guide/${encodeURIComponent(continueGuide.id)}`
     : null;
   // Canvas deadlines plus to-dos confirmed from lectures, soonest first.
   const dueItems = mergeCalendarItems(calendar?.connected ? calendar.items || [] : [], data?.lectureItems || [])

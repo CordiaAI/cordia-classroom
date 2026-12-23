@@ -40,10 +40,11 @@ export const MINI = {
     { target: '[data-spot="new-options"]', label: 'Pick one', on: 'guide-building' },
   ] },
   explain: { label: 'Explain', route: 'guide', steps: [
-    { target: '[data-spot="explain"]', label: 'Tap Explain', where: onGuide, on: 'explain' },
+    { target: '[data-spot="note-new"]', label: 'Highlight any text', where: onGuide, on: 'selection' },
+    { target: '[data-spot="highlight-ask"]', label: 'Tap Ask', on: 'explain' },
   ] },
   card: { label: 'Make card', route: 'guide', steps: [
-    { target: '[data-spot="reader-text"]', label: 'Highlight any text', where: onGuide, on: 'selection' },
+    { target: '[data-spot="note-new"]', label: 'Highlight any text', where: onGuide, on: 'selection' },
     { target: '[data-spot="make-card"]', label: 'Tap Make card', on: 'make-card-open' },
     { target: '[data-spot="card-save"]', label: 'Save card', on: 'card-made' },
   ] },
