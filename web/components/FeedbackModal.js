@@ -225,7 +225,7 @@ export default function FeedbackModal({ onClose, initialCategory = 'bug', initia
                 <h2 id="feedback-title">Tell us what you noticed</h2>
                 <p id="feedback-description">Short and specific is perfect.</p>
               </div>
-              <button type="button" className="feedback-close" onClick={onClose} aria-label="Close feedback form">×</button>
+              <button type="button" className="c-icon-btn feedback-close" onClick={onClose} aria-label="Close feedback form"><X size={20} strokeWidth={1.75} aria-hidden="true" /></button>
             </div>
 
             <label htmlFor="feedback-category">Category</label>
@@ -286,7 +286,6 @@ export default function FeedbackModal({ onClose, initialCategory = 'bug', initia
         .feedback-kicker { margin: 0 0 8px; color: var(--olive); font-size: 0.8125rem; font-weight:600; letter-spacing:0; }
         h2 { margin: 0; color: var(--ink); font-size: max(0.8125rem, clamp(1.65rem, 4vw, 2.15rem)); line-height:1.15; letter-spacing:-0.015em; }
         .feedback-heading p:last-child { margin: 9px 0 0; color: var(--text-secondary); font-size:0.9375rem; }
-        .feedback-close { width: 38px; height: 38px; flex: 0 0 auto; border: 1px solid var(--line); border-radius:50%; background: var(--surface); color: var(--ink); font: inherit; font-size:1.25rem; line-height:1; cursor: pointer; }
         label { display: block; margin-bottom: 8px; color: var(--ink); font-size: 0.8125rem; font-weight:600; }
         textarea { width: 100%; border: 1px solid var(--line); border-radius:12px; background: var(--surface); color: var(--ink); font: inherit; }
         /* The dropdown is the app's own (c-select): its chevron sits 14px in from the edge. */

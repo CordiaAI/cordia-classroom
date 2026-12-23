@@ -119,6 +119,25 @@
   box-shadow: var(--gl-btn-shadow) !important;
 }
 
+/* ---------- Switches: a glass thumb ----------
+   The segmented thumb's glass, raised in a recessed track: clear glass off, sea tinted on, over the accent track
+   (system.css). The thumb has to be found on both tracks, so it takes the pill's full base in light and, in dark,
+   mostly ink. Solid and a look keep their own disc. */
+:root:not([data-look]):not([data-glass='solid']) .c-toggle .c-toggle-track { box-shadow: inset 0 1px 2px var(--lg-border-shade); }
+:root:not([data-look]):not([data-glass='solid']) .c-toggle .c-toggle-track > span {
+  --toggle-thumb-base: var(--seg-pill-base);
+  background: var(--glass-sheen), var(--toggle-thumb-base);
+  box-shadow: var(--gl-btn-shadow), var(--gl-btn-rim), var(--shadow-sm);
+}
+:root:not([data-look]):not([data-glass='solid']) .c-toggle input:checked + .c-toggle-track > span {
+  background: var(--glass-sheen), linear-gradient(180deg, var(--sea-top), var(--sea-bottom)), var(--toggle-thumb-base);
+}
+:root[data-theme='dark']:not([data-look]):not([data-glass='solid']) .c-toggle .c-toggle-track > span { --toggle-thumb-base: color-mix(in srgb, var(--ink) 70%, var(--seg-pill-base)); }
+
+/* ---------- Close circles: a 44px hit area round the 40px circle ---------- */
+:where(.feedback-close, .study-aid-close, .c-toast-dismiss) { position: relative; }
+:is(.upgrade-close, .feedback-close, .study-aid-close, .c-toast-dismiss)::after { content: ''; position: absolute; inset: -3px; border-radius: 50%; }
+
 /* ---------- No click ring (FB2-4), no outlined text box (GL-BORDER) ----------
    A field clicked into used to draw the 2px focus ring around its own edge: two strokes; then its edge took the
    focus colour, which still drew a hard line round the box (with a black accent, a black frame). A text box is

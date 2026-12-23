@@ -29,7 +29,7 @@ from services import llm_calls, request_watch
 END = re.compile(
     r"^Request end request_id=(?P<id>[0-9a-f]{12}) method=(?P<method>[A-Z]+) path=(?P<path>\S+) status=(?P<status>\d{3}) "
     r"duration_ms=(?P<duration>\d+) model_ms=(?P<model>\d+) model_calls=(?P<calls>\d+) server_ms=(?P<server>\d+)"
-    r"(?: error=(?P<error>\w+))?$")
+    r" db_calls=(?P<db_calls>\d+) db_ms=(?P<db_ms>\d+)(?: error=(?P<error>\w+))?$")
 
 SECRET_BODY = "my-private-question-about-my-diagnosis"
 EMAIL = "student.name@school.edu"
@@ -117,6 +117,25 @@ def _stream():
 @main.app.get("/tutor/_o2/poll")
 def _poll():
     time.sleep(0.25)
+    return {"ok": True}
+
+
+def slow_database(seconds: float):
+    """A database transport whose every round trip takes that long, wrapped like the real client's (database.py)."""
+    import httpx
+    from database import RetryOnceTransport
+
+    def answer(request):
+        time.sleep(seconds)
+        return httpx.Response(200, json=[])
+    return httpx.Client(transport=RetryOnceTransport(httpx.MockTransport(answer)))
+
+
+@main.app.post("/chat/_o2/db")
+def _db():
+    with slow_database(0.05) as database:
+        for _ in range(3):
+            database.get("http://db.test/rest/v1/study_guides")
     return {"ok": True}
 
 
@@ -279,6 +298,23 @@ class ModelTimeTests(EndLineCase):
     def test_the_wrapper_keeps_the_chat_signature_and_doc(self):
         self.assertEqual(llm_calls.chat.__name__, "_chat")
         self.assertIn("client.chat.completions.create", llm_calls.chat.__doc__)
+
+
+class DatabaseTimeTests(EndLineCase):
+    def test_database_round_trips_are_counted_and_timed_on_the_end_line(self):
+        response, logs, lines = self.post("/chat/_o2/db")
+        fields = parsed(lines[0])
+        self.assertEqual(fields["db_calls"], "3")
+        self.assertGreaterEqual(int(fields["db_ms"]), 150)
+        self.assertLessEqual(int(fields["db_ms"]), int(fields["server"]))
+
+    def test_a_request_without_the_database_logs_zero(self):
+        response, logs, lines = self.post("/chat/_o2/ok")
+        self.assertEqual((parsed(lines[0])["db_calls"], parsed(lines[0])["db_ms"]), ("0", "0"))
+
+    def test_outside_a_request_a_round_trip_is_untouched(self):
+        with slow_database(0) as database:
+            self.assertEqual(database.get("http://db.test/x").status_code, 200)
 
 
 class StreamingTests(EndLineCase):

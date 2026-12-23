@@ -270,7 +270,7 @@ export default function SearchModal({ onClose, instant = false }) {
             role="combobox" aria-expanded={results.length > 0} aria-controls="c-search-results" aria-autocomplete="list"
             aria-activedescendant={list.belongs && results[active] ? optionId(active) : undefined} autoComplete="off" spellCheck={false}
           />
-          <button type="button" className="search-close" onClick={onClose} aria-label="Close search">
+          <button type="button" className="c-icon-btn search-close" onClick={onClose} aria-label="Close search">
             <kbd className="search-esc">esc</kbd>
             <X className="search-x" size={20} strokeWidth={1.75} aria-hidden="true" />
           </button>
@@ -335,9 +335,10 @@ export default function SearchModal({ onClose, instant = false }) {
         .search-pill.is-ringed { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
         .search-input::placeholder { color: var(--muted); }
         .search-input::-webkit-search-cancel-button { display: none; }
-        .search-close { flex: none; display: grid; place-items: center; min-width: 44px; height: 44px; border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); cursor: pointer; transition: box-shadow var(--dur) var(--ease), background-color var(--dur) var(--ease); }
-        @media (hover: hover) { .search-close:hover { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); } }
-        .search-esc { font: 600 0.8125rem/1 var(--font-sans); padding: 6px 8px; border-radius: var(--r-pill); background: transparent; box-shadow: inset 0 0 0 1px var(--hairline); color: var(--muted); }
+        /* A glass circle (.c-icon-btn) holding "esc", or an X on a phone; the ::after keeps the 44px hit area. */
+        .search-close { position: relative; color: var(--muted); }
+        .search-close::after { content: ''; position: absolute; inset: -3px; border-radius: 50%; }
+        .search-esc { font: 600 0.8125rem/1 var(--font-sans); color: var(--muted); }
         .search-close :global(.search-x) { display: none; }
         .c-search-scrim.is-instant, .c-search-scrim.is-instant .c-search-palette { animation: none; }
         .search-list { list-style: none; margin: 0; padding: 8px; max-height: min(60vh, 520px); overflow: auto; overscroll-behavior: contain; }
