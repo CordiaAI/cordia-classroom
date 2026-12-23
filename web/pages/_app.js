@@ -1,4 +1,5 @@
 import '../styles/globals.css';
+import '../styles/study.css';
 import '../styles/classroom.css';
 import '../styles/system.css';
 import '../styles/legacy-shell.css';
