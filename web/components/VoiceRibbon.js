@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef } from 'react';
-import { markLine, markOutline } from '../lib/cordiaMark.mjs';
+import { CROSSINGS, markLine, markOutline } from '../lib/cordiaMark.mjs';
 
 // Voice mode's one picture: the infinity shape of the Cordia mark, open ends and all, drawn as a ribbon from the logo's own
 // path (lib/cordiaMark.mjs). At rest it is exactly the mark. Its thickness, never its line, is the state:
@@ -16,7 +16,9 @@ const THINK_SECONDS = 2.6; // one swell, end to end
 const BOX = '-40 146 2020 1184'; // the mark in the logo's own units, with room for a swell
 
 // How thick the ribbon is at one place and moment, 1 = as in the logo: `talk` is how loud (0 to 1), `travel` how much of the
-// thinking swell shows. The open ends move least, so the gap between them always stays open.
+// thinking swell shows. The open ends move least, so the gap between them always stays open; where the strands cross they keep
+// the logo's width, so their edges run straight through and it still reads as one strand over the other.
+const calmAtCrossing = place => CROSSINGS.reduce((calm, at) => calm * (1 - Math.exp(-(((place - at) / 0.085) ** 2))), 1);
 const widthFor = (seconds, talk, travel) => {
   const swell = ((seconds / THINK_SECONDS) % 1) * 1.6 - 0.3; // starts and ends past the ends, so it never jumps
   return place => {
@@ -24,7 +26,7 @@ const widthFor = (seconds, talk, travel) => {
     const wave = (0.5 + 0.5 * Math.sin(angle * 4 + seconds * 3.2)) * (0.6 + 0.4 * Math.sin(angle * 2 - seconds * 1.9));
     const from = (place - swell) / 0.11;
     const inner = Math.min(1, Math.min(place, 1 - place) / 0.14);
-    return 1 + (0.3 + 0.7 * inner) * (talk * (wave * 0.95 - 0.36) + travel * (0.8 * Math.exp(-from * from) - 0.32));
+    return 1 + (0.3 + 0.7 * inner) * calmAtCrossing(place) * (talk * (wave * 0.95 - 0.36) + travel * (0.8 * Math.exp(-from * from) - 0.32));
   };
 };
 const outline = (seconds, talk, travel) => markOutline(widthFor(seconds, talk, travel));

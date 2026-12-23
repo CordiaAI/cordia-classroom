@@ -42,6 +42,15 @@ export const END = [
 ];
 
 const LAST = LINE.length - 1;
+// Where the band passes over itself, as places from 0 to 1: the two far-apart points of the line that lie closest together.
+export const CROSSINGS = (() => {
+  let best = [Infinity, 0, 0];
+  for (let a = 0; a < LAST; a += 1) for (let b = a + 30; b < LAST - 5; b += 1) {
+    const apart = Math.hypot(LINE[a][0] - LINE[b][0], LINE[a][1] - LINE[b][1]);
+    if (apart < best[0]) best = [apart, a / LAST, b / LAST];
+  }
+  return best.slice(1);
+})();
 const BEND = 9; // points either side that a bend is measured over
 // How sharply the line turns at a point: 1 / the radius of the circle through it and its neighbours, signed by the side it turns to.
 function bendAt(index) {
