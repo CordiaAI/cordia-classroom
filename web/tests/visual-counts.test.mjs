@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { cleanScene, REAL_ROLES } from '../lib/visualSpec.mjs';
 import { REAL_COLORS } from '../lib/visualPalette.mjs';
-import { countProblems, visualPrompt } from '../lib/server/claudeVisual.mjs';
+import { countProblems, missingEntries, visualPrompt } from '../lib/server/claudeVisual.mjs';
 import { KINDS_ALL, cleanSpec } from '../lib/visualSpec.mjs';
 
 const source = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -253,4 +253,13 @@ test('a see-through layer over a body (an ocean over the crust) is not taken for
   const layer = (r, color, opacity = 1, label) => ({ shape: 'sphere', size: [r], position: [0, 0, 0], color, opacity, cutaway: 90, label });
   const spec = { kind: 'scene3d', title: 'Earth', alt: 'Earth', scene: { objects: [layer(6.4, 'grey', 1, 'Crust'), layer(6.43, 'blue', 0.55, 'Ocean')] } };
   assert.equal(checkVisual(cleanSpec(spec, KINDS_ALL)).spec.scene.objects.length, 2);
+});
+
+test('a plan entry counts as built when a part, a link or a tag carries its name, and a full model is never looked at', () => {
+  const plan = { parts: [{ name: 'Crust', count: 1 }, { name: 'Rotation axis', count: 1 }, { name: 'Batteries', count: 2 }, { name: 'Ties', count: 2 }, { name: 'Maria', count: 5 }] };
+  const scene = objects => ({ kind: 'scene3d', scene: { objects, links: [{ from: [0, -5, 0], to: [0, 5, 0], label: 'Axis of rotation' }], tags: [{ position: [0, 0, 0], text: 'Tie' }] } });
+  const some = [{ shape: 'sphere', label: 'Crust' }, { shape: 'box', label: 'Battery' }];
+  assert.deepEqual(missingEntries(plan, scene(some)).map(part => part.name), ['Maria']);
+  // 11 pieces for 11 planned parts: unnamed parts may be the rest, so nothing is called missing.
+  assert.deepEqual(missingEntries(plan, scene([...some, ...Array.from({ length: 8 }, () => ({ shape: 'sphere' }))])), []);
 });

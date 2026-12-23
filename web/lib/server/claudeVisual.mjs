@@ -186,7 +186,7 @@ export function planProblems(plan) {
 // Each counted set in the plan against the built model: a named part and the unnamed copies of it that follow (its
 // repeat, or the same shape written out again). A set the model named but built short ("Bishops: 1 of 2") is
 // reported; a set it named some other way can't be matched and is left out. Reads only the plan and the model.
-const setKey = value => String(value).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/(\w)ies\b/g, '$1y').replace(/(\w)s\b/g, '$1').replace(/\s+/g, ' ').trim();
+const setKey = value => String(value).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/(\w)s\b/g, '$1').replace(/\s+/g, ' ').trim();
 const shapeOf = part => JSON.stringify([part.shape, part.size, part.profile, part.outline, part.points, part.teeth, part.sides, part.cutaway, part.cap]);
 // An unnamed part is a copy of the nearest named part before it with the same shape, wherever it stands (as the page
 // groups them, see Scene3D): inlet and exhaust valves of one shape stay two sets, and the copies a repair adds at the end
@@ -226,14 +226,20 @@ const shortSets = (plan, spec) => {
     return have !== undefined && have < part.count ? [{ part, have, template: own ? template : null }] : [];
   });
 };
-// Plan entries the build left out altogether (no part named for them): a whole set of continents, the maria. A built
-// name that holds the entry's words, or whose words the entry holds, counts as the entry ("Partial melt" for "Partial
-// melt layer").
+// Plan entries the build left out altogether: a whole set of continents, the maria. A built name (a part's, a link's
+// or a tag's) that holds the entry's words, or whose words the entry holds, counts as the entry ("Partial melt" for
+// "Partial melt layer"). The build labels only the parts that matter, so an entry with no name may still be drawn:
+// only a model with fewer pieces than its plan has parts is looked at.
+const wordsOf = value => setKey(value).split(' ').map(word => word.replace(/ie$/, 'y'));
 export function missingEntries(plan, spec) {
   if (!plan || spec?.kind !== 'scene3d') return [];
-  const names = spec.scene.objects.filter(item => item.label).map(item => setKey(item.label).split(' '));
+  const { objects, links = [], tags = [] } = spec.scene;
+  const planned = plan.parts.reduce((sum, part) => sum + (part.count || 1), 0);
+  if (objects.length + links.length >= planned) return [];
+  const names = [...objects, ...links].filter(item => item.label).map(item => wordsOf(item.label))
+    .concat(tags.map(item => wordsOf(item.text)));
   return plan.parts.filter(part => {
-    const words = setKey(part.name).split(' ');
+    const words = wordsOf(part.name);
     return !names.some(name => name.every(word => words.includes(word)) || words.every(word => name.includes(word)));
   });
 }
@@ -267,7 +273,7 @@ export function repairJson(text) {
 }
 // Parts written for plan entries the build left out, in the build's own object format, held to a schema.
 const OBJECT_FORMAT = KIND_RULES.scene3d.slice(KIND_RULES.scene3d.indexOf('Anything else: ') + 'Anything else: '.length);
-const ADD_PROMPT = `You add the parts a 3D study model left out of its plan. The model so far, the plan and the entries it is missing follow. Write the parts of each missing entry, as the plan says (its shape, place, size, color and count), fitted to the model as it stands: the same scale and centre, touching what they touch in reality, a feature on a surface lying on that surface on the side facing the camera when the subject allows. Name the first part of each entry with the entry's name; leave out an entry that is not a part of its own (a cut, a label, a view) and anything already built. A set of identical parts is one part with a repeat. Reply with {"parts": [...]}, each part in this format:
+const ADD_PROMPT = `You add the parts a 3D study model left out of its plan. The model so far, the plan and the entries it is missing follow. Write the parts of each missing entry, as the plan says (its shape, place, size, color and count), fitted to the model as it stands: the same scale and centre, touching what they touch in reality. Name the first part of each entry with the entry's name; leave out an entry that is not a part of its own (a cut, a label, a view) and anything already built. A set of identical parts is one part with a repeat. Reply with {"parts": [...]}, each part in this format:
 ${OBJECT_FORMAT}`;
 const NUMBERS = { type: 'array', items: { type: 'number' } };
 const ADD_SCHEMA = {
