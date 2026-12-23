@@ -40,6 +40,8 @@ export function speakableText(text) {
 
 // Skills done once (organizing into a class, one outline edit): afterwards Auto is Explain again.
 const ONE_TIME_SKILLS = ['organize', 'edit_outline'];
+// How long a message sent before the chat is ready waits to go out by itself (holdUntilReady).
+const HOLD_MS = 2000;
 export const MAX_ATTACHMENTS = 5;
 // The Tutor model reads this much of the selected material (context[:25000] in backend/services/llm.py).
 const TUTOR_CONTEXT_CHARS = 25_000;
@@ -218,7 +220,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   const appliedPreferred = useRef('');
   const pendingSend = useRef('');
   const [held, setHeld] = useState(''); // sent before the chat was ready: it waits in the box (holdUntilReady)
-  const heldSent = useRef(''); // such a message on its way, whose standing 988 line stays until its reply is here
+  const opened = useRef(null); // the material and skill when the Tutor was opened: what is picked after that is for the new chat (startChat)
   // A button that names a Tutor tool (a study plan's "Build the Learn set"): sent with its prompt, so it runs
   // without asking the model (backend routers/chat.py _run_tool). { prompt, tool, open, material } or null.
   const pendingTool = useRef(null);
@@ -420,8 +422,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         return;
       }
       if (detail.prompt) {
+        const waitingText = pendingSend.current; // sent, and waiting for the chat: it goes back in the box after this
         setInput(current => {
-          if (detail.retainContext && current.trim() && current !== detail.prompt) setSavedDraft(current);
+          if ((detail.retainContext || waitingText === current) && current.trim() && current !== detail.prompt) setSavedDraft(current);
           return detail.prompt;
         });
         if (detail.send) pendingSend.current = detail.prompt;
@@ -602,36 +605,38 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   }
 
   // The message in the box.
-  async function sendMessage() {
+  function sendMessage() {
     if (!ready) return holdUntilReady();
     pendingSend.current = '';
     setHeld('');
-    const question = input.trim();
-    if (!held || refused !== question) return send(question);
-    heldSent.current = question;
-    const sending = send(question);
-    setRefused(question); // sending clears the line: this message's own stays up until the reply takes its place
-    const result = await sending;
-    heldSent.current = '';
-    if (result?.ok) setRefused(current => (current === question ? '' : current));
-    return result;
+    return send(input.trim());
   }
 
-  // Sent in the moment before the chat is there (not connected yet, or the opening's own new chat on its way): the words stay in the
-  // box and go out by themselves, in that chat, once it is (pendingSend above). They are screened at once all the same, so a
-  // crisis, or a screen that can't be reached, shows the standing 988 reply without waiting for the connection.
-  async function holdUntilReady() {
-    const text = input;
-    if (!text.trim() || !canSubmit || held === text) return;
-    const tooLong = messageProblem(text.trim());
+  // Sent in the moment before the chat is there (not connected yet, or the opening's own new chat on its way): the words stay in
+  // the box and go out by themselves, exactly as a typed message does, once it is (pendingSend above).
+  function holdUntilReady() {
+    if (!input.trim() || !canSubmit || held === input) return;
+    const tooLong = messageProblem(input.trim());
     if (tooLong) { setLocalError(tooLong); return; }
-    pendingSend.current = text;
-    setHeld(text);
-    const user = getUserId();
-    const { reply, failed } = await screenWhileBusy(apiFetch, text.trim(), attachments, material?.kind === 'attachment');
-    if (getUserId() !== user || (latest.current.ready && pendingSend.current !== text)) return; // signed out, or sent already: its own reply is there
-    if (reply || failed) setRefused(current => nextRefused(current, { type: 'turned-away', question: text.trim() }));
+    pendingSend.current = input;
+    setHeld(input);
   }
+
+  // Not there soon: nothing is sent by itself any more. The words are still in the box, and they are screened now, so a crisis (or a
+  // screen that can't be reached) gets the standing 988 reply, as any message turned away does.
+  useEffect(() => {
+    if (!held) return undefined;
+    const timer = setTimeout(async () => {
+      if (pendingSend.current !== held) return; // it has just gone out
+      pendingSend.current = '';
+      setHeld('');
+      setLocalError('The Tutor is slow to connect. Your message is still here: press Send again in a moment.');
+      const user = getUserId();
+      const { reply, failed } = await screenWhileBusy(apiFetch, held.trim(), attachments, material?.kind === 'attachment');
+      if (getUserId() === user && (reply || failed)) setRefused(current => nextRefused(current, { type: 'turned-away', question: held.trim() }));
+    }, HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [held]);
 
   // A message from a button (the model explorer's Quiz me and the like), sent exactly as a typed one.
   // It leaves whatever the student was typing in the box alone, and says why when it can't go.
@@ -700,7 +705,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     return result?.ok ? { ok: true } : { ok: false, full: Boolean(result?.full) };
   }
   latest.current = { idle: !busy && !sendingRef.current && canSubmit && Boolean(session?.id), deliver: deliverQueued, attachments, material,
-    turnsKey, ready, sessionId: session?.id || '', countedLength: counted.length, counted };
+    turnsKey, picked: { contextKey, skillOverride, retainContext }, sessionId: session?.id || '', countedLength: counted.length, counted };
 
   // The queue is told which chat is open (lib/tutorQueue.mjs: its REAL id, from the page that opened or made it, and whether it has
   // loaded; the Tutor page and the panel have none). Waiting messages belong to the open conversation until the student starts or
@@ -711,8 +716,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   const realLoaded = Boolean(session?.id) && (realChat ? Boolean(realChat.loaded) : true);
   useEffect(() => queue.connect(), []);
   useEffect(() => { queue.open({ chatId: realId, loaded: realLoaded, from: realChat?.from || '', started: Boolean(realChat?.started) }); }, [realId, realLoaded, turnsUser]);
-  useEffect(() => onStudentReset(() => { queue.reset(); setRefused(''); }), []);
-  useEffect(() => { if (!heldSent.current) setRefused(current => nextRefused(current, { type: 'box', box: input })); }, [input]);
+  useEffect(() => onStudentReset(() => { queue.reset(); setRefused(''); setHeld(''); pendingSend.current = ''; }), []);
+  useEffect(() => { setRefused(current => nextRefused(current, { type: 'box', box: input })); }, [input]);
   useEffect(() => { queue.pump(); }, [busy, canSubmit, session?.id]);
 
   // "Didn't send" messages: back into the box after whatever was typed since, or dismissed by the student.
@@ -1013,7 +1018,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     }
     if (!resumeChatId && freshOnMount && !keepRef.current) setFreshPending(true);
     // Reopened after Cordia's cursor closed it to show a page (detail.keep): the same chat, not a new one (M1).
-    const onVisibility = event => { if (event.detail?.open && !event.detail?.keep) setFreshPending(true); };
+    const onVisibility = event => { if (event.detail?.open && !event.detail?.keep) { opened.current = latest.current.picked; setFreshPending(true); } };
     // The sidebar's New chat, pressed while the full Tutor page is already open.
     const onNew = () => {
       stopDictation();
@@ -1084,9 +1089,13 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     const guide = resume ? resume.guide_id : guideId;
     setSession(next);
     tutorChatsChanged();
-    setContextKey(guide && guides.some(item => item.id === guide) ? `guide:${guide}` : 'none');
-    setSkillOverride('');
-    setRetainContext(null);
+    // A file attached, or a skill or material picked, since the Tutor was opened is for the message in the box: it stays.
+    const [before, now] = [opened.current || {}, latest.current.picked];
+    const chosen = key => opening && now[key] !== before[key];
+    if (!(opening && now.contextKey === 'attachment') && !chosen('contextKey')) setContextKey(guide && guides.some(item => item.id === guide) ? `guide:${guide}` : 'none');
+    if (!chosen('skillOverride')) setSkillOverride('');
+    if (!chosen('retainContext')) setRetainContext(null);
+    opened.current = null;
     setLocalError('');
     setChatsOpen(false);
   }

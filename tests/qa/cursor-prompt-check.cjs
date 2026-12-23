@@ -240,24 +240,18 @@ check('a message that waits goes out with the question that was showing when it 
   expect(sent?.screen?.page === 'flashcards' && sent.screen.question, JSON.stringify(sent?.screen));
   await context.close();
 });
-// The student types while the chat is still being set up: not connected (with no chat before, or with one, which the opening
-// saves and replaces), or connected with the new chat still on its way. `slowScreen`: the screen answers only after that.
-// The words wait in the box; a crisis is answered at once and never goes blank again.
-for (const [when, old, down, slowScreen] of [['before it connects', false, true, false], ['before it connects, with an older chat', true, true, false],
-  ['while its new chat starts', true, false, false], ['before it connects, screened only after', true, true, true], ['while its new chat starts, screened only after', true, false, true]]) {
-  for (const crisis of [true, false]) check(`typed ${when}: ${crisis ? 'a crisis is answered at once and stays answered' : 'the message waits in the box and is sent once'}`, async browser => {
+// The student sends while the chat is still being set up: not connected (with no chat before, or with one, which the opening
+// saves and replaces), or connected with the new chat still on its way. The words wait in the box and go out once, by themselves.
+// `slow`: it takes longer than the wait, so nothing goes out by itself, and a crisis gets the 988 reply without the chat.
+for (const [when, old, down] of [['before it connects', false, true], ['before it connects, with an older chat', true, true], ['while its new chat starts', true, false]]) {
+  for (const slow of [false, true]) for (const crisis of [true, false]) check(`sent ${when}${slow ? ', which is slow' : ''}: ${crisis ? 'a crisis gets the 988 reply, once, and it stays' : 'the message goes out once'}`, async browser => {
     const said = [{ role: 'user', text: 'an older question' }, { role: 'ai', text: 'an older answer' }];
     const { context, page, state } = await open(browser, '/library', { setup: made => { if (old) made.tutor.messages = said; } });
     let release; const ready = new Promise(resolve => { release = resolve; });
-    const later = ms => new Promise(resolve => setTimeout(resolve, ms));
     if (down) await page.route(/\/tutor\/session(\?|$)/, async route => { await ready; await route.fallback(); });
-    await page.route(/\/tutor\/session\/new$/, async route => { if (route.request().method() === 'POST') { await ready; await later(400); } await route.fallback(); });
-    await page.route(/\/chat$/, async route => { if (route.request().method() === 'POST') await later(400); await route.fallback(); });
-    await page.route(/\/tutor\/crisis-screen$/, async route => {
-      if (route.request().method() !== 'POST') return route.fallback();
-      if (slowScreen) { await ready; await later(200); }
-      return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, json: crisis ? { crisis: true, reply: CRISIS_TEXT } : { crisis: false } });
-    });
+    await page.route(/\/tutor\/session\/new$/, async route => { if (route.request().method() === 'POST') await ready; await route.fallback(); });
+    await page.route(/\/tutor\/crisis-screen$/, route => (route.request().method() === 'POST'
+      ? route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, json: crisis ? { crisis: true, reply: CRISIS_TEXT } : { crisis: false } }) : route.fallback()));
     if (down) { await page.reload(); await page.locator('.c-cordia-btn').waitFor(); }
     await summon(page);
     await until(page, async () => (await focused(page)) === 'prompt', 'the box does not take words yet');
@@ -265,18 +259,38 @@ for (const [when, old, down, slowScreen] of [['before it connects', false, true,
     await page.evaluate(start => { window.seen = []; const look = () => { const count = [...document.querySelectorAll('#cordia-prompt .cordia-tutor-message')].filter(item => item.textContent.includes(start)).length; if (window.seen.at(-1) !== count) window.seen.push(count); requestAnimationFrame(look); }; look(); }, CRISIS_TEXT.slice(0, 30));
     const words = crisis ? 'i am not safe' : 'what is osmosis?';
     await say(page, words);
-    if (crisis && !slowScreen) await until(page, async () => (await page.evaluate(() => window.seen.at(-1))) === 1, 'not answered at once');
-    expect(!(state.chatBodies || []).length, 'sent before the chat was there');
-    expect(await box(page).inputValue() === words, 'the words left the box');
-    release();
+    if (slow) await page.waitForTimeout(3000);
+    expect(!(state.chatBodies || []).length && await box(page).inputValue() === words, 'the words left the box before the chat was there');
+    if (slow) {
+      expect(await page.evaluate(() => window.seen.join()) === (crisis ? '0,1' : '0'), 'the 988 reply while it is slow');
+      release();
+      await page.waitForTimeout(1200);
+      expect(!(state.chatBodies || []).length && await box(page).inputValue() === words, 'sent by itself after the wait was over');
+      expect(await page.evaluate(() => window.seen.join()) === (crisis ? '0,1' : '0'), 'the 988 reply did not stay');
+      await box(page).press('Enter');
+    } else release();
     await until(page, async () => (await messages(page)).some(text => text.includes(crisis ? CRISIS_TEXT.slice(0, 30) : 'saltier')) && (state.chatBodies || []).length === 1, 'never answered: ' + JSON.stringify(await messages(page)), 12000);
     await page.waitForTimeout(700);
-    const seen = await page.evaluate(() => window.seen.join());
-    expect(seen === (crisis ? '0,1' : '0'), 'the 988 reply on screen, frame by frame: ' + seen);
+    if (!slow) expect(await page.evaluate(() => window.seen.join()) === (crisis ? '0,1' : '0'), 'the 988 reply on screen, frame by frame');
     expect((await messages(page)).length === 2 && state.chatBodies.length === 1 && state.chatBodies[0].question === words && await box(page).inputValue() === '', JSON.stringify(await messages(page)));
     await context.close();
   });
 }
+check('a long text pasted before the new chat is there goes out with the message', async browser => {
+  const { context, page, state } = await open(browser, '/library', { setup: made => { made.tutor.messages = [{ role: 'user', text: 'an older question' }, { role: 'ai', text: 'an older answer' }]; } });
+  let release; const ready = new Promise(resolve => { release = resolve; });
+  await page.route(/\/tutor\/session\/new$/, async route => { if (route.request().method() === 'POST') await ready; await route.fallback(); });
+  await page.route(/\/extract-file-text$/, route => (route.request().method() === 'POST' ? route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, json: { text: 'PASTED WORDS '.repeat(2000) } }) : route.fallback()));
+  await summon(page);
+  await until(page, async () => (await focused(page)) === 'prompt', 'the box does not take words yet');
+  await page.evaluate(() => { const data = new DataTransfer(); data.setData('text/plain', 'PASTED WORDS '.repeat(2000)); document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })); });
+  await until(page, async () => /Pasted text/.test(await page.locator('#cordia-prompt').textContent()), 'no chip for the pasted text');
+  await say(page, 'please read this');
+  release();
+  await until(page, async () => (state.chatBodies || []).length === 1, 'never sent');
+  expect(JSON.stringify(state.chatBodies[0]).split('PASTED WORDS').length > 100, 'sent without the pasted text: ' + JSON.stringify(state.chatBodies[0]).slice(0, 300));
+  await context.close();
+});
 check('one Esc closes the notifications, not the prompt too', async browser => {
   const { context, page } = await open(browser, '/library');
   await summon(page);
