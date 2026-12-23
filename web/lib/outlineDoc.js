@@ -69,6 +69,8 @@ export function blocksFromDom(root) {
   const blocks = [];
   const listItems = (list, depth) => {
     for (const item of list.children) {
+      // Browsers indent a point by putting a list straight inside the list, not inside the point above it.
+      if (item.tagName === 'UL' || item.tagName === 'OL') { listItems(item, depth + 1); continue; }
       if (item.tagName !== 'LI') continue;
       blocks.push({ kind: depth ? 'detail' : 'point', text: inlineText(item) });
       for (const nested of item.children) if (nested.tagName === 'UL' || nested.tagName === 'OL') listItems(nested, depth + 1);
@@ -118,3 +120,38 @@ export const domToOutline = (root, { title = '', levels = true } = {}) => {
   const blocks = blocksFromDom(root);
   return blocksToOutline(levels ? shapeBlocks(blocks, { title }) : blocks);
 };
+
+// Nesting on the page itself, for a selection of <li>s: a point goes under the one above it, a detail comes back out.
+// (The browser's own indent leaves inline colours behind and can go deeper than the two levels an outline keeps.)
+const isNested = point => Boolean(point.parentElement?.parentElement?.closest('li'));
+const subList = point => {
+  const own = [...point.children].find(child => child.tagName === 'UL' || child.tagName === 'OL');
+  return own || point.appendChild(point.ownerDocument.createElement('ul'));
+};
+export function nestPoints(points) {
+  let moved = false;
+  for (const point of points) {
+    const above = point.previousElementSibling;
+    if (isNested(point) || above?.tagName !== 'LI') continue;
+    const list = subList(above);
+    const own = [...point.children].find(child => child.tagName === 'UL' || child.tagName === 'OL');
+    list.append(point, ...(own ? own.children : []));
+    own?.remove();
+    moved = true;
+  }
+  return moved;
+}
+export function unnestPoints(points) {
+  let moved = false;
+  for (const point of [...points].reverse()) {
+    if (!isNested(point)) continue;
+    const list = point.parentElement;
+    const parent = list.closest('li');
+    const after = [...list.children].slice([...list.children].indexOf(point) + 1);
+    if (after.length) subList(point).append(...after); // what followed it stays under it
+    parent.after(point);
+    if (!list.children.length) list.remove();
+    moved = true;
+  }
+  return moved;
+}
