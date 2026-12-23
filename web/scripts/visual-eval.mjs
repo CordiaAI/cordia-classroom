@@ -37,7 +37,7 @@ const CASES = [
 mkdirSync(out, { recursive: true });
 const rows = [];
 // Every model call's reply, kept whole next to the picture (a cause can't be confirmed from the picture alone).
-const STAGES = [[/^You plan/, 'plan'], [/^You check/, 'plan check'], [/^You place the missing copies/, 'repair']];
+const STAGES = [[/^You plan/, 'plan'], [/^You check the plan/, 'plan check'], [/^You check a study visual/, 'fact check'], [/^You place the missing copies/, 'repair']];
 function recorded(replies) {
   return async (url, init = {}) => {
     let asked = {};

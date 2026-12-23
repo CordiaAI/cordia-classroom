@@ -219,3 +219,12 @@ test('layers of one body cut open alike share its centre, so their cut faces nev
   assert.deepEqual(body.objects.map(item => item.position), [[0, 0, 0], [0, 0, 0], [0, 0, 0], [5, 0, 0]]);
   assert.deepEqual(cleanScene(body), body);
 });
+
+test('a body\'s centre is settled once (cleaning again never moves a layer), its patches move with it; a named or colored shell stays', () => {
+  const layer = (r, x) => ({ shape: 'sphere', size: [r], position: [x, 0, 0], color: 'grey', cutaway: 90 });
+  const once = cleanScene({ objects: [layer(1, 0), layer(1, 0.04), layer(4, 0), layer(4, 0.1), { shape: 'sphere', size: [4.04], cap: 20, position: [0.1, 0, 0], color: 'black' }] });
+  assert.deepEqual(once.objects.map(item => item.position[0]), [0, 0, 0, 0, 0]);
+  assert.deepEqual(cleanScene(cleanScene(once)), once);
+  const earth = cleanScene({ objects: [{ shape: 'sphere', size: [4], position: [0, 0, 0], color: 'brown' }, { shape: 'sphere', size: [4.03], position: [0, 0, 0], color: 'blue', opacity: 0.6, label: 'Ocean' }] });
+  assert.equal(earth.objects.length, 2);
+});

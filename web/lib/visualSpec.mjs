@@ -367,20 +367,24 @@ function repeated(item, raw) {
 // Layers of one body cut open alike share its centre: a layer set a little off it (a crust "thicker on the far side")
 // would be cut on its own and its cut face would cover the layers inside.
 function oneCentre(objects) {
-  const placed = [];
+  const anchors = []; // layers left where they were written: the first one near a layer is its body's centre
+  const moves = new Map(); // a moved layer's old centre -> its new one, for the patches written on that old centre
   return objects.map(item => {
+    if (item.shape === 'sphere' && item.cap && moves.has(item.position.join())) return { ...item, position: moves.get(item.position.join()) };
     if (item.shape !== 'sphere' || !item.cutaway) return item;
-    const body = placed.find(other => other.cutaway === item.cutaway && other.position.join() !== item.position.join()
+    const body = anchors.find(other => other.cutaway === item.cutaway
       && Math.hypot(...item.position.map((v, k) => v - other.position[k])) < Math.max(other.size[0], item.size[0]) * 0.05);
-    const moved = body ? { ...item, position: body.position } : item;
-    placed.push(moved);
-    return moved;
+    if (!body) { anchors.push(item); return item; }
+    if (body.position.join() === item.position.join()) return item;
+    moves.set(item.position.join(), body.position);
+    return { ...item, position: body.position };
   });
 }
 // A see-through sphere laid over a solid one of the same size (the Moon's surface drawn again as a 0.3 shell) shows no
 // layer of its own and only greys the body and its cut: it is left out. An atmosphere stands clearly above its body.
 function noHaze(objects) {
-  return objects.filter((item, i) => !(item.shape === 'sphere' && !item.cap && item.opacity < 0.85 && objects.slice(0, i).some(other => other.shape === 'sphere'
+  // Only an unnamed one in the body's own color: a named or colored shell (an ocean, a membrane, clouds) is a layer.
+  return objects.filter((item, i) => !(item.shape === 'sphere' && !item.cap && !item.label && item.opacity < 0.85 && objects.slice(0, i).some(other => other.shape === 'sphere' && other.color === item.color
     && !other.cap && other.opacity >= 0.85 && Math.hypot(...item.position.map((v, k) => v - other.position[k])) < other.size[0] * 0.05
     && Math.abs(item.size[0] - other.size[0]) <= other.size[0] * 0.01 + 0.005)));
 }
@@ -425,7 +429,7 @@ function realColored(objects) {
   if (material >= colored * 0.6) return objects.map(item => (THEME.test(item.color) ? { ...item, color: item.finish === 'metal' ? 'metal' : 'grey' } : item));
   // Most parts in real colors, some of them materials (a heart in red and blue with ivory valves): the rest take the
   // model's own commonest color, never one that changes with the theme. A diagram in a few colors has no materials.
-  if (material < 2 || real.length < colored * 0.6) return objects;
+  if (objects.filter(item => MATERIALS.includes(item.color) && !['grey', 'white', 'black'].includes(item.color)).length < 2 || real.length < colored * 0.6) return objects;
   const counts = real.reduce((all, item) => all.set(item.color, (all.get(item.color) || 0) + 1), new Map());
   const commonest = [...counts].reduce((best, entry) => (entry[1] > best[1] ? entry : best))[0];
   return objects.map(item => (THEME.test(item.color) ? { ...item, color: commonest } : item));
