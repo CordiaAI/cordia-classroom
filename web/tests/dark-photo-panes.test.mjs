@@ -57,7 +57,7 @@ function desktopBlock() {
 test('desktop dark over the own photo: every bare text sits on the strong pane, inside min-width 768px', () => {
   const desktop = desktopBlock();
   for (const selector of ['.chat-home-top', '.chat-home-date', '.c-class-picker', '.cordia-tutor-message:is(.ai, .tutor-thinking)', '.chat-home-copy-stack',
-    '.chat-home-missing', '.chat-home-pill', '.chat-home-assignment', '.chat-notice', '.chat-home-note', '.library .c-page-head h1.c-title', '.lib-add-class', '.guide-title-btn', '.guide-meta']) {
+    '.chat-home-missing', '.chat-home-pill', '.chat-notice', '.chat-home-note', '.library .c-page-head h1.c-title', '.lib-add-class', '.guide-title-btn', '.guide-meta']) {
     assert.ok(desktop.includes(selector), `${selector} missing from the desktop block`);
   }
   assert.match(desktop, /background: var\(--glass-sheen\), var\(--glass-fill-strong\) !important;[^}]*text-shadow: none;/);

@@ -33,7 +33,8 @@ export default function useShrinkWrap(ref, deps) {
       const top = rects.length ? Math.min(...rects.map(rect => rect.top)) : 0;
       const first = rects.filter(rect => Math.abs(rect.top - top) < 2);
       const slack = first.length ? Math.max(0, Math.round((edge - Math.max(...first.map(rect => rect.right))) * 100) / 100) : 0;
-      el.parentElement?.style.setProperty('--first-line-slack', `${slack}px`);
+      // A padded box is a pane: a neighbour pulled back over it would sit on the pane, so it keeps its place.
+      el.parentElement?.style.setProperty('--first-line-slack', `${pad > 0 ? 0 : slack}px`);
     };
     fit();
     // Refit when the room changes, when the text re-wraps (a font arriving or a look/size switch), and
