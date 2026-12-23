@@ -203,9 +203,9 @@
   --glass-fill: rgba(248, 250, 247, 0.46);              /* resting panes: sidebar, cards */
   --glass-fill-strong: rgba(250, 251, 249, 0.74);       /* sheets, the Tutor, raised panes */
   --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0) 42%);
-  --glass-rim: linear-gradient(155deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.22) 30%, rgba(255, 255, 255, 0) 58%, rgba(255, 255, 255, 0.42));
+  --glass-rim: linear-gradient(155deg, rgba(96, 96, 96, 0.18), rgba(96, 96, 96, 0.12) 30%, rgba(96, 96, 96, 0.10) 58%, rgba(96, 96, 96, 0.20));
   --glass-blur: blur(36px) saturate(140%);
-  --glass-shadow-edge: inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 -1px 0 rgba(23, 27, 24, 0.04), 0 0 0 0.5px rgba(23, 27, 24, 0.08);
+  --glass-shadow-edge: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(23, 27, 24, 0.04), 0 0 0 0.5px rgba(96, 96, 96, 0.12);
   --glass-shadow-depth: 0 2px 6px rgba(16, 24, 16, 0.05), 0 24px 56px -20px rgba(34, 48, 30, 0.30);
   --glass-shadow: var(--glass-shadow-edge), var(--glass-shadow-depth);
   /* Panes and cards that can't be clicked (a grade card, an empty state, a side panel) sit a hair lower than what can
@@ -326,7 +326,7 @@
   --glass-rim-mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
   /* Panes that scroll their own content (sheets, menus) can't keep a ::after rim in place, so their
      1px border carries it: the rim's stops on the top, right, bottom and left edges. */
-  --glass-rim-border: rgba(255, 255, 255, 0.80) rgba(255, 255, 255, 0.30) rgba(255, 255, 255, 0.42) rgba(255, 255, 255, 0.72);
+  --glass-rim-border: rgba(96, 96, 96, 0.14) rgba(96, 96, 96, 0.16) rgba(96, 96, 96, 0.20) rgba(96, 96, 96, 0.14);
   --glass-rim-mask-webkit: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   /* The Clear glass's rim band (V5 Part C, glass.css): a band this wide inside each pane's edge, faded out toward the
      middle (alpha only, no colour): a slightly stronger blur in every browser, masked by --glass-refract-mask. */
@@ -394,7 +394,7 @@
   --lg-rim: rgba(255, 255, 255, 0.72);
   --lg-rim-low: rgba(255, 255, 255, 0.22);
   --lg-inner-stroke: rgba(255, 255, 255, 0.30);
-  --lg-border: rgba(255, 255, 255, 0.46);
+  --lg-border: rgba(96, 96, 96, 0.16);
   --lg-border-shade: rgba(23, 27, 24, 0.07);
   --lg-depth: var(--glass-shadow-depth);
   --lg-depth-float: 0 2px 6px rgba(16, 24, 16, 0.05), 0 18px 40px -14px rgba(16, 24, 16, 0.20);
@@ -652,9 +652,9 @@
   --glass-fill: rgba(40, 40, 42, 0.52);
   --glass-fill-strong: rgba(40, 40, 42, 0.82);
   --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 42%);
-  --glass-rim: linear-gradient(155deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.06) 30%, rgba(255, 255, 255, 0) 58%, rgba(255, 255, 255, 0.12));
+  --glass-rim: linear-gradient(155deg, rgba(160, 160, 160, 0.22), rgba(160, 160, 160, 0.14) 30%, rgba(160, 160, 160, 0.12) 58%, rgba(160, 160, 160, 0.18));
   --glass-blur: blur(36px) saturate(115%);
-  --glass-shadow-edge: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 0.5px rgba(0, 0, 0, 0.35);
+  --glass-shadow-edge: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 0 0 0.5px rgba(0, 0, 0, 0.35);
   --glass-shadow-depth: 0 2px 8px rgba(0, 0, 0, 0.30), 0 24px 56px -20px rgba(0, 0, 0, 0.55);
   --glass-shadow-depth-rest: 0 1px 6px rgba(0, 0, 0, 0.24), 0 18px 44px -20px rgba(0, 0, 0, 0.42);
   --glass-shadow-lift: var(--glass-shadow-edge), 0 4px 12px rgba(0, 0, 0, 0.36), 0 30px 64px -18px rgba(0, 0, 0, 0.66);
@@ -720,7 +720,7 @@
   --tint-danger-a: 0.82;
   --tint-danger-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), inset 0 -1px 0 rgba(0, 0, 0, 0.25), 0 0 0 0.5px rgba(0, 0, 0, 0.45), 0 8px 20px -8px rgba(0, 0, 0, 0.60);
   --olive-glass-press: #73846A;           /* darker than olive, dark label still 4.5:1 */
-  --glass-rim-border: rgba(255, 255, 255, 0.22) rgba(255, 255, 255, 0.05) rgba(255, 255, 255, 0.08) rgba(255, 255, 255, 0.14);
+  --glass-rim-border: rgba(160, 160, 160, 0.20) rgba(160, 160, 160, 0.14) rgba(160, 160, 160, 0.16) rgba(160, 160, 160, 0.18);
   --backdrop-sky-opacity: 0.18;
   --swatch-bg-clouds: radial-gradient(70% 80% at 18% 10%, #2E2E30, transparent 80%), #161617;
   --swatch-bg-dusk: linear-gradient(170deg, #2E2A3D 0%, #2A2530 55%, #2F2927 100%);
@@ -748,7 +748,7 @@
   --lg-rim: rgba(255, 255, 255, 0.08);
   --lg-rim-low: rgba(255, 255, 255, 0.04);
   --lg-inner-stroke: rgba(255, 255, 255, 0.05);
-  --lg-border: rgba(255, 255, 255, 0.09);
+  --lg-border: rgba(160, 160, 160, 0.16);
   --lg-border-shade: rgba(0, 0, 0, 0.28);
   --lg-depth-float: 0 2px 8px rgba(0, 0, 0, 0.30), 0 22px 48px -14px rgba(0, 0, 0, 0.55);
   --lg-press: rgba(255, 255, 255, 0.06);
@@ -835,8 +835,8 @@
   --seg-pill-base: color-mix(in srgb, var(--seg-pill-base-solid) var(--gl-solid), rgba(255, 255, 255, 0.97));
   --glass-blur: blur(calc(36px * var(--gl-a) - 8px * var(--gl-b) - 26px * var(--gl-c))) saturate(calc(100% + 40% * var(--gl-a) - 20% * var(--gl-c)));
   --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, calc(0.30 + 0.12 * var(--gl-c))), rgba(255, 255, 255, 0) calc(42% - 26% * var(--gl-c)));
-  --glass-shadow-edge: inset 0 1px 0 rgba(255, 255, 255, calc(0.72 + 0.23 * var(--gl-c))), inset 0 -1px 0 rgba(23, 27, 24, 0.04), 0 0 0 0.5px rgba(23, 27, 24, calc(0.08 - 0.08 * var(--gl-c))),
-    inset 0 12px 16px -14px rgba(255, 255, 255, calc(0.70 * var(--gl-c))), inset 0 -14px 22px -18px rgba(23, 27, 24, calc(0.16 * var(--gl-c)));
+  --glass-shadow-edge: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(23, 27, 24, 0.04), 0 0 0 0.5px rgba(96, 96, 96, calc(0.12 - 0.08 * var(--gl-c))),
+    inset 0 12px 16px -14px rgba(255, 255, 255, calc(0.28 * var(--gl-c))), inset 0 -14px 22px -18px rgba(23, 27, 24, calc(0.16 * var(--gl-c)));
   /* Legibility at the clear end (V5 Part C): with almost no fill, text reads on the backdrop itself, so the colours
      that would fall under 4.5:1 there move, over the last segment only, to the shade lib/accentMath.mjs fitText gives
      for the worst clear pane (SURFACES.clearLight): muted ink 64% to 68%, the accent ink to its clear seed, error and
@@ -859,7 +859,7 @@
   --seg-pill-base: color-mix(in srgb, var(--seg-pill-base-solid) var(--gl-solid), rgba(88, 88, 92, 0.90));
   --glass-blur: blur(calc(36px * var(--gl-a) - 8px * var(--gl-b) - 26px * var(--gl-c))) saturate(calc(100% + 15% * var(--gl-a) - 10% * var(--gl-c)));
   --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) calc(42% - 26% * var(--gl-c)));
-  --glass-shadow-edge: inset 0 1px 0 rgba(255, 255, 255, calc(0.08 + 0.16 * var(--gl-c))), inset 0 -1px 0 rgba(0, 0, 0, 0), 0 0 0 0.5px rgba(0, 0, 0, calc(0.35 - 0.20 * var(--gl-c))),
+  --glass-shadow-edge: inset 0 1px 0 rgba(255, 255, 255, calc(0.04 + 0.16 * var(--gl-c))), inset 0 -1px 0 rgba(0, 0, 0, 0), 0 0 0 0.5px rgba(0, 0, 0, calc(0.35 - 0.20 * var(--gl-c))),
     inset 0 12px 16px -14px rgba(255, 255, 255, calc(0.10 * var(--gl-c))), inset 0 -14px 22px -18px rgba(0, 0, 0, calc(0.40 * var(--gl-c)));
   /* Legibility at the clear end, dark (SURFACES.clearDark): muted white 75% to 78%, the accent ink and the status
      colours to their clear shades. */
